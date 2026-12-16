@@ -60,8 +60,8 @@ test.beforeAll(async ({ browser }) => {
   await page.getByRole("link", { name: "Allow" }).click();
   await expect(zernio.getByText(/Connected through Zernio/)).toBeVisible();
   await page.goto("/accounts");
-  await page.getByLabel("Track Zernio Shop").check();
-  await expect(page.getByLabel("Track Zernio Shop")).toBeChecked();
+  await page.getByRole("checkbox", { name: "Track Zernio Shop" }).check();
+  await expect(page.getByRole("checkbox", { name: "Track Zernio Shop" })).toBeChecked();
   expect(adsSync()).toMatchObject({ synced: 1 });
 
   // Native, as meta-connection.spec.ts saves it: the good token also holds the lead permissions.

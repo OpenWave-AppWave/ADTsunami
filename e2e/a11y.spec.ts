@@ -38,5 +38,7 @@ for (const variant of VARIANTS) {
     // A lead's page, when the local database has one (leads.spec.ts creates them).
     const lead = await page.locator('main a[href^="/leads/"]').first().getAttribute("href", { timeout: 2_000 }).catch(() => null);
     if (lead) await audit(page, lead);
+    // The statistics panel: its empty state, or the tiles, funnel and breakdown when an ad account is tracked.
+    await audit(page, "/stats");
   });
 }

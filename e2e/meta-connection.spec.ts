@@ -55,9 +55,9 @@ test("ad accounts are listed untracked; tracking one syncs its 30-day campaign r
   await page.goto("/accounts");
   await expect(page.getByRole("link", { name: "Sklep Online" })).toBeVisible();
   await expect(page.getByRole("row", { name: /Brand JPY/ }).getByText("Disabled")).toBeVisible();
-  await expect(page.getByLabel("Track Sklep Online")).not.toBeChecked();
-  await page.getByLabel("Track Sklep Online").check();
-  await expect(page.getByLabel("Track Sklep Online")).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).not.toBeChecked();
+  await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
+  await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
   expect(adsSync()).toMatchObject({ synced: 1 });
 
   await page.goto("/accounts/1001");

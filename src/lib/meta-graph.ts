@@ -170,9 +170,14 @@ export async function campaigns(credentials: NativeCredentials, accountId: strin
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
 }
 
-// Deleted and archived campaigns are left out of insights unless asked for, and their past results must stay.
+// Deleted and archived campaigns and ads are left out of insights unless asked for, and their past results must stay.
 const ALL_CAMPAIGN_STATUSES = JSON.stringify([
   { field: "campaign.effective_status", operator: "IN", value: ["ACTIVE", "PAUSED", "DELETED", "ARCHIVED", "IN_PROCESS", "WITH_ISSUES", "CAMPAIGN_PAUSED"] },
+  {
+    field: "ad.effective_status",
+    operator: "IN",
+    value: ["ACTIVE", "PAUSED", "DELETED", "ARCHIVED", "IN_PROCESS", "WITH_ISSUES", "CAMPAIGN_PAUSED", "ADSET_PAUSED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO"],
+  },
 ]);
 
 /** Splits a day range into three nearly equal parts (YYYY-MM-DD, inclusive). */
@@ -196,7 +201,7 @@ export async function campaignDays(credentials: NativeCredentials, accountId: st
     const result = await adsRequest("meta", "GET", `/act_${accountId}/insights`, {
       bearer: credentials.token,
       query: {
-        level: "campaign",
+        level: "ad",
         time_increment: "1",
         time_range: JSON.stringify({ since, until }),
         fields: INSIGHTS_FIELDS.join(","),
@@ -367,4 +372,18 @@ export async function readAd(credentials: NativeCredentials, adId: string, optio
       thumbnailUrl: a.creative?.thumbnail_url ?? a.creative?.image_url ?? null,
     },
   };
+}
+
+/** Reach of an ad account over a whole period (people, not additive over days); null when Meta reports none. */
+export async function accountReach(credentials: NativeCredentials, accountId: string, since: string, until: string, options: Options = {}): Promise<Outcome<number | null>> {
+  const result = await adsRequest("meta", "GET", `/act_${accountId}/insights`, {
+    bearer: credentials.token,
+    query: { level: "account", fields: "reach", time_range: JSON.stringify({ since, until }), appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
+  const parsed = z.object({ data: z.array(z.object({ reach: z.string().regex(/^\d{1,18}$/).optional() })) }).safeParse(result.body);
+  if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  const reach = parsed.data.data[0]?.reach;
+  return { ok: true, value: reach === undefined ? null : Number(reach) };
 }

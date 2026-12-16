@@ -1,0 +1,270 @@
+import { desc, eq, sql, type SQL } from "drizzle-orm";
+import { z } from "zod";
+import { ad, adAccount, adset, campaign } from "@/db/schema";
+import { db } from "@/lib/db";
+
+/** Which ad accounts the panel adds up: one account, or every tracked account in one currency (never mixed). */
+export type Scope = { kind: "account"; id: string } | { kind: "currency"; currency: string };
+export type Period = { since: string; until: string };
+export const LEVELS = ["campaign", "adset", "ad", "creative"] as const;
+export type Level = (typeof LEVELS)[number];
+const MAX_DAYS = 366;
+
+const day = z.iso.date();
+
+/** Scope, period and options from the URL, validated (SR-001); null when the scope names nothing we track. */
+export async function parseStatsParams(params: Record<string, string | string[] | undefined>, today: string) {
+  const get = (k: string) => (typeof params[k] === "string" ? (params[k] as string) : undefined);
+  const scopes = await statsScopes();
+  const scopeParam = get("scope");
+  const scope: Scope | null =
+    scopeParam?.startsWith("account:") && scopes.accounts.some((a) => a.id === scopeParam.slice(8))
+      ? { kind: "account", id: scopeParam.slice(8) }
+      : scopeParam?.startsWith("currency:") && scopes.currencies.some((c) => c.currency === scopeParam.slice(9))
+        ? { kind: "currency", currency: scopeParam.slice(9) }
+        : scopes.currencies[0]
+          ? { kind: "currency", currency: scopes.currencies[0].currency }
+          : null;
+  const preset = get("period") ?? "30d";
+  let period = presetPeriod(preset, today);
+  const since = day.safeParse(get("since"));
+  const until = day.safeParse(get("until"));
+  if (preset === "custom" && since.success && until.success && since.data <= until.data && daysBetween(since.data, until.data) < MAX_DAYS) period = { since: since.data, until: until.data };
+  const level = (LEVELS as readonly string[]).includes(get("level") ?? "") ? (get("level") as Level) : "campaign";
+  return { scopes, scope, preset, period, level, includeOrganic: get("organic") === "1", sort: get("sort") ?? "spend", dir: get("dir") === "asc" ? ("asc" as const) : ("desc" as const) };
+}
+
+const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+
+/** A preset as dates (inclusive), relative to `today` (YYYY-MM-DD). */
+export function presetPeriod(preset: string, today: string): Period {
+  const n = { "7d": 7, "14d": 14, "30d": 30, "90d": 90 }[preset];
+  if (n) return { since: addDays(today, -(n - 1)), until: today };
+  if (preset === "this_month") return { since: `${today.slice(0, 7)}-01`, until: today };
+  if (preset === "last_month") {
+    const first = `${today.slice(0, 7)}-01`;
+    const lastDay = addDays(first, -1);
+    return { since: `${lastDay.slice(0, 7)}-01`, until: lastDay };
+  }
+  return { since: addDays(today, -29), until: today };
+}
+
+/** The period of the same length right before. */
+export const previousPeriod = (p: Period): Period => {
+  const len = daysBetween(p.since, p.until) + 1;
+  return { since: addDays(p.since, -len), until: addDays(p.since, -1) };
+};
+
+/** Tracked ad accounts and the currencies they use, by spend in the last 30 days. */
+export async function statsScopes() {
+  const accounts = await db
+    .select({ id: adAccount.id, name: adAccount.name, currency: adAccount.currency, timeZone: adAccount.timeZone, spend: sql<string>`coalesce((select sum(spend) from ad_day d where d.ad_account_id = ${adAccount.id} and d.day >= current_date - 30), 0)` })
+    .from(adAccount)
+    .where(eq(adAccount.tracked, true))
+    .orderBy(desc(sql`4`), adAccount.name);
+  const byCurrency = new Map<string, number>();
+  for (const a of accounts) byCurrency.set(a.currency, (byCurrency.get(a.currency) ?? 0) + Number(a.spend));
+  const currencies = [...byCurrency.entries()].sort((a, b) => b[1] - a[1]).map(([currency]) => ({ currency }));
+  return { accounts, currencies };
+}
+
+const scopeAccounts = (scope: Scope): SQL =>
+  scope.kind === "account" ? sql`(${scope.id})` : sql`(select id from ad_account where tracked and currency = ${scope.currency})`;
+const scopeCurrency = (scope: Scope): SQL => (scope.kind === "account" ? sql`(select currency from ad_account where id = ${scope.id})` : sql`${scope.currency}`);
+
+/** Leads of the scope created in the period, by the day of their ad account's time zone (cohort). */
+function leadCohort(scope: Scope, p: Period, includeOrganic: boolean): SQL {
+  const paid = sql`l.ad_account_id in ${scopeAccounts(scope)} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${p.since} and ${p.until}`;
+  const organic = includeOrganic ? sql` or (l.organic and l.ad_account_id is null and (l.created_time at time zone 'UTC' at time zone 'Europe/Warsaw')::date between ${p.since} and ${p.until})` : sql``;
+  return sql`(${paid}${organic})`;
+}
+
+export type Totals = {
+  spend: number;
+  impressions: number;
+  clicks: number;
+  leads: number;
+  contacted: number;
+  qualified: number;
+  inCrm: number;
+  won: number;
+  /** Won leads with a value in the scope's currency (the average deal divides by these). */
+  wonValued: number;
+  unreachable: number;
+  disqualified: number;
+  lost: number;
+  revenue: number;
+  otherCurrencyValues: number;
+  medianFirstContactS: number | null;
+  medianToWonS: number | null;
+};
+
+const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
+const numOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+
+/** Every total of the panel for one period (FR-003 formulas apply on top, see `ratios`). */
+export async function periodTotals(scope: Scope, p: Period, includeOrganic: boolean): Promise<Totals> {
+  const [ads] = (
+    await db.execute<{ spend: string; impressions: string; clicks: string }>(
+      sql`select coalesce(sum(spend), 0) spend, coalesce(sum(impressions), 0) impressions, coalesce(sum(clicks), 0) clicks from ad_day where ad_account_id in ${scopeAccounts(scope)} and day between ${p.since} and ${p.until}`,
+    )
+  ).rows;
+  const [leads] = (
+    await db.execute<Record<string, string | null>>(sql`
+      select count(*) leads,
+        count(*) filter (where l.first_contact_at is not null) contacted,
+        count(*) filter (where l.qualified_at is not null) qualified,
+        count(*) filter (where l.in_crm) in_crm,
+        count(*) filter (where l.stage = 'won') won,
+        count(*) filter (where l.stage = 'won' and l.value is not null and l.currency = ${scopeCurrency(scope)}) won_valued,
+        count(*) filter (where l.stage = 'unreachable') unreachable,
+        count(*) filter (where l.stage = 'disqualified') disqualified,
+        count(*) filter (where l.stage = 'lost') lost,
+        coalesce(sum(l.value) filter (where l.stage = 'won' and l.currency = ${scopeCurrency(scope)}), 0) revenue,
+        count(*) filter (where l.stage = 'won' and l.value is not null and l.currency <> ${scopeCurrency(scope)}) other_currency,
+        percentile_cont(0.5) within group (order by extract(epoch from l.first_contact_at - l.created_time)) filter (where l.first_contact_at is not null) median_first_contact,
+        percentile_cont(0.5) within group (order by extract(epoch from l.won_at - l.created_time)) filter (where l.stage = 'won' and l.won_at is not null) median_to_won
+      from lead l left join ad_account a on a.id = l.ad_account_id
+      where ${leadCohort(scope, p, includeOrganic)}`)
+  ).rows;
+  return {
+    spend: num(ads.spend),
+    impressions: num(ads.impressions),
+    clicks: num(ads.clicks),
+    leads: num(leads.leads),
+    contacted: num(leads.contacted),
+    qualified: num(leads.qualified),
+    inCrm: num(leads.in_crm),
+    won: num(leads.won),
+    wonValued: num(leads.won_valued),
+    unreachable: num(leads.unreachable),
+    disqualified: num(leads.disqualified),
+    lost: num(leads.lost),
+    revenue: num(leads.revenue),
+    otherCurrencyValues: num(leads.other_currency),
+    medianFirstContactS: numOrNull(leads.median_first_contact),
+    medianToWonS: numOrNull(leads.median_to_won),
+  };
+}
+
+const div = (a: number, b: number) => (b > 0 ? a / b : null);
+
+/** FR-003: derived metrics; null when the denominator is 0 (shown as "—"). */
+export function ratios(t: Pick<Totals, "spend" | "impressions" | "clicks" | "leads" | "qualified" | "won" | "wonValued" | "revenue">) {
+  return {
+    cpm: div(t.spend * 1000, t.impressions),
+    ctr: div(t.clicks, t.impressions),
+    cpc: div(t.spend, t.clicks),
+    cpl: div(t.spend, t.leads),
+    costPerQualified: div(t.spend, t.qualified),
+    cac: div(t.spend, t.won),
+    roas: div(t.revenue, t.spend),
+    averageDeal: div(t.revenue, t.wonValued),
+  };
+}
+
+/** Change against the previous period: a fraction, "new" when there was nothing before, null when both are empty. */
+export function delta(current: number | null, previous: number | null): number | "new" | null {
+  if (current === null || previous === null) return null;
+  if (previous === 0) return current === 0 ? null : "new";
+  return (current - previous) / previous;
+}
+
+export type BreakdownRow = {
+  key: string;
+  name: string;
+  campaignName: string | null;
+  adId: string | null;
+  hasThumbnail: boolean;
+  ads: number;
+  spend: number;
+  impressions: number;
+  clicks: number;
+  leads: number;
+  qualified: number;
+  won: number;
+  revenue: number;
+};
+
+/** Ads and leads grouped by campaign, ad set, ad or creative (ads sharing a creative), top 200 by spend (FR-005). */
+export async function breakdown(level: Level, scope: Scope, p: Period): Promise<BreakdownRow[]> {
+  const key = { campaign: sql`d.campaign_id`, adset: sql`d.adset_id`, ad: sql`d.ad_id`, creative: sql`coalesce(ad.creative_id, 'ad:' || d.ad_id)` }[level];
+  const leadKey = { campaign: sql`l.campaign_id`, adset: sql`l.adset_id`, ad: sql`l.ad_id`, creative: sql`coalesce(ad.creative_id, 'ad:' || l.ad_id)` }[level];
+  const rows = await db.execute<Record<string, string | null>>(sql`
+    with spend as (
+      select ${key} k, sum(d.spend) spend, sum(d.impressions) impressions, sum(d.clicks) clicks, count(distinct d.ad_id) ads, min(d.ad_id) any_ad
+      from ad_day d left join ad on ad.id = d.ad_id
+      where d.ad_account_id in ${scopeAccounts(scope)} and d.day between ${p.since} and ${p.until}
+      group by 1
+    ), leads as (
+      select ${leadKey} k, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won,
+        coalesce(sum(l.value) filter (where l.stage = 'won' and l.currency = ${scopeCurrency(scope)}), 0) revenue
+      from lead l join ad_account a on a.id = l.ad_account_id left join ad on ad.id = l.ad_id
+      where ${leadCohort(scope, p, false)}
+      group by 1
+    )
+    select coalesce(s.k, le.k) k, s.spend, s.impressions, s.clicks, s.ads, coalesce(s.any_ad, le.k) any_ad, le.leads, le.qualified, le.won, le.revenue
+    from spend s full join leads le on le.k = s.k
+    where coalesce(s.k, le.k) is not null
+    order by s.spend desc nulls last
+    limit 200`);
+  const keys = rows.rows.map((r) => r.k as string);
+  const names = await namesFor(level, keys);
+  return rows.rows.map((r) => {
+    const k = r.k as string;
+    const n = names.get(k);
+    return {
+      key: k,
+      name: n?.name ?? k,
+      campaignName: n?.campaignName ?? null,
+      adId: level === "ad" ? k : (r.any_ad as string | null),
+      hasThumbnail: n?.hasThumbnail ?? false,
+      ads: num(r.ads),
+      spend: num(r.spend),
+      impressions: num(r.impressions),
+      clicks: num(r.clicks),
+      leads: num(r.leads),
+      qualified: num(r.qualified),
+      won: num(r.won),
+      revenue: num(r.revenue),
+    };
+  });
+}
+
+async function namesFor(level: Level, keys: string[]) {
+  const names = new Map<string, { name: string; campaignName: string | null; hasThumbnail: boolean }>();
+  if (!keys.length) return names;
+  const list = sql.join(keys.map((k) => sql`${k}`), sql`, `);
+  if (level === "campaign") {
+    for (const r of await db.select({ id: campaign.id, name: campaign.name }).from(campaign).where(sql`${campaign.id} in (${list})`)) names.set(r.id, { name: r.name, campaignName: null, hasThumbnail: false });
+  } else if (level === "adset") {
+    for (const r of await db.select({ id: adset.id, name: adset.name, campaignName: campaign.name }).from(adset).leftJoin(campaign, eq(campaign.id, adset.campaignId)).where(sql`${adset.id} in (${list})`)) {
+      names.set(r.id, { name: r.name, campaignName: r.campaignName, hasThumbnail: false });
+    }
+  } else {
+    const rows = await db
+      .select({ id: ad.id, creativeId: ad.creativeId, name: ad.name, campaignName: sql<string | null>`coalesce(${campaign.name}, ${ad.campaignName})`, hasThumbnail: sql<boolean>`${ad.thumbnail} is not null` })
+      .from(ad)
+      .leftJoin(campaign, eq(campaign.id, ad.campaignId))
+      .where(level === "ad" ? sql`${ad.id} in (${list})` : sql`coalesce(${ad.creativeId}, 'ad:' || ${ad.id}) in (${list})`);
+    for (const r of rows) {
+      const k = level === "ad" ? r.id : (r.creativeId ?? `ad:${r.id}`);
+      if (!names.has(k) || (r.hasThumbnail && !names.get(k)?.hasThumbnail)) names.set(k, { name: r.name ?? r.id, campaignName: r.campaignName, hasThumbnail: r.hasThumbnail });
+    }
+  }
+  return names;
+}
+
+/** Spend and leads per day of the period (US4). */
+export async function trend(scope: Scope, p: Period): Promise<{ day: string; spend: number; leads: number }[]> {
+  const rows = await db.execute<{ day: string; spend: string; leads: string }>(sql`
+    select g.day::date::text as day,
+      coalesce((select sum(spend) from ad_day d where d.ad_account_id in ${scopeAccounts(scope)} and d.day = g.day::date), 0) spend,
+      (select count(*) from lead l join ad_account a on a.id = l.ad_account_id
+        where l.ad_account_id in ${scopeAccounts(scope)} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date = g.day::date) leads
+    from generate_series(${p.since}::date, ${p.until}::date, interval '1 day') g(day)
+    order by 1`);
+  return rows.rows.map((r) => ({ day: r.day, spend: num(r.spend), leads: num(r.leads) }));
+}
+

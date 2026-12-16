@@ -126,7 +126,8 @@
     },
     "accounts": "Ad accounts",
     "leads": "Leads",
-    "leadsNew": "{count, plural, one {# new lead} other {# new leads}}"
+    "leadsNew": "{count, plural, one {# new lead} other {# new leads}}",
+    "stats": "Statistics"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -616,7 +617,6 @@
       "disqualified": "Disqualified",
       "lost": "Lost"
     },
-    "tabCount": "{label}, {count, plural, one {# lead} other {# leads}}",
     "filters": {
       "label": "Filter leads",
       "owner": "Owner",
@@ -767,6 +767,140 @@
         "confirm": "Delete lead",
         "done": "The lead's personal data was deleted."
       }
+    },
+    "tabCountUnit": "{count, plural, one {lead} other {leads}}"
+  },
+  "stats": {
+    "title": "Statistics",
+    "description": "Spend, leads and what they became, in one currency or ad account at a time.",
+    "export": "Export CSV",
+    "periodLabel": "{range}, compared with {previous}",
+    "roasValue": "{value}×",
+    "otherCurrency": "{count, plural, one {# value} other {# values}} in other currencies, not counted",
+    "empty": {
+      "title": "No tracked ad accounts",
+      "body": "Track an ad account to see its statistics.",
+      "action": "Go to ad accounts"
+    },
+    "filters": {
+      "label": "Statistics view",
+      "scope": "Scope",
+      "currencies": "Currencies",
+      "accounts": "Ad accounts",
+      "allIn": "All accounts in {currency}",
+      "account": "{name} ({currency})",
+      "period": "Period",
+      "presets": {
+        "7d": "Last 7 days",
+        "14d": "Last 14 days",
+        "30d": "Last 30 days",
+        "90d": "Last 90 days",
+        "this_month": "This month",
+        "last_month": "Last month",
+        "custom": "Custom"
+      },
+      "since": "From",
+      "until": "To",
+      "rangeHelp": "Up to 366 days.",
+      "rangeInvalid": "This range does not work: the start must come first and it can span at most 366 days. Showing the last 30 days.",
+      "organic": "Include organic leads"
+    },
+    "tiles": {
+      "title": "Key numbers",
+      "spend": "Spend",
+      "impressions": "Impressions",
+      "reach": "Reach",
+      "cpm": "CPM",
+      "ctr": "CTR",
+      "cpc": "CPC",
+      "leads": "Leads",
+      "cpl": "CPL",
+      "qualified": "Qualified",
+      "costPerQualified": "Cost per qualified lead",
+      "won": "Won",
+      "cac": "CAC",
+      "revenue": "Revenue",
+      "roas": "ROAS",
+      "averageDeal": "Average deal",
+      "medianFirstContact": "Median time to first contact",
+      "medianToWon": "Median time to won"
+    },
+    "reach": {
+      "loading": "Loading from Meta…",
+      "accountOnly": "Pick one ad account to see reach.",
+      "unknown": "Not available from the source.",
+      "limited": "Too many reach reads this hour. Try again later."
+    },
+    "delta": {
+      "up": "Up {value} on the previous period",
+      "down": "Down {value} on the previous period",
+      "same": "No change",
+      "new": "New: nothing in the previous period",
+      "none": "No previous data",
+      "better": "better",
+      "worse": "worse"
+    },
+    "funnel": {
+      "title": "Funnel",
+      "listLabel": "Lead funnel",
+      "steps": {
+        "leads": "Leads",
+        "contacted": "Contacted",
+        "qualified": "Qualified",
+        "inCrm": "In CRM",
+        "won": "Won"
+      },
+      "step": "{value} of previous step",
+      "overall": "{value} of leads",
+      "exits": "Exits",
+      "unreachable": "Unreachable",
+      "disqualified": "Disqualified",
+      "lost": "Lost"
+    },
+    "breakdown": {
+      "title": "Breakdown",
+      "levelsLabel": "Breakdown level",
+      "levels": {
+        "campaign": "Campaigns",
+        "adset": "Ad sets",
+        "ad": "Ads",
+        "creative": "Creatives"
+      },
+      "caption": "{level}, top 200 by spend, sorted by {column} {dir, select, asc {ascending} other {descending}}.",
+      "thumbnail": "Ad preview",
+      "thumbAlt": "Preview of {name}",
+      "ads": "{count, plural, one {# ad} other {# ads}}",
+      "columns": {
+        "name": "Name",
+        "spend": "Spend",
+        "impressions": "Impressions",
+        "clicks": "Clicks",
+        "ctr": "CTR",
+        "cpc": "CPC",
+        "cpm": "CPM",
+        "leads": "Leads",
+        "cpl": "CPL",
+        "qualified": "Qualified",
+        "costPerQualified": "Cost per qualified lead",
+        "won": "Won",
+        "cac": "CAC",
+        "revenue": "Revenue",
+        "roas": "ROAS"
+      },
+      "empty": {
+        "title": "Nothing in this period",
+        "body": "No spend or leads for this scope and period."
+      }
+    },
+    "trend": {
+      "title": "Daily trend",
+      "spend": "Spend",
+      "leads": "Leads",
+      "max": "max {value}",
+      "leadsCount": "{count, plural, one {# lead} other {# leads}}",
+      "showTable": "Show as table",
+      "caption": "Spend and leads per day",
+      "day": "Day"
     }
   }
 }

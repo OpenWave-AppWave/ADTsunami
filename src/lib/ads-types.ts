@@ -14,7 +14,12 @@ export type AdAccountInfo = {
   amountSpentMinor: bigint | null;
 };
 
+/** One ad (with its campaign and ad set) on one day; the sync derives campaign days from these. */
 export type CampaignDayRow = {
+  adId: string;
+  adName: string;
+  adsetId: string | null;
+  adsetName: string | null;
   campaignId: string;
   campaignName: string;
   objective: string | null;

@@ -28,14 +28,22 @@ const ZERNIO_KEYS = { "zernio-good-key-0001": "read-write", "zernio-read-only-00
 const PAGE = { id: "5001", name: "Sklep Online Page", access_token: "EAABfakePageToken0000000000000009" };
 const FORM = { id: "6001", name: "Formularz zimowy", status: "ACTIVE" };
 /**
- * Lead ads: 7001 of Zernio Shop (act_2001, reached through Zernio), 7002 of an ad account no connection reaches, 7003 of
- * Sklep Online (act_1001, reached natively). Both Meta's `/{ad-id}` and Zernio's `/ads/{id}` answer from here.
+ * Ads: 7001 and 7004–7005 of Zernio Shop (act_2001, reached through Zernio), 7002 of an ad account no connection reaches,
+ * 7003 and 7101–7104 of Sklep Online (act_1001, reached natively). Both Meta's `/{ad-id}` and Zernio's `/ads/{id}` answer
+ * from here; ads 7101 and 7102 share one creative (17100), every other ad has its own (`1` + ad id).
  */
 const ADS = {
   "7001": { name: "Zima -30% karuzela", accountId: "2001", adsetId: "8001", adsetName: "Polska 25-45", campaignId: "9001", campaignName: "Zimowa wyprzedaż" },
   "7002": { name: "Obca reklama", accountId: "3001", adsetId: "8002", adsetName: "Cudzy zestaw", campaignId: "9901", campaignName: "Cudza kampania" },
   "7003": { name: "Sklep Online - formularz", accountId: "1001", adsetId: "8003", adsetName: "Warszawa", campaignId: "9101", campaignName: "Leady natywne" },
+  "7004": { name: "Zima -30% stories", accountId: "2001", adsetId: "8001", adsetName: "Polska 25-45", campaignId: "9001", campaignName: "Zimowa wyprzedaż" },
+  "7005": { name: "Marka - film DE", accountId: "2001", adsetId: "8004", adsetName: "Szeroka DE", campaignId: "9002", campaignName: "Brand awareness" },
+  "7101": { name: "Zima - karuzela", accountId: "1001", adsetId: "8101", adsetName: "Polska 25-45", campaignId: "9001", campaignName: "Zimowa wyprzedaż", creativeId: "17100" },
+  "7102": { name: "Zima - wideo", accountId: "1001", adsetId: "8101", adsetName: "Polska 25-45", campaignId: "9001", campaignName: "Zimowa wyprzedaż", creativeId: "17100" },
+  "7103": { name: "Zima - remarketing", accountId: "1001", adsetId: "8102", adsetName: "Remarketing", campaignId: "9001", campaignName: "Zimowa wyprzedaż" },
+  "7104": { name: "Marka - film", accountId: "1001", adsetId: "8103", adsetName: "Szeroka", campaignId: "9002", campaignName: "Brand awareness" },
 };
+const creativeId = (adId) => ADS[adId].creativeId ?? `1${adId}`;
 const thumbnailUrl = (adId) => `${ASSET_URL}/assets/thumbnails/${adId}.png`;
 // A 1×1 PNG: what the app downloads and stores as the ad's thumbnail.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -126,14 +134,56 @@ async function deliver(webhook, envelope, { badSignature = false } = {}) {
 
 const envelope = (type, data, id) => ({ id: id ?? `evt_${randomBytes(12).toString("hex")}`, type, apiVersion: 2, createdAt: new Date().toISOString(), data });
 
-/** Meta insights rows for the last two days of a range: what e2e expects to see. */
-function insightRows(until) {
-  return [
-    { campaign_id: "9001", campaign_name: "Zimowa wyprzedaż", objective: "OUTCOME_LEADS", spend: "120.50", impressions: "10000", clicks: "250", date_start: day(until, -1), date_stop: day(until, -1), results: [{ indicator: "actions:lead", values: [{ value: "12" }] }] },
-    { campaign_id: "9001", campaign_name: "Zimowa wyprzedaż", objective: "OUTCOME_LEADS", spend: "79.50", impressions: "5000", clicks: "150", date_start: until, date_stop: until, results: [{ indicator: "actions:lead", values: [{ value: "8" }] }] },
-    { campaign_id: "9002", campaign_name: "Brand awareness", objective: "OUTCOME_AWARENESS", spend: "30.00", impressions: "20000", clicks: "100", date_start: until, date_stop: until },
-  ];
+/**
+ * Ad-level days per ad account, `[adId, dayOffset from the range's end, spend, impressions, clicks, lead results]`. Per
+ * campaign both accounts add up to what e2e expects on the account page: Zimowa wyprzedaż (9001) 120.50 / 10,000 / 250 /
+ * 12 the day before the end and 79.50 / 5,000 / 150 / 8 on the end day (PLN 200.00, 20 results); Brand awareness (9002)
+ * 30.00 / 20,000 / 100 on the end day. Sklep Online's ads in total (stats.spec.ts): 7101 110.00 / 8,500 / 230, 7102
+ * 55.50 / 4,000 / 105, 7103 34.50 / 2,500 / 65, 7104 30.00 / 20,000 / 100.
+ */
+const AD_DAYS = {
+  "1001": [
+    ["7101", -1, "70.00", 6000, 150, 7],
+    ["7102", -1, "30.50", 2500, 60, 3],
+    ["7103", -1, "20.00", 1500, 40, 2],
+    ["7101", 0, "40.00", 2500, 80, 4],
+    ["7102", 0, "25.00", 1500, 45, 3],
+    ["7103", 0, "14.50", 1000, 25, 1],
+    ["7104", 0, "30.00", 20000, 100, null],
+  ],
+  "2001": [
+    ["7001", -1, "80.50", 7000, 170, 8],
+    ["7004", -1, "40.00", 3000, 80, 4],
+    ["7001", 0, "50.00", 3000, 100, 5],
+    ["7004", 0, "29.50", 2000, 50, 3],
+    ["7005", 0, "30.00", 20000, 100, null],
+  ],
+};
+const OBJECTIVES = Object.fromEntries(CAMPAIGNS.map((c) => [c.id, c.objective]));
+/** Meta insights rows (level=ad, time_increment=1) of an ad account for the last two days of a range. */
+function insightRows(accountId, until) {
+  return (AD_DAYS[accountId] ?? []).map(([adId, offset, spend, impressions, clicks, results]) => {
+    const a = ADS[adId];
+    const date = day(until, offset);
+    return {
+      campaign_id: a.campaignId,
+      campaign_name: a.campaignName,
+      adset_id: a.adsetId,
+      adset_name: a.adsetName,
+      ad_id: adId,
+      ad_name: a.name,
+      objective: OBJECTIVES[a.campaignId],
+      spend,
+      impressions: String(impressions),
+      clicks: String(clicks),
+      date_start: date,
+      date_stop: date,
+      ...(results !== null && { results: [{ indicator: "actions:lead", values: [{ value: String(results) }] }] }),
+    };
+  });
 }
+// Reach of any ad account over any period (a whole-period figure Meta does not split by day).
+const REACH = 12345;
 
 function meta(req, res, url) {
   const path = url.pathname.slice("/meta".length);
@@ -174,12 +224,19 @@ function meta(req, res, url) {
   if (/^\/act_\d+\/campaigns$/.test(path)) {
     return send(res, 200, { data: CAMPAIGNS.map((c) => ({ id: c.id, name: c.name, objective: c.objective, effective_status: campaignStatus(c) })), paging: { cursors: { before: "b", after: "a" } } });
   }
-  if (/^\/act_\d+\/insights$/.test(path)) {
+  const insights = path.match(/^\/act_(\d+)\/insights$/);
+  if (insights) {
     if (state.scenario === "rate") {
       return graphError(res, 80000, 2446079, { "x-business-use-case-usage": JSON.stringify({ "1": [{ type: "ads_insights", call_count: 100, estimated_time_to_regain_access: 7 }] }) });
     }
+    const level = url.searchParams.get("level");
+    if (level === "account" && url.searchParams.get("fields") === "reach") return send(res, 200, { data: [{ reach: String(REACH) }], paging: { cursors: { before: "b", after: "a" } } });
+    if (level !== "ad" || url.searchParams.get("time_increment") !== "1") return graphError(res, 100);
+    // Without the ad status filter Meta leaves deleted and archived ads out; the app always asks for them.
+    const filtering = JSON.parse(url.searchParams.get("filtering") ?? "[]");
+    if (!filtering.some((f) => f.field === "ad.effective_status")) return graphError(res, 100);
     const { until } = JSON.parse(url.searchParams.get("time_range"));
-    return send(res, 200, { data: insightRows(until), paging: { cursors: { before: "b", after: "a" } } });
+    return send(res, 200, { data: insightRows(insights[1], until), paging: { cursors: { before: "b", after: "a" } } });
   }
   const adId = path.match(/^\/(\d+)$/)?.[1];
   if (adId) {
@@ -193,7 +250,7 @@ function meta(req, res, url) {
       campaign_id: found.campaignId,
       adset: { name: found.adsetName, id: found.adsetId },
       campaign: { name: found.campaignName, id: found.campaignId },
-      creative: { id: `1${adId}`, thumbnail_url: thumbnailUrl(adId), image_url: thumbnailUrl(adId), body: "Zimowa wyprzedaż: -30% na wszystko", title: "Zostaw kontakt" },
+      creative: { id: creativeId(adId), thumbnail_url: thumbnailUrl(adId), image_url: thumbnailUrl(adId), body: "Zimowa wyprzedaż: -30% na wszystko", title: "Zostaw kontakt" },
     });
   }
   return graphError(res, 100);
@@ -271,7 +328,12 @@ async function zernio(req, res, url) {
   if (path === "/metrics/platform-queries/meta-ads") {
     if (state.scenario === "revoked") return zernioError(res, 409, "reconnect_required");
     const input = await body(req);
-    return send(res, 200, { data: insightRows(input.toDate), meta: { source: "fake", platform: "metaads" }, pagination: { nextCursor: null, hasMore: false } });
+    const meta = { source: "fake", platform: "metaads" };
+    const pagination = { nextCursor: null, hasMore: false };
+    const accountId = String(input.adAccountId ?? "").replace(/^act_/, "");
+    if (input.level === "account" && input.fields?.length === 1 && input.fields[0] === "reach") return send(res, 200, { data: [{ reach: REACH }], meta, pagination });
+    if (input.level !== "ad" || input.timeIncrement !== 1) return zernioError(res, 400, "invalid_field_value");
+    return send(res, 200, { data: insightRows(accountId, input.toDate), meta, pagination });
   }
   return zernioError(res, 404, "not_found");
 }

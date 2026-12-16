@@ -395,3 +395,45 @@ export const leadEvent = pgTable(
     index("lead_event_lead_idx").on(table.leadId, table.createdAt),
   ],
 );
+
+// ---- Statistics (feature 005)
+
+/** One ad on one day of the ad account's time zone (major units); campaign_day rows are the sums of these. */
+export const adDay = pgTable(
+  "ad_day",
+  {
+    adId: text("ad_id").notNull(),
+    day: date("day").notNull(),
+    adAccountId: text("ad_account_id")
+      .notNull()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    campaignId: text("campaign_id").notNull(),
+    adsetId: text("adset_id"),
+    spend: numeric("spend", { precision: 20, scale: 6 }).notNull(),
+    impressions: bigint("impressions", { mode: "bigint" }).notNull(),
+    clicks: bigint("clicks", { mode: "bigint" }).notNull(),
+    results: numeric("results", { precision: 20, scale: 4 }),
+    resultType: text("result_type"),
+    fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.adId, table.day] }),
+    index("ad_day_account_day_idx").on(table.adAccountId, table.day),
+    index("ad_day_campaign_day_idx").on(table.campaignId, table.day),
+  ],
+);
+
+export const adset = pgTable("adset", {
+  id: text("id").primaryKey(),
+  campaignId: text("campaign_id").notNull(),
+  adAccountId: text("ad_account_id").notNull(),
+  name: text("name").notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+/** Reach of one ad account for one period, read live from Meta (not additive over days), kept 6 hours. */
+export const reachCache = pgTable("reach_cache", {
+  key: text("key").primaryKey(),
+  reach: bigint("reach", { mode: "number" }),
+  fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
+});

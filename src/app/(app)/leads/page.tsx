@@ -110,14 +110,17 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                 <Link
                   href={href({ stage: tab.stage, page: null })}
                   aria-current={active ? "page" : undefined}
-                  aria-label={t("tabCount", { label: tab.label, count: tab.count })}
                   className={cn(
                     "-mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-sm font-medium text-text-secondary hover:text-foreground",
                     active && "border-brand-ink text-foreground",
                   )}
                 >
                   {tab.label}
-                  <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums text-text-secondary">{format.number(tab.count)}</span>
+                  {/* The visible label and count stay in the accessible name (WCAG 2.5.3); the unit is for screen readers. */}
+                  <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums text-text-secondary">
+                    {format.number(tab.count)}
+                    <span className="sr-only"> {t("tabCountUnit", { count: tab.count })}</span>
+                  </span>
                 </Link>
               </li>
             );

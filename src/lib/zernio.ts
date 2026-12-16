@@ -190,7 +190,7 @@ export async function campaignDays(key: string, accountId: string, adAccountId: 
     if (!allow(`zernio-query:${adAccountId}`, QUERIES_PER_HOUR, 3_600_000)) return { ok: false, error: { kind: "rate_limited", until: waitFor(60 * 60_000) } };
     const result = await adsRequest("zernio", "POST", "/metrics/platform-queries/meta-ads", {
       bearer: key,
-      body: { accountId, adAccountId: `act_${adAccountId}`, level: "campaign", fields: INSIGHTS_FIELDS, fromDate: since, toDate: until, timeIncrement: 1, limit: 500, ...(cursor && { cursor }) },
+      body: { accountId, adAccountId: `act_${adAccountId}`, level: "ad", fields: INSIGHTS_FIELDS, fromDate: since, toDate: until, timeIncrement: 1, limit: 500, ...(cursor && { cursor }) },
       timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
     });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
@@ -423,4 +423,19 @@ export async function readAd(key: string, adId: string, accountId: string | null
       thumbnailUrl: a.thumbnailUrl ?? null,
     },
   };
+}
+
+/** Reach of an ad account over a whole period through Zernio's raw Meta query (level account, no daily split). */
+export async function accountReach(key: string, accountId: string, adAccountId: string, since: string, until: string, options: Options = {}): Promise<Outcome<number | null>> {
+  if (!allow(`zernio-query:${adAccountId}`, QUERIES_PER_HOUR, 3_600_000)) return { ok: false, error: { kind: "rate_limited", until: waitFor(60 * 60_000) } };
+  const result = await adsRequest("zernio", "POST", "/metrics/platform-queries/meta-ads", {
+    bearer: key,
+    body: { accountId, adAccountId: `act_${adAccountId}`, level: "account", fields: ["reach"], fromDate: since, toDate: until, limit: 1 },
+    timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const parsed = z.object({ data: z.array(z.object({ reach: z.union([z.string().regex(/^\d{1,18}$/), z.number().int().nonnegative()]).optional() })) }).safeParse(result.body);
+  if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  const reach = parsed.data.data[0]?.reach;
+  return { ok: true, value: reach === undefined ? null : Number(reach) };
 }

@@ -13,7 +13,7 @@ const graphError = (code: number, subcode?: number, status = 400, headers: Recor
   headers: new Headers(headers),
 });
 const json = (body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status: 200, headers });
-const row = (campaign: string, day: string, spend = "1.50") => ({ campaign_id: campaign, campaign_name: `C${campaign}`, spend, impressions: "100", clicks: "4", date_start: day, date_stop: day });
+const row = (campaign: string, day: string, spend = "1.50") => ({ campaign_id: campaign, campaign_name: `C${campaign}`, ad_id: `${campaign}1`, ad_name: `A${campaign}`, spend, impressions: "100", clicks: "4", date_start: day, date_stop: day });
 
 describe("appsecretProof", () => {
   it("is the hex HMAC-SHA256 of the token keyed by the app secret", () => {

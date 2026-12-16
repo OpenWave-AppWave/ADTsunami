@@ -101,8 +101,8 @@ test("a campaign status change from Zernio shows on the account page", async () 
   expect(zernioAccountId).toMatch(/^zacc_/);
 
   await page.goto("/accounts");
-  await page.getByLabel("Track Zernio Shop").check();
-  await expect(page.getByLabel("Track Zernio Shop")).toBeChecked();
+  await page.getByRole("checkbox", { name: "Track Zernio Shop" }).check();
+  await expect(page.getByRole("checkbox", { name: "Track Zernio Shop" })).toBeChecked();
   const synced = compose("exec", "-T", "web", "node", "cli.mjs", "ads-sync").trim().split("\n").at(-1) ?? "{}";
   expect(JSON.parse(synced)).toMatchObject({ synced: 1 });
   await page.goto("/accounts/2001");

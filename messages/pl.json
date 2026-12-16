@@ -126,7 +126,8 @@
     },
     "accounts": "Konta reklamowe",
     "leads": "Leady",
-    "leadsNew": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}"
+    "leadsNew": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}",
+    "stats": "Statystyki"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -616,7 +617,6 @@
       "disqualified": "Odrzucony",
       "lost": "Przegrany"
     },
-    "tabCount": "{label}, {count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}",
     "filters": {
       "label": "Filtruj leady",
       "owner": "Opiekun",
@@ -767,6 +767,140 @@
         "confirm": "Usuń leada",
         "done": "Dane osobowe leada zostały usunięte."
       }
+    },
+    "tabCountUnit": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}"
+  },
+  "stats": {
+    "title": "Statystyki",
+    "description": "Wydatki, leady i to, czym się stały — dla jednej waluty lub jednego konta reklamowego naraz.",
+    "export": "Eksportuj CSV",
+    "periodLabel": "{range}, w porównaniu z {previous}",
+    "roasValue": "{value}×",
+    "otherCurrency": "{count, plural, one {# wartość} few {# wartości} many {# wartości} other {# wartości}} w innych walutach, nieliczone",
+    "empty": {
+      "title": "Brak śledzonych kont reklamowych",
+      "body": "Włącz śledzenie konta reklamowego, aby zobaczyć jego statystyki.",
+      "action": "Przejdź do kont reklamowych"
+    },
+    "filters": {
+      "label": "Widok statystyk",
+      "scope": "Zakres",
+      "currencies": "Waluty",
+      "accounts": "Konta reklamowe",
+      "allIn": "Wszystkie konta w {currency}",
+      "account": "{name} ({currency})",
+      "period": "Okres",
+      "presets": {
+        "7d": "Ostatnie 7 dni",
+        "14d": "Ostatnie 14 dni",
+        "30d": "Ostatnie 30 dni",
+        "90d": "Ostatnie 90 dni",
+        "this_month": "Ten miesiąc",
+        "last_month": "Poprzedni miesiąc",
+        "custom": "Własny"
+      },
+      "since": "Od",
+      "until": "Do",
+      "rangeHelp": "Maksymalnie 366 dni.",
+      "rangeInvalid": "Ten zakres nie działa: początek musi być pierwszy, a całość może mieć najwyżej 366 dni. Pokazujemy ostatnie 30 dni.",
+      "organic": "Uwzględnij leady organiczne"
+    },
+    "tiles": {
+      "title": "Kluczowe liczby",
+      "spend": "Wydatki",
+      "impressions": "Wyświetlenia",
+      "reach": "Zasięg",
+      "cpm": "CPM",
+      "ctr": "CTR",
+      "cpc": "CPC",
+      "leads": "Leady",
+      "cpl": "CPL",
+      "qualified": "Zakwalifikowane",
+      "costPerQualified": "Koszt zakwalifikowanego leada",
+      "won": "Wygrane",
+      "cac": "CAC",
+      "revenue": "Przychód",
+      "roas": "ROAS",
+      "averageDeal": "Średnia transakcja",
+      "medianFirstContact": "Mediana czasu do pierwszego kontaktu",
+      "medianToWon": "Mediana czasu do wygranej"
+    },
+    "reach": {
+      "loading": "Wczytywanie z Meta…",
+      "accountOnly": "Wybierz jedno konto reklamowe, aby zobaczyć zasięg.",
+      "unknown": "Źródło nie podało zasięgu.",
+      "limited": "Za dużo odczytów zasięgu w tej godzinie. Spróbuj później."
+    },
+    "delta": {
+      "up": "Wzrost o {value} względem poprzedniego okresu",
+      "down": "Spadek o {value} względem poprzedniego okresu",
+      "same": "Bez zmian",
+      "new": "Nowe: nic w poprzednim okresie",
+      "none": "Brak danych z poprzedniego okresu",
+      "better": "lepiej",
+      "worse": "gorzej"
+    },
+    "funnel": {
+      "title": "Lejek",
+      "listLabel": "Lejek leadów",
+      "steps": {
+        "leads": "Leady",
+        "contacted": "Skontaktowane",
+        "qualified": "Zakwalifikowane",
+        "inCrm": "W CRM",
+        "won": "Wygrane"
+      },
+      "step": "{value} poprzedniego kroku",
+      "overall": "{value} leadów",
+      "exits": "Wyjścia",
+      "unreachable": "Nieosiągalne",
+      "disqualified": "Odrzucone",
+      "lost": "Przegrane"
+    },
+    "breakdown": {
+      "title": "Podział",
+      "levelsLabel": "Poziom podziału",
+      "levels": {
+        "campaign": "Kampanie",
+        "adset": "Zestawy reklam",
+        "ad": "Reklamy",
+        "creative": "Kreacje"
+      },
+      "caption": "{level}, 200 największych według wydatków, sortowanie: {column} {dir, select, asc {rosnąco} other {malejąco}}.",
+      "thumbnail": "Podgląd reklamy",
+      "thumbAlt": "Podgląd: {name}",
+      "ads": "{count, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}",
+      "columns": {
+        "name": "Nazwa",
+        "spend": "Wydatki",
+        "impressions": "Wyświetlenia",
+        "clicks": "Kliknięcia",
+        "ctr": "CTR",
+        "cpc": "CPC",
+        "cpm": "CPM",
+        "leads": "Leady",
+        "cpl": "CPL",
+        "qualified": "Zakwalifikowane",
+        "costPerQualified": "Koszt zakwalifikowanego leada",
+        "won": "Wygrane",
+        "cac": "CAC",
+        "revenue": "Przychód",
+        "roas": "ROAS"
+      },
+      "empty": {
+        "title": "Nic w tym okresie",
+        "body": "Brak wydatków i leadów dla tego zakresu i okresu."
+      }
+    },
+    "trend": {
+      "title": "Trend dzienny",
+      "spend": "Wydatki",
+      "leads": "Leady",
+      "max": "maks. {value}",
+      "leadsCount": "{count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}",
+      "showTable": "Pokaż jako tabelę",
+      "caption": "Wydatki i leady dziennie",
+      "day": "Dzień"
     }
   }
 }
