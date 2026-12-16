@@ -15,6 +15,13 @@
       "when": 1797406466486,
       "tag": "0001_account_event_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797412497590,
+      "tag": "0002_volatile_shadow_king",
+      "breakpoints": true
     }
   ]
 }

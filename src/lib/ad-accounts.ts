@@ -1,0 +1,171 @@
+import { and, asc, desc, eq, gte, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
+import { adAccount, adAccountReach, campaign, campaignDay, metaConnection } from "@/db/schema";
+import type { AdAccountInfo } from "@/lib/ads-types";
+import { db } from "@/lib/db";
+import { allow } from "@/lib/rate-limit";
+import type { Result, Tx } from "@/lib/team";
+
+export const REFRESH_GAP_MS = 5 * 60_000;
+const REFRESHES_PER_HOUR = 20;
+
+/**
+ * Stores what a complete listing of one connection returned: account details, which accounts it reaches, and
+ * "no access" for accounts it supplied that are no longer there. Runs inside the caller's transaction.
+ */
+export async function applyListing(tx: Tx, connectionId: string, accounts: AdAccountInfo[], now = new Date()) {
+  if (accounts.length) {
+    await tx
+      .insert(adAccount)
+      .values(accounts.map((a) => ({ ...a, connectionId, createdAt: now, updatedAt: now })))
+      .onConflictDoUpdate({
+        target: adAccount.id,
+        set: {
+          name: sql`excluded.name`,
+          status: sql`excluded.status`,
+          disableReason: sql`excluded.disable_reason`,
+          currency: sql`excluded.currency`,
+          timeZone: sql`excluded.time_zone`,
+          // Zernio does not report it: keep what a native listing stored.
+          amountSpentMinor: sql`coalesce(excluded.amount_spent_minor, ${adAccount.amountSpentMinor})`,
+          // Accounts without a source (their connection was removed) get this one, still "disconnected" until tracked.
+          connectionId: sql`coalesce(${adAccount.connectionId}, excluded.connection_id)`,
+          access: sql`case when ${adAccount.access} = 'no_access' and ${adAccount.connectionId} = excluded.connection_id then 'ok' else ${adAccount.access} end`,
+          updatedAt: now,
+        },
+      });
+  }
+  await tx.delete(adAccountReach).where(eq(adAccountReach.connectionId, connectionId));
+  if (accounts.length) await tx.insert(adAccountReach).values(accounts.map((a) => ({ adAccountId: a.id, connectionId, seenAt: now })));
+  const listed = accounts.map((a) => a.id);
+  await tx
+    .update(adAccount)
+    .set({ access: "no_access", updatedAt: now })
+    .where(and(eq(adAccount.connectionId, connectionId), eq(adAccount.access, "ok"), listed.length ? notInArray(adAccount.id, listed) : undefined));
+  await tx.update(metaConnection).set({ accountsListedAt: now }).where(eq(metaConnection.id, connectionId));
+}
+
+/**
+ * Asks the worker to sync an account soon: at most once per account per 5 minutes and 20 times per member per hour.
+ * Tracking, switching the source and the Refresh button all go through here, so none of them can bypass the limits.
+ */
+export async function requestSync(adAccountId: string, memberId: string, now = new Date()): Promise<Result> {
+  const [account] = await db.select({ tracked: adAccount.tracked, requested: adAccount.syncRequestedAt }).from(adAccount).where(eq(adAccount.id, adAccountId));
+  if (!account) return { ok: false, error: "not_found" };
+  if (!account.tracked) return { ok: false, error: "not_tracked" };
+  if (account.requested && now.getTime() - account.requested.getTime() < REFRESH_GAP_MS) return { ok: false, error: "refresh_too_soon" };
+  if (!allow(`refresh:${memberId}`, REFRESHES_PER_HOUR, 60 * 60_000, now.getTime())) return { ok: false, error: "rate_limited" };
+  const [requested] = await db
+    .update(adAccount)
+    .set({ syncRequestedAt: now })
+    .where(and(eq(adAccount.id, adAccountId), eq(adAccount.tracked, true), or(isNull(adAccount.syncRequestedAt), lt(adAccount.syncRequestedAt, new Date(now.getTime() - REFRESH_GAP_MS)))))
+    .returning({ id: adAccount.id });
+  return requested ? { ok: true } : { ok: false, error: "refresh_too_soon" };
+}
+
+/** Tracks an account through a connection that reaches it (its current source when possible) and asks for a first sync. */
+export async function setTracked(adAccountId: string, tracked: boolean, memberId: string): Promise<Result> {
+  const [account] = await db.select({ connectionId: adAccount.connectionId, access: adAccount.access }).from(adAccount).where(eq(adAccount.id, adAccountId));
+  if (!account) return { ok: false, error: "not_found" };
+  if (!tracked) {
+    await db.update(adAccount).set({ tracked: false, updatedAt: new Date() }).where(eq(adAccount.id, adAccountId));
+    return { ok: true };
+  }
+  if (account.access === "no_access") return { ok: false, error: "no_access" };
+  const reach = await db.select({ connectionId: adAccountReach.connectionId }).from(adAccountReach).where(eq(adAccountReach.adAccountId, adAccountId));
+  const source = reach.find((r) => r.connectionId === account.connectionId)?.connectionId ?? reach[0]?.connectionId;
+  if (!source) return { ok: false, error: "no_access" };
+  await db.update(adAccount).set({ tracked: true, access: "ok", connectionId: source, updatedAt: new Date() }).where(eq(adAccount.id, adAccountId));
+  // The first sync also comes with the hourly round, so a refused request (limits) does not undo tracking.
+  await requestSync(adAccountId, memberId);
+  return { ok: true };
+}
+
+/** Switches which connection supplies an account's data (it must reach the account); history stays. */
+export async function setSource(adAccountId: string, connectionId: string, memberId: string): Promise<Result> {
+  const [reach] = await db
+    .select({ id: adAccountReach.adAccountId })
+    .from(adAccountReach)
+    .where(and(eq(adAccountReach.adAccountId, adAccountId), eq(adAccountReach.connectionId, connectionId)));
+  if (!reach) return { ok: false, error: "not_found" };
+  await db.update(adAccount).set({ connectionId, access: "ok", failures: 0, waitUntil: null, updatedAt: new Date() }).where(eq(adAccount.id, adAccountId));
+  await requestSync(adAccountId, memberId);
+  return { ok: true };
+}
+
+/** Every known ad account with its source and the connections that reach it (the accounts page). */
+export async function listAccounts() {
+  const [accounts, reach] = await Promise.all([
+    db
+      .select({
+        id: adAccount.id,
+        name: adAccount.name,
+        status: adAccount.status,
+        disableReason: adAccount.disableReason,
+        currency: adAccount.currency,
+        timeZone: adAccount.timeZone,
+        amountSpentMinor: adAccount.amountSpentMinor,
+        tracked: adAccount.tracked,
+        access: adAccount.access,
+        connectionId: adAccount.connectionId,
+        connectionStatus: metaConnection.status,
+        lastSyncedAt: adAccount.lastSyncedAt,
+        syncRequestedAt: adAccount.syncRequestedAt,
+        spend30: sql<string | null>`(select sum(${campaignDay.spend})::text from ${campaignDay} where "campaign_day"."ad_account_id" = "ad_account"."id" and "campaign_day"."day" >= current_date - 29)`,
+      })
+      .from(adAccount)
+      .leftJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId))
+      .orderBy(desc(adAccount.tracked), asc(adAccount.name)),
+    db
+      .select({ adAccountId: adAccountReach.adAccountId, connectionId: metaConnection.id, label: metaConnection.label, kind: metaConnection.kind })
+      .from(adAccountReach)
+      .innerJoin(metaConnection, eq(metaConnection.id, adAccountReach.connectionId)),
+  ]);
+  return accounts.map((a) => ({ ...a, reach: reach.filter((r) => r.adAccountId === a.id) }));
+}
+
+/** One account with its source connection, or null. */
+export async function accountDetail(id: string) {
+  const [account] = await db
+    .select({
+      id: adAccount.id,
+      name: adAccount.name,
+      status: adAccount.status,
+      disableReason: adAccount.disableReason,
+      currency: adAccount.currency,
+      timeZone: adAccount.timeZone,
+      tracked: adAccount.tracked,
+      access: adAccount.access,
+      lastSyncedAt: adAccount.lastSyncedAt,
+      lastSyncError: adAccount.lastSyncError,
+      syncRequestedAt: adAccount.syncRequestedAt,
+      waitUntil: adAccount.waitUntil,
+      connectionLabel: metaConnection.label,
+      connectionKind: metaConnection.kind,
+      connectionStatus: metaConnection.status,
+      connectionWaitUntil: metaConnection.waitUntil,
+    })
+    .from(adAccount)
+    .leftJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId))
+    .where(eq(adAccount.id, id));
+  return account ?? null;
+}
+
+/** Per-campaign sums for an inclusive day range (account currency), most spend first. */
+export async function campaignResults(adAccountId: string, since: string, until: string) {
+  return db
+    .select({
+      id: campaign.id,
+      name: campaign.name,
+      spend: sql<string>`sum(${campaignDay.spend})::text`,
+      impressions: sql<string>`sum(${campaignDay.impressions})::text`,
+      clicks: sql<string>`sum(${campaignDay.clicks})::text`,
+      results: sql<string | null>`sum(${campaignDay.results})::text`,
+      // The most frequent result type of the range (a campaign optimises for one goal at a time).
+      resultType: sql<string | null>`mode() within group (order by ${campaignDay.resultType})`,
+    })
+    .from(campaignDay)
+    .innerJoin(campaign, eq(campaign.id, campaignDay.campaignId))
+    .where(and(eq(campaignDay.adAccountId, adAccountId), gte(campaignDay.day, since), lte(campaignDay.day, until)))
+    .groupBy(campaign.id, campaign.name)
+    .orderBy(desc(sql`sum(${campaignDay.spend})`));
+}

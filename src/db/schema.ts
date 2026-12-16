@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, index, integer, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -36,6 +36,11 @@ export const ACCOUNT_EVENT_TYPES = [
   "password_reset",
   "smtp_saved",
   "smtp_removed",
+  "meta_connection_saved",
+  "meta_connection_removed",
+  "meta_connection_broken",
+  "zernio_key_saved",
+  "zernio_key_removed",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 
@@ -74,9 +79,12 @@ export const accountEvent = pgTable(
   ],
 );
 
-export const SETTING_NAMES = ["system_smtp"] as const;
+export const SETTING_NAMES = ["system_smtp", "zernio", "deployment_id"] as const;
 
-/** Settings changed from the panel; `system_smtp` holds the system mail server with its password encrypted. */
+/**
+ * Settings changed from the panel: `system_smtp` (system mail server, password encrypted), `zernio` (team API key,
+ * encrypted, with its workspace and profile), `deployment_id` (random, generated once; names this deployment's Zernio profile).
+ */
 export const appSetting = pgTable(
   "app_setting",
   {
@@ -87,3 +95,139 @@ export const appSetting = pgTable(
   },
   (table) => [check("app_setting_name_check", sql`${table.name} in (${sql.raw(SETTING_NAMES.map((n) => `'${n}'`).join(", "))})`)],
 );
+
+// ---- Meta ad accounts (feature 002)
+
+export const CONNECTION_KINDS = ["native", "zernio"] as const;
+export const CONNECTION_STATUSES = ["ok", "needs_reconnect"] as const;
+const inList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
+
+/** One way into Meta: the team's own app (native, at most one) or a Meta login made through Zernio. */
+export const metaConnection = pgTable(
+  "meta_connection",
+  {
+    id: uuid("id").primaryKey(),
+    kind: text("kind", { enum: CONNECTION_KINDS }).notNull(),
+    status: text("status", { enum: CONNECTION_STATUSES }).notNull().default("ok"),
+    // Error code shown to members while the connection needs attention.
+    problem: text("problem"),
+    label: text("label").notNull(),
+    appId: text("app_id"),
+    // Native: encryptSecret(JSON {appSecret, token}, "meta_connection:<id>:secret"); read only by connections.ts and ads-sync.ts.
+    secret: text("secret"),
+    secretLast4: text("secret_last4"),
+    // Bumped on every credential change: a sync that loaded an older version never marks the connection broken.
+    secretVersion: integer("secret_version").notNull().default(1),
+    tokenExpiresAt: timestamp("token_expires_at"),
+    zernioAccountId: text("zernio_account_id"),
+    accountsListedAt: timestamp("accounts_listed_at"),
+    listLockedUntil: timestamp("list_locked_until"),
+    waitUntil: timestamp("wait_until"),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    updatedById: text("updated_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check("meta_connection_kind_check", sql`${table.kind} in (${inList(CONNECTION_KINDS)})`),
+    check("meta_connection_status_check", sql`${table.status} in (${inList(CONNECTION_STATUSES)})`),
+    uniqueIndex("meta_connection_one_native_idx").on(table.kind).where(sql`kind = 'native'`),
+    uniqueIndex("meta_connection_zernio_account_idx").on(table.zernioAccountId).where(sql`zernio_account_id is not null`),
+  ],
+);
+
+export const ACCOUNT_ACCESS = ["ok", "no_access", "disconnected"] as const;
+
+/** A Meta ad account, once per Meta id however many connections reach it. */
+export const adAccount = pgTable(
+  "ad_account",
+  {
+    // Meta account id without the act_ prefix.
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    status: integer("status").notNull(),
+    disableReason: integer("disable_reason").notNull().default(0),
+    currency: text("currency").notNull(),
+    timeZone: text("time_zone").notNull(),
+    // Meta's amount_spent in its currency offset units (restarts with the spend cap); null when the source has none.
+    amountSpentMinor: bigint("amount_spent_minor", { mode: "bigint" }),
+    tracked: boolean("tracked").notNull().default(false),
+    connectionId: uuid("connection_id").references(() => metaConnection.id, { onDelete: "set null" }),
+    access: text("access", { enum: ACCOUNT_ACCESS }).notNull().default("ok"),
+    syncRequestedAt: timestamp("sync_requested_at"),
+    syncLockedUntil: timestamp("sync_locked_until"),
+    // Fence token of the current claim: the window rewrite only lands while it still matches.
+    syncLease: uuid("sync_lease"),
+    lastAttemptAt: timestamp("last_attempt_at"),
+    lastSyncedAt: timestamp("last_synced_at"),
+    lastSyncError: text("last_sync_error"),
+    failures: integer("failures").notNull().default(0),
+    waitUntil: timestamp("wait_until"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [check("ad_account_access_check", sql`${table.access} in (${inList(ACCOUNT_ACCESS)})`), index("ad_account_connection_idx").on(table.connectionId)],
+);
+
+/** Which connections reach which ad account (a listing replaces the connection's rows). */
+export const adAccountReach = pgTable(
+  "ad_account_reach",
+  {
+    adAccountId: text("ad_account_id")
+      .notNull()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => metaConnection.id, { onDelete: "cascade" }),
+    seenAt: timestamp("seen_at").defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.adAccountId, table.connectionId] }), index("ad_account_reach_connection_idx").on(table.connectionId)],
+);
+
+export const campaign = pgTable(
+  "campaign",
+  {
+    id: text("id").primaryKey(),
+    adAccountId: text("ad_account_id")
+      .notNull()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    status: text("status"),
+    objective: text("objective"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("campaign_account_idx").on(table.adAccountId)],
+);
+
+/** One campaign on one day of the ad account's time zone, in the account currency (major units). */
+export const campaignDay = pgTable(
+  "campaign_day",
+  {
+    campaignId: text("campaign_id")
+      .notNull()
+      .references(() => campaign.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    adAccountId: text("ad_account_id")
+      .notNull()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    spend: numeric("spend", { precision: 20, scale: 6 }).notNull(),
+    impressions: bigint("impressions", { mode: "bigint" }).notNull(),
+    clicks: bigint("clicks", { mode: "bigint" }).notNull(),
+    // Null when Meta did not report results for the campaign.
+    results: numeric("results", { precision: 20, scale: 4 }),
+    resultType: text("result_type"),
+    fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.campaignId, table.day] }), index("campaign_day_account_day_idx").on(table.adAccountId, table.day)],
+);
+
+/** A Zernio hosted Meta login in progress; consumed once by the callback or by a later reconcile. */
+export const zernioConnect = pgTable("zernio_connect", {
+  stateHash: text("state_hash").primaryKey(),
+  memberId: text("member_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  zernioConnectionId: text("zernio_connection_id").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+});

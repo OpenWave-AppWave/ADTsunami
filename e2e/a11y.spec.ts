@@ -30,6 +30,9 @@ for (const variant of VARIANTS) {
     const page = await newUserPage(browser, variant);
     await signIn(page, member);
     await expect(page).toHaveURL(/\/$/);
-    for (const path of ["/", "/team", "/account", "/integrations"]) await audit(page, path);
+    for (const path of ["/", "/team", "/account", "/integrations", "/accounts"]) await audit(page, path);
+    // An ad account page, when the local database has one (meta-connection.spec.ts creates them).
+    const account = await page.locator('main a[href^="/accounts/"]').first().getAttribute("href", { timeout: 2_000 }).catch(() => null);
+    if (account) await audit(page, account);
   });
 }

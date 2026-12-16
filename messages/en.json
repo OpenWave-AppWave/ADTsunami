@@ -121,8 +121,10 @@
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
     "groups": {
-      "settings": "Settings"
-    }
+      "settings": "Settings",
+      "ads": "Meta Ads"
+    },
+    "accounts": "Ad accounts"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -166,6 +168,74 @@
         "footer": "Sent from ADTsunami › Integrations › System mail."
       },
       "portHelp": "465 (SSL/TLS) or 587 (STARTTLS)"
+    },
+    "status": {
+      "ok": "Working",
+      "needs_reconnect": "Needs reconnect",
+      "off": "Not set up"
+    },
+    "accounts": "{count, plural, one {# ad account} other {# ad accounts}} reachable",
+    "refreshAccounts": "Refresh accounts",
+    "refreshAccountsFor": "Refresh accounts of {label}",
+    "refreshed": "Ad account list updated.",
+    "remove": "Remove",
+    "removeFor": "Remove {label}",
+    "meta": {
+      "title": "Meta Ads (native)",
+      "intro": "Connects through your team's own Meta app and a system user token. No third party sees the data.",
+      "guideTitle": "Setup",
+      "guide": {
+        "app": "In Meta for Developers, create an app of the Business type. Development mode is enough.",
+        "user": "In Business Settings, add a system user with the Employee role and give it access to the ad accounts you want here.",
+        "token": "Generate a token for that system user with the ads_read and ads_management permissions.",
+        "secret": "In the app's advanced settings, turn on “Require App Secret”."
+      },
+      "token": "Token …{last4}",
+      "expires": "expires on {date}",
+      "expiresSoon": "expires on {date}, replace it soon",
+      "noExpiry": "does not expire",
+      "fields": {
+        "appId": "App ID",
+        "appSecret": "App secret",
+        "token": "Access token"
+      },
+      "tokenHelp": "The system user's token, not a personal one.",
+      "keepSecret": "Leave empty to keep the saved secret (same App ID only).",
+      "keepToken": "Leave empty to keep the saved token (same App ID only).",
+      "save": "Check and save",
+      "saved": "Connected: {count, plural, one {# ad account} other {# ad accounts}}",
+      "removeTitle": "Remove the Meta connection?",
+      "removeBody": "ADTsunami deletes the app secret and token at once. Synced results stay, marked disconnected. Also revoke the token in Meta Business Settings › System users.",
+      "removeConfirm": "Remove connection",
+      "removed": "Meta connection removed."
+    },
+    "zernio": {
+      "title": "Zernio",
+      "intro": "Connects through Zernio's own Meta app: no Meta app or Meta review on your side. Zernio charges after its free allowance and stores the ad data it fetches.",
+      "noKey": "No API key saved",
+      "keyLast4": "API key …{last4}",
+      "fields": {
+        "key": "Zernio API key"
+      },
+      "keyHelp": "A read-write key from Zernio's API keys settings.",
+      "save": "Check and save",
+      "saved": "Zernio key checked and saved.",
+      "removeKey": "Remove key",
+      "removeKeyTitle": "Remove the Zernio key?",
+      "removeKeyBody": "Zernio connections stop updating until you save a new key. Synced results stay.",
+      "keyRemoved": "Zernio key removed.",
+      "connectionsTitle": "Zernio connections",
+      "noConnections": "No Zernio connections yet.",
+      "connect": "Connect with Meta via Zernio",
+      "connectNeedsKey": "Save a Zernio API key to connect.",
+      "refreshAll": "Refresh Zernio connections",
+      "added": "{count, plural, one {# connection added} other {# connections added}}",
+      "nothingNew": "Nothing new",
+      "callbackOk": "Connected through Zernio. Its ad accounts are in Ad accounts.",
+      "removeTitle": "Remove {label}?",
+      "removeBody": "ADTsunami stops using this connection. Synced results stay, marked disconnected. Also disconnect it in Zernio.",
+      "removeConfirm": "Remove connection",
+      "removed": "{label} removed."
     }
   },
   "connection": {
@@ -256,7 +326,12 @@
         "password_reset_requested": "Password reset requested",
         "password_reset": "Password reset by email",
         "smtp_saved": "System mail server saved",
-        "smtp_removed": "System mail server removed"
+        "smtp_removed": "System mail server removed",
+        "meta_connection_saved": "Meta connection saved",
+        "meta_connection_removed": "Meta connection removed",
+        "meta_connection_broken": "Meta connection stopped working",
+        "zernio_key_saved": "Zernio key saved",
+        "zernio_key_removed": "Zernio key removed"
       },
       "system": "System"
     }
@@ -286,6 +361,152 @@
     "reset_rate_limited": "Too many attempts. Try again in 15 minutes.",
     "reset_invalid": "The link is no longer valid. Request a new one.",
     "smtp_password_required": "Enter the password: the server or login changed.",
-    "rate_limited": "Too many attempts in a short time. Try again in a minute."
+    "rate_limited": "Too many attempts in a short time. Try again in a minute.",
+    "meta_secret_required": "Enter the app secret and the access token: nothing is saved for this App ID yet.",
+    "meta_app_refused": "Meta refused the App ID or app secret. Check both in the app's Basic settings.",
+    "token_invalid": "Meta says the access token is not valid or has expired. Generate a new one.",
+    "token_wrong_app": "This token belongs to a different Meta app than the App ID. Generate it in the same app.",
+    "permission_missing": "The token is missing the ads_read or ads_management permission. Generate a new one with both.",
+    "meta_refused": "Meta refused the request. Check the token and the system user's access to the ad accounts.",
+    "meta_unavailable": "Meta is not answering right now. Try again in a few minutes.",
+    "zernio_unavailable": "Zernio is not answering right now. Try again in a few minutes.",
+    "zernio_refused": "Zernio refused the request. Try again, and contact Zernio if it keeps happening.",
+    "conflict": "Someone saved this at the same moment. Reload the page and check the result.",
+    "invalid_app_id": "Enter the App ID: digits only, from the app's dashboard in Meta for Developers.",
+    "invalid_app_secret": "Enter the app secret: 32 characters from the app's Basic settings.",
+    "invalid_token": "Enter the access token of the system user, without spaces.",
+    "zernio_key_refused": "Zernio refused the API key. Check that it was copied whole and not deleted.",
+    "zernio_key_read_only": "This key is read-only. Create a read-write key in Zernio.",
+    "zernio_key_scope": "This key cannot use accounts and ads. Create a key with access to them in Zernio.",
+    "zernio_payment_required": "Zernio needs a paid plan for this. Check billing in Zernio.",
+    "zernio_usage_limit_reached": "The Zernio plan's usage limit is reached. Upgrade the plan or wait for the next period.",
+    "zernio_ads_addon_required": "The Zernio workspace needs the Ads add-on. Turn it on in Zernio's billing settings.",
+    "zernio_not_configured": "Save a Zernio API key first.",
+    "zernio_connect_expired": "This connection attempt expired or was not started here. Start it again.",
+    "zernio_connect_pending": "The Meta login on Zernio is not finished yet. Finish it, then press “Refresh Zernio connections”.",
+    "zernio_connect_failed": "Nothing was connected: the Meta login on Zernio was cancelled or gave no ad account access. Try again.",
+    "zernio_no_pages_granted": "Nothing was connected: no access was granted in the Meta login. Try again and select the ad accounts.",
+    "reconnect_required": "The Meta login behind this connection stopped working. Connect again.",
+    "busy": "This connection is updating right now. Try again in a minute.",
+    "service_unavailable": "Meta or Zernio is not answering right now. Try again in a few minutes.",
+    "not_tracked": "Track this ad account first.",
+    "refresh_too_soon": "This ad account was refreshed less than 5 minutes ago. Try again later.",
+    "no_access": "No connection reaches this ad account anymore. Give access at Meta, then refresh the connection.",
+    "workspace_changed": "The Zernio key now belongs to another workspace. Connect with Meta via Zernio again.",
+    "zernio_key_removed": "The Zernio key was removed. Save a key and connect again."
+  },
+  "accounts": {
+    "title": "Ad accounts",
+    "description": "Every Meta ad account your connections reach. Track the ones ADTsunami should sync.",
+    "emptyTitle": "No ad accounts yet",
+    "emptyBody": "Connect Meta natively or through Zernio to see your ad accounts here.",
+    "emptyAction": "Open Integrations",
+    "table": {
+      "account": "Ad account",
+      "status": "Status",
+      "currency": "Currency",
+      "timeZone": "Time zone",
+      "spent": "Spent",
+      "source": "Source",
+      "track": "Track",
+      "updated": "Last updated"
+    },
+    "status": {
+      "1": "Active",
+      "2": "Disabled",
+      "3": "Unsettled",
+      "7": "Pending review",
+      "8": "Pending settlement",
+      "9": "Grace period",
+      "100": "Pending closure",
+      "101": "Closed",
+      "unknown": "Unknown"
+    },
+    "access": {
+      "no_access": "No access",
+      "disconnected": "Disconnected",
+      "needs_reconnect": "Needs reconnect"
+    },
+    "spentMeta": "Spent to date (Meta)",
+    "spent30": "30 days (synced)",
+    "sourceFor": "Data source for {name}",
+    "noSource": "No connection",
+    "sourceChanged": "Data source of {name} changed.",
+    "trackLabel": "Track {name}",
+    "track": "Track",
+    "tracked": "Tracking {name}. First results arrive within minutes.",
+    "untracked": "Stopped tracking {name}.",
+    "notSynced": "Not synced yet",
+    "disableReason": {
+      "1": "Ads integrity policy",
+      "2": "Intellectual property review",
+      "3": "Payment risk",
+      "4": "Shut down by Meta",
+      "5": "Under review",
+      "6": "Business integrity review",
+      "7": "Permanently closed",
+      "8": "Unused reseller account",
+      "9": "Unused account",
+      "other": "Disabled by Meta"
+    }
+  },
+  "adAccount": {
+    "description": "act_{id} · {currency} · {timeZone}",
+    "refresh": "Refresh",
+    "refreshRequested": "Refresh requested.",
+    "statusTitle": "Sync status",
+    "status": "Status",
+    "source": "Source",
+    "lastUpdated": "Last updated",
+    "window": "Period",
+    "notTracked": "Not tracked",
+    "waitUntil": "Waiting until {time}: Meta or Zernio asked to slow down.",
+    "refreshing": "Refreshing…",
+    "syncErrors": {
+      "limit": "Last sync hit Meta's or Zernio's limits. It runs again automatically.",
+      "connection": "Last sync failed: the connection needs reconnecting in Integrations.",
+      "access": "Last sync failed: the connection has no access to this ad account anymore.",
+      "unavailable": "Last sync failed: Meta or Zernio did not answer in time. It tries again automatically.",
+      "invalid": "Last sync failed: Meta or Zernio sent an answer ADTsunami could not use. It tries again automatically."
+    },
+    "empty": {
+      "notTrackedTitle": "This ad account is not tracked",
+      "notTrackedBody": "Track it to sync its campaign results for the last 30 days.",
+      "firstTitle": "Loading first results",
+      "firstBody": "The first sync runs within minutes. This page updates on its own.",
+      "noSpendTitle": "No spend in the last 30 days",
+      "noSpendBody": "No campaign in this ad account spent anything in this period."
+    },
+    "totalsTitle": "Last 30 days",
+    "campaignsTitle": "Campaigns",
+    "metrics": {
+      "campaign": "Campaign",
+      "spend": "Spend",
+      "impressions": "Impressions",
+      "clicks": "Clicks",
+      "ctr": "CTR",
+      "cpc": "CPC",
+      "results": "Results"
+    },
+    "resultTypes": {
+      "lead": "Leads",
+      "link_click": "Link clicks",
+      "landing_page_view": "Landing page views",
+      "purchase": "Purchases",
+      "omni_purchase": "Purchases",
+      "offsite_conversion_fb_pixel_purchase": "Purchases",
+      "offsite_conversion_fb_pixel_lead": "Leads",
+      "post_engagement": "Post engagements",
+      "video_view": "Video views",
+      "reach": "Reach",
+      "onsite_conversion_messaging_conversation_started_7d": "Conversations started"
+    }
+  },
+  "shell": {
+    "banner": {
+      "title": "Meta connections need attention",
+      "broken": "{label} needs reconnecting. <link>Open Integrations</link>",
+      "expiring": "The Meta access token of {label} expires on {date}. <link>Replace it in Integrations.</link>"
+    }
   }
 }

@@ -1,0 +1,37 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { requestSync, setSource, setTracked } from "@/lib/ad-accounts";
+import { withoutQueryValues } from "@/lib/db";
+import { requireMember } from "@/lib/session";
+
+const accountId = z.string().regex(/^\d{1,32}$/);
+
+export async function setTrackedAction(id: string, tracked: boolean) {
+  const { user } = await requireMember();
+  const parsed = z.object({ id: accountId, tracked: z.boolean() }).safeParse({ id, tracked });
+  if (!parsed.success) return { ok: false, error: "not_found" } as const;
+  const result = await withoutQueryValues(setTracked(parsed.data.id, parsed.data.tracked, user.id));
+  revalidatePath("/accounts", "layout");
+  return result;
+}
+
+export async function setSourceAction(id: string, connectionId: string) {
+  const { user } = await requireMember();
+  const parsed = z.object({ id: accountId, connectionId: z.uuid() }).safeParse({ id, connectionId });
+  if (!parsed.success) return { ok: false, error: "not_found" } as const;
+  const result = await withoutQueryValues(setSource(parsed.data.id, parsed.data.connectionId, user.id));
+  revalidatePath("/accounts", "layout");
+  return result;
+}
+
+/** Asks the worker for a fresh sync (1 per account per 5 minutes, 20 per member per hour). */
+export async function requestRefreshAction(id: string) {
+  const { user } = await requireMember();
+  const parsed = accountId.safeParse(id);
+  if (!parsed.success) return { ok: false, error: "not_found" } as const;
+  const result = await withoutQueryValues(requestSync(parsed.data, user.id));
+  revalidatePath(`/accounts/${parsed.data}`);
+  return result;
+}

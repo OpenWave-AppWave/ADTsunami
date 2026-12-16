@@ -1,0 +1,263 @@
+import { randomBytes } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { accountEvent, adAccount, appSetting, campaignDay, metaConnection, zernioConnect } from "@/db/schema";
+import { requestSync, setTracked } from "@/lib/ad-accounts";
+import type { AdAccountInfo, CampaignDayRow, Outcome, Window } from "@/lib/ads-types";
+import { claimDue, syncAccount } from "@/lib/ads-sync";
+import {
+  completeZernioConnect,
+  nativeCredentials,
+  reconcileZernioConnects,
+  removeConnection,
+  saveNativeConnection,
+  saveZernioKey,
+  sealState,
+  startZernioConnect,
+} from "@/lib/connections";
+import { db } from "@/lib/db";
+import { createMember } from "@/lib/team";
+
+// These tests own the Meta tables of the local database (one native connection per deployment): they start clean.
+let memberId: string;
+let otherMemberId: string;
+const digits = () => String(Math.floor(Math.random() * 1e12));
+const appId = "1234567890";
+const appSecret = "0123456789abcdef0123456789abcdef";
+const token = `EAAB${randomBytes(16).toString("hex")}`;
+
+const account = (id: string, extra: Partial<AdAccountInfo> = {}): AdAccountInfo => ({
+  id,
+  name: `Account ${id}`,
+  status: 1,
+  disableReason: 0,
+  currency: "PLN",
+  timeZone: "Europe/Warsaw",
+  amountSpentMinor: BigInt(12345),
+  ...extra,
+});
+const debugOk = (scopes = ["ads_read", "ads_management"], app = appId) => async () => ({ ok: true as const, value: { appId: app, valid: true, scopes, expiresAt: new Date(Date.now() + 50 * 86_400_000) } });
+const listOk = (accounts: AdAccountInfo[]) => async (): Promise<Outcome<AdAccountInfo[]>> => ({ ok: true, value: accounts });
+const dayRow = (campaignId: string, day: string, spend: string): CampaignDayRow => ({
+  campaignId,
+  campaignName: `Campaign ${campaignId}`,
+  objective: "OUTCOME_LEADS",
+  day,
+  spend,
+  impressions: BigInt(1000),
+  clicks: BigInt(20),
+  results: "3",
+  resultType: "lead",
+});
+const provider = (days: Outcome<Window>) => async () => ({ list: listOk([]), days: async () => days });
+
+async function clean() {
+  await db.execute(sql`delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect`);
+  await db.delete(appSetting).where(eq(appSetting.name, "zernio"));
+}
+
+beforeAll(async () => {
+  await clean();
+  const tag = randomBytes(4).toString("hex");
+  const a = await createMember(`ads.${tag}@db-test.example`, "Ads Tester", "db-test-password-1234");
+  const b = await createMember(`ads2.${tag}@db-test.example`, "Other Tester", "db-test-password-1234");
+  if (!a.ok || !b.ok) throw new Error("member");
+  memberId = a.userId;
+  otherMemberId = b.userId;
+});
+
+afterAll(async () => {
+  await clean();
+  await db.$client.end();
+});
+
+describe("native connection", () => {
+  it("is refused for the wrong app, missing permissions or an invalid token, and nothing is saved", async () => {
+    const input = { appId, appSecret, token };
+    expect(await saveNativeConnection(input, memberId, { debug: debugOk(undefined, "999999"), list: listOk([]) })).toEqual({ ok: false, error: "token_wrong_app" });
+    expect(await saveNativeConnection(input, memberId, { debug: debugOk(["ads_read"]), list: listOk([]) })).toEqual({ ok: false, error: "permission_missing" });
+    const invalid = async () => ({ ok: true as const, value: { appId, valid: false, scopes: [], expiresAt: null } });
+    expect(await saveNativeConnection(input, memberId, { debug: invalid, list: listOk([]) })).toEqual({ ok: false, error: "token_invalid" });
+    const refused = async () => ({ ok: false as const, error: { kind: "auth" as const, scope: "connection" as const, code: "meta_190" } });
+    expect(await saveNativeConnection(input, memberId, { debug: refused, list: listOk([]) })).toEqual({ ok: false, error: "meta_app_refused" });
+    expect(await db.select().from(metaConnection)).toHaveLength(0);
+  });
+
+  it("saves encrypted credentials and its ad accounts; a replace keeps the stored secret only for the same app", async () => {
+    const id1 = digits();
+    expect(await saveNativeConnection({ appId, appSecret, token }, memberId, { debug: debugOk(), list: listOk([account(id1)]) })).toEqual({ ok: true, accounts: 1 });
+    const [row] = await db.select().from(metaConnection);
+    expect(row.secret).not.toContain(token);
+    expect(row.secret).not.toContain(appSecret);
+    expect(row.secretLast4).toBe(token.slice(-4));
+
+    const newToken = `EAAB${randomBytes(16).toString("hex")}`;
+    expect(await saveNativeConnection({ appId, appSecret: "", token: newToken }, memberId, { debug: debugOk(), list: listOk([account(id1)]) })).toEqual({ ok: true, accounts: 1 });
+    const [replaced] = await db.select().from(metaConnection);
+    expect(replaced.id).toBe(row.id);
+    expect(replaced.secretVersion).toBe(row.secretVersion + 1);
+    // Sealed under the same row id it is read back with.
+    expect(nativeCredentials(replaced)).toEqual({ appId, appSecret, token: newToken });
+    expect(await saveNativeConnection({ appId: "55555555", appSecret: "", token: "" }, memberId, { debug: debugOk(), list: listOk([]) })).toEqual({ ok: false, error: "meta_secret_required" });
+
+    const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(eq(accountEvent.actorId, memberId));
+    expect(events.filter((e) => e.type === "meta_connection_saved")).toHaveLength(2);
+    expect(JSON.stringify(events)).not.toContain(newToken);
+  });
+});
+
+describe("tracking and sync", () => {
+  let accountId: string;
+  let connectionId: string;
+
+  beforeAll(async () => {
+    accountId = digits();
+    expect((await saveNativeConnection({ appId, appSecret: "", token: "" }, memberId, { debug: debugOk(), list: listOk([account(accountId)]) })).ok).toBe(true);
+    [{ id: connectionId }] = await db.select({ id: metaConnection.id }).from(metaConnection);
+  });
+
+  it("tracking requests a first sync; refreshes are limited to one per account per 5 minutes", async () => {
+    expect(await setTracked(accountId, true, memberId)).toEqual({ ok: true });
+    const [tracked] = await db.select().from(adAccount).where(eq(adAccount.id, accountId));
+    expect(tracked.tracked).toBe(true);
+    expect(tracked.syncRequestedAt).not.toBeNull();
+    expect(await requestSync(accountId, memberId)).toEqual({ ok: false, error: "refresh_too_soon" });
+    // Untrack and track again: still no new request inside the 5 minutes.
+    await setTracked(accountId, false, memberId);
+    await setTracked(accountId, true, memberId);
+    const [again] = await db.select().from(adAccount).where(eq(adAccount.id, accountId));
+    expect(again.syncRequestedAt?.getTime()).toBe(tracked.syncRequestedAt?.getTime());
+  });
+
+  it("claims an account once, rewrites its window and keeps older days", async () => {
+    const claims = await claimDue();
+    expect(claims.map((c) => c.id)).toContain(accountId);
+    expect((await claimDue()).map((c) => c.id)).not.toContain(accountId);
+    const claim = claims.find((c) => c.id === accountId)!;
+    const rows = [dayRow("700", "2026-12-01", "10.50"), dayRow("700", "2026-12-02", "4.25"), dayRow("701", "2026-12-02", "1")];
+    expect(await syncAccount(claim, { provider: provider({ ok: true, value: { rows, pressure: null } }) })).toBe("synced");
+    const stored = await db.select().from(campaignDay).where(eq(campaignDay.adAccountId, accountId));
+    expect(stored).toHaveLength(3);
+    const [synced] = await db.select().from(adAccount).where(eq(adAccount.id, accountId));
+    expect(synced.lastSyncedAt).not.toBeNull();
+    expect(synced.syncRequestedAt).toBeNull();
+    expect(synced.syncLease).toBeNull();
+  });
+
+  it("a stale lease cannot overwrite the window", async () => {
+    await db.update(adAccount).set({ lastSyncedAt: null }).where(eq(adAccount.id, accountId));
+    const [claim] = (await claimDue()).filter((c) => c.id === accountId);
+    await db.update(adAccount).set({ syncLease: sql`gen_random_uuid()` }).where(eq(adAccount.id, accountId));
+    expect(await syncAccount(claim, { provider: provider({ ok: true, value: { rows: [], pressure: null } }) })).toBe("failed");
+    expect(await db.select().from(campaignDay).where(eq(campaignDay.adAccountId, accountId))).toHaveLength(3);
+    await db.update(adAccount).set({ syncLockedUntil: null, syncLease: null }).where(eq(adAccount.id, accountId));
+  });
+
+  it("a failure keeps the data and backs off; account access errors mark only the account", async () => {
+    await db.update(adAccount).set({ lastSyncedAt: null }).where(eq(adAccount.id, accountId));
+    let [claim] = (await claimDue()).filter((c) => c.id === accountId);
+    expect(await syncAccount(claim, { provider: provider({ ok: false, error: { kind: "transient", code: "timeout" } }) })).toBe("failed");
+    let [row] = await db.select().from(adAccount).where(eq(adAccount.id, accountId));
+    expect(row.failures).toBe(1);
+    expect(row.waitUntil!.getTime()).toBeGreaterThan(Date.now() + 4 * 60_000);
+    expect(row.lastSyncError).toBe("timeout");
+    expect(await db.select().from(campaignDay).where(eq(campaignDay.adAccountId, accountId))).toHaveLength(3);
+    // Waiting accounts are not claimed.
+    expect((await claimDue()).map((c) => c.id)).not.toContain(accountId);
+
+    await db.update(adAccount).set({ waitUntil: null }).where(eq(adAccount.id, accountId));
+    [claim] = (await claimDue()).filter((c) => c.id === accountId);
+    await syncAccount(claim, { provider: provider({ ok: false, error: { kind: "auth", scope: "account", code: "meta_200" } }) });
+    [row] = await db.select().from(adAccount).where(eq(adAccount.id, accountId));
+    expect(row.access).toBe("no_access");
+    const [connection] = await db.select().from(metaConnection).where(eq(metaConnection.id, connectionId));
+    expect(connection.status).toBe("ok");
+    await db.update(adAccount).set({ access: "ok", failures: 0 }).where(eq(adAccount.id, accountId));
+  });
+
+  it("an invalid token breaks the connection, unless the token was replaced meanwhile", async () => {
+    const tokenRefused = { ok: false as const, error: { kind: "auth" as const, scope: "connection" as const, code: "meta_190" } };
+    await db.update(adAccount).set({ lastSyncedAt: null }).where(eq(adAccount.id, accountId));
+    let [claim] = (await claimDue()).filter((c) => c.id === accountId);
+    // A member pastes a new token while this sync still runs with the old one.
+    const replacedMeanwhile = async () => ({
+      list: listOk([]),
+      days: async () => {
+        await db.update(metaConnection).set({ secretVersion: sql`${metaConnection.secretVersion} + 1` }).where(eq(metaConnection.id, connectionId));
+        return tokenRefused;
+      },
+    });
+    await syncAccount(claim, { provider: replacedMeanwhile });
+    expect((await db.select().from(metaConnection).where(eq(metaConnection.id, connectionId)))[0].status).toBe("ok");
+
+    await db.update(adAccount).set({ lastSyncedAt: null }).where(eq(adAccount.id, accountId));
+    [claim] = (await claimDue()).filter((c) => c.id === accountId);
+    await syncAccount(claim, { provider: provider(tokenRefused) });
+    const [broken] = await db.select().from(metaConnection).where(eq(metaConnection.id, connectionId));
+    expect(broken.status).toBe("needs_reconnect");
+    expect(broken.problem).toBe("meta_190");
+    expect(await db.select().from(accountEvent).where(eq(accountEvent.type, "meta_connection_broken"))).not.toHaveLength(0);
+    // Broken connections are not synced.
+    await db.update(adAccount).set({ lastSyncedAt: null }).where(eq(adAccount.id, accountId));
+    expect((await claimDue()).map((c) => c.id)).not.toContain(accountId);
+  });
+
+  it("removal deletes the credentials and keeps results, marked disconnected", async () => {
+    expect(await removeConnection(connectionId, memberId)).toEqual({ ok: true });
+    expect(await db.select().from(metaConnection).where(eq(metaConnection.id, connectionId))).toHaveLength(0);
+    const [row] = await db.select().from(adAccount).where(eq(adAccount.id, accountId));
+    expect(row.access).toBe("disconnected");
+    expect(await db.select().from(campaignDay).where(eq(campaignDay.adAccountId, accountId))).toHaveLength(3);
+  });
+});
+
+describe("Zernio", () => {
+  const verify = (workspaceId: string) => async () => ({ ok: true as const, value: { workspaceId, readWrite: true, scope: "full", profileIds: [], disabledGroups: [] } });
+  const profile = async () => ({ ok: true as const, value: "prof_1" });
+  const create = async () => ({ ok: true as const, value: { id: "zconn_1", authUrl: "https://zernio.com/connect/x" } });
+  const connected = (status = "connected", profileId = "prof_1") => async () => ({ ok: true as const, value: { id: "zconn_1", status, profileId, accountIds: ["zacc_1"] } });
+  const metaAccount = async () => ({ ok: true as const, value: { id: "zacc_1", platform: "metaads" } });
+  const zernioAccount = digits();
+  const list = async () => ({ ok: true as const, value: [account(zernioAccount, { amountSpentMinor: null })] });
+
+  it("refuses a read-only key and saves a read-write one", async () => {
+    const readOnly = async () => ({ ok: true as const, value: { workspaceId: "w1", readWrite: false, scope: "full", profileIds: [], disabledGroups: [] } });
+    expect(await saveZernioKey("zernio-key-123456", memberId, { verify: readOnly, profile })).toEqual({ ok: false, error: "zernio_key_read_only" });
+    expect(await saveZernioKey("zernio-key-123456", memberId, { verify: verify("w1"), profile })).toEqual({ ok: true });
+    const [row] = await db.select().from(appSetting).where(eq(appSetting.name, "zernio"));
+    expect(row.value).not.toContain("zernio-key-123456");
+  });
+
+  it("finishes a hosted login once, only for the member and browser that started it", async () => {
+    const started = await startZernioConnect(memberId, create);
+    if (!started.ok) throw new Error(started.error);
+    const cookie = sealState(started.state);
+    const deps = { connection: connected(), account: metaAccount, list };
+    expect(await completeZernioConnect(memberId, started.state, undefined, deps)).toEqual({ ok: false, error: "zernio_connect_expired" });
+    expect(await completeZernioConnect(memberId, started.state, sealState("x".repeat(32)), deps)).toEqual({ ok: false, error: "zernio_connect_expired" });
+    expect(await completeZernioConnect(otherMemberId, started.state, cookie, deps)).toEqual({ ok: false, error: "zernio_connect_expired" });
+    expect(await completeZernioConnect(memberId, started.state, cookie, { ...deps, connection: connected("connected", "prof_other") })).toEqual({ ok: false, error: "zernio_connect_failed" });
+    expect(await completeZernioConnect(memberId, started.state, cookie, { ...deps, connection: connected("awaiting_selection") })).toEqual({ ok: false, error: "zernio_connect_pending" });
+    expect(await completeZernioConnect(memberId, started.state, cookie, deps)).toEqual({ ok: true, accounts: 1 });
+    // Replayed return link.
+    expect(await completeZernioConnect(memberId, started.state, cookie, deps)).toEqual({ ok: false, error: "zernio_connect_expired" });
+    const [connection] = await db.select().from(metaConnection).where(eq(metaConnection.kind, "zernio"));
+    expect(connection.zernioAccountId).toBe("zacc_1");
+    expect((await db.select().from(adAccount).where(eq(adAccount.id, zernioAccount)))[0].connectionId).toBe(connection.id);
+  });
+
+  it("picks up a login finished after its return window", async () => {
+    const started = await startZernioConnect(memberId, async () => ({ ok: true as const, value: { id: "zconn_2", authUrl: "https://zernio.com/connect/y" } }));
+    if (!started.ok) throw new Error(started.error);
+    expect(await reconcileZernioConnects({ connection: connected("awaiting_authorization"), account: metaAccount, list })).toBe(0);
+    expect(await reconcileZernioConnects({ connection: connected(), account: metaAccount, list })).toBe(1);
+    expect(await db.select().from(zernioConnect)).toHaveLength(0);
+  });
+
+  it("a key from another workspace marks the old connections needs reconnect", async () => {
+    expect(await saveZernioKey("zernio-key-654321", memberId, { verify: verify("w2"), profile })).toEqual({ ok: true });
+    const [connection] = await db.select().from(metaConnection).where(eq(metaConnection.kind, "zernio"));
+    expect(connection.status).toBe("needs_reconnect");
+    expect(connection.problem).toBe("workspace_changed");
+  });
+});

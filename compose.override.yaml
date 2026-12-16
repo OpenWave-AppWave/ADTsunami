@@ -1,5 +1,5 @@
 # Local development only (docker compose merges this file automatically; Coolify uses compose.yaml alone).
-# Ports are published on loopback and shifted from the defaults (web 3001, Postgres 5434, IMAPS 3994).
+# Ports are published on loopback and shifted from the defaults (web 3001, Postgres 5434, IMAPS 3994, fake ads 3002).
 services:
   db:
     image: postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
@@ -28,16 +28,38 @@ services:
     ports:
       - "127.0.0.1:3994:3993"
 
-  web:
+  # Fake Meta Graph and Zernio APIs for e2e (recorded answers, switchable scenarios, a log of every request).
+  # Published on 3002 because the browser in e2e opens its fake Zernio login page.
+  fake-ads:
+    image: node:24.20.0-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf
+    command: ["node", "/srv/server.mjs"]
+    volumes:
+      - ./e2e/fake-ads:/srv:ro
     environment:
+      PORT: "3002"
+      PUBLIC_URL: http://localhost:3002
+    ports:
+      - "127.0.0.1:3002:3002"
+
+  web:
+    environment: &local-env
       DATABASE_URL: postgres://adtsunami:${POSTGRES_PASSWORD}@db:5432/adtsunami
-      # Test hook, local only: lets the app reach the GreenMail container (private address, self-signed TLS, port 3465).
+      # Test hooks, local only: GreenMail (private address, self-signed TLS, port 3465) and the fake ads APIs.
       INSECURE_MAIL_TEST_HOSTS: greenmail
+      ADS_TEST_HOST: fake-ads
+      META_GRAPH_URL: http://fake-ads:3002/meta
+      ZERNIO_API_URL: http://fake-ads:3002/zernio
     depends_on:
       db:
         condition: service_healthy
     ports:
       - "127.0.0.1:3001:3000"
+
+  worker:
+    environment: *local-env
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   pgdata:

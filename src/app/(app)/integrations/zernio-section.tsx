@@ -1,0 +1,175 @@
+"use client";
+
+import { useFormatter, useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { Field } from "@/components/field";
+import { FormMessage } from "@/components/form-message";
+import { useToast } from "@/components/toast";
+import { Button } from "@/components/ui/button";
+import { runLong } from "@/lib/run-long";
+import { removeConnectionAction, removeZernioKeyAction } from "./actions";
+import { ConfirmRemove, ConnectionStatus, type ConnectionView, RefreshAccountsButton, useErrorText } from "./meta-form";
+
+type KeyView = { last4: string; updatedAt: Date; updatedBy: string | null } | null;
+
+/** Zernio: the team's API key, its Meta connections and the hosted "Connect with Meta" round trip. */
+export function ZernioSection({ zernioKey, connections, callback }: { zernioKey: KeyView; connections: ConnectionView[]; callback: string | null }) {
+  const t = useTranslations("integrations");
+  const errorText = useErrorText();
+  const format = useFormatter();
+  const toast = useToast();
+  const router = useRouter();
+  const [key, setKey] = useState("");
+  // The result of the return from Zernio (?zernio=ok|<code>) until the next action here.
+  const [message, setMessage] = useState<{ error?: string; success?: string }>(
+    callback === null ? {} : callback === "ok" ? { success: t("zernio.callbackOk") } : { error: errorText(callback) },
+  );
+  const [pending, startTransition] = useTransition();
+  const [connecting, startConnect] = useTransition();
+  const [refreshing, startRefresh] = useTransition();
+  const busy = pending || connecting || refreshing;
+
+  return (
+    <div className="grid gap-5">
+      <div className="grid gap-1.5 text-sm">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="font-medium">{zernioKey ? t("zernio.keyLast4", { last4: zernioKey.last4 }) : t("zernio.noKey")}</span>
+        </div>
+        {zernioKey && (
+          <p className="text-xs text-muted-foreground">
+            {t("changed", { name: zernioKey.updatedBy ?? t("system"), date: format.dateTime(zernioKey.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}
+          </p>
+        )}
+      </div>
+
+      <form
+        className="grid gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          startTransition(async () => {
+            setMessage({});
+            const result = await runLong("saveZernioKey", key);
+            if (!result.ok) return setMessage({ error: errorText(result.error) });
+            setKey("");
+            setMessage({ success: t("zernio.saved") });
+            router.refresh();
+          });
+        }}
+      >
+        <Field
+          id="zernio-key"
+          type="password"
+          label={t("zernio.fields.key")}
+          help={t("zernio.keyHelp")}
+          required
+          maxLength={500}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          autoComplete="new-password"
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" pending={pending}>
+            {t("zernio.save")}
+          </Button>
+          {zernioKey && (
+            <ConfirmRemove
+              label={t("zernio.removeKey")}
+              title={t("zernio.removeKeyTitle")}
+              body={t("zernio.removeKeyBody")}
+              confirm={t("zernio.removeKey")}
+              disabled={busy}
+              onConfirm={async () => {
+                const result = await removeZernioKeyAction();
+                if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
+                setMessage({});
+                toast({ title: t("zernio.keyRemoved") });
+              }}
+            />
+          )}
+        </div>
+      </form>
+
+      <div className="grid gap-3">
+        <h3 className="text-sm font-semibold">{t("zernio.connectionsTitle")}</h3>
+        {connections.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("zernio.noConnections")}</p>
+        ) : (
+          <ul className="grid gap-2">
+            {connections.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-3 text-sm">
+                <div className="grid gap-1">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-medium">{c.label}</span>
+                    <ConnectionStatus connection={c} />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {t("accounts", { count: c.accounts })}
+                    {" · "}
+                    {t("changed", { name: c.updatedBy ?? t("system"), date: format.dateTime(c.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <RefreshAccountsButton connectionId={c.id} label={c.label} disabled={busy || c.status !== "ok"} />
+                  <ConfirmRemove
+                    label={t("remove")}
+                    ariaLabel={t("removeFor", { label: c.label })}
+                    title={t("zernio.removeTitle", { label: c.label })}
+                    body={t("zernio.removeBody")}
+                    confirm={t("zernio.removeConfirm")}
+                    disabled={busy}
+                    onConfirm={async () => {
+                      const result = await removeConnectionAction(c.id);
+                      if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
+                      toast({ title: t("zernio.removed", { label: c.label }) });
+                    }}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            disabled={!zernioKey || busy}
+            pending={connecting}
+            aria-describedby={zernioKey ? undefined : "zernio-connect-help"}
+            onClick={() =>
+              startConnect(async () => {
+                setMessage({});
+                const result = await runLong("startZernioConnect");
+                if (!result.ok) return setMessage({ error: errorText(result.error) });
+                window.location.assign(result.url);
+              })
+            }
+          >
+            {t("zernio.connect")}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!zernioKey || busy}
+            pending={refreshing}
+            onClick={() =>
+              startRefresh(async () => {
+                const result = await runLong("refreshConnection");
+                if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
+                toast({ title: result.finished ? t("zernio.added", { count: result.finished }) : t("zernio.nothingNew") });
+                router.refresh();
+              })
+            }
+          >
+            {t("zernio.refreshAll")}
+          </Button>
+        </div>
+        {!zernioKey && (
+          <p id="zernio-connect-help" className="text-xs text-muted-foreground">
+            {t("zernio.connectNeedsKey")}
+          </p>
+        )}
+        <FormMessage error={message.error} success={message.success} />
+      </div>
+    </div>
+  );
+}

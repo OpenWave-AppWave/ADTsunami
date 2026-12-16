@@ -4,8 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3001",
+    "dev:worker": "pnpm build:server && node --env-file=.env dist/worker.mjs",
     "build": "next build",
-    "build:server": "esbuild cli=src/cli/index.ts migrate=src/db/migrate.ts --bundle --platform=node --target=node24 --format=esm --outdir=dist --out-extension:.js=.mjs --external:pg-native --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+    "build:server": "esbuild worker=src/worker/index.ts cli=src/cli/index.ts migrate=src/db/migrate.ts --bundle --platform=node --target=node24 --format=esm --outdir=dist --out-extension:.js=.mjs --external:pg-native --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
     "db:generate": "drizzle-kit generate --config drizzle/drizzle.config.ts",
     "db:migrate": "pnpm build:server && node --env-file=.env dist/migrate.mjs",
     "cli": "pnpm build:server && node --env-file=.env dist/cli.mjs",
@@ -28,6 +29,7 @@
     "next-themes": "^0.4.6",
     "nodemailer": "10.6.6",
     "pg": "^8.23.1",
+    "pg-boss": "^12.42.1",
     "radix-ui": "^1.8.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",

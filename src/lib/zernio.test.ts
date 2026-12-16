@@ -1,0 +1,85 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { HttpResult } from "./ads-http";
+import { campaignDays, classifyZernioError, createConnection, keyProblem, listAdAccounts } from "./zernio";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const fail = (status: number, code: string, headers: Record<string, string> = {}, details?: object): HttpResult => ({
+  ok: true,
+  status,
+  body: { error: { code, type: "x", message: "m", retryable: false, ...(details && { details }) } },
+  headers: new Headers(headers),
+});
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+describe("classifyZernioError", () => {
+  it("maps keys, Meta logins, limits, billing and outages", () => {
+    expect(classifyZernioError(fail(401, "invalid_credentials"))).toEqual({ kind: "auth", scope: "connection", code: "zernio_key_refused" });
+    expect(classifyZernioError(fail(409, "reconnect_required"))).toEqual({ kind: "auth", scope: "connection", code: "reconnect_required" });
+    expect(classifyZernioError(fail(403, "insufficient_permissions"))).toEqual({ kind: "auth", scope: "connection", code: "zernio_key_scope" });
+    expect(classifyZernioError(fail(402, "payment_required"))).toEqual({ kind: "invalid", code: "zernio_payment_required" });
+    expect(classifyZernioError(fail(403, "usage_limit_reached"))).toEqual({ kind: "invalid", code: "zernio_usage_limit_reached" });
+    expect(classifyZernioError(fail(503, "temporarily_unavailable")).kind).toBe("transient");
+  });
+
+  it("waits as long as a 429 says (seconds, HTTP date or Zernio's hint), clamped", () => {
+    expect(classifyZernioError(fail(429, "rate_limited", { "retry-after": "900" }), 0)).toEqual({ kind: "rate_limited", until: new Date(900_000) });
+    expect(classifyZernioError(fail(429, "rate_limited", {}, { retryAfterSeconds: 1200 }), 0)).toEqual({ kind: "rate_limited", until: new Date(1_200_000) });
+    expect(classifyZernioError(fail(429, "rate_limited", { "retry-after": new Date(3_600_000).toUTCString() }), 0)).toEqual({ kind: "rate_limited", until: new Date(3_600_000) });
+  });
+});
+
+describe("keyProblem", () => {
+  const info = { workspaceId: "w", readWrite: true, scope: "full", profileIds: [], disabledGroups: [] };
+  it("needs a read-write key with accounts and ads allowed and our profile in scope", () => {
+    expect(keyProblem(info, "p1")).toBeNull();
+    expect(keyProblem({ ...info, readWrite: false })).toBe("zernio_key_read_only");
+    expect(keyProblem({ ...info, disabledGroups: ["ads"] })).toBe("zernio_key_scope");
+    expect(keyProblem({ ...info, scope: "profiles", profileIds: ["p2"] }, "p1")).toBe("zernio_key_scope");
+    expect(keyProblem({ ...info, scope: "profiles", profileIds: ["p1"] }, "p1")).toBeNull();
+  });
+});
+
+describe("createConnection", () => {
+  it("asks for business login with advertiser rights and only returns a login page on an allowed host", async () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return json({ id: "conn_1", status: "awaiting_authorization", authUrl: "https://zernio.com/connect/abc" }, 201);
+    });
+    expect(await createConnection("k", "prof_1", "http://localhost:3001/api/zernio/callback?state=s")).toEqual({ ok: true, value: { id: "conn_1", authUrl: "https://zernio.com/connect/abc" } });
+    expect(bodies[0]).toMatchObject({ platform: "metaads", profileId: "prof_1", loginMode: "business", permissionLevel: "advertise" });
+    vi.stubGlobal("fetch", async () => json({ id: "conn_1", status: "awaiting_authorization", authUrl: "https://evil.example/phish" }, 201));
+    expect(await createConnection("k", "prof_1", "x")).toEqual({ ok: false, error: { kind: "invalid", code: "invalid_response" } });
+  });
+});
+
+describe("listAdAccounts", () => {
+  it("lists one connection's ad accounts inside our profile, without lifetime spend", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", async (url: URL) => {
+      urls.push(url.toString());
+      return json({ data: [{ id: "z1", platform: "facebook", platformAdAccountId: "act_77", name: "Shop", currency: "PLN", timezone: "Europe/Warsaw", status: "ACTIVE" }], pagination: { hasMore: false } });
+    });
+    const result = await listAdAccounts("k", "prof_1", "acc_1");
+    expect(result).toEqual({ ok: true, value: [{ id: "77", name: "Shop", status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null }] });
+    expect(urls[0]).toContain("profileId=prof_1");
+    expect(urls[0]).toContain("connectionId=acc_1");
+  });
+});
+
+describe("campaignDays", () => {
+  it("parses Meta's rows from the raw query and follows Zernio's cursor", async () => {
+    let call = 0;
+    vi.stubGlobal("fetch", async () =>
+      json(
+        ++call === 1
+          ? { data: [{ campaign_id: "9", campaign_name: "A", spend: "3.10", impressions: "10", clicks: "1", date_start: "2026-12-01" }], pagination: { hasMore: true, nextCursor: "n" } }
+          : { data: [], pagination: { hasMore: false } },
+      ),
+    );
+    const result = await campaignDays("k", "acc_1", "55", "2026-12-01", "2026-12-01");
+    expect(result.ok && result.value.rows.map((r) => [r.campaignId, r.spend])).toEqual([["9", "3.10"]]);
+    expect(call).toBe(2);
+  });
+});

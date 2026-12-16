@@ -2,7 +2,23 @@
 
 import { getTranslations } from "next-intl/server";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { z } from "zod";
+import { relistNow } from "@/lib/ads-sync";
+import {
+  ACCESS_TOKEN,
+  APP_ID,
+  APP_SECRET,
+  CONNECT_COOKIE,
+  reconcileZernioConnects,
+  removeConnection,
+  removeZernioKey,
+  saveNativeConnection,
+  saveZernioKey,
+  sealState,
+  startZernioConnect,
+  ZERNIO_KEY,
+} from "@/lib/connections";
 import { withoutQueryValues } from "@/lib/db";
 import { HOSTNAME } from "@/lib/net-guard";
 import { allow } from "@/lib/rate-limit";
@@ -47,4 +63,86 @@ export async function sendSmtpTestAction() {
   const t = await getTranslations("integrations.smtp.test");
   const failure = await withoutQueryValues(sendSystemMail({ to: user.email, subject: t("subject"), text: t("body"), html: { preheader: t("body"), heading: t("heading"), paragraphs: [t("body")], footer: t("footer") } }));
   return failure ? ({ ok: false, error: failure } as const) : ({ ok: true, to: user.email } as const);
+}
+
+// ---- Meta connections (feature 002)
+
+const nativeInput = z.object({
+  appId: z.string().trim().regex(APP_ID),
+  // Empty keeps the stored value (same app id only, checked in saveNativeConnection).
+  appSecret: z.string().trim().regex(APP_SECRET).or(z.literal("")),
+  token: z.string().trim().regex(ACCESS_TOKEN).or(z.literal("")),
+});
+export type NativeInput = z.input<typeof nativeInput>;
+const NATIVE_FIELD_ERRORS: Record<string, string> = { appId: "invalid_app_id", appSecret: "invalid_app_secret", token: "invalid_token" };
+
+/** Checks the app and token with Meta, then saves the native connection and lists its ad accounts. */
+export async function saveNativeConnectionAction(input: NativeInput) {
+  const { user } = await requireMember();
+  // Each save calls Meta twice or more.
+  if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const parsed = nativeInput.safeParse(input);
+  if (!parsed.success) return { ok: false, error: NATIVE_FIELD_ERRORS[String(parsed.error.issues[0]?.path[0])] ?? "invalid_token" } as const;
+  const result = await withoutQueryValues(saveNativeConnection(parsed.data, user.id));
+  revalidatePath("/", "layout");
+  return result;
+}
+
+export async function removeConnectionAction(connectionId: string) {
+  const { user } = await requireMember();
+  const id = z.uuid().safeParse(connectionId);
+  if (!id.success) return { ok: false, error: "not_found" } as const;
+  const result = await withoutQueryValues(removeConnection(id.data, user.id));
+  revalidatePath("/", "layout");
+  return result;
+}
+
+/** Checks the Zernio key (read-write, ads allowed, this deployment's profile) and saves it. */
+export async function saveZernioKeyAction(key: string) {
+  const { user } = await requireMember();
+  if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const parsed = z.string().trim().regex(ZERNIO_KEY).safeParse(key);
+  if (!parsed.success) return { ok: false, error: "zernio_key_refused" } as const;
+  const result = await withoutQueryValues(saveZernioKey(parsed.data, user.id));
+  revalidatePath("/", "layout");
+  return result;
+}
+
+export async function removeZernioKeyAction() {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(removeZernioKey(user.id));
+  revalidatePath("/", "layout");
+  return result;
+}
+
+/** Starts Zernio's hosted Meta login; the browser keeps the sealed state for the return (10 minutes). */
+export async function startZernioConnectAction() {
+  const { user } = await requireMember();
+  if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const result = await withoutQueryValues(startZernioConnect(user.id));
+  if (!result.ok) return result;
+  (await cookies()).set(CONNECT_COOKIE, sealState(result.state), {
+    httpOnly: true,
+    secure: new URL(process.env.BETTER_AUTH_URL ?? "http://localhost").protocol === "https:",
+    sameSite: "lax",
+    path: "/api/zernio",
+    maxAge: 600,
+  });
+  return { ok: true, url: result.url } as const;
+}
+
+/** Lists a connection's ad accounts now; without an id, also picks up Zernio logins finished after their return. */
+export async function refreshConnectionAction(connectionId?: string) {
+  const { user } = await requireMember();
+  if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  if (connectionId === undefined) {
+    const finished = await withoutQueryValues(reconcileZernioConnects());
+    revalidatePath("/", "layout");
+    return { ok: true, finished } as const;
+  }
+  const id = z.uuid().safeParse(connectionId);
+  if (!id.success) return { ok: false, error: "not_found" } as const;
+  const error = await withoutQueryValues(relistNow(id.data));
+  revalidatePath("/", "layout");
+  return error ? ({ ok: false, error } as const) : ({ ok: true, finished: 0 } as const);
 }
