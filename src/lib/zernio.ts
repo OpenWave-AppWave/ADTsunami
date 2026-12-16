@@ -10,7 +10,7 @@ type Options = { timeoutMs?: number; deadline?: number };
 const ZERNIO_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 const zernioError = z.object({
-  error: z.object({ code: z.string().max(100), details: z.object({ retryAfterSeconds: z.number().optional() }).optional() }),
+  error: z.object({ code: z.string().max(100), param: z.string().max(100).nullable().optional(), details: z.object({ retryAfterSeconds: z.number().optional() }).optional() }),
 });
 
 /** Seconds or an HTTP date (Retry-After), a unix time (RateLimit-Reset), or Zernio's own hint, as a clamped pause. */
@@ -34,7 +34,9 @@ export function classifyZernioError(result: HttpResult, now = Date.now()): Provi
   if (code === "insufficient_permissions") return { kind: "auth", scope: "connection", code: "zernio_key_scope" };
   if (result.status >= 500) return { kind: "transient", code: `zernio_${code}` };
   if (result.status === 402) return { kind: "invalid", code: "zernio_payment_required" };
-  return { kind: "invalid", code: `zernio_${code}` };
+  // A refused field names itself (Zernio's `param`), so the cause shows next to the generic message.
+  const param = parsed.success && parsed.data.error.param ? `_${parsed.data.error.param.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40)}` : "";
+  return { kind: "invalid", code: `zernio_${code}${param}`.slice(0, 120) };
 }
 
 const verifySchema = z.object({
@@ -101,11 +103,14 @@ const connectionSchema = z.object({
   error: z.object({ code: z.string().max(100) }).nullable().optional(),
 });
 
-/** Starts Zernio's hosted Meta login. Business login (system-user token at Zernio), advertiser rights, Zernio's own picker. */
+/**
+ * Starts Zernio's hosted Meta login: Facebook Login for Business (a business token at Zernio) with advertiser rights.
+ * Meta's own dialog picks the business assets; Zernio refuses `hostedSelection` with this login mode.
+ */
 export async function createConnection(key: string, profileId: string, redirectUrl: string): Promise<Outcome<{ id: string; authUrl: string }>> {
   const result = await adsRequest("zernio", "POST", "/connections", {
     bearer: key,
-    body: { platform: "metaads", profileId, redirectUrl, loginMode: "business", permissionLevel: "advertise", hostedSelection: true },
+    body: { platform: "metaads", profileId, redirectUrl, loginMode: "business", permissionLevel: "advertise" },
   });
   if (!result.ok || (result.status !== 200 && result.status !== 201)) return { ok: false, error: classifyZernioError(result) };
   const parsed = connectionSchema.safeParse(result.body);

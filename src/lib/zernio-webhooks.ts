@@ -86,7 +86,7 @@ export async function setUpWebhook(memberId: string | null, api: typeof zernio =
     const idempotencyKey = `webhook-${await deploymentId()}-${createHash("sha256").update(secret).digest("hex").slice(0, 16)}`;
     const created = await api.createWebhook(setting.key, { name, url: address.url, secret, profileId: setting.profileId }, idempotencyKey);
     if (!created.ok) {
-      const full = found.ok && found.value.total >= 50 && created.error.kind === "invalid" && created.error.code === "zernio_invalid_field_value";
+      const full = found.ok && found.value.total >= 50 && created.error.kind === "invalid" && created.error.code.startsWith("zernio_invalid_field_value");
       return { ok: false, error: full ? "zernio_webhook_limit" : codeOf(created.error) };
     }
     await save(tx, keep(created.value.id, encryptSecret(secret, AAD)), memberId, `created ${created.value.id}`);
