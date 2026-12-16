@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { ImapFlow } from "imapflow";
 
-// Helpers for mail e2e against GreenMail (compose.override.yaml): IMAPS on the loopback, self-signed.
+// Helpers for mail e2e against GreenMail (compose.dev.yaml): IMAPS on the loopback, self-signed.
 
 export const compose = (...args: string[]) => execFileSync("docker", ["compose", ...args], { encoding: "utf8" });
 export const sql = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-c", statement);

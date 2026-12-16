@@ -1,10 +1,12 @@
+import type { CampaignStatus } from "@/db/schema";
+
 /** What both ad data sources (native Meta, Zernio) give the rest of the app (contracts/provider.md). */
 export type AdAccountInfo = {
   /** Meta account id, digits only (no act_ prefix). */
   id: string;
   name: string;
-  /** Meta account_status (1 active, 2 disabled, 3 unsettled, 7, 8, 9, 100, 101). */
-  status: number;
+  /** Meta account_status (1 active, 2 disabled, 3 unsettled, 7, 8, 9, 100, 101); null when the source sent a value the app does not know. */
+  status: number | null;
   disableReason: number;
   currency: string;
   timeZone: string;
@@ -12,7 +14,12 @@ export type AdAccountInfo = {
   amountSpentMinor: bigint | null;
 };
 
+/** One ad (with its campaign and ad set) on one day; the sync derives campaign days from these. */
 export type CampaignDayRow = {
+  adId: string;
+  adName: string;
+  adsetId: string | null;
+  adsetName: string | null;
   campaignId: string;
   campaignName: string;
   objective: string | null;
@@ -27,6 +34,9 @@ export type CampaignDayRow = {
   resultType: string | null;
 };
 
+/** A campaign as the source lists it, with its status in the app's terms (null when unknown). */
+export type CampaignInfo = { id: string; name: string; objective: string | null; status: CampaignStatus | null };
+
 export type ProviderError =
   /** connection: the token or key no longer works (needs reconnect); account: no access to one ad account. Never retried. */
   | { kind: "auth"; scope: "connection" | "account"; code: string }
@@ -40,3 +50,16 @@ export type Outcome<T> = { ok: true; value: T } | { ok: false; error: ProviderEr
 
 /** A synced window: its rows, and whether the source signalled usage close to its limits (pause the account or connection). */
 export type Window = { rows: CampaignDayRow[]; pressure: "connection" | "account" | null };
+
+/** What the app keeps about an ad behind a lead (both sources). */
+export type AdInfo = {
+  id: string;
+  adAccountId: string;
+  name: string | null;
+  adsetId: string | null;
+  adsetName: string | null;
+  campaignId: string | null;
+  campaignName: string | null;
+  creativeId: string | null;
+  thumbnailUrl: string | null;
+};

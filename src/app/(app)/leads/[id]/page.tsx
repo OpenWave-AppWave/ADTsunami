@@ -1,0 +1,240 @@
+import { ArrowLeft } from "lucide-react";
+import type { Metadata } from "next";
+import { getFormatter, getTranslations } from "next-intl/server";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
+import { CONTACT_KINDS, LEAD_STAGES } from "@/db/schema";
+import { PageHeader } from "@/components/page-header";
+import { leadDetail, type LeadHistoryEntry, leadOwners } from "@/lib/leads";
+import { requireMember } from "@/lib/session";
+import { LeadName, LeadThumb, StageBadge } from "../lead-parts";
+import { DeleteLead, LeadControls, LogContactForm, NoteForm } from "./lead-controls";
+
+type Props = { params: Promise<{ id: string }> };
+
+// The lead's name is personal data: it stays out of the title (browser history, shared screens).
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("leads"))("title") };
+}
+
+export default async function LeadPage({ params }: Props) {
+  const { user } = await requireMember();
+  const { id } = await params;
+  const [detail, owners, t, format] = await Promise.all([leadDetail(id), leadOwners(), getTranslations("leads"), getFormatter()]);
+  if (!detail) notFound();
+  const { lead, ad, adAccount, history } = detail;
+  const erased = lead.erasedAt !== null;
+  const when = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
+  // No ?, & or %: a lead's email must not pre-fill other fields (cc, bcc, body) in the member's mail client.
+  const mailto = lead.email && /^[^\s@<>"?&%]+@[^\s@<>"?&%]+$/.test(lead.email) ? `mailto:${lead.email}` : null;
+  const tel = lead.phone?.replace(/[^\d+]/g, "") || null;
+
+  return (
+    <div className="grid gap-6">
+      <Link href="/leads" className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-text-secondary hover:text-foreground">
+        <ArrowLeft aria-hidden className="size-4" />
+        {t("detail.back")}
+      </Link>
+      <PageHeader
+        title={<LeadName lead={{ fullName: lead.fullName, email: lead.email, erased, contentMissing: lead.contentMissing }} />}
+        description={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <StageBadge stage={lead.stage} />
+            <time dateTime={lead.createdTime.toISOString()}>{t("detail.received", { date: when(lead.createdTime) })}</time>
+            {lead.formName && <span>{t("detail.form", { name: lead.formName })}</span>}
+          </span>
+        }
+        actions={!erased && <DeleteLead id={lead.id} />}
+      />
+
+      {(erased || lead.contentMissing) && (
+        <p className="rounded-lg border border-border bg-muted/50 p-4 text-sm text-text-secondary">
+          {erased && lead.erasedAt ? t("detail.erasedNotice", { date: when(lead.erasedAt) }) : t("detail.contentMissing")}
+        </p>
+      )}
+
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid min-w-0 gap-6">
+          <Section id="lead-contact" title={t("detail.contactTitle")}>
+            <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
+              <Item label={t("detail.name")}>{lead.fullName ?? "—"}</Item>
+              <Item label={t("detail.email")}>
+                {mailto ? (
+                  <a href={mailto} className="font-medium break-all underline underline-offset-2">
+                    {lead.email}
+                  </a>
+                ) : (
+                  (lead.email ?? "—")
+                )}
+              </Item>
+              <Item label={t("detail.phone")}>
+                {lead.phone && tel ? (
+                  <a href={`tel:${tel}`} className="font-medium underline underline-offset-2">
+                    {lead.phone}
+                  </a>
+                ) : (
+                  (lead.phone ?? "—")
+                )}
+              </Item>
+              <Item label={t("detail.firstContact")}>
+                {lead.firstContactAt ? <time dateTime={lead.firstContactAt.toISOString()}>{when(lead.firstContactAt)}</time> : t("detail.notContacted")}
+              </Item>
+            </dl>
+          </Section>
+
+          {!erased && !lead.contentMissing && (
+            <Section id="lead-answers" title={t("detail.answersTitle")}>
+              {lead.answers.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t("detail.noAnswers")}</p>
+              ) : (
+                <dl className="grid gap-3 text-sm">
+                  {lead.answers.map((a, i) => (
+                    <Item key={`${a.key}-${i}`} label={a.question || a.key}>
+                      <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{a.answer}</span>
+                    </Item>
+                  ))}
+                </dl>
+              )}
+            </Section>
+          )}
+
+          {lead.consents && lead.consents.length > 0 && (
+            <Section id="lead-consents" title={t("detail.consentsTitle")}>
+              <dl className="grid gap-3 text-sm">
+                {lead.consents.map((c, i) => (
+                  <Item key={`${c.key}-${i}`} label={c.key}>
+                    {c.checked ? t("detail.consentGiven") : t("detail.consentNotGiven")}
+                  </Item>
+                ))}
+              </dl>
+            </Section>
+          )}
+
+          <Section id="lead-source" title={t("detail.sourceTitle")}>
+            {lead.organic ? (
+              <div className="flex flex-wrap items-start gap-4">
+                <LeadThumb adId={null} adName={null} hasThumbnail={false} organic size={160} />
+                <p className="max-w-sm text-sm text-text-secondary">{t("detail.organicSource")}</p>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-start gap-5">
+                <LeadThumb adId={lead.adId} adName={ad?.name ?? null} hasThumbnail={ad?.hasThumbnail ?? false} organic={false} size={160} />
+                <div className="grid min-w-0 flex-1 content-start gap-3 text-sm">
+                  <dl className="grid gap-3">
+                    <Item label={t("detail.ad")}>{ad?.name ?? lead.adId ?? "—"}</Item>
+                    <Item label={t("detail.adset")}>{ad?.adsetName ?? lead.adsetId ?? "—"}</Item>
+                    <Item label={t("detail.campaign")}>{ad?.campaignName ?? lead.campaignId ?? "—"}</Item>
+                  </dl>
+                  {!ad?.fetched && <p className="text-xs text-muted-foreground">{t("detail.adPending")}</p>}
+                  {adAccount && (
+                    <Link href={`/accounts/${adAccount.id}`} className="w-fit font-medium underline underline-offset-2">
+                      {t("detail.openAccount", { name: adAccount.name })}
+                    </Link>
+                  )}
+                </div>
+              </div>
+            )}
+          </Section>
+
+          <Section id="lead-history" title={t("detail.history.title")}>
+            <History entries={history} />
+          </Section>
+        </div>
+
+        <div className="grid gap-6">
+          <Section id="lead-work" title={t("detail.workTitle")}>
+            <LeadControls
+              key={lead.version}
+              id={lead.id}
+              stages={LEAD_STAGES}
+              version={lead.version}
+              stage={lead.stage}
+              ownerId={lead.ownerId}
+              ownerName={detail.owner?.name ?? null}
+              owners={owners}
+              memberId={user.id}
+              inCrm={lead.inCrm}
+              crmRef={lead.crmRef}
+              value={lead.value}
+              currency={lead.currency}
+              defaultCurrency={adAccount?.currency ?? null}
+              erased={erased}
+            />
+          </Section>
+          <Section id="lead-log-contact" title={t("detail.contact.title")}>
+            <LogContactForm id={lead.id} erased={erased} kinds={CONTACT_KINDS} />
+          </Section>
+          {!erased && (
+            <Section id="lead-note" title={t("detail.note.title")}>
+              <NoteForm id={lead.id} />
+            </Section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+async function History({ entries }: { entries: LeadHistoryEntry[] }) {
+  const [t, format] = await Promise.all([getTranslations("leads"), getFormatter()]);
+  const money = (text: string) => {
+    const match = /^(\d+(?:\.\d+)?) ([A-Z]{3})$/.exec(text);
+    return match ? format.number(Number(match[1]), { style: "currency", currency: match[2] }) : text;
+  };
+  const stage = (value: string | null) => (value && t.has(`stages.${value}`) ? t(`stages.${value}`) : (value ?? "—"));
+  const sentence = (e: LeadHistoryEntry) => {
+    const actor = e.actorName ?? t(e.type === "imported" ? "detail.history.system" : "detail.history.formerMember");
+    switch (e.type) {
+      case "stage":
+        return t("detail.history.stage", { actor, from: stage(e.fromValue), to: stage(e.toValue) });
+      case "owner":
+        return e.toValue ? t("detail.history.ownerSet", { actor, to: e.toName ?? t("detail.history.formerMember") }) : t("detail.history.ownerCleared", { actor });
+      case "crm":
+        return t(e.toValue === "true" ? "detail.history.crmOn" : "detail.history.crmOff", { actor });
+      case "value":
+        return e.toValue ? t("detail.history.valueSet", { actor, value: money(e.toValue) }) : t("detail.history.valueCleared", { actor });
+      case "note":
+        return t("detail.history.note", { actor });
+      case "contact":
+        return t("detail.history.contact", { actor, kind: e.contactKind ? t(`detail.contact.kinds.${e.contactKind}`) : "—" });
+      case "erased":
+        return t("detail.history.erased", { actor });
+      case "imported":
+        return t("detail.history.imported");
+    }
+  };
+  return (
+    <ol className="grid gap-4 border-l border-border pl-4 text-sm">
+      {[...entries].reverse().map((e) => (
+        <li key={e.id} className="relative grid gap-1 before:absolute before:top-1.5 before:-left-[1.3rem] before:size-2 before:rounded-full before:bg-border">
+          <span>{sentence(e)}</span>
+          <time dateTime={e.createdAt.toISOString()} className="text-xs text-muted-foreground">
+            {format.dateTime(e.createdAt, { dateStyle: "medium", timeStyle: "short" })}
+          </time>
+          {e.body && <p className="rounded-md bg-muted/50 px-3 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{e.body}</p>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={`${id}-title`} className="glass-dense grid gap-4 rounded-lg p-5">
+      <h2 id={`${id}-title`} className="text-base font-semibold">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function Item({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid content-start gap-1">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}

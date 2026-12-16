@@ -1,7 +1,20 @@
-import { refreshConnectionAction, saveNativeConnectionAction, saveSmtpAction, saveZernioKeyAction, sendSmtpTestAction, startZernioConnectAction } from "@/app/(app)/integrations/actions";
+import {
+  refreshConnectionAction,
+  removeWebhookAction,
+  removeZernioKeyAction,
+  saveNativeConnectionAction,
+  saveSmtpAction,
+  saveZernioKeyAction,
+  sendSmtpTestAction,
+  sendWebhookTestAction,
+  setUpWebhookAction,
+  startZernioConnectAction,
+  saveRunwareKeyAction,
+} from "@/app/(app)/integrations/actions";
+import { generateCopyAction, startImagesAction } from "@/app/(app)/generator/actions";
 
 /**
- * Server Actions that wait on the network (SMTP, Meta, Zernio). The browser calls them through
+ * Server Actions that wait on the network (SMTP, Meta, Zernio, Runware). The browser calls them through
  * `/api/run/<name>` (`runLong`), because Next.js runs Server Actions one at a time per tab: a 20-second test would
  * hold up every other click. Each still starts with `requireMember()` and validates its input.
  */
@@ -10,7 +23,14 @@ export const LONG_ACTIONS = {
   sendSmtpTest: sendSmtpTestAction,
   saveNativeConnection: saveNativeConnectionAction,
   saveZernioKey: saveZernioKeyAction,
+  removeZernioKey: removeZernioKeyAction,
   startZernioConnect: startZernioConnectAction,
   refreshConnection: refreshConnectionAction,
+  setUpWebhook: setUpWebhookAction,
+  sendWebhookTest: sendWebhookTestAction,
+  removeWebhook: removeWebhookAction,
+  saveRunwareKey: saveRunwareKeyAction,
+  generateCopy: generateCopyAction,
+  startImages: startImagesAction,
 };
 export type LongActions = typeof LONG_ACTIONS;

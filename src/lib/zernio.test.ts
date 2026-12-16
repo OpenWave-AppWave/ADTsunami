@@ -74,7 +74,7 @@ describe("campaignDays", () => {
     vi.stubGlobal("fetch", async () =>
       json(
         ++call === 1
-          ? { data: [{ campaign_id: "9", campaign_name: "A", spend: "3.10", impressions: "10", clicks: "1", date_start: "2026-12-01" }], pagination: { hasMore: true, nextCursor: "n" } }
+          ? { data: [{ campaign_id: "9", campaign_name: "A", ad_id: "91", spend: "3.10", impressions: "10", clicks: "1", date_start: "2026-12-01" }], pagination: { hasMore: true, nextCursor: "n" } }
           : { data: [], pagination: { hasMore: false } },
       ),
     );

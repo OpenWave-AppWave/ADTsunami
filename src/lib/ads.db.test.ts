@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { accountEvent, adAccount, appSetting, campaignDay, metaConnection, zernioConnect } from "@/db/schema";
+import { accountEvent, ad, adAccount, adDay, appSetting, campaignDay, metaConnection, zernioConnect } from "@/db/schema";
 import { requestSync, setSource, setTracked } from "@/lib/ad-accounts";
-import type { AdAccountInfo, CampaignDayRow, Outcome, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, CampaignDayRow, CampaignInfo, Outcome, Window } from "@/lib/ads-types";
 import { claimDue, syncAccount } from "@/lib/ads-sync";
 import {
   completeZernioConnect,
@@ -38,7 +38,11 @@ const account = (id: string, extra: Partial<AdAccountInfo> = {}): AdAccountInfo 
 });
 const debugOk = (scopes = ["ads_read", "ads_management"], app = appId) => async () => ({ ok: true as const, value: { appId: app, valid: true, scopes, expiresAt: new Date(Date.now() + 50 * 86_400_000) } });
 const listOk = (accounts: AdAccountInfo[]) => async (): Promise<Outcome<AdAccountInfo[]>> => ({ ok: true, value: accounts });
-const dayRow = (campaignId: string, day: string, spend: string): CampaignDayRow => ({
+const dayRow = (campaignId: string, day: string, spend: string, adId = `${campaignId}1`): CampaignDayRow => ({
+  adId,
+  adName: `Ad ${adId}`,
+  adsetId: `${campaignId}2`,
+  adsetName: `Ad set ${campaignId}`,
   campaignId,
   campaignName: `Campaign ${campaignId}`,
   objective: "OUTCOME_LEADS",
@@ -49,10 +53,12 @@ const dayRow = (campaignId: string, day: string, spend: string): CampaignDayRow 
   results: "3",
   resultType: "lead",
 });
-const provider = (days: Outcome<Window>) => async () => ({ list: listOk([]), days: async () => days });
+const noCampaigns = async () => ({ ok: true as const, value: [] });
+const noReach = async () => ({ ok: true as const, value: null });
+const provider = (days: Outcome<Window>, campaigns: () => Promise<Outcome<CampaignInfo[]>> = noCampaigns) => async () => ({ list: listOk([]), days: async () => days, campaigns, reach: noReach });
 
 async function clean() {
-  await db.execute(sql`delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect`);
+  await db.execute(sql`delete from ad_day; delete from adset; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect`);
   await db.delete(appSetting).where(eq(appSetting.name, "zernio"));
 }
 
@@ -134,10 +140,14 @@ describe("tracking and sync", () => {
     expect(claims.map((c) => c.id)).toContain(accountId);
     expect((await claimDue()).map((c) => c.id)).not.toContain(accountId);
     const claim = claims.find((c) => c.id === accountId)!;
-    const rows = [dayRow("700", "2026-12-01", "10.50"), dayRow("700", "2026-12-02", "4.25"), dayRow("701", "2026-12-02", "1")];
+    const rows = [dayRow("700", "2026-12-01", "10.50"), dayRow("700", "2026-12-02", "4.25"), dayRow("700", "2026-12-02", "0.75", "7009"), dayRow("701", "2026-12-02", "1")];
     expect(await syncAccount(claim, { provider: provider({ ok: true, value: { rows, pressure: null } }) })).toBe("synced");
     const stored = await db.select().from(campaignDay).where(eq(campaignDay.adAccountId, accountId));
     expect(stored).toHaveLength(3);
+    // Campaign days are the sums of their ads' days; ads and ad sets are stored by name.
+    expect(Number(stored.find((d) => d.campaignId === "700" && d.day === "2026-12-02")?.spend)).toBe(5);
+    expect(await db.select().from(adDay).where(eq(adDay.adAccountId, accountId))).toHaveLength(4);
+    expect((await db.select().from(ad).where(eq(ad.id, "7009")))[0]).toMatchObject({ name: "Ad 7009", adsetName: "Ad set 700", campaignId: "700", adAccountId: accountId });
     const [synced] = await db.select().from(adAccount).where(eq(adAccount.id, accountId));
     expect(synced.lastSyncedAt).not.toBeNull();
     expect(synced.syncRequestedAt).toBeNull();
@@ -189,6 +199,8 @@ describe("tracking and sync", () => {
         await db.update(metaConnection).set({ secretVersion: sql`${metaConnection.secretVersion} + 1` }).where(eq(metaConnection.id, connectionId));
         return tokenRefused;
       },
+      campaigns: noCampaigns,
+      reach: noReach,
     });
     await syncAccount(claim, { provider: replacedMeanwhile });
     expect((await db.select().from(metaConnection).where(eq(metaConnection.id, connectionId)))[0].status).toBe("ok");

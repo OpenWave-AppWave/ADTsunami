@@ -2,19 +2,29 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { type ReactNode, useState, useTransition } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
-import { removeConnectionAction, removeZernioKeyAction } from "./actions";
+import { removeConnectionAction } from "./actions";
 import { ConfirmRemove, ConnectionStatus, type ConnectionView, RefreshAccountsButton, useErrorText } from "./meta-form";
 
 type KeyView = { last4: string; updatedAt: Date; updatedBy: string | null } | null;
 
-/** Zernio: the team's API key, its Meta connections and the hosted "Connect with Meta" round trip. */
-export function ZernioSection({ zernioKey, connections, callback }: { zernioKey: KeyView; connections: ConnectionView[]; callback: string | null }) {
+/** Zernio: the team's API key, its webhook (`webhooks`, while a key is saved), its Meta connections and the hosted "Connect with Meta" round trip. */
+export function ZernioSection({
+  zernioKey,
+  connections,
+  callback,
+  webhooks,
+}: {
+  zernioKey: KeyView;
+  connections: ConnectionView[];
+  callback: string | null;
+  webhooks: ReactNode;
+}) {
   const t = useTranslations("integrations");
   const errorText = useErrorText();
   const format = useFormatter();
@@ -22,7 +32,8 @@ export function ZernioSection({ zernioKey, connections, callback }: { zernioKey:
   const router = useRouter();
   const [key, setKey] = useState("");
   // The result of the return from Zernio (?zernio=ok|<code>) until the next action here.
-  const [message, setMessage] = useState<{ error?: string; success?: string }>(
+  // `webhook`: the second line after saving a key, the webhook set up or why not (the key is saved either way).
+  const [message, setMessage] = useState<{ error?: string; success?: string; webhook?: { ok: boolean; text: string } }>(
     callback === null ? {} : callback === "ok" ? { success: t("zernio.callbackOk") } : { error: errorText(callback) },
   );
   const [pending, startTransition] = useTransition();
@@ -52,7 +63,13 @@ export function ZernioSection({ zernioKey, connections, callback }: { zernioKey:
             const result = await runLong("saveZernioKey", key);
             if (!result.ok) return setMessage({ error: errorText(result.error) });
             setKey("");
-            setMessage({ success: t("zernio.saved") });
+            setMessage({
+              success: t("zernio.saved"),
+              webhook:
+                result.webhook === "set_up"
+                  ? { ok: true, text: t("zernio.webhookSetUp") }
+                  : { ok: false, text: t("zernio.webhookFailed", { reason: errorText(result.webhook) }) },
+            });
             router.refresh();
           });
         }}
@@ -80,15 +97,18 @@ export function ZernioSection({ zernioKey, connections, callback }: { zernioKey:
               confirm={t("zernio.removeKey")}
               disabled={busy}
               onConfirm={async () => {
-                const result = await removeZernioKeyAction();
+                const result = await runLong("removeZernioKey");
                 if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
                 setMessage({});
                 toast({ title: t("zernio.keyRemoved") });
+                router.refresh();
               }}
             />
           )}
         </div>
       </form>
+
+      {webhooks}
 
       <div className="grid gap-3">
         <h3 className="text-sm font-semibold">{t("zernio.connectionsTitle")}</h3>
@@ -168,7 +188,13 @@ export function ZernioSection({ zernioKey, connections, callback }: { zernioKey:
             {t("zernio.connectNeedsKey")}
           </p>
         )}
+        <p className="text-xs text-muted-foreground">{t("zernio.leadsHint")}</p>
         <FormMessage error={message.error} success={message.success} />
+        {message.webhook && (
+          <p role="status" className={message.webhook.ok ? "text-sm text-success" : "text-sm text-warning"}>
+            {message.webhook.text}
+          </p>
+        )}
       </div>
     </div>
   );

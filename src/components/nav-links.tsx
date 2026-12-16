@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartColumn, House, Plug, Users } from "lucide-react";
+import { ChartColumn, ChartLine, House, Inbox, Plug, Users, WandSparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -11,7 +11,15 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 /** The navigation by work stage; settings sit at the bottom. */
 export const NAV_GROUPS = [
   { key: null, items: [{ href: "/", key: "home", icon: House }] },
-  { key: "ads", items: [{ href: "/accounts", key: "accounts", icon: ChartColumn }] },
+  {
+    key: "ads",
+    items: [
+      { href: "/leads", key: "leads", icon: Inbox },
+      { href: "/accounts", key: "accounts", icon: ChartColumn },
+      { href: "/stats", key: "stats", icon: ChartLine },
+      { href: "/generator", key: "generator", icon: WandSparkles },
+    ],
+  },
   {
     key: "settings",
     items: [
@@ -31,7 +39,10 @@ export function RailTip({ label, children }: { label: ReactNode; children: React
   );
 }
 
-export function NavLinks({ collapsed = false, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
+/** New work per nav item, shown as a mint pill (a dot in the rail) with a spoken label. */
+export type NavCounts = { leads: number };
+
+export function NavLinks({ collapsed = false, onNavigate, counts }: { collapsed?: boolean; onNavigate?: () => void; counts: NavCounts }) {
   const t = useTranslations("nav");
   const pathname = usePathname();
   const id = useId();
@@ -55,6 +66,7 @@ export function NavLinks({ collapsed = false, onNavigate }: { collapsed?: boolea
           <ul aria-labelledby={group.key ? `${id}-${group.key}` : undefined} className="grid gap-1">
             {group.items.map(({ href, key, icon: Icon }) => {
               const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+              const count = key === "leads" ? counts.leads : 0;
               const link = (
                 <Link
                   href={href}
@@ -68,9 +80,19 @@ export function NavLinks({ collapsed = false, onNavigate }: { collapsed?: boolea
                 >
                   <Icon className="size-4 shrink-0 transition-transform duration-[240ms] ease-glide group-hover/nav:translate-x-0.5" aria-hidden="true" />
                   <span className={cn(collapsed && "sr-only")}>{t(key)}</span>
+                  {count > 0 &&
+                    (collapsed ? (
+                      <span aria-hidden="true" className="absolute top-1.5 right-1.5 size-2 animate-pop rounded-full bg-brand" />
+                    ) : (
+                      <span aria-hidden="true" className="ml-auto animate-pop rounded-full bg-cls-interested-bg px-1.5 text-xs font-medium tabular-nums text-cls-interested-fg">
+                        {count > 999 ? "999+" : count}
+                      </span>
+                    ))}
+                  {count > 0 && <span className="sr-only">{`, ${t("leadsNew", { count })}`}</span>}
                 </Link>
               );
-              return <li key={href}>{collapsed ? <RailTip label={t(key)}>{link}</RailTip> : link}</li>;
+              const tip = count > 0 ? `${t(key)} · ${t("leadsNew", { count })}` : t(key);
+              return <li key={href}>{collapsed ? <RailTip label={tip}>{link}</RailTip> : link}</li>;
             })}
           </ul>
         </div>

@@ -34,7 +34,45 @@ export type ConnectionView = {
   updatedAt: Date;
   updatedBy: string | null;
   accounts: number;
+  /** Native only: whether the token has the lead permissions (null until checked) and the Pages it reaches. */
+  leadScopesOk: boolean | null;
+  leadPages: { id: string; name: string; readable: boolean }[] | null;
 };
+
+/** Native leads: the permissions the token lacks, or the Pages it can and cannot read leads from (FR-012). */
+function LeadAccess({ connection, leadScopes }: { connection: ConnectionView; leadScopes: readonly string[] }) {
+  const t = useTranslations("integrations.meta.leads");
+  const pages = connection.leadPages ?? [];
+  return (
+    <div className="grid gap-2 border-t border-border pt-3">
+      <h4 className="font-medium">{t("title")}</h4>
+      {connection.leadScopesOk === null ? (
+        <p className="text-text-secondary">{t("unknown")}</p>
+      ) : !connection.leadScopesOk ? (
+        <p className="text-warning">{t("missing", { scopes: leadScopes.join(", ") })}</p>
+      ) : (
+        <>
+          <p className="text-text-secondary">{t("ok")}</p>
+          {pages.length === 0 ? (
+            <p className="text-warning">{t("noPages")}</p>
+          ) : (
+            <div className="grid gap-1.5">
+              <h5 className="text-xs font-medium text-muted-foreground">{t("pagesTitle")}</h5>
+              <ul className="grid gap-1.5">
+                {pages.map((p) => (
+                  <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span>{p.name}</span>
+                    <Badge variant={p.readable ? "success" : "warning"}>{p.readable ? t("readable") : t("notReadable")}</Badge>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 /** An error code as a sentence; unknown codes get the generic one. */
 export function useErrorText() {
@@ -137,7 +175,7 @@ export function RefreshAccountsButton({ connectionId, label, disabled }: { conne
 }
 
 /** The team's native Meta connection: setup guide, status, and the app ID / secret / token form. */
-export function MetaForm({ saved, expiresSoon }: { saved: ConnectionView | null; expiresSoon: boolean }) {
+export function MetaForm({ saved, expiresSoon, leadScopes }: { saved: ConnectionView | null; expiresSoon: boolean; leadScopes: readonly string[] }) {
   const t = useTranslations("integrations");
   const errorText = useErrorText();
   const format = useFormatter();
@@ -159,6 +197,7 @@ export function MetaForm({ saved, expiresSoon }: { saved: ConnectionView | null;
           <li>{t("meta.guide.user")}</li>
           <li>{t("meta.guide.token")}</li>
           <li>{t("meta.guide.secret")}</li>
+          <li>{t("meta.guide.leads")}</li>
         </ol>
       </div>
 
@@ -184,6 +223,7 @@ export function MetaForm({ saved, expiresSoon }: { saved: ConnectionView | null;
           <p className="text-xs text-muted-foreground">
             {t("changed", { name: saved.updatedBy ?? t("system"), date: format.dateTime(saved.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}
           </p>
+          <LeadAccess connection={saved} leadScopes={leadScopes} />
         </div>
       ) : (
         <p className="text-sm text-text-secondary">{t("status.off")}</p>

@@ -9,7 +9,7 @@ import { listAccounts } from "@/lib/ad-accounts";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { requireMember } from "@/lib/session";
 import { SourceSelect, TrackSwitch } from "./account-controls";
-import { AccessBadge, AccountStatusBadge } from "./badges";
+import { AccessBadge, AccountStatusBadge, ZernioSyncBadge } from "./badges";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("accounts"))("title") };
@@ -67,6 +67,7 @@ export default async function AccountsPage() {
                       <div className="flex flex-wrap gap-1.5">
                         <AccountStatusBadge status={a.status} disableReason={a.disableReason} />
                         <AccessBadge access={a.access} connectionStatus={a.connectionStatus} />
+                        <ZernioSyncBadge problem={a.zernioSyncProblem} />
                       </div>
                     </TableCell>
                     <TableCell>{a.currency}</TableCell>

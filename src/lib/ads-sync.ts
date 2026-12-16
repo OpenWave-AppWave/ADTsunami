@@ -1,8 +1,8 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
-import { adAccount, campaign, campaignDay, metaConnection, zernioConnect } from "@/db/schema";
+import { ad, adAccount, adDay, adset, campaign, campaignDay, metaConnection, reachCache, zernioConnect } from "@/db/schema";
 import { applyListing } from "@/lib/ad-accounts";
 import { MEMBER_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "@/lib/ads-http";
-import type { AdAccountInfo, Outcome, ProviderError, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, CampaignInfo, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { markBroken, nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db, withoutQueryValues } from "@/lib/db";
 import * as graph from "@/lib/meta-graph";
@@ -22,6 +22,8 @@ type Connection = typeof metaConnection.$inferSelect;
 type Provider = {
   list: () => Promise<Outcome<AdAccountInfo[]>>;
   days: (accountId: string, since: string, until: string, deadline: number) => Promise<Outcome<Window>>;
+  campaigns: (accountId: string, deadline: number) => Promise<Outcome<CampaignInfo[]>>;
+  reach: (accountId: string, since: string, until: string) => Promise<Outcome<number | null>>;
 };
 
 /** The calls for one connection, with its credentials; null when a Zernio connection has no team key any more. */
@@ -32,6 +34,8 @@ async function providerFor(connection: Connection, timeoutMs = WORKER_TIMEOUT_MS
     return {
       list: () => graph.listAdAccounts(credentials, options()),
       days: (id, since, until, deadline) => graph.campaignDays(credentials, id, since, until, options(deadline)),
+      campaigns: (id, deadline) => graph.campaigns(credentials, id, options(deadline)),
+      reach: (id, since, until) => graph.accountReach(credentials, id, since, until, options()),
     };
   }
   const setting = await zernioSetting();
@@ -40,8 +44,12 @@ async function providerFor(connection: Connection, timeoutMs = WORKER_TIMEOUT_MS
   return {
     list: () => zernio.listAdAccounts(setting.key, setting.profileId, accountId, options()),
     days: (id, since, until, deadline) => zernio.campaignDays(setting.key, accountId, id, since, until, options(deadline)),
+    campaigns: (id, deadline) => zernio.liveCampaigns(setting.key, accountId, id, options(deadline)),
+    reach: (id, since, until) => zernio.accountReach(setting.key, accountId, id, since, until, options()),
   };
 }
+
+const chunks = <T>(items: T[], size: number) => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
 
 /** The last `WINDOW_DAYS` days ending today in the ad account's time zone (YYYY-MM-DD, inclusive). */
 export function syncWindow(timeZone: string, now = new Date()): { since: string; until: string } {
@@ -109,6 +117,9 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
     return "failed";
   }
   const { rows, pressure } = result.value;
+  // Statuses are a side read: when it fails the results still land and the stored statuses stay as they were.
+  const listed = await provider.campaigns(account.id, claim.claimedAt.getTime() + DEADLINE_MS);
+  const statuses = listed.ok ? listed.value : [];
   const pause = new Date(Date.now() + PRESSURE_PAUSE_MS);
   if (pressure === "connection") await db.update(metaConnection).set({ waitUntil: pause }).where(eq(metaConnection.id, connection.id));
   const written = await db.transaction(async (tx) => {
@@ -124,26 +135,64 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
         syncLease: null,
         // A refresh asked for after this claim started stays for the next tick.
         syncRequestedAt: sql`case when ${adAccount.syncRequestedAt} <= ${claim.claimedAt} then null else ${adAccount.syncRequestedAt} end`,
+        // Zernio synced it again: its earlier "cannot sync" report is over.
+        ...(connection.kind === "zernio" && { zernioSyncProblem: null }),
         updatedAt: now,
       })
       .where(and(eq(adAccount.id, claim.id), eq(adAccount.syncLease, claim.lease)))
       .returning({ id: adAccount.id });
     // The lease expired and another worker took over: leave the window to it.
     if (!still) return false;
-    const campaigns = new Map(rows.map((r) => [r.campaignId, r]));
+    // Campaigns from the results and from the status read, one row each; an older status source never wins.
+    const campaigns = new Map<string, typeof campaign.$inferInsert>();
+    for (const r of rows) campaigns.set(r.campaignId, { id: r.campaignId, adAccountId: account.id, name: r.campaignName, objective: r.objective, updatedAt: now });
+    for (const c of statuses) {
+      const known = campaigns.get(c.id);
+      campaigns.set(c.id, { id: c.id, adAccountId: account.id, name: known?.name ?? c.name, objective: known?.objective ?? c.objective, status: c.status, statusAt: c.status ? claim.claimedAt : null, updatedAt: now });
+    }
     if (campaigns.size) {
       await tx
         .insert(campaign)
-        .values([...campaigns.values()].map((r) => ({ id: r.campaignId, adAccountId: account.id, name: r.campaignName, objective: r.objective, updatedAt: now })))
-        .onConflictDoUpdate({ target: campaign.id, set: { name: sql`excluded.name`, objective: sql`excluded.objective`, updatedAt: now } });
+        .values([...campaigns.values()])
+        .onConflictDoUpdate({
+          target: campaign.id,
+          set: {
+            name: sql`excluded.name`,
+            objective: sql`coalesce(excluded.objective, ${campaign.objective})`,
+            status: sql`case when excluded.status is not null and (${campaign.statusAt} is null or excluded.status_at >= ${campaign.statusAt}) then excluded.status else ${campaign.status} end`,
+            statusAt: sql`case when excluded.status is not null and (${campaign.statusAt} is null or excluded.status_at >= ${campaign.statusAt}) then excluded.status_at else ${campaign.statusAt} end`,
+            updatedAt: now,
+          },
+        });
     }
-    await tx.delete(campaignDay).where(and(eq(campaignDay.adAccountId, account.id), sql`${campaignDay.day} between ${since} and ${until}`));
-    for (let i = 0; i < rows.length; i += 1000) {
-      await tx.insert(campaignDay).values(
-        rows.slice(i, i + 1000).map((r) => ({
-          campaignId: r.campaignId,
+    // Ad sets and ads by name (the worker reads an ad's creative and thumbnail later, see ad-creatives.ts).
+    const adsets = new Map(rows.filter((r) => r.adsetId).map((r) => [r.adsetId as string, { id: r.adsetId as string, campaignId: r.campaignId, adAccountId: account.id, name: r.adsetName ?? (r.adsetId as string), updatedAt: now }]));
+    if (adsets.size) {
+      await tx
+        .insert(adset)
+        .values([...adsets.values()])
+        .onConflictDoUpdate({ target: adset.id, set: { name: sql`excluded.name`, campaignId: sql`excluded.campaign_id`, updatedAt: now } });
+    }
+    const ads = new Map(rows.map((r) => [r.adId, { id: r.adId, adAccountId: account.id, campaignId: r.campaignId, adsetId: r.adsetId, name: r.adName, adsetName: r.adsetName, campaignName: r.campaignName, updatedAt: now }]));
+    for (const chunk of chunks([...ads.values()], 1000)) {
+      await tx
+        .insert(ad)
+        .values(chunk)
+        .onConflictDoUpdate({
+          target: ad.id,
+          set: { adAccountId: sql`excluded.ad_account_id`, campaignId: sql`excluded.campaign_id`, adsetId: sql`excluded.adset_id`, name: sql`excluded.name`, adsetName: sql`excluded.adset_name`, campaignName: sql`excluded.campaign_name`, updatedAt: now },
+        });
+    }
+    const inWindow = (table: typeof adDay | typeof campaignDay) => and(eq(table.adAccountId, account.id), sql`${table.day} between ${since} and ${until}`);
+    await tx.delete(adDay).where(inWindow(adDay));
+    for (const chunk of chunks(rows, 1000)) {
+      await tx.insert(adDay).values(
+        chunk.map((r) => ({
+          adId: r.adId,
           day: r.day,
           adAccountId: account.id,
+          campaignId: r.campaignId,
+          adsetId: r.adsetId,
           spend: r.spend,
           impressions: r.impressions,
           clicks: r.clicks,
@@ -153,6 +202,13 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
         })),
       );
     }
+    // Campaign days are the sums of their ads' days (the account page reads them).
+    await tx.delete(campaignDay).where(inWindow(campaignDay));
+    await tx.execute(sql`
+      insert into campaign_day (campaign_id, day, ad_account_id, spend, impressions, clicks, results, result_type, fetched_at)
+      select campaign_id, day, ad_account_id, sum(spend), sum(impressions), sum(clicks), sum(results), max(result_type), ${now}
+      from ad_day where ad_account_id = ${account.id} and day between ${since} and ${until}
+      group by campaign_id, day, ad_account_id`);
     return true;
   });
   return written ? "synced" : "failed";
@@ -218,4 +274,23 @@ export async function runAdsSync(now = new Date()) {
   for (const claim of claims) if ((await withoutQueryValues(syncAccount(claim))) === "synced") synced++;
   await db.delete(zernioConnect).where(lt(zernioConnect.expiresAt, now));
   return { listed, claimed: claims.length, synced };
+}
+
+const REACH_TTL_MS = 6 * 60 * 60_000;
+
+/**
+ * Reach of one ad account over a period, read live from its source (reach is not additive over days) and kept 6 hours
+ * (FR-006). Null when unknown: no working connection, the source refused, or Meta reports none.
+ */
+export async function accountReach(adAccountId: string, since: string, until: string, deps: { provider?: (c: Connection) => Promise<Provider | null> } = {}): Promise<number | null> {
+  const key = `${adAccountId}|${since}|${until}`;
+  const [cached] = await db.select().from(reachCache).where(eq(reachCache.key, key));
+  if (cached && Date.now() - cached.fetchedAt.getTime() < REACH_TTL_MS) return cached.reach;
+  const [row] = await db.select({ connection: metaConnection }).from(adAccount).innerJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId)).where(and(eq(adAccount.id, adAccountId), eq(metaConnection.status, "ok")));
+  if (!row) return cached?.reach ?? null;
+  const provider = await (deps.provider ?? ((c: Connection) => providerFor(c, MEMBER_TIMEOUT_MS)))(row.connection);
+  const result = provider ? await withoutQueryValues(provider.reach(adAccountId, since, until)) : null;
+  if (!result?.ok) return cached?.reach ?? null;
+  await db.insert(reachCache).values({ key, reach: result.value, fetchedAt: new Date() }).onConflictDoUpdate({ target: reachCache.key, set: { reach: result.value, fetchedAt: new Date() } });
+  return result.value;
 }

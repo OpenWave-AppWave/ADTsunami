@@ -3,7 +3,7 @@ import en from "../messages/en.json" with { type: "json" };
 import { createMember, expect, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
-// Runs against the fake Meta and Zernio APIs (compose.override.yaml, service fake-ads on 127.0.0.1:3002). One native
+// Runs against the fake Meta and Zernio APIs (compose.dev.yaml, service fake-ads on 127.0.0.1:3002). One native
 // connection exists per deployment, so these tests run in order and start from empty Meta tables.
 test.describe.configure({ mode: "serial" });
 
@@ -55,9 +55,9 @@ test("ad accounts are listed untracked; tracking one syncs its 30-day campaign r
   await page.goto("/accounts");
   await expect(page.getByRole("link", { name: "Sklep Online" })).toBeVisible();
   await expect(page.getByRole("row", { name: /Brand JPY/ }).getByText("Disabled")).toBeVisible();
-  await expect(page.getByLabel("Track Sklep Online")).not.toBeChecked();
-  await page.getByLabel("Track Sklep Online").check();
-  await expect(page.getByLabel("Track Sklep Online")).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).not.toBeChecked();
+  await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
+  await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
   expect(adsSync()).toMatchObject({ synced: 1 });
 
   await page.goto("/accounts/1001");
@@ -130,7 +130,10 @@ test("removing the native connection deletes its credentials and keeps the resul
 test("no request to Meta or Zernio changed anything (SR-008)", async () => {
   const log: { method: string; path: string }[] = await fake("/__log");
   expect(log.length).toBeGreaterThan(0);
-  const writes = log.filter((r) => r.method !== "GET" && !["/zernio/profiles", "/zernio/connections", "/zernio/metrics/platform-queries/meta-ads"].includes(r.path));
+  // Writes only to ADTsunami's own Zernio profile, logins and webhook, and the insights query (a read sent as POST).
+  const own = (path: string) => ["/zernio/profiles", "/zernio/connections", "/zernio/metrics/platform-queries/meta-ads"].includes(path) || path.startsWith("/zernio/webhooks");
+  // Meta and Zernio only: other specs share the fake (e.g. the generator's Runware calls) and run alongside.
+  const writes = log.filter((r) => (r.path.startsWith("/meta/") || r.path.startsWith("/zernio/")) && r.method !== "GET" && !own(r.path));
   expect(writes).toEqual([]);
   expect(log.filter((r) => r.path.startsWith("/meta/") && r.method !== "GET")).toEqual([]);
 });

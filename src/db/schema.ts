@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, date, index, integer, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, date, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import type { Brief, CopyPackage } from "../lib/ad-generator/schema";
+import type { Flag } from "../lib/ad-generator/enforce";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -41,6 +43,13 @@ export const ACCOUNT_EVENT_TYPES = [
   "meta_connection_broken",
   "zernio_key_saved",
   "zernio_key_removed",
+  "zernio_webhook_set_up",
+  "zernio_webhook_removed",
+  "zernio_webhook_event",
+  "ad_account_disabled",
+  "runware_key_saved",
+  "runware_budget_set",
+  "runware_key_removed",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 
@@ -81,11 +90,14 @@ export const accountEvent = pgTable(
 
 const inList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
 
-export const SETTING_NAMES = ["system_smtp", "zernio", "deployment_id"] as const;
+export const SETTING_NAMES = ["system_smtp", "zernio", "deployment_id", "zernio_webhook", "leads_cursor_zernio", "leads_cursor_native", "runware"] as const;
 
 /**
  * Settings changed from the panel: `system_smtp` (system mail server, password encrypted), `zernio` (team API key,
- * encrypted, with its workspace and profile), `deployment_id` (random, generated once; names this deployment's Zernio profile).
+ * encrypted, with its workspace and profile), `deployment_id` (random, generated once; names this deployment's Zernio profile),
+ * `zernio_webhook` (this deployment's webhook at Zernio: id, address, encrypted signing secret, workspace),
+ * `leads_cursor_zernio` / `leads_cursor_native` (lead polling: last poll and newest lead time seen, per form for native),
+ * `runware` (team API key, encrypted, with the monthly generation budget in USD).
  */
 export const appSetting = pgTable(
   "app_setting",
@@ -123,6 +135,9 @@ export const metaConnection = pgTable(
     accountsListedAt: timestamp("accounts_listed_at"),
     listLockedUntil: timestamp("list_locked_until"),
     waitUntil: timestamp("wait_until"),
+    // Native only (feature 004): whether the token holds the lead permissions, and the Pages leads are read from.
+    leadScopesOk: boolean("lead_scopes_ok"),
+    leadPages: jsonb("lead_pages").$type<{ id: string; name: string; readable: boolean }[]>(),
     createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
     updatedById: text("updated_by_id").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -161,6 +176,8 @@ export const adAccount = pgTable(
     lastAttemptAt: timestamp("last_attempt_at"),
     lastSyncedAt: timestamp("last_synced_at"),
     lastSyncError: text("last_sync_error"),
+    // Zernio's sync.errorCategory after account.ads.sync_failed; cleared by sync_recovered or a sync through Zernio.
+    zernioSyncProblem: text("zernio_sync_problem"),
     failures: integer("failures").notNull().default(0),
     waitUntil: timestamp("wait_until"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -183,6 +200,9 @@ export const adAccountReach = pgTable(
   (table) => [primaryKey({ columns: [table.adAccountId, table.connectionId] }), index("ad_account_reach_connection_idx").on(table.connectionId)],
 );
 
+export const CAMPAIGN_STATUSES = ["active", "paused", "in_process", "with_issues", "archived", "deleted"] as const;
+export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
+
 export const campaign = pgTable(
   "campaign",
   {
@@ -192,9 +212,12 @@ export const campaign = pgTable(
       .references(() => adAccount.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     objective: text("objective"),
+    // App status (CAMPAIGN_STATUSES); null until first read. statusAt: time of its source, so an older one never wins.
+    status: text("status", { enum: CAMPAIGN_STATUSES }),
+    statusAt: timestamp("status_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
-  (table) => [index("campaign_account_idx").on(table.adAccountId)],
+  (table) => [index("campaign_account_idx").on(table.adAccountId), check("campaign_status_check", sql`${table.status} in (${inList(CAMPAIGN_STATUSES)})`)],
 );
 
 /** One campaign on one day of the ad account's time zone, in the account currency (major units). */
@@ -228,3 +251,290 @@ export const zernioConnect = pgTable("zernio_connect", {
   zernioConnectionId: text("zernio_connection_id").notNull(),
   expiresAt: timestamp("expires_at").notNull(),
 });
+
+// ---- Zernio webhooks (feature 003)
+
+/** Delivery ids already processed (webhook-id header), kept 30 days: Zernio redelivers with the original id. */
+export const zernioDelivery = pgTable(
+  "zernio_delivery",
+  {
+    id: text("id").primaryKey(),
+    type: text("type").notNull(),
+    receivedAt: timestamp("received_at").defaultNow().notNull(),
+  },
+  (table) => [index("zernio_delivery_received_idx").on(table.receivedAt)],
+);
+
+export const NOTIFICATION_KINDS = ["connection_broken", "ad_account_disabled"] as const;
+
+/** Outbox: one row per transition, inserted in the transition's transaction; the worker claims and emails it once. */
+export const notification = pgTable(
+  "notification",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind", { enum: NOTIFICATION_KINDS }).notNull(),
+    // Connection uuid or ad account id.
+    subjectId: text("subject_id").notNull(),
+    // Problem code, or Meta's disable reason.
+    detail: text("detail"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    sentAt: timestamp("sent_at"),
+  },
+  (table) => [
+    check("notification_kind_check", sql`${table.kind} in (${inList(NOTIFICATION_KINDS)})`),
+    index("notification_pending_idx").on(table.createdAt).where(sql`sent_at is null`),
+  ],
+);
+
+// ---- Leads (feature 004)
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+/** A Meta ad behind leads; the row exists from the first lead on and is filled by the worker (fetchedAt). */
+export const ad = pgTable(
+  "ad",
+  {
+    id: text("id").primaryKey(),
+    adAccountId: text("ad_account_id"),
+    campaignId: text("campaign_id"),
+    adsetId: text("adset_id"),
+    name: text("name"),
+    adsetName: text("adset_name"),
+    campaignName: text("campaign_name"),
+    creativeId: text("creative_id"),
+    thumbnail: bytea("thumbnail"),
+    thumbnailType: text("thumbnail_type"),
+    // Meta's short-lived source address; only ever fetched through the host allow-list.
+    thumbnailUrl: text("thumbnail_url"),
+    thumbnailFetchedAt: timestamp("thumbnail_fetched_at"),
+    fetchedAt: timestamp("fetched_at"),
+    failures: integer("failures").notNull().default(0),
+    retryAt: timestamp("retry_at"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("ad_pending_idx").on(table.retryAt).where(sql`fetched_at is null`)],
+);
+
+export const LEAD_STAGES = ["new", "contacted", "qualified", "won", "unreachable", "disqualified", "lost"] as const;
+export type LeadStage = (typeof LEAD_STAGES)[number];
+const LEAD_SOURCES = ["zernio", "native"] as const;
+export type LeadAnswer = { key: string; question: string; answer: string };
+export type LeadConsent = { key: string; checked: boolean };
+
+/** One Meta lead, stored once by its leadgen id. Name, email, phone, answers and consents are personal data (SR-006). */
+export const lead = pgTable(
+  "lead",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    metaLeadId: text("meta_lead_id").notNull().unique(),
+    source: text("source", { enum: LEAD_SOURCES }).notNull(),
+    connectionId: uuid("connection_id").references(() => metaConnection.id, { onDelete: "set null" }),
+    pageId: text("page_id"),
+    formId: text("form_id"),
+    formName: text("form_name"),
+    adId: text("ad_id"),
+    adsetId: text("adset_id"),
+    campaignId: text("campaign_id"),
+    // Through the ad or the campaign; null while the ad is not resolved yet.
+    adAccountId: text("ad_account_id"),
+    organic: boolean("organic").notNull().default(false),
+    platform: text("platform"),
+    createdTime: timestamp("created_time").notNull(),
+    receivedAt: timestamp("received_at").defaultNow().notNull(),
+    fullName: text("full_name"),
+    email: text("email"),
+    phone: text("phone"),
+    answers: jsonb("answers").$type<LeadAnswer[]>().notNull().default([]),
+    consents: jsonb("consents").$type<LeadConsent[]>(),
+    contentMissing: boolean("content_missing").notNull().default(false),
+    stage: text("stage", { enum: LEAD_STAGES }).notNull().default("new"),
+    stageAt: timestamp("stage_at"),
+    inCrm: boolean("in_crm").notNull().default(false),
+    inCrmAt: timestamp("in_crm_at"),
+    crmRef: text("crm_ref"),
+    ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
+    value: numeric("value", { precision: 20, scale: 2 }),
+    currency: text("currency"),
+    firstContactAt: timestamp("first_contact_at"),
+    qualifiedAt: timestamp("qualified_at"),
+    wonAt: timestamp("won_at"),
+    closedAt: timestamp("closed_at"),
+    erasedAt: timestamp("erased_at"),
+    version: integer("version").notNull().default(1),
+  },
+  (table) => [
+    check("lead_stage_check", sql`${table.stage} in (${inList(LEAD_STAGES)})`),
+    check("lead_source_check", sql`${table.source} in (${inList(LEAD_SOURCES)})`),
+    index("lead_created_idx").on(table.createdTime.desc()),
+    index("lead_stage_idx").on(table.stage),
+    index("lead_owner_idx").on(table.ownerId),
+    index("lead_campaign_idx").on(table.campaignId),
+    index("lead_ad_account_idx").on(table.adAccountId),
+    index("lead_ad_idx").on(table.adId),
+  ],
+);
+
+export const LEAD_EVENT_TYPES = ["stage", "owner", "crm", "value", "note", "contact", "erased", "imported"] as const;
+export type LeadEventType = (typeof LEAD_EVENT_TYPES)[number];
+export const CONTACT_KINDS = ["call", "email", "message", "meeting"] as const;
+export type ContactKind = (typeof CONTACT_KINDS)[number];
+
+/** A lead's history; `body` (note and contact text) is personal data and is overwritten when the lead is erased. */
+export const leadEvent = pgTable(
+  "lead_event",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => lead.id, { onDelete: "cascade" }),
+    type: text("type", { enum: LEAD_EVENT_TYPES }).notNull(),
+    actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
+    fromValue: text("from_value"),
+    toValue: text("to_value"),
+    contactKind: text("contact_kind", { enum: CONTACT_KINDS }),
+    body: text("body"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check("lead_event_type_check", sql`${table.type} in (${inList(LEAD_EVENT_TYPES)})`),
+    check("lead_event_contact_kind_check", sql`${table.contactKind} is null or ${table.contactKind} in (${inList(CONTACT_KINDS)})`),
+    index("lead_event_lead_idx").on(table.leadId, table.createdAt),
+  ],
+);
+
+// ---- Statistics (feature 005)
+
+/** One ad on one day of the ad account's time zone (major units); campaign_day rows are the sums of these. */
+export const adDay = pgTable(
+  "ad_day",
+  {
+    adId: text("ad_id").notNull(),
+    day: date("day").notNull(),
+    adAccountId: text("ad_account_id")
+      .notNull()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    campaignId: text("campaign_id").notNull(),
+    adsetId: text("adset_id"),
+    spend: numeric("spend", { precision: 20, scale: 6 }).notNull(),
+    impressions: bigint("impressions", { mode: "bigint" }).notNull(),
+    clicks: bigint("clicks", { mode: "bigint" }).notNull(),
+    results: numeric("results", { precision: 20, scale: 4 }),
+    resultType: text("result_type"),
+    fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.adId, table.day] }),
+    index("ad_day_account_day_idx").on(table.adAccountId, table.day),
+    index("ad_day_campaign_day_idx").on(table.campaignId, table.day),
+  ],
+);
+
+export const adset = pgTable("adset", {
+  id: text("id").primaryKey(),
+  campaignId: text("campaign_id").notNull(),
+  adAccountId: text("ad_account_id").notNull(),
+  name: text("name").notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+/** Reach of one ad account for one period, read live from Meta (not additive over days), kept 6 hours. */
+export const reachCache = pgTable("reach_cache", {
+  key: text("key").primaryKey(),
+  reach: bigint("reach", { mode: "number" }),
+  fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
+});
+
+// ---- Ad generator (feature 006)
+
+/** A brief (Value Equation fields) with an optional reference: a known winning ad or an uploaded image, plus pasted copy. */
+export const adBrief = pgTable("ad_brief", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  brief: jsonb("brief").$type<Brief>().notNull(),
+  referenceAdId: text("reference_ad_id").references(() => ad.id, { onDelete: "set null" }),
+  referenceImage: bytea("reference_image"),
+  referenceType: text("reference_type"),
+  referenceCopy: text("reference_copy"),
+  createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+  updatedById: text("updated_by_id").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+/** One generated (or edited) copy package of a brief; versions are never changed, an edit is a new version. */
+export const adCopyVersion = pgTable(
+  "ad_copy_version",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    briefId: uuid("brief_id")
+      .notNull()
+      .references(() => adBrief.id, { onDelete: "cascade" }),
+    n: integer("n").notNull(),
+    content: jsonb("content").$type<CopyPackage>().notNull(),
+    flags: jsonb("flags").$type<Flag[]>().notNull().default([]),
+    edited: boolean("edited").notNull().default(false),
+    model: text("model").notNull(),
+    // USD, Runware's reported cost (the estimate when it reports none); counts toward the monthly budget.
+    cost: numeric("cost", { precision: 12, scale: 6 }).notNull().default("0"),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("ad_copy_version_brief_n_idx").on(table.briefId, table.n), index("ad_copy_version_created_idx").on(table.createdAt)],
+);
+
+export const AD_IMAGE_STATUSES = ["pending", "done", "refused", "failed"] as const;
+
+/** One generated image (async Runware task, own taskUUID); bytes are stored here once downloaded. */
+export const adImage = pgTable(
+  "ad_image",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    briefId: uuid("brief_id")
+      .notNull()
+      .references(() => adBrief.id, { onDelete: "cascade" }),
+    copyVersionId: uuid("copy_version_id")
+      .notNull()
+      .references(() => adCopyVersion.id, { onDelete: "cascade" }),
+    adIndex: integer("ad_index").notNull(),
+    model: text("model").notNull(),
+    format: text("format").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    prompt: text("prompt").notNull(),
+    taskUuid: uuid("task_uuid").notNull().unique(),
+    status: text("status", { enum: AD_IMAGE_STATUSES }).notNull().default("pending"),
+    image: bytea("image"),
+    imageType: text("image_type"),
+    seed: bigint("seed", { mode: "number" }),
+    // USD: the estimate while pending, Runware's cost once done, 0 when refused or failed (not charged).
+    cost: numeric("cost", { precision: 12, scale: 6 }).notNull().default("0"),
+    error: text("error"),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    checkedAt: timestamp("checked_at"),
+    doneAt: timestamp("done_at"),
+  },
+  (table) => [
+    check("ad_image_status_check", sql`${table.status} in (${inList(AD_IMAGE_STATUSES)})`),
+    index("ad_image_version_idx").on(table.copyVersionId),
+    index("ad_image_pending_idx").on(table.createdAt).where(sql`status = 'pending'`),
+    index("ad_image_member_created_idx").on(table.createdById, table.createdAt),
+  ],
+);
+
+/**
+ * Every Runware task's cost (feature 006): reserved with the estimate before the task is sent, settled when Runware
+ * reports it. No foreign key: deleting a brief never lowers the month's spend or the hourly image count.
+ */
+export const generationCost = pgTable(
+  "generation_cost",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind", { enum: ["copy", "image"] }).notNull(),
+    memberId: text("member_id"),
+    taskUuid: text("task_uuid").unique(),
+    cost: numeric("cost", { precision: 12, scale: 6 }).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [check("generation_cost_kind_check", sql`${table.kind} in ('copy', 'image')`), index("generation_cost_created_idx").on(table.createdAt)],
+);

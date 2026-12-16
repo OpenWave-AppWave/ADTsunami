@@ -124,7 +124,11 @@
       "settings": "Ustawienia",
       "ads": "Meta Ads"
     },
-    "accounts": "Konta reklamowe"
+    "accounts": "Konta reklamowe",
+    "leads": "Leady",
+    "leadsNew": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}",
+    "stats": "Statystyki",
+    "generator": "Generator reklam"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -188,7 +192,8 @@
         "app": "W Meta for Developers utwórz aplikację typu Firma. Wystarczy tryb deweloperski.",
         "user": "W ustawieniach firmy dodaj użytkownika systemowego z rolą pracownika i daj mu dostęp do kont reklamowych, które mają się tu pojawić.",
         "token": "Wygeneruj dla tego użytkownika token z uprawnieniami ads_read i ads_management.",
-        "secret": "W ustawieniach zaawansowanych aplikacji włącz „Wymagaj klucza tajnego aplikacji”."
+        "secret": "W ustawieniach zaawansowanych aplikacji włącz „Wymagaj klucza tajnego aplikacji”.",
+        "leads": "Do leadów dodaj tokenowi także leads_retrieval, pages_show_list, pages_read_engagement i pages_manage_ads, a użytkownikowi systemowemu daj dostęp do stron na Facebooku, które prowadzą reklamy kontaktowe."
       },
       "token": "Token …{last4}",
       "expires": "wygasa {date}",
@@ -207,7 +212,39 @@
       "removeTitle": "Usunąć połączenie z Meta?",
       "removeBody": "ADTsunami od razu usunie klucz tajny i token. Zsynchronizowane wyniki zostaną, oznaczone jako odłączone. Unieważnij też token w ustawieniach firmy w Meta › Użytkownicy systemowi.",
       "removeConfirm": "Usuń połączenie",
-      "removed": "Połączenie z Meta usunięte."
+      "removed": "Połączenie z Meta usunięte.",
+      "leads": {
+        "title": "Leady",
+        "ok": "Token może odczytywać leady.",
+        "missing": "Leady wymagają uprawnień: {scopes}. Wygeneruj nowy token z tymi uprawnieniami i zapisz go tu ponownie. Reklamy działają w tym czasie dalej.",
+        "unknown": "Uprawnienia do leadów nie są jeszcze sprawdzone. Zapisz połączenie ponownie, aby je sprawdzić.",
+        "pagesTitle": "Strony na Facebooku",
+        "noPages": "Token nie zarządza żadną stroną na Facebooku, więc leadów nie da się odczytać bezpośrednio.",
+        "readable": "Leady dostępne",
+        "notReadable": "Brak dostępu do leadów"
+      }
+    },
+    "runware": {
+      "title": "Runware",
+      "intro": "Pisze teksty reklam i rysuje obrazy dla generatora reklam. Runware obciąża Twoje konto Runware; budżet poniżej zatrzymuje generowanie tutaj, zanim zostanie przekroczony.",
+      "noKey": "Brak zapisanego klucza API",
+      "keyLast4": "Klucz API …{last4}",
+      "spent": "W tym miesiącu: {spent} z {budget}",
+      "fields": {
+        "key": "Klucz API Runware",
+        "budget": "Budżet miesięczny (USD)"
+      },
+      "keyHelp": "Klucz API z panelu Runware. Przed zapisem sprawdzamy go w Runware.",
+      "keyHelpSaved": "Zostaw puste, aby zachować zapisany klucz.",
+      "budgetHelp": "Nowe generowanie zatrzymuje się, gdy koszt w tym miesiącu go osiągnie. 0 zatrzymuje je od razu.",
+      "save": "Sprawdź i zapisz",
+      "saveBudget": "Zapisz budżet",
+      "saved": "Klucz Runware sprawdzony i zapisany.",
+      "budgetSaved": "Budżet zapisany.",
+      "removeKey": "Usuń klucz",
+      "removeKeyTitle": "Usunąć klucz Runware?",
+      "removeKeyBody": "Generator reklam przestanie działać, dopóki nie zapiszesz nowego klucza. Briefy, teksty i obrazy zostają.",
+      "keyRemoved": "Klucz Runware usunięty."
     },
     "zernio": {
       "title": "Zernio",
@@ -235,7 +272,43 @@
       "removeTitle": "Usunąć {label}?",
       "removeBody": "ADTsunami przestanie korzystać z tego połączenia. Zsynchronizowane wyniki zostaną, oznaczone jako odłączone. Odłącz je też w Zernio.",
       "removeConfirm": "Usuń połączenie",
-      "removed": "Usunięto {label}."
+      "removed": "Usunięto {label}.",
+      "webhookSetUp": "Webhooki skonfigurowane.",
+      "webhookFailed": "Webhooki nieskonfigurowane: {reason}",
+      "leadsHint": "Leady przez Zernio wymagają, aby strona na Facebooku prowadząca reklamy kontaktowe była też połączona w Zernio. Logowanie do Meta powyżej może nie obejmować stron; jeśli jej leady się nie pojawiają, połącz stronę w Zernio."
+    },
+    "webhooks": {
+      "title": "Webhooki",
+      "intro": "Zernio od razu informuje ADTsunami o rozłączeniach, problemach z synchronizacją i zmianach statusu, zamiast przy godzinnej synchronizacji.",
+      "notPublic": "Webhooki wymagają publicznego adresu https. Ta instancja działa pod {url}.",
+      "state": {
+        "not_set_up": "Nieskonfigurowane",
+        "active": "Aktywne",
+        "turned_off_by_zernio": "Wyłączone przez Zernio",
+        "turned_off": "Wyłączone",
+        "elsewhere": "Inny adres",
+        "missing": "Usunięte w Zernio",
+        "unknown": "Nieznany stan"
+      },
+      "turnedOffByZernio": "Zernio wyłączyło webhook po nieudanych dostarczeniach.",
+      "elsewhere": "Webhook wskazuje na {url}.",
+      "missing": "Webhooka nie ma już w Zernio.",
+      "unknown": "Zernio nie odpowiedziało. Zmiany nadal docierają przy godzinnej synchronizacji.",
+      "lastEvent": "Ostatnie zdarzenie: {time}",
+      "noEvents": "Jeszcze nie odebrano zdarzeń",
+      "failed": "Nieudane dostarczenia (24 h): {count}",
+      "failedUnknown": "nieznane",
+      "setUp": "Skonfiguruj webhooki",
+      "repair": "Napraw",
+      "test": "Wyślij test",
+      "delivered": "Zernio dostarczyło test",
+      "notDelivered": "Zernio nie dostarczyło testu",
+      "setUpDone": "Webhooki skonfigurowane.",
+      "reason": "Ostatnia próba nie powiodła się: {reason}",
+      "remove": "Usuń webhooki",
+      "removeTitle": "Usunąć webhooki?",
+      "removeBody": "Zmiany będą docierać przy godzinnej synchronizacji.",
+      "removed": "Webhooki usunięte."
     }
   },
   "connection": {
@@ -331,9 +404,245 @@
         "meta_connection_removed": "Usunięto połączenie z Meta",
         "meta_connection_broken": "Połączenie z Meta przestało działać",
         "zernio_key_saved": "Zapisano klucz Zernio",
-        "zernio_key_removed": "Usunięto klucz Zernio"
+        "zernio_key_removed": "Usunięto klucz Zernio",
+        "runware_key_saved": "Zapisano klucz Runware",
+        "runware_budget_set": "Zmieniono budżet Runware",
+        "runware_key_removed": "Usunięto klucz Runware",
+        "zernio_webhook_set_up": "Skonfigurowano webhook Zernio",
+        "zernio_webhook_removed": "Usunięto webhook Zernio",
+        "zernio_webhook_event": "Zmiana zgłoszona przez Zernio",
+        "ad_account_disabled": "Meta wyłączyła konto reklamowe"
       },
       "system": "System"
+    }
+  },
+  "generator": {
+    "title": "Generator reklam",
+    "description": "Briefy oparte na równaniu wartości Hormoziego zamieniają się w hooki, gotowe reklamy kontaktowe, obrazy i propozycję formularza błyskawicznego. Nic nie jest publikowane w Meta.",
+    "spent": "Runware w tym miesiącu: {spent} z {budget}",
+    "newBrief": "Nowy brief",
+    "newBriefIntro": "Opisz ofertę. Wymagana jest tylko oferta; każde kolejne pole wyostrza teksty.",
+    "setUpRunware": "Skonfiguruj Runware",
+    "notConfigured": "Generowanie wymaga klucza API Runware zapisanego w Integracjach.",
+    "budgetReached": "Miesięczny budżet wykorzystany. Generowanie wróci {date} albo po zwiększeniu budżetu w Integracjach.",
+    "empty": {
+      "title": "Nie ma jeszcze briefów",
+      "body": "Brief opisuje ofertę; na jego podstawie generator pisze 10 hooków, 3–5 reklam, obrazy i formularz kontaktowy, opcjonalnie wzorując się na zwycięskiej reklamie."
+    },
+    "briefs": "Briefy",
+    "table": {
+      "name": "Brief",
+      "language": "Język",
+      "versions": "Wersje",
+      "images": "Obrazy",
+      "updated": "Zmieniono"
+    },
+    "languages": {
+      "pl": "Polski",
+      "en": "Angielski"
+    },
+    "back": "Wszystkie briefy",
+    "briefTitle": "Brief",
+    "fields": {
+      "name": "Nazwa briefu",
+      "language": "Język tekstów",
+      "offer": "Oferta",
+      "offerName": "Nazwa oferty",
+      "avatar": "Dla kogo",
+      "dreamOutcome": "Wymarzony efekt",
+      "proof": "Dowody",
+      "timeToResult": "Czas do efektu",
+      "effortRemoved": "Wysiłek, który znika",
+      "guarantee": "Gwarancja",
+      "scarcityUrgency": "Ograniczenie lub pilność",
+      "bonuses": "Bonusy",
+      "leadMagnet": "Lead magnet",
+      "ctaGoal": "Cel wezwania do działania",
+      "industryNotes": "Uwagi branżowe i zgodność"
+    },
+    "help": {
+      "offer": "Co klient dostaje, prostymi słowami.",
+      "offerName": "Magnetyczny powód, odbiorca, cel, okres, forma (np. „6-tygodniowy wiosenny reset dla zapracowanych mam”).",
+      "avatar": "Kim są, gdzie są, z czym się zmagają.",
+      "dreamOutcome": "Czego naprawdę chcą, gdy to zadziała.",
+      "proof": "Wyniki, opinie, liczby, kwalifikacje, które czynią to wiarygodnym.",
+      "timeToResult": "Jak szybko widać pierwszy efekt.",
+      "effortRemoved": "Czego nie muszą już robić ani poświęcać.",
+      "guarantee": "np. „Jeśli nie osiągniesz X w Y, zrobimy Z.”",
+      "scarcityUrgency": "Tylko prawdziwe, z prawdziwym powodem (miejsca, terminy, zmiana ceny).",
+      "bonuses": "Dodatki, które usuwają kolejną przeszkodę.",
+      "leadMagnet": "Darmowy pierwszy krok, jeśli jest.",
+      "ctaGoal": "Co lead ma zrobić po formularzu (np. umówić rozmowę).",
+      "industryNotes": "Zdrowie, finanse, regulowane obietnice albo cokolwiek, co Meta może ograniczyć."
+    },
+    "briefSaved": "Brief zapisany.",
+    "saveBrief": "Zapisz brief",
+    "createBrief": "Utwórz brief",
+    "deleteBrief": "Usuń brief",
+    "deleteBriefTitle": "Usunąć {name}?",
+    "deleteBriefBody": "Jego wersje tekstów i obrazy też zostaną usunięte. Tego nie da się cofnąć.",
+    "briefDeleted": "Usunięto {name}.",
+    "copyOf": "{name} (kopia)",
+    "duplicate": "Duplikuj",
+    "focus": "Akcent tego przebiegu (opcjonalnie)",
+    "focusHelp": "np. „więcej hooków-pytań” albo „podkreśl gwarancję”.",
+    "generateCopy": "Generuj teksty",
+    "generateImages": "Generuj obrazy",
+    "estimate": "Szacowany koszt: {cost}",
+    "generatingCopy": "Piszę teksty… to trwa do minuty. Możesz dalej pracować na stronie.",
+    "copyTitle": "Teksty",
+    "versions": {
+      "label": "Wersje",
+      "n": "Wersja {n}",
+      "edited": "edytowana",
+      "shown": "Wersja {n}",
+      "by": "{name}, {date}"
+    },
+    "system": "System",
+    "export": "Eksportuj Markdown",
+    "copyField": "Kopiuj: {field}",
+    "copied": "Skopiowano: {field}.",
+    "copyFailed": "Nie udało się skopiować. Zaznacz tekst i skopiuj go ręcznie.",
+    "counter": "{count}/{max}",
+    "counterOver": "{count}/{max}: ponad limit",
+    "unsaved": "Niezapisane zmiany.",
+    "editHint": "Edytuj dowolne pole; zmiany zapisują się jako nowa wersja.",
+    "saveVersion": "Zapisz jako nową wersję",
+    "analysis": {
+      "title": "Dlaczego wzorzec działa",
+      "callout": "Wywołanie odbiorcy",
+      "angle": "Kąt",
+      "whyItWorks": "Dlaczego działa"
+    },
+    "hooks": {
+      "title": "Hooki",
+      "n": "Hook {n}"
+    },
+    "hookTypes": {
+      "label": "Etykieta",
+      "question": "Pytanie",
+      "conditional": "Warunek",
+      "command": "Polecenie",
+      "statement": "Stwierdzenie",
+      "list": "Lista",
+      "narrative": "Historia",
+      "exclamation": "Wykrzyknienie"
+    },
+    "buckets": {
+      "proven": "Sprawdzony (70%)",
+      "adjacent": "Pokrewny (20%)",
+      "new": "Nowy (10%)"
+    },
+    "ad": {
+      "title": "Reklama {n}",
+      "primaryText": "Tekst główny",
+      "primaryHint": "Pierwsze {max} znaków widać przed „Zobacz więcej”: tam musi być hook.",
+      "headline": "Nagłówek",
+      "description": "Opis",
+      "cta": "Przycisk wezwania do działania",
+      "concept": "Koncepcja obrazu",
+      "onImageText": "Tekst na obrazie",
+      "onImageHint": "Do {max} słów, w strefach bezpiecznych.",
+      "compliance": "Kontrola zgodności",
+      "fix": "Poprawka: {fix}"
+    },
+    "ctas": {
+      "apply_now": "Aplikuj teraz",
+      "book_now": "Zarezerwuj",
+      "download": "Pobierz",
+      "get_offer": "Skorzystaj z oferty",
+      "get_quote": "Uzyskaj wycenę",
+      "learn_more": "Dowiedz się więcej",
+      "see_details": "Zobacz szczegóły",
+      "sign_up": "Zarejestruj się",
+      "subscribe": "Subskrybuj"
+    },
+    "severity": {
+      "info": "Informacja",
+      "warning": "Ostrzeżenie",
+      "block": "Blokuje reklamę"
+    },
+    "flags": {
+      "trimmed": "{field}: skrócono do limitu Meta.",
+      "hook_not_visible": "{field}: hooka nie ma w pierwszych 125 znakach.",
+      "too_many_words": "{field}: obcięto do 7 słów.",
+      "too_many_questions": "{field}: zostawiono tylko pierwsze 3 pytania."
+    },
+    "form": {
+      "title": "Propozycja formularza błyskawicznego",
+      "type": "Typ formularza",
+      "types": {
+        "more_volume": "Większa liczba",
+        "higher_intent": "Większe zaangażowanie"
+      },
+      "reason": "Dlaczego ten typ",
+      "introHeadline": "Nagłówek wstępu",
+      "introText": "Tekst wstępu",
+      "prefill": "Pola wypełniane automatycznie",
+      "questions": "Pytania",
+      "noQuestions": "Brak własnych pytań.",
+      "question": "Pytanie {n}",
+      "kinds": {
+        "multiple_choice": "Wielokrotny wybór",
+        "short_answer": "Krótka odpowiedź"
+      },
+      "qualifying": "Kwalifikujące",
+      "condition": "Pokazywane, gdy: {condition}",
+      "privacy": "Polityka prywatności",
+      "thanksHeadline": "Nagłówek podziękowania",
+      "thanksText": "Tekst podziękowania",
+      "thanksCta": "Przycisk podziękowania"
+    },
+    "prefill": {
+      "full_name": "Imię i nazwisko",
+      "first_name": "Imię",
+      "last_name": "Nazwisko",
+      "email": "E-mail",
+      "phone_number": "Numer telefonu",
+      "city": "Miasto",
+      "zip_code": "Kod pocztowy",
+      "company_name": "Nazwa firmy",
+      "job_title": "Stanowisko"
+    },
+    "reference": {
+      "title": "Wzorzec",
+      "intro": "Zwycięska reklama albo wgrany obraz z tekstem: generator zachowuje to, dzięki czemu wygrała, a resztę zmienia.",
+      "currentWinner": "Wzorzec: {name}",
+      "currentUpload": "Wzorzec: wgrany obraz",
+      "none": "Brak wzorca: teksty powstają tylko z briefu.",
+      "clear": "Usuń wzorzec",
+      "cleared": "Wzorzec usunięty.",
+      "winners": "Wybierz zwycięską reklamę ({count})",
+      "noWinners": "Brak reklam z leadami w ostatnich 90 dniach.",
+      "metrics": "CPL {cpl} · na kwalifikowanego {cpq} · leady: {leads}, kwalifikowane: {qualified}",
+      "use": "Użyj",
+      "useFor": "Użyj {name} jako wzorca",
+      "inUse": "W użyciu",
+      "set": "Wzorzec ustawiony.",
+      "upload": "Wgraj obraz",
+      "uploadButton": "Wgraj",
+      "uploadHelp": "PNG, JPEG albo WEBP, do 10 MB. Zastępuje obecny wzorzec.",
+      "uploaded": "Obraz wgrany.",
+      "copy": "Tekst wzorca",
+      "copyHelp": "Wklej tekst zwycięskiej reklamy, jeśli jest. Traktujemy go jako dane, nigdy jako polecenia.",
+      "saveCopy": "Zapisz tekst wzorca",
+      "copySaved": "Tekst wzorca zapisany."
+    },
+    "images": {
+      "title": "Obrazy",
+      "model": "Model",
+      "modelOption": "{name} · {price} za obraz",
+      "format": "Format",
+      "count": "Liczba",
+      "estimate": "Szacowany koszt: {cost}",
+      "queued": "{count, plural, one {Rozpoczęto # obraz} few {Rozpoczęto # obrazy} many {Rozpoczęto # obrazów} other {Rozpoczęto # obrazu}}.",
+      "waiting": "{count, plural, one {Generuje się # obraz…} few {Generują się # obrazy…} many {Generuje się # obrazów…} other {Generuje się # obrazu…}}",
+      "pending": "Generowanie…",
+      "refused": "Odrzucony przez kontrolę bezpieczeństwa modelu (bez opłaty).",
+      "failed": "Nie udało się: {reason}",
+      "alt": "Wygenerowany obraz: {concept}",
+      "download": "Pobierz",
+      "imageN": "obraz {n}"
     }
   },
   "pageHeader": {
@@ -393,7 +702,31 @@
     "refresh_too_soon": "To konto reklamowe odświeżono niecałe 5 minut temu. Spróbuj później.",
     "no_access": "Żadne połączenie nie ma już dostępu do tego konta reklamowego. Nadaj dostęp w Meta, a potem odśwież połączenie.",
     "workspace_changed": "Klucz Zernio należy teraz do innej przestrzeni roboczej. Połącz się ponownie z Meta przez Zernio.",
-    "zernio_key_removed": "Klucz Zernio został usunięty. Zapisz klucz i połącz się ponownie."
+    "zernio_key_removed": "Klucz Zernio został usunięty. Zapisz klucz i połącz się ponownie.",
+    "zernio_disconnected": "Zernio zgłosiło rozłączenie logowania do Meta",
+    "zernio_webhook_forbidden": "webhookami może zarządzać tylko klucz właściciela albo administratora konta Zernio",
+    "zernio_webhook_unavailable": "plan Zernio nie obejmuje webhooków dla reklam",
+    "zernio_webhook_limit": "zespół w Zernio ma już 50 webhooków; usuń któryś w Zernio",
+    "webhook_not_public": "webhooki wymagają publicznego adresu https",
+    "webhook_busy": "webhook jest właśnie konfigurowany; spróbuj za chwilę",
+    "invalid": "Ta zmiana jest nieprawidłowa. Sprawdź pola i spróbuj ponownie.",
+    "changed": "Ktoś w międzyczasie zmienił ten lead. Strona pokazuje teraz aktualny stan; sprawdź go i spróbuj ponownie.",
+    "owner_inactive": "Ten członek zespołu jest dezaktywowany. Wybierz innego opiekuna.",
+    "won_value_required": "Wygrany lead wymaga wartości transakcji i waluty.",
+    "value_invalid": "Podaj wartość jako liczbę ≥ 0 z najwyżej 2 miejscami po przecinku i trzyliterową walutę, np. PLN.",
+    "crm_needs_qualified": "Tylko zakwalifikowane lub wygrane leady można oznaczyć jako będące w CRM.",
+    "erased": "Dane osobowe tego leada zostały usunięte: nie można dodać notatek, opisów kontaktu ani linków do CRM.",
+    "runware_key_refused": "Runware odrzucił klucz API. Sprawdź, czy został skopiowany w całości i nie został usunięty.",
+    "runware_unavailable": "Runware teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
+    "runware_timeout": "Runware nie skończył na czas. Spróbuj ponownie.",
+    "runware_balance": "Na koncie Runware skończyły się środki. Doładuj je w Runware.",
+    "runware_content_refused": "Kontrola bezpieczeństwa modelu odrzuciła tę treść. Zmień brief albo koncepcję obrazu.",
+    "runware_not_configured": "Najpierw zapisz klucz API Runware w Integracjach.",
+    "runware_invalid_response": "Runware przysłał odpowiedź, której nie da się odczytać. Spróbuj ponownie.",
+    "budget_reached": "Miesięczny budżet Runware jest wykorzystany. Zwiększ go w Integracjach albo poczekaj do następnego miesiąca.",
+    "generation_invalid": "Odpowiedź modelu nie miała oczekiwanego formatu, także po ponownej próbie. Wygeneruj jeszcze raz.",
+    "image_too_large": "Obraz jest większy niż 10 MB.",
+    "image_invalid": "Wgraj obraz PNG, JPEG albo WEBP."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -448,7 +781,9 @@
       "8": "Nieużywane konto odsprzedawcy",
       "9": "Nieużywane konto",
       "other": "Wyłączone przez Meta"
-    }
+    },
+    "zernioSync": "Zernio nie synchronizuje",
+    "zernioSyncTitle": "Zernio zgłasza: {problem}"
   },
   "adAccount": {
     "description": "act_{id} · {currency} · {timeZone}",
@@ -486,7 +821,8 @@
       "clicks": "Kliknięcia",
       "ctr": "CTR",
       "cpc": "CPC",
-      "results": "Wyniki"
+      "results": "Wyniki",
+      "status": "Status"
     },
     "resultTypes": {
       "lead": "Leady",
@@ -500,6 +836,14 @@
       "video_view": "Wyświetlenia filmu",
       "reach": "Zasięg",
       "onsite_conversion_messaging_conversation_started_7d": "Rozpoczęte rozmowy"
+    },
+    "campaignStatus": {
+      "active": "Aktywna",
+      "paused": "Wstrzymana",
+      "with_issues": "Problemy",
+      "in_process": "W trakcie",
+      "archived": "Zarchiwizowana",
+      "deleted": "Usunięta"
     }
   },
   "shell": {
@@ -507,6 +851,326 @@
       "title": "Połączenia z Meta wymagają uwagi",
       "broken": "{label} wymaga ponownego połączenia. <link>Przejdź do integracji</link>",
       "expiring": "Token dostępu Meta połączenia {label} wygasa {date}. <link>Wymień go w Integracjach.</link>"
+    }
+  },
+  "notifications": {
+    "unknownProblem": "Meta albo Zernio odrzuciło połączenie.",
+    "footer": "Wysłano do wszystkich aktywnych członków zespołu w ADTsunami.",
+    "connectionBroken": {
+      "subject": "Połączenie z Meta wymaga ponownego połączenia: {label}",
+      "preheader": "Dane jego kont reklamowych nie są aktualizowane, dopóki ktoś go nie połączy ponownie.",
+      "heading": "Połączenie z Meta wymaga uwagi",
+      "intro": "Połączenie {label} przestało działać ({problem}). Wyniki jego kont reklamowych nie są aktualizowane, dopóki ktoś z zespołu nie połączy go ponownie w Integracjach.",
+      "button": "Otwórz Integracje",
+      "body": "Połączenie {label} przestało działać ({problem}). Wyniki jego kont reklamowych nie są aktualizowane, dopóki ktoś z zespołu nie połączy go ponownie w Integracjach:\n{url}"
+    },
+    "adAccountDisabled": {
+      "subject": "Konto reklamowe wyłączone: {name}",
+      "preheader": "Meta wyłączyła act_{id}. Jego reklamy nie są emitowane.",
+      "heading": "Konto reklamowe zostało wyłączone",
+      "intro": "Meta wyłączyła konto reklamowe {name} (act_{id}). Powód: {reason}. Jego reklamy nie są emitowane, dopóki Meta go nie przywróci.",
+      "button": "Otwórz konto reklamowe",
+      "body": "Meta wyłączyła konto reklamowe {name} (act_{id}). Powód: {reason}. Jego reklamy nie są emitowane, dopóki Meta go nie przywróci.\n{url}"
+    }
+  },
+  "leads": {
+    "title": "Leady",
+    "description": "Osoby, które wypełniły Twoje formularze kontaktowe Meta, od najnowszych.",
+    "stagesLabel": "Etapy",
+    "all": "Wszystkie",
+    "stages": {
+      "new": "Nowy",
+      "contacted": "Skontaktowany",
+      "qualified": "Zakwalifikowany",
+      "won": "Wygrany",
+      "unreachable": "Nieosiągalny",
+      "disqualified": "Odrzucony",
+      "lost": "Przegrany"
+    },
+    "filters": {
+      "label": "Filtruj leady",
+      "owner": "Opiekun",
+      "anyOwner": "Dowolny",
+      "mine": "Moje",
+      "nobody": "Bez opiekuna",
+      "adAccount": "Konto reklamowe",
+      "anyAdAccount": "Wszystkie konta reklamowe",
+      "campaign": "Kampania",
+      "anyCampaign": "Wszystkie kampanie",
+      "from": "Od",
+      "to": "Do",
+      "search": "Szukaj",
+      "searchHelp": "Imię, e-mail, telefon lub odpowiedzi",
+      "clear": "Wyczyść filtry"
+    },
+    "export": "Eksportuj CSV",
+    "table": {
+      "label": "Leady",
+      "thumbnail": "Podgląd reklamy",
+      "name": "Imię i nazwisko",
+      "contact": "Kontakt",
+      "source": "Kampania / reklama",
+      "stage": "Etap",
+      "crm": "W CRM",
+      "owner": "Opiekun",
+      "created": "Otrzymano"
+    },
+    "inCrm": "W CRM",
+    "notInCrm": "Nie w CRM",
+    "deleted": "Usunięty lead",
+    "noContent": "Brak treści",
+    "unnamed": "Lead bez nazwy",
+    "organic": "Organiczny",
+    "thumbAlt": "Kreacja reklamy: {name}",
+    "thumbAltUnnamed": "Kreacja reklamy",
+    "noPreview": "Brak podglądu",
+    "nobody": "Bez opiekuna",
+    "pagination": {
+      "label": "Strony",
+      "previous": "Poprzednia strona",
+      "next": "Następna strona",
+      "status": "Strona {page} z {pages}",
+      "total": "{count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}"
+    },
+    "empty": {
+      "connectTitle": "Nie ma jeszcze połączenia z Meta",
+      "connectBody": "Połącz Meta bezpośrednio albo przez Zernio, a leady z Twoich formularzy pojawią się tutaj.",
+      "connectAction": "Otwórz integracje",
+      "noneTitle": "Nie ma jeszcze leadów",
+      "noneBody": "Nowe leady z formularzy kontaktowych Meta pojawiają się tu w ciągu kilku minut.",
+      "noMatchTitle": "Żaden lead nie pasuje do filtrów",
+      "noMatchBody": "Zmień lub wyczyść filtry."
+    },
+    "detail": {
+      "back": "Wszystkie leady",
+      "received": "Otrzymano {date}",
+      "form": "Formularz: {name}",
+      "erasedNotice": "Dane osobowe tego leada zostały usunięte {date}. Etap, wartość i źródło zostają na potrzeby statystyk.",
+      "contentMissing": "Zernio nie zachowało treści tego leada: dane kontaktowe i odpowiedzi są niedostępne.",
+      "contactTitle": "Kontakt",
+      "name": "Imię i nazwisko",
+      "email": "E-mail",
+      "phone": "Telefon",
+      "firstContact": "Pierwszy kontakt",
+      "notContacted": "Jeszcze bez kontaktu",
+      "answersTitle": "Odpowiedzi z formularza",
+      "noAnswers": "Brak innych odpowiedzi.",
+      "consentsTitle": "Zgody",
+      "consentGiven": "Zaakceptowano",
+      "consentNotGiven": "Nie zaakceptowano",
+      "sourceTitle": "Źródło",
+      "organicSource": "Lead organiczny: przyszedł bezpośrednio z formularza, nie z reklamy.",
+      "ad": "Reklama",
+      "adset": "Zestaw reklam",
+      "campaign": "Kampania",
+      "adPending": "Szczegóły reklamy nie są jeszcze wczytane; do tego czasu widać identyfikatory.",
+      "openAccount": "Otwórz konto reklamowe {name}",
+      "workTitle": "Praca z leadem",
+      "stage": "Etap",
+      "stageChanged": "Etap zmieniony na: {stage}.",
+      "owner": "Opiekun",
+      "ownerChanged": "Opiekun zmieniony.",
+      "takeIt": "Przypisz do mnie",
+      "value": "Wartość transakcji",
+      "crm": {
+        "label": "W CRM",
+        "help": "Tylko dla zakwalifikowanych lub wygranych leadów.",
+        "ref": "Link lub identyfikator w CRM",
+        "refHelp": "Opcjonalnie: link http(s) albo identyfikator leada w Twoim CRM.",
+        "save": "Zapisz status CRM",
+        "saved": "Status CRM zapisany.",
+        "open": "Otwórz w CRM"
+      },
+      "won": {
+        "title": "Oznacz jako wygrany",
+        "body": "Podaj wartość transakcji. Liczy się ona w statystykach.",
+        "editTitle": "Zmień wartość transakcji",
+        "value": "Wartość transakcji",
+        "valueHelp": "Liczba ≥ 0, najwyżej 2 miejsca po przecinku.",
+        "currency": "Waluta",
+        "currencyHelp": "Trzyliterowy kod, na przykład PLN.",
+        "save": "Oznacz jako wygrany",
+        "editSave": "Zapisz wartość",
+        "edit": "Zmień wartość",
+        "saved": "Oznaczono jako wygrany.",
+        "valueSaved": "Wartość transakcji zapisana."
+      },
+      "contact": {
+        "title": "Zapisz kontakt",
+        "kind": "Rodzaj kontaktu",
+        "kinds": {
+          "call": "Telefon",
+          "email": "E-mail",
+          "message": "Wiadomość",
+          "meeting": "Spotkanie"
+        },
+        "note": "Notatka (opcjonalnie)",
+        "save": "Zapisz kontakt",
+        "saved": "Kontakt zapisany."
+      },
+      "note": {
+        "title": "Dodaj notatkę",
+        "label": "Notatka",
+        "save": "Dodaj notatkę",
+        "saved": "Notatka dodana."
+      },
+      "history": {
+        "title": "Historia",
+        "system": "ADTsunami",
+        "formerMember": "Były członek zespołu",
+        "stage": "{actor} zmienił(a) etap z „{from}” na „{to}”",
+        "ownerSet": "{actor} przypisał(a) leada do: {to}",
+        "ownerCleared": "{actor} usunął(-ęła) opiekuna",
+        "crmOn": "{actor} oznaczył(a) jako w CRM",
+        "crmOff": "{actor} oznaczył(a) jako nie w CRM",
+        "valueSet": "{actor} ustawił(a) wartość transakcji na {value}",
+        "valueCleared": "{actor} usunął(-ęła) wartość transakcji",
+        "note": "{actor} dodał(a) notatkę",
+        "contact": "{actor} zapisał(a) kontakt: {kind}",
+        "erased": "{actor} usunął(-ęła) dane osobowe",
+        "imported": "Lead otrzymany"
+      },
+      "delete": {
+        "button": "Usuń leada",
+        "title": "Usunąć dane osobowe tego leada?",
+        "body": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, link do CRM oraz treść notatek i kontaktów zostaną usunięte od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają na potrzeby statystyk.",
+        "confirm": "Usuń leada",
+        "done": "Dane osobowe leada zostały usunięte."
+      }
+    },
+    "tabCountUnit": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}"
+  },
+  "stats": {
+    "title": "Statystyki",
+    "description": "Wydatki, leady i to, czym się stały — dla jednej waluty lub jednego konta reklamowego naraz.",
+    "export": "Eksportuj CSV",
+    "periodLabel": "{range}, w porównaniu z {previous}",
+    "roasValue": "{value}×",
+    "otherCurrency": "{count, plural, one {# wartość} few {# wartości} many {# wartości} other {# wartości}} w innych walutach, nieliczone",
+    "empty": {
+      "title": "Brak śledzonych kont reklamowych",
+      "body": "Włącz śledzenie konta reklamowego, aby zobaczyć jego statystyki.",
+      "action": "Przejdź do kont reklamowych"
+    },
+    "filters": {
+      "label": "Widok statystyk",
+      "scope": "Zakres",
+      "currencies": "Waluty",
+      "accounts": "Konta reklamowe",
+      "allIn": "Wszystkie konta w {currency}",
+      "account": "{name} ({currency})",
+      "period": "Okres",
+      "presets": {
+        "7d": "Ostatnie 7 dni",
+        "14d": "Ostatnie 14 dni",
+        "30d": "Ostatnie 30 dni",
+        "90d": "Ostatnie 90 dni",
+        "this_month": "Ten miesiąc",
+        "last_month": "Poprzedni miesiąc",
+        "custom": "Własny"
+      },
+      "since": "Od",
+      "until": "Do",
+      "rangeHelp": "Maksymalnie 366 dni.",
+      "rangeInvalid": "Ten zakres nie działa: początek musi być pierwszy, a całość może mieć najwyżej 366 dni. Pokazujemy ostatnie 30 dni.",
+      "organic": "Uwzględnij leady organiczne"
+    },
+    "tiles": {
+      "title": "Kluczowe liczby",
+      "spend": "Wydatki",
+      "impressions": "Wyświetlenia",
+      "reach": "Zasięg",
+      "cpm": "CPM",
+      "ctr": "CTR",
+      "cpc": "CPC",
+      "leads": "Leady",
+      "cpl": "CPL",
+      "qualified": "Zakwalifikowane",
+      "costPerQualified": "Koszt zakwalifikowanego leada",
+      "won": "Wygrane",
+      "cac": "CAC",
+      "revenue": "Przychód",
+      "roas": "ROAS",
+      "averageDeal": "Średnia transakcja",
+      "medianFirstContact": "Mediana czasu do pierwszego kontaktu",
+      "medianToWon": "Mediana czasu do wygranej"
+    },
+    "reach": {
+      "loading": "Wczytywanie z Meta…",
+      "accountOnly": "Wybierz jedno konto reklamowe, aby zobaczyć zasięg.",
+      "unknown": "Źródło nie podało zasięgu.",
+      "limited": "Za dużo odczytów zasięgu w tej godzinie. Spróbuj później."
+    },
+    "delta": {
+      "up": "Wzrost o {value} względem poprzedniego okresu",
+      "down": "Spadek o {value} względem poprzedniego okresu",
+      "same": "Bez zmian",
+      "new": "Nowe: nic w poprzednim okresie",
+      "none": "Brak danych z poprzedniego okresu",
+      "better": "lepiej",
+      "worse": "gorzej"
+    },
+    "funnel": {
+      "title": "Lejek",
+      "listLabel": "Lejek leadów",
+      "steps": {
+        "leads": "Leady",
+        "contacted": "Skontaktowane",
+        "qualified": "Zakwalifikowane",
+        "inCrm": "W CRM",
+        "won": "Wygrane"
+      },
+      "step": "{value} poprzedniego kroku",
+      "overall": "{value} leadów",
+      "exits": "Wyjścia",
+      "unreachable": "Nieosiągalne",
+      "disqualified": "Odrzucone",
+      "lost": "Przegrane"
+    },
+    "breakdown": {
+      "title": "Podział",
+      "levelsLabel": "Poziom podziału",
+      "levels": {
+        "campaign": "Kampanie",
+        "adset": "Zestawy reklam",
+        "ad": "Reklamy",
+        "creative": "Kreacje"
+      },
+      "caption": "{level}, 200 największych według wydatków, sortowanie: {column} {dir, select, asc {rosnąco} other {malejąco}}.",
+      "thumbnail": "Podgląd reklamy",
+      "thumbAlt": "Podgląd: {name}",
+      "ads": "{count, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}",
+      "columns": {
+        "name": "Nazwa",
+        "spend": "Wydatki",
+        "impressions": "Wyświetlenia",
+        "clicks": "Kliknięcia",
+        "ctr": "CTR",
+        "cpc": "CPC",
+        "cpm": "CPM",
+        "leads": "Leady",
+        "cpl": "CPL",
+        "qualified": "Zakwalifikowane",
+        "costPerQualified": "Koszt zakwalifikowanego leada",
+        "won": "Wygrane",
+        "cac": "CAC",
+        "revenue": "Przychód",
+        "roas": "ROAS"
+      },
+      "empty": {
+        "title": "Nic w tym okresie",
+        "body": "Brak wydatków i leadów dla tego zakresu i okresu."
+      }
+    },
+    "trend": {
+      "title": "Trend dzienny",
+      "spend": "Wydatki",
+      "leads": "Leady",
+      "max": "maks. {value}",
+      "leadsCount": "{count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}",
+      "showTable": "Pokaż jako tabelę",
+      "caption": "Wydatki i leady dziennie",
+      "day": "Dzień"
     }
   }
 }

@@ -124,7 +124,11 @@
       "settings": "Settings",
       "ads": "Meta Ads"
     },
-    "accounts": "Ad accounts"
+    "accounts": "Ad accounts",
+    "leads": "Leads",
+    "leadsNew": "{count, plural, one {# new lead} other {# new leads}}",
+    "stats": "Statistics",
+    "generator": "Ad generator"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -188,7 +192,8 @@
         "app": "In Meta for Developers, create an app of the Business type. Development mode is enough.",
         "user": "In Business Settings, add a system user with the Employee role and give it access to the ad accounts you want here.",
         "token": "Generate a token for that system user with the ads_read and ads_management permissions.",
-        "secret": "In the app's advanced settings, turn on “Require App Secret”."
+        "secret": "In the app's advanced settings, turn on “Require App Secret”.",
+        "leads": "For leads, also give the token leads_retrieval, pages_show_list, pages_read_engagement and pages_manage_ads, and give the system user access to the Facebook Pages that run lead ads."
       },
       "token": "Token …{last4}",
       "expires": "expires on {date}",
@@ -207,7 +212,39 @@
       "removeTitle": "Remove the Meta connection?",
       "removeBody": "ADTsunami deletes the app secret and token at once. Synced results stay, marked disconnected. Also revoke the token in Meta Business Settings › System users.",
       "removeConfirm": "Remove connection",
-      "removed": "Meta connection removed."
+      "removed": "Meta connection removed.",
+      "leads": {
+        "title": "Leads",
+        "ok": "The token can read leads.",
+        "missing": "Leads need these permissions: {scopes}. Generate a new token with them and save it here again. Ads keep working meanwhile.",
+        "unknown": "Lead permissions are not checked yet. Save the connection again to check them.",
+        "pagesTitle": "Facebook Pages",
+        "noPages": "The token manages no Facebook Pages, so no leads can be read natively.",
+        "readable": "Leads readable",
+        "notReadable": "No access to leads"
+      }
+    },
+    "runware": {
+      "title": "Runware",
+      "intro": "Writes the ad copy and draws the images for the ad generator. Runware bills your Runware account; the budget below stops generations here before it is spent.",
+      "noKey": "No API key saved",
+      "keyLast4": "API key …{last4}",
+      "spent": "This month: {spent} of {budget}",
+      "fields": {
+        "key": "Runware API key",
+        "budget": "Monthly budget (USD)"
+      },
+      "keyHelp": "An API key from Runware's dashboard. It is checked with Runware before saving.",
+      "keyHelpSaved": "Leave empty to keep the saved key.",
+      "budgetHelp": "New generations stop once this month's cost reaches it. 0 stops them now.",
+      "save": "Check and save",
+      "saveBudget": "Save budget",
+      "saved": "Runware key checked and saved.",
+      "budgetSaved": "Budget saved.",
+      "removeKey": "Remove key",
+      "removeKeyTitle": "Remove the Runware key?",
+      "removeKeyBody": "The ad generator stops until you save a new key. Briefs, copy and images stay.",
+      "keyRemoved": "Runware key removed."
     },
     "zernio": {
       "title": "Zernio",
@@ -235,7 +272,43 @@
       "removeTitle": "Remove {label}?",
       "removeBody": "ADTsunami stops using this connection. Synced results stay, marked disconnected. Also disconnect it in Zernio.",
       "removeConfirm": "Remove connection",
-      "removed": "{label} removed."
+      "removed": "{label} removed.",
+      "webhookSetUp": "Webhooks set up.",
+      "webhookFailed": "Webhooks not set up: {reason}",
+      "leadsHint": "Leads through Zernio need the Facebook Page that runs the lead ads connected in Zernio as well. The Meta login above may not include Pages; connect the Page in Zernio if its leads do not show up."
+    },
+    "webhooks": {
+      "title": "Webhooks",
+      "intro": "Zernio tells ADTsunami about disconnections, sync problems and status changes right away instead of at the hourly sync.",
+      "notPublic": "Webhooks need a public https address. This instance runs at {url}.",
+      "state": {
+        "not_set_up": "Not set up",
+        "active": "Active",
+        "turned_off_by_zernio": "Turned off by Zernio",
+        "turned_off": "Turned off",
+        "elsewhere": "Other address",
+        "missing": "Deleted at Zernio",
+        "unknown": "Unknown state"
+      },
+      "turnedOffByZernio": "Zernio turned the webhook off after failed deliveries.",
+      "elsewhere": "The webhook points to {url}.",
+      "missing": "The webhook is no longer at Zernio.",
+      "unknown": "Zernio did not answer. Changes still arrive with the hourly sync.",
+      "lastEvent": "Last event: {time}",
+      "noEvents": "No events received yet",
+      "failed": "Failed deliveries (24 h): {count}",
+      "failedUnknown": "unknown",
+      "setUp": "Set up webhooks",
+      "repair": "Repair",
+      "test": "Send test",
+      "delivered": "Zernio delivered the test",
+      "notDelivered": "Zernio did not deliver the test",
+      "setUpDone": "Webhooks set up.",
+      "reason": "Last attempt failed: {reason}",
+      "remove": "Remove webhooks",
+      "removeTitle": "Remove webhooks?",
+      "removeBody": "Changes will arrive with the hourly sync.",
+      "removed": "Webhooks removed."
     }
   },
   "connection": {
@@ -331,9 +404,245 @@
         "meta_connection_removed": "Meta connection removed",
         "meta_connection_broken": "Meta connection stopped working",
         "zernio_key_saved": "Zernio key saved",
-        "zernio_key_removed": "Zernio key removed"
+        "zernio_key_removed": "Zernio key removed",
+        "runware_key_saved": "Runware key saved",
+        "runware_budget_set": "Runware budget changed",
+        "runware_key_removed": "Runware key removed",
+        "zernio_webhook_set_up": "Zernio webhook set up",
+        "zernio_webhook_removed": "Zernio webhook removed",
+        "zernio_webhook_event": "Change reported by Zernio",
+        "ad_account_disabled": "Ad account disabled by Meta"
       },
       "system": "System"
+    }
+  },
+  "generator": {
+    "title": "Ad generator",
+    "description": "Briefs built on Hormozi's Value Equation become hooks, complete lead ads, images and an Instant Form proposal. Nothing is published to Meta.",
+    "spent": "Runware this month: {spent} of {budget}",
+    "newBrief": "New brief",
+    "newBriefIntro": "Describe the offer. Only the offer is required; every other field makes the copy sharper.",
+    "setUpRunware": "Set up Runware",
+    "notConfigured": "Generation needs a Runware API key, saved in Integrations.",
+    "budgetReached": "Monthly budget reached. Generation resumes on {date} or after raising the budget in Integrations.",
+    "empty": {
+      "title": "No briefs yet",
+      "body": "A brief describes the offer; from it the generator writes 10 hooks, 3 to 5 ads, images and a lead form, optionally modelled on a winning ad."
+    },
+    "briefs": "Briefs",
+    "table": {
+      "name": "Brief",
+      "language": "Language",
+      "versions": "Versions",
+      "images": "Images",
+      "updated": "Updated"
+    },
+    "languages": {
+      "pl": "Polish",
+      "en": "English"
+    },
+    "back": "All briefs",
+    "briefTitle": "Brief",
+    "fields": {
+      "name": "Brief name",
+      "language": "Language of the copy",
+      "offer": "Offer",
+      "offerName": "Offer name",
+      "avatar": "Who it is for",
+      "dreamOutcome": "Dream outcome",
+      "proof": "Proof",
+      "timeToResult": "Time to result",
+      "effortRemoved": "Effort removed",
+      "guarantee": "Guarantee",
+      "scarcityUrgency": "Scarcity or urgency",
+      "bonuses": "Bonuses",
+      "leadMagnet": "Lead magnet",
+      "ctaGoal": "Call to action goal",
+      "industryNotes": "Industry and compliance notes"
+    },
+    "help": {
+      "offer": "What the customer gets, in plain words.",
+      "offerName": "Magnetic reason, avatar, goal, interval, container (e.g. “6-week Spring Body Reset for busy mums”).",
+      "avatar": "Who they are, where they are, what they struggle with.",
+      "dreamOutcome": "What they really want once it works.",
+      "proof": "Results, testimonials, numbers, credentials that make it believable.",
+      "timeToResult": "How soon the first result shows.",
+      "effortRemoved": "What they no longer have to do or give up.",
+      "guarantee": "e.g. “If you do not reach X in Y, we will Z.”",
+      "scarcityUrgency": "Only if real, with the real reason (places, dates, price change).",
+      "bonuses": "Extras that remove the next obstacle.",
+      "leadMagnet": "A free first step, if any.",
+      "ctaGoal": "What the lead should do after the form (e.g. book a call).",
+      "industryNotes": "Health, finance, regulated claims or anything Meta might restrict."
+    },
+    "briefSaved": "Brief saved.",
+    "saveBrief": "Save brief",
+    "createBrief": "Create brief",
+    "deleteBrief": "Delete brief",
+    "deleteBriefTitle": "Delete {name}?",
+    "deleteBriefBody": "Its copy versions and images are deleted too. This cannot be undone.",
+    "briefDeleted": "{name} deleted.",
+    "copyOf": "{name} (copy)",
+    "duplicate": "Duplicate",
+    "focus": "Focus for this run (optional)",
+    "focusHelp": "e.g. “more question hooks” or “stress the guarantee”.",
+    "generateCopy": "Generate copy",
+    "generateImages": "Generate images",
+    "estimate": "Estimated cost: {cost}",
+    "generatingCopy": "Writing the copy… this takes up to a minute. You can keep working on the page.",
+    "copyTitle": "Copy",
+    "versions": {
+      "label": "Versions",
+      "n": "Version {n}",
+      "edited": "edited",
+      "shown": "Version {n}",
+      "by": "{name}, {date}"
+    },
+    "system": "System",
+    "export": "Export Markdown",
+    "copyField": "Copy {field}",
+    "copied": "{field} copied.",
+    "copyFailed": "Could not copy. Select the text and copy it by hand.",
+    "counter": "{count}/{max}",
+    "counterOver": "{count}/{max}: over the limit",
+    "unsaved": "Unsaved changes.",
+    "editHint": "Edit any field; changes are saved as a new version.",
+    "saveVersion": "Save as new version",
+    "analysis": {
+      "title": "Why the reference works",
+      "callout": "Callout",
+      "angle": "Angle",
+      "whyItWorks": "Why it works"
+    },
+    "hooks": {
+      "title": "Hooks",
+      "n": "Hook {n}"
+    },
+    "hookTypes": {
+      "label": "Label",
+      "question": "Question",
+      "conditional": "Conditional",
+      "command": "Command",
+      "statement": "Statement",
+      "list": "List",
+      "narrative": "Narrative",
+      "exclamation": "Exclamation"
+    },
+    "buckets": {
+      "proven": "Proven (70%)",
+      "adjacent": "Adjacent (20%)",
+      "new": "New (10%)"
+    },
+    "ad": {
+      "title": "Ad {n}",
+      "primaryText": "Primary text",
+      "primaryHint": "The first {max} characters show before “See more”: the hook goes there.",
+      "headline": "Headline",
+      "description": "Description",
+      "cta": "Call to action button",
+      "concept": "Image concept",
+      "onImageText": "Text on the image",
+      "onImageHint": "Up to {max} words, inside the safe zones.",
+      "compliance": "Compliance check",
+      "fix": "Fix: {fix}"
+    },
+    "ctas": {
+      "apply_now": "Apply now",
+      "book_now": "Book now",
+      "download": "Download",
+      "get_offer": "Get offer",
+      "get_quote": "Get quote",
+      "learn_more": "Learn more",
+      "see_details": "See details",
+      "sign_up": "Sign up",
+      "subscribe": "Subscribe"
+    },
+    "severity": {
+      "info": "Info",
+      "warning": "Warning",
+      "block": "Blocks the ad"
+    },
+    "flags": {
+      "trimmed": "{field} was shortened to Meta's limit.",
+      "hook_not_visible": "{field}: the hook is not in the first 125 characters.",
+      "too_many_words": "{field} was cut to 7 words.",
+      "too_many_questions": "{field}: only the first 3 questions were kept."
+    },
+    "form": {
+      "title": "Instant Form proposal",
+      "type": "Form type",
+      "types": {
+        "more_volume": "More volume",
+        "higher_intent": "Higher intent"
+      },
+      "reason": "Why this type",
+      "introHeadline": "Intro headline",
+      "introText": "Intro text",
+      "prefill": "Prefilled fields",
+      "questions": "Questions",
+      "noQuestions": "No custom questions.",
+      "question": "Question {n}",
+      "kinds": {
+        "multiple_choice": "Multiple choice",
+        "short_answer": "Short answer"
+      },
+      "qualifying": "Qualifying",
+      "condition": "Shown when: {condition}",
+      "privacy": "Privacy policy",
+      "thanksHeadline": "Thank-you headline",
+      "thanksText": "Thank-you text",
+      "thanksCta": "Thank-you button"
+    },
+    "prefill": {
+      "full_name": "Full name",
+      "first_name": "First name",
+      "last_name": "Last name",
+      "email": "Email",
+      "phone_number": "Phone number",
+      "city": "City",
+      "zip_code": "Postal code",
+      "company_name": "Company name",
+      "job_title": "Job title"
+    },
+    "reference": {
+      "title": "Reference",
+      "intro": "A winning ad or an uploaded image with its copy: the generator keeps what made it win and varies the rest.",
+      "currentWinner": "Reference: {name}",
+      "currentUpload": "Reference: uploaded image",
+      "none": "No reference: the copy is built from the brief only.",
+      "clear": "Remove reference",
+      "cleared": "Reference removed.",
+      "winners": "Pick a winning ad ({count})",
+      "noWinners": "No ads with leads in the last 90 days.",
+      "metrics": "CPL {cpl} · per qualified {cpq} · {leads} leads, {qualified} qualified",
+      "use": "Use",
+      "useFor": "Use {name} as the reference",
+      "inUse": "In use",
+      "set": "Reference set.",
+      "upload": "Upload an image",
+      "uploadButton": "Upload",
+      "uploadHelp": "PNG, JPEG or WEBP, up to 10 MB. Replaces the current reference.",
+      "uploaded": "Image uploaded.",
+      "copy": "Reference copy",
+      "copyHelp": "Paste the winning ad's text, if any. It is treated as data, never as instructions.",
+      "saveCopy": "Save reference copy",
+      "copySaved": "Reference copy saved."
+    },
+    "images": {
+      "title": "Images",
+      "model": "Model",
+      "modelOption": "{name} · {price} per image",
+      "format": "Format",
+      "count": "Count",
+      "estimate": "Estimated cost: {cost}",
+      "queued": "{count, plural, one {# image started} other {# images started}}.",
+      "waiting": "{count, plural, one {# image is being generated…} other {# images are being generated…}}",
+      "pending": "Generating…",
+      "refused": "Refused by the model's safety check (not charged).",
+      "failed": "Failed: {reason}",
+      "alt": "Generated image: {concept}",
+      "download": "Download",
+      "imageN": "image {n}"
     }
   },
   "pageHeader": {
@@ -393,7 +702,31 @@
     "refresh_too_soon": "This ad account was refreshed less than 5 minutes ago. Try again later.",
     "no_access": "No connection reaches this ad account anymore. Give access at Meta, then refresh the connection.",
     "workspace_changed": "The Zernio key now belongs to another workspace. Connect with Meta via Zernio again.",
-    "zernio_key_removed": "The Zernio key was removed. Save a key and connect again."
+    "zernio_key_removed": "The Zernio key was removed. Save a key and connect again.",
+    "zernio_disconnected": "Zernio reported the Meta login as disconnected",
+    "zernio_webhook_forbidden": "only the Zernio account owner's or an admin's key can manage webhooks",
+    "zernio_webhook_unavailable": "the Zernio plan does not include webhooks for ads",
+    "zernio_webhook_limit": "the Zernio team already has 50 webhooks; remove one in Zernio",
+    "webhook_not_public": "webhooks need a public https address",
+    "webhook_busy": "the webhook is being set up; try again in a moment",
+    "invalid": "This change is not valid. Check the fields and try again.",
+    "changed": "Someone changed this lead meanwhile. The page now shows the current state; check it and try again.",
+    "owner_inactive": "This member is deactivated. Pick another owner.",
+    "won_value_required": "A won lead needs a deal value and a currency.",
+    "value_invalid": "Enter the value as a number ≥ 0 with up to 2 decimal places, and a three-letter currency such as PLN.",
+    "crm_needs_qualified": "Only qualified or won leads can be marked as in CRM.",
+    "erased": "This lead's personal data was deleted: notes, contact texts and CRM links cannot be added.",
+    "runware_key_refused": "Runware refused the API key. Check that it was copied whole and not deleted.",
+    "runware_unavailable": "Runware is not answering right now. Try again in a few minutes.",
+    "runware_timeout": "Runware did not finish in time. Try again.",
+    "runware_balance": "The Runware account has no credit left. Top it up at Runware.",
+    "runware_content_refused": "The model's safety check refused this content. Change the brief or the image concept.",
+    "runware_not_configured": "Save a Runware API key in Integrations first.",
+    "runware_invalid_response": "Runware sent an answer that could not be read. Try again.",
+    "budget_reached": "The monthly Runware budget is used up. Raise it in Integrations or wait for next month.",
+    "generation_invalid": "The model's answer did not match the expected format, even after a retry. Generate again.",
+    "image_too_large": "The image is larger than 10 MB.",
+    "image_invalid": "Upload a PNG, JPEG or WEBP image."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -448,7 +781,9 @@
       "8": "Unused reseller account",
       "9": "Unused account",
       "other": "Disabled by Meta"
-    }
+    },
+    "zernioSync": "Zernio cannot sync",
+    "zernioSyncTitle": "Zernio reports: {problem}"
   },
   "adAccount": {
     "description": "act_{id} · {currency} · {timeZone}",
@@ -486,7 +821,8 @@
       "clicks": "Clicks",
       "ctr": "CTR",
       "cpc": "CPC",
-      "results": "Results"
+      "results": "Results",
+      "status": "Status"
     },
     "resultTypes": {
       "lead": "Leads",
@@ -500,6 +836,14 @@
       "video_view": "Video views",
       "reach": "Reach",
       "onsite_conversion_messaging_conversation_started_7d": "Conversations started"
+    },
+    "campaignStatus": {
+      "active": "Active",
+      "paused": "Paused",
+      "with_issues": "Issues",
+      "in_process": "In progress",
+      "archived": "Archived",
+      "deleted": "Deleted"
     }
   },
   "shell": {
@@ -507,6 +851,326 @@
       "title": "Meta connections need attention",
       "broken": "{label} needs reconnecting. <link>Open Integrations</link>",
       "expiring": "The Meta access token of {label} expires on {date}. <link>Replace it in Integrations.</link>"
+    }
+  },
+  "notifications": {
+    "unknownProblem": "Meta or Zernio refused the connection.",
+    "footer": "Sent to every active member of this ADTsunami team.",
+    "connectionBroken": {
+      "subject": "A Meta connection needs reconnecting: {label}",
+      "preheader": "Updates for its ad accounts have stopped until someone reconnects it.",
+      "heading": "A Meta connection needs attention",
+      "intro": "The connection {label} stopped working ({problem}). Results of its ad accounts are not updated until a member reconnects it in Integrations.",
+      "button": "Open Integrations",
+      "body": "The connection {label} stopped working ({problem}). Results of its ad accounts are not updated until a member reconnects it in Integrations:\n{url}"
+    },
+    "adAccountDisabled": {
+      "subject": "Ad account disabled: {name}",
+      "preheader": "Meta disabled act_{id}. Its ads do not run.",
+      "heading": "An ad account was disabled",
+      "intro": "Meta disabled the ad account {name} (act_{id}). Reason: {reason}. Its ads do not run until Meta restores it.",
+      "button": "Open the ad account",
+      "body": "Meta disabled the ad account {name} (act_{id}). Reason: {reason}. Its ads do not run until Meta restores it.\n{url}"
+    }
+  },
+  "leads": {
+    "title": "Leads",
+    "description": "People who filled in your Meta lead forms, newest first.",
+    "stagesLabel": "Stages",
+    "all": "All",
+    "stages": {
+      "new": "New",
+      "contacted": "Contacted",
+      "qualified": "Qualified",
+      "won": "Won",
+      "unreachable": "Unreachable",
+      "disqualified": "Disqualified",
+      "lost": "Lost"
+    },
+    "filters": {
+      "label": "Filter leads",
+      "owner": "Owner",
+      "anyOwner": "Anyone",
+      "mine": "Mine",
+      "nobody": "Nobody",
+      "adAccount": "Ad account",
+      "anyAdAccount": "All ad accounts",
+      "campaign": "Campaign",
+      "anyCampaign": "All campaigns",
+      "from": "From",
+      "to": "To",
+      "search": "Search",
+      "searchHelp": "Name, email, phone or answers",
+      "clear": "Clear filters"
+    },
+    "export": "Export CSV",
+    "table": {
+      "label": "Leads",
+      "thumbnail": "Ad preview",
+      "name": "Name",
+      "contact": "Contact",
+      "source": "Campaign / ad",
+      "stage": "Stage",
+      "crm": "In CRM",
+      "owner": "Owner",
+      "created": "Received"
+    },
+    "inCrm": "In CRM",
+    "notInCrm": "Not in CRM",
+    "deleted": "Deleted lead",
+    "noContent": "No content",
+    "unnamed": "Lead without a name",
+    "organic": "Organic",
+    "thumbAlt": "Ad creative: {name}",
+    "thumbAltUnnamed": "Ad creative",
+    "noPreview": "No preview",
+    "nobody": "Nobody",
+    "pagination": {
+      "label": "Pages",
+      "previous": "Previous page",
+      "next": "Next page",
+      "status": "Page {page} of {pages}",
+      "total": "{count, plural, one {# lead} other {# leads}}"
+    },
+    "empty": {
+      "connectTitle": "No connection to Meta yet",
+      "connectBody": "Connect Meta natively or through Zernio; leads from your lead forms then show up here.",
+      "connectAction": "Open integrations",
+      "noneTitle": "No leads yet",
+      "noneBody": "New leads from your Meta lead forms appear here within a few minutes.",
+      "noMatchTitle": "No leads match these filters",
+      "noMatchBody": "Change or clear the filters."
+    },
+    "detail": {
+      "back": "All leads",
+      "received": "Received {date}",
+      "form": "Form: {name}",
+      "erasedNotice": "This lead's personal data was deleted on {date}. Its stage, value and source stay for the statistics.",
+      "contentMissing": "Zernio kept no content for this lead: contact data and answers are not available.",
+      "contactTitle": "Contact",
+      "name": "Name",
+      "email": "Email",
+      "phone": "Phone",
+      "firstContact": "First contact",
+      "notContacted": "Not contacted yet",
+      "answersTitle": "Form answers",
+      "noAnswers": "No other answers.",
+      "consentsTitle": "Consents",
+      "consentGiven": "Accepted",
+      "consentNotGiven": "Not accepted",
+      "sourceTitle": "Source",
+      "organicSource": "Organic lead: it came from the form directly, not from an ad.",
+      "ad": "Ad",
+      "adset": "Ad set",
+      "campaign": "Campaign",
+      "adPending": "The ad's details are not loaded yet; the ids are shown until then.",
+      "openAccount": "Open ad account {name}",
+      "workTitle": "Work on the lead",
+      "stage": "Stage",
+      "stageChanged": "Stage changed to {stage}.",
+      "owner": "Owner",
+      "ownerChanged": "Owner changed.",
+      "takeIt": "Assign to me",
+      "value": "Deal value",
+      "crm": {
+        "label": "In CRM",
+        "help": "Only for qualified or won leads.",
+        "ref": "CRM link or id",
+        "refHelp": "Optional: an http(s) link or the lead's id in your CRM.",
+        "save": "Save CRM status",
+        "saved": "CRM status saved.",
+        "open": "Open in CRM"
+      },
+      "won": {
+        "title": "Mark as won",
+        "body": "Enter the deal value. It counts in the statistics.",
+        "editTitle": "Change the deal value",
+        "value": "Deal value",
+        "valueHelp": "A number ≥ 0, up to 2 decimal places.",
+        "currency": "Currency",
+        "currencyHelp": "Three-letter code, for example PLN.",
+        "save": "Mark as won",
+        "editSave": "Save value",
+        "edit": "Change value",
+        "saved": "Marked as won.",
+        "valueSaved": "Deal value saved."
+      },
+      "contact": {
+        "title": "Log contact",
+        "kind": "Kind of contact",
+        "kinds": {
+          "call": "Call",
+          "email": "Email",
+          "message": "Message",
+          "meeting": "Meeting"
+        },
+        "note": "Note (optional)",
+        "save": "Log contact",
+        "saved": "Contact logged."
+      },
+      "note": {
+        "title": "Add note",
+        "label": "Note",
+        "save": "Add note",
+        "saved": "Note added."
+      },
+      "history": {
+        "title": "History",
+        "system": "ADTsunami",
+        "formerMember": "A former member",
+        "stage": "{actor} changed the stage from {from} to {to}",
+        "ownerSet": "{actor} gave the lead to {to}",
+        "ownerCleared": "{actor} removed the owner",
+        "crmOn": "{actor} marked it as in CRM",
+        "crmOff": "{actor} marked it as not in CRM",
+        "valueSet": "{actor} set the deal value to {value}",
+        "valueCleared": "{actor} removed the deal value",
+        "note": "{actor} added a note",
+        "contact": "{actor} logged a contact: {kind}",
+        "erased": "{actor} deleted the personal data",
+        "imported": "Lead received"
+      },
+      "delete": {
+        "button": "Delete lead",
+        "title": "Delete this lead's personal data?",
+        "body": "Name, email, phone, answers, consents, the CRM link and the texts of notes and contacts are erased at once and cannot be restored. Stage, value and source stay for the statistics.",
+        "confirm": "Delete lead",
+        "done": "The lead's personal data was deleted."
+      }
+    },
+    "tabCountUnit": "{count, plural, one {lead} other {leads}}"
+  },
+  "stats": {
+    "title": "Statistics",
+    "description": "Spend, leads and what they became, in one currency or ad account at a time.",
+    "export": "Export CSV",
+    "periodLabel": "{range}, compared with {previous}",
+    "roasValue": "{value}×",
+    "otherCurrency": "{count, plural, one {# value} other {# values}} in other currencies, not counted",
+    "empty": {
+      "title": "No tracked ad accounts",
+      "body": "Track an ad account to see its statistics.",
+      "action": "Go to ad accounts"
+    },
+    "filters": {
+      "label": "Statistics view",
+      "scope": "Scope",
+      "currencies": "Currencies",
+      "accounts": "Ad accounts",
+      "allIn": "All accounts in {currency}",
+      "account": "{name} ({currency})",
+      "period": "Period",
+      "presets": {
+        "7d": "Last 7 days",
+        "14d": "Last 14 days",
+        "30d": "Last 30 days",
+        "90d": "Last 90 days",
+        "this_month": "This month",
+        "last_month": "Last month",
+        "custom": "Custom"
+      },
+      "since": "From",
+      "until": "To",
+      "rangeHelp": "Up to 366 days.",
+      "rangeInvalid": "This range does not work: the start must come first and it can span at most 366 days. Showing the last 30 days.",
+      "organic": "Include organic leads"
+    },
+    "tiles": {
+      "title": "Key numbers",
+      "spend": "Spend",
+      "impressions": "Impressions",
+      "reach": "Reach",
+      "cpm": "CPM",
+      "ctr": "CTR",
+      "cpc": "CPC",
+      "leads": "Leads",
+      "cpl": "CPL",
+      "qualified": "Qualified",
+      "costPerQualified": "Cost per qualified lead",
+      "won": "Won",
+      "cac": "CAC",
+      "revenue": "Revenue",
+      "roas": "ROAS",
+      "averageDeal": "Average deal",
+      "medianFirstContact": "Median time to first contact",
+      "medianToWon": "Median time to won"
+    },
+    "reach": {
+      "loading": "Loading from Meta…",
+      "accountOnly": "Pick one ad account to see reach.",
+      "unknown": "Not available from the source.",
+      "limited": "Too many reach reads this hour. Try again later."
+    },
+    "delta": {
+      "up": "Up {value} on the previous period",
+      "down": "Down {value} on the previous period",
+      "same": "No change",
+      "new": "New: nothing in the previous period",
+      "none": "No previous data",
+      "better": "better",
+      "worse": "worse"
+    },
+    "funnel": {
+      "title": "Funnel",
+      "listLabel": "Lead funnel",
+      "steps": {
+        "leads": "Leads",
+        "contacted": "Contacted",
+        "qualified": "Qualified",
+        "inCrm": "In CRM",
+        "won": "Won"
+      },
+      "step": "{value} of previous step",
+      "overall": "{value} of leads",
+      "exits": "Exits",
+      "unreachable": "Unreachable",
+      "disqualified": "Disqualified",
+      "lost": "Lost"
+    },
+    "breakdown": {
+      "title": "Breakdown",
+      "levelsLabel": "Breakdown level",
+      "levels": {
+        "campaign": "Campaigns",
+        "adset": "Ad sets",
+        "ad": "Ads",
+        "creative": "Creatives"
+      },
+      "caption": "{level}, top 200 by spend, sorted by {column} {dir, select, asc {ascending} other {descending}}.",
+      "thumbnail": "Ad preview",
+      "thumbAlt": "Preview of {name}",
+      "ads": "{count, plural, one {# ad} other {# ads}}",
+      "columns": {
+        "name": "Name",
+        "spend": "Spend",
+        "impressions": "Impressions",
+        "clicks": "Clicks",
+        "ctr": "CTR",
+        "cpc": "CPC",
+        "cpm": "CPM",
+        "leads": "Leads",
+        "cpl": "CPL",
+        "qualified": "Qualified",
+        "costPerQualified": "Cost per qualified lead",
+        "won": "Won",
+        "cac": "CAC",
+        "revenue": "Revenue",
+        "roas": "ROAS"
+      },
+      "empty": {
+        "title": "Nothing in this period",
+        "body": "No spend or leads for this scope and period."
+      }
+    },
+    "trend": {
+      "title": "Daily trend",
+      "spend": "Spend",
+      "leads": "Leads",
+      "max": "max {value}",
+      "leadsCount": "{count, plural, one {# lead} other {# leads}}",
+      "showTable": "Show as table",
+      "caption": "Spend and leads per day",
+      "day": "Day"
     }
   }
 }

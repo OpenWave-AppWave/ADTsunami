@@ -70,33 +70,52 @@ export async function clearSmtp(memberId: string): Promise<Result> {
   return removed ? { ok: true } : { ok: false, error: "not_found" };
 }
 
+export type SystemMessage = { to: string; subject: string; text: string; html?: SystemMailContent };
+
 /**
- * Sends one message through the system SMTP server: plain text plus, when `html` is given, a branded HTML part with
- * the logo inline. Returns an error code instead of throwing.
+ * Sends messages through the system SMTP server over one connection: plain text plus, when `html` is given, a branded
+ * HTML part with the logo inline. Returns "not_configured", or one result per message (null = sent, else its error),
+ * never throws; a failed connection fails every message with its error.
  */
-export async function sendSystemMail(message: { to: string; subject: string; text: string; html?: SystemMailContent }): Promise<"not_configured" | ConnectionError | null> {
+export async function sendSystemMails(messages: SystemMessage[]): Promise<"not_configured" | (ConnectionError | null)[]> {
   const settings = await load();
   if (!settings) return "not_configured";
+  let transport: Awaited<ReturnType<typeof createSmtpTransport>>;
   try {
-    const transport = await createSmtpTransport(
+    transport = await createSmtpTransport(
       { host: settings.host, port: settings.port },
       { username: settings.username, password: decryptSecret(settings.password, AAD) },
+      { pooled: messages.length > 1 },
     );
-    try {
-      const { html, ...plain } = message;
-      await transport.sendMail({
-        from: { name: settings.fromName, address: settings.fromEmail },
-        ...plain,
-        ...(html && {
-          html: systemMailHtml(html),
-          attachments: [{ filename: "adtsunami.png", content: MAIL_LOGO_PNG, cid: MAIL_LOGO_CID, contentType: "image/png", contentDisposition: "inline" as const }],
-        }),
-      });
-    } finally {
-      transport.close();
-    }
-    return null;
   } catch (error) {
-    return mapConnectionError(error);
+    return messages.map(() => mapConnectionError(error));
   }
+  try {
+    // The pooled transport queues them over its connections.
+    return await Promise.all(
+      messages.map(async ({ html, ...plain }) => {
+        try {
+          await transport.sendMail({
+            from: { name: settings.fromName, address: settings.fromEmail },
+            ...plain,
+            ...(html && {
+              html: systemMailHtml(html),
+              attachments: [{ filename: "adtsunami.png", content: MAIL_LOGO_PNG, cid: MAIL_LOGO_CID, contentType: "image/png", contentDisposition: "inline" as const }],
+            }),
+          });
+          return null;
+        } catch (error) {
+          return mapConnectionError(error);
+        }
+      }),
+    );
+  } finally {
+    transport.close();
+  }
+}
+
+/** Sends one message (see `sendSystemMails`). */
+export async function sendSystemMail(message: SystemMessage): Promise<"not_configured" | ConnectionError | null> {
+  const results = await sendSystemMails([message]);
+  return results === "not_configured" ? results : results[0];
 }

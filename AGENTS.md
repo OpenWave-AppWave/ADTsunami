@@ -16,7 +16,7 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
 | Purpose | Command |
 |---|---|
 | Install | `pnpm install --frozen-lockfile` |
-| Local stack (db, web, worker, GreenMail, fake ads APIs) | `docker compose up --build -d --wait` (web on 3001, Postgres on 5434, GreenMail IMAPS on 3994, fake Meta/Zernio on 3002) |
+| Local stack (db, web, worker, GreenMail, fake ads APIs) | `docker compose up --build -d --wait` with `COMPOSE_FILE=compose.yaml:compose.dev.yaml` in `.env` (web on 3001, Postgres on 5434, GreenMail IMAPS on 3994, fake Meta/Zernio/Runware on 3002) |
 | Dev on the host | `docker compose up -d db && pnpm db:migrate`, then `pnpm dev` (port 3001) and `pnpm dev:worker` |
 | Build | `pnpm build && pnpm build:server` (worker, cli, migrate bundles in `dist/`) |
 | Lint / types | `pnpm lint`, `pnpm typecheck` |
@@ -88,11 +88,14 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
   `src/lib/system-mail.ts` or the schema changes, plus smoke.
 - E2E seeds members through the CLI (`createMember` in `e2e/fixtures.ts`). Each browser context gets its own
   `X-Forwarded-For`, because locally there is no proxy and the sign-in limit (3 per 10 s) would otherwise be shared.
-- Meta/Zernio e2e runs against the fake server (`e2e/fake-ads/server.mjs`, compose service `fake-ads`): web and worker
-  get `ADS_TEST_HOST=fake-ads` with `META_GRAPH_URL`/`ZERNIO_API_URL` on that host only (`resolveBases` refuses anything
-  else). `POST /__scenario` switches answers (`ok`, `revoked`, `rate`), `GET /__log` lists requests (SR-008 check).
-  Stop the worker (`docker compose stop worker`) while running `pnpm test:db`: it claims accounts too.
-- Mail e2e runs against GreenMail from `compose.override.yaml` (login `jan` / `greenmail-pass-123`, host `greenmail`,
+- Meta/Zernio/Runware e2e runs against the fake server (`e2e/fake-ads/server.mjs`, compose service `fake-ads`): web and
+  worker get `ADS_TEST_HOST=fake-ads` with `META_GRAPH_URL`/`ZERNIO_API_URL`/`RUNWARE_API_URL` on that host only
+  (`resolveBases` and `runwareUrl` refuse anything else). `POST /__scenario` switches answers (`ok`, `revoked`, `rate`),
+  `GET /__log` lists requests (SR-008 check), `POST /fake/zernio/emit` sends a signed Zernio webhook event.
+  Specs that reset the fake or the ads tables are chained in `SHARED_ADS_STATE` (`e2e/playwright.config.ts`) and run
+  one after another. Never run `pnpm test:db` while e2e runs (both own the same tables), and stop the worker
+  (`docker compose stop worker`) during `pnpm test:db`: it claims accounts, leads, images and notifications too.
+- Mail e2e runs against GreenMail from `compose.dev.yaml` (login `jan` / `greenmail-pass-123`, host `greenmail`,
   SMTPS 3465; IMAPS on host port 3994, account = recipient address, password = address).
   `INSECURE_MAIL_TEST_HOSTS=greenmail` lets only that host skip address, port and certificate checks.
 - Next.js renders an empty `role="alert"` route announcer: scope alert queries to the form (`formAlert` helper).

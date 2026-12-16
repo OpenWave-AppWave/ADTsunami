@@ -93,9 +93,11 @@ export async function testSmtp(server: MailServer, credentials: Credentials): Pr
 }
 
 /** A one-off SMTP transport through the guard. */
-export async function createSmtpTransport(server: MailServer, credentials: Credentials) {
+export async function createSmtpTransport(server: MailServer, credentials: Credentials, { pooled = false } = {}) {
   const target = await connectionTarget(server);
   return nodemailer.createTransport({
+    // Many messages at once (an email to every member): a few reused connections instead of one per message.
+    ...(pooled && { pool: true, maxConnections: 3, maxMessages: 100 }),
     host: target.address,
     port: server.port,
     secure: target.implicitTls,

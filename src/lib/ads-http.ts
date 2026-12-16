@@ -1,13 +1,14 @@
 /**
  * The only way ADTsunami talks to Meta and Zernio. Fixed hosts, an allow-list of read calls checked before anything is
- * sent (feature 002 makes no change to ad accounts), credentials in the Authorization header, bounded time and size.
+ * sent (nothing here changes an ad account: the only writes manage ADTsunami's own Zernio profile, logins and webhook),
+ * credentials in the Authorization header, bounded time and size.
  */
 
 const META_API_VERSION = "v27.0";
 const DEFAULT_BASES = { meta: `https://graph.facebook.com/${META_API_VERSION}`, zernio: "https://api.zernio.com/v2" } as const;
 
 export type Service = keyof typeof DEFAULT_BASES;
-type Method = "GET" | "POST";
+type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
 /**
  * Test hook (local compose only): META_GRAPH_URL and ZERNIO_API_URL replace the hosts only when both are set and their
@@ -32,11 +33,23 @@ function base(service: Service) {
   return bases[service];
 }
 
-/** Every call feature 002 may make (contracts/provider.md). Anything else is refused before it is sent. */
-const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly string[] }[] = [
+/** The one ad read (feature 004): only these fields, so the generic `/{id}` path cannot read anything else. */
+export const AD_FIELDS = "id,name,account_id,adset_id,campaign_id,adset{name},campaign{name},creative{id,thumbnail_url,image_url}";
+
+/**
+ * Every call ADTsunami may make (specs 002 contracts/provider.md, 003 contracts/zernio-webhooks.md, 004 plan). Anything
+ * else is refused before it is sent. `fixed`: query values that must match exactly.
+ */
+const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly string[]; fixed?: Record<string, string> }[] = [
   { service: "meta", method: "GET", path: /^\/debug_token$/, query: ["input_token"] },
   { service: "meta", method: "GET", path: /^\/me\/adaccounts$/, query: ["fields", "limit", "after", "appsecret_proof"] },
   { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/insights$/, query: ["fields", "level", "time_increment", "time_range", "filtering", "limit", "after", "appsecret_proof"] },
+  { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/campaigns$/, query: ["fields", "effective_status", "limit", "after", "appsecret_proof"] },
+  // Leads (feature 004): Pages with their tokens, their lead forms, the forms' leads, and one ad.
+  { service: "meta", method: "GET", path: /^\/me\/accounts$/, query: ["fields", "limit", "after", "appsecret_proof"] },
+  { service: "meta", method: "GET", path: /^\/\d{1,32}\/leadgen_forms$/, query: ["fields", "limit", "after", "appsecret_proof"] },
+  { service: "meta", method: "GET", path: /^\/\d{1,32}\/leads$/, query: ["fields", "filtering", "limit", "after", "appsecret_proof"] },
+  { service: "meta", method: "GET", path: /^\/\d{1,32}$/, query: ["fields", "thumbnail_width", "thumbnail_height", "appsecret_proof"], fixed: { fields: AD_FIELDS } },
   { service: "zernio", method: "GET", path: /^\/auth\/verify$/, query: [] },
   { service: "zernio", method: "GET", path: /^\/profiles$/, query: ["externalId", "limit"] },
   { service: "zernio", method: "POST", path: /^\/profiles$/, query: [] },
@@ -46,6 +59,18 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "zernio", method: "GET", path: /^\/ad-accounts$/, query: ["profileId", "connectionId", "platform", "limit", "cursor"] },
   // A query (read) of Meta insights through Zernio; POST because the query is a body.
   { service: "zernio", method: "POST", path: /^\/metrics\/platform-queries\/meta-ads$/, query: [] },
+  { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/live-campaigns$/, query: ["connectionId", "status", "limit", "cursor"] },
+  { service: "zernio", method: "GET", path: /^\/leads$/, query: ["platform", "since", "limit", "cursor"] },
+  { service: "zernio", method: "GET", path: /^\/ads\/\d{1,32}$/, query: ["accountId"] },
+  // This deployment's own webhook (feature 003).
+  { service: "zernio", method: "GET", path: /^\/webhooks$/, query: ["limit", "cursor"] },
+  { service: "zernio", method: "POST", path: /^\/webhooks$/, query: [] },
+  { service: "zernio", method: "GET", path: /^\/webhooks\/[A-Za-z0-9_-]{1,64}$/, query: [] },
+  { service: "zernio", method: "PATCH", path: /^\/webhooks\/[A-Za-z0-9_-]{1,64}$/, query: [] },
+  { service: "zernio", method: "DELETE", path: /^\/webhooks\/[A-Za-z0-9_-]{1,64}$/, query: [] },
+  { service: "zernio", method: "GET", path: /^\/webhooks\/[A-Za-z0-9_-]{1,64}\/credentials$/, query: [] },
+  { service: "zernio", method: "POST", path: /^\/webhooks\/[A-Za-z0-9_-]{1,64}\/tests$/, query: [] },
+  { service: "zernio", method: "GET", path: /^\/webhooks\/[A-Za-z0-9_-]{1,64}\/deliveries$/, query: ["status", "limit"] },
 ];
 
 export class ForbiddenCall extends Error {}
@@ -55,6 +80,30 @@ export function assertAllowed(service: Service, method: Method, path: string, qu
   const route = ROUTES.find((r) => r.service === service && r.method === method && r.path.test(path));
   if (!route) throw new ForbiddenCall(`${method} ${service} ${path} is not an allowed call`);
   for (const key of Object.keys(query)) if (!route.query.includes(key)) throw new ForbiddenCall(`query parameter ${key} is not allowed on ${path}`);
+  for (const [key, value] of Object.entries(route.fixed ?? {})) if (query[key] !== value) throw new ForbiddenCall(`query parameter ${key} must be fixed on ${path}`);
+}
+
+/** The body as text, read chunk by chunk and stopped past `max` bytes (false), or null when the read fails. */
+async function readCapped(response: Response, max: number): Promise<string | false | null> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) {
+        await reader.cancel();
+        return false;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return null;
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 export const MEMBER_TIMEOUT_MS = 30_000;
@@ -88,9 +137,9 @@ export async function adsRequest(
     return { ok: false, error: error instanceof DOMException && error.name === "TimeoutError" ? "timeout" : "network" };
   }
   if (Number(response.headers.get("content-length") ?? 0) > MAX_BODY) return { ok: false, error: "too_large" };
-  const text = await response.text().catch(() => null);
+  const text = await readCapped(response, MAX_BODY);
   if (text === null) return { ok: false, error: "network" };
-  if (text.length > MAX_BODY) return { ok: false, error: "too_large" };
+  if (text === false) return { ok: false, error: "too_large" };
   let parsed: unknown = null;
   try {
     parsed = text ? JSON.parse(text) : null;
@@ -107,6 +156,52 @@ const MAX_WAIT_MS = 24 * 60 * 60_000;
 export function waitFor(ms: number, now = Date.now()) {
   const safe = Number.isFinite(ms) ? Math.min(Math.max(ms, MIN_WAIT_MS), MAX_WAIT_MS) : 15 * 60_000;
   return new Date(now + safe);
+}
+
+const THUMBNAIL_HOSTS = /(^|\.)(fbcdn\.net|facebook\.com)$/;
+const THUMBNAIL_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
+export type ThumbnailType = (typeof THUMBNAIL_TYPES)[number];
+export const isThumbnailType = (value: string | null): value is ThumbnailType => THUMBNAIL_TYPES.includes(value as ThumbnailType);
+const MAX_THUMBNAIL = 1024 * 1024;
+
+/** Whether a creative image address may be fetched (SR-005): https on Meta's CDN hosts; with the test hook, that host. */
+export function isThumbnailUrl(value: string, env: Record<string, string | undefined> = process.env): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.username || url.password) return false;
+  if (url.protocol === "https:" && THUMBNAIL_HOSTS.test(url.hostname)) return true;
+  return Boolean(env.ADS_TEST_HOST) && url.hostname === env.ADS_TEST_HOST && (url.protocol === "http:" || url.protocol === "https:");
+}
+
+/** A creative image from Meta's CDN as bytes (no credentials, no redirects, ≤ 1 MB, image types only), or null. */
+export async function fetchThumbnail(value: string, timeoutMs = WORKER_TIMEOUT_MS): Promise<{ bytes: Buffer; type: ThumbnailType } | null> {
+  if (!isThumbnailUrl(value)) return null;
+  try {
+    const response = await fetch(value, { redirect: "error", signal: AbortSignal.timeout(timeoutMs), headers: { Accept: THUMBNAIL_TYPES.join(", ") } });
+    const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? null;
+    if (response.status !== 200 || !isThumbnailType(type) || Number(response.headers.get("content-length") ?? 0) > MAX_THUMBNAIL || !response.body) {
+      await response.body?.cancel();
+      return null;
+    }
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const reader = response.body.getReader();
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+      size += chunk.value.byteLength;
+      if (size > MAX_THUMBNAIL) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(chunk.value);
+    }
+    return size ? { bytes: Buffer.concat(chunks), type } : null;
+  } catch {
+    return null;
+  }
 }
 
 const HOSTED_LOGIN_HOSTS = /(^|\.)(zernio\.com|facebook\.com)$/;

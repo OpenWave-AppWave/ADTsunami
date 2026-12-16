@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { z } from "zod";
+import { removeRunwareKey, saveRunwareKey, setRunwareBudget } from "@/lib/ad-generator/service";
 import { relistNow } from "@/lib/ads-sync";
 import {
   ACCESS_TOKEN,
@@ -12,9 +13,7 @@ import {
   CONNECT_COOKIE,
   reconcileZernioConnects,
   removeConnection,
-  removeZernioKey,
   saveNativeConnection,
-  saveZernioKey,
   sealState,
   startZernioConnect,
   ZERNIO_KEY,
@@ -24,6 +23,7 @@ import { HOSTNAME } from "@/lib/net-guard";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
 import { clearSmtp, saveSmtp, sendSystemMail } from "@/lib/system-mail";
+import { removeKeyWithWebhook, removeWebhook, saveKeyWithWebhook, sendTestEvent, setUpWebhook } from "@/lib/zernio-webhooks";
 
 // Header-safe one-line text: no control characters (CR/LF would split mail headers).
 const line = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\p{Cc}]+$/u);
@@ -95,20 +95,82 @@ export async function removeConnectionAction(connectionId: string) {
   return result;
 }
 
-/** Checks the Zernio key (read-write, ads allowed, this deployment's profile) and saves it. */
+/**
+ * Checks the Zernio key (read-write, ads allowed, this deployment's profile), saves it and sets the webhook up.
+ * `webhook` is "set_up" or the error code of the setup; the key is saved either way.
+ */
 export async function saveZernioKeyAction(key: string) {
   const { user } = await requireMember();
   if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
   const parsed = z.string().trim().regex(ZERNIO_KEY).safeParse(key);
   if (!parsed.success) return { ok: false, error: "zernio_key_refused" } as const;
-  const result = await withoutQueryValues(saveZernioKey(parsed.data, user.id));
+  const result = await withoutQueryValues(saveKeyWithWebhook(parsed.data, user.id));
   revalidatePath("/", "layout");
   return result;
 }
 
+/** Deletes the webhook at Zernio (best effort), then the key. */
 export async function removeZernioKeyAction() {
   const { user } = await requireMember();
-  const result = await withoutQueryValues(removeZernioKey(user.id));
+  const result = await withoutQueryValues(removeKeyWithWebhook(user.id));
+  revalidatePath("/", "layout");
+  return result;
+}
+
+/** Creates, adopts or repairs this deployment's webhook at Zernio. */
+export async function setUpWebhookAction() {
+  const { user } = await requireMember();
+  if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const result = await withoutQueryValues(setUpWebhook(user.id));
+  revalidatePath("/integrations");
+  return result;
+}
+
+/** Asks Zernio for one signed test delivery to this deployment. */
+export async function sendWebhookTestAction() {
+  const { user } = await requireMember();
+  if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const result = await withoutQueryValues(sendTestEvent());
+  revalidatePath("/integrations");
+  return result;
+}
+
+/** Deletes the webhook at Zernio (best effort) and forgets it; the hourly sync keeps running. */
+export async function removeWebhookAction() {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(removeWebhook(user.id));
+  revalidatePath("/integrations");
+  return result;
+}
+
+// ---- Runware (feature 006)
+
+const budget = z.number().min(0).max(10_000);
+
+/** Checks the Runware key with Runware, then saves it with the monthly budget (USD). */
+export async function saveRunwareKeyAction(key: string, budgetUsd: number) {
+  const { user } = await requireMember();
+  if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const parsed = z.object({ key: z.string().trim().min(8).max(500).regex(/^[^\s\p{Cc}]+$/u), budgetUsd: budget }).safeParse({ key, budgetUsd });
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.path[0] === "key" ? "runware_key_refused" : "invalid" } as const;
+  const result = await withoutQueryValues(saveRunwareKey(parsed.data.key, parsed.data.budgetUsd, user.id));
+  revalidatePath("/", "layout");
+  return result;
+}
+
+/** Changes the monthly budget; 0 stops new generations. */
+export async function setRunwareBudgetAction(budgetUsd: number) {
+  const { user } = await requireMember();
+  const parsed = budget.safeParse(budgetUsd);
+  if (!parsed.success) return { ok: false, error: "invalid" } as const;
+  const result = await withoutQueryValues(setRunwareBudget(parsed.data, user.id));
+  revalidatePath("/", "layout");
+  return result;
+}
+
+export async function removeRunwareKeyAction() {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(removeRunwareKey(user.id));
   revalidatePath("/", "layout");
   return result;
 }
