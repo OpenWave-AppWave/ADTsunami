@@ -1,0 +1,35 @@
+import AxeBuilder from "@axe-core/playwright";
+import type { Page } from "@playwright/test";
+import { createMember, expect, newUserPage, signIn, test } from "./fixtures";
+
+const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
+const VARIANTS = [
+  { colorScheme: "light", locale: "en-US" },
+  { colorScheme: "dark", locale: "en-US" },
+  { colorScheme: "light", locale: "pl-PL" },
+  { colorScheme: "dark", locale: "pl-PL" },
+] as const;
+
+async function audit(page: Page, path: string) {
+  await page.goto(path);
+  await page.waitForLoadState("networkidle");
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG_21_AA).analyze();
+  expect(violations, `${path}: ${violations.map((v) => `${v.id} (${v.nodes.length})`).join(", ")}`).toEqual([]);
+}
+
+for (const variant of VARIANTS) {
+  test(`pages have no WCAG 2.1 AA violations (${variant.colorScheme}, ${variant.locale})`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const visitor = await newUserPage(browser, variant);
+    await audit(visitor, "/sign-in");
+    await audit(visitor, "/invite/not-a-real-token");
+    await audit(visitor, "/forgot-password");
+    await audit(visitor, "/reset-password/not-a-real-token");
+
+    const member = createMember("a11y");
+    const page = await newUserPage(browser, variant);
+    await signIn(page, member);
+    await expect(page).toHaveURL(/\/$/);
+    for (const path of ["/", "/team", "/account", "/integrations"]) await audit(page, path);
+  });
+}

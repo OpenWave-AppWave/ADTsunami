@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+node_modules
+.next
+dist
+coverage
+e2e/results
+playwright-report
+.aqua
+.claude
+.specify
+specs

@@ -1,0 +1,352 @@
+import { randomUUID } from "node:crypto";
+import { hashPassword, verifyPassword } from "better-auth/crypto";
+import { and, desc, eq, gt, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { z } from "zod";
+import { account, accountEvent, invite, passwordReset, session, user } from "@/db/schema";
+import { db } from "@/lib/db";
+import { createInviteToken, createTemporaryPassword, hashInviteToken } from "@/lib/tokens";
+
+const INVITE_TTL_MS = 48 * 60 * 60 * 1000;
+const RESET_TTL_MS = 60 * 60 * 1000;
+// Serialises member status changes so two members cannot deactivate each other at the same moment.
+const MEMBER_STATUS_LOCK = 7_310_001;
+
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type Result<T extends object = object> = ({ ok: true } & T) | { ok: false; error: string };
+
+export const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+/**
+ * A member's display name: one line, no links. It appears in invite mail sent from the system address, so it must
+ * not be usable to make that mail say something else.
+ */
+export const memberName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(/^[^\p{Cc}]+$/u)
+  .refine((name) => !/https?:|www\.|:\/\/|\.(?:com|net|org|io|pl|xyz|top|ru)\b/i.test(name));
+
+export const isUniqueViolation = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  ((error as { code?: string }).code === "23505" || isUniqueViolation((error as { cause?: unknown }).cause));
+
+/** Locks the actor's row against a concurrent deactivation and confirms they are still active. */
+export async function actorIsActive(tx: Tx, actorId: string) {
+  const [actor] = await tx.select({ deactivatedAt: user.deactivatedAt }).from(user).where(eq(user.id, actorId)).for("share");
+  return Boolean(actor && !actor.deactivatedAt);
+}
+
+async function insertMember(tx: Tx, email: string, name: string, password: string) {
+  const id = randomUUID();
+  const now = new Date();
+  await tx.insert(user).values({ id, email, name, emailVerified: true, createdAt: now, updatedAt: now });
+  await tx.insert(account).values({
+    id: randomUUID(),
+    accountId: id,
+    providerId: "credential",
+    userId: id,
+    password: await hashPassword(password),
+    createdAt: now,
+    updatedAt: now,
+  });
+  return id;
+}
+
+/** Used by the CLI; the password is already validated. */
+export async function createMember(email: string, name: string, password: string): Promise<Result<{ userId: string }>> {
+  const normalized = normalizeEmail(email);
+  try {
+    const userId = await db.transaction(async (tx) => {
+      const id = await insertMember(tx, normalized, name, password);
+      await tx.insert(accountEvent).values({ type: "member_created", targetUserId: id, email: normalized });
+      return id;
+    });
+    return { ok: true, userId };
+  } catch (error) {
+    if (isUniqueViolation(error)) return { ok: false, error: "email_taken" };
+    throw error;
+  }
+}
+
+export async function createInvite(actorId: string, email: string): Promise<Result<{ token: string; expiresAt: Date }>> {
+  const normalized = normalizeEmail(email);
+  return db.transaction(async (tx) => {
+    if (!(await actorIsActive(tx, actorId))) return { ok: false, error: "unauthorized" };
+    const [member] = await tx.select({ id: user.id }).from(user).where(eq(user.email, normalized));
+    if (member) return { ok: false, error: "already_member" };
+    const now = new Date();
+    await tx
+      .update(invite)
+      .set({ revokedAt: now })
+      .where(and(eq(invite.email, normalized), isNull(invite.acceptedAt), isNull(invite.revokedAt), lte(invite.expiresAt, now)));
+    const { token, tokenHash } = createInviteToken();
+    const expiresAt = new Date(now.getTime() + INVITE_TTL_MS);
+    const [created] = await tx
+      .insert(invite)
+      .values({ email: normalized, tokenHash, createdById: actorId, expiresAt })
+      .onConflictDoNothing()
+      .returning({ id: invite.id });
+    if (!created) return { ok: false, error: "invite_open" };
+    await tx.insert(accountEvent).values({ type: "invite_created", actorId, inviteId: created.id, email: normalized });
+    return { ok: true, token, expiresAt };
+  });
+}
+
+export async function revokeInvite(actorId: string, inviteId: string): Promise<Result> {
+  return db.transaction(async (tx) => {
+    if (!(await actorIsActive(tx, actorId))) return { ok: false, error: "unauthorized" };
+    const [revoked] = await tx
+      .update(invite)
+      .set({ revokedAt: new Date(), revokedById: actorId })
+      .where(and(eq(invite.id, inviteId), isNull(invite.acceptedAt), isNull(invite.revokedAt)))
+      .returning({ id: invite.id, email: invite.email });
+    if (!revoked) return { ok: false, error: "not_found" };
+    await tx.insert(accountEvent).values({ type: "invite_revoked", actorId, inviteId: revoked.id, email: revoked.email });
+    return { ok: true };
+  });
+}
+
+/** The open, unexpired invite behind a link, or null. */
+export async function findOpenInvite(token: string) {
+  const [found] = await db
+    .select({ email: invite.email, expiresAt: invite.expiresAt })
+    .from(invite)
+    .where(
+      and(
+        eq(invite.tokenHash, hashInviteToken(token)),
+        isNull(invite.acceptedAt),
+        isNull(invite.revokedAt),
+        gt(invite.expiresAt, new Date()),
+      ),
+    );
+  return found ?? null;
+}
+
+/** Consumes the invite and creates the member atomically; a concurrent revoke or second accept gets invite_invalid. */
+export async function acceptInvite(token: string, name: string, password: string): Promise<Result<{ email: string }>> {
+  try {
+    return await db.transaction(async (tx) => {
+      const [consumed] = await tx
+        .update(invite)
+        .set({ acceptedAt: new Date() })
+        .where(
+          and(
+            eq(invite.tokenHash, hashInviteToken(token)),
+            isNull(invite.acceptedAt),
+            isNull(invite.revokedAt),
+            gt(invite.expiresAt, new Date()),
+          ),
+        )
+        .returning({ id: invite.id, email: invite.email });
+      if (!consumed) return { ok: false as const, error: "invite_invalid" };
+      const userId = await insertMember(tx, consumed.email, name, password);
+      await tx.update(invite).set({ acceptedUserId: userId }).where(eq(invite.id, consumed.id));
+      await tx
+        .insert(accountEvent)
+        .values({ type: "invite_accepted", actorId: userId, targetUserId: userId, inviteId: consumed.id, email: consumed.email });
+      return { ok: true as const, email: consumed.email };
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) return { ok: false, error: "already_member" };
+    throw error;
+  }
+}
+
+async function setCredentialPassword(tx: Tx, userId: string, password: string) {
+  await tx
+    .update(account)
+    .set({ password: await hashPassword(password), updatedAt: new Date() })
+    .where(and(eq(account.userId, userId), eq(account.providerId, "credential")));
+  // Any password change ends reset links still in someone's mailbox.
+  await tx.delete(passwordReset).where(eq(passwordReset.userId, userId));
+}
+
+/**
+ * Creates a one-hour reset link for an active member, replacing their previous one. Returns null for an unknown or
+ * deactivated address; the caller answers the same either way.
+ */
+export async function requestPasswordReset(email: string, ip = "cli"): Promise<{ token: string; email: string } | null> {
+  const normalized = normalizeEmail(email);
+  return db.transaction(async (tx) => {
+    // Locked so two requests at once still leave one open link.
+    const [member] = await tx.select({ id: user.id, deactivatedAt: user.deactivatedAt }).from(user).where(eq(user.email, normalized)).for("update");
+    if (!member || member.deactivatedAt) return null;
+    const now = new Date();
+    await tx.delete(passwordReset).where(sql`${passwordReset.userId} = ${member.id} or ${passwordReset.expiresAt} < ${now}`);
+    const { token, tokenHash } = createInviteToken();
+    await tx.insert(passwordReset).values({ userId: member.id, tokenHash, expiresAt: new Date(now.getTime() + RESET_TTL_MS) });
+    // The visitor's address makes a reset requested by someone else traceable.
+    await tx.insert(accountEvent).values({ type: "password_reset_requested", targetUserId: member.id, email: normalized, detail: ip });
+    return { token, email: normalized };
+  });
+}
+
+/** The address behind an open, unexpired reset link of an active member, or null. */
+export async function findOpenReset(token: string) {
+  const [found] = await db
+    .select({ email: user.email })
+    .from(passwordReset)
+    .innerJoin(user, eq(user.id, passwordReset.userId))
+    .where(and(eq(passwordReset.tokenHash, hashInviteToken(token)), gt(passwordReset.expiresAt, new Date()), isNull(user.deactivatedAt)));
+  return found ?? null;
+}
+
+/** Consumes the link and sets the password; every session of the member ends (a stolen one included). */
+export async function resetPassword(token: string, password: string, ip = "cli"): Promise<Result<{ email: string }>> {
+  return db.transaction(async (tx) => {
+    const [link] = await tx
+      .delete(passwordReset)
+      .where(and(eq(passwordReset.tokenHash, hashInviteToken(token)), gt(passwordReset.expiresAt, new Date())))
+      .returning({ userId: passwordReset.userId });
+    if (!link) return { ok: false, error: "reset_invalid" };
+    const [member] = await tx.select({ email: user.email, deactivatedAt: user.deactivatedAt }).from(user).where(eq(user.id, link.userId)).for("update");
+    if (!member || member.deactivatedAt) return { ok: false, error: "reset_invalid" };
+    await setCredentialPassword(tx, link.userId, password);
+    await tx.update(user).set({ mustChangePassword: false }).where(eq(user.id, link.userId));
+    await tx.delete(session).where(eq(session.userId, link.userId));
+    await tx.insert(accountEvent).values({ type: "password_reset", actorId: link.userId, targetUserId: link.userId, detail: ip });
+    return { ok: true, email: member.email };
+  });
+}
+
+/** Generates a temporary password, ends every session of the target and forces a change at next sign-in. */
+export async function setTemporaryPassword(actorId: string, targetId: string): Promise<Result<{ password: string }>> {
+  if (actorId === targetId) return { ok: false, error: "self" };
+  const password = createTemporaryPassword();
+  return db.transaction(async (tx) => {
+    // Same lock as (de)activation: two members acting on each other would otherwise deadlock on their row locks.
+    await tx.execute(sql`select pg_advisory_xact_lock(${MEMBER_STATUS_LOCK})`);
+    if (!(await actorIsActive(tx, actorId))) return { ok: false, error: "unauthorized" };
+    const [target] = await tx.select({ deactivatedAt: user.deactivatedAt }).from(user).where(eq(user.id, targetId));
+    if (!target) return { ok: false, error: "not_found" };
+    if (target.deactivatedAt) return { ok: false, error: "inactive" };
+    await setCredentialPassword(tx, targetId, password);
+    await tx.update(user).set({ mustChangePassword: true }).where(eq(user.id, targetId));
+    await tx.delete(session).where(eq(session.userId, targetId));
+    await tx.insert(accountEvent).values({ type: "temporary_password_set", actorId, targetUserId: targetId });
+    return { ok: true, password };
+  });
+}
+
+export async function deactivateMember(actorId: string, targetId: string): Promise<Result> {
+  if (actorId === targetId) return { ok: false, error: "self" };
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${MEMBER_STATUS_LOCK})`);
+    // The actor stays active and is not the target, so at least one active member always remains.
+    if (!(await actorIsActive(tx, actorId))) return { ok: false, error: "unauthorized" };
+    const [target] = await tx
+      .update(user)
+      .set({ deactivatedAt: new Date() })
+      .where(and(eq(user.id, targetId), isNull(user.deactivatedAt)))
+      .returning({ id: user.id });
+    if (!target) return { ok: false, error: "not_found" };
+    await tx.delete(session).where(eq(session.userId, targetId));
+    // A link requested before the deactivation must not work again after a reactivation.
+    await tx.delete(passwordReset).where(eq(passwordReset.userId, targetId));
+    const revoked = await tx
+      .update(invite)
+      .set({ revokedAt: new Date(), revokedById: actorId })
+      .where(and(eq(invite.createdById, targetId), isNull(invite.acceptedAt), isNull(invite.revokedAt)))
+      .returning({ id: invite.id, email: invite.email });
+    await tx.insert(accountEvent).values([
+      { type: "member_deactivated", actorId, targetUserId: targetId },
+      ...revoked.map((r) => ({ type: "invite_revoked" as const, actorId, inviteId: r.id, email: r.email })),
+    ]);
+    return { ok: true };
+  });
+}
+
+export async function reactivateMember(actorId: string, targetId: string): Promise<Result> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${MEMBER_STATUS_LOCK})`);
+    if (!(await actorIsActive(tx, actorId))) return { ok: false, error: "unauthorized" };
+    const [target] = await tx
+      .update(user)
+      .set({ deactivatedAt: null })
+      .where(and(eq(user.id, targetId), isNotNull(user.deactivatedAt)))
+      .returning({ id: user.id });
+    if (!target) return { ok: false, error: "not_found" };
+    await tx.insert(accountEvent).values({ type: "member_reactivated", actorId, targetUserId: targetId });
+    return { ok: true };
+  });
+}
+
+async function currentPasswordHash(userId: string) {
+  const [credential] = await db
+    .select({ password: account.password })
+    .from(account)
+    .where(and(eq(account.userId, userId), eq(account.providerId, "credential")));
+  return credential?.password ?? null;
+}
+
+/** Own password change: verifies the current one and ends the member's other sessions. */
+export async function changeOwnPassword(userId: string, keepSessionToken: string, current: string, next: string): Promise<Result> {
+  const hash = await currentPasswordHash(userId);
+  if (!hash || !(await verifyPassword({ hash, password: current }))) return { ok: false, error: "wrong_password" };
+  await db.transaction(async (tx) => {
+    await setCredentialPassword(tx, userId, next);
+    await tx.delete(session).where(and(eq(session.userId, userId), ne(session.token, keepSessionToken)));
+  });
+  return { ok: true };
+}
+
+/** Replaces a temporary password; must differ from it. */
+export async function replaceTemporaryPassword(userId: string, keepSessionToken: string, next: string): Promise<Result> {
+  const hash = await currentPasswordHash(userId);
+  if (hash && (await verifyPassword({ hash, password: next }))) return { ok: false, error: "same_as_temporary" };
+  await db.transaction(async (tx) => {
+    await setCredentialPassword(tx, userId, next);
+    await tx.update(user).set({ mustChangePassword: false }).where(eq(user.id, userId));
+    await tx.delete(session).where(and(eq(session.userId, userId), ne(session.token, keepSessionToken)));
+  });
+  return { ok: true };
+}
+
+export async function updateProfile(userId: string, values: { name?: string; locale?: string }) {
+  await db.update(user).set(values).where(eq(user.id, userId));
+}
+
+export async function getTeam() {
+  const actor = alias(user, "actor");
+  const target = alias(user, "target");
+  const [members, invites, events] = await Promise.all([
+    db
+      .select({
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        deactivatedAt: user.deactivatedAt,
+        lastSignInAt: user.lastSignInAt,
+      })
+      .from(user)
+      .orderBy(user.name),
+    db
+      .select({ id: invite.id, email: invite.email, expiresAt: invite.expiresAt, createdBy: user.name })
+      .from(invite)
+      .innerJoin(user, eq(user.id, invite.createdById))
+      .where(and(isNull(invite.acceptedAt), isNull(invite.revokedAt), gt(invite.expiresAt, new Date())))
+      .orderBy(invite.expiresAt),
+    db
+      .select({
+        id: accountEvent.id,
+        type: accountEvent.type,
+        actor: actor.name,
+        actorEmail: actor.email,
+        target: target.name,
+        targetEmail: target.email,
+        email: accountEvent.email,
+        detail: accountEvent.detail,
+        createdAt: accountEvent.createdAt,
+      })
+      .from(accountEvent)
+      .leftJoin(actor, eq(actor.id, accountEvent.actorId))
+      .leftJoin(target, eq(target.id, accountEvent.targetUserId))
+      .orderBy(desc(accountEvent.createdAt))
+      .limit(50),
+  ]);
+  return { members, invites, events };
+}

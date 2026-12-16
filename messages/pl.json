@@ -1,0 +1,291 @@
+{
+  "meta": {
+    "description": "Analiza i prowadzenie kampanii Meta Ads dla zespołu"
+  },
+  "common": {
+    "email": "E-mail",
+    "password": "Hasło",
+    "name": "Imię i nazwisko",
+    "save": "Zapisz",
+    "saving": "Zapisywanie…",
+    "cancel": "Anuluj",
+    "copy": "Kopiuj",
+    "copied": "Skopiowano",
+    "signOut": "Wyloguj",
+    "never": "nigdy",
+    "you": "Ty",
+    "required": "wymagane",
+    "skipToContent": "Przejdź do treści",
+    "loading": "Ładowanie…"
+  },
+  "toast": {
+    "label": "Powiadomienia",
+    "undo": "Cofnij",
+    "undoAlt": "Cofnięcie jest dostępne w powiadomieniach (F8).",
+    "close": "Zamknij"
+  },
+  "theme": {
+    "label": "Motyw",
+    "system": "Systemowy",
+    "light": "Jasny",
+    "dark": "Ciemny"
+  },
+  "language": {
+    "label": "Język",
+    "pl": "Polski",
+    "en": "English"
+  },
+  "authBrand": {
+    "title": "Meta Ads w jednym widoku, decyzje oparte na liczbach.",
+    "points": {
+      "accounts": "Konta reklamowe podłączone natywnie albo przez Zernio",
+      "insights": "Wydatki, wyniki i koszty porównane między kampaniami",
+      "campaigns": "Kampanie prowadzone z jednego wspólnego panelu"
+    }
+  },
+  "signIn": {
+    "title": "Zaloguj się",
+    "subtitle": "Konto zakłada administrator albo dostajesz zaproszenie od zespołu.",
+    "submit": "Zaloguj",
+    "submitting": "Logowanie…",
+    "invalid": "Nieprawidłowy e-mail lub hasło.",
+    "tooMany": "Za dużo prób. Spróbuj ponownie za {seconds} s.",
+    "forgot": "Nie pamiętasz hasła?"
+  },
+  "passwordReset": {
+    "title": "Reset hasła",
+    "subtitle": "Podaj adres e-mail konta. Jeśli należy do członka zespołu, wyślemy link do ustawienia nowego hasła.",
+    "notConfigured": "Reset hasła przez e-mail nie jest skonfigurowany. Poproś kogoś z zespołu o hasło tymczasowe (strona Zespół).",
+    "send": "Wyślij link",
+    "sending": "Wysyłanie…",
+    "sent": "Jeśli ten adres należy do konta ADTsunami, link jest w drodze. Działa raz, przez 1 godzinę. Sprawdź też spam.",
+    "toSignIn": "Wróć do logowania",
+    "resetTitle": "Ustaw nowe hasło",
+    "resetSubtitle": "Zalogujemy Cię, a wszystkie inne sesje tego konta zostaną zakończone.",
+    "newPassword": "Nowe hasło",
+    "repeat": "Powtórz nowe hasło",
+    "save": "Zapisz i zaloguj",
+    "saving": "Zapisywanie…",
+    "invalidTitle": "Link jest już nieważny",
+    "invalidBody": "Link został użyty, zastąpiony nowszym albo ma więcej niż 1 godzinę.",
+    "again": "Poproś o nowy link",
+    "mail": {
+      "subject": "Reset hasła do ADTsunami",
+      "body": "Ktoś (mamy nadzieję, że Ty) poprosił o reset hasła do Twojego konta ADTsunami.\n\nUstaw nowe hasło tutaj. Link działa raz, przez 1 godzinę:\n{url}\n\nJeśli to nie Ty, zignoruj tę wiadomość: hasło się nie zmieni.",
+      "preheader": "Link do ustawienia nowego hasła, ważny 1 godzinę.",
+      "heading": "Ustaw nowe hasło",
+      "intro": "Ktoś (mamy nadzieję, że Ty) poprosił o reset hasła do Twojego konta ADTsunami. Link poniżej działa raz, przez 1 godzinę.",
+      "button": "Ustaw nowe hasło",
+      "fallback": "Przycisk nie działa? Wklej ten adres do przeglądarki:",
+      "ignore": "Jeśli to nie Ty, zignoruj tę wiadomość: hasło się nie zmieni."
+    }
+  },
+  "newPassword": {
+    "title": "Ustaw nowe hasło",
+    "body": "Zalogowałeś się hasłem tymczasowym. Ustaw własne, aby kontynuować.",
+    "submit": "Ustaw hasło"
+  },
+  "invite": {
+    "title": "Dołącz do ADTsunami",
+    "subtitle": "Zaproszenie dla {email}",
+    "submit": "Utwórz konto",
+    "submitting": "Tworzenie konta…",
+    "passwordHelp": "Co najmniej 12 znaków.",
+    "invalidTitle": "Zaproszenie nieważne",
+    "invalidBody": "Link został już użyty, anulowany albo wygasł. Poproś zespół o nowy.",
+    "signedInTitle": "Jesteś zalogowany jako {email}",
+    "signedInBody": "Wyloguj się, aby przyjąć zaproszenie na inne konto.",
+    "toSignIn": "Przejdź do logowania"
+  },
+  "account": {
+    "title": "Konto",
+    "profile": "Profil",
+    "saved": "Zapisano.",
+    "passwordTitle": "Hasło",
+    "currentPassword": "Obecne hasło",
+    "newPassword": "Nowe hasło",
+    "repeatPassword": "Powtórz nowe hasło",
+    "passwordHelp": "Co najmniej 12 znaków. Pozostałe sesje zostaną zakończone.",
+    "changePassword": "Zmień hasło",
+    "passwordChanged": "Hasło zmienione. Inne sesje zostały zakończone.",
+    "languageHelp": "Dotyczy całego interfejsu na wszystkich urządzeniach."
+  },
+  "nav": {
+    "label": "Nawigacja główna",
+    "home": "Pulpit",
+    "team": "Zespół",
+    "account": "Konto",
+    "openMenu": "Otwórz menu",
+    "accountMenu": "Menu konta",
+    "integrations": "Integracje",
+    "collapse": "Zwiń panel boczny",
+    "expand": "Rozwiń panel boczny",
+    "groups": {
+      "settings": "Ustawienia"
+    }
+  },
+  "dashboard": {
+    "greeting": "Cześć, {name}",
+    "description": "Jak radzą sobie Twoje reklamy Meta: wydatki, wyniki i koszty.",
+    "emptyTitle": "Nie ma jeszcze podłączonych kont reklamowych",
+    "emptyBody": "Podłączanie kont Meta Ads, natywnie albo przez Zernio, to następny krok. W międzyczasie zaproś zespół.",
+    "emptyAction": "Zaproś zespół"
+  },
+  "integrations": {
+    "title": "Integracje",
+    "intro": "Usługi, z którymi łączy się ADTsunami.",
+    "changed": "Zmienił(a) {name}, {date}",
+    "system": "system",
+    "smtp": {
+      "title": "Poczta systemowa (SMTP)",
+      "intro": "Serwer, przez który ADTsunami wysyła własne wiadomości: linki do resetu hasła i zaproszenia. Użyj usługi transakcyjnej (Postmark, Amazon SES, Brevo, Mailgun) albo skrzynki przeznaczonej do tego.",
+      "on": "Skonfigurowano",
+      "off": "Nie skonfigurowano: reset hasła i zaproszenia przez e-mail są wyłączone",
+      "fields": {
+        "host": "Serwer SMTP",
+        "port": "Port",
+        "username": "Login",
+        "password": "Hasło",
+        "fromEmail": "Adres nadawcy",
+        "fromName": "Nazwa nadawcy"
+      },
+      "passwordKeep": "Zostaw puste, żeby zachować zapisane hasło (tylko dla tego samego serwera i loginu).",
+      "fromHelp": "Dostawca musi dopuszczać ten adres (zweryfikowany nadawca lub domena).",
+      "save": "Sprawdź i zapisz",
+      "saved": "Zalogowano do serwera i zapisano.",
+      "removed": "Usunięto. Reset hasła i zaproszenia przez e-mail są wyłączone.",
+      "remove": "Usuń",
+      "connection": "Nie zapisano: {reason}.",
+      "invalid": "Sprawdź pole „{field}”.",
+      "test": {
+        "send": "Wyślij mi test",
+        "sent": "Wysłano test na {email}.",
+        "subject": "Wiadomość testowa ADTsunami",
+        "body": "To test z ADTsunami. Poczta systemowa (linki do resetu hasła, zaproszenia) wychodzi przez ten serwer.",
+        "heading": "Poczta systemowa działa",
+        "footer": "Wysłane z ADTsunami › Integracje › Poczta systemowa."
+      },
+      "portHelp": "465 (SSL/TLS) albo 587 (STARTTLS)"
+    }
+  },
+  "connection": {
+    "wrong_password": "nieprawidłowy login lub hasło (dla Google użyj hasła aplikacji)",
+    "host_not_found": "nie znaleziono serwera",
+    "connection_refused": "serwer odrzucił połączenie",
+    "tls_error": "błąd szyfrowania TLS lub certyfikatu",
+    "timeout": "serwer nie odpowiedział na czas",
+    "address_not_allowed": "ten adres serwera jest niedozwolony",
+    "port_not_allowed": "niedozwolony port",
+    "connection_failed": "nie udało się połączyć",
+    "not_configured": "poczta systemowa nie jest skonfigurowana"
+  },
+  "team": {
+    "title": "Zespół",
+    "invite": {
+      "title": "Zaproś osobę",
+      "help": "Link działa raz, przez 48 godzin. Wyślij go sam albo skonfiguruj pocztę systemową w Integracjach, a ADTsunami wyśle zaproszenie mailem.",
+      "submit": "Utwórz link",
+      "created": "Link zaproszenia dla {email}",
+      "shownOnce": "Link widać tylko teraz. Ważny do {date}.",
+      "helpMail": "ADTsunami wyśle zaproszenie mailem przez pocztę systemową. Link działa raz, przez 48 godzin, i pokażemy go też tutaj.",
+      "submitMail": "Wyślij zaproszenie",
+      "mailed": "Wysłano zaproszenie na {email}.",
+      "mailFailed": "Mail nie wyszedł ({reason}). Wyślij link sam.",
+      "mail": {
+        "subject": "{name} zaprasza Cię do ADTsunami",
+        "preheader": "Załóż konto: link działa raz, przez 48 godzin.",
+        "heading": "Dołącz do ADTsunami",
+        "intro": "{name} zaprasza Cię do zespołowego ADTsunami: analiza i kampanie Meta Ads w jednym miejscu. Załóż konto przyciskiem poniżej.",
+        "button": "Załóż konto",
+        "fallback": "Przycisk nie działa? Wklej ten adres do przeglądarki:",
+        "footer": "Link działa raz, przez 48 godzin. Nie spodziewasz się zaproszenia? Zignoruj tę wiadomość.",
+        "body": "{name} zaprasza Cię do zespołowego ADTsunami.\n\nZałóż konto tutaj. Link działa raz, przez 48 godzin:\n{url}\n\nNie spodziewasz się zaproszenia? Zignoruj tę wiadomość."
+      }
+    },
+    "members": {
+      "title": "Członkowie",
+      "name": "Osoba",
+      "status": "Status",
+      "lastSignIn": "Ostatnie logowanie",
+      "actions": "Akcje",
+      "active": "Aktywny",
+      "deactivated": "Dezaktywowany",
+      "actionsFor": "Akcje dla {name}"
+    },
+    "temporaryPassword": {
+      "action": "Ustaw hasło tymczasowe",
+      "title": "Hasło tymczasowe dla {name}",
+      "body": "Wszystkie sesje tej osoby zostaną zakończone. Przy logowaniu będzie musiała ustawić nowe hasło.",
+      "confirm": "Ustaw hasło",
+      "result": "Przekaż to hasło osobie {name}. Widać je tylko teraz."
+    },
+    "deactivate": {
+      "action": "Dezaktywuj",
+      "title": "Dezaktywować {name}?",
+      "body": "Ta osoba zostanie natychmiast wylogowana i nie zaloguje się, dopóki ktoś jej nie przywróci. Jej otwarte zaproszenia zostaną anulowane. Dane zostają.",
+      "confirm": "Dezaktywuj"
+    },
+    "reactivate": {
+      "action": "Przywróć"
+    },
+    "invites": {
+      "title": "Otwarte zaproszenia",
+      "empty": "Brak otwartych zaproszeń.",
+      "email": "E-mail",
+      "createdBy": "Zaprasza",
+      "expires": "Wygasa",
+      "revoke": "Anuluj zaproszenie",
+      "revokeFor": "Anuluj zaproszenie dla {email}"
+    },
+    "events": {
+      "title": "Historia",
+      "empty": "Brak zdarzeń.",
+      "event": "Zdarzenie",
+      "actor": "Kto",
+      "target": "Dotyczy",
+      "when": "Kiedy",
+      "cli": "CLI",
+      "types": {
+        "member_created": "Konto utworzone",
+        "invite_created": "Zaproszenie utworzone",
+        "invite_accepted": "Zaproszenie przyjęte",
+        "invite_revoked": "Zaproszenie anulowane",
+        "temporary_password_set": "Hasło tymczasowe ustawione",
+        "member_deactivated": "Członek dezaktywowany",
+        "member_reactivated": "Członek przywrócony",
+        "password_reset_requested": "Prośba o reset hasła",
+        "password_reset": "Reset hasła przez e-mail",
+        "smtp_saved": "Zapisano serwer poczty systemowej",
+        "smtp_removed": "Usunięto serwer poczty systemowej"
+      },
+      "system": "System"
+    }
+  },
+  "pageHeader": {
+    "team": "Kto może się zalogować, otwarte zaproszenia i historia zmian kont."
+  },
+  "errors": {
+    "generic": "Coś poszło nie tak. Spróbuj ponownie.",
+    "invalid_email": "Podaj poprawny adres e-mail.",
+    "invalid_name": "Podaj imię i nazwisko (do 100 znaków, bez linków).",
+    "invalid_locale": "Nieobsługiwany język.",
+    "password_too_short": "Hasło musi mieć co najmniej 12 znaków.",
+    "password_too_long": "Hasło może mieć najwyżej 128 znaków.",
+    "password_compromised": "To hasło wyciekło w znanych naruszeniach danych. Wybierz inne.",
+    "password_mismatch": "Hasła się różnią.",
+    "wrong_password": "Obecne hasło jest nieprawidłowe.",
+    "same_as_temporary": "Nowe hasło musi być inne niż tymczasowe.",
+    "already_member": "Ta osoba ma już konto.",
+    "invite_open": "Dla tego adresu istnieje już otwarte zaproszenie.",
+    "invite_invalid": "To zaproszenie jest już nieważne.",
+    "not_found": "Nie znaleziono. Odśwież stronę.",
+    "self": "Tej operacji nie można wykonać na własnym koncie.",
+    "inactive": "To konto jest dezaktywowane.",
+    "unauthorized": "Twoja sesja wygasła. Zaloguj się ponownie.",
+    "signed_in": "Wyloguj się, aby przyjąć zaproszenie.",
+    "reset_rate_limited": "Za dużo prób. Spróbuj ponownie za 15 minut.",
+    "reset_invalid": "Link jest już nieważny. Poproś o nowy.",
+    "smtp_password_required": "Podaj hasło: zmienił się serwer albo login.",
+    "rate_limited": "Za dużo prób w krótkim czasie. Spróbuj ponownie za minutę."
+  }
+}

@@ -1,0 +1,144 @@
+/* Motion: micro-interactions, view transitions, skeletons (owned by the interactions work). */
+
+:root {
+  --dur-micro: 120ms;
+  --dur-short: 240ms;
+  --dur-long: 360ms;
+  /* A small overshoot: presses give and spring back. */
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@layer components {
+  /* Press feedback for buttons and toggles. Colour always eases; the scale only with motion allowed. */
+  .press {
+    transition-property: color, background-color, border-color, opacity;
+    transition-duration: var(--dur-micro);
+    transition-timing-function: ease-out;
+  }
+
+  /* Skeleton blocks at real sizes; the shimmer is a translated highlight, never a background-position animation. */
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background-color: var(--muted);
+  }
+
+  /* Fast loads never flash a skeleton: the region fades in only after 150 ms. */
+  .skeleton-delay {
+    animation: skeleton-in var(--dur-short) ease-out 150ms both;
+  }
+
+  /* A value that just changed (a moved card, a saved field): one soft mint wash. */
+  .flash {
+    animation: flash 1.2s ease-out both;
+  }
+
+  /* Panels that open in place: `data-open` toggles the row between 0 and its content height. */
+  .expand {
+    display: grid;
+    grid-template-rows: 0fr;
+  }
+  .expand[data-open] {
+    grid-template-rows: 1fr;
+  }
+  .expand > * {
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
+@keyframes skeleton-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes flash {
+  from {
+    background-color: color-mix(in oklab, var(--brand) 28%, transparent);
+  }
+}
+
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    interpolate-size: allow-keywords;
+  }
+
+  @layer components {
+    .press {
+      transition-property: color, background-color, border-color, opacity, transform;
+      transition-timing-function: var(--ease-spring);
+    }
+    .press:active:not(:disabled, [aria-disabled="true"]) {
+      transform: scale(0.98);
+    }
+
+    /* Native toggles spring too. */
+    input:is([type="checkbox"], [type="radio"]),
+    [role="switch"] {
+      transition: transform var(--dur-micro) var(--ease-spring);
+    }
+    input:is([type="checkbox"], [type="radio"]):active:not(:disabled),
+    [role="switch"]:active:not(:disabled) {
+      transform: scale(0.88);
+    }
+
+    .skeleton::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      transform: translateX(-100%);
+      background-image: linear-gradient(90deg, transparent, color-mix(in oklab, var(--foreground) 7%, transparent), transparent);
+      animation: shimmer 1.6s linear infinite;
+    }
+
+    .expand {
+      transition: grid-template-rows var(--dur-short) var(--ease-glide);
+    }
+
+    details::details-content {
+      height: 0;
+      overflow: clip;
+      transition:
+        height var(--dur-short) var(--ease-glide),
+        content-visibility var(--dur-short) allow-discrete;
+    }
+    details[open]::details-content {
+      height: auto;
+    }
+  }
+}
+
+/* View transitions (React <ViewTransition>): the page stays clickable, shared names morph, the rest crossfades fast. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--dur-micro);
+}
+::view-transition-group(.morph) {
+  animation-duration: var(--dur-long);
+  animation-timing-function: var(--ease-glide);
+}
+::view-transition-old(.morph),
+::view-transition-new(.morph) {
+  /* Text scales from row size to heading size: keep its left edge, never stretch it. */
+  height: 100%;
+  object-fit: none;
+  object-position: left center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,213 @@
+import { randomBytes } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { afterAll, describe, expect, it } from "vitest";
+import { accountEvent, invite, passwordReset, session, user } from "@/db/schema";
+import { db } from "@/lib/db";
+import {
+  acceptInvite,
+  createInvite,
+  createMember,
+  deactivateMember,
+  findOpenInvite,
+  findOpenReset,
+  memberName,
+  reactivateMember,
+  requestPasswordReset,
+  resetPassword,
+  revokeInvite,
+  setTemporaryPassword,
+} from "@/lib/team";
+import { hashInviteToken } from "@/lib/tokens";
+import { verifyPassword } from "better-auth/crypto";
+import { account } from "@/db/schema";
+
+const email = (label: string) => `${label}.${randomBytes(4).toString("hex")}@db-test.example`;
+const password = () => `db-test-${randomBytes(12).toString("hex")}`;
+
+async function member(label: string) {
+  const result = await createMember(email(label), label, password());
+  if (!result.ok) throw new Error(result.error);
+  return result.userId;
+}
+
+const isActive = async (id: string) => !(await db.select().from(user).where(eq(user.id, id)))[0].deactivatedAt;
+
+afterAll(async () => {
+  await db.$client.end();
+});
+
+describe("deactivation", () => {
+  it("refuses self-deactivation", async () => {
+    const a = await member("self");
+    expect(await deactivateMember(a, a)).toEqual({ ok: false, error: "self" });
+  });
+
+  it("never leaves zero active members when two members deactivate each other at once", async () => {
+    const a = await member("mutual-a");
+    const b = await member("mutual-b");
+    const results = await Promise.all([deactivateMember(a, b), deactivateMember(b, a)]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok)).toEqual([{ ok: false, error: "unauthorized" }]);
+    expect([await isActive(a), await isActive(b)].filter(Boolean)).toHaveLength(1);
+  });
+
+  it("ends the target's sessions and revokes their open invites with an event each", async () => {
+    const actor = await member("deact-actor");
+    const target = await member("deact-target");
+    await db.insert(session).values({ id: randomBytes(8).toString("hex"), token: randomBytes(16).toString("hex"), userId: target, expiresAt: new Date(Date.now() + 60_000), updatedAt: new Date() });
+    const invited = email("deact-invitee");
+    expect((await createInvite(target, invited)).ok).toBe(true);
+
+    expect(await deactivateMember(actor, target)).toEqual({ ok: true });
+    expect(await db.select().from(session).where(eq(session.userId, target))).toEqual([]);
+    const [open] = await db.select().from(invite).where(eq(invite.email, invited));
+    expect(open.revokedAt).not.toBeNull();
+    const events = await db.select().from(accountEvent).where(eq(accountEvent.email, invited));
+    expect(events.map((e) => e.type).sort()).toEqual(["invite_created", "invite_revoked"]);
+  });
+
+  it("stops a deactivated member from acting", async () => {
+    const actor = await member("gone-actor");
+    const other = await member("gone-other");
+    const third = await member("gone-third");
+    await deactivateMember(other, actor);
+    const unauthorized = { ok: false, error: "unauthorized" };
+    expect(await createInvite(actor, email("late"))).toEqual(unauthorized);
+    expect(await setTemporaryPassword(actor, third)).toEqual(unauthorized);
+    expect(await reactivateMember(actor, actor)).toEqual(unauthorized);
+    expect(await deactivateMember(actor, third)).toEqual(unauthorized);
+  });
+
+  it("serialises members acting on each other instead of deadlocking", async () => {
+    const a = await member("cross-a");
+    const b = await member("cross-b");
+    const results = await Promise.all([setTemporaryPassword(a, b), deactivateMember(b, a)]);
+    expect(results.every((r) => r.ok || r.error === "unauthorized")).toBe(true);
+  });
+
+  it("does not hand out temporary passwords for deactivated members", async () => {
+    const actor = await member("temp-actor");
+    const target = await member("temp-target");
+    await deactivateMember(actor, target);
+    expect(await setTemporaryPassword(actor, target)).toEqual({ ok: false, error: "inactive" });
+  });
+});
+
+describe("invites", () => {
+  it("lets exactly one of two concurrent accepts succeed", async () => {
+    const actor = await member("race-accept");
+    const created = await createInvite(actor, email("race-invitee"));
+    if (!created.ok) throw new Error(created.error);
+    const results = await Promise.all([acceptInvite(created.token, "One", password()), acceptInvite(created.token, "Two", password())]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.find((r) => !r.ok)).toEqual({ ok: false, error: "invite_invalid" });
+  });
+
+  it("gives accept-versus-revoke exactly one winner", async () => {
+    const actor = await member("race-revoke");
+    const invitee = email("race-revoked");
+    const created = await createInvite(actor, invitee);
+    if (!created.ok) throw new Error(created.error);
+    const [row] = await db.select().from(invite).where(eq(invite.email, invitee));
+    const [accepted, revoked] = await Promise.all([acceptInvite(created.token, "Racer", password()), revokeInvite(actor, row.id)]);
+    expect([accepted.ok, revoked.ok].filter(Boolean)).toHaveLength(1);
+    const members = await db.select().from(user).where(eq(user.email, invitee));
+    expect(members).toHaveLength(accepted.ok ? 1 : 0);
+  });
+
+  it("refuses expired invites and allows a fresh one for the same email", async () => {
+    const actor = await member("expiry");
+    const invitee = email("expired");
+    const first = await createInvite(actor, invitee);
+    if (!first.ok) throw new Error(first.error);
+    await db.update(invite).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(invite.email, invitee));
+    expect(await findOpenInvite(first.token)).toBeNull();
+    expect(await acceptInvite(first.token, "Late", password())).toEqual({ ok: false, error: "invite_invalid" });
+    expect((await createInvite(actor, invitee)).ok).toBe(true);
+  });
+
+  it("binds the account to the invited email, case-insensitively", async () => {
+    const actor = await member("binding");
+    const invitee = email("Bound").replace("bound", "BOUND");
+    const created = await createInvite(actor, invitee);
+    if (!created.ok) throw new Error(created.error);
+    expect(await acceptInvite(created.token, "Bound", password())).toEqual({ ok: true, email: invitee.toLowerCase() });
+    expect(await createInvite(actor, invitee.toUpperCase())).toEqual({ ok: false, error: "already_member" });
+  });
+});
+
+describe("password reset by email", () => {
+  const credential = async (id: string) => (await db.select({ password: account.password }).from(account).where(eq(account.userId, id)))[0].password ?? "";
+
+  it("answers null for unknown and deactivated addresses and keeps one open link per member", async () => {
+    expect(await requestPasswordReset(email("nobody"))).toBeNull();
+    const admin = await member("reset-admin");
+    const address = email("reset-off");
+    const created = await createMember(address, "Off", password());
+    if (!created.ok) throw new Error(created.error);
+    await deactivateMember(admin, created.userId);
+    expect(await requestPasswordReset(address)).toBeNull();
+
+    const id = await member("reset-twice");
+    const [row] = await db.select({ email: user.email }).from(user).where(eq(user.id, id));
+    const first = await requestPasswordReset(` ${row.email.toUpperCase()} `);
+    const second = await requestPasswordReset(row.email);
+    expect(first?.email).toBe(row.email);
+    expect(await findOpenReset(first!.token)).toBeNull();
+    expect(await findOpenReset(second!.token)).toEqual({ email: row.email });
+    expect(await db.select().from(passwordReset).where(eq(passwordReset.userId, id))).toHaveLength(1);
+    const events = await db.select({ type: accountEvent.type }).from(accountEvent).where(eq(accountEvent.targetUserId, id));
+    expect(events.filter((e) => e.type === "password_reset_requested")).toHaveLength(2);
+  });
+
+  it("sets the password once, ends every session and records the event", async () => {
+    const id = await member("reset-use");
+    const [row] = await db.select({ email: user.email }).from(user).where(eq(user.id, id));
+    await db.update(user).set({ mustChangePassword: true }).where(eq(user.id, id));
+    await db.insert(session).values({ id: randomBytes(8).toString("hex"), token: randomBytes(16).toString("hex"), userId: id, expiresAt: new Date(Date.now() + 3_600_000), createdAt: new Date(), updatedAt: new Date() });
+    const link = await requestPasswordReset(row.email);
+    const next = password();
+
+    expect(await resetPassword(link!.token, next)).toEqual({ ok: true, email: row.email });
+    expect(await verifyPassword({ hash: await credential(id), password: next })).toBe(true);
+    expect(await db.select().from(session).where(eq(session.userId, id))).toHaveLength(0);
+    expect((await db.select({ must: user.mustChangePassword }).from(user).where(eq(user.id, id)))[0].must).toBe(false);
+    expect(await db.select({ type: accountEvent.type }).from(accountEvent).where(eq(accountEvent.actorId, id))).toEqual([{ type: "password_reset" }]);
+    expect(await resetPassword(link!.token, password())).toEqual({ ok: false, error: "reset_invalid" });
+  });
+
+  it("refuses expired links, links of deactivated members and links outlived by another password change", async () => {
+    const admin = await member("reset-admin2");
+    const expired = await member("reset-expired");
+    const [e] = await db.select({ email: user.email }).from(user).where(eq(user.id, expired));
+    const old = await requestPasswordReset(e.email);
+    await db.update(passwordReset).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(passwordReset.tokenHash, hashInviteToken(old!.token)));
+    expect(await findOpenReset(old!.token)).toBeNull();
+    expect(await resetPassword(old!.token, password())).toEqual({ ok: false, error: "reset_invalid" });
+
+    const off = await member("reset-deactivated");
+    const [o] = await db.select({ email: user.email }).from(user).where(eq(user.id, off));
+    const offLink = await requestPasswordReset(o.email);
+    const before = await credential(off);
+    await deactivateMember(admin, off);
+    expect(await findOpenReset(offLink!.token)).toBeNull();
+    expect(await resetPassword(offLink!.token, password())).toEqual({ ok: false, error: "reset_invalid" });
+    expect(await credential(off)).toBe(before);
+    // Reactivation does not bring the old link back.
+    await reactivateMember(admin, off);
+    expect(await findOpenReset(offLink!.token)).toBeNull();
+
+    const changed = await member("reset-changed");
+    const [c] = await db.select({ email: user.email }).from(user).where(eq(user.id, changed));
+    const stale = await requestPasswordReset(c.email);
+    await setTemporaryPassword(admin, changed);
+    expect(await findOpenReset(stale!.token)).toBeNull();
+  });
+});
+
+describe("member names", () => {
+  it("are one line without links, because invite mail quotes them", () => {
+    for (const ok of ["Ola Sprzedaż", "Jan K.", "Anna-Maria O'Neil"]) expect(memberName.safeParse(ok).success).toBe(true);
+    for (const bad of ["", "Ola\nBcc: x", "Verify at https://evil.example", "go to www.evil", "evil.com support"]) expect(memberName.safeParse(bad).success).toBe(false);
+  });
+});

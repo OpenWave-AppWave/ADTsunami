@@ -1,0 +1,32 @@
+# env files (secrets)
+.env
+.env.*
+!.env.example
+
+# dependencies
+/node_modules
+
+# build output
+/.next/
+/out/
+/build
+/dist
+*.tsbuildinfo
+next-env.d.ts
+
+# testing
+/coverage
+/e2e/results
+
+# misc
+.DS_Store
+*.pem
+.pnpm-debug.log*
+
+# AQUA workflow: decisions, deployment details, agents and specs stay local (not published)
+/.aqua/
+/.claude/
+/.specify/
+/specs/
+/docs/aqua.md
+/CLAUDE.md

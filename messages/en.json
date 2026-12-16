@@ -1,0 +1,291 @@
+{
+  "meta": {
+    "description": "Meta Ads analysis and campaign management for your team"
+  },
+  "common": {
+    "email": "Email",
+    "password": "Password",
+    "name": "Full name",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "copy": "Copy",
+    "copied": "Copied",
+    "signOut": "Sign out",
+    "never": "never",
+    "you": "You",
+    "required": "required",
+    "skipToContent": "Skip to content",
+    "loading": "Loading…"
+  },
+  "toast": {
+    "label": "Notifications",
+    "undo": "Undo",
+    "undoAlt": "Undo is available in the notifications (F8).",
+    "close": "Close"
+  },
+  "theme": {
+    "label": "Theme",
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "language": {
+    "label": "Language",
+    "pl": "Polski",
+    "en": "English"
+  },
+  "authBrand": {
+    "title": "Meta Ads in one view, decisions backed by numbers.",
+    "points": {
+      "accounts": "Ad accounts connected natively or through Zernio",
+      "insights": "Spend, results and costs compared across campaigns",
+      "campaigns": "Campaigns run from one shared panel"
+    }
+  },
+  "signIn": {
+    "title": "Sign in",
+    "subtitle": "Accounts are created by the operator or through an invite from your team.",
+    "submit": "Sign in",
+    "submitting": "Signing in…",
+    "invalid": "Invalid email or password.",
+    "tooMany": "Too many attempts. Try again in {seconds} s.",
+    "forgot": "Forgot your password?"
+  },
+  "passwordReset": {
+    "title": "Reset password",
+    "subtitle": "Enter your account email. If it belongs to a member, we send a link to set a new password.",
+    "notConfigured": "Password reset by email is not set up. Ask a teammate to set a temporary password for you (Team page).",
+    "send": "Send link",
+    "sending": "Sending…",
+    "sent": "If this address belongs to a ADTsunami account, a link is on its way. It works once, for 1 hour. Check spam too.",
+    "toSignIn": "Back to sign-in",
+    "resetTitle": "Set a new password",
+    "resetSubtitle": "You will be signed in, and every other session of this account ends.",
+    "newPassword": "New password",
+    "repeat": "Repeat new password",
+    "save": "Save and sign in",
+    "saving": "Saving…",
+    "invalidTitle": "Link no longer valid",
+    "invalidBody": "The link was used, replaced by a newer one or is older than 1 hour.",
+    "again": "Request a new link",
+    "mail": {
+      "subject": "Reset your ADTsunami password",
+      "body": "Someone (hopefully you) asked to reset the password of your ADTsunami account.\n\nSet a new password here. The link works once, for 1 hour:\n{url}\n\nIf it wasn't you, ignore this email: your password stays the same.",
+      "preheader": "A link to set a new password, valid for 1 hour.",
+      "heading": "Reset your password",
+      "intro": "Someone (hopefully you) asked to reset the password of your ADTsunami account. The link below works once, for 1 hour.",
+      "button": "Set a new password",
+      "fallback": "Button not working? Paste this address into your browser:",
+      "ignore": "If it wasn't you, ignore this email: your password stays the same."
+    }
+  },
+  "newPassword": {
+    "title": "Set a new password",
+    "body": "You signed in with a temporary password. Set your own to continue.",
+    "submit": "Set password"
+  },
+  "invite": {
+    "title": "Join ADTsunami",
+    "subtitle": "Invite for {email}",
+    "submit": "Create account",
+    "submitting": "Creating account…",
+    "passwordHelp": "At least 12 characters.",
+    "invalidTitle": "Invite no longer valid",
+    "invalidBody": "The link was used, revoked or has expired. Ask your team for a new one.",
+    "signedInTitle": "You are signed in as {email}",
+    "signedInBody": "Sign out to accept the invite for another account.",
+    "toSignIn": "Go to sign-in"
+  },
+  "account": {
+    "title": "Account",
+    "profile": "Profile",
+    "saved": "Saved.",
+    "passwordTitle": "Password",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "repeatPassword": "Repeat new password",
+    "passwordHelp": "At least 12 characters. Your other sessions end.",
+    "changePassword": "Change password",
+    "passwordChanged": "Password changed. Your other sessions have ended.",
+    "languageHelp": "Applies to the whole interface on all your devices."
+  },
+  "nav": {
+    "label": "Main navigation",
+    "home": "Home",
+    "team": "Team",
+    "account": "Account",
+    "openMenu": "Open menu",
+    "accountMenu": "Account menu",
+    "integrations": "Integrations",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar",
+    "groups": {
+      "settings": "Settings"
+    }
+  },
+  "dashboard": {
+    "greeting": "Hi, {name}",
+    "description": "How your Meta Ads are doing: spend, results and costs.",
+    "emptyTitle": "No ad accounts connected yet",
+    "emptyBody": "Connecting Meta Ads accounts, natively or through Zernio, comes next. Meanwhile, invite your team.",
+    "emptyAction": "Invite your team"
+  },
+  "integrations": {
+    "title": "Integrations",
+    "intro": "Services ADTsunami connects to.",
+    "changed": "Changed by {name}, {date}",
+    "system": "system",
+    "smtp": {
+      "title": "System mail (SMTP)",
+      "intro": "The server ADTsunami sends its own mail through: password reset links and invites. Use a transactional service (Postmark, Amazon SES, Brevo, Mailgun) or a mailbox meant for it.",
+      "on": "Set up",
+      "off": "Not set up: password reset and invites by email are off",
+      "fields": {
+        "host": "SMTP server",
+        "port": "Port",
+        "username": "Login",
+        "password": "Password",
+        "fromEmail": "Sender address",
+        "fromName": "Sender name"
+      },
+      "passwordKeep": "Leave empty to keep the saved password (same server and login only).",
+      "fromHelp": "The provider must allow this address (verified sender or domain).",
+      "save": "Test and save",
+      "saved": "Signed in to the server and saved.",
+      "removed": "Removed. Password reset and invites by email are off.",
+      "remove": "Remove",
+      "connection": "Not saved: {reason}.",
+      "invalid": "Check the field “{field}”.",
+      "test": {
+        "send": "Send me a test",
+        "sent": "Test sent to {email}.",
+        "subject": "ADTsunami test message",
+        "body": "This is a test from ADTsunami. System mail (password reset links, invites) goes out through this server.",
+        "heading": "System mail works",
+        "footer": "Sent from ADTsunami › Integrations › System mail."
+      },
+      "portHelp": "465 (SSL/TLS) or 587 (STARTTLS)"
+    }
+  },
+  "connection": {
+    "wrong_password": "wrong login or password (for Google use an app password)",
+    "host_not_found": "server not found",
+    "connection_refused": "the server refused the connection",
+    "tls_error": "TLS or certificate error",
+    "timeout": "the server did not answer in time",
+    "address_not_allowed": "this server address is not allowed",
+    "port_not_allowed": "port not allowed",
+    "connection_failed": "could not connect",
+    "not_configured": "system mail is not set up"
+  },
+  "team": {
+    "title": "Team",
+    "invite": {
+      "title": "Invite someone",
+      "help": "The link works once and for 48 hours. Send it yourself, or set up System mail in Integrations to have ADTsunami email it.",
+      "submit": "Create link",
+      "created": "Invite link for {email}",
+      "shownOnce": "This link is shown only now. Valid until {date}.",
+      "helpMail": "ADTsunami emails the invite through System mail. The link works once and for 48 hours and is also shown here.",
+      "submitMail": "Send invite",
+      "mailed": "Invite emailed to {email}.",
+      "mailFailed": "The email did not go out ({reason}). Send the link yourself.",
+      "mail": {
+        "subject": "{name} invited you to ADTsunami",
+        "preheader": "Create your account: the link works once, for 48 hours.",
+        "heading": "Join ADTsunami",
+        "intro": "{name} invited you to the team’s ADTsunami: Meta Ads analysis and campaigns in one place. Create your account with the button below.",
+        "button": "Create my account",
+        "fallback": "Button not working? Paste this address into your browser:",
+        "footer": "The link works once and for 48 hours. Not expecting this? Ignore this email.",
+        "body": "{name} invited you to the team’s ADTsunami.\n\nCreate your account here. The link works once, for 48 hours:\n{url}\n\nNot expecting this? Ignore this email."
+      }
+    },
+    "members": {
+      "title": "Members",
+      "name": "Person",
+      "status": "Status",
+      "lastSignIn": "Last sign-in",
+      "actions": "Actions",
+      "active": "Active",
+      "deactivated": "Deactivated",
+      "actionsFor": "Actions for {name}"
+    },
+    "temporaryPassword": {
+      "action": "Set temporary password",
+      "title": "Temporary password for {name}",
+      "body": "All of their sessions end. They must set a new password when they sign in.",
+      "confirm": "Set password",
+      "result": "Give this password to {name}. It is shown only now."
+    },
+    "deactivate": {
+      "action": "Deactivate",
+      "title": "Deactivate {name}?",
+      "body": "They are signed out immediately and cannot sign in until someone reactivates them. Their open invites are revoked. Their data stays.",
+      "confirm": "Deactivate"
+    },
+    "reactivate": {
+      "action": "Reactivate"
+    },
+    "invites": {
+      "title": "Open invites",
+      "empty": "No open invites.",
+      "email": "Email",
+      "createdBy": "Invited by",
+      "expires": "Expires",
+      "revoke": "Revoke invite",
+      "revokeFor": "Revoke invite for {email}"
+    },
+    "events": {
+      "title": "History",
+      "empty": "No events yet.",
+      "event": "Event",
+      "actor": "By",
+      "target": "Concerns",
+      "when": "When",
+      "cli": "CLI",
+      "types": {
+        "member_created": "Account created",
+        "invite_created": "Invite created",
+        "invite_accepted": "Invite accepted",
+        "invite_revoked": "Invite revoked",
+        "temporary_password_set": "Temporary password set",
+        "member_deactivated": "Member deactivated",
+        "member_reactivated": "Member reactivated",
+        "password_reset_requested": "Password reset requested",
+        "password_reset": "Password reset by email",
+        "smtp_saved": "System mail server saved",
+        "smtp_removed": "System mail server removed"
+      },
+      "system": "System"
+    }
+  },
+  "pageHeader": {
+    "team": "Who can sign in, open invites and a log of account changes."
+  },
+  "errors": {
+    "generic": "Something went wrong. Try again.",
+    "invalid_email": "Enter a valid email address.",
+    "invalid_name": "Enter a name (up to 100 characters, no links).",
+    "invalid_locale": "Unsupported language.",
+    "password_too_short": "The password needs at least 12 characters.",
+    "password_too_long": "The password can have at most 128 characters.",
+    "password_compromised": "This password appeared in known data breaches. Choose another one.",
+    "password_mismatch": "The passwords do not match.",
+    "wrong_password": "The current password is wrong.",
+    "same_as_temporary": "The new password must differ from the temporary one.",
+    "already_member": "This person already has an account.",
+    "invite_open": "There is already an open invite for this address.",
+    "invite_invalid": "This invite is no longer valid.",
+    "not_found": "Not found. Reload the page.",
+    "self": "You cannot do this to your own account.",
+    "inactive": "This account is deactivated.",
+    "unauthorized": "Your session has ended. Sign in again.",
+    "signed_in": "Sign out to accept the invite.",
+    "reset_rate_limited": "Too many attempts. Try again in 15 minutes.",
+    "reset_invalid": "The link is no longer valid. Request a new one.",
+    "smtp_password_required": "Enter the password: the server or login changed.",
+    "rate_limited": "Too many attempts in a short time. Try again in a minute."
+  }
+}
