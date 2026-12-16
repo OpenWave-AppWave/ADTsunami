@@ -240,7 +240,11 @@ export async function startZernioConnect(memberId: string, create: typeof zernio
   const state = randomBytes(24).toString("base64url");
   const redirectUrl = new URL(`/api/zernio/callback?state=${state}`, process.env.BETTER_AUTH_URL).toString();
   const started = await create(setting.key, setting.profileId, redirectUrl);
-  if (!started.ok) return { ok: false, error: saveError(started.error, "zernio") };
+  if (!started.ok) {
+    // Codes only (Zernio's own error code or our kind), never the key or the address.
+    console.warn(`zernio connect refused: ${started.error.kind} ${"code" in started.error ? started.error.code : ""}`);
+    return { ok: false, error: saveError(started.error, "zernio") };
+  }
   await db.insert(zernioConnect).values({ stateHash: stateHash(state), memberId, zernioConnectionId: started.value.id, expiresAt: new Date(Date.now() + LOGIN_TTL_MS) });
   return { ok: true, state, url: started.value.authUrl };
 }
