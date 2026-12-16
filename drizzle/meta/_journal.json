@@ -64,6 +64,13 @@
       "when": 1797455235049,
       "tag": "0008_solid_nocturne",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797456689971,
+      "tag": "0009_cynical_star_brand",
+      "breakpoints": true
     }
   ]
 }

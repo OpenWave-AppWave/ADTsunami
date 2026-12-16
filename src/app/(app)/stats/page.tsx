@@ -15,6 +15,7 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { accountReach } from "@/lib/ads-sync";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
+import { adsWithPreview } from "@/lib/ad-previews";
 import { breakdown, delta, LEVELS, parseStatsParams, type Period, periodTotals, previousPeriod, ratios, trend } from "@/lib/stats";
 import { TrendChart } from "./trend-chart";
 import { PRESETS, type RatedRow, type SortKey, sortBreakdown, warsawToday } from "./view";
@@ -59,6 +60,8 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
     trend(scope, period),
   ]);
   const { key: sort, rows: sorted } = sortBreakdown(rows, view.sort, dir);
+  // Ad and creative rows open the ad page (a creative: its first ad), for ads the team has.
+  const previewable = level === "ad" || level === "creative" ? await adsWithPreview(rows.flatMap((r) => (r.adId ? [r.adId] : []))) : new Set<string>();
   const currency = scope.kind === "account" ? (scopes.accounts.find((a) => a.id === scope.id)?.currency ?? "") : scope.currency;
 
   // Only what the page applied travels on: tabs, sort links and the export repeat the validated view.
@@ -353,6 +356,10 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
                     <TableCell className="max-w-72">
                       {level === "campaign" ? (
                         <Link href={`/leads?campaign=${encodeURIComponent(r.key)}`} className="block truncate font-medium hover:underline">
+                          {r.name}
+                        </Link>
+                      ) : r.adId && previewable.has(r.adId) ? (
+                        <Link href={`/ads/${encodeURIComponent(r.adId)}`} className="block truncate font-medium hover:underline">
                           {r.name}
                         </Link>
                       ) : (

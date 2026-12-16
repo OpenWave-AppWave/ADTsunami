@@ -12,6 +12,7 @@ import {
   saveRunwareKeyAction,
 } from "@/app/(app)/integrations/actions";
 import { generateCopyAction, startImagesAction } from "@/app/(app)/generator/actions";
+import { refreshAdPreviewAction } from "@/app/(app)/ads/actions";
 
 /**
  * Server Actions that wait on the network (SMTP, Meta, Zernio, Runware). The browser calls them through
@@ -32,5 +33,6 @@ export const LONG_ACTIONS = {
   saveRunwareKey: saveRunwareKeyAction,
   generateCopy: generateCopyAction,
   startImages: startImagesAction,
+  refreshAdPreview: refreshAdPreviewAction,
 };
 export type LongActions = typeof LONG_ACTIONS;

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { accountStatus, campaignStatus } from "@/lib/ad-status";
+import { type CreativeRead, parseZernioCreative, parseZernioMedia, type PreviewFormat, previewSrc, withZernioMedia, type ZernioMedia, zernioPreviewHtml } from "@/lib/ad-preview";
 import { adsRequest, type HttpResult, isHostedLoginUrl, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
 import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { INSIGHTS_FIELDS, parseInsightRows } from "@/lib/meta-insights";
@@ -426,7 +427,7 @@ const adSchema = z.object({
 /** One Meta ad by its platform id as Zernio stores it (read from Meta through `accountId` when not stored); null on 404. */
 export async function readAd(key: string, adId: string, accountId: string | null, options: Options = {}): Promise<Outcome<AdInfo | null>> {
   if (!/^\d{1,32}$/.test(adId)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
-  const result = await adsRequest("zernio", "GET", `/ads/${adId}`, { bearer: key, query: accountId ? { accountId } : {}, timeoutMs: options.timeoutMs });
+  const result = await adsRequest("zernio", "GET", `/ads/${adId}`, { bearer: key, query: { include: "details", ...(accountId && { accountId }) }, timeoutMs: options.timeoutMs });
   if (result.ok && result.status === 404) return { ok: true, value: null };
   if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
   const parsed = adSchema.safeParse(result.body);
@@ -446,6 +447,38 @@ export async function readAd(key: string, adId: string, accountId: string | null
       thumbnailUrl: a.thumbnailUrl ?? null,
     },
   };
+}
+
+/** Fresh links to an ad's images and video (Meta's addresses expire: read again before each download or Play). */
+export async function adMedia(key: string, adId: string, accountId: string | null, options: Options = {}): Promise<Outcome<ZernioMedia | null>> {
+  if (!/^\d{1,32}$/.test(adId)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("zernio", "GET", `/ads/${adId}/media`, { bearer: key, query: accountId ? { accountId } : {}, timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS });
+  if (result.ok && result.status === 404) return { ok: true, value: null };
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const media = parseZernioMedia(result.body);
+  return media ? { ok: true, value: media } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
+/** What an ad looks like (feature 008): texts from the stored details, images and video from the live media links. */
+export async function readAdCreative(key: string, adId: string, accountId: string | null, options: Options = {}): Promise<Outcome<CreativeRead | null>> {
+  if (!/^\d{1,32}$/.test(adId)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("zernio", "GET", `/ads/${adId}`, { bearer: key, query: { include: "details", ...(accountId && { accountId }) }, timeoutMs: options.timeoutMs });
+  if (result.ok && result.status === 404) return { ok: true, value: null };
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const read = parseZernioCreative(result.body);
+  if (!read) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  const media = await adMedia(key, adId, accountId, options);
+  if (!media.ok) return media;
+  return { ok: true, value: withZernioMedia(read, media.value) };
+}
+
+/** Meta's own preview of an ad in one format, rendered through Zernio: the iframe address, or null when there is none. */
+export async function adPreview(key: string, adId: string, accountId: string | null, format: PreviewFormat, options: Options = {}): Promise<Outcome<string | null>> {
+  if (!/^\d{1,32}$/.test(adId)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("zernio", "GET", `/ads/${adId}/previews`, { bearer: key, query: { formats: format, ...(accountId && { accountId }) }, timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS });
+  if (result.ok && result.status === 404) return { ok: true, value: null };
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  return { ok: true, value: previewSrc(zernioPreviewHtml(result.body, format)) };
 }
 
 /** Reach of an ad account over a whole period through Zernio's raw Meta query (level account, no daily split). */

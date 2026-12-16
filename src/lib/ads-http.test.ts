@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AD_FIELDS, adsRequest, assertAllowed, fetchThumbnail, ForbiddenCall, isHostedLoginUrl, isThumbnailUrl, resolveBases, waitFor } from "./ads-http";
+import { AD_FIELDS, AD_PREVIEW_FIELDS, adsRequest, assertAllowed, fetchThumbnail, ForbiddenCall, isHostedLoginUrl, isThumbnailUrl, isVideoUrl, MAX_MEDIA_IMAGE, openVideo, resolveBases, VIDEO_FIELDS, waitFor } from "./ads-http";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -19,7 +19,19 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
       ["meta", "/123/leads", { fields: "id", filtering: "[]", limit: "100", after: "x", appsecret_proof: "p" }],
       ["meta", "/123", { fields: AD_FIELDS, thumbnail_width: "400", thumbnail_height: "400", appsecret_proof: "p" }],
       ["zernio", "/leads", { platform: "meta", since: "1", limit: "100", cursor: "c" }],
-      ["zernio", "/ads/123", { accountId: "acc_1" }],
+      ["zernio", "/ads/123", { accountId: "acc_1", include: "details" }],
+    ] as const) {
+      expect(() => assertAllowed(service, "GET", path, query), path).not.toThrow();
+    }
+  });
+
+  it("lets the ad preview reads through (feature 008): one of the fixed field sets, a fixed preview format", () => {
+    for (const [service, path, query] of [
+      ["meta", "/123", { fields: AD_PREVIEW_FIELDS, appsecret_proof: "p" }],
+      ["meta", "/456", { fields: VIDEO_FIELDS, appsecret_proof: "p" }],
+      ["meta", "/123/previews", { ad_format: "INSTAGRAM_STORY", appsecret_proof: "p" }],
+      ["zernio", "/ads/123/media", { accountId: "acc_1" }],
+      ["zernio", "/ads/123/previews", { accountId: "acc_1", formats: "MOBILE_FEED_STANDARD" }],
     ] as const) {
       expect(() => assertAllowed(service, "GET", path, query), path).not.toThrow();
     }
@@ -69,6 +81,17 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
     ["zernio", "PATCH", "/leads", {}],
     ["zernio", "GET", "/ads/abc", {}],
     ["zernio", "PATCH", "/ads/123", {}],
+    ["zernio", "GET", "/ads/123", { include: "post" }],
+    ["zernio", "GET", "/ads/123", { include: "details,post" }],
+    ["meta", "GET", "/123", { fields: `${AD_PREVIEW_FIELDS},adcreatives` }],
+    ["meta", "GET", "/123", { fields: "source" }],
+    ["meta", "GET", "/123/previews", { ad_format: "RIGHT_COLUMN_STANDARD" }],
+    ["meta", "GET", "/123/previews", {}],
+    ["meta", "POST", "/123/previews", { ad_format: "INSTAGRAM_STORY" }],
+    ["zernio", "GET", "/ads/123/previews", { formats: "MOBILE_FEED_STANDARD,INSTAGRAM_STORY" }],
+    ["zernio", "GET", "/ads/123/previews", { formats: "MOBILE_FEED_STANDARD", productItemIds: "1" }],
+    ["zernio", "GET", "/ads/123/media", { url: "https://evil.example" }],
+    ["zernio", "POST", "/ads/123/media", {}],
   ] as const)("refuses %s %s %s %o", (service, method, path, query) => {
     expect(() => assertAllowed(service, method as "GET", path, query)).toThrow(ForbiddenCall);
   });
@@ -157,6 +180,54 @@ describe("thumbnails (SR-005)", () => {
     vi.stubGlobal("fetch", fetch);
     expect(await fetchThumbnail("https://evil.example/a.png")).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("ad preview images (feature 008)", () => {
+  it("allows up to 4 MB when asked", async () => {
+    const url = "https://scontent.fbcdn.net/a.jpg";
+    vi.stubGlobal("fetch", async () => new Response(new Uint8Array(2 * 1024 * 1024), { headers: { "content-type": "image/jpeg" } }));
+    expect(await fetchThumbnail(url)).toBeNull();
+    expect((await fetchThumbnail(url, MAX_MEDIA_IMAGE))?.bytes.length).toBe(2 * 1024 * 1024);
+    vi.stubGlobal("fetch", async () => new Response(new Uint8Array(MAX_MEDIA_IMAGE + 1), { headers: { "content-type": "image/jpeg" } }));
+    expect(await fetchThumbnail(url, MAX_MEDIA_IMAGE)).toBeNull();
+  });
+});
+
+describe("video streaming (feature 008)", () => {
+  it("fetches only https from Meta's video hosts, or the test host with the hook", () => {
+    expect(isVideoUrl("https://video.xx.fbcdn.net/v/a.mp4", {})).toBe(true);
+    expect(isVideoUrl("https://scontent.cdninstagram.com/v/a.mp4", {})).toBe(true);
+    expect(isVideoUrl("http://video.xx.fbcdn.net/v/a.mp4", {})).toBe(false);
+    expect(isVideoUrl("https://cdninstagram.com.evil.example/a.mp4", {})).toBe(false);
+    expect(isVideoUrl("https://u:p@video.fbcdn.net/a.mp4", {})).toBe(false);
+    expect(isVideoUrl("http://fake-ads:3002/assets/videos/1.mp4", {})).toBe(false);
+  });
+
+  it("forwards the byte range without credentials and passes a 206 through as a stream", async () => {
+    const fetch = vi.fn(async () => new Response(new Uint8Array([1, 2, 3, 4]), { status: 206, headers: { "content-type": "video/mp4", "content-range": "bytes 0-3/100", "set-cookie": "x=1" } }));
+    vi.stubGlobal("fetch", fetch);
+    const video = await openVideo("https://video.fbcdn.net/a.mp4", "bytes=0-3");
+    expect(video?.status).toBe(206);
+    expect(video?.headers.get("content-range")).toBe("bytes 0-3/100");
+    expect(video?.headers.get("set-cookie")).toBeNull();
+    expect(Buffer.from(await new Response(video?.body).arrayBuffer())).toEqual(Buffer.from([1, 2, 3, 4]));
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(init.headers).toEqual({ Accept: "video/*", Range: "bytes=0-3" });
+    expect(init.redirect).toBe("manual");
+  });
+
+  it("drops a malformed range, refuses other types and redirects off the host list", async () => {
+    const fetch = vi.fn(async () => new Response("x", { status: 200, headers: { "content-type": "video/mp4" } }));
+    vi.stubGlobal("fetch", fetch);
+    await openVideo("https://video.fbcdn.net/a.mp4", "bytes=0-1,5-9");
+    expect((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].headers).toEqual({ Accept: "video/*" });
+    vi.stubGlobal("fetch", async () => new Response("<html>", { status: 200, headers: { "content-type": "text/html" } }));
+    expect(await openVideo("https://video.fbcdn.net/a.mp4", null)).toBeNull();
+    const redirect = vi.fn(async () => new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest" } }));
+    vi.stubGlobal("fetch", redirect);
+    expect(await openVideo("https://video.fbcdn.net/a.mp4", null)).toBeNull();
+    expect(redirect).toHaveBeenCalledTimes(1);
   });
 });
 

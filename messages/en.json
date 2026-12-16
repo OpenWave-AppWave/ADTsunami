@@ -632,7 +632,8 @@
       "copy": "Reference copy",
       "copyHelp": "Paste the winning ad's text, if any. It is treated as data, never as instructions.",
       "saveCopy": "Save reference copy",
-      "copySaved": "Reference copy saved."
+      "copySaved": "Reference copy saved.",
+      "openAd": "Open the ad preview"
     },
     "images": {
       "title": "Images",
@@ -1042,7 +1043,8 @@
         "body": "Name, email, phone, answers, consents, the CRM link and the texts of notes and contacts are erased at once and cannot be restored. Stage, value and source stay for the statistics.",
         "confirm": "Delete lead",
         "done": "The lead's personal data was deleted."
-      }
+      },
+      "openAd": "Open the ad preview"
     },
     "tabCountUnit": "{count, plural, one {lead} other {leads}}"
   },
@@ -1177,6 +1179,145 @@
       "showTable": "Show as table",
       "caption": "Spend and leads per day",
       "day": "Day"
+    }
+  },
+  "ads": {
+    "status": {
+      "active": "Active",
+      "paused": "Paused",
+      "in_review": "In review",
+      "rejected": "Rejected",
+      "other": "Other",
+      "unknown": "Status not read yet"
+    },
+    "preview": {
+      "label": "Preview of the ad {name}",
+      "sponsored": "Sponsored",
+      "more": "More",
+      "less": "Less",
+      "noMedia": "No image",
+      "imageAlt": "Image of the ad {name}",
+      "cardsLabel": "Carousel cards",
+      "card": "Card {n} of {count}",
+      "cardAlt": "Card {n} of the ad {name}",
+      "play": "Play video",
+      "videoLabel": "Video of the ad {name}",
+      "posterAlt": "First frame of the video of the ad {name}",
+      "opensNewTab": "(opens in a new tab)",
+      "variants": "Variants",
+      "variantBodies": "Primary texts",
+      "variantTitles": "Headlines",
+      "cta": {
+        "LEARN_MORE": "Learn more",
+        "SIGN_UP": "Sign up",
+        "SEE_DETAILS": "See details",
+        "APPLY_NOW": "Apply now",
+        "CONTACT_US": "Contact us",
+        "GET_QUOTE": "Get quote",
+        "SUBSCRIBE": "Subscribe",
+        "DOWNLOAD": "Download",
+        "BOOK_TRAVEL": "Book now",
+        "SHOP_NOW": "Shop now",
+        "ORDER_NOW": "Order now",
+        "GET_OFFER": "Get offer",
+        "MESSAGE_PAGE": "Send message",
+        "WHATSAPP_MESSAGE": "Send WhatsApp message",
+        "CALL_NOW": "Call now",
+        "NO_BUTTON": "No button"
+      }
+    },
+    "meta": {
+      "title": "Meta's preview",
+      "show": "Show Meta's preview",
+      "note": "Meta's preview loads from facebook.com, so your browser connects to Facebook.",
+      "formatsLabel": "Placement",
+      "formats": {
+        "MOBILE_FEED_STANDARD": "Facebook feed, phone",
+        "DESKTOP_FEED_STANDARD": "Facebook feed, computer",
+        "INSTAGRAM_STANDARD": "Instagram feed",
+        "INSTAGRAM_STORY": "Instagram Stories",
+        "INSTAGRAM_REELS": "Instagram Reels",
+        "FACEBOOK_STORY_MOBILE": "Facebook Stories",
+        "FACEBOOK_REELS_MOBILE": "Facebook Reels"
+      },
+      "frameTitle": "Meta's preview: {format}",
+      "loading": "Loading Meta's preview…",
+      "none": "Meta has no preview of this ad for this placement.",
+      "failed": "Meta's preview could not be loaded. Try again in a few minutes.",
+      "unavailable": "Meta's preview needs a working connection to this ad account."
+    },
+    "gallery": {
+      "title": "Ads",
+      "intro": "How each ad looks, with its results in the last 30 days.",
+      "filtersLabel": "Filter ads",
+      "search": "Search by name",
+      "campaign": "Campaign",
+      "anyCampaign": "All campaigns",
+      "status": "Status",
+      "anyStatus": "Any status",
+      "statusActive": "Active",
+      "statusPaused": "Paused",
+      "statusOther": "Other",
+      "clear": "Clear filters",
+      "empty": {
+        "title": "No ads with results yet",
+        "body": "Ads show here once they spend or bring leads in the last 30 days."
+      },
+      "noMatch": {
+        "title": "No ads match",
+        "body": "Change or clear the filters."
+      },
+      "spend": "Spend",
+      "leads": "Leads",
+      "cpl": "Cost per lead",
+      "qualified": "Qualified",
+      "pagination": {
+        "label": "Ad pages",
+        "previous": "Previous page",
+        "next": "Next page",
+        "status": "Page {page} of {pages}",
+        "total": "{count, plural, one {# ad} other {# ads}}"
+      }
+    },
+    "page": {
+      "fallbackTitle": "Ad",
+      "back": "Back to the ad account {name}",
+      "previewTitle": "Preview",
+      "notRead": "The preview has not been read yet. It shows up within a few minutes, or press Refresh preview.",
+      "readAt": "Preview read {date}",
+      "refresh": "Refresh preview",
+      "refreshed": "Preview refreshed",
+      "detailsTitle": "Details",
+      "status": "Status",
+      "format": "Format",
+      "formats": {
+        "image": "Image",
+        "video": "Video",
+        "carousel": "Carousel",
+        "dynamic": "Dynamic, with variants",
+        "unknown": "Not known yet"
+      },
+      "campaign": "Campaign",
+      "adset": "Ad set",
+      "cta": "Call to action",
+      "link": "Link",
+      "adId": "Ad ID",
+      "resultsTitle": "Results in the last 30 days",
+      "metrics": {
+        "spend": "Spend",
+        "impressions": "Impressions",
+        "clicks": "Clicks",
+        "ctr": "CTR",
+        "results": "Results",
+        "leads": "Leads",
+        "cpl": "Cost per lead",
+        "qualified": "Qualified",
+        "costPerQualified": "Cost per qualified lead",
+        "won": "Won",
+        "revenue": "Revenue"
+      },
+      "leadsTitle": "Latest leads",
+      "noLeads": "No leads from this ad yet."
     }
   }
 }

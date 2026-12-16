@@ -6,6 +6,9 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { CONTACT_KINDS, LEAD_STAGES } from "@/db/schema";
 import { PageHeader } from "@/components/page-header";
+import { AdPreview } from "@/components/ad-preview";
+import { adForTeam, mediaPositions } from "@/lib/ad-previews";
+import { withoutQueryValues } from "@/lib/db";
 import { leadDetail, type LeadHistoryEntry, leadOwners } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
 import { LeadName, LeadThumb, StageBadge } from "../lead-parts";
@@ -24,6 +27,9 @@ export default async function LeadPage({ params }: Props) {
   const [detail, owners, t, format] = await Promise.all([leadDetail(id), leadOwners(), getTranslations("leads"), getFormatter()]);
   if (!detail) notFound();
   const { lead, ad, adAccount, history } = detail;
+  // The lead's ad as it looks (feature 008), when it is an ad of an ad account the team has.
+  const preview = lead.adId && adAccount ? await withoutQueryValues(adForTeam(lead.adId)) : null;
+  const media = preview?.creative ? await mediaPositions(preview.id) : [];
   const erased = lead.erasedAt !== null;
   const when = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
   // No ?, & or %: a lead's email must not pre-fill other fields (cc, bcc, body) in the member's mail client.
@@ -119,7 +125,11 @@ export default async function LeadPage({ params }: Props) {
               </div>
             ) : (
               <div className="flex flex-wrap items-start gap-5">
-                <LeadThumb adId={lead.adId} adName={ad?.name ?? null} hasThumbnail={ad?.hasThumbnail ?? false} organic={false} size={160} />
+                {preview?.creative ? (
+                  <AdPreview adId={preview.id} name={preview.name ?? preview.id} advertiser={preview.adAccountName} creative={preview.creative} media={media} hasThumbnail={preview.hasThumbnail} className="max-w-xs" />
+                ) : (
+                  <LeadThumb adId={lead.adId} adName={ad?.name ?? null} hasThumbnail={ad?.hasThumbnail ?? false} organic={false} size={160} />
+                )}
                 <div className="grid min-w-0 flex-1 content-start gap-3 text-sm">
                   <dl className="grid gap-3">
                     <Item label={t("detail.ad")}>{ad?.name ?? lead.adId ?? "—"}</Item>
@@ -127,6 +137,11 @@ export default async function LeadPage({ params }: Props) {
                     <Item label={t("detail.campaign")}>{ad?.campaignName ?? lead.campaignId ?? "—"}</Item>
                   </dl>
                   {!ad?.fetched && <p className="text-xs text-muted-foreground">{t("detail.adPending")}</p>}
+                  {preview && (
+                    <Link href={`/ads/${preview.id}`} className="w-fit font-medium underline underline-offset-2">
+                      {t("detail.openAd")}
+                    </Link>
+                  )}
                   {adAccount && (
                     <Link href={`/accounts/${adAccount.id}`} className="w-fit font-medium underline underline-offset-2">
                       {t("detail.openAccount", { name: adAccount.name })}

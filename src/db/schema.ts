@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { bigint, boolean, check, customType, date, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type { Brief, CopyPackage } from "../lib/ad-generator/schema";
 import type { Flag } from "../lib/ad-generator/enforce";
+import type { AdCreative, AdStatus } from "../lib/ad-preview";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -318,9 +319,30 @@ export const ad = pgTable(
     fetchedAt: timestamp("fetched_at"),
     failures: integer("failures").notNull().default(0),
     retryAt: timestamp("retry_at"),
+    // Feature 008: what the ad looks like, read by the worker for tracked accounts (refreshed after 24 h).
+    status: text("status").$type<AdStatus>(),
+    creative: jsonb("creative").$type<AdCreative>(),
+    creativeFetchedAt: timestamp("creative_fetched_at"),
+    creativeFailures: integer("creative_failures").notNull().default(0),
+    creativeRetryAt: timestamp("creative_retry_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
-  (table) => [index("ad_pending_idx").on(table.retryAt).where(sql`fetched_at is null`)],
+  (table) => [index("ad_pending_idx").on(table.retryAt).where(sql`fetched_at is null`), index("ad_account_idx").on(table.adAccountId)],
+);
+
+/** An ad's creative images (feature 008): position 0 the main image or video poster, 1..10 carousel cards. */
+export const adMedia = pgTable(
+  "ad_media",
+  {
+    adId: text("ad_id")
+      .notNull()
+      .references(() => ad.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    bytes: bytea("bytes").notNull(),
+    type: text("type").notNull(),
+    fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.adId, table.position] }), check("ad_media_position_check", sql`${table.position} between 0 and 10`)],
 );
 
 export const LEAD_STAGES = ["new", "contacted", "qualified", "won", "unreachable", "disqualified", "lost"] as const;

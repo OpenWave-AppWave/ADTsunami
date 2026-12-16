@@ -632,7 +632,8 @@
       "copy": "Tekst wzorca",
       "copyHelp": "Wklej tekst zwycięskiej reklamy, jeśli jest. Traktujemy go jako dane, nigdy jako polecenia.",
       "saveCopy": "Zapisz tekst wzorca",
-      "copySaved": "Tekst wzorca zapisany."
+      "copySaved": "Tekst wzorca zapisany.",
+      "openAd": "Otwórz podgląd reklamy"
     },
     "images": {
       "title": "Obrazy",
@@ -1042,7 +1043,8 @@
         "body": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, link do CRM oraz treść notatek i kontaktów zostaną usunięte od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają na potrzeby statystyk.",
         "confirm": "Usuń leada",
         "done": "Dane osobowe leada zostały usunięte."
-      }
+      },
+      "openAd": "Otwórz podgląd reklamy"
     },
     "tabCountUnit": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}"
   },
@@ -1177,6 +1179,145 @@
       "showTable": "Pokaż jako tabelę",
       "caption": "Wydatki i leady dziennie",
       "day": "Dzień"
+    }
+  },
+  "ads": {
+    "status": {
+      "active": "Aktywna",
+      "paused": "Wstrzymana",
+      "in_review": "W weryfikacji",
+      "rejected": "Odrzucona",
+      "other": "Inna",
+      "unknown": "Status jeszcze nieodczytany"
+    },
+    "preview": {
+      "label": "Podgląd reklamy {name}",
+      "sponsored": "Sponsorowane",
+      "more": "Więcej",
+      "less": "Mniej",
+      "noMedia": "Brak obrazu",
+      "imageAlt": "Obraz reklamy {name}",
+      "cardsLabel": "Karty karuzeli",
+      "card": "Karta {n} z {count}",
+      "cardAlt": "Karta {n} reklamy {name}",
+      "play": "Odtwórz film",
+      "videoLabel": "Film reklamy {name}",
+      "posterAlt": "Kadr filmu reklamy {name}",
+      "opensNewTab": "(otwiera się w nowej karcie)",
+      "variants": "Warianty",
+      "variantBodies": "Teksty główne",
+      "variantTitles": "Nagłówki",
+      "cta": {
+        "LEARN_MORE": "Dowiedz się więcej",
+        "SIGN_UP": "Zarejestruj się",
+        "SEE_DETAILS": "Zobacz szczegóły",
+        "APPLY_NOW": "Złóż wniosek",
+        "CONTACT_US": "Skontaktuj się z nami",
+        "GET_QUOTE": "Uzyskaj wycenę",
+        "SUBSCRIBE": "Subskrybuj",
+        "DOWNLOAD": "Pobierz",
+        "BOOK_TRAVEL": "Zarezerwuj",
+        "SHOP_NOW": "Kup teraz",
+        "ORDER_NOW": "Zamów teraz",
+        "GET_OFFER": "Skorzystaj z oferty",
+        "MESSAGE_PAGE": "Wyślij wiadomość",
+        "WHATSAPP_MESSAGE": "Wyślij wiadomość na WhatsAppie",
+        "CALL_NOW": "Zadzwoń teraz",
+        "NO_BUTTON": "Bez przycisku"
+      }
+    },
+    "meta": {
+      "title": "Podgląd Meta",
+      "show": "Pokaż podgląd Meta",
+      "note": "Podgląd Meta wczytuje się z facebook.com, więc twoja przeglądarka połączy się z Facebookiem.",
+      "formatsLabel": "Miejsce wyświetlania",
+      "formats": {
+        "MOBILE_FEED_STANDARD": "Facebook, aktualności na telefonie",
+        "DESKTOP_FEED_STANDARD": "Facebook, aktualności na komputerze",
+        "INSTAGRAM_STANDARD": "Instagram, aktualności",
+        "INSTAGRAM_STORY": "Instagram Stories",
+        "INSTAGRAM_REELS": "Instagram Reels",
+        "FACEBOOK_STORY_MOBILE": "Facebook Stories",
+        "FACEBOOK_REELS_MOBILE": "Facebook Reels"
+      },
+      "frameTitle": "Podgląd Meta: {format}",
+      "loading": "Wczytywanie podglądu Meta…",
+      "none": "Meta nie ma podglądu tej reklamy dla tego miejsca.",
+      "failed": "Nie udało się wczytać podglądu Meta. Spróbuj ponownie za kilka minut.",
+      "unavailable": "Podgląd Meta wymaga działającego połączenia z tym kontem reklamowym."
+    },
+    "gallery": {
+      "title": "Reklamy",
+      "intro": "Jak wygląda każda reklama i jakie ma wyniki z ostatnich 30 dni.",
+      "filtersLabel": "Filtruj reklamy",
+      "search": "Szukaj po nazwie",
+      "campaign": "Kampania",
+      "anyCampaign": "Wszystkie kampanie",
+      "status": "Status",
+      "anyStatus": "Każdy status",
+      "statusActive": "Aktywne",
+      "statusPaused": "Wstrzymane",
+      "statusOther": "Inne",
+      "clear": "Wyczyść filtry",
+      "empty": {
+        "title": "Nie ma jeszcze reklam z wynikami",
+        "body": "Reklamy pojawią się tutaj, gdy w ostatnich 30 dniach wydadzą budżet albo przyniosą leady."
+      },
+      "noMatch": {
+        "title": "Żadna reklama nie pasuje",
+        "body": "Zmień albo wyczyść filtry."
+      },
+      "spend": "Wydatki",
+      "leads": "Leady",
+      "cpl": "Koszt leada",
+      "qualified": "Zakwalifikowane",
+      "pagination": {
+        "label": "Strony reklam",
+        "previous": "Poprzednia strona",
+        "next": "Następna strona",
+        "status": "Strona {page} z {pages}",
+        "total": "{count, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}"
+      }
+    },
+    "page": {
+      "fallbackTitle": "Reklama",
+      "back": "Wróć do konta reklamowego {name}",
+      "previewTitle": "Podgląd",
+      "notRead": "Podgląd nie został jeszcze odczytany. Pojawi się w ciągu kilku minut albo kliknij Odśwież podgląd.",
+      "readAt": "Podgląd odczytany {date}",
+      "refresh": "Odśwież podgląd",
+      "refreshed": "Podgląd odświeżony",
+      "detailsTitle": "Szczegóły",
+      "status": "Status",
+      "format": "Format",
+      "formats": {
+        "image": "Obraz",
+        "video": "Film",
+        "carousel": "Karuzela",
+        "dynamic": "Dynamiczna, z wariantami",
+        "unknown": "Jeszcze nieznany"
+      },
+      "campaign": "Kampania",
+      "adset": "Zestaw reklam",
+      "cta": "Wezwanie do działania",
+      "link": "Link",
+      "adId": "ID reklamy",
+      "resultsTitle": "Wyniki z ostatnich 30 dni",
+      "metrics": {
+        "spend": "Wydatki",
+        "impressions": "Wyświetlenia",
+        "clicks": "Kliknięcia",
+        "ctr": "CTR",
+        "results": "Wyniki",
+        "leads": "Leady",
+        "cpl": "Koszt leada",
+        "qualified": "Zakwalifikowane",
+        "costPerQualified": "Koszt zakwalifikowanego leada",
+        "won": "Wygrane",
+        "revenue": "Przychód"
+      },
+      "leadsTitle": "Ostatnie leady",
+      "noLeads": "Ta reklama nie przyniosła jeszcze leadów."
     }
   }
 }

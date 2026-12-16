@@ -2,7 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useId, useState, useTransition } from "react";
+import { type ReactNode, useId, useState, useTransition } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { Textarea } from "@/components/textarea";
@@ -112,7 +112,20 @@ export function GenerateCopy({ briefId, blocked, estimate }: { briefId: string; 
 }
 
 /** The brief's reference: a known winning ad, or an uploaded image, plus optional pasted copy. */
-export function ReferencePicker({ briefId, reference, referenceCopy, winners }: { briefId: string; reference: BriefDetail["reference"]; referenceCopy: string | null; winners: WinnerAd[] }) {
+export function ReferencePicker({
+  briefId,
+  reference,
+  referenceCopy,
+  winners,
+  winnerPreview,
+}: {
+  briefId: string;
+  reference: BriefDetail["reference"];
+  referenceCopy: string | null;
+  winners: WinnerAd[];
+  /** The winner ad as it looks (feature 008), rendered on the server. */
+  winnerPreview?: ReactNode;
+}) {
   const t = useTranslations("generator.reference");
   const errorText = useErrorText();
   const format = useFormatter();
@@ -149,6 +162,8 @@ export function ReferencePicker({ briefId, reference, referenceCopy, winners }: 
           </Button>
         )}
       </div>
+
+      {winner && winnerPreview}
 
       <details className="grid gap-2">
         <summary className="cursor-pointer text-sm font-medium">{t("winners", { count: winners.length })}</summary>

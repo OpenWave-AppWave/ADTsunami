@@ -10,6 +10,9 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { COPY_ESTIMATE_USD } from "@/lib/ad-generator/constants";
 import { getBrief, runwareStatus, winnerAds } from "@/lib/ad-generator/service";
+import { AdPreview } from "@/components/ad-preview";
+import { adForTeam, mediaPositions } from "@/lib/ad-previews";
+import { withoutQueryValues } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import { BriefForm } from "../brief-form";
 import { DeleteBrief, DuplicateBrief, GenerateCopy, ReferencePicker } from "./brief-controls";
@@ -29,6 +32,17 @@ export default async function BriefPage({ params, searchParams }: Props) {
   const usd = (value: number) => format.number(value, { style: "currency", currency: "USD" });
   const when = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
   const shown = detail.versions.find((v) => v.id === query.v) ?? detail.versions[0];
+  // The winner ad as it looks (feature 008), with a link to its page.
+  const winnerAd = detail.reference?.kind === "winner" ? await withoutQueryValues(adForTeam(detail.reference.adId)) : null;
+  const winnerMedia = winnerAd?.creative ? await mediaPositions(winnerAd.id) : [];
+  const winnerPreview = winnerAd && (
+    <div className="grid justify-items-start gap-2">
+      {winnerAd.creative && <AdPreview adId={winnerAd.id} name={winnerAd.name ?? winnerAd.id} advertiser={winnerAd.adAccountName} creative={winnerAd.creative} media={winnerMedia} hasThumbnail={winnerAd.hasThumbnail} className="max-w-xs" />}
+      <Link href={`/ads/${winnerAd.id}`} className="text-sm font-medium underline underline-offset-2">
+        {t("reference.openAd")}
+      </Link>
+    </div>
+  );
 
   let blocked: string | null = null;
   if (!runware) blocked = t("notConfigured");
@@ -61,7 +75,7 @@ export default async function BriefPage({ params, searchParams }: Props) {
             <BriefForm id={detail.id} initial={{ name: detail.name, ...detail.brief }} />
           </Section>
           <Section id="reference" title={t("reference.title")} intro={t("reference.intro")}>
-            <ReferencePicker briefId={detail.id} reference={detail.reference} referenceCopy={detail.referenceCopy} winners={winners} />
+            <ReferencePicker briefId={detail.id} reference={detail.reference} referenceCopy={detail.referenceCopy} winners={winners} winnerPreview={winnerPreview} />
           </Section>
         </div>
 

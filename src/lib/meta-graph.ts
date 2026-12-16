@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
-import { AD_FIELDS, adsRequest, type HttpResult, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
+import { AD_FIELDS, AD_PREVIEW_FIELDS, adsRequest, type HttpResult, MEMBER_TIMEOUT_MS, VIDEO_FIELDS, waitFor } from "@/lib/ads-http";
+import { type CreativeRead, graphPreviewHtml, parseGraphCreative, type PreviewFormat, previewSrc } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
 import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { INSIGHTS_FIELDS, parseInsightRows } from "@/lib/meta-insights";
@@ -372,6 +373,44 @@ export async function readAd(credentials: NativeCredentials, adId: string, optio
       thumbnailUrl: a.creative?.thumbnail_url ?? a.creative?.image_url ?? null,
     },
   };
+}
+
+/** What an ad looks like (feature 008): its status, texts, call to action and image addresses. */
+export async function readAdCreative(credentials: NativeCredentials, adId: string, options: Options = {}): Promise<Outcome<CreativeRead>> {
+  if (!GRAPH_ID.safeParse(adId).success) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("meta", "GET", `/${adId}`, {
+    bearer: credentials.token,
+    query: { fields: AD_PREVIEW_FIELDS, appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+  const read = parseGraphCreative(result.body);
+  return read ? { ok: true, value: read } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
+/** A video's fresh source address (read when a member presses Play; Meta's addresses expire). */
+export async function videoSource(credentials: NativeCredentials, videoId: string, options: Options = {}): Promise<Outcome<string | null>> {
+  if (!GRAPH_ID.safeParse(videoId).success) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("meta", "GET", `/${videoId}`, {
+    bearer: credentials.token,
+    query: { fields: VIDEO_FIELDS, appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+  const parsed = z.object({ source: z.string().max(4000).optional() }).safeParse(result.body);
+  return parsed.success ? { ok: true, value: parsed.data.source ?? null } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
+/** Meta's own preview of an ad in one format: the iframe address (Meta's public embed), or null when Meta has none. */
+export async function adPreview(credentials: NativeCredentials, adId: string, format: PreviewFormat, options: Options = {}): Promise<Outcome<string | null>> {
+  if (!GRAPH_ID.safeParse(adId).success) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("meta", "GET", `/${adId}/previews`, {
+    bearer: credentials.token,
+    query: { ad_format: format, appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+  return { ok: true, value: previewSrc(graphPreviewHtml(result.body)) };
 }
 
 /** Reach of an ad account over a whole period (people, not additive over days); null when Meta reports none. */

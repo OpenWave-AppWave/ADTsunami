@@ -12,9 +12,10 @@ import { syncWindow } from "@/lib/ads-sync";
 import { requireMember } from "@/lib/session";
 import { RefreshButton, TrackButton } from "../account-controls";
 import { AccessBadge, AccountStatusBadge, CampaignStatusBadge, ZernioSyncBadge } from "../badges";
+import { AdGallery } from "./ad-gallery";
 import { problemKey, syncErrorKey } from "../problems";
 
-type Props = { params: Promise<{ id: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function load(params: Props["params"]) {
   const { id } = await params;
@@ -27,7 +28,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: account?.name ?? (await getTranslations("accounts"))("title") };
 }
 
-export default async function AccountPage({ params }: Props) {
+export default async function AccountPage({ params, searchParams }: Props) {
   await requireMember();
   const account = await load(params);
   if (!account) notFound();
@@ -175,6 +176,8 @@ export default async function AccountPage({ params }: Props) {
           </section>
         </>
       )}
+
+      {(account.tracked || campaigns.length > 0) && <AdGallery account={account} params={await searchParams} />}
     </div>
   );
 }

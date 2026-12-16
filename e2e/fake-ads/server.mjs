@@ -46,6 +46,67 @@ const ADS = {
 };
 const creativeId = (adId) => ADS[adId].creativeId ?? `1${adId}`;
 const thumbnailUrl = (adId) => `${ASSET_URL}/assets/thumbnails/${adId}.png`;
+/**
+ * What the ads look like (feature 008), for both Meta's `/{ad-id}?fields=…creative{…}` and Zernio's `/ads/{id}`
+ * (`include=details`, `/media`, `/previews`): one carousel, one video and one image ad per source. Images are served
+ * from /assets/creatives/:adId-:n.png, videos (with Range) from /assets/videos/:videoId.mp4.
+ */
+const CREATIVES = {
+  "7101": { format: "carousel", status: "ACTIVE", cta: "LEARN_MORE", body: "Zimowa wyprzedaż: -30% na kurtki, buty i akcesoria. Sprawdź karty i wybierz coś dla siebie.", title: "Zima -30%", description: "Tylko do niedzieli", cards: [["Kurtki", "Od 199 zł"], ["Buty", "Od 149 zł"], ["Czapki", "Od 39 zł"]] },
+  "7102": { format: "video", status: "ACTIVE", cta: "SIGN_UP", body: "Zobacz, jak szyjemy nasze kurtki.", title: "Kurtki szyte w Polsce", description: "Film 15 s" },
+  "7103": { format: "image", status: "PAUSED", cta: "GET_QUOTE", body: "Wróć po swój koszyk: rabat czeka jeszcze 3 dni.", title: "Twój rabat czeka", description: "Darmowa dostawa" },
+  "7104": { format: "video", status: "ACTIVE", cta: "BOOK_TRAVEL", body: "Marka, która grzeje zimą.", title: "Poznaj markę", description: null },
+  "7001": { format: "carousel", status: "ACTIVE", cta: "SHOP_NOW", body: "Winterschlussverkauf: -30% auf alles.", title: "Winter -30%", description: "Nur bis Sonntag", cards: [["Jacken", "Ab 49 €"], ["Schuhe", "Ab 39 €"]] },
+  "7004": { format: "image", status: "ACTIVE", cta: "CONTACT_US", body: "Stories: Winter -30%.", title: "Jetzt sparen", description: null },
+  "7005": { format: "video", status: "PAUSED", cta: "LEARN_MORE", body: "Unsere Marke im Film.", title: "Marke DE", description: null },
+};
+const LINK = "https://sklep.example/zima?utm_source=meta";
+const creativeImage = (adId, n) => `${ASSET_URL}/assets/creatives/${adId}-${n}.png`;
+const videoId = (adId) => `8${adId}`;
+const videoUrl = (id) => `${ASSET_URL}/assets/videos/${id}.mp4`;
+// Bytes the fake serves as every video: enough for a few ranges (players are not expected to decode them).
+const VIDEO = Buffer.alloc(256 * 1024, 7);
+const PREVIEW_FORMATS = ["MOBILE_FEED_STANDARD", "DESKTOP_FEED_STANDARD", "INSTAGRAM_STANDARD", "INSTAGRAM_STORY", "INSTAGRAM_REELS", "FACEBOOK_STORY_MOBILE", "FACEBOOK_REELS_MOBILE"];
+const previewHtml = (adId, format) => `<iframe src="https://www.facebook.com/ads/api/preview_iframe.php?d=fake_${adId}&amp;t=${format}" width="540" height="690" scrolling="yes" style="border:none;"></iframe>`;
+
+/** Graph's creative of an ad as AD_PREVIEW_FIELDS asks for it. */
+function graphCreative(adId) {
+  const c = CREATIVES[adId];
+  const base = { id: creativeId(adId), thumbnail_url: thumbnailUrl(adId), call_to_action_type: c.cta };
+  const cta = { type: c.cta, value: { link: LINK } };
+  if (c.format === "video") {
+    return { ...base, video_id: videoId(adId), object_story_spec: { page_id: PAGE.id, video_data: { message: c.body, title: c.title, link_description: c.description ?? undefined, image_url: creativeImage(adId, 0), video_id: videoId(adId), call_to_action: cta } } };
+  }
+  const children = c.cards?.map(([name, description], i) => ({ link: LINK, name, description, picture: creativeImage(adId, i + 1), call_to_action: cta }));
+  return { ...base, image_url: creativeImage(adId, 0), object_story_spec: { page_id: PAGE.id, link_data: { message: c.body, name: c.title, description: c.description ?? undefined, link: LINK, picture: creativeImage(adId, 0), call_to_action: cta, ...(children && { child_attachments: children }) } } };
+}
+
+/** Zernio's `/ads/{id}/media`: fresh links, carousel cards with their index, the video with its poster. */
+function zernioMedia(adId) {
+  const c = CREATIVES[adId];
+  if (!c) return [{ type: "image", url: thumbnailUrl(adId) }];
+  if (c.format === "video") return [{ type: "video", url: videoUrl(videoId(adId)), thumbnailUrl: creativeImage(adId, 0), videoId: videoId(adId), length: 15 }];
+  if (c.format === "carousel") return c.cards.map((_, i) => ({ type: "image", url: creativeImage(adId, i + 1), index: i }));
+  return [{ type: "image", url: creativeImage(adId, 0) }];
+}
+
+/** Sends `bytes` as `type`, honouring one `Range: bytes=a-b` (206) like a CDN. */
+function sendRange(req, res, bytes, type) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+  if (!match || (!match[1] && !match[2])) {
+    res.writeHead(200, { "Content-Type": type, "Content-Length": bytes.length, "Accept-Ranges": "bytes" });
+    return res.end(bytes);
+  }
+  const start = match[1] ? Number(match[1]) : Math.max(0, bytes.length - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(Number(match[2]), bytes.length - 1) : bytes.length - 1;
+  if (start >= bytes.length || start > end) {
+    res.writeHead(416, { "Content-Range": `bytes */${bytes.length}` });
+    return res.end();
+  }
+  res.writeHead(206, { "Content-Type": type, "Content-Length": end - start + 1, "Content-Range": `bytes ${start}-${end}/${bytes.length}`, "Accept-Ranges": "bytes" });
+  res.end(bytes.subarray(start, end + 1));
+}
+
 // A 1×1 PNG: what the app downloads and stores as the ad's thumbnail.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
@@ -289,10 +350,25 @@ function meta(req, res, url) {
     const { until } = JSON.parse(url.searchParams.get("time_range"));
     return send(res, 200, { data: insightRows(insights[1], until), paging: { cursors: { before: "b", after: "a" } } });
   }
+  const previews = path.match(/^\/(\d+)\/previews$/)?.[1];
+  if (previews) {
+    const format = url.searchParams.get("ad_format");
+    if (!ADS[previews] || !PREVIEW_FORMATS.includes(format)) return graphError(res, 100);
+    return send(res, 200, { data: [{ body: previewHtml(previews, format) }] });
+  }
   const adId = path.match(/^\/(\d+)$/)?.[1];
+  if (adId && url.searchParams.get("fields") === "source,picture") {
+    const ad = Object.keys(CREATIVES).find((id) => videoId(id) === adId);
+    if (!ad) return graphError(res, 100, 33);
+    return send(res, 200, { id: adId, source: videoUrl(adId), picture: creativeImage(ad, 0) });
+  }
   if (adId) {
     const found = ADS[adId];
     if (!found) return graphError(res, 100, 33);
+    if (url.searchParams.get("fields")?.startsWith("id,effective_status,")) {
+      const c = CREATIVES[adId];
+      return send(res, 200, { id: adId, effective_status: c?.status ?? "ACTIVE", creative: c ? graphCreative(adId) : { id: creativeId(adId), thumbnail_url: thumbnailUrl(adId), image_url: thumbnailUrl(adId) } });
+    }
     return send(res, 200, {
       id: adId,
       name: found.name,
@@ -368,10 +444,20 @@ async function zernio(req, res, url) {
     const { items, next } = paginate(matching, url.searchParams.get("cursor"), url.searchParams.get("limit"));
     return send(res, 200, { data: items, pagination: { nextCursor: next, hasMore: Boolean(next) } });
   }
+  const [, mediaAd, part] = path.match(/^\/ads\/(\d+)\/(media|previews)$/) ?? [];
+  if (mediaAd) {
+    if (!ADS[mediaAd]) return zernioError(res, 404, "not_found");
+    const common = { adId: `zad_${mediaAd}`, platform: "facebook", platformAdId: mediaAd, synced: true };
+    if (part === "media") return send(res, 200, { ...common, media: zernioMedia(mediaAd), creative: { id: creativeId(mediaAd), effectiveInstagramMediaId: null, effectiveObjectStoryId: null } });
+    const formats = (url.searchParams.get("formats") ?? "DESKTOP_FEED_STANDARD").split(",");
+    if (formats.some((f) => !PREVIEW_FORMATS.includes(f))) return zernioError(res, 400, "invalid_field_value");
+    return send(res, 200, { ...common, previews: formats.map((format) => ({ format, html: previewHtml(mediaAd, format) })) });
+  }
   const zernioAd = path.match(/^\/ads\/(\d+)$/)?.[1];
   if (zernioAd) {
     const found = ADS[zernioAd];
     if (!found) return zernioError(res, 404, "not_found");
+    const c = CREATIVES[zernioAd];
     return send(res, 200, {
       id: `zad_${zernioAd}`,
       platform: "metaads",
@@ -383,7 +469,17 @@ async function zernio(req, res, url) {
       platformCampaignId: found.campaignId,
       campaignName: found.campaignName,
       thumbnailUrl: thumbnailUrl(zernioAd),
-      creative: { imageUrl: thumbnailUrl(zernioAd), thumbnailUrl: thumbnailUrl(zernioAd), body: "Zimowa wyprzedaż: -30% na wszystko", title: "Zostaw kontakt" },
+      status: c?.status === "PAUSED" ? "paused" : "active",
+      platformStatus: c?.status ?? "ACTIVE",
+      creativeType: c?.format ?? "image",
+      // As the live API with include=details: the stored creative (links there may be stale; /media has fresh ones).
+      ...(url.searchParams.get("include") === "details" && {
+        details: {
+          creative: c
+            ? { body: c.body, headline: c.title, description: c.description, callToAction: c.cta, linkUrl: LINK, imageUrl: creativeImage(zernioAd, 0), thumbnailUrl: creativeImage(zernioAd, 0), pageId: PAGE.id, ...(c.format === "video" && { videoId: videoId(zernioAd) }), ...(c.cards && { mediaUrls: c.cards.map((_, i) => creativeImage(zernioAd, i + 1)) }) }
+            : { imageUrl: thumbnailUrl(zernioAd), thumbnailUrl: thumbnailUrl(zernioAd), body: "Zimowa wyprzedaż: -30% na wszystko" },
+        },
+      }),
     });
   }
   if (path === "/metrics/platform-queries/meta-ads") {
@@ -602,6 +698,19 @@ createServer(async (req, res) => {
       if (!ADS[thumbnail[1]]) return send(res, 404, { error: "not found" });
       res.writeHead(200, { "Content-Type": "image/png", "Content-Length": PNG.length });
       return res.end(PNG);
+    }
+    const creative = url.pathname.match(/^\/assets\/creatives\/(\d+)-(\d+)\.png$/);
+    if (creative && req.method === "GET") {
+      state.log.push({ method: req.method, path: url.pathname, query: [] });
+      if (!CREATIVES[creative[1]]) return send(res, 404, { error: "not found" });
+      res.writeHead(200, { "Content-Type": "image/png", "Content-Length": PNG.length });
+      return res.end(PNG);
+    }
+    const video = url.pathname.match(/^\/assets\/videos\/(\d+)\.mp4$/);
+    if (video && req.method === "GET") {
+      state.log.push({ method: req.method, path: url.pathname, query: [], range: req.headers.range ?? null, cookie: Boolean(req.headers.cookie), authorization: Boolean(req.headers.authorization) });
+      if (!Object.keys(CREATIVES).some((id) => videoId(id) === video[1])) return send(res, 404, { error: "not found" });
+      return sendRange(req, res, VIDEO, "video/mp4");
     }
     const generated = url.pathname.match(/^\/runware-images\/([\w-]+)\.jpg$/);
     if (generated && req.method === "GET") {

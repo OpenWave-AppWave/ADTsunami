@@ -2,8 +2,9 @@ import { writeFile } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { PgBoss } from "pg-boss";
 import { pollPendingImages } from "@/lib/ad-generator/service";
+import { refreshCreatives } from "@/lib/ad-previews";
 import { runAdsSync } from "@/lib/ads-sync";
-import { db } from "@/lib/db";
+import { db, withoutQueryValues } from "@/lib/db";
 import { runLeadsSync } from "@/lib/leads-import";
 import { pruneOld, sendPendingNotifications } from "@/lib/notifications";
 
@@ -44,6 +45,13 @@ await boss.schedule("ad-images", "* * * * *", null, { tz: "UTC" });
 await boss.work("ad-images", async () => {
   const finished = await pollPendingImages();
   if (finished) console.log(`ad-images: ${finished} finished`);
+});
+// Every minute: what tracked accounts' ads look like (feature 008), up to 20 missing or day-old creatives with their images.
+await boss.createQueue("ad-previews", { expireInSeconds: 600 });
+await boss.schedule("ad-previews", "* * * * *", null, { tz: "UTC" });
+await boss.work("ad-previews", async () => {
+  const s = await withoutQueryValues(refreshCreatives());
+  if (s.due) console.log(`ad-previews: read ${s.read} of ${s.due} creatives`);
 });
 console.log("worker ready");
 
