@@ -37,6 +37,8 @@ export type ConnectionView = {
   /** Native only: whether the token has the lead permissions (null until checked) and the Pages it reaches. */
   leadScopesOk: boolean | null;
   leadPages: { id: string; name: string; readable: boolean }[] | null;
+  /** Zernio only: a business login or a person's ad accounts. */
+  zernioMode?: "business" | "personal" | null;
 };
 
 /** Native leads: the permissions the token lacks, or the Pages it can and cannot read leads from (FR-012). */

@@ -263,7 +263,7 @@
       "keyRemoved": "Klucz Zernio usunięty.",
       "connectionsTitle": "Połączenia przez Zernio",
       "noConnections": "Nie ma jeszcze połączeń przez Zernio.",
-      "connect": "Połącz z Meta przez Zernio",
+      "connect": "Połącz konto firmowe (Business)",
       "connectNeedsKey": "Aby się połączyć, zapisz klucz API Zernio.",
       "refreshAll": "Odśwież połączenia Zernio",
       "added": "{count, plural, one {Dodano # połączenie} few {Dodano # połączenia} many {Dodano # połączeń} other {Dodano # połączenia}}",
@@ -275,7 +275,13 @@
       "removed": "Usunięto {label}.",
       "webhookSetUp": "Webhooki skonfigurowane.",
       "webhookFailed": "Webhooki nieskonfigurowane: {reason}",
-      "leadsHint": "Leady przez Zernio wymagają, aby strona na Facebooku prowadząca reklamy kontaktowe była też połączona w Zernio. Logowanie do Meta powyżej może nie obejmować stron; jeśli jej leady się nie pojawiają, połącz stronę w Zernio."
+      "leadsHint": "Leady przez Zernio wymagają, aby strona na Facebooku prowadząca reklamy kontaktowe była też połączona w Zernio. Logowanie do Meta powyżej może nie obejmować stron; jeśli jej leady się nie pojawiają, połącz stronę w Zernio.",
+      "connectPersonal": "Połącz konto prywatne",
+      "connectModes": "Konto firmowe: konta reklamowe w portfolio biznesowym (Business Manager). Konto prywatne: konta reklamowe założone na Twoim profilu na Facebooku, bez portfolio; po zalogowaniu wybierzesz stronę i konta reklamowe na stronie Zernio. Każde logowanie to osobne połączenie, mogą działać obok siebie.",
+      "modeBusiness": "Firmowe",
+      "modePersonal": "Prywatne",
+      "reconnect": "Połącz ponownie",
+      "reconnectFor": "Połącz ponownie: {label}"
     },
     "webhooks": {
       "title": "Webhooki",

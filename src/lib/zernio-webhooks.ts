@@ -3,7 +3,7 @@ import { eq, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, appSetting, user, zernioDelivery } from "@/db/schema";
 import type { ProviderError } from "@/lib/ads-types";
-import { deploymentId, removeZernioKey, saveZernioKey, zernioSetting } from "@/lib/connections";
+import { deploymentId, removeZernioKey, saveZernioKey, zernioProfiles, zernioSetting } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { zernioWebhookAddress } from "@/lib/public-url";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
@@ -54,7 +54,7 @@ export async function setUpWebhook(memberId: string | null, api: typeof zernio =
     const keep = (webhookId: string, secret: string) => ({ webhookId, url: address.url, secret, workspaceId: setting.workspaceId });
 
     if (known && known.workspaceId === setting.workspaceId) {
-      const repaired = await api.repairWebhook(setting.key, known.webhookId, address.url, setting.profileId);
+      const repaired = await api.repairWebhook(setting.key, known.webhookId, address.url, zernioProfiles(setting));
       if (!repaired.ok) return { ok: false, error: codeOf(repaired.error) };
       if (repaired.value) {
         await save(tx, { ...known, url: address.url }, memberId, `repaired ${known.webhookId}`);
@@ -70,7 +70,7 @@ export async function setUpWebhook(memberId: string | null, api: typeof zernio =
     for (const [index, match] of matches.entries()) {
       const secret = index === 0 ? await api.webhookSecret(setting.key, match.id) : null;
       if (secret?.ok && secret.value) {
-        const repaired = await api.repairWebhook(setting.key, match.id, address.url, setting.profileId);
+        const repaired = await api.repairWebhook(setting.key, match.id, address.url, zernioProfiles(setting));
         if (!repaired.ok) return { ok: false, error: codeOf(repaired.error) };
         if (!repaired.value) continue;
         for (const extra of matches.slice(1)) await api.deleteWebhook(setting.key, extra.id);
@@ -84,7 +84,7 @@ export async function setUpWebhook(memberId: string | null, api: typeof zernio =
 
     const secret = newWebhookSecret();
     const idempotencyKey = `webhook-${await deploymentId()}-${createHash("sha256").update(secret).digest("hex").slice(0, 16)}`;
-    const created = await api.createWebhook(setting.key, { name, url: address.url, secret, profileId: setting.profileId }, idempotencyKey);
+    const created = await api.createWebhook(setting.key, { name, url: address.url, secret, profileIds: zernioProfiles(setting) }, idempotencyKey);
     if (!created.ok) {
       const full = found.ok && found.value.total >= 50 && created.error.kind === "invalid" && created.error.code.startsWith("zernio_invalid_field_value");
       return { ok: false, error: full ? "zernio_webhook_limit" : codeOf(created.error) };
@@ -92,6 +92,12 @@ export async function setUpWebhook(memberId: string | null, api: typeof zernio =
     await save(tx, keep(created.value.id, encryptSecret(secret, AAD)), memberId, `created ${created.value.id}`);
     return { ok: true };
   });
+}
+
+/** After a new Zernio profile: a configured webhook is widened to it (its leads would otherwise arrive by sync only). */
+export async function widenWebhook(memberId: string, api: typeof zernio = zernio): Promise<Result> {
+  if (!(await load())) return { ok: true };
+  return setUpWebhook(memberId, api);
 }
 
 /**

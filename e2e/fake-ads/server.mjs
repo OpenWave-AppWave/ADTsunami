@@ -329,8 +329,15 @@ async function zernio(req, res, url) {
   }
   if (path === "/connections" && req.method === "POST") {
     const input = await body(req);
+    // As the live API: Zernio's picker does not go with Facebook Login for Business.
+    if (input.loginMode === "business" && input.hostedSelection !== undefined) return send(res, 400, { error: { code: "invalid_field_value", param: "hostedSelection", message: "hostedSelection does not apply with loginMode business", type: "invalid_request_error", retryable: false } });
+    if (!state.profiles.some((p) => p.id === input.profileId)) return zernioError(res, 404, "profile_not_found");
+    // One Meta Ads login per profile: a second one on a profile with a working login answers connected at once.
+    const busy = [...state.connections.values()].find((c) => c.profileId === input.profileId && c.status === "connected");
+    if (busy && input.loginMode !== "business") return send(res, 201, { ...busy, authUrl: null });
     const id = `zc_${state.next++}`;
-    const connection = { id, platform: "metaads", profileId: input.profileId, status: "awaiting_authorization", accountIds: [], error: null, redirectUrl: input.redirectUrl };
+    const personal = input.access === "ads_only" && input.hostedSelection === true && input.pickAdAccounts === true;
+    const connection = { id, platform: "metaads", profileId: input.profileId, status: "awaiting_authorization", accountIds: [], error: null, redirectUrl: input.redirectUrl, displayName: personal ? "Jan Prywatny" : "Fake Business" };
     state.connections.set(id, connection);
     return send(res, 201, { ...connection, authUrl: `${PUBLIC_URL}/hosted/${id}` });
   }
@@ -340,7 +347,10 @@ async function zernio(req, res, url) {
     return found ? send(res, 200, found) : zernioError(res, 404, "not_found");
   }
   const account = path.match(/^\/accounts\/([\w-]+)$/);
-  if (account) return send(res, 200, { id: account[1], platform: "metaads", needsReconnection: state.scenario === "revoked", status: "connected" });
+  if (account) {
+    const owner = [...state.connections.values()].find((c) => c.accountIds.includes(account[1]));
+    return send(res, 200, { id: account[1], platform: "metaads", displayName: owner?.displayName ?? null, needsReconnection: state.scenario === "revoked", status: "connected" });
+  }
   if (path === "/ad-accounts") {
     return send(res, 200, { data: [{ id: "za_1", platform: "facebook", platformAdAccountId: "act_2001", name: "Zernio Shop", currency: "EUR", timezone: "Europe/Berlin", status: "ACTIVE" }], pagination: { nextCursor: null, hasMore: false } });
   }

@@ -82,7 +82,7 @@ test("Zernio: a read-only key is refused; the hosted login connects and its ad a
   await zernio().getByRole("button", { name: "Check and save" }).click();
   await expect(zernio().getByText(/…0001/)).toBeVisible();
 
-  await zernio().getByRole("button", { name: "Connect with Meta via Zernio" }).click();
+  await zernio().getByRole("button", { name: "Connect a business account" }).click();
   await expect(page.getByRole("heading", { name: "Fake Zernio login" })).toBeVisible();
   await page.getByRole("link", { name: "Allow" }).click();
   await expect(page).toHaveURL(/\/integrations\?zernio=ok/);
@@ -92,11 +92,23 @@ test("Zernio: a read-only key is refused; the hosted login connects and its ad a
   await expect(page.getByRole("link", { name: "Zernio Shop" })).toBeVisible();
 });
 
+test("Zernio: a personal account connects beside the business one, on its own Zernio profile", async () => {
+  await page.goto("/integrations");
+  await zernio().getByRole("button", { name: "Connect a personal account" }).click();
+  await expect(page.getByRole("heading", { name: "Fake Zernio login" })).toBeVisible();
+  await page.getByRole("link", { name: "Allow" }).click();
+  await expect(page).toHaveURL(/\/integrations\?zernio=ok/);
+  const personal = zernio().getByRole("listitem").filter({ hasText: "Zernio · Jan Prywatny" });
+  await expect(personal.getByText("Personal", { exact: true })).toBeVisible();
+  await expect(zernio().getByRole("listitem").filter({ hasText: "Zernio · Fake Business" }).getByText("Business", { exact: true })).toBeVisible();
+  expect(sql("select count(distinct zernio_profile_id) from meta_connection where kind = 'zernio';")).toMatch(/\b2\b/);
+});
+
 test("a forged or replayed return from Zernio connects nothing", async () => {
   await page.goto(`/api/zernio/callback?state=${"A".repeat(32)}`);
   await expect(page).toHaveURL(/zernio=zernio_connect_expired/);
   await expect(zernio().getByText(en.errors.zernio_connect_expired)).toBeVisible();
-  expect(sql("select count(*) from meta_connection where kind = 'zernio';")).toMatch(/\b1\b/);
+  expect(sql("select count(*) from meta_connection where kind = 'zernio';")).toMatch(/\b2\b/);
 });
 
 test("a revoked token shows needs reconnect and keeps the old figures; a new save fixes it", async () => {

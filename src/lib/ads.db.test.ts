@@ -253,7 +253,7 @@ describe("Zernio", () => {
   });
 
   it("finishes a hosted login once, only for the member and browser that started it", async () => {
-    const started = await startZernioConnect(memberId, create);
+    const started = await startZernioConnect(memberId, { mode: "business" }, { create });
     if (!started.ok) throw new Error(started.error);
     const cookie = sealState(started.state);
     const deps = { connection: connected(), account: metaAccount, list };
@@ -270,12 +270,63 @@ describe("Zernio", () => {
     expect((await db.select().from(adAccount).where(eq(adAccount.id, zernioAccount)))[0].connectionId).toBe(connection.id);
   });
 
-  it("picks up a login finished after its return window", async () => {
-    const started = await startZernioConnect(memberId, async () => ({ ok: true as const, value: { id: "zconn_2", authUrl: "https://zernio.com/connect/y" } }));
+  it("a second login (personal) goes to a new profile and is picked up after its return window", async () => {
+    const modes: string[] = [];
+    const created: string[] = [];
+    const started = await startZernioConnect(
+      memberId,
+      { mode: "personal" },
+      {
+        create: async (_key, profileId, _url, mode) => {
+          modes.push(`${profileId}:${mode}`);
+          return { ok: true as const, value: { id: "zconn_2", authUrl: "https://zernio.com/connect/y" } };
+        },
+        profile: async (_key, _deployment, suffix) => {
+          created.push(suffix);
+          return { ok: true as const, value: "prof_2" };
+        },
+      },
+    );
     if (!started.ok) throw new Error(started.error);
-    expect(await reconcileZernioConnects({ connection: connected("awaiting_authorization"), account: metaAccount, list })).toBe(0);
-    expect(await reconcileZernioConnects({ connection: connected(), account: metaAccount, list })).toBe(1);
+    // prof_1 holds the business login: Zernio keeps one Meta Ads login per profile.
+    expect(modes).toEqual(["prof_2:personal"]);
+    expect(started.profileCreated).toBe(true);
+    const personalAccount = async () => ({ ok: true as const, value: { id: "zacc_2", platform: "metaads", displayName: "Jan Kowalski" } });
+    expect(await reconcileZernioConnects({ connection: connected("awaiting_authorization", "prof_2"), account: personalAccount, list })).toBe(0);
+    expect(await reconcileZernioConnects({ connection: async () => ({ ok: true as const, value: { id: "zconn_2", status: "connected", profileId: "prof_2", accountIds: ["zacc_2"] } }), account: personalAccount, list })).toBe(1);
     expect(await db.select().from(zernioConnect)).toHaveLength(0);
+    const rows = await db.select().from(metaConnection).where(eq(metaConnection.kind, "zernio"));
+    expect(rows.map((r) => [r.zernioAccountId, r.zernioProfileId, r.zernioMode, r.label]).sort()).toEqual([
+      ["zacc_1", "prof_1", "business", "Zernio · Meta"],
+      ["zacc_2", "prof_2", "personal", "Zernio · Jan Kowalski"],
+    ]);
+    const [setting] = await db.select().from(appSetting).where(eq(appSetting.name, "zernio"));
+    expect(JSON.parse(setting.value).profiles).toEqual(["prof_2"]);
+  });
+
+  it("a reconnect stays on its connection's profile and mode; a login Zernio connects at once is recorded", async () => {
+    const [personal] = await db.select().from(metaConnection).where(eq(metaConnection.zernioAccountId, "zacc_2"));
+    const calls: string[] = [];
+    const started = await startZernioConnect(
+      memberId,
+      { mode: "business", connectionId: personal.id },
+      {
+        create: async (_key, profileId, _url, mode) => {
+          calls.push(`${profileId}:${mode}`);
+          return { ok: true as const, value: { id: "zconn_3", authUrl: null } };
+        },
+        profile: async () => {
+          throw new Error("no new profile for a reconnect");
+        },
+        connection: async () => ({ ok: true as const, value: { id: "zconn_3", status: "connected", profileId: "prof_2", accountIds: ["zacc_2"] } }),
+        account: async () => ({ ok: true as const, value: { id: "zacc_2", platform: "metaads", displayName: "Jan Kowalski" } }),
+        list,
+      },
+    );
+    expect(calls).toEqual(["prof_2:personal"]);
+    expect(started).toMatchObject({ ok: true, url: "/integrations?zernio=ok", profileCreated: false });
+    expect(await db.select().from(zernioConnect)).toHaveLength(0);
+    expect(await db.select().from(metaConnection).where(eq(metaConnection.kind, "zernio"))).toHaveLength(2);
   });
 
   it("a key from another workspace marks the old connections needs reconnect", async () => {

@@ -99,22 +99,37 @@ const connectionSchema = z.object({
   status: z.string(),
   profileId: z.string().optional(),
   accountIds: z.array(z.string().regex(ZERNIO_ID)).optional(),
-  authUrl: z.string().max(2000).optional(),
+  authUrl: z.string().max(2000).nullish(),
   error: z.object({ code: z.string().max(100) }).nullable().optional(),
 });
 
-/**
- * Starts Zernio's hosted Meta login: Facebook Login for Business (a business token at Zernio) with advertiser rights.
- * Meta's own dialog picks the business assets; Zernio refuses `hostedSelection` with this login mode.
- */
-export async function createConnection(key: string, profileId: string, redirectUrl: string): Promise<Outcome<{ id: string; authUrl: string }>> {
-  const result = await adsRequest("zernio", "POST", "/connections", {
+/** A further profile of this deployment (Zernio holds one Meta Ads login per profile), created once per suffix. */
+export async function createProfile(key: string, deploymentId: string, suffix: string): Promise<Outcome<string>> {
+  const created = await adsRequest("zernio", "POST", "/profiles", {
     bearer: key,
-    body: { platform: "metaads", profileId, redirectUrl, loginMode: "business", permissionLevel: "advertise" },
+    body: { name: `ADTsunami ${deploymentId.slice(0, 8)} ${suffix}`, externalId: `adtsunami:${deploymentId}:${suffix}` },
+    headers: { "Idempotency-Key": `profile-${deploymentId}-${suffix}` },
   });
+  if (!created.ok || created.status !== 201) return { ok: false, error: classifyZernioError(created) };
+  const profile = profileSchema.safeParse(created.body);
+  return profile.success ? { ok: true, value: profile.data.id } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
+/**
+ * Starts Zernio's hosted Meta login. business: Facebook Login for Business (a business token, advertiser rights; Meta's
+ * dialog picks the assets, and Zernio refuses `hostedSelection` with it). personal: the ordinary Facebook login asking
+ * for the ads permissions only, with Zernio's pickers for the Page and then the ad accounts (ad accounts owned by a
+ * person, outside any business portfolio). `authUrl` is null when Zernio connected at once, with no login (the profile
+ * already holds a working login with the ads permissions).
+ */
+export async function createConnection(key: string, profileId: string, redirectUrl: string, mode: "business" | "personal" = "business"): Promise<Outcome<{ id: string; authUrl: string | null }>> {
+  const login = mode === "business" ? { loginMode: "business", permissionLevel: "advertise" } : { access: "ads_only", hostedSelection: true, pickAdAccounts: true };
+  const result = await adsRequest("zernio", "POST", "/connections", { bearer: key, body: { platform: "metaads", profileId, redirectUrl, ...login } });
   if (!result.ok || (result.status !== 200 && result.status !== 201)) return { ok: false, error: classifyZernioError(result) };
   const parsed = connectionSchema.safeParse(result.body);
-  if (!parsed.success || !parsed.data.authUrl || !isHostedLoginUrl(parsed.data.authUrl)) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  if (parsed.data.status === "connected" && !parsed.data.authUrl) return { ok: true, value: { id: parsed.data.id, authUrl: null } };
+  if (!parsed.data.authUrl || !isHostedLoginUrl(parsed.data.authUrl)) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
   return { ok: true, value: { id: parsed.data.id, authUrl: parsed.data.authUrl } };
 }
 
@@ -126,7 +141,7 @@ export async function getConnection(key: string, id: string): Promise<Outcome<z.
   return parsed.success ? { ok: true, value: parsed.data } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
-const accountSchema = z.object({ id: z.string(), platform: z.string() });
+const accountSchema = z.object({ id: z.string(), platform: z.string(), displayName: z.string().max(200).nullish(), username: z.string().max(200).nullish() });
 
 /** A connected account at Zernio and its platform (the ads account of a login is the Meta Ads one). */
 export async function getAccount(key: string, id: string): Promise<Outcome<z.infer<typeof accountSchema>>> {
@@ -278,10 +293,10 @@ const parsedWebhook = (result: HttpResult, status: number): Outcome<ZernioWebhoo
   return parsed.success ? { ok: true, value: parsed.data } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 };
 
-export async function createWebhook(key: string, input: { name: string; url: string; secret: string; profileId: string }, idempotencyKey: string): Promise<Outcome<ZernioWebhook>> {
+export async function createWebhook(key: string, input: { name: string; url: string; secret: string; profileIds: string[] }, idempotencyKey: string): Promise<Outcome<ZernioWebhook>> {
   const result = await adsRequest("zernio", "POST", "/webhooks", {
     bearer: key,
-    body: { name: input.name, url: input.url, secret: input.secret, events: WEBHOOK_EVENTS, profileIds: [input.profileId], isActive: true },
+    body: { name: input.name, url: input.url, secret: input.secret, events: WEBHOOK_EVENTS, profileIds: input.profileIds, isActive: true },
     headers: { "Idempotency-Key": idempotencyKey },
   });
   return parsedWebhook(result, 201);
@@ -307,12 +322,12 @@ export async function findWebhooks(key: string, name: string): Promise<Outcome<{
 }
 
 /**
- * Points the webhook at `url`, with ADTsunami's events, limited to this deployment's profile (an adopted or widened
+ * Points the webhook at `url`, with ADTsunami's events, limited to this deployment's profiles (an adopted or widened
  * webhook would otherwise deliver other profiles' leads), and turns it back on. The secret is never changed here.
  */
-export async function repairWebhook(key: string, id: string, url: string, profileId: string): Promise<Outcome<ZernioWebhook | null>> {
+export async function repairWebhook(key: string, id: string, url: string, profileIds: string[]): Promise<Outcome<ZernioWebhook | null>> {
   if (!ZERNIO_ID.test(id)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
-  const result = await adsRequest("zernio", "PATCH", `/webhooks/${id}`, { bearer: key, body: { url, events: WEBHOOK_EVENTS, profileIds: [profileId], isActive: true } });
+  const result = await adsRequest("zernio", "PATCH", `/webhooks/${id}`, { bearer: key, body: { url, events: WEBHOOK_EVENTS, profileIds, isActive: true } });
   if (result.ok && result.status === 404) return { ok: true, value: null };
   return parsedWebhook(result, 200);
 }

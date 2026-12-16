@@ -263,7 +263,7 @@
       "keyRemoved": "Zernio key removed.",
       "connectionsTitle": "Zernio connections",
       "noConnections": "No Zernio connections yet.",
-      "connect": "Connect with Meta via Zernio",
+      "connect": "Connect a business account",
       "connectNeedsKey": "Save a Zernio API key to connect.",
       "refreshAll": "Refresh Zernio connections",
       "added": "{count, plural, one {# connection added} other {# connections added}}",
@@ -275,7 +275,13 @@
       "removed": "{label} removed.",
       "webhookSetUp": "Webhooks set up.",
       "webhookFailed": "Webhooks not set up: {reason}",
-      "leadsHint": "Leads through Zernio need the Facebook Page that runs the lead ads connected in Zernio as well. The Meta login above may not include Pages; connect the Page in Zernio if its leads do not show up."
+      "leadsHint": "Leads through Zernio need the Facebook Page that runs the lead ads connected in Zernio as well. The Meta login above may not include Pages; connect the Page in Zernio if its leads do not show up.",
+      "connectPersonal": "Connect a personal account",
+      "connectModes": "Business account: ad accounts in a business portfolio (Business Manager). Personal account: ad accounts set up on your own Facebook profile, outside any portfolio; after signing in you pick the Page and the ad accounts on Zernio's page. Each login is its own connection, and they can work side by side.",
+      "modeBusiness": "Business",
+      "modePersonal": "Personal",
+      "reconnect": "Reconnect",
+      "reconnectFor": "Reconnect: {label}"
     },
     "webhooks": {
       "title": "Webhooks",

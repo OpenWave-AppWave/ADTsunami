@@ -38,6 +38,17 @@ export function ZernioSection({
   );
   const [pending, startTransition] = useTransition();
   const [connecting, startConnect] = useTransition();
+  // Which button started the login (its spinner): business, personal or a connection's reconnect.
+  const [connectingWith, setConnectingWith] = useState<string | null>(null);
+  const connect = (mode: "business" | "personal", connectionId?: string) => {
+    setConnectingWith(connectionId ?? mode);
+    startConnect(async () => {
+      setMessage({});
+      const result = await runLong("startZernioConnect", mode, connectionId);
+      if (!result.ok) return setMessage({ error: errorText(result.error) });
+      window.location.assign(result.url);
+    });
+  };
   const [refreshing, startRefresh] = useTransition();
   const busy = pending || connecting || refreshing;
 
@@ -121,6 +132,9 @@ export function ZernioSection({
                 <div className="grid gap-1">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="font-medium">{c.label}</span>
+                    <span className="rounded-sm border border-border px-1.5 py-0.5 text-xs text-muted-foreground">
+                      {t(c.zernioMode === "personal" ? "zernio.modePersonal" : "zernio.modeBusiness")}
+                    </span>
                     <ConnectionStatus connection={c} />
                   </div>
                   <p className="text-xs text-muted-foreground">
@@ -130,6 +144,18 @@ export function ZernioSection({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {c.status === "needs_reconnect" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busy}
+                      pending={connecting && connectingWith === c.id}
+                      aria-label={t("zernio.reconnectFor", { label: c.label })}
+                      onClick={() => connect(c.zernioMode === "personal" ? "personal" : "business", c.id)}
+                    >
+                      {t("zernio.reconnect")}
+                    </Button>
+                  )}
                   <RefreshAccountsButton connectionId={c.id} label={c.label} disabled={busy || c.status !== "ok"} />
                   <ConfirmRemove
                     label={t("remove")}
@@ -153,18 +179,21 @@ export function ZernioSection({
           <Button
             type="button"
             disabled={!zernioKey || busy}
-            pending={connecting}
-            aria-describedby={zernioKey ? undefined : "zernio-connect-help"}
-            onClick={() =>
-              startConnect(async () => {
-                setMessage({});
-                const result = await runLong("startZernioConnect");
-                if (!result.ok) return setMessage({ error: errorText(result.error) });
-                window.location.assign(result.url);
-              })
-            }
+            pending={connecting && connectingWith === "business"}
+            aria-describedby={zernioKey ? "zernio-connect-modes" : "zernio-connect-help"}
+            onClick={() => connect("business")}
           >
             {t("zernio.connect")}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!zernioKey || busy}
+            pending={connecting && connectingWith === "personal"}
+            aria-describedby={zernioKey ? "zernio-connect-modes" : "zernio-connect-help"}
+            onClick={() => connect("personal")}
+          >
+            {t("zernio.connectPersonal")}
           </Button>
           <Button
             type="button"
@@ -186,6 +215,11 @@ export function ZernioSection({
         {!zernioKey && (
           <p id="zernio-connect-help" className="text-xs text-muted-foreground">
             {t("zernio.connectNeedsKey")}
+          </p>
+        )}
+        {zernioKey && (
+          <p id="zernio-connect-modes" className="text-xs text-muted-foreground">
+            {t("zernio.connectModes")}
           </p>
         )}
         <p className="text-xs text-muted-foreground">{t("zernio.leadsHint")}</p>

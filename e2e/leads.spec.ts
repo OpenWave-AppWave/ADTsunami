@@ -56,7 +56,7 @@ test.beforeAll(async ({ browser }) => {
   await zernio.getByLabel("Zernio API key").fill(GOOD_KEY);
   await zernio.getByRole("button", { name: "Check and save" }).click();
   await expect(zernio.getByText(en.integrations.webhooks.state.active, { exact: true })).toBeVisible();
-  await zernio.getByRole("button", { name: "Connect with Meta via Zernio" }).click();
+  await zernio.getByRole("button", { name: "Connect a business account" }).click();
   await page.getByRole("link", { name: "Allow" }).click();
   await expect(zernio.getByText(/Connected through Zernio/)).toBeVisible();
   await page.goto("/accounts");

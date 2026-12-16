@@ -113,6 +113,9 @@ export const appSetting = pgTable(
 // ---- Meta ad accounts (feature 002)
 
 const CONNECTION_KINDS = ["native", "zernio"] as const;
+/** business: Facebook Login for Business (a business portfolio); personal: the ordinary Facebook login, ads permissions only. */
+export const ZERNIO_MODES = ["business", "personal"] as const;
+export type ZernioMode = (typeof ZERNIO_MODES)[number];
 const CONNECTION_STATUSES = ["ok", "needs_reconnect"] as const;
 /** One way into Meta: the team's own app (native, at most one) or a Meta login made through Zernio. */
 export const metaConnection = pgTable(
@@ -132,6 +135,9 @@ export const metaConnection = pgTable(
     secretVersion: integer("secret_version").notNull().default(1),
     tokenExpiresAt: timestamp("token_expires_at"),
     zernioAccountId: text("zernio_account_id"),
+    // Zernio: the profile holding this login (one Meta Ads login per Zernio profile) and its kind.
+    zernioProfileId: text("zernio_profile_id"),
+    zernioMode: text("zernio_mode", { enum: ZERNIO_MODES }),
     accountsListedAt: timestamp("accounts_listed_at"),
     listLockedUntil: timestamp("list_locked_until"),
     waitUntil: timestamp("wait_until"),
@@ -249,6 +255,8 @@ export const zernioConnect = pgTable("zernio_connect", {
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
   zernioConnectionId: text("zernio_connection_id").notNull(),
+  profileId: text("profile_id").notNull().default(""),
+  mode: text("mode", { enum: ZERNIO_MODES }).notNull().default("business"),
   expiresAt: timestamp("expires_at").notNull(),
 });
 

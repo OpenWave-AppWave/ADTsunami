@@ -42,7 +42,7 @@ async function providerFor(connection: Connection, timeoutMs = WORKER_TIMEOUT_MS
   if (!setting || !connection.zernioAccountId) return null;
   const accountId = connection.zernioAccountId;
   return {
-    list: () => zernio.listAdAccounts(setting.key, setting.profileId, accountId, options()),
+    list: () => zernio.listAdAccounts(setting.key, connection.zernioProfileId ?? setting.profileId, accountId, options()),
     days: (id, since, until, deadline) => zernio.campaignDays(setting.key, accountId, id, since, until, options(deadline)),
     campaigns: (id, deadline) => zernio.liveCampaigns(setting.key, accountId, id, options(deadline)),
     reach: (id, since, until) => zernio.accountReach(setting.key, accountId, id, since, until, options()),
