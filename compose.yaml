@@ -24,6 +24,13 @@ services:
     build: .
     command: ["node", "worker.mjs"]
     environment: *app-env
+    # Healthy while the worker rewrites its heartbeat (every 30 s, after a database round trip).
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s = require('fs').statSync('/tmp/worker-heartbeat', { throwIfNoEntry: false }); process.exit(s && Date.now() - s.mtimeMs < 90000 ? 0 : 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     depends_on:
       web:
         condition: service_healthy
