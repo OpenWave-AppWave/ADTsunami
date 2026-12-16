@@ -25,7 +25,6 @@ CREATE TABLE "ad_account" (
 CREATE TABLE "ad_account_reach" (
 	"ad_account_id" text NOT NULL,
 	"connection_id" uuid NOT NULL,
-	"seen_at" timestamp DEFAULT now() NOT NULL,
 	CONSTRAINT "ad_account_reach_ad_account_id_connection_id_pk" PRIMARY KEY("ad_account_id","connection_id")
 );
 --> statement-breakpoint
@@ -33,7 +32,6 @@ CREATE TABLE "campaign" (
 	"id" text PRIMARY KEY NOT NULL,
 	"ad_account_id" text NOT NULL,
 	"name" text NOT NULL,
-	"status" text,
 	"objective" text,
 	"updated_at" timestamp DEFAULT now() NOT NULL
 );
@@ -78,7 +76,6 @@ CREATE TABLE "zernio_connect" (
 	"state_hash" text PRIMARY KEY NOT NULL,
 	"member_id" text NOT NULL,
 	"zernio_connection_id" text NOT NULL,
-	"created_at" timestamp DEFAULT now() NOT NULL,
 	"expires_at" timestamp NOT NULL
 );
 --> statement-breakpoint

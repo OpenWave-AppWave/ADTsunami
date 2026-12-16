@@ -1,5 +1,5 @@
 {
-  "id": "370348f8-ed16-401b-9734-33ed5da35612",
+  "id": "969c96cc-769b-4478-b668-8664526a7b41",
   "prevId": "a868fa2f-4351-46f3-a7a6-dd627d3df806",
   "version": "7",
   "dialect": "postgresql",
@@ -317,13 +317,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
-        },
-        "seen_at": {
-          "name": "seen_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         }
       },
       "indexes": {
@@ -463,12 +456,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "objective": {
           "name": "objective",
@@ -1085,13 +1072,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         },
         "expires_at": {
           "name": "expires_at",

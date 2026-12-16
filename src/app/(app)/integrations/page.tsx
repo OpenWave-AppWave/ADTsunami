@@ -2,7 +2,7 @@ import { Mail, Megaphone, Waves } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { PageHeader } from "@/components/page-header";
-import { connectionStatus, connectionWarnings, zernioStatus } from "@/lib/connections";
+import { connectionStatus, zernioStatus } from "@/lib/connections";
 import { requireMember } from "@/lib/session";
 import { smtpStatus } from "@/lib/system-mail";
 import { MetaForm } from "./meta-form";
@@ -15,11 +15,10 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<{ zernio?: string | string[] }> }) {
   await requireMember();
-  const [smtp, connections, zernioKey, warnings, query, t, format] = await Promise.all([
+  const [smtp, connections, zernioKey, query, t, format] = await Promise.all([
     smtpStatus(),
     connectionStatus(),
     zernioStatus(),
-    connectionWarnings(),
     searchParams,
     getTranslations("integrations"),
     getFormatter(),
@@ -40,7 +39,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           </div>
           <p className="text-sm text-text-secondary">{t("meta.intro")}</p>
         </div>
-        <MetaForm saved={native} expiresSoon={Boolean(native && warnings.expiring.some((w) => w.label === native.label))} />
+        <MetaForm saved={native} expiresSoon={native?.status === "ok" && native.expiresSoon} />
       </section>
 
       <section id="zernio" aria-labelledby="zernio-title" className="glass-dense grid scroll-mt-6 gap-4 rounded-lg p-5">

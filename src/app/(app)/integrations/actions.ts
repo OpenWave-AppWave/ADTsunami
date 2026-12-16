@@ -73,13 +73,11 @@ const nativeInput = z.object({
   appSecret: z.string().trim().regex(APP_SECRET).or(z.literal("")),
   token: z.string().trim().regex(ACCESS_TOKEN).or(z.literal("")),
 });
-export type NativeInput = z.input<typeof nativeInput>;
 const NATIVE_FIELD_ERRORS: Record<string, string> = { appId: "invalid_app_id", appSecret: "invalid_app_secret", token: "invalid_token" };
 
 /** Checks the app and token with Meta, then saves the native connection and lists its ad accounts. */
-export async function saveNativeConnectionAction(input: NativeInput) {
+export async function saveNativeConnectionAction(input: z.input<typeof nativeInput>) {
   const { user } = await requireMember();
-  // Each save calls Meta twice or more.
   if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
   const parsed = nativeInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: NATIVE_FIELD_ERRORS[String(parsed.error.issues[0]?.path[0])] ?? "invalid_token" } as const;

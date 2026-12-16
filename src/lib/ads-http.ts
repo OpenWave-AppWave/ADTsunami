@@ -3,7 +3,7 @@
  * sent (feature 002 makes no change to ad accounts), credentials in the Authorization header, bounded time and size.
  */
 
-export const META_API_VERSION = "v27.0";
+const META_API_VERSION = "v27.0";
 const DEFAULT_BASES = { meta: `https://graph.facebook.com/${META_API_VERSION}`, zernio: "https://api.zernio.com/v2" } as const;
 
 export type Service = keyof typeof DEFAULT_BASES;

@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import type { Result, Tx } from "@/lib/team";
 
-export const REFRESH_GAP_MS = 5 * 60_000;
+const REFRESH_GAP_MS = 5 * 60_000;
 const REFRESHES_PER_HOUR = 20;
 
 /**
@@ -29,13 +29,14 @@ export async function applyListing(tx: Tx, connectionId: string, accounts: AdAcc
           amountSpentMinor: sql`coalesce(excluded.amount_spent_minor, ${adAccount.amountSpentMinor})`,
           // Accounts without a source (their connection was removed) get this one, still "disconnected" until tracked.
           connectionId: sql`coalesce(${adAccount.connectionId}, excluded.connection_id)`,
-          access: sql`case when ${adAccount.access} = 'no_access' and ${adAccount.connectionId} = excluded.connection_id then 'ok' else ${adAccount.access} end`,
+          // Back to ok: no access regained through its source, or a tracked account whose connection was removed is reached again.
+          access: sql`case when (${adAccount.access} = 'no_access' and ${adAccount.connectionId} = excluded.connection_id) or (${adAccount.access} = 'disconnected' and ${adAccount.connectionId} is null and ${adAccount.tracked}) then 'ok' else ${adAccount.access} end`,
           updatedAt: now,
         },
       });
   }
   await tx.delete(adAccountReach).where(eq(adAccountReach.connectionId, connectionId));
-  if (accounts.length) await tx.insert(adAccountReach).values(accounts.map((a) => ({ adAccountId: a.id, connectionId, seenAt: now })));
+  if (accounts.length) await tx.insert(adAccountReach).values(accounts.map((a) => ({ adAccountId: a.id, connectionId })));
   const listed = accounts.map((a) => a.id);
   await tx
     .update(adAccount)
@@ -82,6 +83,10 @@ export async function setTracked(adAccountId: string, tracked: boolean, memberId
 
 /** Switches which connection supplies an account's data (it must reach the account); history stays. */
 export async function setSource(adAccountId: string, connectionId: string, memberId: string): Promise<Result> {
+  const [account] = await db.select({ connectionId: adAccount.connectionId }).from(adAccount).where(eq(adAccount.id, adAccountId));
+  if (!account) return { ok: false, error: "not_found" };
+  // Choosing the current source changes nothing: it must not clear a rate-limit wait or a no-access mark.
+  if (account.connectionId === connectionId) return { ok: true };
   const [reach] = await db
     .select({ id: adAccountReach.adAccountId })
     .from(adAccountReach)
@@ -109,7 +114,6 @@ export async function listAccounts() {
         connectionId: adAccount.connectionId,
         connectionStatus: metaConnection.status,
         lastSyncedAt: adAccount.lastSyncedAt,
-        syncRequestedAt: adAccount.syncRequestedAt,
         spend30: sql<string | null>`(select sum(${campaignDay.spend})::text from ${campaignDay} where "campaign_day"."ad_account_id" = "ad_account"."id" and "campaign_day"."day" >= current_date - 29)`,
       })
       .from(adAccount)
@@ -140,7 +144,6 @@ export async function accountDetail(id: string) {
       syncRequestedAt: adAccount.syncRequestedAt,
       waitUntil: adAccount.waitUntil,
       connectionLabel: metaConnection.label,
-      connectionKind: metaConnection.kind,
       connectionStatus: metaConnection.status,
       connectionWaitUntil: metaConnection.waitUntil,
     })

@@ -148,7 +148,6 @@ export function MetaForm({ saved, expiresSoon }: { saved: ConnectionView | null;
   const [pending, startTransition] = useTransition();
   const set = (key: keyof typeof values) => (e: { target: { value: string } }) => setValues({ ...values, [key]: e.target.value });
   const date = (value: Date) => format.dateTime(value, { dateStyle: "medium" });
-  // A stored secret and token only ever go to the app they were saved for.
   const keep = Boolean(saved) && values.appId.trim() === saved?.appId;
 
   return (

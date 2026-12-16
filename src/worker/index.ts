@@ -10,27 +10,13 @@ const boss = new PgBoss(databaseUrl);
 boss.on("error", (error) => console.error("pg-boss error", error instanceof Error ? error.message : error));
 await boss.start();
 
-/** Each run returns a log line, or null when there is nothing worth logging. */
-const schedules: { name: string; cron: string; expireInSeconds: number; run: () => Promise<string | null> }[] = [
-  // Every minute: stale connections are re-listed and up to 5 due accounts synced (each at most 8 minutes).
-  {
-    name: "ads-sync",
-    cron: "* * * * *",
-    expireInSeconds: 900,
-    run: async () => {
-      const s = await runAdsSync();
-      return s.listed + s.claimed ? `listed ${s.listed} connections, synced ${s.synced} of ${s.claimed} accounts` : null;
-    },
-  },
-];
-for (const { name, cron, expireInSeconds, run } of schedules) {
-  await boss.createQueue(name, { expireInSeconds });
-  await boss.schedule(name, cron, null, { tz: "UTC" });
-  await boss.work(name, async () => {
-    const line = await run();
-    if (line) console.log(`${name}: ${line}`);
-  });
-}
+// Every minute: stale connections are re-listed and up to 5 due accounts synced (each at most 8 minutes).
+await boss.createQueue("ads-sync", { expireInSeconds: 900 });
+await boss.schedule("ads-sync", "* * * * *", null, { tz: "UTC" });
+await boss.work("ads-sync", async () => {
+  const s = await runAdsSync();
+  if (s.listed + s.claimed) console.log(`ads-sync: listed ${s.listed} connections, synced ${s.synced} of ${s.claimed} accounts`);
+});
 console.log("worker ready");
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {

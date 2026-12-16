@@ -6,16 +6,17 @@ import { useOptimistic, useTransition } from "react";
 import { NativeSelect } from "@/components/native-select";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
+import { useErrorText } from "../integrations/meta-form";
 import { requestRefreshAction, setSourceAction, setTrackedAction } from "./actions";
 
 function useRun() {
-  const t = useTranslations();
+  const errorText = useErrorText();
   const toast = useToast();
   const [pending, startTransition] = useTransition();
   const run = (work: () => Promise<{ ok: boolean; error?: string }>, success?: string) =>
     startTransition(async () => {
       const result = await work();
-      if (!result.ok) toast({ title: t.has(`errors.${result.error}`) ? t(`errors.${result.error}`) : t("errors.generic"), variant: "error" });
+      if (!result.ok) toast({ title: errorText(result.error ?? "generic"), variant: "error" });
       else if (success) toast({ title: success });
     });
   return [pending, run] as const;

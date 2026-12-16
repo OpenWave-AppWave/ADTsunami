@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, adAccount, appSetting, metaConnection, user, zernioConnect } from "@/db/schema";
 import { applyListing } from "@/lib/ad-accounts";
@@ -11,6 +11,8 @@ import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { isUniqueViolation, type Result, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
+// FR-019: members are warned a week before a native token expires.
+export const EXPIRY_WARNING_MS = 7 * 24 * 60 * 60_000;
 const REQUIRED_SCOPES = ["ads_read", "ads_management"];
 const secretAad = (connectionId: string) => `meta_connection:${connectionId}:secret`;
 const last4 = (value: string) => value.slice(-4);
@@ -47,7 +49,7 @@ export async function connectionStatus() {
       appId: metaConnection.appId,
       secretLast4: metaConnection.secretLast4,
       tokenExpiresAt: metaConnection.tokenExpiresAt,
-      accountsListedAt: metaConnection.accountsListedAt,
+      expiresSoon: sql<boolean>`coalesce(${metaConnection.tokenExpiresAt} < now() + ${EXPIRY_WARNING_MS} * interval '1 millisecond', false)`,
       updatedAt: metaConnection.updatedAt,
       updatedBy: user.name,
       accounts: sql<number>`(select count(*)::int from ad_account_reach where "ad_account_reach"."connection_id" = "meta_connection"."id")`,
@@ -113,7 +115,7 @@ export async function removeConnection(connectionId: string, memberId: string): 
   return db.transaction(async (tx) => {
     const [row] = await tx.select({ label: metaConnection.label }).from(metaConnection).where(eq(metaConnection.id, connectionId)).for("update");
     if (!row) return { ok: false, error: "not_found" };
-    await tx.update(adAccount).set({ access: "disconnected", connectionId: null, updatedAt: new Date() }).where(eq(adAccount.connectionId, connectionId));
+    await tx.update(adAccount).set({ access: "disconnected", connectionId: null, lastSyncError: null, updatedAt: new Date() }).where(eq(adAccount.connectionId, connectionId));
     await tx.delete(metaConnection).where(eq(metaConnection.id, connectionId));
     await tx.insert(accountEvent).values({ type: "meta_connection_removed", actorId: memberId, detail: row.label });
     return { ok: true };
@@ -178,11 +180,11 @@ type ZernioDeps = { verify?: typeof zernio.verifyKey; profile?: typeof zernio.en
 /** Checks the key (read-write, ads allowed, our profile in scope) and saves it; another workspace breaks old connections. */
 export async function saveZernioKey(key: string, memberId: string, deps: ZernioDeps = {}): Promise<Result> {
   const info = await (deps.verify ?? zernio.verifyKey)(key);
-  if (!info.ok) return { ok: false, error: info.error.kind === "auth" ? info.error.code : saveError(info.error, "zernio") };
+  if (!info.ok) return { ok: false, error: saveError(info.error, "zernio") };
   const early = zernio.keyProblem(info.value);
   if (early) return { ok: false, error: early };
   const profile = await (deps.profile ?? zernio.ensureProfile)(key, await deploymentId());
-  if (!profile.ok) return { ok: false, error: profile.error.kind === "auth" ? profile.error.code : saveError(profile.error, "zernio") };
+  if (!profile.ok) return { ok: false, error: saveError(profile.error, "zernio") };
   const scoped = zernio.keyProblem(info.value, profile.value);
   if (scoped) return { ok: false, error: scoped };
 
@@ -222,7 +224,7 @@ export async function startZernioConnect(memberId: string, create: typeof zernio
   const state = randomBytes(24).toString("base64url");
   const redirectUrl = new URL(`/api/zernio/callback?state=${state}`, process.env.BETTER_AUTH_URL).toString();
   const started = await create(setting.key, setting.profileId, redirectUrl);
-  if (!started.ok) return { ok: false, error: started.error.kind === "auth" ? started.error.code : saveError(started.error, "zernio") };
+  if (!started.ok) return { ok: false, error: saveError(started.error, "zernio") };
   await db.insert(zernioConnect).values({ stateHash: stateHash(state), memberId, zernioConnectionId: started.value.id, expiresAt: new Date(Date.now() + LOGIN_TTL_MS) });
   return { ok: true, state, url: started.value.authUrl };
 }
@@ -235,7 +237,7 @@ type FinishDeps = { connection?: typeof zernio.getConnection; account?: typeof z
  */
 async function finishPending(pending: { stateHash: string; memberId: string; zernioConnectionId: string }, setting: ZernioSetting, deps: FinishDeps): Promise<Result<{ accounts: number }>> {
   const connection = await (deps.connection ?? zernio.getConnection)(setting.key, pending.zernioConnectionId);
-  if (!connection.ok) return { ok: false, error: connection.error.kind === "auth" ? connection.error.code : saveError(connection.error, "zernio") };
+  if (!connection.ok) return { ok: false, error: saveError(connection.error, "zernio") };
   const { status, profileId, accountIds = [], error } = connection.value;
   if (status === "awaiting_authorization" || status === "awaiting_selection") return { ok: false, error: "zernio_connect_pending" };
   if (status !== "connected") return { ok: false, error: error?.code === "no_pages_granted" ? "zernio_no_pages_granted" : "zernio_connect_failed" };
@@ -296,23 +298,24 @@ export async function completeZernioConnect(memberId: string, state: string, sea
   return finishPending(pending, setting, deps);
 }
 
-/** Picks up Zernio logins finished after their return (younger than 3 h) and drops expired ones. */
+/** Picks up Zernio logins finished after their return (younger than 3 h). */
 export async function reconcileZernioConnects(deps: FinishDeps = {}): Promise<number> {
-  await db.delete(zernioConnect).where(lt(zernioConnect.expiresAt, new Date()));
   const setting = await zernioSetting();
   if (!setting) return 0;
-  const pending = await db.select({ stateHash: zernioConnect.stateHash, memberId: zernioConnect.memberId, zernioConnectionId: zernioConnect.zernioConnectionId }).from(zernioConnect);
+  // Expired rows are dropped by the worker.
+  const pending = await db
+    .select({ stateHash: zernioConnect.stateHash, memberId: zernioConnect.memberId, zernioConnectionId: zernioConnect.zernioConnectionId })
+    .from(zernioConnect)
+    .where(gt(zernioConnect.expiresAt, new Date()));
   let finished = 0;
   for (const p of pending) if ((await finishPending(p, setting, deps)).ok) finished++;
   return finished;
 }
 
 /** Native connection token expiring within 7 days, and connections needing reconnect: for the shell banners. */
-export async function connectionWarnings(now = new Date()) {
-  const rows = await db
-    .select({ kind: metaConnection.kind, label: metaConnection.label, status: metaConnection.status, tokenExpiresAt: metaConnection.tokenExpiresAt })
-    .from(metaConnection);
-  const soon = new Date(now.getTime() + 7 * 24 * 60 * 60_000);
+export async function connectionWarnings() {
+  const rows = await db.select({ label: metaConnection.label, status: metaConnection.status, tokenExpiresAt: metaConnection.tokenExpiresAt }).from(metaConnection);
+  const soon = new Date(Date.now() + EXPIRY_WARNING_MS);
   return {
     expiring: rows.flatMap((r) => (r.status === "ok" && r.tokenExpiresAt && r.tokenExpiresAt < soon ? [{ label: r.label, expiresAt: r.tokenExpiresAt }] : [])),
     broken: rows.filter((r) => r.status === "needs_reconnect").map((r) => r.label),

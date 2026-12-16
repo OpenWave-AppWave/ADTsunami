@@ -8,7 +8,7 @@ import { db, withoutQueryValues } from "@/lib/db";
 import * as graph from "@/lib/meta-graph";
 import * as zernio from "@/lib/zernio";
 
-export const WINDOW_DAYS = 30;
+const WINDOW_DAYS = 30;
 const LEASE_MS = 10 * 60_000;
 // Each sync stops before its lease ends, so a lease can only expire on a crashed worker.
 const DEADLINE_MS = 8 * 60_000;
@@ -192,7 +192,7 @@ async function claimListing(where: ReturnType<typeof sql>, limit: number, now: D
 }
 
 /** Re-lists the ad accounts of connections not listed for an hour (names, status, no-access). */
-export async function relistDue(limit = 2, now = new Date()): Promise<number> {
+async function relistDue(limit: number, now: Date): Promise<number> {
   const claimed = await claimListing(
     sql`(${metaConnection.waitUntil} is null or ${metaConnection.waitUntil} < ${now}) and (${metaConnection.accountsListedAt} is null or ${metaConnection.accountsListedAt} < ${new Date(now.getTime() - SYNC_EVERY_MS)})`,
     limit,
@@ -212,7 +212,8 @@ export async function relistNow(connectionId: string, now = new Date()): Promise
 /** One worker tick: re-list stale connections, sync due accounts one after another, drop expired Zernio logins. */
 export async function runAdsSync(now = new Date()) {
   const listed = await withoutQueryValues(relistDue(2, now));
-  const claims = await withoutQueryValues(claimDue(ACCOUNTS_PER_TICK, now));
+  // Listing may take minutes: claims get a fresh clock, so their lease and deadline are whole.
+  const claims = await withoutQueryValues(claimDue(ACCOUNTS_PER_TICK, new Date()));
   let synced = 0;
   for (const claim of claims) if ((await withoutQueryValues(syncAccount(claim))) === "synced") synced++;
   await db.delete(zernioConnect).where(lt(zernioConnect.expiresAt, now));

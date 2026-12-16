@@ -47,7 +47,6 @@ async function main(): Promise<number> {
     options: { email: { type: "string" }, name: { type: "string" }, "password-stdin": { type: "boolean" } },
   });
   if (positionals[0] === "ads-sync") {
-    // The worker runs this every minute; on demand it helps operations and tests.
     if (!process.env.ENCRYPTION_KEYS) {
       console.error("ENCRYPTION_KEYS is not set");
       return 1;

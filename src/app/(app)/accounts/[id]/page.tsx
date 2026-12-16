@@ -22,6 +22,7 @@ async function load(params: Props["params"]) {
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  await requireMember();
   const account = await load(params);
   return { title: account?.name ?? (await getTranslations("accounts"))("title") };
 }

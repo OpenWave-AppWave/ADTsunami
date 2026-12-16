@@ -6,7 +6,7 @@ import { allow } from "@/lib/rate-limit";
 import { toStorable } from "@/lib/storable";
 
 type Options = { timeoutMs?: number; deadline?: number };
-export const ZERNIO_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const ZERNIO_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 const zernioError = z.object({
   error: z.object({ code: z.string().max(100), details: z.object({ retryAfterSeconds: z.number().optional() }).optional() }),
@@ -41,7 +41,7 @@ const verifySchema = z.object({
   workspace: z.object({ id: z.string().max(100) }).nullable(),
   access: z.object({ readOnly: z.boolean().optional(), disabledResourceGroups: z.array(z.string()).optional() }).optional(),
 });
-export type KeyInfo = { workspaceId: string; readWrite: boolean; scope: string; profileIds: string[]; disabledGroups: string[] };
+type KeyInfo = { workspaceId: string; readWrite: boolean; scope: string; profileIds: string[]; disabledGroups: string[] };
 
 /** The key's workspace and rights (`GET /auth/verify`). */
 export async function verifyKey(key: string): Promise<Outcome<KeyInfo>> {
@@ -99,7 +99,6 @@ const connectionSchema = z.object({
   authUrl: z.string().max(2000).optional(),
   error: z.object({ code: z.string().max(100) }).nullable().optional(),
 });
-export type ZernioConnection = z.infer<typeof connectionSchema>;
 
 /** Starts Zernio's hosted Meta login. Business login (system-user token at Zernio), advertiser rights, Zernio's own picker. */
 export async function createConnection(key: string, profileId: string, redirectUrl: string): Promise<Outcome<{ id: string; authUrl: string }>> {
@@ -113,7 +112,7 @@ export async function createConnection(key: string, profileId: string, redirectU
   return { ok: true, value: { id: parsed.data.id, authUrl: parsed.data.authUrl } };
 }
 
-export async function getConnection(key: string, id: string): Promise<Outcome<ZernioConnection>> {
+export async function getConnection(key: string, id: string): Promise<Outcome<z.infer<typeof connectionSchema>>> {
   if (!ZERNIO_ID.test(id)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
   const result = await adsRequest("zernio", "GET", `/connections/${id}`, { bearer: key });
   if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
@@ -121,9 +120,9 @@ export async function getConnection(key: string, id: string): Promise<Outcome<Ze
   return parsed.success ? { ok: true, value: parsed.data } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
-const accountSchema = z.object({ id: z.string(), platform: z.string(), needsReconnection: z.boolean().optional(), profileId: z.string().optional() });
+const accountSchema = z.object({ id: z.string(), platform: z.string() });
 
-/** A connected account at Zernio: its platform and whether Zernio needs a new Meta login for it. */
+/** A connected account at Zernio and its platform (the ads account of a login is the Meta Ads one). */
 export async function getAccount(key: string, id: string): Promise<Outcome<z.infer<typeof accountSchema>>> {
   if (!ZERNIO_ID.test(id)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
   const result = await adsRequest("zernio", "GET", `/accounts/${id}`, { bearer: key });
@@ -209,7 +208,6 @@ export async function campaignDays(key: string, accountId: string, adAccountId: 
     if (!parsed.success || !parsedRows) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     rows.push(...parsedRows);
     cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
-    // Zernio's own limits come back as 429 with a wait; its budget above keeps the hourly cap.
     if (!cursor) return { ok: true, value: { rows, pressure: null } };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };

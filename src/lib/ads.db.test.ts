@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { accountEvent, adAccount, appSetting, campaignDay, metaConnection, zernioConnect } from "@/db/schema";
-import { requestSync, setTracked } from "@/lib/ad-accounts";
+import { requestSync, setSource, setTracked } from "@/lib/ad-accounts";
 import type { AdAccountInfo, CampaignDayRow, Outcome, Window } from "@/lib/ads-types";
 import { claimDue, syncAccount } from "@/lib/ads-sync";
 import {
@@ -170,6 +170,9 @@ describe("tracking and sync", () => {
     await syncAccount(claim, { provider: provider({ ok: false, error: { kind: "auth", scope: "account", code: "meta_200" } }) });
     [row] = await db.select().from(adAccount).where(eq(adAccount.id, accountId));
     expect(row.access).toBe("no_access");
+    // Picking the current source again must not clear the mark (SR-009).
+    expect(await setSource(accountId, connectionId, memberId)).toEqual({ ok: true });
+    expect((await db.select().from(adAccount).where(eq(adAccount.id, accountId)))[0].access).toBe("no_access");
     const [connection] = await db.select().from(metaConnection).where(eq(metaConnection.id, connectionId));
     expect(connection.status).toBe("ok");
     await db.update(adAccount).set({ access: "ok", failures: 0 }).where(eq(adAccount.id, accountId));
@@ -207,6 +210,15 @@ describe("tracking and sync", () => {
     expect(await db.select().from(metaConnection).where(eq(metaConnection.id, connectionId))).toHaveLength(0);
     const [row] = await db.select().from(adAccount).where(eq(adAccount.id, accountId));
     expect(row.access).toBe("disconnected");
+    expect(await db.select().from(campaignDay).where(eq(campaignDay.adAccountId, accountId))).toHaveLength(3);
+  });
+
+  it("a tracked account resumes when a new connection reaches it again (FR-011)", async () => {
+    expect((await saveNativeConnection({ appId, appSecret, token }, memberId, { debug: debugOk(), list: listOk([account(accountId)]) })).ok).toBe(true);
+    const [row] = await db.select().from(adAccount).where(eq(adAccount.id, accountId));
+    expect(row.access).toBe("ok");
+    expect(row.connectionId).not.toBeNull();
+    expect((await claimDue()).map((c) => c.id)).toContain(accountId);
     expect(await db.select().from(campaignDay).where(eq(campaignDay.adAccountId, accountId))).toHaveLength(3);
   });
 });

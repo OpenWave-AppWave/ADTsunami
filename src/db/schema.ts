@@ -79,6 +79,8 @@ export const accountEvent = pgTable(
   ],
 );
 
+const inList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
+
 export const SETTING_NAMES = ["system_smtp", "zernio", "deployment_id"] as const;
 
 /**
@@ -93,15 +95,13 @@ export const appSetting = pgTable(
     updatedById: text("updated_by_id").references(() => user.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
-  (table) => [check("app_setting_name_check", sql`${table.name} in (${sql.raw(SETTING_NAMES.map((n) => `'${n}'`).join(", "))})`)],
+  (table) => [check("app_setting_name_check", sql`${table.name} in (${inList(SETTING_NAMES)})`)],
 );
 
 // ---- Meta ad accounts (feature 002)
 
-export const CONNECTION_KINDS = ["native", "zernio"] as const;
-export const CONNECTION_STATUSES = ["ok", "needs_reconnect"] as const;
-const inList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
-
+const CONNECTION_KINDS = ["native", "zernio"] as const;
+const CONNECTION_STATUSES = ["ok", "needs_reconnect"] as const;
 /** One way into Meta: the team's own app (native, at most one) or a Meta login made through Zernio. */
 export const metaConnection = pgTable(
   "meta_connection",
@@ -136,7 +136,7 @@ export const metaConnection = pgTable(
   ],
 );
 
-export const ACCOUNT_ACCESS = ["ok", "no_access", "disconnected"] as const;
+const ACCOUNT_ACCESS = ["ok", "no_access", "disconnected"] as const;
 
 /** A Meta ad account, once per Meta id however many connections reach it. */
 export const adAccount = pgTable(
@@ -179,7 +179,6 @@ export const adAccountReach = pgTable(
     connectionId: uuid("connection_id")
       .notNull()
       .references(() => metaConnection.id, { onDelete: "cascade" }),
-    seenAt: timestamp("seen_at").defaultNow().notNull(),
   },
   (table) => [primaryKey({ columns: [table.adAccountId, table.connectionId] }), index("ad_account_reach_connection_idx").on(table.connectionId)],
 );
@@ -192,7 +191,6 @@ export const campaign = pgTable(
       .notNull()
       .references(() => adAccount.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    status: text("status"),
     objective: text("objective"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
@@ -228,6 +226,5 @@ export const zernioConnect = pgTable("zernio_connect", {
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
   zernioConnectionId: text("zernio_connection_id").notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
   expiresAt: timestamp("expires_at").notNull(),
 });

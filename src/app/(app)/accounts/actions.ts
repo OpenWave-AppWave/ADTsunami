@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requestSync, setSource, setTracked } from "@/lib/ad-accounts";
 import { withoutQueryValues } from "@/lib/db";
+import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
 
 const accountId = z.string().regex(/^\d{1,32}$/);
@@ -19,6 +20,7 @@ export async function setTrackedAction(id: string, tracked: boolean) {
 
 export async function setSourceAction(id: string, connectionId: string) {
   const { user } = await requireMember();
+  if (!allow(`ads-source:${user.id}`, 20, 60 * 60_000)) return { ok: false, error: "rate_limited" } as const;
   const parsed = z.object({ id: accountId, connectionId: z.uuid() }).safeParse({ id, connectionId });
   if (!parsed.success) return { ok: false, error: "not_found" } as const;
   const result = await withoutQueryValues(setSource(parsed.data.id, parsed.data.connectionId, user.id));
