@@ -17,6 +17,7 @@ describe("classifyZernioError", () => {
     expect(classifyZernioError(fail(401, "invalid_credentials"))).toEqual({ kind: "auth", scope: "connection", code: "zernio_key_refused" });
     expect(classifyZernioError(fail(409, "reconnect_required"))).toEqual({ kind: "auth", scope: "connection", code: "reconnect_required" });
     expect(classifyZernioError(fail(403, "insufficient_permissions"))).toEqual({ kind: "auth", scope: "connection", code: "zernio_key_scope" });
+    expect(classifyZernioError({ ok: true, status: 400, headers: new Headers(), body: { error: { code: "invalid_field_value", param: "hostedSelection" } } })).toEqual({ kind: "invalid", code: "zernio_invalid_field_value_hostedselection" });
     expect(classifyZernioError(fail(402, "payment_required"))).toEqual({ kind: "invalid", code: "zernio_payment_required" });
     expect(classifyZernioError(fail(403, "usage_limit_reached"))).toEqual({ kind: "invalid", code: "zernio_usage_limit_reached" });
     expect(classifyZernioError(fail(503, "temporarily_unavailable")).kind).toBe("transient");
@@ -49,6 +50,8 @@ describe("createConnection", () => {
     });
     expect(await createConnection("k", "prof_1", "http://localhost:3001/api/zernio/callback?state=s")).toEqual({ ok: true, value: { id: "conn_1", authUrl: "https://zernio.com/connect/abc" } });
     expect(bodies[0]).toMatchObject({ platform: "metaads", profileId: "prof_1", loginMode: "business", permissionLevel: "advertise" });
+    // Zernio answers 400 invalid_field_value (param hostedSelection) when it is sent with a business login.
+    expect(bodies[0]).not.toHaveProperty("hostedSelection");
     vi.stubGlobal("fetch", async () => json({ id: "conn_1", status: "awaiting_authorization", authUrl: "https://evil.example/phish" }, 201));
     expect(await createConnection("k", "prof_1", "x")).toEqual({ ok: false, error: { kind: "invalid", code: "invalid_response" } });
   });
