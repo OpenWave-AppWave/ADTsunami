@@ -31,6 +31,12 @@ email.
 **Through Zernio** (Zernio's own Meta app): create a read-write API key in Zernio, save it in Integrations → Zernio,
 then press "Connect with Meta via Zernio". Zernio charges after its free allowance.
 
+On a deployment with a public https address, saving the Zernio key also sets up a webhook at Zernio (its own signing
+secret, limited to this deployment): disconnections, ad account and campaign status changes arrive within seconds, and
+every member gets an email when a connection needs reconnecting or a tracked ad account is disabled (configure System
+mail for that). Integrations → Zernio → Webhooks shows its state and has Send test, Repair and Remove. Webhooks need a key
+of the Zernio account owner or an admin.
+
 Then open Ad accounts and track the accounts to sync.
 
 ## Development

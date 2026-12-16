@@ -8,6 +8,23 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
     expect(() => assertAllowed("meta", "GET", "/me/adaccounts", { fields: "name", after: "x", appsecret_proof: "p" })).not.toThrow();
     expect(() => assertAllowed("meta", "GET", "/act_123/insights", { level: "campaign" })).not.toThrow();
     expect(() => assertAllowed("zernio", "POST", "/metrics/platform-queries/meta-ads", {})).not.toThrow();
+    expect(() => assertAllowed("meta", "GET", "/act_123/campaigns", { fields: "id", effective_status: "[]", after: "x" })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/ad-accounts/act_123/live-campaigns", { connectionId: "c1", status: "ACTIVE", cursor: "x" })).not.toThrow();
+  });
+
+  it("lets the calls that manage ADTsunami's own webhook through", () => {
+    for (const [method, path, query] of [
+      ["GET", "/webhooks", { limit: "100" }],
+      ["POST", "/webhooks", {}],
+      ["GET", "/webhooks/wh_1", {}],
+      ["PATCH", "/webhooks/wh_1", {}],
+      ["DELETE", "/webhooks/wh_1", {}],
+      ["GET", "/webhooks/wh_1/credentials", {}],
+      ["POST", "/webhooks/wh_1/tests", {}],
+      ["GET", "/webhooks/wh_1/deliveries", { status: "failed", limit: "100" }],
+    ] as const) {
+      expect(() => assertAllowed("zernio", method, path, query), `${method} ${path}`).not.toThrow();
+    }
   });
 
   it.each([
@@ -21,6 +38,13 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
     ["zernio", "POST", "/ads/campaigns/pause", {}],
     ["zernio", "DELETE", "/accounts/abc", {}],
     ["zernio", "GET", "/connections/../profiles", {}],
+    ["zernio", "PATCH", "/campaigns/c1", {}],
+    ["zernio", "POST", "/campaigns/status-changes", {}],
+    ["zernio", "DELETE", "/campaigns/c1", {}],
+    ["zernio", "PATCH", "/webhooks/wh_1/deliveries", {}],
+    ["zernio", "POST", "/webhooks/wh_1/deliveries/d1/redeliveries", {}],
+    ["zernio", "GET", "/ad-accounts/123/live-campaigns", {}],
+    ["meta", "GET", "/act_123/campaigns", { filtering: "[]" }],
   ] as const)("refuses %s %s %s %o", (service, method, path, query) => {
     expect(() => assertAllowed(service, method as "GET", path, query)).toThrow(ForbiddenCall);
   });

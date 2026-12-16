@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { accountEvent, adAccount, appSetting, campaignDay, metaConnection, zernioConnect } from "@/db/schema";
 import { requestSync, setSource, setTracked } from "@/lib/ad-accounts";
-import type { AdAccountInfo, CampaignDayRow, Outcome, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, CampaignDayRow, CampaignInfo, Outcome, Window } from "@/lib/ads-types";
 import { claimDue, syncAccount } from "@/lib/ads-sync";
 import {
   completeZernioConnect,
@@ -49,7 +49,8 @@ const dayRow = (campaignId: string, day: string, spend: string): CampaignDayRow 
   results: "3",
   resultType: "lead",
 });
-const provider = (days: Outcome<Window>) => async () => ({ list: listOk([]), days: async () => days });
+const noCampaigns = async () => ({ ok: true as const, value: [] });
+const provider = (days: Outcome<Window>, campaigns: () => Promise<Outcome<CampaignInfo[]>> = noCampaigns) => async () => ({ list: listOk([]), days: async () => days, campaigns });
 
 async function clean() {
   await db.execute(sql`delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect`);
@@ -189,6 +190,7 @@ describe("tracking and sync", () => {
         await db.update(metaConnection).set({ secretVersion: sql`${metaConnection.secretVersion} + 1` }).where(eq(metaConnection.id, connectionId));
         return tokenRefused;
       },
+      campaigns: noCampaigns,
     });
     await syncAccount(claim, { provider: replacedMeanwhile });
     expect((await db.select().from(metaConnection).where(eq(metaConnection.id, connectionId)))[0].status).toBe("ok");

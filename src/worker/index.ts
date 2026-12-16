@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { PgBoss } from "pg-boss";
 import { runAdsSync } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
+import { pruneOld, sendPendingNotifications } from "@/lib/notifications";
 
 // Fail at start, not at the first sync: credentials need the key material, links need the public URL.
 for (const name of ["ENCRYPTION_KEYS", "BETTER_AUTH_URL"]) if (!process.env[name]) throw new Error(`${name} is not set`);
@@ -19,6 +20,14 @@ await boss.schedule("ads-sync", "* * * * *", null, { tz: "UTC" });
 await boss.work("ads-sync", async () => {
   const s = await runAdsSync();
   if (s.listed + s.claimed) console.log(`ads-sync: listed ${s.listed} connections, synced ${s.synced} of ${s.claimed} accounts`);
+});
+// Every minute, on its own queue so a long sync never delays an email: transition emails, then old rows dropped.
+await boss.createQueue("notifications", { expireInSeconds: 300 });
+await boss.schedule("notifications", "* * * * *", null, { tz: "UTC" });
+await boss.work("notifications", async () => {
+  const sent = await sendPendingNotifications();
+  if (sent) console.log(`notifications: ${sent} sent`);
+  await pruneOld();
 });
 console.log("worker ready");
 

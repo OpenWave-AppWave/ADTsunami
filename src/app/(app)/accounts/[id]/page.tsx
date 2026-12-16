@@ -11,7 +11,7 @@ import { accountDetail, campaignResults } from "@/lib/ad-accounts";
 import { syncWindow } from "@/lib/ads-sync";
 import { requireMember } from "@/lib/session";
 import { RefreshButton, TrackButton } from "../account-controls";
-import { AccessBadge, AccountStatusBadge } from "../badges";
+import { AccessBadge, AccountStatusBadge, CampaignStatusBadge, ZernioSyncBadge } from "../badges";
 import { problemKey, syncErrorKey } from "../problems";
 
 type Props = { params: Promise<{ id: string }> };
@@ -78,6 +78,7 @@ export default async function AccountPage({ params }: Props) {
             <div className="flex flex-wrap gap-1.5">
               <AccountStatusBadge status={account.status} disableReason={account.disableReason} />
               <AccessBadge access={account.access} connectionStatus={account.connectionStatus} />
+              <ZernioSyncBadge problem={account.zernioSyncProblem} />
               {!account.tracked && <Badge variant="neutral">{t("adAccount.notTracked")}</Badge>}
             </div>
           </Item>
@@ -142,6 +143,7 @@ export default async function AccountPage({ params }: Props) {
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("adAccount.metrics.campaign")}</TableHead>
+                  <TableHead>{t("adAccount.metrics.status")}</TableHead>
                   <TableHead className="text-right">{t("adAccount.metrics.spend")}</TableHead>
                   <TableHead className="text-right">{t("adAccount.metrics.impressions")}</TableHead>
                   <TableHead className="text-right">{t("adAccount.metrics.clicks")}</TableHead>
@@ -154,6 +156,9 @@ export default async function AccountPage({ params }: Props) {
                 {campaigns.map((c) => (
                   <TableRow key={c.id}>
                     <TableCell className="max-w-80 truncate font-medium">{c.name}</TableCell>
+                    <TableCell>
+                      <CampaignStatusBadge status={c.status} />
+                    </TableCell>
                     <TableCell className="text-right">{money(c.spend)}</TableCell>
                     <TableCell className="text-right">{count(c.impressions)}</TableCell>
                     <TableCell className="text-right">{count(c.clicks)}</TableCell>

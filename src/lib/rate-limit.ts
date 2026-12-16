@@ -15,6 +15,12 @@ export function allow(key: string, limit: number, windowMs: number, now = Date.n
   return current.count <= limit;
 }
 
+/** True when `key` has already used `limit` calls in its current window (looks without counting). */
+export function exhausted(key: string, limit: number, now = Date.now()): boolean {
+  const current = windows.get(key);
+  return Boolean(current && now - current.start < current.windowMs && current.count >= limit);
+}
+
 /**
  * The visitor's address for rate limits on public actions: the rightmost X-Forwarded-For entry, which the reverse
  * proxy appended (a client can only prepend values). Without a proxy (local runs) every visitor shares one bucket.

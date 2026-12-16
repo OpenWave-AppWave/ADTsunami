@@ -1,4 +1,15 @@
-import { refreshConnectionAction, saveNativeConnectionAction, saveSmtpAction, saveZernioKeyAction, sendSmtpTestAction, startZernioConnectAction } from "@/app/(app)/integrations/actions";
+import {
+  refreshConnectionAction,
+  removeWebhookAction,
+  removeZernioKeyAction,
+  saveNativeConnectionAction,
+  saveSmtpAction,
+  saveZernioKeyAction,
+  sendSmtpTestAction,
+  sendWebhookTestAction,
+  setUpWebhookAction,
+  startZernioConnectAction,
+} from "@/app/(app)/integrations/actions";
 
 /**
  * Server Actions that wait on the network (SMTP, Meta, Zernio). The browser calls them through
@@ -10,7 +21,11 @@ export const LONG_ACTIONS = {
   sendSmtpTest: sendSmtpTestAction,
   saveNativeConnection: saveNativeConnectionAction,
   saveZernioKey: saveZernioKeyAction,
+  removeZernioKey: removeZernioKeyAction,
   startZernioConnect: startZernioConnectAction,
   refreshConnection: refreshConnectionAction,
+  setUpWebhook: setUpWebhookAction,
+  sendWebhookTest: sendWebhookTestAction,
+  removeWebhook: removeWebhookAction,
 };
 export type LongActions = typeof LONG_ACTIONS;

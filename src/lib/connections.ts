@@ -7,6 +7,7 @@ import type { AdAccountInfo, ProviderError } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 import * as graph from "@/lib/meta-graph";
 import type { NativeCredentials } from "@/lib/meta-graph";
+import { queueNotification } from "@/lib/notifications";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { isUniqueViolation, type Result, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
@@ -122,16 +123,24 @@ export async function removeConnection(connectionId: string, memberId: string): 
   });
 }
 
-/** Marks a connection "needs reconnect" unless its credentials changed since `version` was loaded (a newer token). */
+/**
+ * Marks a working connection "needs reconnect" inside `tx`, unless its credentials changed since `version` was loaded
+ * (a newer token). Only the first report of the transition gets a row back, so members are emailed once.
+ */
+export async function breakConnection(tx: Tx, connectionId: string, code: string, version?: number) {
+  const [broken] = await tx
+    .update(metaConnection)
+    .set({ status: "needs_reconnect", problem: code, updatedAt: new Date() })
+    .where(and(eq(metaConnection.id, connectionId), version === undefined ? undefined : eq(metaConnection.secretVersion, version), eq(metaConnection.status, "ok")))
+    .returning({ label: metaConnection.label });
+  if (!broken) return false;
+  await tx.insert(accountEvent).values({ type: "meta_connection_broken", detail: `${broken.label} · ${code}` });
+  await queueNotification(tx, "connection_broken", connectionId, code);
+  return true;
+}
+
 export async function markBroken(connectionId: string, version: number, code: string) {
-  await db.transaction(async (tx) => {
-    const [broken] = await tx
-      .update(metaConnection)
-      .set({ status: "needs_reconnect", problem: code, updatedAt: new Date() })
-      .where(and(eq(metaConnection.id, connectionId), eq(metaConnection.secretVersion, version), eq(metaConnection.status, "ok")))
-      .returning({ label: metaConnection.label });
-    if (broken) await tx.insert(accountEvent).values({ type: "meta_connection_broken", detail: `${broken.label} · ${code}` });
-  });
+  await db.transaction((tx) => breakConnection(tx, connectionId, code, version));
 }
 
 // ---- Zernio
@@ -171,8 +180,10 @@ async function breakZernioConnections(tx: Tx, code: string) {
     .update(metaConnection)
     .set({ status: "needs_reconnect", problem: code, updatedAt: new Date() })
     .where(and(eq(metaConnection.kind, "zernio"), eq(metaConnection.status, "ok")))
-    .returning({ label: metaConnection.label });
-  if (broken.length) await tx.insert(accountEvent).values(broken.map((b) => ({ type: "meta_connection_broken" as const, detail: `${b.label} · ${code}` })));
+    .returning({ id: metaConnection.id, label: metaConnection.label });
+  if (!broken.length) return;
+  await tx.insert(accountEvent).values(broken.map((b) => ({ type: "meta_connection_broken" as const, detail: `${b.label} · ${code}` })));
+  for (const b of broken) await queueNotification(tx, "connection_broken", b.id, code);
 }
 
 type ZernioDeps = { verify?: typeof zernio.verifyKey; profile?: typeof zernio.ensureProfile };

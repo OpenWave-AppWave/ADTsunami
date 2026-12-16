@@ -1,10 +1,12 @@
+import type { CampaignStatus } from "@/db/schema";
+
 /** What both ad data sources (native Meta, Zernio) give the rest of the app (contracts/provider.md). */
 export type AdAccountInfo = {
   /** Meta account id, digits only (no act_ prefix). */
   id: string;
   name: string;
-  /** Meta account_status (1 active, 2 disabled, 3 unsettled, 7, 8, 9, 100, 101). */
-  status: number;
+  /** Meta account_status (1 active, 2 disabled, 3 unsettled, 7, 8, 9, 100, 101); null when the source sent a value the app does not know. */
+  status: number | null;
   disableReason: number;
   currency: string;
   timeZone: string;
@@ -26,6 +28,9 @@ export type CampaignDayRow = {
   results: string | null;
   resultType: string | null;
 };
+
+/** A campaign as the source lists it, with its status in the app's terms (null when unknown). */
+export type CampaignInfo = { id: string; name: string; objective: string | null; status: CampaignStatus | null };
 
 export type ProviderError =
   /** connection: the token or key no longer works (needs reconnect); account: no access to one ad account. Never retried. */

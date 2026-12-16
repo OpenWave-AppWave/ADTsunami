@@ -1,13 +1,14 @@
 /**
  * The only way ADTsunami talks to Meta and Zernio. Fixed hosts, an allow-list of read calls checked before anything is
- * sent (feature 002 makes no change to ad accounts), credentials in the Authorization header, bounded time and size.
+ * sent (nothing here changes an ad account: the only writes manage ADTsunami's own Zernio profile, logins and webhook),
+ * credentials in the Authorization header, bounded time and size.
  */
 
 const META_API_VERSION = "v27.0";
 const DEFAULT_BASES = { meta: `https://graph.facebook.com/${META_API_VERSION}`, zernio: "https://api.zernio.com/v2" } as const;
 
 export type Service = keyof typeof DEFAULT_BASES;
-type Method = "GET" | "POST";
+type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
 /**
  * Test hook (local compose only): META_GRAPH_URL and ZERNIO_API_URL replace the hosts only when both are set and their
@@ -32,11 +33,12 @@ function base(service: Service) {
   return bases[service];
 }
 
-/** Every call feature 002 may make (contracts/provider.md). Anything else is refused before it is sent. */
+/** Every call ADTsunami may make (specs 002 contracts/provider.md, 003 contracts/zernio-webhooks.md). Anything else is refused before it is sent. */
 const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly string[] }[] = [
   { service: "meta", method: "GET", path: /^\/debug_token$/, query: ["input_token"] },
   { service: "meta", method: "GET", path: /^\/me\/adaccounts$/, query: ["fields", "limit", "after", "appsecret_proof"] },
   { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/insights$/, query: ["fields", "level", "time_increment", "time_range", "filtering", "limit", "after", "appsecret_proof"] },
+  { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/campaigns$/, query: ["fields", "effective_status", "limit", "after", "appsecret_proof"] },
   { service: "zernio", method: "GET", path: /^\/auth\/verify$/, query: [] },
   { service: "zernio", method: "GET", path: /^\/profiles$/, query: ["externalId", "limit"] },
   { service: "zernio", method: "POST", path: /^\/profiles$/, query: [] },
@@ -46,6 +48,16 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "zernio", method: "GET", path: /^\/ad-accounts$/, query: ["profileId", "connectionId", "platform", "limit", "cursor"] },
   // A query (read) of Meta insights through Zernio; POST because the query is a body.
   { service: "zernio", method: "POST", path: /^\/metrics\/platform-queries\/meta-ads$/, query: [] },
+  { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/live-campaigns$/, query: ["connectionId", "status", "limit", "cursor"] },
+  // This deployment's own webhook (feature 003).
+  { service: "zernio", method: "GET", path: /^\/webhooks$/, query: ["limit", "cursor"] },
+  { service: "zernio", method: "POST", path: /^\/webhooks$/, query: [] },
+  { service: "zernio", method: "GET", path: /^\/webhooks\/[A-Za-z0-9_-]{1,64}$/, query: [] },
+  { service: "zernio", method: "PATCH", path: /^\/webhooks\/[A-Za-z0-9_-]{1,64}$/, query: [] },
+  { service: "zernio", method: "DELETE", path: /^\/webhooks\/[A-Za-z0-9_-]{1,64}$/, query: [] },
+  { service: "zernio", method: "GET", path: /^\/webhooks\/[A-Za-z0-9_-]{1,64}\/credentials$/, query: [] },
+  { service: "zernio", method: "POST", path: /^\/webhooks\/[A-Za-z0-9_-]{1,64}\/tests$/, query: [] },
+  { service: "zernio", method: "GET", path: /^\/webhooks\/[A-Za-z0-9_-]{1,64}\/deliveries$/, query: ["status", "limit"] },
 ];
 
 export class ForbiddenCall extends Error {}

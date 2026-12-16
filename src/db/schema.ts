@@ -41,6 +41,10 @@ export const ACCOUNT_EVENT_TYPES = [
   "meta_connection_broken",
   "zernio_key_saved",
   "zernio_key_removed",
+  "zernio_webhook_set_up",
+  "zernio_webhook_removed",
+  "zernio_webhook_event",
+  "ad_account_disabled",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 
@@ -81,11 +85,12 @@ export const accountEvent = pgTable(
 
 const inList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
 
-export const SETTING_NAMES = ["system_smtp", "zernio", "deployment_id"] as const;
+export const SETTING_NAMES = ["system_smtp", "zernio", "deployment_id", "zernio_webhook"] as const;
 
 /**
  * Settings changed from the panel: `system_smtp` (system mail server, password encrypted), `zernio` (team API key,
- * encrypted, with its workspace and profile), `deployment_id` (random, generated once; names this deployment's Zernio profile).
+ * encrypted, with its workspace and profile), `deployment_id` (random, generated once; names this deployment's Zernio profile),
+ * `zernio_webhook` (this deployment's webhook at Zernio: id, address, encrypted signing secret, workspace).
  */
 export const appSetting = pgTable(
   "app_setting",
@@ -161,6 +166,8 @@ export const adAccount = pgTable(
     lastAttemptAt: timestamp("last_attempt_at"),
     lastSyncedAt: timestamp("last_synced_at"),
     lastSyncError: text("last_sync_error"),
+    // Zernio's sync.errorCategory after account.ads.sync_failed; cleared by sync_recovered or a sync through Zernio.
+    zernioSyncProblem: text("zernio_sync_problem"),
     failures: integer("failures").notNull().default(0),
     waitUntil: timestamp("wait_until"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -183,6 +190,9 @@ export const adAccountReach = pgTable(
   (table) => [primaryKey({ columns: [table.adAccountId, table.connectionId] }), index("ad_account_reach_connection_idx").on(table.connectionId)],
 );
 
+export const CAMPAIGN_STATUSES = ["active", "paused", "in_process", "with_issues", "archived", "deleted"] as const;
+export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
+
 export const campaign = pgTable(
   "campaign",
   {
@@ -192,9 +202,12 @@ export const campaign = pgTable(
       .references(() => adAccount.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     objective: text("objective"),
+    // App status (CAMPAIGN_STATUSES); null until first read. statusAt: time of its source, so an older one never wins.
+    status: text("status", { enum: CAMPAIGN_STATUSES }),
+    statusAt: timestamp("status_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
-  (table) => [index("campaign_account_idx").on(table.adAccountId)],
+  (table) => [index("campaign_account_idx").on(table.adAccountId), check("campaign_status_check", sql`${table.status} in (${inList(CAMPAIGN_STATUSES)})`)],
 );
 
 /** One campaign on one day of the ad account's time zone, in the account currency (major units). */
@@ -228,3 +241,37 @@ export const zernioConnect = pgTable("zernio_connect", {
   zernioConnectionId: text("zernio_connection_id").notNull(),
   expiresAt: timestamp("expires_at").notNull(),
 });
+
+// ---- Zernio webhooks (feature 003)
+
+/** Delivery ids already processed (webhook-id header), kept 30 days: Zernio redelivers with the original id. */
+export const zernioDelivery = pgTable(
+  "zernio_delivery",
+  {
+    id: text("id").primaryKey(),
+    type: text("type").notNull(),
+    receivedAt: timestamp("received_at").defaultNow().notNull(),
+  },
+  (table) => [index("zernio_delivery_received_idx").on(table.receivedAt)],
+);
+
+export const NOTIFICATION_KINDS = ["connection_broken", "ad_account_disabled"] as const;
+
+/** Outbox: one row per transition, inserted in the transition's transaction; the worker claims and emails it once. */
+export const notification = pgTable(
+  "notification",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind", { enum: NOTIFICATION_KINDS }).notNull(),
+    // Connection uuid or ad account id.
+    subjectId: text("subject_id").notNull(),
+    // Problem code, or Meta's disable reason.
+    detail: text("detail"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    sentAt: timestamp("sent_at"),
+  },
+  (table) => [
+    check("notification_kind_check", sql`${table.kind} in (${inList(NOTIFICATION_KINDS)})`),
+    index("notification_pending_idx").on(table.createdAt).where(sql`sent_at is null`),
+  ],
+);

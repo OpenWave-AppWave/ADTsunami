@@ -130,7 +130,9 @@ test("removing the native connection deletes its credentials and keeps the resul
 test("no request to Meta or Zernio changed anything (SR-008)", async () => {
   const log: { method: string; path: string }[] = await fake("/__log");
   expect(log.length).toBeGreaterThan(0);
-  const writes = log.filter((r) => r.method !== "GET" && !["/zernio/profiles", "/zernio/connections", "/zernio/metrics/platform-queries/meta-ads"].includes(r.path));
+  // Writes only to ADTsunami's own Zernio profile, logins and webhook, and the insights query (a read sent as POST).
+  const own = (path: string) => ["/zernio/profiles", "/zernio/connections", "/zernio/metrics/platform-queries/meta-ads"].includes(path) || path.startsWith("/zernio/webhooks");
+  const writes = log.filter((r) => r.method !== "GET" && !own(r.path));
   expect(writes).toEqual([]);
   expect(log.filter((r) => r.path.startsWith("/meta/") && r.method !== "GET")).toEqual([]);
 });

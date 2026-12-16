@@ -1,10 +1,14 @@
 // Fake Meta Graph and Zernio v2 APIs for e2e (compose.override.yaml, service fake-ads). Answers like the real services
 // for the calls ADTsunami makes, logs every request (GET /__log) and switches scenarios (POST /__scenario).
-import { createHmac } from "node:crypto";
+// Zernio webhooks are kept in memory and delivered signed (Standard Webhooks) to ADTsunami; tests drive them through
+// POST /fake/zernio/emit and POST /fake/zernio/webhooks/:id/state.
+import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 
 const PORT = Number(process.env.PORT ?? 3002);
 const PUBLIC_URL = process.env.PUBLIC_URL ?? `http://localhost:${PORT}`;
+// Where deliveries really go: the stored URL names BETTER_AUTH_URL (the host's view), the app is `web` inside compose.
+const APP_URL = process.env.APP_URL ?? "http://web:3000";
 
 export const APP_ID = "1234567890";
 export const APP_SECRET = "0123456789abcdef0123456789abcdef";
@@ -18,7 +22,7 @@ const ZERNIO_KEYS = { "zernio-good-key-0001": "read-write", "zernio-read-only-00
 
 let state;
 function reset() {
-  state = { scenario: "ok", log: [], profiles: [], connections: new Map(), next: 1 };
+  state = { scenario: "ok", log: [], profiles: [], connections: new Map(), next: 1, webhooks: new Map(), idempotency: new Map(), deliveries: [], campaignStatuses: new Map() };
 }
 reset();
 
@@ -36,6 +40,50 @@ const body = (req) =>
     req.on("end", () => resolve(data ? JSON.parse(data) : {}));
   });
 const day = (date, offset) => new Date(Date.parse(`${date}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+
+/** The fake's campaigns with their current status (a `campaign.status_changed` emitted by a test changes it here too). */
+const CAMPAIGNS = [
+  { id: "9001", name: "Zimowa wyprzedaż", objective: "OUTCOME_LEADS", status: "ACTIVE" },
+  { id: "9002", name: "Brand awareness", objective: "OUTCOME_AWARENESS", status: "ACTIVE" },
+];
+const campaignStatus = (c) => state.campaignStatuses.get(c.id) ?? c.status;
+
+/** A webhook as Zernio shows it (never its secret). */
+const publicWebhook = (webhook) => {
+  const shown = { ...webhook };
+  delete shown.secret;
+  return shown;
+};
+
+/** Signs `body` per Standard Webhooks with the webhook's secret and posts it to the app; records the attempt. */
+async function deliver(webhook, envelope, { badSignature = false } = {}) {
+  const body = JSON.stringify(envelope);
+  const timestamp = Math.floor(Date.now() / 1000);
+  const key = Buffer.from(webhook.secret.replace(/^whsec_/, ""), "base64");
+  const signature = createHmac("sha256", badSignature ? Buffer.from("not-the-secret") : key)
+    .update(`${envelope.id}.${timestamp}.${body}`)
+    .digest("base64");
+  const stored = new URL(webhook.url);
+  const target = new URL(`${stored.pathname}${stored.search}`, APP_URL);
+  let status = 0;
+  try {
+    const res = await fetch(target, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "webhook-id": envelope.id, "webhook-timestamp": String(timestamp), "webhook-signature": `v1,${signature}` },
+      body,
+      signal: AbortSignal.timeout(10_000),
+    });
+    status = res.status;
+  } catch {
+    status = 0;
+  }
+  const ok = status >= 200 && status < 300;
+  state.deliveries.push({ id: `del_${state.next++}`, webhookId: webhook.id, eventId: envelope.id, event: envelope.type, status: ok ? "delivered" : "failed", statusCode: status, createdAt: new Date().toISOString() });
+  if (!ok) webhook.failureCount += 1;
+  return status;
+}
+
+const envelope = (type, data, id) => ({ id: id ?? `evt_${randomBytes(12).toString("hex")}`, type, apiVersion: 2, createdAt: new Date().toISOString(), data });
 
 /** Meta insights rows for the last two days of a range: what e2e expects to see. */
 function insightRows(until) {
@@ -67,6 +115,9 @@ function meta(req, res, url) {
       ],
       paging: { cursors: { before: "b", after: "a" } },
     });
+  }
+  if (/^\/act_\d+\/campaigns$/.test(path)) {
+    return send(res, 200, { data: CAMPAIGNS.map((c) => ({ id: c.id, name: c.name, objective: c.objective, effective_status: campaignStatus(c) })), paging: { cursors: { before: "b", after: "a" } } });
   }
   if (/^\/act_\d+\/insights$/.test(path)) {
     if (state.scenario === "rate") {
@@ -115,12 +166,103 @@ async function zernio(req, res, url) {
   if (path === "/ad-accounts") {
     return send(res, 200, { data: [{ id: "za_1", platform: "facebook", platformAdAccountId: "act_2001", name: "Zernio Shop", currency: "EUR", timezone: "Europe/Berlin", status: "ACTIVE" }], pagination: { nextCursor: null, hasMore: false } });
   }
+  if (/^\/ad-accounts\/act_\d+\/live-campaigns$/.test(path)) {
+    return send(res, 200, { data: CAMPAIGNS.map((c) => ({ platformCampaignId: c.id, campaignName: c.name, platformCampaignStatus: campaignStatus(c) })), pagination: { nextCursor: null, hasMore: false } });
+  }
+  if (path.startsWith("/webhooks")) return webhooks(req, res, url, path, permission);
   if (path === "/metrics/platform-queries/meta-ads") {
     if (state.scenario === "revoked") return zernioError(res, 409, "reconnect_required");
     const input = await body(req);
     return send(res, 200, { data: insightRows(input.toDate), meta: { source: "fake", platform: "metaads" }, pagination: { nextCursor: null, hasMore: false } });
   }
   return zernioError(res, 404, "not_found");
+}
+
+/** Webhook management (`/zernio/webhooks…`): only an owner's or admin's (read-write) key may change webhooks. */
+async function webhooks(req, res, url, path, permission) {
+  if (req.method !== "GET" && permission !== "read-write") return zernioError(res, 403, "insufficient_permissions");
+  if (path === "/webhooks" && req.method === "GET") {
+    const limit = Number(url.searchParams.get("limit") ?? 50);
+    return send(res, 200, { data: [...state.webhooks.values()].slice(0, limit).map(publicWebhook), pagination: { nextCursor: null, hasMore: false } });
+  }
+  if (path === "/webhooks" && req.method === "POST") {
+    const idempotencyKey = req.headers["idempotency-key"];
+    const known = idempotencyKey && state.webhooks.get(state.idempotency.get(idempotencyKey));
+    if (known) return send(res, 201, publicWebhook(known));
+    const input = await body(req);
+    if (!input.name || !input.url || !input.secret || !Array.isArray(input.events)) return zernioError(res, 400, "invalid_field_value");
+    const webhook = {
+      id: `wh_${state.next++}`,
+      name: input.name,
+      url: input.url,
+      secret: input.secret,
+      events: input.events,
+      profileIds: input.profileIds ?? [],
+      isActive: input.isActive ?? true,
+      failureCount: 0,
+      disabledReason: null,
+      payloadVersion: 2,
+      createdAt: new Date().toISOString(),
+    };
+    state.webhooks.set(webhook.id, webhook);
+    if (idempotencyKey) state.idempotency.set(idempotencyKey, webhook.id);
+    return send(res, 201, publicWebhook(webhook));
+  }
+  const [, id, action] = path.match(/^\/webhooks\/([\w-]+)(?:\/(credentials|tests|deliveries))?$/) ?? [];
+  const webhook = id && state.webhooks.get(id);
+  if (!webhook) return zernioError(res, 404, "webhook_not_found");
+  if (!action && req.method === "GET") return send(res, 200, publicWebhook(webhook));
+  if (!action && req.method === "PATCH") {
+    const input = await body(req);
+    if (input.url !== undefined) webhook.url = input.url;
+    if (input.events !== undefined) webhook.events = input.events;
+    if (input.isActive !== undefined) Object.assign(webhook, { isActive: input.isActive, ...(input.isActive && { disabledReason: null, failureCount: 0 }) });
+    return send(res, 200, publicWebhook(webhook));
+  }
+  if (!action && req.method === "DELETE") {
+    state.webhooks.delete(id);
+    return send(res, 200, { success: true });
+  }
+  if (action === "credentials" && req.method === "GET") return send(res, 200, { secret: webhook.secret, customHeaders: {} });
+  if (action === "tests" && req.method === "POST") {
+    const status = await deliver(webhook, { ...envelope("webhook.test", { object: publicWebhook(webhook) }), test: false });
+    return send(res, 200, { webhookId: webhook.id, event: "webhook.test", delivered: status >= 200 && status < 300 });
+  }
+  if (action === "deliveries" && req.method === "GET") {
+    const wanted = url.searchParams.get("status");
+    const rows = state.deliveries.filter((d) => d.webhookId === id && (!wanted || d.status === wanted));
+    return send(res, 200, { data: rows.slice(0, Number(url.searchParams.get("limit") ?? 50)), pagination: { hasMore: false } });
+  }
+  return zernioError(res, 404, "not_found");
+}
+
+/**
+ * Test controls: `POST /fake/zernio/emit { type, data, id?, badSignature? }` delivers one event to every active webhook
+ * subscribed to it (answers the app's HTTP status of the last delivery, null when none); `POST
+ * /fake/zernio/webhooks/:id/state { isActive, disabledReason }` plays Zernio turning a webhook off.
+ */
+async function control(req, res, url) {
+  if (url.pathname === "/fake/zernio/emit" && req.method === "POST") {
+    const input = await body(req);
+    const event = envelope(input.type, input.data ?? {}, input.id);
+    if (input.type === "campaign.status_changed" && input.data?.object?.platformCampaignId && input.data?.status?.current) {
+      state.campaignStatuses.set(input.data.object.platformCampaignId, input.data.status.current);
+    }
+    let status = null;
+    for (const webhook of state.webhooks.values()) {
+      if (webhook.isActive && webhook.events.includes(input.type)) status = await deliver(webhook, event, { badSignature: input.badSignature });
+    }
+    return send(res, status === null ? 409 : 200, { id: event.id, status });
+  }
+  const stateOf = url.pathname.match(/^\/fake\/zernio\/webhooks\/([\w-]+)\/state$/);
+  if (stateOf && req.method === "POST") {
+    const webhook = state.webhooks.get(stateOf[1]);
+    if (!webhook) return send(res, 404, { error: "unknown webhook" });
+    const input = await body(req);
+    Object.assign(webhook, { isActive: Boolean(input.isActive), disabledReason: input.disabledReason ?? null });
+    return send(res, 200, publicWebhook(webhook));
+  }
+  return send(res, 404, { error: "not found" });
 }
 
 /** The hosted login page: Allow marks the connection connected and returns to ADTsunami; Deny returns with an error. */
@@ -154,6 +296,7 @@ createServer(async (req, res) => {
       return send(res, 200, { scenario: state.scenario });
     }
     if (url.pathname.startsWith("/hosted/")) return hosted(req, res, url);
+    if (url.pathname.startsWith("/fake/")) return control(req, res, url);
     state.log.push({ method: req.method, path: url.pathname, query: [...url.searchParams.keys()] });
     if (url.pathname.startsWith("/meta/")) return meta(req, res, url);
     if (url.pathname.startsWith("/zernio/")) return zernio(req, res, url);

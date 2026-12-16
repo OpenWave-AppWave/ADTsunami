@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import { adsRequest, type HttpResult, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
-import type { AdAccountInfo, CampaignDayRow, Outcome, ProviderError, Window } from "@/lib/ads-types";
+import { campaignStatus } from "@/lib/ad-status";
+import type { AdAccountInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { INSIGHTS_FIELDS, parseInsightRows } from "@/lib/meta-insights";
 import { toStorable } from "@/lib/storable";
 
@@ -134,6 +135,37 @@ export async function listAdAccounts(credentials: NativeCredentials, options: Op
     }
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
     if (!after) return { ok: true, value: accounts };
+  }
+  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+const campaignItem = z.object({ id: z.string().regex(/^\d{1,32}$/), name: z.string(), objective: z.string().max(100).optional(), effective_status: z.string().max(50).optional() });
+// Without the filter Meta leaves archived and deleted campaigns out, and their stored status would go stale.
+const CAMPAIGN_EFFECTIVE_STATUSES = JSON.stringify(["ACTIVE", "PAUSED", "DELETED", "ARCHIVED", "IN_PROCESS", "WITH_ISSUES"]);
+
+/** Every campaign of an ad account with its status (`effective_status`), archived and deleted ones included. */
+export async function campaigns(credentials: NativeCredentials, accountId: string, options: Options = {}): Promise<Outcome<CampaignInfo[]>> {
+  const found: CampaignInfo[] = [];
+  let after: string | undefined;
+  for (let n = 0; n < MAX_PAGES; n++) {
+    if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
+    const result = await adsRequest("meta", "GET", `/act_${accountId}/campaigns`, {
+      bearer: credentials.token,
+      query: {
+        fields: "id,name,objective,effective_status",
+        effective_status: CAMPAIGN_EFFECTIVE_STATUSES,
+        limit: "500",
+        appsecret_proof: appsecretProof(credentials.token, credentials.appSecret),
+        ...(after && { after }),
+      },
+      timeoutMs: options.timeoutMs,
+    });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
+    const parsed = page(campaignItem).safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    for (const c of parsed.data.data) found.push({ id: c.id, name: toStorable(c.name), objective: c.objective ?? null, status: campaignStatus(c.effective_status) });
+    after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
+    if (!after) return { ok: true, value: found };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
 }

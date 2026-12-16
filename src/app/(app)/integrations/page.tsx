@@ -1,12 +1,15 @@
 import { Mail, Megaphone, Waves } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
+import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
 import { connectionStatus, zernioStatus } from "@/lib/connections";
 import { requireMember } from "@/lib/session";
 import { smtpStatus } from "@/lib/system-mail";
+import { webhookPanel } from "@/lib/zernio-webhooks";
 import { MetaForm } from "./meta-form";
 import { SmtpForm } from "./smtp-form";
+import { WebhookSection, WebhookSectionSkeleton } from "./webhook-section";
 import { ZernioSection } from "./zernio-section";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -52,7 +55,18 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           </div>
           <p className="text-sm text-text-secondary">{t("zernio.intro")}</p>
         </div>
-        <ZernioSection zernioKey={zernioKey} connections={connections.filter((c) => c.kind === "zernio")} callback={callback} />
+        <ZernioSection
+          zernioKey={zernioKey}
+          connections={connections.filter((c) => c.kind === "zernio")}
+          callback={callback}
+          webhooks={
+            zernioKey && (
+              <Suspense fallback={<WebhookSectionSkeleton />}>
+                <Webhooks />
+              </Suspense>
+            )
+          }
+        />
       </section>
 
       <section id="mail" aria-labelledby="mail-title" className="glass-dense grid scroll-mt-6 gap-4 rounded-lg p-5">
@@ -78,4 +92,9 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       </section>
     </div>
   );
+}
+
+/** The webhook's live state asks Zernio (up to 5 s): streamed in, so the rest of the page does not wait for it. */
+async function Webhooks() {
+  return <WebhookSection panel={await webhookPanel()} />;
 }

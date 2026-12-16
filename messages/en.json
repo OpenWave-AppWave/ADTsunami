@@ -235,7 +235,42 @@
       "removeTitle": "Remove {label}?",
       "removeBody": "ADTsunami stops using this connection. Synced results stay, marked disconnected. Also disconnect it in Zernio.",
       "removeConfirm": "Remove connection",
-      "removed": "{label} removed."
+      "removed": "{label} removed.",
+      "webhookSetUp": "Webhooks set up.",
+      "webhookFailed": "Webhooks not set up: {reason}"
+    },
+    "webhooks": {
+      "title": "Webhooks",
+      "intro": "Zernio tells ADTsunami about disconnections, sync problems and status changes right away instead of at the hourly sync.",
+      "notPublic": "Webhooks need a public https address. This instance runs at {url}.",
+      "state": {
+        "not_set_up": "Not set up",
+        "active": "Active",
+        "turned_off_by_zernio": "Turned off by Zernio",
+        "turned_off": "Turned off",
+        "elsewhere": "Other address",
+        "missing": "Deleted at Zernio",
+        "unknown": "Unknown state"
+      },
+      "turnedOffByZernio": "Zernio turned the webhook off after failed deliveries.",
+      "elsewhere": "The webhook points to {url}.",
+      "missing": "The webhook is no longer at Zernio.",
+      "unknown": "Zernio did not answer. Changes still arrive with the hourly sync.",
+      "lastEvent": "Last event: {time}",
+      "noEvents": "No events received yet",
+      "failed": "Failed deliveries (24 h): {count}",
+      "failedUnknown": "unknown",
+      "setUp": "Set up webhooks",
+      "repair": "Repair",
+      "test": "Send test",
+      "delivered": "Zernio delivered the test",
+      "notDelivered": "Zernio did not deliver the test",
+      "setUpDone": "Webhooks set up.",
+      "reason": "Last attempt failed: {reason}",
+      "remove": "Remove webhooks",
+      "removeTitle": "Remove webhooks?",
+      "removeBody": "Changes will arrive with the hourly sync.",
+      "removed": "Webhooks removed."
     }
   },
   "connection": {
@@ -393,7 +428,13 @@
     "refresh_too_soon": "This ad account was refreshed less than 5 minutes ago. Try again later.",
     "no_access": "No connection reaches this ad account anymore. Give access at Meta, then refresh the connection.",
     "workspace_changed": "The Zernio key now belongs to another workspace. Connect with Meta via Zernio again.",
-    "zernio_key_removed": "The Zernio key was removed. Save a key and connect again."
+    "zernio_key_removed": "The Zernio key was removed. Save a key and connect again.",
+    "zernio_disconnected": "Zernio reported the Meta login as disconnected",
+    "zernio_webhook_forbidden": "only the Zernio account owner's or an admin's key can manage webhooks",
+    "zernio_webhook_unavailable": "the Zernio plan does not include webhooks for ads",
+    "zernio_webhook_limit": "the Zernio team already has 50 webhooks; remove one in Zernio",
+    "webhook_not_public": "webhooks need a public https address",
+    "webhook_busy": "the webhook is being set up; try again in a moment"
   },
   "accounts": {
     "title": "Ad accounts",
@@ -448,7 +489,9 @@
       "8": "Unused reseller account",
       "9": "Unused account",
       "other": "Disabled by Meta"
-    }
+    },
+    "zernioSync": "Zernio cannot sync",
+    "zernioSyncTitle": "Zernio reports: {problem}"
   },
   "adAccount": {
     "description": "act_{id} · {currency} · {timeZone}",
@@ -486,7 +529,8 @@
       "clicks": "Clicks",
       "ctr": "CTR",
       "cpc": "CPC",
-      "results": "Results"
+      "results": "Results",
+      "status": "Status"
     },
     "resultTypes": {
       "lead": "Leads",
@@ -500,6 +544,14 @@
       "video_view": "Video views",
       "reach": "Reach",
       "onsite_conversion_messaging_conversation_started_7d": "Conversations started"
+    },
+    "campaignStatus": {
+      "active": "Active",
+      "paused": "Paused",
+      "with_issues": "Issues",
+      "in_process": "In progress",
+      "archived": "Archived",
+      "deleted": "Deleted"
     }
   },
   "shell": {
@@ -507,6 +559,26 @@
       "title": "Meta connections need attention",
       "broken": "{label} needs reconnecting. <link>Open Integrations</link>",
       "expiring": "The Meta access token of {label} expires on {date}. <link>Replace it in Integrations.</link>"
+    }
+  },
+  "notifications": {
+    "unknownProblem": "Meta or Zernio refused the connection.",
+    "footer": "Sent to every active member of this ADTsunami team.",
+    "connectionBroken": {
+      "subject": "A Meta connection needs reconnecting: {label}",
+      "preheader": "Updates for its ad accounts have stopped until someone reconnects it.",
+      "heading": "A Meta connection needs attention",
+      "intro": "The connection {label} stopped working ({problem}). Results of its ad accounts are not updated until a member reconnects it in Integrations.",
+      "button": "Open Integrations",
+      "body": "The connection {label} stopped working ({problem}). Results of its ad accounts are not updated until a member reconnects it in Integrations:\n{url}"
+    },
+    "adAccountDisabled": {
+      "subject": "Ad account disabled: {name}",
+      "preheader": "Meta disabled act_{id}. Its ads do not run.",
+      "heading": "An ad account was disabled",
+      "intro": "Meta disabled the ad account {name} (act_{id}). Reason: {reason}. Its ads do not run until Meta restores it.",
+      "button": "Open the ad account",
+      "body": "Meta disabled the ad account {name} (act_{id}). Reason: {reason}. Its ads do not run until Meta restores it.\n{url}"
     }
   }
 }

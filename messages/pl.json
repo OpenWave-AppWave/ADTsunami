@@ -235,7 +235,42 @@
       "removeTitle": "Usunąć {label}?",
       "removeBody": "ADTsunami przestanie korzystać z tego połączenia. Zsynchronizowane wyniki zostaną, oznaczone jako odłączone. Odłącz je też w Zernio.",
       "removeConfirm": "Usuń połączenie",
-      "removed": "Usunięto {label}."
+      "removed": "Usunięto {label}.",
+      "webhookSetUp": "Webhooki skonfigurowane.",
+      "webhookFailed": "Webhooki nieskonfigurowane: {reason}"
+    },
+    "webhooks": {
+      "title": "Webhooki",
+      "intro": "Zernio od razu informuje ADTsunami o rozłączeniach, problemach z synchronizacją i zmianach statusu, zamiast przy godzinnej synchronizacji.",
+      "notPublic": "Webhooki wymagają publicznego adresu https. Ta instancja działa pod {url}.",
+      "state": {
+        "not_set_up": "Nieskonfigurowane",
+        "active": "Aktywne",
+        "turned_off_by_zernio": "Wyłączone przez Zernio",
+        "turned_off": "Wyłączone",
+        "elsewhere": "Inny adres",
+        "missing": "Usunięte w Zernio",
+        "unknown": "Nieznany stan"
+      },
+      "turnedOffByZernio": "Zernio wyłączyło webhook po nieudanych dostarczeniach.",
+      "elsewhere": "Webhook wskazuje na {url}.",
+      "missing": "Webhooka nie ma już w Zernio.",
+      "unknown": "Zernio nie odpowiedziało. Zmiany nadal docierają przy godzinnej synchronizacji.",
+      "lastEvent": "Ostatnie zdarzenie: {time}",
+      "noEvents": "Jeszcze nie odebrano zdarzeń",
+      "failed": "Nieudane dostarczenia (24 h): {count}",
+      "failedUnknown": "nieznane",
+      "setUp": "Skonfiguruj webhooki",
+      "repair": "Napraw",
+      "test": "Wyślij test",
+      "delivered": "Zernio dostarczyło test",
+      "notDelivered": "Zernio nie dostarczyło testu",
+      "setUpDone": "Webhooki skonfigurowane.",
+      "reason": "Ostatnia próba nie powiodła się: {reason}",
+      "remove": "Usuń webhooki",
+      "removeTitle": "Usunąć webhooki?",
+      "removeBody": "Zmiany będą docierać przy godzinnej synchronizacji.",
+      "removed": "Webhooki usunięte."
     }
   },
   "connection": {
@@ -393,7 +428,13 @@
     "refresh_too_soon": "To konto reklamowe odświeżono niecałe 5 minut temu. Spróbuj później.",
     "no_access": "Żadne połączenie nie ma już dostępu do tego konta reklamowego. Nadaj dostęp w Meta, a potem odśwież połączenie.",
     "workspace_changed": "Klucz Zernio należy teraz do innej przestrzeni roboczej. Połącz się ponownie z Meta przez Zernio.",
-    "zernio_key_removed": "Klucz Zernio został usunięty. Zapisz klucz i połącz się ponownie."
+    "zernio_key_removed": "Klucz Zernio został usunięty. Zapisz klucz i połącz się ponownie.",
+    "zernio_disconnected": "Zernio zgłosiło rozłączenie logowania do Meta",
+    "zernio_webhook_forbidden": "webhookami może zarządzać tylko klucz właściciela albo administratora konta Zernio",
+    "zernio_webhook_unavailable": "plan Zernio nie obejmuje webhooków dla reklam",
+    "zernio_webhook_limit": "zespół w Zernio ma już 50 webhooków; usuń któryś w Zernio",
+    "webhook_not_public": "webhooki wymagają publicznego adresu https",
+    "webhook_busy": "webhook jest właśnie konfigurowany; spróbuj za chwilę"
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -448,7 +489,9 @@
       "8": "Nieużywane konto odsprzedawcy",
       "9": "Nieużywane konto",
       "other": "Wyłączone przez Meta"
-    }
+    },
+    "zernioSync": "Zernio nie synchronizuje",
+    "zernioSyncTitle": "Zernio zgłasza: {problem}"
   },
   "adAccount": {
     "description": "act_{id} · {currency} · {timeZone}",
@@ -486,7 +529,8 @@
       "clicks": "Kliknięcia",
       "ctr": "CTR",
       "cpc": "CPC",
-      "results": "Wyniki"
+      "results": "Wyniki",
+      "status": "Status"
     },
     "resultTypes": {
       "lead": "Leady",
@@ -500,6 +544,14 @@
       "video_view": "Wyświetlenia filmu",
       "reach": "Zasięg",
       "onsite_conversion_messaging_conversation_started_7d": "Rozpoczęte rozmowy"
+    },
+    "campaignStatus": {
+      "active": "Aktywna",
+      "paused": "Wstrzymana",
+      "with_issues": "Problemy",
+      "in_process": "W trakcie",
+      "archived": "Zarchiwizowana",
+      "deleted": "Usunięta"
     }
   },
   "shell": {
@@ -507,6 +559,26 @@
       "title": "Połączenia z Meta wymagają uwagi",
       "broken": "{label} wymaga ponownego połączenia. <link>Przejdź do integracji</link>",
       "expiring": "Token dostępu Meta połączenia {label} wygasa {date}. <link>Wymień go w Integracjach.</link>"
+    }
+  },
+  "notifications": {
+    "unknownProblem": "Meta albo Zernio odrzuciło połączenie.",
+    "footer": "Wysłano do wszystkich aktywnych członków zespołu w ADTsunami.",
+    "connectionBroken": {
+      "subject": "Połączenie z Meta wymaga ponownego połączenia: {label}",
+      "preheader": "Dane jego kont reklamowych nie są aktualizowane, dopóki ktoś go nie połączy ponownie.",
+      "heading": "Połączenie z Meta wymaga uwagi",
+      "intro": "Połączenie {label} przestało działać ({problem}). Wyniki jego kont reklamowych nie są aktualizowane, dopóki ktoś z zespołu nie połączy go ponownie w Integracjach.",
+      "button": "Otwórz Integracje",
+      "body": "Połączenie {label} przestało działać ({problem}). Wyniki jego kont reklamowych nie są aktualizowane, dopóki ktoś z zespołu nie połączy go ponownie w Integracjach:\n{url}"
+    },
+    "adAccountDisabled": {
+      "subject": "Konto reklamowe wyłączone: {name}",
+      "preheader": "Meta wyłączyła act_{id}. Jego reklamy nie są emitowane.",
+      "heading": "Konto reklamowe zostało wyłączone",
+      "intro": "Meta wyłączyła konto reklamowe {name} (act_{id}). Powód: {reason}. Jego reklamy nie są emitowane, dopóki Meta go nie przywróci.",
+      "button": "Otwórz konto reklamowe",
+      "body": "Meta wyłączyła konto reklamowe {name} (act_{id}). Powód: {reason}. Jego reklamy nie są emitowane, dopóki Meta go nie przywróci.\n{url}"
     }
   }
 }

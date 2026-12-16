@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, gte, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
-import { adAccount, adAccountReach, campaign, campaignDay, metaConnection } from "@/db/schema";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
+import { accountEvent, adAccount, adAccountReach, campaign, campaignDay, metaConnection } from "@/db/schema";
 import type { AdAccountInfo } from "@/lib/ads-types";
 import { db } from "@/lib/db";
+import { queueNotification } from "@/lib/notifications";
 import { allow } from "@/lib/rate-limit";
 import type { Result, Tx } from "@/lib/team";
 
@@ -10,18 +11,25 @@ const REFRESHES_PER_HOUR = 20;
 
 /**
  * Stores what a complete listing of one connection returned: account details, which accounts it reaches, and
- * "no access" for accounts it supplied that are no longer there. Runs inside the caller's transaction.
+ * "no access" for accounts it supplied that are no longer there. Runs inside the caller's transaction. A tracked account
+ * that goes from a known status to disabled (2) queues one email; a status the source did not know (null) changes nothing.
  */
 export async function applyListing(tx: Tx, connectionId: string, accounts: AdAccountInfo[], now = new Date()) {
+  const listedIds = accounts.map((a) => a.id);
+  // Locked in id order (no deadlock with another listing), so two listings cannot both see the same transition.
+  const before = listedIds.length
+    ? await tx.select({ id: adAccount.id, status: adAccount.status, tracked: adAccount.tracked }).from(adAccount).where(inArray(adAccount.id, listedIds)).orderBy(adAccount.id).for("update")
+    : [];
   if (accounts.length) {
     await tx
       .insert(adAccount)
-      .values(accounts.map((a) => ({ ...a, connectionId, createdAt: now, updatedAt: now })))
+      // 0 = unknown: a new account whose status the source did not know.
+      .values(accounts.map((a) => ({ ...a, status: a.status ?? 0, connectionId, createdAt: now, updatedAt: now })))
       .onConflictDoUpdate({
         target: adAccount.id,
         set: {
           name: sql`excluded.name`,
-          status: sql`excluded.status`,
+          status: sql`case when excluded.status = 0 then ${adAccount.status} else excluded.status end`,
           disableReason: sql`excluded.disable_reason`,
           currency: sql`excluded.currency`,
           timeZone: sql`excluded.time_zone`,
@@ -34,6 +42,13 @@ export async function applyListing(tx: Tx, connectionId: string, accounts: AdAcc
           updatedAt: now,
         },
       });
+  }
+  const previous = new Map(before.map((b) => [b.id, b]));
+  for (const a of accounts) {
+    const old = previous.get(a.id);
+    if (a.status !== 2 || !old?.tracked || old.status === 2 || old.status === 0) continue;
+    await queueNotification(tx, "ad_account_disabled", a.id, String(a.disableReason));
+    await tx.insert(accountEvent).values({ type: "ad_account_disabled", detail: `${a.name} · act_${a.id} · ${a.disableReason}` });
   }
   await tx.delete(adAccountReach).where(eq(adAccountReach.connectionId, connectionId));
   if (accounts.length) await tx.insert(adAccountReach).values(accounts.map((a) => ({ adAccountId: a.id, connectionId })));
@@ -113,6 +128,7 @@ export async function listAccounts() {
         access: adAccount.access,
         connectionId: adAccount.connectionId,
         connectionStatus: metaConnection.status,
+        zernioSyncProblem: adAccount.zernioSyncProblem,
         lastSyncedAt: adAccount.lastSyncedAt,
         spend30: sql<string | null>`(select sum(${campaignDay.spend})::text from ${campaignDay} where "campaign_day"."ad_account_id" = "ad_account"."id" and "campaign_day"."day" >= current_date - 29)`,
       })
@@ -146,6 +162,7 @@ export async function accountDetail(id: string) {
       connectionLabel: metaConnection.label,
       connectionStatus: metaConnection.status,
       connectionWaitUntil: metaConnection.waitUntil,
+      zernioSyncProblem: adAccount.zernioSyncProblem,
     })
     .from(adAccount)
     .leftJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId))
@@ -159,6 +176,7 @@ export async function campaignResults(adAccountId: string, since: string, until:
     .select({
       id: campaign.id,
       name: campaign.name,
+      status: campaign.status,
       spend: sql<string>`sum(${campaignDay.spend})::text`,
       impressions: sql<string>`sum(${campaignDay.impressions})::text`,
       clicks: sql<string>`sum(${campaignDay.clicks})::text`,
@@ -169,6 +187,6 @@ export async function campaignResults(adAccountId: string, since: string, until:
     .from(campaignDay)
     .innerJoin(campaign, eq(campaign.id, campaignDay.campaignId))
     .where(and(eq(campaignDay.adAccountId, adAccountId), gte(campaignDay.day, since), lte(campaignDay.day, until)))
-    .groupBy(campaign.id, campaign.name)
+    .groupBy(campaign.id, campaign.name, campaign.status)
     .orderBy(desc(sql`sum(${campaignDay.spend})`));
 }
