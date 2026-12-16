@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { PgBoss } from "pg-boss";
 import { runAdsSync } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
+import { runLeadsSync } from "@/lib/leads-import";
 import { pruneOld, sendPendingNotifications } from "@/lib/notifications";
 
 // Fail at start, not at the first sync: credentials need the key material, links need the public URL.
@@ -20,6 +21,13 @@ await boss.schedule("ads-sync", "* * * * *", null, { tz: "UTC" });
 await boss.work("ads-sync", async () => {
   const s = await runAdsSync();
   if (s.listed + s.claimed) console.log(`ads-sync: listed ${s.listed} connections, synced ${s.synced} of ${s.claimed} accounts`);
+});
+// Every minute, on its own queue: lead polls when due (each source every 5 minutes), then ads and thumbnails of new leads.
+await boss.createQueue("leads-sync", { expireInSeconds: 600 });
+await boss.schedule("leads-sync", "* * * * *", null, { tz: "UTC" });
+await boss.work("leads-sync", async () => {
+  const s = await runLeadsSync();
+  if (s.zernio || s.native || s.ads || s.thumbnails) console.log(`leads-sync: read ${s.zernio ?? 0} Zernio and ${s.native ?? 0} native leads, ${s.ads} ads, ${s.thumbnails} thumbnails`);
 });
 // Every minute, on its own queue so a long sync never delays an email: transition emails, then old rows dropped.
 await boss.createQueue("notifications", { expireInSeconds: 300 });

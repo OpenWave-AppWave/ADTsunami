@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
-import { connectionStatus, zernioStatus } from "@/lib/connections";
+import { connectionStatus, LEAD_SCOPES, zernioStatus } from "@/lib/connections";
 import { requireMember } from "@/lib/session";
 import { smtpStatus } from "@/lib/system-mail";
 import { webhookPanel } from "@/lib/zernio-webhooks";
@@ -42,7 +42,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           </div>
           <p className="text-sm text-text-secondary">{t("meta.intro")}</p>
         </div>
-        <MetaForm saved={native} expiresSoon={native?.status === "ok" && native.expiresSoon} />
+        <MetaForm saved={native} expiresSoon={native?.status === "ok" && native.expiresSoon} leadScopes={LEAD_SCOPES} />
       </section>
 
       <section id="zernio" aria-labelledby="zernio-title" className="glass-dense grid scroll-mt-6 gap-4 rounded-lg p-5">

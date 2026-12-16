@@ -124,7 +124,9 @@
       "settings": "Settings",
       "ads": "Meta Ads"
     },
-    "accounts": "Ad accounts"
+    "accounts": "Ad accounts",
+    "leads": "Leads",
+    "leadsNew": "{count, plural, one {# new lead} other {# new leads}}"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -188,7 +190,8 @@
         "app": "In Meta for Developers, create an app of the Business type. Development mode is enough.",
         "user": "In Business Settings, add a system user with the Employee role and give it access to the ad accounts you want here.",
         "token": "Generate a token for that system user with the ads_read and ads_management permissions.",
-        "secret": "In the app's advanced settings, turn on “Require App Secret”."
+        "secret": "In the app's advanced settings, turn on “Require App Secret”.",
+        "leads": "For leads, also give the token leads_retrieval, pages_show_list, pages_read_engagement and pages_manage_ads, and give the system user access to the Facebook Pages that run lead ads."
       },
       "token": "Token …{last4}",
       "expires": "expires on {date}",
@@ -207,7 +210,17 @@
       "removeTitle": "Remove the Meta connection?",
       "removeBody": "ADTsunami deletes the app secret and token at once. Synced results stay, marked disconnected. Also revoke the token in Meta Business Settings › System users.",
       "removeConfirm": "Remove connection",
-      "removed": "Meta connection removed."
+      "removed": "Meta connection removed.",
+      "leads": {
+        "title": "Leads",
+        "ok": "The token can read leads.",
+        "missing": "Leads need these permissions: {scopes}. Generate a new token with them and save it here again. Ads keep working meanwhile.",
+        "unknown": "Lead permissions are not checked yet. Save the connection again to check them.",
+        "pagesTitle": "Facebook Pages",
+        "noPages": "The token manages no Facebook Pages, so no leads can be read natively.",
+        "readable": "Leads readable",
+        "notReadable": "No access to leads"
+      }
     },
     "zernio": {
       "title": "Zernio",
@@ -237,7 +250,8 @@
       "removeConfirm": "Remove connection",
       "removed": "{label} removed.",
       "webhookSetUp": "Webhooks set up.",
-      "webhookFailed": "Webhooks not set up: {reason}"
+      "webhookFailed": "Webhooks not set up: {reason}",
+      "leadsHint": "Leads through Zernio need the Facebook Page that runs the lead ads connected in Zernio as well. The Meta login above may not include Pages; connect the Page in Zernio if its leads do not show up."
     },
     "webhooks": {
       "title": "Webhooks",
@@ -434,7 +448,14 @@
     "zernio_webhook_unavailable": "the Zernio plan does not include webhooks for ads",
     "zernio_webhook_limit": "the Zernio team already has 50 webhooks; remove one in Zernio",
     "webhook_not_public": "webhooks need a public https address",
-    "webhook_busy": "the webhook is being set up; try again in a moment"
+    "webhook_busy": "the webhook is being set up; try again in a moment",
+    "invalid": "This change is not valid. Check the fields and try again.",
+    "changed": "Someone changed this lead meanwhile. The page now shows the current state; check it and try again.",
+    "owner_inactive": "This member is deactivated. Pick another owner.",
+    "won_value_required": "A won lead needs a deal value and a currency.",
+    "value_invalid": "Enter the value as a number ≥ 0 with up to 2 decimal places, and a three-letter currency such as PLN.",
+    "crm_needs_qualified": "Only qualified or won leads can be marked as in CRM.",
+    "erased": "This lead's personal data was deleted: notes, contact texts and CRM links cannot be added."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -579,6 +600,173 @@
       "intro": "Meta disabled the ad account {name} (act_{id}). Reason: {reason}. Its ads do not run until Meta restores it.",
       "button": "Open the ad account",
       "body": "Meta disabled the ad account {name} (act_{id}). Reason: {reason}. Its ads do not run until Meta restores it.\n{url}"
+    }
+  },
+  "leads": {
+    "title": "Leads",
+    "description": "People who filled in your Meta lead forms, newest first.",
+    "stagesLabel": "Stages",
+    "all": "All",
+    "stages": {
+      "new": "New",
+      "contacted": "Contacted",
+      "qualified": "Qualified",
+      "won": "Won",
+      "unreachable": "Unreachable",
+      "disqualified": "Disqualified",
+      "lost": "Lost"
+    },
+    "tabCount": "{label}, {count, plural, one {# lead} other {# leads}}",
+    "filters": {
+      "label": "Filter leads",
+      "owner": "Owner",
+      "anyOwner": "Anyone",
+      "mine": "Mine",
+      "nobody": "Nobody",
+      "adAccount": "Ad account",
+      "anyAdAccount": "All ad accounts",
+      "campaign": "Campaign",
+      "anyCampaign": "All campaigns",
+      "from": "From",
+      "to": "To",
+      "search": "Search",
+      "searchHelp": "Name, email, phone or answers",
+      "clear": "Clear filters"
+    },
+    "export": "Export CSV",
+    "table": {
+      "label": "Leads",
+      "thumbnail": "Ad preview",
+      "name": "Name",
+      "contact": "Contact",
+      "source": "Campaign / ad",
+      "stage": "Stage",
+      "crm": "In CRM",
+      "owner": "Owner",
+      "created": "Received"
+    },
+    "inCrm": "In CRM",
+    "notInCrm": "Not in CRM",
+    "deleted": "Deleted lead",
+    "noContent": "No content",
+    "unnamed": "Lead without a name",
+    "organic": "Organic",
+    "thumbAlt": "Ad creative: {name}",
+    "thumbAltUnnamed": "Ad creative",
+    "noPreview": "No preview",
+    "nobody": "Nobody",
+    "pagination": {
+      "label": "Pages",
+      "previous": "Previous page",
+      "next": "Next page",
+      "status": "Page {page} of {pages}",
+      "total": "{count, plural, one {# lead} other {# leads}}"
+    },
+    "empty": {
+      "connectTitle": "No connection to Meta yet",
+      "connectBody": "Connect Meta natively or through Zernio; leads from your lead forms then show up here.",
+      "connectAction": "Open integrations",
+      "noneTitle": "No leads yet",
+      "noneBody": "New leads from your Meta lead forms appear here within a few minutes.",
+      "noMatchTitle": "No leads match these filters",
+      "noMatchBody": "Change or clear the filters."
+    },
+    "detail": {
+      "back": "All leads",
+      "received": "Received {date}",
+      "form": "Form: {name}",
+      "erasedNotice": "This lead's personal data was deleted on {date}. Its stage, value and source stay for the statistics.",
+      "contentMissing": "Zernio kept no content for this lead: contact data and answers are not available.",
+      "contactTitle": "Contact",
+      "name": "Name",
+      "email": "Email",
+      "phone": "Phone",
+      "firstContact": "First contact",
+      "notContacted": "Not contacted yet",
+      "answersTitle": "Form answers",
+      "noAnswers": "No other answers.",
+      "consentsTitle": "Consents",
+      "consentGiven": "Accepted",
+      "consentNotGiven": "Not accepted",
+      "sourceTitle": "Source",
+      "organicSource": "Organic lead: it came from the form directly, not from an ad.",
+      "ad": "Ad",
+      "adset": "Ad set",
+      "campaign": "Campaign",
+      "adPending": "The ad's details are not loaded yet; the ids are shown until then.",
+      "openAccount": "Open ad account {name}",
+      "workTitle": "Work on the lead",
+      "stage": "Stage",
+      "stageChanged": "Stage changed to {stage}.",
+      "owner": "Owner",
+      "ownerChanged": "Owner changed.",
+      "takeIt": "Assign to me",
+      "value": "Deal value",
+      "crm": {
+        "label": "In CRM",
+        "help": "Only for qualified or won leads.",
+        "ref": "CRM link or id",
+        "refHelp": "Optional: an http(s) link or the lead's id in your CRM.",
+        "save": "Save CRM status",
+        "saved": "CRM status saved.",
+        "open": "Open in CRM"
+      },
+      "won": {
+        "title": "Mark as won",
+        "body": "Enter the deal value. It counts in the statistics.",
+        "editTitle": "Change the deal value",
+        "value": "Deal value",
+        "valueHelp": "A number ≥ 0, up to 2 decimal places.",
+        "currency": "Currency",
+        "currencyHelp": "Three-letter code, for example PLN.",
+        "save": "Mark as won",
+        "editSave": "Save value",
+        "edit": "Change value",
+        "saved": "Marked as won.",
+        "valueSaved": "Deal value saved."
+      },
+      "contact": {
+        "title": "Log contact",
+        "kind": "Kind of contact",
+        "kinds": {
+          "call": "Call",
+          "email": "Email",
+          "message": "Message",
+          "meeting": "Meeting"
+        },
+        "note": "Note (optional)",
+        "save": "Log contact",
+        "saved": "Contact logged."
+      },
+      "note": {
+        "title": "Add note",
+        "label": "Note",
+        "save": "Add note",
+        "saved": "Note added."
+      },
+      "history": {
+        "title": "History",
+        "system": "ADTsunami",
+        "formerMember": "A former member",
+        "stage": "{actor} changed the stage from {from} to {to}",
+        "ownerSet": "{actor} gave the lead to {to}",
+        "ownerCleared": "{actor} removed the owner",
+        "crmOn": "{actor} marked it as in CRM",
+        "crmOff": "{actor} marked it as not in CRM",
+        "valueSet": "{actor} set the deal value to {value}",
+        "valueCleared": "{actor} removed the deal value",
+        "note": "{actor} added a note",
+        "contact": "{actor} logged a contact: {kind}",
+        "erased": "{actor} deleted the personal data",
+        "imported": "Lead received"
+      },
+      "delete": {
+        "button": "Delete lead",
+        "title": "Delete this lead's personal data?",
+        "body": "Name, email, phone, answers, consents, the CRM link and the texts of notes and contacts are erased at once and cannot be restored. Stage, value and source stay for the statistics.",
+        "confirm": "Delete lead",
+        "done": "The lead's personal data was deleted."
+      }
     }
   }
 }

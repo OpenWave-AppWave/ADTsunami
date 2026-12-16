@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { adsRequest, assertAllowed, ForbiddenCall, isHostedLoginUrl, resolveBases, waitFor } from "./ads-http";
+import { AD_FIELDS, adsRequest, assertAllowed, fetchThumbnail, ForbiddenCall, isHostedLoginUrl, isThumbnailUrl, resolveBases, waitFor } from "./ads-http";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -10,6 +10,19 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
     expect(() => assertAllowed("zernio", "POST", "/metrics/platform-queries/meta-ads", {})).not.toThrow();
     expect(() => assertAllowed("meta", "GET", "/act_123/campaigns", { fields: "id", effective_status: "[]", after: "x" })).not.toThrow();
     expect(() => assertAllowed("zernio", "GET", "/ad-accounts/act_123/live-campaigns", { connectionId: "c1", status: "ACTIVE", cursor: "x" })).not.toThrow();
+  });
+
+  it("lets the lead reads through (feature 004)", () => {
+    for (const [service, path, query] of [
+      ["meta", "/me/accounts", { fields: "id,name,access_token", limit: "100", after: "x", appsecret_proof: "p" }],
+      ["meta", "/123/leadgen_forms", { fields: "id,name,status", limit: "100", appsecret_proof: "p" }],
+      ["meta", "/123/leads", { fields: "id", filtering: "[]", limit: "100", after: "x", appsecret_proof: "p" }],
+      ["meta", "/123", { fields: AD_FIELDS, thumbnail_width: "400", thumbnail_height: "400", appsecret_proof: "p" }],
+      ["zernio", "/leads", { platform: "meta", since: "1", limit: "100", cursor: "c" }],
+      ["zernio", "/ads/123", { accountId: "acc_1" }],
+    ] as const) {
+      expect(() => assertAllowed(service, "GET", path, query), path).not.toThrow();
+    }
   });
 
   it("lets the calls that manage ADTsunami's own webhook through", () => {
@@ -45,6 +58,17 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
     ["zernio", "POST", "/webhooks/wh_1/deliveries/d1/redeliveries", {}],
     ["zernio", "GET", "/ad-accounts/123/live-campaigns", {}],
     ["meta", "GET", "/act_123/campaigns", { filtering: "[]" }],
+    ["meta", "GET", "/123", { fields: "id,name,access_token" }],
+    ["meta", "GET", "/123", {}],
+    ["meta", "POST", "/123/leads", {}],
+    ["meta", "GET", "/123/leads", { access_token: "t" }],
+    ["meta", "GET", "/me/accounts", { access_token: "t" }],
+    ["meta", "DELETE", "/123", {}],
+    ["zernio", "GET", "/leads/l1", {}],
+    ["zernio", "GET", "/leads", { q: "x" }],
+    ["zernio", "PATCH", "/leads", {}],
+    ["zernio", "GET", "/ads/abc", {}],
+    ["zernio", "PATCH", "/ads/123", {}],
   ] as const)("refuses %s %s %s %o", (service, method, path, query) => {
     expect(() => assertAllowed(service, method as "GET", path, query)).toThrow(ForbiddenCall);
   });
@@ -105,6 +129,34 @@ describe("isHostedLoginUrl", () => {
     expect(isHostedLoginUrl("javascript:alert(1)", {})).toBe(false);
     expect(isHostedLoginUrl("http://localhost:3002/hosted/x", {})).toBe(false);
     expect(isHostedLoginUrl("http://localhost:3002/hosted/x", { ADS_TEST_HOST: "fake-ads" })).toBe(true);
+  });
+});
+
+describe("thumbnails (SR-005)", () => {
+  it("fetches only https from Meta's CDN hosts, or the test host with the hook", () => {
+    expect(isThumbnailUrl("https://scontent.xx.fbcdn.net/v/t45/a.jpg?x=1", {})).toBe(true);
+    expect(isThumbnailUrl("https://external.facebook.com/safe_image.php", {})).toBe(true);
+    expect(isThumbnailUrl("http://scontent.xx.fbcdn.net/a.jpg", {})).toBe(false);
+    expect(isThumbnailUrl("https://fbcdn.net.evil.example/a.jpg", {})).toBe(false);
+    expect(isThumbnailUrl("https://evilfbcdn.net/a.jpg", {})).toBe(false);
+    expect(isThumbnailUrl("https://user:pw@scontent.fbcdn.net/a.jpg", {})).toBe(false);
+    expect(isThumbnailUrl("http://169.254.169.254/latest", {})).toBe(false);
+    expect(isThumbnailUrl("http://fake-ads:3002/cdn/a.jpg", {})).toBe(false);
+    expect(isThumbnailUrl("http://fake-ads:3002/cdn/a.jpg", { ADS_TEST_HOST: "fake-ads" })).toBe(true);
+  });
+
+  it("keeps image bytes up to 1 MB and refuses other types and larger bodies", async () => {
+    const url = "https://scontent.fbcdn.net/a.png";
+    vi.stubGlobal("fetch", async () => new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } }));
+    expect(await fetchThumbnail(url)).toEqual({ bytes: Buffer.from([1, 2, 3]), type: "image/png" });
+    vi.stubGlobal("fetch", async () => new Response("<svg/>", { headers: { "content-type": "image/svg+xml" } }));
+    expect(await fetchThumbnail(url)).toBeNull();
+    vi.stubGlobal("fetch", async () => new Response(new Uint8Array(1024 * 1024 + 1), { headers: { "content-type": "image/jpeg" } }));
+    expect(await fetchThumbnail(url)).toBeNull();
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    expect(await fetchThumbnail("https://evil.example/a.png")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 

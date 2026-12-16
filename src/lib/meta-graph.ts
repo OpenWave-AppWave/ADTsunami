@@ -1,8 +1,8 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
-import { adsRequest, type HttpResult, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
+import { AD_FIELDS, adsRequest, type HttpResult, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
 import { campaignStatus } from "@/lib/ad-status";
-import type { AdAccountInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { INSIGHTS_FIELDS, parseInsightRows } from "@/lib/meta-insights";
 import { toStorable } from "@/lib/storable";
 
@@ -234,4 +234,137 @@ export async function campaignDays(credentials: NativeCredentials, accountId: st
     if (!after) return { ok: true, value: { rows, pressure } };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+// ---- Leads (feature 004): Pages, their lead forms and leads, read with each Page's own token
+
+const GRAPH_ID = z.string().regex(/^\d{1,32}$/);
+export type PageToken = { id: string; name: string; token: string | null };
+
+/** The Pages the token manages, with their Page tokens (`pages_show_list`); a Page without a token cannot be read. */
+export async function listPages(credentials: NativeCredentials, options: Options = {}): Promise<Outcome<PageToken[]>> {
+  const pages: PageToken[] = [];
+  let after: string | undefined;
+  for (let n = 0; n < MAX_PAGES; n++) {
+    const result = await adsRequest("meta", "GET", "/me/accounts", {
+      bearer: credentials.token,
+      query: { fields: "id,name,access_token", limit: "100", appsecret_proof: appsecretProof(credentials.token, credentials.appSecret), ...(after && { after }) },
+      timeoutMs: options.timeoutMs,
+    });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+    const parsed = page(z.object({ id: GRAPH_ID, name: z.string().optional(), access_token: z.string().max(2000).optional() })).safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    for (const p of parsed.data.data) pages.push({ id: p.id, name: toStorable(p.name ?? p.id), token: p.access_token ?? null });
+    after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
+    if (!after) return { ok: true, value: pages };
+  }
+  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+/** The lead forms of one Page, read with the Page token (the proof is computed with that token). */
+export async function leadForms(appSecret: string, pageToken: string, pageId: string, options: Options = {}): Promise<Outcome<{ id: string; name: string }[]>> {
+  const forms: { id: string; name: string }[] = [];
+  let after: string | undefined;
+  for (let n = 0; n < MAX_PAGES; n++) {
+    const result = await adsRequest("meta", "GET", `/${pageId}/leadgen_forms`, {
+      bearer: pageToken,
+      query: { fields: "id,name,status", limit: "100", appsecret_proof: appsecretProof(pageToken, appSecret), ...(after && { after }) },
+      timeoutMs: options.timeoutMs,
+    });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+    const parsed = page(z.object({ id: GRAPH_ID, name: z.string().optional() })).safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    for (const f of parsed.data.data) forms.push({ id: f.id, name: toStorable(f.name ?? f.id) });
+    after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
+    if (!after) return { ok: true, value: forms };
+  }
+  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+const LEAD_FIELDS = "id,created_time,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,field_data,custom_disclaimer_responses,is_organic,platform";
+const optionalId = GRAPH_ID.nullable().optional();
+const leadItem = z.object({
+  id: GRAPH_ID,
+  created_time: z.string().max(40).refine((v) => !Number.isNaN(Date.parse(v))),
+  ad_id: optionalId,
+  ad_name: z.string().nullable().optional(),
+  adset_id: optionalId,
+  adset_name: z.string().nullable().optional(),
+  campaign_id: optionalId,
+  campaign_name: z.string().nullable().optional(),
+  form_id: optionalId,
+  field_data: z.unknown().optional(),
+  custom_disclaimer_responses: z.unknown().optional(),
+  is_organic: z.boolean().optional(),
+  platform: z.string().max(20).nullable().optional(),
+});
+export type GraphLead = z.infer<typeof leadItem>;
+
+/** A form's leads created after `since` (unix seconds), newest first as Meta sends them. */
+export async function formLeads(appSecret: string, pageToken: string, formId: string, since: number, options: Options = {}): Promise<Outcome<GraphLead[]>> {
+  const leads: GraphLead[] = [];
+  let after: string | undefined;
+  for (let n = 0; n < MAX_PAGES; n++) {
+    const result = await adsRequest("meta", "GET", `/${formId}/leads`, {
+      bearer: pageToken,
+      query: {
+        fields: LEAD_FIELDS,
+        filtering: JSON.stringify([{ field: "time_created", operator: "GREATER_THAN", value: since }]),
+        limit: "100",
+        appsecret_proof: appsecretProof(pageToken, appSecret),
+        ...(after && { after }),
+      },
+      timeoutMs: options.timeoutMs,
+    });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+    const parsed = page(z.unknown()).safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    // One malformed lead must not hold back the rest of the form.
+    for (const item of parsed.data.data) {
+      const lead = leadItem.safeParse(item);
+      if (lead.success) leads.push(lead.data);
+    }
+    after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
+    if (!after) return { ok: true, value: leads };
+  }
+  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+const adItem = z.object({
+  id: GRAPH_ID,
+  name: z.string().optional(),
+  account_id: GRAPH_ID,
+  adset_id: optionalId,
+  campaign_id: optionalId,
+  adset: z.object({ name: z.string().optional() }).optional(),
+  campaign: z.object({ name: z.string().optional() }).optional(),
+  creative: z.object({ id: optionalId, thumbnail_url: z.string().max(4000).optional(), image_url: z.string().max(4000).optional() }).optional(),
+});
+
+/** One ad with its names and creative image (the user token; `account_id` decides whether the lead is ours). */
+export async function readAd(credentials: NativeCredentials, adId: string, options: Options = {}): Promise<Outcome<AdInfo>> {
+  if (!GRAPH_ID.safeParse(adId).success) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("meta", "GET", `/${adId}`, {
+    bearer: credentials.token,
+    query: { fields: AD_FIELDS, thumbnail_width: "400", thumbnail_height: "400", appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+  const parsed = adItem.safeParse(result.body);
+  if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  const a = parsed.data;
+  return {
+    ok: true,
+    value: {
+      id: a.id,
+      adAccountId: a.account_id,
+      name: a.name ? toStorable(a.name) : null,
+      adsetId: a.adset_id ?? null,
+      adsetName: a.adset?.name ? toStorable(a.adset.name) : null,
+      campaignId: a.campaign_id ?? null,
+      campaignName: a.campaign?.name ? toStorable(a.campaign.name) : null,
+      creativeId: a.creative?.id ?? null,
+      thumbnailUrl: a.creative?.thumbnail_url ?? a.creative?.image_url ?? null,
+    },
+  };
 }

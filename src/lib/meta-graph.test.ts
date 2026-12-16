@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResult } from "./ads-http";
-import { appsecretProof, campaignDays, classifyGraphError, debugToken, listAdAccounts, rateLimitWait, splitRange, usagePressure } from "./meta-graph";
+import { appsecretProof, campaignDays, classifyGraphError, debugToken, formLeads, listAdAccounts, rateLimitWait, readAd, splitRange, usagePressure } from "./meta-graph";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -128,5 +128,32 @@ describe("splitRange", () => {
       ["2026-12-07", "2026-12-16"],
     ]);
     expect(splitRange("2026-12-01", "2026-12-01")).toEqual([["2026-12-01", "2026-12-01"]]);
+  });
+});
+
+describe("leads (feature 004)", () => {
+  it("reads a form's leads with the Page token and a proof made with that token, skipping malformed leads", async () => {
+    const calls: [URL, RequestInit][] = [];
+    vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+      calls.push([url, init]);
+      return json({ data: [{ id: "111", created_time: "2026-12-16T10:00:00+0000", ad_id: "5", field_data: [{ name: "email", values: ["a@b.c"] }] }, { id: "bad" }] });
+    });
+    const result = await formLeads(credentials.appSecret, "PAGE-token-1234567890", "777", 1_700_000_000);
+    expect(result.ok && result.value.map((l) => l.id)).toEqual(["111"]);
+    const [url, init] = calls[0];
+    expect(url.pathname).toMatch(/\/777\/leads$/);
+    expect(url.searchParams.get("appsecret_proof")).toBe(appsecretProof("PAGE-token-1234567890", credentials.appSecret));
+    expect(JSON.parse(url.searchParams.get("filtering") ?? "")).toEqual([{ field: "time_created", operator: "GREATER_THAN", value: 1_700_000_000 }]);
+    expect(init.headers).toMatchObject({ Authorization: "Bearer PAGE-token-1234567890" });
+  });
+
+  it("reads an ad's account, names and creative image", async () => {
+    vi.stubGlobal("fetch", async () =>
+      json({ id: "5", name: "Ad", account_id: "42", adset_id: "6", campaign_id: "7", adset: { name: "Set" }, campaign: { name: "Camp" }, creative: { id: "8", thumbnail_url: "https://scontent.fbcdn.net/t.jpg" } }),
+    );
+    expect(await readAd(credentials, "5")).toEqual({
+      ok: true,
+      value: { id: "5", adAccountId: "42", name: "Ad", adsetId: "6", adsetName: "Set", campaignId: "7", campaignName: "Camp", creativeId: "8", thumbnailUrl: "https://scontent.fbcdn.net/t.jpg" },
+    });
   });
 });

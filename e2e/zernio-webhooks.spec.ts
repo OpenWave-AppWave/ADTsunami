@@ -11,7 +11,15 @@ test.describe.configure({ mode: "serial" });
 const FAKE = "http://127.0.0.1:3002";
 const GOOD_KEY = "zernio-good-key-0001";
 const WEBHOOK_URL = new URL("/api/webhooks/zernio", process.env.BASE_URL ?? "http://localhost:3001").href;
-const EVENTS = ["account.disconnected", "account.ads.initial_sync_completed", "account.ads.sync_failed", "account.ads.sync_recovered", "ad_account.status_changed", "campaign.status_changed"];
+const EVENTS = [
+  "account.disconnected",
+  "account.ads.initial_sync_completed",
+  "account.ads.sync_failed",
+  "account.ads.sync_recovered",
+  "ad_account.status_changed",
+  "campaign.status_changed",
+  "lead.received",
+];
 const t = en.integrations.webhooks;
 
 const fake = (path: string, body?: object) =>
@@ -73,7 +81,7 @@ test("Send test: Zernio delivers it and the last event gets a time", async () =>
   await page.goto("/integrations");
   await expect(zernio().getByText(t.noEvents)).toBeVisible();
   await zernio().getByRole("button", { name: t.test }).click();
-  await expect(page.getByText(t.delivered)).toBeVisible();
+  await expect(page.getByText(t.delivered, { exact: true })).toBeVisible();
   await expect(zernio().getByText(/^Last event: .+/)).toBeVisible();
   await expect(zernio().getByText(t.noEvents)).toHaveCount(0);
 });

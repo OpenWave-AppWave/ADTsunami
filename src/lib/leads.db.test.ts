@@ -1,0 +1,384 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { ad, appSetting, campaign, lead, leadEvent, metaConnection, user } from "@/db/schema";
+import { resolveAds } from "@/lib/ad-creatives";
+import { applyListing } from "@/lib/ad-accounts";
+import type { AdAccountInfo, AdInfo, Outcome } from "@/lib/ads-types";
+import { saveNativeConnection } from "@/lib/connections";
+import { db } from "@/lib/db";
+import { addNote, eraseLead, exportLeadRows, leadDetail, listLeads, logContact, newLeadCount, parseLeadFilters, updateLead } from "@/lib/leads";
+import { importZernioLead, pollNativeLeads, pollZernioLeads, storeLead } from "@/lib/leads-import";
+import type { GraphLead, PageToken } from "@/lib/meta-graph";
+import { encryptSecret } from "@/lib/secrets";
+import { createMember, type Tx } from "@/lib/team";
+import type { ZernioLead } from "@/lib/zernio";
+import { applyZernioEvent } from "@/lib/zernio-events";
+
+// These tests own the lead, ad and Meta tables of the local database; stop the compose worker first (it polls leads).
+let memberId: string;
+let otherId: string;
+let goneId: string;
+const tag = randomBytes(4).toString("hex");
+const digits = () => String(Math.floor(1e11 + Math.random() * 8e11));
+const OURS = "500100";
+const FOREIGN = "900900";
+const account = (id: string): AdAccountInfo => ({ id, name: `Account ${id}`, status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null });
+const tx = <T>(work: (t: Tx) => Promise<T>) => db.transaction(work);
+
+const zLead = (extra: Partial<ZernioLead> = {}): ZernioLead => ({
+  platform: "meta",
+  publisherPlatform: "facebook",
+  leadgenId: digits(),
+  formId: "3001",
+  formName: "Form",
+  accountId: "zacc_page",
+  adId: null,
+  adsetId: null,
+  campaignId: null,
+  isOrganic: false,
+  createdTime: new Date(Date.now() - 60_000).toISOString(),
+  fieldData: [
+    { name: "full_name", values: ["Anna Secret"] },
+    { name: "email", values: ["anna.secret@example.com"] },
+    { name: "phone_number", values: ["+48600999111"] },
+    { name: "budget", values: ["secret answer"] },
+  ],
+  contentNotRetained: false,
+  ...extra,
+});
+
+const adInfo = (id: string, adAccountId: string): AdInfo => ({
+  id,
+  adAccountId,
+  name: "Ad",
+  adsetId: "61",
+  adsetName: "Set",
+  campaignId: "71",
+  campaignName: "Camp",
+  creativeId: "81",
+  thumbnailUrl: "https://scontent.fbcdn.net/t.jpg",
+});
+
+async function clean() {
+  await db.execute(
+    sql`delete from lead_event; delete from lead; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection`,
+  );
+  await db.delete(appSetting).where(sql`${appSetting.name} in ('zernio', 'leads_cursor_zernio', 'leads_cursor_native')`);
+}
+
+/** A Zernio connection that reaches our ad account (OURS). */
+async function setUp() {
+  const id = randomUUID();
+  await db.insert(metaConnection).values({ id, kind: "zernio", label: "Zernio", zernioAccountId: "zacc_ours", accountsListedAt: new Date() });
+  await db.transaction((t) => applyListing(t, id, [account(OURS)]));
+  return id;
+}
+
+/** A stored lead to work with (organic, through our Zernio account). */
+async function newLead(extra: Partial<ZernioLead> = {}) {
+  const raw = zLead({ isOrganic: true, accountId: "zacc_ours", ...extra });
+  await tx((t) => importZernioLead(t, raw));
+  const [row] = await db.select().from(lead).where(eq(lead.metaLeadId, raw.leadgenId));
+  return row;
+}
+
+beforeAll(async () => {
+  await clean();
+  const a = await createMember(`leads.${tag}@db-test.example`, "Lead Tester", "db-test-password-1234");
+  const b = await createMember(`leads2.${tag}@db-test.example`, "Other Tester", "db-test-password-1234");
+  const c = await createMember(`leads3.${tag}@db-test.example`, "Gone Tester", "db-test-password-1234");
+  if (!a.ok || !b.ok || !c.ok) throw new Error("member");
+  memberId = a.userId;
+  otherId = b.userId;
+  goneId = c.userId;
+  await db.update(user).set({ deactivatedAt: new Date() }).where(eq(user.id, goneId));
+});
+
+beforeEach(async () => {
+  await clean();
+  await setUp();
+});
+
+afterAll(async () => {
+  await clean();
+  await db.$client.end();
+});
+
+describe("import", () => {
+  it("stores a lead once across sources and fills content a first report lacked", async () => {
+    const id = digits();
+    await tx((t) => importZernioLead(t, zLead({ leadgenId: id, isOrganic: true, accountId: "zacc_ours", contentNotRetained: true, fieldData: null })));
+    const [connection] = await db.select().from(metaConnection);
+    const native = await tx((t) =>
+      storeLead(t, {
+        metaLeadId: id,
+        source: "native",
+        connectionId: connection.id,
+        pageId: "4001",
+        formId: "3001",
+        formName: "Form",
+        adId: null,
+        adsetId: null,
+        campaignId: null,
+        organic: true,
+        platform: "instagram",
+        createdTime: new Date(),
+        content: { fullName: "Jan", email: "jan@example.com", phone: null, answers: [{ key: "q", question: "q", answer: "a" }] },
+        consents: null,
+      }),
+    );
+    expect(native).toBe("updated");
+    const rows = await db.select().from(lead).where(eq(lead.metaLeadId, id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ source: "zernio", fullName: "Jan", email: "jan@example.com", contentMissing: false, platform: "facebook", pageId: "4001" });
+    expect(await db.select().from(leadEvent).where(eq(leadEvent.leadId, rows[0].id))).toHaveLength(1);
+  });
+
+  it("drops leads of a foreign ad account, foreign organic leads and other networks (FR-002)", async () => {
+    const foreignAd = digits();
+    await db.insert(ad).values({ id: foreignAd, adAccountId: FOREIGN, fetchedAt: new Date() });
+    expect(await tx((t) => importZernioLead(t, zLead({ adId: foreignAd })))).toBe("dropped");
+    expect(await tx((t) => importZernioLead(t, zLead({ isOrganic: true, accountId: "zacc_someone_else" })))).toBe("dropped");
+    expect(await tx((t) => importZernioLead(t, zLead({ platform: "google", isOrganic: true, accountId: "zacc_ours" })))).toBe("dropped");
+    expect(await tx((t) => importZernioLead(t, zLead({ isOrganic: true, accountId: "zacc_ours" })))).toBe("stored");
+    expect(await db.select().from(lead)).toHaveLength(1);
+  });
+
+  it("links a lead through its campaign, queues an unknown ad and settles it when the worker reads the ad", async () => {
+    await db.insert(campaign).values({ id: "7001", adAccountId: OURS, name: "Known" });
+    const viaCampaign = zLead({ adId: digits(), campaignId: "7001" });
+    await tx((t) => importZernioLead(t, viaCampaign));
+    expect((await db.select().from(lead).where(eq(lead.metaLeadId, viaCampaign.leadgenId)))[0].adAccountId).toBe(OURS);
+
+    const oursAd = digits();
+    const theirsAd = digits();
+    const mine = zLead({ adId: oursAd });
+    const theirs = zLead({ adId: theirsAd });
+    await tx((t) => importZernioLead(t, mine));
+    await tx((t) => importZernioLead(t, theirs));
+    expect((await db.select().from(lead).where(eq(lead.metaLeadId, mine.leadgenId)))[0].adAccountId).toBeNull();
+
+    const reader = async (id: string): Promise<Outcome<AdInfo | null>> => ({ ok: true, value: adInfo(id, id === theirsAd ? FOREIGN : OURS) });
+    const image = { bytes: Buffer.from([0xff, 0xd8, 0xff]), type: "image/jpeg" as const };
+    const tick = await resolveAds(new Date(), { readers: [reader], thumbnail: async () => image });
+    expect(tick).toEqual({ ads: 3, thumbnails: 2 });
+    expect((await db.select().from(lead).where(eq(lead.metaLeadId, mine.leadgenId)))[0]).toMatchObject({ adAccountId: OURS, adsetId: "61" });
+    expect(await db.select().from(lead).where(eq(lead.metaLeadId, theirs.leadgenId))).toHaveLength(0);
+    const [stored] = await db.select().from(ad).where(eq(ad.id, oursAd));
+    expect(stored).toMatchObject({ name: "Ad", adsetName: "Set", thumbnailType: "image/jpeg" });
+    expect(stored.thumbnail).toEqual(image.bytes);
+    // The foreign ad is remembered: its next lead is dropped at once.
+    expect(await tx((t) => importZernioLead(t, zLead({ adId: theirsAd })))).toBe("dropped");
+  });
+
+  it("backs off an ad no source can read", async () => {
+    const adId = digits();
+    await tx((t) => importZernioLead(t, zLead({ adId })));
+    await resolveAds(new Date(), { readers: [async () => ({ ok: true, value: null })], thumbnail: async () => null });
+    const [row] = await db.select().from(ad).where(eq(ad.id, adId));
+    expect(row.failures).toBe(1);
+    expect(row.retryAt && row.retryAt > new Date()).toBe(true);
+    expect(await db.select().from(lead)).toHaveLength(1);
+  });
+
+  it("imports lead.received from the webhook; a truncated one makes the next tick poll", async () => {
+    const raw = zLead({ isOrganic: true, accountId: "zacc_ours" });
+    await tx((t) => applyZernioEvent(t, { id: "evt_1", type: "lead.received", createdAt: new Date().toISOString(), data: { object: raw } }));
+    expect(await db.select().from(lead).where(eq(lead.metaLeadId, raw.leadgenId))).toHaveLength(1);
+    await db.insert(appSetting).values({ name: "leads_cursor_zernio", value: JSON.stringify({ since: 100, polledAt: Date.now() }) });
+    await tx((t) => applyZernioEvent(t, { id: "evt_2", type: "lead.received", data: { object: { id: "l1", type: "lead", accountId: "zacc_ours", formId: null } } }));
+    const [cursor] = await db.select().from(appSetting).where(eq(appSetting.name, "leads_cursor_zernio"));
+    expect(JSON.parse(cursor.value)).toEqual({ since: 100, polledAt: 0 });
+  });
+
+  it("polls Zernio every 5 minutes from the newest lead seen, with a minute of overlap", async () => {
+    const value = JSON.stringify({ key: encryptSecret("zernio-key", "app_setting:zernio:key"), last4: "-key", workspaceId: "w", profileId: "p" });
+    await db.insert(appSetting).values({ name: "zernio", value });
+    const sinces: number[] = [];
+    const created = new Date(Date.now() - 120_000);
+    const api = {
+      listLeads: async (_key: string, since: number) => {
+        sinces.push(since);
+        return { ok: true as const, value: [zLead({ isOrganic: true, accountId: "zacc_ours", createdTime: created.toISOString() })] };
+      },
+    };
+    const now = new Date();
+    expect(await pollZernioLeads(now, api)).toBe(1);
+    expect(await pollZernioLeads(new Date(now.getTime() + 60_000), api)).toBeNull();
+    expect(await pollZernioLeads(new Date(now.getTime() + 5 * 60_000), api)).toBe(1);
+    expect(sinces[1]).toBe(Math.floor(created.getTime() / 1000) - 60);
+    expect(await db.select().from(lead)).toHaveLength(2);
+  });
+
+  it("polls the native Pages' forms, records lead permissions and readable Pages", async () => {
+    await db.delete(metaConnection);
+    const debug = async () => ({ ok: true as const, value: { appId: "1234567890", valid: true, scopes: ["ads_read", "ads_management", "leads_retrieval", "pages_show_list"], expiresAt: null } });
+    const saved = await saveNativeConnection({ appId: "1234567890", appSecret: "0123456789abcdef0123456789abcdef", token: `EAAB${randomBytes(16).toString("hex")}` }, memberId, {
+      debug,
+      list: async () => ({ ok: true, value: [account(OURS)] }),
+    });
+    expect(saved.ok).toBe(true);
+    expect((await db.select().from(metaConnection))[0].leadScopesOk).toBe(false);
+    // Leads stay off without the permissions; with them the Pages are read.
+    expect(await pollNativeLeads(new Date(), { listPages: async () => ({ ok: true, value: [] }), leadForms: async () => ({ ok: true, value: [] }), formLeads: async () => ({ ok: true, value: [] }) })).toBeNull();
+    await db.update(metaConnection).set({ leadScopesOk: true });
+    const leadId = digits();
+    const pages: PageToken[] = [
+      { id: "4001", name: "Our Page", token: "PAGE-token-1234567890" },
+      { id: "4002", name: "No token", token: null },
+    ];
+    const graphLead: GraphLead = { id: leadId, created_time: "2026-12-16T10:00:00+0000", is_organic: true, platform: "ig", field_data: [{ name: "email", values: ["n@example.com"] }] };
+    const read = await pollNativeLeads(new Date(), {
+      listPages: async () => ({ ok: true, value: pages }),
+      leadForms: async () => ({ ok: true, value: [{ id: "3001", name: "Form" }] }),
+      formLeads: async () => ({ ok: true, value: [graphLead] }),
+    });
+    expect(read).toBe(1);
+    const [row] = await db.select().from(lead).where(eq(lead.metaLeadId, leadId));
+    expect(row).toMatchObject({ source: "native", pageId: "4001", formName: "Form", organic: true, platform: "instagram", email: "n@example.com" });
+    expect((await db.select().from(metaConnection))[0].leadPages).toEqual([
+      { id: "4001", name: "Our Page", readable: true },
+      { id: "4002", name: "No token", readable: false },
+    ]);
+  });
+});
+
+describe("working a lead", () => {
+  it("sets first contact, qualified, won and closed times once and records each change", async () => {
+    let row = await newLead();
+    let v = row.version;
+    const step = async (change: Parameters<typeof updateLead>[3]) => {
+      const result = await updateLead(row.id, memberId, v, change);
+      if (!result.ok) throw new Error(result.error);
+      v = result.version;
+      [row] = await db.select().from(lead).where(eq(lead.id, row.id));
+      return row;
+    };
+    const contacted = await step({ stage: "contacted" });
+    const first = contacted.firstContactAt;
+    expect(first).not.toBeNull();
+    expect((await step({ stage: "qualified" })).qualifiedAt).not.toBeNull();
+    const qualifiedAt = row.qualifiedAt;
+    await step({ stage: "new" });
+    await step({ stage: "qualified", inCrm: true, crmRef: "https://crm.example/deal/1" });
+    expect(row).toMatchObject({ firstContactAt: first, qualifiedAt, inCrm: true, crmRef: "https://crm.example/deal/1" });
+    expect(await updateLead(row.id, memberId, v, { stage: "won" })).toEqual({ ok: false, error: "won_value_required" });
+    expect(await updateLead(row.id, memberId, v, { stage: "won", value: "100" })).toEqual({ ok: false, error: "value_invalid" });
+    expect(await updateLead(row.id, memberId, v, { stage: "won", value: -1, currency: "PLN" })).toEqual({ ok: false, error: "invalid" });
+    expect(await updateLead(row.id, memberId, v, { stage: "won", value: "10", currency: "pln" })).toEqual({ ok: false, error: "invalid" });
+    await step({ stage: "won", value: "1500.5", currency: "PLN" });
+    expect(row).toMatchObject({ value: "1500.50", currency: "PLN" });
+    const closedAt = row.closedAt;
+    expect(row.wonAt).not.toBeNull();
+    await step({ stage: "lost" });
+    expect(row.closedAt).toEqual(closedAt);
+    // Changes saved together share their time: compare without their order.
+    const history = (await leadDetail(row.id))?.history.map((e) => [e.type, e.fromValue, e.toValue]);
+    const expected = [
+      ["imported", null, "zernio"],
+      ["stage", "new", "contacted"],
+      ["stage", "contacted", "qualified"],
+      ["stage", "qualified", "new"],
+      ["stage", "new", "qualified"],
+      ["crm", "false", "true"],
+      ["stage", "qualified", "won"],
+      ["value", null, "1500.50 PLN"],
+      ["stage", "won", "lost"],
+    ];
+    expect(history).toHaveLength(expected.length);
+    expect(history).toEqual(expect.arrayContaining(expected));
+  });
+
+  it("refuses a change made on an older version, an inactive owner, a javascript link and In CRM before Qualified", async () => {
+    const row = await newLead();
+    const first = await updateLead(row.id, memberId, row.version, { ownerId: otherId });
+    expect(first).toEqual({ ok: true, version: row.version + 1 });
+    expect(await updateLead(row.id, memberId, row.version, { stage: "contacted" })).toEqual({ ok: false, error: "changed" });
+    expect(await updateLead(row.id, memberId, row.version + 1, { ownerId: goneId })).toEqual({ ok: false, error: "owner_inactive" });
+    expect(await updateLead(row.id, memberId, row.version + 1, { ownerId: "no-such-member" })).toEqual({ ok: false, error: "owner_inactive" });
+    expect(await updateLead(row.id, memberId, row.version + 1, { stage: "qualified", inCrm: true, crmRef: "javascript:alert(1)" })).toEqual({ ok: false, error: "invalid" });
+    expect(await updateLead(row.id, memberId, row.version + 1, { inCrm: true })).toEqual({ ok: false, error: "crm_needs_qualified" });
+    expect(await updateLead(row.id, memberId, row.version + 1, { ownerId: null })).toEqual({ ok: true, version: row.version + 2 });
+  });
+
+  it("a logged contact sets the first contact time and moves only a New lead to Contacted", async () => {
+    const row = await newLead();
+    const logged = await logContact(row.id, memberId, "call", "Called, will think");
+    expect(logged.ok).toBe(true);
+    const [after] = await db.select().from(lead).where(eq(lead.id, row.id));
+    expect(after).toMatchObject({ stage: "contacted" });
+    expect(after.firstContactAt).not.toBeNull();
+    await updateLead(row.id, memberId, after.version, { stage: "qualified" });
+    await logContact(row.id, memberId, "email");
+    const [later] = await db.select().from(lead).where(eq(lead.id, row.id));
+    expect(later).toMatchObject({ stage: "qualified", firstContactAt: after.firstContactAt });
+  });
+});
+
+describe("erasing", () => {
+  it("leaves no personal data in the lead or its history, keeps the statistics, and stays erased on re-import", async () => {
+    const raw = zLead({ isOrganic: true, accountId: "zacc_ours" });
+    await tx((t) => importZernioLead(t, raw));
+    const [row] = await db.select().from(lead).where(eq(lead.metaLeadId, raw.leadgenId));
+    await updateLead(row.id, memberId, row.version, { stage: "qualified", inCrm: true, crmRef: "https://crm.example/anna-secret" });
+    await addNote(row.id, memberId, "Anna Secret wants the secret answer");
+    await logContact(row.id, memberId, "message", "texted anna.secret@example.com");
+    expect(await eraseLead(row.id, memberId)).toEqual({ ok: true });
+
+    await tx((t) => importZernioLead(t, raw));
+    const dump = await db.execute<{ text: string }>(sql`select l::text as text from lead l where l.id = ${row.id} union all select e::text from lead_event e where e.lead_id = ${row.id}`);
+    for (const secret of ["Anna Secret", "anna.secret@example.com", "+48600999111", "secret answer", "crm.example"]) expect(dump.rows.map((r) => r.text).join("\n")).not.toContain(secret);
+    const [after] = await db.select().from(lead).where(eq(lead.id, row.id));
+    expect(after).toMatchObject({ stage: "qualified", answers: [], fullName: null });
+    expect(after.erasedAt).not.toBeNull();
+    expect(after.qualifiedAt).not.toBeNull();
+    expect(await addNote(row.id, memberId, "again")).toEqual({ ok: false, error: "erased" });
+  });
+});
+
+describe("list and export", () => {
+  it("filters, pages by 50, counts stages and exports exactly the filtered leads", async () => {
+    const base = Date.now() - 10 * 86_400_000;
+    for (let i = 0; i < 55; i++) {
+      await tx((t) =>
+        importZernioLead(t, zLead({ isOrganic: true, accountId: "zacc_ours", createdTime: new Date(base + i * 3_600_000).toISOString(), fieldData: [{ name: "full_name", values: [`Lead ${i}`] }, { name: "city", values: [i === 7 ? "Gdańsk_100%" : "Kraków"] }] })),
+      );
+    }
+    const all = await listLeads({});
+    expect(all.total).toBe(55);
+    expect(all.rows).toHaveLength(50);
+    expect(all.rows[0].fullName).toBe("Lead 54");
+    expect((await listLeads({}, 2)).rows).toHaveLength(5);
+
+    const owned = all.rows[0];
+    const [v] = await db.select({ version: lead.version }).from(lead).where(eq(lead.id, owned.id));
+    await updateLead(owned.id, memberId, v.version, { stage: "contacted", ownerId: memberId });
+    const mine = await listLeads(parseLeadFilters(new URLSearchParams("owner=mine"), memberId));
+    expect(mine.rows.map((r) => r.id)).toEqual([owned.id]);
+    expect((await listLeads({ ownerId: "nobody" })).total).toBe(54);
+    const contacted = await listLeads({ stage: "contacted" });
+    expect(contacted.total).toBe(1);
+    expect(contacted.counts).toMatchObject({ new: 54, contacted: 1, won: 0 });
+    expect(await newLeadCount()).toBe(54);
+
+    expect((await listLeads({ q: "gdańsk_100%" })).rows.map((r) => r.fullName)).toEqual(["Lead 7"]);
+    expect((await listLeads({ q: "100%" })).total).toBe(1);
+    const day = new Date(base).toISOString().slice(0, 10);
+    const onDay = Array.from({ length: 55 }, (_, i) => new Date(base + i * 3_600_000).toISOString().slice(0, 10)).filter((d) => d === day).length;
+    expect((await listLeads(parseLeadFilters({ from: day, to: day }, memberId))).total).toBe(onDay);
+
+    let exported = 0;
+    for await (const batch of exportLeadRows({ ownerId: "nobody" })) exported += batch.length;
+    expect(exported).toBe(54);
+  });
+
+  it("detail shows owner names in the history", async () => {
+    const row = await newLead();
+    await updateLead(row.id, memberId, row.version, { ownerId: otherId });
+    const detail = await leadDetail(row.id);
+    expect(detail?.owner).toEqual({ id: otherId, name: "Other Tester" });
+    expect(detail?.history.at(-1)).toMatchObject({ type: "owner", actorName: "Lead Tester", toName: "Other Tester" });
+    expect(await leadDetail("not-a-uuid")).toBeNull();
+  });
+});

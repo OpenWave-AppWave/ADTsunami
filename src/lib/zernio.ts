@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { accountStatus, campaignStatus } from "@/lib/ad-status";
 import { adsRequest, type HttpResult, isHostedLoginUrl, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
-import type { AdAccountInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { INSIGHTS_FIELDS, parseInsightRows } from "@/lib/meta-insights";
 import { allow } from "@/lib/rate-limit";
 import { toStorable } from "@/lib/storable";
@@ -243,6 +243,7 @@ export const WEBHOOK_EVENTS = [
   "account.ads.sync_recovered",
   "ad_account.status_changed",
   "campaign.status_changed",
+  "lead.received",
 ] as const;
 
 const webhookSchema = z.object({
@@ -341,4 +342,85 @@ export async function failedDeliveries(key: string, id: string, timeoutMs?: numb
   if (!result.ok || result.status !== 200) return { ok: false, error: webhookError(result) };
   const parsed = z.object({ data: z.array(z.unknown()), pagination: z.object({ hasMore: z.boolean().optional() }).optional() }).safeParse(result.body);
   return parsed.success ? { ok: true, value: { count: parsed.data.data.length, more: Boolean(parsed.data.pagination?.hasMore) } } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
+// ---- Leads (feature 004)
+
+const idOrNull = z.string().regex(/^\d{1,32}$/).nullable().optional();
+
+/** A Meta lead as Zernio reports it (`GET /leads` and the `lead.received` webhook); content is personal data. */
+export const zernioLead = z.object({
+  platform: z.string().max(20).nullable().optional(),
+  publisherPlatform: z.enum(["facebook", "instagram"]).nullable().optional(),
+  leadgenId: z.string().regex(/^\d{1,32}$/),
+  formId: idOrNull,
+  formName: z.string().nullable().optional(),
+  accountId: z.string().max(100).nullable().optional(),
+  adId: idOrNull,
+  adsetId: idOrNull,
+  campaignId: idOrNull,
+  isOrganic: z.boolean().optional(),
+  createdTime: z.string().max(40).nullable().optional(),
+  fields: z.unknown().optional(),
+  fieldData: z.unknown().optional(),
+  consents: z.unknown().optional(),
+  contentNotRetained: z.boolean().optional(),
+});
+export type ZernioLead = z.infer<typeof zernioLead>;
+
+const leadsPage = z.object({ data: z.array(z.unknown()), pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional() });
+
+/** Meta leads created at or after `since` (unix seconds), all pages; leads in another shape are skipped. */
+export async function listLeads(key: string, since: number, options: Options = {}): Promise<Outcome<ZernioLead[]>> {
+  const leads: ZernioLead[] = [];
+  let cursor: string | undefined;
+  for (let n = 0; n < 100; n++) {
+    const result = await adsRequest("zernio", "GET", "/leads", { bearer: key, query: { platform: "meta", since: String(since), limit: "100", ...(cursor && { cursor }) }, timeoutMs: options.timeoutMs });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+    const parsed = leadsPage.safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    for (const item of parsed.data.data) {
+      const lead = zernioLead.safeParse(item);
+      if (lead.success) leads.push(lead.data);
+    }
+    cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
+    if (!cursor) return { ok: true, value: leads };
+  }
+  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+const adSchema = z.object({
+  platformAdId: idOrNull,
+  name: z.string().nullable().optional(),
+  platformAdAccountId: z.string().regex(/^(act_)?\d{1,32}$/),
+  platformAdSetId: idOrNull,
+  adSetName: z.string().nullable().optional(),
+  platformCampaignId: idOrNull,
+  campaignName: z.string().nullable().optional(),
+  thumbnailUrl: z.string().max(4000).nullable().optional(),
+});
+
+/** One Meta ad by its platform id as Zernio stores it (read from Meta through `accountId` when not stored); null on 404. */
+export async function readAd(key: string, adId: string, accountId: string | null, options: Options = {}): Promise<Outcome<AdInfo | null>> {
+  if (!/^\d{1,32}$/.test(adId)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("zernio", "GET", `/ads/${adId}`, { bearer: key, query: accountId ? { accountId } : {}, timeoutMs: options.timeoutMs });
+  if (result.ok && result.status === 404) return { ok: true, value: null };
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const parsed = adSchema.safeParse(result.body);
+  if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  const a = parsed.data;
+  return {
+    ok: true,
+    value: {
+      id: adId,
+      adAccountId: a.platformAdAccountId.replace(/^act_/, ""),
+      name: a.name ? toStorable(a.name) : null,
+      adsetId: a.platformAdSetId ?? null,
+      adsetName: a.adSetName ? toStorable(a.adSetName) : null,
+      campaignId: a.platformCampaignId ?? null,
+      campaignName: a.campaignName ? toStorable(a.campaignName) : null,
+      creativeId: null,
+      thumbnailUrl: a.thumbnailUrl ?? null,
+    },
+  };
 }

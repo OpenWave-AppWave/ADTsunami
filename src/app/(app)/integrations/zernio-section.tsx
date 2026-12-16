@@ -188,6 +188,7 @@ export function ZernioSection({
             {t("zernio.connectNeedsKey")}
           </p>
         )}
+        <p className="text-xs text-muted-foreground">{t("zernio.leadsHint")}</p>
         <FormMessage error={message.error} success={message.success} />
         {message.webhook && (
           <p role="status" className={message.webhook.ok ? "text-sm text-success" : "text-sm text-warning"}>

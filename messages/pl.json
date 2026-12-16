@@ -124,7 +124,9 @@
       "settings": "Ustawienia",
       "ads": "Meta Ads"
     },
-    "accounts": "Konta reklamowe"
+    "accounts": "Konta reklamowe",
+    "leads": "Leady",
+    "leadsNew": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -188,7 +190,8 @@
         "app": "W Meta for Developers utwórz aplikację typu Firma. Wystarczy tryb deweloperski.",
         "user": "W ustawieniach firmy dodaj użytkownika systemowego z rolą pracownika i daj mu dostęp do kont reklamowych, które mają się tu pojawić.",
         "token": "Wygeneruj dla tego użytkownika token z uprawnieniami ads_read i ads_management.",
-        "secret": "W ustawieniach zaawansowanych aplikacji włącz „Wymagaj klucza tajnego aplikacji”."
+        "secret": "W ustawieniach zaawansowanych aplikacji włącz „Wymagaj klucza tajnego aplikacji”.",
+        "leads": "Do leadów dodaj tokenowi także leads_retrieval, pages_show_list, pages_read_engagement i pages_manage_ads, a użytkownikowi systemowemu daj dostęp do stron na Facebooku, które prowadzą reklamy kontaktowe."
       },
       "token": "Token …{last4}",
       "expires": "wygasa {date}",
@@ -207,7 +210,17 @@
       "removeTitle": "Usunąć połączenie z Meta?",
       "removeBody": "ADTsunami od razu usunie klucz tajny i token. Zsynchronizowane wyniki zostaną, oznaczone jako odłączone. Unieważnij też token w ustawieniach firmy w Meta › Użytkownicy systemowi.",
       "removeConfirm": "Usuń połączenie",
-      "removed": "Połączenie z Meta usunięte."
+      "removed": "Połączenie z Meta usunięte.",
+      "leads": {
+        "title": "Leady",
+        "ok": "Token może odczytywać leady.",
+        "missing": "Leady wymagają uprawnień: {scopes}. Wygeneruj nowy token z tymi uprawnieniami i zapisz go tu ponownie. Reklamy działają w tym czasie dalej.",
+        "unknown": "Uprawnienia do leadów nie są jeszcze sprawdzone. Zapisz połączenie ponownie, aby je sprawdzić.",
+        "pagesTitle": "Strony na Facebooku",
+        "noPages": "Token nie zarządza żadną stroną na Facebooku, więc leadów nie da się odczytać bezpośrednio.",
+        "readable": "Leady dostępne",
+        "notReadable": "Brak dostępu do leadów"
+      }
     },
     "zernio": {
       "title": "Zernio",
@@ -237,7 +250,8 @@
       "removeConfirm": "Usuń połączenie",
       "removed": "Usunięto {label}.",
       "webhookSetUp": "Webhooki skonfigurowane.",
-      "webhookFailed": "Webhooki nieskonfigurowane: {reason}"
+      "webhookFailed": "Webhooki nieskonfigurowane: {reason}",
+      "leadsHint": "Leady przez Zernio wymagają, aby strona na Facebooku prowadząca reklamy kontaktowe była też połączona w Zernio. Logowanie do Meta powyżej może nie obejmować stron; jeśli jej leady się nie pojawiają, połącz stronę w Zernio."
     },
     "webhooks": {
       "title": "Webhooki",
@@ -434,7 +448,14 @@
     "zernio_webhook_unavailable": "plan Zernio nie obejmuje webhooków dla reklam",
     "zernio_webhook_limit": "zespół w Zernio ma już 50 webhooków; usuń któryś w Zernio",
     "webhook_not_public": "webhooki wymagają publicznego adresu https",
-    "webhook_busy": "webhook jest właśnie konfigurowany; spróbuj za chwilę"
+    "webhook_busy": "webhook jest właśnie konfigurowany; spróbuj za chwilę",
+    "invalid": "Ta zmiana jest nieprawidłowa. Sprawdź pola i spróbuj ponownie.",
+    "changed": "Ktoś w międzyczasie zmienił ten lead. Strona pokazuje teraz aktualny stan; sprawdź go i spróbuj ponownie.",
+    "owner_inactive": "Ten członek zespołu jest dezaktywowany. Wybierz innego opiekuna.",
+    "won_value_required": "Wygrany lead wymaga wartości transakcji i waluty.",
+    "value_invalid": "Podaj wartość jako liczbę ≥ 0 z najwyżej 2 miejscami po przecinku i trzyliterową walutę, np. PLN.",
+    "crm_needs_qualified": "Tylko zakwalifikowane lub wygrane leady można oznaczyć jako będące w CRM.",
+    "erased": "Dane osobowe tego leada zostały usunięte: nie można dodać notatek, opisów kontaktu ani linków do CRM."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -579,6 +600,173 @@
       "intro": "Meta wyłączyła konto reklamowe {name} (act_{id}). Powód: {reason}. Jego reklamy nie są emitowane, dopóki Meta go nie przywróci.",
       "button": "Otwórz konto reklamowe",
       "body": "Meta wyłączyła konto reklamowe {name} (act_{id}). Powód: {reason}. Jego reklamy nie są emitowane, dopóki Meta go nie przywróci.\n{url}"
+    }
+  },
+  "leads": {
+    "title": "Leady",
+    "description": "Osoby, które wypełniły Twoje formularze kontaktowe Meta, od najnowszych.",
+    "stagesLabel": "Etapy",
+    "all": "Wszystkie",
+    "stages": {
+      "new": "Nowy",
+      "contacted": "Skontaktowany",
+      "qualified": "Zakwalifikowany",
+      "won": "Wygrany",
+      "unreachable": "Nieosiągalny",
+      "disqualified": "Odrzucony",
+      "lost": "Przegrany"
+    },
+    "tabCount": "{label}, {count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}",
+    "filters": {
+      "label": "Filtruj leady",
+      "owner": "Opiekun",
+      "anyOwner": "Dowolny",
+      "mine": "Moje",
+      "nobody": "Bez opiekuna",
+      "adAccount": "Konto reklamowe",
+      "anyAdAccount": "Wszystkie konta reklamowe",
+      "campaign": "Kampania",
+      "anyCampaign": "Wszystkie kampanie",
+      "from": "Od",
+      "to": "Do",
+      "search": "Szukaj",
+      "searchHelp": "Imię, e-mail, telefon lub odpowiedzi",
+      "clear": "Wyczyść filtry"
+    },
+    "export": "Eksportuj CSV",
+    "table": {
+      "label": "Leady",
+      "thumbnail": "Podgląd reklamy",
+      "name": "Imię i nazwisko",
+      "contact": "Kontakt",
+      "source": "Kampania / reklama",
+      "stage": "Etap",
+      "crm": "W CRM",
+      "owner": "Opiekun",
+      "created": "Otrzymano"
+    },
+    "inCrm": "W CRM",
+    "notInCrm": "Nie w CRM",
+    "deleted": "Usunięty lead",
+    "noContent": "Brak treści",
+    "unnamed": "Lead bez nazwy",
+    "organic": "Organiczny",
+    "thumbAlt": "Kreacja reklamy: {name}",
+    "thumbAltUnnamed": "Kreacja reklamy",
+    "noPreview": "Brak podglądu",
+    "nobody": "Bez opiekuna",
+    "pagination": {
+      "label": "Strony",
+      "previous": "Poprzednia strona",
+      "next": "Następna strona",
+      "status": "Strona {page} z {pages}",
+      "total": "{count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}"
+    },
+    "empty": {
+      "connectTitle": "Nie ma jeszcze połączenia z Meta",
+      "connectBody": "Połącz Meta bezpośrednio albo przez Zernio, a leady z Twoich formularzy pojawią się tutaj.",
+      "connectAction": "Otwórz integracje",
+      "noneTitle": "Nie ma jeszcze leadów",
+      "noneBody": "Nowe leady z formularzy kontaktowych Meta pojawiają się tu w ciągu kilku minut.",
+      "noMatchTitle": "Żaden lead nie pasuje do filtrów",
+      "noMatchBody": "Zmień lub wyczyść filtry."
+    },
+    "detail": {
+      "back": "Wszystkie leady",
+      "received": "Otrzymano {date}",
+      "form": "Formularz: {name}",
+      "erasedNotice": "Dane osobowe tego leada zostały usunięte {date}. Etap, wartość i źródło zostają na potrzeby statystyk.",
+      "contentMissing": "Zernio nie zachowało treści tego leada: dane kontaktowe i odpowiedzi są niedostępne.",
+      "contactTitle": "Kontakt",
+      "name": "Imię i nazwisko",
+      "email": "E-mail",
+      "phone": "Telefon",
+      "firstContact": "Pierwszy kontakt",
+      "notContacted": "Jeszcze bez kontaktu",
+      "answersTitle": "Odpowiedzi z formularza",
+      "noAnswers": "Brak innych odpowiedzi.",
+      "consentsTitle": "Zgody",
+      "consentGiven": "Zaakceptowano",
+      "consentNotGiven": "Nie zaakceptowano",
+      "sourceTitle": "Źródło",
+      "organicSource": "Lead organiczny: przyszedł bezpośrednio z formularza, nie z reklamy.",
+      "ad": "Reklama",
+      "adset": "Zestaw reklam",
+      "campaign": "Kampania",
+      "adPending": "Szczegóły reklamy nie są jeszcze wczytane; do tego czasu widać identyfikatory.",
+      "openAccount": "Otwórz konto reklamowe {name}",
+      "workTitle": "Praca z leadem",
+      "stage": "Etap",
+      "stageChanged": "Etap zmieniony na: {stage}.",
+      "owner": "Opiekun",
+      "ownerChanged": "Opiekun zmieniony.",
+      "takeIt": "Przypisz do mnie",
+      "value": "Wartość transakcji",
+      "crm": {
+        "label": "W CRM",
+        "help": "Tylko dla zakwalifikowanych lub wygranych leadów.",
+        "ref": "Link lub identyfikator w CRM",
+        "refHelp": "Opcjonalnie: link http(s) albo identyfikator leada w Twoim CRM.",
+        "save": "Zapisz status CRM",
+        "saved": "Status CRM zapisany.",
+        "open": "Otwórz w CRM"
+      },
+      "won": {
+        "title": "Oznacz jako wygrany",
+        "body": "Podaj wartość transakcji. Liczy się ona w statystykach.",
+        "editTitle": "Zmień wartość transakcji",
+        "value": "Wartość transakcji",
+        "valueHelp": "Liczba ≥ 0, najwyżej 2 miejsca po przecinku.",
+        "currency": "Waluta",
+        "currencyHelp": "Trzyliterowy kod, na przykład PLN.",
+        "save": "Oznacz jako wygrany",
+        "editSave": "Zapisz wartość",
+        "edit": "Zmień wartość",
+        "saved": "Oznaczono jako wygrany.",
+        "valueSaved": "Wartość transakcji zapisana."
+      },
+      "contact": {
+        "title": "Zapisz kontakt",
+        "kind": "Rodzaj kontaktu",
+        "kinds": {
+          "call": "Telefon",
+          "email": "E-mail",
+          "message": "Wiadomość",
+          "meeting": "Spotkanie"
+        },
+        "note": "Notatka (opcjonalnie)",
+        "save": "Zapisz kontakt",
+        "saved": "Kontakt zapisany."
+      },
+      "note": {
+        "title": "Dodaj notatkę",
+        "label": "Notatka",
+        "save": "Dodaj notatkę",
+        "saved": "Notatka dodana."
+      },
+      "history": {
+        "title": "Historia",
+        "system": "ADTsunami",
+        "formerMember": "Były członek zespołu",
+        "stage": "{actor} zmienił(a) etap z „{from}” na „{to}”",
+        "ownerSet": "{actor} przypisał(a) leada do: {to}",
+        "ownerCleared": "{actor} usunął(-ęła) opiekuna",
+        "crmOn": "{actor} oznaczył(a) jako w CRM",
+        "crmOff": "{actor} oznaczył(a) jako nie w CRM",
+        "valueSet": "{actor} ustawił(a) wartość transakcji na {value}",
+        "valueCleared": "{actor} usunął(-ęła) wartość transakcji",
+        "note": "{actor} dodał(a) notatkę",
+        "contact": "{actor} zapisał(a) kontakt: {kind}",
+        "erased": "{actor} usunął(-ęła) dane osobowe",
+        "imported": "Lead otrzymany"
+      },
+      "delete": {
+        "button": "Usuń leada",
+        "title": "Usunąć dane osobowe tego leada?",
+        "body": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, link do CRM oraz treść notatek i kontaktów zostaną usunięte od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają na potrzeby statystyk.",
+        "confirm": "Usuń leada",
+        "done": "Dane osobowe leada zostały usunięte."
+      }
     }
   }
 }

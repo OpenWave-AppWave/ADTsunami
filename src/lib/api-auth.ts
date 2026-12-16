@@ -16,4 +16,14 @@ export async function memberForRequest(request: Request) {
   return session.user;
 }
 
+/**
+ * The signed-in member behind a read-only GET (a thumbnail, a CSV download), or null. No origin check: such a request
+ * changes nothing, and the session cookie (SameSite=Lax) is not sent with cross-site image or fetch requests anyway.
+ */
+export async function memberForRead() {
+  const session = await getSession();
+  if (!session || session.user.deactivatedAt || session.user.mustChangePassword) return null;
+  return session.user;
+}
+
 export const unauthorized = () => Response.json({ ok: false, error: "unauthorized" }, { status: 401 });

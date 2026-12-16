@@ -1,0 +1,423 @@
+import { and, asc, count, desc, eq, gte, ilike, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { z } from "zod";
+import { ad, adAccount, campaign, CONTACT_KINDS, type ContactKind, lead, type LeadAnswer, LEAD_STAGES, leadEvent, type LeadStage, user } from "@/db/schema";
+import { db } from "@/lib/db";
+import { toStorable } from "@/lib/storable";
+import type { Result } from "@/lib/team";
+
+export const LEADS_PAGE_SIZE = 50;
+export const EXPORT_MAX_ROWS = 50_000;
+const MAX_NOTE = 5000;
+
+/** Filters of the leads list and the export (FR-009). `ownerId`: a member id or "nobody". Dates: [from, to). */
+export type LeadFilters = { stage?: LeadStage; ownerId?: string; adAccountId?: string; campaignId?: string; from?: Date; to?: Date; q?: string };
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).transform((v) => new Date(`${v}T00:00:00Z`)).refine((d) => !Number.isNaN(d.getTime()));
+const filterParams = z.object({
+  stage: z.enum(LEAD_STAGES).optional().catch(undefined),
+  owner: z.string().max(100).optional().catch(undefined),
+  adAccount: z.string().regex(/^\d{1,32}$/).optional().catch(undefined),
+  campaign: z.string().regex(/^\d{1,32}$/).optional().catch(undefined),
+  from: day.optional().catch(undefined),
+  to: day.optional().catch(undefined),
+  q: z.string().trim().max(200).optional().catch(undefined),
+});
+
+/**
+ * The filters from a query string (the list page and the export use the same names): stage, owner (`mine`, `nobody` or
+ * a member id), adAccount, campaign, from and to (YYYY-MM-DD, both inclusive, UTC days), q. Invalid values are ignored.
+ */
+export function parseLeadFilters(params: URLSearchParams | Record<string, string | string[] | undefined>, memberId: string): LeadFilters {
+  const raw = params instanceof URLSearchParams ? Object.fromEntries(params) : Object.fromEntries(Object.entries(params).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
+  const p = filterParams.parse(raw);
+  return {
+    stage: p.stage,
+    ownerId: p.owner === "mine" ? memberId : p.owner || undefined,
+    adAccountId: p.adAccount,
+    campaignId: p.campaign,
+    from: p.from,
+    to: p.to ? new Date(p.to.getTime() + 86_400_000) : undefined,
+    q: p.q || undefined,
+  };
+}
+
+// A paid lead whose ad is not resolved yet may belong to an ad account this deployment does not reach (FR-002):
+// it stays hidden until the worker resolves its ad (within a minute) and keeps or drops it.
+const resolved = sql`(${lead.organic} or ${lead.adAccountId} is not null)`;
+
+function leadWhere(f: LeadFilters, withStage = true): SQL | undefined {
+  const like = f.q ? `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+  return and(
+    resolved,
+    withStage && f.stage ? eq(lead.stage, f.stage) : undefined,
+    f.ownerId === "nobody" ? isNull(lead.ownerId) : f.ownerId ? eq(lead.ownerId, f.ownerId) : undefined,
+    f.adAccountId ? eq(lead.adAccountId, f.adAccountId) : undefined,
+    f.campaignId ? eq(lead.campaignId, f.campaignId) : undefined,
+    f.from ? gte(lead.createdTime, f.from) : undefined,
+    f.to ? lt(lead.createdTime, f.to) : undefined,
+    like ? or(ilike(lead.fullName, like), ilike(lead.email, like), ilike(lead.phone, like), sql`${lead.answers}::text ilike ${like}`) : undefined,
+  );
+}
+
+const owner = alias(user, "owner");
+const listColumns = {
+  id: lead.id,
+  createdTime: lead.createdTime,
+  fullName: lead.fullName,
+  email: lead.email,
+  phone: lead.phone,
+  stage: lead.stage,
+  ownerId: lead.ownerId,
+  ownerName: owner.name,
+  inCrm: lead.inCrm,
+  value: lead.value,
+  currency: lead.currency,
+  organic: lead.organic,
+  platform: lead.platform,
+  erased: sql<boolean>`${lead.erasedAt} is not null`,
+  contentMissing: lead.contentMissing,
+  formName: lead.formName,
+  adId: lead.adId,
+  adName: ad.name,
+  adsetName: ad.adsetName,
+  campaignId: lead.campaignId,
+  campaignName: sql<string | null>`coalesce(${campaign.name}, ${ad.campaignName})`,
+  adAccountId: lead.adAccountId,
+  // The bytes stay in the database: the list only needs to know whether the thumbnail route has an image.
+  hasThumbnail: sql<boolean>`${ad.thumbnail} is not null`,
+};
+/** One row of the leads list; personal fields are null once the lead is erased. */
+export type LeadRow = {
+  id: string;
+  createdTime: Date;
+  fullName: string | null;
+  email: string | null;
+  phone: string | null;
+  stage: LeadStage;
+  ownerId: string | null;
+  ownerName: string | null;
+  inCrm: boolean;
+  value: string | null;
+  currency: string | null;
+  organic: boolean;
+  platform: string | null;
+  erased: boolean;
+  contentMissing: boolean;
+  formName: string | null;
+  adId: string | null;
+  adName: string | null;
+  adsetName: string | null;
+  campaignId: string | null;
+  campaignName: string | null;
+  adAccountId: string | null;
+  hasThumbnail: boolean;
+};
+
+/** One page (50) of leads, newest first, the total under the filters and the count per stage (other filters applied). */
+export async function listLeads(filters: LeadFilters, page = 1): Promise<{ rows: LeadRow[]; total: number; counts: Record<LeadStage, number> }> {
+  const offset = (Math.max(1, Math.floor(page) || 1) - 1) * LEADS_PAGE_SIZE;
+  const [rows, grouped] = await Promise.all([
+    db
+      .select(listColumns)
+      .from(lead)
+      .leftJoin(ad, eq(ad.id, lead.adId))
+      .leftJoin(campaign, eq(campaign.id, lead.campaignId))
+      .leftJoin(owner, eq(owner.id, lead.ownerId))
+      .where(leadWhere(filters))
+      .orderBy(desc(lead.createdTime), desc(lead.id))
+      .limit(LEADS_PAGE_SIZE)
+      .offset(offset),
+    db.select({ stage: lead.stage, n: count() }).from(lead).where(leadWhere(filters, false)).groupBy(lead.stage),
+  ]);
+  const counts = Object.fromEntries(LEAD_STAGES.map((s) => [s, 0])) as Record<LeadStage, number>;
+  for (const g of grouped) counts[g.stage] = g.n;
+  const total = filters.stage ? counts[filters.stage] : Object.values(counts).reduce((a, b) => a + b, 0);
+  return { rows, total, counts };
+}
+
+/** New leads, for the navigation badge (FR-014). */
+export async function newLeadCount(): Promise<number> {
+  const [row] = await db.select({ n: count() }).from(lead).where(and(eq(lead.stage, "new"), resolved));
+  return row.n;
+}
+
+/** Members a lead can be given to (active ones). */
+export async function leadOwners() {
+  return db.select({ id: user.id, name: user.name }).from(user).where(isNull(user.deactivatedAt)).orderBy(user.name);
+}
+
+const actor = alias(user, "actor");
+const fromUser = alias(user, "from_user");
+const toUser = alias(user, "to_user");
+
+/** One history entry; `body` is the note or contact text (null once the lead is erased). */
+export type LeadHistoryEntry = {
+  id: string;
+  type: (typeof leadEvent.$inferSelect)["type"];
+  actorName: string | null;
+  fromValue: string | null;
+  toValue: string | null;
+  fromName: string | null;
+  toName: string | null;
+  contactKind: ContactKind | null;
+  body: string | null;
+  createdAt: Date;
+};
+export type LeadDetail = {
+  lead: typeof lead.$inferSelect;
+  owner: { id: string; name: string | null } | null;
+  ad: { id: string; name: string | null; adsetName: string | null; campaignName: string | null; hasThumbnail: boolean; fetched: boolean } | null;
+  adAccount: { id: string; name: string; currency: string } | null;
+  history: LeadHistoryEntry[];
+};
+
+/** A lead with its ad (no image bytes), owner, ad account currency (Won default) and history, oldest first; or null. */
+export async function leadDetail(id: string): Promise<LeadDetail | null> {
+  if (!z.uuid().safeParse(id).success) return null;
+  const [row] = await db
+    .select({
+      lead,
+      ownerName: owner.name,
+      ad: { id: ad.id, name: ad.name, adsetName: ad.adsetName, campaignName: sql<string | null>`coalesce(${campaign.name}, ${ad.campaignName})`, hasThumbnail: sql<boolean>`${ad.thumbnail} is not null`, fetched: sql<boolean>`${ad.fetchedAt} is not null` },
+      adAccount: { id: adAccount.id, name: adAccount.name, currency: adAccount.currency },
+    })
+    .from(lead)
+    .leftJoin(ad, eq(ad.id, lead.adId))
+    .leftJoin(campaign, eq(campaign.id, lead.campaignId))
+    .leftJoin(adAccount, eq(adAccount.id, lead.adAccountId))
+    .leftJoin(owner, eq(owner.id, lead.ownerId))
+    .where(and(eq(lead.id, id), resolved));
+  if (!row) return null;
+  const history = await db
+    .select({
+      id: leadEvent.id,
+      type: leadEvent.type,
+      actorName: actor.name,
+      fromValue: leadEvent.fromValue,
+      toValue: leadEvent.toValue,
+      // Owner changes store member ids; their names are shown.
+      fromName: fromUser.name,
+      toName: toUser.name,
+      contactKind: leadEvent.contactKind,
+      body: leadEvent.body,
+      createdAt: leadEvent.createdAt,
+    })
+    .from(leadEvent)
+    .leftJoin(actor, eq(actor.id, leadEvent.actorId))
+    .leftJoin(fromUser, and(eq(leadEvent.type, "owner"), eq(fromUser.id, leadEvent.fromValue)))
+    .leftJoin(toUser, and(eq(leadEvent.type, "owner"), eq(toUser.id, leadEvent.toValue)))
+    .where(eq(leadEvent.leadId, id))
+    .orderBy(asc(leadEvent.createdAt), asc(leadEvent.id));
+  return { lead: row.lead, owner: row.lead.ownerId ? { id: row.lead.ownerId, name: row.ownerName } : null, ad: row.ad?.id ? row.ad : null, adAccount: row.adAccount?.id ? row.adAccount : null, history };
+}
+
+const CONTACTED_OR_BEYOND: readonly LeadStage[] = ["contacted", "qualified", "won", "lost"];
+const CLOSED: readonly LeadStage[] = ["won", "lost", "disqualified", "unreachable"];
+const CRM_STAGES: readonly LeadStage[] = ["qualified", "won"];
+
+const money = z
+  .union([z.string().trim(), z.number().transform(String)])
+  .refine((v) => /^\d{1,13}(\.\d{1,2})?$/.test(v))
+  .transform((v) => {
+    const [whole, cents = ""] = v.split(".");
+    return `${BigInt(whole)}.${cents.padEnd(2, "0")}`;
+  });
+/** A CRM link (http or https only, SR-004) or a plain id without a scheme. */
+const crmRef = z
+  .string()
+  .trim()
+  .max(500)
+  .transform((v) => toStorable(v, 500))
+  .refine((v) => {
+    if (!/^[a-z][a-z0-9+.-]*:|^\/\//i.test(v)) return true;
+    try {
+      return ["http:", "https:"].includes(new URL(v).protocol);
+    } catch {
+      return false;
+    }
+  });
+
+const leadChange = z
+  .object({
+    stage: z.enum(LEAD_STAGES).optional(),
+    ownerId: z.string().max(100).nullable().optional(),
+    inCrm: z.boolean().optional(),
+    crmRef: crmRef.nullable().optional(),
+    value: money.nullable().optional(),
+    currency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
+  })
+  .strict();
+/** What a member changes on a lead at once; omitted fields stay. `value`: a decimal ≥ 0 with up to 2 places. */
+export type LeadChange = z.input<typeof leadChange>;
+
+type LeadRecord = typeof lead.$inferSelect;
+type Values = Partial<typeof lead.$inferInsert>;
+
+/** Stage change columns: the stage, its time, and the first time each milestone was reached (set once, FR-006). */
+function stageValues(current: LeadRecord, stage: LeadStage, now: Date): Values {
+  return {
+    stage,
+    stageAt: now,
+    firstContactAt: current.firstContactAt ?? (CONTACTED_OR_BEYOND.includes(stage) ? now : null),
+    qualifiedAt: current.qualifiedAt ?? (stage === "qualified" || stage === "won" ? now : null),
+    wonAt: current.wonAt ?? (stage === "won" ? now : null),
+    closedAt: current.closedAt ?? (CLOSED.includes(stage) ? now : null),
+  };
+}
+
+const moneyText = (value: string | null, currency: string | null) => (value === null ? null : `${value} ${currency ?? ""}`.trim());
+
+/**
+ * Changes stage, owner, In CRM (+ link) and value (+ currency) of a lead in one step, validated on the server (SR-007,
+ * FR-005), with a history row per change (FR-008). `version` is the one the member saw: a lead changed meanwhile is
+ * refused with `changed`.
+ */
+export async function updateLead(id: string, memberId: string, version: number, change: LeadChange): Promise<Result<{ version: number }>> {
+  const parsed = leadChange.safeParse(change);
+  if (!parsed.success || !z.uuid().safeParse(id).success) return { ok: false, error: "invalid" };
+  const c = parsed.data;
+  return db.transaction(async (tx) => {
+    const [current] = await tx.select().from(lead).where(eq(lead.id, id)).for("update");
+    if (!current) return { ok: false, error: "not_found" };
+    if (current.version !== version) return { ok: false, error: "changed" };
+    const now = new Date();
+    const values: Values = {};
+    const events: (typeof leadEvent.$inferInsert)[] = [];
+    const event = (type: (typeof leadEvent.$inferInsert)["type"], fromValue: string | null, toValue: string | null) => events.push({ leadId: id, type, actorId: memberId, fromValue, toValue, createdAt: now });
+
+    const stage = c.stage ?? current.stage;
+    if (stage !== current.stage) {
+      Object.assign(values, stageValues(current, stage, now));
+      event("stage", current.stage, stage);
+    }
+
+    if (c.ownerId !== undefined && c.ownerId !== current.ownerId) {
+      if (c.ownerId) {
+        const [member] = await tx.select({ id: user.id }).from(user).where(and(eq(user.id, c.ownerId), isNull(user.deactivatedAt)));
+        if (!member) return { ok: false, error: "owner_inactive" };
+      }
+      values.ownerId = c.ownerId;
+      event("owner", current.ownerId, c.ownerId);
+    }
+
+    const value = c.value === undefined ? current.value : c.value;
+    const currency = c.currency === undefined ? current.currency : c.currency;
+    if ((value === null) !== (currency === null)) return { ok: false, error: "value_invalid" };
+    if (stage === "won" && value === null) return { ok: false, error: "won_value_required" };
+    if (value !== current.value || currency !== current.currency) {
+      Object.assign(values, { value, currency });
+      event("value", moneyText(current.value, current.currency), moneyText(value, currency));
+    }
+
+    const inCrm = c.inCrm ?? current.inCrm;
+    const ref = c.crmRef === undefined ? current.crmRef : c.crmRef || null;
+    if (c.inCrm && !current.inCrm && !CRM_STAGES.includes(stage)) return { ok: false, error: "crm_needs_qualified" };
+    if (c.crmRef && current.erasedAt) return { ok: false, error: "erased" };
+    if (inCrm !== current.inCrm || (inCrm ? ref : null) !== current.crmRef) {
+      // The link is personal data of the lead: the history only says whether it is in the CRM.
+      Object.assign(values, { inCrm, inCrmAt: inCrm ? (current.inCrmAt ?? now) : null, crmRef: inCrm ? ref : null });
+      event("crm", String(current.inCrm), String(inCrm));
+    }
+
+    if (!events.length) return { ok: true, version: current.version };
+    await tx.update(lead).set({ ...values, version: current.version + 1 }).where(eq(lead.id, id));
+    await tx.insert(leadEvent).values(events);
+    return { ok: true, version: current.version + 1 };
+  });
+}
+
+/** Adds a note to a lead's history (no version: notes never conflict). */
+export async function addNote(id: string, memberId: string, body: string): Promise<Result> {
+  const text = toStorable(body.trim(), MAX_NOTE);
+  if (!text || !z.uuid().safeParse(id).success) return { ok: false, error: "invalid" };
+  const [current] = await db.select({ erasedAt: lead.erasedAt }).from(lead).where(eq(lead.id, id));
+  if (!current) return { ok: false, error: "not_found" };
+  if (current.erasedAt) return { ok: false, error: "erased" };
+  await db.insert(leadEvent).values({ leadId: id, type: "note", actorId: memberId, body: text });
+  return { ok: true };
+}
+
+/** Logs a contact (FR-007): sets the first contact time once and moves a New lead to Contacted (FR-006). */
+export async function logContact(id: string, memberId: string, kind: ContactKind, note?: string | null): Promise<Result<{ version: number }>> {
+  const text = note ? toStorable(note.trim(), MAX_NOTE) || null : null;
+  if (!CONTACT_KINDS.includes(kind) || !z.uuid().safeParse(id).success) return { ok: false, error: "invalid" };
+  return db.transaction(async (tx) => {
+    const [current] = await tx.select().from(lead).where(eq(lead.id, id)).for("update");
+    if (!current) return { ok: false, error: "not_found" };
+    if (current.erasedAt && text) return { ok: false, error: "erased" };
+    const now = new Date();
+    const moves = current.stage === "new";
+    const values: Values = moves ? stageValues(current, "contacted", now) : { firstContactAt: current.firstContactAt ?? now };
+    await tx.update(lead).set({ ...values, version: current.version + 1 }).where(eq(lead.id, id));
+    await tx.insert(leadEvent).values([
+      { leadId: id, type: "contact", actorId: memberId, contactKind: kind, body: text, createdAt: now },
+      ...(moves ? [{ leadId: id, type: "stage" as const, actorId: memberId, fromValue: "new", toValue: "contacted", createdAt: now }] : []),
+    ]);
+    return { ok: true, version: current.version + 1 };
+  });
+}
+
+/**
+ * Erases a lead's personal data in place (FR-011, SR-006): contact data, answers, consents, CRM link, note and contact
+ * texts. Ids, dates, stages, value and source stay for the statistics; a re-import never fills it again.
+ */
+export async function eraseLead(id: string, memberId: string): Promise<Result> {
+  if (!z.uuid().safeParse(id).success) return { ok: false, error: "invalid" };
+  return db.transaction(async (tx) => {
+    const [current] = await tx.select({ erasedAt: lead.erasedAt, version: lead.version }).from(lead).where(eq(lead.id, id)).for("update");
+    if (!current) return { ok: false, error: "not_found" };
+    if (current.erasedAt) return { ok: true };
+    await tx
+      .update(lead)
+      .set({ fullName: null, email: null, phone: null, answers: [], consents: null, crmRef: null, erasedAt: new Date(), version: current.version + 1 })
+      .where(eq(lead.id, id));
+    await tx.update(leadEvent).set({ body: null }).where(eq(leadEvent.leadId, id));
+    await tx.insert(leadEvent).values({ leadId: id, type: "erased", actorId: memberId });
+    return { ok: true };
+  });
+}
+
+const EXPORT_BATCH = 1000;
+
+export type ExportLeadRow = LeadRow & {
+  crmRef: string | null;
+  answers: LeadAnswer[];
+  firstContactAt: Date | null;
+  qualifiedAt: Date | null;
+  wonAt: Date | null;
+  closedAt: Date | null;
+  formId: string | null;
+  metaLeadId: string;
+};
+
+/** The filtered leads for the CSV export, newest first, in batches (at most 50,000 rows, FR-010). */
+export async function* exportLeadRows(filters: LeadFilters): AsyncGenerator<ExportLeadRow[]> {
+  let after: { createdTime: Date; id: string } | null = null;
+  for (let sent = 0; sent < EXPORT_MAX_ROWS; ) {
+    const batch: ExportLeadRow[] = await db
+      .select({
+        ...listColumns,
+        crmRef: lead.crmRef,
+        answers: lead.answers,
+        firstContactAt: lead.firstContactAt,
+        qualifiedAt: lead.qualifiedAt,
+        wonAt: lead.wonAt,
+        closedAt: lead.closedAt,
+        formId: lead.formId,
+        metaLeadId: lead.metaLeadId,
+      })
+      .from(lead)
+      .leftJoin(ad, eq(ad.id, lead.adId))
+      .leftJoin(campaign, eq(campaign.id, lead.campaignId))
+      .leftJoin(owner, eq(owner.id, lead.ownerId))
+      .where(and(leadWhere(filters), after ? sql`(${lead.createdTime}, ${lead.id}) < (${after.createdTime}, ${after.id})` : undefined))
+      .orderBy(desc(lead.createdTime), desc(lead.id))
+      .limit(Math.min(EXPORT_BATCH, EXPORT_MAX_ROWS - sent));
+    if (!batch.length) return;
+    yield batch;
+    sent += batch.length;
+    const last = batch[batch.length - 1];
+    after = { createdTime: last.createdTime, id: last.id };
+  }
+}

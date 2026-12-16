@@ -11,9 +11,11 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { ToastProvider } from "@/components/toast";
 import { Wordmark } from "@/components/wave-mark";
 import { connectionWarnings } from "@/lib/connections";
+import { newLeadCount } from "@/lib/leads";
 
 export async function AppShell({ user, children }: { user: { id: string; name: string; email: string }; children: ReactNode }) {
-  const [t, format, store, warnings] = await Promise.all([getTranslations(), getFormatter(), cookies(), connectionWarnings()]);
+  const [t, format, store, warnings, newLeads] = await Promise.all([getTranslations(), getFormatter(), cookies(), connectionWarnings(), newLeadCount()]);
+  const counts = { leads: newLeads };
   const toIntegrations = (chunks: ReactNode) => (
     <Link href="/integrations" className="font-medium underline underline-offset-2">
       {chunks}
@@ -29,10 +31,10 @@ export async function AppShell({ user, children }: { user: { id: string; name: s
         >
           {t("common.skipToContent")}
         </a>
-        <Sidebar collapsed={store.get(SIDEBAR_COOKIE)?.value === SIDEBAR_COLLAPSED} user={account} />
+        <Sidebar collapsed={store.get(SIDEBAR_COOKIE)?.value === SIDEBAR_COLLAPSED} user={account} counts={counts} />
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="glass-float sticky top-0 z-30 flex h-14 items-center gap-2 border-x-0 border-t-0 px-4 md:hidden">
-            <MobileNav user={account} />
+            <MobileNav user={account} counts={counts} />
             <Wordmark />
             <div className="flex-1" />
             <div className="flex items-center gap-2">

@@ -1,0 +1,309 @@
+import { Download } from "lucide-react";
+import type { Metadata } from "next";
+import { getFormatter, getTranslations } from "next-intl/server";
+import Link from "next/link";
+import { cn } from "cn";
+import { EmptyState } from "@/components/empty-state";
+import { LiveFilterForm } from "@/components/live-filter-form";
+import { NativeSelect } from "@/components/native-select";
+import { PageHeader } from "@/components/page-header";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { LEAD_STAGES } from "@/db/schema";
+import { connectionStatus } from "@/lib/connections";
+import { leadOwners, LEADS_PAGE_SIZE, listLeads, parseLeadFilters } from "@/lib/leads";
+import { requireMember } from "@/lib/session";
+import { leadFilterOptions } from "./filter-options";
+import { LeadName, LeadThumb, StageBadge } from "./lead-parts";
+
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("leads"))("title") };
+}
+
+/** Query names shared by the list and the export (`parseLeadFilters`); `page` only pages the list. */
+const FILTER_KEYS = ["stage", "owner", "adAccount", "campaign", "from", "to", "q"] as const;
+
+type SearchParams = Record<string, string | string[] | undefined>;
+
+export default async function LeadsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const { user } = await requireMember();
+  const params = await searchParams;
+  const one = (key: string) => {
+    const value = params[key];
+    return (Array.isArray(value) ? value[0] : value) ?? "";
+  };
+  const filters = parseLeadFilters(params, user.id);
+  const page = Math.max(1, Math.floor(Number(one("page"))) || 1);
+  const [{ rows, total, counts }, owners, options, connections, t, format] = await Promise.all([
+    listLeads(filters, page),
+    leadOwners(),
+    leadFilterOptions(),
+    connectionStatus(),
+    getTranslations("leads"),
+    getFormatter(),
+  ]);
+  const now = new Date();
+
+  // Only valid filters travel on: tabs, pages and the export link keep what the list actually applied.
+  const query = new URLSearchParams();
+  for (const key of FILTER_KEYS) if (one(key)) query.set(key, one(key));
+  if (filters.stage === undefined) query.delete("stage");
+  const href = (change: Record<string, string | null>) => {
+    const next = new URLSearchParams(query);
+    for (const [key, value] of Object.entries(change)) {
+      if (value === null) next.delete(key);
+      else next.set(key, value);
+    }
+    return next.size ? `/leads?${next}` : "/leads";
+  };
+  const exportQuery = new URLSearchParams(query);
+  const filtered = FILTER_KEYS.some((key) => key !== "stage" && query.has(key));
+  const all = Object.values(counts).reduce((a, b) => a + b, 0);
+  const pages = Math.max(1, Math.ceil(total / LEADS_PAGE_SIZE));
+
+  if (all === 0 && !filtered) {
+    return (
+      <div className="grid gap-6">
+        <PageHeader title={t("title")} description={t("description")} />
+        {connections.length === 0 ? (
+          <EmptyState
+            title={t("empty.connectTitle")}
+            description={t("empty.connectBody")}
+            action={
+              <Link href="/integrations" className={buttonVariants()}>
+                {t("empty.connectAction")}
+              </Link>
+            }
+          />
+        ) : (
+          <EmptyState title={t("empty.noneTitle")} description={t("empty.noneBody")} />
+        )}
+      </div>
+    );
+  }
+
+  const tabs = [{ stage: null, label: t("all"), count: all }, ...LEAD_STAGES.map((s) => ({ stage: s, label: t(`stages.${s}`), count: counts[s] }))];
+  const owner = one("owner");
+
+  return (
+    <div className="grid gap-6">
+      <PageHeader
+        title={t("title")}
+        description={t("description")}
+        actions={
+          <a href={exportQuery.size ? `/api/leads/export?${exportQuery}` : "/api/leads/export"} download className={buttonVariants({ variant: "secondary" })}>
+            <Download aria-hidden />
+            {t("export")}
+          </a>
+        }
+      />
+
+      <nav aria-label={t("stagesLabel")}>
+        <ul className="flex flex-wrap gap-1 border-b border-border">
+          {tabs.map((tab) => {
+            const active = (filters.stage ?? null) === tab.stage;
+            return (
+              <li key={tab.stage ?? "all"}>
+                <Link
+                  href={href({ stage: tab.stage, page: null })}
+                  aria-current={active ? "page" : undefined}
+                  aria-label={t("tabCount", { label: tab.label, count: tab.count })}
+                  className={cn(
+                    "-mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-sm font-medium text-text-secondary hover:text-foreground",
+                    active && "border-brand-ink text-foreground",
+                  )}
+                >
+                  {tab.label}
+                  <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums text-text-secondary">{format.number(tab.count)}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+
+      <section aria-labelledby="leads-title" className="group/live glass-dense grid gap-4 rounded-lg p-5">
+        <h2 id="leads-title" className="sr-only">
+          {t("table.label")}
+        </h2>
+        <LiveFilterForm keep={["stage"]} aria-label={t("filters.label")} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(12rem,1.5fr)_repeat(3,minmax(9rem,1fr))_auto_auto]">
+          <div className="grid gap-1.5">
+            <Label htmlFor="leads-q">{t("filters.search")}</Label>
+            <Input id="leads-q" type="search" name="q" defaultValue={one("q")} maxLength={200} aria-describedby="leads-q-help" />
+            <span id="leads-q-help" className="sr-only">
+              {t("filters.searchHelp")}
+            </span>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="leads-owner">{t("filters.owner")}</Label>
+            <NativeSelect id="leads-owner" name="owner" defaultValue={owner} className={cn(owner && "border-brand-ink")}>
+              <option value="">{t("filters.anyOwner")}</option>
+              <option value="mine">{t("filters.mine")}</option>
+              <option value="nobody">{t("filters.nobody")}</option>
+              {owners.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="leads-account">{t("filters.adAccount")}</Label>
+            <NativeSelect id="leads-account" name="adAccount" defaultValue={one("adAccount")} className={cn(one("adAccount") && "border-brand-ink")}>
+              <option value="">{t("filters.anyAdAccount")}</option>
+              {options.accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="leads-campaign">{t("filters.campaign")}</Label>
+            <NativeSelect id="leads-campaign" name="campaign" defaultValue={one("campaign")} className={cn(one("campaign") && "border-brand-ink")}>
+              <option value="">{t("filters.anyCampaign")}</option>
+              {options.campaigns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name ?? c.id}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="leads-from">{t("filters.from")}</Label>
+            <Input id="leads-from" type="date" name="from" defaultValue={one("from")} className={cn(one("from") && "border-brand-ink")} />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="leads-to">{t("filters.to")}</Label>
+            <Input id="leads-to" type="date" name="to" defaultValue={one("to")} className={cn(one("to") && "border-brand-ink")} />
+          </div>
+        </LiveFilterForm>
+        {filtered && (
+          <div>
+            <Link href={href(Object.fromEntries(FILTER_KEYS.filter((k) => k !== "stage").map((k) => [k, null])))} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+              {t("filters.clear")}
+            </Link>
+          </div>
+        )}
+
+        <div className="transition-opacity group-has-[[data-pending]]/live:opacity-60">
+          {rows.length === 0 ? (
+            <EmptyState compact headingLevel={3} title={t("empty.noMatchTitle")} description={t("empty.noMatchBody")} />
+          ) : (
+            <Table containerClassName="max-h-[75dvh]" aria-label={t("table.label")}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-14">
+                    <span className="sr-only">{t("table.thumbnail")}</span>
+                  </TableHead>
+                  <TableHead>{t("table.name")}</TableHead>
+                  <TableHead>{t("table.contact")}</TableHead>
+                  <TableHead>{t("table.source")}</TableHead>
+                  <TableHead>{t("table.stage")}</TableHead>
+                  <TableHead>{t("table.crm")}</TableHead>
+                  <TableHead>{t("table.owner")}</TableHead>
+                  <TableHead>{t("table.created")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row.id} className="relative">
+                    <TableCell>
+                      <LeadThumb adId={row.adId} adName={row.adName} hasThumbnail={row.hasThumbnail} organic={row.organic} size={40} />
+                    </TableCell>
+                    <TableCell className="max-w-56">
+                      {/* The link covers the whole row; the row's other cells hold no controls. */}
+                      <Link
+                        href={`/leads/${row.id}`}
+                        className={cn("block truncate font-medium after:absolute after:inset-0 hover:underline", (row.erased || (!row.fullName && row.contentMissing)) && "text-text-secondary italic")}
+                      >
+                        <LeadName lead={row} />
+                      </Link>
+                      {row.formName && <div className="truncate text-xs text-muted-foreground">{row.formName}</div>}
+                    </TableCell>
+                    <TableCell className="max-w-56 text-text-secondary">
+                      {row.email || row.phone ? (
+                        <>
+                          {row.email && <div className="truncate">{row.email}</div>}
+                          {row.phone && <div className="truncate text-xs text-muted-foreground">{row.phone}</div>}
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
+                    <TableCell className="max-w-64">
+                      {row.organic ? (
+                        <span className="text-text-secondary">{t("organic")}</span>
+                      ) : (
+                        <>
+                          <div className="truncate">{row.campaignName ?? row.campaignId ?? "—"}</div>
+                          <div className="truncate text-xs text-muted-foreground">{row.adName ?? row.adId}</div>
+                        </>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <div className="grid justify-items-start gap-0.5">
+                        <StageBadge stage={row.stage} />
+                        {row.value !== null && row.currency && (
+                          <span className="text-xs text-muted-foreground tabular-nums">{format.number(Number(row.value), { style: "currency", currency: row.currency })}</span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      {row.inCrm ? (
+                        <Badge variant="success">{t("inCrm")}</Badge>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          <span aria-hidden>—</span>
+                          <span className="sr-only">{t("notInCrm")}</span>
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="max-w-40 truncate">{row.ownerName ?? <span className="text-muted-foreground">{t("nobody")}</span>}</TableCell>
+                    <TableCell className="whitespace-nowrap text-text-secondary">
+                      <time dateTime={row.createdTime.toISOString()} title={format.dateTime(row.createdTime, { dateStyle: "medium", timeStyle: "short" })}>
+                        {format.relativeTime(row.createdTime, now)}
+                      </time>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+
+        <nav aria-label={t("pagination.label")} className="flex flex-wrap items-center justify-between gap-3 text-sm text-text-secondary">
+          <span>
+            {t("pagination.total", { count: total })}
+            {pages > 1 && ` · ${t("pagination.status", { page: Math.min(page, pages), pages })}`}
+          </span>
+          {pages > 1 && (
+            <div className="flex gap-2">
+              {page > 1 ? (
+                <Link href={href({ page: Math.min(page - 1, pages) === 1 ? null : String(Math.min(page - 1, pages)) })} rel="prev" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                  {t("pagination.previous")}
+                </Link>
+              ) : (
+                <span aria-disabled="true" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "pointer-events-none opacity-50")}>
+                  {t("pagination.previous")}
+                </span>
+              )}
+              {page < pages ? (
+                <Link href={href({ page: String(page + 1) })} rel="next" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                  {t("pagination.next")}
+                </Link>
+              ) : (
+                <span aria-disabled="true" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "pointer-events-none opacity-50")}>
+                  {t("pagination.next")}
+                </span>
+              )}
+            </div>
+          )}
+        </nav>
+      </section>
+    </div>
+  );
+}

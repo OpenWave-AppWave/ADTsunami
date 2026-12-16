@@ -1,7 +1,8 @@
 // Fake Meta Graph and Zernio v2 APIs for e2e (compose.override.yaml, service fake-ads). Answers like the real services
 // for the calls ADTsunami makes, logs every request (GET /__log) and switches scenarios (POST /__scenario).
 // Zernio webhooks are kept in memory and delivered signed (Standard Webhooks) to ADTsunami; tests drive them through
-// POST /fake/zernio/emit and POST /fake/zernio/webhooks/:id/state.
+// POST /fake/zernio/emit and POST /fake/zernio/webhooks/:id/state. Leads (feature 004) are added through POST /fake/leads;
+// their ads' creative images are served from /assets/thumbnails/:adId.png on ASSET_URL, the test host the app may fetch.
 import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 
@@ -9,20 +10,51 @@ const PORT = Number(process.env.PORT ?? 3002);
 const PUBLIC_URL = process.env.PUBLIC_URL ?? `http://localhost:${PORT}`;
 // Where deliveries really go: the stored URL names BETTER_AUTH_URL (the host's view), the app is `web` inside compose.
 const APP_URL = process.env.APP_URL ?? "http://web:3000";
+// How the app reaches this server (ADS_TEST_HOST): the only host it downloads thumbnails from besides Meta's CDN.
+const ASSET_URL = process.env.ASSET_URL ?? `http://fake-ads:${PORT}`;
 
 export const APP_ID = "1234567890";
 export const APP_SECRET = "0123456789abcdef0123456789abcdef";
-// Tokens e2e pastes: valid with both permissions, issued for another app, or without ads_management.
+// Tokens e2e pastes: valid with both permissions (and the lead permissions), issued for another app, or without ads_management.
+const LEAD_SCOPES = ["leads_retrieval", "pages_show_list", "pages_read_engagement", "pages_manage_ads"];
 const TOKENS = {
-  "EAABfakeGoodToken0000000000000001": { app_id: APP_ID, scopes: ["ads_read", "ads_management", "business_management"] },
+  "EAABfakeGoodToken0000000000000001": { app_id: APP_ID, scopes: ["ads_read", "ads_management", "business_management", ...LEAD_SCOPES] },
   "EAABfakeOtherAppToken000000000002": { app_id: "999999999", scopes: ["ads_read", "ads_management"] },
   "EAABfakeReadOnlyToken000000000003": { app_id: APP_ID, scopes: ["ads_read"] },
 };
 const ZERNIO_KEYS = { "zernio-good-key-0001": "read-write", "zernio-read-only-0002": "read" };
 
+// The one Page the good token manages, with its own token, and its one lead form.
+const PAGE = { id: "5001", name: "Sklep Online Page", access_token: "EAABfakePageToken0000000000000009" };
+const FORM = { id: "6001", name: "Formularz zimowy", status: "ACTIVE" };
+/**
+ * Lead ads: 7001 of Zernio Shop (act_2001, reached through Zernio), 7002 of an ad account no connection reaches, 7003 of
+ * Sklep Online (act_1001, reached natively). Both Meta's `/{ad-id}` and Zernio's `/ads/{id}` answer from here.
+ */
+const ADS = {
+  "7001": { name: "Zima -30% karuzela", accountId: "2001", adsetId: "8001", adsetName: "Polska 25-45", campaignId: "9001", campaignName: "Zimowa wyprzedaż" },
+  "7002": { name: "Obca reklama", accountId: "3001", adsetId: "8002", adsetName: "Cudzy zestaw", campaignId: "9901", campaignName: "Cudza kampania" },
+  "7003": { name: "Sklep Online - formularz", accountId: "1001", adsetId: "8003", adsetName: "Warszawa", campaignId: "9101", campaignName: "Leady natywne" },
+};
+const thumbnailUrl = (adId) => `${ASSET_URL}/assets/thumbnails/${adId}.png`;
+// A 1×1 PNG: what the app downloads and stores as the ad's thumbnail.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
 let state;
 function reset() {
-  state = { scenario: "ok", log: [], profiles: [], connections: new Map(), next: 1, webhooks: new Map(), idempotency: new Map(), deliveries: [], campaignStatuses: new Map() };
+  state = {
+    scenario: "ok",
+    log: [],
+    profiles: [],
+    connections: new Map(),
+    next: 1,
+    webhooks: new Map(),
+    idempotency: new Map(),
+    deliveries: [],
+    campaignStatuses: new Map(),
+    zernioLeads: [],
+    nativeLeads: [],
+  };
 }
 reset();
 
@@ -40,6 +72,15 @@ const body = (req) =>
     req.on("end", () => resolve(data ? JSON.parse(data) : {}));
   });
 const day = (date, offset) => new Date(Date.parse(`${date}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+const unixSeconds = (iso) => Math.floor(Date.parse(iso) / 1000);
+/** Newest first, then one page by an offset cursor: `{ items, next }` (next is null on the last page). */
+function paginate(items, cursor, limit) {
+  const start = Number(cursor ?? 0) || 0;
+  const size = Math.max(1, Math.min(Number(limit ?? 100) || 100, 100));
+  const slice = items.slice(start, start + size);
+  return { items: slice, next: start + size < items.length ? String(start + size) : null };
+}
+const newestFirst = (items, created) => [...items].sort((a, b) => Date.parse(created(b)) - Date.parse(created(a)));
 
 /** The fake's campaigns with their current status (a `campaign.status_changed` emitted by a test changes it here too). */
 const CAMPAIGNS = [
@@ -105,8 +146,22 @@ function meta(req, res, url) {
   }
   const token = bearer(req);
   const proof = createHmac("sha256", APP_SECRET).update(token).digest("hex");
-  if (!TOKENS[token] || url.searchParams.get("appsecret_proof") !== proof) return graphError(res, 190, 467);
+  const pageToken = token === PAGE.access_token;
+  if ((!TOKENS[token] && !pageToken) || url.searchParams.get("appsecret_proof") !== proof) return graphError(res, 190, 467);
   if (state.scenario === "revoked") return graphError(res, 190, 460);
+  // Page edges answer only to the Page token; everything else only to a user token.
+  if (/^\/\d+\/(leadgen_forms|leads)$/.test(path) !== pageToken) return graphError(res, 190);
+  if (path === "/me/accounts") return send(res, 200, { data: [PAGE], paging: { cursors: { before: "b", after: "a" } } });
+  if (path === `/${PAGE.id}/leadgen_forms`) return send(res, 200, { data: [FORM], paging: { cursors: { before: "b", after: "a" } } });
+  const formLeads = path.match(/^\/(\d+)\/leads$/);
+  if (formLeads) {
+    if (formLeads[1] !== FORM.id) return graphError(res, 100, 33);
+    const filters = JSON.parse(url.searchParams.get("filtering") ?? "[]");
+    const after = filters.find((f) => f.field === "time_created" && f.operator === "GREATER_THAN")?.value ?? 0;
+    const matching = newestFirst(state.nativeLeads.filter((l) => unixSeconds(l.created_time) > Number(after)), (l) => l.created_time);
+    const { items, next } = paginate(matching, url.searchParams.get("after"), url.searchParams.get("limit"));
+    return send(res, 200, { data: items, paging: { cursors: { before: "0", ...(next && { after: next }) }, ...(next && { next: `${PUBLIC_URL}/meta${path}?after=${next}` }) } });
+  }
   if (path === "/me/adaccounts") {
     return send(res, 200, {
       data: [
@@ -125,6 +180,21 @@ function meta(req, res, url) {
     }
     const { until } = JSON.parse(url.searchParams.get("time_range"));
     return send(res, 200, { data: insightRows(until), paging: { cursors: { before: "b", after: "a" } } });
+  }
+  const adId = path.match(/^\/(\d+)$/)?.[1];
+  if (adId) {
+    const found = ADS[adId];
+    if (!found) return graphError(res, 100, 33);
+    return send(res, 200, {
+      id: adId,
+      name: found.name,
+      account_id: found.accountId,
+      adset_id: found.adsetId,
+      campaign_id: found.campaignId,
+      adset: { name: found.adsetName, id: found.adsetId },
+      campaign: { name: found.campaignName, id: found.campaignId },
+      creative: { id: `1${adId}`, thumbnail_url: thumbnailUrl(adId), image_url: thumbnailUrl(adId), body: "Zimowa wyprzedaż: -30% na wszystko", title: "Zostaw kontakt" },
+    });
   }
   return graphError(res, 100);
 }
@@ -170,6 +240,34 @@ async function zernio(req, res, url) {
     return send(res, 200, { data: CAMPAIGNS.map((c) => ({ platformCampaignId: c.id, campaignName: c.name, platformCampaignStatus: campaignStatus(c) })), pagination: { nextCursor: null, hasMore: false } });
   }
   if (path.startsWith("/webhooks")) return webhooks(req, res, url, path, permission);
+  if (path === "/leads" && req.method === "GET") {
+    const platform = url.searchParams.get("platform");
+    const since = Number(url.searchParams.get("since") ?? 0);
+    const matching = newestFirst(
+      state.zernioLeads.filter((l) => (!platform || l.platform === platform) && unixSeconds(l.createdTime) >= since),
+      (l) => l.createdTime,
+    );
+    const { items, next } = paginate(matching, url.searchParams.get("cursor"), url.searchParams.get("limit"));
+    return send(res, 200, { data: items, pagination: { nextCursor: next, hasMore: Boolean(next) } });
+  }
+  const zernioAd = path.match(/^\/ads\/(\d+)$/)?.[1];
+  if (zernioAd) {
+    const found = ADS[zernioAd];
+    if (!found) return zernioError(res, 404, "not_found");
+    return send(res, 200, {
+      id: `zad_${zernioAd}`,
+      platform: "metaads",
+      platformAdId: zernioAd,
+      name: found.name,
+      platformAdAccountId: `act_${found.accountId}`,
+      platformAdSetId: found.adsetId,
+      adSetName: found.adsetName,
+      platformCampaignId: found.campaignId,
+      campaignName: found.campaignName,
+      thumbnailUrl: thumbnailUrl(zernioAd),
+      creative: { imageUrl: thumbnailUrl(zernioAd), thumbnailUrl: thumbnailUrl(zernioAd), body: "Zimowa wyprzedaż: -30% na wszystko", title: "Zostaw kontakt" },
+    });
+  }
   if (path === "/metrics/platform-queries/meta-ads") {
     if (state.scenario === "revoked") return zernioError(res, 409, "reconnect_required");
     const input = await body(req);
@@ -236,23 +334,74 @@ async function webhooks(req, res, url, path, permission) {
   return zernioError(res, 404, "not_found");
 }
 
+/** Delivers one event to every active webhook subscribed to it; the app's HTTP status of the last delivery, null when none. */
+async function emit(type, data, { id, badSignature } = {}) {
+  const event = envelope(type, data ?? {}, id);
+  let status = null;
+  for (const webhook of state.webhooks.values()) {
+    if (webhook.isActive && webhook.events.includes(type)) status = await deliver(webhook, event, { badSignature });
+  }
+  return { id: event.id, status };
+}
+
+/** A Meta lead id: digits, unique within this run. */
+const leadgenId = () => `${Date.now()}${String(state.next++).padStart(4, "0")}`;
+
+/**
+ * A lead as Zernio's `GET /leads` and `lead.received` send it, or as Meta's `/{form-id}/leads` sends it; `input`
+ * overrides any field (Zernio: camelCase; native: Graph's snake_case).
+ */
+function newLead(source, input) {
+  const now = new Date().toISOString();
+  if (source === "zernio") {
+    return {
+      id: `zl_${state.next++}`,
+      platform: "meta",
+      publisherPlatform: "facebook",
+      leadgenId: leadgenId(),
+      formId: FORM.id,
+      formName: FORM.name,
+      accountId: null,
+      adId: null,
+      adsetId: null,
+      campaignId: null,
+      isOrganic: false,
+      createdTime: now,
+      fieldData: [],
+      consents: [],
+      ...input,
+    };
+  }
+  return { id: leadgenId(), created_time: now, form_id: FORM.id, field_data: [], custom_disclaimer_responses: [], is_organic: false, platform: "fb", ...input };
+}
+
 /**
  * Test controls: `POST /fake/zernio/emit { type, data, id?, badSignature? }` delivers one event to every active webhook
  * subscribed to it (answers the app's HTTP status of the last delivery, null when none); `POST
- * /fake/zernio/webhooks/:id/state { isActive, disabledReason }` plays Zernio turning a webhook off.
+ * /fake/zernio/webhooks/:id/state { isActive, disabledReason }` plays Zernio turning a webhook off; `POST /fake/leads
+ * { source: "zernio" | "native", ...fields }` adds a lead (a Zernio one is also sent as `lead.received`) and answers
+ * `{ lead, status }`.
  */
 async function control(req, res, url) {
   if (url.pathname === "/fake/zernio/emit" && req.method === "POST") {
     const input = await body(req);
-    const event = envelope(input.type, input.data ?? {}, input.id);
     if (input.type === "campaign.status_changed" && input.data?.object?.platformCampaignId && input.data?.status?.current) {
       state.campaignStatuses.set(input.data.object.platformCampaignId, input.data.status.current);
     }
-    let status = null;
-    for (const webhook of state.webhooks.values()) {
-      if (webhook.isActive && webhook.events.includes(input.type)) status = await deliver(webhook, event, { badSignature: input.badSignature });
+    const result = await emit(input.type, input.data, { id: input.id, badSignature: input.badSignature });
+    return send(res, result.status === null ? 409 : 200, result);
+  }
+  if (url.pathname === "/fake/leads" && req.method === "POST") {
+    const { source, ...fields } = await body(req);
+    if (source !== "zernio" && source !== "native") return send(res, 400, { error: "source must be zernio or native" });
+    const lead = newLead(source, fields);
+    if (source === "native") {
+      state.nativeLeads.push(lead);
+      return send(res, 201, { lead, status: null });
     }
-    return send(res, status === null ? 409 : 200, { id: event.id, status });
+    state.zernioLeads.push(lead);
+    const { status } = await emit("lead.received", { object: lead });
+    return send(res, 201, { lead, status });
   }
   const stateOf = url.pathname.match(/^\/fake\/zernio\/webhooks\/([\w-]+)\/state$/);
   if (stateOf && req.method === "POST") {
@@ -296,6 +445,13 @@ createServer(async (req, res) => {
       return send(res, 200, { scenario: state.scenario });
     }
     if (url.pathname.startsWith("/hosted/")) return hosted(req, res, url);
+    const thumbnail = url.pathname.match(/^\/assets\/thumbnails\/(\d+)\.png$/);
+    if (thumbnail && req.method === "GET") {
+      state.log.push({ method: req.method, path: url.pathname, query: [] });
+      if (!ADS[thumbnail[1]]) return send(res, 404, { error: "not found" });
+      res.writeHead(200, { "Content-Type": "image/png", "Content-Length": PNG.length });
+      return res.end(PNG);
+    }
     if (url.pathname.startsWith("/fake/")) return control(req, res, url);
     state.log.push({ method: req.method, path: url.pathname, query: [...url.searchParams.keys()] });
     if (url.pathname.startsWith("/meta/")) return meta(req, res, url);

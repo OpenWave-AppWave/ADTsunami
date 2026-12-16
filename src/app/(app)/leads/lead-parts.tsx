@@ -1,0 +1,68 @@
+import { ImageOff, Sprout } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { cn } from "cn";
+import type { LeadStage } from "@/db/schema";
+import { Badge } from "@/components/ui/badge";
+
+const STAGE_TONE: Record<LeadStage, "success" | "danger" | "warning" | "info" | "neutral"> = {
+  new: "info",
+  contacted: "neutral",
+  qualified: "neutral",
+  won: "success",
+  unreachable: "warning",
+  disqualified: "neutral",
+  lost: "danger",
+};
+
+export function StageBadge({ stage }: { stage: LeadStage }) {
+  const t = useTranslations("leads.stages");
+  return <Badge variant={STAGE_TONE[stage]}>{t(stage)}</Badge>;
+}
+
+/** The name shown for a lead: "Deleted lead" once erased, "No content" when Zernio kept none. Rendered as text only. */
+export function LeadName({ lead }: { lead: { fullName: string | null; email: string | null; erased: boolean; contentMissing: boolean } }) {
+  const t = useTranslations("leads");
+  return lead.erased ? t("deleted") : lead.fullName || lead.email || (lead.contentMissing ? t("noContent") : t("unnamed"));
+}
+
+/**
+ * The ad's stored creative (served by the app, never hotlinked), a neutral placeholder when there is none, or
+ * "Organic" for leads without an ad.
+ */
+export function LeadThumb({ adId, adName, hasThumbnail, organic, size }: { adId: string | null; adName: string | null; hasThumbnail: boolean; organic: boolean; size: 40 | 160 }) {
+  const t = useTranslations("leads");
+  const box = cn("shrink-0 overflow-hidden rounded-md border border-border bg-muted", size === 40 ? "size-10" : "size-40");
+  if (adId && hasThumbnail) {
+    return (
+      // The thumbnail route needs the member's session cookie and serves fixed image bytes; next/image adds nothing.
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={`/api/ads/${adId}/thumbnail`}
+        alt={adName ? t("thumbAlt", { name: adName }) : t("thumbAltUnnamed")}
+        width={size}
+        height={size}
+        loading="lazy"
+        className={cn(box, "object-cover")}
+      />
+    );
+  }
+  if (organic) {
+    return size === 40 ? (
+      <span role="img" aria-label={t("organic")} className={cn(box, "grid place-items-center text-text-secondary")}>
+        <Sprout aria-hidden className="size-4" />
+      </span>
+    ) : (
+      <span className={cn(box, "grid place-items-center gap-1 text-sm font-medium text-text-secondary")}>
+        <span className="grid justify-items-center gap-1">
+          <Sprout aria-hidden className="size-6" />
+          {t("organic")}
+        </span>
+      </span>
+    );
+  }
+  return (
+    <span role="img" aria-label={t("noPreview")} className={cn(box, "grid place-items-center text-muted-foreground")}>
+      <ImageOff aria-hidden className={size === 40 ? "size-4" : "size-6"} />
+    </span>
+  );
+}

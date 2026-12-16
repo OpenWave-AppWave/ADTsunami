@@ -3,7 +3,9 @@ import { z } from "zod";
 import { accountEvent, adAccount, adAccountReach, campaign, metaConnection } from "@/db/schema";
 import { campaignStatus } from "@/lib/ad-status";
 import { breakConnection } from "@/lib/connections";
+import { importZernioLead, pollZernioSoon } from "@/lib/leads-import";
 import type { Tx } from "@/lib/team";
+import { zernioLead } from "@/lib/zernio";
 
 const id = z.string().max(100);
 const actId = z.string().regex(/^(act_)?\d{1,32}$/).transform((v) => v.replace(/^act_/, ""));
@@ -20,6 +22,8 @@ const EVENTS = {
     object: z.object({ platformCampaignId: z.string().max(40).optional(), platformAdSetId: z.unknown().optional(), platformAdId: z.unknown().optional() }).passthrough(),
     status: z.object({ current: z.string().max(50) }).optional(),
   }),
+  // The full lead, or (when Zernio truncates the payload) only its ids.
+  "lead.received": z.object({ object: z.unknown() }),
 } as const;
 type EventType = keyof typeof EVENTS;
 
@@ -132,6 +136,13 @@ export async function applyZernioEvent(tx: Tx, body: unknown, now = new Date()):
         .where(and(eq(campaign.id, platformCampaignId), or(isNull(campaign.statusAt), lt(campaign.statusAt, createdAt))))
         .returning({ id: campaign.id });
       if (changed) await log(tx, type, `${platformCampaignId} → ${status}`);
+      return none;
+    }
+    case "lead.received": {
+      const data = parsed.data as z.infer<(typeof EVENTS)[typeof type]>;
+      const full = zernioLead.safeParse(data.object);
+      if (full.success) await importZernioLead(tx, full.data, now);
+      else await pollZernioSoon(tx);
       return none;
     }
   }

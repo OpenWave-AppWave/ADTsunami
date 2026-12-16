@@ -34,5 +34,9 @@ for (const variant of VARIANTS) {
     // An ad account page, when the local database has one (meta-connection.spec.ts creates them).
     const account = await page.locator('main a[href^="/accounts/"]').first().getAttribute("href", { timeout: 2_000 }).catch(() => null);
     if (account) await audit(page, account);
+    await audit(page, "/leads");
+    // A lead's page, when the local database has one (leads.spec.ts creates them).
+    const lead = await page.locator('main a[href^="/leads/"]').first().getAttribute("href", { timeout: 2_000 }).catch(() => null);
+    if (lead) await audit(page, lead);
   });
 }

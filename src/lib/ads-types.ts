@@ -45,3 +45,16 @@ export type Outcome<T> = { ok: true; value: T } | { ok: false; error: ProviderEr
 
 /** A synced window: its rows, and whether the source signalled usage close to its limits (pause the account or connection). */
 export type Window = { rows: CampaignDayRow[]; pressure: "connection" | "account" | null };
+
+/** What the app keeps about an ad behind a lead (both sources). */
+export type AdInfo = {
+  id: string;
+  adAccountId: string;
+  name: string | null;
+  adsetId: string | null;
+  adsetName: string | null;
+  campaignId: string | null;
+  campaignName: string | null;
+  creativeId: string | null;
+  thumbnailUrl: string | null;
+};
