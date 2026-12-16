@@ -83,6 +83,29 @@ export function assertAllowed(service: Service, method: Method, path: string, qu
   for (const [key, value] of Object.entries(route.fixed ?? {})) if (query[key] !== value) throw new ForbiddenCall(`query parameter ${key} must be fixed on ${path}`);
 }
 
+/** The body as text, read chunk by chunk and stopped past `max` bytes (false), or null when the read fails. */
+async function readCapped(response: Response, max: number): Promise<string | false | null> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) {
+        await reader.cancel();
+        return false;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return null;
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 export const MEMBER_TIMEOUT_MS = 30_000;
 export const WORKER_TIMEOUT_MS = 60_000;
 const MAX_BODY = 20 * 1024 * 1024;
@@ -114,9 +137,9 @@ export async function adsRequest(
     return { ok: false, error: error instanceof DOMException && error.name === "TimeoutError" ? "timeout" : "network" };
   }
   if (Number(response.headers.get("content-length") ?? 0) > MAX_BODY) return { ok: false, error: "too_large" };
-  const text = await response.text().catch(() => null);
+  const text = await readCapped(response, MAX_BODY);
   if (text === null) return { ok: false, error: "network" };
-  if (text.length > MAX_BODY) return { ok: false, error: "too_large" };
+  if (text === false) return { ok: false, error: "too_large" };
   let parsed: unknown = null;
   try {
     parsed = text ? JSON.parse(text) : null;

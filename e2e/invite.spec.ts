@@ -6,7 +6,8 @@ async function createInvite(page: Page, email: string) {
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: /^(Create link|Send invite)$/ }).click();
   const link = page.getByRole("textbox", { name: `Invite link for ${email}` });
-  await expect(link).toBeVisible();
+  // Creating the invite may also send it over SMTP: give the round trip time under a loaded test run.
+  await expect(link).toBeVisible({ timeout: 20_000 });
   return link.inputValue();
 }
 

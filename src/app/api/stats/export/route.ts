@@ -8,7 +8,7 @@ const HEADER = ["level", "key", "name", "campaign", "ads", "currency", "spend", 
 
 /** The breakdown of the current statistics view as CSV (FR-008): session required, 10 per member per hour, UTF-8 with BOM. */
 export async function GET(request: Request) {
-  const member = await memberForRead();
+  const member = await memberForRead(request);
   if (!member) return unauthorized();
   if (!allow(`stats-export:${member.id}`, 10, 3_600_000)) return new Response("Too many exports. Try again in an hour.", { status: 429, headers: { "Content-Type": "text/plain; charset=utf-8" } });
   const { scopes, scope, period, level, sort, dir } = await parseStatsParams(Object.fromEntries(new URL(request.url).searchParams), warsawToday());

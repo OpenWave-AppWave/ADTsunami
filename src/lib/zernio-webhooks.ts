@@ -54,7 +54,7 @@ export async function setUpWebhook(memberId: string | null, api: typeof zernio =
     const keep = (webhookId: string, secret: string) => ({ webhookId, url: address.url, secret, workspaceId: setting.workspaceId });
 
     if (known && known.workspaceId === setting.workspaceId) {
-      const repaired = await api.repairWebhook(setting.key, known.webhookId, address.url);
+      const repaired = await api.repairWebhook(setting.key, known.webhookId, address.url, setting.profileId);
       if (!repaired.ok) return { ok: false, error: codeOf(repaired.error) };
       if (repaired.value) {
         await save(tx, { ...known, url: address.url }, memberId, `repaired ${known.webhookId}`);
@@ -70,7 +70,7 @@ export async function setUpWebhook(memberId: string | null, api: typeof zernio =
     for (const [index, match] of matches.entries()) {
       const secret = index === 0 ? await api.webhookSecret(setting.key, match.id) : null;
       if (secret?.ok && secret.value) {
-        const repaired = await api.repairWebhook(setting.key, match.id, address.url);
+        const repaired = await api.repairWebhook(setting.key, match.id, address.url, setting.profileId);
         if (!repaired.ok) return { ok: false, error: codeOf(repaired.error) };
         if (!repaired.value) continue;
         for (const extra of matches.slice(1)) await api.deleteWebhook(setting.key, extra.id);

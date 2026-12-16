@@ -5,8 +5,8 @@ import { memberForRead, unauthorized } from "@/lib/api-auth";
 import { db } from "@/lib/db";
 
 /** An ad's stored creative thumbnail (FR-004, SR-005): members only, a fixed image type, never sniffed. */
-export async function GET(_request: Request, { params }: RouteContext<"/api/ads/[id]/thumbnail">) {
-  if (!(await memberForRead())) return unauthorized();
+export async function GET(request: Request, { params }: RouteContext<"/api/ads/[id]/thumbnail">) {
+  if (!(await memberForRead(request))) return unauthorized();
   const { id } = await params;
   const [row] = /^\d{1,32}$/.test(id) ? await db.select({ bytes: ad.thumbnail, type: ad.thumbnailType }).from(ad).where(eq(ad.id, id)) : [];
   if (!row?.bytes || !isThumbnailType(row.type)) return new Response(null, { status: 404 });

@@ -8,6 +8,10 @@ const SHARED_ADS_STATE = ["meta-connection.spec.ts", "zernio-webhooks.spec.ts", 
 export default defineConfig({
   testDir: ".",
   outputDir: "./results",
+  globalSetup: "./global-setup.ts",
+  // The whole stack (web, worker, Postgres, GreenMail, fake APIs) runs on the same machine as the browsers: more
+  // parallel browsers only slow the server past the 5 s expectations (sign-in hashing, SMTP round trips).
+  workers: 4,
   use: { baseURL: process.env.BASE_URL ?? "http://localhost:3001" },
   projects: [
     { name: "app", testIgnore: SHARED_ADS_STATE },

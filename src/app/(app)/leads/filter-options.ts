@@ -1,4 +1,4 @@
-import { asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { ad, adAccount, campaign, lead } from "@/db/schema";
 import { db } from "@/lib/db";
 
@@ -15,7 +15,8 @@ export async function leadFilterOptions() {
       .from(lead)
       .leftJoin(campaign, eq(campaign.id, lead.campaignId))
       .leftJoin(ad, eq(ad.id, lead.adId))
-      .where(isNotNull(lead.campaignId))
+      // Only leads whose ad is resolved to one of our ad accounts (the list shows no others either).
+      .where(and(isNotNull(lead.campaignId), sql`(${lead.organic} or ${lead.adAccountId} is not null)`))
       .groupBy(lead.campaignId)
       .orderBy(sql`2`),
   ]);

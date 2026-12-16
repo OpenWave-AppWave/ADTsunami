@@ -116,7 +116,7 @@ export type LeadRow = {
 
 /** One page (50) of leads, newest first, the total under the filters and the count per stage (other filters applied). */
 export async function listLeads(filters: LeadFilters, page = 1): Promise<{ rows: LeadRow[]; total: number; counts: Record<LeadStage, number> }> {
-  const offset = (Math.max(1, Math.floor(page) || 1) - 1) * LEADS_PAGE_SIZE;
+  const offset = (Math.min(Math.max(1, Math.floor(page) || 1), 100_000) - 1) * LEADS_PAGE_SIZE;
   const [rows, grouped] = await Promise.all([
     db
       .select(listColumns)
@@ -228,6 +228,8 @@ const crmRef = z
   .string()
   .trim()
   .max(500)
+  // No control characters: they could hide a scheme ("java\tscript:") from the check below.
+  .refine((v) => !/[\u0000-\u001f\u007f]/.test(v))
   .transform((v) => toStorable(v, 500))
   .refine((v) => {
     if (!/^[a-z][a-z0-9+.-]*:|^\/\//i.test(v)) return true;
@@ -331,11 +333,14 @@ export async function updateLead(id: string, memberId: string, version: number, 
 export async function addNote(id: string, memberId: string, body: string): Promise<Result> {
   const text = toStorable(body.trim(), MAX_NOTE);
   if (!text || !z.uuid().safeParse(id).success) return { ok: false, error: "invalid" };
-  const [current] = await db.select({ erasedAt: lead.erasedAt }).from(lead).where(eq(lead.id, id));
-  if (!current) return { ok: false, error: "not_found" };
-  if (current.erasedAt) return { ok: false, error: "erased" };
-  await db.insert(leadEvent).values({ leadId: id, type: "note", actorId: memberId, body: text });
-  return { ok: true };
+  // Locked like the erasure, so a note cannot keep its text on a lead erased at the same moment.
+  return db.transaction(async (tx) => {
+    const [current] = await tx.select({ erasedAt: lead.erasedAt }).from(lead).where(eq(lead.id, id)).for("update");
+    if (!current) return { ok: false, error: "not_found" };
+    if (current.erasedAt) return { ok: false, error: "erased" };
+    await tx.insert(leadEvent).values({ leadId: id, type: "note", actorId: memberId, body: text });
+    return { ok: true };
+  });
 }
 
 /** Logs a contact (FR-007): sets the first contact time once and moves a New lead to Contacted (FR-006). */
@@ -378,7 +383,8 @@ export async function eraseLead(id: string, memberId: string): Promise<Result> {
   });
 }
 
-const EXPORT_BATCH = 1000;
+// A lead can carry 50 answers of 2,000 characters: small batches keep the export's memory bounded.
+const EXPORT_BATCH = 200;
 
 export type ExportLeadRow = LeadRow & {
   crmRef: string | null;

@@ -163,7 +163,7 @@ describe("sending notifications", () => {
     const connectionId = await zernioConnection("zacc_7");
     await apply(event("account.disconnected", { object: { id: "zacc_7" } }));
     const sent: { to: string; subject: string }[] = [];
-    const send = async (m: { to: string; subject: string }) => (sent.push(m), null);
+    const send = async (messages: { to: string; subject: string }[]) => (sent.push(...messages), messages.map(() => null));
     expect(await sendPendingNotifications(send)).toBe(1);
     expect(sent.map((m) => m.to)).toContain(`hooks.${tag}@db-test.example`);
     expect(sent.map((m) => m.to)).not.toContain(`gone.${tag}@db-test.example`);

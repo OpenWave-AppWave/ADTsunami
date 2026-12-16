@@ -1,5 +1,5 @@
 # Production stack (Coolify). The database is a Coolify-managed Postgres reached through DATABASE_URL.
-# Local development adds Postgres and port mappings from compose.override.yaml.
+# Local development adds Postgres, test services and port mappings from compose.dev.yaml (COMPOSE_FILE in .env).
 x-app-env: &app-env
   DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
   ENCRYPTION_KEYS: ${ENCRYPTION_KEYS:?ENCRYPTION_KEYS is required}

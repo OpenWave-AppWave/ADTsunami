@@ -26,7 +26,8 @@ export default async function LeadPage({ params }: Props) {
   const { lead, ad, adAccount, history } = detail;
   const erased = lead.erasedAt !== null;
   const when = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
-  const mailto = lead.email && /^[^\s@<>"]+@[^\s@<>"]+$/.test(lead.email) ? `mailto:${lead.email}` : null;
+  // No ?, & or %: a lead's email must not pre-fill other fields (cc, bcc, body) in the member's mail client.
+  const mailto = lead.email && /^[^\s@<>"?&%]+@[^\s@<>"?&%]+$/.test(lead.email) ? `mailto:${lead.email}` : null;
   const tel = lead.phone?.replace(/[^\d+]/g, "") || null;
 
   return (

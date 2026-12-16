@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ad, adAccount, appSetting, campaign, lead, leadEvent, type LeadConsent, metaConnection } from "@/db/schema";
 import { resolveAds } from "@/lib/ad-creatives";
@@ -258,5 +258,7 @@ export async function runLeadsSync(now = new Date()) {
   const zernioRead = await withoutQueryValues(pollZernioLeads(now));
   const nativeRead = await withoutQueryValues(pollNativeLeads(now));
   const ads = await withoutQueryValues(resolveAds(now));
+  // A paid lead whose ad could not be resolved in 2 days cannot be shown to be ours (FR-002): its data is not kept.
+  await db.delete(lead).where(and(eq(lead.organic, false), isNull(lead.adAccountId), lt(lead.receivedAt, new Date(now.getTime() - 2 * 86_400_000))));
   return { zernio: zernioRead, native: nativeRead, ...ads };
 }

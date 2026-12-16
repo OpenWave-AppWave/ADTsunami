@@ -12,6 +12,14 @@ const MAX_BODY = 256 * 1024;
 const FAILURES_PER_MINUTE = 60;
 const ID = /^[\x21-\x7e]{1,100}$/;
 
+// The secret, read at most once a second: an unsigned flood costs no database read per request, and a secret set up a
+// moment ago is picked up by the first delivery signed with it (a failed check re-reads it when a second has passed).
+let cached: { secret: string | null; at: number } | null = null;
+async function signingSecret(fresh = false) {
+  if (!cached || Date.now() - cached.at > (fresh ? 1_000 : 5_000)) cached = { secret: await webhookSigningSecret(), at: Date.now() };
+  return cached.secret;
+}
+
 const reply = (status: number, body: object = { ok: status < 300 }) => Response.json(body, { status });
 
 /** The raw body, or null once it passes the limit (read chunk by chunk, never whole first). */
@@ -36,20 +44,21 @@ async function readLimited(request: Request): Promise<Uint8Array | null> {
 
 export async function POST(request: Request) {
   const ip = clientIp(request.headers);
-  // Only failed signature checks count: Zernio's own bursts are never throttled.
+  // Only failed checks count, and only after verifying: a valid delivery is never throttled, whoever shares its address.
   const failed = () => {
     allow(`zernio-webhook-fail:${ip}`, FAILURES_PER_MINUTE, 60_000);
-    return reply(401, { ok: false });
+    return exhausted(`zernio-webhook-fail:${ip}`, FAILURES_PER_MINUTE) ? reply(429, { ok: false }) : reply(401, { ok: false });
   };
-  if (exhausted(`zernio-webhook-fail:${ip}`, FAILURES_PER_MINUTE)) return reply(429, { ok: false });
-
   const body = await readLimited(request);
   if (!body) return reply(413, { ok: false });
   const id = request.headers.get("webhook-id");
-  const secret = await webhookSigningSecret();
-  if (!secret || !id || !ID.test(id)) return failed();
+  if (!id || !ID.test(id)) return failed();
   const delivery = { id, timestamp: request.headers.get("webhook-timestamp"), signature: request.headers.get("webhook-signature")?.slice(0, 2000) ?? null, body };
-  if (!verifyWebhook(delivery, secret)) return failed();
+  const verified = async (fresh: boolean) => {
+    const secret = await signingSecret(fresh);
+    return Boolean(secret && verifyWebhook(delivery, secret));
+  };
+  if (!(await verified(false)) && !(await verified(true))) return failed();
 
   // Signed by Zernio from here on: never answer 4xx (Zernio turns a failing webhook off), log what cannot be used.
   let parsed: unknown;

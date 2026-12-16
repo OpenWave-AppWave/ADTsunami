@@ -36,7 +36,7 @@ const HEADER = [
 
 /** The current filter as CSV (FR-010): session required, 10 per member per hour, UTF-8 with BOM, at most 50,000 rows. */
 export async function GET(request: Request) {
-  const member = await memberForRead();
+  const member = await memberForRead(request);
   if (!member) return unauthorized();
   if (!allow(`leads-export:${member.id}`, 10, 3_600_000)) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
   const rows = exportLeadRows(parseLeadFilters(new URL(request.url).searchParams, member.id));

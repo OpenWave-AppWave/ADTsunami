@@ -3,7 +3,7 @@ import en from "../messages/en.json" with { type: "json" };
 import { createMember, expect, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
-// Runs against the fake Meta and Zernio APIs (compose.override.yaml, service fake-ads on 127.0.0.1:3002). One native
+// Runs against the fake Meta and Zernio APIs (compose.dev.yaml, service fake-ads on 127.0.0.1:3002). One native
 // connection exists per deployment, so these tests run in order and start from empty Meta tables.
 test.describe.configure({ mode: "serial" });
 
@@ -132,7 +132,8 @@ test("no request to Meta or Zernio changed anything (SR-008)", async () => {
   expect(log.length).toBeGreaterThan(0);
   // Writes only to ADTsunami's own Zernio profile, logins and webhook, and the insights query (a read sent as POST).
   const own = (path: string) => ["/zernio/profiles", "/zernio/connections", "/zernio/metrics/platform-queries/meta-ads"].includes(path) || path.startsWith("/zernio/webhooks");
-  const writes = log.filter((r) => r.method !== "GET" && !own(r.path));
+  // Meta and Zernio only: other specs share the fake (e.g. the generator's Runware calls) and run alongside.
+  const writes = log.filter((r) => (r.path.startsWith("/meta/") || r.path.startsWith("/zernio/")) && r.method !== "GET" && !own(r.path));
   expect(writes).toEqual([]);
   expect(log.filter((r) => r.path.startsWith("/meta/") && r.method !== "GET")).toEqual([]);
 });

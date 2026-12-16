@@ -5,7 +5,7 @@ import pl from "../../messages/pl.json";
 import { adAccount, metaConnection, NOTIFICATION_KINDS, notification, user, zernioDelivery } from "@/db/schema";
 import { db } from "@/lib/db";
 import { isLocale, type Locale } from "@/lib/locale";
-import { sendSystemMail } from "@/lib/system-mail";
+import { sendSystemMails, type SystemMessage } from "@/lib/system-mail";
 import type { Tx } from "@/lib/team";
 
 type Kind = (typeof NOTIFICATION_KINDS)[number];
@@ -19,7 +19,7 @@ export async function queueNotification(tx: Tx, kind: Kind, subjectId: string, d
   await tx.insert(notification).values({ kind, subjectId, detail });
 }
 
-type Mail = { subject: string; text: string; html: Parameters<typeof sendSystemMail>[0]["html"] };
+type Mail = Omit<SystemMessage, "to">;
 
 /** The mail for one claimed row in one language, or null when its subject is no longer in that state. */
 async function compose(row: { kind: Kind; subjectId: string }, locale: Locale): Promise<Mail | null> {
@@ -74,7 +74,7 @@ async function compose(row: { kind: Kind; subjectId: string }, locale: Locale): 
  * Claims up to 20 pending rows (two workers never claim the same row) and emails every member active now, each in
  * their language. One attempt per row: failures are logged, never retried in a loop. Returns the rows claimed.
  */
-export async function sendPendingNotifications(send = sendSystemMail): Promise<number> {
+export async function sendPendingNotifications(send = sendSystemMails): Promise<number> {
   const claimed = await db.execute<{ id: string; kind: Kind; subject_id: string }>(sql`
     update ${notification} set sent_at = now()
     where id in (select id from ${notification} where sent_at is null order by created_at limit ${BATCH} for update skip locked)
@@ -83,15 +83,21 @@ export async function sendPendingNotifications(send = sendSystemMail): Promise<n
   const members = await db.select({ email: user.email, locale: user.locale }).from(user).where(isNull(user.deactivatedAt));
   for (const row of claimed.rows) {
     const mails = new Map<Locale, Mail | null>();
+    const messages: SystemMessage[] = [];
     for (const member of members) {
       const locale: Locale = isLocale(member.locale) ? member.locale : "en";
       if (!mails.has(locale)) mails.set(locale, await compose({ kind: row.kind, subjectId: row.subject_id }, locale));
       const mail = mails.get(locale);
+      // No longer true (reconnected, re-enabled): nothing to send.
       if (!mail) break;
-      const failure = await send({ to: member.email, ...mail });
-      if (failure === "not_configured") break;
-      if (failure) console.error(`notification ${row.kind} not sent to a member: ${failure}`);
+      messages.push({ to: member.email, ...mail });
     }
+    if (messages.length < members.length) continue;
+    // One SMTP connection for every member; a failure to one never stops the others.
+    const results = await send(messages);
+    if (results === "not_configured") continue;
+    const failed = results.filter(Boolean);
+    if (failed.length) console.error(`notification ${row.kind}: ${failed.length} of ${results.length} not sent (${failed[0]})`);
   }
   return claimed.rows.length;
 }

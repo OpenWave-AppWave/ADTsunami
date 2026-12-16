@@ -1,3 +1,4 @@
+import { withoutQueryValues } from "@/lib/db";
 import { Download } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
@@ -36,11 +37,12 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     return (Array.isArray(value) ? value[0] : value) ?? "";
   };
   const filters = parseLeadFilters(params, user.id);
-  const page = Math.max(1, Math.floor(Number(one("page"))) || 1);
+  // A safe page number: anything else would fail the query and log its parameters (search text).
+  const page = Math.min(Math.max(1, Math.floor(Number(one("page"))) || 1), 100_000);
   const [{ rows, total, counts }, owners, options, connections, t, format] = await Promise.all([
-    listLeads(filters, page),
+    withoutQueryValues(listLeads(filters, page)),
     leadOwners(),
-    leadFilterOptions(),
+    withoutQueryValues(leadFilterOptions()),
     connectionStatus(),
     getTranslations("leads"),
     getFormatter(),

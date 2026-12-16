@@ -301,10 +301,13 @@ export async function findWebhooks(key: string, name: string): Promise<Outcome<{
   return { ok: true, value: { matches: parsed.data.data.filter((w) => w.name === name), total: parsed.data.data.length } };
 }
 
-/** Points the webhook at `url`, with ADTsunami's events, and turns it back on. The secret is never changed here. */
-export async function repairWebhook(key: string, id: string, url: string): Promise<Outcome<ZernioWebhook | null>> {
+/**
+ * Points the webhook at `url`, with ADTsunami's events, limited to this deployment's profile (an adopted or widened
+ * webhook would otherwise deliver other profiles' leads), and turns it back on. The secret is never changed here.
+ */
+export async function repairWebhook(key: string, id: string, url: string, profileId: string): Promise<Outcome<ZernioWebhook | null>> {
   if (!ZERNIO_ID.test(id)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
-  const result = await adsRequest("zernio", "PATCH", `/webhooks/${id}`, { bearer: key, body: { url, events: WEBHOOK_EVENTS, isActive: true } });
+  const result = await adsRequest("zernio", "PATCH", `/webhooks/${id}`, { bearer: key, body: { url, events: WEBHOOK_EVENTS, profileIds: [profileId], isActive: true } });
   if (result.ok && result.status === 404) return { ok: true, value: null };
   return parsedWebhook(result, 200);
 }

@@ -1,7 +1,7 @@
 import { createMember, expect, newPassword, newUserPage, signIn, test } from "./fixtures";
 import { decodedBody, inbox } from "./mail";
 
-// GreenMail (compose.override.yaml) stands in for the transactional SMTP service; INSECURE_MAIL_TEST_HOSTS lets
+// GreenMail (compose.dev.yaml) stands in for the transactional SMTP service; INSECURE_MAIL_TEST_HOSTS lets
 // its private address, port 3465 and self-signed certificate through.
 test("a member who forgot the password gets a one-time link over the system SMTP server", async ({ page, browser }) => {
   await signIn(page, createMember("smtp-admin"));
@@ -24,7 +24,7 @@ test("a member who forgot the password gets a one-time link over the system SMTP
   await page.goto("/team");
   await page.getByLabel("Email").fill(invitee);
   await page.getByRole("button", { name: "Send invite" }).click();
-  await expect(page.getByText(`Invite emailed to ${invitee}.`)).toBeVisible();
+  await expect(page.getByText(`Invite emailed to ${invitee}.`)).toBeVisible({ timeout: 20_000 });
   const inviteMail = async () => (await inbox(invitee).catch(() => [])).find((m) => /invited you to ADTsunami$/.test(m.subject));
   await expect.poll(async () => Boolean(await inviteMail()), { timeout: 30_000 }).toBe(true);
   const invited = decodedBody((await inviteMail())!.source).match(/\/invite\/[A-Za-z0-9_-]{40,}/)?.[0];
