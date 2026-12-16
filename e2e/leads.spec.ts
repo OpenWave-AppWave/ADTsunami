@@ -4,7 +4,7 @@ import en from "../messages/en.json" with { type: "json" };
 import { createMember, expect, type Member, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
-// Leads (feature 004) against the fake Zernio and Meta (compose.override.yaml, service fake-ads on 127.0.0.1:3002): a
+// Leads (feature 004) against the fake Zernio and Meta (compose.dev.yaml, service fake-ads on 127.0.0.1:3002): a
 // Zernio lead arrives through `lead.received`, a native one through the worker's poll of the Page's form, and the worker
 // reads each lead's ad and its thumbnail. One connection of each kind exists per deployment, so these tests run in order
 // and start from empty ads and leads tables.

@@ -1,0 +1,532 @@
+import { randomUUID } from "node:crypto";
+import { and, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
+import { z } from "zod";
+import { accountEvent, ad, adBrief, adCopyVersion, adImage, appSetting, generationCost, user } from "@/db/schema";
+import { db } from "@/lib/db";
+import { allow } from "@/lib/rate-limit";
+import * as runware from "@/lib/runware";
+import { decryptSecret, encryptSecret } from "@/lib/secrets";
+import type { Result, Tx } from "@/lib/team";
+import { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, type Format, IMAGE_MODELS, TEXT_MODEL } from "./constants";
+import { enforceLimits, type Flag } from "./enforce";
+import { imagePrompt, parseCopy, SYSTEM_PROMPT, userMessage } from "./prompt";
+import { type Brief, briefSchema, type CopyPackage, copySchema } from "./schema";
+
+export { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, IMAGE_MODELS, TEXT_MODEL } from "./constants";
+
+const HOUR = 3_600_000;
+const COPY_PER_HOUR = 30;
+const IMAGES_PER_HOUR = 40;
+const MAX_TOKENS = 8000;
+const MAX_UPLOAD = 10 * 1024 * 1024;
+const CHECK_EVERY_MS = 3000;
+const RETRY_WINDOW_MS = 10 * 60_000;
+
+const invalid = { ok: false, error: "invalid" } as const;
+const notFound = { ok: false, error: "not_found" } as const;
+const isId = (id: unknown): id is string => z.uuid().safeParse(id).success;
+const usd = (value: number) => value.toFixed(6);
+
+// ---- Runware key and budget
+
+const RUNWARE_AAD = "app_setting:runware:key";
+const KEY = /^\S{8,500}$/;
+const budgetSchema = z.number().min(0).max(10_000);
+const runwareStored = z.object({ key: z.string(), last4: z.string(), budgetUsd: z.number() });
+
+async function storedSetting() {
+  const [row] = await db.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, "runware"));
+  return row ? runwareStored.parse(JSON.parse(row.value)) : null;
+}
+
+/** The decrypted key and the budget (server only). */
+async function runwareSetting() {
+  const stored = await storedSetting();
+  return stored && { key: decryptSecret(stored.key, RUNWARE_AAD), budgetUsd: stored.budgetUsd };
+}
+
+/** First day of the current UTC month: spend counts from here. */
+export const monthStart = (now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+
+/** Every task reserved or charged this UTC month (the ledger outlives briefs; estimates until Runware reports the cost). */
+async function monthSpent(tx: Tx | typeof db = db): Promise<number> {
+  const [row] = await tx.select({ total: sql<string>`coalesce(sum(${generationCost.cost}), 0)` }).from(generationCost).where(gte(generationCost.createdAt, monthStart()));
+  return Number(row.total);
+}
+
+/**
+ * Reserves the estimate of `tasks` in the ledger when the budget (and, for images, the member's hourly limit) allows it.
+ * Serialised by a lock, so two generations started at once cannot both pass the checks. Returns the reserved rows.
+ */
+async function reserve(kind: "copy" | "image", tasks: { taskUuid: string | null; estimate: number }[], budgetUsd: number, memberId: string): Promise<Result<{ ids: string[] }>> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('runware_budget'))`);
+    const estimate = tasks.reduce((sum, t) => sum + t.estimate, 0);
+    if ((await monthSpent(tx)) + estimate > budgetUsd + 1e-9) return { ok: false, error: "budget_reached" };
+    if (kind === "image") {
+      const [recent] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(generationCost)
+        .where(and(eq(generationCost.kind, "image"), eq(generationCost.memberId, memberId), gte(generationCost.createdAt, new Date(Date.now() - HOUR))));
+      if (recent.n + tasks.length > IMAGES_PER_HOUR) return { ok: false, error: "rate_limited" };
+    }
+    const rows = await tx
+      .insert(generationCost)
+      .values(tasks.map((t) => ({ kind, memberId, taskUuid: t.taskUuid, cost: usd(t.estimate) })))
+      .returning({ id: generationCost.id });
+    return { ok: true, ids: rows.map((r) => r.id) };
+  });
+}
+
+/** Settles a reserved task with what Runware charged (0 for refusals and tasks that never ran). */
+const settleCost = (where: { id: string } | { taskUuid: string }, cost: number) =>
+  db.update(generationCost).set({ cost: usd(cost) }).where("id" in where ? eq(generationCost.id, where.id) : eq(generationCost.taskUuid, where.taskUuid));
+
+/** Verifies the key with Runware, then stores it encrypted with the monthly budget. */
+export async function saveRunwareKey(key: string, budgetUsd: number = DEFAULT_BUDGET_USD, memberId: string, verify = runware.verifyKey): Promise<Result> {
+  if (typeof key !== "string" || !KEY.test(key) || !budgetSchema.safeParse(budgetUsd).success) return invalid;
+  const checked = await verify(key);
+  if (!checked.ok) return { ok: false, error: checked.error.code === "runware_key_refused" ? "runware_key_refused" : "runware_unavailable" };
+  await db.transaction(async (tx) => {
+    const value = JSON.stringify({ key: encryptSecret(key, RUNWARE_AAD), last4: key.slice(-4), budgetUsd } satisfies z.infer<typeof runwareStored>);
+    const row = { value, updatedById: memberId, updatedAt: new Date() };
+    await tx.insert(appSetting).values({ name: "runware", ...row }).onConflictDoUpdate({ target: appSetting.name, set: row });
+    await tx.insert(accountEvent).values({ type: "runware_key_saved", actorId: memberId, detail: `…${key.slice(-4)}` });
+  });
+  return { ok: true };
+}
+
+/** Changes the monthly budget (0 stops generation). */
+export async function setRunwareBudget(budgetUsd: number, memberId: string): Promise<Result> {
+  if (!budgetSchema.safeParse(budgetUsd).success) return invalid;
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, "runware")).for("update");
+    if (!row) return { ok: false, error: "runware_not_configured" };
+    const value = JSON.stringify({ ...runwareStored.parse(JSON.parse(row.value)), budgetUsd });
+    await tx.update(appSetting).set({ value, updatedById: memberId, updatedAt: new Date() }).where(eq(appSetting.name, "runware"));
+    await tx.insert(accountEvent).values({ type: "runware_budget_set", actorId: memberId, detail: `${budgetUsd} USD` });
+    return { ok: true };
+  });
+}
+
+export async function removeRunwareKey(memberId: string): Promise<Result> {
+  return db.transaction(async (tx) => {
+    const [removed] = await tx.delete(appSetting).where(eq(appSetting.name, "runware")).returning({ value: appSetting.value });
+    if (!removed) return notFound;
+    await tx.insert(accountEvent).values({ type: "runware_key_removed", actorId: memberId, detail: `…${runwareStored.parse(JSON.parse(removed.value)).last4}` });
+    return { ok: true };
+  });
+}
+
+/** What the panel shows about the Runware key and this month's spend; never the key. */
+export async function runwareStatus() {
+  const [row] = await db
+    .select({ value: appSetting.value, updatedAt: appSetting.updatedAt, updatedBy: user.name })
+    .from(appSetting)
+    .leftJoin(user, eq(user.id, appSetting.updatedById))
+    .where(eq(appSetting.name, "runware"));
+  if (!row) return null;
+  const { last4, budgetUsd } = runwareStored.parse(JSON.parse(row.value));
+  return { last4, budgetUsd, monthSpentUsd: await monthSpent(), monthStartsAt: monthStart(), updatedAt: row.updatedAt, updatedBy: row.updatedBy };
+}
+
+// ---- Briefs
+
+const briefInput = briefSchema.extend({ name: z.string().trim().min(1).max(200) });
+
+export async function listBriefs() {
+  return db
+    .select({
+      id: adBrief.id,
+      name: adBrief.name,
+      offer: sql<string>`${adBrief.brief}->>'offer'`,
+      language: sql<Brief["language"]>`${adBrief.brief}->>'language'`,
+      versions: sql<number>`(select count(*)::int from ad_copy_version v where v.brief_id = ${adBrief.id})`,
+      images: sql<number>`(select count(*)::int from ad_image i where i.brief_id = ${adBrief.id})`,
+      updatedAt: adBrief.updatedAt,
+    })
+    .from(adBrief)
+    .orderBy(desc(adBrief.updatedAt));
+}
+
+export async function getBrief(id: string) {
+  if (!isId(id)) return null;
+  const [row] = await db
+    .select({
+      id: adBrief.id,
+      name: adBrief.name,
+      brief: adBrief.brief,
+      referenceAdId: adBrief.referenceAdId,
+      hasUpload: sql<boolean>`${adBrief.referenceImage} is not null`,
+      referenceCopy: adBrief.referenceCopy,
+      adName: ad.name,
+      hasThumbnail: sql<boolean>`${ad.thumbnail} is not null`,
+    })
+    .from(adBrief)
+    .leftJoin(ad, eq(ad.id, adBrief.referenceAdId))
+    .where(eq(adBrief.id, id));
+  if (!row) return null;
+  const versions = await db
+    .select({ id: adCopyVersion.id, n: adCopyVersion.n, createdAt: adCopyVersion.createdAt, createdBy: user.name, cost: adCopyVersion.cost, pkg: adCopyVersion.content, flags: adCopyVersion.flags, edited: adCopyVersion.edited })
+    .from(adCopyVersion)
+    .leftJoin(user, eq(user.id, adCopyVersion.createdById))
+    .where(eq(adCopyVersion.briefId, id))
+    .orderBy(desc(adCopyVersion.n));
+  const images = await db
+    .select({ id: adImage.id, versionId: adImage.copyVersionId, adIndex: adImage.adIndex, model: adImage.model, format: adImage.format, status: adImage.status, error: adImage.error, cost: adImage.cost, createdAt: adImage.createdAt })
+    .from(adImage)
+    .where(eq(adImage.briefId, id))
+    .orderBy(desc(adImage.createdAt));
+  const reference = row.referenceAdId
+    ? { kind: "winner" as const, adId: row.referenceAdId, adName: row.adName ?? row.referenceAdId, hasThumbnail: row.hasThumbnail }
+    : row.hasUpload
+      ? { kind: "upload" as const, hasImage: true as const }
+      : null;
+  return {
+    id: row.id,
+    name: row.name,
+    brief: row.brief,
+    reference,
+    referenceCopy: row.referenceCopy,
+    versions: versions.map((v) => ({ ...v, cost: Number(v.cost), pkg: v.pkg as CopyPackage, flags: v.flags as Flag[] })),
+    images: images.map((i) => ({ ...i, format: i.format as Format, cost: Number(i.cost) })),
+  };
+}
+
+export async function createBrief(input: unknown, memberId: string): Promise<Result<{ id: string }>> {
+  const parsed = briefInput.safeParse(input);
+  if (!parsed.success) return invalid;
+  const { name, ...brief } = parsed.data;
+  const [row] = await db.insert(adBrief).values({ name, brief, createdById: memberId, updatedById: memberId }).returning({ id: adBrief.id });
+  return { ok: true, id: row.id };
+}
+
+export async function updateBrief(id: string, input: unknown, memberId: string): Promise<Result> {
+  const parsed = briefInput.safeParse(input);
+  if (!isId(id) || !parsed.success) return invalid;
+  const { name, ...brief } = parsed.data;
+  return changeBrief(id, { name, brief }, memberId);
+}
+
+/** Deletes a brief with its versions and images (cascade). */
+export async function deleteBrief(id: string): Promise<Result> {
+  if (!isId(id)) return invalid;
+  const [row] = await db.delete(adBrief).where(eq(adBrief.id, id)).returning({ id: adBrief.id });
+  return row ? { ok: true } : notFound;
+}
+
+async function changeBrief(id: string, values: Partial<typeof adBrief.$inferInsert>, memberId: string): Promise<Result> {
+  const [row] = await db
+    .update(adBrief)
+    .set({ ...values, updatedById: memberId, updatedAt: new Date() })
+    .where(eq(adBrief.id, id))
+    .returning({ id: adBrief.id });
+  return row ? { ok: true } : notFound;
+}
+
+/** A known ad as the reference (its stored thumbnail is the reference image); null clears any reference image. */
+export async function setWinnerReference(id: string, adId: string | null, memberId: string): Promise<Result> {
+  if (!isId(id) || (adId !== null && (typeof adId !== "string" || !/^\d{1,32}$/.test(adId)))) return invalid;
+  if (adId) {
+    const [found] = await db.select({ id: ad.id }).from(ad).where(eq(ad.id, adId));
+    if (!found) return notFound;
+  }
+  return changeBrief(id, { referenceAdId: adId, referenceImage: null, referenceType: null }, memberId);
+}
+
+/** The image type by its first bytes (SR-003): PNG, JPEG or WEBP, else null. */
+export function sniffImage(bytes: Buffer): "image/png" | "image/jpeg" | "image/webp" | null {
+  if (bytes.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) return "image/png";
+  if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "image/jpeg";
+  if (bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP") return "image/webp";
+  return null;
+}
+
+/** An uploaded reference image (replaces a winner reference); the declared type is not trusted, the bytes decide. */
+export async function setUploadReference(id: string, upload: { bytes: Buffer; type?: string }, memberId: string): Promise<Result> {
+  if (!isId(id)) return invalid;
+  if (upload.bytes.length > MAX_UPLOAD) return { ok: false, error: "image_too_large" };
+  const type = sniffImage(upload.bytes);
+  if (!type) return { ok: false, error: "image_invalid" };
+  return changeBrief(id, { referenceImage: upload.bytes, referenceType: type, referenceAdId: null }, memberId);
+}
+
+/** The pasted copy of the reference ad (≤ 5000 characters); empty or null clears it. */
+export async function setReferenceCopy(id: string, text: string | null, memberId: string): Promise<Result> {
+  const parsed = z.string().trim().max(5000).nullable().safeParse(text);
+  if (!isId(id) || !parsed.success) return invalid;
+  return changeBrief(id, { referenceCopy: parsed.data || null }, memberId);
+}
+
+/** The brief with its reference as the prompt needs it: the image as a data URI. */
+async function referenceFor(briefId: string) {
+  const [row] = await db
+    .select({
+      brief: adBrief.brief,
+      copy: adBrief.referenceCopy,
+      referenceAdId: adBrief.referenceAdId,
+      upload: adBrief.referenceImage,
+      uploadType: adBrief.referenceType,
+      thumbnail: ad.thumbnail,
+      thumbnailType: ad.thumbnailType,
+    })
+    .from(adBrief)
+    .leftJoin(ad, eq(ad.id, adBrief.referenceAdId))
+    .where(eq(adBrief.id, briefId));
+  if (!row) return null;
+  const [bytes, type] = row.referenceAdId ? [row.thumbnail, row.thumbnailType] : [row.upload, row.uploadType];
+  const image = bytes && type ? `data:${type};base64,${bytes.toString("base64")}` : null;
+  const reference = row.referenceAdId || image || row.copy ? { copy: row.copy, hasImage: Boolean(image) } : null;
+  return { brief: briefSchema.parse(row.brief), image, reference };
+}
+
+/**
+ * Known ads with leads in the last 90 days, best first: lowest cost per qualified lead, then lowest CPL (FR-008).
+ * shortcut: accounts in different currencies are ranked together; split by currency if teams mix them.
+ */
+export async function winnerAds() {
+  const { rows } = await db.execute<Record<string, string | boolean | null>>(sql`
+    with leads as (
+      select l.ad_id, max(l.ad_account_id) ad_account_id, count(*) leads,
+        count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won
+      from lead l
+      where l.ad_id is not null and l.created_time >= (now() at time zone 'UTC') - interval '90 days'
+      group by 1
+    ), spend as (
+      select d.ad_id, sum(d.spend) spend from ad_day d
+      where d.day >= current_date - 89 and d.ad_id in (select ad_id from leads)
+      group by 1
+    )
+    select le.ad_id, ad.name, coalesce(c.name, ad.campaign_name) campaign_name, a.name ad_account_name, a.currency,
+      ad.thumbnail is not null has_thumbnail, s.spend, le.leads, le.qualified, le.won,
+      s.spend / le.leads cpl, case when le.qualified > 0 then s.spend / le.qualified end cost_per_qualified
+    from leads le
+    left join ad on ad.id = le.ad_id
+    left join campaign c on c.id = ad.campaign_id
+    left join ad_account a on a.id = coalesce(ad.ad_account_id, le.ad_account_id)
+    left join spend s on s.ad_id = le.ad_id
+    order by cost_per_qualified asc nulls last, cpl asc nulls last, le.leads desc
+    limit 50`);
+  const num = (v: unknown) => (v === null ? null : Number(v));
+  return rows.map((r) => ({
+    adId: r.ad_id as string,
+    name: (r.name as string | null) ?? (r.ad_id as string),
+    campaignName: r.campaign_name as string | null,
+    adAccountName: r.ad_account_name as string | null,
+    currency: r.currency as string | null,
+    hasThumbnail: Boolean(r.has_thumbnail),
+    spend: Number(r.spend ?? 0),
+    leads: Number(r.leads),
+    qualified: Number(r.qualified),
+    won: Number(r.won),
+    cpl: num(r.cpl),
+    costPerQualified: num(r.cost_per_qualified),
+  }));
+}
+
+// ---- Copy
+
+/** Stores a new version of a brief (numbered under a lock on the brief); null when the brief is gone. */
+async function insertVersion(briefId: string, values: { content: CopyPackage; flags: Flag[]; edited: boolean; model: string; cost: number; createdById: string }) {
+  return db.transaction(async (tx) => {
+    const [brief] = await tx.select({ id: adBrief.id }).from(adBrief).where(eq(adBrief.id, briefId)).for("update");
+    if (!brief) return null;
+    const [{ n }] = await tx
+      .select({ n: sql<number>`coalesce(max(${adCopyVersion.n}), 0)::int + 1` })
+      .from(adCopyVersion)
+      .where(eq(adCopyVersion.briefId, briefId));
+    const [row] = await tx
+      .insert(adCopyVersion)
+      .values({ briefId, n, ...values, cost: usd(values.cost) })
+      .returning({ id: adCopyVersion.id });
+    await tx.update(adBrief).set({ updatedAt: new Date() }).where(eq(adBrief.id, briefId));
+    return row.id;
+  });
+}
+
+/** One copy package from the brief (and its reference), validated, with Meta's limits applied, stored as a new version. */
+export async function generateCopy(briefId: string, memberId: string, focus?: string, deps: { text?: typeof runware.textInference } = {}): Promise<Result<{ versionId: string }>> {
+  const focusText = z.string().trim().max(500).optional().safeParse(focus);
+  if (!isId(briefId) || !focusText.success) return invalid;
+  const setting = await runwareSetting();
+  if (!setting) return { ok: false, error: "runware_not_configured" };
+  const source = await referenceFor(briefId);
+  if (!source) return notFound;
+  if (!allow(`generator-copy:${memberId}`, COPY_PER_HOUR, HOUR)) return { ok: false, error: "rate_limited" };
+  // Two calls at most (answer and repair): both are reserved, the ledger then holds what was charged.
+  const reserved = await reserve("copy", [{ taskUuid: null, estimate: 2 * COPY_ESTIMATE_USD }], setting.budgetUsd, memberId);
+  if (!reserved.ok) return reserved;
+  const ledger = { id: reserved.ids[0] };
+
+  const infer = deps.text ?? runware.textInference;
+  const message = userMessage(source.brief, source.reference, focusText.data || undefined);
+  let cost = 0;
+  const done = async <T>(result: T) => (await settleCost(ledger, cost), result);
+  const first = await infer(setting.key, { model: TEXT_MODEL, system: SYSTEM_PROMPT, user: message, maxTokens: MAX_TOKENS, ...(source.image && { images: [source.image] }) });
+  if (!first.ok) return done({ ok: false as const, error: first.error.code });
+  cost += first.value.cost ?? COPY_ESTIMATE_USD;
+  let pkg = parseCopy(first.value.text);
+  if (!pkg) {
+    const user = `${message}\n\nYour previous answer (data):\n${first.value.text.slice(0, 60_000)}\n\nIt was not one valid JSON object of the required shape. Answer again with only that JSON object, nothing else.`;
+    const repair = await infer(setting.key, { model: TEXT_MODEL, system: SYSTEM_PROMPT, user, maxTokens: MAX_TOKENS });
+    if (!repair.ok) return done({ ok: false as const, error: repair.error.code });
+    cost += repair.value.cost ?? COPY_ESTIMATE_USD;
+    pkg = parseCopy(repair.value.text);
+  }
+  await settleCost(ledger, cost);
+  if (!pkg) return { ok: false, error: "generation_invalid" };
+  const enforced = enforceLimits(pkg);
+  const versionId = await insertVersion(briefId, { content: enforced.pkg, flags: enforced.flags, edited: false, model: TEXT_MODEL, cost, createdById: memberId });
+  return versionId ? { ok: true, versionId } : notFound;
+}
+
+/** A member's edit of a version, validated and limited, stored as a new version marked edited. */
+export async function saveEditedCopy(versionId: string, pkg: unknown, memberId: string): Promise<Result<{ versionId: string }>> {
+  const parsed = copySchema.safeParse(pkg);
+  if (!isId(versionId) || !parsed.success) return invalid;
+  const [source] = await db.select({ briefId: adCopyVersion.briefId, model: adCopyVersion.model }).from(adCopyVersion).where(eq(adCopyVersion.id, versionId));
+  if (!source) return notFound;
+  const enforced = enforceLimits(parsed.data);
+  const id = await insertVersion(source.briefId, { content: enforced.pkg, flags: enforced.flags, edited: true, model: source.model, cost: 0, createdById: memberId });
+  return id ? { ok: true, versionId: id } : notFound;
+}
+
+/** Every text of a version as Markdown (FR-007). */
+export async function exportMarkdown(versionId: string): Promise<string | null> {
+  if (!isId(versionId)) return null;
+  const [row] = await db
+    .select({ name: adBrief.name, n: adCopyVersion.n, pkg: adCopyVersion.content, flags: adCopyVersion.flags })
+    .from(adCopyVersion)
+    .innerJoin(adBrief, eq(adBrief.id, adCopyVersion.briefId))
+    .where(eq(adCopyVersion.id, versionId));
+  if (!row) return null;
+  const { pkg, flags } = row;
+  const out = [`# ${row.name} — version ${row.n}`, ""];
+  if (pkg.analysis) out.push("## Analysis", `- Callout: ${pkg.analysis.callout}`, `- Angle: ${pkg.analysis.angle}`, `- Why it works: ${pkg.analysis.whyItWorks}`, "");
+  out.push("## Hooks", ...pkg.hooks.map((h, i) => `${i + 1}. [${h.type} · ${h.bucket}] ${h.text}`), "");
+  pkg.ads.forEach((a, i) => {
+    out.push(`## Ad ${i + 1}: ${a.angle}`, `**Hook:** ${a.hook}`, "", "**Primary text:**", "", a.primaryText, "");
+    out.push(`**Headline:** ${a.headline}`, `**Description:** ${a.description}`, `**CTA:** ${a.cta}`, "");
+    out.push(`**Image concept:** ${a.image.concept}`, `**On-image text:** ${a.image.onImageText}`, `**Style:** ${a.image.style}`, "");
+    if (a.compliance.length) out.push("**Compliance:**", ...a.compliance.map((c) => `- [${c.severity}] ${c.issue} — ${c.fix}`), "");
+  });
+  const f = pkg.form;
+  out.push("## Instant Form", `**Type:** ${f.type} — ${f.reason}`, `**Intro:** ${f.intro.headline} — ${f.intro.text}`, `**Prefill:** ${f.prefill.join(", ")}`, "");
+  if (f.questions.length) {
+    out.push("**Questions:**");
+    f.questions.forEach((q, i) => {
+      const details = [q.kind, q.qualifying ? "qualifying" : null, q.options.length ? `options: ${q.options.join(" / ")}` : null, q.condition ? `condition: ${q.condition}` : null].filter(Boolean);
+      out.push(`${i + 1}. ${q.text} (${details.join("; ")})`);
+    });
+    out.push("");
+  }
+  if (f.privacyNote) out.push(`**Privacy:** ${f.privacyNote}`);
+  out.push(`**Thank-you screen:** ${f.thankYou.headline} — ${f.thankYou.text} — CTA: ${f.thankYou.cta}`, "");
+  if (flags.length) out.push("## Flags", ...flags.map((fl) => `- ${fl.ad === null ? "Form" : `Ad ${fl.ad + 1}`} · ${fl.field}: ${fl.message}`), "");
+  return out.join("\n");
+}
+
+// ---- Images
+
+export type RunwareStatus = NonNullable<Awaited<ReturnType<typeof runwareStatus>>>;
+export type BriefDetail = NonNullable<Awaited<ReturnType<typeof getBrief>>>;
+export type BriefImage = BriefDetail["images"][number];
+export type WinnerAd = Awaited<ReturnType<typeof winnerAds>>[number];
+
+type ImageDeps = { start?: typeof runware.startImage; result?: typeof runware.imageResult; download?: typeof runware.downloadImage };
+
+/** Queues `count` images of one ad at Runware (async); each row holds its own taskUUID before the task is sent. */
+export async function startImages(versionId: string, adIndex: number, modelId: string, format: Format, count: number, memberId: string, deps: ImageDeps = {}): Promise<Result<{ imageIds: string[] }>> {
+  const model = IMAGE_MODELS.find((m) => m.id === modelId);
+  if (!isId(versionId) || !model || !Object.hasOwn(FORMATS, format) || !Number.isInteger(count) || count < 1 || count > 4 || !Number.isInteger(adIndex) || adIndex < 0) return invalid;
+  const setting = await runwareSetting();
+  if (!setting) return { ok: false, error: "runware_not_configured" };
+  const [version] = await db.select({ briefId: adCopyVersion.briefId, content: adCopyVersion.content }).from(adCopyVersion).where(eq(adCopyVersion.id, versionId));
+  if (!version) return notFound;
+  const adCopy = version.content.ads[adIndex];
+  if (!adCopy) return invalid;
+  const taskUuids = Array.from({ length: count }, () => randomUUID());
+  const reserved = await reserve("image", taskUuids.map((taskUuid) => ({ taskUuid, estimate: model.priceUsd })), setting.budgetUsd, memberId);
+  if (!reserved.ok) return reserved;
+
+  const image = (await referenceFor(version.briefId))?.image;
+  const references = image && model.maxRefs > 0 ? [image] : [];
+  const prompt = imagePrompt(adCopy, format);
+  const { width, height } = FORMATS[format];
+  const start = deps.start ?? runware.startImage;
+  const imageIds: string[] = [];
+  let failed: string | null = null;
+  let failures = 0;
+  for (const taskUuid of taskUuids) {
+    const [row] = await db
+      .insert(adImage)
+      .values({ briefId: version.briefId, copyVersionId: versionId, adIndex, model: model.id, format, width, height, prompt, taskUuid, cost: usd(model.priceUsd), createdById: memberId })
+      .returning({ id: adImage.id });
+    imageIds.push(row.id);
+    const started = await start(setting.key, { taskUUID: taskUuid, model: model.id, prompt, width, height, references });
+    if (started.ok) continue;
+    failed ??= started.error.code;
+    failures += 1;
+    const status = started.error.code === "runware_content_refused" ? "refused" : "failed";
+    await db.update(adImage).set({ status, error: started.error.code, cost: "0", doneAt: new Date() }).where(eq(adImage.id, row.id));
+    await settleCost({ taskUuid }, 0);
+  }
+  return failed && failures === count ? { ok: false, error: failed } : { ok: true, imageIds };
+}
+
+type ImageState = { status: (typeof adImage.$inferSelect)["status"]; error: string | null };
+
+/**
+ * Checks a pending image at Runware (at most every 3 s per image, claimed by `checked_at`): a finished image is
+ * downloaded and stored; refusals are not charged; retryable errors stay pending up to 10 minutes, then fail.
+ */
+export async function refreshImage(imageId: string, deps: ImageDeps = {}): Promise<ImageState | null> {
+  if (!isId(imageId)) return null;
+  const now = new Date();
+  const [claimed] = await db
+    .update(adImage)
+    .set({ checkedAt: now })
+    .where(and(eq(adImage.id, imageId), eq(adImage.status, "pending"), or(isNull(adImage.checkedAt), lt(adImage.checkedAt, new Date(now.getTime() - CHECK_EVERY_MS)))))
+    .returning({ taskUuid: adImage.taskUuid, createdAt: adImage.createdAt, cost: adImage.cost });
+  if (!claimed) {
+    const [row] = await db.select({ status: adImage.status, error: adImage.error }).from(adImage).where(eq(adImage.id, imageId));
+    return row ?? null;
+  }
+  const expired = now.getTime() - claimed.createdAt.getTime() >= RETRY_WINDOW_MS;
+  const settle = async (values: Partial<typeof adImage.$inferInsert> & ImageState): Promise<ImageState> => {
+    await db
+      .update(adImage)
+      .set({ ...values, ...(values.status !== "pending" && { doneAt: new Date() }) })
+      .where(and(eq(adImage.id, imageId), eq(adImage.status, "pending")));
+    if (values.cost !== undefined && values.status !== "pending") await settleCost({ taskUuid: claimed.taskUuid }, Number(values.cost));
+    return { status: values.status, error: values.error };
+  };
+  const fail = (error: string, retryable: boolean) =>
+    error === "runware_content_refused" ? settle({ status: "refused", error, cost: "0" })
+    : retryable && !expired ? settle({ status: "pending", error })
+    : settle({ status: "failed", error, cost: "0" });
+
+  const setting = await runwareSetting();
+  if (!setting) return fail("runware_not_configured", true);
+  const result = await (deps.result ?? runware.imageResult)(setting.key, claimed.taskUuid);
+  if (!result.ok) return fail(result.error.code, result.error.retryable);
+  if (!result.value) return expired ? fail("runware_timeout", false) : { status: "pending", error: null };
+  const file = await (deps.download ?? runware.downloadImage)(result.value.url);
+  if (!file.ok) return fail(file.error.code, file.error.retryable);
+  return settle({ status: "done", error: null, image: file.value.bytes, imageType: file.value.type, seed: result.value.seed, cost: usd(result.value.cost ?? Number(claimed.cost)) });
+}
+
+/** A finished image's bytes and type. */
+export async function imageFile(imageId: string): Promise<{ bytes: Buffer; type: string } | null> {
+  if (!isId(imageId)) return null;
+  const [row] = await db.select({ bytes: adImage.image, type: adImage.imageType }).from(adImage).where(and(eq(adImage.id, imageId), eq(adImage.status, "done")));
+  return row?.bytes && row.type ? { bytes: row.bytes, type: row.type } : null;
+}
+
+/** Worker (every minute): checks every pending image once; returns how many finished. */
+export async function pollPendingImages(deps: ImageDeps = {}): Promise<number> {
+  const pending = await db.select({ id: adImage.id }).from(adImage).where(eq(adImage.status, "pending")).orderBy(adImage.createdAt).limit(100);
+  let finished = 0;
+  for (const { id } of pending) if ((await refreshImage(id, deps))?.status !== "pending") finished += 1;
+  return finished;
+}

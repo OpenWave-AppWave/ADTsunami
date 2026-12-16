@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { PgBoss } from "pg-boss";
+import { pollPendingImages } from "@/lib/ad-generator/service";
 import { runAdsSync } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
 import { runLeadsSync } from "@/lib/leads-import";
@@ -36,6 +37,13 @@ await boss.work("notifications", async () => {
   const sent = await sendPendingNotifications();
   if (sent) console.log(`notifications: ${sent} sent`);
   await pruneOld();
+});
+// Every minute: pending generated images are checked at Runware and stored once ready (the open page also polls).
+await boss.createQueue("ad-images", { expireInSeconds: 300 });
+await boss.schedule("ad-images", "* * * * *", null, { tz: "UTC" });
+await boss.work("ad-images", async () => {
+  const finished = await pollPendingImages();
+  if (finished) console.log(`ad-images: ${finished} finished`);
 });
 console.log("worker ready");
 

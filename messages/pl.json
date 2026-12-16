@@ -127,7 +127,8 @@
     "accounts": "Konta reklamowe",
     "leads": "Leady",
     "leadsNew": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}",
-    "stats": "Statystyki"
+    "stats": "Statystyki",
+    "generator": "Generator reklam"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -222,6 +223,28 @@
         "readable": "Leady dostępne",
         "notReadable": "Brak dostępu do leadów"
       }
+    },
+    "runware": {
+      "title": "Runware",
+      "intro": "Pisze teksty reklam i rysuje obrazy dla generatora reklam. Runware obciąża Twoje konto Runware; budżet poniżej zatrzymuje generowanie tutaj, zanim zostanie przekroczony.",
+      "noKey": "Brak zapisanego klucza API",
+      "keyLast4": "Klucz API …{last4}",
+      "spent": "W tym miesiącu: {spent} z {budget}",
+      "fields": {
+        "key": "Klucz API Runware",
+        "budget": "Budżet miesięczny (USD)"
+      },
+      "keyHelp": "Klucz API z panelu Runware. Przed zapisem sprawdzamy go w Runware.",
+      "keyHelpSaved": "Zostaw puste, aby zachować zapisany klucz.",
+      "budgetHelp": "Nowe generowanie zatrzymuje się, gdy koszt w tym miesiącu go osiągnie. 0 zatrzymuje je od razu.",
+      "save": "Sprawdź i zapisz",
+      "saveBudget": "Zapisz budżet",
+      "saved": "Klucz Runware sprawdzony i zapisany.",
+      "budgetSaved": "Budżet zapisany.",
+      "removeKey": "Usuń klucz",
+      "removeKeyTitle": "Usunąć klucz Runware?",
+      "removeKeyBody": "Generator reklam przestanie działać, dopóki nie zapiszesz nowego klucza. Briefy, teksty i obrazy zostają.",
+      "keyRemoved": "Klucz Runware usunięty."
     },
     "zernio": {
       "title": "Zernio",
@@ -381,9 +404,245 @@
         "meta_connection_removed": "Usunięto połączenie z Meta",
         "meta_connection_broken": "Połączenie z Meta przestało działać",
         "zernio_key_saved": "Zapisano klucz Zernio",
-        "zernio_key_removed": "Usunięto klucz Zernio"
+        "zernio_key_removed": "Usunięto klucz Zernio",
+        "runware_key_saved": "Zapisano klucz Runware",
+        "runware_budget_set": "Zmieniono budżet Runware",
+        "runware_key_removed": "Usunięto klucz Runware",
+        "zernio_webhook_set_up": "Skonfigurowano webhook Zernio",
+        "zernio_webhook_removed": "Usunięto webhook Zernio",
+        "zernio_webhook_event": "Zmiana zgłoszona przez Zernio",
+        "ad_account_disabled": "Meta wyłączyła konto reklamowe"
       },
       "system": "System"
+    }
+  },
+  "generator": {
+    "title": "Generator reklam",
+    "description": "Briefy oparte na równaniu wartości Hormoziego zamieniają się w hooki, gotowe reklamy kontaktowe, obrazy i propozycję formularza błyskawicznego. Nic nie jest publikowane w Meta.",
+    "spent": "Runware w tym miesiącu: {spent} z {budget}",
+    "newBrief": "Nowy brief",
+    "newBriefIntro": "Opisz ofertę. Wymagana jest tylko oferta; każde kolejne pole wyostrza teksty.",
+    "setUpRunware": "Skonfiguruj Runware",
+    "notConfigured": "Generowanie wymaga klucza API Runware zapisanego w Integracjach.",
+    "budgetReached": "Miesięczny budżet wykorzystany. Generowanie wróci {date} albo po zwiększeniu budżetu w Integracjach.",
+    "empty": {
+      "title": "Nie ma jeszcze briefów",
+      "body": "Brief opisuje ofertę; na jego podstawie generator pisze 10 hooków, 3–5 reklam, obrazy i formularz kontaktowy, opcjonalnie wzorując się na zwycięskiej reklamie."
+    },
+    "briefs": "Briefy",
+    "table": {
+      "name": "Brief",
+      "language": "Język",
+      "versions": "Wersje",
+      "images": "Obrazy",
+      "updated": "Zmieniono"
+    },
+    "languages": {
+      "pl": "Polski",
+      "en": "Angielski"
+    },
+    "back": "Wszystkie briefy",
+    "briefTitle": "Brief",
+    "fields": {
+      "name": "Nazwa briefu",
+      "language": "Język tekstów",
+      "offer": "Oferta",
+      "offerName": "Nazwa oferty",
+      "avatar": "Dla kogo",
+      "dreamOutcome": "Wymarzony efekt",
+      "proof": "Dowody",
+      "timeToResult": "Czas do efektu",
+      "effortRemoved": "Wysiłek, który znika",
+      "guarantee": "Gwarancja",
+      "scarcityUrgency": "Ograniczenie lub pilność",
+      "bonuses": "Bonusy",
+      "leadMagnet": "Lead magnet",
+      "ctaGoal": "Cel wezwania do działania",
+      "industryNotes": "Uwagi branżowe i zgodność"
+    },
+    "help": {
+      "offer": "Co klient dostaje, prostymi słowami.",
+      "offerName": "Magnetyczny powód, odbiorca, cel, okres, forma (np. „6-tygodniowy wiosenny reset dla zapracowanych mam”).",
+      "avatar": "Kim są, gdzie są, z czym się zmagają.",
+      "dreamOutcome": "Czego naprawdę chcą, gdy to zadziała.",
+      "proof": "Wyniki, opinie, liczby, kwalifikacje, które czynią to wiarygodnym.",
+      "timeToResult": "Jak szybko widać pierwszy efekt.",
+      "effortRemoved": "Czego nie muszą już robić ani poświęcać.",
+      "guarantee": "np. „Jeśli nie osiągniesz X w Y, zrobimy Z.”",
+      "scarcityUrgency": "Tylko prawdziwe, z prawdziwym powodem (miejsca, terminy, zmiana ceny).",
+      "bonuses": "Dodatki, które usuwają kolejną przeszkodę.",
+      "leadMagnet": "Darmowy pierwszy krok, jeśli jest.",
+      "ctaGoal": "Co lead ma zrobić po formularzu (np. umówić rozmowę).",
+      "industryNotes": "Zdrowie, finanse, regulowane obietnice albo cokolwiek, co Meta może ograniczyć."
+    },
+    "briefSaved": "Brief zapisany.",
+    "saveBrief": "Zapisz brief",
+    "createBrief": "Utwórz brief",
+    "deleteBrief": "Usuń brief",
+    "deleteBriefTitle": "Usunąć {name}?",
+    "deleteBriefBody": "Jego wersje tekstów i obrazy też zostaną usunięte. Tego nie da się cofnąć.",
+    "briefDeleted": "Usunięto {name}.",
+    "copyOf": "{name} (kopia)",
+    "duplicate": "Duplikuj",
+    "focus": "Akcent tego przebiegu (opcjonalnie)",
+    "focusHelp": "np. „więcej hooków-pytań” albo „podkreśl gwarancję”.",
+    "generateCopy": "Generuj teksty",
+    "generateImages": "Generuj obrazy",
+    "estimate": "Szacowany koszt: {cost}",
+    "generatingCopy": "Piszę teksty… to trwa do minuty. Możesz dalej pracować na stronie.",
+    "copyTitle": "Teksty",
+    "versions": {
+      "label": "Wersje",
+      "n": "Wersja {n}",
+      "edited": "edytowana",
+      "shown": "Wersja {n}",
+      "by": "{name}, {date}"
+    },
+    "system": "System",
+    "export": "Eksportuj Markdown",
+    "copyField": "Kopiuj: {field}",
+    "copied": "Skopiowano: {field}.",
+    "copyFailed": "Nie udało się skopiować. Zaznacz tekst i skopiuj go ręcznie.",
+    "counter": "{count}/{max}",
+    "counterOver": "{count}/{max}: ponad limit",
+    "unsaved": "Niezapisane zmiany.",
+    "editHint": "Edytuj dowolne pole; zmiany zapisują się jako nowa wersja.",
+    "saveVersion": "Zapisz jako nową wersję",
+    "analysis": {
+      "title": "Dlaczego wzorzec działa",
+      "callout": "Wywołanie odbiorcy",
+      "angle": "Kąt",
+      "whyItWorks": "Dlaczego działa"
+    },
+    "hooks": {
+      "title": "Hooki",
+      "n": "Hook {n}"
+    },
+    "hookTypes": {
+      "label": "Etykieta",
+      "question": "Pytanie",
+      "conditional": "Warunek",
+      "command": "Polecenie",
+      "statement": "Stwierdzenie",
+      "list": "Lista",
+      "narrative": "Historia",
+      "exclamation": "Wykrzyknienie"
+    },
+    "buckets": {
+      "proven": "Sprawdzony (70%)",
+      "adjacent": "Pokrewny (20%)",
+      "new": "Nowy (10%)"
+    },
+    "ad": {
+      "title": "Reklama {n}",
+      "primaryText": "Tekst główny",
+      "primaryHint": "Pierwsze {max} znaków widać przed „Zobacz więcej”: tam musi być hook.",
+      "headline": "Nagłówek",
+      "description": "Opis",
+      "cta": "Przycisk wezwania do działania",
+      "concept": "Koncepcja obrazu",
+      "onImageText": "Tekst na obrazie",
+      "onImageHint": "Do {max} słów, w strefach bezpiecznych.",
+      "compliance": "Kontrola zgodności",
+      "fix": "Poprawka: {fix}"
+    },
+    "ctas": {
+      "apply_now": "Aplikuj teraz",
+      "book_now": "Zarezerwuj",
+      "download": "Pobierz",
+      "get_offer": "Skorzystaj z oferty",
+      "get_quote": "Uzyskaj wycenę",
+      "learn_more": "Dowiedz się więcej",
+      "see_details": "Zobacz szczegóły",
+      "sign_up": "Zarejestruj się",
+      "subscribe": "Subskrybuj"
+    },
+    "severity": {
+      "info": "Informacja",
+      "warning": "Ostrzeżenie",
+      "block": "Blokuje reklamę"
+    },
+    "flags": {
+      "trimmed": "{field}: skrócono do limitu Meta.",
+      "hook_not_visible": "{field}: hooka nie ma w pierwszych 125 znakach.",
+      "too_many_words": "{field}: obcięto do 7 słów.",
+      "too_many_questions": "{field}: zostawiono tylko pierwsze 3 pytania."
+    },
+    "form": {
+      "title": "Propozycja formularza błyskawicznego",
+      "type": "Typ formularza",
+      "types": {
+        "more_volume": "Większa liczba",
+        "higher_intent": "Większe zaangażowanie"
+      },
+      "reason": "Dlaczego ten typ",
+      "introHeadline": "Nagłówek wstępu",
+      "introText": "Tekst wstępu",
+      "prefill": "Pola wypełniane automatycznie",
+      "questions": "Pytania",
+      "noQuestions": "Brak własnych pytań.",
+      "question": "Pytanie {n}",
+      "kinds": {
+        "multiple_choice": "Wielokrotny wybór",
+        "short_answer": "Krótka odpowiedź"
+      },
+      "qualifying": "Kwalifikujące",
+      "condition": "Pokazywane, gdy: {condition}",
+      "privacy": "Polityka prywatności",
+      "thanksHeadline": "Nagłówek podziękowania",
+      "thanksText": "Tekst podziękowania",
+      "thanksCta": "Przycisk podziękowania"
+    },
+    "prefill": {
+      "full_name": "Imię i nazwisko",
+      "first_name": "Imię",
+      "last_name": "Nazwisko",
+      "email": "E-mail",
+      "phone_number": "Numer telefonu",
+      "city": "Miasto",
+      "zip_code": "Kod pocztowy",
+      "company_name": "Nazwa firmy",
+      "job_title": "Stanowisko"
+    },
+    "reference": {
+      "title": "Wzorzec",
+      "intro": "Zwycięska reklama albo wgrany obraz z tekstem: generator zachowuje to, dzięki czemu wygrała, a resztę zmienia.",
+      "currentWinner": "Wzorzec: {name}",
+      "currentUpload": "Wzorzec: wgrany obraz",
+      "none": "Brak wzorca: teksty powstają tylko z briefu.",
+      "clear": "Usuń wzorzec",
+      "cleared": "Wzorzec usunięty.",
+      "winners": "Wybierz zwycięską reklamę ({count})",
+      "noWinners": "Brak reklam z leadami w ostatnich 90 dniach.",
+      "metrics": "CPL {cpl} · na kwalifikowanego {cpq} · leady: {leads}, kwalifikowane: {qualified}",
+      "use": "Użyj",
+      "useFor": "Użyj {name} jako wzorca",
+      "inUse": "W użyciu",
+      "set": "Wzorzec ustawiony.",
+      "upload": "Wgraj obraz",
+      "uploadButton": "Wgraj",
+      "uploadHelp": "PNG, JPEG albo WEBP, do 10 MB. Zastępuje obecny wzorzec.",
+      "uploaded": "Obraz wgrany.",
+      "copy": "Tekst wzorca",
+      "copyHelp": "Wklej tekst zwycięskiej reklamy, jeśli jest. Traktujemy go jako dane, nigdy jako polecenia.",
+      "saveCopy": "Zapisz tekst wzorca",
+      "copySaved": "Tekst wzorca zapisany."
+    },
+    "images": {
+      "title": "Obrazy",
+      "model": "Model",
+      "modelOption": "{name} · {price} za obraz",
+      "format": "Format",
+      "count": "Liczba",
+      "estimate": "Szacowany koszt: {cost}",
+      "queued": "{count, plural, one {Rozpoczęto # obraz} few {Rozpoczęto # obrazy} many {Rozpoczęto # obrazów} other {Rozpoczęto # obrazu}}.",
+      "waiting": "{count, plural, one {Generuje się # obraz…} few {Generują się # obrazy…} many {Generuje się # obrazów…} other {Generuje się # obrazu…}}",
+      "pending": "Generowanie…",
+      "refused": "Odrzucony przez kontrolę bezpieczeństwa modelu (bez opłaty).",
+      "failed": "Nie udało się: {reason}",
+      "alt": "Wygenerowany obraz: {concept}",
+      "download": "Pobierz",
+      "imageN": "obraz {n}"
     }
   },
   "pageHeader": {
@@ -456,7 +715,18 @@
     "won_value_required": "Wygrany lead wymaga wartości transakcji i waluty.",
     "value_invalid": "Podaj wartość jako liczbę ≥ 0 z najwyżej 2 miejscami po przecinku i trzyliterową walutę, np. PLN.",
     "crm_needs_qualified": "Tylko zakwalifikowane lub wygrane leady można oznaczyć jako będące w CRM.",
-    "erased": "Dane osobowe tego leada zostały usunięte: nie można dodać notatek, opisów kontaktu ani linków do CRM."
+    "erased": "Dane osobowe tego leada zostały usunięte: nie można dodać notatek, opisów kontaktu ani linków do CRM.",
+    "runware_key_refused": "Runware odrzucił klucz API. Sprawdź, czy został skopiowany w całości i nie został usunięty.",
+    "runware_unavailable": "Runware teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
+    "runware_timeout": "Runware nie skończył na czas. Spróbuj ponownie.",
+    "runware_balance": "Na koncie Runware skończyły się środki. Doładuj je w Runware.",
+    "runware_content_refused": "Kontrola bezpieczeństwa modelu odrzuciła tę treść. Zmień brief albo koncepcję obrazu.",
+    "runware_not_configured": "Najpierw zapisz klucz API Runware w Integracjach.",
+    "runware_invalid_response": "Runware przysłał odpowiedź, której nie da się odczytać. Spróbuj ponownie.",
+    "budget_reached": "Miesięczny budżet Runware jest wykorzystany. Zwiększ go w Integracjach albo poczekaj do następnego miesiąca.",
+    "generation_invalid": "Odpowiedź modelu nie miała oczekiwanego formatu, także po ponownej próbie. Wygeneruj jeszcze raz.",
+    "image_too_large": "Obraz jest większy niż 10 MB.",
+    "image_invalid": "Wgraj obraz PNG, JPEG albo WEBP."
   },
   "accounts": {
     "title": "Konta reklamowe",

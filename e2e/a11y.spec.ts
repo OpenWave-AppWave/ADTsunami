@@ -40,5 +40,9 @@ for (const variant of VARIANTS) {
     if (lead) await audit(page, lead);
     // The statistics panel: its empty state, or the tiles, funnel and breakdown when an ad account is tracked.
     await audit(page, "/stats");
+    await audit(page, "/generator");
+    // A brief's page, when the local database has one (generator.spec.ts creates them).
+    const brief = await page.locator('main a[href^="/generator/"]:not([href="/generator/new"])').first().getAttribute("href", { timeout: 2_000 }).catch(() => null);
+    if (brief) await audit(page, brief);
   });
 }

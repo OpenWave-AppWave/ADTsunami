@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { z } from "zod";
+import { removeRunwareKey, saveRunwareKey, setRunwareBudget } from "@/lib/ad-generator/service";
 import { relistNow } from "@/lib/ads-sync";
 import {
   ACCESS_TOKEN,
@@ -139,6 +140,38 @@ export async function removeWebhookAction() {
   const { user } = await requireMember();
   const result = await withoutQueryValues(removeWebhook(user.id));
   revalidatePath("/integrations");
+  return result;
+}
+
+// ---- Runware (feature 006)
+
+const budget = z.number().min(0).max(10_000);
+
+/** Checks the Runware key with Runware, then saves it with the monthly budget (USD). */
+export async function saveRunwareKeyAction(key: string, budgetUsd: number) {
+  const { user } = await requireMember();
+  if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const parsed = z.object({ key: z.string().trim().min(8).max(500).regex(/^[^\s\p{Cc}]+$/u), budgetUsd: budget }).safeParse({ key, budgetUsd });
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.path[0] === "key" ? "runware_key_refused" : "invalid" } as const;
+  const result = await withoutQueryValues(saveRunwareKey(parsed.data.key, parsed.data.budgetUsd, user.id));
+  revalidatePath("/", "layout");
+  return result;
+}
+
+/** Changes the monthly budget; 0 stops new generations. */
+export async function setRunwareBudgetAction(budgetUsd: number) {
+  const { user } = await requireMember();
+  const parsed = budget.safeParse(budgetUsd);
+  if (!parsed.success) return { ok: false, error: "invalid" } as const;
+  const result = await withoutQueryValues(setRunwareBudget(parsed.data, user.id));
+  revalidatePath("/", "layout");
+  return result;
+}
+
+export async function removeRunwareKeyAction() {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(removeRunwareKey(user.id));
+  revalidatePath("/", "layout");
   return result;
 }
 

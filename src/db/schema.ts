@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, customType, date, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import type { Brief, CopyPackage } from "../lib/ad-generator/schema";
+import type { Flag } from "../lib/ad-generator/enforce";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -45,6 +47,9 @@ export const ACCOUNT_EVENT_TYPES = [
   "zernio_webhook_removed",
   "zernio_webhook_event",
   "ad_account_disabled",
+  "runware_key_saved",
+  "runware_budget_set",
+  "runware_key_removed",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 
@@ -85,13 +90,14 @@ export const accountEvent = pgTable(
 
 const inList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
 
-export const SETTING_NAMES = ["system_smtp", "zernio", "deployment_id", "zernio_webhook", "leads_cursor_zernio", "leads_cursor_native"] as const;
+export const SETTING_NAMES = ["system_smtp", "zernio", "deployment_id", "zernio_webhook", "leads_cursor_zernio", "leads_cursor_native", "runware"] as const;
 
 /**
  * Settings changed from the panel: `system_smtp` (system mail server, password encrypted), `zernio` (team API key,
  * encrypted, with its workspace and profile), `deployment_id` (random, generated once; names this deployment's Zernio profile),
  * `zernio_webhook` (this deployment's webhook at Zernio: id, address, encrypted signing secret, workspace),
- * `leads_cursor_zernio` / `leads_cursor_native` (lead polling: last poll and newest lead time seen, per form for native).
+ * `leads_cursor_zernio` / `leads_cursor_native` (lead polling: last poll and newest lead time seen, per form for native),
+ * `runware` (team API key, encrypted, with the monthly generation budget in USD).
  */
 export const appSetting = pgTable(
   "app_setting",
@@ -437,3 +443,98 @@ export const reachCache = pgTable("reach_cache", {
   reach: bigint("reach", { mode: "number" }),
   fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
 });
+
+// ---- Ad generator (feature 006)
+
+/** A brief (Value Equation fields) with an optional reference: a known winning ad or an uploaded image, plus pasted copy. */
+export const adBrief = pgTable("ad_brief", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  brief: jsonb("brief").$type<Brief>().notNull(),
+  referenceAdId: text("reference_ad_id").references(() => ad.id, { onDelete: "set null" }),
+  referenceImage: bytea("reference_image"),
+  referenceType: text("reference_type"),
+  referenceCopy: text("reference_copy"),
+  createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+  updatedById: text("updated_by_id").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+/** One generated (or edited) copy package of a brief; versions are never changed, an edit is a new version. */
+export const adCopyVersion = pgTable(
+  "ad_copy_version",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    briefId: uuid("brief_id")
+      .notNull()
+      .references(() => adBrief.id, { onDelete: "cascade" }),
+    n: integer("n").notNull(),
+    content: jsonb("content").$type<CopyPackage>().notNull(),
+    flags: jsonb("flags").$type<Flag[]>().notNull().default([]),
+    edited: boolean("edited").notNull().default(false),
+    model: text("model").notNull(),
+    // USD, Runware's reported cost (the estimate when it reports none); counts toward the monthly budget.
+    cost: numeric("cost", { precision: 12, scale: 6 }).notNull().default("0"),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("ad_copy_version_brief_n_idx").on(table.briefId, table.n), index("ad_copy_version_created_idx").on(table.createdAt)],
+);
+
+export const AD_IMAGE_STATUSES = ["pending", "done", "refused", "failed"] as const;
+
+/** One generated image (async Runware task, own taskUUID); bytes are stored here once downloaded. */
+export const adImage = pgTable(
+  "ad_image",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    briefId: uuid("brief_id")
+      .notNull()
+      .references(() => adBrief.id, { onDelete: "cascade" }),
+    copyVersionId: uuid("copy_version_id")
+      .notNull()
+      .references(() => adCopyVersion.id, { onDelete: "cascade" }),
+    adIndex: integer("ad_index").notNull(),
+    model: text("model").notNull(),
+    format: text("format").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    prompt: text("prompt").notNull(),
+    taskUuid: uuid("task_uuid").notNull().unique(),
+    status: text("status", { enum: AD_IMAGE_STATUSES }).notNull().default("pending"),
+    image: bytea("image"),
+    imageType: text("image_type"),
+    seed: bigint("seed", { mode: "number" }),
+    // USD: the estimate while pending, Runware's cost once done, 0 when refused or failed (not charged).
+    cost: numeric("cost", { precision: 12, scale: 6 }).notNull().default("0"),
+    error: text("error"),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    checkedAt: timestamp("checked_at"),
+    doneAt: timestamp("done_at"),
+  },
+  (table) => [
+    check("ad_image_status_check", sql`${table.status} in (${inList(AD_IMAGE_STATUSES)})`),
+    index("ad_image_version_idx").on(table.copyVersionId),
+    index("ad_image_pending_idx").on(table.createdAt).where(sql`status = 'pending'`),
+    index("ad_image_member_created_idx").on(table.createdById, table.createdAt),
+  ],
+);
+
+/**
+ * Every Runware task's cost (feature 006): reserved with the estimate before the task is sent, settled when Runware
+ * reports it. No foreign key: deleting a brief never lowers the month's spend or the hourly image count.
+ */
+export const generationCost = pgTable(
+  "generation_cost",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind", { enum: ["copy", "image"] }).notNull(),
+    memberId: text("member_id"),
+    taskUuid: text("task_uuid").unique(),
+    cost: numeric("cost", { precision: 12, scale: 6 }).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [check("generation_cost_kind_check", sql`${table.kind} in ('copy', 'image')`), index("generation_cost_created_idx").on(table.createdAt)],
+);

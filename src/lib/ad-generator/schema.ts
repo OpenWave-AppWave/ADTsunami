@@ -1,0 +1,62 @@
+import { z } from "zod";
+
+const text = (max: number) => z.string().trim().max(max);
+
+/** The offer side of a brief (Value Equation and Grand Slam Offer fields); every field optional but `offer`. */
+export const briefSchema = z.object({
+  offer: text(2000).min(3),
+  offerName: text(200).default(""),
+  avatar: text(1000).default(""),
+  dreamOutcome: text(1000).default(""),
+  proof: text(2000).default(""),
+  timeToResult: text(300).default(""),
+  effortRemoved: text(1000).default(""),
+  guarantee: text(1000).default(""),
+  scarcityUrgency: text(1000).default(""),
+  bonuses: text(1000).default(""),
+  leadMagnet: text(1000).default(""),
+  ctaGoal: text(300).default(""),
+  industryNotes: text(1000).default(""),
+  language: z.enum(["pl", "en"]).default("pl"),
+});
+export type Brief = z.infer<typeof briefSchema>;
+
+export const HOOK_TYPES = ["label", "question", "conditional", "command", "statement", "list", "narrative", "exclamation"] as const;
+export const CTAS = ["apply_now", "book_now", "download", "get_offer", "get_quote", "learn_more", "see_details", "sign_up", "subscribe"] as const;
+export const PREFILL_FIELDS = ["full_name", "first_name", "last_name", "email", "phone_number", "city", "zip_code", "company_name", "job_title"] as const;
+
+/** What the model must return (validated before anything is stored or shown). */
+export const copySchema = z.object({
+  analysis: z.object({ callout: text(500), angle: text(500), whyItWorks: text(1500) }).nullable().optional(),
+  hooks: z
+    .array(z.object({ type: z.enum(HOOK_TYPES), text: text(300).min(3), bucket: z.enum(["proven", "adjacent", "new"]) }))
+    .min(6)
+    .max(15),
+  ads: z
+    .array(
+      z.object({
+        angle: text(200),
+        hook: text(300),
+        primaryText: text(3000).min(20),
+        headline: text(120).min(2),
+        description: text(120).default(""),
+        cta: z.enum(CTAS),
+        image: z.object({ concept: text(1200).min(10), onImageText: text(120).default(""), style: text(300).default("") }),
+        compliance: z.array(z.object({ issue: text(400), severity: z.enum(["info", "warning", "block"]), fix: text(400) })).max(10).default([]),
+      }),
+    )
+    .min(3)
+    .max(5),
+  form: z.object({
+    type: z.enum(["more_volume", "higher_intent"]),
+    reason: text(600),
+    intro: z.object({ headline: text(120), text: text(600) }),
+    prefill: z.array(z.enum(PREFILL_FIELDS)).min(1).max(6),
+    questions: z
+      .array(z.object({ text: text(300), kind: z.enum(["multiple_choice", "short_answer"]), options: z.array(text(80)).max(8).default([]), qualifying: z.boolean(), condition: text(300).default("") }))
+      .max(5),
+    privacyNote: text(400).default(""),
+    thankYou: z.object({ headline: text(120), text: text(600), cta: text(60) }),
+  }),
+});
+export type CopyPackage = z.infer<typeof copySchema>;

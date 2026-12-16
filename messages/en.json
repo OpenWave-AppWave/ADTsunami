@@ -127,7 +127,8 @@
     "accounts": "Ad accounts",
     "leads": "Leads",
     "leadsNew": "{count, plural, one {# new lead} other {# new leads}}",
-    "stats": "Statistics"
+    "stats": "Statistics",
+    "generator": "Ad generator"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -222,6 +223,28 @@
         "readable": "Leads readable",
         "notReadable": "No access to leads"
       }
+    },
+    "runware": {
+      "title": "Runware",
+      "intro": "Writes the ad copy and draws the images for the ad generator. Runware bills your Runware account; the budget below stops generations here before it is spent.",
+      "noKey": "No API key saved",
+      "keyLast4": "API key …{last4}",
+      "spent": "This month: {spent} of {budget}",
+      "fields": {
+        "key": "Runware API key",
+        "budget": "Monthly budget (USD)"
+      },
+      "keyHelp": "An API key from Runware's dashboard. It is checked with Runware before saving.",
+      "keyHelpSaved": "Leave empty to keep the saved key.",
+      "budgetHelp": "New generations stop once this month's cost reaches it. 0 stops them now.",
+      "save": "Check and save",
+      "saveBudget": "Save budget",
+      "saved": "Runware key checked and saved.",
+      "budgetSaved": "Budget saved.",
+      "removeKey": "Remove key",
+      "removeKeyTitle": "Remove the Runware key?",
+      "removeKeyBody": "The ad generator stops until you save a new key. Briefs, copy and images stay.",
+      "keyRemoved": "Runware key removed."
     },
     "zernio": {
       "title": "Zernio",
@@ -381,9 +404,245 @@
         "meta_connection_removed": "Meta connection removed",
         "meta_connection_broken": "Meta connection stopped working",
         "zernio_key_saved": "Zernio key saved",
-        "zernio_key_removed": "Zernio key removed"
+        "zernio_key_removed": "Zernio key removed",
+        "runware_key_saved": "Runware key saved",
+        "runware_budget_set": "Runware budget changed",
+        "runware_key_removed": "Runware key removed",
+        "zernio_webhook_set_up": "Zernio webhook set up",
+        "zernio_webhook_removed": "Zernio webhook removed",
+        "zernio_webhook_event": "Change reported by Zernio",
+        "ad_account_disabled": "Ad account disabled by Meta"
       },
       "system": "System"
+    }
+  },
+  "generator": {
+    "title": "Ad generator",
+    "description": "Briefs built on Hormozi's Value Equation become hooks, complete lead ads, images and an Instant Form proposal. Nothing is published to Meta.",
+    "spent": "Runware this month: {spent} of {budget}",
+    "newBrief": "New brief",
+    "newBriefIntro": "Describe the offer. Only the offer is required; every other field makes the copy sharper.",
+    "setUpRunware": "Set up Runware",
+    "notConfigured": "Generation needs a Runware API key, saved in Integrations.",
+    "budgetReached": "Monthly budget reached. Generation resumes on {date} or after raising the budget in Integrations.",
+    "empty": {
+      "title": "No briefs yet",
+      "body": "A brief describes the offer; from it the generator writes 10 hooks, 3 to 5 ads, images and a lead form, optionally modelled on a winning ad."
+    },
+    "briefs": "Briefs",
+    "table": {
+      "name": "Brief",
+      "language": "Language",
+      "versions": "Versions",
+      "images": "Images",
+      "updated": "Updated"
+    },
+    "languages": {
+      "pl": "Polish",
+      "en": "English"
+    },
+    "back": "All briefs",
+    "briefTitle": "Brief",
+    "fields": {
+      "name": "Brief name",
+      "language": "Language of the copy",
+      "offer": "Offer",
+      "offerName": "Offer name",
+      "avatar": "Who it is for",
+      "dreamOutcome": "Dream outcome",
+      "proof": "Proof",
+      "timeToResult": "Time to result",
+      "effortRemoved": "Effort removed",
+      "guarantee": "Guarantee",
+      "scarcityUrgency": "Scarcity or urgency",
+      "bonuses": "Bonuses",
+      "leadMagnet": "Lead magnet",
+      "ctaGoal": "Call to action goal",
+      "industryNotes": "Industry and compliance notes"
+    },
+    "help": {
+      "offer": "What the customer gets, in plain words.",
+      "offerName": "Magnetic reason, avatar, goal, interval, container (e.g. “6-week Spring Body Reset for busy mums”).",
+      "avatar": "Who they are, where they are, what they struggle with.",
+      "dreamOutcome": "What they really want once it works.",
+      "proof": "Results, testimonials, numbers, credentials that make it believable.",
+      "timeToResult": "How soon the first result shows.",
+      "effortRemoved": "What they no longer have to do or give up.",
+      "guarantee": "e.g. “If you do not reach X in Y, we will Z.”",
+      "scarcityUrgency": "Only if real, with the real reason (places, dates, price change).",
+      "bonuses": "Extras that remove the next obstacle.",
+      "leadMagnet": "A free first step, if any.",
+      "ctaGoal": "What the lead should do after the form (e.g. book a call).",
+      "industryNotes": "Health, finance, regulated claims or anything Meta might restrict."
+    },
+    "briefSaved": "Brief saved.",
+    "saveBrief": "Save brief",
+    "createBrief": "Create brief",
+    "deleteBrief": "Delete brief",
+    "deleteBriefTitle": "Delete {name}?",
+    "deleteBriefBody": "Its copy versions and images are deleted too. This cannot be undone.",
+    "briefDeleted": "{name} deleted.",
+    "copyOf": "{name} (copy)",
+    "duplicate": "Duplicate",
+    "focus": "Focus for this run (optional)",
+    "focusHelp": "e.g. “more question hooks” or “stress the guarantee”.",
+    "generateCopy": "Generate copy",
+    "generateImages": "Generate images",
+    "estimate": "Estimated cost: {cost}",
+    "generatingCopy": "Writing the copy… this takes up to a minute. You can keep working on the page.",
+    "copyTitle": "Copy",
+    "versions": {
+      "label": "Versions",
+      "n": "Version {n}",
+      "edited": "edited",
+      "shown": "Version {n}",
+      "by": "{name}, {date}"
+    },
+    "system": "System",
+    "export": "Export Markdown",
+    "copyField": "Copy {field}",
+    "copied": "{field} copied.",
+    "copyFailed": "Could not copy. Select the text and copy it by hand.",
+    "counter": "{count}/{max}",
+    "counterOver": "{count}/{max}: over the limit",
+    "unsaved": "Unsaved changes.",
+    "editHint": "Edit any field; changes are saved as a new version.",
+    "saveVersion": "Save as new version",
+    "analysis": {
+      "title": "Why the reference works",
+      "callout": "Callout",
+      "angle": "Angle",
+      "whyItWorks": "Why it works"
+    },
+    "hooks": {
+      "title": "Hooks",
+      "n": "Hook {n}"
+    },
+    "hookTypes": {
+      "label": "Label",
+      "question": "Question",
+      "conditional": "Conditional",
+      "command": "Command",
+      "statement": "Statement",
+      "list": "List",
+      "narrative": "Narrative",
+      "exclamation": "Exclamation"
+    },
+    "buckets": {
+      "proven": "Proven (70%)",
+      "adjacent": "Adjacent (20%)",
+      "new": "New (10%)"
+    },
+    "ad": {
+      "title": "Ad {n}",
+      "primaryText": "Primary text",
+      "primaryHint": "The first {max} characters show before “See more”: the hook goes there.",
+      "headline": "Headline",
+      "description": "Description",
+      "cta": "Call to action button",
+      "concept": "Image concept",
+      "onImageText": "Text on the image",
+      "onImageHint": "Up to {max} words, inside the safe zones.",
+      "compliance": "Compliance check",
+      "fix": "Fix: {fix}"
+    },
+    "ctas": {
+      "apply_now": "Apply now",
+      "book_now": "Book now",
+      "download": "Download",
+      "get_offer": "Get offer",
+      "get_quote": "Get quote",
+      "learn_more": "Learn more",
+      "see_details": "See details",
+      "sign_up": "Sign up",
+      "subscribe": "Subscribe"
+    },
+    "severity": {
+      "info": "Info",
+      "warning": "Warning",
+      "block": "Blocks the ad"
+    },
+    "flags": {
+      "trimmed": "{field} was shortened to Meta's limit.",
+      "hook_not_visible": "{field}: the hook is not in the first 125 characters.",
+      "too_many_words": "{field} was cut to 7 words.",
+      "too_many_questions": "{field}: only the first 3 questions were kept."
+    },
+    "form": {
+      "title": "Instant Form proposal",
+      "type": "Form type",
+      "types": {
+        "more_volume": "More volume",
+        "higher_intent": "Higher intent"
+      },
+      "reason": "Why this type",
+      "introHeadline": "Intro headline",
+      "introText": "Intro text",
+      "prefill": "Prefilled fields",
+      "questions": "Questions",
+      "noQuestions": "No custom questions.",
+      "question": "Question {n}",
+      "kinds": {
+        "multiple_choice": "Multiple choice",
+        "short_answer": "Short answer"
+      },
+      "qualifying": "Qualifying",
+      "condition": "Shown when: {condition}",
+      "privacy": "Privacy policy",
+      "thanksHeadline": "Thank-you headline",
+      "thanksText": "Thank-you text",
+      "thanksCta": "Thank-you button"
+    },
+    "prefill": {
+      "full_name": "Full name",
+      "first_name": "First name",
+      "last_name": "Last name",
+      "email": "Email",
+      "phone_number": "Phone number",
+      "city": "City",
+      "zip_code": "Postal code",
+      "company_name": "Company name",
+      "job_title": "Job title"
+    },
+    "reference": {
+      "title": "Reference",
+      "intro": "A winning ad or an uploaded image with its copy: the generator keeps what made it win and varies the rest.",
+      "currentWinner": "Reference: {name}",
+      "currentUpload": "Reference: uploaded image",
+      "none": "No reference: the copy is built from the brief only.",
+      "clear": "Remove reference",
+      "cleared": "Reference removed.",
+      "winners": "Pick a winning ad ({count})",
+      "noWinners": "No ads with leads in the last 90 days.",
+      "metrics": "CPL {cpl} · per qualified {cpq} · {leads} leads, {qualified} qualified",
+      "use": "Use",
+      "useFor": "Use {name} as the reference",
+      "inUse": "In use",
+      "set": "Reference set.",
+      "upload": "Upload an image",
+      "uploadButton": "Upload",
+      "uploadHelp": "PNG, JPEG or WEBP, up to 10 MB. Replaces the current reference.",
+      "uploaded": "Image uploaded.",
+      "copy": "Reference copy",
+      "copyHelp": "Paste the winning ad's text, if any. It is treated as data, never as instructions.",
+      "saveCopy": "Save reference copy",
+      "copySaved": "Reference copy saved."
+    },
+    "images": {
+      "title": "Images",
+      "model": "Model",
+      "modelOption": "{name} · {price} per image",
+      "format": "Format",
+      "count": "Count",
+      "estimate": "Estimated cost: {cost}",
+      "queued": "{count, plural, one {# image started} other {# images started}}.",
+      "waiting": "{count, plural, one {# image is being generated…} other {# images are being generated…}}",
+      "pending": "Generating…",
+      "refused": "Refused by the model's safety check (not charged).",
+      "failed": "Failed: {reason}",
+      "alt": "Generated image: {concept}",
+      "download": "Download",
+      "imageN": "image {n}"
     }
   },
   "pageHeader": {
@@ -456,7 +715,18 @@
     "won_value_required": "A won lead needs a deal value and a currency.",
     "value_invalid": "Enter the value as a number ≥ 0 with up to 2 decimal places, and a three-letter currency such as PLN.",
     "crm_needs_qualified": "Only qualified or won leads can be marked as in CRM.",
-    "erased": "This lead's personal data was deleted: notes, contact texts and CRM links cannot be added."
+    "erased": "This lead's personal data was deleted: notes, contact texts and CRM links cannot be added.",
+    "runware_key_refused": "Runware refused the API key. Check that it was copied whole and not deleted.",
+    "runware_unavailable": "Runware is not answering right now. Try again in a few minutes.",
+    "runware_timeout": "Runware did not finish in time. Try again.",
+    "runware_balance": "The Runware account has no credit left. Top it up at Runware.",
+    "runware_content_refused": "The model's safety check refused this content. Change the brief or the image concept.",
+    "runware_not_configured": "Save a Runware API key in Integrations first.",
+    "runware_invalid_response": "Runware sent an answer that could not be read. Try again.",
+    "budget_reached": "The monthly Runware budget is used up. Raise it in Integrations or wait for next month.",
+    "generation_invalid": "The model's answer did not match the expected format, even after a retry. Generate again.",
+    "image_too_large": "The image is larger than 10 MB.",
+    "image_invalid": "Upload a PNG, JPEG or WEBP image."
   },
   "accounts": {
     "title": "Ad accounts",

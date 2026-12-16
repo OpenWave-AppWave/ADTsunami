@@ -4,7 +4,7 @@ import en from "../messages/en.json" with { type: "json" };
 import { createMember, expect, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
-// The statistics panel (feature 005) against the fake Meta (compose.override.yaml, service fake-ads on 127.0.0.1:3002).
+// The statistics panel (feature 005) against the fake Meta (compose.dev.yaml, service fake-ads on 127.0.0.1:3002).
 // Sklep Online (act_1001, native) is tracked and synced; the fake reports, for the last two days of the sync window
 // (e2e/fake-ads/server.mjs, AD_DAYS):
 //

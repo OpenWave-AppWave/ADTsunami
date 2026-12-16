@@ -1,8 +1,9 @@
-// Fake Meta Graph and Zernio v2 APIs for e2e (compose.override.yaml, service fake-ads). Answers like the real services
+// Fake Meta Graph and Zernio v2 APIs for e2e (compose.dev.yaml, service fake-ads). Answers like the real services
 // for the calls ADTsunami makes, logs every request (GET /__log) and switches scenarios (POST /__scenario).
 // Zernio webhooks are kept in memory and delivered signed (Standard Webhooks) to ADTsunami; tests drive them through
 // POST /fake/zernio/emit and POST /fake/zernio/webhooks/:id/state. Leads (feature 004) are added through POST /fake/leads;
 // their ads' creative images are served from /assets/thumbnails/:adId.png on ASSET_URL, the test host the app may fetch.
+// Runware (feature 006): POST /runware answers task arrays; generated images are served from /runware-images/:uuid.jpg.
 import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 
@@ -47,6 +48,56 @@ const creativeId = (adId) => ADS[adId].creativeId ?? `1${adId}`;
 const thumbnailUrl = (adId) => `${ASSET_URL}/assets/thumbnails/${adId}.png`;
 // A 1×1 PNG: what the app downloads and stores as the ad's thumbnail.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+// Runware's one good key, the copy package every textInference returns (Polish, valid against copySchema) and an 8×8 JPEG.
+const RUNWARE_KEY = "runware-good-key-0001";
+const ad = (hook, rest, headline, description, cta, concept, onImageText) => ({
+  angle: "Szybki efekt bez wysiłku",
+  hook,
+  primaryText: `${hook} ${rest} Zostaw kontakt, a oddzwonimy jeszcze dziś, bo liczba miejsc w tym miesiącu jest ograniczona.`,
+  headline,
+  description,
+  cta,
+  image: { concept, onImageText, style: "Naturalne światło, ciepłe kolory" },
+  compliance: [{ issue: "Gwarancja wymaga jasnych warunków.", severity: "warning", fix: "Dodaj link do regulaminu gwarancji." }],
+});
+export const COPY_PACKAGE = {
+  analysis: null,
+  hooks: [
+    { type: "label", text: "Właściciele domów z ogrodem: to dla was.", bucket: "proven" },
+    { type: "question", text: "Chcesz zielony trawnik bez weekendów z kosiarką?", bucket: "proven" },
+    { type: "conditional", text: "Jeśli masz ogród i mało czasu, przeczytaj to.", bucket: "proven" },
+    { type: "command", text: "Odzyskaj weekendy: ogród zrobi się sam.", bucket: "proven" },
+    { type: "statement", text: "Piękny ogród nie wymaga twojej pracy.", bucket: "proven" },
+    { type: "list", text: "3 kroki do ogrodu, który dba o siebie sam.", bucket: "adjacent" },
+    { type: "narrative", text: "Pani Ewa przestała kosić trawę w maju.", bucket: "adjacent" },
+    { type: "exclamation", text: "Koniec z podlewaniem o 6 rano!", bucket: "new" },
+  ],
+  ads: [
+    ad("Chcesz zielony trawnik bez weekendów z kosiarką?", "Zakładamy automatyczne nawadnianie i robota koszącego w jeden dzień.", "Ogród bez pracy w 1 dzień", "Gwarancja 30 dni", "get_quote", "Rodzina pije kawę na tarasie, w tle równy zielony trawnik i robot koszący.", "Twój ogród bez pracy"),
+    ad("Właściciele domów z ogrodem: to dla was.", "Ponad 400 ogrodów w Wielkopolsce dba o siebie samo dzięki naszym systemom.", "400 ogrodów bez kosiarki", "Bezpłatna wycena", "learn_more", "Zdjęcie z góry: zadbany ogród przy domu jednorodzinnym o zachodzie słońca.", "400 ogrodów bez pracy"),
+    ad("Koniec z podlewaniem o 6 rano!", "System sam sprawdza pogodę i podlewa tylko wtedy, gdy trzeba.", "Nawadnianie, które myśli samo", "Montaż w 1 dzień", "book_now", "Zraszacz w porannym świetle nad soczystą trawą, krople wody w kadrze.", "Podlewa się samo"),
+  ],
+  form: {
+    type: "higher_intent",
+    reason: "Montaż wymaga wizyty, więc liczy się jakość zgłoszeń, a nie ich liczba.",
+    intro: { headline: "Ogród bez pracy w 1 dzień", text: "Odpowiedz na 2 pytania, a przygotujemy bezpłatną wycenę." },
+    prefill: ["full_name", "phone_number", "email"],
+    questions: [
+      { text: "Jak duży jest twój ogród?", kind: "multiple_choice", options: ["Do 300 m²", "300–1000 m²", "Ponad 1000 m²"], qualifying: true, condition: "" },
+      { text: "Kiedy chcesz zacząć?", kind: "multiple_choice", options: ["W tym miesiącu", "W ciągu 3 miesięcy", "Tylko się rozglądam"], qualifying: true, condition: "Tylko się rozglądam: zakończ formularz" },
+    ],
+    privacyNote: "Dane przetwarzamy wyłącznie w celu przygotowania wyceny.",
+    thankYou: { headline: "Dziękujemy!", text: "Oddzwonimy w ciągu 24 godzin z wyceną.", cta: "Zobacz realizacje" },
+  },
+};
+const JPEG = Buffer.from(
+  "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/wAALCAAIAAgBAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/AKNf/9k=",
+  "base64",
+);
+// Queued image tasks by taskUUID (`polls`: getResponse calls so far). Kept across /__reset: specs that reset the
+// Meta/Zernio state run next to the generator spec.
+const runwareTasks = new Map();
 
 let state;
 function reset() {
@@ -476,6 +527,34 @@ async function control(req, res, url) {
   return send(res, 404, { error: "not found" });
 }
 
+/**
+ * Runware's REST endpoint: a task array; 401 without the good key; `textInference` answers COPY_PACKAGE; `imageInference`
+ * (async) is queued; `getResponse` answers processing once, then the image (a prompt containing REFUSE: rejectedContent).
+ */
+async function runware(req, res) {
+  if (bearer(req) !== RUNWARE_KEY) return send(res, 401, { errors: [{ code: "invalidApiKey", message: "Invalid API key", retryable: false }] });
+  const tasks = await body(req);
+  if (!Array.isArray(tasks)) return send(res, 400, { errors: [{ code: "invalidTasks", message: "Expected an array of tasks", retryable: false }] });
+  const data = [];
+  for (const task of tasks) {
+    const { taskType, taskUUID } = task;
+    if (taskType === "authentication") data.push({ taskType, connectionSessionUUID: "fake-session" });
+    else if (taskType === "textInference") data.push({ taskType, taskUUID, text: JSON.stringify(COPY_PACKAGE), cost: 0.012 });
+    else if (taskType === "imageInference") {
+      if (runwareTasks.has(taskUUID)) return send(res, 400, { errors: [{ code: "conflictTaskUUID", taskUUID, message: "Task already exists", retryable: false }] });
+      runwareTasks.set(taskUUID, { polls: 0, refuse: String(task.positivePrompt ?? "").includes("REFUSE") });
+      data.push({ taskType, taskUUID, status: "processing" });
+    } else if (taskType === "getResponse") {
+      const queued = runwareTasks.get(taskUUID);
+      if (!queued) return send(res, 400, { errors: [{ code: "taskNotFound", taskUUID, message: "Unknown task", retryable: false }] });
+      if (queued.refuse) return send(res, 400, { errors: [{ code: "rejectedContent", taskUUID, message: "Content refused", retryable: false }] });
+      if (queued.polls++ === 0) data.push({ taskType: "imageInference", taskUUID, status: "processing" });
+      else data.push({ taskType: "imageInference", taskUUID, status: "success", imageUUID: taskUUID, imageURL: `${ASSET_URL}/runware-images/${taskUUID}.jpg`, seed: 42, cost: 0.05 });
+    } else return send(res, 400, { errors: [{ code: "invalidTaskType", taskUUID, message: "Unknown task type", retryable: false }] });
+  }
+  return send(res, 200, { data });
+}
+
 /** The hosted login page: Allow marks the connection connected and returns to ADTsunami; Deny returns with an error. */
 function hosted(req, res, url) {
   const [, , id, action] = url.pathname.split("/");
@@ -514,10 +593,17 @@ createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": "image/png", "Content-Length": PNG.length });
       return res.end(PNG);
     }
+    const generated = url.pathname.match(/^\/runware-images\/([\w-]+)\.jpg$/);
+    if (generated && req.method === "GET") {
+      if (!runwareTasks.has(generated[1])) return send(res, 404, { error: "not found" });
+      res.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": JPEG.length });
+      return res.end(JPEG);
+    }
     if (url.pathname.startsWith("/fake/")) return control(req, res, url);
     state.log.push({ method: req.method, path: url.pathname, query: [...url.searchParams.keys()] });
     if (url.pathname.startsWith("/meta/")) return meta(req, res, url);
     if (url.pathname.startsWith("/zernio/")) return zernio(req, res, url);
+    if (url.pathname === "/runware" && req.method === "POST") return runware(req, res);
     send(res, 404, { error: "not found" });
   } catch (error) {
     send(res, 500, { error: String(error) });

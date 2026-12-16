@@ -3,7 +3,7 @@ import en from "../messages/en.json" with { type: "json" };
 import { createMember, expect, type Member, signIn, test } from "./fixtures";
 import { compose, inbox, sql } from "./mail";
 
-// Zernio webhooks against the fake Zernio (compose.override.yaml, service fake-ads on 127.0.0.1:3002), which keeps the
+// Zernio webhooks against the fake Zernio (compose.dev.yaml, service fake-ads on 127.0.0.1:3002), which keeps the
 // webhook ADTsunami creates and delivers signed events to the app. One Zernio key and one webhook exist per deployment,
 // so these tests run in order and start from empty ads tables.
 test.describe.configure({ mode: "serial" });

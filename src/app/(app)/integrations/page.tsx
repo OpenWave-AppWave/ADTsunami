@@ -1,13 +1,16 @@
-import { Mail, Megaphone, Waves } from "lucide-react";
+import { Mail, Megaphone, Sparkles, Waves } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
+import { DEFAULT_BUDGET_USD } from "@/lib/ad-generator/constants";
+import { runwareStatus } from "@/lib/ad-generator/service";
 import { connectionStatus, LEAD_SCOPES, zernioStatus } from "@/lib/connections";
 import { requireMember } from "@/lib/session";
 import { smtpStatus } from "@/lib/system-mail";
 import { webhookPanel } from "@/lib/zernio-webhooks";
 import { MetaForm } from "./meta-form";
+import { RunwareSection } from "./runware-section";
 import { SmtpForm } from "./smtp-form";
 import { WebhookSection, WebhookSectionSkeleton } from "./webhook-section";
 import { ZernioSection } from "./zernio-section";
@@ -18,10 +21,11 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<{ zernio?: string | string[] }> }) {
   await requireMember();
-  const [smtp, connections, zernioKey, query, t, format] = await Promise.all([
+  const [smtp, connections, zernioKey, runware, query, t, format] = await Promise.all([
     smtpStatus(),
     connectionStatus(),
     zernioStatus(),
+    runwareStatus(),
     searchParams,
     getTranslations("integrations"),
     getFormatter(),
@@ -67,6 +71,19 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
             )
           }
         />
+      </section>
+
+      <section id="runware" aria-labelledby="runware-title" className="glass-dense grid scroll-mt-6 gap-4 rounded-lg p-5">
+        <div className="grid gap-1.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Sparkles aria-hidden className="size-6 text-text-secondary" />
+            <h2 id="runware-title" className="text-base font-semibold">
+              {t("runware.title")}
+            </h2>
+          </div>
+          <p className="text-sm text-text-secondary">{t("runware.intro")}</p>
+        </div>
+        <RunwareSection saved={runware} defaultBudget={DEFAULT_BUDGET_USD} />
       </section>
 
       <section id="mail" aria-labelledby="mail-title" className="glass-dense grid scroll-mt-6 gap-4 rounded-lg p-5">
