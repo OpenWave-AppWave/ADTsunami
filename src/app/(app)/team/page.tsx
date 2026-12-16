@@ -139,7 +139,7 @@ export default async function TeamPage() {
                 <TableRow key={event.id}>
                   <TableCell>{t(`team.events.types.${event.type}`)}</TableCell>
                   <TableCell className="text-text-secondary">
-                    {event.actor ?? (event.type === "password_reset_requested" ? t("team.events.system") : t("team.events.cli"))}
+                    {event.actor ?? (event.type === "password_reset_requested" || event.type === "meta_connection_broken" ? t("team.events.system") : t("team.events.cli"))}
                     {event.actorEmail && <div className="text-xs text-muted-foreground">{event.actorEmail}</div>}
                   </TableCell>
                   <TableCell className="text-text-secondary">

@@ -1,7 +1,7 @@
 # ADTsunami
 
-Internal, open-source tool for analysing and running Meta Ads campaigns for a small team. Ad accounts will connect
-natively (Meta Marketing API) or through Zernio. Part of the Ocean suite (`../AGENTS.md`): the UI follows
+Internal, open-source tool for analysing and running Meta Ads campaigns for a small team. Ad accounts connect
+natively (Meta Marketing API) or through Zernio; a worker syncs tracked accounts' campaign results hourly. Part of the Ocean suite (`../AGENTS.md`): the UI follows
 `../design-system/DESIGN.md`. Accounts: sign-in, invites, password reset by email, temporary passwords,
 deactivation, audit log, system SMTP.
 
@@ -16,15 +16,16 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
 | Purpose | Command |
 |---|---|
 | Install | `pnpm install --frozen-lockfile` |
-| Local stack (db, web, GreenMail) | `docker compose up --build -d --wait` (web on 3001, Postgres on 5434, GreenMail IMAPS on 3994) |
-| Dev on the host | `docker compose up -d db && pnpm db:migrate`, then `pnpm dev` (port 3001) |
-| Build | `pnpm build && pnpm build:server` (cli, migrate bundles in `dist/`) |
+| Local stack (db, web, worker, GreenMail, fake ads APIs) | `docker compose up --build -d --wait` (web on 3001, Postgres on 5434, GreenMail IMAPS on 3994, fake Meta/Zernio on 3002) |
+| Dev on the host | `docker compose up -d db && pnpm db:migrate`, then `pnpm dev` (port 3001) and `pnpm dev:worker` |
+| Build | `pnpm build && pnpm build:server` (worker, cli, migrate bundles in `dist/`) |
 | Lint / types | `pnpm lint`, `pnpm typecheck` |
 | Unit tests | `pnpm test` |
 | Data-layer tests | `pnpm test:db` (needs the compose db) |
 | Smoke / e2e | `pnpm test:smoke`, `pnpm test:e2e` (need the local stack; `BASE_URL` for another target) |
 | New migration | edit `src/db/schema.ts`, then `pnpm db:generate`; custom SQL: `pnpm db:generate --custom --name <name>` |
 | Create a member | `docker compose exec web node cli.mjs create-member --email <email> --name <name>` |
+| One sync round now | `docker compose exec web node cli.mjs ads-sync` |
 
 ## Layout
 
@@ -33,7 +34,9 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
   Actions live next to their page in `actions.ts`.
 - `src/lib`: shared server code. Accounts: `auth.ts`, `session.ts`, `team.ts`, `passwords.ts`, `tokens.ts`,
   `rate-limit.ts`; system mail: `system-mail.ts`, `system-mail-html.ts`, `mail-connection.ts`, `net-guard.ts`;
-  secrets: `secrets.ts`.
+  secrets: `secrets.ts`. Meta Ads: `ads-http.ts` (the only outgoing door to Meta and Zernio), `meta-graph.ts`,
+  `zernio.ts`, `meta-insights.ts` (one parser for both), `connections.ts`, `ad-accounts.ts`, `ads-sync.ts`.
+- `src/worker`: pg-boss worker (`ads-sync` every minute).
 - `src/components`: app components; `src/components/ui`: shadcn components adapted to DESIGN.md (copied from
   `../design-system/components`).
 - `messages/{pl,en}.json`: every UI string; both files keep the same keys.
@@ -58,12 +61,23 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
 - New passwords always pass `validateNewPassword` (12–128 chars, breach check that fails open).
 - Links that leave the app (invites, reset links) are built from `BETTER_AUTH_URL`, never from the Host header.
 - Stored secrets go through `encryptSecret`/`decryptSecret` with an AAD naming row and field
-  (`app_setting:system_smtp:password`). Read queries never select secret columns. Meta and Zernio tokens will follow
-  the same rule.
+  (`app_setting:system_smtp:password`, `meta_connection:<id>:secret`, `app_setting:zernio:key`). Read queries never
+  select secret columns; only `connections.ts` and `ads-sync.ts` decrypt Meta and Zernio credentials.
 - Every outbound connection to a user-supplied host goes through `resolvePublicHost` + `assertMailPort`
   (`net-guard.ts`) and connects to the vetted IP with TLS servername = hostname.
 - Server Actions that wait on the network are listed in `LONG_ACTIONS` (`src/app/api/run/registry.ts`) and called from
   the browser with `runLong("<name>", …)`: Next.js runs Server Actions one at a time per tab.
+- Meta and Zernio are reached only through `adsRequest` (`src/lib/ads-http.ts`): fixed hosts, credentials in the
+  `Authorization` header, cursor paging against the fixed host (never a URL from a response), and a runtime allow-list
+  of read calls. Changing an ad account needs a new allow-list entry, a member confirmation with a preview and a history
+  row (constitution IV); never widen the allow-list otherwise. Responses are parsed with zod; text passes `toStorable`.
+- Provider errors are `auth` (scope `connection` → needs reconnect, only if `secret_version` still matches; `account` →
+  no access), `rate_limited` (wait, clamped 5 min–24 h), `transient`/`invalid` (backoff up to 6 h). Never retry auth.
+- Only the worker syncs results (`claimDue` leases with a fence token; the window is rewritten in one transaction or not
+  at all). Members only request a sync through `requestSync` (1 per account per 5 min, 20 per member per hour).
+- The Zernio return (`/api/zernio/callback`) checks the session itself, requires the sealed state cookie to match the
+  query, consumes the `zernio_connect` row once and confirms the connection with Zernio. Return URLs come from
+  `BETTER_AUTH_URL`.
 - UI: tokens and glass utilities (`glass-panel`, `glass-dense`, `glass-float`) from `src/app/globals.css`, which
   mirrors `../design-system/css/globals.css`. Dense data sits on `glass-dense`. No hard-coded strings. Top-level pages
   use `PageHeader` and `EmptyState`; action feedback goes through toasts or `FormMessage`.
@@ -74,6 +88,10 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
   `src/lib/system-mail.ts` or the schema changes, plus smoke.
 - E2E seeds members through the CLI (`createMember` in `e2e/fixtures.ts`). Each browser context gets its own
   `X-Forwarded-For`, because locally there is no proxy and the sign-in limit (3 per 10 s) would otherwise be shared.
+- Meta/Zernio e2e runs against the fake server (`e2e/fake-ads/server.mjs`, compose service `fake-ads`): web and worker
+  get `ADS_TEST_HOST=fake-ads` with `META_GRAPH_URL`/`ZERNIO_API_URL` on that host only (`resolveBases` refuses anything
+  else). `POST /__scenario` switches answers (`ok`, `revoked`, `rate`), `GET /__log` lists requests (SR-008 check).
+  Stop the worker (`docker compose stop worker`) while running `pnpm test:db`: it claims accounts too.
 - Mail e2e runs against GreenMail from `compose.override.yaml` (login `jan` / `greenmail-pass-123`, host `greenmail`,
   SMTPS 3465; IMAPS on host port 3994, account = recipient address, password = address).
   `INSECURE_MAIL_TEST_HOSTS=greenmail` lets only that host skip address, port and certificate checks.
@@ -90,10 +108,10 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
 
 ## Gotchas
 
-- Local ports are 3001 (web), 5434 (Postgres) and 3994 (GreenMail IMAPS), so the stack runs next to other projects on
+- Local ports are 3001 (web), 5434 (Postgres), 3994 (GreenMail IMAPS) and 3002 (fake ads APIs), so the stack runs next to other projects on
   the default ports.
-- `ENCRYPTION_KEYS` must be set (compose fails fast without it); losing the key makes the stored SMTP password
-  unreadable.
+- `ENCRYPTION_KEYS` must be set for web and worker (compose fails fast without it); losing the key makes the stored
+  SMTP password, Meta credentials and Zernio key unreadable.
 - Server Components cannot refresh cookies; `AccountMenu` calls `authClient.getSession()` once per load so the 7-day
   session renews.
 - GreenMail disables authentication when `-Dgreenmail.auth.disabled` is present at all, even `=false`.

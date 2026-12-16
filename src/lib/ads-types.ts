@@ -1,0 +1,42 @@
+/** What both ad data sources (native Meta, Zernio) give the rest of the app (contracts/provider.md). */
+export type AdAccountInfo = {
+  /** Meta account id, digits only (no act_ prefix). */
+  id: string;
+  name: string;
+  /** Meta account_status (1 active, 2 disabled, 3 unsettled, 7, 8, 9, 100, 101). */
+  status: number;
+  disableReason: number;
+  currency: string;
+  timeZone: string;
+  /** Meta amount_spent in its currency offset units; null when the source does not report it. */
+  amountSpentMinor: bigint | null;
+};
+
+export type CampaignDayRow = {
+  campaignId: string;
+  campaignName: string;
+  objective: string | null;
+  /** YYYY-MM-DD in the ad account's time zone. */
+  day: string;
+  /** Decimal string, major units of the account currency. */
+  spend: string;
+  impressions: bigint;
+  clicks: bigint;
+  /** Null when Meta did not report results. */
+  results: string | null;
+  resultType: string | null;
+};
+
+export type ProviderError =
+  /** connection: the token or key no longer works (needs reconnect); account: no access to one ad account. Never retried. */
+  | { kind: "auth"; scope: "connection" | "account"; code: string }
+  | { kind: "rate_limited"; until: Date }
+  /** Outage, timeout, server error: try again later. */
+  | { kind: "transient"; code: string }
+  /** A refused request or a response that does not parse. */
+  | { kind: "invalid"; code: string };
+
+export type Outcome<T> = { ok: true; value: T } | { ok: false; error: ProviderError };
+
+/** A synced window: its rows, and whether the source signalled usage close to its limits (pause the account or connection). */
+export type Window = { rows: CampaignDayRow[]; pressure: "connection" | "account" | null };

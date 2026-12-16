@@ -1,0 +1,221 @@
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { adAccount, campaign, campaignDay, metaConnection, zernioConnect } from "@/db/schema";
+import { applyListing } from "@/lib/ad-accounts";
+import { MEMBER_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "@/lib/ads-http";
+import type { AdAccountInfo, Outcome, ProviderError, Window } from "@/lib/ads-types";
+import { markBroken, nativeCredentials, zernioSetting } from "@/lib/connections";
+import { db, withoutQueryValues } from "@/lib/db";
+import * as graph from "@/lib/meta-graph";
+import * as zernio from "@/lib/zernio";
+
+const WINDOW_DAYS = 30;
+const LEASE_MS = 10 * 60_000;
+// Each sync stops before its lease ends, so a lease can only expire on a crashed worker.
+const DEADLINE_MS = 8 * 60_000;
+const SYNC_EVERY_MS = 60 * 60_000;
+const ACCOUNTS_PER_TICK = 5;
+const MAX_BACKOFF_MS = 6 * 60 * 60_000;
+// Usage close to Meta's limits (headers ≥ 75 %): pause after the sync instead of running into a block.
+const PRESSURE_PAUSE_MS = 15 * 60_000;
+
+type Connection = typeof metaConnection.$inferSelect;
+type Provider = {
+  list: () => Promise<Outcome<AdAccountInfo[]>>;
+  days: (accountId: string, since: string, until: string, deadline: number) => Promise<Outcome<Window>>;
+};
+
+/** The calls for one connection, with its credentials; null when a Zernio connection has no team key any more. */
+async function providerFor(connection: Connection, timeoutMs = WORKER_TIMEOUT_MS): Promise<Provider | null> {
+  const options = (deadline?: number) => ({ timeoutMs, deadline });
+  if (connection.kind === "native") {
+    const credentials = nativeCredentials(connection);
+    return {
+      list: () => graph.listAdAccounts(credentials, options()),
+      days: (id, since, until, deadline) => graph.campaignDays(credentials, id, since, until, options(deadline)),
+    };
+  }
+  const setting = await zernioSetting();
+  if (!setting || !connection.zernioAccountId) return null;
+  const accountId = connection.zernioAccountId;
+  return {
+    list: () => zernio.listAdAccounts(setting.key, setting.profileId, accountId, options()),
+    days: (id, since, until, deadline) => zernio.campaignDays(setting.key, accountId, id, since, until, options(deadline)),
+  };
+}
+
+/** The last `WINDOW_DAYS` days ending today in the ad account's time zone (YYYY-MM-DD, inclusive). */
+export function syncWindow(timeZone: string, now = new Date()): { since: string; until: string } {
+  const until = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  const since = new Date(Date.parse(`${until}T00:00:00Z`) - (WINDOW_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
+  return { since, until };
+}
+
+/** Wait after the n-th failure in a row: 5, 10, 20 … minutes, at most 6 hours. */
+export const backoffMs = (failures: number) => Math.min(5 * 60_000 * 2 ** Math.max(0, failures - 1), MAX_BACKOFF_MS);
+
+type Claim = { id: string; lease: string; claimedAt: Date };
+
+/** Claims up to `limit` due accounts with a fenced lease; ticks never overlap on an account. */
+export async function claimDue(limit = ACCOUNTS_PER_TICK, now = new Date()): Promise<Claim[]> {
+  const result = await db.execute<{ id: string; sync_lease: string }>(sql`
+    update ad_account set sync_locked_until = ${new Date(now.getTime() + LEASE_MS)}, sync_lease = gen_random_uuid(), last_attempt_at = ${now}
+    where id in (
+      select a.id from ad_account a join meta_connection c on c.id = a.connection_id
+      where a.tracked and a.access = 'ok' and c.status = 'ok'
+        and (c.wait_until is null or c.wait_until < ${now})
+        and (a.sync_locked_until is null or a.sync_locked_until < ${now})
+        and (a.wait_until is null or a.wait_until < ${now})
+        and (a.sync_requested_at is not null or a.last_synced_at is null or a.last_synced_at < ${new Date(now.getTime() - SYNC_EVERY_MS)})
+      order by a.sync_requested_at nulls last, a.last_attempt_at nulls first
+      limit ${limit}
+      for update of a skip locked
+    )
+    returning id, sync_lease`);
+  return result.rows.map((r) => ({ id: r.id, lease: r.sync_lease, claimedAt: now }));
+}
+
+/** Ends a claim without new data: the fields given, lease released, only while the lease is still ours. */
+async function release(claim: Claim, values: Partial<typeof adAccount.$inferInsert>) {
+  await db
+    .update(adAccount)
+    .set({ ...values, syncLockedUntil: null, syncLease: null, updatedAt: new Date() })
+    .where(and(eq(adAccount.id, claim.id), eq(adAccount.syncLease, claim.lease)));
+}
+
+async function failed(claim: Claim, connection: Connection, error: ProviderError, failures: number) {
+  if (error.kind === "auth" && error.scope === "connection") {
+    await markBroken(connection.id, connection.secretVersion, error.code);
+    return release(claim, { lastSyncError: error.code });
+  }
+  if (error.kind === "auth") return release(claim, { access: "no_access", lastSyncError: error.code });
+  if (error.kind === "rate_limited") return release(claim, { waitUntil: error.until, lastSyncError: "rate_limited" });
+  return release(claim, { failures: failures + 1, waitUntil: new Date(Date.now() + backoffMs(failures + 1)), lastSyncError: error.code });
+}
+
+/** Syncs one claimed account: the whole window is rewritten in one transaction, or nothing changes. */
+export async function syncAccount(claim: Claim, deps: { provider?: (c: Connection) => Promise<Provider | null> } = {}): Promise<"synced" | "failed"> {
+  const [row] = await db.select({ account: adAccount, connection: metaConnection }).from(adAccount).innerJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId)).where(eq(adAccount.id, claim.id));
+  if (!row) return "failed";
+  const { account, connection } = row;
+  const provider = await (deps.provider ?? ((c: Connection) => providerFor(c)))(connection);
+  if (!provider) {
+    await failed(claim, connection, { kind: "auth", scope: "connection", code: "zernio_key_removed" }, account.failures);
+    return "failed";
+  }
+  const { since, until } = syncWindow(account.timeZone, claim.claimedAt);
+  const result = await provider.days(account.id, since, until, claim.claimedAt.getTime() + DEADLINE_MS);
+  if (!result.ok) {
+    await failed(claim, connection, result.error, account.failures);
+    return "failed";
+  }
+  const { rows, pressure } = result.value;
+  const pause = new Date(Date.now() + PRESSURE_PAUSE_MS);
+  if (pressure === "connection") await db.update(metaConnection).set({ waitUntil: pause }).where(eq(metaConnection.id, connection.id));
+  const written = await db.transaction(async (tx) => {
+    const now = new Date();
+    const [still] = await tx
+      .update(adAccount)
+      .set({
+        lastSyncedAt: now,
+        lastSyncError: null,
+        failures: 0,
+        waitUntil: pressure === "account" ? pause : null,
+        syncLockedUntil: null,
+        syncLease: null,
+        // A refresh asked for after this claim started stays for the next tick.
+        syncRequestedAt: sql`case when ${adAccount.syncRequestedAt} <= ${claim.claimedAt} then null else ${adAccount.syncRequestedAt} end`,
+        updatedAt: now,
+      })
+      .where(and(eq(adAccount.id, claim.id), eq(adAccount.syncLease, claim.lease)))
+      .returning({ id: adAccount.id });
+    // The lease expired and another worker took over: leave the window to it.
+    if (!still) return false;
+    const campaigns = new Map(rows.map((r) => [r.campaignId, r]));
+    if (campaigns.size) {
+      await tx
+        .insert(campaign)
+        .values([...campaigns.values()].map((r) => ({ id: r.campaignId, adAccountId: account.id, name: r.campaignName, objective: r.objective, updatedAt: now })))
+        .onConflictDoUpdate({ target: campaign.id, set: { name: sql`excluded.name`, objective: sql`excluded.objective`, updatedAt: now } });
+    }
+    await tx.delete(campaignDay).where(and(eq(campaignDay.adAccountId, account.id), sql`${campaignDay.day} between ${since} and ${until}`));
+    for (let i = 0; i < rows.length; i += 1000) {
+      await tx.insert(campaignDay).values(
+        rows.slice(i, i + 1000).map((r) => ({
+          campaignId: r.campaignId,
+          day: r.day,
+          adAccountId: account.id,
+          spend: r.spend,
+          impressions: r.impressions,
+          clicks: r.clicks,
+          results: r.results,
+          resultType: r.resultType,
+          fetchedAt: now,
+        })),
+      );
+    }
+    return true;
+  });
+  return written ? "synced" : "failed";
+}
+
+/** Lists one claimed connection's ad accounts and stores them; auth failures mark it, limits pause it. */
+async function relist(connection: Connection, timeoutMs: number): Promise<string | null> {
+  const provider = await providerFor(connection, timeoutMs);
+  const listing = provider ? await provider.list() : ({ ok: false, error: { kind: "auth", scope: "connection", code: "zernio_key_removed" } } as const);
+  try {
+    if (listing.ok) await db.transaction((tx) => applyListing(tx, connection.id, listing.value));
+    else if (listing.error.kind === "auth") await markBroken(connection.id, connection.secretVersion, listing.error.code);
+    else if (listing.error.kind === "rate_limited") await db.update(metaConnection).set({ waitUntil: listing.error.until }).where(eq(metaConnection.id, connection.id));
+  } finally {
+    await db.update(metaConnection).set({ listLockedUntil: null }).where(eq(metaConnection.id, connection.id));
+  }
+  if (listing.ok) return null;
+  return listing.error.kind === "rate_limited" ? "rate_limited" : listing.error.kind === "transient" ? "service_unavailable" : listing.error.code;
+}
+
+/** Claims connections for listing (each under its own lease): stale ones for the worker, or one by id for a member. */
+async function claimListing(where: ReturnType<typeof sql>, limit: number, now: Date) {
+  return db
+    .update(metaConnection)
+    .set({ listLockedUntil: new Date(now.getTime() + LEASE_MS) })
+    .where(
+      inArray(
+        metaConnection.id,
+        db
+          .select({ id: metaConnection.id })
+          .from(metaConnection)
+          .where(sql`${metaConnection.status} = 'ok' and (${metaConnection.listLockedUntil} is null or ${metaConnection.listLockedUntil} < ${now}) and ${where}`)
+          .limit(limit),
+      ),
+    )
+    .returning();
+}
+
+/** Re-lists the ad accounts of connections not listed for an hour (names, status, no-access). */
+async function relistDue(limit: number, now: Date): Promise<number> {
+  const claimed = await claimListing(
+    sql`(${metaConnection.waitUntil} is null or ${metaConnection.waitUntil} < ${now}) and (${metaConnection.accountsListedAt} is null or ${metaConnection.accountsListedAt} < ${new Date(now.getTime() - SYNC_EVERY_MS)})`,
+    limit,
+    now,
+  );
+  for (const connection of claimed) await relist(connection, WORKER_TIMEOUT_MS);
+  return claimed.length;
+}
+
+/** A member's "Refresh accounts": lists one connection now (30 s calls); null when it worked, else an error code. */
+export async function relistNow(connectionId: string, now = new Date()): Promise<string | null> {
+  const [connection] = await claimListing(sql`${metaConnection.id} = ${connectionId}`, 1, now);
+  if (!connection) return "busy";
+  return relist(connection, MEMBER_TIMEOUT_MS);
+}
+
+/** One worker tick: re-list stale connections, sync due accounts one after another, drop expired Zernio logins. */
+export async function runAdsSync(now = new Date()) {
+  const listed = await withoutQueryValues(relistDue(2, now));
+  // Listing may take minutes: claims get a fresh clock, so their lease and deadline are whole.
+  const claims = await withoutQueryValues(claimDue(ACCOUNTS_PER_TICK, new Date()));
+  let synced = 0;
+  for (const claim of claims) if ((await withoutQueryValues(syncAccount(claim))) === "synced") synced++;
+  await db.delete(zernioConnect).where(lt(zernioConnect.expiresAt, now));
+  return { listed, claimed: claims.length, synced };
+}

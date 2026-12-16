@@ -1,17 +1,30 @@
 # Production stack (Coolify). The database is a Coolify-managed Postgres reached through DATABASE_URL.
 # Local development adds Postgres and port mappings from compose.override.yaml.
+x-app-env: &app-env
+  DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+  ENCRYPTION_KEYS: ${ENCRYPTION_KEYS:?ENCRYPTION_KEYS is required}
+  BETTER_AUTH_URL: ${BETTER_AUTH_URL:?BETTER_AUTH_URL is required}
+
 services:
   web:
     build: .
     environment:
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      ENCRYPTION_KEYS: ${ENCRYPTION_KEYS:?ENCRYPTION_KEYS is required}
+      <<: *app-env
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is required}
-      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?BETTER_AUTH_URL is required}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 10s
       timeout: 5s
       start_period: 15s
       retries: 3
+    restart: unless-stopped
+
+  # Hourly Meta ad account syncs (pg-boss); same image, no ports.
+  worker:
+    build: .
+    command: ["node", "worker.mjs"]
+    environment: *app-env
+    depends_on:
+      web:
+        condition: service_healthy
     restart: unless-stopped

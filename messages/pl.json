@@ -121,8 +121,10 @@
     "collapse": "Zwiń panel boczny",
     "expand": "Rozwiń panel boczny",
     "groups": {
-      "settings": "Ustawienia"
-    }
+      "settings": "Ustawienia",
+      "ads": "Meta Ads"
+    },
+    "accounts": "Konta reklamowe"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -166,6 +168,74 @@
         "footer": "Wysłane z ADTsunami › Integracje › Poczta systemowa."
       },
       "portHelp": "465 (SSL/TLS) albo 587 (STARTTLS)"
+    },
+    "status": {
+      "ok": "Działa",
+      "needs_reconnect": "Wymaga ponownego połączenia",
+      "off": "Nieskonfigurowane"
+    },
+    "accounts": "Dostępne konta reklamowe: {count, number}",
+    "refreshAccounts": "Odśwież konta",
+    "refreshAccountsFor": "Odśwież konta połączenia {label}",
+    "refreshed": "Lista kont reklamowych zaktualizowana.",
+    "remove": "Usuń",
+    "removeFor": "Usuń {label}",
+    "meta": {
+      "title": "Meta Ads (bezpośrednio)",
+      "intro": "Łączy przez własną aplikację Meta zespołu i token użytkownika systemowego. Dane nie trafiają do nikogo trzeciego.",
+      "guideTitle": "Konfiguracja",
+      "guide": {
+        "app": "W Meta for Developers utwórz aplikację typu Firma. Wystarczy tryb deweloperski.",
+        "user": "W ustawieniach firmy dodaj użytkownika systemowego z rolą pracownika i daj mu dostęp do kont reklamowych, które mają się tu pojawić.",
+        "token": "Wygeneruj dla tego użytkownika token z uprawnieniami ads_read i ads_management.",
+        "secret": "W ustawieniach zaawansowanych aplikacji włącz „Wymagaj klucza tajnego aplikacji”."
+      },
+      "token": "Token …{last4}",
+      "expires": "wygasa {date}",
+      "expiresSoon": "wygasa {date}, wkrótce go wymień",
+      "noExpiry": "nie wygasa",
+      "fields": {
+        "appId": "App ID",
+        "appSecret": "Klucz tajny aplikacji",
+        "token": "Token dostępu"
+      },
+      "tokenHelp": "Token użytkownika systemowego, nie osobisty.",
+      "keepSecret": "Zostaw puste, aby zachować zapisany klucz (tylko dla tego samego App ID).",
+      "keepToken": "Zostaw puste, aby zachować zapisany token (tylko dla tego samego App ID).",
+      "save": "Sprawdź i zapisz",
+      "saved": "Połączono. Konta reklamowe: {count, number}",
+      "removeTitle": "Usunąć połączenie z Meta?",
+      "removeBody": "ADTsunami od razu usunie klucz tajny i token. Zsynchronizowane wyniki zostaną, oznaczone jako odłączone. Unieważnij też token w ustawieniach firmy w Meta › Użytkownicy systemowi.",
+      "removeConfirm": "Usuń połączenie",
+      "removed": "Połączenie z Meta usunięte."
+    },
+    "zernio": {
+      "title": "Zernio",
+      "intro": "Łączy przez aplikację Meta należącą do Zernio: nie potrzebujesz własnej aplikacji ani weryfikacji w Meta. Po wyczerpaniu darmowego limitu Zernio pobiera opłaty i przechowuje pobrane dane reklamowe.",
+      "noKey": "Brak zapisanego klucza API",
+      "keyLast4": "Klucz API …{last4}",
+      "fields": {
+        "key": "Klucz API Zernio"
+      },
+      "keyHelp": "Klucz do odczytu i zapisu z ustawień kluczy API w Zernio.",
+      "save": "Sprawdź i zapisz",
+      "saved": "Klucz Zernio sprawdzony i zapisany.",
+      "removeKey": "Usuń klucz",
+      "removeKeyTitle": "Usunąć klucz Zernio?",
+      "removeKeyBody": "Połączenia przez Zernio przestaną się aktualizować, dopóki nie zapiszesz nowego klucza. Zsynchronizowane wyniki zostaną.",
+      "keyRemoved": "Klucz Zernio usunięty.",
+      "connectionsTitle": "Połączenia przez Zernio",
+      "noConnections": "Nie ma jeszcze połączeń przez Zernio.",
+      "connect": "Połącz z Meta przez Zernio",
+      "connectNeedsKey": "Aby się połączyć, zapisz klucz API Zernio.",
+      "refreshAll": "Odśwież połączenia Zernio",
+      "added": "{count, plural, one {Dodano # połączenie} few {Dodano # połączenia} many {Dodano # połączeń} other {Dodano # połączenia}}",
+      "nothingNew": "Nic nowego",
+      "callbackOk": "Połączono przez Zernio. Konta reklamowe znajdziesz w zakładce Konta reklamowe.",
+      "removeTitle": "Usunąć {label}?",
+      "removeBody": "ADTsunami przestanie korzystać z tego połączenia. Zsynchronizowane wyniki zostaną, oznaczone jako odłączone. Odłącz je też w Zernio.",
+      "removeConfirm": "Usuń połączenie",
+      "removed": "Usunięto {label}."
     }
   },
   "connection": {
@@ -256,7 +326,12 @@
         "password_reset_requested": "Prośba o reset hasła",
         "password_reset": "Reset hasła przez e-mail",
         "smtp_saved": "Zapisano serwer poczty systemowej",
-        "smtp_removed": "Usunięto serwer poczty systemowej"
+        "smtp_removed": "Usunięto serwer poczty systemowej",
+        "meta_connection_saved": "Zapisano połączenie z Meta",
+        "meta_connection_removed": "Usunięto połączenie z Meta",
+        "meta_connection_broken": "Połączenie z Meta przestało działać",
+        "zernio_key_saved": "Zapisano klucz Zernio",
+        "zernio_key_removed": "Usunięto klucz Zernio"
       },
       "system": "System"
     }
@@ -286,6 +361,152 @@
     "reset_rate_limited": "Za dużo prób. Spróbuj ponownie za 15 minut.",
     "reset_invalid": "Link jest już nieważny. Poproś o nowy.",
     "smtp_password_required": "Podaj hasło: zmienił się serwer albo login.",
-    "rate_limited": "Za dużo prób w krótkim czasie. Spróbuj ponownie za minutę."
+    "rate_limited": "Za dużo prób w krótkim czasie. Spróbuj ponownie za minutę.",
+    "meta_secret_required": "Podaj klucz tajny aplikacji i token dostępu: dla tego App ID nic jeszcze nie zapisano.",
+    "meta_app_refused": "Meta odrzuciła App ID albo klucz tajny aplikacji. Sprawdź oba w ustawieniach podstawowych aplikacji.",
+    "token_invalid": "Według Meta token dostępu jest nieważny albo wygasł. Wygeneruj nowy.",
+    "token_wrong_app": "Ten token należy do innej aplikacji Meta niż podane App ID. Wygeneruj go w tej samej aplikacji.",
+    "permission_missing": "Token nie ma uprawnienia ads_read albo ads_management. Wygeneruj nowy z oboma.",
+    "meta_refused": "Meta odrzuciła żądanie. Sprawdź token i dostęp użytkownika systemowego do kont reklamowych.",
+    "meta_unavailable": "Meta teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
+    "zernio_unavailable": "Zernio teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
+    "zernio_refused": "Zernio odrzuciło żądanie. Spróbuj ponownie, a jeśli to się powtarza, napisz do Zernio.",
+    "conflict": "Ktoś zapisał to w tej samej chwili. Odśwież stronę i sprawdź wynik.",
+    "invalid_app_id": "Podaj App ID: same cyfry, z panelu aplikacji w Meta for Developers.",
+    "invalid_app_secret": "Podaj klucz tajny aplikacji: 32 znaki z jej ustawień podstawowych.",
+    "invalid_token": "Podaj token dostępu użytkownika systemowego, bez spacji.",
+    "zernio_key_refused": "Zernio odrzuciło klucz API. Sprawdź, czy skopiowano go w całości i czy nie został usunięty.",
+    "zernio_key_read_only": "Ten klucz pozwala tylko na odczyt. Utwórz w Zernio klucz do odczytu i zapisu.",
+    "zernio_key_scope": "Ten klucz nie ma dostępu do kont i reklam. Utwórz w Zernio klucz z takim dostępem.",
+    "zernio_payment_required": "Do tego Zernio wymaga płatnego planu. Sprawdź rozliczenia w Zernio.",
+    "zernio_usage_limit_reached": "Wyczerpano limit planu Zernio. Zmień plan albo poczekaj na następny okres.",
+    "zernio_ads_addon_required": "Przestrzeń robocza Zernio potrzebuje dodatku Ads. Włącz go w rozliczeniach Zernio.",
+    "zernio_not_configured": "Najpierw zapisz klucz API Zernio.",
+    "zernio_connect_expired": "Ta próba połączenia wygasła albo nie została rozpoczęta tutaj. Zacznij od nowa.",
+    "zernio_connect_pending": "Logowanie do Meta w Zernio jeszcze się nie skończyło. Dokończ je, a potem kliknij „Odśwież połączenia Zernio”.",
+    "zernio_connect_failed": "Nic nie połączono: logowanie do Meta w Zernio przerwano albo nie dało dostępu do żadnego konta reklamowego. Spróbuj ponownie.",
+    "zernio_no_pages_granted": "Nic nie połączono: podczas logowania do Meta nie przyznano dostępu. Spróbuj ponownie i zaznacz konta reklamowe.",
+    "reconnect_required": "Logowanie do Meta stojące za tym połączeniem przestało działać. Połącz ponownie.",
+    "busy": "To połączenie właśnie się aktualizuje. Spróbuj ponownie za minutę.",
+    "service_unavailable": "Meta albo Zernio teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
+    "not_tracked": "Najpierw zacznij śledzić to konto reklamowe.",
+    "refresh_too_soon": "To konto reklamowe odświeżono niecałe 5 minut temu. Spróbuj później.",
+    "no_access": "Żadne połączenie nie ma już dostępu do tego konta reklamowego. Nadaj dostęp w Meta, a potem odśwież połączenie.",
+    "workspace_changed": "Klucz Zernio należy teraz do innej przestrzeni roboczej. Połącz się ponownie z Meta przez Zernio.",
+    "zernio_key_removed": "Klucz Zernio został usunięty. Zapisz klucz i połącz się ponownie."
+  },
+  "accounts": {
+    "title": "Konta reklamowe",
+    "description": "Wszystkie konta reklamowe Meta dostępne przez Twoje połączenia. Wybierz, które ADTsunami ma synchronizować.",
+    "emptyTitle": "Nie ma jeszcze kont reklamowych",
+    "emptyBody": "Połącz Meta bezpośrednio albo przez Zernio, a Twoje konta reklamowe pojawią się tutaj.",
+    "emptyAction": "Przejdź do integracji",
+    "table": {
+      "account": "Konto reklamowe",
+      "status": "Status",
+      "currency": "Waluta",
+      "timeZone": "Strefa czasowa",
+      "spent": "Wydano",
+      "source": "Źródło",
+      "track": "Śledź",
+      "updated": "Ostatnia aktualizacja"
+    },
+    "status": {
+      "1": "Aktywne",
+      "2": "Wyłączone",
+      "3": "Nierozliczone",
+      "7": "W weryfikacji",
+      "8": "Oczekuje na rozliczenie",
+      "9": "Okres karencji",
+      "100": "W trakcie zamykania",
+      "101": "Zamknięte",
+      "unknown": "Nieznany"
+    },
+    "access": {
+      "no_access": "Brak dostępu",
+      "disconnected": "Odłączone",
+      "needs_reconnect": "Wymaga ponownego połączenia"
+    },
+    "spentMeta": "Wydano dotąd (Meta)",
+    "spent30": "30 dni (zsynchronizowane)",
+    "sourceFor": "Źródło danych dla {name}",
+    "noSource": "Brak połączenia",
+    "sourceChanged": "Zmieniono źródło danych dla {name}.",
+    "trackLabel": "Śledź {name}",
+    "track": "Śledź",
+    "tracked": "Śledzisz {name}. Pierwsze wyniki pojawią się w ciągu kilku minut.",
+    "untracked": "Konto {name} nie jest już śledzone.",
+    "notSynced": "Jeszcze nie zsynchronizowano",
+    "disableReason": {
+      "1": "Zasady integralności reklam",
+      "2": "Kontrola własności intelektualnej",
+      "3": "Ryzyko płatności",
+      "4": "Zamknięte przez Meta",
+      "5": "W trakcie weryfikacji",
+      "6": "Weryfikacja integralności firmy",
+      "7": "Zamknięte na stałe",
+      "8": "Nieużywane konto odsprzedawcy",
+      "9": "Nieużywane konto",
+      "other": "Wyłączone przez Meta"
+    }
+  },
+  "adAccount": {
+    "description": "act_{id} · {currency} · {timeZone}",
+    "refresh": "Odśwież",
+    "refreshRequested": "Odświeżanie zlecone.",
+    "statusTitle": "Stan synchronizacji",
+    "status": "Status",
+    "source": "Źródło",
+    "lastUpdated": "Ostatnia aktualizacja",
+    "window": "Okres",
+    "notTracked": "Nieśledzone",
+    "waitUntil": "Wstrzymane do {time}: Meta albo Zernio poprosiły o zwolnienie tempa.",
+    "refreshing": "Odświeżanie…",
+    "syncErrors": {
+      "limit": "Ostatnia synchronizacja trafiła na limity Meta albo Zernio. Ponowi się sama.",
+      "connection": "Ostatnia synchronizacja się nie udała: połączenie trzeba odnowić w Integracjach.",
+      "access": "Ostatnia synchronizacja się nie udała: połączenie nie ma już dostępu do tego konta reklamowego.",
+      "unavailable": "Ostatnia synchronizacja się nie udała: Meta albo Zernio nie odpowiedziały na czas. Ponowi się sama.",
+      "invalid": "Ostatnia synchronizacja się nie udała: Meta albo Zernio zwróciły odpowiedź, której ADTsunami nie umie odczytać. Ponowi się sama."
+    },
+    "empty": {
+      "notTrackedTitle": "To konto reklamowe nie jest śledzone",
+      "notTrackedBody": "Zacznij je śledzić, aby pobrać wyniki kampanii z ostatnich 30 dni.",
+      "firstTitle": "Wczytujemy pierwsze wyniki",
+      "firstBody": "Pierwsza synchronizacja potrwa kilka minut. Strona odświeży się sama.",
+      "noSpendTitle": "Brak wydatków w ostatnich 30 dniach",
+      "noSpendBody": "Żadna kampania na tym koncie nic w tym okresie nie wydała."
+    },
+    "totalsTitle": "Ostatnie 30 dni",
+    "campaignsTitle": "Kampanie",
+    "metrics": {
+      "campaign": "Kampania",
+      "spend": "Wydatki",
+      "impressions": "Wyświetlenia",
+      "clicks": "Kliknięcia",
+      "ctr": "CTR",
+      "cpc": "CPC",
+      "results": "Wyniki"
+    },
+    "resultTypes": {
+      "lead": "Leady",
+      "link_click": "Kliknięcia linku",
+      "landing_page_view": "Wyświetlenia strony docelowej",
+      "purchase": "Zakupy",
+      "omni_purchase": "Zakupy",
+      "offsite_conversion_fb_pixel_purchase": "Zakupy",
+      "offsite_conversion_fb_pixel_lead": "Leady",
+      "post_engagement": "Interakcje z postem",
+      "video_view": "Wyświetlenia filmu",
+      "reach": "Zasięg",
+      "onsite_conversion_messaging_conversation_started_7d": "Rozpoczęte rozmowy"
+    }
+  },
+  "shell": {
+    "banner": {
+      "title": "Połączenia z Meta wymagają uwagi",
+      "broken": "{label} wymaga ponownego połączenia. <link>Przejdź do integracji</link>",
+      "expiring": "Token dostępu Meta połączenia {label} wygasa {date}. <link>Wymień go w Integracjach.</link>"
+    }
   }
 }

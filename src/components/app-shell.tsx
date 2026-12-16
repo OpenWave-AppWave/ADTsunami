@@ -1,5 +1,7 @@
-import { getTranslations } from "next-intl/server";
+import { TriangleAlert } from "lucide-react";
+import { getFormatter, getTranslations } from "next-intl/server";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { AccountMenu } from "@/components/account-menu";
 import { MobileNav } from "@/components/mobile-nav";
@@ -8,9 +10,15 @@ import { SIDEBAR_COLLAPSED, SIDEBAR_COOKIE } from "@/components/sidebar-cookie";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ToastProvider } from "@/components/toast";
 import { Wordmark } from "@/components/wave-mark";
+import { connectionWarnings } from "@/lib/connections";
 
 export async function AppShell({ user, children }: { user: { id: string; name: string; email: string }; children: ReactNode }) {
-  const [t, store] = await Promise.all([getTranslations(), cookies()]);
+  const [t, format, store, warnings] = await Promise.all([getTranslations(), getFormatter(), cookies(), connectionWarnings()]);
+  const toIntegrations = (chunks: ReactNode) => (
+    <Link href="/integrations" className="font-medium underline underline-offset-2">
+      {chunks}
+    </Link>
+  );
   const account = { name: user.name, email: user.email };
   return (
     <ToastProvider>
@@ -33,6 +41,24 @@ export async function AppShell({ user, children }: { user: { id: string; name: s
             </div>
           </header>
           <main id="main" className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-6">
+            {(warnings.expiring.length > 0 || warnings.broken.length > 0) && (
+              <section aria-labelledby="connection-banner" className={`mb-5 grid gap-1.5 rounded-lg border p-4 text-sm ${warnings.broken.length ? "border-destructive/30 bg-destructive/10" : "border-warning/30 bg-warning/10"}`}>
+                <h2 id="connection-banner" className="flex items-center gap-2 font-semibold">
+                  <TriangleAlert aria-hidden className={warnings.broken.length ? "size-4 text-destructive" : "size-4 text-warning"} />
+                  {t("shell.banner.title")}
+                </h2>
+                <ul className="grid gap-1">
+                  {warnings.broken.map((label) => (
+                    <li key={`broken-${label}`}>{t.rich("shell.banner.broken", { label, link: toIntegrations })}</li>
+                  ))}
+                  {warnings.expiring.map((w) => (
+                    <li key={`expiring-${w.label}`}>
+                      {t.rich("shell.banner.expiring", { label: w.label, date: format.dateTime(w.expiresAt, { dateStyle: "medium" }), link: toIntegrations })}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {children}
           </main>
         </div>

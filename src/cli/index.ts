@@ -1,10 +1,11 @@
 import { parseArgs } from "node:util";
 import { z } from "zod";
+import { runAdsSync } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
 import { validateNewPassword } from "@/lib/passwords";
 import { createMember, memberName } from "@/lib/team";
 
-const USAGE = "usage: create-member --email <email> --name <name> [--password-stdin]";
+const USAGE = "usage: create-member --email <email> --name <name> [--password-stdin]\n       ads-sync";
 
 function promptHidden(label: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -45,6 +46,14 @@ async function main(): Promise<number> {
     allowPositionals: true,
     options: { email: { type: "string" }, name: { type: "string" }, "password-stdin": { type: "boolean" } },
   });
+  if (positionals[0] === "ads-sync") {
+    if (!process.env.ENCRYPTION_KEYS) {
+      console.error("ENCRYPTION_KEYS is not set");
+      return 1;
+    }
+    console.log(JSON.stringify(await runAdsSync()));
+    return 0;
+  }
   if (positionals[0] !== "create-member") {
     console.error(USAGE);
     return 1;
