@@ -78,7 +78,7 @@ async function openWithPreview(adId: string, name: string) {
   await page.goto(`/ads/${adId}`);
   await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
   await page.getByRole("button", { name: t.page.refresh }).click();
-  await expect(page.getByText(t.page.refreshed)).toBeVisible();
+  await expect(page.getByText(t.page.refreshed).first()).toBeVisible();
   const preview = page.getByRole("article", { name: `Preview of the ad ${name}` });
   await expect(preview).toBeVisible();
   return preview;

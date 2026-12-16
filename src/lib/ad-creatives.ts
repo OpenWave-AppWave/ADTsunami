@@ -5,6 +5,7 @@ import type { AdInfo, Outcome } from "@/lib/ads-types";
 import { backoffMs } from "@/lib/ads-sync";
 import { nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db } from "@/lib/db";
+import { leadIntake } from "@/lib/lead-alerts";
 import * as graph from "@/lib/meta-graph";
 import * as zernio from "@/lib/zernio";
 
@@ -58,10 +59,16 @@ export async function applyAd(info: AdInfo, now = new Date()) {
       await tx.delete(lead).where(waiting);
       return;
     }
-    await tx
+    const linked = await tx
       .update(lead)
       .set({ adAccountId: info.adAccountId, campaignId: sql`coalesce(${lead.campaignId}, ${info.campaignId})`, adsetId: sql`coalesce(${lead.adsetId}, ${info.adsetId})` })
-      .where(waiting);
+      .where(waiting)
+      .returning({ id: lead.id });
+    await leadIntake(
+      tx,
+      linked.map((l) => l.id),
+      now,
+    );
   });
 }
 

@@ -108,7 +108,18 @@
     "passwordHelp": "Co najmniej 12 znaków. Pozostałe sesje zostaną zakończone.",
     "changePassword": "Zmień hasło",
     "passwordChanged": "Hasło zmienione. Inne sesje zostały zakończone.",
-    "languageHelp": "Dotyczy całego interfejsu na wszystkich urządzeniach."
+    "languageHelp": "Dotyczy całego interfejsu na wszystkich urządzeniach.",
+    "notifications": {
+      "title": "Powiadomienia",
+      "leadAlerts": "E-maile o leadach",
+      "leadAlertsHelp": "Nowe leady, przypomnienia o kontakcie i leady czekające za długo.",
+      "options": {
+        "mine": "Moje leady i leady bez opiekuna",
+        "all": "Wszystkie leady",
+        "off": "Nie wysyłaj"
+      },
+      "saved": "Zapisano powiadomienia."
+    }
   },
   "nav": {
     "label": "Nawigacja główna",
@@ -128,7 +139,8 @@
     "leads": "Leady",
     "leadsNew": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}",
     "stats": "Statystyki",
-    "generator": "Generator reklam"
+    "generator": "Generator reklam",
+    "leadSettings": "Obsługa leadów"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -417,7 +429,11 @@
         "zernio_webhook_set_up": "Skonfigurowano webhook Zernio",
         "zernio_webhook_removed": "Usunięto webhook Zernio",
         "zernio_webhook_event": "Zmiana zgłoszona przez Zernio",
-        "ad_account_disabled": "Meta wyłączyła konto reklamowe"
+        "ad_account_disabled": "Meta wyłączyła konto reklamowe",
+        "lead_routing_saved": "Zmieniono przydzielanie leadów",
+        "lead_alerts_saved": "Zmieniono alerty o leadach",
+        "slack_saved": "Zapisano webhook Slacka",
+        "slack_removed": "Usunięto webhook Slacka"
       },
       "system": "System"
     }
@@ -733,7 +749,12 @@
     "budget_reached": "Miesięczny budżet Runware jest wykorzystany. Zwiększ go w Integracjach albo poczekaj do następnego miesiąca.",
     "generation_invalid": "Odpowiedź modelu nie miała oczekiwanego formatu, także po ponownej próbie. Wygeneruj jeszcze raz.",
     "image_too_large": "Obraz jest większy niż 10 MB.",
-    "image_invalid": "Wgraj obraz PNG, JPEG albo WEBP."
+    "image_invalid": "Wgraj obraz PNG, JPEG albo WEBP.",
+    "routing_empty": "Zaznacz co najmniej jedną osobę albo wyłącz przydzielanie po kolei.",
+    "slack_url_invalid": "To nie jest adres webhooka Slacka. Skopiuj adres zaczynający się od https://hooks.slack.com/services/.",
+    "slack_refused": "Slack odrzucił wiadomość. Sprawdź, czy webhook nie został usunięty, i zapisz go ponownie.",
+    "slack_unavailable": "Slack teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
+    "follow_up_invalid": "Wybierz termin w przyszłości (najpóźniej za 5 lat)."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -878,6 +899,42 @@
       "intro": "Meta wyłączyła konto reklamowe {name} (act_{id}). Powód: {reason}. Jego reklamy nie są emitowane, dopóki Meta go nie przywróci.",
       "button": "Otwórz konto reklamowe",
       "body": "Meta wyłączyła konto reklamowe {name} (act_{id}). Powód: {reason}. Jego reklamy nie są emitowane, dopóki Meta go nie przywróci.\n{url}"
+    },
+    "lead": {
+      "new": {
+        "subject": "Nowy lead: {form}",
+        "heading": "Nowy lead",
+        "intro": "Przyszedł nowy lead z formularza {form}."
+      },
+      "followUp": {
+        "subject": "Czas na kontakt: {form}",
+        "heading": "Czas na kontakt z leadem",
+        "intro": "Minął zaplanowany termin kontaktu: {date}."
+      },
+      "sla": {
+        "subject": "Lead czeka bez kontaktu: {form}",
+        "heading": "Lead czeka na pierwszy kontakt",
+        "intro": "Nikt nie skontaktował się z tym leadem w ciągu {minutes} min."
+      },
+      "batch": {
+        "subject": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}",
+        "intro": "Przyszło naraz {count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.",
+        "button": "Otwórz leady"
+      },
+      "form": "Formularz: {value}",
+      "campaign": "Kampania: {value}",
+      "ad": "Reklama: {value}",
+      "organic": "Źródło: organiczne",
+      "received": "Otrzymano: {value}",
+      "owner": "Opiekun: {value}",
+      "nobody": "nikt nie jest przypisany",
+      "name": "Imię i nazwisko: {value}",
+      "email": "E-mail: {value}",
+      "phone": "Telefon: {value}",
+      "unknownForm": "formularz bez nazwy",
+      "button": "Otwórz lead",
+      "footer": "Swoje powiadomienia zmienisz na stronie Konto w ADTsunami.",
+      "slackTest": "Wiadomość testowa z ADTsunami: alerty o leadach będą trafiać na ten kanał."
     }
   },
   "leads": {
@@ -1035,7 +1092,10 @@
         "note": "{actor} dodał(a) notatkę",
         "contact": "{actor} zapisał(a) kontakt: {kind}",
         "erased": "{actor} usunął(-ęła) dane osobowe",
-        "imported": "Lead otrzymany"
+        "imported": "Lead otrzymany",
+        "ownerAuto": "Przypisano automatycznie do: {to}",
+        "followUpSet": "{actor} zaplanował(a) następny kontakt na {date}",
+        "followUpCleared": "{actor} wyczyścił(a) następny kontakt"
       },
       "delete": {
         "button": "Usuń leada",
@@ -1044,9 +1104,46 @@
         "confirm": "Usuń leada",
         "done": "Dane osobowe leada zostały usunięte."
       },
-      "openAd": "Otwórz podgląd reklamy"
+      "openAd": "Otwórz podgląd reklamy",
+      "followUp": {
+        "title": "Następny kontakt",
+        "none": "Nie zaplanowano.",
+        "current": "Zaplanowano na {date}",
+        "overdue": "Termin minął",
+        "label": "Data i godzina",
+        "save": "Zapisz termin",
+        "clear": "Wyczyść",
+        "in1h": "Za 1 h",
+        "tomorrow": "Jutro 9:00",
+        "in3days": "Za 3 dni 9:00",
+        "quickLabel": "Szybki wybór",
+        "saved": "Zapisano następny kontakt.",
+        "cleared": "Wyczyszczono następny kontakt.",
+        "help": "Przypomnienie przyjdzie e-mailem do opiekuna leada, gdy nadejdzie ten czas."
+      }
     },
-    "tabCountUnit": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}"
+    "tabCountUnit": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}",
+    "viewsLabel": "Szybkie widoki",
+    "views": {
+      "all": "Wszystkie",
+      "mine": "Moje",
+      "uncontacted": "Bez kontaktu",
+      "today": "Follow-up na dziś"
+    },
+    "agesLabel": "Czeka",
+    "ages": {
+      "any": "Dowolnie",
+      "5m": "ponad 5 min",
+      "1h": "ponad 1 h",
+      "24h": "ponad 24 h"
+    },
+    "waiting": {
+      "minutes": "czeka {minutes} min",
+      "hours": "czeka {hours} h {minutes} min",
+      "days": "czeka {days} d {hours} h"
+    },
+    "followUpOverdue": "Kontakt zaległy",
+    "followUpToday": "Kontakt {time}"
   },
   "stats": {
     "title": "Statystyki",
@@ -1319,5 +1416,45 @@
       "leadsTitle": "Ostatnie leady",
       "noLeads": "Ta reklama nie przyniosła jeszcze leadów."
     }
+  },
+  "leadSettings": {
+    "title": "Obsługa leadów",
+    "description": "Kto dostaje nowe leady, ile czasu jest na pierwszy kontakt i gdzie trafiają alerty.",
+    "routing": {
+      "title": "Przydzielanie leadów",
+      "intro": "Nowe leady bez opiekuna trafiają po kolei do zaznaczonych osób. Osoby wyłączone z zespołu są pomijane.",
+      "enabled": "Przydzielaj nowe leady po kolei",
+      "members": "Osoby w kolejce",
+      "save": "Zapisz przydzielanie",
+      "saved": "Zapisano przydzielanie leadów."
+    },
+    "alerts": {
+      "title": "Alerty",
+      "intro": "E-mail i Slack o nowym leadzie, przypomnienia o kontakcie i leady czekające za długo. Kto dostaje e-maile, każdy ustawia na stronie Konto.",
+      "sla": "Czas na pierwszy kontakt (min)",
+      "slaHelp": "Gdy lead czeka dłużej bez kontaktu, opiekun i osoby z ustawieniem „Wszystkie leady” dostają alert. Od 1 do 1440 minut.",
+      "includeContact": "Dołączaj dane kontaktowe leada",
+      "includeContactHelp": "Imię i nazwisko, e-mail i telefon w e-mailu i na Slacku. Te wiadomości są przechowywane poza ADTsunami, w skrzynkach pocztowych i na Slacku.",
+      "save": "Zapisz alerty",
+      "saved": "Zapisano alerty."
+    },
+    "slack": {
+      "title": "Slack",
+      "intro": "Alerty o leadach na kanale Slacka przez przychodzący webhook (Incoming Webhook).",
+      "saved": "Webhook zapisany: …{last4}",
+      "none": "Nie zapisano webhooka.",
+      "url": "Adres webhooka",
+      "urlHelp": "Zaczyna się od https://hooks.slack.com/services/. Jest zapisywany w postaci zaszyfrowanej.",
+      "urlHelpSaved": "Wklej nowy adres, aby zastąpić zapisany.",
+      "save": "Zapisz webhook",
+      "savedToast": "Zapisano webhook Slacka.",
+      "test": "Wyślij wiadomość testową",
+      "testSent": "Wysłano wiadomość testową na Slacka.",
+      "remove": "Usuń webhook",
+      "removeTitle": "Usunąć webhook Slacka?",
+      "removeBody": "Alerty o leadach przestaną trafiać na Slacka. E-maile zostają.",
+      "removed": "Usunięto webhook Slacka."
+    },
+    "changed": "Zmienił(a) {name}, {date}"
   }
 }

@@ -88,10 +88,11 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
   `src/lib/system-mail.ts` or the schema changes, plus smoke.
 - E2E seeds members through the CLI (`createMember` in `e2e/fixtures.ts`). Each browser context gets its own
   `X-Forwarded-For`, because locally there is no proxy and the sign-in limit (3 per 10 s) would otherwise be shared.
-- Meta/Zernio/Runware e2e runs against the fake server (`e2e/fake-ads/server.mjs`, compose service `fake-ads`): web and
-  worker get `ADS_TEST_HOST=fake-ads` with `META_GRAPH_URL`/`ZERNIO_API_URL`/`RUNWARE_API_URL` on that host only
-  (`resolveBases` and `runwareUrl` refuse anything else). `POST /__scenario` switches answers (`ok`, `revoked`, `rate`),
-  `GET /__log` lists requests (SR-008 check), `POST /fake/zernio/emit` sends a signed Zernio webhook event.
+- Meta/Zernio/Runware/Slack e2e runs against the fake server (`e2e/fake-ads/server.mjs`, compose service `fake-ads`):
+  web and worker get `ADS_TEST_HOST=fake-ads` with `META_GRAPH_URL`/`ZERNIO_API_URL`/`RUNWARE_API_URL`/`SLACK_TEST_URL`
+  on that host only (`resolveBases`, `runwareUrl` and `slackBase` refuse anything else). `POST /__scenario` switches
+  answers (`ok`, `revoked`, `rate`), `GET /__log` lists requests (SR-008 check), `POST /fake/zernio/emit` sends a signed
+  Zernio webhook event, `GET /fake/slack` lists the Slack messages received.
   Specs that reset the fake or the ads tables are chained in `SHARED_ADS_STATE` (`e2e/playwright.config.ts`) and run
   one after another. Never run `pnpm test:db` while e2e runs (both own the same tables), and stop the worker
   (`docker compose stop worker`) during `pnpm test:db`: it claims accounts, leads, images and notifications too.

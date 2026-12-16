@@ -10,8 +10,29 @@ export const LEADS_PAGE_SIZE = 50;
 export const EXPORT_MAX_ROWS = 50_000;
 const MAX_NOTE = 5000;
 
-/** Filters of the leads list and the export (FR-009). `ownerId`: a member id or "nobody". Dates: [from, to). */
-export type LeadFilters = { stage?: LeadStage; ownerId?: string; adAccountId?: string; campaignId?: string; from?: Date; to?: Date; q?: string };
+export const LEAD_VIEWS = ["all", "mine", "uncontacted", "today"] as const;
+export type LeadView = (typeof LEAD_VIEWS)[number];
+const AGES = { "5m": 5 * 60_000, "1h": 3_600_000, "24h": 86_400_000 } as const;
+export const LEAD_AGES = Object.keys(AGES) as (keyof typeof AGES)[];
+
+/**
+ * Filters of the leads list and the export (FR-009). `ownerId`: a member id or "nobody". Dates: [from, to). Quick views
+ * (feature 009): `mine` (owner `memberId`), `uncontacted` (New, never contacted, optionally `waitingBefore`), `today`
+ * (follow-up before `followUpBefore`, the end of today).
+ */
+export type LeadFilters = {
+  stage?: LeadStage;
+  ownerId?: string;
+  adAccountId?: string;
+  campaignId?: string;
+  from?: Date;
+  to?: Date;
+  q?: string;
+  view?: Exclude<LeadView, "all">;
+  memberId?: string;
+  waitingBefore?: Date;
+  followUpBefore?: Date;
+};
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).transform((v) => new Date(`${v}T00:00:00Z`)).refine((d) => !Number.isNaN(d.getTime()));
 const filterParams = z.object({
@@ -22,13 +43,25 @@ const filterParams = z.object({
   from: day.optional().catch(undefined),
   to: day.optional().catch(undefined),
   q: z.string().trim().max(200).optional().catch(undefined),
+  view: z.enum(LEAD_VIEWS).optional().catch(undefined),
+  age: z.enum(LEAD_AGES as [keyof typeof AGES]).optional().catch(undefined),
 });
+
+/** The start of tomorrow in the app's time zone (Europe/Warsaw, as `src/i18n/request.ts`). */
+export function endOfToday(now = new Date()): Date {
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(now);
+  const next = new Date(`${day}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  // Warsaw is UTC+1 or +2: midnight there is 22:00 or 23:00 UTC the day before.
+  const offset = (d: Date) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Warsaw", hour: "numeric", hourCycle: "h23" }).format(d));
+  return new Date(next.getTime() - offset(next) * 3_600_000);
+}
 
 /**
  * The filters from a query string (the list page and the export use the same names): stage, owner (`mine`, `nobody` or
  * a member id), adAccount, campaign, from and to (YYYY-MM-DD, both inclusive, UTC days), q. Invalid values are ignored.
  */
-export function parseLeadFilters(params: URLSearchParams | Record<string, string | string[] | undefined>, memberId: string): LeadFilters {
+export function parseLeadFilters(params: URLSearchParams | Record<string, string | string[] | undefined>, memberId: string, now = new Date()): LeadFilters {
   const raw = params instanceof URLSearchParams ? Object.fromEntries(params) : Object.fromEntries(Object.entries(params).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
   const p = filterParams.parse(raw);
   return {
@@ -39,6 +72,10 @@ export function parseLeadFilters(params: URLSearchParams | Record<string, string
     from: p.from,
     to: p.to ? new Date(p.to.getTime() + 86_400_000) : undefined,
     q: p.q || undefined,
+    view: p.view === "all" ? undefined : p.view,
+    memberId,
+    waitingBefore: p.view === "uncontacted" && p.age ? new Date(now.getTime() - AGES[p.age]) : undefined,
+    followUpBefore: endOfToday(now),
   };
 }
 
@@ -46,10 +83,21 @@ export function parseLeadFilters(params: URLSearchParams | Record<string, string
 // it stays hidden until the worker resolves its ad (within a minute) and keeps or drops it.
 const resolved = sql`(${lead.organic} or ${lead.adAccountId} is not null)`;
 
-function leadWhere(f: LeadFilters, withStage = true): SQL | undefined {
+const uncontacted = sql`(${lead.stage} = 'new' and ${lead.firstContactAt} is null)`;
+
+/** The condition of a quick view (feature 009). */
+function viewWhere(f: LeadFilters, view: LeadFilters["view"]): SQL | undefined {
+  if (view === "mine") return eq(lead.ownerId, f.memberId ?? "");
+  if (view === "uncontacted") return and(uncontacted, f.waitingBefore ? lt(lead.createdTime, f.waitingBefore) : undefined);
+  if (view === "today") return lt(lead.followUpAt, f.followUpBefore ?? endOfToday());
+  return undefined;
+}
+
+function leadWhere(f: LeadFilters, withStage = true, withView = true): SQL | undefined {
   const like = f.q ? `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
   return and(
     resolved,
+    withView ? viewWhere(f, f.view) : undefined,
     withStage && f.stage ? eq(lead.stage, f.stage) : undefined,
     f.ownerId === "nobody" ? isNull(lead.ownerId) : f.ownerId ? eq(lead.ownerId, f.ownerId) : undefined,
     f.adAccountId ? eq(lead.adAccountId, f.adAccountId) : undefined,
@@ -84,6 +132,8 @@ const listColumns = {
   campaignId: lead.campaignId,
   campaignName: sql<string | null>`coalesce(${campaign.name}, ${ad.campaignName})`,
   adAccountId: lead.adAccountId,
+  firstContactAt: lead.firstContactAt,
+  followUpAt: lead.followUpAt,
   // The bytes stay in the database: the list only needs to know whether the thumbnail route has an image.
   hasThumbnail: sql<boolean>`${ad.thumbnail} is not null`,
 };
@@ -111,13 +161,21 @@ export type LeadRow = {
   campaignId: string | null;
   campaignName: string | null;
   adAccountId: string | null;
+  firstContactAt: Date | null;
+  followUpAt: Date | null;
   hasThumbnail: boolean;
 };
 
-/** One page (50) of leads, newest first, the total under the filters and the count per stage (other filters applied). */
-export async function listLeads(filters: LeadFilters, page = 1): Promise<{ rows: LeadRow[]; total: number; counts: Record<LeadStage, number> }> {
+export type ViewCounts = Record<LeadView, number>;
+
+/**
+ * One page (50) of leads, newest first, the total under the filters, the count per stage and per quick view (other
+ * filters applied, except the stage tab; the age filter counts in its own view).
+ */
+export async function listLeads(filters: LeadFilters, page = 1): Promise<{ rows: LeadRow[]; total: number; counts: Record<LeadStage, number>; views: ViewCounts }> {
   const offset = (Math.min(Math.max(1, Math.floor(page) || 1), 100_000) - 1) * LEADS_PAGE_SIZE;
-  const [rows, grouped] = await Promise.all([
+  const viewCount = (view: LeadFilters["view"]) => sql<number>`(count(*) filter (where ${viewWhere(filters, view) ?? sql`true`}))::int`;
+  const [rows, grouped, [views]] = await Promise.all([
     db
       .select(listColumns)
       .from(lead)
@@ -129,11 +187,15 @@ export async function listLeads(filters: LeadFilters, page = 1): Promise<{ rows:
       .limit(LEADS_PAGE_SIZE)
       .offset(offset),
     db.select({ stage: lead.stage, n: count() }).from(lead).where(leadWhere(filters, false)).groupBy(lead.stage),
+    db
+      .select({ all: viewCount(undefined), mine: viewCount("mine"), uncontacted: viewCount("uncontacted"), today: viewCount("today") })
+      .from(lead)
+      .where(leadWhere(filters, false, false)),
   ]);
   const counts = Object.fromEntries(LEAD_STAGES.map((s) => [s, 0])) as Record<LeadStage, number>;
   for (const g of grouped) counts[g.stage] = g.n;
   const total = filters.stage ? counts[filters.stage] : Object.values(counts).reduce((a, b) => a + b, 0);
-  return { rows, total, counts };
+  return { rows, total, counts, views };
 }
 
 /** New leads, for the navigation badge (FR-014). */
@@ -155,6 +217,8 @@ const toUser = alias(user, "to_user");
 export type LeadHistoryEntry = {
   id: string;
   type: (typeof leadEvent.$inferSelect)["type"];
+  // Null for the system (automatic assignment) and for removed members.
+  actorId: string | null;
   actorName: string | null;
   fromValue: string | null;
   toValue: string | null;
@@ -193,6 +257,7 @@ export async function leadDetail(id: string): Promise<LeadDetail | null> {
     .select({
       id: leadEvent.id,
       type: leadEvent.type,
+      actorId: leadEvent.actorId,
       actorName: actor.name,
       fromValue: leadEvent.fromValue,
       toValue: leadEvent.toValue,
@@ -292,6 +357,11 @@ export async function updateLead(id: string, memberId: string, version: number, 
     if (stage !== current.stage) {
       Object.assign(values, stageValues(current, stage, now));
       event("stage", current.stage, stage);
+      // A closed lead needs no next contact.
+      if (CLOSED.includes(stage) && current.followUpAt) {
+        Object.assign(values, { followUpAt: null, followUpNotifiedAt: null });
+        event("follow_up", current.followUpAt.toISOString(), null);
+      }
     }
 
     if (c.ownerId !== undefined && c.ownerId !== current.ownerId) {
@@ -359,6 +429,29 @@ export async function logContact(id: string, memberId: string, kind: ContactKind
       { leadId: id, type: "contact", actorId: memberId, contactKind: kind, body: text, createdAt: now },
       ...(moves ? [{ leadId: id, type: "stage" as const, actorId: memberId, fromValue: "new", toValue: "contacted", createdAt: now }] : []),
     ]);
+    return { ok: true, version: current.version + 1 };
+  });
+}
+
+// A follow-up a few minutes in the past is allowed (the form was open a while); nothing beyond 5 years.
+const FOLLOW_UP_PAST_MS = 10 * 60_000;
+const FOLLOW_UP_FUTURE_MS = 5 * 366 * 86_400_000;
+
+/**
+ * Sets or clears the lead's next contact time (feature 009) at the version the member saw. A new time re-arms the
+ * reminder; the history keeps both times (ISO).
+ */
+export async function setFollowUp(id: string, memberId: string, version: number, at: Date | null): Promise<Result<{ version: number }>> {
+  if (!z.uuid().safeParse(id).success || (at && Number.isNaN(at.getTime()))) return { ok: false, error: "invalid" };
+  const now = new Date();
+  if (at && (at.getTime() < now.getTime() - FOLLOW_UP_PAST_MS || at.getTime() > now.getTime() + FOLLOW_UP_FUTURE_MS)) return { ok: false, error: "follow_up_invalid" };
+  return db.transaction(async (tx) => {
+    const [current] = await tx.select({ version: lead.version, followUpAt: lead.followUpAt }).from(lead).where(eq(lead.id, id)).for("update");
+    if (!current) return { ok: false, error: "not_found" };
+    if (current.version !== version) return { ok: false, error: "changed" };
+    if ((current.followUpAt?.getTime() ?? null) === (at?.getTime() ?? null)) return { ok: true, version: current.version };
+    await tx.update(lead).set({ followUpAt: at, followUpNotifiedAt: null, version: current.version + 1 }).where(eq(lead.id, id));
+    await tx.insert(leadEvent).values({ leadId: id, type: "follow_up", actorId: memberId, fromValue: current.followUpAt?.toISOString() ?? null, toValue: at?.toISOString() ?? null, createdAt: now });
     return { ok: true, version: current.version + 1 };
   });
 }

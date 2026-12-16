@@ -4,6 +4,8 @@
 // POST /fake/zernio/emit and POST /fake/zernio/webhooks/:id/state. Leads (feature 004) are added through POST /fake/leads;
 // their ads' creative images are served from /assets/thumbnails/:adId.png on ASSET_URL, the test host the app may fetch.
 // Runware (feature 006): POST /runware answers task arrays; generated images are served from /runware-images/:uuid.jpg.
+// Slack (feature 009): POST /slack/services/:team/:channel/:secret stands in for hooks.slack.com (SLACK_TEST_URL); a
+// secret "gone" answers 404 like a deleted webhook; GET /fake/slack lists the messages received.
 import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 
@@ -174,6 +176,7 @@ function reset() {
     campaignStatuses: new Map(),
     zernioLeads: [],
     nativeLeads: [],
+    slack: [],
   };
 }
 reset();
@@ -622,6 +625,7 @@ async function control(req, res, url) {
     const { status } = await emit("lead.received", { object: lead });
     return send(res, 201, { lead, status });
   }
+  if (url.pathname === "/fake/slack" && req.method === "GET") return send(res, 200, state.slack);
   const stateOf = url.pathname.match(/^\/fake\/zernio\/webhooks\/([\w-]+)\/state$/);
   if (stateOf && req.method === "POST") {
     const webhook = state.webhooks.get(stateOf[1]);
@@ -723,6 +727,14 @@ createServer(async (req, res) => {
     if (url.pathname.startsWith("/meta/")) return meta(req, res, url);
     if (url.pathname.startsWith("/zernio/")) return zernio(req, res, url);
     if (url.pathname === "/runware" && req.method === "POST") return runware(req, res);
+    const slack = url.pathname.match(/^\/slack\/services\/\w+\/\w+\/(\w+)$/);
+    if (slack && req.method === "POST") {
+      if (slack[1] === "gone") return send(res, 404, "no_service");
+      const message = await body(req);
+      state.slack.push({ path: url.pathname, text: String(message.text ?? ""), contentType: req.headers["content-type"] ?? null });
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      return res.end("ok");
+    }
     send(res, 404, { error: "not found" });
   } catch (error) {
     send(res, 500, { error: String(error) });

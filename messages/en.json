@@ -108,7 +108,18 @@
     "passwordHelp": "At least 12 characters. Your other sessions end.",
     "changePassword": "Change password",
     "passwordChanged": "Password changed. Your other sessions have ended.",
-    "languageHelp": "Applies to the whole interface on all your devices."
+    "languageHelp": "Applies to the whole interface on all your devices.",
+    "notifications": {
+      "title": "Notifications",
+      "leadAlerts": "Lead emails",
+      "leadAlertsHelp": "New leads, contact reminders and leads waiting too long.",
+      "options": {
+        "mine": "My leads and leads without an owner",
+        "all": "All leads",
+        "off": "Don't send"
+      },
+      "saved": "Notifications saved."
+    }
   },
   "nav": {
     "label": "Main navigation",
@@ -128,7 +139,8 @@
     "leads": "Leads",
     "leadsNew": "{count, plural, one {# new lead} other {# new leads}}",
     "stats": "Statistics",
-    "generator": "Ad generator"
+    "generator": "Ad generator",
+    "leadSettings": "Lead handling"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -417,7 +429,11 @@
         "zernio_webhook_set_up": "Zernio webhook set up",
         "zernio_webhook_removed": "Zernio webhook removed",
         "zernio_webhook_event": "Change reported by Zernio",
-        "ad_account_disabled": "Ad account disabled by Meta"
+        "ad_account_disabled": "Ad account disabled by Meta",
+        "lead_routing_saved": "Lead assignment changed",
+        "lead_alerts_saved": "Lead alerts changed",
+        "slack_saved": "Slack webhook saved",
+        "slack_removed": "Slack webhook removed"
       },
       "system": "System"
     }
@@ -733,7 +749,12 @@
     "budget_reached": "The monthly Runware budget is used up. Raise it in Integrations or wait for next month.",
     "generation_invalid": "The model's answer did not match the expected format, even after a retry. Generate again.",
     "image_too_large": "The image is larger than 10 MB.",
-    "image_invalid": "Upload a PNG, JPEG or WEBP image."
+    "image_invalid": "Upload a PNG, JPEG or WEBP image.",
+    "routing_empty": "Select at least one person or turn assignment in turn off.",
+    "slack_url_invalid": "This is not a Slack webhook address. Copy the address that starts with https://hooks.slack.com/services/.",
+    "slack_refused": "Slack refused the message. Check that the webhook still exists and save it again.",
+    "slack_unavailable": "Slack is not answering right now. Try again in a few minutes.",
+    "follow_up_invalid": "Pick a time in the future (at most 5 years ahead)."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -878,6 +899,42 @@
       "intro": "Meta disabled the ad account {name} (act_{id}). Reason: {reason}. Its ads do not run until Meta restores it.",
       "button": "Open the ad account",
       "body": "Meta disabled the ad account {name} (act_{id}). Reason: {reason}. Its ads do not run until Meta restores it.\n{url}"
+    },
+    "lead": {
+      "new": {
+        "subject": "New lead: {form}",
+        "heading": "New lead",
+        "intro": "A new lead came in from the form {form}."
+      },
+      "followUp": {
+        "subject": "Time to get in touch: {form}",
+        "heading": "Time to contact the lead",
+        "intro": "The planned contact time has passed: {date}."
+      },
+      "sla": {
+        "subject": "Lead waiting without contact: {form}",
+        "heading": "Lead waiting for first contact",
+        "intro": "Nobody has contacted this lead within {minutes} min."
+      },
+      "batch": {
+        "subject": "{count, plural, one {# new lead} other {# new leads}}",
+        "intro": "{count, plural, one {# new lead} other {# new leads}} came in at once, so here is one summary instead of separate messages.",
+        "button": "Open leads"
+      },
+      "form": "Form: {value}",
+      "campaign": "Campaign: {value}",
+      "ad": "Ad: {value}",
+      "organic": "Source: organic",
+      "received": "Received: {value}",
+      "owner": "Owner: {value}",
+      "nobody": "nobody assigned",
+      "name": "Name: {value}",
+      "email": "Email: {value}",
+      "phone": "Phone: {value}",
+      "unknownForm": "unnamed form",
+      "button": "Open lead",
+      "footer": "Change your notifications on the Account page in ADTsunami.",
+      "slackTest": "Test message from ADTsunami: lead alerts will arrive in this channel."
     }
   },
   "leads": {
@@ -1035,7 +1092,10 @@
         "note": "{actor} added a note",
         "contact": "{actor} logged a contact: {kind}",
         "erased": "{actor} deleted the personal data",
-        "imported": "Lead received"
+        "imported": "Lead received",
+        "ownerAuto": "Assigned automatically to {to}",
+        "followUpSet": "{actor} planned the next contact for {date}",
+        "followUpCleared": "{actor} cleared the next contact"
       },
       "delete": {
         "button": "Delete lead",
@@ -1044,9 +1104,46 @@
         "confirm": "Delete lead",
         "done": "The lead's personal data was deleted."
       },
-      "openAd": "Open the ad preview"
+      "openAd": "Open the ad preview",
+      "followUp": {
+        "title": "Next contact",
+        "none": "Not planned.",
+        "current": "Planned for {date}",
+        "overdue": "Overdue",
+        "label": "Date and time",
+        "save": "Save time",
+        "clear": "Clear",
+        "in1h": "In 1 h",
+        "tomorrow": "Tomorrow 9:00",
+        "in3days": "In 3 days 9:00",
+        "quickLabel": "Quick pick",
+        "saved": "Next contact saved.",
+        "cleared": "Next contact cleared.",
+        "help": "The lead's owner gets a reminder by email when the time comes."
+      }
     },
-    "tabCountUnit": "{count, plural, one {lead} other {leads}}"
+    "tabCountUnit": "{count, plural, one {lead} other {leads}}",
+    "viewsLabel": "Quick views",
+    "views": {
+      "all": "All",
+      "mine": "Mine",
+      "uncontacted": "Not contacted",
+      "today": "Follow-up today"
+    },
+    "agesLabel": "Waiting",
+    "ages": {
+      "any": "Any time",
+      "5m": "over 5 min",
+      "1h": "over 1 h",
+      "24h": "over 24 h"
+    },
+    "waiting": {
+      "minutes": "waiting {minutes} min",
+      "hours": "waiting {hours} h {minutes} min",
+      "days": "waiting {days} d {hours} h"
+    },
+    "followUpOverdue": "Contact overdue",
+    "followUpToday": "Contact {time}"
   },
   "stats": {
     "title": "Statistics",
@@ -1319,5 +1416,45 @@
       "leadsTitle": "Latest leads",
       "noLeads": "No leads from this ad yet."
     }
+  },
+  "leadSettings": {
+    "title": "Lead handling",
+    "description": "Who gets new leads, how long the first contact may take and where alerts go.",
+    "routing": {
+      "title": "Lead assignment",
+      "intro": "New leads without an owner go to the selected people in turn. Deactivated members are skipped.",
+      "enabled": "Assign new leads in turn",
+      "members": "People in the rotation",
+      "save": "Save assignment",
+      "saved": "Lead assignment saved."
+    },
+    "alerts": {
+      "title": "Alerts",
+      "intro": "Email and Slack about a new lead, contact reminders and leads waiting too long. Each member sets which emails they get on the Account page.",
+      "sla": "Time to first contact (min)",
+      "slaHelp": "When a lead waits longer without contact, its owner and people with “All leads” get an alert. From 1 to 1440 minutes.",
+      "includeContact": "Include the lead's contact details",
+      "includeContactHelp": "Name, email and phone in the email and on Slack. These messages are kept outside ADTsunami, in mailboxes and on Slack.",
+      "save": "Save alerts",
+      "saved": "Alerts saved."
+    },
+    "slack": {
+      "title": "Slack",
+      "intro": "Lead alerts in a Slack channel through an Incoming Webhook.",
+      "saved": "Webhook saved: …{last4}",
+      "none": "No webhook saved.",
+      "url": "Webhook address",
+      "urlHelp": "Starts with https://hooks.slack.com/services/. It is stored encrypted.",
+      "urlHelpSaved": "Paste a new address to replace the saved one.",
+      "save": "Save webhook",
+      "savedToast": "Slack webhook saved.",
+      "test": "Send a test message",
+      "testSent": "Test message sent to Slack.",
+      "remove": "Remove webhook",
+      "removeTitle": "Remove the Slack webhook?",
+      "removeBody": "Lead alerts will stop going to Slack. Emails stay.",
+      "removed": "Slack webhook removed."
+    },
+    "changed": "Changed by {name}, {date}"
   }
 }

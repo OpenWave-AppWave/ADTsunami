@@ -13,9 +13,10 @@ import {
 } from "@/app/(app)/integrations/actions";
 import { generateCopyAction, startImagesAction } from "@/app/(app)/generator/actions";
 import { refreshAdPreviewAction } from "@/app/(app)/ads/actions";
+import { sendSlackTestAction } from "@/app/(app)/settings/leads/actions";
 
 /**
- * Server Actions that wait on the network (SMTP, Meta, Zernio, Runware). The browser calls them through
+ * Server Actions that wait on the network (SMTP, Meta, Zernio, Runware, Slack). The browser calls them through
  * `/api/run/<name>` (`runLong`), because Next.js runs Server Actions one at a time per tab: a 20-second test would
  * hold up every other click. Each still starts with `requireMember()` and validates its input.
  */
@@ -34,5 +35,6 @@ export const LONG_ACTIONS = {
   generateCopy: generateCopyAction,
   startImages: startImagesAction,
   refreshAdPreview: refreshAdPreviewAction,
+  sendSlackTest: sendSlackTestAction,
 };
 export type LongActions = typeof LONG_ACTIONS;

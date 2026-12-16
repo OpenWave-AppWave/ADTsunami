@@ -51,6 +51,10 @@ export const ACCOUNT_EVENT_TYPES = [
   "runware_key_saved",
   "runware_budget_set",
   "runware_key_removed",
+  "lead_routing_saved",
+  "lead_alerts_saved",
+  "slack_saved",
+  "slack_removed",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 
@@ -91,14 +95,16 @@ export const accountEvent = pgTable(
 
 const inList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
 
-export const SETTING_NAMES = ["system_smtp", "zernio", "deployment_id", "zernio_webhook", "leads_cursor_zernio", "leads_cursor_native", "runware"] as const;
+export const SETTING_NAMES = ["system_smtp", "zernio", "deployment_id", "zernio_webhook", "leads_cursor_zernio", "leads_cursor_native", "runware", "lead_routing", "lead_alerts", "slack"] as const;
 
 /**
  * Settings changed from the panel: `system_smtp` (system mail server, password encrypted), `zernio` (team API key,
  * encrypted, with its workspace and profile), `deployment_id` (random, generated once; names this deployment's Zernio profile),
  * `zernio_webhook` (this deployment's webhook at Zernio: id, address, encrypted signing secret, workspace),
  * `leads_cursor_zernio` / `leads_cursor_native` (lead polling: last poll and newest lead time seen, per form for native),
- * `runware` (team API key, encrypted, with the monthly generation budget in USD).
+ * `runware` (team API key, encrypted, with the monthly generation budget in USD), `lead_routing` (round-robin: on/off,
+ * members in the rotation, next slot), `lead_alerts` (SLA minutes, contact details in alerts), `slack` (incoming webhook
+ * URL, encrypted, last 4 characters, message language).
  */
 export const appSetting = pgTable(
   "app_setting",
@@ -274,23 +280,31 @@ export const zernioDelivery = pgTable(
   (table) => [index("zernio_delivery_received_idx").on(table.receivedAt)],
 );
 
-export const NOTIFICATION_KINDS = ["connection_broken", "ad_account_disabled"] as const;
+export const NOTIFICATION_KINDS = ["connection_broken", "ad_account_disabled", "lead_new", "lead_follow_up", "lead_sla"] as const;
+export const NOTIFICATION_CHANNELS = ["email", "slack"] as const;
 
-/** Outbox: one row per transition, inserted in the transition's transaction; the worker claims and emails it once. */
+/**
+ * Outbox: one row per transition and channel, inserted in the transition's transaction; the worker claims and sends it
+ * (up to 3 attempts when the channel fails as a whole).
+ */
 export const notification = pgTable(
   "notification",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     kind: text("kind", { enum: NOTIFICATION_KINDS }).notNull(),
-    // Connection uuid or ad account id.
+    channel: text("channel", { enum: NOTIFICATION_CHANNELS }).notNull().default("email"),
+    // Connection uuid, ad account id or lead uuid.
     subjectId: text("subject_id").notNull(),
-    // Problem code, or Meta's disable reason.
+    // Problem code, Meta's disable reason, or the follow-up time a reminder is about.
     detail: text("detail"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     sentAt: timestamp("sent_at"),
+    attempts: integer("attempts").notNull().default(0),
+    retryAt: timestamp("retry_at"),
   },
   (table) => [
     check("notification_kind_check", sql`${table.kind} in (${inList(NOTIFICATION_KINDS)})`),
+    check("notification_channel_check", sql`${table.channel} in (${inList(NOTIFICATION_CHANNELS)})`),
     index("notification_pending_idx").on(table.createdAt).where(sql`sent_at is null`),
   ],
 );
@@ -391,6 +405,11 @@ export const lead = pgTable(
     closedAt: timestamp("closed_at"),
     erasedAt: timestamp("erased_at"),
     version: integer("version").notNull().default(1),
+    // Feature 009: when routing and the new-lead alert ran (null until the lead is known to be ours).
+    intakeAt: timestamp("intake_at"),
+    followUpAt: timestamp("follow_up_at"),
+    followUpNotifiedAt: timestamp("follow_up_notified_at"),
+    slaAlertedAt: timestamp("sla_alerted_at"),
   },
   (table) => [
     check("lead_stage_check", sql`${table.stage} in (${inList(LEAD_STAGES)})`),
@@ -401,10 +420,11 @@ export const lead = pgTable(
     index("lead_campaign_idx").on(table.campaignId),
     index("lead_ad_account_idx").on(table.adAccountId),
     index("lead_ad_idx").on(table.adId),
+    index("lead_follow_up_idx").on(table.followUpAt).where(sql`follow_up_at is not null`),
   ],
 );
 
-export const LEAD_EVENT_TYPES = ["stage", "owner", "crm", "value", "note", "contact", "erased", "imported"] as const;
+export const LEAD_EVENT_TYPES = ["stage", "owner", "crm", "value", "note", "contact", "erased", "imported", "follow_up"] as const;
 export type LeadEventType = (typeof LEAD_EVENT_TYPES)[number];
 export const CONTACT_KINDS = ["call", "email", "message", "meeting"] as const;
 export type ContactKind = (typeof CONTACT_KINDS)[number];
@@ -429,6 +449,31 @@ export const leadEvent = pgTable(
     check("lead_event_type_check", sql`${table.type} in (${inList(LEAD_EVENT_TYPES)})`),
     check("lead_event_contact_kind_check", sql`${table.contactKind} is null or ${table.contactKind} in (${inList(CONTACT_KINDS)})`),
     index("lead_event_lead_idx").on(table.leadId, table.createdAt),
+  ],
+);
+
+export const LEAD_ALERT_PREFERENCES = ["mine", "all", "off"] as const;
+export type LeadAlertPreference = (typeof LEAD_ALERT_PREFERENCES)[number];
+export const DIGEST_PREFERENCES = ["off", "daily", "weekly"] as const;
+
+/**
+ * A member's own notification settings (feature 009); no row means the defaults. `lead_alerts`: `mine` (leads assigned
+ * to me, or every lead nobody is assigned to), `all`, `off`. `digest` and `alerts` are used by feature 010.
+ */
+export const memberPreference = pgTable(
+  "member_preference",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    leadAlerts: text("lead_alerts", { enum: LEAD_ALERT_PREFERENCES }).notNull().default("mine"),
+    digest: text("digest", { enum: DIGEST_PREFERENCES }).notNull().default("weekly"),
+    alerts: boolean("alerts").notNull().default(true),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check("member_preference_lead_alerts_check", sql`${table.leadAlerts} in (${inList(LEAD_ALERT_PREFERENCES)})`),
+    check("member_preference_digest_check", sql`${table.digest} in (${inList(DIGEST_PREFERENCES)})`),
   ],
 );
 

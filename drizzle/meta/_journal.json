@@ -71,6 +71,13 @@
       "when": 1797456689971,
       "tag": "0009_cynical_star_brand",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797458557653,
+      "tag": "0010_good_madripoor",
+      "breakpoints": true
     }
   ]
 }

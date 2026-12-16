@@ -12,7 +12,8 @@ import { withoutQueryValues } from "@/lib/db";
 import { leadDetail, type LeadHistoryEntry, leadOwners } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
 import { LeadName, LeadThumb, StageBadge } from "../lead-parts";
-import { DeleteLead, LeadControls, LogContactForm, NoteForm } from "./lead-controls";
+import { Badge } from "@/components/ui/badge";
+import { DeleteLead, FollowUpForm, LeadControls, LogContactForm, NoteForm } from "./lead-controls";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -177,6 +178,19 @@ export default async function LeadPage({ params }: Props) {
               erased={erased}
             />
           </Section>
+          <Section id="lead-follow-up" title={t("detail.followUp.title")}>
+            <p className="flex flex-wrap items-center gap-2 text-sm">
+              {lead.followUpAt ? (
+                <>
+                  <time dateTime={lead.followUpAt.toISOString()}>{t("detail.followUp.current", { date: when(lead.followUpAt) })}</time>
+                  {lead.followUpAt <= new Date() && <Badge variant="warning">{t("detail.followUp.overdue")}</Badge>}
+                </>
+              ) : (
+                <span className="text-text-secondary">{t("detail.followUp.none")}</span>
+              )}
+            </p>
+            <FollowUpForm key={lead.version} id={lead.id} version={lead.version} planned={lead.followUpAt !== null} />
+          </Section>
           <Section id="lead-log-contact" title={t("detail.contact.title")}>
             <LogContactForm id={lead.id} erased={erased} kinds={CONTACT_KINDS} />
           </Section>
@@ -204,6 +218,7 @@ async function History({ entries }: { entries: LeadHistoryEntry[] }) {
       case "stage":
         return t("detail.history.stage", { actor, from: stage(e.fromValue), to: stage(e.toValue) });
       case "owner":
+        if (!e.actorId && e.toValue) return t("detail.history.ownerAuto", { to: e.toName ?? t("detail.history.formerMember") });
         return e.toValue ? t("detail.history.ownerSet", { actor, to: e.toName ?? t("detail.history.formerMember") }) : t("detail.history.ownerCleared", { actor });
       case "crm":
         return t(e.toValue === "true" ? "detail.history.crmOn" : "detail.history.crmOff", { actor });
@@ -217,6 +232,8 @@ async function History({ entries }: { entries: LeadHistoryEntry[] }) {
         return t("detail.history.erased", { actor });
       case "imported":
         return t("detail.history.imported");
+      case "follow_up":
+        return e.toValue ? t("detail.history.followUpSet", { actor, date: format.dateTime(new Date(e.toValue), { dateStyle: "medium", timeStyle: "short" }) }) : t("detail.history.followUpCleared", { actor });
     }
   };
   return (

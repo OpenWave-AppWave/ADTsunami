@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartColumn, ChartLine, House, Inbox, Plug, Users, WandSparkles } from "lucide-react";
+import { ChartColumn, ChartLine, House, Inbox, Plug, Timer, Users, WandSparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -24,6 +24,7 @@ export const NAV_GROUPS = [
     key: "settings",
     items: [
       { href: "/integrations", key: "integrations", icon: Plug },
+      { href: "/settings/leads", key: "leadSettings", icon: Timer },
       { href: "/team", key: "team", icon: Users },
     ],
   },

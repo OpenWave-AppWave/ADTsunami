@@ -1,0 +1,53 @@
+import { BellRing, MessageSquare, Shuffle } from "lucide-react";
+import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
+import type { ReactNode } from "react";
+import { PageHeader } from "@/components/page-header";
+import { leadSettings } from "@/lib/lead-alerts";
+import { leadOwners } from "@/lib/leads";
+import { requireMember } from "@/lib/session";
+import { AlertsForm, RoutingForm, SlackSection } from "./lead-settings-forms";
+
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("leadSettings"))("title") };
+}
+
+export default async function LeadSettingsPage() {
+  await requireMember();
+  const [settings, members, t] = await Promise.all([leadSettings(), leadOwners(), getTranslations("leadSettings")]);
+  const active = new Set(members.map((m) => m.id));
+  // Never saved: everyone active is in the rotation.
+  const selected = settings.routing.memberIds?.filter((id) => active.has(id)) ?? members.map((m) => m.id);
+
+  return (
+    <div className="grid max-w-3xl gap-6">
+      <PageHeader title={t("title")} description={t("description")} />
+      <Section id="routing" icon={<Shuffle aria-hidden className="size-6 text-text-secondary" />} title={t("routing.title")} intro={t("routing.intro")}>
+        <RoutingForm enabled={settings.routing.enabled} members={members} selected={selected} />
+      </Section>
+      <Section id="alerts" icon={<BellRing aria-hidden className="size-6 text-text-secondary" />} title={t("alerts.title")} intro={t("alerts.intro")}>
+        <AlertsForm slaMinutes={settings.alerts.slaMinutes} includeContact={settings.alerts.includeContact} />
+      </Section>
+      <Section id="slack" icon={<MessageSquare aria-hidden className="size-6 text-text-secondary" />} title={t("slack.title")} intro={t("slack.intro")}>
+        <SlackSection saved={settings.slack} />
+      </Section>
+    </div>
+  );
+}
+
+function Section({ id, icon, title, intro, children }: { id: string; icon: ReactNode; title: string; intro: string; children: ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-title`} className="glass-dense grid scroll-mt-6 gap-4 rounded-lg p-5">
+      <div className="grid gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {icon}
+          <h2 id={`${id}-title`} className="text-base font-semibold">
+            {title}
+          </h2>
+        </div>
+        <p className="text-sm text-text-secondary">{intro}</p>
+      </div>
+      {children}
+    </section>
+  );
+}

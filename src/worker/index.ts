@@ -5,6 +5,7 @@ import { pollPendingImages } from "@/lib/ad-generator/service";
 import { refreshCreatives } from "@/lib/ad-previews";
 import { runAdsSync } from "@/lib/ads-sync";
 import { db, withoutQueryValues } from "@/lib/db";
+import { queueLeadReminders } from "@/lib/lead-alerts";
 import { runLeadsSync } from "@/lib/leads-import";
 import { pruneOld, sendPendingNotifications } from "@/lib/notifications";
 
@@ -31,11 +32,14 @@ await boss.work("leads-sync", async () => {
   const s = await runLeadsSync();
   if (s.zernio || s.native || s.ads || s.thumbnails) console.log(`leads-sync: read ${s.zernio ?? 0} Zernio and ${s.native ?? 0} native leads, ${s.ads} ads, ${s.thumbnails} thumbnails`);
 });
-// Every minute, on its own queue so a long sync never delays an email: transition emails, then old rows dropped.
+// Every minute, on its own queue so a long sync never delays an email: follow-up reminders and SLA alerts that came
+// due are queued, then the outbox is sent (email and Slack), then old rows dropped.
 await boss.createQueue("notifications", { expireInSeconds: 300 });
 await boss.schedule("notifications", "* * * * *", null, { tz: "UTC" });
 await boss.work("notifications", async () => {
-  const sent = await sendPendingNotifications();
+  const due = await withoutQueryValues(queueLeadReminders());
+  if (due.followUps || due.sla) console.log(`notifications: ${due.followUps} follow-up reminders, ${due.sla} SLA alerts queued`);
+  const sent = await withoutQueryValues(sendPendingNotifications());
   if (sent) console.log(`notifications: ${sent} sent`);
   await pruneOld();
 });
