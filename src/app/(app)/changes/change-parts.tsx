@@ -6,19 +6,31 @@ import type { HistoryRow } from "@/lib/ad-changes";
 
 const STATE_TONE = { applied: "success", failed: "danger", pending: "neutral" } as const;
 
-/** Where an object of the history is shown: a campaign or an ad on its page, an ad set on its campaign's. */
-export const objectHref = (row: Pick<HistoryRow, "objectType" | "objectId" | "campaignId">) =>
-  row.objectType === "ad" ? `/ads/${row.objectId}` : `/campaigns/${row.objectType === "campaign" ? row.objectId : row.campaignId}`;
+/**
+ * Where an object of the history is shown: a create on its publish's page (its object id names the publish), a campaign
+ * or an ad on its page, an ad set on its campaign's.
+ */
+export function objectHref(row: Pick<HistoryRow, "objectType" | "objectId" | "campaignId" | "field">) {
+  if (row.field === "create") return `/generator/publish/${row.objectId.split(":")[0]}`;
+  if (row.objectType === "ad") return `/ads/${row.objectId}`;
+  const campaignId = row.objectType === "campaign" ? row.objectId : row.campaignId;
+  return campaignId ? `/campaigns/${campaignId}` : null;
+}
 
 /** The object of one change: its kind and name, linked to its page. */
 export function ChangeObject({ row }: { row: HistoryRow }) {
   const t = useTranslations("changes");
+  const href = objectHref(row);
   return (
     <span className="grid min-w-0">
       <span className="text-xs text-text-secondary">{t(`objects.${row.objectType}`)}</span>
-      <Link href={objectHref(row)} className="truncate font-medium hover:underline">
-        {row.objectName}
-      </Link>
+      {href ? (
+        <Link href={href} className="truncate font-medium hover:underline">
+          {row.objectName}
+        </Link>
+      ) : (
+        <span className="truncate font-medium">{row.objectName}</span>
+      )}
     </span>
   );
 }
@@ -27,6 +39,14 @@ export function ChangeObject({ row }: { row: HistoryRow }) {
 export function ChangeSummary({ row }: { row: HistoryRow }) {
   const t = useTranslations("changes");
   const format = useFormatter();
+  if (row.field === "create" || row.field === "delete") {
+    return (
+      <span className="grid">
+        <span>{t(`fields.${row.field}`)}</span>
+        {row.field === "create" && row.readBack && <span className="text-xs break-all text-text-secondary tabular-nums">{t("list.createdId", { id: row.readBack })}</span>}
+      </span>
+    );
+  }
   const show = (value: string) => changeValue(t, format, row.field, value, row.currency);
   return (
     <span className="grid">

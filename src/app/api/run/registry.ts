@@ -11,7 +11,15 @@ import {
   startZernioConnectAction,
   saveRunwareKeyAction,
 } from "@/app/(app)/integrations/actions";
-import { generateCopyAction, startImagesAction } from "@/app/(app)/generator/actions";
+import {
+  continuePublishAction,
+  deletePublishedAction,
+  generateCopyAction,
+  publishAction,
+  publishPreviewAction,
+  publishTargetsAction,
+  startImagesAction,
+} from "@/app/(app)/generator/actions";
 import { refreshAdPreviewAction } from "@/app/(app)/ads/actions";
 import { applyAdChangeAction, previewAdChangeAction } from "@/app/(app)/campaigns/actions";
 import { sendSlackTestAction } from "@/app/(app)/settings/leads/actions";
@@ -39,5 +47,10 @@ export const LONG_ACTIONS = {
   sendSlackTest: sendSlackTestAction,
   previewAdChange: previewAdChangeAction,
   applyAdChange: applyAdChangeAction,
+  publishTargets: publishTargetsAction,
+  publishPreview: publishPreviewAction,
+  publish: publishAction,
+  continuePublish: continuePublishAction,
+  deletePublished: deletePublishedAction,
 };
 export type LongActions = typeof LONG_ACTIONS;

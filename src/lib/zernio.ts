@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { accountStatus, campaignStatus } from "@/lib/ad-status";
 import { type CreativeRead, parseZernioCreative, parseZernioMedia, type PreviewFormat, previewSrc, withZernioMedia, type ZernioMedia, zernioPreviewHtml } from "@/lib/ad-preview";
-import type { AdChangeObject } from "@/db/schema";
+import type { AdObject } from "@/db/schema";
 import { type LiveObject, parseLiveObject, switchState } from "@/lib/ad-object";
 import { ADSET_FIELDS, adsRequest, CAMPAIGN_FIELDS, type HttpResult, isHostedLoginUrl, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
 import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
@@ -514,7 +514,7 @@ const liveStatusSchema = z.object({
  * A campaign (with its ad sets) or ad set as Meta has it now, read through Zernio's live read of Meta fields (by Meta
  * id, through this login, so Zernio stores it before a change); an ad's own switch from its live status (feature 014).
  */
-export async function readObject(key: string, accountId: string, type: AdChangeObject, id: string, options: Options = {}): Promise<Outcome<LiveObject>> {
+export async function readObject(key: string, accountId: string, type: AdObject, id: string, options: Options = {}): Promise<Outcome<LiveObject>> {
   if (!/^\d{1,32}$/.test(id)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
   const timeoutMs = options.timeoutMs ?? MEMBER_TIMEOUT_MS;
   if (type === "ad") {
@@ -587,4 +587,73 @@ export async function accountReach(key: string, accountId: string, adAccountId: 
   if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
   const reach = parsed.data.data[0]?.reach;
   return { ok: true, value: reach === undefined ? null : Number(reach) };
+}
+
+// ---- Publishing (feature 015): reads only; every create goes through adsWrite
+
+const identity = z.object({ igUserId: z.string().regex(/^\d{1,32}$/), username: z.string().max(100) });
+const identitiesSchema = z.object({
+  pages: z.array(z.object({ pageId: z.string().regex(/^\d{1,32}$/), name: z.string(), instagramBusinessAccount: identity.optional(), connectedInstagramAccount: identity.optional() })),
+});
+
+/** The Facebook Pages an ad account can run ads as, each with its Instagram account, read live from Meta through Zernio. */
+export async function adIdentities(key: string, accountId: string, adAccountId: string, options: Options = {}): Promise<Outcome<{ id: string; name: string; instagram: { id: string; username: string } | null }[]>> {
+  const result = await adsRequest("zernio", "GET", `/ad-accounts/act_${adAccountId}/instagram-identities`, { bearer: key, query: { connectionId: accountId }, timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const parsed = identitiesSchema.safeParse(result.body);
+  if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  return {
+    ok: true,
+    value: parsed.data.pages.map((p) => {
+      const ig = p.instagramBusinessAccount ?? p.connectedInstagramAccount;
+      return { id: p.pageId, name: toStorable(p.name || p.pageId), instagram: ig ? { id: ig.igUserId, username: toStorable(ig.username || ig.igUserId) } : null };
+    }),
+  };
+}
+
+/** The lead forms of one Page (the first 100), read live through Zernio. */
+export async function pageLeadForms(key: string, accountId: string, pageId: string, options: Options = {}): Promise<Outcome<{ id: string; name: string }[]>> {
+  const result = await adsRequest("zernio", "GET", `/accounts/${accountId}/lead-forms`, { bearer: key, query: { pageId, limit: "100" }, timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const parsed = z.object({ data: z.array(z.object({ id: z.string().regex(/^\d{1,32}$/), name: z.string().optional() })) }).safeParse(result.body);
+  if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  return { ok: true, value: parsed.data.data.map((f) => ({ id: f.id, name: toStorable(f.name ?? f.id) })) };
+}
+
+/** Meta's rendering of a creative that does not exist yet, through Zernio (a read sent as POST): the iframe address, or null. */
+export async function creativePreview(key: string, accountId: string, adAccountId: string, creativeSpec: object, format: PreviewFormat, options: Options = {}): Promise<Outcome<string | null>> {
+  const result = await adsRequest("zernio", "POST", `/ad-accounts/act_${adAccountId}/previews`, {
+    bearer: key,
+    query: { connectionId: accountId },
+    body: { formats: [format], creativeSpec },
+    timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  return { ok: true, value: previewSrc(zernioPreviewHtml(result.body, format)) };
+}
+
+const jobSchema = z.object({
+  status: z.enum(["queued", "running", "succeeded", "failed"]),
+  result: z
+    .object({
+      ads: z.array(z.object({ platformAdId: z.string().regex(/^\d{1,32}$/).nullable() })),
+      platformCampaignId: z.string().regex(/^\d{1,32}$/).nullable(),
+      platformAdSetId: z.string().regex(/^\d{1,32}$/).nullable(),
+    })
+    .nullable()
+    .optional(),
+  errors: z.array(z.object({ code: z.string().max(100) })).optional(),
+});
+export type AdJob = { status: "queued" | "running" | "succeeded" | "failed"; adId: string | null; adsetId: string | null; campaignId: string | null; error: string | null };
+
+/** The job Zernio answers an ad create with: running, or the ids of the ad, ad set and campaign, or why it failed. */
+export async function adJob(key: string, jobId: string, options: Options = {}): Promise<Outcome<AdJob>> {
+  if (!ZERNIO_ID.test(jobId)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("zernio", "GET", `/jobs/${jobId}`, { bearer: key, timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const parsed = jobSchema.safeParse(result.body);
+  if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  const { status, result: made, errors } = parsed.data;
+  const error = status === "failed" ? `zernio_${errors?.[0]?.code ?? "job_failed"}`.slice(0, 120) : null;
+  return { ok: true, value: { status, adId: made?.ads[0]?.platformAdId ?? null, adsetId: made?.platformAdSetId ?? null, campaignId: made?.platformCampaignId ?? null, error } };
 }

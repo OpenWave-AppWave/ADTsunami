@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { bigint, boolean, check, customType, date, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type { Brief, CopyPackage } from "../lib/ad-generator/schema";
 import type { Flag } from "../lib/ad-generator/enforce";
+import type { Progress, PublishPlan } from "../lib/ad-publish-plan";
 import type { AdCreative, AdStatus } from "../lib/ad-preview";
 import { AD_BADGES, type AdBadge, type ScoreReason } from "../lib/ad-score-rules";
 import { user } from "./auth-schema";
@@ -119,6 +120,7 @@ export const SETTING_NAMES = [
   "slack_summary",
   "ad_scoring",
   "change_notifications",
+  "publish_pages",
 ] as const;
 
 /**
@@ -130,7 +132,8 @@ export const SETTING_NAMES = [
  * members in the rotation, next slot), `lead_alerts` (SLA minutes, contact details in alerts), `slack` (incoming webhook
  * URL, encrypted, last 4 characters, message language), `team_time_zone` (when digests go out, feature 010),
  * `slack_summary` (weekly summary to Slack on/off and the last week sent), `ad_scoring` (winner, loser and fatigue
- * rules, feature 012), `change_notifications` (email and Slack about changes to campaigns on/off, feature 014).
+ * rules, feature 012), `change_notifications` (email and Slack about changes to campaigns on/off, feature 014),
+ * `publish_pages` (per Facebook Page: the privacy policy and website addresses last used to publish, feature 015).
  */
 export const appSetting = pgTable(
   "app_setting",
@@ -711,17 +714,23 @@ export const digestSent = pgTable(
   (table) => [primaryKey({ columns: [table.userId, table.periodKey] })],
 );
 
-// ---- Campaign control (feature 014)
+// ---- Campaign control (feature 014) and publishing from the generator (feature 015)
 
-export const AD_CHANGE_OBJECTS = ["campaign", "adset", "ad"] as const;
+/** The objects that have a switch: campaigns, ad sets and ads. */
+export const AD_OBJECTS = ["campaign", "adset", "ad"] as const;
+export type AdObject = (typeof AD_OBJECTS)[number];
+export const AD_CHANGE_OBJECTS = [...AD_OBJECTS, "creative", "form", "image"] as const;
 export type AdChangeObject = (typeof AD_CHANGE_OBJECTS)[number];
-export const AD_CHANGE_FIELDS = ["status", "daily_budget", "lifetime_budget"] as const;
+export const AD_CHANGE_FIELDS = ["status", "daily_budget", "lifetime_budget", "create", "delete"] as const;
 export type AdChangeField = (typeof AD_CHANGE_FIELDS)[number];
 export const AD_CHANGE_STATES = ["pending", "applied", "failed"] as const;
 
 /**
  * Every change made to a live ad account (constitution IV): who asked, what, the value before (read live just before)
  * and after. Status values are `active`/`paused`; budgets are Meta's offset units of `currency` (what Meta stores).
+ * Feature 015: `create` (before empty, after the exact body sent as JSON, `object_id` the publish step
+ * `<publish id>:<step>`, `read_back` the id Meta gave it) and `delete` (an object a publish created, paused → deleted);
+ * `campaign_id` is null for what was created before its campaign existed.
  * Append-only: a trigger in the migration only lets a row start `pending` and move once to `applied` or `failed`
  * (with `applied_at`, `error_code` and `read_back`, the live value read after the write). The idempotency key comes
  * from the confirmation dialog, so a double click or a retry finds the row instead of writing again; at most one
@@ -734,7 +743,7 @@ export const adChange = pgTable(
     connectionId: uuid("connection_id").notNull(),
     source: text("source", { enum: CONNECTION_KINDS }).notNull(),
     adAccountId: text("ad_account_id").notNull(),
-    campaignId: text("campaign_id").notNull(),
+    campaignId: text("campaign_id"),
     objectType: text("object_type", { enum: AD_CHANGE_OBJECTS }).notNull(),
     objectId: text("object_id").notNull(),
     objectName: text("object_name").notNull(),
@@ -757,10 +766,15 @@ export const adChange = pgTable(
     check("ad_change_field_check", sql`${table.field} in (${inList(AD_CHANGE_FIELDS)})`),
     check("ad_change_state_check", sql`${table.state} in (${inList(AD_CHANGE_STATES)})`),
     check("ad_change_source_check", sql`${table.source} in (${inList(CONNECTION_KINDS)})`),
-    // Statuses switch between active and paused only; budgets are whole offset units, never on an ad.
+    // Statuses switch between active and paused only; budgets are whole offset units of a campaign or ad set; a create
+    // starts from nothing with its body; only a paused campaign, ad set or ad is deleted.
     check(
       "ad_change_value_check",
-      sql`case when ${table.field} = 'status' then ${table.after} in ('active', 'paused') else ${table.objectType} <> 'ad' and ${table.after} ~ '^[1-9][0-9]{0,17}$' and ${table.currency} is not null end`,
+      sql`case ${table.field}
+        when 'status' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.after} in ('active', 'paused')
+        when 'create' then ${table.before} = '' and ${table.after} like '{%}'
+        when 'delete' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.before} = 'paused' and ${table.after} = 'deleted'
+        else ${table.objectType} in ('campaign', 'adset') and ${table.after} ~ '^[1-9][0-9]{0,17}$' and ${table.currency} is not null end`,
     ),
     uniqueIndex("ad_change_one_pending_idx").on(table.objectId).where(sql`state = 'pending'`),
     index("ad_change_requested_idx").on(table.requestedAt),
@@ -863,4 +877,42 @@ export const generationCost = pgTable(
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [check("generation_cost_kind_check", sql`${table.kind} in ('copy', 'image')`), index("generation_cost_created_idx").on(table.createdAt)],
+);
+
+// ---- Publishing from the generator (feature 015)
+
+export const PUBLISH_STATES = ["running", "created", "failed", "deleted"] as const;
+export type PublishState = (typeof PUBLISH_STATES)[number];
+
+/**
+ * One publish of a generated ad (feature 015): what the member confirmed (`plan`, never changed), the progress of each
+ * step (`progress`, the created ids) and its state. Every write is an `ad_change` row; `running_until` is the lease of
+ * the request running it, so two runs never send the same step. No foreign keys to accounts: it outlives them.
+ */
+export const adPublish = pgTable(
+  "ad_publish",
+  {
+    id: uuid("id").primaryKey(),
+    briefId: uuid("brief_id").references(() => adBrief.id, { onDelete: "set null" }),
+    copyVersionId: uuid("copy_version_id").references(() => adCopyVersion.id, { onDelete: "set null" }),
+    adAccountId: text("ad_account_id").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    source: text("source", { enum: CONNECTION_KINDS }).notNull(),
+    plan: jsonb("plan").$type<PublishPlan>().notNull(),
+    progress: jsonb("progress").$type<Progress>().notNull().default({}),
+    state: text("state", { enum: PUBLISH_STATES }).notNull().default("running"),
+    errorCode: text("error_code"),
+    runningUntil: timestamp("running_until"),
+    createdById: text("created_by_id")
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check("ad_publish_state_check", sql`${table.state} in (${inList(PUBLISH_STATES)})`),
+    check("ad_publish_source_check", sql`${table.source} in (${inList(CONNECTION_KINDS)})`),
+    index("ad_publish_brief_idx").on(table.briefId),
+    index("ad_publish_member_idx").on(table.createdById, table.createdAt),
+  ],
 );

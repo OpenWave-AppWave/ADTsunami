@@ -1,5 +1,5 @@
 import type { NumberFormatOptions } from "next-intl";
-import type { AdChangeField, AdChangeObject } from "@/db/schema";
+import type { AdChangeField, AdObject } from "@/db/schema";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 
 // Feature 014: how a change to a campaign, ad set or ad reads, in the dialog, the history and the team's email/Slack.
@@ -40,7 +40,7 @@ export function sameName(typed: string | undefined, name: string) {
 }
 
 export type EffectInput = {
-  type: AdChangeObject;
+  type: AdObject;
   field: AdChangeField;
   before: string;
   after: string;

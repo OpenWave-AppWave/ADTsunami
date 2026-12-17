@@ -11,7 +11,7 @@ import { useToast } from "@/components/toast";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 // Types only: the server modules stay out of the browser bundle.
-import type { AdChangeObject } from "@/db/schema";
+import type { AdObject } from "@/db/schema";
 import type { ChangePreview } from "@/lib/ad-changes";
 import { changeEffect, changeValue, money, needsNameConfirmation, sameName } from "@/lib/ad-change-text";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
@@ -19,7 +19,7 @@ import { runLong } from "@/lib/run-long";
 
 type BudgetField = "daily_budget" | "lifetime_budget";
 export type ChangeControlsProps = {
-  type: AdChangeObject;
+  type: AdObject;
   id: string;
   name: string;
   currency: string;
@@ -27,6 +27,8 @@ export type ChangeControlsProps = {
   status: "active" | "paused" | null;
   /** The budget this object holds as the page shows it (offset units); null: no budget control. */
   budget: { field: BudgetField; units: string } | null;
+  /** Resume reads "Activate" (feature 015: an object just created paused). */
+  activate?: boolean;
 };
 
 /**
@@ -35,7 +37,7 @@ export type ChangeControlsProps = {
  * budget change); only then is anything written.
  */
 export function ChangeControls(props: ChangeControlsProps) {
-  const { type, id, name, currency, status, budget } = props;
+  const { type, id, name, currency, status, budget, activate } = props;
   const t = useTranslations("changes");
   const common = useTranslations("common");
   const errorText = useErrorText();
@@ -120,7 +122,7 @@ export function ChangeControls(props: ChangeControlsProps) {
       {status && (
         <Button type="button" variant="outline" size="sm" onClick={() => open("status")}>
           {status === "active" ? <Pause aria-hidden /> : <Play aria-hidden />}
-          {t(status === "active" ? "controls.pause" : "controls.resume")}
+          {t(status === "active" ? "controls.pause" : activate ? "controls.activate" : "controls.resume")}
           <span className="sr-only">: {name}</span>
         </Button>
       )}

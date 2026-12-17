@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
-import type { AdChangeObject } from "@/db/schema";
+import type { AdObject } from "@/db/schema";
 import { type LiveObject, parseLiveObject } from "@/lib/ad-object";
 import { AD_FIELDS, AD_PREVIEW_FIELDS, AD_STATUS_FIELDS, ADSET_FIELDS, adsRequest, CAMPAIGN_FIELDS, type HttpResult, MEMBER_TIMEOUT_MS, VIDEO_FIELDS, waitFor } from "@/lib/ads-http";
 import { type CreativeRead, graphPreviewHtml, parseGraphCreative, type PreviewFormat, previewSrc } from "@/lib/ad-preview";
@@ -446,7 +446,7 @@ export async function adPreview(credentials: NativeCredentials, adId: string, fo
 const OBJECT_FIELDS = { campaign: CAMPAIGN_FIELDS, adset: ADSET_FIELDS, ad: AD_STATUS_FIELDS } as const;
 
 /** A campaign (with its ad sets), ad set or ad as Meta has it now: its switch and budgets (feature 014). */
-export async function readObject(credentials: NativeCredentials, type: AdChangeObject, id: string, options: Options = {}): Promise<Outcome<LiveObject>> {
+export async function readObject(credentials: NativeCredentials, type: AdObject, id: string, options: Options = {}): Promise<Outcome<LiveObject>> {
   if (!GRAPH_ID.safeParse(id).success) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
   const result = await adsRequest("meta", "GET", `/${id}`, {
     bearer: credentials.token,
@@ -505,4 +505,55 @@ export async function accountReach(credentials: NativeCredentials, accountId: st
   if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
   const reach = parsed.data.data[0]?.reach;
   return { ok: true, value: reach === undefined ? null : Number(reach) };
+}
+
+// ---- Publishing (feature 015): reads only; every create goes through adsWrite
+
+export type PublishPage = { id: string; name: string; token: string | null; instagram: { id: string; username: string } | null };
+
+/**
+ * The Pages the token manages with their Page tokens and linked Instagram accounts. A token that may not read the
+ * Instagram link still lists its Pages (without Instagram).
+ */
+export async function publishPages(credentials: NativeCredentials, options: Options = {}): Promise<Outcome<PublishPage[]>> {
+  const result = await adsRequest("meta", "GET", "/me/accounts", {
+    bearer: credentials.token,
+    query: { fields: "id,name,access_token,instagram_business_account{id,username}", limit: "100", appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs,
+  });
+  const parsed =
+    result.ok && result.status === 200
+      ? page(
+          z.object({
+            id: GRAPH_ID,
+            name: z.string().optional(),
+            access_token: z.string().max(2000).optional(),
+            instagram_business_account: z.object({ id: GRAPH_ID, username: z.string().max(100).optional() }).optional(),
+          }),
+        ).safeParse(result.body)
+      : null;
+  if (!parsed?.success) {
+    const pages = await listPages(credentials, options);
+    return pages.ok ? { ok: true, value: pages.value.map((p) => ({ ...p, instagram: null })) } : pages;
+  }
+  return {
+    ok: true,
+    value: parsed.data.data.map((p) => ({
+      id: p.id,
+      name: toStorable(p.name ?? p.id),
+      token: p.access_token ?? null,
+      instagram: p.instagram_business_account ? { id: p.instagram_business_account.id, username: toStorable(p.instagram_business_account.username ?? p.instagram_business_account.id) } : null,
+    })),
+  };
+}
+
+/** Meta's rendering of a creative that does not exist yet (`generatepreviews`): the iframe address, or null. */
+export async function creativePreview(credentials: NativeCredentials, accountId: string, creative: object, format: PreviewFormat, options: Options = {}): Promise<Outcome<string | null>> {
+  const result = await adsRequest("meta", "GET", `/act_${accountId}/generatepreviews`, {
+    bearer: credentials.token,
+    query: { creative: JSON.stringify(creative), ad_format: format, appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
+  return { ok: true, value: previewSrc(graphPreviewHtml(result.body)) };
 }

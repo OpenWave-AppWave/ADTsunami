@@ -9,11 +9,21 @@ import { Button } from "@/components/ui/button";
 
 type State = { status: "loading" } | { status: "ready"; src: string } | { status: "none" } | { status: "failed" };
 
+type Loaded = { ok: boolean; src?: string | null };
+
+/** Meta's preview of an existing ad, through the app's route. */
+const adLoader = (adId: string) => async (format: PreviewFormat): Promise<Loaded> => {
+  const response = await fetch(`/api/ads/${adId}/meta-preview?format=${format}`);
+  const body = (await response.json()) as Loaded;
+  return response.ok ? body : { ok: false };
+};
+
 /**
  * Meta's own preview of the ad (feature 008), loaded only after the member asks for it: the browser then connects to
- * Facebook (said next to the button). One tab per placement; each is read on demand and kept for this visit.
+ * Facebook (said next to the button). One tab per placement; each is read on demand and kept for this visit. `load`
+ * reads another preview (feature 015: an ad that does not exist yet) instead of an ad's.
  */
-export function MetaPreview({ adId }: { adId: string }) {
+export function MetaPreview({ adId, load: read = adLoader(adId ?? "") }: { adId?: string; load?: (format: PreviewFormat) => Promise<Loaded> }) {
   const t = useTranslations("ads.meta");
   const [shown, setShown] = useState(false);
   const [format, setFormat] = useState<PreviewFormat>(PREVIEW_FORMATS[0]);
@@ -26,9 +36,8 @@ export function MetaPreview({ adId }: { adId: string }) {
     setStates((s) => ({ ...s, [next]: { status: "loading" } }));
     let state: State = { status: "failed" };
     try {
-      const response = await fetch(`/api/ads/${adId}/meta-preview?format=${next}`);
-      const body = (await response.json()) as { ok: boolean; src?: string | null };
-      if (response.ok && body.ok) state = body.src ? { status: "ready", src: body.src } : { status: "none" };
+      const body = await read(next);
+      if (body.ok) state = body.src ? { status: "ready", src: body.src } : { status: "none" };
     } catch {
       // Network failure: shown as failed, the tab can be pressed again.
     }

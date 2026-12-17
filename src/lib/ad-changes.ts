@@ -8,6 +8,7 @@ import {
   adChange,
   type AdChangeField,
   type AdChangeObject,
+  type AdObject,
   adDay,
   adset,
   appSetting,
@@ -39,9 +40,9 @@ const WINDOW = "10 minutes";
 // Longer than a write and its read-back can take (two 30 s calls): an older pending change was interrupted.
 const STALE = "5 minutes";
 
-export type ChangeTarget = { type: AdChangeObject; id: string };
-type Connection = { id: string; kind: "native" | "zernio"; status: "ok" | "needs_reconnect"; canWrite: boolean | null; appId: string | null; secret: string | null; zernioAccountId: string | null };
-type Source = { kind: "native"; credentials: graph.NativeCredentials } | { kind: "zernio"; key: string; accountId: string };
+export type ChangeTarget = { type: AdObject; id: string };
+export type Connection = { id: string; kind: "native" | "zernio"; status: "ok" | "needs_reconnect"; canWrite: boolean | null; appId: string | null; secret: string | null; zernioAccountId: string | null };
+export type Source = { kind: "native"; credentials: graph.NativeCredentials } | { kind: "zernio"; key: string; accountId: string };
 
 /** Whether members may change this ad account's objects: `read_only` (a native token without ads_management), `unavailable` (no working connection). */
 export type ChangeAccess = "ok" | "read_only" | "unavailable";
@@ -50,7 +51,7 @@ export function changeAccess(connection: { kind: "native" | "zernio" | null; sta
   return connection.kind === "native" && !connection.canWrite ? "read_only" : "ok";
 }
 
-const connectionColumns = {
+export const connectionColumns = {
   id: metaConnection.id,
   kind: metaConnection.kind,
   status: metaConnection.status,
@@ -90,17 +91,17 @@ async function sourceOf(connection: Connection | null): Promise<Source | null> {
 }
 
 /** The source of a change: also refused for a native token without ads_management. */
-async function sourceFor(connection: Connection | null): Promise<Source | { error: string }> {
+export async function sourceFor(connection: Connection | null): Promise<Source | { error: string }> {
   if (connection?.kind === "native" && connection.status === "ok" && !connection.canWrite) return { error: "write_not_allowed" };
   return (await sourceOf(connection)) ?? { error: "reconnect_required" };
 }
 
-function read(source: Source, { type, id }: ChangeTarget): Promise<Outcome<LiveObject>> {
+export function read(source: Source, { type, id }: ChangeTarget): Promise<Outcome<LiveObject>> {
   return source.kind === "native" ? graph.readObject(source.credentials, type, id) : zernio.readObject(source.key, source.accountId, type, id);
 }
 
 /** A failed read as a code members see. */
-function readError(error: ProviderError, source: Source["kind"]): string {
+export function readError(error: ProviderError, source: Source["kind"]): string {
   if (error.kind === "rate_limited") return "rate_limited";
   if (error.kind === "transient") return source === "native" ? "meta_unavailable" : "zernio_unavailable";
   if (error.kind === "auth") return error.scope === "connection" ? "reconnect_required" : "no_access";

@@ -1,0 +1,561 @@
+import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { z } from "zod";
+import { ad, adAccount, adBrief, adChange, type AdChangeObject, adCopyVersion, adImage, adMedia, type AdObject, adPublish, adset, campaign, metaConnection, user } from "@/db/schema";
+import type { CopyPackage } from "@/lib/ad-generator/schema";
+import { type Connection, changeAccess, connectionColumns, read, readError, type Source, sourceFor } from "@/lib/ad-changes";
+import type { PreviewFormat } from "@/lib/ad-preview";
+import {
+  buildPlan,
+  nativeBody,
+  nextDay,
+  type PreviewInput,
+  type Progress,
+  type PublishInput,
+  type PublishPlan,
+  type PublishStep,
+  publishSteps,
+  storySpec,
+  zernioBody,
+} from "@/lib/ad-publish-plan";
+import { adsWrite, type HttpResult } from "@/lib/ads-http";
+import { syncWindow } from "@/lib/ads-sync";
+import { db } from "@/lib/db";
+import { readSetting, writeSetting } from "@/lib/lead-alerts";
+import * as graph from "@/lib/meta-graph";
+import { isUniqueViolation, type Result } from "@/lib/team";
+import * as zernio from "@/lib/zernio";
+
+// Feature 015 (constitution IV): a generated ad created in Meta, everything paused, after a member confirmed it with a
+// preview. One `ad_publish` row per publish keeps the plan and each step's progress; every write is one `ad_change`
+// row sent through `adsWrite`. A retry continues after the last finished step and never creates a step twice.
+
+const OBJECT: Record<PublishStep, AdChangeObject> = { image: "image", form: "form", campaign: "campaign", adset: "adset", creative: "creative", ad: "ad" };
+// Natively these have no idempotency key: after an unknown outcome a retry could make a second one, so it stops there.
+// An image (same bytes, same hash), a form (Meta refuses a second form of the same name) and a creative (spends nothing) retry.
+const NO_BLIND_RETRY: Partial<Record<PublishStep, true>> = { campaign: true, adset: true, ad: true };
+// Longer than every step of one run can take (six writes of 30 s at most): an older lease was interrupted.
+const LEASE = "10 minutes";
+const JOB_POLLS = 10;
+const JOB_POLL_MS = 1500;
+const LEAD_OBJECTIVES = ["OUTCOME_LEADS", "LEAD_GENERATION"];
+
+const accountColumns = { id: adAccount.id, name: adAccount.name, currency: adAccount.currency, timeZone: adAccount.timeZone, tracked: adAccount.tracked };
+
+/** A tracked ad account with its connection; null when it is not one. */
+async function accountFor(adAccountId: string) {
+  if (!/^\d{1,32}$/.test(adAccountId)) return null;
+  const [row] = await db.select({ ...accountColumns, connection: connectionColumns }).from(adAccount).leftJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId)).where(eq(adAccount.id, adAccountId));
+  return row?.tracked ? { ...row, connection: row.connection as Connection | null } : null;
+}
+type Account = NonNullable<Awaited<ReturnType<typeof accountFor>>>;
+
+/** The account and how to reach it for a write; an error code when it cannot be written to. */
+async function writable(adAccountId: string): Promise<{ account: Account; source: Source; connectionId: string } | { error: string }> {
+  const account = await accountFor(adAccountId);
+  if (!account?.connection) return { error: account ? "reconnect_required" : "not_found" };
+  const source = await sourceFor(account.connection);
+  return "error" in source ? source : { account, source, connectionId: account.connection.id };
+}
+
+/** The tracked ad accounts members may publish to (a working connection that may write), with tomorrow in their time zone. */
+export async function publishAccounts() {
+  const rows = await db
+    .select({ ...accountColumns, kind: metaConnection.kind, status: metaConnection.status, canWrite: metaConnection.canWrite })
+    .from(adAccount)
+    .innerJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId))
+    .where(eq(adAccount.tracked, true))
+    .orderBy(asc(adAccount.name));
+  return rows
+    .filter((r) => changeAccess(r) === "ok")
+    .map((r) => {
+      const today = syncWindow(r.timeZone).until;
+      return { id: r.id, name: r.name, currency: r.currency, kind: r.kind, today, tomorrow: nextDay(today) };
+    });
+}
+export type PublishAccount = Awaited<ReturnType<typeof publishAccounts>>[number];
+
+// ---- The addresses last used per Page (app_setting publish_pages)
+
+const pageSetting = z.object({ privacyUrl: z.string().max(2000), websiteUrl: z.string().max(2000) });
+const pagesStored = z.record(z.string().regex(/^\d{1,32}$/), pageSetting);
+
+/** The lead campaigns of an account a new ad set can join: active or paused, the budget on their ad sets (our synced copy). */
+async function leadCampaigns(adAccountId: string) {
+  return db
+    .select({ id: campaign.id, name: campaign.name })
+    .from(campaign)
+    .where(
+      and(
+        eq(campaign.adAccountId, adAccountId),
+        inArray(campaign.objective, LEAD_OBJECTIVES),
+        inArray(campaign.status, ["active", "paused"]),
+        isNull(campaign.dailyBudget),
+        isNull(campaign.lifetimeBudget),
+      ),
+    )
+    .orderBy(asc(campaign.name));
+}
+
+type PageChoice = { id: string; name: string; instagram: { id: string; username: string } | null; forms: { id: string; name: string }[] };
+/** A Page the wizard offers, with the addresses last used to publish on it. */
+export type PageTarget = PageChoice & { privacyUrl: string; websiteUrl: string };
+
+/** The Pages (with Instagram and lead forms) an account's connection reaches, read live; page tokens stay on the server. */
+async function livePages(source: Source, adAccountId: string): Promise<{ ok: true; pages: (PageChoice & { token: string | null })[] } | { ok: false; error: string }> {
+  if (source.kind === "native") {
+    const pages = await graph.publishPages(source.credentials);
+    if (!pages.ok) return { ok: false, error: readError(pages.error, "native") };
+    const withForms = await Promise.all(
+      pages.value.map(async (p) => {
+        const forms = p.token ? await graph.leadForms(source.credentials.appSecret, p.token, p.id) : null;
+        return { ...p, forms: forms?.ok ? forms.value : [] };
+      }),
+    );
+    return { ok: true, pages: withForms };
+  }
+  const pages = await zernio.adIdentities(source.key, source.accountId, adAccountId);
+  if (!pages.ok) return { ok: false, error: readError(pages.error, "zernio") };
+  const withForms = await Promise.all(
+    pages.value.map(async (p) => {
+      const forms = await zernio.pageLeadForms(source.key, source.accountId, p.id);
+      return { ...p, token: null, forms: forms.ok ? forms.value : [] };
+    }),
+  );
+  return { ok: true, pages: withForms };
+}
+
+/** What the wizard offers for an account: its Pages with Instagram, forms and remembered addresses, and its lead campaigns. */
+export async function publishTargets(adAccountId: string): Promise<Result<{ pages: PageTarget[]; campaigns: { id: string; name: string }[] }>> {
+  const found = await writable(adAccountId);
+  if ("error" in found) return { ok: false, error: found.error };
+  const [live, campaigns, saved] = await Promise.all([livePages(found.source, adAccountId), leadCampaigns(adAccountId), readSetting("publish_pages", pagesStored)]);
+  if (!live.ok) return live;
+  return {
+    ok: true,
+    pages: live.pages.map((p) => ({ id: p.id, name: p.name, instagram: p.instagram, forms: p.forms, privacyUrl: saved?.[p.id]?.privacyUrl ?? "", websiteUrl: saved?.[p.id]?.websiteUrl ?? "" })),
+    campaigns,
+  };
+}
+
+/** Meta's rendering of the ad before anything exists (a read): the iframe address, or null when Meta has none. */
+export async function publishPreview(input: PreviewInput, format: PreviewFormat): Promise<Result<{ src: string | null }>> {
+  const found = await writable(input.adAccountId);
+  if ("error" in found) return { ok: false, error: found.error };
+  const spec = { object_story_spec: storySpec(input, null) };
+  const { source } = found;
+  const result =
+    source.kind === "native" ? await graph.creativePreview(source.credentials, input.adAccountId, spec, format) : await zernio.creativePreview(source.key, source.accountId, input.adAccountId, spec, format);
+  return result.ok ? { ok: true, src: result.value } : { ok: false, error: readError(result.error, source.kind) };
+}
+
+// ---- Publishing
+
+/**
+ * Starts a publish the member confirmed: checks the package, image and choices, builds the plan (refused while a
+ * compliance note is unticked), records it with the Page's addresses, then runs it. The wizard's key is the publish id,
+ * so sending it twice starts it once. Answers the publish id whenever one exists, even when a step failed.
+ */
+export async function startPublish(memberId: string, input: PublishInput): Promise<Result<{ id: string }>> {
+  const [known] = await db.select({ createdById: adPublish.createdById }).from(adPublish).where(eq(adPublish.id, input.key));
+  if (known) return known.createdById === memberId ? { ok: true, id: input.key } : { ok: false, error: "invalid" };
+  const found = await writable(input.adAccountId);
+  if ("error" in found) return { ok: false, error: found.error };
+  const { account, source, connectionId } = found;
+  const [version] = await db
+    .select({ briefId: adCopyVersion.briefId, pkg: adCopyVersion.content, language: sql<"pl" | "en">`${adBrief.brief}->>'language'` })
+    .from(adCopyVersion)
+    .innerJoin(adBrief, eq(adBrief.id, adCopyVersion.briefId))
+    .where(eq(adCopyVersion.id, input.versionId));
+  const [image] = await db
+    .select({ id: adImage.id })
+    .from(adImage)
+    .where(and(eq(adImage.id, input.imageId), eq(adImage.copyVersionId, input.versionId), eq(adImage.adIndex, input.adIndex), eq(adImage.status, "done")));
+  if (!version || !image) return { ok: false, error: "not_found" };
+  const { campaign: chosenCampaign, form: chosenForm } = input;
+  const existingCampaign = chosenCampaign.kind === "existing" ? ((await leadCampaigns(account.id)).find((c) => c.id === chosenCampaign.id) ?? null) : null;
+  let existingForm: { id: string; name: string } | null = null;
+  if (chosenForm.kind === "existing") {
+    const live = await livePages(source, account.id);
+    if (!live.ok) return live;
+    existingForm = live.pages.find((p) => p.id === input.pageId)?.forms.find((f) => f.id === chosenForm.id) ?? null;
+  }
+  const built = buildPlan(input, {
+    source: source.kind,
+    currency: account.currency,
+    timeZone: account.timeZone,
+    today: syncWindow(account.timeZone).until,
+    pkg: version.pkg as CopyPackage,
+    language: version.language === "en" ? "en" : "pl",
+    existingCampaign,
+    existingForm,
+  });
+  if (!built.ok) return built;
+  const { plan } = built;
+  try {
+    await db.transaction(async (tx) => {
+      await tx.insert(adPublish).values({
+        id: input.key,
+        briefId: version.briefId,
+        copyVersionId: input.versionId,
+        adAccountId: account.id,
+        connectionId,
+        source: source.kind,
+        plan,
+        createdById: memberId,
+      });
+      if (plan.form.kind === "new") {
+        const saved = (await readSetting("publish_pages", pagesStored)) ?? {};
+        await writeSetting(tx, "publish_pages", { ...saved, [plan.pageId]: { privacyUrl: plan.form.privacyUrl, websiteUrl: plan.websiteUrl } }, memberId);
+      }
+    });
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
+    return { ok: true, id: input.key };
+  }
+  await runPublish(memberId, input.key);
+  return { ok: true, id: input.key };
+}
+
+type Row = typeof adPublish.$inferSelect;
+
+/** Claims a publish for one run (a lease, so two runs never send the same step); null while another run holds it. */
+async function claim(id: string, states: Row["state"][]) {
+  const [row] = await db
+    .update(adPublish)
+    .set({ runningUntil: sql`now() + ${LEASE}::interval`, updatedAt: new Date() })
+    .where(and(eq(adPublish.id, id), inArray(adPublish.state, states), or(isNull(adPublish.runningUntil), sql`${adPublish.runningUntil} < now()`)))
+    .returning();
+  return row ?? null;
+}
+
+const release = (id: string, state: Row["state"], errorCode: string | null, progress?: Progress) =>
+  db
+    .update(adPublish)
+    .set({ state, errorCode, runningUntil: null, updatedAt: new Date(), ...(progress && { progress }) })
+    .where(eq(adPublish.id, id));
+
+/** Continues a publish after its last finished step ("Spróbuj dalej"). */
+export async function continuePublish(memberId: string, id: string): Promise<Result> {
+  return runPublish(memberId, id);
+}
+
+/** Runs the steps not finished yet, in order; stops at the first that fails, recording why. */
+async function runPublish(memberId: string, id: string): Promise<Result> {
+  const row = await claim(id, ["running", "failed"]);
+  if (!row) return { ok: false, error: "publish_busy" };
+  const found = await writable(row.adAccountId);
+  if ("error" in found) {
+    await release(id, "failed", found.error);
+    return { ok: false, error: found.error };
+  }
+  const progress: Progress = { ...row.progress };
+  for (const step of publishSteps(row.plan)) {
+    if (progress[step]?.id) continue;
+    const problem = await runStep({ row, step, progress, source: found.source, memberId });
+    if (problem) {
+      await release(id, "failed", problem, progress);
+      return { ok: false, error: problem };
+    }
+  }
+  await cacheCreated(row, progress);
+  await release(id, "created", null, progress);
+  return { ok: true };
+}
+
+const saveProgress = (id: string, progress: Progress) => db.update(adPublish).set({ progress, updatedAt: new Date() }).where(eq(adPublish.id, id));
+const closeChange = (changeId: string, outcome: { applied: true; readBack: string } | { applied: false; errorCode: string }) =>
+  db
+    .update(adChange)
+    .set(outcome.applied ? { state: "applied", appliedAt: new Date(), readBack: outcome.readBack } : { state: "failed", errorCode: outcome.errorCode })
+    .where(and(eq(adChange.id, changeId), eq(adChange.state, "pending")));
+
+/** The campaign a step belongs to, once known. */
+const campaignOf = (plan: PublishPlan, progress: Progress) => (plan.campaign.kind === "existing" ? plan.campaign.id : (progress.campaign?.id ?? null));
+
+const STEP_NAMES: Record<PublishStep, (plan: PublishPlan) => string> = {
+  image: (p) => `adtsunami-${p.imageId.slice(0, 8)}`,
+  form: (p) => p.form.name,
+  campaign: (p) => p.campaign.name,
+  adset: (p) => p.adsetName,
+  creative: (p) => p.adName,
+  ad: (p) => p.adName,
+};
+
+/** A failed create as a code members see; natively an outcome that may have landed is `outcome_unknown`. */
+function createError(source: Source["kind"], result: HttpResult): string {
+  if (source === "zernio" && result.ok && result.status === 403) return "no_write_permission";
+  const error = source === "native" ? graph.classifyGraphError(result, true) : zernio.classifyZernioError(result);
+  if (error.kind === "rate_limited") return "rate_limited";
+  if (error.kind === "transient") return source === "native" ? "outcome_unknown" : "zernio_unavailable";
+  if (error.kind === "auth") return /^meta_(10|2\d\d)$/.test(error.code) || error.code === "zernio_key_scope" ? "no_write_permission" : "reconnect_required";
+  return error.code;
+}
+
+const createdId = z.object({ id: z.string().regex(/^\d{1,32}$/) });
+const nativeImage = z.object({ images: z.record(z.string(), z.object({ hash: z.string().regex(/^[0-9a-f]{16,64}$/), url: z.string().max(2000) })) });
+const zernioImage = z.object({ image: z.object({ hash: z.string().regex(/^[0-9a-f]{16,64}$/), url: z.string().max(2000) }) });
+const zernioJob = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
+
+/** What a successful create answered: the object's id (an image's hash and URL, Zernio's ad job); null when unreadable. */
+function created(source: Source["kind"], step: PublishStep, body: unknown): Omit<StepProgressDone, "change"> | null {
+  if (step === "image") {
+    const image = source === "native" ? Object.values(nativeImage.safeParse(body).data?.images ?? {})[0] : zernioImage.safeParse(body).data?.image;
+    return image ? { id: image.hash, hash: image.hash, url: image.url } : null;
+  }
+  if (source === "zernio" && step === "ad") {
+    const job = zernioJob.safeParse(body).data;
+    return job ? { job: job.id } : null;
+  }
+  const id = createdId.safeParse(body).data?.id;
+  return id ? { id } : null;
+}
+type StepProgressDone = NonNullable<Progress[PublishStep]>;
+
+type StepRun = { row: Row; step: PublishStep; progress: Progress; source: Source; memberId: string };
+
+/** One step: resumes what an earlier attempt left (Zernio's job), records the change, sends it, records what Meta made. */
+async function runStep({ row, step, progress, source, memberId }: StepRun): Promise<string | null> {
+  const { plan } = row;
+  const earlier = progress[step];
+  if (earlier?.change) {
+    const [last] = await db.select({ state: adChange.state, errorCode: adChange.errorCode }).from(adChange).where(eq(adChange.id, earlier.change));
+    if (last?.state === "pending" && earlier.job && source.kind === "zernio") return followJob({ row, step, progress, source, memberId }, earlier.change, earlier.job);
+    if (last?.state === "pending") await closeChange(earlier.change, { applied: false, errorCode: "interrupted" });
+    const unknown = last?.state === "pending" || last?.errorCode === "outcome_unknown" || last?.errorCode === "interrupted";
+    if (source.kind === "native" && unknown && NO_BLIND_RETRY[step]) return "outcome_unknown";
+  }
+
+  let auth: { bearer: string; appsecretProof?: string };
+  if (source.kind === "zernio") auth = { bearer: source.key };
+  else if (step === "form") {
+    const pages = await graph.publishPages(source.credentials);
+    if (!pages.ok) return readError(pages.error, "native");
+    const token = pages.value.find((p) => p.id === plan.pageId)?.token;
+    if (!token) return "page_not_found";
+    auth = { bearer: token, appsecretProof: graph.appsecretProof(token, source.credentials.appSecret) };
+  } else auth = { bearer: source.credentials.token, appsecretProof: graph.appsecretProof(source.credentials.token, source.credentials.appSecret) };
+
+  const body = source.kind === "native" ? nativeBody(step, plan, progress) : zernioBody(step, plan, progress);
+  const [change] = await db
+    .insert(adChange)
+    .values({
+      connectionId: row.connectionId,
+      source: source.kind,
+      adAccountId: row.adAccountId,
+      campaignId: campaignOf(plan, progress),
+      objectType: OBJECT[step],
+      objectId: `${row.id}:${step}`,
+      objectName: STEP_NAMES[step](plan).slice(0, 255),
+      field: "create",
+      before: "",
+      after: JSON.stringify(body),
+      currency: step === "adset" || (step === "ad" && source.kind === "zernio") ? plan.currency : null,
+      requestedBy: memberId,
+      idempotencyKey: randomUUID(),
+    })
+    .returning({ id: adChange.id });
+  progress[step] = { change: change.id };
+  await saveProgress(row.id, progress);
+
+  const result = await adsWrite(change.id, auth);
+  if (!result.ok || result.status < 200 || result.status >= 300) {
+    const code = createError(source.kind, result);
+    await closeChange(change.id, { applied: false, errorCode: code });
+    return code.startsWith("meta_") ? "publish_refused" : code;
+  }
+  const made = created(source.kind, step, result.body);
+  if (!made) {
+    await closeChange(change.id, { applied: false, errorCode: source.kind === "native" ? "outcome_unknown" : "invalid_response" });
+    return source.kind === "native" ? "outcome_unknown" : "zernio_unavailable";
+  }
+  if (!made.id) {
+    progress[step] = { change: change.id, job: made.job };
+    await saveProgress(row.id, progress);
+    return followJob({ row, step, progress, source, memberId }, change.id, made.job ?? "");
+  }
+  await closeChange(change.id, { applied: true, readBack: made.id });
+  progress[step] = { change: change.id, ...made };
+  await saveProgress(row.id, progress);
+  return null;
+}
+
+/** Waits for Zernio's ad job (about 15 s at most): its ids on success; still running is kept for the next attempt. */
+async function followJob({ row, progress, source }: StepRun, changeId: string, jobId: string): Promise<string | null> {
+  if (source.kind !== "zernio") return "invalid";
+  for (let n = 0; n < JOB_POLLS; n++) {
+    if (n > 0) await sleep(JOB_POLL_MS);
+    const job = await zernio.adJob(source.key, jobId);
+    if (!job.ok) return readError(job.error, "zernio");
+    const { status, adId, adsetId, campaignId, error } = job.value;
+    if (status === "failed") {
+      await closeChange(changeId, { applied: false, errorCode: error ?? "zernio_job_failed" });
+      return "publish_refused";
+    }
+    if (status === "succeeded" && adId) {
+      await closeChange(changeId, { applied: true, readBack: adId });
+      progress.ad = { change: changeId, job: jobId, id: adId };
+      if (adsetId) progress.adset = { id: adsetId };
+      if (campaignId && row.plan.campaign.kind === "new") progress.campaign = { id: campaignId };
+      await saveProgress(row.id, progress);
+      return null;
+    }
+  }
+  return "publish_waiting";
+}
+
+/** Our copy of the new campaign, ad set and ad (paused), so their pages and the 014 controls know them before a sync. */
+async function cacheCreated(row: Row, progress: Progress) {
+  const { plan } = row;
+  const campaignId = campaignOf(plan, progress);
+  const adsetId = progress.adset?.id;
+  const adId = progress.ad?.id;
+  const [image] = await db.select({ bytes: adImage.image, type: adImage.imageType }).from(adImage).where(eq(adImage.id, plan.imageId));
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    if (plan.campaign.kind === "new" && campaignId) {
+      await tx.insert(campaign).values({ id: campaignId, adAccountId: row.adAccountId, name: plan.campaign.name, objective: "OUTCOME_LEADS", status: "paused", statusAt: now }).onConflictDoNothing();
+    }
+    if (campaignId && adsetId) await tx.insert(adset).values({ id: adsetId, campaignId, adAccountId: row.adAccountId, name: plan.adsetName }).onConflictDoNothing();
+    if (!adId) return;
+    await tx
+      .insert(ad)
+      .values({
+        id: adId,
+        adAccountId: row.adAccountId,
+        campaignId,
+        adsetId: adsetId ?? null,
+        name: plan.adName,
+        adsetName: plan.adsetName,
+        campaignName: plan.campaign.name,
+        creativeId: progress.creative?.id ?? null,
+        status: "paused",
+        creative: { format: "image", title: plan.headline, body: plan.primaryText, description: plan.description || null, cta: plan.cta, linkUrl: plan.websiteUrl, pageId: plan.pageId, cards: [], videoId: null, bodies: [], titles: [] },
+        creativeFetchedAt: now,
+        fetchedAt: now,
+      })
+      .onConflictDoNothing();
+    if (image?.bytes && image.type) await tx.insert(adMedia).values({ adId, position: 0, bytes: image.bytes, type: image.type }).onConflictDoNothing();
+  });
+}
+
+// ---- Deleting what a publish created
+
+/** The campaign (when this publish made it), ad set and ad a publish created, top first. */
+function createdObjects(row: Pick<Row, "plan" | "progress">): { type: AdObject; id: string; name: string }[] {
+  const { plan, progress } = row;
+  const objects: { type: AdObject; id: string | undefined; name: string }[] = [
+    { type: "campaign", id: plan.campaign.kind === "new" ? progress.campaign?.id : undefined, name: plan.campaign.name },
+    { type: "adset", id: progress.adset?.id, name: plan.adsetName },
+    { type: "ad", id: progress.ad?.id, name: plan.adName },
+  ];
+  return objects.filter((o): o is { type: AdObject; id: string; name: string } => Boolean(o.id));
+}
+
+/**
+ * "Usuń utworzone": deletes what this publish created, only while all of it is still paused (read live first). Natively
+ * the top object goes (a campaign takes its ad set and ad with it; in a chosen campaign, the ad set); through Zernio
+ * the ad (Zernio deletes the ad set and campaign it made with it). Images and forms stay (they spend nothing).
+ */
+export async function deleteCreated(memberId: string, id: string): Promise<Result> {
+  const row = await claim(id, ["created", "failed"]);
+  if (!row) return { ok: false, error: "publish_busy" };
+  const done = async (state: Row["state"], error: string | null): Promise<Result> => {
+    await release(id, state, state === "deleted" ? null : error);
+    return error ? { ok: false, error } : { ok: true };
+  };
+  const found = await writable(row.adAccountId);
+  if ("error" in found) return done(row.state, found.error);
+  const { source } = found;
+  const objects = createdObjects(row);
+  const top = source.kind === "native" ? objects[0] : objects.find((o) => o.type === "ad");
+  if (!top) return done("deleted", null);
+  for (const object of objects) {
+    const live = await read(source, object);
+    if (!live.ok) return done(row.state, readError(live.error, source.kind));
+    if (live.value.status !== "paused") return done(row.state, "not_paused");
+  }
+  const [change] = await db
+    .insert(adChange)
+    .values({
+      connectionId: row.connectionId,
+      source: source.kind,
+      adAccountId: row.adAccountId,
+      campaignId: campaignOf(row.plan, row.progress),
+      objectType: top.type,
+      objectId: top.id,
+      objectName: top.name,
+      field: "delete",
+      before: "paused",
+      after: "deleted",
+      requestedBy: memberId,
+      idempotencyKey: randomUUID(),
+    })
+    .returning({ id: adChange.id });
+  const auth = source.kind === "native" ? { bearer: source.credentials.token, appsecretProof: graph.appsecretProof(source.credentials.token, source.credentials.appSecret) } : { bearer: source.key };
+  const result = await adsWrite(change.id, auth);
+  if (!result.ok || result.status < 200 || result.status >= 300) {
+    const code = createError(source.kind, result);
+    await closeChange(change.id, { applied: false, errorCode: code });
+    return done(row.state, code.startsWith("meta_") || code.startsWith("zernio_") ? "delete_refused" : code === "outcome_unknown" ? "meta_unavailable" : code);
+  }
+  await closeChange(change.id, { applied: true, readBack: "deleted" });
+  const now = new Date();
+  const ids = objects.map((o) => o.id);
+  if (row.plan.campaign.kind === "new" && row.progress.campaign?.id) await db.update(campaign).set({ status: "deleted", statusAt: now, updatedAt: now }).where(eq(campaign.id, row.progress.campaign.id));
+  await db.update(ad).set({ status: "other", updatedAt: now }).where(inArray(ad.id, ids));
+  return done("deleted", null);
+}
+
+// ---- The result page
+
+/** A publish with its account, member, the latest change of each step and each created object's switch (from the history). */
+export async function publishForPage(id: string) {
+  if (!z.uuid().safeParse(id).success) return null;
+  const [row] = await db
+    .select({ publish: adPublish, accountName: adAccount.name, memberName: user.name, kind: metaConnection.kind, status: metaConnection.status, canWrite: metaConnection.canWrite })
+    .from(adPublish)
+    .innerJoin(user, eq(user.id, adPublish.createdById))
+    .leftJoin(adAccount, eq(adAccount.id, adPublish.adAccountId))
+    .leftJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId))
+    .where(eq(adPublish.id, id));
+  if (!row) return null;
+  const { publish } = row;
+  const steps = publishSteps(publish.plan);
+  const changeIds = steps.map((s) => publish.progress[s]?.change).filter((c): c is string => Boolean(c));
+  const objects = createdObjects(publish);
+  const [changes, switches] = await Promise.all([
+    changeIds.length ? db.select({ id: adChange.id, state: adChange.state, errorCode: adChange.errorCode }).from(adChange).where(inArray(adChange.id, changeIds)) : [],
+    objects.length
+      ? db
+          .select({ objectId: adChange.objectId, after: adChange.after })
+          .from(adChange)
+          .where(and(inArray(adChange.objectId, objects.map((o) => o.id)), eq(adChange.field, "status"), eq(adChange.state, "applied"), gt(adChange.requestedAt, publish.createdAt)))
+          .orderBy(desc(adChange.requestedAt))
+      : [],
+  ]);
+  return {
+    ...publish,
+    accountName: row.accountName ?? publish.adAccountId,
+    memberName: row.memberName,
+    access: changeAccess({ kind: row.kind, status: row.status, canWrite: row.canWrite }),
+    steps: steps.map((step) => {
+      const progress = publish.progress[step];
+      const change = changes.find((c) => c.id === progress?.change);
+      return { step, id: progress?.id ?? null, state: progress?.id ? ("done" as const) : (change?.state ?? null), errorCode: change?.errorCode ?? null };
+    }),
+    objects: objects.map((o) => ({ ...o, status: (switches.find((s) => s.objectId === o.id)?.after ?? "paused") as "active" | "paused" })),
+  };
+}
+export type PublishDetail = NonNullable<Awaited<ReturnType<typeof publishForPage>>>;
+
+/** The publishes of one brief, newest first, for its page. */
+export async function briefPublishes(briefId: string) {
+  return db
+    .select({ id: adPublish.id, state: adPublish.state, plan: adPublish.plan, createdAt: adPublish.createdAt })
+    .from(adPublish)
+    .where(eq(adPublish.briefId, briefId))
+    .orderBy(desc(adPublish.createdAt))
+    .limit(20);
+}

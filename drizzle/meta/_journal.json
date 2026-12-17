@@ -99,6 +99,13 @@
       "when": 1797472812162,
       "tag": "0013_campaign_control",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797478549388,
+      "tag": "0014_publish_from_generator",
+      "breakpoints": true
     }
   ]
 }

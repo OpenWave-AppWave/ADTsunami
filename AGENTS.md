@@ -38,7 +38,8 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
   `rate-limit.ts`; system mail: `system-mail.ts`, `system-mail-html.ts`, `mail-connection.ts`, `net-guard.ts`;
   secrets: `secrets.ts`. Meta Ads: `ads-http.ts` (the only outgoing door to Meta and Zernio), `meta-graph.ts`,
   `zernio.ts`, `meta-insights.ts` (one parser for both), `connections.ts`, `ad-accounts.ts`, `ads-sync.ts`; changes to
-  campaigns, ad sets and ads (feature 014): `ad-changes.ts`.
+  campaigns, ad sets and ads (feature 014): `ad-changes.ts`; publishing a generated ad (feature 015): `ad-publish.ts`
+  (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body).
 - `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`; `alerts` after each sync with new figures and hourly; digests with the `notifications` tick).
 - `src/components`: app components; `src/components/ui`: shadcn components adapted to DESIGN.md (copied from
@@ -75,9 +76,15 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
   `Authorization` header, cursor paging against the fixed host (never a URL from a response), and a runtime allow-list
   of read calls; it refuses every write to ad objects. Changes to an ad account go only through `adsWrite`, which sends
   exactly what one confirmed, pending `ad_change` row says (`WRITE_ROUTES`: status active/paused, daily or lifetime
-  budget), after a member confirmed a live preview (`ad-changes.ts`, constitution IV). A new kind of change needs a
-  `WRITE_ROUTES` entry with its exact body, a preview and the history row; never widen the lists otherwise. Responses
-  are parsed with zod; text passes `toStorable`.
+  budget; feature 015: paused creates of a lead ad's image, form, campaign, ad set, creative and ad, each an exact
+  schema, and deleting an object a publish made), after a member confirmed a live preview (`ad-changes.ts`,
+  `ad-publish.ts`, constitution IV). A new kind of change needs a `WRITE_ROUTES` entry with its exact body, a preview
+  and the history row; never widen the lists otherwise. Responses are parsed with zod; text passes `toStorable`.
+- Publishing (`ad-publish.ts`): one `ad_publish` row per publish (the plan, never changed, and each step's progress);
+  every step is one `ad_change` row (`field = create`, `object_id = <publish id>:<step>`, `read_back` = Meta's id) sent
+  through `adsWrite`; a lease (`running_until`) keeps two runs apart; a retry starts after the last finished step.
+  Zernio creates carry the step as `Idempotency-Key`; native campaigns, ad sets and ads with an unknown outcome are never
+  sent again. Everything is created `PAUSED`; activation is the 014 status change.
 - Provider errors are `auth` (scope `connection` → needs reconnect, only if `secret_version` still matches; `account` →
   no access), `rate_limited` (wait, clamped 5 min–24 h), `transient`/`invalid` (backoff up to 6 h). Never retry auth.
 - Only the worker syncs results (`claimDue` leases with a fence token; the window is rewritten in one transaction or not

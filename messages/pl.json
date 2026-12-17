@@ -540,7 +540,7 @@
   },
   "generator": {
     "title": "Generator reklam",
-    "description": "Briefy oparte na równaniu wartości Hormoziego zamieniają się w hooki, gotowe reklamy kontaktowe, obrazy i propozycję formularza błyskawicznego. Nic nie jest publikowane w Meta.",
+    "description": "Briefy oparte na równaniu wartości Hormoziego zamieniają się w hooki, gotowe reklamy kontaktowe, obrazy i propozycję formularza błyskawicznego. Gotową reklamę publikujesz w Meta jako wstrzymaną; wydaje dopiero po aktywacji.",
     "spent": "Runware w tym miesiącu: {spent} z {budget}",
     "newBrief": "Nowy brief",
     "newBriefIntro": "Opisz ofertę. Wymagana jest tylko oferta; każde kolejne pole wyostrza teksty.",
@@ -877,7 +877,16 @@
     "change_refused": "Meta nie przyjęła zmiany. Sprawdź ten obiekt w Menedżerze reklam.",
     "not_changeable": "W Meta jest zarchiwizowane albo usunięte, więc nie da się tego wstrzymać ani wznowić.",
     "interrupted": "Przerwane, zanim wynik był znany. Aktualna wartość jest w Meta i na stronie obiektu.",
-    "change_read_failed": "Nie udało się odczytać aktualnej wartości z Meta. Odśwież stronę i spróbuj ponownie."
+    "change_read_failed": "Nie udało się odczytać aktualnej wartości z Meta. Odśwież stronę i spróbuj ponownie.",
+    "publish_busy": "Ta publikacja trwa w innej karcie. Odśwież stronę za minutę.",
+    "publish_waiting": "Meta wciąż tworzy reklamę. Za minutę naciśnij „Spróbuj dalej”.",
+    "publish_refused": "Meta nie przyjęła tego kroku. Sprawdź pola albo konto reklamowe w Menedżerze reklam.",
+    "outcome_unknown": "Meta nie odpowiedziała na czas, więc nie wiadomo, czy ten obiekt powstał. Najpierw sprawdź Menedżer reklam; aby nie było duplikatów, krok nie jest wysyłany ponownie.",
+    "compliance_unconfirmed": "Przed publikacją zaznacz każdą uwagę o zgodności z zasadami.",
+    "start_in_past": "Data startu jest w przeszłości.",
+    "page_not_found": "Token nie zarządza już tą stroną na Facebooku.",
+    "not_paused": "Coś, co utworzyła ta publikacja, nie jest już wstrzymane, więc nic nie usunięto. Najpierw to wstrzymaj.",
+    "delete_refused": "Meta nie przyjęła usunięcia. Sprawdź obiekty w Menedżerze reklam."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -1662,16 +1671,21 @@
   },
   "changes": {
     "title": "Historia zmian",
-    "description": "Każde wstrzymanie, wznowienie i zmiana budżetu z ADTsunami: kto, co, kiedy oraz wartość przed i po.",
+    "description": "Każda reklama utworzona, wstrzymana, wznowiona, usunięta i każda zmiana budżetu z ADTsunami: kto, co, kiedy oraz wartość przed i po.",
     "objects": {
       "campaign": "Kampania",
       "adset": "Zestaw reklam",
-      "ad": "Reklama"
+      "ad": "Reklama",
+      "creative": "Kreacja",
+      "form": "Formularz błyskawiczny",
+      "image": "Obraz"
     },
     "fields": {
       "status": "Stan",
       "daily_budget": "Budżet dzienny",
-      "lifetime_budget": "Budżet całkowity"
+      "lifetime_budget": "Budżet całkowity",
+      "create": "Utworzone, wstrzymane",
+      "delete": "Usunięte"
     },
     "values": {
       "active": "Aktywne",
@@ -1696,7 +1710,8 @@
       "resume": "Wznów",
       "budget": "Zmień budżet",
       "readOnly": "Ta integracja ma tylko odczyt — dodaj uprawnienie ads_management",
-      "unavailable": "Zmiany są możliwe, gdy integracja tego konta reklamowego działa."
+      "unavailable": "Zmiany są możliwe, gdy integracja tego konta reklamowego działa.",
+      "activate": "Aktywuj"
     },
     "dialog": {
       "pauseTitle": "Wstrzymać „{name}”?",
@@ -1730,12 +1745,13 @@
       "member": "Osoba",
       "allMembers": "Wszyscy",
       "object": "Obiekt",
-      "allObjects": "Kampanie, zestawy reklam i reklamy"
+      "allObjects": "Wszystkie obiekty"
     },
     "list": {
       "title": "{count, plural, =0 {Brak zmian} one {# zmiana} few {# zmiany} many {# zmian} other {# zmiany}}",
       "caption": "100 najnowszych zmian pasujących do filtrów.",
-      "readBack": "Odczyt z Meta zaraz po: {value}"
+      "readBack": "Odczyt z Meta zaraz po: {value}",
+      "createdId": "ID w Meta: {id}"
     },
     "columns": {
       "when": "Kiedy",
@@ -1747,7 +1763,7 @@
     },
     "empty": {
       "title": "Nie ma jeszcze zmian",
-      "body": "Wstrzymaj kampanię albo zmień budżet na stronie konta reklamowego, a zmiana pojawi się tutaj.",
+      "body": "Wstrzymaj kampanię, zmień budżet albo opublikuj reklamę z generatora, a zmiana pojawi się tutaj.",
       "filtered": "Żadna zmiana nie pasuje do tych filtrów.",
       "clear": "Pokaż wszystkie zmiany"
     },
@@ -1985,6 +2001,144 @@
       "when": "Kiedy",
       "who": "Kto",
       "change": "Zmiana"
+    }
+  },
+  "publish": {
+    "open": "Opublikuj w Meta",
+    "title": "Publikacja w Meta",
+    "description": "Tworzy tę reklamę w Meta razem z kampanią, zestawem reklam i formularzem błyskawicznym, wszystko wstrzymane. Nic nie wydaje, dopóki jej nie aktywujesz.",
+    "back": "Wróć do briefu",
+    "version": "Z briefu {brief}, wersja {n}",
+    "noVersion": {
+      "title": "Nie ma jeszcze tekstów do publikacji",
+      "body": "Najpierw wygeneruj teksty tego briefu."
+    },
+    "noAccounts": {
+      "title": "Brak konta reklamowego do publikacji",
+      "body": "Śledź konto reklamowe, którego integracja może wprowadzać zmiany: natywny token z ads_management albo Zernio.",
+      "action": "Konta reklamowe"
+    },
+    "sections": {
+      "account": "Konto reklamowe i strona",
+      "campaign": "Kampania",
+      "adset": "Zestaw reklam",
+      "ad": "Reklama",
+      "form": "Formularz błyskawiczny",
+      "compliance": "Przed publikacją",
+      "preview": "Podgląd"
+    },
+    "fields": {
+      "account": "Konto reklamowe",
+      "page": "Strona na Facebooku",
+      "instagram": "Pokazuj też na Instagramie jako @{username}",
+      "newCampaign": "Nowa kampania",
+      "existingCampaign": "Istniejąca kampania kontaktowa",
+      "campaignName": "Nazwa kampanii",
+      "campaign": "Kampania kontaktowa",
+      "budget": "Budżet dzienny ({currency})",
+      "budgetHelp": "Meta sprawdza minimalny budżet przy tworzeniu zestawu reklam.",
+      "start": "Data startu",
+      "startHelp": "Start o północy w strefie czasowej konta reklamowego.",
+      "countries": "Kraje",
+      "countriesHelp": "Dwuliterowe kody oddzielone przecinkami, np. PL, DE.",
+      "ageMin": "Wiek od",
+      "ageMax": "Wiek do",
+      "placements": "Miejsca wyświetlania są automatyczne; Meta optymalizuje pod kontakty.",
+      "variant": "Reklama z pakietu",
+      "variantOption": "Reklama {n}: {headline}",
+      "primaryText": "Tekst główny",
+      "headline": "Nagłówek",
+      "description": "Opis",
+      "image": "Obraz",
+      "imageOption": "Obraz {n}",
+      "noImages": "Ta reklama nie ma jeszcze obrazu. Najpierw wygeneruj go na stronie briefu.",
+      "cta": "Przycisk",
+      "website": "Adres strony",
+      "websiteHelp": "Pokazywany przy reklamie i jako przycisk na ekranie podziękowania w formularzu.",
+      "newForm": "Nowy formularz z propozycji",
+      "existingForm": "Istniejący formularz strony",
+      "formName": "Nazwa formularza",
+      "form": "Formularz",
+      "privacy": "Adres polityki prywatności",
+      "privacyHelp": "Wymagany przez Meta. Zapamiętywany dla tej strony.",
+      "questions": "Własne pytania (najwyżej {max})",
+      "prefill": "Uzupełniane przez Meta: {fields}",
+      "intro": "Wstęp: {headline}",
+      "thankYou": "Ekran podziękowania: {headline}"
+    },
+    "loading": "Czytanie stron, formularzy i kampanii z Meta…",
+    "noPages": "Integracja tego konta reklamowego nie ma dostępu do żadnej strony na Facebooku.",
+    "noCampaigns": "To konto nie ma kampanii kontaktowej z budżetem na zestawach reklam.",
+    "noForms": "Ta strona nie ma formularzy kontaktowych.",
+    "compliance": {
+      "intro": "Zaznacz każdą uwagę, gdy ją sprawdzisz albo poprawisz reklamę.",
+      "none": "Brak uwag do tej reklamy.",
+      "fix": "Co zrobić: {fix}"
+    },
+    "ownPreview": "Tak będzie wyglądać",
+    "metaPreviewNeeds": "Wybierz stronę i wpisz adres strony, aby zobaczyć podgląd Meta.",
+    "create": "Utwórz (wstrzymane)",
+    "missing": "Najpierw uzupełnij: {fields}.",
+    "ticks": "Zaznacz każdą uwagę w sekcji „Przed publikacją”.",
+    "confirm": {
+      "title": "Utworzyć tę reklamę na koncie {account}?",
+      "intro": "Wszystko powstanie wstrzymane. Nic nie wydaje, dopóki nie aktywujesz reklamy po sprawdzeniu.",
+      "campaign": "Kampania",
+      "newCampaign": "{name} (nowa)",
+      "adset": "Zestaw reklam",
+      "adsetValue": "{budget} dziennie od {date}, {countries}, wiek {min}–{max}",
+      "ad": "Reklama",
+      "form": "Formularz",
+      "newForm": "{name} (nowy)",
+      "submit": "Utwórz (wstrzymane)"
+    },
+    "result": {
+      "title": "Publikacja: {name}",
+      "description": "{account} · {member}, {date}",
+      "states": {
+        "running": "W toku",
+        "created": "Utworzone, wstrzymane",
+        "failed": "Niedokończone",
+        "deleted": "Usunięte"
+      },
+      "intro": {
+        "running": "Meta wciąż tworzy reklamę.",
+        "created": "Wszystko powstało wstrzymane. Sprawdź to w Menedżerze reklam, a potem aktywuj tutaj.",
+        "failed": "Publikacja zatrzymała się przed końcem. Poniżej widać, co już istnieje: dokończ ją albo usuń utworzone.",
+        "deleted": "To, co ta publikacja utworzyła w Meta, zostało usunięte."
+      },
+      "stepsTitle": "Kroki",
+      "steps": {
+        "image": "Obraz",
+        "form": "Formularz błyskawiczny",
+        "campaign": "Kampania",
+        "adset": "Zestaw reklam",
+        "creative": "Kreacja",
+        "ad": "Reklama"
+      },
+      "stepStates": {
+        "done": "Utworzone",
+        "pending": "W toku",
+        "failed": "Błąd",
+        "applied": "Utworzone",
+        "notYet": "Jeszcze nie"
+      },
+      "id": "ID {id}",
+      "openAdsManager": "Otwórz w Menedżerze reklam",
+      "opensNewTab": "(otwiera się w nowej karcie)",
+      "continue": "Spróbuj dalej",
+      "continued": "Utworzone, wstrzymane.",
+      "delete": "Usuń utworzone",
+      "deleteTitle": "Usunąć to, co utworzyła ta publikacja?",
+      "deleteBody": "Usuwa w Meta wstrzymaną kampanię, zestaw reklam i reklamę (obraz i formularz zostają; nic nie wydają). Tylko gdy wszystkie są nadal wstrzymane.",
+      "deleteConfirm": "Usuń w Meta",
+      "deleted": "Usunięte w Meta.",
+      "activateTitle": "Aktywacja",
+      "activateIntro": "Każdy przełącznik czyta obiekt na żywo z Meta i prosi o potwierdzenie. Reklama wyświetla się dopiero, gdy kampania, zestaw reklam i reklama są aktywne.",
+      "existingCampaign": "{name} to wybrana przez ciebie kampania; jej przełącznik zostaje bez zmian.",
+      "back": "Wróć do briefu",
+      "listTitle": "Opublikowane w Meta",
+      "listEmpty": "Z tego briefu nic jeszcze nie opublikowano."
     }
   }
 }

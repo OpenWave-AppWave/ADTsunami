@@ -149,13 +149,13 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
 });
 
 describe("writes (feature 014): only what one change row says, only on WRITE_ROUTES", () => {
-  const change = { source: "native", objectType: "campaign", objectId: "123", field: "status", after: "paused", currency: null, idempotencyKey: "4f1c0b6e-8d4a-4f6e-9a51-2b3c4d5e6f70" } as const;
+  const change = { source: "native", objectType: "campaign", objectId: "123", field: "status", after: "paused", currency: null, idempotencyKey: "4f1c0b6e-8d4a-4f6e-9a51-2b3c4d5e6f70", adAccountId: "1001" } as const;
   const proof = "a".repeat(64);
 
   it("builds the native write: POST /{id} with exactly the field and the proof", () => {
-    expect(writeRequest(change, proof)).toEqual({ service: "meta", method: "POST", path: "/123", body: { status: "PAUSED", appsecret_proof: proof }, headers: {} });
-    expect(writeRequest({ ...change, field: "daily_budget", after: "22500", currency: "PLN" }, proof).body).toEqual({ daily_budget: "22500", appsecret_proof: proof });
-    expect(writeRequest({ ...change, field: "lifetime_budget", after: "150000", currency: "JPY" }, proof).body).toEqual({ lifetime_budget: "150000", appsecret_proof: proof });
+    expect(writeRequest(change, { appsecretProof: proof })).toEqual({ service: "meta", method: "POST", path: "/123", body: { status: "PAUSED", appsecret_proof: proof }, headers: {} });
+    expect(writeRequest({ ...change, field: "daily_budget", after: "22500", currency: "PLN" }, { appsecretProof: proof }).body).toEqual({ daily_budget: "22500", appsecret_proof: proof });
+    expect(writeRequest({ ...change, field: "lifetime_budget", after: "150000", currency: "JPY" }, { appsecretProof: proof }).body).toEqual({ lifetime_budget: "150000", appsecret_proof: proof });
   });
 
   it("builds the Zernio write: PATCH of the object with status or budget in whole units, and the dialog's key", () => {
@@ -168,8 +168,8 @@ describe("writes (feature 014): only what one change row says, only on WRITE_ROU
 
   it("accepts the writes it builds", () => {
     for (const request of [
-      writeRequest(change, proof),
-      writeRequest({ ...change, field: "daily_budget", after: "500", currency: "PLN" }, proof),
+      writeRequest(change, { appsecretProof: proof }),
+      writeRequest({ ...change, field: "daily_budget", after: "500", currency: "PLN" }, { appsecretProof: proof }),
       writeRequest({ ...change, source: "zernio", objectType: "ad", after: "active" }),
       writeRequest({ ...change, source: "zernio", objectType: "adset", field: "lifetime_budget", after: "990", currency: "EUR" }),
     ]) {
@@ -183,7 +183,6 @@ describe("writes (feature 014): only what one change row says, only on WRITE_ROU
     ["another field", meta({ name: "x", appsecret_proof: proof })],
     ["two fields at once", meta({ status: "PAUSED", daily_budget: "500", appsecret_proof: proof })],
     ["archiving", meta({ status: "ARCHIVED", appsecret_proof: proof })],
-    ["deleting", meta({ status: "DELETED", appsecret_proof: proof })],
     ["no proof", meta({ status: "PAUSED" })],
     ["a budget that is not offset units", meta({ daily_budget: "12.50", appsecret_proof: proof })],
     ["a zero budget", meta({ daily_budget: "0", appsecret_proof: proof })],
@@ -195,6 +194,79 @@ describe("writes (feature 014): only what one change row says, only on WRITE_ROU
     ["an ad's budget", zernio({ budget: { amount: 10, type: "daily" } }, "/ads/123")],
     ["a Zernio delete", zernio({}, "/campaigns/123", "DELETE")],
     ["a Zernio id instead of Meta's", zernio({ status: "paused" }, "/campaigns/zc_1")],
+  ])("refuses %s", (_, request) => {
+    expect(() => assertWriteAllowed(request)).toThrow(ForbiddenCall);
+  });
+});
+
+describe("publishing (feature 015): paused creates and deleting what a publish made, nothing else", () => {
+  const proof = "a".repeat(64);
+  const created = { source: "native", objectType: "campaign", objectId: "123", field: "delete", after: "deleted", currency: null, idempotencyKey: "k", adAccountId: "1001" } as const;
+
+  it("lets the reads around a publish through: previews of a creative, Pages with Instagram, lead forms, the ad job", () => {
+    expect(() => assertAllowed("meta", "GET", "/act_1001/generatepreviews", { creative: "{}", ad_format: "MOBILE_FEED_STANDARD", appsecret_proof: "p" })).not.toThrow();
+    expect(() => assertAllowed("zernio", "POST", "/ad-accounts/act_1001/previews", { connectionId: "zacc_1" })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/ad-accounts/act_1001/instagram-identities", { connectionId: "zacc_1" })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/accounts/zacc_1/lead-forms", { pageId: "5001", limit: "100" })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/jobs/job_1", {})).not.toThrow();
+    expect(() => assertAllowed("meta", "GET", "/act_1001/generatepreviews", { creative: "{}", ad_format: "RIGHT_COLUMN_STANDARD" })).toThrow(ForbiddenCall);
+    expect(() => assertAllowed("zernio", "POST", "/accounts/zacc_1/lead-forms", {})).toThrow(ForbiddenCall);
+    expect(() => assertAllowed("zernio", "POST", "/ad-accounts/act_1001/ads", {})).toThrow(ForbiddenCall);
+    expect(() => assertAllowed("meta", "POST", "/act_1001/campaigns", {})).toThrow(ForbiddenCall);
+  });
+
+  it("deletes natively by status DELETED and through Zernio by deleting the ad", () => {
+    expect(writeRequest(created, { appsecretProof: proof })).toEqual({ service: "meta", method: "POST", path: "/123", body: { status: "DELETED", appsecret_proof: proof }, headers: {} });
+    const zernio = writeRequest({ ...created, source: "zernio", objectType: "ad" });
+    expect(zernio).toEqual({ service: "zernio", method: "DELETE", path: "/ads/123", body: {}, headers: {} });
+    expect(() => assertWriteAllowed(zernio)).not.toThrow();
+  });
+
+  const campaign = { name: "ADTsunami · Ogrody", objective: "OUTCOME_LEADS", status: "PAUSED", special_ad_categories: "[]", is_adset_budget_sharing_enabled: "false", appsecret_proof: proof };
+  const meta = (path: string, body: Record<string, unknown>): WriteRequest => ({ service: "meta", method: "POST", path, body, headers: {} });
+  const zernioAd = {
+    name: "Ad",
+    campaignName: "C",
+    adSetName: "S",
+    goal: "lead_generation",
+    status: "PAUSED",
+    budgetAmount: 50,
+    budgetType: "daily",
+    countries: ["PL"],
+    ageMin: 18,
+    ageMax: 65,
+    startDate: "2026-12-17T23:00:00.000Z",
+    imageUrl: "https://scontent.fake.fbcdn.net/x.jpg",
+    body: "Text",
+    headline: "Headline",
+    callToAction: "SIGN_UP",
+    linkUrl: "https://ogrody.example",
+    leadGenFormId: "7001",
+    pageId: "5001",
+  };
+  const zernio = (body: Record<string, unknown>, path = "/ad-accounts/act_1001/ads", query: Record<string, string> = { connectionId: "zacc_1" }): WriteRequest => ({ service: "zernio", method: "POST", path, query, body, headers: {} });
+  it("accepts a paused campaign and a paused Zernio lead ad", () => {
+    expect(() => assertWriteAllowed(meta("/act_1001/campaigns", campaign))).not.toThrow();
+    expect(() => assertWriteAllowed(zernio(zernioAd))).not.toThrow();
+  });
+  it.each([
+    ["an active campaign", meta("/act_1001/campaigns", { ...campaign, status: "ACTIVE" })],
+    ["another objective", meta("/act_1001/campaigns", { ...campaign, objective: "OUTCOME_SALES" })],
+    ["a special ad category", meta("/act_1001/campaigns", { ...campaign, special_ad_categories: '["HOUSING"]' })],
+    ["an extra field", meta("/act_1001/campaigns", { ...campaign, spend_cap: "100" })],
+    ["no proof", meta("/act_1001/campaigns", { ...campaign, appsecret_proof: undefined })],
+    ["a campaign anywhere but an ad account", meta("/123/campaigns", campaign)],
+    ["an active ad", meta("/act_1001/ads", { name: "A", adset_id: "1", creative: '{"creative_id":"2"}', status: "ACTIVE", appsecret_proof: proof })],
+    ["an ad with a creative spelled out", meta("/act_1001/ads", { name: "A", adset_id: "1", creative: '{"creative_id":"2","object_story_spec":{}}', status: "PAUSED", appsecret_proof: proof })],
+    ["a form on an ad account", meta("/act_1001/leadgen_forms", { name: "F", appsecret_proof: proof })],
+    ["an active Zernio ad", zernio({ ...zernioAd, status: "ACTIVE" })],
+    ["a Zernio ad without status (live)", zernio({ ...zernioAd, status: undefined })],
+    ["a Zernio ad that is not a lead ad", zernio({ ...zernioAd, goal: "conversions" })],
+    ["a Zernio ad staged", zernio({ ...zernioAd, stage: true })],
+    ["a Zernio ad with both a new and an existing campaign", zernio({ ...zernioAd, existingCampaignId: "9001" })],
+    ["a Zernio ad through another query", zernio(zernioAd, "/ad-accounts/act_1001/ads", { connectionId: "zacc_1", stage: "true" })],
+    ["a Zernio image that is not an image", zernio({ imageBase64: "data:text/html;base64,PGI+", filename: "x" }, "/ad-accounts/act_1001/images")],
+    ["a Zernio campaign delete", { service: "zernio", method: "DELETE", path: "/campaigns/123", body: {}, headers: {} } as WriteRequest],
   ])("refuses %s", (_, request) => {
     expect(() => assertWriteAllowed(request)).toThrow(ForbiddenCall);
   });

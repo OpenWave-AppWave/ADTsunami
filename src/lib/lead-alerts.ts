@@ -23,7 +23,7 @@ const slackStored = z.object({ url: z.string(), last4: z.string(), locale: z.str
 export const DEFAULT_ALERTS = { slaMinutes: 15, includeContact: false };
 
 /** Team settings stored as JSON in `app_setting` (features 009, 010, 012 and 014). */
-type SettingName = "lead_routing" | "lead_alerts" | "slack" | "team_time_zone" | "slack_summary" | "ad_scoring" | "change_notifications";
+type SettingName = "lead_routing" | "lead_alerts" | "slack" | "team_time_zone" | "slack_summary" | "ad_scoring" | "change_notifications" | "publish_pages";
 export async function readSetting<T>(name: SettingName, schema: z.ZodType<T>): Promise<T | null> {
   const [row] = await db.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, name));
   return row ? (schema.safeParse(JSON.parse(row.value)).data ?? null) : null;

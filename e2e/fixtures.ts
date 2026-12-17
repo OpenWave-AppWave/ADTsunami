@@ -50,11 +50,13 @@ export type FakeRequest = { method: string; path: string; query: string[]; body?
 
 /**
  * SR-008: the requests to Meta or Zernio that changed something besides ADTsunami's own Zernio profile, logins and
- * webhook (and the insights query, a read sent as POST). Only changes a member confirmed may appear here (feature 014).
+ * webhook (and the insights query and creative previews, reads sent as POST). Only changes a member confirmed may appear
+ * here (features 014 and 015).
  * Meta and Zernio only: other specs share the fake (e.g. the generator's Runware calls) and run alongside.
  */
 export function adWrites(log: FakeRequest[]) {
-  const own = (path: string) => ["/zernio/profiles", "/zernio/connections", "/zernio/metrics/platform-queries/meta-ads"].includes(path) || path.startsWith("/zernio/webhooks");
+  const own = (path: string) =>
+    ["/zernio/profiles", "/zernio/connections", "/zernio/metrics/platform-queries/meta-ads"].includes(path) || path.startsWith("/zernio/webhooks") || /^\/zernio\/ad-accounts\/act_\d+\/previews$/.test(path);
   return log.filter((r) => (r.path.startsWith("/meta/") || r.path.startsWith("/zernio/")) && r.method !== "GET" && !own(r.path));
 }
 

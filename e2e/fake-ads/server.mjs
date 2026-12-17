@@ -9,7 +9,11 @@
 // Campaign control (feature 014): campaigns, ad sets and ads answer live reads (Meta `/{id}?fields=…`, Zernio
 // `/campaigns/{id}`, `/ad-sets/{id}`, `/ads/{id}/live-status`) and take writes (Meta `POST /{id}`, Zernio `PATCH`);
 // each write's body (and Zernio's Idempotency-Key) is kept in the log. Scenario `write_forbidden`: Zernio answers 403.
-import { createHmac, randomBytes } from "node:crypto";
+// Publishing (feature 015): Meta's create edges (`/act_{id}/adimages|campaigns|adsets|adcreatives|ads`, the Page's
+// `/{page}/leadgen_forms`) and Zernio's (`/ad-accounts/{act}/images|ads`, `/accounts/{id}/lead-forms`, the ad job at
+// `/jobs/{id}`) check their required fields, record the body and make paused objects that the live reads, status writes
+// and deletes then know; `generatepreviews`, Zernio's `previews`, `instagram-identities` and lead-form list answer reads.
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 
 const PORT = Number(process.env.PORT ?? 3002);
@@ -35,6 +39,8 @@ const ZERNIO_KEYS = { "zernio-good-key-0001": "read-write", "zernio-read-only-00
 // The one Page the good token manages, with its own token, and its one lead form.
 const PAGE = { id: "5001", name: "Sklep Online Page", access_token: "EAABfakePageToken0000000000000009" };
 const FORM = { id: "6001", name: "Formularz zimowy", status: "ACTIVE" };
+// The Page's Instagram account (feature 015), read with the Page list when asked for.
+const INSTAGRAM = { id: "17841400000000001", username: "sklep_online" };
 /**
  * Ads: 7001 and 7004–7005 of Zernio Shop (act_2001, reached through Zernio), 7002 of an ad account no connection reaches,
  * 7003 and 7101–7104 of Sklep Online (act_1001, reached natively). Both Meta's `/{ad-id}` and Zernio's `/ads/{id}` answer
@@ -182,6 +188,9 @@ function reset() {
     // Feature 014: changed ad set and ad switches, and changed budgets by object id ({ dailyBudget } or { lifetimeBudget }).
     switches: new Map(),
     budgets: new Map(),
+    // Feature 015: objects created through the API, by id, and Zernio's answers by Idempotency-Key.
+    created: { campaigns: new Map(), adsets: new Map(), ads: new Map(), creatives: new Map(), forms: new Map(), images: new Map(), jobs: new Map() },
+    createKeys: new Map(),
     zernioLeads: [],
     nativeLeads: [],
     slack: [],
@@ -237,24 +246,28 @@ const ADSETS = Object.fromEntries(Object.values(ADS).map((a) => [a.adsetId, { id
  * switch, its delivery (paused above it shows as CAMPAIGN_PAUSED or ADSET_PAUSED) and the budget it holds. Campaigns
  * belong to the account of the source asking (`accountId`): the fake runs the same campaigns in both.
  */
+const campaignOf = (id) => CAMPAIGNS.find((c) => c.id === id) ?? state.created.campaigns.get(id);
+const adsetOf = (id) => ADSETS[id] ?? state.created.adsets.get(id);
+const adOf = (id) => ADS[id] ?? state.created.ads.get(id);
 function graphObject(id, accountId) {
-  const campaign = CAMPAIGNS.find((c) => c.id === id);
+  const campaign = campaignOf(id);
   if (campaign) {
     const c = withBudget(campaign);
     const status = campaignStatus(c);
-    const adsets = Object.values(ADSETS).filter((a) => a.campaignId === id && a.accountId === accountId).map((a) => graphObject(a.id, accountId));
-    return { id, name: c.name, account_id: accountId, status, effective_status: status, daily_budget: minor(c.dailyBudget), lifetime_budget: minor(c.lifetimeBudget), budget_remaining: minor(c.budgetRemaining), adsets: { data: adsets } };
+    const account = c.accountId ?? accountId;
+    const adsets = [...Object.values(ADSETS), ...state.created.adsets.values()].filter((a) => a.campaignId === id && a.accountId === account).map((a) => graphObject(a.id, account));
+    return { id, name: c.name, account_id: account, status, effective_status: status, daily_budget: minor(c.dailyBudget), lifetime_budget: minor(c.lifetimeBudget), budget_remaining: minor(c.budgetRemaining), adsets: { data: adsets } };
   }
-  const parentStatus = (campaignId) => campaignStatus(CAMPAIGNS.find((c) => c.id === campaignId) ?? { status: "ACTIVE" });
-  const adset = ADSETS[id];
+  const parentStatus = (campaignId) => campaignStatus(campaignOf(campaignId) ?? { status: "ACTIVE" });
+  const adset = adsetOf(id);
   if (adset) {
-    const status = state.switches.get(id) ?? "ACTIVE";
+    const status = state.switches.get(id) ?? adset.status ?? "ACTIVE";
     const effective = parentStatus(adset.campaignId) === "PAUSED" ? "CAMPAIGN_PAUSED" : status;
-    return { id, name: adset.name, account_id: adset.accountId, campaign_id: adset.campaignId, status, effective_status: effective, daily_budget: "0", lifetime_budget: "0", budget_remaining: "0" };
+    return { id, name: adset.name, account_id: adset.accountId, campaign_id: adset.campaignId, status, effective_status: effective, daily_budget: adset.dailyBudget ?? "0", lifetime_budget: "0", budget_remaining: "0" };
   }
-  const ad = ADS[id];
+  const ad = adOf(id);
   if (!ad) return null;
-  const status = state.switches.get(id) ?? CREATIVES[id]?.status ?? "ACTIVE";
+  const status = state.switches.get(id) ?? CREATIVES[id]?.status ?? ad.status ?? "ACTIVE";
   const effective = parentStatus(ad.campaignId) === "PAUSED" ? "CAMPAIGN_PAUSED" : (state.switches.get(ad.adsetId) ?? "ACTIVE") === "PAUSED" ? "ADSET_PAUSED" : status;
   return { id, name: ad.name, account_id: ad.accountId, campaign_id: ad.campaignId, status, effective_status: effective };
 }
@@ -262,7 +275,7 @@ function graphObject(id, accountId) {
 /** Applies one write to the fake's state: a status (ACTIVE or PAUSED, any case) or a budget in offset units. */
 function applyWrite(id, { status, dailyBudget, lifetimeBudget }) {
   if (status) {
-    if (CAMPAIGNS.some((c) => c.id === id)) state.campaignStatuses.set(id, status.toUpperCase());
+    if (campaignOf(id)) state.campaignStatuses.set(id, status.toUpperCase());
     else state.switches.set(id, status.toUpperCase());
   }
   if (dailyBudget !== undefined) state.budgets.set(id, { dailyBudget });
@@ -389,8 +402,64 @@ function adReach(accountId) {
   return [...totals].map(([adId, impressions]) => ({ ad_id: adId, impressions, reach: Math.round(impressions / (FREQUENCY[adId] ?? 1.2)) }));
 }
 
+// Unique across resets and runs, as Meta ids are (the history of changes outlives the fake).
+const newId = () => `9${Date.now()}${String(state.next++).padStart(4, "0")}`;
+const imageHash = (base64) => createHash("sha1").update(Buffer.from(base64, "base64")).digest("hex");
+const missing = (fields, names) => names.find((name) => fields[name] === undefined || fields[name] === "");
+const parseJson = (value) => {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+};
+
+/** Meta's create edges (feature 015): form fields as Graph takes them, each object made paused as asked. */
+async function metaCreate(req, res, path, [, accountId, edge, pageId]) {
+  const entry = state.log.at(-1);
+  const fields = Object.fromEntries(new URLSearchParams(await rawBody(req)));
+  Object.assign(entry, { body: fields, contentType: req.headers["content-type"] ?? null });
+  const token = bearer(req);
+  if (fields.appsecret_proof !== createHmac("sha256", APP_SECRET).update(token).digest("hex")) return graphError(res, 190, 467);
+  if (pageId) {
+    if (token !== PAGE.access_token || pageId !== PAGE.id) return graphError(res, 190);
+    if (missing(fields, ["name", "questions", "privacy_policy"]) || !parseJson(fields.questions)?.length || !parseJson(fields.privacy_policy)?.url) return graphError(res, 100);
+    const id = newId();
+    state.created.forms.set(id, { id, name: fields.name });
+    return send(res, 200, { id });
+  }
+  if (!TOKENS[token]?.scopes.includes("ads_management")) return graphError(res, 200);
+  if (edge === "adimages") {
+    if (missing(fields, ["bytes"])) return graphError(res, 100);
+    const hash = imageHash(fields.bytes);
+    const url = `https://scontent.fake.fbcdn.net/${hash}.jpg`;
+    state.created.images.set(hash, { hash, url });
+    return send(res, 200, { images: { bytes: { hash, url } } });
+  }
+  const id = newId();
+  if (edge === "campaigns") {
+    if (missing(fields, ["name", "objective", "status", "special_ad_categories"])) return graphError(res, 100);
+    state.created.campaigns.set(id, { id, name: fields.name, objective: fields.objective, status: fields.status, accountId });
+  } else if (edge === "adsets") {
+    if (missing(fields, ["name", "campaign_id", "daily_budget", "billing_event", "optimization_goal", "targeting", "promoted_object", "status"]) || !campaignOf(fields.campaign_id)) return graphError(res, 100);
+    if (Number(fields.daily_budget) < 500) return graphError(res, 100, 1885272);
+    state.created.adsets.set(id, { id, name: fields.name, campaignId: fields.campaign_id, accountId, status: fields.status, dailyBudget: fields.daily_budget });
+  } else if (edge === "adcreatives") {
+    const link = parseJson(fields.object_story_spec ?? "")?.link_data;
+    if (!state.created.images.has(link?.image_hash) || !link?.call_to_action?.value?.lead_gen_form_id) return graphError(res, 100);
+    state.created.creatives.set(id, { id, name: fields.name });
+  } else {
+    const adset = adsetOf(fields.adset_id);
+    if (missing(fields, ["name", "adset_id", "creative", "status"]) || !adset || !state.created.creatives.has(parseJson(fields.creative)?.creative_id)) return graphError(res, 100);
+    state.created.ads.set(id, { id, name: fields.name, accountId, adsetId: adset.id, adsetName: adset.name, campaignId: adset.campaignId, status: fields.status });
+  }
+  return send(res, 200, { id });
+}
+
 async function meta(req, res, url) {
   const path = url.pathname.slice("/meta".length);
+  const create = req.method === "POST" && path.match(/^\/(?:act_(\d+)\/(adimages|campaigns|adsets|adcreatives|ads)|(\d+)\/leadgen_forms)$/);
+  if (create) return metaCreate(req, res, path, create);
   const write = req.method === "POST" && path.match(/^\/(\d+)$/)?.[1];
   if (write) {
     // A change (feature 014): form fields in the body, the app secret proof among them; the log keeps the body.
@@ -421,7 +490,16 @@ async function meta(req, res, url) {
   if (state.scenario === "revoked") return graphError(res, 190, 460);
   // Page edges answer only to the Page token; everything else only to a user token.
   if (/^\/\d+\/(leadgen_forms|leads)$/.test(path) !== pageToken) return graphError(res, 190);
-  if (path === "/me/accounts") return send(res, 200, { data: [PAGE], paging: { cursors: { before: "b", after: "a" } } });
+  if (path === "/me/accounts") {
+    const instagram = url.searchParams.get("fields")?.includes("instagram_business_account") && { instagram_business_account: INSTAGRAM };
+    return send(res, 200, { data: [{ ...PAGE, ...instagram }], paging: { cursors: { before: "b", after: "a" } } });
+  }
+  const generated = path.match(/^\/act_\d+\/generatepreviews$/);
+  if (generated) {
+    const format = url.searchParams.get("ad_format");
+    if (!PREVIEW_FORMATS.includes(format) || !parseJson(url.searchParams.get("creative") ?? "")?.object_story_spec) return graphError(res, 100);
+    return send(res, 200, { data: [{ body: previewHtml("new", format) }] });
+  }
   if (path === `/${PAGE.id}/leadgen_forms`) return send(res, 200, { data: [FORM], paging: { cursors: { before: "b", after: "a" } } });
   const formLeads = path.match(/^\/(\d+)\/leads$/);
   if (formLeads) {
@@ -578,7 +656,7 @@ async function zernio(req, res, url) {
   const [, readKind, readId] = path.match(/^\/(campaigns|ad-sets)\/(\d+)$/) ?? [];
   if (readKind && req.method === "GET") {
     const object = graphObject(readId, "2001");
-    if (!object || (readKind === "campaigns") !== CAMPAIGNS.some((c) => c.id === readId)) return zernioError(res, 404, "resource_not_found");
+    if (!object || (readKind === "campaigns") !== Boolean(campaignOf(readId))) return zernioError(res, 404, "resource_not_found");
     if (!url.searchParams.get("accountId") || !url.searchParams.get("fields")) return zernioError(res, 400, "invalid_field_value");
     const kind = readKind === "campaigns" ? "Campaign" : "AdSet";
     return send(res, 200, { id: `z${kind}_${readId}`, [`platform${kind}Id`]: readId, name: object.name, platformFields: object });
@@ -586,7 +664,7 @@ async function zernio(req, res, url) {
   const liveAd = path.match(/^\/ads\/(\d+)\/live-status$/)?.[1];
   if (liveAd) {
     const object = graphObject(liveAd, "2001");
-    if (!object || !ADS[liveAd]) return zernioError(res, 404, "ad_not_found");
+    if (!object || !adOf(liveAd)) return zernioError(res, 404, "ad_not_found");
     return send(res, 200, { adId: `zad_${liveAd}`, platformAdId: liveAd, platform: "metaads", configuredStatus: object.status, platformStatus: object.effective_status, status: object.effective_status.toLowerCase(), statusReadAt: new Date().toISOString() });
   }
   // Feature 014: a change of status or budget, recorded with its body and Idempotency-Key.
@@ -603,6 +681,8 @@ async function zernio(req, res, url) {
     if (input.budget) applyWrite(writeId, { [input.budget.type === "daily" ? "dailyBudget" : "lifetimeBudget"]: Math.round(input.budget.amount * 100) });
     return send(res, 200, { id: `z_${writeId}`, status: input.status ?? "active" });
   }
+  const published = await zernioPublish(req, res, url, path);
+  if (published !== false) return published;
   if (path === "/leads" && req.method === "GET") {
     const platform = url.searchParams.get("platform");
     const since = Number(url.searchParams.get("since") ?? 0);
@@ -664,6 +744,80 @@ async function zernio(req, res, url) {
     return send(res, 200, { data: insightRows(accountId, input.toDate), meta, pagination });
   }
   return zernioError(res, 404, "not_found");
+}
+
+/**
+ * Publishing through Zernio (feature 015): the image, the lead form and the ad (a job that makes the campaign, ad set and
+ * ad, paused as asked), each create needing its Idempotency-Key (a repeat answers the first result); deleting a created
+ * ad (and the ad set and campaign made with it); and the reads around them. False when the path is none of these.
+ */
+async function zernioPublish(req, res, url, path) {
+  const create = req.method === "POST" && path.match(/^\/(?:ad-accounts\/act_(\d+)\/(images|ads)|accounts\/([\w-]+)\/(lead-forms))$/);
+  if (create) {
+    const [, accountId, adEdge, , formEdge] = create;
+    const entry = state.log.at(-1);
+    const input = await body(req);
+    const key = req.headers["idempotency-key"] ?? null;
+    Object.assign(entry, { body: input, idempotencyKey: key });
+    if (state.scenario === "write_forbidden") return zernioError(res, 403, "ads_connection_read_only");
+    if (state.createKeys.has(key)) {
+      const [status, answer] = state.createKeys.get(key);
+      return send(res, status, answer);
+    }
+    const remember = (status, answer) => {
+      if (key) state.createKeys.set(key, [status, answer]);
+      return send(res, status, answer);
+    };
+    if ((adEdge || formEdge) !== "images" && !key) return zernioError(res, 400, "missing_required_field");
+    if (adEdge === "images") {
+      if (!/^data:image\/\w+;base64,/.test(input.imageBase64 ?? "") || !input.filename) return zernioError(res, 400, "invalid_field_value");
+      const hash = imageHash(input.imageBase64.split(",")[1]);
+      const image = { hash, url: `https://scontent.fake.fbcdn.net/${hash}.jpg` };
+      state.created.images.set(hash, image);
+      return remember(201, { image });
+    }
+    if (formEdge) {
+      if (input.platform !== "meta" || !input.name || !input.privacyPolicyUrl || !input.questions?.length) return zernioError(res, 400, "missing_required_field");
+      const id = newId();
+      state.created.forms.set(id, { id, name: input.name });
+      return remember(201, { id, name: input.name, platform: "meta", pageId: input.pageId ?? PAGE.id, adAccountId: null });
+    }
+    const required = ["name", "adSetName", "goal", "budgetAmount", "countries", "imageUrl", "body", "headline", "callToAction", "leadGenFormId", "pageId"];
+    if (required.some((name) => input[name] === undefined) || input.goal !== "lead_generation" || !(input.campaignName || input.existingCampaignId)) return zernioError(res, 400, "missing_required_field");
+    const status = input.status ?? "ACTIVE";
+    const campaignId = input.existingCampaignId ?? newId();
+    if (!input.existingCampaignId) state.created.campaigns.set(campaignId, { id: campaignId, name: input.campaignName, objective: "OUTCOME_LEADS", status, accountId, viaZernio: true });
+    const adsetId = newId();
+    state.created.adsets.set(adsetId, { id: adsetId, name: input.adSetName, campaignId, accountId, status, viaZernio: true });
+    const adId = newId();
+    state.created.ads.set(adId, { id: adId, name: input.name, accountId, adsetId, adsetName: input.adSetName, campaignId, status });
+    const job = { id: `job_${state.next++}`, type: "ad_create", status: "succeeded", progress: { done: 1, total: 1 }, result: { ads: [{ adId: `zad_${adId}`, platformAdId: adId }], campaignId: `zc_${campaignId}`, platformCampaignId: campaignId, adSetId: `zas_${adsetId}`, platformAdSetId: adsetId }, errors: [] };
+    state.created.jobs.set(job.id, job);
+    return remember(202, { ...job, status: "queued", progress: { done: 0, total: 1 }, result: null });
+  }
+  const jobId = req.method === "GET" && path.match(/^\/jobs\/([\w-]+)$/)?.[1];
+  if (jobId) return state.created.jobs.has(jobId) ? send(res, 200, state.created.jobs.get(jobId)) : zernioError(res, 404, "not_found");
+  const deleted = req.method === "DELETE" && path.match(/^\/ads\/(\d+)$/)?.[1];
+  if (deleted) {
+    Object.assign(state.log.at(-1), { body: await body(req) });
+    const ad = state.created.ads.get(deleted);
+    if (!ad) return zernioError(res, 404, "ad_not_found");
+    applyWrite(deleted, { status: "DELETED" });
+    // Zernio deletes the ad set and campaign it made once they hold nothing else.
+    for (const id of [ad.adsetId, ad.campaignId]) if (state.created.adsets.get(id)?.viaZernio || state.created.campaigns.get(id)?.viaZernio) applyWrite(id, { status: "DELETED" });
+    return send(res, 200, { success: true });
+  }
+  if (req.method === "POST" && /^\/ad-accounts\/act_\d+\/previews$/.test(path)) {
+    const input = await body(req);
+    if (!input.creativeSpec?.object_story_spec || !input.formats?.every((f) => PREVIEW_FORMATS.includes(f))) return zernioError(res, 400, "invalid_field_value");
+    return send(res, 200, { previews: input.formats.map((format) => ({ format, html: previewHtml("new", format) })) });
+  }
+  if (req.method === "GET" && /^\/ad-accounts\/act_\d+\/instagram-identities$/.test(path)) {
+    const ig = { igUserId: INSTAGRAM.id, username: INSTAGRAM.username };
+    return send(res, 200, { accounts: [{ ...ig, isPageBacked: false, source: "ad_account" }], pages: [{ pageId: PAGE.id, name: PAGE.name, instagramBusinessAccount: ig }], resolved: { pageId: PAGE.id, igUserId: INSTAGRAM.id, source: "ad_account" } });
+  }
+  if (req.method === "GET" && /^\/accounts\/[\w-]+\/lead-forms$/.test(path)) return send(res, 200, { data: [FORM], pagination: { nextCursor: null, hasMore: false }, meta: { platform: "meta", pageId: PAGE.id } });
+  return false;
 }
 
 /** Webhook management (`/zernio/webhooks…`): only an owner's or admin's (read-write) key may change webhooks. */

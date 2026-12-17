@@ -540,7 +540,7 @@
   },
   "generator": {
     "title": "Ad generator",
-    "description": "Briefs built on Hormozi's Value Equation become hooks, complete lead ads, images and an Instant Form proposal. Nothing is published to Meta.",
+    "description": "Briefs built on Hormozi's Value Equation become hooks, complete lead ads, images and an Instant Form proposal. A finished ad is published to Meta paused, and spends only once you activate it.",
     "spent": "Runware this month: {spent} of {budget}",
     "newBrief": "New brief",
     "newBriefIntro": "Describe the offer. Only the offer is required; every other field makes the copy sharper.",
@@ -877,7 +877,16 @@
     "change_refused": "Meta did not accept the change. Check the object in Ads Manager.",
     "not_changeable": "At Meta this is archived or deleted, so it cannot be paused or resumed.",
     "interrupted": "Interrupted before the result was known. The current value is in Meta and on the object's page.",
-    "change_read_failed": "The current value could not be read from Meta. Reload the page and try again."
+    "change_read_failed": "The current value could not be read from Meta. Reload the page and try again.",
+    "publish_busy": "This publish is running in another tab. Reload the page in a minute.",
+    "publish_waiting": "Meta is still creating the ad. Press Continue in a minute.",
+    "publish_refused": "Meta did not accept this step. Check the fields, or the ad account in Ads Manager.",
+    "outcome_unknown": "Meta did not answer in time, so it is not known whether this object was created. Check Ads Manager before anything else; to avoid duplicates it is not sent again.",
+    "compliance_unconfirmed": "Tick every compliance note before publishing.",
+    "start_in_past": "The start date is in the past.",
+    "page_not_found": "The token no longer manages this Facebook Page.",
+    "not_paused": "Something this publish created is no longer paused, so nothing was deleted. Pause it first.",
+    "delete_refused": "Meta did not accept the deletion. Check the objects in Ads Manager."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -1662,16 +1671,21 @@
   },
   "changes": {
     "title": "Change history",
-    "description": "Every pause, resume and budget change made from ADTsunami: who, what, when, and the value before and after.",
+    "description": "Every ad created, paused, resumed, deleted and every budget change made from ADTsunami: who, what, when, and the value before and after.",
     "objects": {
       "campaign": "Campaign",
       "adset": "Ad set",
-      "ad": "Ad"
+      "ad": "Ad",
+      "creative": "Creative",
+      "form": "Instant Form",
+      "image": "Image"
     },
     "fields": {
       "status": "Status",
       "daily_budget": "Daily budget",
-      "lifetime_budget": "Lifetime budget"
+      "lifetime_budget": "Lifetime budget",
+      "create": "Created, paused",
+      "delete": "Deleted"
     },
     "values": {
       "active": "Active",
@@ -1696,7 +1710,8 @@
       "resume": "Resume",
       "budget": "Change budget",
       "readOnly": "This connection is read-only — add the ads_management permission",
-      "unavailable": "Changes are possible while this ad account's connection works."
+      "unavailable": "Changes are possible while this ad account's connection works.",
+      "activate": "Activate"
     },
     "dialog": {
       "pauseTitle": "Pause “{name}”?",
@@ -1730,12 +1745,13 @@
       "member": "Member",
       "allMembers": "Everyone",
       "object": "Object",
-      "allObjects": "Campaigns, ad sets and ads"
+      "allObjects": "All objects"
     },
     "list": {
       "title": "{count, plural, =0 {No changes} one {# change} other {# changes}}",
       "caption": "The newest 100 changes that match the filters.",
-      "readBack": "Read from Meta right after: {value}"
+      "readBack": "Read from Meta right after: {value}",
+      "createdId": "Meta's ID: {id}"
     },
     "columns": {
       "when": "When",
@@ -1747,7 +1763,7 @@
     },
     "empty": {
       "title": "No changes yet",
-      "body": "Pause a campaign or change a budget on an ad account's page, and it shows up here.",
+      "body": "Pause a campaign, change a budget or publish an ad from the generator, and it shows up here.",
       "filtered": "No change matches these filters.",
       "clear": "Show all changes"
     },
@@ -1985,6 +2001,144 @@
       "when": "When",
       "who": "Who",
       "change": "Change"
+    }
+  },
+  "publish": {
+    "open": "Publish to Meta",
+    "title": "Publish to Meta",
+    "description": "Creates this ad in Meta with its campaign, ad set and Instant Form, all paused. Nothing spends until you activate it.",
+    "back": "Back to the brief",
+    "version": "From {brief}, version {n}",
+    "noVersion": {
+      "title": "No copy to publish yet",
+      "body": "Generate the copy of this brief first."
+    },
+    "noAccounts": {
+      "title": "No ad account to publish to",
+      "body": "Track an ad account whose connection may make changes: a native token with ads_management, or Zernio.",
+      "action": "Ad accounts"
+    },
+    "sections": {
+      "account": "Ad account and Page",
+      "campaign": "Campaign",
+      "adset": "Ad set",
+      "ad": "Ad",
+      "form": "Instant Form",
+      "compliance": "Before publishing",
+      "preview": "Preview"
+    },
+    "fields": {
+      "account": "Ad account",
+      "page": "Facebook Page",
+      "instagram": "Also show on Instagram as @{username}",
+      "newCampaign": "New campaign",
+      "existingCampaign": "Existing lead campaign",
+      "campaignName": "Campaign name",
+      "campaign": "Lead campaign",
+      "budget": "Daily budget ({currency})",
+      "budgetHelp": "Meta checks its minimum budget when the ad set is created.",
+      "start": "Start date",
+      "startHelp": "Starts at midnight in the ad account's time zone.",
+      "countries": "Countries",
+      "countriesHelp": "Two-letter codes separated by commas, e.g. PL, DE.",
+      "ageMin": "Age from",
+      "ageMax": "Age to",
+      "placements": "Placements are automatic; Meta optimises for leads.",
+      "variant": "Ad from the package",
+      "variantOption": "Ad {n}: {headline}",
+      "primaryText": "Primary text",
+      "headline": "Headline",
+      "description": "Description",
+      "image": "Image",
+      "imageOption": "Image {n}",
+      "noImages": "This ad has no image yet. Generate one on the brief's page first.",
+      "cta": "Button",
+      "website": "Website address",
+      "websiteHelp": "Shown with the ad and as the button on the form's thank-you screen.",
+      "newForm": "New form from the proposal",
+      "existingForm": "Existing form of the Page",
+      "formName": "Form name",
+      "form": "Form",
+      "privacy": "Privacy policy address",
+      "privacyHelp": "Meta requires it. Remembered for this Page.",
+      "questions": "Custom questions (up to {max})",
+      "prefill": "Prefilled by Meta: {fields}",
+      "intro": "Intro: {headline}",
+      "thankYou": "Thank-you screen: {headline}"
+    },
+    "loading": "Reading Pages, forms and campaigns from Meta…",
+    "noPages": "This ad account's connection reaches no Facebook Page.",
+    "noCampaigns": "This account has no lead campaign with the budget on its ad sets.",
+    "noForms": "This Page has no lead forms.",
+    "compliance": {
+      "intro": "Tick each note once you have checked it or changed the ad.",
+      "none": "No notes for this ad.",
+      "fix": "What to do: {fix}"
+    },
+    "ownPreview": "As it will look",
+    "metaPreviewNeeds": "Pick a Page and enter the website address to see Meta's preview.",
+    "create": "Create (paused)",
+    "missing": "Fill in first: {fields}.",
+    "ticks": "Tick every note under “Before publishing”.",
+    "confirm": {
+      "title": "Create this ad in {account}?",
+      "intro": "Everything is created paused. Nothing spends until you activate it after a check.",
+      "campaign": "Campaign",
+      "newCampaign": "{name} (new)",
+      "adset": "Ad set",
+      "adsetValue": "{budget} a day from {date}, {countries}, age {min}–{max}",
+      "ad": "Ad",
+      "form": "Form",
+      "newForm": "{name} (new)",
+      "submit": "Create (paused)"
+    },
+    "result": {
+      "title": "Publish: {name}",
+      "description": "{account} · {member}, {date}",
+      "states": {
+        "running": "In progress",
+        "created": "Created, paused",
+        "failed": "Not finished",
+        "deleted": "Deleted"
+      },
+      "intro": {
+        "running": "Meta is still being asked to create the ad.",
+        "created": "Everything was created paused. Check it in Ads Manager, then activate it here.",
+        "failed": "It stopped before the end. What exists is listed below: continue from there, or delete it.",
+        "deleted": "What this publish created in Meta was deleted."
+      },
+      "stepsTitle": "Steps",
+      "steps": {
+        "image": "Image",
+        "form": "Instant Form",
+        "campaign": "Campaign",
+        "adset": "Ad set",
+        "creative": "Creative",
+        "ad": "Ad"
+      },
+      "stepStates": {
+        "done": "Created",
+        "pending": "In progress",
+        "failed": "Failed",
+        "applied": "Created",
+        "notYet": "Not yet"
+      },
+      "id": "ID {id}",
+      "openAdsManager": "Open in Ads Manager",
+      "opensNewTab": "(opens in a new tab)",
+      "continue": "Continue",
+      "continued": "Created, paused.",
+      "delete": "Delete what was created",
+      "deleteTitle": "Delete what this publish created?",
+      "deleteBody": "Deletes the paused campaign, ad set and ad in Meta (the image and the form stay; they spend nothing). Only while all of them are still paused.",
+      "deleteConfirm": "Delete in Meta",
+      "deleted": "Deleted in Meta.",
+      "activateTitle": "Activate",
+      "activateIntro": "Each switch reads the object live from Meta and asks you to confirm. The ad delivers only when the campaign, the ad set and the ad are all active.",
+      "existingCampaign": "{name} is the campaign you chose; its switch stays as it was.",
+      "back": "Back to the brief",
+      "listTitle": "Published to Meta",
+      "listEmpty": "Nothing published from this brief yet."
     }
   }
 }

@@ -6,7 +6,7 @@ import { compose, sql } from "./mail";
 // The ad generator (feature 006) against the fake Runware (compose.dev.yaml, service fake-ads: POST /runware). Every
 // textInference answers the same Polish package (e2e/fake-ads/server.mjs, COPY_PACKAGE): 8 hooks, 3 ads, a form with 2
 // questions; every image is processing on the first getResponse and an 8×8 JPEG after. The Runware setting is global,
-// so the tests run in order; they touch no ads tables and run next to the other specs.
+// so the tests run in order, in the shared ads chain before the publish spec that uses the same key.
 test.describe.configure({ mode: "serial" });
 
 const GOOD_KEY = "runware-good-key-0001";
