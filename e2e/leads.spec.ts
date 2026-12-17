@@ -246,6 +246,8 @@ test("a native lead of the Page's form appears after the worker's poll", async (
     .poll(async () => {
       sql("update app_setting set value = jsonb_set(value::jsonb, '{polledAt}', '0')::text where name = 'leads_cursor_native';");
       await page.goto("/leads");
+      // The list streams in after the load event: count only once the page has rendered (slow under load).
+      await page.getByLabel(t.filters.owner).waitFor();
       return leadRow(NATIVE_LEAD.email).count();
     }, { timeout: 150_000, intervals: [5_000] })
     .toBe(1);

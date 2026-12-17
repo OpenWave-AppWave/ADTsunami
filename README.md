@@ -110,7 +110,7 @@ account.
 
    ```sh
    docker compose up --build -d --wait
-   docker compose exec web node cli.mjs create-member --email you@example.com --name "Your Name"
+   docker compose exec web node cli.mjs create-member --email you@example.org --name "Your Name"
    ```
 
    You are asked for the password twice. It is never passed as an argument.
@@ -142,7 +142,7 @@ pnpm install --frozen-lockfile
 pnpm db:migrate
 pnpm dev                 # http://localhost:3001
 pnpm dev:worker          # in a second terminal: syncs, alerts, reminders
-pnpm cli create-member --email you@example.com --name "Your Name"
+pnpm cli create-member --email you@example.org --name "Your Name"
 ```
 
 The native Meta connection works on localhost. The Zernio login and Zernio webhooks need a public https address, so
