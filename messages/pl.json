@@ -463,7 +463,10 @@
       "actions": "Akcje",
       "active": "Aktywny",
       "deactivated": "Dezaktywowany",
-      "actionsFor": "Akcje dla {name}"
+      "actionsFor": "Akcje dla {name}",
+      "deactivatedTitle": "Dezaktywowani ({count})",
+      "deactivatedRecent": "Ostatnio dezaktywowani: {shown} z {count}.",
+      "showAllDeactivated": "Pokaż wszystkich ({count})"
     },
     "temporaryPassword": {
       "action": "Ustaw hasło tymczasowe",

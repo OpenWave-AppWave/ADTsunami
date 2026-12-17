@@ -463,7 +463,10 @@
       "actions": "Actions",
       "active": "Active",
       "deactivated": "Deactivated",
-      "actionsFor": "Actions for {name}"
+      "actionsFor": "Actions for {name}",
+      "deactivatedTitle": "Deactivated ({count})",
+      "deactivatedRecent": "Most recently deactivated: {shown} of {count}.",
+      "showAllDeactivated": "Show all ({count})"
     },
     "temporaryPassword": {
       "action": "Set temporary password",
