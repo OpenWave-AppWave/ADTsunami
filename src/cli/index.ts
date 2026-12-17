@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { z } from "zod";
+import { scoreDueAccounts } from "@/lib/ad-scores";
 import { runAdsSync } from "@/lib/ads-sync";
 import { evaluateAlerts } from "@/lib/alerts";
 import { db } from "@/lib/db";
@@ -69,7 +70,8 @@ async function main(): Promise<number> {
       console.error("ENCRYPTION_KEYS is not set");
       return 1;
     }
-    console.log(JSON.stringify(await runAdsSync()));
+    const synced = await runAdsSync();
+    console.log(JSON.stringify({ ...synced, scored: await scoreDueAccounts() }));
     return 0;
   }
   if (positionals[0] !== "create-member") {

@@ -24,11 +24,12 @@ export type BriefInput = z.input<typeof briefInput>;
 
 const refresh = () => revalidatePath("/generator", "layout");
 
-export async function createBriefAction(input: BriefInput) {
+/** A new brief; `referenceAdId` starts it with a winner ad as the reference (the winners page hand-off). */
+export async function createBriefAction(input: BriefInput, referenceAdId?: string) {
   const { user } = await requireMember();
-  const parsed = briefInput.safeParse(input);
+  const parsed = z.object({ input: briefInput, referenceAdId: z.string().regex(/^\d{1,32}$/).optional() }).safeParse({ input, referenceAdId });
   if (!parsed.success) return invalid;
-  const result = await withoutQueryValues(createBrief(parsed.data, user.id));
+  const result = await withoutQueryValues(createBrief(parsed.data.input, user.id, parsed.data.referenceAdId ?? null));
   if (result.ok) refresh();
   return result;
 }

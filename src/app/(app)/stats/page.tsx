@@ -4,6 +4,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { type ReactNode, Suspense } from "react";
 import { cn } from "cn";
+import { AdScoreBadges } from "@/components/ad-score-badges";
 import { DeltaChange, type DeltaWords } from "@/components/delta-change";
 import { EmptyState } from "@/components/empty-state";
 import { LiveFilterForm } from "@/components/live-filter-form";
@@ -17,6 +18,7 @@ import { accountReach } from "@/lib/ads-sync";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
 import { adsWithPreview } from "@/lib/ad-previews";
+import { type AdScoreView, scoresFor } from "@/lib/ad-scores";
 import { breakdown, delta, LEVELS, parseStatsParams, type Period, periodTotals, previousPeriod, ratios, scopeParam, trend } from "@/lib/stats";
 import { TrendChart } from "./trend-chart";
 import { PRESETS, type RatedRow, type SortKey, sortBreakdown, warsawToday } from "./view";
@@ -62,6 +64,8 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   const { key: sort, rows: sorted } = sortBreakdown(rows, view.sort, dir);
   // Ad and creative rows open the ad page (a creative: its first ad), for ads the team has.
   const previewable = level === "ad" || level === "creative" ? await adsWithPreview(rows.flatMap((r) => (r.adId ? [r.adId] : []))) : new Set<string>();
+  // Ad rows carry the ad's winner, loser and fatigue badges (feature 012).
+  const scores = level === "ad" ? await scoresFor(rows.map((r) => r.key)) : new Map<string, AdScoreView>();
   const currency = scope.kind === "account" ? (scopes.accounts.find((a) => a.id === scope.id)?.currency ?? "") : scope.currency;
 
   // Only what the page applied travels on: tabs, sort links and the export repeat the validated view.
@@ -368,6 +372,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
                       )}
                       {(level === "adset" || level === "ad") && r.campaignName && <div className="truncate text-xs text-muted-foreground">{r.campaignName}</div>}
                       {level === "creative" && <div className="text-xs text-muted-foreground">{t("breakdown.ads", { count: r.ads })}</div>}
+                      <AdScoreBadges score={scores.get(r.key)} className="mt-1" />
                     </TableCell>
                     {columns.map((c) => (
                       <TableCell key={c.key} className="text-right">

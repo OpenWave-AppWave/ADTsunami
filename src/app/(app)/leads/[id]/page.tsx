@@ -7,7 +7,9 @@ import type { ReactNode } from "react";
 import { CONTACT_KINDS, LEAD_STAGES } from "@/db/schema";
 import { PageHeader } from "@/components/page-header";
 import { AdPreview } from "@/components/ad-preview";
+import { AdScoreBadges } from "@/components/ad-score-badges";
 import { adForTeam, mediaPositions } from "@/lib/ad-previews";
+import { scoresFor } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
 import { leadDetail, type LeadHistoryEntry, leadOwners } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
@@ -30,7 +32,8 @@ export default async function LeadPage({ params }: Props) {
   const { lead, ad, adAccount, history } = detail;
   // The lead's ad as it looks (feature 008), when it is an ad of an ad account the team has.
   const preview = lead.adId && adAccount ? await withoutQueryValues(adForTeam(lead.adId)) : null;
-  const media = preview?.creative ? await mediaPositions(preview.id) : [];
+  const [media, scores] = await Promise.all([preview?.creative ? mediaPositions(preview.id) : [], scoresFor(preview ? [preview.id] : [])]);
+  const score = preview ? scores.get(preview.id) : undefined;
   const erased = lead.erasedAt !== null;
   const when = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
   // No ?, & or %: a lead's email must not pre-fill other fields (cc, bcc, body) in the member's mail client.
@@ -133,7 +136,10 @@ export default async function LeadPage({ params }: Props) {
                 )}
                 <div className="grid min-w-0 flex-1 content-start gap-3 text-sm">
                   <dl className="grid gap-3">
-                    <Item label={t("detail.ad")}>{ad?.name ?? lead.adId ?? "—"}</Item>
+                    <Item label={t("detail.ad")}>
+                      {ad?.name ?? lead.adId ?? "—"}
+                      <AdScoreBadges score={score} className="mt-1" />
+                    </Item>
                     <Item label={t("detail.adset")}>{ad?.adsetName ?? lead.adsetId ?? "—"}</Item>
                     <Item label={t("detail.campaign")}>{ad?.campaignName ?? lead.campaignId ?? "—"}</Item>
                   </dl>

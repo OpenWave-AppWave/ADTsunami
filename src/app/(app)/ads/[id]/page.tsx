@@ -6,10 +6,12 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { AdStatusBadge } from "@/components/ad-parts";
 import { AdPreview } from "@/components/ad-preview";
+import { AdScoreBadges, AdScoreReasons } from "@/components/ad-score-badges";
 import { MetaPreview } from "@/components/meta-preview";
 import { PageHeader } from "@/components/page-header";
 import { CTA_TYPES, humaniseCta } from "@/lib/ad-preview";
 import { adForTeam, adResults, mediaPositions } from "@/lib/ad-previews";
+import { scoresFor } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
 import { ratios } from "@/lib/stats";
 import { requireMember } from "@/lib/session";
@@ -35,7 +37,8 @@ export default async function AdPage({ params }: Props) {
   await requireMember();
   const found = await load(params);
   if (!found) notFound();
-  const [media, results, t, format] = await Promise.all([mediaPositions(found.id), withoutQueryValues(adResults(found)), getTranslations("ads"), getFormatter()]);
+  const [media, results, scores, t, format] = await Promise.all([mediaPositions(found.id), withoutQueryValues(adResults(found)), scoresFor([found.id]), getTranslations("ads"), getFormatter()]);
+  const score = scores.get(found.id);
   const name = found.name ?? found.id;
   const money = (value: number | null) => (value === null ? "—" : format.number(value, { style: "currency", currency: found.currency }));
   const count = (value: number | null) => (value === null ? "—" : format.number(value, { maximumFractionDigits: 2 }));
@@ -96,6 +99,18 @@ export default async function AdPage({ params }: Props) {
                 <span className="font-mono text-xs">{found.id}</span>
               </Item>
             </dl>
+          </Section>
+
+          <Section id="ad-score" title={t("score.title")}>
+            {score ? (
+              <>
+                {score.badge === "neutral" && !score.tired ? <p className="text-sm font-medium">{t("score.neutral")}</p> : <AdScoreBadges score={score} />}
+                <AdScoreReasons score={score} />
+                <p className="text-xs text-muted-foreground">{t("score.computed", { days: score.windowDays, date: when(score.computedAt) })}</p>
+              </>
+            ) : (
+              <p className="text-sm text-text-secondary">{t("score.none")}</p>
+            )}
           </Section>
 
           <section aria-labelledby="ad-results-title" className="grid gap-3">

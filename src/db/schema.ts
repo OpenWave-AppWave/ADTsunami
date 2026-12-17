@@ -3,6 +3,7 @@ import { bigint, boolean, check, customType, date, index, integer, jsonb, numeri
 import type { Brief, CopyPackage } from "../lib/ad-generator/schema";
 import type { Flag } from "../lib/ad-generator/enforce";
 import type { AdCreative, AdStatus } from "../lib/ad-preview";
+import { AD_BADGES, type AdBadge, type ScoreReason } from "../lib/ad-score-rules";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -59,6 +60,7 @@ export const ACCOUNT_EVENT_TYPES = [
   "alert_rule_updated",
   "alert_rule_deleted",
   "team_reports_saved",
+  "ad_scoring_saved",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 
@@ -112,6 +114,7 @@ export const SETTING_NAMES = [
   "slack",
   "team_time_zone",
   "slack_summary",
+  "ad_scoring",
 ] as const;
 
 /**
@@ -122,7 +125,8 @@ export const SETTING_NAMES = [
  * `runware` (team API key, encrypted, with the monthly generation budget in USD), `lead_routing` (round-robin: on/off,
  * members in the rotation, next slot), `lead_alerts` (SLA minutes, contact details in alerts), `slack` (incoming webhook
  * URL, encrypted, last 4 characters, message language), `team_time_zone` (when digests go out, feature 010),
- * `slack_summary` (weekly summary to Slack on/off and the last week sent).
+ * `slack_summary` (weekly summary to Slack on/off and the last week sent), `ad_scoring` (winner, loser and fatigue
+ * rules, feature 012).
  */
 export const appSetting = pgTable(
   "app_setting",
@@ -213,6 +217,8 @@ export const adAccount = pgTable(
     zernioSyncProblem: text("zernio_sync_problem"),
     failures: integer("failures").notNull().default(0),
     waitUntil: timestamp("wait_until"),
+    // Feature 012: when its ads were last scored; scored again once a sync is newer (null: due, e.g. after new rules).
+    scoredAt: timestamp("scored_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
@@ -629,6 +635,59 @@ export const campaignReach = pgTable(
     fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
   },
   (table) => [primaryKey({ columns: [table.adAccountId, table.windowDays, table.day] })],
+);
+
+// ---- Winners and creative fatigue (feature 012)
+
+/**
+ * One ad's badge against its ad account over the team's window (`window_days`), recomputed by the worker after each
+ * sync. Money in the account currency; `ctr_*` are fractions; `frequency` is over the last 7 days.
+ */
+export const adScore = pgTable(
+  "ad_score",
+  {
+    adId: text("ad_id")
+      .primaryKey()
+      .references(() => ad.id, { onDelete: "cascade" }),
+    adAccountId: text("ad_account_id")
+      .notNull()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    badge: text("badge", { enum: AD_BADGES }).$type<AdBadge>().notNull(),
+    tired: boolean("tired").notNull().default(false),
+    windowDays: integer("window_days").notNull(),
+    spend: numeric("spend", { precision: 20, scale: 6 }).notNull(),
+    leads: integer("leads").notNull(),
+    qualified: integer("qualified").notNull(),
+    cpl: numeric("cpl", { precision: 20, scale: 6 }),
+    baselineCpl: numeric("baseline_cpl", { precision: 20, scale: 6 }),
+    cpq: numeric("cpq", { precision: 20, scale: 6 }),
+    baselineCpq: numeric("baseline_cpq", { precision: 20, scale: 6 }),
+    frequency: numeric("frequency", { precision: 10, scale: 4 }),
+    ctrRecent: numeric("ctr_recent", { precision: 10, scale: 8 }),
+    ctrBefore: numeric("ctr_before", { precision: 10, scale: 8 }),
+    reasons: jsonb("reasons").$type<ScoreReason[]>().notNull(),
+    computedAt: timestamp("computed_at").defaultNow().notNull(),
+  },
+  (table) => [check("ad_score_badge_check", sql`${table.badge} in (${inList(AD_BADGES)})`), index("ad_score_account_idx").on(table.adAccountId, table.badge)],
+);
+
+/**
+ * Reach and impressions of one ad over a period (`window_key` = `last7:<until>`, the account's today), read once per
+ * sync day with one insights call per ad account (reach is not additive over days).
+ */
+export const adWindow = pgTable(
+  "ad_window",
+  {
+    adId: text("ad_id").notNull(),
+    windowKey: text("window_key").notNull(),
+    adAccountId: text("ad_account_id")
+      .notNull()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    reach: bigint("reach", { mode: "number" }).notNull(),
+    impressions: bigint("impressions", { mode: "number" }).notNull(),
+    readAt: timestamp("read_at").defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.adId, table.windowKey] }), index("ad_window_account_idx").on(table.adAccountId, table.windowKey)],
 );
 
 /** A digest claimed for a member and period (`daily:<day>` or `weekly:<monday>`): sent at most once, up to 3 attempts. */

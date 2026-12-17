@@ -3,6 +3,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { saveScoreRules } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
 import { saveReportSettings } from "@/lib/digest";
 import { removeSlack, saveAlertSettings, saveRouting, saveSlack, sendSlackTest } from "@/lib/lead-alerts";
@@ -60,6 +61,14 @@ export async function sendSlackTestAction() {
 export async function saveReportSettingsAction(timeZone: string, slackWeekly: boolean) {
   const { user } = await requireMember();
   const result = await withoutQueryValues(saveReportSettings(user.id, { timeZone, slackWeekly }));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Winner, loser and fatigue rules (feature 012); every account is scored again at the worker's next tick. */
+export async function saveScoreRulesAction(input: unknown) {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(saveScoreRules(user.id, input));
   if (result.ok) refresh();
   return result;
 }

@@ -148,6 +148,7 @@
     "leads": "Leads",
     "leadsNew": "{count, plural, one {# new lead} other {# new leads}}",
     "stats": "Statistics",
+    "winners": "Winners",
     "generator": "Ad generator",
     "leadSettings": "Lead handling",
     "alerts": "Alerts"
@@ -200,10 +201,10 @@
     },
     "ads": {
       "title": "Best and worst ads",
-      "rule": "By cost per lead, ads with at least one lead in the period.",
+      "rule": "By cost per lead, ads with enough data in the period: spend of at least {multiple} × the average cost per lead or {leads} leads.",
       "top": "Best",
       "bottom": "Worst",
-      "empty": "No ad has a lead in this period yet.",
+      "empty": "No ad has enough data in this period yet.",
       "cpl": "CPL {value}",
       "figures": "{leads, plural, one {# lead} other {# leads}} · {spend}"
     },
@@ -522,7 +523,8 @@
         "alert_rule_created": "Alert rule added",
         "alert_rule_updated": "Alert rule changed",
         "alert_rule_deleted": "Alert rule deleted",
-        "team_reports_saved": "Report settings changed"
+        "team_reports_saved": "Report settings changed",
+        "ad_scoring_saved": "Ad scoring rules changed"
       },
       "system": "System"
     }
@@ -755,6 +757,13 @@
       "alt": "Generated image: {concept}",
       "download": "Download",
       "imageN": "image {n}"
+    },
+    "handoff": {
+      "intro": "The brief starts with this ad as its reference. Describe the offer and create the brief.",
+      "refreshIntro": "This ad is a winner, but its creative is getting tired. The brief starts with it as the reference and a note that this is a new variant.",
+      "name": "Based on: {name}",
+      "refreshName": "Refresh: {name}",
+      "refreshNote": "Variant of the tired winner “{name}”: keep the offer and angle, change the hook, the image and the first line, because people have seen this ad many times."
     }
   },
   "pageHeader": {
@@ -1411,6 +1420,52 @@
       "day": "Day"
     }
   },
+  "winners": {
+    "title": "Winners",
+    "description": "Ads with a cost per lead well below their account average. Use them as the reference in the generator or refresh a tired creative.",
+    "noAccounts": {
+      "title": "No tracked accounts",
+      "body": "Winners are picked from the ads of the accounts you track.",
+      "action": "Go to accounts"
+    },
+    "filters": {
+      "label": "Winner filters",
+      "account": "Account",
+      "allAccounts": "All tracked accounts",
+      "window": "Period",
+      "days": "Last {count, plural, one {# day} other {# days}}",
+      "tired": "Tired creatives",
+      "tiredShow": "Show",
+      "tiredHide": "Hide"
+    },
+    "rule": "Winner: CPL at most {ratio} × the account average with at least {leads} leads, or cost per qualified lead at most {ratio} × the average with {qualified} qualified, over the last {days} days.",
+    "changeRules": "Change the rules",
+    "list": {
+      "title": "Winning ads: {count}",
+      "caption": "Most improved against the account average first."
+    },
+    "empty": {
+      "title": "No winners in this period",
+      "body": "An ad becomes a winner once it has enough data and a cost per lead well below its account average. Scores are computed after every sync.",
+      "clear": "Show all"
+    },
+    "columns": {
+      "preview": "Preview",
+      "ad": "Ad",
+      "account": "Account",
+      "cpl": "CPL vs average",
+      "leads": "Leads",
+      "qualified": "Qualified",
+      "frequency": "Frequency",
+      "tired": "Fatigue",
+      "actions": "Actions"
+    },
+    "thumbAlt": "Thumbnail of the ad {name}",
+    "versus": "average {base} · {change}",
+    "notTired": "No",
+    "use": "Use in generator",
+    "refresh": "Refresh creative"
+  },
   "ads": {
     "status": {
       "active": "Active",
@@ -1548,6 +1603,30 @@
       },
       "leadsTitle": "Latest leads",
       "noLeads": "No leads from this ad yet."
+    },
+    "score": {
+      "title": "Ad score",
+      "neutral": "Results close to the account average.",
+      "computed": "Over the last {days} days, computed {date}.",
+      "none": "No score: the ad has no spend or leads in the scored period, or its account is not tracked."
+    }
+  },
+  "scores": {
+    "badges": {
+      "winner": "Winner",
+      "loser": "Loser",
+      "tired": "Tired",
+      "learning": "Not enough data"
+    },
+    "reasons": {
+      "cpl": "CPL {value} vs account average {base} ({change})",
+      "cpq": "Cost per qualified lead {value} vs account average {base} ({change})",
+      "noLeads": "Spent {spend} without a lead (account CPL {base})",
+      "learning": "Spent {spend}, {leads, plural, one {# lead} other {# leads}}. Judged from {minSpend} spend or {minLeads} leads.",
+      "noBaseline": "The account has no leads in this period yet, so there is no average to compare with.",
+      "frequency": "Frequency over 7 days: {value}",
+      "ctrDrop": "CTR over 3 days {recent} vs {before} in the 7 days before ({change})",
+      "cplRise": "CPL over 7 days {recent} vs {before} the week before ({change})"
     }
   },
   "leadSettings": {
@@ -1598,6 +1677,45 @@
       "slackWeeklyHelp": "On Monday at 8:00, to the webhook saved above. Numbers only, no lead details.",
       "save": "Save reports",
       "saved": "Report settings saved."
+    },
+    "scoring": {
+      "title": "Ad scoring",
+      "intro": "When an ad is a winner, a loser or a tired creative. Each ad is compared with its account's average over the same period. Scores are computed after every sync.",
+      "windowDays": "Scored period",
+      "windowDaysHelp": "The ad's results and the account average over this many recent days. Fatigue always looks at the last 7–14 days.",
+      "days": "{count, plural, one {# day} other {# days}}",
+      "groups": {
+        "data": "Minimum data",
+        "winner": "Winner",
+        "loser": "Loser",
+        "tired": "Tired creative"
+      },
+      "fields": {
+        "minSpendMultiple": "Spend from (× account CPL)",
+        "minLeads": "Or leads from",
+        "winnerRatio": "CPL at most (× average)",
+        "winnerMinLeads": "With leads from",
+        "winnerMinQualified": "Or qualified from",
+        "loserRatio": "CPL from (× average)",
+        "loserNoLeadsMultiple": "No lead, spend from (× CPL)",
+        "tiredFrequency": "Frequency from",
+        "tiredCtrRatio": "CTR at most (× before)",
+        "tiredCplRatio": "Or CPL from (× before)"
+      },
+      "help": {
+        "minSpendMultiple": "Until then the ad shows “Not enough data”.",
+        "minLeads": "Either one is enough.",
+        "winnerRatio": "The same threshold applies to the cost per qualified lead.",
+        "winnerMinLeads": "Winner by CPL.",
+        "winnerMinQualified": "Winner by cost per qualified lead.",
+        "loserRatio": "CPL above the account average.",
+        "loserNoLeadsMultiple": "An ad that spent this much without a lead.",
+        "tiredFrequency": "How many times one person saw the ad over 7 days, on average.",
+        "tiredCtrRatio": "CTR over 3 days against the 7 days before.",
+        "tiredCplRatio": "CPL over 7 days against the week before."
+      },
+      "save": "Save ad scoring",
+      "saved": "Rules saved. Scores update within a minute."
     }
   },
   "alerts": {

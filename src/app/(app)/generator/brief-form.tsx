@@ -32,12 +32,15 @@ const FIELDS = [
 
 const EMPTY: BriefInput = { name: "", language: "pl", ...Object.fromEntries(FIELDS.map((f) => [f.key, ""])), offer: "" };
 
-/** The brief (name, Value Equation fields, language): creates a brief without `id`, otherwise saves it. */
-export function BriefForm({ id, initial }: { id?: string; initial?: BriefInput }) {
+/**
+ * The brief (name, Value Equation fields, language): creates a brief without `id` (with `referenceAdId` as its winner
+ * reference when given), otherwise saves it.
+ */
+export function BriefForm({ id, initial, referenceAdId }: { id?: string; initial?: Partial<BriefInput>; referenceAdId?: string }) {
   const t = useTranslations("generator");
   const errorText = useErrorText();
   const router = useRouter();
-  const [values, setValues] = useState<BriefInput>(initial ?? EMPTY);
+  const [values, setValues] = useState<BriefInput>({ ...EMPTY, ...initial });
   const [message, setMessage] = useState<{ error?: string; success?: string }>({});
   const [pending, startTransition] = useTransition();
   const set = (key: keyof BriefInput) => (e: { target: { value: string } }) => setValues({ ...values, [key]: e.target.value });
@@ -50,7 +53,7 @@ export function BriefForm({ id, initial }: { id?: string; initial?: BriefInput }
         startTransition(async () => {
           setMessage({});
           if (!id) {
-            const result = await createBriefAction(values);
+            const result = await createBriefAction(values, referenceAdId);
             if (!result.ok) return setMessage({ error: errorText(result.error) });
             return router.push(`/generator/${result.id}`);
           }

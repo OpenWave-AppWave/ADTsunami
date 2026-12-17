@@ -10,8 +10,9 @@ import { NativeSelect } from "@/components/native-select";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { SCORE_WINDOWS, type ScoreRules, scoreRulesSchema } from "@/lib/ad-score-rules";
 import { runLong } from "@/lib/run-long";
-import { removeSlackAction, saveAlertSettingsAction, saveReportSettingsAction, saveRoutingAction, saveSlackAction } from "./actions";
+import { removeSlackAction, saveAlertSettingsAction, saveReportSettingsAction, saveRoutingAction, saveScoreRulesAction, saveSlackAction } from "./actions";
 
 type Message = { error?: string; success?: string };
 const CHECKBOX = "size-4 accent-[var(--brand-ink)]";
@@ -248,6 +249,81 @@ export function ReportsForm({ timeZone, slackWeekly, timeZones }: { timeZone: st
           {t("slackWeeklyHelp")}
         </p>
       </div>
+      <div>
+        <Button type="submit" pending={pending}>
+          {t("save")}
+        </Button>
+      </div>
+      <FormMessage error={message.error} success={message.success} />
+    </form>
+  );
+}
+
+const SCORE_GROUPS = [
+  { key: "data", fields: ["minSpendMultiple", "minLeads"] },
+  { key: "winner", fields: ["winnerRatio", "winnerMinLeads", "winnerMinQualified"] },
+  { key: "loser", fields: ["loserRatio", "loserNoLeadsMultiple"] },
+  { key: "tired", fields: ["tiredFrequency", "tiredCtrRatio", "tiredCplRatio"] },
+] as const satisfies { key: string; fields: Exclude<keyof ScoreRules, "windowDays">[] }[];
+const WHOLE = new Set<keyof ScoreRules>(["minLeads", "winnerMinLeads", "winnerMinQualified"]);
+
+/** Winner, loser and fatigue rules (feature 012): the window, minimum data and each threshold, in groups. */
+export function ScoringForm({ rules }: { rules: ScoreRules }) {
+  const t = useTranslations("leadSettings.scoring");
+  const errorText = useErrorText();
+  const [values, setValues] = useState<Record<keyof ScoreRules, string>>(() => Object.fromEntries(Object.entries(rules).map(([k, v]) => [k, String(v)])) as Record<keyof ScoreRules, string>);
+  const [message, setMessage] = useState<Message>({});
+  const [pending, startTransition] = useTransition();
+  const set = (key: keyof ScoreRules) => (e: { target: { value: string } }) => setValues({ ...values, [key]: e.target.value });
+  return (
+    <form
+      className="grid gap-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        startTransition(async () => {
+          setMessage({});
+          const result = await saveScoreRulesAction(Object.fromEntries(Object.entries(values).map(([k, v]) => [k, Number(v)])));
+          setMessage(result.ok ? { success: t("saved") } : { error: errorText(result.error) });
+        });
+      }}
+    >
+      <div className="grid gap-1.5">
+        <Label htmlFor="scoring-windowDays">{t("windowDays")}</Label>
+        <NativeSelect id="scoring-windowDays" value={values.windowDays} onChange={set("windowDays")} aria-describedby="scoring-windowDays-help" className="max-w-40">
+          {SCORE_WINDOWS.map((n) => (
+            <option key={n} value={n}>
+              {t("days", { count: n })}
+            </option>
+          ))}
+        </NativeSelect>
+        <p id="scoring-windowDays-help" className="text-xs text-muted-foreground">
+          {t("windowDaysHelp")}
+        </p>
+      </div>
+      {SCORE_GROUPS.map((group) => (
+        <fieldset key={group.key} className="grid gap-3 border-t border-border pt-4">
+          <legend className="float-left mb-1 text-sm font-semibold">{t(`groups.${group.key}`)}</legend>
+          <div className="clear-left grid items-start gap-4 sm:grid-cols-3">
+            {group.fields.map((key) => (
+              <Field
+                key={key}
+                id={`scoring-${key}`}
+                type="number"
+                inputMode={WHOLE.has(key) ? "numeric" : "decimal"}
+                label={t(`fields.${key}`)}
+                help={t(`help.${key}`)}
+                required
+                step={WHOLE.has(key) ? 1 : "any"}
+                min={scoreRulesSchema.shape[key].unwrap().minValue ?? undefined}
+                max={scoreRulesSchema.shape[key].unwrap().maxValue ?? undefined}
+                value={values[key]}
+                onChange={set(key)}
+                className="max-w-32"
+              />
+            ))}
+          </div>
+        </fieldset>
+      ))}
       <div>
         <Button type="submit" pending={pending}>
           {t("save")}

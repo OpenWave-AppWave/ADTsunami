@@ -3,7 +3,7 @@ import { z } from "zod";
 import { AD_FIELDS, AD_PREVIEW_FIELDS, adsRequest, type HttpResult, MEMBER_TIMEOUT_MS, VIDEO_FIELDS, waitFor } from "@/lib/ads-http";
 import { type CreativeRead, graphPreviewHtml, parseGraphCreative, type PreviewFormat, previewSrc } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, CampaignReach, Outcome, ProviderError, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { INSIGHTS_FIELDS, parseInsightRows } from "@/lib/meta-insights";
 import { toStorable } from "@/lib/storable";
@@ -441,18 +441,21 @@ export async function adPreview(credentials: NativeCredentials, adId: string, fo
   return { ok: true, value: previewSrc(graphPreviewHtml(result.body)) };
 }
 
-const campaignReachRow = z.object({ campaign_id: GRAPH_ID, reach: z.string().regex(/^\d{1,18}$/).optional(), impressions: z.string().regex(/^\d{1,18}$/).optional() });
+const reachRow = z.object({ campaign_id: GRAPH_ID.optional(), ad_id: GRAPH_ID.optional(), reach: z.string().regex(/^\d{1,18}$/).optional(), impressions: z.string().regex(/^\d{1,18}$/).optional() });
 
-/** Reach and impressions of each campaign of an ad account over a whole period (feature 010, frequency alerts). */
-export async function campaignReach(credentials: NativeCredentials, accountId: string, since: string, until: string, options: Options = {}): Promise<Outcome<CampaignReach>> {
-  const found: CampaignReach = {};
+/**
+ * Reach and impressions of each campaign (feature 010, frequency alerts) or ad (feature 012, fatigue) of an ad account
+ * over a whole period.
+ */
+export async function insightsReach(credentials: NativeCredentials, accountId: string, level: ReachLevel, since: string, until: string, options: Options = {}): Promise<Outcome<ReachById>> {
+  const found: ReachById = {};
   let after: string | undefined;
   for (let n = 0; n < MAX_PAGES; n++) {
     const result = await adsRequest("meta", "GET", `/act_${accountId}/insights`, {
       bearer: credentials.token,
       query: {
-        level: "campaign",
-        fields: "campaign_id,reach,impressions",
+        level,
+        fields: `${level}_id,reach,impressions`,
         time_range: JSON.stringify({ since, until }),
         limit: "500",
         appsecret_proof: appsecretProof(credentials.token, credentials.appSecret),
@@ -461,9 +464,12 @@ export async function campaignReach(credentials: NativeCredentials, accountId: s
       timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
     });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
-    const parsed = page(campaignReachRow).safeParse(result.body);
+    const parsed = page(reachRow).safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
-    for (const r of parsed.data.data) found[r.campaign_id] = { reach: Number(r.reach ?? 0), impressions: Number(r.impressions ?? 0) };
+    for (const r of parsed.data.data) {
+      const id = r[`${level}_id`];
+      if (id) found[id] = { reach: Number(r.reach ?? 0), impressions: Number(r.impressions ?? 0) };
+    }
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
     if (!after) return { ok: true, value: found };
   }

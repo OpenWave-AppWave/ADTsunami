@@ -2,6 +2,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { cn } from "cn";
 import { AdImage, AdStatusBadge } from "@/components/ad-parts";
+import { AdScoreBadges } from "@/components/ad-score-badges";
 import { EmptyState } from "@/components/empty-state";
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { NativeSelect } from "@/components/native-select";
@@ -9,6 +10,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { adGallery, GALLERY_PAGE_SIZE, galleryCampaigns, parseGalleryFilters } from "@/lib/ad-previews";
+import { scoresFor } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
 
 type Params = Record<string, string | string[] | undefined>;
@@ -22,6 +24,7 @@ export async function AdGallery({ account, params }: { account: { id: string; ti
     getTranslations("ads.gallery"),
     getFormatter(),
   ]);
+  const scores = await scoresFor(ads.map((a) => a.id));
   const money = (value: number) => format.number(value, { style: "currency", currency: account.currency });
   const pages = Math.max(1, Math.ceil(total / GALLERY_PAGE_SIZE));
   const page = Math.min(filters.page, pages);
@@ -80,35 +83,39 @@ export async function AdGallery({ account, params }: { account: { id: string; ti
       ) : (
         <ul className="grid gap-4 transition-opacity group-has-[[data-pending]]/live:opacity-60 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {ads.map((a) => (
-            <li key={a.id}>
-              <Link href={`/ads/${a.id}`} className="group grid h-full content-start overflow-hidden rounded-lg border border-border bg-dense-solid transition-colors duration-120 hover:border-ring/60">
+            // The score badges explain themselves on focus, so they sit next to the link, not inside it.
+            <li key={a.id} className="grid h-full content-start overflow-hidden rounded-lg border border-border bg-dense-solid transition-colors duration-120 has-[a:hover]:border-ring/60">
+              <Link href={`/ads/${a.id}`} className="group grid content-start">
                 <AdImage adId={a.id} image={a.image} alt="" className="aspect-square w-full" />
-                <span className="grid gap-2 p-3">
-                  <span className="grid gap-0.5">
-                    <span className="truncate text-sm font-semibold group-hover:underline">{a.name}</span>
-                    {a.campaignName && <span className="truncate text-xs text-muted-foreground">{a.campaignName}</span>}
-                  </span>
-                  <AdStatusBadge status={a.status} />
-                  <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                    <div className="grid">
-                      <dt className="text-muted-foreground">{t("spend")}</dt>
-                      <dd className="font-medium tabular-nums">{money(a.spend)}</dd>
-                    </div>
-                    <div className="grid">
-                      <dt className="text-muted-foreground">{t("leads")}</dt>
-                      <dd className="font-medium tabular-nums">{format.number(a.leads)}</dd>
-                    </div>
-                    <div className="grid">
-                      <dt className="text-muted-foreground">{t("cpl")}</dt>
-                      <dd className="font-medium tabular-nums">{a.cpl === null ? "—" : money(a.cpl)}</dd>
-                    </div>
-                    <div className="grid">
-                      <dt className="text-muted-foreground">{t("qualified")}</dt>
-                      <dd className="font-medium tabular-nums">{format.number(a.qualified)}</dd>
-                    </div>
-                  </dl>
+                <span className="grid gap-0.5 px-3 pt-3">
+                  <span className="truncate text-sm font-semibold group-hover:underline">{a.name}</span>
+                  {a.campaignName && <span className="truncate text-xs text-muted-foreground">{a.campaignName}</span>}
                 </span>
               </Link>
+              <div className="grid gap-2 p-3 pt-2">
+                <span className="flex flex-wrap gap-1.5">
+                  <AdStatusBadge status={a.status} />
+                  <AdScoreBadges score={scores.get(a.id)} className="contents" />
+                </span>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                  <div className="grid">
+                    <dt className="text-muted-foreground">{t("spend")}</dt>
+                    <dd className="font-medium tabular-nums">{money(a.spend)}</dd>
+                  </div>
+                  <div className="grid">
+                    <dt className="text-muted-foreground">{t("leads")}</dt>
+                    <dd className="font-medium tabular-nums">{format.number(a.leads)}</dd>
+                  </div>
+                  <div className="grid">
+                    <dt className="text-muted-foreground">{t("cpl")}</dt>
+                    <dd className="font-medium tabular-nums">{a.cpl === null ? "—" : money(a.cpl)}</dd>
+                  </div>
+                  <div className="grid">
+                    <dt className="text-muted-foreground">{t("qualified")}</dt>
+                    <dd className="font-medium tabular-nums">{format.number(a.qualified)}</dd>
+                  </div>
+                </dl>
+              </div>
             </li>
           ))}
         </ul>

@@ -25,7 +25,7 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
 | Smoke / e2e | `pnpm test:smoke`, `pnpm test:e2e` (need the local stack; `BASE_URL` for another target) |
 | New migration | edit `src/db/schema.ts`, then `pnpm db:generate`; custom SQL: `pnpm db:generate --custom --name <name>` |
 | Create a member | `docker compose exec web node cli.mjs create-member --email <email> --name <name>` |
-| One sync round now | `docker compose exec web node cli.mjs ads-sync` |
+| One sync round now (and the ad scores it makes due) | `docker compose exec web node cli.mjs ads-sync` |
 | Evaluate alert rules now | `docker compose exec web node cli.mjs evaluate-alerts` |
 | Send one member's digest now | `docker compose exec web node cli.mjs send-digest --email <email> --period daily\|weekly` |
 
@@ -38,8 +38,8 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
   `rate-limit.ts`; system mail: `system-mail.ts`, `system-mail-html.ts`, `mail-connection.ts`, `net-guard.ts`;
   secrets: `secrets.ts`. Meta Ads: `ads-http.ts` (the only outgoing door to Meta and Zernio), `meta-graph.ts`,
   `zernio.ts`, `meta-insights.ts` (one parser for both), `connections.ts`, `ad-accounts.ts`, `ads-sync.ts`.
-- `src/worker`: pg-boss worker (`ads-sync` every minute; `alerts` after each sync with new figures and hourly; digests
-  with the `notifications` tick).
+- `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
+  `ad-scores.ts`; `alerts` after each sync with new figures and hourly; digests with the `notifications` tick).
 - `src/components`: app components; `src/components/ui`: shadcn components adapted to DESIGN.md (copied from
   `../design-system/components`).
 - `messages/{pl,en}.json`: every UI string; both files keep the same keys.

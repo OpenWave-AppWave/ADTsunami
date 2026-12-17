@@ -2,7 +2,7 @@ import { z } from "zod";
 import { accountStatus, campaignStatus } from "@/lib/ad-status";
 import { type CreativeRead, parseZernioCreative, parseZernioMedia, type PreviewFormat, previewSrc, withZernioMedia, type ZernioMedia, zernioPreviewHtml } from "@/lib/ad-preview";
 import { adsRequest, type HttpResult, isHostedLoginUrl, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
-import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, CampaignReach, Outcome, ProviderError, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
 import { INSIGHTS_FIELDS, parseInsightRows } from "@/lib/meta-insights";
 import { allow } from "@/lib/rate-limit";
 import { toStorable } from "@/lib/storable";
@@ -502,10 +502,11 @@ export async function adPreview(key: string, adId: string, accountId: string | n
   return { ok: true, value: previewSrc(zernioPreviewHtml(result.body, format)) };
 }
 
-const campaignReachPage = z.object({
+const reachPage = z.object({
   data: z.array(
     z.object({
-      campaign_id: z.string().regex(/^\d{1,32}$/),
+      campaign_id: z.string().regex(/^\d{1,32}$/).optional(),
+      ad_id: z.string().regex(/^\d{1,32}$/).optional(),
       reach: z.union([z.string().regex(/^\d{1,18}$/), z.number().int().nonnegative()]).optional(),
       impressions: z.union([z.string().regex(/^\d{1,18}$/), z.number().int().nonnegative()]).optional(),
     }),
@@ -513,21 +514,24 @@ const campaignReachPage = z.object({
   pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional(),
 });
 
-/** Reach and impressions of each campaign over a whole period through Zernio's raw Meta query (feature 010). */
-export async function campaignReach(key: string, accountId: string, adAccountId: string, since: string, until: string, options: Options = {}): Promise<Outcome<CampaignReach>> {
-  const found: CampaignReach = {};
+/** Reach and impressions of each campaign (feature 010) or ad (feature 012) over a whole period through Zernio's raw Meta query. */
+export async function insightsReach(key: string, accountId: string, adAccountId: string, level: ReachLevel, since: string, until: string, options: Options = {}): Promise<Outcome<ReachById>> {
+  const found: ReachById = {};
   let cursor: string | undefined;
   for (let n = 0; n < 20; n++) {
     if (!allow(`zernio-query:${adAccountId}`, QUERIES_PER_HOUR, 3_600_000)) return { ok: false, error: { kind: "rate_limited", until: waitFor(60 * 60_000) } };
     const result = await adsRequest("zernio", "POST", "/metrics/platform-queries/meta-ads", {
       bearer: key,
-      body: { accountId, adAccountId: `act_${adAccountId}`, level: "campaign", fields: ["campaign_id", "reach", "impressions"], fromDate: since, toDate: until, limit: 500, ...(cursor && { cursor }) },
+      body: { accountId, adAccountId: `act_${adAccountId}`, level, fields: [`${level}_id`, "reach", "impressions"], fromDate: since, toDate: until, limit: 500, ...(cursor && { cursor }) },
       timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
     });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
-    const parsed = campaignReachPage.safeParse(result.body);
+    const parsed = reachPage.safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
-    for (const r of parsed.data.data) found[r.campaign_id] = { reach: Number(r.reach ?? 0), impressions: Number(r.impressions ?? 0) };
+    for (const r of parsed.data.data) {
+      const id = r[`${level}_id`];
+      if (id) found[id] = { reach: Number(r.reach ?? 0), impressions: Number(r.impressions ?? 0) };
+    }
     cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
     if (!cursor) return { ok: true, value: found };
   }

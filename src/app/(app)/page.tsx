@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "cn";
 import { AdImage, AdStatusBadge } from "@/components/ad-parts";
+import { AdScoreBadges } from "@/components/ad-score-badges";
 import { AnimatedNumber } from "@/components/animated-number";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { DeltaChange, type DeltaWords } from "@/components/delta-change";
@@ -232,7 +233,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           </Card>
         </div>
 
-        <Card id="home-ads" title={t("ads.title")} intro={t("ads.rule")}>
+        <Card id="home-ads" title={t("ads.title")} intro={t("ads.rule", { multiple: format.number(figures.rules.minSpendMultiple), leads: figures.rules.minLeads })}>
           {figures.top.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("ads.empty")}</p>
           ) : (
@@ -257,9 +258,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                             )}
                             {r.campaignName && <span className="truncate text-xs text-muted-foreground">{r.campaignName}</span>}
                             <span className="text-xs text-text-secondary tabular-nums">{t("ads.figures", { leads: r.leads, spend: money(r.spend) })}</span>
-                            {figures.statuses.has(r.key) && (
-                              <span className="mt-0.5">
-                                <AdStatusBadge status={figures.statuses.get(r.key) ?? null} />
+                            {(figures.statuses.has(r.key) || figures.scores.has(r.key)) && (
+                              <span className="mt-0.5 flex flex-wrap gap-1.5">
+                                {figures.statuses.has(r.key) && <AdStatusBadge status={figures.statuses.get(r.key) ?? null} />}
+                                <AdScoreBadges score={figures.scores.get(r.key)} className="contents" />
                               </span>
                             )}
                           </div>

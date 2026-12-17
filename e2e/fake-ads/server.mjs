@@ -277,10 +277,23 @@ const AD_DAYS = {
     ["7005", 0, "30.00", 20000, 100, null],
   ],
 };
+/**
+ * Scenario `winners` (feature 012, winners.spec.ts): Sklep Online's ads over the 14 days ending with the range. 7101
+ * PLN 15.00 a day with CTR down from 3 % to 1.2 % in the last 3 days, 7102 PLN 20.00, 7103 PLN 10.00, 7104 PLN 10.00
+ * today only; with the spec's leads 7101 is a tired winner, 7102 a loser, 7103 a winner, 7104 has too little data.
+ */
+const WINNER_DAYS = Array.from({ length: 14 }, (_, i) => -i)
+  .flatMap((offset) => [
+    ["7101", offset, "15.00", 1000, offset >= -2 ? 12 : 30, null],
+    ["7102", offset, "20.00", 1500, 30, null],
+    ["7103", offset, "10.00", 800, 24, null],
+  ])
+  .concat([["7104", 0, "10.00", 5000, 20, null]]);
+const adDays = (accountId) => (state.scenario === "winners" && accountId === "1001" ? WINNER_DAYS : (AD_DAYS[accountId] ?? []));
 const OBJECTIVES = Object.fromEntries(CAMPAIGNS.map((c) => [c.id, c.objective]));
-/** Meta insights rows (level=ad, time_increment=1) of an ad account for the last two days of a range. */
+/** Meta insights rows (level=ad, time_increment=1) of an ad account for the last two days of a range (14 in `winners`). */
 function insightRows(accountId, until) {
-  return (AD_DAYS[accountId] ?? []).map(([adId, offset, spend, impressions, clicks, results]) => {
+  return adDays(accountId).map(([adId, offset, spend, impressions, clicks, results]) => {
     const a = ADS[adId];
     const date = day(until, offset);
     return {
@@ -305,8 +318,15 @@ const REACH = 12345;
 // Reach per campaign over any period (feature 010, frequency): its impressions in AD_DAYS shown 2.5 times per person.
 function campaignReach(accountId) {
   const totals = new Map();
-  for (const [adId, , , impressions] of AD_DAYS[accountId] ?? []) totals.set(ADS[adId].campaignId, (totals.get(ADS[adId].campaignId) ?? 0) + impressions);
+  for (const [adId, , , impressions] of adDays(accountId)) totals.set(ADS[adId].campaignId, (totals.get(ADS[adId].campaignId) ?? 0) + impressions);
   return [...totals].map(([campaignId, impressions]) => ({ campaign_id: campaignId, impressions, reach: Math.round(impressions / 2.5) }));
+}
+// Reach per ad over the last 7 days of a range (feature 012, fatigue): its impressions shown FREQUENCY times per person.
+const FREQUENCY = { 7101: 3.5, 7102: 2.1, 7103: 1.6 };
+function adReach(accountId) {
+  const totals = new Map();
+  for (const [adId, offset, , impressions] of adDays(accountId)) if (offset >= -6) totals.set(adId, (totals.get(adId) ?? 0) + impressions);
+  return [...totals].map(([adId, impressions]) => ({ ad_id: adId, impressions, reach: Math.round(impressions / (FREQUENCY[adId] ?? 1.2)) }));
 }
 
 function meta(req, res, url) {
@@ -368,6 +388,9 @@ function meta(req, res, url) {
     if (level === "account" && url.searchParams.get("fields") === "reach") return send(res, 200, { data: [{ reach: String(REACH) }], paging: { cursors: { before: "b", after: "a" } } });
     if (level === "campaign" && url.searchParams.get("fields") === "campaign_id,reach,impressions") {
       return send(res, 200, { data: campaignReach(insights[1]).map((c) => ({ ...c, reach: String(c.reach), impressions: String(c.impressions) })), paging: { cursors: { before: "b", after: "a" } } });
+    }
+    if (level === "ad" && url.searchParams.get("fields") === "ad_id,reach,impressions" && !url.searchParams.has("time_increment")) {
+      return send(res, 200, { data: adReach(insights[1]).map((a) => ({ ...a, reach: String(a.reach), impressions: String(a.impressions) })), paging: { cursors: { before: "b", after: "a" } } });
     }
     if (level !== "ad" || url.searchParams.get("time_increment") !== "1") return graphError(res, 100);
     // Without the ad status filter Meta leaves deleted and archived ads out; the app always asks for them.
@@ -526,6 +549,7 @@ async function zernio(req, res, url) {
     const accountId = String(input.adAccountId ?? "").replace(/^act_/, "");
     if (input.level === "account" && input.fields?.length === 1 && input.fields[0] === "reach") return send(res, 200, { data: [{ reach: REACH }], meta, pagination });
     if (input.level === "campaign" && input.fields?.join() === "campaign_id,reach,impressions") return send(res, 200, { data: campaignReach(accountId), meta, pagination });
+    if (input.level === "ad" && input.fields?.join() === "ad_id,reach,impressions" && input.timeIncrement === undefined) return send(res, 200, { data: adReach(accountId), meta, pagination });
     if (input.level !== "ad" || input.timeIncrement !== 1) return zernioError(res, 400, "invalid_field_value");
     return send(res, 200, { data: insightRows(accountId, input.toDate), meta, pagination });
   }

@@ -3,7 +3,7 @@ import { accountEvent, adAccount, alert, type AlertChannel, type AlertKind, aler
 import type { AlertFacts } from "@/lib/alert-messages";
 import { costAbove, type Firing, frequencyAbove, lifetimeBudgetEnding, parseRule, spendCapUsed, spendWithoutLeads } from "@/lib/alert-rules";
 import { campaignReach } from "@/lib/ads-sync";
-import type { CampaignReach } from "@/lib/ads-types";
+import type { ReachById } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 import type { Result } from "@/lib/team";
 
@@ -270,7 +270,7 @@ async function budgetFacts(now: Date): Promise<Budgets> {
 type Context = {
   window: (days: number) => Promise<Window>;
   budgets: () => Promise<Budgets>;
-  reach: (accountId: string, days: number, since: string, today: string) => Promise<CampaignReach | null>;
+  reach: (accountId: string, days: number, since: string, today: string) => Promise<ReachById | null>;
 };
 
 /** Which subjects of one rule fire, and which could not be judged (their open alerts stay as they are). */
@@ -369,7 +369,7 @@ export async function evaluateAlerts(now = new Date(), deps: { reach?: typeof ca
   if (!rules.length) return { rules: 0, opened: 0, resolved: resolvedOff.length };
   const [slack] = await db.select({ name: appSetting.name }).from(appSetting).where(eq(appSetting.name, "slack"));
   const windows = new Map<number, Promise<Window>>();
-  const reaches = new Map<string, Promise<CampaignReach | null>>();
+  const reaches = new Map<string, Promise<ReachById | null>>();
   let budgets: Promise<Budgets> | undefined;
   const readReach = deps.reach ?? campaignReach;
   const ctx: Context = {

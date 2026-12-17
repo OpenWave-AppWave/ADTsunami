@@ -94,7 +94,7 @@ test("a cost-per-lead rule opens an alert shown on the Alerts page and emailed t
   await page.goto("/");
   await page.getByRole("navigation", { name: en.nav.label }).getByRole("link", { name: en.nav.alerts }).click();
   await expect(page.getByRole("heading", { name: t.title, level: 1 })).toBeVisible();
-  await expect(page.getByText(t.open.emptyTitle)).toBeVisible();
+  await expect(page.getByText(t.open.emptyTitle).first()).toBeVisible();
 
   const form = page.getByRole("form", { name: t.form.newTitle });
   await form.getByLabel(t.form.kind).selectOption({ label: t.kinds.cpl_above.name });
@@ -164,7 +164,7 @@ test("a rule is edited and turned off, which resolves its alert", async () => {
   await expect(rules.getByRole("row").filter({ hasText: t.kinds.cpl_above.name })).toContainText(t.rules.off);
   cli("evaluate-alerts");
   await page.reload();
-  await expect(page.getByText(t.open.emptyTitle)).toBeVisible();
+  await expect(page.getByText(t.open.emptyTitle).first()).toBeVisible();
   await expect(page.getByRole("region", { name: t.resolved.title }).getByRole("row").filter({ hasText: t.kinds.cpl_above.name })).toContainText("PLN 115.00");
 });
 

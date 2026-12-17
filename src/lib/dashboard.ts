@@ -1,8 +1,10 @@
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { ad, adAccount, invite, metaConnection, user } from "@/db/schema";
 import type { AdStatus } from "@/lib/ad-preview";
+import { enoughData, type ScoreRules } from "@/lib/ad-score-rules";
+import { type AdScoreView, scoreRules, scoresFor } from "@/lib/ad-scores";
 import { db } from "@/lib/db";
-import { type BreakdownRow, breakdown, type Compared, parseScope, type Period, periodTotals, presetPeriod, previousPeriod, sameTimeYesterday, type Scope, type StatsScopes, statsScopes, type Totals, trend } from "@/lib/stats";
+import { type BreakdownRow, breakdown, type Compared, parseScope, type Period, periodTotals, presetPeriod, previousPeriod, ratios, sameTimeYesterday, type Scope, type StatsScopes, statsScopes, type Totals, trend } from "@/lib/stats";
 
 export const DASHBOARD_PERIODS = ["today", "7d"] as const;
 export type DashboardPeriod = (typeof DASHBOARD_PERIODS)[number];
@@ -10,13 +12,13 @@ export type DashboardPeriod = (typeof DASHBOARD_PERIODS)[number];
 export type RankedAd = BreakdownRow & { cpl: number };
 
 /**
- * The best and worst ads of a period by cost per lead (feature 011). Eligible: at least one lead, until feature 012
- * brings its minimum spend and leads rules here. The better half (at most `n`) is the top, the rest (at most `n`, worst
- * first) the bottom, so no ad shows in both.
+ * The best and worst ads of a period by cost per lead (features 011 and 012). Eligible: at least one lead and enough
+ * data by the team's rules against the scope's cost per lead in the period (`baseCpl`). The better half (at most `n`)
+ * is the top, the rest (at most `n`, worst first) the bottom, so no ad shows in both.
  */
-export function pickTopAndBottomAds(rows: BreakdownRow[], n = 3): { top: RankedAd[]; bottom: RankedAd[] } {
+export function pickTopAndBottomAds(rows: BreakdownRow[], rules: Pick<ScoreRules, "minSpendMultiple" | "minLeads">, baseCpl: number | null, n = 3): { top: RankedAd[]; bottom: RankedAd[] } {
   const ranked = rows
-    .filter((r) => r.leads >= 1)
+    .filter((r) => r.leads >= 1 && enoughData(r.spend, r.leads, baseCpl, rules))
     .map((r) => ({ ...r, cpl: r.spend / r.leads }))
     .sort((a, b) => a.cpl - b.cpl || b.leads - a.leads || a.key.localeCompare(b.key));
   const tops = Math.min(n, Math.ceil(ranked.length / 2));
@@ -32,6 +34,9 @@ export type DashboardFigures = {
   bottom: RankedAd[];
   /** Delivery status of the shown ads the team has (only those link to the ad page). */
   statuses: Map<string, AdStatus | null>;
+  /** Winner, loser and fatigue badges of the shown ads (feature 012). */
+  scores: Map<string, AdScoreView>;
+  rules: ScoreRules;
 };
 
 /**
@@ -40,16 +45,20 @@ export type DashboardFigures = {
  */
 async function figures(scope: Scope, periodKey: DashboardPeriod, today: string, now: Date): Promise<DashboardFigures> {
   const period = periodKey === "today" ? { since: today, until: today } : presetPeriod("7d", today);
-  const [current, before, days, rows] = await Promise.all([
+  const [current, before, days, rows, rules] = await Promise.all([
     periodTotals(scope, period, false),
     periodKey === "today" ? sameTimeYesterday(scope, today, now) : periodTotals(scope, previousPeriod(period), false),
     trend(scope, presetPeriod("14d", today)),
     breakdown("ad", scope, period),
+    scoreRules(),
   ]);
-  const { top, bottom } = pickTopAndBottomAds(rows);
+  const { top, bottom } = pickTopAndBottomAds(rows, rules, ratios(current).cpl);
   const ids = [...top, ...bottom].map((r) => r.key);
-  const found = ids.length ? await db.select({ id: ad.id, status: ad.status }).from(ad).innerJoin(adAccount, eq(adAccount.id, ad.adAccountId)).where(inArray(ad.id, ids)) : [];
-  return { period, current, before, days, top, bottom, statuses: new Map(found.map((c) => [c.id, c.status])) };
+  const [found, scores] = await Promise.all([
+    ids.length ? db.select({ id: ad.id, status: ad.status }).from(ad).innerJoin(adAccount, eq(adAccount.id, ad.adAccountId)).where(inArray(ad.id, ids)) : [],
+    scoresFor(ids),
+  ]);
+  return { period, current, before, days, top, bottom, statuses: new Map(found.map((c) => [c.id, c.status])), scores, rules };
 }
 
 /** The tracked accounts, the scope the URL names (as `/stats` reads it) and, when there is one, its figures. */

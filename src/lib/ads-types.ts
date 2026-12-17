@@ -50,8 +50,9 @@ export type CampaignInfo = {
   budgetRemaining: string | null;
 };
 
-/** Reach and impressions per campaign over a period (feature 010, frequency alerts). */
-export type CampaignReach = Record<string, { reach: number; impressions: number }>;
+/** Reach and impressions over a whole period by campaign or ad id (insights `level=campaign` or `level=ad`). */
+export type ReachById = Record<string, { reach: number; impressions: number }>;
+export type ReachLevel = "campaign" | "ad";
 
 export type ProviderError =
   /** connection: the token or key no longer works (needs reconnect); account: no access to one ad account. Never retried. */

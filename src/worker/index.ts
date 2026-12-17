@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { PgBoss } from "pg-boss";
 import { pollPendingImages } from "@/lib/ad-generator/service";
 import { refreshCreatives } from "@/lib/ad-previews";
+import { scoreDueAccounts } from "@/lib/ad-scores";
 import { runAdsSync } from "@/lib/ads-sync";
 import { evaluateAlerts } from "@/lib/alerts";
 import { db, withoutQueryValues } from "@/lib/db";
@@ -28,13 +29,16 @@ await boss.work("alerts", async () => {
   const s = await withoutQueryValues(evaluateAlerts());
   if (s.opened || s.resolved) console.log(`alerts: ${s.opened} opened, ${s.resolved} resolved (${s.rules} rules)`);
 });
-// Every minute: stale connections are re-listed and up to 5 due accounts synced (each at most 8 minutes).
+// Every minute: stale connections are re-listed and up to 5 due accounts synced (each at most 8 minutes), then the ads
+// of accounts synced since their last scoring get their winner, loser and fatigue badges (feature 012).
 await boss.createQueue("ads-sync", { expireInSeconds: 900 });
 await boss.schedule("ads-sync", "* * * * *", null, { tz: "UTC" });
 await boss.work("ads-sync", async () => {
   const s = await runAdsSync();
   if (s.listed + s.claimed) console.log(`ads-sync: listed ${s.listed} connections, synced ${s.synced} of ${s.claimed} accounts`);
   if (s.synced) await boss.send("alerts");
+  const scored = await withoutQueryValues(scoreDueAccounts());
+  if (scored) console.log(`ads-sync: scored the ads of ${scored} accounts`);
 });
 // Every minute, on its own queue: lead polls when due (each source every 5 minutes), then ads and thumbnails of new leads.
 await boss.createQueue("leads-sync", { expireInSeconds: 600 });

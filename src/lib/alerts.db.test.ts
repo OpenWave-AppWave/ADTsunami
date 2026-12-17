@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { accountEvent, ad, adAccount, adDay, alert, alertRule, appSetting, campaign, digestSent, lead, metaConnection, notification, user } from "@/db/schema";
 import { campaignReach } from "@/lib/ads-sync";
-import type { CampaignReach } from "@/lib/ads-types";
+import type { ReachById } from "@/lib/ads-types";
 import { deleteRule, evaluateAlerts, saveRule, snoozeAlert } from "@/lib/alerts";
 import { db } from "@/lib/db";
 import { sendDigestNow, sendDueDigests } from "@/lib/digest";
@@ -200,7 +200,7 @@ describe("evaluation", () => {
 
   it("frequency: reads reach per window, keeps an alert it cannot judge, resolves it when frequency drops", async () => {
     await rule({ kind: "frequency_above", threshold: 3, windowDays: 7, scope: "account:801" });
-    let reach: CampaignReach | null = { c801: { reach: 1000, impressions: 5000 } };
+    let reach: ReachById | null = { c801: { reach: 1000, impressions: 5000 } };
     const calls: string[] = [];
     const deps = { reach: async (accountId: string, days: number, since: string, today: string) => (calls.push(`${accountId}|${days}|${since}|${today}`), reach) };
     expect((await evaluateAlerts(NOW, deps)).opened).toBe(1);

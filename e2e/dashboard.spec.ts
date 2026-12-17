@@ -51,7 +51,7 @@ async function expectTiles(values: Record<string, string>) {
 
 test.beforeAll(async ({ browser }) => {
   sql(
-    "delete from alert_rule; delete from lead; delete from ad; delete from adset; delete from reach_cache; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from zernio_delivery; delete from app_setting where name in ('zernio', 'zernio_webhook', 'leads_cursor_zernio', 'leads_cursor_native'); update notification set sent_at = now() where sent_at is null;",
+    "delete from alert_rule; delete from lead; delete from ad; delete from adset; delete from reach_cache; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from zernio_delivery; delete from app_setting where name in ('zernio', 'zernio_webhook', 'leads_cursor_zernio', 'leads_cursor_native', 'ad_scoring'); update notification set sent_at = now() where sent_at is null;",
   );
   await fetch(`${FAKE}/__reset`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.207.0.1" } });
@@ -61,7 +61,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test.afterAll(() => {
-  sql("delete from alert_rule; update meta_connection set status = 'ok', problem = null;");
+  sql("delete from alert_rule; delete from app_setting where name = 'ad_scoring'; update meta_connection set status = 'ok', problem = null;");
 });
 
 test("the empty states lead from connecting Meta to tracking an account and its first sync", async () => {
@@ -160,9 +160,14 @@ test("waiting for contact: counts by waiting time, overdue follow-ups and the ol
   await expect(page.getByRole("main").locator("tbody tr")).toHaveCount(2);
 });
 
-test("best and worst ads by cost per lead link to the ad page", async () => {
+test("best and worst ads by cost per lead, among ads with enough data by the team's rules, link to the ad page", async () => {
   await page.goto(HOME);
   const ads = card(t.ads.title);
+  // Default rules: enough data from 2 × PLN 57.50 spend or 5 leads, which no ad has yet (7101 spent PLN 110.00).
+  await expect(ads.getByText(t.ads.empty)).toBeVisible();
+  // From half the average cost per lead (PLN 28.75): every ad with a lead counts.
+  sql(`insert into app_setting (name, value) values ('ad_scoring', '{"minSpendMultiple":0.5}');`);
+  await page.reload();
   const best = ads.getByRole("listitem").filter({ hasText: "Zima - remarketing" });
   await expect(best).toContainText("CPL PLN 34.50");
   // Best first, worst first: 7103, 7101 on top; 7102 at the bottom; 7104 has no lead.

@@ -1,13 +1,14 @@
-import { BellRing, CalendarClock, MessageSquare, Shuffle } from "lucide-react";
+import { BellRing, CalendarClock, MessageSquare, Shuffle, Trophy } from "lucide-react";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { PageHeader } from "@/components/page-header";
+import { scoreRules } from "@/lib/ad-scores";
 import { reportSettings } from "@/lib/digest";
 import { leadSettings } from "@/lib/lead-alerts";
 import { leadOwners } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
-import { AlertsForm, ReportsForm, RoutingForm, SlackSection } from "./lead-settings-forms";
+import { AlertsForm, ReportsForm, RoutingForm, ScoringForm, SlackSection } from "./lead-settings-forms";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("leadSettings"))("title") };
@@ -15,7 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function LeadSettingsPage() {
   await requireMember();
-  const [settings, reports, members, t] = await Promise.all([leadSettings(), reportSettings(), leadOwners(), getTranslations("leadSettings")]);
+  const [settings, reports, rules, members, t] = await Promise.all([leadSettings(), reportSettings(), scoreRules(), leadOwners(), getTranslations("leadSettings")]);
   const active = new Set(members.map((m) => m.id));
   // Never saved: everyone active is in the rotation.
   const selected = settings.routing.memberIds?.filter((id) => active.has(id)) ?? members.map((m) => m.id);
@@ -34,6 +35,9 @@ export default async function LeadSettingsPage() {
       </Section>
       <Section id="reports" icon={<CalendarClock aria-hidden className="size-6 text-text-secondary" />} title={t("reports.title")} intro={t("reports.intro")}>
         <ReportsForm timeZone={reports.timeZone} slackWeekly={reports.slackWeekly} timeZones={Intl.supportedValuesOf("timeZone")} />
+      </Section>
+      <Section id="ad-scoring" icon={<Trophy aria-hidden className="size-6 text-text-secondary" />} title={t("scoring.title")} intro={t("scoring.intro")}>
+        <ScoringForm rules={rules} />
       </Section>
     </div>
   );

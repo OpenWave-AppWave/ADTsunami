@@ -148,6 +148,7 @@
     "leads": "Leady",
     "leadsNew": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}",
     "stats": "Statystyki",
+    "winners": "Zwycięzcy",
     "generator": "Generator reklam",
     "leadSettings": "Obsługa leadów",
     "alerts": "Alerty"
@@ -200,10 +201,10 @@
     },
     "ads": {
       "title": "Najlepsze i najsłabsze reklamy",
-      "rule": "Według kosztu leada, reklamy z co najmniej jednym leadem w okresie.",
+      "rule": "Według kosztu leada, reklamy z wystarczającą ilością danych w okresie: wydatki co najmniej {multiple} × średni koszt leada albo {leads} leadów.",
       "top": "Najlepsze",
       "bottom": "Najsłabsze",
-      "empty": "Żadna reklama nie ma jeszcze leada w tym okresie.",
+      "empty": "Żadna reklama nie ma jeszcze dość danych w tym okresie.",
       "cpl": "CPL {value}",
       "figures": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}} · {spend}"
     },
@@ -522,7 +523,8 @@
         "alert_rule_created": "Dodano regułę alertu",
         "alert_rule_updated": "Zmieniono regułę alertu",
         "alert_rule_deleted": "Usunięto regułę alertu",
-        "team_reports_saved": "Zmieniono ustawienia raportów"
+        "team_reports_saved": "Zmieniono ustawienia raportów",
+        "ad_scoring_saved": "Zmieniono zasady oceny reklam"
       },
       "system": "System"
     }
@@ -755,6 +757,13 @@
       "alt": "Wygenerowany obraz: {concept}",
       "download": "Pobierz",
       "imageN": "obraz {n}"
+    },
+    "handoff": {
+      "intro": "Brief powstanie z tą reklamą jako wzorcem. Opisz ofertę i utwórz brief.",
+      "refreshIntro": "Ta reklama jest zwycięzcą, ale jej kreacja się męczy. Brief powstanie z nią jako wzorcem i z notatką, że to nowy wariant.",
+      "name": "Na bazie: {name}",
+      "refreshName": "Odświeżenie: {name}",
+      "refreshNote": "Wariant zmęczonego zwycięzcy „{name}”: zachowaj ofertę i kąt, zmień hook, obraz i pierwsze zdanie, bo odbiorcy widzieli tę reklamę już wiele razy."
     }
   },
   "pageHeader": {
@@ -1411,6 +1420,52 @@
       "day": "Dzień"
     }
   },
+  "winners": {
+    "title": "Zwycięzcy",
+    "description": "Reklamy z kosztem leada wyraźnie niższym niż średnia konta. Weź je za wzór w generatorze albo odśwież zmęczoną kreację.",
+    "noAccounts": {
+      "title": "Brak śledzonych kont",
+      "body": "Zwycięzców wybieramy spośród reklam kont, które śledzisz.",
+      "action": "Przejdź do kont"
+    },
+    "filters": {
+      "label": "Filtry zwycięzców",
+      "account": "Konto",
+      "allAccounts": "Wszystkie śledzone konta",
+      "window": "Okres",
+      "days": "Ostatnie {count, plural, one {# dzień} other {# dni}}",
+      "tired": "Zmęczone kreacje",
+      "tiredShow": "Pokaż",
+      "tiredHide": "Ukryj"
+    },
+    "rule": "Zwycięzca: CPL najwyżej {ratio} × średnia konta przy co najmniej {leads} leadach albo koszt kwalifikowanego leada najwyżej {ratio} × średnia przy {qualified} kwalifikowanych, z ostatnich {days} dni.",
+    "changeRules": "Zmień zasady",
+    "list": {
+      "title": "Zwycięskie reklamy: {count}",
+      "caption": "Od największej poprawy względem średniej konta."
+    },
+    "empty": {
+      "title": "Brak zwycięzców w tym okresie",
+      "body": "Reklama zostaje zwycięzcą, gdy ma dość danych i koszt leada wyraźnie niższy niż średnia konta. Oceny liczą się po każdej synchronizacji.",
+      "clear": "Pokaż wszystko"
+    },
+    "columns": {
+      "preview": "Podgląd",
+      "ad": "Reklama",
+      "account": "Konto",
+      "cpl": "CPL vs średnia",
+      "leads": "Leady",
+      "qualified": "Kwalifikowane",
+      "frequency": "Częstotliwość",
+      "tired": "Zmęczenie",
+      "actions": "Działania"
+    },
+    "thumbAlt": "Miniatura reklamy {name}",
+    "versus": "średnia {base} · {change}",
+    "notTired": "Nie",
+    "use": "Użyj w generatorze",
+    "refresh": "Odśwież kreację"
+  },
   "ads": {
     "status": {
       "active": "Aktywna",
@@ -1548,6 +1603,30 @@
       },
       "leadsTitle": "Ostatnie leady",
       "noLeads": "Ta reklama nie przyniosła jeszcze leadów."
+    },
+    "score": {
+      "title": "Ocena reklamy",
+      "neutral": "Wyniki blisko średniej konta.",
+      "computed": "Z ostatnich {days} dni, policzono {date}.",
+      "none": "Brak oceny: reklama nie ma wydatków ani leadów w ocenianym okresie albo jej konto nie jest śledzone."
+    }
+  },
+  "scores": {
+    "badges": {
+      "winner": "Zwycięzca",
+      "loser": "Przegrana",
+      "tired": "Zmęczona",
+      "learning": "Za mało danych"
+    },
+    "reasons": {
+      "cpl": "CPL {value} vs średnia konta {base} ({change})",
+      "cpq": "Koszt kwalifikowanego leada {value} vs średnia konta {base} ({change})",
+      "noLeads": "Wydano {spend} bez leada (średni CPL konta {base})",
+      "learning": "Wydano {spend}, {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}. Ocena od {minSpend} wydatków albo {minLeads} leadów.",
+      "noBaseline": "Konto nie ma jeszcze leadów w tym okresie, więc nie ma średniej do porównania.",
+      "frequency": "Częstotliwość z 7 dni: {value}",
+      "ctrDrop": "CTR z 3 dni {recent} vs {before} w 7 dniach wcześniej ({change})",
+      "cplRise": "CPL z 7 dni {recent} vs {before} tydzień wcześniej ({change})"
     }
   },
   "leadSettings": {
@@ -1598,6 +1677,45 @@
       "slackWeeklyHelp": "W poniedziałek o 8:00, na webhook zapisany powyżej. Same liczby, bez danych leadów.",
       "save": "Zapisz raporty",
       "saved": "Zapisano ustawienia raportów."
+    },
+    "scoring": {
+      "title": "Ocena reklam",
+      "intro": "Kiedy reklama jest zwycięzcą, przegraną albo zmęczoną kreacją. Reklamę porównujemy ze średnią jej konta z tego samego okresu. Oceny liczą się po każdej synchronizacji.",
+      "windowDays": "Okres oceny",
+      "windowDaysHelp": "Wyniki reklamy i średnia konta z tylu ostatnich dni. Zmęczenie zawsze patrzy na ostatnie 7–14 dni.",
+      "days": "{count, plural, one {# dzień} other {# dni}}",
+      "groups": {
+        "data": "Minimum danych",
+        "winner": "Zwycięzca",
+        "loser": "Przegrana",
+        "tired": "Zmęczona kreacja"
+      },
+      "fields": {
+        "minSpendMultiple": "Wydatki od (× CPL konta)",
+        "minLeads": "Albo leady od",
+        "winnerRatio": "CPL najwyżej (× średnia)",
+        "winnerMinLeads": "Przy leadach od",
+        "winnerMinQualified": "Albo kwalifikowane od",
+        "loserRatio": "CPL od (× średnia)",
+        "loserNoLeadsMultiple": "Bez leada wydatki od (× CPL)",
+        "tiredFrequency": "Częstotliwość od",
+        "tiredCtrRatio": "CTR najwyżej (× wcześniej)",
+        "tiredCplRatio": "Albo CPL od (× wcześniej)"
+      },
+      "help": {
+        "minSpendMultiple": "Przed tym reklama ma odznakę „Za mało danych”.",
+        "minLeads": "Wystarczy jedno z dwóch.",
+        "winnerRatio": "Ten sam próg dla kosztu kwalifikowanego leada.",
+        "winnerMinLeads": "Zwycięzca według CPL.",
+        "winnerMinQualified": "Zwycięzca według kosztu kwalifikowanego leada.",
+        "loserRatio": "CPL wyższy od średniej konta.",
+        "loserNoLeadsMultiple": "Reklama, która wydała tyle i nie ma leada.",
+        "tiredFrequency": "Średnio tyle razy jedna osoba widziała reklamę w 7 dni.",
+        "tiredCtrRatio": "CTR z 3 dni wobec 7 dni wcześniej.",
+        "tiredCplRatio": "CPL z 7 dni wobec tygodnia wcześniej."
+      },
+      "save": "Zapisz ocenę reklam",
+      "saved": "Zasady zapisane. Oceny przeliczą się w ciągu minuty."
     }
   },
   "alerts": {
