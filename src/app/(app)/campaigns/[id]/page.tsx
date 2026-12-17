@@ -1,0 +1,204 @@
+import { ArrowLeft } from "lucide-react";
+import type { Metadata } from "next";
+import { getFormatter, getTranslations } from "next-intl/server";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
+import { AdStatusBadge } from "@/components/ad-parts";
+import { PageHeader } from "@/components/page-header";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import type { LiveObject } from "@/lib/ad-object";
+import { heldBudget, money } from "@/lib/ad-change-text";
+import { campaignForPage, changeHistory, liveCampaign } from "@/lib/ad-changes";
+import { adStatus } from "@/lib/ad-preview";
+import { campaignStatus } from "@/lib/ad-status";
+import { withoutQueryValues } from "@/lib/db";
+import { requireMember } from "@/lib/session";
+import { CampaignStatusBadge } from "../../accounts/badges";
+import { RecentChanges } from "../../changes/change-parts";
+import { ChangeControls, ChangeNotice } from "../change-controls";
+
+type Props = { params: Promise<{ id: string }> };
+
+async function load(params: Props["params"]) {
+  const { id } = await params;
+  return withoutQueryValues(campaignForPage(id));
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  await requireMember();
+  const found = await load(params);
+  return { title: found?.name ?? (await getTranslations("campaignPage"))("fallbackTitle") };
+}
+
+/** The budget an object holds now (offset units), for the controls; null when it holds none. */
+const liveBudget = (o: LiveObject) =>
+  o.dailyBudget !== null ? { field: "daily_budget" as const, units: o.dailyBudget.toString() } : o.lifetimeBudget !== null ? { field: "lifetime_budget" as const, units: o.lifetimeBudget.toString() } : null;
+const liveSwitch = (o: LiveObject) => (o.status === "other" ? null : o.status);
+
+/**
+ * One campaign (feature 014): its status and budget and its ad sets read live from Meta when the page opens, its ads,
+ * the controls to pause, resume and change budgets, and its latest changes.
+ */
+export default async function CampaignPage({ params }: Props) {
+  await requireMember();
+  const found = await load(params);
+  if (!found) notFound();
+  const [live, history, t, format] = await Promise.all([
+    found.access === "unavailable" ? null : withoutQueryValues(liveCampaign(found.id)),
+    withoutQueryValues(changeHistory({ campaignId: found.id }, 10)),
+    getTranslations("campaignPage"),
+    getFormatter(),
+  ]);
+  const name = live?.name ?? found.name;
+  const status = live ? campaignStatus(live.delivery) : found.status;
+  const budget = live ? liveBudget(live) : heldBudget(found.dailyBudget, found.lifetimeBudget, found.currency);
+  const shownBudget = (b: { field: string; units: string } | null) =>
+    b ? t(b.field === "daily_budget" ? "daily" : "lifetime", { amount: money(format, b.units, found.currency) }) : t("onAdsets");
+  const controls = found.access === "ok";
+
+  return (
+    <div className="grid gap-6">
+      <Link href={`/accounts/${found.adAccountId}`} className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-text-secondary hover:text-foreground">
+        <ArrowLeft aria-hidden className="size-4" />
+        {t("back", { name: found.accountName })}
+      </Link>
+      <PageHeader
+        title={name}
+        description={t("description", { account: found.accountName, id: found.id })}
+        actions={
+          controls && (
+            <ChangeControls
+              type="campaign"
+              id={found.id}
+              name={name}
+              currency={found.currency}
+              status={live ? liveSwitch(live) : found.status === "active" || found.status === "paused" ? found.status : null}
+              budget={budget}
+            />
+          )
+        }
+      />
+
+      <Section id="campaign-status" title={t("statusTitle")}>
+        <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
+          <Item label={t("status")}>
+            <CampaignStatusBadge status={status} />
+          </Item>
+          <Item label={t("budget")}>
+            <span className="tabular-nums">{shownBudget(budget)}</span>
+          </Item>
+        </dl>
+        <p className="text-xs text-muted-foreground">{t(live ? "live" : "cached")}</p>
+        {found.access !== "ok" && <ChangeNotice access={found.access} />}
+      </Section>
+
+      <Section id="campaign-adsets" title={t("adsetsTitle")}>
+        {!live && <p className="text-sm text-warning">{t("adsetsLive")}</p>}
+        {(live ? live.adsets.length : found.adsets.length) === 0 ? (
+          <p className="text-sm text-text-secondary">{t("noAdsets")}</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("columns.name")}</TableHead>
+                <TableHead>{t("columns.status")}</TableHead>
+                <TableHead>{t("columns.budget")}</TableHead>
+                {controls && live && (
+                  <TableHead>
+                    <span className="sr-only">{t("columns.actions")}</span>
+                  </TableHead>
+                )}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {live
+                ? live.adsets.map((a) => (
+                    <TableRow key={a.id}>
+                      <TableCell className="max-w-72 truncate font-medium">{a.name ?? a.id}</TableCell>
+                      <TableCell>
+                        <AdStatusBadge status={adStatus(a.delivery)} />
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap tabular-nums">{liveBudget(a) ? shownBudget(liveBudget(a)) : "—"}</TableCell>
+                      {controls && (
+                        <TableCell>
+                          <ChangeControls type="adset" id={a.id} name={a.name ?? a.id} currency={found.currency} status={liveSwitch(a)} budget={liveBudget(a)} />
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))
+                : found.adsets.map((a) => (
+                    <TableRow key={a.id}>
+                      <TableCell className="max-w-72 truncate font-medium">{a.name}</TableCell>
+                      <TableCell>—</TableCell>
+                      <TableCell>—</TableCell>
+                    </TableRow>
+                  ))}
+            </TableBody>
+          </Table>
+        )}
+      </Section>
+
+      <Section id="campaign-ads" title={t("adsTitle")}>
+        {found.ads.length === 0 ? (
+          <p className="text-sm text-text-secondary">{t("noAds")}</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("columns.name")}</TableHead>
+                <TableHead>{t("columns.status")}</TableHead>
+                {controls && (
+                  <TableHead>
+                    <span className="sr-only">{t("columns.actions")}</span>
+                  </TableHead>
+                )}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {found.ads.map((a) => (
+                <TableRow key={a.id}>
+                  <TableCell className="max-w-72">
+                    <Link href={`/ads/${a.id}`} className="block truncate font-medium hover:underline">
+                      {a.name ?? a.id}
+                    </Link>
+                  </TableCell>
+                  <TableCell>
+                    <AdStatusBadge status={a.status} />
+                  </TableCell>
+                  {controls && (
+                    <TableCell>
+                      <ChangeControls type="ad" id={a.id} name={a.name ?? a.id} currency={found.currency} status={a.status === "active" || a.status === "paused" ? a.status : null} budget={null} />
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Section>
+
+      <RecentChanges rows={history} id="campaign-changes" />
+    </div>
+  );
+}
+
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={`${id}-title`} className="glass-dense grid content-start gap-3 rounded-lg p-5">
+      <h2 id={`${id}-title`} className="text-base font-semibold">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function Item({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid content-start gap-1">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}

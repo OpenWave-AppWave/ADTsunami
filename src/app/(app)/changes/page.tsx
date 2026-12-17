@@ -1,0 +1,148 @@
+import type { Metadata } from "next";
+import { getFormatter, getTranslations } from "next-intl/server";
+import Link from "next/link";
+import { cn } from "cn";
+import { EmptyState } from "@/components/empty-state";
+import { LiveFilterForm } from "@/components/live-filter-form";
+import { NativeSelect } from "@/components/native-select";
+import { PageHeader } from "@/components/page-header";
+import { buttonVariants } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { AD_CHANGE_OBJECTS, type AdChangeObject } from "@/db/schema";
+import { changeHistory, historyChoices } from "@/lib/ad-changes";
+import { withoutQueryValues } from "@/lib/db";
+import { requireMember } from "@/lib/session";
+import { ChangeObject, ChangeResult, ChangeSummary } from "./change-parts";
+
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("changes"))("title") };
+}
+
+type SearchParams = Record<string, string | string[] | undefined>;
+
+/** Every change made to live ad accounts from ADTsunami (feature 014), newest first, filtered by account, member, object. */
+export default async function ChangesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  await requireMember();
+  const params = await searchParams;
+  const one = (key: string) => (typeof params[key] === "string" ? (params[key] as string) : "");
+  const [choices, t, format] = await Promise.all([historyChoices(), getTranslations("changes"), getFormatter()]);
+  const accountId = choices.accounts.some((a) => a.id === one("account")) ? one("account") : undefined;
+  const memberId = choices.members.some((m) => m.id === one("member")) ? one("member") : undefined;
+  const objectType = (AD_CHANGE_OBJECTS as readonly string[]).includes(one("object")) ? (one("object") as AdChangeObject) : undefined;
+  const filtered = Boolean(accountId || memberId || objectType);
+  const rows = await withoutQueryValues(changeHistory({ accountId, memberId, objectType }));
+  const header = <PageHeader title={t("title")} description={t("description")} />;
+
+  if (!filtered && rows.length === 0) {
+    return (
+      <div className="grid gap-6">
+        {header}
+        <EmptyState
+          title={t("empty.title")}
+          description={t("empty.body")}
+          action={
+            <Link href="/accounts" className={buttonVariants()}>
+              {(await getTranslations("nav"))("accounts")}
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="group/live grid gap-6">
+      {header}
+
+      <section aria-label={t("filters.label")} className="glass-dense grid gap-3 rounded-lg p-4">
+        <LiveFilterForm aria-label={t("filters.label")} className="grid items-end gap-3 sm:grid-cols-3">
+          <div className="grid gap-1.5">
+            <Label htmlFor="changes-account">{t("filters.account")}</Label>
+            <NativeSelect id="changes-account" name="account" defaultValue={accountId ?? ""} className={cn(accountId && "border-brand-ink")}>
+              <option value="">{t("filters.allAccounts")}</option>
+              {choices.accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="changes-member">{t("filters.member")}</Label>
+            <NativeSelect id="changes-member" name="member" defaultValue={memberId ?? ""} className={cn(memberId && "border-brand-ink")}>
+              <option value="">{t("filters.allMembers")}</option>
+              {choices.members.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="changes-object">{t("filters.object")}</Label>
+            <NativeSelect id="changes-object" name="object" defaultValue={objectType ?? ""} className={cn(objectType && "border-brand-ink")}>
+              <option value="">{t("filters.allObjects")}</option>
+              {AD_CHANGE_OBJECTS.map((o) => (
+                <option key={o} value={o}>
+                  {t(`objects.${o}`)}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+        </LiveFilterForm>
+      </section>
+
+      <section aria-labelledby="changes-list-title" className="glass-dense grid gap-3 rounded-lg p-5 transition-opacity group-has-[[data-pending]]/live:opacity-60">
+        <h2 id="changes-list-title" className="text-base font-semibold">
+          {t("list.title", { count: rows.length })}
+        </h2>
+        {rows.length === 0 ? (
+          <EmptyState
+            compact
+            headingLevel={3}
+            title={t("empty.filtered")}
+            action={
+              <Link href="/changes" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                {t("empty.clear")}
+              </Link>
+            }
+          />
+        ) : (
+          <Table containerClassName="max-h-[75dvh]">
+            <TableCaption className="caption-bottom text-xs">{t("list.caption")}</TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("columns.when")}</TableHead>
+                <TableHead>{t("columns.member")}</TableHead>
+                <TableHead>{t("columns.object")}</TableHead>
+                <TableHead>{t("columns.change")}</TableHead>
+                <TableHead>{t("columns.result")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell className="whitespace-nowrap tabular-nums">
+                    <time dateTime={row.requestedAt.toISOString()}>{format.dateTime(row.requestedAt, { dateStyle: "medium", timeStyle: "short" })}</time>
+                  </TableCell>
+                  <TableCell className="max-w-40 truncate">{row.memberName}</TableCell>
+                  <TableCell className="max-w-72">
+                    <ChangeObject row={row} />
+                    <span className="block truncate text-xs text-muted-foreground">{row.accountName ?? row.adAccountId}</span>
+                  </TableCell>
+                  <TableCell>
+                    <ChangeSummary row={row} />
+                  </TableCell>
+                  <TableCell>
+                    <ChangeResult row={row} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </section>
+    </div>
+  );
+}

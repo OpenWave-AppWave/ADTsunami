@@ -83,7 +83,7 @@ describe("native connection", () => {
   it("is refused for the wrong app, missing permissions or an invalid token, and nothing is saved", async () => {
     const input = { appId, appSecret, token };
     expect(await saveNativeConnection(input, memberId, { debug: debugOk(undefined, "999999"), list: listOk([]) })).toEqual({ ok: false, error: "token_wrong_app" });
-    expect(await saveNativeConnection(input, memberId, { debug: debugOk(["ads_read"]), list: listOk([]) })).toEqual({ ok: false, error: "permission_missing" });
+    expect(await saveNativeConnection(input, memberId, { debug: debugOk(["business_management"]), list: listOk([]) })).toEqual({ ok: false, error: "permission_missing" });
     const invalid = async () => ({ ok: true as const, value: { appId, valid: false, scopes: [], expiresAt: null } });
     expect(await saveNativeConnection(input, memberId, { debug: invalid, list: listOk([]) })).toEqual({ ok: false, error: "token_invalid" });
     const refused = async () => ({ ok: false as const, error: { kind: "auth" as const, scope: "connection" as const, code: "meta_190" } });
@@ -98,18 +98,24 @@ describe("native connection", () => {
     expect(row.secret).not.toContain(token);
     expect(row.secret).not.toContain(appSecret);
     expect(row.secretLast4).toBe(token.slice(-4));
+    expect(row.canWrite).toBe(true);
+
+    // Without ads_management the connection still reads, but may change nothing (feature 014).
+    expect(await saveNativeConnection({ appId, appSecret: "", token: "" }, memberId, { debug: debugOk(["ads_read"]), list: listOk([account(id1)]) })).toEqual({ ok: true, accounts: 1 });
+    expect((await db.select({ canWrite: metaConnection.canWrite }).from(metaConnection))[0].canWrite).toBe(false);
 
     const newToken = `EAAB${randomBytes(16).toString("hex")}`;
     expect(await saveNativeConnection({ appId, appSecret: "", token: newToken }, memberId, { debug: debugOk(), list: listOk([account(id1)]) })).toEqual({ ok: true, accounts: 1 });
     const [replaced] = await db.select().from(metaConnection);
+    expect(replaced.canWrite).toBe(true);
     expect(replaced.id).toBe(row.id);
-    expect(replaced.secretVersion).toBe(row.secretVersion + 1);
+    expect(replaced.secretVersion).toBe(row.secretVersion + 2);
     // Sealed under the same row id it is read back with.
     expect(nativeCredentials(replaced)).toEqual({ appId, appSecret, token: newToken });
     expect(await saveNativeConnection({ appId: "55555555", appSecret: "", token: "" }, memberId, { debug: debugOk(), list: listOk([]) })).toEqual({ ok: false, error: "meta_secret_required" });
 
     const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(eq(accountEvent.actorId, memberId));
-    expect(events.filter((e) => e.type === "meta_connection_saved")).toHaveLength(2);
+    expect(events.filter((e) => e.type === "meta_connection_saved")).toHaveLength(3);
     expect(JSON.stringify(events)).not.toContain(newToken);
   });
 });

@@ -10,12 +10,15 @@ import { AdScoreBadges, AdScoreReasons } from "@/components/ad-score-badges";
 import { MetaPreview } from "@/components/meta-preview";
 import { PageHeader } from "@/components/page-header";
 import { CTA_TYPES, humaniseCta } from "@/lib/ad-preview";
+import { accessFor, changeHistory } from "@/lib/ad-changes";
 import { adForTeam, adResults, mediaPositions } from "@/lib/ad-previews";
 import { scoresFor } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
 import { ratios } from "@/lib/stats";
 import { requireMember } from "@/lib/session";
 import { TrendChart } from "../../stats/trend-chart";
+import { ChangeControls, ChangeNotice } from "../../campaigns/change-controls";
+import { RecentChanges } from "../../changes/change-parts";
 import { LeadName, StageBadge } from "../../leads/lead-parts";
 import { RefreshPreview } from "./refresh-preview";
 
@@ -37,7 +40,15 @@ export default async function AdPage({ params }: Props) {
   await requireMember();
   const found = await load(params);
   if (!found) notFound();
-  const [media, results, scores, t, format] = await Promise.all([mediaPositions(found.id), withoutQueryValues(adResults(found)), scoresFor([found.id]), getTranslations("ads"), getFormatter()]);
+  const [media, results, scores, access, history, t, format] = await Promise.all([
+    mediaPositions(found.id),
+    withoutQueryValues(adResults(found)),
+    scoresFor([found.id]),
+    accessFor(found.adAccountId),
+    withoutQueryValues(changeHistory({ objectId: found.id }, 10)),
+    getTranslations("ads"),
+    getFormatter(),
+  ]);
   const score = scores.get(found.id);
   const name = found.name ?? found.id;
   const money = (value: number | null) => (value === null ? "—" : format.number(value, { style: "currency", currency: found.currency }));
@@ -54,7 +65,19 @@ export default async function AdPage({ params }: Props) {
         <ArrowLeft aria-hidden className="size-4" />
         {t("page.back", { name: found.adAccountName })}
       </Link>
-      <PageHeader title={name} description={[found.campaignName, found.adAccountName].filter(Boolean).join(" · ")} actions={<RefreshPreview adId={found.id} />} />
+      <PageHeader
+        title={name}
+        description={[found.campaignName, found.adAccountName].filter(Boolean).join(" · ")}
+        actions={
+          <>
+            <RefreshPreview adId={found.id} />
+            {access === "ok" && (found.status === "active" || found.status === "paused") && (
+              <ChangeControls type="ad" id={found.id} name={name} currency={found.currency} status={found.status} budget={null} />
+            )}
+          </>
+        }
+      />
+      {access !== "ok" && <ChangeNotice access={access} />}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)]">
         <div className="grid min-w-0 gap-6">
@@ -133,6 +156,8 @@ export default async function AdPage({ params }: Props) {
           </section>
 
           <TrendChart days={results.trend} currency={found.currency} />
+
+          <RecentChanges rows={history} id="ad-changes" />
 
           <Section id="ad-leads" title={t("page.leadsTitle")}>
             {results.recent.length === 0 ? (

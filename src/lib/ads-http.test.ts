@@ -1,5 +1,26 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AD_FIELDS, AD_PREVIEW_FIELDS, adsRequest, assertAllowed, fetchThumbnail, ForbiddenCall, isHostedLoginUrl, isThumbnailUrl, isVideoUrl, MAX_MEDIA_IMAGE, openVideo, resolveBases, VIDEO_FIELDS, waitFor } from "./ads-http";
+import {
+  AD_FIELDS,
+  AD_PREVIEW_FIELDS,
+  AD_STATUS_FIELDS,
+  ADSET_FIELDS,
+  adsRequest,
+  assertAllowed,
+  assertWriteAllowed,
+  CAMPAIGN_FIELDS,
+  fetchThumbnail,
+  ForbiddenCall,
+  isHostedLoginUrl,
+  isThumbnailUrl,
+  isVideoUrl,
+  MAX_MEDIA_IMAGE,
+  openVideo,
+  resolveBases,
+  VIDEO_FIELDS,
+  waitFor,
+  type WriteRequest,
+  writeRequest,
+} from "./ads-http";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -101,6 +122,81 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
     vi.stubGlobal("fetch", fetch);
     await expect(adsRequest("meta", "POST", "/act_1/adsets", { bearer: "t" })).rejects.toThrow(ForbiddenCall);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("lets the live reads of campaign control through (feature 014): fixed field sets only", () => {
+    for (const fields of [CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS]) expect(() => assertAllowed("meta", "GET", "/123", { fields, appsecret_proof: "p" })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/campaigns/123", { accountId: "acc_1", fields: CAMPAIGN_FIELDS })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/ad-sets/123", { accountId: "acc_1", fields: ADSET_FIELDS })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/ads/123/live-status", {})).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/campaigns/123", { accountId: "acc_1", fields: "name,ads{creative}" })).toThrow(ForbiddenCall);
+    expect(() => assertAllowed("zernio", "GET", "/ad-sets/123", { accountId: "acc_1", fields: CAMPAIGN_FIELDS })).toThrow(ForbiddenCall);
+  });
+
+  it("refuses every change to an ad account, even the ones adsWrite may send (feature 014)", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    for (const [service, method, path] of [
+      ["meta", "POST", "/123"],
+      ["zernio", "PATCH", "/campaigns/123"],
+      ["zernio", "PATCH", "/ad-sets/123"],
+      ["zernio", "PATCH", "/ads/123"],
+    ] as const) {
+      await expect(adsRequest(service, method, path, { bearer: "t", body: { status: "PAUSED" } }), path).rejects.toThrow(ForbiddenCall);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("writes (feature 014): only what one change row says, only on WRITE_ROUTES", () => {
+  const change = { source: "native", objectType: "campaign", objectId: "123", field: "status", after: "paused", currency: null, idempotencyKey: "4f1c0b6e-8d4a-4f6e-9a51-2b3c4d5e6f70" } as const;
+  const proof = "a".repeat(64);
+
+  it("builds the native write: POST /{id} with exactly the field and the proof", () => {
+    expect(writeRequest(change, proof)).toEqual({ service: "meta", method: "POST", path: "/123", body: { status: "PAUSED", appsecret_proof: proof }, headers: {} });
+    expect(writeRequest({ ...change, field: "daily_budget", after: "22500", currency: "PLN" }, proof).body).toEqual({ daily_budget: "22500", appsecret_proof: proof });
+    expect(writeRequest({ ...change, field: "lifetime_budget", after: "150000", currency: "JPY" }, proof).body).toEqual({ lifetime_budget: "150000", appsecret_proof: proof });
+  });
+
+  it("builds the Zernio write: PATCH of the object with status or budget in whole units, and the dialog's key", () => {
+    const zernio = { ...change, source: "zernio" } as const;
+    expect(writeRequest(zernio)).toEqual({ service: "zernio", method: "PATCH", path: "/campaigns/123", body: { status: "paused" }, headers: { "Idempotency-Key": change.idempotencyKey } });
+    expect(writeRequest({ ...zernio, objectType: "adset", field: "daily_budget", after: "22550", currency: "EUR" }).body).toEqual({ budget: { amount: 225.5, type: "daily" } });
+    expect(writeRequest({ ...zernio, objectType: "adset", field: "lifetime_budget", after: "1500", currency: "JPY" })).toMatchObject({ path: "/ad-sets/123", body: { budget: { amount: 1500, type: "lifetime" } } });
+    expect(writeRequest({ ...zernio, objectType: "ad", after: "active" })).toMatchObject({ path: "/ads/123", body: { status: "active" } });
+  });
+
+  it("accepts the writes it builds", () => {
+    for (const request of [
+      writeRequest(change, proof),
+      writeRequest({ ...change, field: "daily_budget", after: "500", currency: "PLN" }, proof),
+      writeRequest({ ...change, source: "zernio", objectType: "ad", after: "active" }),
+      writeRequest({ ...change, source: "zernio", objectType: "adset", field: "lifetime_budget", after: "990", currency: "EUR" }),
+    ]) {
+      expect(() => assertWriteAllowed(request)).not.toThrow();
+    }
+  });
+
+  const meta = (body: Record<string, unknown>, path = "/123"): WriteRequest => ({ service: "meta", method: "POST", path, body, headers: {} });
+  const zernio = (body: Record<string, unknown>, path = "/campaigns/123", method: WriteRequest["method"] = "PATCH"): WriteRequest => ({ service: "zernio", method, path, body, headers: {} });
+  it.each([
+    ["another field", meta({ name: "x", appsecret_proof: proof })],
+    ["two fields at once", meta({ status: "PAUSED", daily_budget: "500", appsecret_proof: proof })],
+    ["archiving", meta({ status: "ARCHIVED", appsecret_proof: proof })],
+    ["deleting", meta({ status: "DELETED", appsecret_proof: proof })],
+    ["no proof", meta({ status: "PAUSED" })],
+    ["a budget that is not offset units", meta({ daily_budget: "12.50", appsecret_proof: proof })],
+    ["a zero budget", meta({ daily_budget: "0", appsecret_proof: proof })],
+    ["an edge of the object", meta({ status: "PAUSED", appsecret_proof: proof }, "/123/ads")],
+    ["an ad account", meta({ status: "PAUSED", appsecret_proof: proof }, "/act_123")],
+    ["the budget type", zernio({ budget: { amount: 10, type: "daily", bidStrategy: "COST_CAP" } })],
+    ["a Zernio name change", zernio({ name: "x" })],
+    ["Zernio's staging flag", zernio({ status: "paused", stage: true })],
+    ["an ad's budget", zernio({ budget: { amount: 10, type: "daily" } }, "/ads/123")],
+    ["a Zernio delete", zernio({}, "/campaigns/123", "DELETE")],
+    ["a Zernio id instead of Meta's", zernio({ status: "paused" }, "/campaigns/zc_1")],
+  ])("refuses %s", (_, request) => {
+    expect(() => assertWriteAllowed(request)).toThrow(ForbiddenCall);
   });
 });
 

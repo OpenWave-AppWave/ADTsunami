@@ -61,6 +61,9 @@ export const ACCOUNT_EVENT_TYPES = [
   "alert_rule_deleted",
   "team_reports_saved",
   "ad_scoring_saved",
+  "ad_change_applied",
+  "ad_change_failed",
+  "change_notifications_saved",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 
@@ -115,6 +118,7 @@ export const SETTING_NAMES = [
   "team_time_zone",
   "slack_summary",
   "ad_scoring",
+  "change_notifications",
 ] as const;
 
 /**
@@ -126,7 +130,7 @@ export const SETTING_NAMES = [
  * members in the rotation, next slot), `lead_alerts` (SLA minutes, contact details in alerts), `slack` (incoming webhook
  * URL, encrypted, last 4 characters, message language), `team_time_zone` (when digests go out, feature 010),
  * `slack_summary` (weekly summary to Slack on/off and the last week sent), `ad_scoring` (winner, loser and fatigue
- * rules, feature 012).
+ * rules, feature 012), `change_notifications` (email and Slack about changes to campaigns on/off, feature 014).
  */
 export const appSetting = pgTable(
   "app_setting",
@@ -141,7 +145,7 @@ export const appSetting = pgTable(
 
 // ---- Meta ad accounts (feature 002)
 
-const CONNECTION_KINDS = ["native", "zernio"] as const;
+export const CONNECTION_KINDS = ["native", "zernio"] as const;
 /** business: Facebook Login for Business (a business portfolio); personal: the ordinary Facebook login, ads permissions only. */
 export const ZERNIO_MODES = ["business", "personal"] as const;
 export type ZernioMode = (typeof ZERNIO_MODES)[number];
@@ -173,6 +177,8 @@ export const metaConnection = pgTable(
     // Native only (feature 004): whether the token holds the lead permissions, and the Pages leads are read from.
     leadScopesOk: boolean("lead_scopes_ok"),
     leadPages: jsonb("lead_pages").$type<{ id: string; name: string; readable: boolean }[]>(),
+    // Native only (feature 014): whether the token holds ads_management, so campaigns may be paused and budgets changed.
+    canWrite: boolean("can_write"),
     createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
     updatedById: text("updated_by_id").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -311,7 +317,7 @@ export const zernioDelivery = pgTable(
   (table) => [index("zernio_delivery_received_idx").on(table.receivedAt)],
 );
 
-export const NOTIFICATION_KINDS = ["connection_broken", "ad_account_disabled", "lead_new", "lead_follow_up", "lead_sla", "alert_opened"] as const;
+export const NOTIFICATION_KINDS = ["connection_broken", "ad_account_disabled", "lead_new", "lead_follow_up", "lead_sla", "alert_opened", "ad_change"] as const;
 export const NOTIFICATION_CHANNELS = ["email", "slack"] as const;
 
 /**
@@ -703,6 +709,65 @@ export const digestSent = pgTable(
     sentAt: timestamp("sent_at"),
   },
   (table) => [primaryKey({ columns: [table.userId, table.periodKey] })],
+);
+
+// ---- Campaign control (feature 014)
+
+export const AD_CHANGE_OBJECTS = ["campaign", "adset", "ad"] as const;
+export type AdChangeObject = (typeof AD_CHANGE_OBJECTS)[number];
+export const AD_CHANGE_FIELDS = ["status", "daily_budget", "lifetime_budget"] as const;
+export type AdChangeField = (typeof AD_CHANGE_FIELDS)[number];
+export const AD_CHANGE_STATES = ["pending", "applied", "failed"] as const;
+
+/**
+ * Every change made to a live ad account (constitution IV): who asked, what, the value before (read live just before)
+ * and after. Status values are `active`/`paused`; budgets are Meta's offset units of `currency` (what Meta stores).
+ * Append-only: a trigger in the migration only lets a row start `pending` and move once to `applied` or `failed`
+ * (with `applied_at`, `error_code` and `read_back`, the live value read after the write). The idempotency key comes
+ * from the confirmation dialog, so a double click or a retry finds the row instead of writing again; at most one
+ * pending change per object. No foreign keys to accounts or connections: the history outlives them.
+ */
+export const adChange = pgTable(
+  "ad_change",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    connectionId: uuid("connection_id").notNull(),
+    source: text("source", { enum: CONNECTION_KINDS }).notNull(),
+    adAccountId: text("ad_account_id").notNull(),
+    campaignId: text("campaign_id").notNull(),
+    objectType: text("object_type", { enum: AD_CHANGE_OBJECTS }).notNull(),
+    objectId: text("object_id").notNull(),
+    objectName: text("object_name").notNull(),
+    field: text("field", { enum: AD_CHANGE_FIELDS }).notNull(),
+    before: text("before").notNull(),
+    after: text("after").notNull(),
+    currency: text("currency"),
+    requestedBy: text("requested_by")
+      .notNull()
+      .references(() => user.id),
+    requestedAt: timestamp("requested_at").defaultNow().notNull(),
+    idempotencyKey: text("idempotency_key").notNull().unique(),
+    state: text("state", { enum: AD_CHANGE_STATES }).notNull().default("pending"),
+    appliedAt: timestamp("applied_at"),
+    errorCode: text("error_code"),
+    readBack: text("read_back"),
+  },
+  (table) => [
+    check("ad_change_object_type_check", sql`${table.objectType} in (${inList(AD_CHANGE_OBJECTS)})`),
+    check("ad_change_field_check", sql`${table.field} in (${inList(AD_CHANGE_FIELDS)})`),
+    check("ad_change_state_check", sql`${table.state} in (${inList(AD_CHANGE_STATES)})`),
+    check("ad_change_source_check", sql`${table.source} in (${inList(CONNECTION_KINDS)})`),
+    // Statuses switch between active and paused only; budgets are whole offset units, never on an ad.
+    check(
+      "ad_change_value_check",
+      sql`case when ${table.field} = 'status' then ${table.after} in ('active', 'paused') else ${table.objectType} <> 'ad' and ${table.after} ~ '^[1-9][0-9]{0,17}$' and ${table.currency} is not null end`,
+    ),
+    uniqueIndex("ad_change_one_pending_idx").on(table.objectId).where(sql`state = 'pending'`),
+    index("ad_change_requested_idx").on(table.requestedAt),
+    index("ad_change_member_idx").on(table.requestedBy, table.requestedAt),
+    index("ad_change_campaign_idx").on(table.campaignId, table.requestedAt),
+    index("ad_change_object_idx").on(table.objectId, table.requestedAt),
+  ],
 );
 
 // ---- Ad generator (feature 006)

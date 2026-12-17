@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, signIn, test } from "./fixtures";
+import { adWrites, createMember, expect, type FakeRequest, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Runs against the fake Meta and Zernio APIs (compose.dev.yaml, service fake-ads on 127.0.0.1:3002). One native
@@ -35,13 +35,13 @@ async function saveNative(secret: string, token: string) {
   await meta().getByRole("button", { name: "Check and save" }).click();
 }
 
-test("native connection: wrong secret, wrong app and missing permission are refused; a good token lists the ad accounts", async () => {
+test("native connection: wrong secret, wrong app and a token without ads_read are refused; a good token lists the ad accounts", async () => {
   await page.goto("/integrations");
   await saveNative("ffffffffffffffffffffffffffffffff", GOOD_TOKEN);
   await expect(meta().getByText(en.errors.meta_app_refused)).toBeVisible();
   await saveNative(APP_SECRET, "EAABfakeOtherAppToken000000000002");
   await expect(meta().getByText(en.errors.token_wrong_app)).toBeVisible();
-  await saveNative(APP_SECRET, "EAABfakeReadOnlyToken000000000003");
+  await saveNative(APP_SECRET, "EAABfakeNoAdsToken000000000000004");
   await expect(meta().getByText(en.errors.permission_missing)).toBeVisible();
   await saveNative(APP_SECRET, GOOD_TOKEN);
   await expect(meta().getByText("Connected: 2 ad accounts")).toBeVisible();
@@ -140,12 +140,9 @@ test("removing the native connection deletes its credentials and keeps the resul
 });
 
 test("no request to Meta or Zernio changed anything (SR-008)", async () => {
-  const log: { method: string; path: string }[] = await fake("/__log");
+  const log: FakeRequest[] = await fake("/__log");
   expect(log.length).toBeGreaterThan(0);
-  // Writes only to ADTsunami's own Zernio profile, logins and webhook, and the insights query (a read sent as POST).
-  const own = (path: string) => ["/zernio/profiles", "/zernio/connections", "/zernio/metrics/platform-queries/meta-ads"].includes(path) || path.startsWith("/zernio/webhooks");
-  // Meta and Zernio only: other specs share the fake (e.g. the generator's Runware calls) and run alongside.
-  const writes = log.filter((r) => (r.path.startsWith("/meta/") || r.path.startsWith("/zernio/")) && r.method !== "GET" && !own(r.path));
-  expect(writes).toEqual([]);
+  // Changes reach an ad account only after a member confirms them (feature 014, campaign-control.spec.ts); none here.
+  expect(adWrites(log)).toEqual([]);
   expect(log.filter((r) => r.path.startsWith("/meta/") && r.method !== "GET")).toEqual([]);
 });

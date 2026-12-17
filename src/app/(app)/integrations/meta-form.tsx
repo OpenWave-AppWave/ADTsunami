@@ -37,6 +37,8 @@ export type ConnectionView = {
   /** Native only: whether the token has the lead permissions (null until checked) and the Pages it reaches. */
   leadScopesOk: boolean | null;
   leadPages: { id: string; name: string; readable: boolean }[] | null;
+  /** Native only (feature 014): whether the token holds ads_management, so campaigns may be changed. */
+  canWrite: boolean | null;
   /** Zernio only: a business login or a person's ad accounts. */
   zernioMode?: "business" | "personal" | null;
 };
@@ -226,6 +228,10 @@ export function MetaForm({ saved, expiresSoon, leadScopes }: { saved: Connection
           <p className="text-xs text-muted-foreground">
             {t("changed", { name: saved.updatedBy ?? t("system"), date: format.dateTime(saved.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}
           </p>
+          <div className="grid gap-2 border-t border-border pt-3">
+            <h4 className="font-medium">{t("meta.changes.title")}</h4>
+            <p className={saved.canWrite ? "text-text-secondary" : "text-warning"}>{t(saved.canWrite ? "meta.changes.ok" : "meta.changes.readOnly")}</p>
+          </div>
           <LeadAccess connection={saved} leadScopes={leadScopes} />
         </div>
       ) : (

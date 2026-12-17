@@ -1,10 +1,16 @@
 /**
- * The only way ADTsunami talks to Meta and Zernio. Fixed hosts, an allow-list of read calls checked before anything is
- * sent (nothing here changes an ad account: the only writes manage ADTsunami's own Zernio profile, logins and webhook),
- * credentials in the Authorization header, bounded time and size.
+ * The only way ADTsunami talks to Meta and Zernio. Fixed hosts, credentials in the Authorization header, bounded time
+ * and size. `adsRequest` sends only the calls on its allow-list (`ROUTES`), checked before anything is sent: reads, and
+ * writes that manage ADTsunami's own Zernio profile, logins and webhook; it never changes an ad account. Changes to ad
+ * accounts (feature 014: a status between active and paused, a daily or lifetime budget) go only through `adsWrite`,
+ * which sends exactly what one confirmed, still pending `ad_change` row says, on its own list (`WRITE_ROUTES`).
  */
 
+import { and, eq, sql } from "drizzle-orm";
+import { adChange } from "@/db/schema";
 import { PREVIEW_FORMATS } from "@/lib/ad-preview";
+import { db } from "@/lib/db";
+import { metaAmountToMajor } from "@/lib/meta-currency";
 
 const META_API_VERSION = "v27.0";
 const DEFAULT_BASES = { meta: `https://graph.facebook.com/${META_API_VERSION}`, zernio: "https://api.zernio.com/v2" } as const;
@@ -42,6 +48,14 @@ export const AD_PREVIEW_FIELDS =
   "id,effective_status,creative{id,title,body,call_to_action_type,image_url,thumbnail_url,video_id,object_story_spec,asset_feed_spec,link_url,instagram_permalink_url}";
 /** A video's fresh source address and poster (feature 008), read when a member presses Play. */
 export const VIDEO_FIELDS = "source,picture";
+/**
+ * What a change shows and what is read back after it (feature 014), natively on `/{id}` and through Zernio's live read
+ * of Meta fields: a campaign with its ad sets, an ad set, an ad.
+ */
+const BUDGET_FIELDS = "status,effective_status,daily_budget,lifetime_budget,budget_remaining";
+export const CAMPAIGN_FIELDS = `id,name,account_id,${BUDGET_FIELDS},adsets.limit(200){id,name,${BUDGET_FIELDS}}`;
+export const ADSET_FIELDS = `id,name,account_id,campaign_id,${BUDGET_FIELDS}`;
+export const AD_STATUS_FIELDS = "id,name,account_id,campaign_id,status,effective_status";
 
 /**
  * Every call ADTsunami may make (specs 002 contracts/provider.md, 003 contracts/zernio-webhooks.md, 004 plan). Anything
@@ -56,7 +70,13 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "meta", method: "GET", path: /^\/me\/accounts$/, query: ["fields", "limit", "after", "appsecret_proof"] },
   { service: "meta", method: "GET", path: /^\/\d{1,32}\/leadgen_forms$/, query: ["fields", "limit", "after", "appsecret_proof"] },
   { service: "meta", method: "GET", path: /^\/\d{1,32}\/leads$/, query: ["fields", "filtering", "limit", "after", "appsecret_proof"] },
-  { service: "meta", method: "GET", path: /^\/\d{1,32}$/, query: ["fields", "thumbnail_width", "thumbnail_height", "appsecret_proof"], fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS] } },
+  {
+    service: "meta",
+    method: "GET",
+    path: /^\/\d{1,32}$/,
+    query: ["fields", "thumbnail_width", "thumbnail_height", "appsecret_proof"],
+    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS] },
+  },
   // Ad previews (feature 008): Meta's own rendering of an ad, one format per call.
   { service: "meta", method: "GET", path: /^\/\d{1,32}\/previews$/, query: ["ad_format", "appsecret_proof"], fixed: { ad_format: PREVIEW_FORMATS } },
   { service: "zernio", method: "GET", path: /^\/auth\/verify$/, query: [] },
@@ -74,6 +94,10 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   // Ad previews (feature 008): fresh media links and Meta's preview iframe, read through Zernio.
   { service: "zernio", method: "GET", path: /^\/ads\/\d{1,32}\/media$/, query: ["accountId"] },
   { service: "zernio", method: "GET", path: /^\/ads\/\d{1,32}\/previews$/, query: ["accountId", "formats"], fixed: { formats: PREVIEW_FORMATS } },
+  // Campaign control (feature 014): live reads before a change and after it.
+  { service: "zernio", method: "GET", path: /^\/campaigns\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [CAMPAIGN_FIELDS] } },
+  { service: "zernio", method: "GET", path: /^\/ad-sets\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [ADSET_FIELDS] } },
+  { service: "zernio", method: "GET", path: /^\/ads\/\d{1,32}\/live-status$/, query: [] },
   // This deployment's own webhook (feature 003).
   { service: "zernio", method: "GET", path: /^\/webhooks$/, query: ["limit", "cursor"] },
   { service: "zernio", method: "POST", path: /^\/webhooks$/, query: [] },
@@ -136,12 +160,99 @@ export async function adsRequest(
   assertAllowed(service, method, path, query);
   const url = new URL(base(service) + path);
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+  return send(url, method, bearer, body === undefined ? undefined : { type: "application/json", text: JSON.stringify(body) }, headers, timeoutMs);
+}
+
+// ---- Changes to ad accounts (feature 014)
+
+type ChangeRow = Pick<typeof adChange.$inferSelect, "source" | "objectType" | "objectId" | "field" | "after" | "currency" | "idempotencyKey">;
+export type WriteRequest = { service: Service; method: Method; path: string; body: Record<string, unknown>; headers: Record<string, string> };
+
+const ZERNIO_OBJECTS = { campaign: "campaigns", adset: "ad-sets", ad: "ads" } as const;
+
+/**
+ * The one request a change makes, built from its row only: natively `POST /{id}` with exactly the field and the app
+ * secret proof (status in Meta's capitals, budgets in Meta's offset units); through Zernio a `PATCH` of the object with
+ * `status` or `budget` (whole units, Zernio's shape) and the dialog's key as `Idempotency-Key`. Exported for its test.
+ */
+export function writeRequest(change: ChangeRow, appsecretProof = ""): WriteRequest {
+  const budget = change.field !== "status";
+  if (change.source === "native") {
+    return { service: "meta", method: "POST", path: `/${change.objectId}`, body: { [change.field]: budget ? change.after : change.after.toUpperCase(), appsecret_proof: appsecretProof }, headers: {} };
+  }
+  const body = budget
+    ? { budget: { amount: Number(metaAmountToMajor(BigInt(change.after), change.currency ?? "")), type: change.field === "daily_budget" ? "daily" : "lifetime" } }
+    : { status: change.after };
+  return { service: "zernio", method: "PATCH", path: `/${ZERNIO_OBJECTS[change.objectType]}/${change.objectId}`, body, headers: { "Idempotency-Key": change.idempotencyKey } };
+}
+
+type Check = (value: unknown) => boolean;
+const metaStatus: Check = (v) => v === "ACTIVE" || v === "PAUSED";
+const offsetUnits: Check = (v) => typeof v === "string" && /^[1-9]\d{0,17}$/.test(v);
+const proof: Check = (v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
+const zernioStatus: Check = (v) => v === "active" || v === "paused";
+const zernioBudget: Check = (v) => {
+  if (typeof v !== "object" || v === null) return false;
+  const { amount, type, ...rest } = v as Record<string, unknown>;
+  return Object.keys(rest).length === 0 && typeof amount === "number" && Number.isFinite(amount) && amount > 0 && (type === "daily" || type === "lifetime");
+};
+
+/**
+ * Every change ADTsunami may make to an ad account, and the exact bodies each may carry (nothing else is ever sent):
+ * a status (active or paused) of a campaign, ad set or ad, or the daily or lifetime budget of a campaign or ad set.
+ */
+const WRITE_ROUTES: { service: Service; method: Method; path: RegExp; bodies: Record<string, Check>[] }[] = [
+  {
+    service: "meta",
+    method: "POST",
+    path: /^\/\d{1,32}$/,
+    bodies: [
+      { status: metaStatus, appsecret_proof: proof },
+      { daily_budget: offsetUnits, appsecret_proof: proof },
+      { lifetime_budget: offsetUnits, appsecret_proof: proof },
+    ],
+  },
+  { service: "zernio", method: "PATCH", path: /^\/(campaigns|ad-sets)\/\d{1,32}$/, bodies: [{ status: zernioStatus }, { budget: zernioBudget }] },
+  { service: "zernio", method: "PATCH", path: /^\/ads\/\d{1,32}$/, bodies: [{ status: zernioStatus }] },
+];
+
+/** Throws unless the change request is on `WRITE_ROUTES` with one of its exact bodies; exported for its own test. */
+export function assertWriteAllowed({ service, method, path, body }: WriteRequest) {
+  const route = WRITE_ROUTES.find((r) => r.service === service && r.method === method && r.path.test(path));
+  if (!route) throw new ForbiddenCall(`${method} ${service} ${path} is not an allowed change`);
+  const keys = Object.keys(body).sort().join();
+  const shape = route.bodies.find((b) => Object.keys(b).sort().join() === keys);
+  if (!shape || !Object.entries(shape).every(([key, check]) => check(body[key]))) throw new ForbiddenCall(`the body of ${method} ${service} ${path} is not an allowed change`);
+}
+
+// A pending change older than this was interrupted: it is never written any more.
+const CONFIRMED_FOR = "5 minutes";
+
+/**
+ * Sends the one write of a confirmed change (feature 014): `changeId` must name an `ad_change` row that is still
+ * pending and was confirmed in the last 5 minutes; the request is built from that row and checked against
+ * `WRITE_ROUTES`. `appsecretProof`: the native connection's proof for `bearer`.
+ */
+export async function adsWrite(changeId: string, { bearer, appsecretProof }: { bearer: string; appsecretProof?: string }, timeoutMs = MEMBER_TIMEOUT_MS): Promise<HttpResult> {
+  const [change] = await db
+    .select()
+    .from(adChange)
+    .where(and(sql`${adChange.id}::text = ${changeId}`, eq(adChange.state, "pending"), sql`${adChange.requestedAt} > now() - ${CONFIRMED_FOR}::interval`));
+  if (!change) throw new ForbiddenCall("a change to an ad account needs a confirmed change that is still pending");
+  const request = writeRequest(change, appsecretProof);
+  assertWriteAllowed(request);
+  const form = request.service === "meta";
+  const content = form ? { type: "application/x-www-form-urlencoded", text: new URLSearchParams(request.body as Record<string, string>).toString() } : { type: "application/json", text: JSON.stringify(request.body) };
+  return send(new URL(base(request.service) + request.path), request.method, bearer, content, request.headers, timeoutMs);
+}
+
+async function send(url: URL, method: Method, bearer: string, body: { type: string; text: string } | undefined, headers: Record<string, string>, timeoutMs: number): Promise<HttpResult> {
   let response: Response;
   try {
     response = await fetch(url, {
       method,
-      headers: { Authorization: `Bearer ${bearer}`, Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { Authorization: `Bearer ${bearer}`, Accept: "application/json", ...(body && { "Content-Type": body.type }), ...headers },
+      body: body?.text,
       redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     });

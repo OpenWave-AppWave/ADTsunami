@@ -1,6 +1,8 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
-import { AD_FIELDS, AD_PREVIEW_FIELDS, adsRequest, type HttpResult, MEMBER_TIMEOUT_MS, VIDEO_FIELDS, waitFor } from "@/lib/ads-http";
+import type { AdChangeObject } from "@/db/schema";
+import { type LiveObject, parseLiveObject } from "@/lib/ad-object";
+import { AD_FIELDS, AD_PREVIEW_FIELDS, AD_STATUS_FIELDS, ADSET_FIELDS, adsRequest, CAMPAIGN_FIELDS, type HttpResult, MEMBER_TIMEOUT_MS, VIDEO_FIELDS, waitFor } from "@/lib/ads-http";
 import { type CreativeRead, graphPreviewHtml, parseGraphCreative, type PreviewFormat, previewSrc } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
 import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
@@ -439,6 +441,21 @@ export async function adPreview(credentials: NativeCredentials, adId: string, fo
   });
   if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
   return { ok: true, value: previewSrc(graphPreviewHtml(result.body)) };
+}
+
+const OBJECT_FIELDS = { campaign: CAMPAIGN_FIELDS, adset: ADSET_FIELDS, ad: AD_STATUS_FIELDS } as const;
+
+/** A campaign (with its ad sets), ad set or ad as Meta has it now: its switch and budgets (feature 014). */
+export async function readObject(credentials: NativeCredentials, type: AdChangeObject, id: string, options: Options = {}): Promise<Outcome<LiveObject>> {
+  if (!GRAPH_ID.safeParse(id).success) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("meta", "GET", `/${id}`, {
+    bearer: credentials.token,
+    query: { fields: OBJECT_FIELDS[type], appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+  const object = parseLiveObject(result.body);
+  return object ? { ok: true, value: object } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
 const reachRow = z.object({ campaign_id: GRAPH_ID.optional(), ad_id: GRAPH_ID.optional(), reach: z.string().regex(/^\d{1,18}$/).optional(), impressions: z.string().regex(/^\d{1,18}$/).optional() });

@@ -3,6 +3,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { saveChangeNotifications } from "@/lib/ad-changes";
 import { saveScoreRules } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
 import { saveReportSettings } from "@/lib/digest";
@@ -61,6 +62,15 @@ export async function sendSlackTestAction() {
 export async function saveReportSettingsAction(timeZone: string, slackWeekly: boolean) {
   const { user } = await requireMember();
   const result = await withoutQueryValues(saveReportSettings(user.id, { timeZone, slackWeekly }));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Email and Slack about changes to campaigns on or off (feature 014). */
+export async function saveChangeNotificationsAction(enabled: boolean) {
+  const { user } = await requireMember();
+  if (typeof enabled !== "boolean") return invalid;
+  const result = await withoutQueryValues(saveChangeNotifications(user.id, enabled));
   if (result.ok) refresh();
   return result;
 }

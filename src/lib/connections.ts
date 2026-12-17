@@ -14,7 +14,9 @@ import * as zernio from "@/lib/zernio";
 
 // FR-019: members are warned a week before a native token expires.
 export const EXPIRY_WARNING_MS = 7 * 24 * 60 * 60_000;
-const REQUIRED_SCOPES = ["ads_read", "ads_management"];
+const REQUIRED_SCOPES = ["ads_read"];
+// Feature 014: pausing campaigns and changing budgets needs this too; without it the connection only reads.
+const WRITE_SCOPE = "ads_management";
 // FR-012: native leads need these too; without them ads keep working and leads stay off for the connection.
 export const LEAD_SCOPES = ["leads_retrieval", "pages_show_list", "pages_read_engagement", "pages_manage_ads"];
 const secretAad = (connectionId: string) => `meta_connection:${connectionId}:secret`;
@@ -56,6 +58,7 @@ export async function connectionStatus() {
       updatedAt: metaConnection.updatedAt,
       updatedBy: user.name,
       leadScopesOk: metaConnection.leadScopesOk,
+      canWrite: metaConnection.canWrite,
       zernioMode: metaConnection.zernioMode,
       leadPages: metaConnection.leadPages,
       accounts: sql<number>`(select count(*)::int from ad_account_reach where "ad_account_reach"."connection_id" = "meta_connection"."id")`,
@@ -98,6 +101,7 @@ export async function saveNativeConnection(input: { appId: string; appSecret: st
         secretLast4: last4(credentials.token),
         tokenExpiresAt: info.value.expiresAt,
         leadScopesOk: LEAD_SCOPES.every((s) => info.value.scopes.includes(s)),
+        canWrite: info.value.scopes.includes(WRITE_SCOPE),
         status: "ok" as const,
         problem: null,
         waitUntil: null,

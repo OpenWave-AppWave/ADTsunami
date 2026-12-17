@@ -3,14 +3,15 @@ import { alias } from "drizzle-orm/pg-core";
 import { createFormatter, createTranslator } from "next-intl";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
-import { ad, adAccount, campaign, lead, type LeadAlertPreference, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, user, zernioDelivery } from "@/db/schema";
+import { ad, adAccount, adChange, campaign, lead, type LeadAlertPreference, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, user, zernioDelivery } from "@/db/schema";
+import { changeValue, type ChangeT } from "@/lib/ad-change-text";
 import { db } from "@/lib/db";
 import { alertMail, alertSlack } from "@/lib/alert-messages";
 import { alertToNotify } from "@/lib/alerts";
 import { alertSettings, type SlackTarget, slackWebhook } from "@/lib/lead-alerts";
 import { batchMail, batchSlack, type LeadAlertKind, leadAlertMail, leadAlertSlack, type LeadFacts, type Render } from "@/lib/lead-messages";
 import { isLocale, type Locale } from "@/lib/locale";
-import { postSlack } from "@/lib/slack";
+import { postSlack, slackEscape } from "@/lib/slack";
 import { sendSystemMails, type SystemMessage } from "@/lib/system-mail";
 import type { Tx } from "@/lib/team";
 
@@ -105,6 +106,53 @@ async function prepare(row: Row, members: Member[], team: () => Promise<Team>): 
     if (!facts) return null;
     const args = (locale: Locale) => [facts, translator(locale), createFormatter({ locale, timeZone: TIME_ZONE }), base ?? ""] as const;
     return { to: members.filter((m) => m.alerts), mail: (locale) => alertMail(...args(locale)), slack: (locale) => alertSlack(...args(locale)) };
+  }
+  if (row.kind === "ad_change") {
+    const [c] = await db
+      .select({ type: adChange.objectType, name: adChange.objectName, field: adChange.field, before: adChange.before, after: adChange.after, currency: adChange.currency, account: adAccount.name, member: user.name })
+      .from(adChange)
+      .innerJoin(user, eq(user.id, adChange.requestedBy))
+      .leftJoin(adAccount, eq(adAccount.id, adChange.adAccountId))
+      .where(and(sql`${adChange.id}::text = ${row.subject_id}`, eq(adChange.state, "applied")));
+    if (!c) return null;
+    const url = new URL("/changes", base).toString();
+    const values = (locale: Locale) => {
+      const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "changes" }) as unknown as ChangeT;
+      const format = createFormatter({ locale, timeZone: TIME_ZONE });
+      const shown = (value: string) => changeValue(t, format, c.field, value, c.currency);
+      return {
+        object: t(`objects.${c.type}`),
+        name: oneLine(c.name),
+        account: oneLine(c.account ?? ""),
+        field: t(`fields.${c.field}`),
+        before: shown(c.before),
+        after: shown(c.after),
+        member: oneLine(c.member),
+        url,
+      };
+    };
+    return {
+      to: members,
+      mail: (locale) => {
+        const t = translator(locale);
+        const v = values(locale);
+        return {
+          subject: t("notifications.adChange.subject", v),
+          text: t("notifications.adChange.body", v),
+          html: {
+            preheader: t("notifications.adChange.preheader", v),
+            heading: t("notifications.adChange.heading"),
+            paragraphs: [t("notifications.adChange.intro", v)],
+            button: { label: t("notifications.adChange.button"), url },
+            footer: t("notifications.footer"),
+          },
+        };
+      },
+      slack: (locale) => {
+        const v = values(locale);
+        return translator(locale)("notifications.adChange.slack", { ...v, name: slackEscape(v.name), account: slackEscape(v.account), member: slackEscape(v.member) });
+      },
+    };
   }
   if (row.kind === "connection_broken") {
     const [c] = await db

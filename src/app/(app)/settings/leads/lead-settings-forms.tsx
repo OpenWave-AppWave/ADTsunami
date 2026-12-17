@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { SCORE_WINDOWS, type ScoreRules, scoreRulesSchema } from "@/lib/ad-score-rules";
 import { runLong } from "@/lib/run-long";
-import { removeSlackAction, saveAlertSettingsAction, saveReportSettingsAction, saveRoutingAction, saveScoreRulesAction, saveSlackAction } from "./actions";
+import { removeSlackAction, saveAlertSettingsAction, saveChangeNotificationsAction, saveReportSettingsAction, saveRoutingAction, saveScoreRulesAction, saveSlackAction } from "./actions";
 
 type Message = { error?: string; success?: string };
 const CHECKBOX = "size-4 accent-[var(--brand-ink)]";
@@ -204,6 +204,44 @@ export function SlackSection({ saved }: { saved: { last4: string; updatedAt: Dat
         <FormMessage error={message.error} success={message.success} />
       </form>
     </div>
+  );
+}
+
+/** Email (and Slack) to the team about every change to campaigns, ad sets and ads (feature 014). */
+export function ChangeNotificationsForm({ enabled }: { enabled: boolean }) {
+  const t = useTranslations("leadSettings.changes");
+  const errorText = useErrorText();
+  const [on, setOn] = useState(enabled);
+  const [message, setMessage] = useState<Message>({});
+  const [pending, startTransition] = useTransition();
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        startTransition(async () => {
+          setMessage({});
+          const result = await saveChangeNotificationsAction(on);
+          setMessage(result.ok ? { success: t("saved") } : { error: errorText(result.error) });
+        });
+      }}
+    >
+      <div className="grid gap-1">
+        <label className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+          <input type="checkbox" className={CHECKBOX} checked={on} aria-describedby="change-notifications-help" onChange={(e) => setOn(e.target.checked)} />
+          {t("enabled")}
+        </label>
+        <p id="change-notifications-help" className="text-xs text-muted-foreground">
+          {t("help")}
+        </p>
+      </div>
+      <div>
+        <Button type="submit" pending={pending}>
+          {t("save")}
+        </Button>
+      </div>
+      <FormMessage error={message.error} success={message.success} />
+    </form>
   );
 }
 

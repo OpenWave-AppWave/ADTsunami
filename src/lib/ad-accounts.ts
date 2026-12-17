@@ -178,6 +178,8 @@ export async function campaignResults(adAccountId: string, since: string, until:
       id: campaign.id,
       name: campaign.name,
       status: campaign.status,
+      dailyBudget: campaign.dailyBudget,
+      lifetimeBudget: campaign.lifetimeBudget,
       spend: sql<string>`sum(${campaignDay.spend})::text`,
       impressions: sql<string>`sum(${campaignDay.impressions})::text`,
       clicks: sql<string>`sum(${campaignDay.clicks})::text`,
@@ -188,6 +190,6 @@ export async function campaignResults(adAccountId: string, since: string, until:
     .from(campaignDay)
     .innerJoin(campaign, eq(campaign.id, campaignDay.campaignId))
     .where(and(eq(campaignDay.adAccountId, adAccountId), gte(campaignDay.day, since), lte(campaignDay.day, until)))
-    .groupBy(campaign.id, campaign.name, campaign.status)
+    .groupBy(campaign.id, campaign.name, campaign.status, campaign.dailyBudget, campaign.lifetimeBudget)
     .orderBy(desc(sql`sum(${campaignDay.spend})`));
 }

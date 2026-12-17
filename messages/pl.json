@@ -151,7 +151,8 @@
     "winners": "Zwycięzcy",
     "generator": "Generator reklam",
     "leadSettings": "Obsługa leadów",
-    "alerts": "Alerty"
+    "alerts": "Alerty",
+    "changes": "Historia zmian"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -289,7 +290,7 @@
       "guide": {
         "app": "W Meta for Developers utwórz aplikację typu Firma. Wystarczy tryb deweloperski.",
         "user": "W ustawieniach firmy dodaj użytkownika systemowego z rolą pracownika i daj mu dostęp do kont reklamowych, które mają się tu pojawić.",
-        "token": "Wygeneruj dla tego użytkownika token z uprawnieniami ads_read i ads_management.",
+        "token": "Wygeneruj dla tego użytkownika token z uprawnieniem ads_read, a z ads_management, jeśli chcesz wstrzymywać kampanie i zmieniać budżety z ADTsunami.",
         "secret": "W ustawieniach zaawansowanych aplikacji włącz „Wymagaj klucza tajnego aplikacji”.",
         "leads": "Do leadów dodaj tokenowi także leads_retrieval, pages_show_list, pages_read_engagement i pages_manage_ads, a użytkownikowi systemowemu daj dostęp do stron na Facebooku, które prowadzą reklamy kontaktowe."
       },
@@ -311,6 +312,11 @@
       "removeBody": "ADTsunami od razu usunie klucz tajny i token. Zsynchronizowane wyniki zostaną, oznaczone jako odłączone. Unieważnij też token w ustawieniach firmy w Meta › Użytkownicy systemowi.",
       "removeConfirm": "Usuń połączenie",
       "removed": "Połączenie z Meta usunięte.",
+      "changes": {
+        "title": "Zmiany w kampaniach",
+        "ok": "Token może wstrzymywać i wznawiać kampanie oraz zmieniać budżety, zawsze po potwierdzeniu tutaj przez kogoś z zespołu.",
+        "readOnly": "Ta integracja ma tylko odczyt — dodaj uprawnienie ads_management, aby wstrzymywać kampanie i zmieniać budżety."
+      },
       "leads": {
         "title": "Leady",
         "ok": "Token może odczytywać leady.",
@@ -524,7 +530,10 @@
         "alert_rule_updated": "Zmieniono regułę alertu",
         "alert_rule_deleted": "Usunięto regułę alertu",
         "team_reports_saved": "Zmieniono ustawienia raportów",
-        "ad_scoring_saved": "Zmieniono zasady oceny reklam"
+        "ad_scoring_saved": "Zmieniono zasady oceny reklam",
+        "ad_change_applied": "Zmiana w kampanii",
+        "ad_change_failed": "Nieudana zmiana w kampanii",
+        "change_notifications_saved": "Zmieniono powiadomienia o zmianach w kampaniach"
       },
       "system": "System"
     }
@@ -796,7 +805,7 @@
     "meta_app_refused": "Meta odrzuciła App ID albo klucz tajny aplikacji. Sprawdź oba w ustawieniach podstawowych aplikacji.",
     "token_invalid": "Według Meta token dostępu jest nieważny albo wygasł. Wygeneruj nowy.",
     "token_wrong_app": "Ten token należy do innej aplikacji Meta niż podane App ID. Wygeneruj go w tej samej aplikacji.",
-    "permission_missing": "Token nie ma uprawnienia ads_read albo ads_management. Wygeneruj nowy z oboma.",
+    "permission_missing": "Token nie ma uprawnienia ads_read. Wygeneruj nowy z tym uprawnieniem.",
     "meta_refused": "Meta odrzuciła żądanie. Sprawdź token i dostęp użytkownika systemowego do kont reklamowych.",
     "meta_unavailable": "Meta teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
     "zernio_unavailable": "Zernio teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
@@ -855,7 +864,20 @@
     "follow_up_invalid": "Wybierz termin w przyszłości (najpóźniej za 5 lat).",
     "alert_threshold_invalid": "Podaj próg większy od zera. Częstotliwość i procent mogą wynosić najwyżej 100.",
     "alert_channels_required": "Wybierz co najmniej jeden kanał.",
-    "alert_scope_invalid": "To konto albo ta kampania nie jest już śledzona. Odśwież stronę."
+    "alert_scope_invalid": "To konto albo ta kampania nie jest już śledzona. Odśwież stronę.",
+    "write_not_allowed": "Ta integracja ma tylko odczyt — dodaj uprawnienie ads_management",
+    "no_write_permission": "Brak uprawnień do zmian. Poproś w Meta o dostęp reklamodawcy do tego konta.",
+    "change_in_progress": "To jest właśnie zmieniane. Poczekaj chwilę i sprawdź wynik.",
+    "changed_meanwhile": "Wartość w Meta zmieniła się w międzyczasie. Okno pokazuje teraz aktualną: sprawdź ją i potwierdź jeszcze raz.",
+    "already_set": "Meta ma już tę wartość. Nic nie zmieniono.",
+    "name_mismatch": "Nazwa się nie zgadza. Wpisz ją dokładnie tak, jak jest pokazana, aby potwierdzić dużą zmianę.",
+    "budget_invalid": "Wpisz budżet jako kwotę większą od zera, z najwyżej tyloma miejscami po przecinku, ile ma waluta.",
+    "budget_not_here": "Budżet nie jest ustawiony na tym poziomie. Zmień go w kampanii albo w jej zestawach reklam.",
+    "budget_refused": "Meta nie przyjęła tego budżetu, na przykład poniżej minimum. Wpisz wyższą kwotę.",
+    "change_refused": "Meta nie przyjęła zmiany. Sprawdź ten obiekt w Menedżerze reklam.",
+    "not_changeable": "W Meta jest zarchiwizowane albo usunięte, więc nie da się tego wstrzymać ani wznowić.",
+    "interrupted": "Przerwane, zanim wynik był znany. Aktualna wartość jest w Meta i na stronie obiektu.",
+    "change_read_failed": "Nie udało się odczytać aktualnej wartości z Meta. Odśwież stronę i spróbuj ponownie."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -985,6 +1007,15 @@
   "notifications": {
     "unknownProblem": "Meta albo Zernio odrzuciło połączenie.",
     "footer": "Wysłano do wszystkich aktywnych członków zespołu w ADTsunami.",
+    "adChange": {
+      "subject": "Zmiana w Meta Ads: {name}",
+      "preheader": "{field}: {before} → {after}",
+      "heading": "Zmiana w kampaniach",
+      "intro": "{object} „{name}” ({account}): {field} {before} → {after}. Zatwierdza: {member}.",
+      "button": "Otwórz historię zmian",
+      "body": "{object} „{name}” ({account}): {field} {before} → {after}. Zatwierdza: {member}.\n\nHistoria zmian: {url}",
+      "slack": "*Zmiana w Meta Ads* · {object} „{name}” ({account}): {field} {before} → {after} · {member} · <{url}|Historia zmian>"
+    },
     "connectionBroken": {
       "subject": "Połączenie z Meta wymaga ponownego połączenia: {label}",
       "preheader": "Dane jego kont reklamowych nie są aktualizowane, dopóki ktoś go nie połączy ponownie.",
@@ -1629,9 +1660,138 @@
       "cplRise": "CPL z 7 dni {recent} vs {before} tydzień wcześniej ({change})"
     }
   },
+  "changes": {
+    "title": "Historia zmian",
+    "description": "Każde wstrzymanie, wznowienie i zmiana budżetu z ADTsunami: kto, co, kiedy oraz wartość przed i po.",
+    "objects": {
+      "campaign": "Kampania",
+      "adset": "Zestaw reklam",
+      "ad": "Reklama"
+    },
+    "fields": {
+      "status": "Stan",
+      "daily_budget": "Budżet dzienny",
+      "lifetime_budget": "Budżet całkowity"
+    },
+    "values": {
+      "active": "Aktywne",
+      "paused": "Wstrzymane",
+      "other": "Zarchiwizowane lub usunięte"
+    },
+    "states": {
+      "pending": "W toku",
+      "applied": "Wprowadzona",
+      "failed": "Nieudana"
+    },
+    "effect": {
+      "pause": "{type, select, campaign {Kampania} adset {Zestaw reklam} other {Reklama}} przestanie wyświetlać reklamy. Wydatki dziś do tej pory: {spend}.",
+      "resume": "{type, select, campaign {Kampania} adset {Zestaw reklam} other {Reklama}} znów zacznie wyświetlać reklamy i wydawać budżet. Wydatki dziś do tej pory: {spend}.",
+      "daily": "Budżet dzienny: {before} → {after} ({change}).",
+      "dailySpend": "Meta wyda średnio około {amount} dziennie: w niektóre dni do 75% więcej, ale nigdy ponad 7 razy tyle w tygodniu.",
+      "lifetime": "Budżet całkowity: {before} → {after} ({change}).",
+      "lifetimeLeft": "Do wydania zostanie około {amount}."
+    },
+    "controls": {
+      "pause": "Wstrzymaj",
+      "resume": "Wznów",
+      "budget": "Zmień budżet",
+      "readOnly": "Ta integracja ma tylko odczyt — dodaj uprawnienie ads_management",
+      "unavailable": "Zmiany są możliwe, gdy integracja tego konta reklamowego działa."
+    },
+    "dialog": {
+      "pauseTitle": "Wstrzymać „{name}”?",
+      "resumeTitle": "Wznowić „{name}”?",
+      "budgetTitle": "Zmienić budżet „{name}”?",
+      "reading": "Sprawdzam aktualny stan w Meta…",
+      "object": "Co",
+      "now": "Teraz w Meta",
+      "after": "Po zmianie",
+      "differs": "Meta pokazuje inną wartość niż ta strona ({shown}). Podgląd używa wartości z Meta.",
+      "alreadyPaused": "W Meta jest już wstrzymane. Nie ma czego zmieniać.",
+      "alreadyActive": "W Meta jest już aktywne. Nie ma czego zmieniać.",
+      "notChangeable": "W Meta jest zarchiwizowane albo usunięte, więc nie da się tego wstrzymać ani wznowić.",
+      "noBudget": "Na tym poziomie nie ma budżetu. Zmień go w kampanii albo w jej zestawach reklam.",
+      "amount": "Nowy {field, select, daily_budget {budżet dzienny} other {budżet całkowity}} ({currency})",
+      "amountHelp": "Meta sprawdzi swój minimalny budżet przy potwierdzeniu.",
+      "confirmName": "Wpisz „{name}”, aby potwierdzić",
+      "confirmNameHelp": "To duża zmiana: o ponad 50% w górę albo do mniej niż połowy.",
+      "confirmPause": "Wstrzymaj {type, select, campaign {kampanię} adset {zestaw reklam} other {reklamę}}",
+      "confirmResume": "Wznów {type, select, campaign {kampanię} adset {zestaw reklam} other {reklamę}}",
+      "confirmBudget": "Zmień budżet",
+      "close": "Zamknij",
+      "paused": "Wstrzymano: {name}.",
+      "resumed": "Wznowiono: {name}.",
+      "budgetChanged": "Budżet zmieniony: {name}."
+    },
+    "filters": {
+      "label": "Filtruj zmiany",
+      "account": "Konto reklamowe",
+      "allAccounts": "Wszystkie konta reklamowe",
+      "member": "Osoba",
+      "allMembers": "Wszyscy",
+      "object": "Obiekt",
+      "allObjects": "Kampanie, zestawy reklam i reklamy"
+    },
+    "list": {
+      "title": "{count, plural, =0 {Brak zmian} one {# zmiana} few {# zmiany} many {# zmian} other {# zmiany}}",
+      "caption": "100 najnowszych zmian pasujących do filtrów.",
+      "readBack": "Odczyt z Meta zaraz po: {value}"
+    },
+    "columns": {
+      "when": "Kiedy",
+      "member": "Kto",
+      "object": "Co",
+      "change": "Zmiana",
+      "result": "Wynik",
+      "actions": "Działania"
+    },
+    "empty": {
+      "title": "Nie ma jeszcze zmian",
+      "body": "Wstrzymaj kampanię albo zmień budżet na stronie konta reklamowego, a zmiana pojawi się tutaj.",
+      "filtered": "Żadna zmiana nie pasuje do tych filtrów.",
+      "clear": "Pokaż wszystkie zmiany"
+    },
+    "recent": {
+      "title": "Ostatnie zmiany",
+      "none": "Nic nie zostało jeszcze zmienione z ADTsunami.",
+      "all": "Cała historia zmian"
+    }
+  },
+  "campaignPage": {
+    "fallbackTitle": "Kampania",
+    "back": "Wróć do {name}",
+    "description": "{account} · kampania {id}",
+    "statusTitle": "Stan i budżet",
+    "status": "Stan",
+    "budget": "Budżet",
+    "daily": "{amount} dziennie",
+    "lifetime": "{amount} łącznie",
+    "onAdsets": "Ustawiony w zestawach reklam",
+    "live": "Odczytane z Meta przy otwarciu strony.",
+    "cached": "Z ostatniej synchronizacji: Meta nie odpowiedziała teraz.",
+    "adsetsTitle": "Zestawy reklam",
+    "adsetsLive": "Nie udało się teraz odczytać z Meta stanu i budżetów zestawów reklam. Odśwież stronę, aby spróbować ponownie.",
+    "noAdsets": "Brak zestawów reklam z wynikami w ostatnich 30 dniach.",
+    "adsTitle": "Reklamy",
+    "noAds": "Brak reklam z wynikami w ostatnich 30 dniach.",
+    "columns": {
+      "name": "Nazwa",
+      "status": "Stan",
+      "budget": "Budżet",
+      "actions": "Działania"
+    }
+  },
   "leadSettings": {
     "title": "Obsługa leadów",
     "description": "Kto dostaje nowe leady, ile czasu jest na pierwszy kontakt i gdzie trafiają alerty.",
+    "changes": {
+      "title": "Zmiany w kampaniach",
+      "intro": "Kto dowiaduje się o wstrzymanych i wznowionych kampaniach, zestawach reklam i reklamach oraz o zmienionych budżetach.",
+      "enabled": "Powiadamiaj o zmianach w kampaniach",
+      "help": "Email do wszystkich aktywnych osób z zespołu po każdej zmianie i wiadomość na Slacku, jeśli Slack jest ustawiony.",
+      "save": "Zapisz powiadomienia",
+      "saved": "Zapisano."
+    },
     "routing": {
       "title": "Przydzielanie leadów",
       "intro": "Nowe leady bez opiekuna trafiają po kolei do zaznaczonych osób. Osoby wyłączone z zespołu są pomijane.",

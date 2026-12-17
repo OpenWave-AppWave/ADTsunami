@@ -151,7 +151,8 @@
     "winners": "Winners",
     "generator": "Ad generator",
     "leadSettings": "Lead handling",
-    "alerts": "Alerts"
+    "alerts": "Alerts",
+    "changes": "Change history"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -289,7 +290,7 @@
       "guide": {
         "app": "In Meta for Developers, create an app of the Business type. Development mode is enough.",
         "user": "In Business Settings, add a system user with the Employee role and give it access to the ad accounts you want here.",
-        "token": "Generate a token for that system user with the ads_read and ads_management permissions.",
+        "token": "Generate a token for that system user with the ads_read permission, and ads_management to pause campaigns and change budgets from ADTsunami.",
         "secret": "In the app's advanced settings, turn on “Require App Secret”.",
         "leads": "For leads, also give the token leads_retrieval, pages_show_list, pages_read_engagement and pages_manage_ads, and give the system user access to the Facebook Pages that run lead ads."
       },
@@ -311,6 +312,11 @@
       "removeBody": "ADTsunami deletes the app secret and token at once. Synced results stay, marked disconnected. Also revoke the token in Meta Business Settings › System users.",
       "removeConfirm": "Remove connection",
       "removed": "Meta connection removed.",
+      "changes": {
+        "title": "Changes to campaigns",
+        "ok": "The token can pause and resume campaigns and change budgets, each after a member confirms it here.",
+        "readOnly": "This connection is read-only — add the ads_management permission to pause campaigns and change budgets."
+      },
       "leads": {
         "title": "Leads",
         "ok": "The token can read leads.",
@@ -524,7 +530,10 @@
         "alert_rule_updated": "Alert rule changed",
         "alert_rule_deleted": "Alert rule deleted",
         "team_reports_saved": "Report settings changed",
-        "ad_scoring_saved": "Ad scoring rules changed"
+        "ad_scoring_saved": "Ad scoring rules changed",
+        "ad_change_applied": "Campaign changed",
+        "ad_change_failed": "Campaign change failed",
+        "change_notifications_saved": "Notifications about campaign changes changed"
       },
       "system": "System"
     }
@@ -796,7 +805,7 @@
     "meta_app_refused": "Meta refused the App ID or app secret. Check both in the app's Basic settings.",
     "token_invalid": "Meta says the access token is not valid or has expired. Generate a new one.",
     "token_wrong_app": "This token belongs to a different Meta app than the App ID. Generate it in the same app.",
-    "permission_missing": "The token is missing the ads_read or ads_management permission. Generate a new one with both.",
+    "permission_missing": "The token is missing the ads_read permission. Generate a new one with it.",
     "meta_refused": "Meta refused the request. Check the token and the system user's access to the ad accounts.",
     "meta_unavailable": "Meta is not answering right now. Try again in a few minutes.",
     "zernio_unavailable": "Zernio is not answering right now. Try again in a few minutes.",
@@ -855,7 +864,20 @@
     "follow_up_invalid": "Pick a time in the future (at most 5 years ahead).",
     "alert_threshold_invalid": "Enter a threshold above zero. Frequency and percent can be at most 100.",
     "alert_channels_required": "Choose at least one channel.",
-    "alert_scope_invalid": "This account or campaign is no longer tracked. Refresh the page."
+    "alert_scope_invalid": "This account or campaign is no longer tracked. Refresh the page.",
+    "write_not_allowed": "This connection is read-only — add the ads_management permission",
+    "no_write_permission": "No permission to make changes. Ask for advertiser access to this ad account at Meta.",
+    "change_in_progress": "This is being changed right now. Wait a moment and check the result.",
+    "changed_meanwhile": "The value at Meta changed in the meantime. The dialog now shows the current one: check it and confirm again.",
+    "already_set": "Meta already has this value. Nothing was changed.",
+    "name_mismatch": "The name does not match. Type it exactly as shown to confirm this large change.",
+    "budget_invalid": "Enter the budget as an amount above zero, with no more decimals than the currency has.",
+    "budget_not_here": "The budget is not set at this level. Change it on the campaign or on its ad sets.",
+    "budget_refused": "Meta did not accept this budget, for example below its minimum. Enter a higher amount.",
+    "change_refused": "Meta did not accept the change. Check the object in Ads Manager.",
+    "not_changeable": "At Meta this is archived or deleted, so it cannot be paused or resumed.",
+    "interrupted": "Interrupted before the result was known. The current value is in Meta and on the object's page.",
+    "change_read_failed": "The current value could not be read from Meta. Reload the page and try again."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -985,6 +1007,15 @@
   "notifications": {
     "unknownProblem": "Meta or Zernio refused the connection.",
     "footer": "Sent to every active member of this ADTsunami team.",
+    "adChange": {
+      "subject": "Changed in Meta Ads: {name}",
+      "preheader": "{field}: {before} → {after}",
+      "heading": "A campaign was changed",
+      "intro": "{object} “{name}” ({account}): {field} {before} → {after}. Confirmed by {member}.",
+      "button": "Open change history",
+      "body": "{object} “{name}” ({account}): {field} {before} → {after}. Confirmed by {member}.\n\nChange history: {url}",
+      "slack": "*Changed in Meta Ads* · {object} “{name}” ({account}): {field} {before} → {after} · {member} · <{url}|Change history>"
+    },
     "connectionBroken": {
       "subject": "A Meta connection needs reconnecting: {label}",
       "preheader": "Updates for its ad accounts have stopped until someone reconnects it.",
@@ -1629,9 +1660,138 @@
       "cplRise": "CPL over 7 days {recent} vs {before} the week before ({change})"
     }
   },
+  "changes": {
+    "title": "Change history",
+    "description": "Every pause, resume and budget change made from ADTsunami: who, what, when, and the value before and after.",
+    "objects": {
+      "campaign": "Campaign",
+      "adset": "Ad set",
+      "ad": "Ad"
+    },
+    "fields": {
+      "status": "Status",
+      "daily_budget": "Daily budget",
+      "lifetime_budget": "Lifetime budget"
+    },
+    "values": {
+      "active": "Active",
+      "paused": "Paused",
+      "other": "Archived or deleted"
+    },
+    "states": {
+      "pending": "In progress",
+      "applied": "Done",
+      "failed": "Failed"
+    },
+    "effect": {
+      "pause": "The {type, select, campaign {campaign} adset {ad set} other {ad}} stops showing ads. Spent today so far: {spend}.",
+      "resume": "The {type, select, campaign {campaign} adset {ad set} other {ad}} starts showing ads and spending again. Spent today so far: {spend}.",
+      "daily": "Daily budget: {before} → {after} ({change}).",
+      "dailySpend": "Meta spends about {amount} a day on average: up to 75% more on some days, never more than 7 times it in a week.",
+      "lifetime": "Lifetime budget: {before} → {after} ({change}).",
+      "lifetimeLeft": "About {amount} will be left to spend."
+    },
+    "controls": {
+      "pause": "Pause",
+      "resume": "Resume",
+      "budget": "Change budget",
+      "readOnly": "This connection is read-only — add the ads_management permission",
+      "unavailable": "Changes are possible while this ad account's connection works."
+    },
+    "dialog": {
+      "pauseTitle": "Pause “{name}”?",
+      "resumeTitle": "Resume “{name}”?",
+      "budgetTitle": "Change the budget of “{name}”?",
+      "reading": "Reading the current state from Meta…",
+      "object": "What",
+      "now": "Now at Meta",
+      "after": "After the change",
+      "differs": "Meta shows a different value than this page ({shown}). The preview uses Meta's.",
+      "alreadyPaused": "Meta already has it paused. Nothing to change.",
+      "alreadyActive": "Meta already has it active. Nothing to change.",
+      "notChangeable": "At Meta this is archived or deleted, so it cannot be paused or resumed.",
+      "noBudget": "There is no budget at this level. Change it on the campaign or on its ad sets.",
+      "amount": "New {field, select, daily_budget {daily budget} other {lifetime budget}} ({currency})",
+      "amountHelp": "Meta checks its minimum budget when you confirm.",
+      "confirmName": "Type “{name}” to confirm",
+      "confirmNameHelp": "This change is large: more than 50% up, or down to less than half.",
+      "confirmPause": "Pause {type, select, campaign {campaign} adset {ad set} other {ad}}",
+      "confirmResume": "Resume {type, select, campaign {campaign} adset {ad set} other {ad}}",
+      "confirmBudget": "Change budget",
+      "close": "Close",
+      "paused": "Paused: {name}.",
+      "resumed": "Resumed: {name}.",
+      "budgetChanged": "Budget changed: {name}."
+    },
+    "filters": {
+      "label": "Filter changes",
+      "account": "Ad account",
+      "allAccounts": "All ad accounts",
+      "member": "Member",
+      "allMembers": "Everyone",
+      "object": "Object",
+      "allObjects": "Campaigns, ad sets and ads"
+    },
+    "list": {
+      "title": "{count, plural, =0 {No changes} one {# change} other {# changes}}",
+      "caption": "The newest 100 changes that match the filters.",
+      "readBack": "Read from Meta right after: {value}"
+    },
+    "columns": {
+      "when": "When",
+      "member": "Who",
+      "object": "What",
+      "change": "Change",
+      "result": "Result",
+      "actions": "Actions"
+    },
+    "empty": {
+      "title": "No changes yet",
+      "body": "Pause a campaign or change a budget on an ad account's page, and it shows up here.",
+      "filtered": "No change matches these filters.",
+      "clear": "Show all changes"
+    },
+    "recent": {
+      "title": "Latest changes",
+      "none": "Nothing was changed from ADTsunami yet.",
+      "all": "Full change history"
+    }
+  },
+  "campaignPage": {
+    "fallbackTitle": "Campaign",
+    "back": "Back to {name}",
+    "description": "{account} · campaign {id}",
+    "statusTitle": "Status and budget",
+    "status": "Status",
+    "budget": "Budget",
+    "daily": "{amount} a day",
+    "lifetime": "{amount} in total",
+    "onAdsets": "Set on its ad sets",
+    "live": "Read from Meta when this page opened.",
+    "cached": "From the last sync: Meta could not be read right now.",
+    "adsetsTitle": "Ad sets",
+    "adsetsLive": "Status and budgets of the ad sets could not be read from Meta right now. Reload the page to try again.",
+    "noAdsets": "No ad sets with results in the last 30 days.",
+    "adsTitle": "Ads",
+    "noAds": "No ads with results in the last 30 days.",
+    "columns": {
+      "name": "Name",
+      "status": "Status",
+      "budget": "Budget",
+      "actions": "Actions"
+    }
+  },
   "leadSettings": {
     "title": "Lead handling",
     "description": "Who gets new leads, how long the first contact may take and where alerts go.",
+    "changes": {
+      "title": "Changes to campaigns",
+      "intro": "Who hears about paused and resumed campaigns, ad sets and ads and changed budgets.",
+      "enabled": "Notify about changes to campaigns",
+      "help": "An email to every active member after each change, and a Slack message when Slack is set up.",
+      "save": "Save notifications",
+      "saved": "Saved."
+    },
     "routing": {
       "title": "Lead assignment",
       "intro": "New leads without an owner go to the selected people in turn. Deactivated members are skipped.",

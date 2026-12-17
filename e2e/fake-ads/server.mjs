@@ -6,6 +6,9 @@
 // Runware (feature 006): POST /runware answers task arrays; generated images are served from /runware-images/:uuid.jpg.
 // Slack (feature 009): POST /slack/services/:team/:channel/:secret stands in for hooks.slack.com (SLACK_TEST_URL); a
 // secret "gone" answers 404 like a deleted webhook; GET /fake/slack lists the messages received.
+// Campaign control (feature 014): campaigns, ad sets and ads answer live reads (Meta `/{id}?fields=…`, Zernio
+// `/campaigns/{id}`, `/ad-sets/{id}`, `/ads/{id}/live-status`) and take writes (Meta `POST /{id}`, Zernio `PATCH`);
+// each write's body (and Zernio's Idempotency-Key) is kept in the log. Scenario `write_forbidden`: Zernio answers 403.
 import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 
@@ -18,12 +21,14 @@ const ASSET_URL = process.env.ASSET_URL ?? `http://fake-ads:${PORT}`;
 
 export const APP_ID = "1234567890";
 export const APP_SECRET = "0123456789abcdef0123456789abcdef";
-// Tokens e2e pastes: valid with both permissions (and the lead permissions), issued for another app, or without ads_management.
+// Tokens e2e pastes: valid with both permissions (and the lead permissions), issued for another app, without
+// ads_management (reads only, feature 014), or without any ads permission.
 const LEAD_SCOPES = ["leads_retrieval", "pages_show_list", "pages_read_engagement", "pages_manage_ads"];
 const TOKENS = {
   "EAABfakeGoodToken0000000000000001": { app_id: APP_ID, scopes: ["ads_read", "ads_management", "business_management", ...LEAD_SCOPES] },
   "EAABfakeOtherAppToken000000000002": { app_id: "999999999", scopes: ["ads_read", "ads_management"] },
   "EAABfakeReadOnlyToken000000000003": { app_id: APP_ID, scopes: ["ads_read"] },
+  "EAABfakeNoAdsToken000000000000004": { app_id: APP_ID, scopes: ["business_management"] },
 };
 const ZERNIO_KEYS = { "zernio-good-key-0001": "read-write", "zernio-read-only-0002": "read" };
 
@@ -174,6 +179,9 @@ function reset() {
     idempotency: new Map(),
     deliveries: [],
     campaignStatuses: new Map(),
+    // Feature 014: changed ad set and ad switches, and changed budgets by object id ({ dailyBudget } or { lifetimeBudget }).
+    switches: new Map(),
+    budgets: new Map(),
     zernioLeads: [],
     nativeLeads: [],
     slack: [],
@@ -214,6 +222,58 @@ const CAMPAIGNS = [
 const minor = (value) => (value === undefined ? "0" : String(value));
 const major = (value) => (value === undefined ? null : value / 100);
 const campaignStatus = (c) => state.campaignStatuses.get(c.id) ?? c.status;
+/** A campaign with the budget a write set (the remainder moves with a lifetime budget). */
+function withBudget(c) {
+  const set = state.budgets.get(c.id);
+  if (!set) return c;
+  const remaining = set.lifetimeBudget !== undefined && c.lifetimeBudget !== undefined ? c.budgetRemaining + set.lifetimeBudget - c.lifetimeBudget : c.budgetRemaining;
+  return { ...c, ...set, budgetRemaining: remaining };
+}
+
+// Ad sets of the fake's ads (feature 014): their campaign holds the budget, so they hold none.
+const ADSETS = Object.fromEntries(Object.values(ADS).map((a) => [a.adsetId, { id: a.adsetId, name: a.adsetName, campaignId: a.campaignId, accountId: a.accountId }]));
+/**
+ * One campaign, ad set or ad as Meta's `/{id}?fields=…` answers it (also inside Zernio's `platformFields`): its own
+ * switch, its delivery (paused above it shows as CAMPAIGN_PAUSED or ADSET_PAUSED) and the budget it holds. Campaigns
+ * belong to the account of the source asking (`accountId`): the fake runs the same campaigns in both.
+ */
+function graphObject(id, accountId) {
+  const campaign = CAMPAIGNS.find((c) => c.id === id);
+  if (campaign) {
+    const c = withBudget(campaign);
+    const status = campaignStatus(c);
+    const adsets = Object.values(ADSETS).filter((a) => a.campaignId === id && a.accountId === accountId).map((a) => graphObject(a.id, accountId));
+    return { id, name: c.name, account_id: accountId, status, effective_status: status, daily_budget: minor(c.dailyBudget), lifetime_budget: minor(c.lifetimeBudget), budget_remaining: minor(c.budgetRemaining), adsets: { data: adsets } };
+  }
+  const parentStatus = (campaignId) => campaignStatus(CAMPAIGNS.find((c) => c.id === campaignId) ?? { status: "ACTIVE" });
+  const adset = ADSETS[id];
+  if (adset) {
+    const status = state.switches.get(id) ?? "ACTIVE";
+    const effective = parentStatus(adset.campaignId) === "PAUSED" ? "CAMPAIGN_PAUSED" : status;
+    return { id, name: adset.name, account_id: adset.accountId, campaign_id: adset.campaignId, status, effective_status: effective, daily_budget: "0", lifetime_budget: "0", budget_remaining: "0" };
+  }
+  const ad = ADS[id];
+  if (!ad) return null;
+  const status = state.switches.get(id) ?? CREATIVES[id]?.status ?? "ACTIVE";
+  const effective = parentStatus(ad.campaignId) === "PAUSED" ? "CAMPAIGN_PAUSED" : (state.switches.get(ad.adsetId) ?? "ACTIVE") === "PAUSED" ? "ADSET_PAUSED" : status;
+  return { id, name: ad.name, account_id: ad.accountId, campaign_id: ad.campaignId, status, effective_status: effective };
+}
+
+/** Applies one write to the fake's state: a status (ACTIVE or PAUSED, any case) or a budget in offset units. */
+function applyWrite(id, { status, dailyBudget, lifetimeBudget }) {
+  if (status) {
+    if (CAMPAIGNS.some((c) => c.id === id)) state.campaignStatuses.set(id, status.toUpperCase());
+    else state.switches.set(id, status.toUpperCase());
+  }
+  if (dailyBudget !== undefined) state.budgets.set(id, { dailyBudget });
+  if (lifetimeBudget !== undefined) state.budgets.set(id, { lifetimeBudget });
+}
+const rawBody = (req) =>
+  new Promise((resolve) => {
+    let data = "";
+    req.on("data", (c) => (data += c));
+    req.on("end", () => resolve(data));
+  });
 
 /** A webhook as Zernio shows it (never its secret). */
 const publicWebhook = (webhook) => {
@@ -329,8 +389,24 @@ function adReach(accountId) {
   return [...totals].map(([adId, impressions]) => ({ ad_id: adId, impressions, reach: Math.round(impressions / (FREQUENCY[adId] ?? 1.2)) }));
 }
 
-function meta(req, res, url) {
+async function meta(req, res, url) {
   const path = url.pathname.slice("/meta".length);
+  const write = req.method === "POST" && path.match(/^\/(\d+)$/)?.[1];
+  if (write) {
+    // A change (feature 014): form fields in the body, the app secret proof among them; the log keeps the body.
+    const entry = state.log.at(-1);
+    const fields = Object.fromEntries(new URLSearchParams(await rawBody(req)));
+    Object.assign(entry, { body: fields, contentType: req.headers["content-type"] ?? null });
+    const token = bearer(req);
+    if (!TOKENS[token] || fields.appsecret_proof !== createHmac("sha256", APP_SECRET).update(token).digest("hex")) return graphError(res, 190, 467);
+    if (!TOKENS[token].scopes.includes("ads_management")) return graphError(res, 200);
+    if (!graphObject(write, "1001")) return graphError(res, 100, 33);
+    const budget = fields.daily_budget ?? fields.lifetime_budget;
+    // Meta's minimum daily budget (PLN 5.00 here): smaller ones are refused as Meta does.
+    if (budget !== undefined && Number(budget) < 500) return graphError(res, 100, 1885272);
+    applyWrite(write, { status: fields.status, dailyBudget: fields.daily_budget && Number(fields.daily_budget), lifetimeBudget: fields.lifetime_budget && Number(fields.lifetime_budget) });
+    return send(res, 200, { success: true });
+  }
   if (path === "/debug_token") {
     const [appId, secret] = bearer(req).split("|");
     if (appId !== APP_ID || secret !== APP_SECRET) return graphError(res, 190);
@@ -367,7 +443,7 @@ function meta(req, res, url) {
   }
   if (/^\/act_\d+\/campaigns$/.test(path)) {
     return send(res, 200, {
-      data: CAMPAIGNS.map((c) => ({
+      data: CAMPAIGNS.map(withBudget).map((c) => ({
         id: c.id,
         name: c.name,
         objective: c.objective,
@@ -406,6 +482,11 @@ function meta(req, res, url) {
     return send(res, 200, { data: [{ body: previewHtml(previews, format) }] });
   }
   const adId = path.match(/^\/(\d+)$/)?.[1];
+  // Feature 014: the live read of a campaign (with its ad sets), ad set or ad before and after a change.
+  if (adId && /^id,name,account_id,(campaign_id,)?status,/.test(url.searchParams.get("fields") ?? "")) {
+    const object = graphObject(adId, "1001");
+    return object ? send(res, 200, object) : graphError(res, 100, 33);
+  }
   if (adId && url.searchParams.get("fields") === "source,picture") {
     const ad = Object.keys(CREATIVES).find((id) => videoId(id) === adId);
     if (!ad) return graphError(res, 100, 33);
@@ -481,7 +562,7 @@ async function zernio(req, res, url) {
   }
   if (/^\/ad-accounts\/act_\d+\/live-campaigns$/.test(path)) {
     return send(res, 200, {
-      data: CAMPAIGNS.map((c) => ({
+      data: CAMPAIGNS.map(withBudget).map((c) => ({
         platformCampaignId: c.id,
         campaignName: c.name,
         platformCampaignStatus: campaignStatus(c),
@@ -493,6 +574,35 @@ async function zernio(req, res, url) {
     });
   }
   if (path.startsWith("/webhooks")) return webhooks(req, res, url, path, permission);
+  // Feature 014: live reads by Meta id through the login (`accountId`), as Zernio answers them with `fields`.
+  const [, readKind, readId] = path.match(/^\/(campaigns|ad-sets)\/(\d+)$/) ?? [];
+  if (readKind && req.method === "GET") {
+    const object = graphObject(readId, "2001");
+    if (!object || (readKind === "campaigns") !== CAMPAIGNS.some((c) => c.id === readId)) return zernioError(res, 404, "resource_not_found");
+    if (!url.searchParams.get("accountId") || !url.searchParams.get("fields")) return zernioError(res, 400, "invalid_field_value");
+    const kind = readKind === "campaigns" ? "Campaign" : "AdSet";
+    return send(res, 200, { id: `z${kind}_${readId}`, [`platform${kind}Id`]: readId, name: object.name, platformFields: object });
+  }
+  const liveAd = path.match(/^\/ads\/(\d+)\/live-status$/)?.[1];
+  if (liveAd) {
+    const object = graphObject(liveAd, "2001");
+    if (!object || !ADS[liveAd]) return zernioError(res, 404, "ad_not_found");
+    return send(res, 200, { adId: `zad_${liveAd}`, platformAdId: liveAd, platform: "metaads", configuredStatus: object.status, platformStatus: object.effective_status, status: object.effective_status.toLowerCase(), statusReadAt: new Date().toISOString() });
+  }
+  // Feature 014: a change of status or budget, recorded with its body and Idempotency-Key.
+  const [, writeKind, writeId] = path.match(/^\/(campaigns|ad-sets|ads)\/(\d+)$/) ?? [];
+  if (writeKind && req.method === "PATCH") {
+    const entry = state.log.at(-1);
+    const input = await body(req);
+    Object.assign(entry, { body: input, idempotencyKey: req.headers["idempotency-key"] ?? null });
+    if (state.scenario === "write_forbidden") return zernioError(res, 403, "ads_connection_read_only");
+    if (!graphObject(writeId, "2001")) return zernioError(res, 404, "resource_not_found");
+    const keys = Object.keys(input);
+    if (keys.length !== 1 || !["status", "budget"].includes(keys[0])) return zernioError(res, 400, "unknown_field");
+    if (input.status) applyWrite(writeId, { status: input.status });
+    if (input.budget) applyWrite(writeId, { [input.budget.type === "daily" ? "dailyBudget" : "lifetimeBudget"]: Math.round(input.budget.amount * 100) });
+    return send(res, 200, { id: `z_${writeId}`, status: input.status ?? "active" });
+  }
   if (path === "/leads" && req.method === "GET") {
     const platform = url.searchParams.get("platform");
     const since = Number(url.searchParams.get("since") ?? 0);

@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { accountStatus, campaignStatus } from "@/lib/ad-status";
 import { type CreativeRead, parseZernioCreative, parseZernioMedia, type PreviewFormat, previewSrc, withZernioMedia, type ZernioMedia, zernioPreviewHtml } from "@/lib/ad-preview";
-import { adsRequest, type HttpResult, isHostedLoginUrl, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
+import type { AdChangeObject } from "@/db/schema";
+import { type LiveObject, parseLiveObject, switchState } from "@/lib/ad-object";
+import { ADSET_FIELDS, adsRequest, CAMPAIGN_FIELDS, type HttpResult, isHostedLoginUrl, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
 import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
 import { INSIGHTS_FIELDS, parseInsightRows } from "@/lib/meta-insights";
 import { allow } from "@/lib/rate-limit";
@@ -500,6 +502,40 @@ export async function adPreview(key: string, adId: string, accountId: string | n
   if (result.ok && result.status === 404) return { ok: true, value: null };
   if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
   return { ok: true, value: previewSrc(zernioPreviewHtml(result.body, format)) };
+}
+
+const liveStatusSchema = z.object({
+  configuredStatus: z.string().max(50).nullable().optional(),
+  platformStatus: z.string().max(50).nullable().optional(),
+  statusReadAt: z.string().max(40).nullable().optional(),
+});
+
+/**
+ * A campaign (with its ad sets) or ad set as Meta has it now, read through Zernio's live read of Meta fields (by Meta
+ * id, through this login, so Zernio stores it before a change); an ad's own switch from its live status (feature 014).
+ */
+export async function readObject(key: string, accountId: string, type: AdChangeObject, id: string, options: Options = {}): Promise<Outcome<LiveObject>> {
+  if (!/^\d{1,32}$/.test(id)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const timeoutMs = options.timeoutMs ?? MEMBER_TIMEOUT_MS;
+  if (type === "ad") {
+    const result = await adsRequest("zernio", "GET", `/ads/${id}/live-status`, { bearer: key, timeoutMs });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+    const parsed = liveStatusSchema.safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    // Nothing could be read from Meta now: the stored values are not good enough for a change.
+    if (!parsed.data.statusReadAt) return { ok: false, error: { kind: "transient", code: "zernio_not_read" } };
+    const { configuredStatus, platformStatus } = parsed.data;
+    return {
+      ok: true,
+      value: { id, name: null, accountId: null, campaignId: null, status: switchState(configuredStatus), delivery: platformStatus ?? null, dailyBudget: null, lifetimeBudget: null, budgetRemaining: null, adsets: [] },
+    };
+  }
+  const path = type === "campaign" ? `/campaigns/${id}` : `/ad-sets/${id}`;
+  const result = await adsRequest("zernio", "GET", path, { bearer: key, query: { accountId, fields: type === "campaign" ? CAMPAIGN_FIELDS : ADSET_FIELDS }, timeoutMs });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const parsed = z.object({ platformFields: z.unknown() }).safeParse(result.body);
+  const object = parsed.success ? parseLiveObject(parsed.data.platformFields) : null;
+  return object ? { ok: true, value: object } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
 const reachPage = z.object({
