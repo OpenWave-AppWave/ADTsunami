@@ -39,7 +39,7 @@ export default async function BriefPage({ params, searchParams }: Props) {
   const winnerMedia = winnerAd?.creative ? await mediaPositions(winnerAd.id) : [];
   const winnerPreview = winnerAd && (
     <div className="grid justify-items-start gap-2">
-      {winnerAd.creative && <AdPreview adId={winnerAd.id} name={winnerAd.name ?? winnerAd.id} advertiser={winnerAd.adAccountName} creative={winnerAd.creative} media={winnerMedia} hasThumbnail={winnerAd.hasThumbnail} className="max-w-xs" />}
+      {winnerAd.creative && <AdPreview adId={winnerAd.id} name={winnerAd.name ?? winnerAd.id} advertiser={winnerAd.adAccountName} creative={winnerAd.creative} media={winnerMedia} hasThumbnail={winnerAd.hasThumbnail} version={winnerAd.creativeFetchedAt} className="max-w-xs" />}
       <Link href={`/ads/${winnerAd.id}`} className="text-sm font-medium underline underline-offset-2">
         {t("reference.openAd")}
       </Link>

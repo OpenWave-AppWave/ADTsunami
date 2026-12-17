@@ -17,6 +17,7 @@ import {
   generateCopyAction,
   publishAction,
   publishPreviewAction,
+  publishSummaryAction,
   publishTargetsAction,
   startImagesAction,
 } from "@/app/(app)/generator/actions";
@@ -49,6 +50,7 @@ export const LONG_ACTIONS = {
   applyAdChange: applyAdChangeAction,
   publishTargets: publishTargetsAction,
   publishPreview: publishPreviewAction,
+  publishSummary: publishSummaryAction,
   publish: publishAction,
   continuePublish: continuePublishAction,
   deletePublished: deletePublishedAction,

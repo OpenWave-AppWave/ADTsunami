@@ -83,7 +83,7 @@ export default async function AdPage({ params }: Props) {
         <div className="grid min-w-0 gap-6">
           <Section id="ad-preview" title={t("page.previewTitle")}>
             {creative ? (
-              <AdPreview adId={found.id} name={name} advertiser={found.adAccountName} creative={creative} media={media} hasThumbnail={found.hasThumbnail} />
+              <AdPreview adId={found.id} name={name} advertiser={found.adAccountName} creative={creative} media={media} hasThumbnail={found.hasThumbnail} version={found.creativeFetchedAt} />
             ) : (
               <p className="text-sm text-text-secondary">{t("page.notRead")}</p>
             )}

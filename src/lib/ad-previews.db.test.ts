@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { ad, adAccount, adDay, adMedia, lead } from "@/db/schema";
 import type { CreativeRead } from "@/lib/ad-preview";
-import { adForTeam, adGallery, mediaFor, refreshCreativeNow, refreshCreatives } from "@/lib/ad-previews";
+import { adForTeam, adGallery, mediaFor, refreshCreativeNow, refreshCreatives, videoUrlFor } from "@/lib/ad-previews";
 import type { Outcome } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 
@@ -124,6 +124,23 @@ describe("access (ads of ad accounts the team has)", () => {
     for (let i = 0; i < 10; i++) expect(await refreshCreativeNow("11", "member-a", deps)).toEqual({ ok: true });
     expect(await refreshCreativeNow("11", "member-a", deps)).toEqual({ ok: false, error: "rate_limited" });
     expect(await refreshCreativeNow("11", "member-b", deps)).toEqual({ ok: true });
+  });
+
+  it("remembers a failed video address read for a minute and a found one for five", async () => {
+    await db.update(ad).set({ creative: { ...carousel.creative, format: "video", cards: [], videoId: "9001" } }).where(eq(ad.id, "12"));
+    let reads = 0;
+    let answer: string | null = null;
+    const read = async () => (reads++, answer);
+    const t = now.getTime();
+    expect(await videoUrlFor("12", t, { read })).toBeNull();
+    expect(await videoUrlFor("12", t + 59_000, { read })).toBeNull();
+    expect(reads).toBe(1);
+    answer = "https://video.xx.fbcdn.net/v.mp4";
+    expect(await videoUrlFor("12", t + 61_000, { read })).toBe(answer);
+    expect(await videoUrlFor("12", t + 61_000 + 299_000, { read })).toBe(answer);
+    expect(reads).toBe(2);
+    expect(await videoUrlFor("31", t, { read })).toBeNull();
+    expect(reads).toBe(2);
   });
 });
 

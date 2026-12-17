@@ -1,7 +1,7 @@
 import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import pl from "../../messages/pl.json";
-import { batchMail, LEAD_ALERT_KINDS, leadAlertMail, leadAlertSlack, type LeadFacts, type Render } from "./lead-messages";
+import { batchMail, batchSlack, LEAD_ALERT_KINDS, leadAlertMail, leadAlertSlack, type LeadFacts, type Render } from "./lead-messages";
 
 const facts: LeadFacts = {
   id: "0b8f8a52-7b0c-4c3e-9d55-2f4c1b3a9e01",
@@ -51,8 +51,19 @@ describe("lead alerts", () => {
   });
 
   it("summarise a batch with a plural count", () => {
-    const mail = batchMail(23, render(false));
+    const mail = batchMail("lead_new", 23, render(false));
     expect(mail.subject).toBe("23 nowe leady");
     expect(mail.html.button?.url).toBe("https://app.test/leads?view=uncontacted");
+  });
+
+  it("summarise a burst of SLA alerts and of follow-ups with their own text", () => {
+    const sla = batchMail("lead_sla", 25, render(false));
+    expect(sla.subject).toBe("25 leadów czeka bez kontaktu");
+    expect(sla.text).toContain("15 min");
+    expect(sla.html.button?.url).toBe("https://app.test/leads?view=uncontacted");
+    const followUp = batchMail("lead_follow_up", 22, render(false));
+    expect(followUp.subject).toBe("22 leady czekają na zaplanowany kontakt");
+    expect(followUp.html.button?.url).toBe("https://app.test/leads?view=today");
+    expect(batchSlack("lead_sla", 25, render(false))).toContain("*25 leadów czeka bez kontaktu*");
   });
 });

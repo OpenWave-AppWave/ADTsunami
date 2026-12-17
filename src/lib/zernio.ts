@@ -122,11 +122,12 @@ export async function createProfile(key: string, deploymentId: string, suffix: s
  * Starts Zernio's hosted Meta login. business: Facebook Login for Business (a business token, advertiser rights; Meta's
  * dialog picks the assets, and Zernio refuses `hostedSelection` with it). personal: the ordinary Facebook login asking
  * for the ads permissions only, with Zernio's pickers for the Page and then the ad accounts (ad accounts owned by a
- * person, outside any business portfolio). `authUrl` is null when Zernio connected at once, with no login (the profile
- * already holds a working login with the ads permissions).
+ * person, outside any business portfolio; `force` so Zernio always asks for a fresh login instead of reusing the one
+ * the profile may still hold). `authUrl` is null when Zernio connected at once, with no login (the profile already
+ * holds a working login with the ads permissions).
  */
 export async function createConnection(key: string, profileId: string, redirectUrl: string, mode: "business" | "personal" = "business"): Promise<Outcome<{ id: string; authUrl: string | null }>> {
-  const login = mode === "business" ? { loginMode: "business", permissionLevel: "advertise" } : { access: "ads_only", hostedSelection: true, pickAdAccounts: true };
+  const login = mode === "business" ? { loginMode: "business", permissionLevel: "advertise" } : { access: "ads_only", hostedSelection: true, pickAdAccounts: true, force: true };
   const result = await adsRequest("zernio", "POST", "/connections", { bearer: key, body: { platform: "metaads", profileId, redirectUrl, ...login } });
   if (!result.ok || (result.status !== 200 && result.status !== 201)) return { ok: false, error: classifyZernioError(result) };
   const parsed = connectionSchema.safeParse(result.body);
@@ -142,6 +143,15 @@ export async function getConnection(key: string, id: string): Promise<Outcome<z.
   if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
   const parsed = connectionSchema.safeParse(result.body);
   return parsed.success ? { ok: true, value: parsed.data } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
+/** Disconnects a login at Zernio (`DELETE /accounts/{id}`): a removed connection leaves nothing behind to reuse. */
+export async function deleteAccount(key: string, id: string, timeoutMs = MEMBER_TIMEOUT_MS): Promise<Outcome<null>> {
+  if (!ZERNIO_ID.test(id)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("zernio", "DELETE", `/accounts/${id}`, { bearer: key, timeoutMs });
+  // Already gone counts as done.
+  if (result.ok && (result.status === 200 || result.status === 204 || result.status === 404)) return { ok: true, value: null };
+  return { ok: false, error: classifyZernioError(result) };
 }
 
 const accountSchema = z.object({ id: z.string(), platform: z.string(), displayName: z.string().max(200).nullish(), username: z.string().max(200).nullish() });
@@ -198,6 +208,14 @@ export async function listAdAccounts(key: string, profileId: string, accountId: 
     if (!cursor) return { ok: true, value: accounts };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+/** One ad account's currency as Zernio reports it now, or null when it reports none (never a guessed default). */
+export async function adAccountCurrency(key: string, adAccountId: string, options: Options = {}): Promise<Outcome<string | null>> {
+  const result = await adsRequest("zernio", "GET", `/ad-accounts/act_${adAccountId}`, { bearer: key, timeoutMs: options.timeoutMs });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const parsed = z.object({ platformAdAccountId: z.literal(`act_${adAccountId}`), currency: z.string().regex(/^[A-Z]{3}$/).nullable() }).safeParse(result.body);
+  return parsed.success ? { ok: true, value: parsed.data.currency } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
 const queryPage = z.object({ data: z.array(z.unknown()), pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional() });

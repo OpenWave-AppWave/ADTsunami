@@ -889,7 +889,10 @@
     "start_in_past": "Data startu jest w przeszłości.",
     "page_not_found": "Token nie zarządza już tą stroną na Facebooku.",
     "not_paused": "Coś, co utworzyła ta publikacja, nie jest już wstrzymane, więc nic nie usunięto. Najpierw to wstrzymaj.",
-    "delete_refused": "Meta nie przyjęła usunięcia. Sprawdź obiekty w Menedżerze reklam."
+    "delete_refused": "Meta nie przyjęła usunięcia. Sprawdź obiekty w Menedżerze reklam.",
+    "not_only_ours": "W tej kampanii lub zestawie reklam są też inne reklamy, więc nic nie usunięto. Usuń tę reklamę w Menedżerze reklam.",
+    "preview_expired": "Podgląd wygasł. Okno pokazuje teraz aktualne dane: sprawdź je i potwierdź jeszcze raz.",
+    "currency_unknown": "Nie udało się potwierdzić waluty konta, więc budżet nie został zmieniony. Zmień go w Menedżerze reklam."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -1064,6 +1067,14 @@
         "subject": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}",
         "intro": "Przyszło naraz {count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.",
         "button": "Otwórz leady"
+      },
+      "batchSla": {
+        "subject": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} bez kontaktu",
+        "intro": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} dłużej niż {minutes} min bez pierwszego kontaktu, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie."
+      },
+      "batchFollowUp": {
+        "subject": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} na zaplanowany kontakt",
+        "intro": "Minął zaplanowany termin kontaktu z {count, plural, one {# leadem} other {# leadami}}, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie."
       },
       "form": "Formularz: {value}",
       "campaign": "Kampania: {value}",

@@ -113,7 +113,7 @@ export function ChangeControls(props: ChangeControlsProps) {
         toast({ title: t(mode === "budget" ? "dialog.budgetChanged" : intent === "paused" ? "dialog.paused" : "dialog.resumed", { name: shownName }) });
         setMode(null);
         router.refresh();
-      } else if (result.error === "changed_meanwhile") load(errorText(result.error));
+      } else if (result.error === "changed_meanwhile" || result.error === "preview_expired") load(errorText(result.error));
       else setError(errorText(result.error));
     });
 

@@ -616,9 +616,10 @@ async function zernio(req, res, url) {
     // As the live API: Zernio's picker does not go with Facebook Login for Business.
     if (input.loginMode === "business" && input.hostedSelection !== undefined) return send(res, 400, { error: { code: "invalid_field_value", param: "hostedSelection", message: "hostedSelection does not apply with loginMode business", type: "invalid_request_error", retryable: false } });
     if (!state.profiles.some((p) => p.id === input.profileId)) return zernioError(res, 404, "profile_not_found");
-    // One Meta Ads login per profile: a second one on a profile with a working login answers connected at once.
+    // One Meta Ads login per profile: a second one on a profile with a working login answers connected at once,
+    // unless `force` asks for a fresh login (as the live API, checked with the personal options).
     const busy = [...state.connections.values()].find((c) => c.profileId === input.profileId && c.status === "connected");
-    if (busy && input.loginMode !== "business") return send(res, 201, { ...busy, authUrl: null });
+    if (busy && input.loginMode !== "business" && input.force !== true) return send(res, 201, { ...busy, authUrl: null });
     const id = `zc_${state.next++}`;
     const personal = input.access === "ads_only" && input.hostedSelection === true && input.pickAdAccounts === true;
     const connection = { id, platform: "metaads", profileId: input.profileId, status: "awaiting_authorization", accountIds: [], error: null, redirectUrl: input.redirectUrl, displayName: personal ? "Jan Prywatny" : "Fake Business" };
@@ -631,6 +632,13 @@ async function zernio(req, res, url) {
     return found ? send(res, 200, found) : zernioError(res, 404, "not_found");
   }
   const account = path.match(/^\/accounts\/([\w-]+)$/);
+  if (account && req.method === "DELETE") {
+    // Disconnects the login: its connection no longer counts as working on its profile.
+    const owner = [...state.connections.values()].find((c) => c.accountIds.includes(account[1]));
+    if (!owner) return zernioError(res, 404, "not_found");
+    Object.assign(owner, { status: "disconnected", accountIds: owner.accountIds.filter((id) => id !== account[1]) });
+    return send(res, 200, { message: "Account disconnected" });
+  }
   if (account) {
     const owner = [...state.connections.values()].find((c) => c.accountIds.includes(account[1]));
     return send(res, 200, { id: account[1], platform: "metaads", displayName: owner?.displayName ?? null, needsReconnection: state.scenario === "revoked", status: "connected" });
@@ -638,6 +646,8 @@ async function zernio(req, res, url) {
   if (path === "/ad-accounts") {
     return send(res, 200, { data: [{ id: "za_1", platform: "facebook", platformAdAccountId: "act_2001", name: "Zernio Shop", currency: "EUR", timezone: "Europe/Berlin", status: "ACTIVE" }], pagination: { nextCursor: null, hasMore: false } });
   }
+  const zernioAdAccount = path.match(/^\/ad-accounts\/(act_\d+)$/);
+  if (zernioAdAccount) return send(res, 200, { id: "za_1", platform: "facebook", platformAdAccountId: zernioAdAccount[1], name: "Zernio Shop", currency: "EUR", timezone: "Europe/Berlin", status: "ACTIVE" });
   if (/^\/ad-accounts\/act_\d+\/live-campaigns$/.test(path)) {
     return send(res, 200, {
       data: CAMPAIGNS.map(withBudget).map((c) => ({

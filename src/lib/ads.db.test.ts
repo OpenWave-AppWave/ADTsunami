@@ -339,6 +339,57 @@ describe("Zernio", () => {
     expect(await db.select().from(metaConnection).where(eq(metaConnection.kind, "zernio"))).toHaveLength(2);
   });
 
+  it("a new login Zernio answers connected at once (a login left on the profile) is refused and never recorded", async () => {
+    const started = await startZernioConnect(
+      memberId,
+      { mode: "personal" },
+      {
+        create: async () => ({ ok: true as const, value: { id: "zconn_4", authUrl: null } }),
+        profile: async () => ({ ok: true as const, value: "prof_3" }),
+        connection: async () => ({ ok: true as const, value: { id: "zconn_4", status: "connected", profileId: "prof_3", accountIds: ["zacc_3"] } }),
+        account: async () => ({ ok: true as const, value: { id: "zacc_3", platform: "metaads", displayName: "Removed Login" } }),
+        list,
+      },
+    );
+    expect(started).toEqual({ ok: false, error: "zernio_connect_failed" });
+    expect(await db.select().from(zernioConnect)).toHaveLength(0);
+    expect(await db.select().from(metaConnection).where(eq(metaConnection.zernioAccountId, "zacc_3"))).toHaveLength(0);
+  });
+
+  it("two members starting a login at the same moment never share a profile", async () => {
+    // prof_3 (kept from the refused login) is free: one of them gets it, the other a new profile.
+    const profiles: string[] = [];
+    let n = 0;
+    // Both logins are inside Zernio's call at once: the profile choice cannot have waited for the other's answer.
+    const bothAsked = Promise.withResolvers<void>();
+    const deps = {
+      create: async (_key: string, profileId: string) => {
+        profiles.push(profileId);
+        if (profiles.length === 2) bothAsked.resolve();
+        await bothAsked.promise;
+        return { ok: true as const, value: { id: `zconn_r${profiles.length}`, authUrl: "https://zernio.com/connect/r" } };
+      },
+      profile: async () => ({ ok: true as const, value: `prof_new${++n}` }),
+    };
+    const [a, b] = await Promise.all([startZernioConnect(memberId, { mode: "business" }, deps), startZernioConnect(otherMemberId, { mode: "business" }, deps)]);
+    expect(a.ok && b.ok).toBe(true);
+    expect(new Set(profiles).size).toBe(2);
+    expect(profiles).toContain("prof_3");
+    await db.delete(zernioConnect);
+  });
+
+  it("removing a Zernio connection disconnects its login at Zernio; a failure there keeps the removal", async () => {
+    const [personal] = await db.select().from(metaConnection).where(eq(metaConnection.zernioAccountId, "zacc_2"));
+    const revoked: string[] = [];
+    const revoke = async (key: string, id: string) => {
+      revoked.push(`${key}:${id}`);
+      throw new Error("network down");
+    };
+    expect(await removeConnection(personal.id, memberId, { revoke })).toEqual({ ok: true });
+    expect(revoked).toEqual(["zernio-key-123456:zacc_2"]);
+    expect(await db.select().from(metaConnection).where(eq(metaConnection.id, personal.id))).toHaveLength(0);
+  });
+
   it("a key from another workspace marks the old connections needs reconnect", async () => {
     expect(await saveZernioKey("zernio-key-654321", memberId, { verify: verify("w2"), profile })).toEqual({ ok: true });
     const [connection] = await db.select().from(metaConnection).where(eq(metaConnection.kind, "zernio"));

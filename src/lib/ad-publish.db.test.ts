@@ -1,9 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { eq, inArray, like } from "drizzle-orm";
+import { eq, inArray, like, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adBrief, adChange, adCopyVersion, adImage, adPublish, adset, appSetting, campaign, metaConnection } from "@/db/schema";
+import { ad, adAccount, adBrief, adChange, adCopyVersion, adImage, adPublish, adset, appSetting, campaign, changePreview, metaConnection } from "@/db/schema";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
-import { continuePublish, deleteCreated, startPublish } from "@/lib/ad-publish";
+import { applyChange, previewChange } from "@/lib/ad-changes";
+import { continuePublish, deleteCreated, previewPublish, startPublish } from "@/lib/ad-publish";
 import type { PublishInput } from "@/lib/ad-publish-plan";
 import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
 import { db } from "@/lib/db";
@@ -30,6 +31,12 @@ let writes: Write[];
 let failing: { edge: string; how: "refuse" | "timeout" } | null;
 /** Switches Meta holds now, by object id (created objects start paused). */
 let switches: Map<string, string>;
+/** What each campaign and ad set holds natively (its ad sets or ads), by parent id. */
+let children: Map<string, string[]>;
+/** The account Zernio's live read puts the job's ad set in, and the currency Zernio reports for the account. */
+let jobAdsetAccount: string;
+let zernioCurrency: string | null;
+const BUDGETED = "95001";
 let next: number;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -37,7 +44,8 @@ function meta(method: string, path: string, body: string) {
   if (method === "GET" && path === "/me/accounts") return json({ data: [{ id: PAGE, name: "Strona testowa", access_token: pageToken }] });
   if (method === "GET") {
     const id = path.slice(1);
-    return json({ id, name: "Obiekt", account_id: NATIVE, status: switches.get(id) ?? "PAUSED", effective_status: switches.get(id) ?? "PAUSED", daily_budget: "0", lifetime_budget: "0", budget_remaining: "0", adsets: { data: [] } });
+    const held = { data: (children.get(id) ?? []).map((c) => ({ id: c })) };
+    return json({ id, name: "Obiekt", account_id: NATIVE, status: switches.get(id) ?? "PAUSED", effective_status: switches.get(id) ?? "PAUSED", daily_budget: "0", lifetime_budget: "0", budget_remaining: "0", adsets: held, ads: held });
   }
   const edge = path.split("/").at(-1) as string;
   const fields = new URLSearchParams(body);
@@ -48,6 +56,8 @@ function meta(method: string, path: string, body: string) {
   if (edge === "adimages") return json({ images: { bytes: { hash: createHash("md5").update(Buffer.from(fields.get("bytes") ?? "", "base64")).digest("hex"), url: "https://scontent.example.fbcdn.net/i.jpg" } } });
   const id = String(next++);
   if (edge !== "leadgen_forms") switches.set(id, fields.get("status") ?? "PAUSED");
+  const parent = fields.get("campaign_id") ?? fields.get("adset_id");
+  if (parent && edge !== "adcreatives") children.set(parent, [...(children.get(parent) ?? []), id]);
   return json({ id });
 }
 
@@ -61,8 +71,10 @@ function zernio(method: string, path: string) {
     return json({ success: true });
   }
   if (path.endsWith("/live-status")) return json({ configuredStatus: switches.get(path.split("/")[2]) ?? "PAUSED", platformStatus: "PAUSED", statusReadAt: new Date().toISOString() });
+  if (path === `/ad-accounts/act_${ZERNIO}`) return json({ id: "za_1", platformAdAccountId: `act_${ZERNIO}`, currency: zernioCurrency });
   const id = path.split("/").at(-1) as string;
-  return json({ platformFields: { id, name: "Obiekt", status: switches.get(id) ?? "PAUSED", effective_status: "PAUSED", daily_budget: "0", lifetime_budget: "0", budget_remaining: "0", adsets: { data: [] } } });
+  const parent = id === "88002" ? { account_id: jobAdsetAccount, campaign_id: "88001" } : { account_id: ZERNIO };
+  return json({ platformFields: { id, name: "Obiekt", ...parent, status: switches.get(id) ?? "PAUSED", effective_status: "PAUSED", daily_budget: id === BUDGETED ? "5000" : "0", lifetime_budget: "0", budget_remaining: "0", adsets: { data: [] } } });
 }
 
 const pkg: CopyPackage = {
@@ -113,6 +125,12 @@ const input = (adAccountId = NATIVE): PublishInput => ({
   acknowledged: [],
 });
 const publish = async (id: string) => (await db.select().from(adPublish).where(eq(adPublish.id, id)))[0];
+/** The wizard's flow: the summary the member confirms is recorded, then the publish starts. */
+async function published(request: PublishInput) {
+  const summary = await previewPublish(memberId, request);
+  if (!summary.ok) throw new Error(summary.error);
+  return startPublish(memberId, request);
+}
 const changesOf = (id: string) => db.select().from(adChange).where(like(adChange.objectId, `${id}:%`)).orderBy(adChange.requestedAt);
 /** The Meta edges written to, in order ("campaigns", "adsets", …; a status write by its object id). */
 const edges = () => writes.map((w) => w.path.split("/").at(-1));
@@ -160,6 +178,9 @@ beforeEach(() => {
   writes = [];
   failing = null;
   switches = new Map();
+  children = new Map();
+  jobAdsetAccount = ZERNIO;
+  zernioCurrency = "PLN";
   next = 70_000 + Math.floor(Math.random() * 1_000_000) * 100;
   vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
     const url = new URL(input);
@@ -188,7 +209,7 @@ afterAll(async () => {
 describe("publishing natively", () => {
   it("creates the image, form, campaign, ad set, creative and ad once each, paused, each one a recorded change", async () => {
     const request = input();
-    expect(await startPublish(memberId, request)).toEqual({ ok: true, id: request.key });
+    expect(await published(request)).toEqual({ ok: true, id: request.key });
     expect(edges()).toEqual(["adimages", "leadgen_forms", "campaigns", "adsets", "adcreatives", "ads"]);
     for (const w of writes.filter((w) => /campaigns|adsets|\/ads$/.test(w.path))) expect(new URLSearchParams(w.body).get("status")).toBe("PAUSED");
     expect(new URLSearchParams(writes[0].body).get("bytes")).toBe(JPEG.toString("base64"));
@@ -215,7 +236,7 @@ describe("publishing natively", () => {
   it.each(["adimages", "leadgen_forms", "campaigns", "adsets", "adcreatives", "ads"])("resumes after Meta refused %s, without creating any earlier step again", async (edge) => {
     const request = input();
     failing = { edge, how: "refuse" };
-    expect(await startPublish(memberId, request)).toEqual({ ok: true, id: request.key });
+    expect(await published(request)).toEqual({ ok: true, id: request.key });
     const stopped = await publish(request.key);
     expect(stopped).toMatchObject({ state: "failed", errorCode: "publish_refused" });
     expect(edges().at(-1)).toBe(edge);
@@ -234,7 +255,7 @@ describe("publishing natively", () => {
   it("stops for good after an unknown outcome of a campaign: it is never sent a second time", async () => {
     const request = input();
     failing = { edge: "campaigns", how: "timeout" };
-    await startPublish(memberId, request);
+    await published(request);
     expect(await publish(request.key)).toMatchObject({ state: "failed", errorCode: "outcome_unknown" });
     failing = null;
     expect(await continuePublish(memberId, request.key)).toEqual({ ok: false, error: "outcome_unknown" });
@@ -247,11 +268,28 @@ describe("publishing natively", () => {
     const [other] = await db.insert(adCopyVersion).values({ briefId: version.briefId, n: 2, content: noted, model: "test" }).returning({ id: adCopyVersion.id });
     await db.update(adImage).set({ copyVersionId: other.id }).where(eq(adImage.id, imageId));
     try {
-      expect(await startPublish(memberId, { ...input(), versionId: other.id })).toEqual({ ok: false, error: "compliance_unconfirmed" });
+      const unticked = { ...input(), versionId: other.id };
+      expect(await previewPublish(memberId, unticked)).toEqual({ ok: false, error: "compliance_unconfirmed" });
+      expect(await startPublish(memberId, unticked)).toEqual({ ok: false, error: "preview_expired" });
       expect(writes).toEqual([]);
     } finally {
       await db.update(adImage).set({ copyVersionId: versionId }).where(eq(adImage.id, imageId));
     }
+  });
+
+  it("publishes only the summary this member was shown, within 10 minutes", async () => {
+    const request = input();
+    expect(await startPublish(memberId, request)).toEqual({ ok: false, error: "preview_expired" });
+    expect((await previewPublish(memberId, request)).ok).toBe(true);
+    expect(await startPublish(memberId, { ...request, dailyBudget: "500" })).toEqual({ ok: false, error: "preview_expired" });
+    const tag = randomBytes(3).toString("hex");
+    const other = await createMember(`publish.other.${tag}@db-test.example`, "Other Publisher", "db-test-password-1234");
+    if (!other.ok) throw new Error("member");
+    expect(await startPublish(other.userId, request)).toEqual({ ok: false, error: "preview_expired" });
+    await db.update(changePreview).set({ expiresAt: sql`now() - interval '1 second'` }).where(eq(changePreview.key, request.key));
+    expect(await startPublish(memberId, request)).toEqual({ ok: false, error: "preview_expired" });
+    expect(writes).toEqual([]);
+    expect(await publish(request.key)).toBeUndefined();
   });
 });
 
@@ -259,8 +297,8 @@ describe("deleting what a publish created", () => {
   it("deletes only this publish's objects, and only while they are all paused", async () => {
     const mine = input();
     const other = input();
-    await startPublish(memberId, mine);
-    await startPublish(memberId, other);
+    await published(mine);
+    await published(other);
     const created = await publish(mine.key);
     writes = [];
 
@@ -278,6 +316,48 @@ describe("deleting what a publish created", () => {
     expect(deletion).toMatchObject({ field: "delete", before: "paused", after: "deleted", state: "applied", requestedBy: memberId });
   });
 
+  it("leaves a campaign another publish added its ad set to: only this publish's ad set (with its ad) goes", async () => {
+    const mine = input();
+    await published(mine);
+    const made = await publish(mine.key);
+    const into = { ...input(), campaign: { kind: "existing" as const, id: made.progress.campaign?.id ?? "" } };
+    await published(into);
+    expect((await publish(into.key)).state).toBe("created");
+    writes = [];
+
+    expect(await deleteCreated(memberId, mine.key)).toEqual({ ok: true });
+    expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual([`POST /${made.progress.adset?.id}`]);
+    expect((await publish(into.key)).state).toBe("created");
+    expect((await db.select({ status: campaign.status }).from(campaign).where(eq(campaign.id, made.progress.campaign?.id ?? "")))[0].status).toBe("paused");
+  });
+
+  it("leaves an ad set that holds another ad: only this publish's ad goes", async () => {
+    const mine = input();
+    await published(mine);
+    const made = await publish(mine.key);
+    const adsetId = made.progress.adset?.id ?? "";
+    children.set(adsetId, [...(children.get(adsetId) ?? []), "99999"]);
+    writes = [];
+    expect(await deleteCreated(memberId, mine.key)).toEqual({ ok: true });
+    expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual([`POST /${made.progress.ad?.id}`]);
+  });
+
+  it("continues or deletes only through the connection the publish ran on", async () => {
+    const mine = input();
+    await published(mine);
+    const [zernioAccount] = await db.select({ connectionId: adAccount.connectionId }).from(adAccount).where(eq(adAccount.id, ZERNIO));
+    const [nativeAccount] = await db.select({ connectionId: adAccount.connectionId }).from(adAccount).where(eq(adAccount.id, NATIVE));
+    await db.update(adAccount).set({ connectionId: zernioAccount.connectionId }).where(eq(adAccount.id, NATIVE));
+    try {
+      writes = [];
+      expect(await deleteCreated(memberId, mine.key)).toEqual({ ok: false, error: "reconnect_required" });
+      expect((await publish(mine.key)).state).toBe("created");
+      expect(writes).toEqual([]);
+    } finally {
+      await db.update(adAccount).set({ connectionId: nativeAccount.connectionId }).where(eq(adAccount.id, NATIVE));
+    }
+  });
+
   it("adsWrite refuses to delete an object no publish created", async () => {
     const [row] = await db
       .insert(adChange)
@@ -293,7 +373,7 @@ describe("publishing through Zernio", () => {
   it("sends the image, the form and one paused ad job, each with its step's key; a retried step sends the same key", async () => {
     const request = input(ZERNIO);
     failing = { edge: "ads", how: "refuse" };
-    await startPublish(memberId, request);
+    await published(request);
     expect(await publish(request.key)).toMatchObject({ state: "failed", errorCode: "zernio_invalid_field_value" });
     failing = null;
     expect(await continuePublish(memberId, request.key)).toEqual({ ok: true });
@@ -311,5 +391,36 @@ describe("publishing through Zernio", () => {
     writes = [];
     expect(await deleteCreated(memberId, request.key)).toEqual({ ok: true });
     expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual(["DELETE /ads/88003"]);
+  });
+
+  it("keeps the ad set and campaign Zernio's job names only when they are in this publish's account", async () => {
+    jobAdsetAccount = "9999";
+    const request = input(ZERNIO);
+    expect(await published(request)).toEqual({ ok: true, id: request.key });
+    const row = await publish(request.key);
+    expect(row.state).toBe("created");
+    expect(row.progress.ad?.id).toBe("88003");
+    expect(row.progress.adset).toBeUndefined();
+    expect(row.progress.campaign).toBeUndefined();
+  });
+
+  it("changes a budget only with the currency Zernio reports for the account", async () => {
+    const tag = randomBytes(3).toString("hex");
+    const member = await createMember(`publish.budget.${tag}@db-test.example`, "Budget Tester", "db-test-password-1234");
+    if (!member.ok) throw new Error("member");
+    await db.insert(campaign).values({ id: BUDGETED, adAccountId: ZERNIO, name: "Budżetowa", status: "active", dailyBudget: "50.00" }).onConflictDoNothing();
+    const change = async () => {
+      const preview = await previewChange(member.userId, { type: "campaign", id: BUDGETED });
+      if (!preview.ok) throw new Error(preview.error);
+      return applyChange(member.userId, { key: preview.preview.key, type: "campaign", id: BUDGETED, field: "daily_budget", before: "5000", after: "6000" });
+    };
+    zernioCurrency = null;
+    expect(await change()).toEqual({ ok: false, error: "currency_unknown" });
+    zernioCurrency = "EUR";
+    expect(await change()).toEqual({ ok: false, error: "currency_unknown" });
+    expect(writes).toEqual([]);
+    zernioCurrency = "PLN";
+    expect((await change()).ok).toBe(true);
+    expect(writes.map((w) => `${w.method} ${w.path} ${w.body}`)).toEqual([`PATCH /campaigns/${BUDGETED} {"budget":{"amount":60,"type":"daily"}}`]);
   });
 });

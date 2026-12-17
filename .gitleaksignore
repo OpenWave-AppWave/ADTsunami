@@ -6,3 +6,12 @@ e9c20f88db9eb1ee171216c57960893f23c021b6:e2e/fake-ads/server.mjs:generic-api-key
 e9c20f88db9eb1ee171216c57960893f23c021b6:e2e/meta-connection.spec.ts:generic-api-key:15
 e9c20f88db9eb1ee171216c57960893f23c021b6:src/lib/ads.db.test.ts:generic-api-key:26
 e9c20f88db9eb1ee171216c57960893f23c021b6:src/lib/meta-graph.test.ts:generic-api-key:8
+27dac50a625ecf65cf12eb01ce522b7de50c0ae3:src/lib/ads-http.test.ts:generic-api-key:152
+27dac50a625ecf65cf12eb01ce522b7de50c0ae3:src/lib/ad-publish-plan.test.ts:generic-api-key:35
+27dac50a625ecf65cf12eb01ce522b7de50c0ae3:src/lib/ad-publish.db.test.ts:generic-api-key:19
+27dac50a625ecf65cf12eb01ce522b7de50c0ae3:e2e/publish.spec.ts:generic-api-key:17
+ed652aba95e12c37e47a447892081f6c6c2d75b1:src/lib/ads-http.test.ts:generic-api-key:152
+ed652aba95e12c37e47a447892081f6c6c2d75b1:src/lib/ad-changes.db.test.ts:generic-api-key:16
+ed652aba95e12c37e47a447892081f6c6c2d75b1:e2e/campaign-control.spec.ts:generic-api-key:16
+d7c2bc1ed7075c9c0a575909dfc407b92ced0a86:e2e/alerts.spec.ts:generic-api-key:16
+4b2f6a1d0d23304b143c2831ef957e5fda3f9567:e2e/ad-previews.spec.ts:generic-api-key:15

@@ -130,7 +130,7 @@ export default async function LeadPage({ params }: Props) {
             ) : (
               <div className="flex flex-wrap items-start gap-5">
                 {preview?.creative ? (
-                  <AdPreview adId={preview.id} name={preview.name ?? preview.id} advertiser={preview.adAccountName} creative={preview.creative} media={media} hasThumbnail={preview.hasThumbnail} className="max-w-xs" />
+                  <AdPreview adId={preview.id} name={preview.name ?? preview.id} advertiser={preview.adAccountName} creative={preview.creative} media={media} hasThumbnail={preview.hasThumbnail} version={preview.creativeFetchedAt} className="max-w-xs" />
                 ) : (
                   <LeadThumb adId={lead.adId} adName={ad?.name ?? null} hasThumbnail={ad?.hasThumbnail ?? false} organic={false} size={160} />
                 )}

@@ -84,7 +84,13 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
   every step is one `ad_change` row (`field = create`, `object_id = <publish id>:<step>`, `read_back` = Meta's id) sent
   through `adsWrite`; a lease (`running_until`) keeps two runs apart; a retry starts after the last finished step.
   Zernio creates carry the step as `Idempotency-Key`; native campaigns, ad sets and ads with an unknown outcome are never
-  sent again. Everything is created `PAUSED`; activation is the 014 status change.
+  sent again. Everything is created `PAUSED`; activation is the 014 status change. A publish starts only with the
+  summary the member was shown (`publishSummaryAction` records it), and continues or deletes only on the connection
+  it ran on. "Delete created" removes the highest object that holds nothing else (campaign, else our ad set, else our
+  ad) and refuses (`not_only_ours`) otherwise.
+- A change (014) applies only with a preview the member saw (`change_preview`, 10 min, same key, object and value).
+  The pending row is inserted first (under a per-member lock that also counts the rate limit), then the object is
+  read live; a value that moved meanwhile closes the row `changed_meanwhile`.
 - Provider errors are `auth` (scope `connection` → needs reconnect, only if `secret_version` still matches; `account` →
   no access), `rate_limited` (wait, clamped 5 min–24 h), `transient`/`invalid` (backoff up to 6 h). Never retry auth.
 - Only the worker syncs results (`claimDue` leases with a fence token; the window is rewritten in one transaction or not

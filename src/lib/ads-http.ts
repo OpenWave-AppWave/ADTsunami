@@ -60,6 +60,8 @@ const BUDGET_FIELDS = "status,effective_status,daily_budget,lifetime_budget,budg
 export const CAMPAIGN_FIELDS = `id,name,account_id,${BUDGET_FIELDS},adsets.limit(200){id,name,${BUDGET_FIELDS}}`;
 export const ADSET_FIELDS = `id,name,account_id,campaign_id,${BUDGET_FIELDS}`;
 export const AD_STATUS_FIELDS = "id,name,account_id,campaign_id,status,effective_status";
+// The ads an ad set holds (feature 015: a publish deletes an ad set only when nothing else is in it).
+export const ADSET_ADS_FIELDS = "id,account_id,ads.limit(200){id}";
 
 /**
  * Every call ADTsunami may make (specs 002 contracts/provider.md, 003 contracts/zernio-webhooks.md, 004 plan). Anything
@@ -79,7 +81,7 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
     method: "GET",
     path: /^\/\d{1,32}$/,
     query: ["fields", "thumbnail_width", "thumbnail_height", "appsecret_proof"],
-    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS] },
+    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS] },
   },
   // Ad previews (feature 008): Meta's own rendering of an ad, one format per call.
   { service: "meta", method: "GET", path: /^\/\d{1,32}\/previews$/, query: ["ad_format", "appsecret_proof"], fixed: { ad_format: PREVIEW_FORMATS } },
@@ -89,6 +91,10 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "zernio", method: "POST", path: /^\/connections$/, query: [] },
   { service: "zernio", method: "GET", path: /^\/connections\/[A-Za-z0-9_-]{1,64}$/, query: [] },
   { service: "zernio", method: "GET", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}$/, query: [] },
+  // Removing a Zernio login revokes it there too (not an ad object).
+  { service: "zernio", method: "DELETE", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}$/, query: [] },
+  // An ad account's currency as Zernio stores it, read before a budget change is converted to whole units.
+  { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}$/, query: [] },
   { service: "zernio", method: "GET", path: /^\/ad-accounts$/, query: ["profileId", "connectionId", "platform", "limit", "cursor"] },
   // A query (read) of Meta insights through Zernio; POST because the query is a body.
   { service: "zernio", method: "POST", path: /^\/metrics\/platform-queries\/meta-ads$/, query: [] },
@@ -569,7 +575,10 @@ export async function openVideo(value: string, range: string | null): Promise<{ 
   let response: Response | null = null;
   try {
     for (let hop = 0; hop <= REDIRECTS; hop++) {
-      if (!isVideoUrl(url)) return null;
+      if (!isVideoUrl(url)) {
+        clearTimeout(timer);
+        return null;
+      }
       response = await fetch(url, { headers, redirect: "manual", signal: idle.signal, credentials: "omit" });
       const location = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
       if (!location) break;
@@ -635,5 +644,5 @@ export function isHostedLoginUrl(value: string, env: Record<string, string | und
     return false;
   }
   if (url.protocol === "https:" && HOSTED_LOGIN_HOSTS.test(url.hostname)) return true;
-  return Boolean(env.ADS_TEST_HOST) && (url.hostname === env.ADS_TEST_HOST || url.hostname === "localhost");
+  return Boolean(env.ADS_TEST_HOST) && (url.hostname === env.ADS_TEST_HOST || url.hostname === "localhost") && (url.protocol === "http:" || url.protocol === "https:");
 }

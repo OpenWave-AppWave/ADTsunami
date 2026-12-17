@@ -68,11 +68,21 @@ export function leadAlertSlack(kind: LeadAlertKind, f: LeadFacts, r: Render): st
   return [`*${slackEscape(p.heading)}*`, slackEscape(p.intro), ...p.lines.map(slackEscape), `<${p.url}|${slackEscape(r.t("button"))}>`].join("\n");
 }
 
-/** One summary instead of many messages when more than 20 new leads wait at once. */
-export function batchMail(count: number, r: Pick<Render, "t" | "baseUrl">): LeadMail {
-  const url = new URL("/leads?view=uncontacted", r.baseUrl).toString();
-  const subject = r.t("batch.subject", { count });
-  const intro = r.t("batch.intro", { count });
+const BATCH_KEYS = { lead_new: "batch", lead_sla: "batchSla", lead_follow_up: "batchFollowUp" } as const;
+type Batch = Pick<Render, "t" | "baseUrl" | "slaMinutes">;
+
+function batchParts(kind: LeadAlertKind, count: number, r: Batch) {
+  const values = { count, minutes: r.slaMinutes };
+  return {
+    subject: r.t(`${BATCH_KEYS[kind]}.subject`, values),
+    intro: r.t(`${BATCH_KEYS[kind]}.intro`, values),
+    url: new URL(kind === "lead_follow_up" ? "/leads?view=today" : "/leads?view=uncontacted", r.baseUrl).toString(),
+  };
+}
+
+/** One summary instead of many messages when more than 20 alerts of one kind wait at once. */
+export function batchMail(kind: LeadAlertKind, count: number, r: Batch): LeadMail {
+  const { subject, intro, url } = batchParts(kind, count, r);
   return {
     subject,
     text: [intro, "", `${r.t("batch.button")}: ${url}`].join("\n"),
@@ -80,7 +90,7 @@ export function batchMail(count: number, r: Pick<Render, "t" | "baseUrl">): Lead
   };
 }
 
-export function batchSlack(count: number, r: Pick<Render, "t" | "baseUrl">): string {
-  const url = new URL("/leads?view=uncontacted", r.baseUrl).toString();
-  return [`*${slackEscape(r.t("batch.subject", { count }))}*`, slackEscape(r.t("batch.intro", { count })), `<${url}|${slackEscape(r.t("batch.button"))}>`].join("\n");
+export function batchSlack(kind: LeadAlertKind, count: number, r: Batch): string {
+  const { subject, intro, url } = batchParts(kind, count, r);
+  return [`*${slackEscape(subject)}*`, slackEscape(intro), `<${url}|${slackEscape(r.t("batch.button"))}>`].join("\n");
 }

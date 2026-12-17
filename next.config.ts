@@ -11,10 +11,12 @@ const nextConfig: NextConfig = {
   experimental: { proxyClientMaxBodySize: "11mb" },
   async headers() {
     return [
+      // Pages get their full policy from src/proxy.ts (it replaces this one); route handlers that serve content set
+      // their own (media: default-src 'none'), which a header here would overwrite.
+      { source: "/((?!api/).*)", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" }] },
       {
         source: "/:path*",
         headers: [
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "same-origin" },
           { key: "X-Content-Type-Options", value: "nosniff" },

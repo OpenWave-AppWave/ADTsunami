@@ -56,7 +56,11 @@ export type FakeRequest = { method: string; path: string; query: string[]; body?
  */
 export function adWrites(log: FakeRequest[]) {
   const own = (path: string) =>
-    ["/zernio/profiles", "/zernio/connections", "/zernio/metrics/platform-queries/meta-ads"].includes(path) || path.startsWith("/zernio/webhooks") || /^\/zernio\/ad-accounts\/act_\d+\/previews$/.test(path);
+    ["/zernio/profiles", "/zernio/connections", "/zernio/metrics/platform-queries/meta-ads"].includes(path) ||
+    path.startsWith("/zernio/webhooks") ||
+    /^\/zernio\/ad-accounts\/act_\d+\/previews$/.test(path) ||
+    // Removing a connection disconnects ADTsunami's own Zernio login (not an ad account).
+    /^\/zernio\/accounts\/[\w-]+$/.test(path);
   return log.filter((r) => (r.path.startsWith("/meta/") || r.path.startsWith("/zernio/")) && r.method !== "GET" && !own(r.path));
 }
 

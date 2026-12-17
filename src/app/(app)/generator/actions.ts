@@ -15,7 +15,7 @@ import {
   updateBrief,
 } from "@/lib/ad-generator/service";
 import { PREVIEW_FORMATS } from "@/lib/ad-preview";
-import { continuePublish, deleteCreated, publishPreview, publishTargets, startPublish } from "@/lib/ad-publish";
+import { continuePublish, deleteCreated, previewPublish, publishPreview, publishTargets, startPublish } from "@/lib/ad-publish";
 import { type PreviewInput, previewInput, type PublishInput, publishInput } from "@/lib/ad-publish-plan";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
@@ -134,6 +134,15 @@ export async function publishPreviewAction(input: PreviewInput, format: string) 
   if (!parsed.success) return invalid;
   if (!allow(`publish-read:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
   return withoutQueryValues(publishPreview(parsed.data.input, parsed.data.format));
+}
+
+/** The summary the confirmation shows, checked and recorded on the server (nothing is created; 30 per minute per member). */
+export async function publishSummaryAction(input: PublishInput) {
+  const { user } = await requireMember();
+  const parsed = publishInput.safeParse(input);
+  if (!parsed.success) return invalid;
+  if (!allow(`publish-read:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  return withoutQueryValues(previewPublish(user.id, parsed.data));
 }
 
 /** Creates the confirmed ad in Meta, paused (10 publishes per member per hour); answers the publish to show. */

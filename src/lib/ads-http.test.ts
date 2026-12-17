@@ -65,6 +65,8 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
       ["GET", "/webhooks/wh_1", {}],
       ["PATCH", "/webhooks/wh_1", {}],
       ["DELETE", "/webhooks/wh_1", {}],
+      ["DELETE", "/accounts/abc", {}],
+      ["GET", "/ad-accounts/act_123", {}],
       ["GET", "/webhooks/wh_1/credentials", {}],
       ["POST", "/webhooks/wh_1/tests", {}],
       ["GET", "/webhooks/wh_1/deliveries", { status: "failed", limit: "100" }],
@@ -82,7 +84,9 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
     ["meta", "GET", "/123/insights", {}],
     ["meta", "GET", "/act_123/insights/../campaigns", {}],
     ["zernio", "POST", "/ads/campaigns/pause", {}],
-    ["zernio", "DELETE", "/accounts/abc", {}],
+    ["zernio", "DELETE", "/accounts/abc/lead-forms", {}],
+    ["zernio", "DELETE", "/ad-accounts/act_123", {}],
+    ["zernio", "GET", "/ad-accounts/123", {}],
     ["zernio", "GET", "/connections/../profiles", {}],
     ["zernio", "PATCH", "/campaigns/c1", {}],
     ["zernio", "POST", "/campaigns/status-changes", {}],
@@ -320,6 +324,8 @@ describe("isHostedLoginUrl", () => {
     expect(isHostedLoginUrl("javascript:alert(1)", {})).toBe(false);
     expect(isHostedLoginUrl("http://localhost:3002/hosted/x", {})).toBe(false);
     expect(isHostedLoginUrl("http://localhost:3002/hosted/x", { ADS_TEST_HOST: "fake-ads" })).toBe(true);
+    expect(isHostedLoginUrl("javascript://localhost/%0aalert(1)", { ADS_TEST_HOST: "fake-ads" })).toBe(false);
+    expect(isHostedLoginUrl("ftp://fake-ads/x", { ADS_TEST_HOST: "fake-ads" })).toBe(false);
   });
 });
 
@@ -396,6 +402,17 @@ describe("video streaming (feature 008)", () => {
     vi.stubGlobal("fetch", redirect);
     expect(await openVideo("https://video.fbcdn.net/a.mp4", null)).toBeNull();
     expect(redirect).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the idle timer when it refuses a redirect", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("fetch", async () => new Response(null, { status: 302, headers: { location: "https://evil.example/a.mp4" } }));
+      expect(await openVideo("https://video.fbcdn.net/a.mp4", null)).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

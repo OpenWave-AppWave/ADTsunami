@@ -16,6 +16,8 @@ type Props = {
   /** Stored image positions (0 main or poster, 1..10 cards). */
   media: number[];
   hasThumbnail: boolean;
+  /** When the stored images were read (the ad's `creativeFetchedAt`): part of their address, so a refresh is not hidden by the browser cache. */
+  version?: Date | null;
   /** The main image's address when it is not the ad's own (feature 015: a generated image before publishing). */
   imageSrc?: string;
   className?: string;
@@ -28,11 +30,12 @@ const LONG_TEXT = 280;
  * five lines), media (image, video with Play, carousel cards, dynamic variants), link domain, headline, description and
  * the call to action. Images and video come only from the app's own routes.
  */
-export function AdPreview({ adId, name, advertiser, creative, media, hasThumbnail, imageSrc, className }: Props) {
+export function AdPreview({ adId, name, advertiser, creative, media, hasThumbnail, version, imageSrc, className }: Props) {
   const t = useTranslations("ads.preview");
   const bodyId = useId();
   const [expanded, setExpanded] = useState(false);
-  const image = (position: number) => (media.includes(position) ? `/api/ads/${adId}/media/${position}` : position === 0 && hasThumbnail ? `/api/ads/${adId}/thumbnail` : null);
+  const v = version ? `?v=${version.getTime()}` : "";
+  const image = (position: number) => (media.includes(position) ? `/api/ads/${adId}/media/${position}${v}` : position === 0 && hasThumbnail ? `/api/ads/${adId}/thumbnail` : null);
   const main = imageSrc ?? image(0);
   const body = creative.body;
   const long = body !== null && (body.length > LONG_TEXT || body.split("\n").length > 5);

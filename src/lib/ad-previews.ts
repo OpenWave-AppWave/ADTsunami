@@ -164,21 +164,23 @@ export async function refreshCreativeNow(adId: string, memberId: string, deps: P
   return { ok: true };
 }
 
-// A video plays as many range requests: the source address read at Play is reused for 5 minutes (in memory only).
+// A video plays as many range requests: the source address read at Play is reused for 5 minutes (in memory only); a
+// failed read is remembered for a minute, so retries do not reach Meta or Zernio on every request.
 const VIDEO_URL_MS = 5 * 60_000;
-const videoUrls = new Map<string, { url: string; until: number }>();
+const VIDEO_MISS_MS = 60_000;
+const videoUrls = new Map<string, { url: string | null; until: number }>();
+
+type VideoDeps = { read?: (adId: string, adAccountId: string, videoId: string | null) => Promise<string | null> };
 
 /** A fresh video address of an ad the team has (read when Play is pressed, never stored), or null. */
-export async function videoUrlFor(adId: string): Promise<string | null> {
+export async function videoUrlFor(adId: string, now = Date.now(), deps: VideoDeps = {}): Promise<string | null> {
   const found = await adForTeam(adId);
   if (!found || found.creative?.format !== "video") return null;
   const cached = videoUrls.get(adId);
-  if (cached && cached.until > Date.now()) return cached.url;
-  const url = await readVideoUrl(adId, found.adAccountId, found.creative.videoId);
-  if (url) {
-    if (videoUrls.size > 500) videoUrls.clear();
-    videoUrls.set(adId, { url, until: Date.now() + VIDEO_URL_MS });
-  }
+  if (cached && cached.until > now) return cached.url;
+  const url = await (deps.read ?? readVideoUrl)(adId, found.adAccountId, found.creative.videoId);
+  if (videoUrls.size > 500) videoUrls.clear();
+  videoUrls.set(adId, { url, until: now + (url ? VIDEO_URL_MS : VIDEO_MISS_MS) });
   return url;
 }
 

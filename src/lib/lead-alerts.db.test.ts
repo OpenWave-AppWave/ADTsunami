@@ -199,6 +199,35 @@ describe("new-lead alerts", () => {
     await sendPendingNotifications(send, post);
     expect(mails).toBe(sentOnce);
   });
+
+  it("a row that throws is put back for another try and the rest of the batch is still sent", async () => {
+    const first = await importLead();
+    const second = await importLead();
+    const out = outbox();
+    let calls = 0;
+    const send = async (messages: SystemMessage[]) => {
+      if (++calls === 1) throw new Error("smtp exploded");
+      return out.send(messages);
+    };
+    await sendPendingNotifications(send, out.post);
+    expect(calls).toBe(2);
+    const [failed] = await db.select().from(notification).where(and(eq(notification.kind, "lead_new"), sql`${notification.sentAt} is null`));
+    expect([first.row.id, second.row.id]).toContain(failed.subjectId);
+    expect(failed.retryAt).not.toBeNull();
+    expect(out.mails.some((m) => m.text.includes(first.row.id === failed.subjectId ? second.row.id : first.row.id))).toBe(true);
+  });
+
+  it("an unreadable Slack webhook means no Slack, and email alerts still go out", async () => {
+    await saveSlack(ids.a, "https://hooks.slack.com/services/T1/B2/abc123", "pl");
+    // As when the key that sealed it was dropped from ENCRYPTION_KEYS.
+    await db.execute(sql`update app_setting set value = jsonb_set(value::jsonb, '{url}', '"v9:sealed-elsewhere"')::text where name = 'slack'`);
+    const first = await importLead();
+    const second = await importLead();
+    const out = outbox();
+    await sendPendingNotifications(out.send, out.post);
+    expect(out.slack).toHaveLength(0);
+    for (const id of [first.row.id, second.row.id]) expect(out.mails.some((m) => m.text.includes(id))).toBe(true);
+  });
 });
 
 describe("reminders", () => {
@@ -240,5 +269,20 @@ describe("reminders", () => {
     expect((await queueLeadReminders()).sla).toBe(1);
     expect((await queueLeadReminders()).sla).toBe(0);
     expect((await pending("lead_sla")).map((n) => n.subjectId)).toEqual([late.row.id]);
+  });
+
+  it("a burst of SLA alerts becomes one summary per channel", async () => {
+    await saveAlertSettings(ids.a, { slaMinutes: 30, includeContact: false });
+    await saveSlack(ids.a, "https://hooks.slack.com/services/T1/B2/abc123", "en");
+    for (let i = 0; i < 22; i++) await importLead({ createdTime: new Date(Date.now() - 31 * 60_000).toISOString() });
+    // The new-lead alerts of the burst go first (their own summary).
+    await sendPendingNotifications(outbox().send, outbox().post);
+    expect((await queueLeadReminders()).sla).toBe(22);
+    const out = outbox();
+    await sendPendingNotifications(out.send, out.post);
+    expect(out.slack).toEqual([expect.stringContaining("22 leads are waiting without contact")]);
+    expect(ours(out.mails).sort()).toEqual(Object.keys(ids).map((k) => emails(k as keyof typeof ids)).sort());
+    expect(out.mails.every((m) => !m.subject.includes("Zimowy"))).toBe(true);
+    expect(await pending()).toHaveLength(0);
   });
 });

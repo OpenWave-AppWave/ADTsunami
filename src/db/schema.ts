@@ -784,6 +784,29 @@ export const adChange = pgTable(
   ],
 );
 
+/**
+ * What a member was shown before confirming a change (constitution IV, enforced on the server): the change dialog's live
+ * values per field (`status`, `daily_budget`, `lifetime_budget`; null when the object holds none) or the publish
+ * summary (`publish`, the digest of what it showed). `applyChange` and `startPublish` need a matching row less than
+ * 10 minutes old with the same key and member.
+ */
+export const changePreview = pgTable(
+  "change_preview",
+  {
+    key: uuid("key").notNull(),
+    field: text("field").notNull(),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    objectType: text("object_type").notNull(),
+    objectId: text("object_id").notNull(),
+    value: text("value"),
+    name: text("name"),
+    expiresAt: timestamp("expires_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.key, table.field] }), index("change_preview_expires_idx").on(table.expiresAt)],
+);
+
 // ---- Ad generator (feature 006)
 
 /** A brief (Value Equation fields) with an optional reference: a known winning ad or an uploaded image, plus pasted copy. */

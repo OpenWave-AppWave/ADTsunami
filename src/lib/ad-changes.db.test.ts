@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountEvent, adAccount, adChange, campaign, metaConnection, notification } from "@/db/schema";
-import { applyChange, CHANGES_PER_WINDOW, type ChangeRequest, previewChange } from "@/lib/ad-changes";
+import { accountEvent, adAccount, adChange, campaign, changePreview, metaConnection, notification } from "@/db/schema";
+import { applyChange, CHANGES_PER_WINDOW, type ChangeRequest, LIVE_READS_PER_MINUTE, liveCampaign, previewChange } from "@/lib/ad-changes";
 import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
 import { db } from "@/lib/db";
 import { appsecretProof } from "@/lib/meta-graph";
@@ -13,14 +13,16 @@ import { createMember } from "@/lib/team";
 // one campaign and records every write.
 const ACCOUNT = "4001";
 const CAMPAIGN = "94001";
+const OTHER_CAMPAIGN = "94002";
 const appSecret = "0123456789abcdef0123456789abcdef";
 const token = `EAAB${randomBytes(16).toString("hex")}`;
 let memberId: string;
 let connectionId: string;
 
-// Meta's side: the campaign as it is now, the writes it received, and how it answers the next write.
+// Meta's side: the campaign as it is now, the writes it received, the live reads, and how it answers the next write.
 let live: { status: string; daily: number };
 let writes: { path: string; body: string; type: string | null }[];
+let reads: number;
 let answer: (fields: URLSearchParams) => Promise<Response>;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const accept = async (fields: URLSearchParams) => {
@@ -46,11 +48,15 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.delete(campaign).where(eq(campaign.id, CAMPAIGN));
-  await db.insert(campaign).values({ id: CAMPAIGN, adAccountId: ACCOUNT, name: "Kampania testowa", status: "active", dailyBudget: "150.00" });
+  await db.delete(campaign).where(inArray(campaign.id, [CAMPAIGN, OTHER_CAMPAIGN]));
+  await db.insert(campaign).values([
+    { id: CAMPAIGN, adAccountId: ACCOUNT, name: "Kampania testowa", status: "active", dailyBudget: "150.00" },
+    { id: OTHER_CAMPAIGN, adAccountId: ACCOUNT, name: "Kampania testowa", status: "active", dailyBudget: "150.00" },
+  ]);
   await db.update(metaConnection).set({ canWrite: true }).where(eq(metaConnection.id, connectionId));
   live = { status: "ACTIVE", daily: 15000 };
   writes = [];
+  reads = 0;
   answer = accept;
   vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
     const url = new URL(input);
@@ -58,7 +64,8 @@ beforeEach(async () => {
       writes.push({ path: url.pathname, body: String(init.body), type: new Headers(init.headers).get("content-type") });
       return answer(new URLSearchParams(String(init.body)));
     }
-    return json({ id: CAMPAIGN, name: "Kampania testowa", account_id: ACCOUNT, status: live.status, effective_status: live.status, daily_budget: String(live.daily), lifetime_budget: "0", budget_remaining: "0", adsets: { data: [] } });
+    reads++;
+    return json({ id: url.pathname.split("/").at(-1), name: "Kampania testowa", account_id: ACCOUNT, status: live.status, effective_status: live.status, daily_budget: String(live.daily), lifetime_budget: "0", budget_remaining: "0", adsets: { data: [] } });
   });
 });
 
@@ -71,10 +78,16 @@ afterAll(async () => {
 
 const rows = () => db.select().from(adChange).where(eq(adChange.requestedBy, memberId));
 const pause = (key: string = randomUUID()): ChangeRequest => ({ key, type: "campaign", id: CAMPAIGN, field: "status", before: "active", after: "paused" });
+/** The request under the key of a preview the member just saw (the dialog's flow). */
+async function previewed(request: ChangeRequest, member = memberId): Promise<ChangeRequest> {
+  const preview = await previewChange(member, { type: request.type, id: request.id });
+  if (!preview.ok) throw new Error(preview.error);
+  return { ...request, key: preview.preview.key };
+}
 
 describe("applyChange", () => {
   it("writes once with exactly the change's body; the same key again changes nothing more", async () => {
-    const preview = await previewChange({ type: "campaign", id: CAMPAIGN });
+    const preview = await previewChange(memberId, { type: "campaign", id: CAMPAIGN });
     if (!preview.ok) throw new Error(preview.error);
     expect(preview.preview).toMatchObject({ name: "Kampania testowa", status: "active", dailyBudget: "15000", currency: "PLN" });
     expect(writes).toEqual([]);
@@ -95,20 +108,38 @@ describe("applyChange", () => {
     expect(await db.select({ channel: notification.channel }).from(notification).where(eq(notification.subjectId, row.id))).toEqual([{ channel: "email" }]);
   });
 
-  it("refuses a value that moved since the preview, and a value Meta already has, without writing", async () => {
+  it("refuses a value that moved since the preview (read once the change holds the object), and a value Meta already has, without writing", async () => {
+    const moved = await previewed(pause());
     live.status = "PAUSED";
-    expect(await applyChange(memberId, pause())).toEqual({ ok: false, error: "changed_meanwhile" });
-    expect(await applyChange(memberId, { ...pause(), before: "paused", after: "paused" })).toEqual({ ok: false, error: "already_set" });
+    expect(await applyChange(memberId, moved)).toEqual({ ok: false, error: "changed_meanwhile" });
+    // The pending row was recorded first and closed as failed with the value read live.
+    expect((await rows()).find((r) => r.idempotencyKey === moved.key)).toMatchObject({ state: "failed", errorCode: "changed_meanwhile", before: "active", readBack: "paused" });
+    expect(await applyChange(memberId, await previewed({ ...pause(), before: "paused", after: "paused" }))).toEqual({ ok: false, error: "already_set" });
+    expect(writes).toEqual([]);
+  });
+
+  it("changes only what the member previewed: the same member, object and value, within 10 minutes", async () => {
+    expect(await applyChange(memberId, pause())).toEqual({ ok: false, error: "preview_expired" });
+    const tag = randomBytes(3).toString("hex");
+    const other = await createMember(`changes.other.${tag}@db-test.example`, "Other Tester", "db-test-password-1234");
+    if (!other.ok) throw new Error("member");
+    const theirs = await previewed(pause(), other.userId);
+    expect(await applyChange(memberId, theirs)).toEqual({ ok: false, error: "preview_expired" });
+    expect(await applyChange(memberId, { ...theirs, id: OTHER_CAMPAIGN })).toEqual({ ok: false, error: "preview_expired" });
+    const mine = await previewed(pause());
+    expect(await applyChange(memberId, { ...mine, before: "paused", after: "active" })).toEqual({ ok: false, error: "invalid" });
+    await db.update(changePreview).set({ expiresAt: sql`now() - interval '1 second'` }).where(eq(changePreview.key, mine.key));
+    expect(await applyChange(memberId, mine)).toEqual({ ok: false, error: "preview_expired" });
     expect(writes).toEqual([]);
   });
 
   it("asks for the name on a large budget change, and records Meta's refusal as failed with the value read back", async () => {
-    const budget = (after: string, confirmName?: string): ChangeRequest => ({ key: randomUUID(), type: "campaign", id: CAMPAIGN, field: "daily_budget", before: "15000", after, confirmName });
-    expect(await applyChange(memberId, budget("30000"))).toEqual({ ok: false, error: "name_mismatch" });
+    const budget = (after: string, confirmName?: string) => previewed({ key: randomUUID(), type: "campaign", id: CAMPAIGN, field: "daily_budget", before: "15000", after, confirmName });
+    expect(await applyChange(memberId, await budget("30000"))).toEqual({ ok: false, error: "name_mismatch" });
     expect(writes).toEqual([]);
 
     answer = async () => json({ error: { message: "too low", type: "OAuthException", code: 100, error_subcode: 1885272 } }, 400);
-    const refused = budget("100");
+    const refused = await budget("100");
     expect(await applyChange(memberId, { ...refused, confirmName: " kampania  TESTOWA" })).toEqual({ ok: false, error: "budget_refused" });
     expect(writes.map((w) => w.body.split("&")[0])).toEqual(["daily_budget=100"]);
     const [row] = (await rows()).filter((r) => r.idempotencyKey === refused.key);
@@ -116,7 +147,7 @@ describe("applyChange", () => {
     expect(await db.select().from(notification).where(eq(notification.subjectId, row.id))).toEqual([]);
 
     answer = accept;
-    expect(await applyChange(memberId, budget("20000"))).toEqual({ ok: true, readBack: "20000" });
+    expect(await applyChange(memberId, await budget("20000"))).toEqual({ ok: true, readBack: "20000" });
     expect((await db.select({ daily: campaign.dailyBudget }).from(campaign).where(eq(campaign.id, CAMPAIGN)))[0].daily).toBe("200.00");
   });
 
@@ -126,18 +157,20 @@ describe("applyChange", () => {
       await gate.promise;
       return accept(fields);
     };
-    const first = applyChange(memberId, pause());
+    const [one, two] = [await previewed(pause()), await previewed(pause())];
+    const first = applyChange(memberId, one);
     await vi.waitFor(() => expect(writes).toHaveLength(1));
-    expect(await applyChange(memberId, pause())).toEqual({ ok: false, error: "change_in_progress" });
+    expect(await applyChange(memberId, two)).toEqual({ ok: false, error: "change_in_progress" });
     gate.resolve();
     expect(await first).toEqual({ ok: true, readBack: "paused" });
     expect(writes).toHaveLength(1);
   });
 
   it("changes nothing through a read-only connection", async () => {
+    const earlier = await previewed(pause());
     await db.update(metaConnection).set({ canWrite: false }).where(eq(metaConnection.id, connectionId));
-    expect(await previewChange({ type: "campaign", id: CAMPAIGN })).toEqual({ ok: false, error: "write_not_allowed" });
-    expect(await applyChange(memberId, pause())).toEqual({ ok: false, error: "write_not_allowed" });
+    expect(await previewChange(memberId, { type: "campaign", id: CAMPAIGN })).toEqual({ ok: false, error: "write_not_allowed" });
+    expect(await applyChange(memberId, earlier)).toEqual({ ok: false, error: "write_not_allowed" });
     expect(writes).toEqual([]);
   });
 
@@ -148,14 +181,38 @@ describe("applyChange", () => {
     const recent = Array.from({ length: CHANGES_PER_WINDOW }, (_, i) => ({ connectionId, source: "native" as const, adAccountId: ACCOUNT, campaignId: CAMPAIGN, objectType: "ad" as const, objectId: `${Date.now()}${i}`, objectName: "Ad", field: "status" as const, before: "active", after: "paused", requestedBy: member.userId, idempotencyKey: randomUUID() }));
     const ids = await db.insert(adChange).values(recent).returning({ id: adChange.id });
     for (const { id } of ids) await db.update(adChange).set({ state: "failed", errorCode: "interrupted" }).where(eq(adChange.id, id));
-    expect(await applyChange(member.userId, pause())).toEqual({ ok: false, error: "rate_limited" });
+    expect(await applyChange(member.userId, await previewed(pause(), member.userId))).toEqual({ ok: false, error: "rate_limited" });
     expect(writes).toEqual([]);
+  });
+
+  it("keeps the limit when two changes arrive at the same time", async () => {
+    const tag = randomBytes(3).toString("hex");
+    const member = await createMember(`changes.race.${tag}@db-test.example`, "Racing Tester", "db-test-password-1234");
+    if (!member.ok) throw new Error("member");
+    const recent = Array.from({ length: CHANGES_PER_WINDOW - 1 }, (_, i) => ({ connectionId, source: "native" as const, adAccountId: ACCOUNT, campaignId: CAMPAIGN, objectType: "ad" as const, objectId: `${Date.now()}${i}`, objectName: "Ad", field: "status" as const, before: "active", after: "paused", requestedBy: member.userId, idempotencyKey: randomUUID() }));
+    const ids = await db.insert(adChange).values(recent).returning({ id: adChange.id });
+    for (const { id } of ids) await db.update(adChange).set({ state: "failed", errorCode: "interrupted" }).where(eq(adChange.id, id));
+    // Both previews first (the fake shares one live status), then the two changes at the same moment.
+    const requests = await Promise.all([previewed(pause(), member.userId), previewed({ ...pause(), id: OTHER_CAMPAIGN }, member.userId)]);
+    const both = await Promise.all(requests.map((r) => applyChange(member.userId, r)));
+    expect(both.map((r) => (r.ok ? "ok" : r.error)).sort()).toEqual(["ok", "rate_limited"]);
+    expect(writes).toHaveLength(1);
+  });
+});
+
+describe("the campaign page's live read", () => {
+  it(`reads Meta at most ${LIVE_READS_PER_MINUTE} times a minute per member, then shows our copy`, async () => {
+    const member = randomUUID();
+    for (let n = 0; n < LIVE_READS_PER_MINUTE; n++) expect(await liveCampaign(member, CAMPAIGN)).not.toBeNull();
+    expect(await liveCampaign(member, CAMPAIGN)).toBeNull();
+    expect(reads).toBe(LIVE_READS_PER_MINUTE);
+    expect(await liveCampaign(randomUUID(), CAMPAIGN)).not.toBeNull();
   });
 });
 
 describe("the change history (append-only)", () => {
   it("starts pending, moves once to applied or failed, and is never rewritten or removed", async () => {
-    expect(await applyChange(memberId, pause())).toMatchObject({ ok: true });
+    expect(await applyChange(memberId, await previewed(pause()))).toMatchObject({ ok: true });
     const [row] = await rows();
     const fails = async (statement: Promise<unknown>) => expect(await statement.then(() => "ok", () => "refused")).toBe("refused");
     await fails(db.update(adChange).set({ after: "active" }).where(eq(adChange.id, row.id)));
@@ -176,7 +233,7 @@ describe("adsWrite", () => {
     const auth = { bearer: token, appsecretProof: appsecretProof(token, appSecret) };
     await expect(adsWrite(randomUUID(), auth)).rejects.toThrow(ForbiddenCall);
     await expect(adsWrite("not-a-uuid", auth)).rejects.toThrow(ForbiddenCall);
-    expect(await applyChange(memberId, pause())).toMatchObject({ ok: true });
+    expect(await applyChange(memberId, await previewed(pause()))).toMatchObject({ ok: true });
     const [applied] = (await rows()).filter((r) => r.state === "applied");
     await expect(adsWrite(applied.id, auth)).rejects.toThrow(ForbiddenCall);
     expect(writes).toHaveLength(1);

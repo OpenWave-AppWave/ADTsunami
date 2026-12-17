@@ -1,4 +1,4 @@
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { createFormatter, createTranslator } from "next-intl";
 import en from "../../messages/en.json";
@@ -9,7 +9,7 @@ import { db } from "@/lib/db";
 import { alertMail, alertSlack } from "@/lib/alert-messages";
 import { alertToNotify } from "@/lib/alerts";
 import { alertSettings, type SlackTarget, slackWebhook } from "@/lib/lead-alerts";
-import { batchMail, batchSlack, type LeadAlertKind, leadAlertMail, leadAlertSlack, type LeadFacts, type Render } from "@/lib/lead-messages";
+import { batchMail, batchSlack, LEAD_ALERT_KINDS, type LeadAlertKind, leadAlertMail, leadAlertSlack, type LeadFacts, type Render } from "@/lib/lead-messages";
 import { isLocale, type Locale } from "@/lib/locale";
 import { postSlack, slackEscape } from "@/lib/slack";
 import { sendSystemMails, type SystemMessage } from "@/lib/system-mail";
@@ -19,7 +19,7 @@ type Kind = (typeof NOTIFICATION_KINDS)[number];
 type Channel = (typeof NOTIFICATION_CHANNELS)[number];
 const MESSAGES = { pl, en } as const;
 const BATCH = 20;
-// More new-lead alerts than this waiting at once become one summary per channel.
+// More lead alerts of one kind than this waiting at once become one summary per channel.
 const SUMMARY_OVER = 20;
 const MAX_ATTEMPTS = 3;
 const RETRY_MS = 5 * 60_000;
@@ -236,31 +236,55 @@ async function mailAll(to: Member[], mail: (locale: Locale) => Mail, send: typeo
   return failed.length === results.length;
 }
 
-/** More than 20 new-lead alerts waiting on one channel: all of them are claimed and sent as one summary. */
-async function sendSummaries(members: () => Promise<Member[]>, send: typeof sendSystemMails, post: typeof postSlack) {
+const errorName = (error: unknown) => (error instanceof Error ? error.name : "error");
+
+/** Puts claimed rows back for another try in 5 min × attempts, unless they had their 3 attempts. */
+async function rearm(ids: string[]) {
+  if (!ids.length) return;
+  await db
+    .update(notification)
+    .set({ sentAt: null, retryAt: sql`now() + ${notification.attempts} * ${RETRY_MS} * interval '1 millisecond'` })
+    .where(and(inArray(notification.id, ids), lt(notification.attempts, MAX_ATTEMPTS)));
+}
+
+/**
+ * More than 20 lead alerts of one kind waiting on one channel: all of them are claimed and sent as one summary. A
+ * summary that fails (or throws) puts its rows back for another try.
+ */
+async function sendSummaries(members: () => Promise<Member[]>, team: () => Promise<Team>, slackTarget: () => Promise<SlackTarget | null>, send: typeof sendSystemMails, post: typeof postSlack) {
   let claimed = 0;
-  for (const channel of NOTIFICATION_CHANNELS) {
-    const rows = await db.execute<{ id: string }>(sql`
-      with pending as (
-        select id from ${notification}
-        where sent_at is null and kind = 'lead_new' and channel = ${channel} and (retry_at is null or retry_at <= now())
-        for update skip locked
-      )
-      update ${notification} set sent_at = now(), attempts = attempts + 1
-      where id in (select id from pending) and (select count(*) from pending) > ${SUMMARY_OVER}
-      returning id`);
-    const count = rows.rows.length;
-    if (!count) continue;
-    claimed += count;
-    const base = { baseUrl: process.env.BETTER_AUTH_URL ?? "" };
-    const t = (locale: Locale) => createTranslator({ locale, messages: MESSAGES[locale], namespace: "notifications.lead" });
-    if (channel === "email") {
-      const to = (await members()).filter((m) => m.leadAlerts !== "off");
-      await mailAll(to, (locale) => batchMail(count, { ...base, t: t(locale) }), send, "lead_new summary");
-    } else {
-      const slack = await slackWebhook();
-      const error = slack && (await post(slack.url, batchSlack(count, { ...base, t: t(slack.locale) })));
-      if (error) console.error(`notification lead_new summary: Slack not sent (${error})`);
+  for (const kind of LEAD_ALERT_KINDS) {
+    for (const channel of NOTIFICATION_CHANNELS) {
+      const rows = await db.execute<{ id: string }>(sql`
+        with pending as (
+          select id from ${notification}
+          where sent_at is null and kind = ${kind} and channel = ${channel} and (retry_at is null or retry_at <= now())
+          for update skip locked
+        )
+        update ${notification} set sent_at = now(), attempts = attempts + 1
+        where id in (select id from pending) and (select count(*) from pending) > ${SUMMARY_OVER}
+        returning id`);
+      const count = rows.rows.length;
+      if (!count) continue;
+      claimed += count;
+      let failed = false;
+      try {
+        const base = { baseUrl: process.env.BETTER_AUTH_URL ?? "", slaMinutes: (await team()).slaMinutes };
+        const t = (locale: Locale) => createTranslator({ locale, messages: MESSAGES[locale], namespace: "notifications.lead" });
+        if (channel === "email") {
+          const to = (await members()).filter((m) => m.leadAlerts !== "off");
+          failed = await mailAll(to, (locale) => batchMail(kind, count, { ...base, t: t(locale) }), send, `${kind} summary`);
+        } else {
+          const slack = await slackTarget();
+          const error = slack && (await post(slack.url, batchSlack(kind, count, { ...base, t: t(slack.locale) })));
+          if (error) console.error(`notification ${kind} summary: Slack not sent (${error})`);
+          failed = error === "slack_unavailable";
+        }
+      } catch (error) {
+        console.error(`notification ${kind} summary: not sent (${errorName(error)})`);
+        failed = true;
+      }
+      if (failed) await rearm(rows.rows.map((r) => r.id));
     }
   }
   return claimed;
@@ -284,7 +308,14 @@ export async function sendPendingNotifications(send = sendSystemMails, post = po
     ).map((m) => ({ id: m.id, email: m.email, locale: isLocale(m.locale) ? m.locale : "en", leadAlerts: m.leadAlerts ?? "mine", alerts: m.alerts ?? true })));
   let settings: Team | undefined;
   const team = async () => (settings ??= await alertSettings());
-  const summarized = await sendSummaries(members, send, post);
+  // Read once; an unreadable webhook (its key dropped from ENCRYPTION_KEYS) means no Slack, never a stuck outbox.
+  let slack: Promise<SlackTarget | null> | undefined;
+  const slackTarget = () =>
+    (slack ??= slackWebhook().catch((error) => {
+      console.error(`notification: Slack webhook unreadable (${errorName(error)})`);
+      return null;
+    }));
+  const summarized = await sendSummaries(members, team, slackTarget, send, post);
 
   const claimed = await db.execute<Row>(sql`
     update ${notification} set sent_at = now(), attempts = attempts + 1
@@ -293,24 +324,24 @@ export async function sendPendingNotifications(send = sendSystemMails, post = po
       order by created_at limit ${BATCH} for update skip locked
     )
     returning id, kind, channel, subject_id, detail, attempts`);
-  let slack: SlackTarget | null | undefined;
+  // Each row on its own: one that throws is put back for another try and never takes the rest of the batch with it.
   for (const row of claimed.rows) {
-    const prepared = await prepare(row, await members(), team);
-    if (!prepared) continue;
     let failed = false;
-    if (row.channel === "email") failed = await mailAll(prepared.to, prepared.mail, send, row.kind);
-    else if (prepared.slack) {
-      slack ??= await slackWebhook();
-      const error = slack && (await post(slack.url, prepared.slack(slack.locale)));
-      if (error) console.error(`notification ${row.kind}: Slack not sent (${error})`);
-      failed = error === "slack_unavailable";
+    try {
+      const prepared = await prepare(row, await members(), team);
+      if (!prepared) continue;
+      if (row.channel === "email") failed = await mailAll(prepared.to, prepared.mail, send, row.kind);
+      else if (prepared.slack) {
+        const target = await slackTarget();
+        const error = target && (await post(target.url, prepared.slack(target.locale)));
+        if (error) console.error(`notification ${row.kind}: Slack not sent (${error})`);
+        failed = error === "slack_unavailable";
+      }
+    } catch (error) {
+      console.error(`notification ${row.kind}: not sent (${errorName(error)})`);
+      failed = true;
     }
-    if (failed && row.attempts < MAX_ATTEMPTS) {
-      await db
-        .update(notification)
-        .set({ sentAt: null, retryAt: new Date(Date.now() + RETRY_MS * row.attempts) })
-        .where(eq(notification.id, row.id));
-    }
+    if (failed) await rearm([row.id]);
   }
   return summarized + claimed.rows.length;
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gt, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   accountEvent,
@@ -13,6 +13,7 @@ import {
   adset,
   appSetting,
   campaign,
+  changePreview,
   metaConnection,
   notification,
   user,
@@ -29,6 +30,7 @@ import { db } from "@/lib/db";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import * as graph from "@/lib/meta-graph";
 import { metaAmountToMajor } from "@/lib/meta-currency";
+import { allow } from "@/lib/rate-limit";
 import { isUniqueViolation, type Result } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
@@ -39,6 +41,43 @@ export const CHANGES_PER_WINDOW = 20;
 const WINDOW = "10 minutes";
 // Longer than a write and its read-back can take (two 30 s calls): an older pending change was interrupted.
 const STALE = "5 minutes";
+// How long a dialog's preview may be confirmed (constitution IV: the member saw these values).
+const PREVIEW_FOR = "10 minutes";
+const BUDGET_FIELDS = ["daily_budget", "lifetime_budget"] as const;
+
+/** Records what a member was shown under a dialog's key (expired previews are dropped on the way). */
+export async function recordPreview(rows: Omit<typeof changePreview.$inferInsert, "expiresAt">[]) {
+  await db.transaction(async (tx) => {
+    await tx.delete(changePreview).where(lt(changePreview.expiresAt, sql`now()`));
+    await tx
+      .insert(changePreview)
+      .values(rows.map((r) => ({ ...r, expiresAt: sql`now() + ${PREVIEW_FOR}::interval` })))
+      .onConflictDoUpdate({
+        target: [changePreview.key, changePreview.field],
+        set: { value: sql`excluded.value`, name: sql`excluded.name`, expiresAt: sql`excluded.expires_at` },
+        // A key belongs to the member who previewed with it.
+        setWhere: sql`${changePreview.memberId} = excluded.member_id`,
+      });
+  });
+}
+
+/** What a member was shown under a key for one field of one object, while it may still be confirmed; null otherwise. */
+export async function shownPreview(key: string, field: string, memberId: string, objectType: string, objectId: string) {
+  const [row] = await db
+    .select({ value: changePreview.value, name: changePreview.name })
+    .from(changePreview)
+    .where(
+      and(
+        eq(changePreview.key, key),
+        eq(changePreview.field, field),
+        eq(changePreview.memberId, memberId),
+        eq(changePreview.objectType, objectType),
+        eq(changePreview.objectId, objectId),
+        gt(changePreview.expiresAt, sql`now()`),
+      ),
+    );
+  return row ?? null;
+}
 
 export type ChangeTarget = { type: AdObject; id: string };
 export type Connection = { id: string; kind: "native" | "zernio"; status: "ok" | "needs_reconnect"; canWrite: boolean | null; appId: string | null; secret: string | null; zernioAccountId: string | null };
@@ -138,8 +177,11 @@ export type ChangePreview = {
   spendToday: number;
 };
 
-/** What the dialog shows: the object as Meta has it right now (not our copy), today's spend and a fresh key. */
-export async function previewChange(target: ChangeTarget): Promise<Result<{ preview: ChangePreview }>> {
+/**
+ * What the dialog shows: the object as Meta has it right now (not our copy), today's spend and a fresh key; the values
+ * are recorded under the key, so only a change of what the member saw can be confirmed with it.
+ */
+export async function previewChange(memberId: string, target: ChangeTarget): Promise<Result<{ preview: ChangePreview }>> {
   const found = await objectFor(target);
   if (!found) return { ok: false, error: "not_found" };
   const source = await sourceFor(found.connection);
@@ -148,11 +190,14 @@ export async function previewChange(target: ChangeTarget): Promise<Result<{ prev
   if (!live.ok) return { ok: false, error: readError(live.error, source.kind) };
   if (live.value.accountId && live.value.accountId !== found.adAccountId) return { ok: false, error: "not_found" };
   const { status, dailyBudget, lifetimeBudget, budgetRemaining } = live.value;
+  const key = randomUUID();
+  const name = live.value.name ?? found.name;
+  await recordPreview((["status", ...BUDGET_FIELDS] as const).map((field) => ({ key, field, memberId, objectType: target.type, objectId: target.id, value: liveValue(live.value, field), name })));
   return {
     ok: true,
     preview: {
-      key: randomUUID(),
-      name: live.value.name ?? found.name,
+      key,
+      name,
       currency: found.currency,
       status,
       dailyBudget: dailyBudget?.toString() ?? null,
@@ -204,36 +249,45 @@ function writeError(source: Source["kind"], result: HttpResult, field: AdChangeF
 type Applied = { found: Found; request: ChangeRequest; before: string; name: string; memberId: string };
 
 /**
- * Confirms a previewed change: checks the member's limit (20 per 10 minutes), reads the object live again (a value
- * that moved since the preview is not overwritten), records the pending row (its key makes a retry find it instead of
- * writing again; one pending change per object), sends the one write through `adsWrite`, reads the value back and
- * records the outcome with the team history, our cached status and budget, and the team's notification.
+ * Confirms a previewed change: needs the preview the member saw under the dialog's key (the value before is the one it
+ * showed), checks a Zernio budget's currency live, records the pending row while holding the member's limit (20 per 10
+ * minutes, counted under a lock; its key makes a retry find it instead of writing again; one pending change per
+ * object), reads the object live again (a value that moved since the preview is not overwritten: the row closes
+ * `changed_meanwhile`), sends the one write through `adsWrite`, reads the value back and records the outcome with the
+ * team history, our cached status and budget, and the team's notification.
  */
 export async function applyChange(memberId: string, request: ChangeRequest): Promise<ChangeOutcome> {
   const known = await byKey(request.key, request, memberId);
   if (known) return known;
-  const [{ recent }] = await db
-    .select({ recent: sql<number>`count(*)::int` })
-    .from(adChange)
-    .where(and(eq(adChange.requestedBy, memberId), sql`${adChange.requestedAt} > now() - ${WINDOW}::interval`));
-  if (recent >= CHANGES_PER_WINDOW) return { ok: false, error: "rate_limited" };
+  const shown = await shownPreview(request.key, request.field, memberId, request.type, request.id);
+  if (!shown) return { ok: false, error: "preview_expired" };
+  if (shown.value === null) return { ok: false, error: request.field === "status" ? "not_changeable" : "budget_not_here" };
+  if (shown.value !== request.before) return { ok: false, error: "invalid" };
+  const { before } = request;
+  if (request.after === before) return { ok: false, error: "already_set" };
+  const name = shown.name ?? request.id;
+  if (request.field !== "status" && needsNameConfirmation(BigInt(before), BigInt(request.after)) && !sameName(request.confirmName, name)) return { ok: false, error: "name_mismatch" };
   const found = await objectFor(request);
   if (!found) return { ok: false, error: "not_found" };
   const source = await sourceFor(found.connection);
   if ("error" in source) return { ok: false, error: source.error };
-  const live = await read(source, request);
-  if (!live.ok) return { ok: false, error: readError(live.error, source.kind) };
-  if (live.value.accountId && live.value.accountId !== found.adAccountId) return { ok: false, error: "not_found" };
-  const before = liveValue(live.value, request.field);
-  if (before === null) return { ok: false, error: request.field === "status" ? "not_changeable" : "budget_not_here" };
-  if (before !== request.before) return { ok: false, error: "changed_meanwhile" };
-  if (request.after === before) return { ok: false, error: "already_set" };
-  const name = live.value.name ?? found.name;
-  if (request.field !== "status" && needsNameConfirmation(BigInt(before), BigInt(request.after)) && !sameName(request.confirmName, name)) return { ok: false, error: "name_mismatch" };
+  if (source.kind === "zernio" && request.field !== "status") {
+    // Zernio takes budgets in whole units: converted only with the currency the account really has.
+    const currency = await zernio.adAccountCurrency(source.key, found.adAccountId);
+    if (!currency.ok) return { ok: false, error: readError(currency.error, "zernio") };
+    if (currency.value !== found.currency) return { ok: false, error: "currency_unknown" };
+  }
 
-  let changeId: string;
+  let changeId: string | null;
   try {
     changeId = await db.transaction(async (tx) => {
+      // One member's changes are counted and recorded one at a time, so parallel requests cannot pass the limit together.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`ad_change:${memberId}`}))`);
+      const [{ recent }] = await tx
+        .select({ recent: sql<number>`count(*)::int` })
+        .from(adChange)
+        .where(and(eq(adChange.requestedBy, memberId), sql`${adChange.requestedAt} > now() - ${WINDOW}::interval`));
+      if (recent >= CHANGES_PER_WINDOW) return null;
       // A change left pending by a crash is closed first: its outcome is unknown (the history says so), the object free.
       await tx
         .update(adChange)
@@ -263,15 +317,25 @@ export async function applyChange(memberId: string, request: ChangeRequest): Pro
     if (!isUniqueViolation(error)) throw error;
     return (await byKey(request.key, request, memberId)) ?? { ok: false, error: "change_in_progress" };
   }
+  if (!changeId) return { ok: false, error: "rate_limited" };
+
+  // Read live only now that the pending row holds the object: no other change can land between this read and the write.
+  const applied: Applied = { found, request, before, name, memberId };
+  const live = await read(source, request);
+  const refused = !live.ok ? readError(live.error, source.kind) : live.value.accountId && live.value.accountId !== found.adAccountId ? "not_found" : liveValue(live.value, request.field) !== before ? "changed_meanwhile" : null;
+  if (refused) {
+    await finish(changeId, refused, live.ok ? liveValue(live.value, request.field) : null, live.ok && refused === "changed_meanwhile" ? live.value : null, applied);
+    return { ok: false, error: refused };
+  }
 
   const auth = source.kind === "native" ? { bearer: source.credentials.token, appsecretProof: graph.appsecretProof(source.credentials.token, source.credentials.appSecret) } : { bearer: source.key };
   const problem = writeError(source.kind, await adsWrite(changeId, auth), request.field);
   const back = await read(source, request);
   const readBack = back.ok ? liveValue(back.value, request.field) : null;
   // A write that timed out may still have landed: the value read back decides.
-  const applied = problem === null || (problem.endsWith("_unavailable") && readBack === request.after);
-  await finish(changeId, applied ? null : problem, readBack, back.ok ? back.value : null, { found, request, before, name, memberId });
-  return applied ? { ok: true, readBack } : { ok: false, error: problem ?? "change_refused" };
+  const landed = problem === null || (problem.endsWith("_unavailable") && readBack === request.after);
+  await finish(changeId, landed ? null : problem, readBack, back.ok ? back.value : null, applied);
+  return landed ? { ok: true, readBack } : { ok: false, error: problem ?? "change_refused" };
 }
 
 const major = (units: bigint | null, currency: string) => (units === null ? null : metaAmountToMajor(units, currency));
@@ -410,8 +474,14 @@ export async function campaignForPage(id: string) {
   return { ...row, access: changeAccess({ kind: row.kind, status: row.connectionStatus, canWrite: row.canWrite }), adsets, ads };
 }
 
-/** The campaign and its ad sets as Meta has them now, for the campaign page; null when they cannot be read. */
-export async function liveCampaign(id: string): Promise<LiveObject | null> {
+export const LIVE_READS_PER_MINUTE = 30;
+
+/**
+ * The campaign and its ad sets as Meta has them now, for the campaign page; null when they cannot be read or the member
+ * opened more than 30 campaign pages in the last minute (the page then shows our copy, so views cannot use up the quota).
+ */
+export async function liveCampaign(memberId: string, id: string): Promise<LiveObject | null> {
+  if (!allow(`campaign-live:${memberId}`, LIVE_READS_PER_MINUTE, 60_000)) return null;
   const found = await objectFor({ type: "campaign", id });
   const source = found && (await sourceOf(found.connection));
   if (!found || !source) return null;

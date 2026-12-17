@@ -1,10 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ad, adAccount, adBrief, adChange, type AdChangeObject, adCopyVersion, adImage, adMedia, type AdObject, adPublish, adset, campaign, metaConnection, user } from "@/db/schema";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
-import { type Connection, changeAccess, connectionColumns, read, readError, type Source, sourceFor } from "@/lib/ad-changes";
+import { type Connection, changeAccess, connectionColumns, read, readError, recordPreview, shownPreview, type Source, sourceFor } from "@/lib/ad-changes";
+import type { LiveObject } from "@/lib/ad-object";
 import type { PreviewFormat } from "@/lib/ad-preview";
 import {
   buildPlan,
@@ -19,8 +20,9 @@ import {
   storySpec,
   zernioBody,
 } from "@/lib/ad-publish-plan";
-import { adsWrite, type HttpResult } from "@/lib/ads-http";
+import { ADSET_ADS_FIELDS, adsRequest, adsWrite, type HttpResult } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
+import type { Outcome } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import * as graph from "@/lib/meta-graph";
@@ -152,47 +154,36 @@ export async function publishPreview(input: PreviewInput, format: PreviewFormat)
 
 // ---- Publishing
 
+/** What the summary showed, as one value: the whole validated wizard input. */
+const summaryDigest = (input: PublishInput) => createHash("sha256").update(JSON.stringify(input)).digest("hex");
+
 /**
- * Starts a publish the member confirmed: checks the package, image and choices, builds the plan (refused while a
- * compliance note is unticked), records it with the Page's addresses, then runs it. The wizard's key is the publish id,
- * so sending it twice starts it once. Answers the publish id whenever one exists, even when a step failed.
+ * The summary a member confirms before a publish: checks everything `startPublish` checks (nothing is created) and
+ * records it under the wizard's key for 10 minutes, so only what the member saw can be published with that key.
+ */
+export async function previewPublish(memberId: string, input: PublishInput): Promise<Result> {
+  const [known] = await db.select({ createdById: adPublish.createdById }).from(adPublish).where(eq(adPublish.id, input.key));
+  if (known) return known.createdById === memberId ? { ok: true } : { ok: false, error: "invalid" };
+  const prepared = await prepare(input);
+  if (!prepared.ok) return prepared;
+  await recordPreview([{ key: input.key, field: "publish", memberId, objectType: "ad_account", objectId: input.adAccountId, value: summaryDigest(input), name: null }]);
+  return { ok: true };
+}
+
+/**
+ * Starts a publish the member confirmed: needs the summary the member saw under the wizard's key (`previewPublish`),
+ * checks the package, image and choices, builds the plan (refused while a compliance note is unticked), records it with
+ * the Page's addresses, then runs it. The wizard's key is the publish id, so sending it twice starts it once. Answers
+ * the publish id whenever one exists, even when a step failed.
  */
 export async function startPublish(memberId: string, input: PublishInput): Promise<Result<{ id: string }>> {
   const [known] = await db.select({ createdById: adPublish.createdById }).from(adPublish).where(eq(adPublish.id, input.key));
   if (known) return known.createdById === memberId ? { ok: true, id: input.key } : { ok: false, error: "invalid" };
-  const found = await writable(input.adAccountId);
-  if ("error" in found) return { ok: false, error: found.error };
-  const { account, source, connectionId } = found;
-  const [version] = await db
-    .select({ briefId: adCopyVersion.briefId, pkg: adCopyVersion.content, language: sql<"pl" | "en">`${adBrief.brief}->>'language'` })
-    .from(adCopyVersion)
-    .innerJoin(adBrief, eq(adBrief.id, adCopyVersion.briefId))
-    .where(eq(adCopyVersion.id, input.versionId));
-  const [image] = await db
-    .select({ id: adImage.id })
-    .from(adImage)
-    .where(and(eq(adImage.id, input.imageId), eq(adImage.copyVersionId, input.versionId), eq(adImage.adIndex, input.adIndex), eq(adImage.status, "done")));
-  if (!version || !image) return { ok: false, error: "not_found" };
-  const { campaign: chosenCampaign, form: chosenForm } = input;
-  const existingCampaign = chosenCampaign.kind === "existing" ? ((await leadCampaigns(account.id)).find((c) => c.id === chosenCampaign.id) ?? null) : null;
-  let existingForm: { id: string; name: string } | null = null;
-  if (chosenForm.kind === "existing") {
-    const live = await livePages(source, account.id);
-    if (!live.ok) return live;
-    existingForm = live.pages.find((p) => p.id === input.pageId)?.forms.find((f) => f.id === chosenForm.id) ?? null;
-  }
-  const built = buildPlan(input, {
-    source: source.kind,
-    currency: account.currency,
-    timeZone: account.timeZone,
-    today: syncWindow(account.timeZone).until,
-    pkg: version.pkg as CopyPackage,
-    language: version.language === "en" ? "en" : "pl",
-    existingCampaign,
-    existingForm,
-  });
-  if (!built.ok) return built;
-  const { plan } = built;
+  const shown = await shownPreview(input.key, "publish", memberId, "ad_account", input.adAccountId);
+  if (shown?.value !== summaryDigest(input)) return { ok: false, error: "preview_expired" };
+  const prepared = await prepare(input);
+  if (!prepared.ok) return prepared;
+  const { account, source, connectionId, version, plan } = prepared;
   try {
     await db.transaction(async (tx) => {
       await tx.insert(adPublish).values({
@@ -218,6 +209,43 @@ export async function startPublish(memberId: string, input: PublishInput): Promi
   return { ok: true, id: input.key };
 }
 
+/** The account, connection, version and plan of a wizard's input, or why it cannot be published (nothing is sent). */
+async function prepare(input: PublishInput) {
+  const found = await writable(input.adAccountId);
+  if ("error" in found) return { ok: false as const, error: found.error };
+  const { account, source, connectionId } = found;
+  const [version] = await db
+    .select({ briefId: adCopyVersion.briefId, pkg: adCopyVersion.content, language: sql<"pl" | "en">`${adBrief.brief}->>'language'` })
+    .from(adCopyVersion)
+    .innerJoin(adBrief, eq(adBrief.id, adCopyVersion.briefId))
+    .where(eq(adCopyVersion.id, input.versionId));
+  const [image] = await db
+    .select({ id: adImage.id })
+    .from(adImage)
+    .where(and(eq(adImage.id, input.imageId), eq(adImage.copyVersionId, input.versionId), eq(adImage.adIndex, input.adIndex), eq(adImage.status, "done")));
+  if (!version || !image) return { ok: false as const, error: "not_found" };
+  const { campaign: chosenCampaign, form: chosenForm } = input;
+  const existingCampaign = chosenCampaign.kind === "existing" ? ((await leadCampaigns(account.id)).find((c) => c.id === chosenCampaign.id) ?? null) : null;
+  let existingForm: { id: string; name: string } | null = null;
+  if (chosenForm.kind === "existing") {
+    const live = await livePages(source, account.id);
+    if (!live.ok) return live;
+    existingForm = live.pages.find((p) => p.id === input.pageId)?.forms.find((f) => f.id === chosenForm.id) ?? null;
+  }
+  const built = buildPlan(input, {
+    source: source.kind,
+    currency: account.currency,
+    timeZone: account.timeZone,
+    today: syncWindow(account.timeZone).until,
+    pkg: version.pkg as CopyPackage,
+    language: version.language === "en" ? "en" : "pl",
+    existingCampaign,
+    existingForm,
+  });
+  if (!built.ok) return built;
+  return { ok: true as const, account, source, connectionId, version, plan: built.plan };
+}
+
 type Row = typeof adPublish.$inferSelect;
 
 /** Claims a publish for one run (a lease, so two runs never send the same step); null while another run holds it. */
@@ -241,11 +269,21 @@ export async function continuePublish(memberId: string, id: string): Promise<Res
   return runPublish(memberId, id);
 }
 
+/**
+ * How a publish is continued or deleted: only through the connection it ran on (same id and kind), since its plan,
+ * history rows and created ids belong to that connection; otherwise an error code.
+ */
+async function sameConnection(row: Row) {
+  const found = await writable(row.adAccountId);
+  if ("error" in found) return found;
+  return found.connectionId === row.connectionId && found.source.kind === row.source ? found : { error: "reconnect_required" };
+}
+
 /** Runs the steps not finished yet, in order; stops at the first that fails, recording why. */
 async function runPublish(memberId: string, id: string): Promise<Result> {
   const row = await claim(id, ["running", "failed"]);
   if (!row) return { ok: false, error: "publish_busy" };
-  const found = await writable(row.adAccountId);
+  const found = await sameConnection(row);
   if ("error" in found) {
     await release(id, "failed", found.error);
     return { ok: false, error: found.error };
@@ -396,13 +434,24 @@ async function followJob({ row, progress, source }: StepRun, changeId: string, j
     if (status === "succeeded" && adId) {
       await closeChange(changeId, { applied: true, readBack: adId });
       progress.ad = { change: changeId, job: jobId, id: adId };
-      if (adsetId) progress.adset = { id: adsetId };
-      if (campaignId && row.plan.campaign.kind === "new") progress.campaign = { id: campaignId };
+      Object.assign(progress, await jobParents(row, source, adsetId, campaignId));
       await saveProgress(row.id, progress);
       return null;
     }
   }
   return "publish_waiting";
+}
+
+/**
+ * The ad set (and new campaign) Zernio's job says it made, kept only when a live read shows the ad set in this
+ * publish's account (and in that campaign): a later "Delete created" never reaches an object of another account.
+ */
+async function jobParents(row: Row, source: Source, adsetId: string | null, campaignId: string | null): Promise<Pick<Progress, "adset" | "campaign">> {
+  if (!adsetId || !/^\d{1,32}$/.test(adsetId)) return {};
+  const live = await read(source, { type: "adset", id: adsetId });
+  if (!live.ok || live.value.accountId !== row.adAccountId) return {};
+  const ownCampaign = row.plan.campaign.kind === "new" && campaignId !== null && live.value.campaignId === campaignId;
+  return { adset: { id: adsetId }, ...(ownCampaign && { campaign: { id: campaignId } }) };
 }
 
 /** Our copy of the new campaign, ad set and ad (paused), so their pages and the 014 controls know them before a sync. */
@@ -442,21 +491,51 @@ async function cacheCreated(row: Row, progress: Progress) {
 
 // ---- Deleting what a publish created
 
+type Created = { type: AdObject; id: string; name: string };
+
 /** The campaign (when this publish made it), ad set and ad a publish created, top first. */
-function createdObjects(row: Pick<Row, "plan" | "progress">): { type: AdObject; id: string; name: string }[] {
+function createdObjects(row: Pick<Row, "plan" | "progress">): Created[] {
   const { plan, progress } = row;
   const objects: { type: AdObject; id: string | undefined; name: string }[] = [
     { type: "campaign", id: plan.campaign.kind === "new" ? progress.campaign?.id : undefined, name: plan.campaign.name },
     { type: "adset", id: progress.adset?.id, name: plan.adsetName },
     { type: "ad", id: progress.ad?.id, name: plan.adName },
   ];
-  return objects.filter((o): o is { type: AdObject; id: string; name: string } => Boolean(o.id));
+  return objects.filter((o): o is Created => Boolean(o.id));
+}
+
+const adsetAds = z.object({ ads: z.object({ data: z.array(z.object({ id: z.string() })).max(200) }).optional() });
+
+/** The ids of the ads an ad set holds now (natively; Meta lists no deleted ones). */
+async function adsIn(credentials: graph.NativeCredentials, adsetId: string): Promise<Outcome<string[]>> {
+  const result = await adsRequest("meta", "GET", `/${adsetId}`, { bearer: credentials.token, query: { fields: ADSET_ADS_FIELDS, appsecret_proof: graph.appsecretProof(credentials.token, credentials.appSecret) } });
+  if (!result.ok || result.status !== 200) return { ok: false, error: graph.classifyGraphError(result, false) };
+  const parsed = adsetAds.safeParse(result.body);
+  return parsed.success ? { ok: true, value: parsed.data.ads?.data.map((a) => a.id) ?? [] } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
 /**
- * "Usuń utworzone": deletes what this publish created, only while all of it is still paused (read live first). Natively
- * the top object goes (a campaign takes its ad set and ad with it; in a chosen campaign, the ad set); through Zernio
- * the ad (Zernio deletes the ad set and campaign it made with it). Images and forms stay (they spend nothing).
+ * The highest object natively deleting takes nothing else with: the campaign when its only ad set is this publish's
+ * and that ad set's only ad is this publish's, else the ad set when its only ad is ours, else the ad.
+ */
+async function ownTop(credentials: graph.NativeCredentials, objects: Created[], lives: Map<string, LiveObject>): Promise<Created | { error: string }> {
+  const [campaignMade, adsetMade, adMade] = (["campaign", "adset", "ad"] as const).map((type) => objects.find((o) => o.type === type));
+  let adsetOurs = !adsetMade;
+  if (adsetMade) {
+    const ads = await adsIn(credentials, adsetMade.id);
+    if (!ads.ok) return { error: readError(ads.error, "native") };
+    adsetOurs = ads.value.every((ad) => ad === adMade?.id);
+  }
+  const campaignOurs = campaignMade && adsetOurs && (lives.get(campaignMade.id)?.adsets ?? []).every((s) => s.id === adsetMade?.id);
+  return (campaignOurs ? campaignMade : adsetOurs ? (adsetMade ?? adMade) : adMade) ?? { error: "not_only_ours" };
+}
+
+/**
+ * "Usuń utworzone": deletes what this publish created, only while all of it is still paused (read live first) and only
+ * through the connection it was published with. Natively the highest object that holds nothing else goes (a campaign
+ * takes its ad set and ad with it, an ad set its ad); a campaign or ad set that also holds other ad sets or ads stays.
+ * Through Zernio the ad (Zernio deletes the ad set and campaign it made only once they hold nothing else). Images and
+ * forms stay (they spend nothing).
  */
 export async function deleteCreated(memberId: string, id: string): Promise<Result> {
   const row = await claim(id, ["created", "failed"]);
@@ -465,17 +544,20 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
     await release(id, state, state === "deleted" ? null : error);
     return error ? { ok: false, error } : { ok: true };
   };
-  const found = await writable(row.adAccountId);
+  const found = await sameConnection(row);
   if ("error" in found) return done(row.state, found.error);
   const { source } = found;
   const objects = createdObjects(row);
-  const top = source.kind === "native" ? objects[0] : objects.find((o) => o.type === "ad");
-  if (!top) return done("deleted", null);
+  if (!objects.length || (source.kind === "zernio" && !objects.some((o) => o.type === "ad"))) return done("deleted", null);
+  const lives = new Map<string, LiveObject>();
   for (const object of objects) {
     const live = await read(source, object);
     if (!live.ok) return done(row.state, readError(live.error, source.kind));
     if (live.value.status !== "paused") return done(row.state, "not_paused");
+    lives.set(object.id, live.value);
   }
+  const top = source.kind === "native" ? await ownTop(source.credentials, objects, lives) : (objects.find((o) => o.type === "ad") as Created);
+  if ("error" in top) return done(row.state, top.error);
   const [change] = await db
     .insert(adChange)
     .values({
@@ -502,9 +584,8 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
   }
   await closeChange(change.id, { applied: true, readBack: "deleted" });
   const now = new Date();
-  const ids = objects.map((o) => o.id);
-  if (row.plan.campaign.kind === "new" && row.progress.campaign?.id) await db.update(campaign).set({ status: "deleted", statusAt: now, updatedAt: now }).where(eq(campaign.id, row.progress.campaign.id));
-  await db.update(ad).set({ status: "other", updatedAt: now }).where(inArray(ad.id, ids));
+  if (top.type === "campaign") await db.update(campaign).set({ status: "deleted", statusAt: now, updatedAt: now }).where(eq(campaign.id, top.id));
+  if (row.progress.ad?.id) await db.update(ad).set({ status: "other", updatedAt: now }).where(eq(ad.id, row.progress.ad.id));
   return done("deleted", null);
 }
 

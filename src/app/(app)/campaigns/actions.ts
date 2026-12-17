@@ -15,7 +15,7 @@ export async function previewAdChangeAction(type: string, id: string) {
   const parsed = target.safeParse({ type, id });
   if (!parsed.success) return { ok: false, error: "not_found" } as const;
   if (!allow(`ad-change-preview:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
-  return withoutQueryValues(previewChange(parsed.data));
+  return withoutQueryValues(previewChange(user.id, parsed.data));
 }
 
 /** Confirms a previewed change (feature 014); its key makes a retry or a second click change nothing more. */

@@ -41,11 +41,11 @@ const liveSwitch = (o: LiveObject) => (o.status === "other" ? null : o.status);
  * the controls to pause, resume and change budgets, and its latest changes.
  */
 export default async function CampaignPage({ params }: Props) {
-  await requireMember();
+  const { user } = await requireMember();
   const found = await load(params);
   if (!found) notFound();
   const [live, history, t, format] = await Promise.all([
-    found.access === "unavailable" ? null : withoutQueryValues(liveCampaign(found.id)),
+    found.access === "unavailable" ? null : withoutQueryValues(liveCampaign(user.id, found.id)),
     withoutQueryValues(changeHistory({ campaignId: found.id }, 10)),
     getTranslations("campaignPage"),
     getFormatter(),

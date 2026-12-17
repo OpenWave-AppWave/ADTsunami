@@ -78,6 +78,7 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [summarizing, startSummary] = useTransition();
 
   // The Pages, forms and lead campaigns of the chosen account, read live; the first Page and its addresses preselected.
   useEffect(() => {
@@ -150,35 +151,42 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
     !formId && !isHttpsUrl(privacy.trim()) && t("fields.privacy"),
   ].filter((m): m is string => Boolean(m));
 
-  const create = () => {
-    setError(null);
-    if (missing.length) return setProblem(t("missing", { fields: missing.join(", ") }));
-    if (missingAcknowledgements(ad.compliance, acknowledged).length) return setProblem(t("ticks"));
-    setProblem(null);
-    setConfirming(true);
+  const input: PublishInput | null = preview && {
+    ...preview,
+    key,
+    versionId,
+    adIndex,
+    imageId,
+    campaign: campaignId ? { kind: "existing", id: campaignId } : { kind: "new", name: campaignName.trim() },
+    dailyBudget: budget,
+    startDate,
+    countries: [...new Set(countryList)],
+    ageMin: Number(ageMin),
+    ageMax: Number(ageMax),
+    form: formFor,
+    acknowledged,
   };
+
+  // The server checks and records the summary the dialog shows; only that summary can be published.
+  const create = () =>
+    startSummary(async () => {
+      setError(null);
+      if (missing.length || !input) return setProblem(t("missing", { fields: missing.join(", ") }));
+      if (missingAcknowledgements(ad.compliance, acknowledged).length) return setProblem(t("ticks"));
+      const summary = await runLong("publishSummary", input);
+      if (!summary.ok) return setProblem(errorText(summary.error));
+      setProblem(null);
+      setConfirming(true);
+    });
 
   const confirm = () =>
     startTransition(async () => {
-      if (!preview) return;
-      const input: PublishInput = {
-        ...preview,
-        key,
-        versionId,
-        adIndex,
-        imageId,
-        campaign: campaignId ? { kind: "existing", id: campaignId } : { kind: "new", name: campaignName.trim() },
-        dailyBudget: budget,
-        startDate,
-        countries: [...new Set(countryList)],
-        ageMin: Number(ageMin),
-        ageMax: Number(ageMax),
-        form: formFor,
-        acknowledged,
-      };
+      if (!input) return;
       const result = await runLong("publish", input);
-      if (result.ok) router.push(`/generator/publish/${result.id}`);
-      else setError(errorText(result.error));
+      if (result.ok) return router.push(`/generator/publish/${result.id}`);
+      // The summary expired while the dialog was open: it is recorded again, the member confirms once more.
+      if (result.error === "preview_expired") await runLong("publishSummary", input);
+      setError(errorText(result.error));
     });
 
   const money = units === null ? budget : format.number(Number(metaAmountToMajor(units, account.currency)), { style: "currency", currency: account.currency });
@@ -445,7 +453,7 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
               ))}
             </fieldset>
           )}
-          <Button type="button" onClick={create} disabled={!targets}>
+          <Button type="button" onClick={create} disabled={!targets} pending={summarizing}>
             {t("create")}
           </Button>
           {problem && <FormMessage error={problem} />}

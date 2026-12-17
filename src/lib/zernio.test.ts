@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResult } from "./ads-http";
-import { campaignDays, classifyZernioError, createConnection, keyProblem, listAdAccounts } from "./zernio";
+import { adAccountCurrency, campaignDays, classifyZernioError, createConnection, deleteAccount, keyProblem, listAdAccounts } from "./zernio";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -54,6 +54,40 @@ describe("createConnection", () => {
     expect(bodies[0]).not.toHaveProperty("hostedSelection");
     vi.stubGlobal("fetch", async () => json({ id: "conn_1", status: "awaiting_authorization", authUrl: "https://evil.example/phish" }, 201));
     expect(await createConnection("k", "prof_1", "x")).toEqual({ ok: false, error: { kind: "invalid", code: "invalid_response" } });
+  });
+});
+
+describe("personal logins and removal", () => {
+  it("a personal login forces a fresh Meta login instead of reusing the profile's old one", async () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return json({ id: "conn_2", status: "awaiting_authorization", authUrl: "https://zernio.com/connect/p" }, 201);
+    });
+    await createConnection("k", "prof_2", "http://localhost:3001/api/zernio/callback?state=s", "personal");
+    expect(bodies[0]).toMatchObject({ access: "ads_only", hostedSelection: true, pickAdAccounts: true, force: true });
+  });
+
+  it("disconnects a login with DELETE /accounts/{id}; one already gone counts as done", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+      calls.push(`${init.method} ${new URL(url).pathname}`);
+      return json({ error: { code: "not_found" } }, 404);
+    });
+    expect(await deleteAccount("k", "zacc_1")).toEqual({ ok: true, value: null });
+    expect(calls[0]).toMatch(/^DELETE .*\/accounts\/zacc_1$/);
+    vi.stubGlobal("fetch", async () => json({ error: { code: "internal_error" } }, 500));
+    expect((await deleteAccount("k", "zacc_1")).ok).toBe(false);
+    expect(await deleteAccount("k", "../profiles")).toEqual({ ok: false, error: { kind: "invalid", code: "invalid_id" } });
+  });
+
+  it("reads an ad account's currency without guessing one", async () => {
+    vi.stubGlobal("fetch", async () => json({ platformAdAccountId: "act_77", currency: null }));
+    expect(await adAccountCurrency("k", "77")).toEqual({ ok: true, value: null });
+    vi.stubGlobal("fetch", async () => json({ platformAdAccountId: "act_77", currency: "PLN" }));
+    expect(await adAccountCurrency("k", "77")).toEqual({ ok: true, value: "PLN" });
+    vi.stubGlobal("fetch", async () => json({ platformAdAccountId: "act_78", currency: "PLN" }));
+    expect(await adAccountCurrency("k", "77")).toEqual({ ok: false, error: { kind: "invalid", code: "invalid_response" } });
   });
 });
 

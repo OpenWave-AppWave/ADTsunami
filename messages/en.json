@@ -889,7 +889,10 @@
     "start_in_past": "The start date is in the past.",
     "page_not_found": "The token no longer manages this Facebook Page.",
     "not_paused": "Something this publish created is no longer paused, so nothing was deleted. Pause it first.",
-    "delete_refused": "Meta did not accept the deletion. Check the objects in Ads Manager."
+    "delete_refused": "Meta did not accept the deletion. Check the objects in Ads Manager.",
+    "not_only_ours": "This campaign or ad set also holds other ads, so nothing was deleted. Delete this ad in Ads Manager.",
+    "preview_expired": "The preview expired. The dialog now shows the current values: check them and confirm again.",
+    "currency_unknown": "The account currency could not be confirmed, so the budget was not changed. Change it in Ads Manager."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -1064,6 +1067,14 @@
         "subject": "{count, plural, one {# new lead} other {# new leads}}",
         "intro": "{count, plural, one {# new lead} other {# new leads}} came in at once, so here is one summary instead of separate messages.",
         "button": "Open leads"
+      },
+      "batchSla": {
+        "subject": "{count, plural, one {# lead is} other {# leads are}} waiting without contact",
+        "intro": "{count, plural, one {# lead has} other {# leads have}} waited more than {minutes} min without a first contact, so here is one summary instead of separate messages."
+      },
+      "batchFollowUp": {
+        "subject": "{count, plural, one {# lead is} other {# leads are}} due for a planned contact",
+        "intro": "The planned contact time has passed for {count, plural, one {# lead} other {# leads}}, so here is one summary instead of separate messages."
       },
       "form": "Form: {value}",
       "campaign": "Campaign: {value}",
