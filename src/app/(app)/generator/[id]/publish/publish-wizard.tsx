@@ -2,7 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useState, useTransition } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useErrorText } from "@/app/(app)/integrations/meta-form";
 import { AdPreview } from "@/components/ad-preview";
 import { Field } from "@/components/field";
@@ -20,6 +20,7 @@ import type { PageTarget, PublishAccount } from "@/lib/ad-publish";
 import { isHttpsUrl, LEAD_CTAS, type LeadCta, MAX_CUSTOM_QUESTIONS, missingAcknowledgements, type PreviewInput, type PublishInput } from "@/lib/ad-publish-plan";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import { runLong } from "@/lib/run-long";
+import { useLongTask } from "@/lib/use-long-task";
 
 type Props = { briefName: string; versionId: string; pkg: CopyPackage; images: { id: string; adIndex: number }[]; accounts: PublishAccount[] };
 type Loaded = { accountId: string } & ({ ok: true; pages: PageTarget[]; campaigns: { id: string; name: string }[] } | { ok: false; error: string });
@@ -77,8 +78,8 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
   const [problem, setProblem] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const [summarizing, startSummary] = useTransition();
+  const [pending, startTransition] = useLongTask();
+  const [summarizing, startSummary] = useLongTask();
 
   // The Pages, forms and lead campaigns of the chosen account, read live; the first Page and its addresses preselected.
   useEffect(() => {

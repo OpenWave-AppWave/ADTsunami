@@ -2,13 +2,14 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { Skeleton } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { WebhookState } from "@/lib/zernio-webhooks";
 import { runLong } from "@/lib/run-long";
+import { useLongTask } from "@/lib/use-long-task";
 import { ConfirmRemove, useErrorText } from "./meta-form";
 
 export type WebhookPanelView = {
@@ -67,8 +68,8 @@ export function WebhookSection({ panel }: { panel: WebhookPanelView }) {
   const router = useRouter();
   // Why the last setup from here failed, until the next one succeeds.
   const [reason, setReason] = useState<string | null>(null);
-  const [settingUp, startSetUp] = useTransition();
-  const [testing, startTest] = useTransition();
+  const [settingUp, startSetUp] = useLongTask();
+  const [testing, startTest] = useLongTask();
   const busy = settingUp || testing;
   const when = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
 

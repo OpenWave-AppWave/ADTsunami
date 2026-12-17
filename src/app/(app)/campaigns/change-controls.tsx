@@ -3,7 +3,7 @@
 import { Pause, Play, Wallet } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useErrorText } from "@/app/(app)/integrations/meta-form";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
@@ -16,6 +16,7 @@ import type { ChangePreview } from "@/lib/ad-changes";
 import { changeEffect, changeValue, money, needsNameConfirmation, sameName } from "@/lib/ad-change-text";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import { runLong } from "@/lib/run-long";
+import { useLongTask } from "@/lib/use-long-task";
 
 type BudgetField = "daily_budget" | "lifetime_budget";
 export type ChangeControlsProps = {
@@ -49,8 +50,8 @@ export function ChangeControls(props: ChangeControlsProps) {
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [typedName, setTypedName] = useState("");
-  const [loading, startLoading] = useTransition();
-  const [pending, startTransition] = useTransition();
+  const [loading, startLoading] = useLongTask();
+  const [pending, startTransition] = useLongTask();
 
   const load = (message: string | null = null) =>
     startLoading(async () => {

@@ -1,11 +1,11 @@
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
-import { z } from "zod";
 import { ad, adAccount, appSetting, campaign, lead, leadEvent, type LeadConsent, metaConnection } from "@/db/schema";
 import { resolveAds } from "@/lib/ad-creatives";
 import { WORKER_TIMEOUT_MS } from "@/lib/ads-http";
 import type { Outcome } from "@/lib/ads-types";
 import { nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db, withoutQueryValues } from "@/lib/db";
+import { BACKFILL_S, readCursor, writeCursor } from "@/lib/lead-cursors";
 import { leadIntake } from "@/lib/lead-alerts";
 import { type LeadContent, mapConsents, mapLeadFields } from "@/lib/lead-fields";
 import * as graph from "@/lib/meta-graph";
@@ -14,8 +14,6 @@ import type { Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 const POLL_EVERY_MS = 5 * 60_000;
-// The first poll of a source reaches this far back; later polls start at the newest lead seen.
-const BACKFILL_S = 30 * 86_400;
 // Leads can be stored at the source a little after their created time: each poll overlaps the last one.
 const OVERLAP_S = 60;
 
@@ -152,26 +150,13 @@ export async function pollZernioSoon(tx: Tx) {
   await tx.update(appSetting).set({ value: sql`jsonb_set(${appSetting.value}::jsonb, '{polledAt}', '0')::text` }).where(eq(appSetting.name, "leads_cursor_zernio"));
 }
 
-const zernioCursor = z.object({ since: z.number(), polledAt: z.number() });
-const nativeCursor = z.object({ polledAt: z.number(), forms: z.record(z.string(), z.number()) });
-
-async function readCursor<T>(name: "leads_cursor_zernio" | "leads_cursor_native", schema: z.ZodType<T>): Promise<T | null> {
-  const [row] = await db.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, name));
-  return row ? (schema.safeParse(JSON.parse(row.value)).data ?? null) : null;
-}
-
-async function writeCursor(name: "leads_cursor_zernio" | "leads_cursor_native", value: object) {
-  const row = { value: JSON.stringify(value), updatedAt: new Date() };
-  await db.insert(appSetting).values({ name, ...row }).onConflictDoUpdate({ target: appSetting.name, set: row });
-}
-
 const unix = (date: Date) => Math.floor(date.getTime() / 1000);
 const due = (cursor: { polledAt: number } | null, now: Date) => !cursor || now.getTime() - cursor.polledAt >= POLL_EVERY_MS;
 
 /** Polls Zernio's `GET /leads` when due (every 5 minutes, backfill to the webhook); the number of leads read, or null. */
 export async function pollZernioLeads(now = new Date(), api: Pick<typeof zernio, "listLeads"> = zernio): Promise<number | null> {
   const setting = await zernioSetting();
-  const cursor = await readCursor("leads_cursor_zernio", zernioCursor);
+  const cursor = await readCursor("leads_cursor_zernio");
   if (!setting || !due(cursor, now)) return null;
   let newest = cursor?.since ?? unix(now) - BACKFILL_S;
   const result = await api.listLeads(setting.key, Math.max(1, newest - OVERLAP_S), { timeoutMs: WORKER_TIMEOUT_MS });
@@ -217,7 +202,7 @@ type GraphApi = Pick<typeof graph, "listPages" | "leadForms" | "formLeads">;
  */
 export async function pollNativeLeads(now = new Date(), api: GraphApi = graph): Promise<number | null> {
   const [connection] = await db.select().from(metaConnection).where(and(eq(metaConnection.kind, "native"), eq(metaConnection.status, "ok")));
-  const cursor = await readCursor("leads_cursor_native", nativeCursor);
+  const cursor = await readCursor("leads_cursor_native");
   if (!connection || connection.leadScopesOk === false || !due(cursor, now)) return null;
   const credentials = nativeCredentials(connection);
   const forms = { ...cursor?.forms };

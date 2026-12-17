@@ -186,10 +186,44 @@ describe("import", () => {
     const raw = zLead({ isOrganic: true, accountId: "zacc_ours" });
     await tx((t) => applyZernioEvent(t, { id: "evt_1", type: "lead.received", createdAt: new Date().toISOString(), data: { object: raw } }));
     expect(await db.select().from(lead).where(eq(lead.metaLeadId, raw.leadgenId))).toHaveLength(1);
-    await db.insert(appSetting).values({ name: "leads_cursor_zernio", value: JSON.stringify({ since: 100, polledAt: Date.now() }) });
+    await db.insert(appSetting).values({ name: "leads_cursor_zernio", value: JSON.stringify({ v: 2, since: 100, polledAt: Date.now() }) });
     await tx((t) => applyZernioEvent(t, { id: "evt_2", type: "lead.received", data: { object: { id: "l1", type: "lead", accountId: "zacc_ours", formId: null } } }));
     const [cursor] = await db.select().from(appSetting).where(eq(appSetting.name, "leads_cursor_zernio"));
-    expect(JSON.parse(cursor.value)).toEqual({ since: 100, polledAt: 0 });
+    expect(JSON.parse(cursor.value)).toEqual({ v: 2, since: 100, polledAt: 0 });
+  });
+
+  it("reads the last 90 days again when a new ad account appears, and after an older cursor", async () => {
+    const value = JSON.stringify({ key: encryptSecret("zernio-key", "app_setting:zernio:key"), last4: "-key", workspaceId: "w", profileId: "p" });
+    await db.insert(appSetting).values({ name: "zernio", value });
+    const now = new Date();
+    const back = Math.floor(now.getTime() / 1000) - 90 * 86_400;
+    const sinces: number[] = [];
+    const api = {
+      listLeads: async (_key: string, since: number) => {
+        sinces.push(since);
+        return { ok: true as const, value: [] };
+      },
+    };
+    // A cursor from before 90-day backfills (no version) counts as none: the next poll reaches 90 days back.
+    await db.insert(appSetting).values({ name: "leads_cursor_zernio", value: JSON.stringify({ since: Math.floor(now.getTime() / 1000) - 60, polledAt: now.getTime() }) });
+    expect(await pollZernioLeads(now, api)).toBe(0);
+    expect(sinces[0]).toBe(back - 60);
+
+    // The cursor moved on; a listing with an ad account we did not have rewinds it and makes the next tick poll.
+    await db.update(appSetting).set({ value: JSON.stringify({ v: 2, since: Math.floor(now.getTime() / 1000), polledAt: now.getTime() }) }).where(eq(appSetting.name, "leads_cursor_zernio"));
+    await db.insert(appSetting).values({ name: "leads_cursor_native", value: JSON.stringify({ v: 2, polledAt: now.getTime(), forms: { "501": Math.floor(now.getTime() / 1000) } }) });
+    const [{ id: connection }] = await db.select({ id: metaConnection.id }).from(metaConnection).where(eq(metaConnection.zernioAccountId, "zacc_ours"));
+    const NEW = "500999";
+    await db.transaction((t) => applyListing(t, connection, [account(OURS), account(NEW)]));
+    const cursor = async (name: "leads_cursor_zernio" | "leads_cursor_native") => JSON.parse((await db.select().from(appSetting).where(eq(appSetting.name, name)))[0].value);
+    expect((await cursor("leads_cursor_zernio")).since).toBeLessThanOrEqual(back);
+    expect((await cursor("leads_cursor_zernio")).polledAt).toBe(0);
+    expect((await cursor("leads_cursor_native")).forms["501"]).toBeLessThanOrEqual(back);
+
+    // Listing the same ad accounts again leaves the cursor alone.
+    await db.update(appSetting).set({ value: JSON.stringify({ v: 2, since: 5_000_000_000, polledAt: 1 }) }).where(eq(appSetting.name, "leads_cursor_zernio"));
+    await db.transaction((t) => applyListing(t, connection, [account(OURS), account(NEW)]));
+    expect(await cursor("leads_cursor_zernio")).toEqual({ v: 2, since: 5_000_000_000, polledAt: 1 });
   });
 
   it("polls Zernio every 5 minutes from the newest lead seen, with a minute of overlap", async () => {

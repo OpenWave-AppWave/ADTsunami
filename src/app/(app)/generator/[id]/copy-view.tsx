@@ -3,7 +3,7 @@
 import { Copy, Download } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useId, useState, useTransition } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { cn } from "cn";
 import { FormMessage } from "@/components/form-message";
 import { NativeSelect } from "@/components/native-select";
@@ -18,6 +18,7 @@ import { cut, type Flag, LIMITS } from "@/lib/ad-generator/enforce";
 import { type CopyPackage, CTAS } from "@/lib/ad-generator/schema";
 import type { BriefImage } from "@/lib/ad-generator/service";
 import { runLong } from "@/lib/run-long";
+import { useLongTask } from "@/lib/use-long-task";
 import { saveEditedCopyAction } from "../actions";
 
 type Ad = CopyPackage["ads"][number];
@@ -111,7 +112,7 @@ export function CopyView({ versionId, pkg, flags, images, blocked }: { versionId
   const [draft, setDraft] = useState(pkg);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   const update = (next: CopyPackage) => {
     setDraft(next);
     setDirty(true);
@@ -293,7 +294,7 @@ function ImagesPanel({ versionId, adIndex, ad, images, blocked }: { versionId: s
   const [count, setCount] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState<Record<string, { status: BriefImage["status"]; error: string | null }>>({});
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   const usd = (value: number) => format.number(value, { style: "currency", currency: "USD" });
   const price = IMAGE_MODELS.find((m) => m.id === model)?.priceUsd ?? 0;
   const shown = images.map((img) => ({ ...img, ...live[img.id] }));

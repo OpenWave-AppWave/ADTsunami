@@ -43,6 +43,8 @@ export const ACCOUNT_EVENT_TYPES = [
   "smtp_removed",
   "meta_connection_saved",
   "meta_connection_removed",
+  "ad_account_removed",
+  "ad_account_restored",
   "meta_connection_broken",
   "zernio_key_saved",
   "zernio_key_removed",
@@ -235,6 +237,17 @@ export const adAccount = pgTable(
 );
 
 /** Which connections reach which ad account (a listing replaces the connection's rows). */
+/**
+ * Ad accounts a member removed from ADTsunami: their results are deleted and listings skip them until restored (the
+ * connection may still reach them at Meta).
+ */
+export const removedAdAccount = pgTable("removed_ad_account", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  removedById: text("removed_by_id").references(() => user.id, { onDelete: "set null" }),
+  removedAt: timestamp("removed_at").defaultNow().notNull(),
+});
+
 export const adAccountReach = pgTable(
   "ad_account_reach",
   {

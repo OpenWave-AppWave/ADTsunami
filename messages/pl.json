@@ -536,7 +536,9 @@
         "ad_scoring_saved": "Zmieniono zasady oceny reklam",
         "ad_change_applied": "Zmiana w kampanii",
         "ad_change_failed": "Nieudana zmiana w kampanii",
-        "change_notifications_saved": "Zmieniono powiadomienia o zmianach w kampaniach"
+        "change_notifications_saved": "Zmieniono powiadomienia o zmianach w kampaniach",
+        "ad_account_removed": "Usunięto konto reklamowe z ADTsunami",
+        "ad_account_restored": "Przywrócono konto reklamowe"
       },
       "system": "System"
     }
@@ -908,7 +910,8 @@
       "spent": "Wydano",
       "source": "Źródło",
       "track": "Śledź",
-      "updated": "Ostatnia aktualizacja"
+      "updated": "Ostatnia aktualizacja",
+      "actions": "Akcje"
     },
     "status": {
       "1": "Aktywne",
@@ -949,7 +952,20 @@
       "other": "Wyłączone przez Meta"
     },
     "zernioSync": "Zernio nie synchronizuje",
-    "zernioSyncTitle": "Zernio zgłasza: {problem}"
+    "zernioSyncTitle": "Zernio zgłasza: {problem}",
+    "remove": "Usuń",
+    "removeFor": "Usuń {name} z ADTsunami",
+    "removeTitle": "Usunąć {name} z ADTsunami?",
+    "removeBody": "Konto zniknie z listy, a jego zsynchronizowane wyniki, oceny reklam i reguły alertów dla tego konta zostaną usunięte. Leady i historia zmian zostają. W Meta nic się nie zmienia. Możesz je później przywrócić.",
+    "removeConfirm": "Usuń konto",
+    "removed": "Usunięto {name} z ADTsunami.",
+    "removedTitle": "Usunięte konta ({count})",
+    "removedHelp": "Te konta są pomijane przy odświeżaniu połączeń. Przywrócone wróci na listę jako nieśledzone w ciągu minuty.",
+    "removedBy": "usunął(-ęła) {name}, {date}",
+    "someone": "ktoś",
+    "restore": "Przywróć",
+    "restoreFor": "Przywróć {name}",
+    "restored": "Przywrócono {name}. Pojawi się na liście w ciągu minuty."
   },
   "adAccount": {
     "description": "act_{id} · {currency} · {timeZone}",

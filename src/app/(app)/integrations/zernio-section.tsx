@@ -2,12 +2,13 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useState, useTransition } from "react";
+import { type ReactNode, useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
+import { useLongTask } from "@/lib/use-long-task";
 import { removeConnectionAction } from "./actions";
 import { ConfirmRemove, ConnectionStatus, type ConnectionView, RefreshAccountsButton, useErrorText } from "./meta-form";
 
@@ -36,8 +37,8 @@ export function ZernioSection({
   const [message, setMessage] = useState<{ error?: string; success?: string; webhook?: { ok: boolean; text: string } }>(
     callback === null ? {} : callback === "ok" ? { success: t("zernio.callbackOk") } : { error: errorText(callback) },
   );
-  const [pending, startTransition] = useTransition();
-  const [connecting, startConnect] = useTransition();
+  const [pending, startTransition] = useLongTask();
+  const [connecting, startConnect] = useLongTask();
   // Which button started the login (its spinner): business, personal or a connection's reconnect.
   const [connectingWith, setConnectingWith] = useState<string | null>(null);
   const connect = (mode: "business" | "personal", connectionId?: string) => {
@@ -49,7 +50,7 @@ export function ZernioSection({
       window.location.assign(result.url);
     });
   };
-  const [refreshing, startRefresh] = useTransition();
+  const [refreshing, startRefresh] = useLongTask();
   const busy = pending || connecting || refreshing;
 
   return (

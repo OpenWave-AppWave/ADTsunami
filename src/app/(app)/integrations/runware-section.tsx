@@ -2,12 +2,13 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
+import { useLongTask } from "@/lib/use-long-task";
 import { removeRunwareKeyAction, setRunwareBudgetAction } from "./actions";
 import { ConfirmRemove, useErrorText } from "./meta-form";
 
@@ -23,7 +24,7 @@ export function RunwareSection({ saved, defaultBudget }: { saved: RunwareView; d
   const [key, setKey] = useState("");
   const [budget, setBudget] = useState(String(saved?.budgetUsd ?? defaultBudget));
   const [message, setMessage] = useState<{ error?: string; success?: string }>({});
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   const usd = (value: number) => format.number(value, { style: "currency", currency: "USD" });
 
   return (

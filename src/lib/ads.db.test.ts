@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { accountEvent, ad, adAccount, adDay, appSetting, campaignDay, metaConnection, zernioConnect } from "@/db/schema";
-import { requestSync, setSource, setTracked } from "@/lib/ad-accounts";
+import { accountEvent, ad, adAccount, adAccountReach, adDay, appSetting, campaignDay, lead, metaConnection, removedAdAccount, zernioConnect } from "@/db/schema";
+import { applyListing, listRemovedAccounts, removeAdAccount, requestSync, restoreAdAccount, setSource, setTracked } from "@/lib/ad-accounts";
 import type { AdAccountInfo, CampaignDayRow, CampaignInfo, Outcome, Window } from "@/lib/ads-types";
 import { claimDue, syncAccount } from "@/lib/ads-sync";
 import {
@@ -395,5 +395,31 @@ describe("Zernio", () => {
     const [connection] = await db.select().from(metaConnection).where(eq(metaConnection.kind, "zernio"));
     expect(connection.status).toBe("needs_reconnect");
     expect(connection.problem).toBe("workspace_changed");
+  });
+});
+
+describe("removing an ad account from ADTsunami", () => {
+  it("deletes its results, keeps its leads, stays out of listings until restored", async () => {
+    const connectionId = (await db.insert(metaConnection).values({ id: crypto.randomUUID(), kind: "zernio", label: "Zernio · Removal", zernioAccountId: `zacc_${digits()}` }).returning({ id: metaConnection.id }))[0].id;
+    const id = digits();
+    await db.transaction((tx) => applyListing(tx, connectionId, [account(id)]));
+    const [kept] = await db.insert(lead).values({ metaLeadId: `l${digits()}`, source: "zernio", adAccountId: id, createdTime: new Date() }).returning({ id: lead.id });
+
+    expect(await removeAdAccount(id, memberId)).toEqual({ ok: true });
+    expect(await db.select().from(adAccount).where(eq(adAccount.id, id))).toHaveLength(0);
+    expect(await db.select().from(adAccountReach).where(eq(adAccountReach.adAccountId, id))).toHaveLength(0);
+    expect(await db.select().from(lead).where(eq(lead.id, kept.id))).toHaveLength(1);
+    expect((await listRemovedAccounts()).map((r) => r.id)).toContain(id);
+
+    // The connection still reaches it at Meta: listing again does not bring it back.
+    await db.transaction((tx) => applyListing(tx, connectionId, [account(id)]));
+    expect(await db.select().from(adAccount).where(eq(adAccount.id, id))).toHaveLength(0);
+
+    expect(await restoreAdAccount(id, memberId)).toEqual({ ok: true });
+    expect(await db.select().from(removedAdAccount).where(eq(removedAdAccount.id, id))).toHaveLength(0);
+    expect((await db.select({ at: metaConnection.accountsListedAt }).from(metaConnection).where(eq(metaConnection.id, connectionId)))[0].at).toBeNull();
+    await db.transaction((tx) => applyListing(tx, connectionId, [account(id)]));
+    expect((await db.select({ tracked: adAccount.tracked }).from(adAccount).where(eq(adAccount.id, id)))[0]).toEqual({ tracked: false });
+    expect(await removeAdAccount(digits(), memberId)).toEqual({ ok: false, error: "not_found" });
   });
 });

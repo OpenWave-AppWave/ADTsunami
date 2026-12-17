@@ -3,10 +3,11 @@
 import { RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
+
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
+import { useLongTask } from "@/lib/use-long-task";
 import { useErrorText } from "../../integrations/meta-form";
 
 /** "Refresh preview": reads the ad's creative from Meta now (10 per minute per member). */
@@ -15,7 +16,7 @@ export function RefreshPreview({ adId }: { adId: string }) {
   const errorText = useErrorText();
   const toast = useToast();
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   return (
     <Button
       type="button"

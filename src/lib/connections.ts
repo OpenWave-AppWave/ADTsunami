@@ -384,44 +384,52 @@ async function finishPending(pending: Pending, setting: ZernioSetting, deps: Fin
 /** The panel name of a Zernio login: the Meta account it reached (a business or a person), else the service. */
 const zernioLabel = (name: string | null) => `Zernio · ${(name ?? "Meta").replace(/\p{Cc}/gu, " ").trim().slice(0, 60) || "Meta"}`;
 
+type ZernioLogin = { memberId: string; profileId: string; mode: ZernioMode; account: { id: string; name: string | null }; accounts: AdAccountInfo[] };
+
+/** Records a Zernio Meta Ads login as a connection with its ad accounts (a new one, or one reconnected). */
+async function recordZernioLogin(tx: Tx, login: ZernioLogin) {
+  const now = new Date();
+  const label = zernioLabel(login.account.name);
+  const [row] = await tx
+    .insert(metaConnection)
+    .values({
+      id: randomUUID(),
+      kind: "zernio",
+      label,
+      zernioAccountId: login.account.id,
+      zernioProfileId: login.profileId,
+      zernioMode: login.mode,
+      createdById: login.memberId,
+      updatedById: login.memberId,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: metaConnection.zernioAccountId,
+      targetWhere: sql`zernio_account_id is not null`,
+      set: {
+        status: "ok",
+        problem: null,
+        waitUntil: null,
+        label,
+        zernioProfileId: login.profileId,
+        zernioMode: login.mode,
+        updatedById: login.memberId,
+        updatedAt: now,
+        secretVersion: sql`${metaConnection.secretVersion} + 1`,
+      },
+    })
+    .returning({ id: metaConnection.id, label: metaConnection.label });
+  await applyListing(tx, row.id, login.accounts, now);
+  await tx.insert(accountEvent).values({ type: "meta_connection_saved", actorId: login.memberId, detail: row.label });
+}
+
 async function storeZernioConnection(pending: Pending, account: { id: string; name: string | null }, accounts: AdAccountInfo[]): Promise<Result<{ accounts: number }>> {
   return db.transaction(async (tx) => {
     // One use: whoever deletes the row records the connection.
     const [consumed] = await tx.delete(zernioConnect).where(and(eq(zernioConnect.stateHash, pending.stateHash), eq(zernioConnect.memberId, pending.memberId))).returning({ memberId: zernioConnect.memberId });
     if (!consumed) return { ok: false, error: "zernio_connect_expired" };
-    const now = new Date();
-    const [row] = await tx
-      .insert(metaConnection)
-      .values({
-        id: randomUUID(),
-        kind: "zernio",
-        label: zernioLabel(account.name),
-        zernioAccountId: account.id,
-        zernioProfileId: pending.profileId,
-        zernioMode: pending.mode,
-        createdById: consumed.memberId,
-        updatedById: consumed.memberId,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: metaConnection.zernioAccountId,
-        targetWhere: sql`zernio_account_id is not null`,
-        set: {
-          status: "ok",
-          problem: null,
-          waitUntil: null,
-          label: zernioLabel(account.name),
-          zernioProfileId: pending.profileId,
-          zernioMode: pending.mode,
-          updatedById: consumed.memberId,
-          updatedAt: now,
-          secretVersion: sql`${metaConnection.secretVersion} + 1`,
-        },
-      })
-      .returning({ id: metaConnection.id, label: metaConnection.label });
-    await applyListing(tx, row.id, accounts, now);
-    await tx.insert(accountEvent).values({ type: "meta_connection_saved", actorId: consumed.memberId, detail: row.label });
+    await recordZernioLogin(tx, { memberId: consumed.memberId, profileId: pending.profileId, mode: pending.mode, account, accounts });
     return { ok: true, accounts: accounts.length };
   });
 }
@@ -448,7 +456,7 @@ export async function completeZernioConnect(memberId: string, state: string, sea
 }
 
 /** Picks up Zernio logins finished after their return (younger than 3 h). */
-export async function reconcileZernioConnects(deps: FinishDeps = {}): Promise<number> {
+export async function reconcileZernioConnects(deps: FinishDeps & { profileAccounts?: typeof zernio.profileAccounts } = {}, memberId?: string): Promise<number> {
   const setting = await zernioSetting();
   if (!setting) return 0;
   // Expired rows are dropped by the worker; a profile still being reserved has no Zernio connection yet.
@@ -458,7 +466,35 @@ export async function reconcileZernioConnects(deps: FinishDeps = {}): Promise<nu
     .where(and(ne(zernioConnect.zernioConnectionId, ""), gt(zernioConnect.expiresAt, new Date())));
   let finished = 0;
   for (const p of pending) if ((await finishPending(p, setting, deps)).ok) finished++;
+  if (memberId) finished += await adoptUnrecordedLogins(setting, memberId, deps);
   return finished;
+}
+
+/**
+ * A member's "Refresh Zernio connections": a Meta Ads login that finished on one of this deployment's own profiles
+ * but was never recorded (its return was lost, older than 3 hours) is recorded now. Only our profiles, only a profile
+ * that holds no connection and no login in progress; a removed connection's login was disconnected at Zernio, so it
+ * cannot come back this way.
+ */
+async function adoptUnrecordedLogins(setting: ZernioSetting, memberId: string, deps: FinishDeps & { profileAccounts?: typeof zernio.profileAccounts }): Promise<number> {
+  const [used, waiting] = await Promise.all([
+    db.select({ id: metaConnection.zernioProfileId }).from(metaConnection).where(eq(metaConnection.kind, "zernio")),
+    db.select({ id: zernioConnect.profileId }).from(zernioConnect).where(gt(zernioConnect.expiresAt, new Date())),
+  ]);
+  const taken = new Set([...used, ...waiting].map((r) => r.id || setting.profileId));
+  let adopted = 0;
+  for (const profileId of zernioProfiles(setting).filter((p) => !taken.has(p))) {
+    const accounts = await (deps.profileAccounts ?? zernio.profileAccounts)(setting.key, profileId);
+    if (!accounts.ok) continue;
+    const login = accounts.value.find((a) => a.platform === "metaads" && a.status === "connected");
+    if (!login) continue;
+    const listing = await (deps.list ?? zernio.listAdAccounts)(setting.key, profileId, login.id);
+    if (!listing.ok) continue;
+    const mode: ZernioMode = login.platformUserId?.startsWith("business:") ? "business" : "personal";
+    await db.transaction((tx) => recordZernioLogin(tx, { memberId, profileId, mode, account: { id: login.id, name: login.displayName || login.username || null }, accounts: listing.value }));
+    adopted++;
+  }
+  return adopted;
 }
 
 /** Native connection token expiring within 7 days, and connections needing reconnect: for the shell banners. */
