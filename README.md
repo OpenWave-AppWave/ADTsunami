@@ -1,70 +1,256 @@
 # ADTsunami
 
-Open-source tool for analysing and running Meta Ads campaigns, for a small team. Part of the Ocean suite; the UI
-uses the shared Ocean design system (`../design-system`).
+English | [Polski](README.pl.md)
 
-Today: team accounts (sign-in, invites, password reset by email); Meta ad accounts connected natively or through
-Zernio, with results per campaign, ad set and ad refreshed every hour (and at once through Zernio webhooks); leads from
-Meta lead forms with first-line handling (stages, owner, notes, CRM flag, CSV export); a statistics panel (CPL, cost per
-qualified lead, CAC, ROAS, funnel, breakdowns); and an ad generator that writes Hormozi-style ads, image concepts and a
-lead form proposal from an offer or a winning ad, with images from Runware.
+ADTsunami is an open-source, self-hosted panel for analysing and running Meta Ads (Facebook and Instagram) for a
+small team. You connect your ad accounts once. ADTsunami then keeps campaign results up to date, collects the leads
+from Meta lead forms, and shows in one place what each lead and each won client really cost. Changes to campaigns
+are made only after a member confirms them.
+
+It is part of the Ocean suite of apps and uses the shared Ocean design system (Sea Glass).
+
+## What it does
+
+**Ad accounts and results**
+- Ad accounts connect natively through your own Meta app, or through [Zernio](https://zernio.com) (business
+  portfolios and personal ad accounts). Several connections can work side by side.
+- A worker syncs every tracked account every hour: spend, impressions, clicks, results, CPL and more for each
+  campaign, ad set and ad. Through Zernio, webhooks report status changes and disconnections within seconds.
+- Ad previews: a gallery of creatives per account, a page for each ad with video playback, and Meta's own preview.
+
+**Leads (a mini-CRM for the first line)**
+- Leads from Meta lead forms arrive through Zernio within seconds, or through the native connection.
+- Stages: new, contacted, meeting booked, no-show, qualified, won, unreachable, disqualified, lost. Each lead has an
+  owner, notes, a contact log, follow-ups and a CRM flag. Leads export to CSV.
+- Speed to lead: time to first contact, a target time per team, and reminders by email and Slack.
+- Booked meetings with reminders before the meeting and a "did it take place?" prompt afterwards.
+- Deleting a lead erases its personal data but keeps the dates, stage and value for the statistics.
+
+**Analysis**
+- Home dashboard: key numbers, daily trend, leads waiting for contact, best and worst ads, alerts and sync status.
+- Statistics: CPL, cost per qualified lead, cost per meeting, CAC, ROAS, the lead funnel and breakdowns.
+- Comparison: two campaigns, ad sets or ads side by side, in one period or each in its own, with a test of whether
+  the difference is real. Exports to CSV and can be shared as a link.
+- Winners and creative fatigue: ads well below the account's average cost, and tired creatives to refresh.
+- Alerts and reports: rules such as "CPL above X" or "cost per meeting above X", sent by email and Slack, plus daily
+  or weekly digests.
+
+**Campaign control**
+- Pause and resume campaigns, ad sets and ads, and change budgets. Every change shows a live preview from Meta first,
+  needs a member's confirmation and is recorded in the change history.
+
+**Ad generator**
+- Builds lead ads from an offer using Hormozi's Value Equation, or from one of your winning ads: hooks, ad copy,
+  images and an Instant Form proposal. Copy and images come from [Runware](https://runware.ai), within a monthly
+  budget you set.
+- A finished ad can be published to Meta as paused. It spends nothing until you turn it on.
+
+**Team**
+- Sign-in with email and password, invites, password reset by email, temporary passwords, deactivation and an audit
+  log. The interface is in Polish and English.
+
+## How it works
+
+```mermaid
+flowchart LR
+    browser["Browser"] --> web["web<br/>Next.js"]
+    web --> db[("PostgreSQL")]
+    worker["worker<br/>pg-boss jobs"] --> db
+    web --> apis["Meta Graph API<br/>Zernio<br/>Runware"]
+    worker --> apis
+    zernio["Zernio webhooks"] --> web
+    worker --> notify["Email (SMTP)<br/>Slack"]
+```
+
+- One Docker image runs both services: `web` (the app and its API) and `worker` (syncs, alerts, reminders,
+  digests, image generation).
+- PostgreSQL is the only datastore. The web container applies database migrations when it starts.
+- Every call to Meta and Zernio goes through one module with a fixed list of allowed hosts and requests. Calls that
+  change an ad account are refused unless they match a change a member has just confirmed.
+- Access tokens, API keys, the SMTP password and the Slack webhook are stored encrypted with `ENCRYPTION_KEYS`. They
+  never reach the browser or the logs.
+
+Stack: TypeScript, Next.js 16 (App Router), React 19, PostgreSQL 18 with Drizzle ORM, pg-boss, better-auth,
+next-intl, Tailwind CSS 4 with shadcn/ui. Tests use Vitest and Playwright with axe.
+
+## Requirements
+
+- Docker with Docker Compose v2. This is enough to run ADTsunami.
+- For development on the host: Node.js 24 or newer (the image uses Node 26) and pnpm 12 (`corepack enable`).
+- To connect real accounts, at least one of:
+  - a Meta Business app with a system user token,
+  - a Zernio account.
+- For the ad generator: a Runware account.
 
 ## Run locally
 
+The local stack runs ADTsunami together with Postgres, a test mail server (GreenMail) and a fake Meta, Zernio,
+Runware and Slack server. It is the stack the tests use. You can click through the whole app without any real
+account.
+
+1. Clone the repository and create the env file:
+
+   ```sh
+   git clone https://github.com/OpenWave-AppWave/ADTsunami.git
+   cd ADTsunami
+   cp .env.example .env
+   ```
+
+2. Fill in `.env`:
+
+   ```sh
+   openssl rand -hex 24                # POSTGRES_PASSWORD, then put it in DATABASE_URL in place of <POSTGRES_PASSWORD>
+   openssl rand -base64 32             # BETTER_AUTH_SECRET
+   echo "k1:$(openssl rand -base64 32)"   # ENCRYPTION_KEYS
+   ```
+
+   Then uncomment `COMPOSE_FILE=compose.yaml:compose.dev.yaml`.
+
+3. Start the stack and create the first member:
+
+   ```sh
+   docker compose up --build -d --wait
+   docker compose exec web node cli.mjs create-member --email you@example.com --name "Your Name"
+   ```
+
+   You are asked for the password twice. It is never passed as an argument.
+
+4. Open http://localhost:3001 and sign in.
+
+| Service | Address |
+|---|---|
+| ADTsunami | http://localhost:3001 |
+| PostgreSQL | `localhost:5434` |
+| GreenMail (IMAPS) | `localhost:3994` |
+| Fake Meta, Zernio, Runware and Slack APIs | http://localhost:3002 |
+
+There is no public sign-up. Further members are invited from **Team**. To send invites and password reset links by
+email, set up **Integrations → System mail (SMTP)**.
+
+> [!IMPORTANT]
+> With `compose.dev.yaml`, every call to Meta, Zernio, Runware and Slack goes to the fake server. Real accounts do
+> not work in this stack. Never use `compose.dev.yaml` on a server.
+
+### Development with real accounts
+
+Run the database in Docker and the app on your machine, with the same `.env`. The app then talks to the real Meta,
+Zernio and Runware APIs:
+
 ```sh
-cp .env.example .env   # fill POSTGRES_PASSWORD, BETTER_AUTH_SECRET, ENCRYPTION_KEYS, DATABASE_URL
-                       # and uncomment COMPOSE_FILE for the local stack
-docker compose up --build -d --wait
-docker compose exec web node cli.mjs create-member --email you@example.com --name "Your Name"
+docker compose up -d db
+pnpm install --frozen-lockfile
+pnpm db:migrate
+pnpm dev                 # http://localhost:3001
+pnpm dev:worker          # in a second terminal: syncs, alerts, reminders
+pnpm cli create-member --email you@example.com --name "Your Name"
 ```
 
-The local stack (`compose.dev.yaml`) adds Postgres, GreenMail and fake Meta, Zernio and Runware APIs for development
-and tests; real accounts connect on a deployment without it (for example Coolify with `compose.yaml` and a managed
-Postgres).
+The native Meta connection works on localhost. The Zernio login and Zernio webhooks need a public https address, so
+test them on a deployment.
 
-Open http://localhost:3001 and sign in. Set up System mail in Integrations to turn on password reset and invites by
-email.
+## Connecting accounts
 
-## Connect Meta
+### Meta, natively (your own Meta app)
 
-**Natively** (your own Meta app; no app review needed for your own ad accounts):
+No Meta app review is needed for your own ad accounts.
 
-1. In Meta for Developers create a Business-type app (Development mode is enough).
-2. In Business Settings add an employee system user, give it the ad accounts to analyse, and generate a token for
-   the app with `ads_read` and `ads_management`.
-3. In the app's Advanced settings turn on "Require App Secret".
-4. In ADTsunami → Integrations → Meta Ads paste the App ID, App secret and token. The token lasts 60 days; ADTsunami
-   warns a week before it expires.
+1. In [Meta for Developers](https://developers.facebook.com/) create a **Business** app. Development mode is enough.
+2. In Business Settings, add a system user with the **Employee** role and give it the ad accounts to analyse.
+3. Generate a token for the app with these permissions:
+   - `ads_read`, to read results,
+   - `ads_management`, to pause, change budgets and publish from the generator.
 
-**Through Zernio** (Zernio's own Meta app): create a read-write API key in Zernio, save it in Integrations → Zernio,
-then press "Connect with Meta via Zernio". Zernio charges after its free allowance.
+   For leads, also add `leads_retrieval`, `pages_show_list`, `pages_read_engagement` and `pages_manage_ads`, give the
+   system user the Facebook Pages that run lead ads, and switch the app to Live.
+4. In the app's advanced settings, turn on **Require App Secret**.
+5. In ADTsunami, go to **Integrations → Meta Ads** and paste the App ID, the App secret and the token. ADTsunami
+   warns a week before the token expires.
 
-On a deployment with a public https address, saving the Zernio key also sets up a webhook at Zernio (its own signing
-secret, limited to this deployment): disconnections, ad account and campaign status changes arrive within seconds, and
-every member gets an email when a connection needs reconnecting or a tracked ad account is disabled (configure System
-mail for that). Integrations → Zernio → Webhooks shows its state and has Send test, Repair and Remove. Webhooks need a key
-of the Zernio account owner or an admin.
+### Meta through Zernio
 
-Then open Ad accounts and track the accounts to sync.
+Zernio connects through its own Meta app, so you need no Meta app of your own. Zernio charges after its free
+allowance.
 
-## Leads
+1. Create a read-write API key in Zernio and save it in **Integrations → Zernio**.
+2. Press **Connect a business account** for ad accounts in a business portfolio, or **Connect a personal account**
+   for ad accounts set up on your own Facebook profile. Each login is a separate connection.
+3. For leads, the Facebook Page must also be connected in Zernio.
 
-Leads come from Meta lead forms. Through Zernio they arrive within seconds (the Facebook Page must be connected in
-Zernio); natively the token also needs `leads_retrieval`, `pages_show_list`, `pages_read_engagement` and
-`pages_manage_ads`, and the app must be Live. Only leads of ad accounts this deployment reaches are kept. Deleting a
-lead erases its personal data and keeps its dates, stage and value for the statistics.
+On a deployment with a public https address, saving the key also sets up a signed webhook at Zernio. Disconnections,
+status changes and new leads then arrive within seconds. **Integrations → Zernio → Webhooks** shows the webhook's
+state and has Send test, Repair and Remove webhooks. Setting up webhooks needs a key of the Zernio account owner or an
+admin.
 
-## Ad generator
+### After connecting
 
-Save a Runware API key and a monthly budget (USD) in Integrations → Runware. A brief holds the offer (Value Equation
-fields) and, optionally, a winning ad as reference. Copy (hooks, ads, form proposal, compliance notes) comes from a
-Runware text model, images from the image model you pick per ad; generation stops when the month's budget is spent.
-Nothing is published to Meta: copy the texts and download the images.
+Open **Ad accounts** and track the accounts you want to sync. An account you no longer need can be removed there.
 
-## Development
+### Runware (ad generator)
 
-Conventions, commands and tests: see `AGENTS.md`.
+Save a Runware API key and a monthly budget in USD in **Integrations → Runware**. Generation stops once the month's
+budget is spent.
+
+### Slack and notifications
+
+In **Lead handling** you set:
+- who gets new leads,
+- the target time to first contact,
+- the meeting reminder,
+- a Slack Incoming Webhook for the team channel.
+
+Each member chooses which emails they get on the **Account** page.
+
+## Commands
+
+| Purpose | Command |
+|---|---|
+| Install dependencies | `pnpm install --frozen-lockfile` |
+| Dev server / worker | `pnpm dev`, `pnpm dev:worker` |
+| Build | `pnpm build && pnpm build:server` |
+| Lint / types | `pnpm lint`, `pnpm typecheck` |
+| Unit tests | `pnpm test` |
+| Database tests (local stack running) | `docker compose stop worker && pnpm test:db; docker compose start worker` |
+| Smoke / end-to-end tests (local stack running) | `pnpm test:smoke`, `pnpm test:e2e` |
+| New migration after editing `src/db/schema.ts` | `pnpm db:generate` |
+| Create a member | `docker compose exec web node cli.mjs create-member --email <email> --name <name>` |
+| Run one sync round now | `docker compose exec web node cli.mjs ads-sync` |
+| Evaluate alert rules now | `docker compose exec web node cli.mjs evaluate-alerts` |
+| Send a member's digest now | `docker compose exec web node cli.mjs send-digest --email <email> --period daily` |
+
+End-to-end tests run against the local stack. Set `BASE_URL` to test another address. Conventions and the code
+layout for contributors are in [AGENTS.md](AGENTS.md).
+
+## Deploy
+
+On a server, `compose.yaml` alone is the production stack: `web` and `worker` from one image, with health checks.
+It needs an existing PostgreSQL 18 database and the environment variables below.
+
+1. Create a PostgreSQL database and turn on regular backups. The database holds the leads.
+2. Set `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `ENCRYPTION_KEYS`.
+3. Deploy `compose.yaml`. Put a reverse proxy with https in front of `web` (port 3000 in the container).
+4. Create the first member in the web container: `node cli.mjs create-member --email <email> --name <name>`.
+5. Check `https://<your-domain>/api/health`. It returns `{"ok":true,"db":"up"}`.
+
+The reference deployment runs on [Coolify](https://coolify.io):
+- the Docker Compose build pack with `/compose.yaml`,
+- a Coolify-managed Postgres with daily backups,
+- the variables set in the app's environment, and the first member created from the web container's Terminal.
+
+## Environment variables
+
+| Name | Meaning |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection string for web and worker. |
+| `BETTER_AUTH_SECRET` | Session signing secret, at least 32 random characters (web only). |
+| `BETTER_AUTH_URL` | Public URL of the app. Invite and reset links, webhook and return addresses, and cookie security derive from it. |
+| `ENCRYPTION_KEYS` | Keys for stored secrets, as `<id>:<base64 of 32 bytes>`, comma-separated, newest first. To rotate, add a new key in front and keep the old ones. |
+| `POSTGRES_PASSWORD` | Local stack only: password of the bundled Postgres (hex or alphanumerics; it is embedded in `DATABASE_URL`). |
+| `COMPOSE_FILE` | Local stack only: `compose.yaml:compose.dev.yaml`. Leave it out on a server. |
+
+`compose.dev.yaml` also sets test-only variables (`ADS_TEST_HOST`, `META_GRAPH_URL`, `ZERNIO_API_URL`,
+`RUNWARE_API_URL`, `SLACK_TEST_URL`, `INSECURE_MAIL_TEST_HOSTS`). They point the app at the fake server and are never
+set in production.
 
 ## License
 
-MIT
+[MIT](LICENSE)
