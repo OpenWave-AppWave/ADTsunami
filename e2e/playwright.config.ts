@@ -15,6 +15,7 @@ const SHARED_ADS_STATE = [
   "campaign-control.spec.ts",
   "generator.spec.ts",
   "publish.spec.ts",
+  "compare.spec.ts",
 ];
 
 // Lives with the specs to keep the project root for files tools require there.

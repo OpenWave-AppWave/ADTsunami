@@ -1,4 +1,12 @@
+import type { NumberFormat } from "@/lib/alert-messages";
 import { type BreakdownRow, ratios } from "@/lib/stats";
+
+/** A duration in the largest unit that keeps it readable (minutes, hours up to two days, then days). */
+export function duration(seconds: number | null, format: NumberFormat) {
+  if (seconds === null) return "—";
+  const [value, unit] = seconds < 3600 ? [seconds / 60, "minute"] : seconds < 172_800 ? [seconds / 3600, "hour"] : [seconds / 86_400, "day"];
+  return format.number(value, { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: unit === "minute" ? 0 : 1 });
+}
 
 /** Today in the team's time zone (YYYY-MM-DD): presets count from it. */
 export const warsawToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date());

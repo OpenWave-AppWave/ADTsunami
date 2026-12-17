@@ -20,15 +20,15 @@ import { requireMember } from "@/lib/session";
 import { adsWithPreview } from "@/lib/ad-previews";
 import { type AdScoreView, scoresFor } from "@/lib/ad-scores";
 import { breakdown, delta, LEVELS, parseStatsParams, type Period, periodTotals, previousPeriod, ratios, scopeParam, trend } from "@/lib/stats";
+import { CompareTicks } from "./compare-ticks";
 import { TrendChart } from "./trend-chart";
-import { PRESETS, type RatedRow, type SortKey, sortBreakdown, warsawToday } from "./view";
+import { duration, PRESETS, type RatedRow, type SortKey, sortBreakdown, warsawToday } from "./view";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("stats"))("title") };
 }
 
 type SearchParams = Record<string, string | string[] | undefined>;
-type Format = Awaited<ReturnType<typeof getFormatter>>;
 
 export default async function StatsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const { user } = await requireMember();
@@ -164,6 +164,8 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
     );
   };
   const thumbs = level === "ad" || level === "creative";
+  // Rows of these levels can be ticked, two at a time, to compare them (feature 016).
+  const ticks = level !== "creative" && sorted.length > 1 ? level : null;
 
   return (
     <div className="group/live grid gap-6">
@@ -319,6 +321,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
               ))}
             </ul>
           </nav>
+          {ticks && <CompareTicks kind={ticks} since={period.since} until={period.until} />}
           {sorted.length === 0 ? (
             <EmptyState compact headingLevel={3} title={t("breakdown.empty.title")} description={t("breakdown.empty.body")} />
           ) : (
@@ -328,6 +331,11 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
               </TableCaption>
               <TableHeader>
                 <TableRow>
+                  {ticks && (
+                    <TableHead className="w-10">
+                      <span className="sr-only">{t("breakdown.compare.column")}</span>
+                    </TableHead>
+                  )}
                   {thumbs && (
                     <TableHead className="w-11">
                       <span className="sr-only">{t("breakdown.thumbnail")}</span>
@@ -340,6 +348,17 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
               <TableBody>
                 {sorted.map((r) => (
                   <TableRow key={r.key}>
+                    {ticks && (
+                      <TableCell>
+                        <input
+                          type="checkbox"
+                          form="stats-compare"
+                          value={r.key}
+                          aria-label={t("breakdown.compare.tick", { name: r.name })}
+                          className="size-4 cursor-pointer accent-[var(--brand-ink)]"
+                        />
+                      </TableCell>
+                    )}
                     {thumbs && (
                       <TableCell>
                         {r.hasThumbnail && r.adId ? (
@@ -388,13 +407,6 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
       </div>
     </div>
   );
-}
-
-/** A median duration in the largest unit that keeps it readable. */
-function duration(seconds: number | null, format: Format) {
-  if (seconds === null) return "—";
-  const [value, unit] = seconds < 3600 ? [seconds / 60, "minute"] : seconds < 172_800 ? [seconds / 3600, "hour"] : [seconds / 86_400, "day"];
-  return format.number(value, { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: unit === "minute" ? 0 : 1 });
 }
 
 function Tile({ id, label, value, change, note }: { id: string; label: string; value: string; change?: ReactNode; note?: string }) {

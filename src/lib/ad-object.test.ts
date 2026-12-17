@@ -1,5 +1,43 @@
 import { describe, expect, it } from "vitest";
-import { parseLiveObject, switchState } from "./ad-object";
+import { parseLiveObject, parseSetup, switchState } from "./ad-object";
+
+describe("parseSetup (feature 016)", () => {
+  it("reads an ad set's setup with its targeting summary", () => {
+    const setup = parseSetup({
+      id: "8102",
+      account_id: "1001",
+      campaign_id: "9001",
+      optimization_goal: "LEAD_GENERATION",
+      billing_event: "IMPRESSIONS",
+      bid_strategy: "LOWEST_COST_WITHOUT_CAP",
+      daily_budget: "0",
+      lifetime_budget: "50000",
+      start_time: "2026-11-01T00:00:00+0100",
+      end_time: "2026-12-31T00:00:00+0100",
+      targeting: { geo_locations: { countries: ["PL", "DE"] }, age_min: 18, age_max: 65, genders: [2], publisher_platforms: ["facebook"], custom_audiences: [{ id: "1" }, { id: "2" }] },
+    });
+    expect(setup).toEqual({
+      accountId: "1001",
+      objective: null,
+      buyingType: null,
+      bidStrategy: "LOWEST_COST_WITHOUT_CAP",
+      optimizationGoal: "LEAD_GENERATION",
+      billingEvent: "IMPRESSIONS",
+      dailyBudget: null,
+      lifetimeBudget: BigInt(50000),
+      start: "2026-11-01T00:00:00+0100",
+      end: "2026-12-31T00:00:00+0100",
+      targeting: { countries: ["DE", "PL"], ageMin: 18, ageMax: 65, genders: "women", placements: "manual", customAudiences: 2 },
+    });
+  });
+
+  it("treats no publisher platforms as automatic placements and both genders as everyone; a strange targeting costs only itself", () => {
+    expect(parseSetup({ id: "8101", targeting: { genders: [1, 2] } })?.targeting).toEqual({ countries: [], ageMin: null, ageMax: null, genders: "all", placements: "automatic", customAudiences: 0 });
+    expect(parseSetup({ id: "8101", objective: "OUTCOME_LEADS", targeting: { age_min: "old" } })).toMatchObject({ objective: "OUTCOME_LEADS", targeting: null });
+    expect(parseSetup({ id: "9001", objective: "<script>" })).toBeNull();
+    expect(parseSetup({ id: "act_1" })).toBeNull();
+  });
+});
 
 describe("parseLiveObject (feature 014)", () => {
   it("reads a campaign's switch, delivery and budget with its ad sets; Meta's 0 means no budget here", () => {

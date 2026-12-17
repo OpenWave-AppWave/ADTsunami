@@ -62,6 +62,9 @@ export const ADSET_FIELDS = `id,name,account_id,campaign_id,${BUDGET_FIELDS}`;
 export const AD_STATUS_FIELDS = "id,name,account_id,campaign_id,status,effective_status";
 // The ads an ad set holds (feature 015: a publish deletes an ad set only when nothing else is in it).
 export const ADSET_ADS_FIELDS = "id,account_id,ads.limit(200){id}";
+/** How a campaign or an ad set is set up (feature 016, the comparison's setup differences): reads only. */
+export const CAMPAIGN_SETUP_FIELDS = "id,account_id,objective,buying_type,bid_strategy,daily_budget,lifetime_budget,start_time,stop_time";
+export const ADSET_SETUP_FIELDS = "id,account_id,campaign_id,optimization_goal,billing_event,bid_strategy,daily_budget,lifetime_budget,start_time,end_time,targeting";
 
 /**
  * Every call ADTsunami may make (specs 002 contracts/provider.md, 003 contracts/zernio-webhooks.md, 004 plan). Anything
@@ -81,7 +84,7 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
     method: "GET",
     path: /^\/\d{1,32}$/,
     query: ["fields", "thumbnail_width", "thumbnail_height", "appsecret_proof"],
-    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS] },
+    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS, CAMPAIGN_SETUP_FIELDS, ADSET_SETUP_FIELDS] },
   },
   // Ad previews (feature 008): Meta's own rendering of an ad, one format per call.
   { service: "meta", method: "GET", path: /^\/\d{1,32}\/previews$/, query: ["ad_format", "appsecret_proof"], fixed: { ad_format: PREVIEW_FORMATS } },
@@ -111,9 +114,9 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/instagram-identities$/, query: ["connectionId"] },
   { service: "zernio", method: "GET", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}\/lead-forms$/, query: ["pageId", "limit", "cursor"] },
   { service: "zernio", method: "GET", path: /^\/jobs\/[A-Za-z0-9_-]{1,64}$/, query: [] },
-  // Campaign control (feature 014): live reads before a change and after it.
-  { service: "zernio", method: "GET", path: /^\/campaigns\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [CAMPAIGN_FIELDS] } },
-  { service: "zernio", method: "GET", path: /^\/ad-sets\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [ADSET_FIELDS] } },
+  // Campaign control (feature 014): live reads before a change and after it; the comparison (feature 016): setup.
+  { service: "zernio", method: "GET", path: /^\/campaigns\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [CAMPAIGN_FIELDS, CAMPAIGN_SETUP_FIELDS] } },
+  { service: "zernio", method: "GET", path: /^\/ad-sets\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [ADSET_FIELDS, ADSET_SETUP_FIELDS] } },
   { service: "zernio", method: "GET", path: /^\/ads\/\d{1,32}\/live-status$/, query: [] },
   // This deployment's own webhook (feature 003).
   { service: "zernio", method: "GET", path: /^\/webhooks$/, query: ["limit", "cursor"] },

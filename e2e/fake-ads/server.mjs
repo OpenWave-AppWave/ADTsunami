@@ -6,6 +6,7 @@
 // Runware (feature 006): POST /runware answers task arrays; generated images are served from /runware-images/:uuid.jpg.
 // Slack (feature 009): POST /slack/services/:team/:channel/:secret stands in for hooks.slack.com (SLACK_TEST_URL); a
 // secret "gone" answers 404 like a deleted webhook; GET /fake/slack lists the messages received.
+// The comparison (feature 016): campaigns and ad sets answer setup reads; reach comes per ad set too.
 // Campaign control (feature 014): campaigns, ad sets and ads answer live reads (Meta `/{id}?fields=…`, Zernio
 // `/campaigns/{id}`, `/ad-sets/{id}`, `/ads/{id}/live-status`) and take writes (Meta `POST /{id}`, Zernio `PATCH`);
 // each write's body (and Zernio's Idempotency-Key) is kept in the log. Scenario `write_forbidden`: Zernio answers 403.
@@ -226,7 +227,7 @@ const newestFirst = (items, created) => [...items].sort((a, b) => Date.parse(cre
 // Budgets (feature 010): Meta's offset units (1/100 of the currency); Zernio answers them in whole units.
 const CAMPAIGNS = [
   { id: "9001", name: "Zimowa wyprzedaż", objective: "OUTCOME_LEADS", status: "ACTIVE", dailyBudget: 15000 },
-  { id: "9002", name: "Brand awareness", objective: "OUTCOME_AWARENESS", status: "ACTIVE", lifetimeBudget: 100000, budgetRemaining: 2000 },
+  { id: "9002", name: "Brand awareness", objective: "OUTCOME_AWARENESS", status: "ACTIVE", lifetimeBudget: 100000, budgetRemaining: 2000, bidStrategy: "COST_CAP", stopTime: "2027-01-31T23:59:00+0100" },
 ];
 const minor = (value) => (value === undefined ? "0" : String(value));
 const major = (value) => (value === undefined ? null : value / 100);
@@ -271,6 +272,50 @@ function graphObject(id, accountId) {
   const effective = parentStatus(ad.campaignId) === "PAUSED" ? "CAMPAIGN_PAUSED" : (state.switches.get(ad.adsetId) ?? "ACTIVE") === "PAUSED" ? "ADSET_PAUSED" : status;
   return { id, name: ad.name, account_id: ad.accountId, campaign_id: ad.campaignId, status, effective_status: effective };
 }
+
+/**
+ * How a campaign or ad set is set up (feature 016), as Meta's `/{id}` answers CAMPAIGN_SETUP_FIELDS or
+ * ADSET_SETUP_FIELDS (also inside Zernio's `platformFields`). Ad sets target Poland 25–45 with automatic placements,
+ * except: 8001 (Zernio Shop) Germany and Austria, women; 8102 (Remarketing) two custom audiences on chosen placements;
+ * 8103 and 8004 optimise for reach.
+ */
+const START = "2026-11-01T00:00:00+0100";
+const TARGETING = {
+  "8001": { geo_locations: { countries: ["DE", "AT"] }, age_min: 25, age_max: 45, genders: [2] },
+  "8102": { geo_locations: { countries: ["PL"] }, age_min: 18, age_max: 65, publisher_platforms: ["facebook", "instagram"], custom_audiences: [{ id: "23800000001" }, { id: "23800000002" }] },
+};
+function setupObject(id, accountId) {
+  const campaign = campaignOf(id);
+  if (campaign) {
+    const c = withBudget(campaign);
+    return {
+      id,
+      account_id: c.accountId ?? accountId,
+      objective: c.objective,
+      buying_type: "AUCTION",
+      bid_strategy: c.bidStrategy ?? "LOWEST_COST_WITHOUT_CAP",
+      daily_budget: minor(c.dailyBudget),
+      lifetime_budget: minor(c.lifetimeBudget),
+      start_time: START,
+      ...(c.stopTime && { stop_time: c.stopTime }),
+    };
+  }
+  const adset = adsetOf(id);
+  if (!adset) return null;
+  return {
+    id,
+    account_id: adset.accountId,
+    campaign_id: adset.campaignId,
+    optimization_goal: ["8103", "8004"].includes(id) ? "REACH" : "LEAD_GENERATION",
+    billing_event: "IMPRESSIONS",
+    bid_strategy: "LOWEST_COST_WITHOUT_CAP",
+    daily_budget: adset.dailyBudget ?? "0",
+    lifetime_budget: "0",
+    start_time: START,
+    targeting: TARGETING[id] ?? { geo_locations: { countries: ["PL"] }, age_min: 25, age_max: 45 },
+  };
+}
+const SETUP_FIELDS = /^id,account_id,(objective|campaign_id,optimization_goal),/;
 
 /** Applies one write to the fake's state: a status (ACTIVE or PAUSED, any case) or a budget in offset units. */
 function applyWrite(id, { status, dailyBudget, lifetimeBudget }) {
@@ -393,6 +438,12 @@ function campaignReach(accountId) {
   const totals = new Map();
   for (const [adId, , , impressions] of adDays(accountId)) totals.set(ADS[adId].campaignId, (totals.get(ADS[adId].campaignId) ?? 0) + impressions);
   return [...totals].map(([campaignId, impressions]) => ({ campaign_id: campaignId, impressions, reach: Math.round(impressions / 2.5) }));
+}
+// Reach per ad set over any period (feature 016, the comparison): its impressions shown 2.5 times per person.
+function adsetReach(accountId) {
+  const totals = new Map();
+  for (const [adId, , , impressions] of adDays(accountId)) totals.set(ADS[adId].adsetId, (totals.get(ADS[adId].adsetId) ?? 0) + impressions);
+  return [...totals].map(([adsetId, impressions]) => ({ adset_id: adsetId, impressions, reach: Math.round(impressions / 2.5) }));
 }
 // Reach per ad over the last 7 days of a range (feature 012, fatigue): its impressions shown FREQUENCY times per person.
 const FREQUENCY = { 7101: 3.5, 7102: 2.1, 7103: 1.6 };
@@ -543,6 +594,9 @@ async function meta(req, res, url) {
     if (level === "campaign" && url.searchParams.get("fields") === "campaign_id,reach,impressions") {
       return send(res, 200, { data: campaignReach(insights[1]).map((c) => ({ ...c, reach: String(c.reach), impressions: String(c.impressions) })), paging: { cursors: { before: "b", after: "a" } } });
     }
+    if (level === "adset" && url.searchParams.get("fields") === "adset_id,reach,impressions") {
+      return send(res, 200, { data: adsetReach(insights[1]).map((a) => ({ ...a, reach: String(a.reach), impressions: String(a.impressions) })), paging: { cursors: { before: "b", after: "a" } } });
+    }
     if (level === "ad" && url.searchParams.get("fields") === "ad_id,reach,impressions" && !url.searchParams.has("time_increment")) {
       return send(res, 200, { data: adReach(insights[1]).map((a) => ({ ...a, reach: String(a.reach), impressions: String(a.impressions) })), paging: { cursors: { before: "b", after: "a" } } });
     }
@@ -560,6 +614,10 @@ async function meta(req, res, url) {
     return send(res, 200, { data: [{ body: previewHtml(previews, format) }] });
   }
   const adId = path.match(/^\/(\d+)$/)?.[1];
+  if (adId && SETUP_FIELDS.test(url.searchParams.get("fields") ?? "")) {
+    const object = setupObject(adId, "1001");
+    return object ? send(res, 200, object) : graphError(res, 100, 33);
+  }
   // Feature 014: the live read of a campaign (with its ad sets), ad set or ad before and after a change.
   if (adId && /^id,name,account_id,(campaign_id,)?status,/.test(url.searchParams.get("fields") ?? "")) {
     const object = graphObject(adId, "1001");
@@ -669,7 +727,8 @@ async function zernio(req, res, url) {
     if (!object || (readKind === "campaigns") !== Boolean(campaignOf(readId))) return zernioError(res, 404, "resource_not_found");
     if (!url.searchParams.get("accountId") || !url.searchParams.get("fields")) return zernioError(res, 400, "invalid_field_value");
     const kind = readKind === "campaigns" ? "Campaign" : "AdSet";
-    return send(res, 200, { id: `z${kind}_${readId}`, [`platform${kind}Id`]: readId, name: object.name, platformFields: object });
+    const fields = SETUP_FIELDS.test(url.searchParams.get("fields")) ? setupObject(readId, "2001") : object;
+    return send(res, 200, { id: `z${kind}_${readId}`, [`platform${kind}Id`]: readId, name: object.name, platformFields: fields });
   }
   const liveAd = path.match(/^\/ads\/(\d+)\/live-status$/)?.[1];
   if (liveAd) {
@@ -749,6 +808,7 @@ async function zernio(req, res, url) {
     const accountId = String(input.adAccountId ?? "").replace(/^act_/, "");
     if (input.level === "account" && input.fields?.length === 1 && input.fields[0] === "reach") return send(res, 200, { data: [{ reach: REACH }], meta, pagination });
     if (input.level === "campaign" && input.fields?.join() === "campaign_id,reach,impressions") return send(res, 200, { data: campaignReach(accountId), meta, pagination });
+    if (input.level === "adset" && input.fields?.join() === "adset_id,reach,impressions") return send(res, 200, { data: adsetReach(accountId), meta, pagination });
     if (input.level === "ad" && input.fields?.join() === "ad_id,reach,impressions" && input.timeIncrement === undefined) return send(res, 200, { data: adReach(accountId), meta, pagination });
     if (input.level !== "ad" || input.timeIncrement !== 1) return zernioError(res, 400, "invalid_field_value");
     return send(res, 200, { data: insightRows(accountId, input.toDate), meta, pagination });

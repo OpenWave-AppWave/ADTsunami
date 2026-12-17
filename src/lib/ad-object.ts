@@ -59,6 +59,83 @@ function toLive(n: z.infer<typeof node>, adsets: LiveObject[] = []): LiveObject 
   };
 }
 
+/**
+ * How a campaign or an ad set is set up (feature 016), read with CAMPAIGN_SETUP_FIELDS or ADSET_SETUP_FIELDS: Meta's
+ * codes as they are (e.g. `LOWEST_COST_WITHOUT_CAP`), budgets in offset units, times as Meta's ISO text. `targeting`
+ * only for ad sets: placements are automatic when Meta lists no publisher platforms.
+ */
+export type ObjectSetup = {
+  accountId: string | null;
+  objective: string | null;
+  buyingType: string | null;
+  bidStrategy: string | null;
+  optimizationGoal: string | null;
+  billingEvent: string | null;
+  dailyBudget: bigint | null;
+  lifetimeBudget: bigint | null;
+  start: string | null;
+  end: string | null;
+  targeting: { countries: string[]; ageMin: number | null; ageMax: number | null; genders: "all" | "men" | "women"; placements: "automatic" | "manual"; customAudiences: number } | null;
+};
+
+const code = z.string().regex(/^[A-Z0-9_]{1,64}$/).optional();
+const time = z.string().max(40).optional();
+const targeting = z.object({
+  geo_locations: z.object({ countries: z.array(z.string().regex(/^[A-Z]{2}$/)).max(300).optional() }).optional(),
+  age_min: z.number().int().min(0).max(100).optional(),
+  age_max: z.number().int().min(0).max(100).optional(),
+  genders: z.array(z.number().int()).max(3).optional(),
+  publisher_platforms: z.array(z.string().max(50)).max(20).optional(),
+  custom_audiences: z.array(z.unknown()).max(1000).optional(),
+});
+const setup = z.object({
+  id: ID,
+  account_id: ID.optional(),
+  objective: code,
+  buying_type: code,
+  bid_strategy: code,
+  optimization_goal: code,
+  billing_event: code,
+  daily_budget: amount,
+  lifetime_budget: amount,
+  start_time: time,
+  stop_time: time,
+  end_time: time,
+  // An unexpected targeting shape costs only the targeting rows.
+  targeting: targeting.optional().catch(undefined),
+});
+
+/** A Graph object read with CAMPAIGN_SETUP_FIELDS or ADSET_SETUP_FIELDS, or null when it is not in that shape. */
+export function parseSetup(body: unknown): ObjectSetup | null {
+  const parsed = setup.safeParse(body);
+  if (!parsed.success) return null;
+  const s = parsed.data;
+  const g = s.targeting?.genders ?? [];
+  return {
+    accountId: s.account_id ?? null,
+    objective: s.objective ?? null,
+    buyingType: s.buying_type ?? null,
+    bidStrategy: s.bid_strategy ?? null,
+    optimizationGoal: s.optimization_goal ?? null,
+    billingEvent: s.billing_event ?? null,
+    dailyBudget: units(s.daily_budget),
+    lifetimeBudget: units(s.lifetime_budget),
+    start: s.start_time ?? null,
+    end: s.stop_time ?? s.end_time ?? null,
+    targeting: s.targeting
+      ? {
+          countries: [...(s.targeting.geo_locations?.countries ?? [])].sort(),
+          ageMin: s.targeting.age_min ?? null,
+          ageMax: s.targeting.age_max ?? null,
+          // Meta: 1 men, 2 women; none or both = everyone.
+          genders: g.length === 1 ? (g[0] === 1 ? "men" : "women") : "all",
+          placements: s.targeting.publisher_platforms?.length ? "manual" : "automatic",
+          customAudiences: s.targeting.custom_audiences?.length ?? 0,
+        }
+      : null,
+  };
+}
+
 /** A Graph object read with CAMPAIGN_FIELDS, ADSET_FIELDS or AD_STATUS_FIELDS, or null when it is not in that shape. */
 export function parseLiveObject(body: unknown): LiveObject | null {
   const parsed = object.safeParse(body);

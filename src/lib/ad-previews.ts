@@ -132,6 +132,9 @@ export async function adForTeam(adId: string) {
   return row ? { ...row, creative: storedCreative(row.creative) } : null;
 }
 
+/** An ad of the team as its pages show it. */
+export type TeamAd = NonNullable<Awaited<ReturnType<typeof adForTeam>>>;
+
 /** Stored image positions of an ad (0 main or poster, 1..10 cards). */
 export async function mediaPositions(adId: string): Promise<number[]> {
   const rows = await db.select({ position: adMedia.position }).from(adMedia).where(eq(adMedia.adId, adId)).orderBy(asc(adMedia.position));

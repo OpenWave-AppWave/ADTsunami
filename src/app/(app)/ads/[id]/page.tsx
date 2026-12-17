@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, GitCompare } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
@@ -9,6 +9,7 @@ import { AdPreview } from "@/components/ad-preview";
 import { AdScoreBadges, AdScoreReasons } from "@/components/ad-score-badges";
 import { MetaPreview } from "@/components/meta-preview";
 import { PageHeader } from "@/components/page-header";
+import { buttonVariants } from "@/components/ui/button";
 import { CTA_TYPES, humaniseCta } from "@/lib/ad-preview";
 import { accessFor, changeHistory } from "@/lib/ad-changes";
 import { adForTeam, adResults, mediaPositions } from "@/lib/ad-previews";
@@ -70,6 +71,10 @@ export default async function AdPage({ params }: Props) {
         description={[found.campaignName, found.adAccountName].filter(Boolean).join(" · ")}
         actions={
           <>
+            <Link href={`/compare?kind=ad&a=${found.id}`} className={buttonVariants({ variant: "secondary" })}>
+              <GitCompare aria-hidden />
+              {t("page.compareWith")}
+            </Link>
             <RefreshPreview adId={found.id} />
             {access === "ok" && (found.status === "active" || found.status === "paused") && (
               <ChangeControls type="ad" id={found.id} name={name} currency={found.currency} status={found.status} budget={null} />

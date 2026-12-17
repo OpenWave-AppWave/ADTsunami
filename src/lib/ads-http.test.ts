@@ -4,10 +4,12 @@ import {
   AD_PREVIEW_FIELDS,
   AD_STATUS_FIELDS,
   ADSET_FIELDS,
+  ADSET_SETUP_FIELDS,
   adsRequest,
   assertAllowed,
   assertWriteAllowed,
   CAMPAIGN_FIELDS,
+  CAMPAIGN_SETUP_FIELDS,
   fetchThumbnail,
   ForbiddenCall,
   isHostedLoginUrl,
@@ -135,6 +137,14 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
     expect(() => assertAllowed("zernio", "GET", "/ads/123/live-status", {})).not.toThrow();
     expect(() => assertAllowed("zernio", "GET", "/campaigns/123", { accountId: "acc_1", fields: "name,ads{creative}" })).toThrow(ForbiddenCall);
     expect(() => assertAllowed("zernio", "GET", "/ad-sets/123", { accountId: "acc_1", fields: CAMPAIGN_FIELDS })).toThrow(ForbiddenCall);
+  });
+
+  it("lets the comparison's setup reads through (feature 016): fixed field sets only, on the matching Zernio path", () => {
+    for (const fields of [CAMPAIGN_SETUP_FIELDS, ADSET_SETUP_FIELDS]) expect(() => assertAllowed("meta", "GET", "/123", { fields, appsecret_proof: "p" })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/campaigns/123", { accountId: "acc_1", fields: CAMPAIGN_SETUP_FIELDS })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/ad-sets/123", { accountId: "acc_1", fields: ADSET_SETUP_FIELDS })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/ad-sets/123", { accountId: "acc_1", fields: CAMPAIGN_SETUP_FIELDS })).toThrow(ForbiddenCall);
+    expect(() => assertAllowed("meta", "GET", "/123", { fields: `${ADSET_SETUP_FIELDS},adcreatives`, appsecret_proof: "p" })).toThrow(ForbiddenCall);
   });
 
   it("refuses every change to an ad account, even the ones adsWrite may send (feature 014)", async () => {

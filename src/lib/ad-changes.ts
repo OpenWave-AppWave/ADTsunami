@@ -18,7 +18,7 @@ import {
   notification,
   user,
 } from "@/db/schema";
-import type { LiveObject } from "@/lib/ad-object";
+import type { LiveObject, ObjectSetup } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
 import { needsNameConfirmation, sameName } from "@/lib/ad-change-text";
@@ -486,6 +486,19 @@ export async function liveCampaign(memberId: string, id: string): Promise<LiveOb
   const source = found && (await sourceOf(found.connection));
   if (!found || !source) return null;
   const live = await read(source, { type: "campaign", id });
+  return live.ok && (!live.value.accountId || live.value.accountId === found.adAccountId) ? live.value : null;
+}
+
+/**
+ * How a campaign or an ad set is set up as Meta has it now (feature 016, the comparison): null when it cannot be read or
+ * the member made more than 30 such reads in the last minute (the comparison then shows our copy).
+ */
+export async function liveSetup(memberId: string, type: "campaign" | "adset", id: string): Promise<ObjectSetup | null> {
+  if (!allow(`setup-live:${memberId}`, LIVE_READS_PER_MINUTE, 60_000)) return null;
+  const found = await objectFor({ type, id });
+  const source = found && (await sourceOf(found.connection));
+  if (!found || !source) return null;
+  const live = source.kind === "native" ? await graph.readSetup(source.credentials, type, id) : await zernio.readSetup(source.key, source.accountId, type, id);
   return live.ok && (!live.value.accountId || live.value.accountId === found.adAccountId) ? live.value : null;
 }
 
