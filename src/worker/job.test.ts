@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { beat, beating, HEARTBEAT_FILE } from "@/worker/job";
+import { beat, beating, HEARTBEAT_FILE, withTimeout } from "@/worker/job";
+
+describe("withTimeout", () => {
+  it("passes a timely result through and rejects one that hangs", async () => {
+    await expect(withTimeout(Promise.resolve("up"), 50)).resolves.toBe("up");
+    await expect(withTimeout(new Promise(() => {}), 20)).rejects.toThrow("timed out after 20 ms");
+  });
+});
 
 describe("beating", () => {
   it("beats before the run and hands it the job's signal", async () => {

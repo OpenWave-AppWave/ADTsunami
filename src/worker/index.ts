@@ -10,7 +10,7 @@ import { sendDueDigests } from "@/lib/digest";
 import { queueLeadReminders } from "@/lib/lead-alerts";
 import { runLeadsSync } from "@/lib/leads-import";
 import { pruneOld, sendPendingNotifications } from "@/lib/notifications";
-import { beat, beating } from "@/worker/job";
+import { beat, beating, withTimeout } from "@/worker/job";
 
 // Fail at start, not at the first sync: credentials need the key material, links need the public URL.
 for (const name of ["ENCRYPTION_KEYS", "BETTER_AUTH_URL"]) if (!process.env[name]) throw new Error(`${name} is not set`);
@@ -79,10 +79,10 @@ await boss.work("ad-previews", beating(async (signal) => {
 console.log("worker ready");
 
 // Heartbeat for the container healthcheck (compose.yaml): rewritten whenever pg-boss hands out a job (beating) and
-// every 30 s while the database answers.
+// every 30 s while the database answers within 5 s.
 async function heartbeat() {
   try {
-    await db.execute(sql`select 1`);
+    await withTimeout(db.execute(sql`select 1`), 5_000);
   } catch (error) {
     console.error("worker database ping failed", error instanceof Error ? error.message : error);
     return;

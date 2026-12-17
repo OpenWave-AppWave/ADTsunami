@@ -114,7 +114,7 @@ prawdziwego konta.
 
    ```sh
    docker compose up --build -d --wait
-   docker compose exec web node cli.mjs create-member --email ty@example.com --name "Imię Nazwisko"
+   docker compose exec web node cli.mjs create-member --email ty@example.org --name "Imię Nazwisko"
    ```
 
    Hasło podajesz dwa razy w terminalu. Nigdy nie przekazujesz go jako argumentu.
@@ -146,7 +146,7 @@ pnpm install --frozen-lockfile
 pnpm db:migrate
 pnpm dev                 # http://localhost:3001
 pnpm dev:worker          # w drugim terminalu: synchronizacje, alerty, przypomnienia
-pnpm cli create-member --email ty@example.com --name "Imię Nazwisko"
+pnpm cli create-member --email ty@example.org --name "Imię Nazwisko"
 ```
 
 Natywne połączenie z Meta działa na localhost. Logowanie przez Zernio i webhooki Zernio wymagają publicznego adresu
