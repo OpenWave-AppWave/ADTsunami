@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, GitCompare } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { AdStatusBadge } from "@/components/ad-parts";
 import { PageHeader } from "@/components/page-header";
+import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { LiveObject } from "@/lib/ad-object";
 import { heldBudget, money } from "@/lib/ad-change-text";
@@ -67,16 +68,22 @@ export default async function CampaignPage({ params }: Props) {
         title={name}
         description={t("description", { account: found.accountName, id: found.id })}
         actions={
-          controls && (
-            <ChangeControls
-              type="campaign"
-              id={found.id}
-              name={name}
-              currency={found.currency}
-              status={live ? liveSwitch(live) : found.status === "active" || found.status === "paused" ? found.status : null}
-              budget={budget}
-            />
-          )
+          <>
+            <Link href={`/compare?kind=campaign&a=${found.id}`} className={buttonVariants({ variant: "secondary" })}>
+              <GitCompare aria-hidden />
+              {t("compareWith")}
+            </Link>
+            {controls && (
+              <ChangeControls
+                type="campaign"
+                id={found.id}
+                name={name}
+                currency={found.currency}
+                status={live ? liveSwitch(live) : found.status === "active" || found.status === "paused" ? found.status : null}
+                budget={budget}
+              />
+            )}
+          </>
         }
       />
 

@@ -1,3 +1,4 @@
+import { GitCompare } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
@@ -7,6 +8,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { accountDetail, campaignResults } from "@/lib/ad-accounts";
 import { heldBudget } from "@/lib/ad-change-text";
@@ -156,11 +158,9 @@ export default async function AccountPage({ params, searchParams }: Props) {
                   <TableHead className="text-right">{t("adAccount.metrics.ctr")}</TableHead>
                   <TableHead className="text-right">{t("adAccount.metrics.cpc")}</TableHead>
                   <TableHead className="text-right">{t("adAccount.metrics.results")}</TableHead>
-                  {access === "ok" && (
-                    <TableHead>
-                      <span className="sr-only">{t("changes.columns.actions")}</span>
-                    </TableHead>
-                  )}
+                  <TableHead>
+                    <span className="sr-only">{t("changes.columns.actions")}</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -183,18 +183,25 @@ export default async function AccountPage({ params, searchParams }: Props) {
                       {c.results === null ? "—" : count(c.results)}
                       {c.resultType && <div className="text-xs text-muted-foreground">{resultType(c.resultType)}</div>}
                     </TableCell>
-                    {access === "ok" && (
-                      <TableCell>
-                        <ChangeControls
-                          type="campaign"
-                          id={c.id}
-                          name={c.name}
-                          currency={account.currency}
-                          status={c.status === "active" || c.status === "paused" ? c.status : null}
-                          budget={heldBudget(c.dailyBudget, c.lifetimeBudget, account.currency)}
-                        />
-                      </TableCell>
-                    )}
+                    <TableCell>
+                      <span className="flex flex-wrap justify-end gap-1.5">
+                        <Link href={`/compare?kind=campaign&a=${c.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                          <GitCompare aria-hidden />
+                          {t("campaignPage.compareWith")}
+                          <span className="sr-only">: {c.name}</span>
+                        </Link>
+                        {access === "ok" && (
+                          <ChangeControls
+                            type="campaign"
+                            id={c.id}
+                            name={c.name}
+                            currency={account.currency}
+                            status={c.status === "active" || c.status === "paused" ? c.status : null}
+                            budget={heldBudget(c.dailyBudget, c.lifetimeBudget, account.currency)}
+                          />
+                        )}
+                      </span>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>

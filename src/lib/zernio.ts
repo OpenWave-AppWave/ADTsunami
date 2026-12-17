@@ -2,8 +2,8 @@ import { z } from "zod";
 import { accountStatus, campaignStatus } from "@/lib/ad-status";
 import { type CreativeRead, parseZernioCreative, parseZernioMedia, type PreviewFormat, previewSrc, withZernioMedia, type ZernioMedia, zernioPreviewHtml } from "@/lib/ad-preview";
 import type { AdObject } from "@/db/schema";
-import { type LiveObject, parseLiveObject, switchState } from "@/lib/ad-object";
-import { ADSET_FIELDS, adsRequest, CAMPAIGN_FIELDS, type HttpResult, isHostedLoginUrl, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
+import { type LiveObject, type ObjectSetup, parseLiveObject, parseSetup, switchState } from "@/lib/ad-object";
+import { ADSET_FIELDS, ADSET_SETUP_FIELDS, adsRequest, CAMPAIGN_FIELDS, CAMPAIGN_SETUP_FIELDS, type HttpResult, isHostedLoginUrl, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
 import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
 import { INSIGHTS_FIELDS, parseInsightRows } from "@/lib/meta-insights";
 import { allow } from "@/lib/rate-limit";
@@ -569,10 +569,26 @@ export async function readObject(key: string, accountId: string, type: AdObject,
   return object ? { ok: true, value: object } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
+/** How a campaign or an ad set is set up (feature 016), through Zernio's live read of Meta fields. */
+export async function readSetup(key: string, accountId: string, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<ObjectSetup>> {
+  if (!/^\d{1,32}$/.test(id)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const path = type === "campaign" ? `/campaigns/${id}` : `/ad-sets/${id}`;
+  const result = await adsRequest("zernio", "GET", path, {
+    bearer: key,
+    query: { accountId, fields: type === "campaign" ? CAMPAIGN_SETUP_FIELDS : ADSET_SETUP_FIELDS },
+    timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const parsed = z.object({ platformFields: z.unknown() }).safeParse(result.body);
+  const value = parsed.success ? parseSetup(parsed.data.platformFields) : null;
+  return value ? { ok: true, value } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
 const reachPage = z.object({
   data: z.array(
     z.object({
       campaign_id: z.string().regex(/^\d{1,32}$/).optional(),
+      adset_id: z.string().regex(/^\d{1,32}$/).optional(),
       ad_id: z.string().regex(/^\d{1,32}$/).optional(),
       reach: z.union([z.string().regex(/^\d{1,18}$/), z.number().int().nonnegative()]).optional(),
       impressions: z.union([z.string().regex(/^\d{1,18}$/), z.number().int().nonnegative()]).optional(),
@@ -581,7 +597,7 @@ const reachPage = z.object({
   pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional(),
 });
 
-/** Reach and impressions of each campaign (feature 010) or ad (feature 012) over a whole period through Zernio's raw Meta query. */
+/** Reach and impressions of each campaign (feature 010), ad set (016) or ad (012) over a whole period through Zernio's raw Meta query. */
 export async function insightsReach(key: string, accountId: string, adAccountId: string, level: ReachLevel, since: string, until: string, options: Options = {}): Promise<Outcome<ReachById>> {
   const found: ReachById = {};
   let cursor: string | undefined;

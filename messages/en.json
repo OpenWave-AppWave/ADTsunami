@@ -152,7 +152,8 @@
     "generator": "Ad generator",
     "leadSettings": "Lead handling",
     "alerts": "Alerts",
-    "changes": "Change history"
+    "changes": "Change history",
+    "compare": "Comparison"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -1357,6 +1358,239 @@
     "followUpOverdue": "Contact overdue",
     "followUpToday": "Contact {time}"
   },
+  "compare": {
+    "title": "Comparison",
+    "description": "Two campaigns, ad sets or ads side by side, in one period or each in its own.",
+    "copyLink": "Copy link",
+    "linkCopied": "Link copied. Only team members can open it.",
+    "copyFailed": "Could not copy. Copy the address from the browser bar.",
+    "export": "Export CSV",
+    "spend30": "{value} in 30 days",
+    "roasValue": "{value}×",
+    "same": "Same",
+    "differs": "Differs",
+    "unavailable": "{side}: not available. It was deleted or its ad account is no longer tracked.",
+    "sideLabel": "{side}: {name}",
+    "noData": "No results or leads in this period.",
+    "kinds": {
+      "label": "What to compare",
+      "campaign": "Campaigns",
+      "adset": "Ad sets",
+      "ad": "Ads",
+      "one": {
+        "campaign": "campaign",
+        "adset": "ad set",
+        "ad": "ad"
+      }
+    },
+    "filters": {
+      "label": "Comparison view",
+      "a": "A ({kind})",
+      "b": "B ({kind})",
+      "hint": "Type to search, then pick from the list.",
+      "noMatches": "Nothing matches.",
+      "placeholder": "Search by name or account",
+      "period": "Period",
+      "periodDefault": "Period (default for both)",
+      "presets": {
+        "7d": "Last 7 days",
+        "14d": "Last 14 days",
+        "30d": "Last 30 days",
+        "custom": "Custom"
+      },
+      "since": "From",
+      "until": "To",
+      "split": "Separate period for each side",
+      "perDay": "Per day (periods of different length)",
+      "sideSince": "{side} from",
+      "sideUntil": "{side} to",
+      "rangeInvalid": "This range does not work: the start must come first, it cannot end after today and it can span at most 366 days. Showing the last 30 days.",
+      "periodLine": "Both: {range}",
+      "periods": "A: {a} · B: {b}"
+    },
+    "empty": {
+      "title": "Pick two to compare",
+      "body": "Choose A and B above. They can come from different ad accounts, or be the same one in two periods.",
+      "noObjectsTitle": "Nothing to compare yet",
+      "noObjectsBody": "Track an ad account and let it sync to compare its campaigns, ad sets and ads.",
+      "noObjectsAction": "Go to ad accounts"
+    },
+    "kpi": {
+      "title": "Key numbers",
+      "currencies": "A is in {a} and B in {b}: amounts are not compared, rates are.",
+      "caption": "Totals of each side in its period, in its ad account's currency. Difference: B against A.",
+      "captionPerDay": "Sums per day of each side's period, in its ad account's currency. Difference: B against A.",
+      "metric": "Metric",
+      "difference": "B vs A",
+      "better": "Better",
+      "tie": "Same",
+      "differentCurrencies": "Different currencies",
+      "metrics": {
+        "spend": "Spend",
+        "impressions": "Impressions",
+        "reach": "Reach",
+        "frequency": "Frequency",
+        "clicks": "Clicks",
+        "ctr": "CTR",
+        "cpc": "CPC",
+        "cpm": "CPM",
+        "results": "Results (Meta)",
+        "leads": "Leads",
+        "leadRate": "Leads per click",
+        "cpl": "CPL",
+        "qualifiedRate": "Qualified",
+        "costPerQualified": "Cost per qualified lead",
+        "won": "Won",
+        "wonRate": "Won of qualified",
+        "cac": "CAC",
+        "revenue": "Revenue",
+        "roas": "ROAS"
+      }
+    },
+    "delta": {
+      "up": "Up {value} on A",
+      "down": "Down {value} on A",
+      "same": "No difference",
+      "new": "A has none",
+      "none": "—",
+      "better": "better",
+      "worse": "worse"
+    },
+    "reach": {
+      "loading": "Loading…"
+    },
+    "significance": {
+      "title": "Is the difference real?",
+      "intro": "A difference can be chance. These tests check rates with enough data behind them: CTR, leads per click, qualified and won leads, and leads per amount spent (CPL).",
+      "test": "Rate",
+      "result": "Result",
+      "leader": "{side} is better",
+      "rows": {
+        "ctr": "CTR (clicks per impression)",
+        "leadRate": "Leads per click",
+        "qualifiedRate": "Qualified of leads",
+        "wonRate": "Won of qualified",
+        "cpl": "CPL (leads per amount spent)"
+      },
+      "verdicts": {
+        "95": "Significant (95%)",
+        "90": "Likely (90%)",
+        "none": "No clear difference",
+        "low": "Too little data"
+      }
+    },
+    "trend": {
+      "title": "Day by day",
+      "metric": "Metric",
+      "metrics": {
+        "spend": "Spend",
+        "impressions": "Impressions",
+        "clicks": "Clicks",
+        "ctr": "CTR",
+        "cpc": "CPC",
+        "cpm": "CPM",
+        "leads": "Leads",
+        "cpl": "CPL"
+      },
+      "legend": "{side}: {name}",
+      "ownScales": "Different currencies: each line has its own scale.",
+      "dayN": "Day {n}",
+      "day": "Day",
+      "showTable": "Show as a table",
+      "caption": "{metric} per day of each side."
+    },
+    "funnel": {
+      "title": "Lead funnel",
+      "caption": "Leads created in each side's period and how far they got.",
+      "step": "Step",
+      "steps": {
+        "leads": "New",
+        "contacted": "Contacted",
+        "qualified": "Qualified",
+        "won": "Won"
+      },
+      "count": "{count} ({share} of previous)",
+      "within": "{share} ({count})",
+      "contactCaption": "How fast leads were first contacted.",
+      "contactTitle": "Time to first contact",
+      "contact": {
+        "median": "Median",
+        "p75": "75% contacted within",
+        "within5m": "Contacted within 5 min",
+        "within1h": "Contacted within 1 h",
+        "within24h": "Contacted within 24 h"
+      }
+    },
+    "ads": {
+      "title": "Best ads",
+      "none": "No ads with results in this period.",
+      "listLabel": "Best ads of {side}",
+      "thumbAlt": "Preview of {name}",
+      "figures": "CPL {cpl} · {leads, plural, one {# lead} other {# leads}} · {spend} spent"
+    },
+    "previews": {
+      "title": "The ads side by side",
+      "side": "{side}: {name}",
+      "notRead": "What this ad looks like has not been read yet.",
+      "textsCaption": "The texts of both ads.",
+      "field": "Part",
+      "compared": "Compared",
+      "fields": {
+        "format": "Format",
+        "title": "Headline",
+        "body": "Primary text",
+        "description": "Description",
+        "cta": "Button",
+        "link": "Link"
+      }
+    },
+    "setup": {
+      "title": "Setup",
+      "adsetTitle": "Setup of their ad sets",
+      "loading": "Reading the setup from Meta…",
+      "live": "Read from Meta just now.",
+      "cached": "Meta could not be read for every side: what we have stored is shown.",
+      "unavailable": "The setup could not be read from Meta. Try again in a minute.",
+      "setting": "Setting",
+      "compared": "Compared",
+      "differs": "Differs",
+      "same": "Same",
+      "differingCaption": "Settings that differ.",
+      "sameCaption": "Settings that are the same.",
+      "allSame": "Every setting we read is the same.",
+      "showAll": "Show the {count, plural, one {# setting} other {# settings}} that are the same",
+      "noEnd": "No end date",
+      "budget": {
+        "daily": "{amount} a day",
+        "lifetime": "{amount} in total",
+        "none": "None at this level"
+      },
+      "genders": {
+        "all": "Everyone",
+        "men": "Men",
+        "women": "Women"
+      },
+      "placements": {
+        "automatic": "Automatic",
+        "manual": "Chosen by hand"
+      },
+      "fields": {
+        "objective": "Objective",
+        "buyingType": "Buying type",
+        "bidStrategy": "Bid strategy",
+        "optimizationGoal": "Optimisation goal",
+        "billingEvent": "Billing event",
+        "budget": "Budget",
+        "start": "Start",
+        "end": "End",
+        "countries": "Countries",
+        "age": "Age",
+        "genders": "Gender",
+        "placements": "Placements",
+        "customAudiences": "Custom audiences"
+      }
+    }
+  },
   "stats": {
     "title": "Statistics",
     "description": "Spend, leads and what they became, in one currency or ad account at a time.",
@@ -1447,6 +1681,14 @@
     "breakdown": {
       "title": "Breakdown",
       "levelsLabel": "Breakdown level",
+      "compare": {
+        "column": "Compare",
+        "tick": "Select {name} for comparison",
+        "button": "Compare",
+        "pick": "{count, plural, =0 {Tick two rows to compare them.} one {1 of 2 ticked.} other {# of 2 ticked.}}",
+        "ready": "2 of 2 ticked.",
+        "tooMany": "{count} ticked: untick down to two."
+      },
       "levels": {
         "campaign": "Campaigns",
         "adset": "Ad sets",
@@ -1636,6 +1878,7 @@
     },
     "page": {
       "fallbackTitle": "Ad",
+      "compareWith": "Compare with…",
       "back": "Back to the ad account {name}",
       "previewTitle": "Preview",
       "notRead": "The preview has not been read yet. It shows up within a few minutes, or press Refresh preview.",
@@ -1805,6 +2048,7 @@
   },
   "campaignPage": {
     "fallbackTitle": "Campaign",
+    "compareWith": "Compare with…",
     "back": "Back to {name}",
     "description": "{account} · campaign {id}",
     "statusTitle": "Status and budget",

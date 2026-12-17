@@ -152,7 +152,8 @@
     "generator": "Generator reklam",
     "leadSettings": "Obsługa leadów",
     "alerts": "Alerty",
-    "changes": "Historia zmian"
+    "changes": "Historia zmian",
+    "compare": "Porównanie"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -1357,6 +1358,239 @@
     "followUpOverdue": "Kontakt zaległy",
     "followUpToday": "Kontakt {time}"
   },
+  "compare": {
+    "title": "Porównanie",
+    "description": "Dwie kampanie, zestawy reklam lub reklamy obok siebie, w jednym okresie albo każda w swoim.",
+    "copyLink": "Kopiuj link",
+    "linkCopied": "Link skopiowany. Otworzą go tylko osoby z zespołu.",
+    "copyFailed": "Nie udało się skopiować. Skopiuj adres z paska przeglądarki.",
+    "export": "Eksportuj CSV",
+    "spend30": "{value} w 30 dni",
+    "roasValue": "{value}×",
+    "same": "Takie same",
+    "differs": "Różni się",
+    "unavailable": "{side}: niedostępne. Obiekt usunięto albo jego konto reklamowe nie jest już śledzone.",
+    "sideLabel": "{side}: {name}",
+    "noData": "Brak wyników i leadów w tym okresie.",
+    "kinds": {
+      "label": "Co porównać",
+      "campaign": "Kampanie",
+      "adset": "Zestawy reklam",
+      "ad": "Reklamy",
+      "one": {
+        "campaign": "kampania",
+        "adset": "zestaw reklam",
+        "ad": "reklama"
+      }
+    },
+    "filters": {
+      "label": "Widok porównania",
+      "a": "A ({kind})",
+      "b": "B ({kind})",
+      "hint": "Wpisz, aby wyszukać, i wybierz z listy.",
+      "noMatches": "Nic nie pasuje.",
+      "placeholder": "Szukaj po nazwie albo koncie",
+      "period": "Okres",
+      "periodDefault": "Okres (domyślny dla obu)",
+      "presets": {
+        "7d": "Ostatnie 7 dni",
+        "14d": "Ostatnie 14 dni",
+        "30d": "Ostatnie 30 dni",
+        "custom": "Własny"
+      },
+      "since": "Od",
+      "until": "Do",
+      "split": "Osobny okres dla każdej strony",
+      "perDay": "Na dzień (okresy różnej długości)",
+      "sideSince": "{side} od",
+      "sideUntil": "{side} do",
+      "rangeInvalid": "Ten zakres nie działa: początek musi być pierwszy, koniec nie może wypaść po dziś, a zakres może mieć najwyżej 366 dni. Pokazujemy ostatnie 30 dni.",
+      "periodLine": "Obie strony: {range}",
+      "periods": "A: {a} · B: {b}"
+    },
+    "empty": {
+      "title": "Wybierz dwie rzeczy do porównania",
+      "body": "Wybierz A i B powyżej. Mogą być z różnych kont reklamowych albo to samo w dwóch okresach.",
+      "noObjectsTitle": "Nie ma jeszcze czego porównać",
+      "noObjectsBody": "Śledź konto reklamowe i poczekaj na synchronizację, aby porównać jego kampanie, zestawy reklam i reklamy.",
+      "noObjectsAction": "Przejdź do kont reklamowych"
+    },
+    "kpi": {
+      "title": "Kluczowe liczby",
+      "currencies": "A jest w {a}, a B w {b}: kwot nie porównujemy, wskaźniki tak.",
+      "caption": "Sumy każdej strony w jej okresie, w walucie jej konta reklamowego. Różnica: B względem A.",
+      "captionPerDay": "Sumy na dzień okresu każdej strony, w walucie jej konta reklamowego. Różnica: B względem A.",
+      "metric": "Wskaźnik",
+      "difference": "B względem A",
+      "better": "Lepiej",
+      "tie": "Tak samo",
+      "differentCurrencies": "Różne waluty",
+      "metrics": {
+        "spend": "Wydatki",
+        "impressions": "Wyświetlenia",
+        "reach": "Zasięg",
+        "frequency": "Częstotliwość",
+        "clicks": "Kliknięcia",
+        "ctr": "CTR",
+        "cpc": "CPC",
+        "cpm": "CPM",
+        "results": "Wyniki (Meta)",
+        "leads": "Leady",
+        "leadRate": "Leady na kliknięcie",
+        "cpl": "CPL",
+        "qualifiedRate": "Zakwalifikowane",
+        "costPerQualified": "Koszt zakwalifikowanego leada",
+        "won": "Wygrane",
+        "wonRate": "Wygrane z zakwalifikowanych",
+        "cac": "CAC",
+        "revenue": "Przychód",
+        "roas": "ROAS"
+      }
+    },
+    "delta": {
+      "up": "Więcej o {value} niż A",
+      "down": "Mniej o {value} niż A",
+      "same": "Bez różnicy",
+      "new": "A nie ma żadnych",
+      "none": "—",
+      "better": "lepiej",
+      "worse": "gorzej"
+    },
+    "reach": {
+      "loading": "Wczytywanie…"
+    },
+    "significance": {
+      "title": "Czy różnica jest prawdziwa?",
+      "intro": "Różnica może być przypadkiem. Te testy sprawdzają wskaźniki, za którymi stoi dość danych: CTR, leady na kliknięcie, zakwalifikowane i wygrane leady oraz leady na wydaną kwotę (CPL).",
+      "test": "Wskaźnik",
+      "result": "Wynik",
+      "leader": "lepiej wypada {side}",
+      "rows": {
+        "ctr": "CTR (kliknięcia na wyświetlenie)",
+        "leadRate": "Leady na kliknięcie",
+        "qualifiedRate": "Zakwalifikowane z leadów",
+        "wonRate": "Wygrane z zakwalifikowanych",
+        "cpl": "CPL (leady na wydaną kwotę)"
+      },
+      "verdicts": {
+        "95": "Istotna (95%)",
+        "90": "Prawdopodobna (90%)",
+        "none": "Brak wyraźnej różnicy",
+        "low": "Za mało danych"
+      }
+    },
+    "trend": {
+      "title": "Dzień po dniu",
+      "metric": "Wskaźnik",
+      "metrics": {
+        "spend": "Wydatki",
+        "impressions": "Wyświetlenia",
+        "clicks": "Kliknięcia",
+        "ctr": "CTR",
+        "cpc": "CPC",
+        "cpm": "CPM",
+        "leads": "Leady",
+        "cpl": "CPL"
+      },
+      "legend": "{side}: {name}",
+      "ownScales": "Różne waluty: każda linia ma własną skalę.",
+      "dayN": "Dzień {n}",
+      "day": "Dzień",
+      "showTable": "Pokaż jako tabelę",
+      "caption": "{metric} każdego dnia obu stron."
+    },
+    "funnel": {
+      "title": "Lejek leadów",
+      "caption": "Leady utworzone w okresie każdej strony i jak daleko doszły.",
+      "step": "Etap",
+      "steps": {
+        "leads": "Nowe",
+        "contacted": "Skontaktowane",
+        "qualified": "Zakwalifikowane",
+        "won": "Wygrane"
+      },
+      "count": "{count} ({share} poprzedniego)",
+      "within": "{share} ({count})",
+      "contactCaption": "Jak szybko był pierwszy kontakt z leadem.",
+      "contactTitle": "Czas do pierwszego kontaktu",
+      "contact": {
+        "median": "Mediana",
+        "p75": "75% skontaktowanych w ciągu",
+        "within5m": "Kontakt w ciągu 5 min",
+        "within1h": "Kontakt w ciągu 1 h",
+        "within24h": "Kontakt w ciągu 24 h"
+      }
+    },
+    "ads": {
+      "title": "Najlepsze reklamy",
+      "none": "Brak reklam z wynikami w tym okresie.",
+      "listLabel": "Najlepsze reklamy {side}",
+      "thumbAlt": "Podgląd: {name}",
+      "figures": "CPL {cpl} · {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}} · wydano {spend}"
+    },
+    "previews": {
+      "title": "Reklamy obok siebie",
+      "side": "{side}: {name}",
+      "notRead": "Wygląd tej reklamy nie został jeszcze odczytany.",
+      "textsCaption": "Teksty obu reklam.",
+      "field": "Element",
+      "compared": "Porównanie",
+      "fields": {
+        "format": "Format",
+        "title": "Nagłówek",
+        "body": "Tekst główny",
+        "description": "Opis",
+        "cta": "Przycisk",
+        "link": "Link"
+      }
+    },
+    "setup": {
+      "title": "Ustawienia",
+      "adsetTitle": "Ustawienia ich zestawów reklam",
+      "loading": "Odczytujemy ustawienia z Meta…",
+      "live": "Odczytane z Meta przed chwilą.",
+      "cached": "Nie udało się odczytać z Meta każdej strony: pokazujemy to, co mamy zapisane.",
+      "unavailable": "Nie udało się odczytać ustawień z Meta. Spróbuj za minutę.",
+      "setting": "Ustawienie",
+      "compared": "Porównanie",
+      "differs": "Różni się",
+      "same": "Takie same",
+      "differingCaption": "Ustawienia, które się różnią.",
+      "sameCaption": "Ustawienia, które są takie same.",
+      "allSame": "Wszystkie odczytane ustawienia są takie same.",
+      "showAll": "Pokaż {count, plural, one {# ustawienie, które jest takie samo} few {# ustawienia, które są takie same} many {# ustawień, które są takie same} other {# ustawienia, które są takie same}}",
+      "noEnd": "Bez daty końca",
+      "budget": {
+        "daily": "{amount} dziennie",
+        "lifetime": "{amount} łącznie",
+        "none": "Brak na tym poziomie"
+      },
+      "genders": {
+        "all": "Wszyscy",
+        "men": "Mężczyźni",
+        "women": "Kobiety"
+      },
+      "placements": {
+        "automatic": "Automatyczne",
+        "manual": "Wybrane ręcznie"
+      },
+      "fields": {
+        "objective": "Cel",
+        "buyingType": "Typ zakupu",
+        "bidStrategy": "Strategia stawek",
+        "optimizationGoal": "Cel optymalizacji",
+        "billingEvent": "Zdarzenie rozliczeniowe",
+        "budget": "Budżet",
+        "start": "Start",
+        "end": "Koniec",
+        "countries": "Kraje",
+        "age": "Wiek",
+        "genders": "Płeć",
+        "placements": "Umiejscowienia",
+        "customAudiences": "Niestandardowe grupy odbiorców"
+      }
+    }
+  },
   "stats": {
     "title": "Statystyki",
     "description": "Wydatki, leady i to, czym się stały — dla jednej waluty lub jednego konta reklamowego naraz.",
@@ -1447,6 +1681,14 @@
     "breakdown": {
       "title": "Podział",
       "levelsLabel": "Poziom podziału",
+      "compare": {
+        "column": "Porównanie",
+        "tick": "Wybierz do porównania: {name}",
+        "button": "Porównaj",
+        "pick": "{count, plural, =0 {Zaznacz dwa wiersze, aby je porównać.} one {Zaznaczono 1 z 2.} other {Zaznaczono # z 2.}}",
+        "ready": "Zaznaczono 2 z 2.",
+        "tooMany": "Zaznaczono {count}: zostaw dwa."
+      },
       "levels": {
         "campaign": "Kampanie",
         "adset": "Zestawy reklam",
@@ -1636,6 +1878,7 @@
     },
     "page": {
       "fallbackTitle": "Reklama",
+      "compareWith": "Porównaj z…",
       "back": "Wróć do konta reklamowego {name}",
       "previewTitle": "Podgląd",
       "notRead": "Podgląd nie został jeszcze odczytany. Pojawi się w ciągu kilku minut albo kliknij Odśwież podgląd.",
@@ -1805,6 +2048,7 @@
   },
   "campaignPage": {
     "fallbackTitle": "Kampania",
+    "compareWith": "Porównaj z…",
     "back": "Wróć do {name}",
     "description": "{account} · kampania {id}",
     "statusTitle": "Stan i budżet",

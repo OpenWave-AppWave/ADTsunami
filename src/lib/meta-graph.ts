@@ -1,8 +1,21 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import type { AdObject } from "@/db/schema";
-import { type LiveObject, parseLiveObject } from "@/lib/ad-object";
-import { AD_FIELDS, AD_PREVIEW_FIELDS, AD_STATUS_FIELDS, ADSET_FIELDS, adsRequest, CAMPAIGN_FIELDS, type HttpResult, MEMBER_TIMEOUT_MS, VIDEO_FIELDS, waitFor } from "@/lib/ads-http";
+import { type LiveObject, type ObjectSetup, parseLiveObject, parseSetup } from "@/lib/ad-object";
+import {
+  AD_FIELDS,
+  AD_PREVIEW_FIELDS,
+  AD_STATUS_FIELDS,
+  ADSET_FIELDS,
+  ADSET_SETUP_FIELDS,
+  adsRequest,
+  CAMPAIGN_FIELDS,
+  CAMPAIGN_SETUP_FIELDS,
+  type HttpResult,
+  MEMBER_TIMEOUT_MS,
+  VIDEO_FIELDS,
+  waitFor,
+} from "@/lib/ads-http";
 import { type CreativeRead, graphPreviewHtml, parseGraphCreative, type PreviewFormat, previewSrc } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
 import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
@@ -458,11 +471,24 @@ export async function readObject(credentials: NativeCredentials, type: AdObject,
   return object ? { ok: true, value: object } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
-const reachRow = z.object({ campaign_id: GRAPH_ID.optional(), ad_id: GRAPH_ID.optional(), reach: z.string().regex(/^\d{1,18}$/).optional(), impressions: z.string().regex(/^\d{1,18}$/).optional() });
+/** How a campaign or an ad set is set up (feature 016, the comparison): reads only. */
+export async function readSetup(credentials: NativeCredentials, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<ObjectSetup>> {
+  if (!GRAPH_ID.safeParse(id).success) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("meta", "GET", `/${id}`, {
+    bearer: credentials.token,
+    query: { fields: type === "campaign" ? CAMPAIGN_SETUP_FIELDS : ADSET_SETUP_FIELDS, appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+  const value = parseSetup(result.body);
+  return value ? { ok: true, value } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
+const reachRow = z.object({ campaign_id: GRAPH_ID.optional(), adset_id: GRAPH_ID.optional(), ad_id: GRAPH_ID.optional(), reach: z.string().regex(/^\d{1,18}$/).optional(), impressions: z.string().regex(/^\d{1,18}$/).optional() });
 
 /**
- * Reach and impressions of each campaign (feature 010, frequency alerts) or ad (feature 012, fatigue) of an ad account
- * over a whole period.
+ * Reach and impressions of each campaign (feature 010, frequency alerts), ad set (feature 016, the comparison) or ad
+ * (feature 012, fatigue) of an ad account over a whole period.
  */
 export async function insightsReach(credentials: NativeCredentials, accountId: string, level: ReachLevel, since: string, until: string, options: Options = {}): Promise<Outcome<ReachById>> {
   const found: ReachById = {};
