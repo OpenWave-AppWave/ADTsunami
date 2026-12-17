@@ -498,7 +498,7 @@ function Significance({ a, b, ca, cb, ctx }: { a: SideTotals; b: SideTotals; ca:
 function Funnel({ fa, fb, ctx }: { fa: SideFigures; fb: SideFigures; ctx: Ctx }) {
   const { t, format } = ctx;
   const share = (part: number, whole: number) => (whole > 0 ? format.number(part / whole, { style: "percent", maximumFractionDigits: 1 }) : "—");
-  const steps = (["leads", "contacted", "qualified", "won"] as const).map((key, i, all) => ({
+  const steps = (["leads", "contacted", "meetings", "qualified", "won"] as const).map((key, i, all) => ({
     key,
     a: [fa.totals[key], i ? fa.totals[all[i - 1]] : null] as const,
     b: [fb.totals[key], i ? fb.totals[all[i - 1]] : null] as const,

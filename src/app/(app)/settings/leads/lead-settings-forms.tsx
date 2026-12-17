@@ -67,10 +67,11 @@ export function RoutingForm({ enabled, members, selected }: { enabled: boolean; 
 }
 
 /** SLA minutes and the contact-details switch with its privacy note. */
-export function AlertsForm({ slaMinutes, includeContact }: { slaMinutes: number; includeContact: boolean }) {
+export function AlertsForm({ slaMinutes, includeContact, meetingReminderMinutes }: { slaMinutes: number; includeContact: boolean; meetingReminderMinutes: number }) {
   const t = useTranslations("leadSettings.alerts");
   const errorText = useErrorText();
   const [minutes, setMinutes] = useState(String(slaMinutes));
+  const [reminder, setReminder] = useState(String(meetingReminderMinutes));
   const [contact, setContact] = useState(includeContact);
   const [message, setMessage] = useState<Message>({});
   const [pending, startTransition] = useLongTask();
@@ -81,7 +82,7 @@ export function AlertsForm({ slaMinutes, includeContact }: { slaMinutes: number;
         e.preventDefault();
         startTransition(async () => {
           setMessage({});
-          const result = await saveAlertSettingsAction(Number(minutes), contact);
+          const result = await saveAlertSettingsAction(Number(minutes), contact, Number(reminder));
           setMessage(result.ok ? { success: t("saved") } : { error: errorText(result.error) });
         });
       }}
@@ -98,6 +99,20 @@ export function AlertsForm({ slaMinutes, includeContact }: { slaMinutes: number;
         step={1}
         value={minutes}
         onChange={(e) => setMinutes(e.target.value)}
+        className="max-w-32"
+      />
+      <Field
+        id="lead-meeting-reminder"
+        type="number"
+        inputMode="numeric"
+        label={t("meetingReminder")}
+        help={t("meetingReminderHelp")}
+        required
+        min={5}
+        max={1440}
+        step={1}
+        value={reminder}
+        onChange={(e) => setReminder(e.target.value)}
         className="max-w-32"
       />
       <div className="grid gap-1">

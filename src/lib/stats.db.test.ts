@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ad, adAccount, adDay, campaign, lead } from "@/db/schema";
 import { db } from "@/lib/db";
-import { breakdown, delta, periodTotals, presetPeriod, previousPeriod, ratios, trend } from "@/lib/stats";
+import { breakdown, delta, periodTotals, presetPeriod, previousPeriod, ratios, showRate, trend } from "@/lib/stats";
 
 // A fixture small enough to compute by hand (spec 005 SC-001). These tests own the ads and leads tables.
 const period = { since: "2026-12-01", until: "2026-12-10" };
@@ -55,8 +55,8 @@ beforeAll(async () => {
     ...extra,
   });
   await db.insert(lead).values([
-    paid("L1", "901", "11", "c1", "2026-12-01T10:00:00Z", { firstContactAt: at("2026-12-01T10:00:00Z", hour), qualifiedAt: at("2026-12-01T12:00:00Z"), inCrm: true, stage: "won", value: "1000", currency: "PLN", wonAt: at("2026-12-01T10:00:00Z", 48 * hour) }),
-    paid("L2", "901", "11", "c1", "2026-12-02T10:00:00Z", { firstContactAt: at("2026-12-02T10:00:00Z", 3 * hour), qualifiedAt: at("2026-12-02T15:00:00Z"), stage: "lost" }),
+    paid("L1", "901", "11", "c1", "2026-12-01T10:00:00Z", { firstContactAt: at("2026-12-01T10:00:00Z", hour), meetingBookedAt: at("2026-12-01T11:00:00Z"), qualifiedAt: at("2026-12-01T12:00:00Z"), inCrm: true, stage: "won", value: "1000", currency: "PLN", wonAt: at("2026-12-01T10:00:00Z", 48 * hour) }),
+    paid("L2", "901", "11", "c1", "2026-12-02T10:00:00Z", { firstContactAt: at("2026-12-02T10:00:00Z", 3 * hour), meetingBookedAt: at("2026-12-02T14:00:00Z"), noShowAt: at("2026-12-03T14:00:00Z"), qualifiedAt: at("2026-12-02T15:00:00Z"), stage: "lost" }),
     paid("L3", "901", "12", "c1", "2026-12-03T10:00:00Z"),
     paid("L4", "902", "21", "c2", "2026-12-05T10:00:00Z", { stage: "unreachable" }),
     paid("L5", "901", "12", "c1", "2026-12-06T10:00:00Z", { firstContactAt: at("2026-12-06T10:00:00Z", 2 * hour), qualifiedAt: at("2026-12-06T13:00:00Z"), stage: "won", value: "500", currency: "EUR", wonAt: at("2026-12-06T10:00:00Z", 24 * hour) }),
@@ -83,6 +83,8 @@ describe("period totals (PLN accounts, 1–10 December)", () => {
       clicks: 300,
       leads: 6,
       contacted: 3,
+      meetings: 2,
+      noShows: 1,
       qualified: 3,
       inCrm: 1,
       won: 2,
@@ -101,6 +103,9 @@ describe("period totals (PLN accounts, 1–10 December)", () => {
     expect(r.cpc).toBeCloseTo(200 / 300, 10);
     expect(r.cpl).toBeCloseTo(200 / 6, 10);
     expect(r.costPerQualified).toBeCloseTo(200 / 3, 10);
+    expect(r.meetingRate).toBeCloseTo(2 / 6, 10);
+    expect(r.costPerMeeting).toBe(100);
+    expect(showRate(t)).toBe(0.5);
     expect(r.cac).toBe(100);
     expect(r.roas).toBe(5);
     expect(r.averageDeal).toBe(1000);
@@ -130,9 +135,9 @@ describe("breakdown and trend", () => {
   it("groups spend and the leads' outcomes by campaign, ad and creative", async () => {
     const scope = { kind: "currency" as const, currency: "PLN" };
     const byCampaign = await breakdown("campaign", scope, period);
-    expect(byCampaign.map((r) => [r.key, r.name, r.spend, r.leads, r.qualified, r.won, r.revenue])).toEqual([
-      ["c1", "Winter sale", 150, 5, 3, 2, 1000],
-      ["c2", "Brand", 50, 1, 0, 0, 0],
+    expect(byCampaign.map((r) => [r.key, r.name, r.spend, r.leads, r.meetings, r.qualified, r.won, r.revenue])).toEqual([
+      ["c1", "Winter sale", 150, 5, 2, 3, 2, 1000],
+      ["c2", "Brand", 50, 1, 0, 0, 0, 0],
     ]);
     const byAd = await breakdown("ad", scope, period);
     expect(byAd.map((r) => [r.key, r.spend, r.leads])).toEqual([

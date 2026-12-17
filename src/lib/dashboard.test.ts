@@ -13,6 +13,7 @@ const row = (key: string, spend: number, leads: number): BreakdownRow => ({
   impressions: 0,
   clicks: 0,
   leads,
+  meetings: 0,
   qualified: 0,
   won: 0,
   revenue: 0,

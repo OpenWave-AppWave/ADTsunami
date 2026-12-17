@@ -301,8 +301,8 @@ export async function adResults(found: { id: string; adAccountId: string; timeZo
       .then((r) => r.rows),
     db
       .execute<Record<string, string | null>>(
-        sql`select count(*) leads, count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won,
-          sum(l.value) filter (where l.stage = 'won' and l.currency = ${found.currency}) revenue
+        sql`select count(*) leads, count(*) filter (where l.meeting_booked_at is not null) meetings, count(*) filter (where l.qualified_at is not null) qualified,
+          count(*) filter (where l.stage = 'won') won, sum(l.value) filter (where l.stage = 'won' and l.currency = ${found.currency}) revenue
           from lead l join ad_account a on a.id = l.ad_account_id
           where l.ad_id = ${found.id} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${since} and ${until}`,
       )
@@ -333,6 +333,7 @@ export async function adResults(found: { id: string; adAccountId: string; timeZo
       results: ads.results === null ? null : Number(ads.results),
       resultType: ads.result_type,
       leads: num(leads.leads),
+      meetings: num(leads.meetings),
       qualified: num(leads.qualified),
       won: num(leads.won),
       revenue: leads.revenue === null ? null : Number(leads.revenue),

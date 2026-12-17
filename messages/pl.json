@@ -190,6 +190,9 @@
       "agesLabel": "Bez kontaktu, według czasu czekania",
       "leads": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}",
       "followUps": "Moje zaległe follow-upy",
+      "meetingsToday": "Spotkania dziś",
+      "nextMeetings": "Najbliższe spotkania dziś",
+      "noMeetings": "Dziś nie ma już spotkań.",
       "oldest": "Najdłużej czekają",
       "noForm": "Lead bez formularza",
       "none": "Nikt nie czeka na kontakt.",
@@ -868,6 +871,8 @@
     "slack_refused": "Slack odrzucił wiadomość. Sprawdź, czy webhook nie został usunięty, i zapisz go ponownie.",
     "slack_unavailable": "Slack teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
     "follow_up_invalid": "Wybierz termin w przyszłości (najpóźniej za 5 lat).",
+    "meeting_required": "Podaj datę i godzinę spotkania.",
+    "meeting_invalid": "Wybierz termin spotkania od teraz do roku naprzód.",
     "alert_threshold_invalid": "Podaj próg większy od zera. Częstotliwość i procent mogą wynosić najwyżej 100.",
     "alert_channels_required": "Wybierz co najmniej jeden kanał.",
     "alert_scope_invalid": "To konto albo ta kampania nie jest już śledzona. Odśwież stronę.",
@@ -1080,6 +1085,11 @@
         "heading": "Lead czeka na pierwszy kontakt",
         "intro": "Nikt nie skontaktował się z tym leadem w ciągu {minutes} min."
       },
+      "meeting": {
+        "subject": "Spotkanie {date}: {form}",
+        "heading": "Zbliża się spotkanie z leadem",
+        "intro": "Spotkanie z leadem zaczyna się {date}."
+      },
       "batch": {
         "subject": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}",
         "intro": "Przyszło naraz {count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.",
@@ -1092,6 +1102,10 @@
       "batchFollowUp": {
         "subject": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} na zaplanowany kontakt",
         "intro": "Minął zaplanowany termin kontaktu z {count, plural, one {# leadem} other {# leadami}}, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie."
+      },
+      "batchMeeting": {
+        "subject": "{count, plural, one {# spotkanie} few {# spotkania} many {# spotkań} other {# spotkania}} wkrótce",
+        "intro": "Wkrótce zaczyna się {count, plural, one {# spotkanie} few {# spotkania} many {# spotkań} other {# spotkania}} z leadami, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie."
       },
       "form": "Formularz: {value}",
       "campaign": "Kampania: {value}",
@@ -1118,6 +1132,7 @@
       "budget_ending_account": "{subject}: wykorzystano {value} limitu wydatków konta (próg {threshold}).",
       "budget_ending_campaign": "{subject}: z budżetu kampanii zostało {value}, mniej niż jeden dzień wydatków ({threshold} dziennie).",
       "cost_per_qualified_above": "{subject}: koszt zakwalifikowanego leada {window} wynosi {value}, powyżej progu {threshold}.",
+      "cost_per_meeting_above": "{subject}: koszt spotkania {window} wynosi {value}, powyżej progu {threshold}.",
       "button": "Otwórz alerty",
       "footer": "Wysłano do członków zespołu z włączonymi e-mailami o alertach. Wyłączysz je na stronie Konto."
     },
@@ -1132,6 +1147,8 @@
         "spend": "Wydatki",
         "leads": "Leady",
         "cpl": "Koszt leada",
+        "meetings": "Spotkania",
+        "costPerMeeting": "Koszt spotkania",
         "qualified": "Zakwalifikowane",
         "costPerQualified": "Koszt zakwalifikowanego",
         "won": "Wygrane",
@@ -1158,8 +1175,10 @@
     "stages": {
       "new": "Nowy",
       "contacted": "Skontaktowany",
+      "meeting_booked": "Spotkanie umówione",
       "qualified": "Zakwalifikowany",
       "won": "Wygrany",
+      "no_show": "Nie przyszedł",
       "unreachable": "Nieosiągalny",
       "disqualified": "Odrzucony",
       "lost": "Przegrany"
@@ -1308,7 +1327,9 @@
         "imported": "Lead otrzymany",
         "ownerAuto": "Przypisano automatycznie do: {to}",
         "followUpSet": "{actor} zaplanował(a) następny kontakt na {date}",
-        "followUpCleared": "{actor} wyczyścił(a) następny kontakt"
+        "followUpCleared": "{actor} wyczyścił(a) następny kontakt",
+        "meetingSet": "{actor} umówił(a) spotkanie na {date}",
+        "meetingCleared": "{actor} usunął(-ęła) termin spotkania"
       },
       "delete": {
         "button": "Usuń leada",
@@ -1333,6 +1354,27 @@
         "saved": "Zapisano następny kontakt.",
         "cleared": "Wyczyszczono następny kontakt.",
         "help": "Przypomnienie przyjdzie e-mailem do opiekuna leada, gdy nadejdzie ten czas."
+      },
+      "meeting": {
+        "title": "Spotkanie",
+        "none": "Nie umówiono spotkania.",
+        "current": "Umówiono na {date}",
+        "passed": "Termin minął",
+        "label": "Nowy termin",
+        "help": "Opiekun leada dostanie przypomnienie przed spotkaniem.",
+        "reschedule": "Przełóż",
+        "clear": "Usuń termin",
+        "rescheduled": "Przełożono spotkanie.",
+        "cleared": "Usunięto termin spotkania.",
+        "dialogTitle": "Kiedy jest spotkanie?",
+        "dialogBody": "Podaj datę i godzinę spotkania. Opiekun leada dostanie przypomnienie przed spotkaniem.",
+        "dialogLabel": "Data i godzina",
+        "save": "Umów spotkanie",
+        "saved": "Umówiono spotkanie.",
+        "outcomeTitle": "Czy spotkanie się odbyło?",
+        "outcomeBody": "Termin minął ponad 2 godziny temu. Zapisz, jak poszło.",
+        "happened": "Odbyło się",
+        "noShow": "Nie przyszedł"
       }
     },
     "tabCountUnit": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}",
@@ -1341,7 +1383,8 @@
       "all": "Wszystkie",
       "mine": "Moje",
       "uncontacted": "Bez kontaktu",
-      "today": "Follow-up na dziś"
+      "today": "Follow-up na dziś",
+      "meetings": "Spotkania"
     },
     "agesLabel": "Czeka",
     "ages": {
@@ -1356,7 +1399,15 @@
       "days": "czeka {days} d {hours} h"
     },
     "followUpOverdue": "Kontakt zaległy",
-    "followUpToday": "Kontakt {time}"
+    "followUpToday": "Kontakt {time}",
+    "meetingAt": "Spotkanie {time}",
+    "meetingOutcome": "Czy się odbyło?",
+    "meetingTimes": {
+      "label": "Spotkania według terminu",
+      "any": "Wszystkie",
+      "upcoming": "Nadchodzące",
+      "past": "Minione (30 dni)"
+    }
   },
   "compare": {
     "title": "Porównanie",
@@ -1438,6 +1489,9 @@
         "leads": "Leady",
         "leadRate": "Leady na kliknięcie",
         "cpl": "CPL",
+        "meetings": "Spotkania",
+        "meetingRate": "Leady ze spotkaniem",
+        "costPerMeeting": "Koszt spotkania",
         "qualifiedRate": "Zakwalifikowane",
         "costPerQualified": "Koszt zakwalifikowanego leada",
         "won": "Wygrane",
@@ -1468,6 +1522,7 @@
       "rows": {
         "ctr": "CTR (kliknięcia na wyświetlenie)",
         "leadRate": "Leady na kliknięcie",
+        "meetingRate": "Spotkania z leadów",
         "qualifiedRate": "Zakwalifikowane z leadów",
         "wonRate": "Wygrane z zakwalifikowanych",
         "cpl": "CPL (leady na wydaną kwotę)"
@@ -1506,6 +1561,7 @@
       "steps": {
         "leads": "Nowe",
         "contacted": "Skontaktowane",
+        "meetings": "Spotkania",
         "qualified": "Zakwalifikowane",
         "won": "Wygrane"
       },
@@ -1636,6 +1692,10 @@
       "cpc": "CPC",
       "leads": "Leady",
       "cpl": "CPL",
+      "meetings": "Spotkania",
+      "meetingRate": "Leady ze spotkaniem",
+      "costPerMeeting": "Koszt spotkania",
+      "showRate": "Obecność na spotkaniach",
       "qualified": "Zakwalifikowane",
       "costPerQualified": "Koszt zakwalifikowanego leada",
       "won": "Wygrane",
@@ -1667,6 +1727,7 @@
       "steps": {
         "leads": "Leady",
         "contacted": "Skontaktowane",
+        "meetings": "Spotkania",
         "qualified": "Zakwalifikowane",
         "inCrm": "W CRM",
         "won": "Wygrane"
@@ -1709,6 +1770,8 @@
         "cpm": "CPM",
         "leads": "Leady",
         "cpl": "CPL",
+        "meetings": "Spotkania",
+        "costPerMeeting": "Koszt spotkania",
         "qualified": "Zakwalifikowane",
         "costPerQualified": "Koszt zakwalifikowanego leada",
         "won": "Wygrane",
@@ -2092,9 +2155,11 @@
     },
     "alerts": {
       "title": "Alerty",
-      "intro": "E-mail i Slack o nowym leadzie, przypomnienia o kontakcie i leady czekające za długo. Kto dostaje e-maile, każdy ustawia na stronie Konto.",
+      "intro": "E-mail i Slack o nowym leadzie, przypomnienia o kontakcie i spotkaniach oraz leady czekające za długo. Kto dostaje e-maile, każdy ustawia na stronie Konto.",
       "sla": "Czas na pierwszy kontakt (min)",
       "slaHelp": "Gdy lead czeka dłużej bez kontaktu, opiekun i osoby z ustawieniem „Wszystkie leady” dostają alert. Od 1 do 1440 minut.",
+      "meetingReminder": "Przypomnienie przed spotkaniem (min)",
+      "meetingReminderHelp": "Tyle minut przed umówionym spotkaniem opiekun leada dostaje e-mail, a kanał na Slacku wiadomość. Od 5 do 1440 minut.",
       "includeContact": "Dołączaj dane kontaktowe leada",
       "includeContactHelp": "Imię i nazwisko, e-mail i telefon w e-mailu i na Slacku. Te wiadomości są przechowywane poza ADTsunami, w skrzynkach pocztowych i na Slacku.",
       "save": "Zapisz alerty",
@@ -2192,6 +2257,10 @@
       "cost_per_qualified_above": {
         "name": "Koszt zakwalifikowanego leada powyżej progu",
         "help": "Jak koszt leada, ale liczymy tylko leady oznaczone jako zakwalifikowane."
+      },
+      "cost_per_meeting_above": {
+        "name": "Koszt spotkania powyżej progu",
+        "help": "Jak koszt leada, ale liczymy tylko leady, z którymi umówiono spotkanie."
       }
     },
     "open": {

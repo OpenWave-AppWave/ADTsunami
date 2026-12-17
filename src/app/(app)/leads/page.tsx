@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LEAD_STAGES } from "@/db/schema";
 import { connectionStatus } from "@/lib/connections";
-import { LEAD_AGES, LEAD_VIEWS, leadOwners, LEADS_PAGE_SIZE, listLeads, parseLeadFilters } from "@/lib/leads";
+import { LEAD_AGES, LEAD_VIEWS, leadOwners, LEADS_PAGE_SIZE, listLeads, MEETING_TIMES, meetingOutcomeDue, parseLeadFilters } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
 import { leadFilterOptions } from "./filter-options";
 import { LeadName, LeadThumb, StageBadge, WaitingTime } from "./lead-parts";
@@ -25,9 +25,9 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /** Query names shared by the list and the export (`parseLeadFilters`); `page` only pages the list. */
-const FILTER_KEYS = ["view", "age", "stage", "owner", "adAccount", "campaign", "from", "to", "q"] as const;
-// Kept when the filter form changes or is cleared: the quick view, its age filter and the stage tab.
-const KEPT = ["view", "age", "stage"];
+const FILTER_KEYS = ["view", "age", "when", "stage", "owner", "adAccount", "campaign", "from", "to", "q"] as const;
+// Kept when the filter form changes or is cleared: the quick view, its age or meeting time filter and the stage tab.
+const KEPT = ["view", "age", "when", "stage"];
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -57,6 +57,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   if (filters.stage === undefined) query.delete("stage");
   if (filters.view === undefined) query.delete("view");
   if (filters.view !== "uncontacted" || !filters.waitingBefore) query.delete("age");
+  if (!filters.meetingTime) query.delete("when");
   const href = (change: Record<string, string | null>) => {
     const next = new URLSearchParams(query);
     for (const [key, value] of Object.entries(change)) {
@@ -113,7 +114,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
           {LEAD_VIEWS.map((v) => (
             <li key={v}>
               <Link
-                href={href({ view: v === "all" ? null : v, age: null, page: null })}
+                href={href({ view: v === "all" ? null : v, age: null, when: null, page: null })}
                 aria-current={view === v ? "page" : undefined}
                 className={cn(
                   "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-text-secondary hover:text-foreground",
@@ -141,6 +142,24 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                     className={cn(buttonVariants({ variant: active ? "secondary" : "ghost", size: "sm" }), active && "text-foreground")}
                   >
                     {t(`ages.${age ?? "any"}`)}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {view === "meetings" && (
+          <ul aria-label={t("meetingTimes.label")} className="flex flex-wrap items-center gap-1">
+            {([null, ...MEETING_TIMES] as const).map((when) => {
+              const active = (filters.meetingTime ?? null) === when;
+              return (
+                <li key={when ?? "any"}>
+                  <Link
+                    href={href({ when, page: null })}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(buttonVariants({ variant: active ? "secondary" : "ghost", size: "sm" }), active && "text-foreground")}
+                  >
+                    {t(`meetingTimes.${when ?? "any"}`)}
                   </Link>
                 </li>
               );
@@ -240,7 +259,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
           </div>
         )}
 
-        <div className="transition-opacity group-has-[[data-pending]]/live:opacity-60">
+        <div className="min-w-0 transition-opacity group-has-[[data-pending]]/live:opacity-60">
           {rows.length === 0 ? (
             <EmptyState compact headingLevel={3} title={t("empty.noMatchTitle")} description={t("empty.noMatchBody")} />
           ) : (
@@ -299,6 +318,12 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                       <div className="grid justify-items-start gap-0.5">
                         <StageBadge stage={row.stage} />
                         {row.stage === "new" && !row.firstContactAt && !row.erased && <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"><WaitingTime since={row.createdTime} now={now} /></span>}
+                        {row.meetingAt && (view === "meetings" || row.stage === "meeting_booked") && (
+                          <time dateTime={row.meetingAt.toISOString()} className="text-xs whitespace-nowrap text-text-secondary">
+                            {t("meetingAt", { time: format.dateTime(row.meetingAt, { dateStyle: "medium", timeStyle: "short" }) })}
+                          </time>
+                        )}
+                        {meetingOutcomeDue(row, now) && <Badge variant="warning">{t("meetingOutcome")}</Badge>}
                         {row.followUpAt &&
                           (row.followUpAt <= now ? (
                             <Badge variant="warning">{t("followUpOverdue")}</Badge>

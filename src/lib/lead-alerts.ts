@@ -18,9 +18,10 @@ const CLOSED: LeadStage[] = ["won", "lost", "disqualified", "unreachable"];
 const resolved = sql`(${lead.organic} or ${lead.adAccountId} is not null)`;
 
 const routingStored = z.object({ enabled: z.boolean(), memberIds: z.array(z.string()), next: z.number().int().min(0) });
-const alertsStored = z.object({ slaMinutes: z.number().int().min(1).max(1440), includeContact: z.boolean() });
+// Feature 017 added the meeting reminder: settings saved before it read with its default.
+const alertsStored = z.object({ slaMinutes: z.number().int().min(1).max(1440), includeContact: z.boolean(), meetingReminderMinutes: z.number().int().min(5).max(1440).default(60) });
 const slackStored = z.object({ url: z.string(), last4: z.string(), locale: z.string() });
-export const DEFAULT_ALERTS = { slaMinutes: 15, includeContact: false };
+export const DEFAULT_ALERTS = { slaMinutes: 15, includeContact: false, meetingReminderMinutes: 60 };
 
 /** Team settings stored as JSON in `app_setting` (features 009, 010, 012 and 014). */
 type SettingName = "lead_routing" | "lead_alerts" | "slack" | "team_time_zone" | "slack_summary" | "ad_scoring" | "change_notifications" | "publish_pages";
@@ -34,7 +35,7 @@ export async function writeSetting(tx: Tx, name: SettingName, value: object, mem
   await tx.insert(appSetting).values({ name, ...row }).onConflictDoUpdate({ target: appSetting.name, set: row });
 }
 
-/** SLA minutes and whether alerts carry the lead's contact details (defaults: 15 min, off). */
+/** SLA minutes, whether alerts carry the lead's contact details and the meeting reminder's lead time (defaults: 15 min, off, 60 min). */
 export async function alertSettings() {
   return (await readSetting("lead_alerts", alertsStored)) ?? DEFAULT_ALERTS;
 }
@@ -77,13 +78,13 @@ export async function saveRouting(memberId: string, input: z.input<typeof routin
   });
 }
 
-/** SLA minutes (1–1440) and whether alerts carry contact details. */
+/** SLA minutes (1–1440), whether alerts carry contact details and minutes before a meeting to remind (5–1440). */
 export async function saveAlertSettings(memberId: string, input: z.input<typeof alertsStored>): Promise<Result> {
   const parsed = alertsStored.safeParse(input);
   if (!parsed.success) return { ok: false, error: "invalid" };
   await db.transaction(async (tx) => {
     await writeSetting(tx, "lead_alerts", parsed.data, memberId);
-    await tx.insert(accountEvent).values({ type: "lead_alerts_saved", actorId: memberId, detail: `${parsed.data.slaMinutes} min` });
+    await tx.insert(accountEvent).values({ type: "lead_alerts_saved", actorId: memberId, detail: `${parsed.data.slaMinutes} min · ${parsed.data.meetingReminderMinutes} min` });
   });
   return { ok: true };
 }
@@ -198,12 +199,17 @@ export async function leadIntake(tx: Tx, ids: string[], now = new Date()) {
   );
 }
 
+/** Meetings to remind of at `now`: those starting after `now` and at most `minutes` later (feature 017). */
+export const meetingReminderWindow = (now: Date, minutes: number) => ({ after: now, until: new Date(now.getTime() + minutes * 60_000) });
+
 /**
  * One worker tick: queues a follow-up reminder for each lead whose next contact time has come (once per time set; not
- * for closed leads), and one SLA alert per lead still uncontacted past the team's limit (leads younger than 24 h).
+ * for closed leads), one SLA alert per lead still uncontacted past the team's limit (leads younger than 24 h), and a
+ * meeting reminder once per meeting time of a lead in Meeting booked, the team's lead time before it.
  */
 export async function queueLeadReminders(now = new Date()) {
-  const { slaMinutes } = await alertSettings();
+  const { slaMinutes, meetingReminderMinutes } = await alertSettings();
+  const meetings = meetingReminderWindow(now, meetingReminderMinutes);
   return db.transaction(async (tx) => {
     const due = await tx
       .update(lead)
@@ -225,8 +231,14 @@ export async function queueLeadReminders(now = new Date()) {
         ),
       )
       .returning({ id: lead.id });
+    const soon = await tx
+      .update(lead)
+      .set({ meetingRemindedAt: now })
+      .where(and(eq(lead.stage, "meeting_booked"), gt(lead.meetingAt, meetings.after), lte(lead.meetingAt, meetings.until), isNull(lead.meetingRemindedAt), isNull(lead.erasedAt), resolved))
+      .returning({ id: lead.id, meetingAt: lead.meetingAt });
     await queueLeadAlerts(tx, "lead_follow_up", due.map((l) => ({ id: l.id, detail: l.followUpAt?.toISOString() })));
     await queueLeadAlerts(tx, "lead_sla", late);
-    return { followUps: due.length, sla: late.length };
+    await queueLeadAlerts(tx, "lead_meeting", soon.map((l) => ({ id: l.id, detail: l.meetingAt?.toISOString() })));
+    return { followUps: due.length, sla: late.length, meetings: soon.length };
   });
 }

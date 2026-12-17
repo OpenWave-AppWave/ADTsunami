@@ -4,7 +4,7 @@ import { csvRow } from "@/lib/csv";
 import { allow } from "@/lib/rate-limit";
 import { breakdown, parseStatsParams } from "@/lib/stats";
 
-const HEADER = ["level", "key", "name", "campaign", "ads", "currency", "spend", "impressions", "clicks", "ctr", "cpc", "cpm", "leads", "cpl", "qualified", "cost_per_qualified", "won", "cac", "revenue", "roas"];
+const HEADER = ["level", "key", "name", "campaign", "ads", "currency", "spend", "impressions", "clicks", "ctr", "cpc", "cpm", "leads", "cpl", "meetings", "meeting_rate", "cost_per_meeting", "qualified", "cost_per_qualified", "won", "cac", "revenue", "roas"];
 
 /** The breakdown of the current statistics view as CSV (FR-008): session required, 10 per member per hour, UTF-8 with BOM. */
 export async function GET(request: Request) {
@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   // At most 200 rows (FR-005): one chunk, no paging needed.
   const rows = scope ? sortBreakdown(await breakdown(level, scope, period), sort, dir).rows : [];
   const body = rows.map((r) =>
-    csvRow([level, r.key, r.name, r.campaignName, r.ads, currency, r.spend, r.impressions, r.clicks, r.ctr, r.cpc, r.cpm, r.leads, r.cpl, r.qualified, r.costPerQualified, r.won, r.cac, r.revenue, r.roas]),
+    csvRow([level, r.key, r.name, r.campaignName, r.ads, currency, r.spend, r.impressions, r.clicks, r.ctr, r.cpc, r.cpm, r.leads, r.cpl, r.meetings, r.meetingRate, r.costPerMeeting, r.qualified, r.costPerQualified, r.won, r.cac, r.revenue, r.roas]),
   );
   return new Response(`\uFEFF${csvRow(HEADER)}${body.join("")}`, {
     headers: {

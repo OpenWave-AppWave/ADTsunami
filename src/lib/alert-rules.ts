@@ -7,7 +7,8 @@ import { ALERT_CHANNELS, ALERT_KINDS, ALERT_WINDOWS, type AlertKind } from "@/db
 export type Firing = { value: number; threshold: number };
 
 /**
- * cpl_above and cost_per_qualified_above: cost per lead (or qualified lead) above the threshold, judged only once the
+ * cpl_above, cost_per_qualified_above and cost_per_meeting_above: cost per lead (or qualified lead, or lead with a
+ * meeting) above the threshold, judged only once the
  * window spent at least the threshold, so one early lead does not flip it. No lead yet: the cost is at least the spend.
  */
 export function costAbove(spend: number, count: number, threshold: number): Firing | null {
@@ -43,7 +44,7 @@ export function lifetimeBudgetEnding(remaining: number, lastThreeDaysSpend: numb
 
 /** What a member may set: frequency is ×, budget a percent of the spend cap, the rest money. */
 export const DEFAULT_THRESHOLDS: Partial<Record<AlertKind, number>> = { frequency_above: 3, budget_ending: 90 };
-const MAX_THRESHOLD: Record<AlertKind, number> = { cpl_above: 1e12, spend_no_leads: 1e12, cost_per_qualified_above: 1e12, frequency_above: 100, budget_ending: 100 };
+const MAX_THRESHOLD: Record<AlertKind, number> = { cpl_above: 1e12, spend_no_leads: 1e12, cost_per_qualified_above: 1e12, cost_per_meeting_above: 1e12, frequency_above: 100, budget_ending: 100 };
 
 const ruleInput = z.object({
   kind: z.enum(ALERT_KINDS),

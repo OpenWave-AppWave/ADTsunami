@@ -18,6 +18,8 @@ const changeInput = z
     crmRef: z.string().max(500).nullable().optional(),
     value: z.string().trim().max(20).nullable().optional(),
     currency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
+    // The meeting time as an exact instant (ISO), computed in the member's browser time zone.
+    meetingAt: z.iso.datetime().nullable().optional(),
   })
   .strict();
 /** What the lead page changes at once; omitted fields stay. */
@@ -26,7 +28,7 @@ export type LeadChangeInput = z.input<typeof changeInput>;
 // The navigation's New count sits in the (app) layout: every change refreshes it together with the lead.
 const refresh = () => revalidatePath("/", "layout");
 
-/** Stage, owner, In CRM (+ link) and value (+ currency) at the version the member saw; `changed` when it moved on. */
+/** Stage, owner, In CRM (+ link), value (+ currency) and meeting time at the version the member saw; `changed` when it moved on. */
 export async function updateLeadAction(id: string, version: number, change: LeadChangeInput) {
   const { user } = await requireMember();
   const parsed = z.object({ id: leadId, version: z.number().int().positive(), change: changeInput }).safeParse({ id, version, change });

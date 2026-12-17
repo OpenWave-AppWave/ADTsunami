@@ -87,6 +87,8 @@ export type SideTotals = {
   reach: number | null;
   leads: number;
   contacted: number;
+  /** Leads a meeting was ever booked with (feature 017). */
+  meetings: number;
   qualified: number;
   won: number;
   /** Won leads with a value in the account currency (revenue counts only these). */
@@ -111,6 +113,9 @@ export const METRICS = [
   { key: "leads", unit: "count", better: "up" },
   { key: "leadRate", unit: "percent", better: "up" },
   { key: "cpl", unit: "money", better: "down" },
+  { key: "meetings", unit: "count", better: "up" },
+  { key: "meetingRate", unit: "percent", better: "up" },
+  { key: "costPerMeeting", unit: "money", better: "down" },
   { key: "qualifiedRate", unit: "percent", better: "up" },
   { key: "costPerQualified", unit: "money", better: "down" },
   { key: "won", unit: "count", better: "up" },
@@ -121,7 +126,7 @@ export const METRICS = [
 ] as const satisfies readonly { key: string; unit: Unit; better: "up" | "down" | null }[];
 export type MetricKey = (typeof METRICS)[number]["key"];
 // Sums over days: shown per day when the member asks (periods of different length).
-const ADDITIVE = new Set<MetricKey>(["spend", "impressions", "clicks", "results", "leads", "won", "revenue"]);
+const ADDITIVE = new Set<MetricKey>(["spend", "impressions", "clicks", "results", "leads", "meetings", "won", "revenue"]);
 
 const div = (a: number, b: number) => (b > 0 ? a / b : null);
 
@@ -140,6 +145,9 @@ export function metricValues(t: SideTotals, perDay = false): Record<MetricKey, n
     leads: t.leads,
     leadRate: div(t.leads, t.clicks),
     cpl: div(t.spend, t.leads),
+    meetings: t.meetings,
+    meetingRate: div(t.meetings, t.leads),
+    costPerMeeting: div(t.spend, t.meetings),
     qualifiedRate: div(t.qualified, t.leads),
     costPerQualified: div(t.spend, t.qualified),
     won: t.won,
@@ -200,7 +208,7 @@ export function poissonRate(x1: number, e1: number, x2: number, e2: number): Tes
   return { z, verdict: verdictOf(z) };
 }
 
-export const SIGNIFICANCE_KEYS = ["ctr", "leadRate", "qualifiedRate", "wonRate", "cpl"] as const;
+export const SIGNIFICANCE_KEYS = ["ctr", "leadRate", "meetingRate", "qualifiedRate", "wonRate", "cpl"] as const;
 export type SignificanceKey = (typeof SIGNIFICANCE_KEYS)[number];
 
 /** The tests of the rates with counts behind them; CPL (leads per spend) only in one currency (null otherwise). */
@@ -208,6 +216,7 @@ export function significance(a: SideTotals, b: SideTotals, sameCurrency: boolean
   return {
     ctr: twoProportion(a.clicks, a.impressions, b.clicks, b.impressions),
     leadRate: twoProportion(a.leads, a.clicks, b.leads, b.clicks),
+    meetingRate: twoProportion(a.meetings, a.leads, b.meetings, b.leads),
     qualifiedRate: twoProportion(a.qualified, a.leads, b.qualified, b.leads),
     wonRate: twoProportion(a.won, a.qualified, b.won, b.qualified),
     cpl: sameCurrency ? poissonRate(a.leads, a.spend, b.leads, b.spend) : null,

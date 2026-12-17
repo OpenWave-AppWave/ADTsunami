@@ -79,9 +79,9 @@ beforeAll(async () => {
   });
   await db.insert(lead).values([
     // First contact after 3 min, 30 min, 2 h and 30 h; one never contacted.
-    paid("C1", "7501", "8501", "2026-12-01T10:00:00Z", { firstContactAt: at("2026-12-01T10:00:00Z", 180), qualifiedAt: at("2026-12-01T12:00:00Z"), stage: "won", value: "900", currency: "PLN", wonAt: at("2026-12-02T10:00:00Z") }),
+    paid("C1", "7501", "8501", "2026-12-01T10:00:00Z", { firstContactAt: at("2026-12-01T10:00:00Z", 180), meetingBookedAt: at("2026-12-01T11:00:00Z"), qualifiedAt: at("2026-12-01T12:00:00Z"), stage: "won", value: "900", currency: "PLN", wonAt: at("2026-12-02T10:00:00Z") }),
     paid("C2", "7501", "8501", "2026-12-02T10:00:00Z", { firstContactAt: at("2026-12-02T10:00:00Z", 1800), qualifiedAt: at("2026-12-02T12:00:00Z"), stage: "qualified" }),
-    paid("C3", "7502", "8501", "2026-12-03T10:00:00Z", { firstContactAt: at("2026-12-03T10:00:00Z", 7200), stage: "contacted" }),
+    paid("C3", "7502", "8501", "2026-12-03T10:00:00Z", { firstContactAt: at("2026-12-03T10:00:00Z", 7200), meetingBookedAt: at("2026-12-03T13:00:00Z"), noShowAt: at("2026-12-04T13:00:00Z"), stage: "no_show" }),
     paid("C4", "7503", "8502", "2026-12-05T10:00:00Z", { firstContactAt: at("2026-12-05T10:00:00Z", 108_000), stage: "lost" }),
     paid("C5", "7503", "8502", "2026-12-06T10:00:00Z"),
     // 23:30 UTC on 10 December is 11 December in Warsaw: outside the period.
@@ -110,11 +110,12 @@ describe("one side", () => {
       const { totals } = await sideFigures(o, period);
       const row = (await breakdown(kind, account, period)).find((r) => r.key === id);
       expect(row, `${kind} ${id}`).toBeDefined();
-      expect([totals.spend, totals.impressions, totals.clicks, totals.leads, totals.qualified, totals.won, totals.revenue], `${kind} ${id}`).toEqual([
+      expect([totals.spend, totals.impressions, totals.clicks, totals.leads, totals.meetings, totals.qualified, totals.won, totals.revenue], `${kind} ${id}`).toEqual([
         row?.spend,
         row?.impressions,
         row?.clicks,
         row?.leads,
+        row?.meetings,
         row?.qualified,
         row?.won,
         row?.revenue,
@@ -126,7 +127,7 @@ describe("one side", () => {
     const o = await compareObject("campaign", "9501");
     if (!o) throw new Error("not found");
     const { totals, days } = await sideFigures(o, period);
-    expect(totals).toEqual({ spend: 180, impressions: 18000, clicks: 280, results: 5, leads: 5, contacted: 4, qualified: 2, won: 1, wonValued: 1, revenue: 900, days: 10 });
+    expect(totals).toEqual({ spend: 180, impressions: 18000, clicks: 280, results: 5, leads: 5, contacted: 4, meetings: 2, qualified: 2, won: 1, wonValued: 1, revenue: 900, days: 10 });
     expect(days).toHaveLength(10);
     expect(days[0]).toEqual({ day: "2026-12-01", spend: 100, impressions: 10000, clicks: 200, results: 4, leads: 1 });
     expect(days[3]).toEqual({ day: "2026-12-04", spend: 0, impressions: 0, clicks: 0, results: null, leads: 0 });
@@ -146,7 +147,7 @@ describe("one side", () => {
     const o = await compareObject("campaign", "9501");
     if (!o) throw new Error("not found");
     const { totals, funnel } = await sideFigures(o, period);
-    expect([totals.leads, totals.contacted, totals.qualified, totals.won]).toEqual([5, 4, 2, 1]);
+    expect([totals.leads, totals.contacted, totals.meetings, totals.qualified, totals.won]).toEqual([5, 4, 2, 2, 1]);
     // Contacts after 180, 1,800, 7,200 and 108,000 s: median between the middle two, p75 a quarter past 7,200.
     expect(funnel).toEqual({ medianFirstContactS: 4500, p75FirstContactS: 32_400, within5m: 1, within1h: 2, within24h: 3 });
   });

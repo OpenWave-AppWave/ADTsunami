@@ -58,7 +58,7 @@ function render(locale: Locale, team: Team): Render {
 
 const owner = alias(user, "owner");
 
-/** The lead an alert is about, or null when the alert is no longer true (gone, erased, contacted, date changed). */
+/** The lead an alert is about, or null when the alert is no longer true (gone, erased, contacted, date changed, stage moved on). */
 async function leadFacts(kind: LeadAlertKind, id: string, detail: string | null): Promise<(LeadFacts & { ownerId: string | null }) | null> {
   const [row] = await db
     .select({
@@ -71,6 +71,7 @@ async function leadFacts(kind: LeadAlertKind, id: string, detail: string | null)
       ownerId: lead.ownerId,
       ownerName: owner.name,
       followUpAt: lead.followUpAt,
+      meetingAt: lead.meetingAt,
       fullName: lead.fullName,
       email: lead.email,
       phone: lead.phone,
@@ -85,16 +86,17 @@ async function leadFacts(kind: LeadAlertKind, id: string, detail: string | null)
   if (!row) return null;
   if (kind === "lead_follow_up" && (row.followUpAt?.toISOString() !== detail || CLOSED.has(row.stage))) return null;
   if (kind === "lead_sla" && (row.stage !== "new" || row.firstContactAt)) return null;
+  if (kind === "lead_meeting" && (row.meetingAt?.toISOString() !== detail || row.stage !== "meeting_booked")) return null;
   return row;
 }
 
 /**
  * Who gets a lead alert by email. New lead and SLA: members with `all`, plus the owner with `mine` — or every `mine`
- * member when the lead has no active owner. Follow-up: the owner, or `all` and `mine` members when it has none.
+ * member when the lead has no active owner. Follow-up and meeting: the owner, or `all` and `mine` members when it has none.
  */
 function leadRecipients(kind: LeadAlertKind, ownerId: string | null, members: Member[]) {
   const ownerActive = members.some((m) => m.id === ownerId);
-  if (kind === "lead_follow_up" && ownerActive) return members.filter((m) => m.id === ownerId && m.leadAlerts !== "off");
+  if ((kind === "lead_follow_up" || kind === "lead_meeting") && ownerActive) return members.filter((m) => m.id === ownerId && m.leadAlerts !== "off");
   return members.filter((m) => m.leadAlerts === "all" || (m.leadAlerts === "mine" && (!ownerActive || m.id === ownerId)));
 }
 

@@ -93,10 +93,12 @@ export function LeadControls(props: LeadControlsProps) {
   const [shownStage, setShownStage] = useOptimistic(stage);
   const [shownOwner, setShownOwner] = useOptimistic(ownerId ?? "");
   const [wonDialog, setWonDialog] = useState<"won" | "value" | null>(null);
+  const [meetingDialog, setMeetingDialog] = useState(false);
   const update = (change: LeadChangeInput) => updateLeadAction(id, version, change);
 
   const changeStage = (next: LeadStage) => {
     if (next === "won") return setWonDialog("won");
+    if (next === "meeting_booked") return setMeetingDialog(true);
     run(async () => {
       setShownStage(next);
       return update({ stage: next });
@@ -166,7 +168,118 @@ export function LeadControls(props: LeadControlsProps) {
         }
         pending={pending}
       />
+
+      <MeetingDialog
+        open={meetingDialog}
+        onClose={() => setMeetingDialog(false)}
+        onSave={(meetingAt, inline) => run(() => update({ stage: "meeting_booked", meetingAt }), t("detail.meeting.saved"), () => setMeetingDialog(false), inline)}
+        pending={pending}
+      />
     </div>
+  );
+}
+
+/** The meeting's date and time, asked when a lead moves to Meeting booked (read in the browser's time zone). */
+function MeetingDialog({ open, onClose, onSave, pending }: { open: boolean; onClose: () => void; onSave: (meetingAt: string, inline: (text: string) => void) => void; pending: boolean }) {
+  const t = useTranslations("leads.detail.meeting");
+  const common = useTranslations("common");
+  const errorText = useErrorText();
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next || pending) return;
+        setError(null);
+        onClose();
+      }}
+    >
+      <AlertDialogContent>
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const at = new Date(value);
+            if (!value || Number.isNaN(at.getTime())) return setError(errorText("meeting_required"));
+            setError(null);
+            onSave(at.toISOString(), setError);
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("dialogTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("dialogBody")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <Field id="lead-meeting-at" type="datetime-local" label={t("dialogLabel")} required value={value} onChange={(e) => setValue(e.target.value)} />
+          {error && <FormMessage error={error} />}
+          <AlertDialogFooter>
+            <AlertDialogCancel type="button" disabled={pending}>
+              {common("cancel")}
+            </AlertDialogCancel>
+            <Button type="submit" pending={pending}>
+              {t("save")}
+            </Button>
+          </AlertDialogFooter>
+        </form>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/**
+ * The meeting's time on the lead page: reschedule (a new time re-arms the reminder) or remove it. The page shows the saved
+ * time (formatted on the server), so the field starts empty.
+ */
+export function MeetingForm({ id, version, booked }: { id: string; version: number; booked: boolean }) {
+  const t = useTranslations("leads.detail.meeting");
+  const [pending, run] = useLeadMutation();
+  const [value, setValue] = useState("");
+  const save = (at: Date | null) => run(() => updateLeadAction(id, version, { meetingAt: at ? at.toISOString() : null }), t(at ? "rescheduled" : "cleared"), () => setValue(""));
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (value) save(new Date(value));
+      }}
+    >
+      <Field id="lead-meeting-new" type="datetime-local" label={t("label")} help={t("help")} value={value} onChange={(e) => setValue(e.target.value)} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="secondary" pending={pending && Boolean(value)} disabled={!value}>
+          {t("reschedule")}
+        </Button>
+        {booked && (
+          <Button type="button" variant="ghost" disabled={pending} onClick={() => save(null)}>
+            {t("clear")}
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** "Did the meeting take place?" once a booked meeting is 2 h past: Qualified, or No-show; the stage never moves by itself. */
+export function MeetingOutcome({ id, version }: { id: string; version: number }) {
+  const t = useTranslations("leads");
+  const [pending, run] = useLeadMutation();
+  const move = (stage: LeadStage) => run(() => updateLeadAction(id, version, { stage }), t("detail.stageChanged", { stage: t(`stages.${stage}`) }));
+  return (
+    <section aria-labelledby="lead-meeting-outcome-title" className="grid gap-3 rounded-lg border border-warning/30 bg-warning/10 p-4 sm:flex sm:items-center sm:justify-between">
+      <div className="grid gap-0.5">
+        <h2 id="lead-meeting-outcome-title" className="text-sm font-semibold">
+          {t("detail.meeting.outcomeTitle")}
+        </h2>
+        <p className="text-sm text-text-secondary">{t("detail.meeting.outcomeBody")}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" disabled={pending} onClick={() => move("qualified")}>
+          {t("detail.meeting.happened")}
+        </Button>
+        <Button type="button" variant="secondary" disabled={pending} onClick={() => move("no_show")}>
+          {t("detail.meeting.noShow")}
+        </Button>
+      </div>
+    </section>
   );
 }
 

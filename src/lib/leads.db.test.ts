@@ -416,3 +416,79 @@ describe("list and export", () => {
     expect(await leadDetail("not-a-uuid")).toBeNull();
   });
 });
+
+describe("meetings (feature 017)", () => {
+  const hour = 3_600_000;
+
+  it("books a meeting with a time only, sets meeting booked and no-show once, and records each time change", async () => {
+    let row = await newLead();
+    let v = row.version;
+    const step = async (change: Parameters<typeof updateLead>[3]) => {
+      const result = await updateLead(row.id, memberId, v, change);
+      if (!result.ok) throw new Error(result.error);
+      v = result.version;
+      [row] = await db.select().from(lead).where(eq(lead.id, row.id));
+      return row;
+    };
+    expect(await updateLead(row.id, memberId, v, { stage: "meeting_booked" })).toEqual({ ok: false, error: "meeting_required" });
+    expect(await updateLead(row.id, memberId, v, { stage: "meeting_booked", meetingAt: new Date(Date.now() - hour).toISOString() })).toEqual({ ok: false, error: "meeting_invalid" });
+    expect(await updateLead(row.id, memberId, v, { stage: "meeting_booked", meetingAt: new Date(Date.now() + 400 * 24 * hour).toISOString() })).toEqual({ ok: false, error: "meeting_invalid" });
+
+    const first = new Date(Date.now() + 24 * hour);
+    first.setMilliseconds(0);
+    await step({ stage: "meeting_booked", meetingAt: first.toISOString() });
+    expect(row).toMatchObject({ stage: "meeting_booked", meetingAt: first, meetingRemindedAt: null });
+    const bookedAt = row.meetingBookedAt;
+    expect(bookedAt).not.toBeNull();
+    // A booked meeting counts as a contact.
+    expect(row.firstContactAt).not.toBeNull();
+
+    await db.update(lead).set({ meetingRemindedAt: new Date() }).where(eq(lead.id, row.id));
+    const later = new Date(first.getTime() + 2 * hour);
+    await step({ meetingAt: later.toISOString() });
+    expect(row).toMatchObject({ meetingAt: later, meetingRemindedAt: null });
+    await step({ stage: "no_show" });
+    const noShowAt = row.noShowAt;
+    expect(noShowAt).not.toBeNull();
+    // Booked again after a no-show: both first times stay.
+    await step({ stage: "meeting_booked", meetingAt: first.toISOString() });
+    await step({ stage: "no_show" });
+    await step({ stage: "qualified" });
+    expect(row).toMatchObject({ meetingBookedAt: bookedAt, noShowAt, meetingAt: first, stage: "qualified" });
+    await step({ meetingAt: null });
+    expect(row.meetingAt).toBeNull();
+
+    const history = (await leadDetail(row.id))?.history.filter((e) => e.type === "meeting").map((e) => [e.fromValue, e.toValue]);
+    expect(history).toEqual([
+      [null, first.toISOString()],
+      [first.toISOString(), later.toISOString()],
+      [later.toISOString(), first.toISOString()],
+      [first.toISOString(), null],
+    ]);
+  });
+
+  it("lists upcoming meetings soonest first, then past ones latest first, counts the view and keeps Mine", async () => {
+    const now = new Date();
+    const book = async (offsetMs: number, ownerId: string | null = null) => {
+      const row = await newLead();
+      // Past times are set directly: a member can only book from 10 minutes ago on.
+      await db.update(lead).set({ stage: "meeting_booked", meetingAt: new Date(now.getTime() + offsetMs), meetingBookedAt: now, ownerId }).where(eq(lead.id, row.id));
+      return row.id;
+    };
+    const soon = await book(hour, memberId);
+    const later = await book(48 * hour);
+    const recent = await book(-3 * hour);
+    const older = await book(-5 * 24 * hour, memberId);
+    await book(-40 * 24 * hour);
+    await newLead();
+
+    const list = await listLeads(parseLeadFilters({ view: "meetings" }, memberId, now));
+    expect(list.rows.map((r) => r.id)).toEqual([soon, later, recent, older]);
+    expect(list.views.meetings).toBe(4);
+    expect((await listLeads(parseLeadFilters({ view: "meetings", when: "upcoming" }, memberId, now))).rows.map((r) => r.id)).toEqual([soon, later]);
+    const past = await listLeads(parseLeadFilters({ view: "meetings", when: "past" }, memberId, now));
+    expect(past.rows.map((r) => r.id)).toEqual([recent, older]);
+    expect(past.views.meetings).toBe(4);
+    expect((await listLeads(parseLeadFilters({ view: "meetings", owner: "mine" }, memberId, now))).rows.map((r) => r.id)).toEqual([soon, older]);
+  });
+});

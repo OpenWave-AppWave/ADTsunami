@@ -38,9 +38,9 @@ beforeAll(async () => {
   });
   await db.insert(lead).values([
     // Qualified and won before the cutoff (yesterday 11:00 UTC): counted as such.
-    paid("Y1", "901", "2026-12-09T08:00:00Z", { firstContactAt: at("2026-12-09T09:00:00Z"), qualifiedAt: at("2026-12-09T10:00:00Z"), stage: "won", wonAt: at("2026-12-09T10:30:00Z"), value: "200", currency: "PLN" }),
+    paid("Y1", "901", "2026-12-09T08:00:00Z", { firstContactAt: at("2026-12-09T09:00:00Z"), meetingBookedAt: at("2026-12-09T09:30:00Z"), qualifiedAt: at("2026-12-09T10:00:00Z"), stage: "won", wonAt: at("2026-12-09T10:30:00Z"), value: "200", currency: "PLN" }),
     // Qualified only after the cutoff: a lead, not yet qualified at this time yesterday.
-    paid("Y2", "901", "2026-12-09T09:00:00Z", { firstContactAt: at("2026-12-09T14:00:00Z"), qualifiedAt: at("2026-12-09T15:00:00Z"), stage: "qualified" }),
+    paid("Y2", "901", "2026-12-09T09:00:00Z", { firstContactAt: at("2026-12-09T14:00:00Z"), meetingBookedAt: at("2026-12-09T14:30:00Z"), qualifiedAt: at("2026-12-09T15:00:00Z"), stage: "qualified" }),
     // Created after the cutoff.
     paid("Y3", "901", "2026-12-09T12:00:00Z"),
     // 00:30 on 9 December in Warsaw: yesterday there.
@@ -61,7 +61,7 @@ afterAll(async () => {
 describe("same time yesterday", () => {
   it("scales yesterday's spend by the part of the day gone in each account's time zone and counts leads up to 24 hours ago", async () => {
     // 100 × 1/2 (Warsaw, noon) + 80 × 1/4 (New York, 6:00).
-    expect(await sameTimeYesterday({ kind: "currency", currency: "PLN" }, today, now)).toEqual({ spend: 70, impressions: 0, clicks: 0, leads: 4, qualified: 1, won: 1, wonValued: 1, revenue: 200 });
+    expect(await sameTimeYesterday({ kind: "currency", currency: "PLN" }, today, now)).toEqual({ spend: 70, impressions: 0, clicks: 0, leads: 4, meetings: 1, qualified: 1, won: 1, wonValued: 1, revenue: 200 });
   });
 
   it("keeps currencies and accounts apart", async () => {
@@ -91,5 +91,39 @@ describe("waiting for contact", () => {
     expect(waiting.ages).toEqual({ "5m": 3, "1h": 2, "24h": 1 });
     expect(waiting.overdueFollowUps).toBe(1);
     expect(waiting.oldest.map((l) => l.formName)).toEqual(["Old form", null, "Winter form", null]);
+    expect([waiting.meetingsToday, waiting.nextMeetings]).toEqual([0, []]);
+  });
+
+  it("counts today's booked meetings (Warsaw day) and lists the next three with their time (feature 017)", async () => {
+    await db.execute(sql`delete from lead`);
+    const meeting = (metaLeadId: string, meetingAt: string, extra: Partial<typeof lead.$inferInsert> = {}) => ({
+      metaLeadId,
+      source: "zernio" as const,
+      adAccountId: "901",
+      createdTime: at("2026-12-01T10:00:00Z"),
+      stage: "meeting_booked" as const,
+      formName: metaLeadId,
+      meetingAt: at(meetingAt),
+      ...extra,
+    });
+    await db.insert(lead).values([
+      // 00:30 on 10 December in Warsaw, already past: counted, not listed.
+      meeting("M1", "2026-12-09T23:30:00Z"),
+      meeting("M2", "2026-12-10T15:00:00Z"),
+      meeting("M3", "2026-12-10T12:00:00Z"),
+      meeting("M4", "2026-12-10T22:00:00Z"),
+      meeting("M5", "2026-12-10T20:00:00Z"),
+      // 00:30 on 11 December in Warsaw: tomorrow.
+      meeting("M6", "2026-12-10T23:30:00Z"),
+      // Today, but no longer booked.
+      meeting("M7", "2026-12-10T13:00:00Z", { stage: "qualified" }),
+    ]);
+    const waiting = await waitingForContact(memberId, now);
+    expect(waiting.meetingsToday).toBe(5);
+    expect(waiting.nextMeetings.map((m) => [m.formName, m.meetingAt?.toISOString()])).toEqual([
+      ["M3", "2026-12-10T12:00:00.000Z"],
+      ["M2", "2026-12-10T15:00:00.000Z"],
+      ["M5", "2026-12-10T20:00:00.000Z"],
+    ]);
   });
 });

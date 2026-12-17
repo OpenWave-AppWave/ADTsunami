@@ -11,11 +11,11 @@ import { AdScoreBadges } from "@/components/ad-score-badges";
 import { adForTeam, mediaPositions } from "@/lib/ad-previews";
 import { scoresFor } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
-import { leadDetail, type LeadHistoryEntry, leadOwners } from "@/lib/leads";
+import { leadDetail, type LeadHistoryEntry, leadOwners, meetingOutcomeDue } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
 import { LeadName, LeadThumb, StageBadge } from "../lead-parts";
 import { Badge } from "@/components/ui/badge";
-import { DeleteLead, FollowUpForm, LeadControls, LogContactForm, NoteForm } from "./lead-controls";
+import { DeleteLead, FollowUpForm, LeadControls, LogContactForm, MeetingForm, MeetingOutcome, NoteForm } from "./lead-controls";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -39,6 +39,7 @@ export default async function LeadPage({ params }: Props) {
   // No ?, & or %: a lead's email must not pre-fill other fields (cc, bcc, body) in the member's mail client.
   const mailto = lead.email && /^[^\s@<>"?&%]+@[^\s@<>"?&%]+$/.test(lead.email) ? `mailto:${lead.email}` : null;
   const tel = lead.phone?.replace(/[^\d+]/g, "") || null;
+  const now = new Date();
 
   return (
     <div className="grid gap-6">
@@ -63,6 +64,8 @@ export default async function LeadPage({ params }: Props) {
           {erased && lead.erasedAt ? t("detail.erasedNotice", { date: when(lead.erasedAt) }) : t("detail.contentMissing")}
         </p>
       )}
+
+      {meetingOutcomeDue(lead, now) && <MeetingOutcome key={lead.version} id={lead.id} version={lead.version} />}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid min-w-0 gap-6">
@@ -184,12 +187,27 @@ export default async function LeadPage({ params }: Props) {
               erased={erased}
             />
           </Section>
+          {(lead.stage === "meeting_booked" || lead.meetingAt) && (
+            <Section id="lead-meeting" title={t("detail.meeting.title")}>
+              <p className="flex flex-wrap items-center gap-2 text-sm">
+                {lead.meetingAt ? (
+                  <>
+                    <time dateTime={lead.meetingAt.toISOString()}>{t("detail.meeting.current", { date: when(lead.meetingAt) })}</time>
+                    {lead.meetingAt <= now && <Badge variant="neutral">{t("detail.meeting.passed")}</Badge>}
+                  </>
+                ) : (
+                  <span className="text-text-secondary">{t("detail.meeting.none")}</span>
+                )}
+              </p>
+              <MeetingForm key={lead.version} id={lead.id} version={lead.version} booked={lead.meetingAt !== null} />
+            </Section>
+          )}
           <Section id="lead-follow-up" title={t("detail.followUp.title")}>
             <p className="flex flex-wrap items-center gap-2 text-sm">
               {lead.followUpAt ? (
                 <>
                   <time dateTime={lead.followUpAt.toISOString()}>{t("detail.followUp.current", { date: when(lead.followUpAt) })}</time>
-                  {lead.followUpAt <= new Date() && <Badge variant="warning">{t("detail.followUp.overdue")}</Badge>}
+                  {lead.followUpAt <= now && <Badge variant="warning">{t("detail.followUp.overdue")}</Badge>}
                 </>
               ) : (
                 <span className="text-text-secondary">{t("detail.followUp.none")}</span>
@@ -240,6 +258,8 @@ async function History({ entries }: { entries: LeadHistoryEntry[] }) {
         return t("detail.history.imported");
       case "follow_up":
         return e.toValue ? t("detail.history.followUpSet", { actor, date: format.dateTime(new Date(e.toValue), { dateStyle: "medium", timeStyle: "short" }) }) : t("detail.history.followUpCleared", { actor });
+      case "meeting":
+        return e.toValue ? t("detail.history.meetingSet", { actor, date: format.dateTime(new Date(e.toValue), { dateStyle: "medium", timeStyle: "short" }) }) : t("detail.history.meetingCleared", { actor });
     }
   };
   return (

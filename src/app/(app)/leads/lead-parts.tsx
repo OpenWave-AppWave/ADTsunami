@@ -1,22 +1,32 @@
-import { ImageOff, Sprout } from "lucide-react";
+import { CalendarCheck, CalendarX, ImageOff, Sprout } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "cn";
 import type { LeadStage } from "@/db/schema";
 import { Badge } from "@/components/ui/badge";
 
-const STAGE_TONE: Record<LeadStage, "success" | "danger" | "warning" | "info" | "neutral"> = {
+const STAGE_TONE: Record<LeadStage, "success" | "danger" | "warning" | "info" | "neutral" | "violet"> = {
   new: "info",
   contacted: "neutral",
+  meeting_booked: "violet",
   qualified: "neutral",
   won: "success",
+  no_show: "warning",
   unreachable: "warning",
   disqualified: "neutral",
   lost: "danger",
 };
 
+// The meeting stages carry an icon, so they never rely on their tint alone (feature 017).
+const STAGE_ICON: Partial<Record<LeadStage, typeof CalendarCheck>> = { meeting_booked: CalendarCheck, no_show: CalendarX };
+
 export function StageBadge({ stage }: { stage: LeadStage }) {
   const t = useTranslations("leads.stages");
-  return <Badge variant={STAGE_TONE[stage]}>{t(stage)}</Badge>;
+  const Icon = STAGE_ICON[stage];
+  return (
+    <Badge variant={STAGE_TONE[stage]} icon={Icon && <Icon aria-hidden />}>
+      {t(stage)}
+    </Badge>
+  );
 }
 
 /** The name shown for a lead: "Deleted lead" once erased, "No content" when Zernio kept none. Rendered as text only. */

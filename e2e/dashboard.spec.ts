@@ -17,7 +17,7 @@ const t = en.dashboard;
 const ts = en.stats;
 const run = `${Date.now()}`;
 const HOME = "/?scope=account%3A1001";
-const TILES = ["spend", "leads", "cpl", "qualified", "costPerQualified", "won", "cac"] as const;
+const TILES = ["spend", "leads", "cpl", "meetings", "costPerMeeting", "qualified", "costPerQualified", "won", "cac"] as const;
 
 const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-tAc", statement).trim();
 const cli = (...args: string[]) => compose("exec", "-T", "web", "node", "cli.mjs", ...args).trim().split("\n").at(-1) ?? "";
