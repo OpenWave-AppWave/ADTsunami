@@ -1,0 +1,263 @@
+# ADTsunami
+
+[English](README.md) | Polski
+
+ADTsunami to otwartoźródłowy panel do analizy i prowadzenia reklam Meta Ads (Facebook i Instagram) dla małego
+zespołu, uruchamiany na własnym serwerze. Konta reklamowe podłączasz raz. Potem ADTsunami aktualizuje wyniki
+kampanii, zbiera leady z formularzy Meta i w jednym miejscu pokazuje, ile naprawdę kosztował każdy lead i każdy
+pozyskany klient. Zmiany w kampaniach wchodzą dopiero po potwierdzeniu przez członka zespołu.
+
+Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Ocean (Sea Glass).
+
+## Co robi
+
+**Konta reklamowe i wyniki**
+- Konta reklamowe podłączasz natywnie, przez własną aplikację Meta, albo przez [Zernio](https://zernio.com) (konta
+  firmowe w portfolio biznesowym i konta prywatne). Kilka połączeń może działać jednocześnie.
+- Co godzinę worker synchronizuje każde śledzone konto: wydatki, wyświetlenia, kliknięcia, wyniki, CPL i więcej dla
+  każdej kampanii, zestawu reklam i reklamy. Przez Zernio webhooki zgłaszają zmiany statusu i rozłączenia w kilka
+  sekund.
+- Podgląd reklam: galeria kreacji dla konta, strona każdej reklamy z odtwarzaniem wideo i podgląd od samej Meta.
+
+**Leady (mini-CRM do pierwszego kontaktu)**
+- Leady z formularzy Meta przychodzą przez Zernio w kilka sekund albo przez połączenie natywne.
+- Etapy: nowy, skontaktowany, spotkanie umówione, nie przyszedł, zakwalifikowany, wygrany, nieosiągalny,
+  odrzucony, przegrany. Każdy lead ma właściciela, notatki, dziennik kontaktów, kolejny kontakt i znacznik „w CRM”.
+  Leady eksportujesz do CSV.
+- Czas reakcji: czas do pierwszego kontaktu, cel ustawiany dla zespołu i przypomnienia e-mailem i na Slacku.
+- Umówione spotkania z przypomnieniem przed terminem i pytaniem „czy spotkanie się odbyło?” po nim.
+- Usunięcie leada kasuje jego dane osobowe, a zostawia daty, etap i wartość na potrzeby statystyk.
+
+**Analiza**
+- Pulpit: najważniejsze liczby, trend dzienny, leady czekające na kontakt, najlepsze i najsłabsze reklamy, alerty i
+  stan synchronizacji.
+- Statystyki: CPL, koszt zakwalifikowanego leada, koszt spotkania, CAC, ROAS, lejek leadów i podziały.
+- Porównanie: dwie kampanie, zestawy reklam albo reklamy obok siebie, w jednym okresie albo każda w swoim, z testem,
+  czy różnica jest prawdziwa. Wynik eksportujesz do CSV i udostępniasz linkiem.
+- Zwycięzcy i zmęczenie kreacji: reklamy z kosztem wyraźnie niższym niż średnia konta i zmęczone kreacje do
+  odświeżenia.
+- Alerty i raporty: reguły typu „CPL powyżej X” albo „koszt spotkania powyżej X”, wysyłane e-mailem i na Slacka, oraz
+  podsumowania dzienne albo tygodniowe.
+
+**Zarządzanie kampaniami**
+- Wstrzymujesz i wznawiasz kampanie, zestawy reklam i reklamy oraz zmieniasz budżety. Przed każdą zmianą widać
+  aktualny podgląd z Meta. Zmiana wymaga potwierdzenia członka zespołu i trafia do historii zmian.
+
+**Generator reklam**
+- Tworzy reklamy leadowe z oferty według Value Equation Hormoziego albo na wzór Twojej zwycięskiej reklamy: hooki,
+  teksty, grafiki i propozycję formularza błyskawicznego. Teksty i grafiki pochodzą z [Runware](https://runware.ai),
+  w ramach ustawionego przez Ciebie miesięcznego budżetu.
+- Gotową reklamę możesz opublikować w Meta jako wstrzymaną. Nie wydaje pieniędzy, dopóki jej nie włączysz.
+
+**Zespół**
+- Logowanie e-mailem i hasłem, zaproszenia, reset hasła e-mailem, hasła tymczasowe, dezaktywacja i dziennik zdarzeń.
+  Interfejs jest po polsku i po angielsku.
+
+## Jak to działa
+
+```mermaid
+flowchart LR
+    browser["Przeglądarka"] --> web["web<br/>Next.js"]
+    web --> db[("PostgreSQL")]
+    worker["worker<br/>zadania pg-boss"] --> db
+    web --> apis["Meta Graph API<br/>Zernio<br/>Runware"]
+    worker --> apis
+    zernio["Webhooki Zernio"] --> web
+    worker --> notify["E-mail (SMTP)<br/>Slack"]
+```
+
+- Jeden obraz Dockera uruchamia obie usługi: `web` (aplikację i jej API) i `worker` (synchronizacje, alerty,
+  przypomnienia, podsumowania, generowanie grafik).
+- PostgreSQL to jedyna baza danych. Kontener web wykonuje migracje bazy przy starcie.
+- Każde wywołanie Meta i Zernio przechodzi przez jeden moduł ze stałą listą dozwolonych adresów i zapytań. Wywołania
+  zmieniające konto reklamowe są odrzucane, chyba że odpowiadają zmianie, którą członek zespołu właśnie potwierdził.
+- Tokeny dostępu, klucze API, hasło SMTP i webhook Slacka są zapisywane zaszyfrowane kluczami `ENCRYPTION_KEYS`.
+  Nigdy nie trafiają do przeglądarki ani do logów.
+
+Stos: TypeScript, Next.js 16 (App Router), React 19, PostgreSQL 18 z Drizzle ORM, pg-boss, better-auth, next-intl,
+Tailwind CSS 4 z shadcn/ui. Testy: Vitest i Playwright z axe.
+
+## Wymagania
+
+- Docker z Docker Compose v2. To wystarczy, żeby uruchomić ADTsunami.
+- Do pracy na własnej maszynie: Node.js 24 lub nowszy (obraz używa Node 26) i pnpm 12 (`corepack enable`).
+- Do podłączenia prawdziwych kont co najmniej jedno z:
+  - aplikacja Meta typu Business z tokenem użytkownika systemowego,
+  - konto Zernio.
+- Do generatora reklam: konto Runware.
+
+## Uruchomienie lokalne
+
+Lokalny stos uruchamia ADTsunami razem z Postgresem, testowym serwerem poczty (GreenMail) i udawanym serwerem Meta,
+Zernio, Runware i Slacka. Z tego samego stosu korzystają testy. Możesz przeklikać całą aplikację bez żadnego
+prawdziwego konta.
+
+1. Sklonuj repozytorium i utwórz plik env:
+
+   ```sh
+   git clone https://github.com/OpenWave-AppWave/ADTsunami.git
+   cd ADTsunami
+   cp .env.example .env
+   ```
+
+2. Uzupełnij `.env`:
+
+   ```sh
+   openssl rand -hex 24                # POSTGRES_PASSWORD, wpisz go też w DATABASE_URL w miejsce <POSTGRES_PASSWORD>
+   openssl rand -base64 32             # BETTER_AUTH_SECRET
+   echo "k1:$(openssl rand -base64 32)"   # ENCRYPTION_KEYS
+   ```
+
+   Potem odkomentuj `COMPOSE_FILE=compose.yaml:compose.dev.yaml`.
+
+3. Uruchom stos i utwórz pierwszego członka zespołu:
+
+   ```sh
+   docker compose up --build -d --wait
+   docker compose exec web node cli.mjs create-member --email ty@example.com --name "Imię Nazwisko"
+   ```
+
+   Hasło podajesz dwa razy w terminalu. Nigdy nie przekazujesz go jako argumentu.
+
+4. Otwórz http://localhost:3001 i zaloguj się.
+
+| Usługa | Adres |
+|---|---|
+| ADTsunami | http://localhost:3001 |
+| PostgreSQL | `localhost:5434` |
+| GreenMail (IMAPS) | `localhost:3994` |
+| Udawane API Meta, Zernio, Runware i Slacka | http://localhost:3002 |
+
+Nie ma publicznej rejestracji. Kolejne osoby zapraszasz w zakładce **Zespół**. Żeby zaproszenia i linki do resetu
+hasła szły e-mailem, ustaw **Integracje → Poczta systemowa (SMTP)**.
+
+> [!IMPORTANT]
+> Z `compose.dev.yaml` każde wywołanie Meta, Zernio, Runware i Slacka trafia do udawanego serwera. Prawdziwe konta w
+> tym stosie nie działają. Nigdy nie używaj `compose.dev.yaml` na serwerze.
+
+### Praca z prawdziwymi kontami
+
+Bazę uruchom w Dockerze, a aplikację na swojej maszynie, z tym samym plikiem `.env`. Aplikacja łączy się wtedy z
+prawdziwym API Meta, Zernio i Runware:
+
+```sh
+docker compose up -d db
+pnpm install --frozen-lockfile
+pnpm db:migrate
+pnpm dev                 # http://localhost:3001
+pnpm dev:worker          # w drugim terminalu: synchronizacje, alerty, przypomnienia
+pnpm cli create-member --email ty@example.com --name "Imię Nazwisko"
+```
+
+Natywne połączenie z Meta działa na localhost. Logowanie przez Zernio i webhooki Zernio wymagają publicznego adresu
+https, więc testuj je na wdrożeniu.
+
+## Podłączanie kont
+
+### Meta natywnie (własna aplikacja Meta)
+
+Dla własnych kont reklamowych nie potrzebujesz weryfikacji aplikacji przez Meta.
+
+1. W [Meta for Developers](https://developers.facebook.com/) utwórz aplikację typu **Business**. Wystarczy tryb
+   deweloperski.
+2. W Ustawieniach firmy dodaj użytkownika systemowego z rolą **Pracownik** i przydziel mu konta reklamowe do analizy.
+3. Wygeneruj dla aplikacji token z tymi uprawnieniami:
+   - `ads_read` do odczytu wyników,
+   - `ads_management` do wstrzymywania, zmiany budżetów i publikacji z generatora.
+
+   Dla leadów dodaj też `leads_retrieval`, `pages_show_list`, `pages_read_engagement` i `pages_manage_ads`,
+   przydziel użytkownikowi systemowemu strony na Facebooku, z których idą reklamy leadowe, i przełącz aplikację w tryb
+   Live.
+4. W ustawieniach zaawansowanych aplikacji włącz **Require App Secret**.
+5. W ADTsunami wejdź w **Integracje → Meta Ads** i wklej App ID, App secret i token. ADTsunami ostrzeże tydzień
+   przed wygaśnięciem tokenu.
+
+### Meta przez Zernio
+
+Zernio łączy się przez własną aplikację Meta, więc nie potrzebujesz swojej. Po wyczerpaniu darmowego limitu Zernio
+pobiera opłaty.
+
+1. Utwórz w Zernio klucz API z prawem zapisu i zapisz go w **Integracje → Zernio**.
+2. Naciśnij **Połącz konto firmowe (Business)** dla kont reklamowych w portfolio biznesowym albo **Połącz konto prywatne** dla
+   kont reklamowych założonych na Twoim profilu na Facebooku. Każde logowanie to osobne połączenie.
+3. Żeby przychodziły leady, strona na Facebooku musi być też podłączona w Zernio.
+
+Na wdrożeniu z publicznym adresem https zapisanie klucza ustawia też w Zernio podpisany webhook. Rozłączenia, zmiany
+statusu i nowe leady przychodzą wtedy w kilka sekund. **Integracje → Zernio → Webhooki** pokazuje stan webhooka i ma
+przyciski Wyślij test, Napraw i Usuń webhooki. Do ustawienia webhooków potrzebny jest klucz właściciela albo administratora
+konta Zernio.
+
+### Po podłączeniu
+
+Otwórz **Konta reklamowe** i zaznacz konta, które mają się synchronizować. Tam też usuniesz konto, którego już nie
+potrzebujesz.
+
+### Runware (generator reklam)
+
+W **Integracje → Runware** zapisz klucz API Runware i miesięczny budżet w USD. Gdy budżet na dany miesiąc się
+wyczerpie, generowanie się zatrzymuje.
+
+### Slack i powiadomienia
+
+W **Obsługa leadów** ustawiasz:
+- kto dostaje nowe leady,
+- docelowy czas do pierwszego kontaktu,
+- przypomnienie przed spotkaniem,
+- Incoming Webhook Slacka dla kanału zespołu.
+
+Każdy członek zespołu sam wybiera na stronie **Konto**, jakie e-maile chce dostawać.
+
+## Polecenia
+
+| Cel | Polecenie |
+|---|---|
+| Instalacja zależności | `pnpm install --frozen-lockfile` |
+| Serwer deweloperski / worker | `pnpm dev`, `pnpm dev:worker` |
+| Build | `pnpm build && pnpm build:server` |
+| Lint / typy | `pnpm lint`, `pnpm typecheck` |
+| Testy jednostkowe | `pnpm test` |
+| Testy bazy (przy działającym lokalnym stosie) | `docker compose stop worker && pnpm test:db; docker compose start worker` |
+| Testy smoke / end-to-end (przy działającym lokalnym stosie) | `pnpm test:smoke`, `pnpm test:e2e` |
+| Nowa migracja po zmianie `src/db/schema.ts` | `pnpm db:generate` |
+| Utworzenie członka zespołu | `docker compose exec web node cli.mjs create-member --email <email> --name <imię>` |
+| Jedna runda synchronizacji teraz | `docker compose exec web node cli.mjs ads-sync` |
+| Sprawdzenie reguł alertów teraz | `docker compose exec web node cli.mjs evaluate-alerts` |
+| Wysłanie podsumowania członkowi teraz | `docker compose exec web node cli.mjs send-digest --email <email> --period daily` |
+
+Testy end-to-end działają na lokalnym stosie. Żeby przetestować inny adres, ustaw `BASE_URL`. Konwencje i układ
+kodu dla osób rozwijających projekt są w [AGENTS.md](AGENTS.md) (po angielsku).
+
+## Wdrożenie
+
+Na serwerze sam `compose.yaml` to stos produkcyjny: `web` i `worker` z jednego obrazu, z health checkami. Potrzebuje
+istniejącej bazy PostgreSQL 18 i zmiennych środowiskowych opisanych niżej.
+
+1. Utwórz bazę PostgreSQL i włącz regularne kopie zapasowe. W bazie są leady.
+2. Ustaw `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` i `ENCRYPTION_KEYS`.
+3. Wdróż `compose.yaml`. Przed `web` (port 3000 w kontenerze) postaw reverse proxy z https.
+4. Utwórz pierwszego członka zespołu w kontenerze web: `node cli.mjs create-member --email <email> --name <imię>`.
+5. Sprawdź `https://<twoja-domena>/api/health`. Odpowiedź to `{"ok":true,"db":"up"}`.
+
+Wzorcowe wdrożenie działa na [Coolify](https://coolify.io):
+- build pack Docker Compose z `/compose.yaml`,
+- Postgres zarządzany przez Coolify z codzienną kopią zapasową,
+- zmienne ustawione w środowisku aplikacji, a pierwszy członek zespołu utworzony z Terminala kontenera web.
+
+## Zmienne środowiskowe
+
+| Nazwa | Znaczenie |
+|---|---|
+| `DATABASE_URL` | Adres połączenia z PostgreSQL dla web i workera. |
+| `BETTER_AUTH_SECRET` | Sekret do podpisywania sesji, co najmniej 32 losowe znaki (tylko web). |
+| `BETTER_AUTH_URL` | Publiczny adres aplikacji. Wynikają z niego linki w zaproszeniach i resetach hasła, adresy webhooków i powrotów oraz bezpieczeństwo ciasteczek. |
+| `ENCRYPTION_KEYS` | Klucze do zapisanych sekretów w formacie `<id>:<base64 z 32 bajtów>`, oddzielone przecinkami, najnowszy pierwszy. Przy rotacji dodaj nowy klucz na początku i zostaw stare. |
+| `POSTGRES_PASSWORD` | Tylko lokalny stos: hasło dołączonego Postgresa (hex albo litery i cyfry, bo trafia do `DATABASE_URL`). |
+| `COMPOSE_FILE` | Tylko lokalny stos: `compose.yaml:compose.dev.yaml`. Na serwerze pomiń. |
+
+`compose.dev.yaml` ustawia też zmienne tylko do testów (`ADS_TEST_HOST`, `META_GRAPH_URL`, `ZERNIO_API_URL`,
+`RUNWARE_API_URL`, `SLACK_TEST_URL`, `INSECURE_MAIL_TEST_HOSTS`). Kierują aplikację do udawanego serwera i nigdy nie
+są ustawiane na produkcji.
+
+## Licencja
+
+[MIT](LICENSE)
