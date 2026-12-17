@@ -981,7 +981,13 @@ async function runware(req, res) {
   for (const task of tasks) {
     const { taskType, taskUUID } = task;
     if (taskType === "authentication") data.push({ taskType, connectionSessionUUID: "fake-session" });
-    else if (taskType === "textInference") data.push({ taskType, taskUUID, text: JSON.stringify(COPY_PACKAGE), cost: 0.012 });
+    else if (taskType === "textInference") {
+      // Async like the live API: acknowledged now, the text read back with getResponse after one "processing".
+      if (task.deliveryMethod === "async") {
+        runwareTasks.set(taskUUID, { polls: 0, text: true });
+        data.push({ taskType, taskUUID, status: "processing" });
+      } else data.push({ taskType, taskUUID, text: JSON.stringify(COPY_PACKAGE), cost: 0.012 });
+    }
     else if (taskType === "imageInference") {
       if (runwareTasks.has(taskUUID)) return send(res, 400, { errors: [{ code: "conflictTaskUUID", taskUUID, message: "Task already exists", retryable: false }] });
       runwareTasks.set(taskUUID, { polls: 0, refuse: String(task.positivePrompt ?? "").includes("REFUSE") });
@@ -990,6 +996,11 @@ async function runware(req, res) {
       const queued = runwareTasks.get(taskUUID);
       if (!queued) return send(res, 400, { errors: [{ code: "taskNotFound", taskUUID, message: "Unknown task", retryable: false }] });
       if (queued.refuse) return send(res, 400, { errors: [{ code: "rejectedContent", taskUUID, message: "Content refused", retryable: false }] });
+      if (queued.text) {
+        if (queued.polls++ === 0) data.push({ taskType: "textInference", taskUUID, status: "processing" });
+        else data.push({ taskType: "textInference", taskUUID, status: "success", text: JSON.stringify(COPY_PACKAGE), cost: 0.012 });
+        continue;
+      }
       if (queued.polls++ === 0) data.push({ taskType: "imageInference", taskUUID, status: "processing" });
       else data.push({ taskType: "imageInference", taskUUID, status: "success", imageUUID: taskUUID, imageURL: `${ASSET_URL}/runware-images/${taskUUID}.jpg`, seed: 42, cost: 0.05 });
     } else return send(res, 400, { errors: [{ code: "invalidTaskType", taskUUID, message: "Unknown task type", retryable: false }] });

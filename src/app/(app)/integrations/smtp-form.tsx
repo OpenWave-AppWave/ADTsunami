@@ -1,9 +1,10 @@
 "use client";
 
 import { runLong } from "@/lib/run-long";
+import { useLongTask } from "@/lib/use-long-task";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ export function SmtpForm({ saved }: { saved: Saved }) {
     fromName: saved?.fromName ?? "ADTsunami",
   });
   const [message, setMessage] = useState<{ error?: string; success?: string }>({});
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   const set = (key: keyof SmtpInput) => (e: { target: { value: string } }) => setValues({ ...values, [key]: e.target.value });
   const run = (work: () => Promise<{ error?: string; success?: string }>) =>
     startTransition(async () => {

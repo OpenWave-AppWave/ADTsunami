@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requestSync, setSource, setTracked } from "@/lib/ad-accounts";
+import { removeAdAccount, requestSync, restoreAdAccount, setSource, setTracked } from "@/lib/ad-accounts";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
@@ -35,5 +35,23 @@ export async function requestRefreshAction(id: string) {
   if (!parsed.success) return { ok: false, error: "not_found" } as const;
   const result = await withoutQueryValues(requestSync(parsed.data, user.id));
   revalidatePath(`/accounts/${parsed.data}`);
+  return result;
+}
+
+export async function removeAdAccountAction(id: string) {
+  const { user } = await requireMember();
+  const parsed = accountId.safeParse(id);
+  if (!parsed.success) return { ok: false, error: "not_found" } as const;
+  const result = await withoutQueryValues(removeAdAccount(parsed.data, user.id));
+  revalidatePath("/accounts", "layout");
+  return result;
+}
+
+export async function restoreAdAccountAction(id: string) {
+  const { user } = await requireMember();
+  const parsed = accountId.safeParse(id);
+  if (!parsed.success) return { ok: false, error: "not_found" } as const;
+  const result = await withoutQueryValues(restoreAdAccount(parsed.data, user.id));
+  revalidatePath("/accounts", "layout");
   return result;
 }

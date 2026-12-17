@@ -37,12 +37,31 @@ describe("runTasks", () => {
 });
 
 describe("tasks", () => {
-  it("puts the system prompt in settings and returns the text and cost", async () => {
-    const fetch = answer(200, { data: [{ taskType: "textInference", taskUUID: "t", text: "{}", cost: 0.012 }] });
+  /** Runware's answers in turn, each echoing the task UUID the request sent. */
+  const answers = (...rows: Record<string, unknown>[]) =>
+    vi.fn(async (_url: string, init: RequestInit) => {
+      const [task] = JSON.parse(init.body as string) as { taskUUID: string }[];
+      return new Response(JSON.stringify({ data: [{ taskUUID: task.taskUUID, ...(rows.shift() ?? { status: "processing" }) }] }), { status: 200 });
+    });
+  const input = { model: "anthropic:claude@sonnet-4.6", system: "rules", user: "brief", maxTokens: 6000 };
+
+  it("queues the text task, reads it back until it ends, and returns the text and cost", async () => {
+    const fetch = answers({ status: "processing" }, { status: "processing" }, { status: "success", text: "{}", cost: 0.012 });
     vi.stubGlobal("fetch", fetch);
-    expect(await textInference("k", { model: "anthropic:claude@sonnet-4.6", system: "rules", user: "brief", maxTokens: 6000 })).toEqual({ ok: true, value: { text: "{}", cost: 0.012 } });
-    const [task] = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
-    expect(task).toMatchObject({ taskType: "textInference", settings: { systemPrompt: "rules", maxTokens: 6000 }, messages: [{ role: "user", content: "brief" }] });
+    expect(await textInference("k", input, { pollMs: 1 })).toEqual({ ok: true, value: { text: "{}", cost: 0.012 } });
+    const bodies = fetch.mock.calls.map((c) => JSON.parse((c as unknown as [string, RequestInit])[1].body as string)[0]);
+    expect(bodies[0]).toMatchObject({ taskType: "textInference", deliveryMethod: "async", settings: { systemPrompt: "rules", maxTokens: 6000 }, messages: [{ role: "user", content: "brief" }] });
+    expect(bodies.slice(1).map((b) => [b.taskType, b.taskUUID])).toEqual([
+      ["getResponse", bodies[0].taskUUID],
+      ["getResponse", bodies[0].taskUUID],
+    ]);
+  });
+
+  it("takes a text that came back with the acknowledgement, and gives up after the wait", async () => {
+    vi.stubGlobal("fetch", answers({ text: "{}", cost: 0.01 }));
+    expect(await textInference("k", input)).toEqual({ ok: true, value: { text: "{}", cost: 0.01 } });
+    vi.stubGlobal("fetch", answers());
+    expect(await textInference("k", input, { waitMs: 20, pollMs: 5 })).toEqual({ ok: false, error: { code: "runware_timeout", retryable: true } });
   });
 
   it("queues images asynchronously and treats a re-sent task as queued", async () => {
