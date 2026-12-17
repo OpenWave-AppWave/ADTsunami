@@ -22,6 +22,7 @@ const badgeVariants = cva(
         warning: "bg-cls-ooo-bg text-cls-ooo-fg",
         info: "bg-cls-other-bg text-cls-other-fg",
         neutral: "bg-cls-not-interested-bg text-cls-not-interested-fg",
+        violet: "bg-cls-unsubscribe-bg text-cls-unsubscribe-fg",
         danger: "bg-destructive/6 text-destructive dark:bg-destructive/12",
       },
     },
@@ -35,10 +36,11 @@ function Badge({
   className,
   variant = "default",
   asChild = false,
+  icon,
   children,
   ...props
 }: React.ComponentProps<"span"> &
-  VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
+  VariantProps<typeof badgeVariants> & { asChild?: boolean; icon?: React.ReactNode }) {
   const Comp = asChild ? Slot.Root : "span"
   const status = variant !== null && variant in STATUS
 
@@ -49,12 +51,13 @@ function Badge({
       className={cn(badgeVariants({ variant }), status && "h-5 gap-1.5", className)}
       {...props}
     >
-      {status && !asChild && <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />}
+      {/* A status badge marks itself with a dot, or with its own icon where one tells it apart. */}
+      {status && !asChild && (icon ?? <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />)}
       {children}
     </Comp>
   )
 }
 
-const STATUS = { success: true, warning: true, info: true, neutral: true, danger: true }
+const STATUS = { success: true, warning: true, info: true, neutral: true, danger: true, violet: true }
 
 export { Badge, badgeVariants }

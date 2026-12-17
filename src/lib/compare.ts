@@ -107,6 +107,7 @@ export async function sideFigures(o: CompareObject, p: Period): Promise<SideFigu
     db.execute<Record<string, string | null>>(sql`
       select count(*) leads,
         count(*) filter (where l.first_contact_at is not null) contacted,
+        count(*) filter (where l.meeting_booked_at is not null) meetings,
         count(*) filter (where l.qualified_at is not null) qualified,
         count(*) filter (where l.stage = 'won') won,
         count(*) filter (where l.stage = 'won' and l.value is not null and l.currency = ${o.currency}) won_valued,
@@ -129,6 +130,7 @@ export async function sideFigures(o: CompareObject, p: Period): Promise<SideFigu
       results,
       leads: num(l.leads),
       contacted: num(l.contacted),
+      meetings: num(l.meetings),
       qualified: num(l.qualified),
       won: num(l.won),
       wonValued: num(l.won_valued),

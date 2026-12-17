@@ -190,6 +190,9 @@
       "agesLabel": "Not contacted, by waiting time",
       "leads": "{count, plural, one {lead} other {leads}}",
       "followUps": "My overdue follow-ups",
+      "meetingsToday": "Meetings today",
+      "nextMeetings": "Next meetings today",
+      "noMeetings": "No more meetings today.",
       "oldest": "Waiting longest",
       "noForm": "Lead without a form",
       "none": "Nobody is waiting for contact.",
@@ -868,6 +871,8 @@
     "slack_refused": "Slack refused the message. Check that the webhook still exists and save it again.",
     "slack_unavailable": "Slack is not answering right now. Try again in a few minutes.",
     "follow_up_invalid": "Pick a time in the future (at most 5 years ahead).",
+    "meeting_required": "Enter the meeting's date and time.",
+    "meeting_invalid": "Pick a meeting time from now to a year ahead.",
     "alert_threshold_invalid": "Enter a threshold above zero. Frequency and percent can be at most 100.",
     "alert_channels_required": "Choose at least one channel.",
     "alert_scope_invalid": "This account or campaign is no longer tracked. Refresh the page.",
@@ -1080,6 +1085,11 @@
         "heading": "Lead waiting for first contact",
         "intro": "Nobody has contacted this lead within {minutes} min."
       },
+      "meeting": {
+        "subject": "Meeting {date}: {form}",
+        "heading": "A meeting with a lead is coming up",
+        "intro": "The meeting with the lead starts {date}."
+      },
       "batch": {
         "subject": "{count, plural, one {# new lead} other {# new leads}}",
         "intro": "{count, plural, one {# new lead} other {# new leads}} came in at once, so here is one summary instead of separate messages.",
@@ -1092,6 +1102,10 @@
       "batchFollowUp": {
         "subject": "{count, plural, one {# lead is} other {# leads are}} due for a planned contact",
         "intro": "The planned contact time has passed for {count, plural, one {# lead} other {# leads}}, so here is one summary instead of separate messages."
+      },
+      "batchMeeting": {
+        "subject": "{count, plural, one {# meeting} other {# meetings}} soon",
+        "intro": "{count, plural, one {# meeting} other {# meetings}} with leads start soon, so here is one summary instead of separate messages."
       },
       "form": "Form: {value}",
       "campaign": "Campaign: {value}",
@@ -1118,6 +1132,7 @@
       "budget_ending_account": "{subject}: {value} of the account's spending limit is used (threshold {threshold}).",
       "budget_ending_campaign": "{subject}: {value} of the campaign budget is left, less than one day of spend ({threshold} a day).",
       "cost_per_qualified_above": "{subject}: cost per qualified lead {window} is {value}, above the threshold of {threshold}.",
+      "cost_per_meeting_above": "{subject}: cost per meeting {window} is {value}, above the threshold of {threshold}.",
       "button": "Open alerts",
       "footer": "Sent to team members with alert emails on. Turn them off on your Account page."
     },
@@ -1132,6 +1147,8 @@
         "spend": "Spend",
         "leads": "Leads",
         "cpl": "Cost per lead",
+        "meetings": "Meetings",
+        "costPerMeeting": "Cost per meeting",
         "qualified": "Qualified",
         "costPerQualified": "Cost per qualified",
         "won": "Won",
@@ -1158,8 +1175,10 @@
     "stages": {
       "new": "New",
       "contacted": "Contacted",
+      "meeting_booked": "Meeting booked",
       "qualified": "Qualified",
       "won": "Won",
+      "no_show": "No-show",
       "unreachable": "Unreachable",
       "disqualified": "Disqualified",
       "lost": "Lost"
@@ -1308,7 +1327,9 @@
         "imported": "Lead received",
         "ownerAuto": "Assigned automatically to {to}",
         "followUpSet": "{actor} planned the next contact for {date}",
-        "followUpCleared": "{actor} cleared the next contact"
+        "followUpCleared": "{actor} cleared the next contact",
+        "meetingSet": "{actor} booked a meeting for {date}",
+        "meetingCleared": "{actor} removed the meeting time"
       },
       "delete": {
         "button": "Delete lead",
@@ -1333,6 +1354,27 @@
         "saved": "Next contact saved.",
         "cleared": "Next contact cleared.",
         "help": "The lead's owner gets a reminder by email when the time comes."
+      },
+      "meeting": {
+        "title": "Meeting",
+        "none": "No meeting booked.",
+        "current": "Booked for {date}",
+        "passed": "Time passed",
+        "label": "New time",
+        "help": "The lead's owner gets a reminder before the meeting.",
+        "reschedule": "Reschedule",
+        "clear": "Remove time",
+        "rescheduled": "Meeting rescheduled.",
+        "cleared": "Meeting time removed.",
+        "dialogTitle": "When is the meeting?",
+        "dialogBody": "Enter the meeting's date and time. The lead's owner gets a reminder before it.",
+        "dialogLabel": "Date and time",
+        "save": "Book meeting",
+        "saved": "Meeting booked.",
+        "outcomeTitle": "Did the meeting take place?",
+        "outcomeBody": "It was due more than 2 hours ago. Record how it went.",
+        "happened": "It happened",
+        "noShow": "No-show"
       }
     },
     "tabCountUnit": "{count, plural, one {lead} other {leads}}",
@@ -1341,7 +1383,8 @@
       "all": "All",
       "mine": "Mine",
       "uncontacted": "Not contacted",
-      "today": "Follow-up today"
+      "today": "Follow-up today",
+      "meetings": "Meetings"
     },
     "agesLabel": "Waiting",
     "ages": {
@@ -1356,7 +1399,15 @@
       "days": "waiting {days} d {hours} h"
     },
     "followUpOverdue": "Contact overdue",
-    "followUpToday": "Contact {time}"
+    "followUpToday": "Contact {time}",
+    "meetingAt": "Meeting {time}",
+    "meetingOutcome": "Did it happen?",
+    "meetingTimes": {
+      "label": "Meetings by time",
+      "any": "All",
+      "upcoming": "Upcoming",
+      "past": "Past (30 days)"
+    }
   },
   "compare": {
     "title": "Comparison",
@@ -1438,6 +1489,9 @@
         "leads": "Leads",
         "leadRate": "Leads per click",
         "cpl": "CPL",
+        "meetings": "Meetings",
+        "meetingRate": "Leads with a meeting",
+        "costPerMeeting": "Cost per meeting",
         "qualifiedRate": "Qualified",
         "costPerQualified": "Cost per qualified lead",
         "won": "Won",
@@ -1468,6 +1522,7 @@
       "rows": {
         "ctr": "CTR (clicks per impression)",
         "leadRate": "Leads per click",
+        "meetingRate": "Meetings from leads",
         "qualifiedRate": "Qualified of leads",
         "wonRate": "Won of qualified",
         "cpl": "CPL (leads per amount spent)"
@@ -1506,6 +1561,7 @@
       "steps": {
         "leads": "New",
         "contacted": "Contacted",
+        "meetings": "Meetings",
         "qualified": "Qualified",
         "won": "Won"
       },
@@ -1636,6 +1692,10 @@
       "cpc": "CPC",
       "leads": "Leads",
       "cpl": "CPL",
+      "meetings": "Meetings",
+      "meetingRate": "Leads with a meeting",
+      "costPerMeeting": "Cost per meeting",
+      "showRate": "Meeting show rate",
       "qualified": "Qualified",
       "costPerQualified": "Cost per qualified lead",
       "won": "Won",
@@ -1667,6 +1727,7 @@
       "steps": {
         "leads": "Leads",
         "contacted": "Contacted",
+        "meetings": "Meetings",
         "qualified": "Qualified",
         "inCrm": "In CRM",
         "won": "Won"
@@ -1709,6 +1770,8 @@
         "cpm": "CPM",
         "leads": "Leads",
         "cpl": "CPL",
+        "meetings": "Meetings",
+        "costPerMeeting": "Cost per meeting",
         "qualified": "Qualified",
         "costPerQualified": "Cost per qualified lead",
         "won": "Won",
@@ -2092,9 +2155,11 @@
     },
     "alerts": {
       "title": "Alerts",
-      "intro": "Email and Slack about a new lead, contact reminders and leads waiting too long. Each member sets which emails they get on the Account page.",
+      "intro": "Email and Slack about a new lead, contact and meeting reminders and leads waiting too long. Each member sets which emails they get on the Account page.",
       "sla": "Time to first contact (min)",
       "slaHelp": "When a lead waits longer without contact, its owner and people with “All leads” get an alert. From 1 to 1440 minutes.",
+      "meetingReminder": "Reminder before a meeting (min)",
+      "meetingReminderHelp": "This many minutes before a booked meeting the lead's owner gets an email and the Slack channel a message. From 5 to 1440 minutes.",
       "includeContact": "Include the lead's contact details",
       "includeContactHelp": "Name, email and phone in the email and on Slack. These messages are kept outside ADTsunami, in mailboxes and on Slack.",
       "save": "Save alerts",
@@ -2192,6 +2257,10 @@
       "cost_per_qualified_above": {
         "name": "Cost per qualified lead above",
         "help": "Like cost per lead, counting only leads marked as qualified."
+      },
+      "cost_per_meeting_above": {
+        "name": "Cost per meeting above the threshold",
+        "help": "Like cost per lead, but counting only leads a meeting was booked with."
       }
     },
     "open": {

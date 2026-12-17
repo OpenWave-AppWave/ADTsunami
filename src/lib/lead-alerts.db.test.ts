@@ -260,6 +260,46 @@ describe("reminders", () => {
     expect(history.at(-1)?.toValue).toBeNull();
   });
 
+  it("queue a meeting reminder once at the team's lead time, again after a new time, only in Meeting booked (feature 017)", async () => {
+    await saveAlertSettings(ids.a, { slaMinutes: 15, includeContact: false, meetingReminderMinutes: 30 });
+    await saveSlack(ids.a, "https://hooks.slack.com/services/T1/B2/abc123", "en");
+    const { row } = await importLead();
+    // The new-lead alerts go first.
+    await sendPendingNotifications(outbox().send, outbox().post);
+    const meetingAt = new Date(Date.now() + 3 * 3_600_000);
+    expect((await updateLead(row.id, ids.a, row.version, { ownerId: ids.a, stage: "meeting_booked", meetingAt: meetingAt.toISOString() })).ok).toBe(true);
+    const at = (minutesBefore: number) => new Date(meetingAt.getTime() - minutesBefore * 60_000);
+    expect((await queueLeadReminders(at(31))).meetings).toBe(0);
+    expect((await queueLeadReminders(at(30))).meetings).toBe(1);
+    expect((await queueLeadReminders(at(10))).meetings).toBe(0);
+    expect((await pending("lead_meeting")).map((n) => n.channel).sort()).toEqual(["email", "slack"]);
+
+    // Only the owner gets the email; the Slack message carries no contact details.
+    await saveNotificationPreferences(ids.b, { leadAlerts: "all", digest: "weekly", alerts: true });
+    const out = outbox();
+    await sendPendingNotifications(out.send, out.post);
+    expect(ours(out.mails)).toEqual([emails("a")]);
+    expect(out.mails[0].subject).toContain("Zimowy");
+    expect(out.slack).toHaveLength(1);
+    expect(out.slack[0]).not.toMatch(/Anna Secret|anna\.secret/);
+
+    // A new time re-arms it; a reminder of a time since changed is dropped.
+    const [current] = await db.select().from(lead).where(eq(lead.id, row.id));
+    const moved = new Date(meetingAt.getTime() + 3_600_000);
+    expect((await updateLead(row.id, ids.a, current.version, { meetingAt: moved.toISOString() })).ok).toBe(true);
+    expect((await queueLeadReminders(new Date(moved.getTime() - 20 * 60_000))).meetings).toBe(1);
+    const [rearmed] = await db.select().from(lead).where(eq(lead.id, row.id));
+    expect((await updateLead(row.id, ids.a, rearmed.version, { stage: "qualified" })).ok).toBe(true);
+    const dropped = outbox();
+    await sendPendingNotifications(dropped.send, dropped.post);
+    expect(dropped.mails).toHaveLength(0);
+    expect(dropped.slack).toHaveLength(0);
+    // Not in Meeting booked: no reminder for a new time either.
+    const [qualified] = await db.select().from(lead).where(eq(lead.id, row.id));
+    await updateLead(row.id, ids.a, qualified.version, { meetingAt: new Date(moved.getTime() + 3_600_000).toISOString() });
+    expect((await queueLeadReminders(new Date(moved.getTime() + 3_600_000 - 60_000))).meetings).toBe(0);
+  });
+
   it("queue one SLA alert per uncontacted lead past the team's limit", async () => {
     await saveAlertSettings(ids.a, { slaMinutes: 30, includeContact: false });
     const late = await importLead({ createdTime: new Date(Date.now() - 31 * 60_000).toISOString() });

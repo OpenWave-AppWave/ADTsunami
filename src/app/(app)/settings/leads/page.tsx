@@ -29,7 +29,7 @@ export default async function LeadSettingsPage() {
         <RoutingForm enabled={settings.routing.enabled} members={members} selected={selected} />
       </Section>
       <Section id="alerts" icon={<BellRing aria-hidden className="size-6 text-text-secondary" />} title={t("alerts.title")} intro={t("alerts.intro")}>
-        <AlertsForm slaMinutes={settings.alerts.slaMinutes} includeContact={settings.alerts.includeContact} />
+        <AlertsForm slaMinutes={settings.alerts.slaMinutes} includeContact={settings.alerts.includeContact} meetingReminderMinutes={settings.alerts.meetingReminderMinutes} />
       </Section>
       <Section id="slack" icon={<MessageSquare aria-hidden className="size-6 text-text-secondary" />} title={t("slack.title")} intro={t("slack.intro")}>
         <SlackSection saved={settings.slack} />

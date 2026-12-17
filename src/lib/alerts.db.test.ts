@@ -83,7 +83,7 @@ beforeEach(async () => {
   ]);
   // 801 has leads in the app (CPL 300 / 2 = PLN 150 over 14–16 December); 802 has none, so its results count (0).
   await db.insert(lead).values([
-    paidLead("801", "2026-12-13T10:00:00Z", { fullName: "Anna Secret", email: "anna.secret@example.com", phone: "+48 600 100 200" }),
+    paidLead("801", "2026-12-13T10:00:00Z", { fullName: "Anna Secret", email: "anna.secret@example.com", phone: "+48 600 100 200", meetingBookedAt: new Date("2026-12-13T12:00:00Z") }),
     paidLead("801", "2026-12-15T10:00:00Z"),
     paidLead("801", "2026-12-15T11:00:00Z"),
   ]);
@@ -149,6 +149,16 @@ describe("evaluation", () => {
     await db.insert(lead).values([paidLead("801", "2026-12-16T08:00:00Z"), paidLead("801", "2026-12-16T09:00:00Z")]);
     expect(await evaluateAlerts(later(10))).toEqual({ rules: 2, opened: 0, resolved: 1 });
     expect(await queued()).toHaveLength(3);
+  });
+
+  it("judges the cost per meeting where leads reach the app, and resolves it with more meetings (feature 017)", async () => {
+    await rule({ kind: "cost_per_meeting_above", threshold: 200 });
+    // 801: PLN 300 over 14–16 December and no meeting yet (cost at least the spend); 802's leads do not reach the app.
+    expect(await evaluateAlerts(NOW)).toEqual({ rules: 1, opened: 1, resolved: 0 });
+    expect((await openAlerts()).map((a) => [a.subjectId, Number(a.value)])).toEqual([["801", 300]]);
+    await db.update(lead).set({ meetingBookedAt: new Date("2026-12-15T12:00:00Z") }).where(eq(lead.adAccountId, "801"));
+    // Two meetings in the window: PLN 150 each.
+    expect(await evaluateAlerts(later(5))).toEqual({ rules: 1, opened: 0, resolved: 1 });
   });
 
   it("emails members with alert emails on and posts to Slack, without personal data; a resolved alert is not sent", async () => {
@@ -272,6 +282,9 @@ describe("digests", () => {
     // 801 spent PLN 50 on 13 December for its one lead; 802 (EUR) had nothing in either week and is left out.
     expect(text).toMatch(/50[.,]00/);
     expect(text).toContain("Zima - karuzela");
+    // The lead of 13 December had a meeting booked (feature 017): PLN 50 per meeting.
+    expect(text).toMatch(/(Spotkania|Meetings): 1 /);
+    expect(text).toMatch(/(Koszt spotkania|Cost per meeting): (PLN )?50[.,]00/);
     expect(text).not.toContain("EUR");
     expect(weekly.images?.map((i) => i.cid)).toEqual(["ad-8011@adtsunami"]);
     for (const m of mails) expect(m.subject + m.text + JSON.stringify(m.html)).not.toMatch(/Anna|secret|600 100/i);

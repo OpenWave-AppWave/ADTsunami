@@ -113,6 +113,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     tile("spend", current.spend, before.spend, null, moneyOptions, "bg-chart-2"),
     tile("leads", current.leads, before.leads, "up", undefined, "bg-chart-1"),
     tile("cpl", rate.cpl, rateBefore.cpl, "down", moneyOptions),
+    tile("meetings", current.meetings, before.meetings, "up"),
+    tile("costPerMeeting", rate.costPerMeeting, rateBefore.costPerMeeting, "down", moneyOptions),
     tile("qualified", current.qualified, before.qualified, "up"),
     tile("costPerQualified", rate.costPerQualified, rateBefore.costPerQualified, "down", moneyOptions),
     tile("won", current.won, before.won, "up"),
@@ -211,6 +213,35 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               <span>{t("waiting.followUps")}</span>
               <span className={cn("font-semibold tabular-nums", waiting.overdueFollowUps > 0 && "text-destructive")}>{format.number(waiting.overdueFollowUps)}</span>
             </Link>
+            <div className="grid gap-2 border-t border-border pt-3">
+              <Link href="/leads?view=meetings&when=upcoming" className="flex items-center justify-between gap-3 rounded-md text-sm hover:underline">
+                <span>{t("waiting.meetingsToday")}</span>
+                <span className="font-semibold tabular-nums">{format.number(waiting.meetingsToday)}</span>
+              </Link>
+              {waiting.meetingsToday > 0 && (
+                <>
+                  <h3 className="text-sm font-medium text-text-secondary">{t("waiting.nextMeetings")}</h3>
+                  {waiting.nextMeetings.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">{t("waiting.noMeetings")}</p>
+                  ) : (
+                    <ol className="grid gap-1.5">
+                      {waiting.nextMeetings.map((m) => (
+                        <li key={m.id} className="flex items-baseline justify-between gap-3 text-sm">
+                          <Link href={`/leads/${m.id}`} className="min-w-0 truncate font-medium hover:underline">
+                            {m.formName ?? t("waiting.noForm")}
+                          </Link>
+                          {m.meetingAt && (
+                            <time dateTime={m.meetingAt.toISOString()} className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                              {format.dateTime(m.meetingAt, { timeStyle: "short" })}
+                            </time>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </>
+              )}
+            </div>
             <div className="grid gap-2 border-t border-border pt-3">
               <h3 className="text-sm font-medium text-text-secondary">{t("waiting.oldest")}</h3>
               {waiting.oldest.length === 0 ? (

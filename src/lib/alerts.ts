@@ -193,7 +193,7 @@ export async function alertToNotify(id: string, now = new Date()): Promise<Alert
 
 // ---- Evaluation
 
-type Facts = { spend: number; leads: number; qualified: number | null };
+type Facts = { spend: number; leads: number; qualified: number | null; meetings: number | null };
 type Window = { accounts: Map<string, Facts & { since: string; today: string }>; campaigns: Map<string, Facts & { accountId: string; impressions: number }> };
 type Budgets = { caps: Map<string, { spent: number; cap: number }>; lifetime: Map<string, { accountId: string; remaining: number; lastThreeDays: number }> };
 type Outcome = { firing: Map<string, Firing & { type: AlertSubjectType; id: string }>; unknown: Set<string> };
@@ -201,7 +201,7 @@ type Outcome = { firing: Map<string, Firing & { type: AlertSubjectType; id: stri
 /**
  * Spend and leads of every tracked account and its campaigns over the last `days` days of each account's time zone.
  * Leads come from the lead table (cohort by created time) when the account's leads reach the app, else from the
- * results Meta reports as leads; qualified leads only from the lead table.
+ * results Meta reports as leads; qualified leads and meetings only from the lead table.
  */
 async function windowFacts(days: number, now: Date): Promise<Window> {
   const at = now.toISOString();
@@ -221,26 +221,33 @@ async function windowFacts(days: number, now: Date): Promise<Window> {
         where d.day between acc.today - ${days - 1}::int and acc.today
         group by 1, 2
       ), leads as (
-        select l.ad_account_id account_id, coalesce(l.campaign_id, '') campaign_id, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified
+        select l.ad_account_id account_id, coalesce(l.campaign_id, '') campaign_id, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified,
+          count(*) filter (where l.meeting_booked_at is not null) meetings
         from lead l join acc on acc.id = l.ad_account_id
         where (l.created_time at time zone 'UTC' at time zone acc.time_zone)::date between acc.today - ${days - 1}::int and acc.today
         group by 1, 2
       )
       select coalesce(s.account_id, le.account_id) account_id, nullif(coalesce(s.campaign_id, le.campaign_id), '') campaign_id,
-        s.spend, s.impressions, s.insight_leads, le.leads, le.qualified
+        s.spend, s.impressions, s.insight_leads, le.leads, le.qualified, le.meetings
       from spend s full join leads le on le.account_id = s.account_id and le.campaign_id = s.campaign_id`),
   ]);
   const access = new Map(accounts.rows.map((a) => [a.id, a.lead_access]));
-  const window: Window = { accounts: new Map(accounts.rows.map((a) => [a.id, { spend: 0, leads: 0, qualified: a.lead_access ? 0 : null, since: a.since, today: a.today }])), campaigns: new Map() };
+  const window: Window = { accounts: new Map(accounts.rows.map((a) => [a.id, { spend: 0, leads: 0, qualified: a.lead_access ? 0 : null, meetings: a.lead_access ? 0 : null, since: a.since, today: a.today }])), campaigns: new Map() };
   for (const r of rows.rows) {
     const accountId = r.account_id as string;
     const known = access.get(accountId);
-    const f = { spend: Number(r.spend ?? 0), leads: Number(known ? (r.leads ?? 0) : (r.insight_leads ?? 0)), qualified: known ? Number(r.qualified ?? 0) : null };
+    const f = {
+      spend: Number(r.spend ?? 0),
+      leads: Number(known ? (r.leads ?? 0) : (r.insight_leads ?? 0)),
+      qualified: known ? Number(r.qualified ?? 0) : null,
+      meetings: known ? Number(r.meetings ?? 0) : null,
+    };
     const total = window.accounts.get(accountId);
     if (total) {
       total.spend += f.spend;
       total.leads += f.leads;
       if (total.qualified !== null && f.qualified !== null) total.qualified += f.qualified;
+      if (total.meetings !== null && f.meetings !== null) total.meetings += f.meetings;
     }
     if (r.campaign_id) window.campaigns.set(r.campaign_id, { ...f, accountId, impressions: Number(r.impressions ?? 0) });
   }
@@ -286,12 +293,18 @@ async function judge(rule: Rule, ctx: Context): Promise<Outcome> {
   // The campaign rule watches, while its account is tracked.
   const scopedCampaign = rule.scopeCampaignId && rule.scopeAccountId && window.accounts.has(rule.scopeAccountId) ? rule.scopeCampaignId : null;
 
-  if (rule.kind === "cpl_above" || rule.kind === "spend_no_leads" || rule.kind === "cost_per_qualified_above") {
-    const check = (f: Facts) =>
-      rule.kind === "cpl_above" ? costAbove(f.spend, f.leads, threshold) : rule.kind === "spend_no_leads" ? spendWithoutLeads(f.spend, f.leads, threshold) : f.qualified === null ? undefined : costAbove(f.spend, f.qualified, threshold);
+  if (rule.kind === "cpl_above" || rule.kind === "spend_no_leads" || rule.kind === "cost_per_qualified_above" || rule.kind === "cost_per_meeting_above") {
+    // Qualified leads and meetings are unknown (undefined) where the account's leads do not reach the app.
+    const check = (f: Facts) => {
+      if (rule.kind === "cpl_above") return costAbove(f.spend, f.leads, threshold);
+      if (rule.kind === "spend_no_leads") return spendWithoutLeads(f.spend, f.leads, threshold);
+      const n = rule.kind === "cost_per_qualified_above" ? f.qualified : f.meetings;
+      return n === null ? undefined : costAbove(f.spend, n, threshold);
+    };
     if (scopedCampaign) {
       const account = window.accounts.get(rule.scopeAccountId as string);
-      set("campaign", scopedCampaign, check(window.campaigns.get(scopedCampaign) ?? { spend: 0, leads: 0, qualified: account?.qualified === null ? null : 0 }));
+      const unknown = account?.qualified === null;
+      set("campaign", scopedCampaign, check(window.campaigns.get(scopedCampaign) ?? { spend: 0, leads: 0, qualified: unknown ? null : 0, meetings: unknown ? null : 0 }));
     }
     for (const id of accounts) set("account", id, check(window.accounts.get(id) as Facts));
   } else if (rule.kind === "frequency_above") {

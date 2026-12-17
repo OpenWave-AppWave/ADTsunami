@@ -19,7 +19,7 @@ import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
 import { adsWithPreview } from "@/lib/ad-previews";
 import { type AdScoreView, scoresFor } from "@/lib/ad-scores";
-import { breakdown, delta, LEVELS, parseStatsParams, type Period, periodTotals, previousPeriod, ratios, scopeParam, trend } from "@/lib/stats";
+import { breakdown, delta, LEVELS, parseStatsParams, type Period, periodTotals, previousPeriod, ratios, scopeParam, showRate, trend } from "@/lib/stats";
 import { CompareTicks } from "./compare-ticks";
 import { TrendChart } from "./trend-chart";
 import { duration, PRESETS, type RatedRow, type SortKey, sortBreakdown, warsawToday } from "./view";
@@ -109,6 +109,10 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
     { key: "cpc", value: money(now.cpc), change: <DeltaChange d={delta(now.cpc, then.cpc)} better="down" words={words} format={format} /> },
     { key: "leads", value: count(current.leads), change: <DeltaChange d={delta(current.leads, before.leads)} better="up" words={words} format={format} /> },
     { key: "cpl", value: money(now.cpl), change: <DeltaChange d={delta(now.cpl, then.cpl)} better="down" words={words} format={format} /> },
+    { key: "meetings", value: count(current.meetings), change: <DeltaChange d={delta(current.meetings, before.meetings)} better="up" words={words} format={format} /> },
+    { key: "meetingRate", value: percent(now.meetingRate), change: <DeltaChange d={delta(now.meetingRate, then.meetingRate)} better="up" words={words} format={format} /> },
+    { key: "costPerMeeting", value: money(now.costPerMeeting), change: <DeltaChange d={delta(now.costPerMeeting, then.costPerMeeting)} better="down" words={words} format={format} /> },
+    { key: "showRate", value: percent(showRate(current)), change: <DeltaChange d={delta(showRate(current), showRate(before))} better="up" words={words} format={format} /> },
     { key: "qualified", value: count(current.qualified), change: <DeltaChange d={delta(current.qualified, before.qualified)} better="up" words={words} format={format} /> },
     { key: "costPerQualified", value: money(now.costPerQualified), change: <DeltaChange d={delta(now.costPerQualified, then.costPerQualified)} better="down" words={words} format={format} /> },
     { key: "won", value: count(current.won), change: <DeltaChange d={delta(current.won, before.won)} better="up" words={words} format={format} /> },
@@ -128,6 +132,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   const steps = [
     ["leads", current.leads],
     ["contacted", current.contacted],
+    ["meetings", current.meetings],
     ["qualified", current.qualified],
     ["inCrm", current.inCrm],
     ["won", current.won],
@@ -143,6 +148,8 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
     { key: "cpm", cell: (r) => money(r.cpm) },
     { key: "leads", cell: (r) => count(r.leads) },
     { key: "cpl", cell: (r) => money(r.cpl) },
+    { key: "meetings", cell: (r) => count(r.meetings) },
+    { key: "costPerMeeting", cell: (r) => money(r.costPerMeeting) },
     { key: "qualified", cell: (r) => count(r.qualified) },
     { key: "costPerQualified", cell: (r) => money(r.costPerQualified) },
     { key: "won", cell: (r) => count(r.won) },

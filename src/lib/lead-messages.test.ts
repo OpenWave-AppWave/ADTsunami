@@ -12,6 +12,7 @@ const facts: LeadFacts = {
   createdTime: new Date("2026-12-16T10:00:00Z"),
   ownerName: "Jan Kowalski",
   followUpAt: new Date("2026-12-17T08:00:00Z"),
+  meetingAt: new Date("2026-12-17T13:00:00Z"),
   fullName: "Anna Secret",
   email: "anna.secret@example.com",
   phone: "+48600999111",
@@ -65,5 +66,14 @@ describe("lead alerts", () => {
     expect(followUp.subject).toBe("22 leady czekają na zaplanowany kontakt");
     expect(followUp.html.button?.url).toBe("https://app.test/leads?view=today");
     expect(batchSlack("lead_sla", 25, render(false))).toContain("*25 leadów czeka bez kontaktu*");
+  });
+
+  it("remind of a meeting with its time, and summarise a burst into the upcoming meetings", () => {
+    const mail = leadAlertMail("lead_meeting", facts, render(false));
+    expect(mail.subject).toBe("Spotkanie 2026-12-17T13:00:00.000Z: Formularz zimowy");
+    expect(mail.text).toContain("Spotkanie z leadem zaczyna się 2026-12-17T13:00:00.000Z.");
+    const burst = batchMail("lead_meeting", 22, render(false));
+    expect(burst.subject).toBe("22 spotkania wkrótce");
+    expect(burst.html.button?.url).toBe("https://app.test/leads?view=meetings&when=upcoming");
   });
 });

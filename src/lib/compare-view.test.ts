@@ -3,7 +3,7 @@ import { compareCsvRows, compareMetric, compareQuery, METRICS, metricValues, par
 
 const TODAY = "2026-12-17";
 const metric = (key: string) => METRICS.find((m) => m.key === key) as (typeof METRICS)[number];
-const totals = (t: Partial<SideTotals> = {}): SideTotals => ({ spend: 0, impressions: 0, clicks: 0, results: null, reach: null, leads: 0, contacted: 0, qualified: 0, won: 0, wonValued: 0, revenue: 0, days: 30, ...t });
+const totals = (t: Partial<SideTotals> = {}): SideTotals => ({ spend: 0, impressions: 0, clicks: 0, results: null, reach: null, leads: 0, contacted: 0, meetings: 0, qualified: 0, won: 0, wonValued: 0, revenue: 0, days: 30, ...t });
 
 describe("two-proportion z-test", () => {
   it("matches hand-computed z values and their verdicts", () => {
@@ -153,5 +153,19 @@ describe("CSV rows", () => {
     expect(rows.find((r) => r[0] === "spend")).toEqual(["spend", 10, 5, "different_currencies", null]);
     expect(rows.find((r) => r[0] === "ctr")).toEqual(["ctr", 0.05, 0.05, 0, "not_significant"]);
     expect(rows.find((r) => r[0] === "roas")).toEqual(["roas", 5, 0, -1, null]);
+  });
+});
+
+describe("meetings (feature 017)", () => {
+  it("compute the meeting rate and cost per meeting, with none when there are no meetings", () => {
+    expect(metricValues(totals({ spend: 300, leads: 10, meetings: 3 }))).toMatchObject({ meetings: 3, meetingRate: 0.3, costPerMeeting: 100 });
+    expect(metricValues(totals({ spend: 300, leads: 10 }))).toMatchObject({ meetings: 0, meetingRate: 0, costPerMeeting: null });
+    expect(metricValues(totals({ spend: 300, leads: 10, meetings: 3, days: 3 }), true).meetings).toBe(1);
+  });
+
+  it("test the meeting rate as a proportion of leads", () => {
+    const tests = significance(totals({ leads: 200, meetings: 20 }), totals({ leads: 200, meetings: 45 }), true);
+    expect(tests.meetingRate).toEqual(twoProportion(20, 200, 45, 200));
+    expect(tests.meetingRate?.verdict).toBe("95");
   });
 });

@@ -90,6 +90,9 @@ export type Totals = {
   clicks: number;
   leads: number;
   contacted: number;
+  /** Leads a meeting was ever booked with, and those of them that did not come (feature 017). */
+  meetings: number;
+  noShows: number;
   qualified: number;
   inCrm: number;
   won: number;
@@ -118,6 +121,8 @@ export async function periodTotals(scope: Scope, p: Period, includeOrganic: bool
     await db.execute<Record<string, string | null>>(sql`
       select count(*) leads,
         count(*) filter (where l.first_contact_at is not null) contacted,
+        count(*) filter (where l.meeting_booked_at is not null) meetings,
+        count(*) filter (where l.meeting_booked_at is not null and l.no_show_at is not null) no_shows,
         count(*) filter (where l.qualified_at is not null) qualified,
         count(*) filter (where l.in_crm) in_crm,
         count(*) filter (where l.stage = 'won') won,
@@ -138,6 +143,8 @@ export async function periodTotals(scope: Scope, p: Period, includeOrganic: bool
     clicks: num(ads.clicks),
     leads: num(leads.leads),
     contacted: num(leads.contacted),
+    meetings: num(leads.meetings),
+    noShows: num(leads.no_shows),
     qualified: num(leads.qualified),
     inCrm: num(leads.in_crm),
     won: num(leads.won),
@@ -152,11 +159,11 @@ export async function periodTotals(scope: Scope, p: Period, includeOrganic: bool
   };
 }
 
-export type Compared = Pick<Totals, "spend" | "impressions" | "clicks" | "leads" | "qualified" | "won" | "wonValued" | "revenue">;
+export type Compared = Pick<Totals, "spend" | "impressions" | "clicks" | "leads" | "meetings" | "qualified" | "won" | "wonValued" | "revenue">;
 
 /**
  * Yesterday up to this time of day (feature 011), to compare with today so far: leads created yesterday (account time
- * zone) no later than 24 hours ago, counted as qualified or won only if they were by then; spend is yesterday's total
+ * zone) no later than 24 hours ago, counted as with a meeting, qualified or won only if they were by then; spend is yesterday's total
  * times the share of today already gone in each account's time zone (Meta reports spend per whole day).
  */
 export async function sameTimeYesterday(scope: Scope, today: string, now: Date): Promise<Compared> {
@@ -173,6 +180,7 @@ export async function sameTimeYesterday(scope: Scope, today: string, now: Date):
   const [leads] = (
     await db.execute<Record<string, string | null>>(sql`
       select count(*) leads,
+        count(*) filter (where l.meeting_booked_at <= ${cutoff}::timestamp) meetings,
         count(*) filter (where l.qualified_at <= ${cutoff}::timestamp) qualified,
         count(*) filter (where ${won}) won,
         count(*) filter (where ${won} and l.value is not null and l.currency = ${scopeCurrency(scope)}) won_valued,
@@ -180,7 +188,7 @@ export async function sameTimeYesterday(scope: Scope, today: string, now: Date):
       from lead l join ad_account a on a.id = l.ad_account_id
       where ${leadCohort(scope, { since: yesterday, until: yesterday }, false)} and l.created_time <= ${cutoff}::timestamp`)
   ).rows;
-  return { spend: num(ads.spend), impressions: 0, clicks: 0, leads: num(leads.leads), qualified: num(leads.qualified), won: num(leads.won), wonValued: num(leads.won_valued), revenue: num(leads.revenue) };
+  return { spend: num(ads.spend), impressions: 0, clicks: 0, leads: num(leads.leads), meetings: num(leads.meetings), qualified: num(leads.qualified), won: num(leads.won), wonValued: num(leads.won_valued), revenue: num(leads.revenue) };
 }
 
 const div = (a: number, b: number) => (b > 0 ? a / b : null);
@@ -192,12 +200,17 @@ export function ratios(t: Compared) {
     ctr: div(t.clicks, t.impressions),
     cpc: div(t.spend, t.clicks),
     cpl: div(t.spend, t.leads),
+    meetingRate: div(t.meetings, t.leads),
+    costPerMeeting: div(t.spend, t.meetings),
     costPerQualified: div(t.spend, t.qualified),
     cac: div(t.spend, t.won),
     roas: div(t.revenue, t.spend),
     averageDeal: div(t.revenue, t.wonValued),
   };
 }
+
+/** Share of booked meetings the lead came to (feature 017); null without meetings. */
+export const showRate = (t: Pick<Totals, "meetings" | "noShows">) => div(t.meetings - t.noShows, t.meetings);
 
 /** Change against the previous period: a fraction, "new" when there was nothing before, null when both are empty. */
 export function delta(current: number | null, previous: number | null): number | "new" | null {
@@ -217,6 +230,7 @@ export type BreakdownRow = {
   impressions: number;
   clicks: number;
   leads: number;
+  meetings: number;
   qualified: number;
   won: number;
   revenue: number;
@@ -233,13 +247,14 @@ export async function breakdown(level: Level, scope: Scope, p: Period): Promise<
       where d.ad_account_id in ${scopeAccounts(scope)} and d.day between ${p.since} and ${p.until}
       group by 1
     ), leads as (
-      select ${leadKey} k, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won,
+      select ${leadKey} k, count(*) leads, count(*) filter (where l.meeting_booked_at is not null) meetings,
+        count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won,
         coalesce(sum(l.value) filter (where l.stage = 'won' and l.currency = ${scopeCurrency(scope)}), 0) revenue
       from lead l join ad_account a on a.id = l.ad_account_id left join ad on ad.id = l.ad_id
       where ${leadCohort(scope, p, false)}
       group by 1
     )
-    select coalesce(s.k, le.k) k, s.spend, s.impressions, s.clicks, s.ads, coalesce(s.any_ad, le.k) any_ad, le.leads, le.qualified, le.won, le.revenue
+    select coalesce(s.k, le.k) k, s.spend, s.impressions, s.clicks, s.ads, coalesce(s.any_ad, le.k) any_ad, le.leads, le.meetings, le.qualified, le.won, le.revenue
     from spend s full join leads le on le.k = s.k
     where coalesce(s.k, le.k) is not null
     order by s.spend desc nulls last
@@ -260,6 +275,7 @@ export async function breakdown(level: Level, scope: Scope, p: Period): Promise<
       impressions: num(r.impressions),
       clicks: num(r.clicks),
       leads: num(r.leads),
+      meetings: num(r.meetings),
       qualified: num(r.qualified),
       won: num(r.won),
       revenue: num(r.revenue),

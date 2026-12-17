@@ -10,15 +10,27 @@ export const LEADS_PAGE_SIZE = 50;
 export const EXPORT_MAX_ROWS = 50_000;
 const MAX_NOTE = 5000;
 
-export const LEAD_VIEWS = ["all", "mine", "uncontacted", "today"] as const;
+export const LEAD_VIEWS = ["all", "mine", "uncontacted", "today", "meetings"] as const;
 export type LeadView = (typeof LEAD_VIEWS)[number];
 const AGES = { "5m": 5 * 60_000, "1h": 3_600_000, "24h": 86_400_000 } as const;
 export const LEAD_AGES = Object.keys(AGES) as (keyof typeof AGES)[];
+// The Meetings view (feature 017): upcoming meetings and those of the last 30 days.
+export const MEETING_TIMES = ["upcoming", "past"] as const;
+export type MeetingTime = (typeof MEETING_TIMES)[number];
+const MEETINGS_PAST_MS = 30 * 86_400_000;
+// After the meeting plus this, a lead still in Meeting booked asks whether it took place.
+const MEETING_OUTCOME_MS = 2 * 3_600_000;
+
+/** Whether the lead page and the lists ask "did the meeting take place?" (feature 017): never changes the stage itself. */
+export function meetingOutcomeDue(l: { stage: LeadStage; meetingAt: Date | null }, now = new Date()) {
+  return l.stage === "meeting_booked" && l.meetingAt !== null && now.getTime() >= l.meetingAt.getTime() + MEETING_OUTCOME_MS;
+}
 
 /**
  * Filters of the leads list and the export (FR-009). `ownerId`: a member id or "nobody". Dates: [from, to). Quick views
  * (feature 009): `mine` (owner `memberId`), `uncontacted` (New, never contacted, optionally `waitingBefore`), `today`
- * (follow-up before `followUpBefore`, the end of today).
+ * (follow-up before `followUpBefore`, the end of today); feature 017: `meetings` (a meeting from 30 days ago on, `now` the
+ * boundary of `meetingTime`: upcoming or past).
  */
 export type LeadFilters = {
   stage?: LeadStage;
@@ -32,6 +44,8 @@ export type LeadFilters = {
   memberId?: string;
   waitingBefore?: Date;
   followUpBefore?: Date;
+  now?: Date;
+  meetingTime?: MeetingTime;
 };
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).transform((v) => new Date(`${v}T00:00:00Z`)).refine((d) => !Number.isNaN(d.getTime()));
@@ -45,6 +59,7 @@ const filterParams = z.object({
   q: z.string().trim().max(200).optional().catch(undefined),
   view: z.enum(LEAD_VIEWS).optional().catch(undefined),
   age: z.enum(LEAD_AGES as [keyof typeof AGES]).optional().catch(undefined),
+  when: z.enum(MEETING_TIMES).optional().catch(undefined),
 });
 
 /** The start of tomorrow in the app's time zone (Europe/Warsaw, as `src/i18n/request.ts`). */
@@ -76,6 +91,8 @@ export function parseLeadFilters(params: URLSearchParams | Record<string, string
     memberId,
     waitingBefore: p.view === "uncontacted" && p.age ? new Date(now.getTime() - AGES[p.age]) : undefined,
     followUpBefore: endOfToday(now),
+    now,
+    meetingTime: p.view === "meetings" ? p.when : undefined,
   };
 }
 
@@ -90,6 +107,12 @@ function viewWhere(f: LeadFilters, view: LeadFilters["view"]): SQL | undefined {
   if (view === "mine") return eq(lead.ownerId, f.memberId ?? "");
   if (view === "uncontacted") return and(uncontacted, f.waitingBefore ? lt(lead.createdTime, f.waitingBefore) : undefined);
   if (view === "today") return lt(lead.followUpAt, f.followUpBefore ?? endOfToday());
+  if (view === "meetings") {
+    const now = f.now ?? new Date();
+    if (f.meetingTime === "upcoming") return gte(lead.meetingAt, now);
+    if (f.meetingTime === "past") return and(lt(lead.meetingAt, now), gte(lead.meetingAt, new Date(now.getTime() - MEETINGS_PAST_MS)));
+    return gte(lead.meetingAt, new Date(now.getTime() - MEETINGS_PAST_MS));
+  }
   return undefined;
 }
 
@@ -134,6 +157,7 @@ const listColumns = {
   adAccountId: lead.adAccountId,
   firstContactAt: lead.firstContactAt,
   followUpAt: lead.followUpAt,
+  meetingAt: lead.meetingAt,
   // The bytes stay in the database: the list only needs to know whether the thumbnail route has an image.
   hasThumbnail: sql<boolean>`${ad.thumbnail} is not null`,
 };
@@ -163,18 +187,27 @@ export type LeadRow = {
   adAccountId: string | null;
   firstContactAt: Date | null;
   followUpAt: Date | null;
+  meetingAt: Date | null;
   hasThumbnail: boolean;
 };
 
 export type ViewCounts = Record<LeadView, number>;
 
+/** Newest first; the Meetings view lists upcoming meetings soonest first, then past ones latest first. */
+function listOrder(f: LeadFilters): SQL[] {
+  if (f.view !== "meetings") return [desc(lead.createdTime), desc(lead.id)];
+  const upcoming = sql`${lead.meetingAt} >= ${f.now ?? new Date()}`;
+  return [sql`${upcoming} desc`, sql`case when ${upcoming} then ${lead.meetingAt} end asc`, desc(lead.meetingAt), desc(lead.id)];
+}
+
 /**
- * One page (50) of leads, newest first, the total under the filters, the count per stage and per quick view (other
+ * One page (50) of leads, newest first (Meetings: by meeting time), the total under the filters, the count per stage and per quick view (other
  * filters applied, except the stage tab; the age filter counts in its own view).
  */
 export async function listLeads(filters: LeadFilters, page = 1): Promise<{ rows: LeadRow[]; total: number; counts: Record<LeadStage, number>; views: ViewCounts }> {
   const offset = (Math.min(Math.max(1, Math.floor(page) || 1), 100_000) - 1) * LEADS_PAGE_SIZE;
-  const viewCount = (view: LeadFilters["view"]) => sql<number>`(count(*) filter (where ${viewWhere(filters, view) ?? sql`true`}))::int`;
+  // The Meetings count covers upcoming and past, whichever of them the list shows.
+  const viewCount = (view: LeadFilters["view"]) => sql<number>`(count(*) filter (where ${viewWhere({ ...filters, meetingTime: undefined }, view) ?? sql`true`}))::int`;
   const [rows, grouped, [views]] = await Promise.all([
     db
       .select(listColumns)
@@ -183,12 +216,12 @@ export async function listLeads(filters: LeadFilters, page = 1): Promise<{ rows:
       .leftJoin(campaign, eq(campaign.id, lead.campaignId))
       .leftJoin(owner, eq(owner.id, lead.ownerId))
       .where(leadWhere(filters))
-      .orderBy(desc(lead.createdTime), desc(lead.id))
+      .orderBy(...listOrder(filters))
       .limit(LEADS_PAGE_SIZE)
       .offset(offset),
     db.select({ stage: lead.stage, n: count() }).from(lead).where(leadWhere(filters, false)).groupBy(lead.stage),
     db
-      .select({ all: viewCount(undefined), mine: viewCount("mine"), uncontacted: viewCount("uncontacted"), today: viewCount("today") })
+      .select({ all: viewCount(undefined), mine: viewCount("mine"), uncontacted: viewCount("uncontacted"), today: viewCount("today"), meetings: viewCount("meetings") })
       .from(lead)
       .where(leadWhere(filters, false, false)),
   ]);
@@ -212,11 +245,15 @@ export async function uncontactedCount(): Promise<number> {
 
 /**
  * The home page's "Waiting for contact" card (feature 011): uncontacted leads by how long they wait (the leads list's
- * age filters), the member's follow-ups already due, and the 5 leads waiting longest (no personal fields).
+ * age filters), the member's follow-ups already due, and the 5 leads waiting longest (no personal fields); feature 017:
+ * today's booked meetings and the next 3 of them (form and time only).
  */
 export async function waitingForContact(memberId: string, now = new Date()) {
   const older = (age: keyof typeof AGES) => sql<number>`(count(*) filter (where ${lt(lead.createdTime, new Date(now.getTime() - AGES[age]))}))::int`;
-  const [[ages], [followUps], oldest] = await Promise.all([
+  const tomorrow = endOfToday(now);
+  // Days are 23 to 25 hours long: 30 hours before the end of today is always yesterday.
+  const today = and(resolved, eq(lead.stage, "meeting_booked"), gte(lead.meetingAt, endOfToday(new Date(tomorrow.getTime() - 30 * 3_600_000))), lt(lead.meetingAt, tomorrow));
+  const [[ages], [followUps], oldest, [meetings], nextMeetings] = await Promise.all([
     db.select({ "5m": older("5m"), "1h": older("1h"), "24h": older("24h") }).from(lead).where(and(resolved, uncontacted)),
     db.select({ n: count() }).from(lead).where(and(eq(lead.ownerId, memberId), lt(lead.followUpAt, now))),
     db
@@ -225,8 +262,15 @@ export async function waitingForContact(memberId: string, now = new Date()) {
       .where(and(resolved, uncontacted))
       .orderBy(asc(lead.createdTime), asc(lead.id))
       .limit(5),
+    db.select({ n: count() }).from(lead).where(today),
+    db
+      .select({ id: lead.id, formName: lead.formName, meetingAt: lead.meetingAt })
+      .from(lead)
+      .where(and(today, gte(lead.meetingAt, now)))
+      .orderBy(asc(lead.meetingAt), asc(lead.id))
+      .limit(3),
   ]);
-  return { ages, overdueFollowUps: followUps.n, oldest };
+  return { ages, overdueFollowUps: followUps.n, oldest, meetingsToday: meetings.n, nextMeetings };
 }
 
 /** Members a lead can be given to (active ones). */
@@ -302,7 +346,7 @@ export async function leadDetail(id: string): Promise<LeadDetail | null> {
   return { lead: row.lead, owner: row.lead.ownerId ? { id: row.lead.ownerId, name: row.ownerName } : null, ad: row.ad?.id ? row.ad : null, adAccount: row.adAccount?.id ? row.adAccount : null, history };
 }
 
-const CONTACTED_OR_BEYOND: readonly LeadStage[] = ["contacted", "qualified", "won", "lost"];
+const CONTACTED_OR_BEYOND: readonly LeadStage[] = ["contacted", "meeting_booked", "qualified", "won", "no_show", "lost"];
 const CLOSED: readonly LeadStage[] = ["won", "lost", "disqualified", "unreachable"];
 const CRM_STAGES: readonly LeadStage[] = ["qualified", "won"];
 
@@ -338,9 +382,17 @@ const leadChange = z
     crmRef: crmRef.nullable().optional(),
     value: money.nullable().optional(),
     currency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
+    meetingAt: z.iso
+      .datetime()
+      .transform((v) => new Date(v))
+      .nullable()
+      .optional(),
   })
   .strict();
-/** What a member changes on a lead at once; omitted fields stay. `value`: a decimal ≥ 0 with up to 2 places. */
+/**
+ * What a member changes on a lead at once; omitted fields stay. `value`: a decimal ≥ 0 with up to 2 places. `meetingAt`
+ * (ISO): the meeting's time, required when the lead moves to Meeting booked.
+ */
 export type LeadChange = z.input<typeof leadChange>;
 
 type LeadRecord = typeof lead.$inferSelect;
@@ -352,6 +404,8 @@ function stageValues(current: LeadRecord, stage: LeadStage, now: Date): Values {
     stage,
     stageAt: now,
     firstContactAt: current.firstContactAt ?? (CONTACTED_OR_BEYOND.includes(stage) ? now : null),
+    meetingBookedAt: current.meetingBookedAt ?? (stage === "meeting_booked" ? now : null),
+    noShowAt: current.noShowAt ?? (stage === "no_show" ? now : null),
     qualifiedAt: current.qualifiedAt ?? (stage === "qualified" || stage === "won" ? now : null),
     wonAt: current.wonAt ?? (stage === "won" ? now : null),
     closedAt: current.closedAt ?? (CLOSED.includes(stage) ? now : null),
@@ -360,10 +414,14 @@ function stageValues(current: LeadRecord, stage: LeadStage, now: Date): Values {
 
 const moneyText = (value: string | null, currency: string | null) => (value === null ? null : `${value} ${currency ?? ""}`.trim());
 
+// A meeting a few minutes in the past is allowed (the form was open a while); nothing beyond a year.
+const MEETING_PAST_MS = 10 * 60_000;
+const MEETING_FUTURE_MS = 366 * 86_400_000;
+
 /**
- * Changes stage, owner, In CRM (+ link) and value (+ currency) of a lead in one step, validated on the server (SR-007,
- * FR-005), with a history row per change (FR-008). `version` is the one the member saw: a lead changed meanwhile is
- * refused with `changed`.
+ * Changes stage, owner, In CRM (+ link), value (+ currency) and the meeting time of a lead in one step, validated on the
+ * server (SR-007, FR-005), with a history row per change (FR-008). `version` is the one the member saw: a lead changed
+ * meanwhile is refused with `changed`. A new meeting time re-arms its reminder (feature 017).
  */
 export async function updateLead(id: string, memberId: string, version: number, change: LeadChange): Promise<Result<{ version: number }>> {
   const parsed = leadChange.safeParse(change);
@@ -379,6 +437,10 @@ export async function updateLead(id: string, memberId: string, version: number, 
     const event = (type: (typeof leadEvent.$inferInsert)["type"], fromValue: string | null, toValue: string | null) => events.push({ leadId: id, type, actorId: memberId, fromValue, toValue, createdAt: now });
 
     const stage = c.stage ?? current.stage;
+    const meetingAt = c.meetingAt === undefined ? current.meetingAt : c.meetingAt;
+    if (stage === "meeting_booked" && stage !== current.stage && !c.meetingAt) return { ok: false, error: "meeting_required" };
+    if (c.meetingAt && (c.meetingAt.getTime() < now.getTime() - MEETING_PAST_MS || c.meetingAt.getTime() > now.getTime() + MEETING_FUTURE_MS)) return { ok: false, error: "meeting_invalid" };
+
     if (stage !== current.stage) {
       Object.assign(values, stageValues(current, stage, now));
       event("stage", current.stage, stage);
@@ -387,6 +449,11 @@ export async function updateLead(id: string, memberId: string, version: number, 
         Object.assign(values, { followUpAt: null, followUpNotifiedAt: null });
         event("follow_up", current.followUpAt.toISOString(), null);
       }
+    }
+
+    if ((meetingAt?.getTime() ?? null) !== (current.meetingAt?.getTime() ?? null)) {
+      Object.assign(values, { meetingAt, meetingRemindedAt: null });
+      event("meeting", current.meetingAt?.toISOString() ?? null, meetingAt?.toISOString() ?? null);
     }
 
     if (c.ownerId !== undefined && c.ownerId !== current.ownerId) {
@@ -508,6 +575,8 @@ export type ExportLeadRow = LeadRow & {
   crmRef: string | null;
   answers: LeadAnswer[];
   firstContactAt: Date | null;
+  meetingBookedAt: Date | null;
+  noShowAt: Date | null;
   qualifiedAt: Date | null;
   wonAt: Date | null;
   closedAt: Date | null;
@@ -525,6 +594,8 @@ export async function* exportLeadRows(filters: LeadFilters): AsyncGenerator<Expo
         crmRef: lead.crmRef,
         answers: lead.answers,
         firstContactAt: lead.firstContactAt,
+        meetingBookedAt: lead.meetingBookedAt,
+        noShowAt: lead.noShowAt,
         qualifiedAt: lead.qualifiedAt,
         wonAt: lead.wonAt,
         closedAt: lead.closedAt,

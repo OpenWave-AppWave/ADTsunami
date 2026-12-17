@@ -333,7 +333,7 @@ export const zernioDelivery = pgTable(
   (table) => [index("zernio_delivery_received_idx").on(table.receivedAt)],
 );
 
-export const NOTIFICATION_KINDS = ["connection_broken", "ad_account_disabled", "lead_new", "lead_follow_up", "lead_sla", "alert_opened", "ad_change"] as const;
+export const NOTIFICATION_KINDS = ["connection_broken", "ad_account_disabled", "lead_new", "lead_follow_up", "lead_sla", "lead_meeting", "alert_opened", "ad_change"] as const;
 export const NOTIFICATION_CHANNELS = ["email", "slack"] as const;
 
 /**
@@ -412,7 +412,8 @@ export const adMedia = pgTable(
   (table) => [primaryKey({ columns: [table.adId, table.position] }), check("ad_media_position_check", sql`${table.position} between 0 and 10`)],
 );
 
-export const LEAD_STAGES = ["new", "contacted", "qualified", "won", "unreachable", "disqualified", "lost"] as const;
+// Feature 017: a booked meeting comes before qualifying; a no-show stays open (the lead can be booked again).
+export const LEAD_STAGES = ["new", "contacted", "meeting_booked", "qualified", "won", "no_show", "unreachable", "disqualified", "lost"] as const;
 export type LeadStage = (typeof LEAD_STAGES)[number];
 const LEAD_SOURCES = ["zernio", "native"] as const;
 export type LeadAnswer = { key: string; question: string; answer: string };
@@ -463,6 +464,12 @@ export const lead = pgTable(
     followUpAt: timestamp("follow_up_at"),
     followUpNotifiedAt: timestamp("follow_up_notified_at"),
     slaAlertedAt: timestamp("sla_alerted_at"),
+    // Feature 017: the meeting's time, the first time the lead reached Meeting booked and No-show (set once), and when
+    // its reminder was queued (cleared when the time changes).
+    meetingAt: timestamp("meeting_at"),
+    meetingBookedAt: timestamp("meeting_booked_at"),
+    meetingRemindedAt: timestamp("meeting_reminded_at"),
+    noShowAt: timestamp("no_show_at"),
   },
   (table) => [
     check("lead_stage_check", sql`${table.stage} in (${inList(LEAD_STAGES)})`),
@@ -474,10 +481,11 @@ export const lead = pgTable(
     index("lead_ad_account_idx").on(table.adAccountId),
     index("lead_ad_idx").on(table.adId),
     index("lead_follow_up_idx").on(table.followUpAt).where(sql`follow_up_at is not null`),
+    index("lead_meeting_idx").on(table.meetingAt).where(sql`meeting_at is not null`),
   ],
 );
 
-export const LEAD_EVENT_TYPES = ["stage", "owner", "crm", "value", "note", "contact", "erased", "imported", "follow_up"] as const;
+export const LEAD_EVENT_TYPES = ["stage", "owner", "crm", "value", "note", "contact", "erased", "imported", "follow_up", "meeting"] as const;
 export type LeadEventType = (typeof LEAD_EVENT_TYPES)[number];
 export const CONTACT_KINDS = ["call", "email", "message", "meeting"] as const;
 export type ContactKind = (typeof CONTACT_KINDS)[number];
@@ -575,7 +583,7 @@ export const reachCache = pgTable("reach_cache", {
 
 // ---- Alerts and reports (feature 010)
 
-export const ALERT_KINDS = ["cpl_above", "spend_no_leads", "frequency_above", "budget_ending", "cost_per_qualified_above"] as const;
+export const ALERT_KINDS = ["cpl_above", "spend_no_leads", "frequency_above", "budget_ending", "cost_per_qualified_above", "cost_per_meeting_above"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 export const ALERT_WINDOWS = [1, 3, 7] as const;
 export const ALERT_CHANNELS = ["email", "slack"] as const;

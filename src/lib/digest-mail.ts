@@ -8,7 +8,7 @@ import type { InlineImage } from "@/lib/system-mail";
 import type { MailSection, SystemMailContent } from "@/lib/system-mail-html";
 
 /** One period's figures of one currency (stats totals). */
-export type DigestFigures = { spend: number; leads: number; qualified: number; won: number; wonValued: number; revenue: number; impressions: number; clicks: number };
+export type DigestFigures = { spend: number; leads: number; meetings: number; qualified: number; won: number; wonValued: number; revenue: number; impressions: number; clicks: number };
 export type DigestAd = { id: string; name: string; spend: number; leads: number; image: InlineImage | null };
 export type DigestCurrency = { currency: string; now: DigestFigures; before: DigestFigures; best: DigestAd[]; worst: DigestAd[] };
 /**
@@ -38,6 +38,8 @@ function figures(c: DigestCurrency, r: DigestRender) {
     { label: t("notifications.digest.metrics.spend"), value: money(c.now.spend), note: change(c.now.spend, c.before.spend) },
     { label: t("notifications.digest.metrics.leads"), value: count(c.now.leads), note: change(c.now.leads, c.before.leads) },
     { label: t("notifications.digest.metrics.cpl"), value: money(now.cpl), note: change(now.cpl, before.cpl) },
+    { label: t("notifications.digest.metrics.meetings"), value: count(c.now.meetings), note: change(c.now.meetings, c.before.meetings) },
+    { label: t("notifications.digest.metrics.costPerMeeting"), value: money(now.costPerMeeting), note: change(now.costPerMeeting, before.costPerMeeting) },
     { label: t("notifications.digest.metrics.qualified"), value: count(c.now.qualified), note: change(c.now.qualified, c.before.qualified) },
     { label: t("notifications.digest.metrics.costPerQualified"), value: money(now.costPerQualified), note: change(now.costPerQualified, before.costPerQualified) },
     { label: t("notifications.digest.metrics.won"), value: count(c.now.won), note: change(c.now.won, c.before.won) },
