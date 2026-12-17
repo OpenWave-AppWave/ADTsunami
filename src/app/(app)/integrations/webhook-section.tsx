@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import type { WebhookState } from "@/lib/zernio-webhooks";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
-import { ConfirmRemove, useErrorText } from "./meta-form";
+import { ConfirmRemove } from "./meta-form";
+import { useErrorText } from "@/lib/error-text";
 
 export type WebhookPanelView = {
   state: WebhookState;

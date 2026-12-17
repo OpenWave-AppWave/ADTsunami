@@ -1,0 +1,19 @@
+import { writeFile } from "node:fs/promises";
+
+/** The compose healthcheck reads this file's age (compose.yaml). */
+export const HEARTBEAT_FILE = "/tmp/worker-heartbeat";
+
+/** Rewrites the heartbeat file; a failed write is logged, never thrown into a job. */
+export const beat = (write: (path: string, data: string) => Promise<void> = writeFile) =>
+  write(HEARTBEAT_FILE, new Date().toISOString()).catch((error) => console.error("worker heartbeat failed", error instanceof Error ? error.message : error));
+
+/**
+ * A pg-boss handler that beats whenever pg-boss hands out a job, then runs `run` with the job's signal (fires when the
+ * queue's expireInSeconds passes or the worker stops). Runs stop between iterations by throwing `signal.reason`.
+ */
+export function beating(run: (signal: AbortSignal) => Promise<void>, onBeat: () => unknown = beat) {
+  return async ([job]: { signal: AbortSignal }[]) => {
+    void onBeat();
+    await run(job.signal);
+  };
+}

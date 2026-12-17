@@ -13,7 +13,6 @@ export async function GET(request: Request, { params }: RouteContext<"/api/ads/[
       "Content-Type": image.type,
       "Cache-Control": "private, max-age=86400",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'",
     },
   });
 }

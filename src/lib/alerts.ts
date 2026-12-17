@@ -372,7 +372,7 @@ async function apply(rule: Rule, outcome: Outcome, slack: boolean, now: Date) {
  * opens one alert per rule and subject (notified unless snoozed); one that no longer holds resolves it (not notified).
  * Alerts of rules turned off are resolved. Reach for frequency is read at most hourly per account and window.
  */
-export async function evaluateAlerts(now = new Date(), deps: { reach?: typeof campaignReach } = {}) {
+export async function evaluateAlerts(now = new Date(), deps: { reach?: typeof campaignReach } = {}, signal?: AbortSignal) {
   const resolvedOff = await db
     .update(alert)
     .set({ resolvedAt: now })
@@ -402,6 +402,7 @@ export async function evaluateAlerts(now = new Date(), deps: { reach?: typeof ca
   let opened = 0;
   let resolved = resolvedOff.length;
   for (const rule of rules) {
+    signal?.throwIfAborted();
     const result = await apply(rule, await judge(rule, ctx), Boolean(slack), now);
     opened += result.opened;
     resolved += result.resolved;

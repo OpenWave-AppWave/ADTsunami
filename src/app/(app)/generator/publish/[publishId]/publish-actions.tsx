@@ -4,7 +4,7 @@ import { RotateCw, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useErrorText } from "@/app/(app)/integrations/meta-form";
+import { useErrorText } from "@/lib/error-text";
 import { FormMessage } from "@/components/form-message";
 import { useToast } from "@/components/toast";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";

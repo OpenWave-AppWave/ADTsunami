@@ -142,14 +142,17 @@ export async function scoreAccount(accountId: string, deps: ScoreDeps = {}) {
 }
 
 /** One worker tick: scores tracked accounts synced since their last scoring (or whose rules changed), up to 10. */
-export async function scoreDueAccounts(deps: ScoreDeps = {}) {
+export async function scoreDueAccounts(deps: ScoreDeps = {}, signal?: AbortSignal) {
   const due = await db
     .select({ id: adAccount.id })
     .from(adAccount)
     .where(and(eq(adAccount.tracked, true), eq(adAccount.access, "ok"), isNotNull(adAccount.lastSyncedAt), sql`(${adAccount.scoredAt} is null or ${adAccount.scoredAt} < ${adAccount.lastSyncedAt})`))
     .orderBy(sql`${adAccount.scoredAt} asc nulls first`)
     .limit(ACCOUNTS_PER_TICK);
-  for (const account of due) await scoreAccount(account.id, deps);
+  for (const account of due) {
+    signal?.throwIfAborted();
+    await scoreAccount(account.id, deps);
+  }
   return due.length;
 }
 

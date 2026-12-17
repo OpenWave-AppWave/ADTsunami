@@ -9,7 +9,7 @@ import { NativeSelect } from "@/components/native-select";
 import { Textarea } from "@/components/textarea";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { useErrorText } from "@/app/(app)/integrations/meta-form";
+import { useErrorText } from "@/lib/error-text";
 import type { Brief } from "@/lib/ad-generator/schema";
 import { type BriefInput, createBriefAction, updateBriefAction } from "./actions";
 

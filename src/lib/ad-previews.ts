@@ -64,7 +64,7 @@ async function store(adId: string, read: CreativeRead, now: Date, image: (url: s
 const fetchImage = (url: string) => fetchThumbnail(url, MAX_MEDIA_IMAGE);
 
 /** One tick: up to 20 ads of tracked accounts whose creative is missing or older than 24 h; failures back off 5 min … 6 h. */
-export async function refreshCreatives(now = new Date(), deps: PreviewDeps = {}) {
+export async function refreshCreatives(now = new Date(), deps: PreviewDeps = {}, signal?: AbortSignal) {
   const due = await db
     .select({ id: ad.id, adAccountId: adAccount.id, failures: ad.creativeFailures })
     .from(ad)
@@ -81,6 +81,7 @@ export async function refreshCreatives(now = new Date(), deps: PreviewDeps = {})
   const sources = new Map<string, Source | null>();
   let read = 0;
   for (const row of due) {
+    signal?.throwIfAborted();
     let result: Outcome<CreativeRead | null>;
     if (deps.read) result = await deps.read(row.id, row.adAccountId);
     else {

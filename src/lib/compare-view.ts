@@ -10,6 +10,8 @@ export const COMPARE_PRESETS = ["7d", "14d", "30d", "custom"] as const;
 export const TREND_METRICS = ["spend", "impressions", "clicks", "ctr", "cpc", "cpm", "leads", "cpl"] as const;
 export type TrendMetric = (typeof TREND_METRICS)[number];
 const MAX_DAYS = 366;
+// Postgres has no year 0 (`0000-01-01` would fail the query); Meta reports nothing older anyway.
+const MIN_DAY = "2000-01-01";
 
 export type CompareParams = {
   kind: CompareKind;
@@ -30,11 +32,11 @@ export type CompareParams = {
 const day = z.iso.date();
 const ID = /^\d{1,32}$/;
 
-/** A range from two URL dates: start first, at most 366 days, not after `today`; null otherwise. */
+/** A range from two URL dates: start first, at most 366 days, from 2000 on, not after `today`; null otherwise. */
 function range(since: string | undefined, until: string | undefined, today: string): Period | null {
   if (!day.safeParse(since).success || !day.safeParse(until).success) return null;
   const p = { since: since as string, until: until as string };
-  return p.since <= p.until && p.until <= today && daysBetween(p.since, p.until) < MAX_DAYS ? p : null;
+  return MIN_DAY <= p.since && p.since <= p.until && p.until <= today && daysBetween(p.since, p.until) < MAX_DAYS ? p : null;
 }
 
 /**

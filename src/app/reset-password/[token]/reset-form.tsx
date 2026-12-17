@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
+import { useErrorText } from "@/lib/error-text";
 import { type FormEvent, useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
@@ -11,6 +12,7 @@ import { resetPasswordAction } from "./actions";
 
 export function ResetForm({ token, email }: { token: string; email: string }) {
   const t = useTranslations();
+  const errorText = useErrorText();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -24,7 +26,7 @@ export function ResetForm({ token, email }: { token: string; email: string }) {
     const result = await resetPasswordAction(token, password, String(form.get("repeat")));
     if (!result.ok) {
       setPending(false);
-      setError(t(`errors.${result.error}`));
+      setError(errorText(result.error));
       return;
     }
     await authClient.signIn.email({ email: result.email, password });

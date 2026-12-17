@@ -22,7 +22,8 @@ export async function parseStatsParams(params: Record<string, string | string[] 
   let period = presetPeriod(preset, today);
   const since = day.safeParse(get("since"));
   const until = day.safeParse(get("until"));
-  if (preset === "custom" && since.success && until.success && since.data <= until.data && daysBetween(since.data, until.data) < MAX_DAYS) period = { since: since.data, until: until.data };
+  // Postgres has no year 0: dates before 2000 are refused like any other broken range.
+  if (preset === "custom" && since.success && until.success && "2000-01-01" <= since.data && since.data <= until.data && daysBetween(since.data, until.data) < MAX_DAYS) period = { since: since.data, until: until.data };
   const level = (LEVELS as readonly string[]).includes(get("level") ?? "") ? (get("level") as Level) : "campaign";
   return { scopes, scope, preset, period, level, includeOrganic: get("organic") === "1", sort: get("sort") ?? "spend", dir: get("dir") === "asc" ? ("asc" as const) : ("desc" as const) };
 }

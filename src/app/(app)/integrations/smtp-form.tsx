@@ -1,5 +1,6 @@
 "use client";
 
+import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { useTranslations } from "next-intl";
@@ -15,6 +16,7 @@ type Saved = { host: string; port: number; username: string; fromEmail: string; 
 /** The SMTP server ADTsunami sends its own mail through (password reset links, invites). */
 export function SmtpForm({ saved }: { saved: Saved }) {
   const t = useTranslations();
+  const errorText = useErrorText();
   const router = useRouter();
   const [values, setValues] = useState<SmtpInput>({
     host: saved?.host ?? "",
@@ -47,7 +49,7 @@ export function SmtpForm({ saved }: { saved: Saved }) {
           }
           if ("detail" in result) return { error: t("integrations.smtp.connection", { reason: t(`connection.${result.detail}`) }) };
           if ("field" in result) return { error: t("integrations.smtp.invalid", { field: t(`integrations.smtp.fields.${result.field || "host"}`) }) };
-          return { error: t(`errors.${result.error}`) };
+          return { error: errorText(result.error) };
         });
       }}
     >
@@ -100,7 +102,7 @@ export function SmtpForm({ saved }: { saved: Saved }) {
                 run(async () => {
                   const result = await clearSmtpAction();
                   router.refresh();
-                  return result.ok ? { success: t("integrations.smtp.removed") } : { error: t(`errors.${result.error}`) };
+                  return result.ok ? { success: t("integrations.smtp.removed") } : { error: errorText(result.error) };
                 })
               }
             >

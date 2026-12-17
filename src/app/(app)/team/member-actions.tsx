@@ -3,6 +3,7 @@
 import { Ellipsis } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
+import { useErrorText } from "@/lib/error-text";
 import { CopyField } from "@/components/copy-field";
 import { FormMessage } from "@/components/form-message";
 import {
@@ -23,6 +24,7 @@ type Dialog = "temporary" | "deactivate" | null;
 
 export function MemberActions({ id, name, deactivated }: { id: string; name: string; deactivated: boolean }) {
   const t = useTranslations();
+  const errorText = useErrorText();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [password, setPassword] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +34,7 @@ export function MemberActions({ id, name, deactivated }: { id: string; name: str
     startTransition(async () => {
       setError(null);
       const result = await action();
-      if (!result.ok) return setError(t(`errors.${result.error ?? "generic"}`));
+      if (!result.ok) return setError(errorText(result.error ?? "generic"));
       if (result.password) setPassword(result.password);
       else if (close) setDialog(null);
     });

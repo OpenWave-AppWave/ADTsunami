@@ -269,13 +269,16 @@ async function claimListing(where: ReturnType<typeof sql>, limit: number, now: D
 }
 
 /** Re-lists the ad accounts of connections not listed for an hour (names, status, no-access). */
-async function relistDue(limit: number, now: Date): Promise<number> {
+async function relistDue(limit: number, now: Date, signal?: AbortSignal): Promise<number> {
   const claimed = await claimListing(
     sql`(${metaConnection.waitUntil} is null or ${metaConnection.waitUntil} < ${now}) and (${metaConnection.accountsListedAt} is null or ${metaConnection.accountsListedAt} < ${new Date(now.getTime() - SYNC_EVERY_MS)})`,
     limit,
     now,
   );
-  for (const connection of claimed) await relist(connection, WORKER_TIMEOUT_MS);
+  for (const connection of claimed) {
+    signal?.throwIfAborted();
+    await relist(connection, WORKER_TIMEOUT_MS);
+  }
   return claimed.length;
 }
 
@@ -286,13 +289,19 @@ export async function relistNow(connectionId: string, now = new Date()): Promise
   return relist(connection, MEMBER_TIMEOUT_MS);
 }
 
-/** One worker tick: re-list stale connections, sync due accounts one after another, drop expired Zernio logins. */
-export async function runAdsSync(now = new Date()) {
-  const listed = await withoutQueryValues(relistDue(2, now));
+/**
+ * One worker tick: re-list stale connections, sync due accounts one after another, drop expired Zernio logins. An
+ * aborted `signal` (the job expired or the worker stops) stops it between connections and accounts.
+ */
+export async function runAdsSync(now = new Date(), signal?: AbortSignal) {
+  const listed = await withoutQueryValues(relistDue(2, now, signal));
   // Listing may take minutes: claims get a fresh clock, so their lease and deadline are whole.
   const claims = await withoutQueryValues(claimDue(ACCOUNTS_PER_TICK, new Date()));
   let synced = 0;
-  for (const claim of claims) if ((await withoutQueryValues(syncAccount(claim))) === "synced") synced++;
+  for (const claim of claims) {
+    signal?.throwIfAborted();
+    if ((await withoutQueryValues(syncAccount(claim))) === "synced") synced++;
+  }
   await db.delete(zernioConnect).where(lt(zernioConnect.expiresAt, now));
   return { listed, claimed: claims.length, synced };
 }

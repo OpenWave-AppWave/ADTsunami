@@ -541,6 +541,7 @@
         "ad_change_applied": "Zmiana w kampanii",
         "ad_change_failed": "Nieudana zmiana w kampanii",
         "change_notifications_saved": "Zmieniono powiadomienia o zmianach w kampaniach",
+        "password_changed": "Zmiana hasła",
         "ad_account_removed": "Usunięto konto reklamowe z ADTsunami",
         "ad_account_restored": "Przywrócono konto reklamowe"
       },
@@ -1033,6 +1034,14 @@
       "archived": "Zarchiwizowana",
       "deleted": "Usunięta"
     }
+  },
+  "palette": {
+    "open": "Szukaj…",
+    "title": "Paleta poleceń",
+    "label": "Szukaj stron",
+    "placeholder": "Przejdź do strony…",
+    "pages": "Strony",
+    "empty": "Nic nie znaleziono."
   },
   "shell": {
     "banner": {

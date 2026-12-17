@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { withoutQueryValues } from "@/lib/db";
 import { saveNotificationPreferences } from "@/lib/lead-alerts";
 import { validateNewPassword } from "@/lib/passwords";
 import { requireMember } from "@/lib/session";
@@ -25,7 +26,7 @@ export async function changePasswordAction(_state: FormState, form: FormData): P
   if (current.length > 1024) return { error: "wrong_password" };
   const passwordError = await validateNewPassword(next);
   if (passwordError) return { error: passwordError };
-  const result = await changeOwnPassword(user.id, session.token, current, next);
+  const result = await withoutQueryValues(changeOwnPassword(user.id, session.token, current, next));
   return result.ok ? { ok: true } : { error: result.error };
 }
 

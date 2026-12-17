@@ -9,10 +9,10 @@ const nextConfig: NextConfig = {
   logging: { serverFunctions: false },
   // The proxy buffers request bodies (10 MB by default): a 10 MB reference image plus multipart framing must fit.
   experimental: { proxyClientMaxBodySize: "11mb" },
+  poweredByHeader: false,
   async headers() {
     return [
-      // Pages get their full policy from src/proxy.ts (it replaces this one); route handlers that serve content set
-      // their own (media: default-src 'none'), which a header here would overwrite.
+      // Pages get their full policy from src/proxy.ts (it replaces this one); this covers what the proxy skips.
       { source: "/((?!api/).*)", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" }] },
       {
         source: "/:path*",
@@ -20,7 +20,13 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "same-origin" },
           { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
         ],
+      },
+      {
+        // API answers are data (JSON, CSV, media): nothing served here may run code. A route's own header would lose to this one.
+        source: "/api/:path*",
+        headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; frame-ancestors 'none'; sandbox" }],
       },
     ];
   },

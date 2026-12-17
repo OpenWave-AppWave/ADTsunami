@@ -67,6 +67,7 @@ export const ACCOUNT_EVENT_TYPES = [
   "ad_change_applied",
   "ad_change_failed",
   "change_notifications_saved",
+  "password_changed",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 

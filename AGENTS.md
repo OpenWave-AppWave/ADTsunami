@@ -53,12 +53,18 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - Every Server Action and signed-in page starts with `requireMember()` from `src/lib/session.ts`; the proxy
   (`src/proxy.ts`) is only an optimistic cookie check. New public routes go into its `PUBLIC_PATHS`.
 - Validate action input with zod at the boundary. Actions return `{ ok: true, ... } | { ok: false, error: <code> }`
-  (or a state with `error`); codes are translated via `errors.<code>` in the messages files.
+  (or a state with `error`); codes are shown only through `useErrorText(namespace?)` / `errorText(t, code, namespace?)`
+  (`src/lib/error-text.ts`): `<namespace>.errors.<code>`, else `errors.<code>`, else the generic text with the code in
+  brackets, so a new code is visible and reportable. Never translate `errors.<code>` by hand.
 - Member, invite and password changes go only through `src/lib/team.ts`: one transaction per change, session
   revocation and an `account_event` row inside it. `account_event` is append-only (DB trigger).
 - Sign-in goes through better-auth's HTTP endpoint (`authClient.signIn.email`): server-side `auth.api` calls skip the
-  rate limiter. Other better-auth endpoints are disabled (`disabledPaths`). There is no public sign-up: the first
-  member comes from the CLI, the rest by invite.
+  rate limiter. The `signInGuard` plugin (`src/lib/auth.ts`) counts failed sign-ins per address (10 per visitor /64,
+  300 in total, 15 min) and hides `/callback/*` and `/reset-password/*`. Other better-auth endpoints are disabled
+  (`disabledPaths`). There is no public sign-up: the first member comes from the CLI, the rest by invite. Own password
+  changes are limited to 5 per 15 min and write `password_changed`.
+- Uploaded images are stored and sent on only after `withoutMetadata` (`src/lib/image-metadata.ts`: PNG, JPEG, WEBP),
+  and uploads are rate-limited per member.
 - Password reset by email goes only through `team.ts` (`requestPasswordReset`, `resetPassword`); the public action
   does the lookup and the mail in `after()` so answers do not reveal members. System mail (reset links, invites) goes
   only through `sendSystemMail` (`src/lib/system-mail.ts`, SMTP set in Integrations). Public actions rate-limit by
@@ -71,7 +77,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - Every outbound connection to a user-supplied host goes through `resolvePublicHost` + `assertMailPort`
   (`net-guard.ts`) and connects to the vetted IP with TLS servername = hostname.
 - Server Actions that wait on the network are listed in `LONG_ACTIONS` (`src/app/api/run/registry.ts`) and called from
-  the browser with `runLong("<name>", …)`: Next.js runs Server Actions one at a time per tab.
+  the browser with `runLong("<name>", …)`: Next.js runs Server Actions one at a time per tab. A failed run returns
+  `http_<status>` or `network`. Wrap the call in `useLongTask()` (`src/lib/use-long-task.ts`), never `useTransition`:
+  React links async transitions, so a running action would hold every link click until it finishes.
 - Meta and Zernio are reached only through `adsRequest` (`src/lib/ads-http.ts`): fixed hosts, credentials in the
   `Authorization` header, cursor paging against the fixed host (never a URL from a response), and a runtime allow-list
   of read calls; it refuses every write to ad objects. Changes to an ad account go only through `adsWrite`, which sends

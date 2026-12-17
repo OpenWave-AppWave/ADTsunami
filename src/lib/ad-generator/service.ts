@@ -3,6 +3,7 @@ import { and, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, ad, adBrief, adCopyVersion, adImage, appSetting, generationCost, user } from "@/db/schema";
 import { db } from "@/lib/db";
+import { withoutMetadata } from "@/lib/image-metadata";
 import { allow } from "@/lib/rate-limit";
 import * as runware from "@/lib/runware";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
@@ -247,13 +248,17 @@ export function sniffImage(bytes: Buffer): "image/png" | "image/jpeg" | "image/w
   return null;
 }
 
-/** An uploaded reference image (replaces a winner reference); the declared type is not trusted, the bytes decide. */
+/**
+ * An uploaded reference image (replaces a winner reference); the declared type is not trusted, the bytes decide. It is
+ * stored without its metadata, because the copy model receives it as is.
+ */
 export async function setUploadReference(id: string, upload: { bytes: Buffer; type?: string }, memberId: string): Promise<Result> {
   if (!isId(id)) return invalid;
   if (upload.bytes.length > MAX_UPLOAD) return { ok: false, error: "image_too_large" };
   const type = sniffImage(upload.bytes);
-  if (!type) return { ok: false, error: "image_invalid" };
-  return changeBrief(id, { referenceImage: upload.bytes, referenceType: type, referenceAdId: null }, memberId);
+  const image = type && withoutMetadata(upload.bytes, type);
+  if (!type || !image) return { ok: false, error: "image_invalid" };
+  return changeBrief(id, { referenceImage: image, referenceType: type, referenceAdId: null }, memberId);
 }
 
 /** The pasted copy of the reference ad (≤ 5000 characters); empty or null clears it. */
@@ -529,9 +534,12 @@ export async function imageFile(imageId: string): Promise<{ bytes: Buffer; type:
 }
 
 /** Worker (every minute): checks every pending image once; returns how many finished. */
-export async function pollPendingImages(deps: ImageDeps = {}): Promise<number> {
+export async function pollPendingImages(deps: ImageDeps = {}, signal?: AbortSignal): Promise<number> {
   const pending = await db.select({ id: adImage.id }).from(adImage).where(eq(adImage.status, "pending")).orderBy(adImage.createdAt).limit(100);
   let finished = 0;
-  for (const { id } of pending) if ((await refreshImage(id, deps))?.status !== "pending") finished += 1;
+  for (const { id } of pending) {
+    signal?.throwIfAborted();
+    if ((await refreshImage(id, deps))?.status !== "pending") finished += 1;
+  }
   return finished;
 }

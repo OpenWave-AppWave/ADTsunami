@@ -10,7 +10,8 @@ export async function POST(request: Request, { params }: RouteContext<"/api/run/
   const { name } = await params;
   // Logged without details: failed runs show up only as "Something went wrong" in the browser.
   if (!(await memberForRequest(request))) {
-    console.warn(`run ${name.slice(0, 40)}: no session or foreign origin`);
+    // Quoted: the name comes from an unauthenticated URL and must not forge log lines.
+    console.warn(`run ${JSON.stringify(name.slice(0, 40))}: no session or foreign origin`);
     return unauthorized();
   }
   if (!Object.hasOwn(LONG_ACTIONS, name)) return Response.json({ ok: false, error: "not_found" }, { status: 404 });

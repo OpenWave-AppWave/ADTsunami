@@ -541,6 +541,7 @@
         "ad_change_applied": "Campaign changed",
         "ad_change_failed": "Campaign change failed",
         "change_notifications_saved": "Notifications about campaign changes changed",
+        "password_changed": "Password changed",
         "ad_account_removed": "Ad account removed from ADTsunami",
         "ad_account_restored": "Ad account restored"
       },
@@ -1033,6 +1034,14 @@
       "archived": "Archived",
       "deleted": "Deleted"
     }
+  },
+  "palette": {
+    "open": "Search…",
+    "title": "Command palette",
+    "label": "Search pages",
+    "placeholder": "Go to a page…",
+    "pages": "Pages",
+    "empty": "Nothing found."
   },
   "shell": {
     "banner": {
