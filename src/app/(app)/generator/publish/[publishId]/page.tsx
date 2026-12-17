@@ -1,6 +1,7 @@
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
+import { errorText } from "@/lib/error-text";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChangeControls, ChangeNotice } from "@/app/(app)/campaigns/change-controls";
@@ -28,7 +29,7 @@ export default async function PublishResultPage({ params }: Props) {
   const [detail, t, tAll, format] = await Promise.all([withoutQueryValues(publishForPage(publishId)), getTranslations("publish"), getTranslations(), getFormatter()]);
   if (!detail) notFound();
   const { plan } = detail;
-  const reason = detail.errorCode && (tAll.has(`errors.${detail.errorCode}`) ? tAll(`errors.${detail.errorCode}`) : `${tAll("errors.generic")} (${detail.errorCode})`);
+  const reason = detail.errorCode && errorText(tAll, detail.errorCode);
   const objects = detail.state === "deleted" ? [] : detail.objects;
   const linkable = (step: string): step is "campaign" | "adset" | "ad" => step === "campaign" || step === "adset" || step === "ad";
 
@@ -64,7 +65,7 @@ export default async function PublishResultPage({ params }: Props) {
               <span className="grid min-w-0 gap-0.5">
                 <span className="font-medium">{t(`result.steps.${s.step}`)}</span>
                 {s.id && <span className="text-xs break-all text-text-secondary tabular-nums">{t("result.id", { id: s.id })}</span>}
-                {s.state === "failed" && s.errorCode && <span className="text-xs text-text-secondary">{tAll.has(`errors.${s.errorCode}`) ? tAll(`errors.${s.errorCode}`) : `${tAll("errors.generic")} (${s.errorCode})`}</span>}
+                {s.state === "failed" && s.errorCode && <span className="text-xs text-text-secondary">{errorText(tAll, s.errorCode)}</span>}
               </span>
               <span className="flex flex-wrap items-center gap-3">
                 <Badge variant={s.state ? STEP_TONE[s.state] : "neutral"}>{t(`result.stepStates.${s.state ?? "notYet"}`)}</Badge>

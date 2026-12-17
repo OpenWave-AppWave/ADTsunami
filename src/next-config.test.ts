@@ -6,11 +6,21 @@ const rules = await nextConfig.headers!();
 const headersFor = (path: string) => rules.filter((rule) => getPathMatch(rule.source)(path) !== false).flatMap((rule) => rule.headers.map((h) => h.key));
 
 describe("next.config headers", () => {
-  it("never sets a Content-Security-Policy over a route handler's own (media: default-src 'none')", () => {
-    for (const path of ["/api/ads/11/media/0", "/api/ads/11/thumbnail", "/api/ads/11/video"]) {
-      expect(headersFor(path)).not.toContain("Content-Security-Policy");
-      expect(headersFor(path)).toEqual(expect.arrayContaining(["X-Frame-Options", "X-Content-Type-Options"]));
+  const policiesFor = (path: string) =>
+    rules.filter((rule) => getPathMatch(rule.source)(path) !== false).flatMap((rule) => rule.headers.filter((h) => h.key === "Content-Security-Policy").map((h) => h.value));
+
+  it("gives every API answer one sandboxed policy that runs nothing", () => {
+    for (const path of ["/api/ads/11/media/0", "/api/ads/11/video", "/api/leads/export", "/api/compare/export", "/api/run/x"]) {
+      expect(policiesFor(path)).toEqual(["default-src 'none'; frame-ancestors 'none'; sandbox"]);
+      expect(headersFor(path)).toEqual(expect.arrayContaining(["X-Frame-Options", "X-Content-Type-Options", "Strict-Transport-Security"]));
     }
-    expect(headersFor("/_next/static/chunks/a.js")).toContain("Content-Security-Policy");
+  });
+
+  it("keeps framing refused on paths the proxy skips, and HSTS everywhere", () => {
+    for (const path of ["/_next/static/chunks/a.js", "/favicon.ico", "/robots.txt"]) {
+      expect(policiesFor(path)).toEqual(["frame-ancestors 'none'"]);
+      expect(headersFor(path)).toContain("Strict-Transport-Security");
+    }
+    expect(nextConfig.poweredByHeader).toBe(false);
   });
 });

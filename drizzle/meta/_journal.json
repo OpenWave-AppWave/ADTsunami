@@ -127,6 +127,13 @@
       "when": 1797496509322,
       "tag": "0017_meeting_booked",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797536722645,
+      "tag": "0018_password_changed",
+      "breakpoints": true
     }
   ]
 }

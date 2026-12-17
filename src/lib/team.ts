@@ -5,6 +5,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { account, accountEvent, invite, passwordReset, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
+import { allow } from "@/lib/rate-limit";
 import { createInviteToken, createTemporaryPassword, hashInviteToken } from "@/lib/tokens";
 
 const INVITE_TTL_MS = 48 * 60 * 60 * 1000;
@@ -285,11 +286,14 @@ async function currentPasswordHash(userId: string) {
 
 /** Own password change: verifies the current one and ends the member's other sessions. */
 export async function changeOwnPassword(userId: string, keepSessionToken: string, current: string, next: string): Promise<Result> {
+  // A stolen session must not become a way to guess the current password.
+  if (!allow(`password-change:${userId}`, 5, 15 * 60_000)) return { ok: false, error: "rate_limited" };
   const hash = await currentPasswordHash(userId);
   if (!hash || !(await verifyPassword({ hash, password: current }))) return { ok: false, error: "wrong_password" };
   await db.transaction(async (tx) => {
     await setCredentialPassword(tx, userId, next);
     await tx.delete(session).where(and(eq(session.userId, userId), ne(session.token, keepSessionToken)));
+    await tx.insert(accountEvent).values({ type: "password_changed", actorId: userId, targetUserId: userId });
   });
   return { ok: true };
 }
@@ -302,6 +306,7 @@ export async function replaceTemporaryPassword(userId: string, keepSessionToken:
     await setCredentialPassword(tx, userId, next);
     await tx.update(user).set({ mustChangePassword: false }).where(eq(user.id, userId));
     await tx.delete(session).where(and(eq(session.userId, userId), ne(session.token, keepSessionToken)));
+    await tx.insert(accountEvent).values({ type: "password_changed", actorId: userId, targetUserId: userId, detail: "temporary_replaced" });
   });
   return { ok: true };
 }

@@ -48,7 +48,8 @@ export type LeadFilters = {
   meetingTime?: MeetingTime;
 };
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).transform((v) => new Date(`${v}T00:00:00Z`)).refine((d) => !Number.isNaN(d.getTime()));
+// Years before 2000 are ignored like other invalid values (Postgres has no year 0).
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).transform((v) => new Date(`${v}T00:00:00Z`)).refine((d) => !Number.isNaN(d.getTime()) && d.getUTCFullYear() >= 2000);
 const filterParams = z.object({
   stage: z.enum(LEAD_STAGES).optional().catch(undefined),
   owner: z.string().max(100).optional().catch(undefined),
@@ -196,7 +197,8 @@ export type ViewCounts = Record<LeadView, number>;
 /** Newest first; the Meetings view lists upcoming meetings soonest first, then past ones latest first. */
 function listOrder(f: LeadFilters): SQL[] {
   if (f.view !== "meetings") return [desc(lead.createdTime), desc(lead.id)];
-  const upcoming = sql`${lead.meetingAt} >= ${f.now ?? new Date()}`;
+  // gte binds the instant through the column (UTC); a bare Date would go out in the process's time zone.
+  const upcoming = gte(lead.meetingAt, f.now ?? new Date());
   return [sql`${upcoming} desc`, sql`case when ${upcoming} then ${lead.meetingAt} end asc`, desc(lead.meetingAt), desc(lead.id)];
 }
 

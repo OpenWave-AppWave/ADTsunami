@@ -154,7 +154,7 @@ const unix = (date: Date) => Math.floor(date.getTime() / 1000);
 const due = (cursor: { polledAt: number } | null, now: Date) => !cursor || now.getTime() - cursor.polledAt >= POLL_EVERY_MS;
 
 /** Polls Zernio's `GET /leads` when due (every 5 minutes, backfill to the webhook); the number of leads read, or null. */
-export async function pollZernioLeads(now = new Date(), api: Pick<typeof zernio, "listLeads"> = zernio): Promise<number | null> {
+export async function pollZernioLeads(now = new Date(), api: Pick<typeof zernio, "listLeads"> = zernio, signal?: AbortSignal): Promise<number | null> {
   const setting = await zernioSetting();
   const cursor = await readCursor("leads_cursor_zernio");
   if (!setting || !due(cursor, now)) return null;
@@ -162,6 +162,7 @@ export async function pollZernioLeads(now = new Date(), api: Pick<typeof zernio,
   const result = await api.listLeads(setting.key, Math.max(1, newest - OVERLAP_S), { timeoutMs: WORKER_TIMEOUT_MS });
   if (result.ok) {
     for (const raw of result.value) {
+      signal?.throwIfAborted();
       await db.transaction((tx) => importZernioLead(tx, raw, now));
       newest = Math.max(newest, unix(createdAt(raw.createdTime, now)));
     }
@@ -200,7 +201,7 @@ type GraphApi = Pick<typeof graph, "listPages" | "leadForms" | "formLeads">;
  * Polls the native connection's Pages when due: Page tokens, their forms, each form's leads since its cursor. A Page
  * without a token or whose forms cannot be read is skipped quietly and shown as not readable (`lead_pages`).
  */
-export async function pollNativeLeads(now = new Date(), api: GraphApi = graph): Promise<number | null> {
+export async function pollNativeLeads(now = new Date(), api: GraphApi = graph, signal?: AbortSignal): Promise<number | null> {
   const [connection] = await db.select().from(metaConnection).where(and(eq(metaConnection.kind, "native"), eq(metaConnection.status, "ok")));
   const cursor = await readCursor("leads_cursor_native");
   if (!connection || connection.leadScopesOk === false || !due(cursor, now)) return null;
@@ -213,6 +214,7 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph): 
     const leadPages: { id: string; name: string; readable: boolean }[] = [];
     let limited = false;
     for (const page of pages.value) {
+      signal?.throwIfAborted();
       const listed: Outcome<{ id: string; name: string }[]> | null = page.token && !limited ? await api.leadForms(credentials.appSecret, page.token, page.id, options) : null;
       leadPages.push({ id: page.id, name: page.name, readable: Boolean(listed?.ok) });
       if (!listed?.ok || !page.token) {
@@ -221,6 +223,7 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph): 
       }
       for (const form of listed.value) {
         if (limited) break;
+        signal?.throwIfAborted();
         let newest = forms[form.id] ?? unix(now) - BACKFILL_S;
         const leads = await api.formLeads(credentials.appSecret, page.token, form.id, Math.max(0, newest - OVERLAP_S), options);
         if (!leads.ok) {
@@ -241,10 +244,11 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph): 
   return read;
 }
 
-/** One worker tick: due polls of both sources, then ads and thumbnails of new leads. */
-export async function runLeadsSync(now = new Date()) {
-  const zernioRead = await withoutQueryValues(pollZernioLeads(now));
-  const nativeRead = await withoutQueryValues(pollNativeLeads(now));
+/** One worker tick: due polls of both sources, then ads and thumbnails of new leads; an aborted `signal` stops it between leads. */
+export async function runLeadsSync(now = new Date(), signal?: AbortSignal) {
+  const zernioRead = await withoutQueryValues(pollZernioLeads(now, undefined, signal));
+  const nativeRead = await withoutQueryValues(pollNativeLeads(now, undefined, signal));
+  signal?.throwIfAborted();
   const ads = await withoutQueryValues(resolveAds(now));
   // A paid lead whose ad could not be resolved in 2 days cannot be shown to be ours (FR-002): its data is not kept.
   await db.delete(lead).where(and(eq(lead.organic, false), isNull(lead.adAccountId), lt(lead.receivedAt, new Date(now.getTime() - 2 * 86_400_000))));

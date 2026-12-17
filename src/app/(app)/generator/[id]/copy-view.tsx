@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useErrorText } from "@/app/(app)/integrations/meta-form";
+import { useErrorText } from "@/lib/error-text";
 import { FORMATS, type Format, IMAGE_MODELS } from "@/lib/ad-generator/constants";
 import { cut, type Flag, LIMITS } from "@/lib/ad-generator/enforce";
 import { type CopyPackage, CTAS } from "@/lib/ad-generator/schema";

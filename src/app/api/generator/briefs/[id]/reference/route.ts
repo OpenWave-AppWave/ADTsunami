@@ -1,5 +1,6 @@
 import { setUploadReference } from "@/lib/ad-generator/service";
 import { memberForRequest, unauthorized } from "@/lib/api-auth";
+import { allow } from "@/lib/rate-limit";
 
 // 10 MB image (checked again by setUploadReference) plus room for the multipart framing.
 const MAX_BODY = 10 * 1024 * 1024 + 64 * 1024;
@@ -9,6 +10,8 @@ const tooLarge = () => Response.json({ ok: false, error: "image_too_large" }, { 
 export async function POST(request: Request, { params }: RouteContext<"/api/generator/briefs/[id]/reference">) {
   const member = await memberForRequest(request);
   if (!member) return unauthorized();
+  // Each upload buffers up to 10 MB: a member's uploads are capped before the body is read.
+  if (!allow(`generator-upload:${member.id}`, 30, 60 * 60_000)) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
   if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY || !request.body) return tooLarge();
   const chunks: Uint8Array[] = [];
   let size = 0;

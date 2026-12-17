@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
+import { useErrorText } from "@/lib/error-text";
 import { removeConnectionAction } from "./actions";
 
 export type ConnectionView = {
@@ -77,13 +78,6 @@ function LeadAccess({ connection, leadScopes }: { connection: ConnectionView; le
       )}
     </div>
   );
-}
-
-/** An error code as a sentence; unknown codes get the generic one. */
-export function useErrorText() {
-  const t = useTranslations();
-  // An unknown code (a new answer from Meta or Zernio) stays visible next to the generic text, so it can be reported.
-  return (code: string) => (t.has(`errors.${code}`) ? t(`errors.${code}`) : /^[a-z0-9_]{1,80}$/.test(code) ? `${t("errors.generic")} (${code})` : t("errors.generic"));
 }
 
 /** Working / Needs reconnect (with the translated reason) for one connection. */

@@ -3,7 +3,7 @@
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
-import { useErrorText } from "@/app/(app)/integrations/meta-form";
+import { useErrorText } from "@/lib/error-text";
 import { AdPreview } from "@/components/ad-preview";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";

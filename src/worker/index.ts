@@ -1,4 +1,3 @@
-import { writeFile } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { PgBoss } from "pg-boss";
 import { pollPendingImages } from "@/lib/ad-generator/service";
@@ -11,6 +10,7 @@ import { sendDueDigests } from "@/lib/digest";
 import { queueLeadReminders } from "@/lib/lead-alerts";
 import { runLeadsSync } from "@/lib/leads-import";
 import { pruneOld, sendPendingNotifications } from "@/lib/notifications";
+import { beat, beating } from "@/worker/job";
 
 // Fail at start, not at the first sync: credentials need the key material, links need the public URL.
 for (const name of ["ENCRYPTION_KEYS", "BETTER_AUTH_URL"]) if (!process.env[name]) throw new Error(`${name} is not set`);
@@ -25,66 +25,69 @@ await boss.start();
 // time, with at most one more waiting.
 await boss.createQueue("alerts", { policy: "stately", expireInSeconds: 600 });
 await boss.schedule("alerts", "5 * * * *", null, { tz: "UTC" });
-await boss.work("alerts", async () => {
-  const s = await withoutQueryValues(evaluateAlerts());
+await boss.work("alerts", beating(async (signal) => {
+  const s = await withoutQueryValues(evaluateAlerts(undefined, undefined, signal));
   if (s.opened || s.resolved) console.log(`alerts: ${s.opened} opened, ${s.resolved} resolved (${s.rules} rules)`);
-});
+}));
 // Every minute: stale connections are re-listed and up to 5 due accounts synced (each at most 8 minutes), then the ads
 // of accounts synced since their last scoring get their winner, loser and fatigue badges (feature 012).
 await boss.createQueue("ads-sync", { expireInSeconds: 900 });
 await boss.schedule("ads-sync", "* * * * *", null, { tz: "UTC" });
-await boss.work("ads-sync", async () => {
-  const s = await runAdsSync();
+await boss.work("ads-sync", beating(async (signal) => {
+  const s = await runAdsSync(undefined, signal);
   if (s.listed + s.claimed) console.log(`ads-sync: listed ${s.listed} connections, synced ${s.synced} of ${s.claimed} accounts`);
   if (s.synced) await boss.send("alerts");
-  const scored = await withoutQueryValues(scoreDueAccounts());
+  const scored = await withoutQueryValues(scoreDueAccounts(undefined, signal));
   if (scored) console.log(`ads-sync: scored the ads of ${scored} accounts`);
-});
+}));
 // Every minute, on its own queue: lead polls when due (each source every 5 minutes), then ads and thumbnails of new leads.
 await boss.createQueue("leads-sync", { expireInSeconds: 600 });
 await boss.schedule("leads-sync", "* * * * *", null, { tz: "UTC" });
-await boss.work("leads-sync", async () => {
-  const s = await runLeadsSync();
+await boss.work("leads-sync", beating(async (signal) => {
+  const s = await runLeadsSync(undefined, signal);
   if (s.zernio || s.native || s.ads || s.thumbnails) console.log(`leads-sync: read ${s.zernio ?? 0} Zernio and ${s.native ?? 0} native leads, ${s.ads} ads, ${s.thumbnails} thumbnails`);
-});
+}));
 // Every minute, on its own queue so a long sync never delays an email: follow-up reminders and SLA alerts that came
 // due are queued, then the outbox is sent (email and Slack), then digests that came due (feature 010), then old rows dropped.
 await boss.createQueue("notifications", { expireInSeconds: 300 });
 await boss.schedule("notifications", "* * * * *", null, { tz: "UTC" });
-await boss.work("notifications", async () => {
+await boss.work("notifications", beating(async (signal) => {
   const due = await withoutQueryValues(queueLeadReminders());
   if (due.followUps || due.sla) console.log(`notifications: ${due.followUps} follow-up reminders, ${due.sla} SLA alerts queued`);
+  signal.throwIfAborted();
   const sent = await withoutQueryValues(sendPendingNotifications());
   if (sent) console.log(`notifications: ${sent} sent`);
+  signal.throwIfAborted();
   const digests = await withoutQueryValues(sendDueDigests());
   if (digests) console.log(`notifications: ${digests} digests sent`);
   await pruneOld();
-});
+}));
 // Every minute: pending generated images are checked at Runware and stored once ready (the open page also polls).
 await boss.createQueue("ad-images", { expireInSeconds: 300 });
 await boss.schedule("ad-images", "* * * * *", null, { tz: "UTC" });
-await boss.work("ad-images", async () => {
-  const finished = await pollPendingImages();
+await boss.work("ad-images", beating(async (signal) => {
+  const finished = await pollPendingImages(undefined, signal);
   if (finished) console.log(`ad-images: ${finished} finished`);
-});
+}));
 // Every minute: what tracked accounts' ads look like (feature 008), up to 20 missing or day-old creatives with their images.
 await boss.createQueue("ad-previews", { expireInSeconds: 600 });
 await boss.schedule("ad-previews", "* * * * *", null, { tz: "UTC" });
-await boss.work("ad-previews", async () => {
-  const s = await withoutQueryValues(refreshCreatives());
+await boss.work("ad-previews", beating(async (signal) => {
+  const s = await withoutQueryValues(refreshCreatives(undefined, undefined, signal));
   if (s.due) console.log(`ad-previews: read ${s.read} of ${s.due} creatives`);
-});
+}));
 console.log("worker ready");
 
-// Heartbeat for the container healthcheck (compose.yaml): rewritten every 30 s while the database answers.
-const HEARTBEAT_FILE = "/tmp/worker-heartbeat";
+// Heartbeat for the container healthcheck (compose.yaml): rewritten whenever pg-boss hands out a job (beating) and
+// every 30 s while the database answers.
 async function heartbeat() {
   try {
     await db.execute(sql`select 1`);
-    await writeFile(HEARTBEAT_FILE, new Date().toISOString());
   } catch (error) {
-    console.error("worker heartbeat failed", error instanceof Error ? error.message : error);
+    console.error("worker database ping failed", error instanceof Error ? error.message : error);
+    return;
   }
+  await beat();
 }
 await heartbeat();
 const heartbeatTimer = setInterval(heartbeat, 30_000);

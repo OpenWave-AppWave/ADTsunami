@@ -22,7 +22,6 @@ export async function GET(request: Request, { params }: RouteContext<"/api/ads/[
   const headers = new Headers(video.headers);
   headers.set("Cache-Control", "private, no-store");
   headers.set("X-Content-Type-Options", "nosniff");
-  headers.set("Content-Security-Policy", "default-src 'none'");
   if (!headers.has("accept-ranges")) headers.set("Accept-Ranges", "bytes");
   return new Response(video.body, { status: video.status, headers });
 }

@@ -5,6 +5,7 @@ import { accountEvent, invite, passwordReset, session, user } from "@/db/schema"
 import { db } from "@/lib/db";
 import {
   acceptInvite,
+  changeOwnPassword,
   createInvite,
   createMember,
   deactivateMember,
@@ -12,6 +13,7 @@ import {
   findOpenReset,
   memberName,
   reactivateMember,
+  replaceTemporaryPassword,
   requestPasswordReset,
   resetPassword,
   revokeInvite,
@@ -202,6 +204,39 @@ describe("password reset by email", () => {
     const stale = await requestPasswordReset(c.email);
     await setTemporaryPassword(admin, changed);
     expect(await findOpenReset(stale!.token)).toBeNull();
+  });
+});
+
+describe("own password change", () => {
+  const withSession = async (id: string) => {
+    const token = randomBytes(16).toString("hex");
+    await db.insert(session).values({ id: randomBytes(8).toString("hex"), token, userId: id, expiresAt: new Date(Date.now() + 3_600_000), createdAt: new Date(), updatedAt: new Date() });
+    return token;
+  };
+  const events = (id: string) => db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(eq(accountEvent.actorId, id));
+
+  it("records the change", async () => {
+    const current = password();
+    const created = await createMember(email("own-change"), "Own", current);
+    if (!created.ok) throw new Error(created.error);
+    const id = created.userId;
+    const token = await withSession(id);
+
+    expect(await changeOwnPassword(id, token, current, password())).toEqual({ ok: true });
+    expect(await events(id)).toEqual([{ type: "password_changed", detail: null }]);
+  });
+
+  it("refuses the sixth attempt within 15 minutes", async () => {
+    const id = await member("own-guess");
+    const token = await withSession(id);
+    for (let i = 0; i < 5; i++) expect(await changeOwnPassword(id, token, "wrong", password())).toEqual({ ok: false, error: "wrong_password" });
+    expect(await changeOwnPassword(id, token, "wrong", password())).toEqual({ ok: false, error: "rate_limited" });
+  });
+
+  it("records a replaced temporary password", async () => {
+    const id = await member("own-temporary");
+    expect(await replaceTemporaryPassword(id, await withSession(id), password())).toEqual({ ok: true });
+    expect(await events(id)).toEqual([{ type: "password_changed", detail: "temporary_replaced" }]);
   });
 });
 

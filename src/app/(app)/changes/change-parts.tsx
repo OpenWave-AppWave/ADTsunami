@@ -1,4 +1,5 @@
 import { useFormatter, useTranslations } from "next-intl";
+import { errorText } from "@/lib/error-text";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { changeValue } from "@/lib/ad-change-text";
@@ -61,11 +62,10 @@ export function ChangeSummary({ row }: { row: HistoryRow }) {
 /** Done, failed (with why) or in progress. */
 export function ChangeResult({ row }: { row: HistoryRow }) {
   const t = useTranslations();
-  const code = row.errorCode && t.has(`errors.${row.errorCode}`) ? `errors.${row.errorCode}` : "errors.generic";
   return (
     <span className="grid justify-items-start gap-0.5">
       <Badge variant={STATE_TONE[row.state]}>{t(`changes.states.${row.state}`)}</Badge>
-      {row.state === "failed" && <span className="text-xs text-text-secondary">{t(code)}</span>}
+      {row.state === "failed" && <span className="text-xs text-text-secondary">{errorText(t, row.errorCode ?? "generic")}</span>}
     </span>
   );
 }

@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AccountMenu } from "@/components/account-menu";
+import { CommandPalette } from "@/components/command-palette";
 import { MobileNav } from "@/components/mobile-nav";
 import { Sidebar } from "@/components/sidebar";
 import { SIDEBAR_COLLAPSED, SIDEBAR_COOKIE } from "@/components/sidebar-cookie";
@@ -33,11 +34,12 @@ export async function AppShell({ user, children }: { user: { id: string; name: s
         </a>
         <Sidebar collapsed={store.get(SIDEBAR_COOKIE)?.value === SIDEBAR_COLLAPSED} user={account} counts={counts} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="glass-float sticky top-0 z-30 flex h-14 items-center gap-2 border-x-0 border-t-0 px-4 md:hidden">
+          <header className="glass-float sticky top-0 z-30 flex h-14 items-center gap-2 border-x-0 border-t-0 px-4 md:px-6">
             <MobileNav user={account} counts={counts} />
-            <Wordmark />
+            <Wordmark className="md:hidden" />
             <div className="flex-1" />
-            <div className="flex items-center gap-2">
+            <CommandPalette />
+            <div className="flex items-center gap-2 md:hidden">
               <ThemeToggle />
               <AccountMenu name={user.name} email={user.email} />
             </div>

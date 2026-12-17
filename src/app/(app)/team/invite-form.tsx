@@ -2,6 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useActionState } from "react";
+import { useErrorText } from "@/lib/error-text";
 import { CopyField } from "@/components/copy-field";
 import { Field } from "@/components/field";
 import { Button } from "@/components/ui/button";
@@ -9,13 +10,14 @@ import { createInviteAction } from "./actions";
 
 export function InviteForm({ canEmail }: { canEmail: boolean }) {
   const t = useTranslations();
+  const errorText = useErrorText();
   const format = useFormatter();
   const [state, action, pending] = useActionState(createInviteAction, {});
   return (
     <div className="grid gap-4">
       <form action={action} className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <div className="flex-1">
-          <Field id="invite-email" name="email" type="email" required maxLength={254} label={t("common.email")} error={state.error && t(`errors.${state.error}`)} />
+          <Field id="invite-email" name="email" type="email" required maxLength={254} label={t("common.email")} error={state.error && errorText(state.error)} />
         </div>
         <Button pending={pending} type="submit">
           {pending ? t("common.saving") : canEmail ? t("team.invite.submitMail") : t("team.invite.submit")}

@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
-import { contentSecurityPolicy, proxy } from "./proxy";
+import { config, contentSecurityPolicy, proxy } from "./proxy";
 
 const SESSION = { cookie: "better-auth.session_token=abc.def" };
 const request = (path: string, headers: Record<string, string> = SESSION) => new NextRequest(`http://localhost:3001${path}`, { headers });
@@ -27,7 +27,18 @@ describe("proxy Content-Security-Policy", () => {
     expect(directive(contentSecurityPolicy("n", false), "script-src")).not.toContain("unsafe-inline");
   });
 
-  it("leaves route handlers their own policy and still refuses signed-out requests", () => {
+  it("upgrades insecure requests only on an https deployment", () => {
+    expect(contentSecurityPolicy("n", false, true)).toContain("upgrade-insecure-requests");
+    expect(contentSecurityPolicy("n", false, false)).not.toContain("upgrade-insecure-requests");
+  });
+
+  it("runs on page URLs that end like a file, and skips only the real static files", () => {
+    const matcher = new RegExp(`^${config.matcher[0]}$`);
+    for (const path of ["/ads/x.png", "/leads/a.txt", "/favicon.ico.html", "/icon.svgx"]) expect(matcher.test(path), path).toBe(true);
+    for (const path of ["/favicon.ico", "/icon.svg", "/apple-icon.png", "/robots.txt", "/_next/static/a.js", "/api/webhooks/zernio"]) expect(matcher.test(path), path).toBe(false);
+  });
+
+  it("leaves API answers to next.config and still refuses signed-out requests", () => {
     expect(proxy(request("/api/ads/11/media/0")).headers.get("content-security-policy")).toBeNull();
     expect(proxy(request("/api/ads/11/media/0", {})).status).toBe(401);
     expect(proxy(request("/ads/11", {})).headers.get("location")).toBe("http://localhost:3001/sign-in?next=%2Fads%2F11");

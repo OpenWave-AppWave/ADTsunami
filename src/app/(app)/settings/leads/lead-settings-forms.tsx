@@ -3,7 +3,8 @@
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ConfirmRemove, useErrorText } from "@/app/(app)/integrations/meta-form";
+import { ConfirmRemove } from "@/app/(app)/integrations/meta-form";
+import { useErrorText } from "@/lib/error-text";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { NativeSelect } from "@/components/native-select";

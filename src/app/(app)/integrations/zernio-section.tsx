@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { removeConnectionAction } from "./actions";
-import { ConfirmRemove, ConnectionStatus, type ConnectionView, RefreshAccountsButton, useErrorText } from "./meta-form";
+import { ConfirmRemove, ConnectionStatus, type ConnectionView, RefreshAccountsButton } from "./meta-form";
+import { useErrorText } from "@/lib/error-text";
 
 type KeyView = { last4: string; updatedAt: Date; updatedBy: string | null } | null;
 

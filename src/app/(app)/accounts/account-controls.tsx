@@ -6,7 +6,7 @@ import { useOptimistic, useTransition } from "react";
 import { NativeSelect } from "@/components/native-select";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
-import { useErrorText } from "../integrations/meta-form";
+import { useErrorText } from "@/lib/error-text";
 import { ConfirmRemove } from "../integrations/meta-form";
 import { removeAdAccountAction, requestRefreshAction, restoreAdAccountAction, setSourceAction, setTrackedAction } from "./actions";
 

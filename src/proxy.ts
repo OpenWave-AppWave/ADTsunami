@@ -7,7 +7,7 @@ const PUBLIC_PATHS = [/^\/sign-in$/, /^\/forgot-password$/, /^\/reset-password\/
  * The pages' Content-Security-Policy: scripts only with this request's nonce (Next.js adds it to its own scripts) and
  * what they load; Meta's preview iframe is the only outside content. React needs eval in development only.
  */
-export function contentSecurityPolicy(nonce: string, dev = process.env.NODE_ENV === "development") {
+export function contentSecurityPolicy(nonce: string, dev = process.env.NODE_ENV === "development", https = process.env.BETTER_AUTH_URL?.startsWith("https:")) {
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
@@ -21,6 +21,8 @@ export function contentSecurityPolicy(nonce: string, dev = process.env.NODE_ENV 
     "base-uri 'none'",
     "form-action 'self'",
     "frame-ancestors 'none'",
+    // Not on a plain-http local stack, where it would send every asset to https.
+    ...(https ? ["upgrade-insecure-requests"] : []),
   ].join("; ");
 }
 
@@ -37,7 +39,7 @@ export function proxy(request: NextRequest) {
   // Lets server-side checks send an expired session back to the page it asked for.
   const forwarded = new Headers(request.headers);
   forwarded.set("x-pathname", `${pathname}${search}`);
-  // Route handlers set their own policy where they serve content (media: default-src 'none').
+  // API answers get their policy from next.config.ts.
   if (api) return NextResponse.next({ request: { headers: forwarded } });
 
   // Next.js reads the nonce from the request's policy and puts it on its scripts; the layout reads x-nonce.
@@ -51,6 +53,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // api/webhooks/ is public and must not be buffered by the proxy (its routes read and limit the raw body themselves).
-  matcher: ["/((?!_next/|api/webhooks/|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|woff2?)$).*)"],
+  // Only real static files skip the proxy: a page URL ending in ".png" must still get the CSP. api/webhooks/ is public
+  // and must not be buffered by the proxy (its routes read and limit the raw body themselves).
+  matcher: ["/((?!_next/|api/webhooks/|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$|robots\\.txt$).*)"],
 };

@@ -24,7 +24,8 @@ services:
     build: .
     command: ["node", "worker.mjs"]
     environment: *app-env
-    # Healthy while the worker rewrites its heartbeat (every 30 s, after a database round trip).
+    # Healthy while the heartbeat file is under 90 s old: the worker rewrites it whenever pg-boss hands out a job and every
+    # 30 s after a database round trip. A missing file (statSync returns undefined) is unhealthy.
     healthcheck:
       test: ["CMD", "node", "-e", "const s = require('fs').statSync('/tmp/worker-heartbeat', { throwIfNoEntry: false }); process.exit(s && Date.now() - s.mtimeMs < 90000 ? 0 : 1)"]
       interval: 30s

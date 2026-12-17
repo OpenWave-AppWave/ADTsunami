@@ -1,11 +1,64 @@
-import { betterAuth } from "better-auth";
+import { type BetterAuthPlugin, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { db } from "@/lib/db";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/passwords";
+import { allow, clientIp, secondsLeft, used } from "@/lib/rate-limit";
+import { normalizeEmail } from "@/lib/team";
+
+const SIGN_IN_FAIL_WINDOW_MS = 15 * 60_000;
+// Failed sign-ins per address: from one visitor address (IPv6 /64), and from everywhere. The IP limit (3 per 10 s)
+// caps one visitor below the global ceiling, so locking a member out takes dozens of networks, not one.
+const FAILS_PER_VISITOR = 10;
+const FAILS_PER_ADDRESS = 300;
+
+/** Limiter keys for a sign-in; the body is parsed by better-auth for both JSON and form posts. */
+function failKeys(ctx: { body?: unknown; headers?: Headers }) {
+  const email = (ctx.body as { email?: unknown } | undefined)?.email;
+  // The key is capped so huge inputs cannot bloat the limiter; addresses that are not members count the same.
+  const address = typeof email === "string" ? normalizeEmail(email).slice(0, 254) : "";
+  return [
+    [`signin-fail:${address}:${ctx.headers ? clientIp(ctx.headers) : "direct"}`, FAILS_PER_VISITOR],
+    [`signin-fail:${address}`, FAILS_PER_ADDRESS],
+  ] as const;
+}
+
+const isSignIn = (ctx: { path?: string }) => ctx.path === "/sign-in/email";
+
+/**
+ * Runs after better-auth's per-IP limit: only failed attempts count, so the right password still works while a stranger
+ * guesses. Also hides the parametrised routes that `disabledPaths` (exact match only) cannot name.
+ */
+const signInGuard = {
+  id: "sign-in-guard",
+  onRequest: async (request: Request) => {
+    const path = new URL(request.url).pathname.replace(/\/+$/, "").replace(/^\/api\/auth(?=\/)/, "");
+    if (path.startsWith("/callback/") || path.startsWith("/reset-password/")) return { response: new Response("Not Found", { status: 404 }) };
+  },
+  hooks: {
+    before: [
+      {
+        matcher: isSignIn,
+        handler: createAuthMiddleware(async (ctx) => {
+          const full = failKeys(ctx).find(([key, limit]) => used(key) >= limit);
+          // Same status and message as better-auth's IP limiter, so the sign-in form shows its rate-limit message.
+          if (full) throw new APIError("TOO_MANY_REQUESTS", { message: "Too many requests. Please try again later." }, { "X-Retry-After": String(secondsLeft(full[0])) });
+        }),
+      },
+    ],
+    after: [
+      {
+        matcher: isSignIn,
+        handler: createAuthMiddleware(async (ctx) => {
+          if (isAPIError(ctx.context.returned)) for (const [key, limit] of failKeys(ctx)) allow(key, limit, SIGN_IN_FAIL_WINDOW_MS);
+        }),
+      },
+    ],
+  },
+} satisfies BetterAuthPlugin;
 
 export const auth = betterAuth({
   appName: "ADTsunami",
@@ -71,13 +124,15 @@ export const auth = betterAuth({
     "/sign-in/social",
     "/get-access-token",
     "/refresh-token",
+    "/error",
+    "/ok",
   ],
   advanced: {
     // A non-empty list switches X-Forwarded-For parsing to right-to-left: the rightmost entry is the address the
     // reverse proxy saw, so values a client prepends cannot pick or merge rate-limit buckets.
     ipAddress: { trustedProxies: ["127.0.0.1/32"] },
   },
-  plugins: [nextCookies()],
+  plugins: [signInGuard, nextCookies()],
 });
 
 export type Session = typeof auth.$Infer.Session;

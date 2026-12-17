@@ -110,6 +110,7 @@ describe("URL state", () => {
       ["2026-12-01", "2026-12-18"],
       ["2025-01-01", "2026-12-10"],
       ["2026-02-30", "2026-03-02"],
+      ["0000-01-01", "0000-12-31"],
     ]) {
       expect(parseCompareParams({ from, to }, TODAY), `${from}..${to}`).toMatchObject({ preset: "custom", rangeInvalid: true, period: { since: "2026-11-18", until: TODAY } });
     }

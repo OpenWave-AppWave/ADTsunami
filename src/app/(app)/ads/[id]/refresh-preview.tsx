@@ -8,7 +8,7 @@ import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
-import { useErrorText } from "../../integrations/meta-form";
+import { useErrorText } from "@/lib/error-text";
 
 /** "Refresh preview": reads the ad's creative from Meta now (10 per minute per member). */
 export function RefreshPreview({ adId }: { adId: string }) {

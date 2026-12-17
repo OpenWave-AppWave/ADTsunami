@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { removeRunwareKeyAction, setRunwareBudgetAction } from "./actions";
-import { ConfirmRemove, useErrorText } from "./meta-form";
+import { ConfirmRemove } from "./meta-form";
+import { useErrorText } from "@/lib/error-text";
 
 type RunwareView = { last4: string; budgetUsd: number; monthSpentUsd: number; updatedAt: Date; updatedBy: string | null } | null;
 

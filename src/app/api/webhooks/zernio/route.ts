@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { zernioDelivery } from "@/db/schema";
 import { relistNow } from "@/lib/ads-sync";
 import { db, withoutQueryValues } from "@/lib/db";
-import { allow, clientIp, exhausted } from "@/lib/rate-limit";
+import { allow, clientIp, used } from "@/lib/rate-limit";
 import { verifyWebhook } from "@/lib/webhook-signature";
 import { applyZernioEvent, eventType } from "@/lib/zernio-events";
 import { webhookSigningSecret } from "@/lib/zernio-webhooks";
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
   // Only failed checks count, and only after verifying: a valid delivery is never throttled, whoever shares its address.
   const failed = () => {
     allow(`zernio-webhook-fail:${ip}`, FAILURES_PER_MINUTE, 60_000);
-    return exhausted(`zernio-webhook-fail:${ip}`, FAILURES_PER_MINUTE) ? reply(429, { ok: false }) : reply(401, { ok: false });
+    return used(`zernio-webhook-fail:${ip}`) >= FAILURES_PER_MINUTE ? reply(429, { ok: false }) : reply(401, { ok: false });
   };
   const body = await readLimited(request);
   if (!body) return reply(413, { ok: false });

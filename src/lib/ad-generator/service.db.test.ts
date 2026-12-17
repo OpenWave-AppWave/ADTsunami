@@ -3,8 +3,10 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ad, adAccount, adBrief, adCopyVersion, adDay, adImage, appSetting, campaign, generationCost, lead } from "@/db/schema";
 import { db } from "@/lib/db";
+import { withoutMetadata } from "@/lib/image-metadata";
 import type { RunwareOutcome } from "@/lib/runware";
 import { createMember } from "@/lib/team";
+import { samplePng, sampleWebp } from "@/test/media-samples";
 import {
   createBrief,
   deleteBrief,
@@ -59,7 +61,7 @@ const pkg = (headline?: string): CopyPackage => ({
 const ok = <T,>(value: T): RunwareOutcome<T> => ({ ok: true, value });
 const fail = (code: string, retryable = false): RunwareOutcome<never> => ({ ok: false, error: { code, retryable } });
 const verified = async () => ok(null);
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), randomBytes(32)]);
+const PNG = withoutMetadata(samplePng(), "image/png")!;
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(32)]);
 
 async function clean() {
@@ -178,12 +180,16 @@ describe("briefs", () => {
 
     expect(await setUploadReference(id, { bytes: Buffer.from("<svg onload=alert(1)>"), type: "image/png" }, memberId)).toEqual({ ok: false, error: "image_invalid" });
     expect(await setUploadReference(id, { bytes: Buffer.concat([PNG, Buffer.alloc(10 * 1024 * 1024)]), type: "image/png" }, memberId)).toEqual({ ok: false, error: "image_too_large" });
-    const webp = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBPVP8 ")]);
-    expect(await setUploadReference(id, { bytes: webp, type: "" }, memberId)).toEqual({ ok: true });
-    expect(await setUploadReference(id, { bytes: PNG, type: "image/jpeg" }, memberId)).toEqual({ ok: true });
+    const brokenWebp = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBPVP8 ")]);
+    expect(await setUploadReference(id, { bytes: brokenWebp, type: "image/webp" }, memberId)).toEqual({ ok: false, error: "image_invalid" });
+    expect(await setUploadReference(id, { bytes: sampleWebp(), type: "" }, memberId)).toEqual({ ok: true });
+    const [webp] = await db.select({ image: adBrief.referenceImage, type: adBrief.referenceType }).from(adBrief).where(eq(adBrief.id, id));
+    expect(webp.type).toBe("image/webp");
+    expect(webp.image?.includes("secret-gps")).toBe(false);
+    expect(await setUploadReference(id, { bytes: samplePng(), type: "image/jpeg" }, memberId)).toEqual({ ok: true });
     expect((await getBrief(id))?.reference).toEqual({ kind: "upload", hasImage: true });
-    const [stored] = await db.select({ type: adBrief.referenceType, adId: adBrief.referenceAdId }).from(adBrief).where(eq(adBrief.id, id));
-    expect(stored).toEqual({ type: "image/png", adId: null });
+    const [stored] = await db.select({ type: adBrief.referenceType, adId: adBrief.referenceAdId, image: adBrief.referenceImage }).from(adBrief).where(eq(adBrief.id, id));
+    expect(stored).toEqual({ type: "image/png", adId: null, image: PNG });
 
     expect(await setReferenceCopy(id, "x".repeat(5001), memberId)).toEqual({ ok: false, error: "invalid" });
     expect(await setReferenceCopy(id, "  Zostaw kontakt  ", memberId)).toEqual({ ok: true });
