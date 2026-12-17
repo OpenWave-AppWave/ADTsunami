@@ -155,9 +155,84 @@
   "dashboard": {
     "greeting": "Cześć, {name}",
     "description": "Jak radzą sobie Twoje reklamy Meta: wydatki, wyniki i koszty.",
-    "emptyTitle": "Nie ma jeszcze podłączonych kont reklamowych",
-    "emptyBody": "Podłączanie kont Meta Ads, natywnie albo przez Zernio, to następny krok. W międzyczasie zaproś zespół.",
-    "emptyAction": "Zaproś zespół"
+    "statsLink": "Otwórz statystyki",
+    "filters": {
+      "label": "Widok pulpitu",
+      "scope": "Konta",
+      "periodsLabel": "Okres",
+      "periods": {
+        "today": "Dziś",
+        "7d": "7 dni"
+      }
+    },
+    "compare": {
+      "today": "vs wczoraj o tej porze",
+      "7d": "vs poprzednie 7 dni"
+    },
+    "periodLine": "{range}, {compare}",
+    "delta": {
+      "up": "Wzrost o {value} {base}",
+      "down": "Spadek o {value} {base}",
+      "same": "Bez zmian",
+      "new": "Nowe: wcześniej nic",
+      "none": "Brak danych do porównania",
+      "better": "lepiej",
+      "worse": "gorzej"
+    },
+    "tiles": {
+      "title": "Najważniejsze liczby"
+    },
+    "waiting": {
+      "title": "Czeka na kontakt",
+      "agesLabel": "Bez kontaktu, według czasu czekania",
+      "leads": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}",
+      "followUps": "Moje zaległe follow-upy",
+      "oldest": "Najdłużej czekają",
+      "noForm": "Lead bez formularza",
+      "none": "Nikt nie czeka na kontakt.",
+      "all": "Otwórz listę"
+    },
+    "alerts": {
+      "title": "Alerty",
+      "ok": "Wszystko w normie",
+      "okBody": "Żadna reguła alertu nie jest teraz spełniona.",
+      "all": "Wszystkie alerty ({count})"
+    },
+    "ads": {
+      "title": "Najlepsze i najsłabsze reklamy",
+      "rule": "Według kosztu leada, reklamy z co najmniej jednym leadem w okresie.",
+      "top": "Najlepsze",
+      "bottom": "Najsłabsze",
+      "empty": "Żadna reklama nie ma jeszcze leada w tym okresie.",
+      "cpl": "CPL {value}",
+      "figures": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}} · {spend}"
+    },
+    "sync": {
+      "title": "Synchronizacja",
+      "last": "Ostatnia synchronizacja {time}",
+      "never": "Jeszcze bez synchronizacji",
+      "needsReconnect": "Wymaga ponownego połączenia",
+      "reconnect": "Połącz ponownie w Integracjach",
+      "kinds": {
+        "native": "Meta (natywnie)",
+        "zernio": "Zernio"
+      }
+    },
+    "empty": {
+      "connectTitle": "Nie ma jeszcze podłączonych kont reklamowych",
+      "connectBody": "Podłącz Meta Ads, natywnie albo przez Zernio, a zobaczysz tu wydatki, leady i koszty.",
+      "connectAction": "Otwórz Integracje",
+      "trackTitle": "Brak śledzonych kont reklamowych",
+      "trackBody": "Wybierz konta reklamowe, które ADTsunami ma synchronizować; ich liczby pojawią się tutaj.",
+      "trackAction": "Przejdź do kont reklamowych",
+      "syncTitle": "Trwa pierwsza synchronizacja",
+      "syncBody": "Liczby śledzonych kont pojawią się w ciągu kilku minut. Ta strona odświeży się sama."
+    },
+    "invite": {
+      "title": "Zaproś zespół",
+      "body": "Leady dostają odpowiedź szybciej, gdy cały zespół pracuje na nich tutaj.",
+      "action": "Zaproś zespół"
+    }
   },
   "integrations": {
     "title": "Integracje",

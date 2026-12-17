@@ -1,0 +1,95 @@
+import { randomBytes } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { adAccount, adDay, lead } from "@/db/schema";
+import { db } from "@/lib/db";
+import { waitingForContact } from "@/lib/leads";
+import { sameTimeYesterday } from "@/lib/stats";
+import { createMember } from "@/lib/team";
+
+// Feature 011: "today so far" is compared with yesterday up to the same time. 11:00 UTC on 10 December is noon in
+// Warsaw (half the day gone) and 06:00 in New York (a quarter). These tests own the ads and leads tables.
+const now = new Date("2026-12-10T11:00:00Z");
+const today = "2026-12-10";
+const at = (iso: string) => new Date(iso);
+let memberId: string;
+
+async function clean() {
+  await db.execute(sql`delete from lead_event; delete from lead; delete from ad_day; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account`);
+}
+
+beforeAll(async () => {
+  await clean();
+  const tag = randomBytes(4).toString("hex");
+  const member = await createMember(`dashboard.${tag}@db-test.example`, "Dashboard Tester", "db-test-password-1234");
+  if (!member.ok) throw new Error("member");
+  memberId = member.userId;
+  const account = (id: string, currency: string, timeZone: string) => ({ id, name: `Account ${id}`, status: 1, currency, timeZone, tracked: true });
+  await db.insert(adAccount).values([account("901", "PLN", "Europe/Warsaw"), account("902", "PLN", "America/New_York"), account("903", "EUR", "Europe/Warsaw")]);
+  const day = (adId: string, adAccountId: string, d: string, spend: string) => ({ adId, day: d, adAccountId, campaignId: `c${adAccountId}`, adsetId: `s${adAccountId}`, spend, impressions: BigInt(0), clicks: BigInt(0) });
+  await db.insert(adDay).values([day("11", "901", "2026-12-09", "100"), day("11", "901", today, "30"), day("21", "902", "2026-12-09", "80"), day("31", "903", "2026-12-09", "999")]);
+  const paid = (metaLeadId: string, adAccountId: string, created: string, extra: Partial<typeof lead.$inferInsert> = {}) => ({
+    metaLeadId,
+    source: "zernio" as const,
+    adAccountId,
+    adId: `${adAccountId}1`,
+    createdTime: at(created),
+    ...extra,
+  });
+  await db.insert(lead).values([
+    // Qualified and won before the cutoff (yesterday 11:00 UTC): counted as such.
+    paid("Y1", "901", "2026-12-09T08:00:00Z", { firstContactAt: at("2026-12-09T09:00:00Z"), qualifiedAt: at("2026-12-09T10:00:00Z"), stage: "won", wonAt: at("2026-12-09T10:30:00Z"), value: "200", currency: "PLN" }),
+    // Qualified only after the cutoff: a lead, not yet qualified at this time yesterday.
+    paid("Y2", "901", "2026-12-09T09:00:00Z", { firstContactAt: at("2026-12-09T14:00:00Z"), qualifiedAt: at("2026-12-09T15:00:00Z"), stage: "qualified" }),
+    // Created after the cutoff.
+    paid("Y3", "901", "2026-12-09T12:00:00Z"),
+    // 00:30 on 9 December in Warsaw: yesterday there.
+    paid("Y4", "901", "2026-12-08T23:30:00Z"),
+    // 00:30 on 10 December in Warsaw: today.
+    paid("Y5", "901", "2026-12-09T23:30:00Z"),
+    // 05:00 on 9 December in New York.
+    paid("Y6", "902", "2026-12-09T10:00:00Z"),
+    paid("Y7", "903", "2026-12-09T09:00:00Z"),
+  ]);
+});
+
+afterAll(async () => {
+  await clean();
+  await db.$client.end();
+});
+
+describe("same time yesterday", () => {
+  it("scales yesterday's spend by the part of the day gone in each account's time zone and counts leads up to 24 hours ago", async () => {
+    // 100 × 1/2 (Warsaw, noon) + 80 × 1/4 (New York, 6:00).
+    expect(await sameTimeYesterday({ kind: "currency", currency: "PLN" }, today, now)).toEqual({ spend: 70, impressions: 0, clicks: 0, leads: 4, qualified: 1, won: 1, wonValued: 1, revenue: 200 });
+  });
+
+  it("keeps currencies and accounts apart", async () => {
+    expect(await sameTimeYesterday({ kind: "currency", currency: "EUR" }, today, now)).toMatchObject({ spend: 499.5, leads: 1, revenue: 0 });
+    expect(await sameTimeYesterday({ kind: "account", id: "902" }, today, now)).toMatchObject({ spend: 20, leads: 1, qualified: 0 });
+  });
+});
+
+describe("waiting for contact", () => {
+  it("counts uncontacted leads by waiting time, the member's overdue follow-ups and lists the oldest five", async () => {
+    await db.execute(sql`delete from lead`);
+    const minutes = (m: number) => new Date(now.getTime() - m * 60_000);
+    const fresh = (metaLeadId: string, createdTime: Date, extra: Partial<typeof lead.$inferInsert> = {}) => ({ metaLeadId, source: "zernio" as const, adAccountId: "901", createdTime, ...extra });
+    await db.insert(lead).values([
+      fresh("W1", minutes(2)),
+      fresh("W2", minutes(10), { formName: "Winter form" }),
+      fresh("W3", minutes(90)),
+      fresh("W4", minutes(3000), { formName: "Old form" }),
+      // Contacted (with a follow-up already due), not ours yet (ad not resolved) or past New: not waiting.
+      fresh("W5", minutes(3000), { firstContactAt: minutes(2900), stage: "contacted", ownerId: memberId, followUpAt: minutes(30) }),
+      fresh("W6", minutes(3000), { adAccountId: null }),
+      fresh("W7", minutes(3000), { stage: "disqualified" }),
+      // A follow-up later today: not overdue yet.
+      fresh("W8", minutes(3000), { firstContactAt: minutes(2900), stage: "contacted", ownerId: memberId, followUpAt: minutes(-30) }),
+    ]);
+    const waiting = await waitingForContact(memberId, now);
+    expect(waiting.ages).toEqual({ "5m": 3, "1h": 2, "24h": 1 });
+    expect(waiting.overdueFollowUps).toBe(1);
+    expect(waiting.oldest.map((l) => l.formName)).toEqual(["Old form", null, "Winter form", null]);
+  });
+});

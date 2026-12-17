@@ -17,15 +17,7 @@ const day = z.iso.date();
 export async function parseStatsParams(params: Record<string, string | string[] | undefined>, today: string) {
   const get = (k: string) => (typeof params[k] === "string" ? (params[k] as string) : undefined);
   const scopes = await statsScopes();
-  const scopeParam = get("scope");
-  const scope: Scope | null =
-    scopeParam?.startsWith("account:") && scopes.accounts.some((a) => a.id === scopeParam.slice(8))
-      ? { kind: "account", id: scopeParam.slice(8) }
-      : scopeParam?.startsWith("currency:") && scopes.currencies.some((c) => c.currency === scopeParam.slice(9))
-        ? { kind: "currency", currency: scopeParam.slice(9) }
-        : scopes.currencies[0]
-          ? { kind: "currency", currency: scopes.currencies[0].currency }
-          : null;
+  const scope = parseScope(scopes, get("scope"));
   const preset = get("period") ?? "30d";
   let period = presetPeriod(preset, today);
   const since = day.safeParse(get("since"));
@@ -34,6 +26,16 @@ export async function parseStatsParams(params: Record<string, string | string[] 
   const level = (LEVELS as readonly string[]).includes(get("level") ?? "") ? (get("level") as Level) : "campaign";
   return { scopes, scope, preset, period, level, includeOrganic: get("organic") === "1", sort: get("sort") ?? "spend", dir: get("dir") === "asc" ? ("asc" as const) : ("desc" as const) };
 }
+
+/** The URL's `scope` when it names a tracked account or currency, else the currency with the most spend; null when nothing is tracked. */
+export function parseScope(scopes: StatsScopes, param: string | undefined): Scope | null {
+  if (param?.startsWith("account:") && scopes.accounts.some((a) => a.id === param.slice(8))) return { kind: "account", id: param.slice(8) };
+  if (param?.startsWith("currency:") && scopes.currencies.some((c) => c.currency === param.slice(9))) return { kind: "currency", currency: param.slice(9) };
+  return scopes.currencies[0] ? { kind: "currency", currency: scopes.currencies[0].currency } : null;
+}
+
+/** The scope as its URL value (`account:<id>` or `currency:<code>`). */
+export const scopeParam = (scope: Scope) => (scope.kind === "account" ? `account:${scope.id}` : `currency:${scope.currency}`);
 
 export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
@@ -56,13 +58,15 @@ export const previousPeriod = (p: Period): Period => {
   return { since: addDays(p.since, -len), until: addDays(p.since, -1) };
 };
 
+export type StatsScopes = { accounts: { id: string; name: string; currency: string; timeZone: string; spend: string }[]; currencies: { currency: string }[] };
+
 /** Tracked ad accounts and the currencies they use, by spend in the last 30 days. */
-export async function statsScopes() {
+export async function statsScopes(): Promise<StatsScopes> {
   const accounts = await db
     .select({ id: adAccount.id, name: adAccount.name, currency: adAccount.currency, timeZone: adAccount.timeZone, spend: sql<string>`coalesce((select sum(spend) from ad_day d where d.ad_account_id = ${adAccount.id} and d.day >= current_date - 30), 0)` })
     .from(adAccount)
     .where(eq(adAccount.tracked, true))
-    .orderBy(desc(sql`4`), adAccount.name);
+    .orderBy(desc(sql`5`), adAccount.name);
   const byCurrency = new Map<string, number>();
   for (const a of accounts) byCurrency.set(a.currency, (byCurrency.get(a.currency) ?? 0) + Number(a.spend));
   const currencies = [...byCurrency.entries()].sort((a, b) => b[1] - a[1]).map(([currency]) => ({ currency }));
@@ -148,10 +152,41 @@ export async function periodTotals(scope: Scope, p: Period, includeOrganic: bool
   };
 }
 
+export type Compared = Pick<Totals, "spend" | "impressions" | "clicks" | "leads" | "qualified" | "won" | "wonValued" | "revenue">;
+
+/**
+ * Yesterday up to this time of day (feature 011), to compare with today so far: leads created yesterday (account time
+ * zone) no later than 24 hours ago, counted as qualified or won only if they were by then; spend is yesterday's total
+ * times the share of today already gone in each account's time zone (Meta reports spend per whole day).
+ */
+export async function sameTimeYesterday(scope: Scope, today: string, now: Date): Promise<Compared> {
+  const yesterday = addDays(today, -1);
+  // Stored times are UTC without a zone: the ISO text cast to `timestamp` keeps the UTC wall time.
+  const cutoff = new Date(now.getTime() - 86_400_000).toISOString();
+  const [ads] = (
+    await db.execute<{ spend: string }>(sql`
+      select coalesce(sum(d.spend * extract(epoch from (${now.toISOString()}::timestamptz at time zone a.time_zone)::time) / 86400), 0) spend
+      from ad_day d join ad_account a on a.id = d.ad_account_id
+      where d.ad_account_id in ${scopeAccounts(scope)} and d.day = ${yesterday}`)
+  ).rows;
+  const won = sql`l.stage = 'won' and l.won_at <= ${cutoff}::timestamp`;
+  const [leads] = (
+    await db.execute<Record<string, string | null>>(sql`
+      select count(*) leads,
+        count(*) filter (where l.qualified_at <= ${cutoff}::timestamp) qualified,
+        count(*) filter (where ${won}) won,
+        count(*) filter (where ${won} and l.value is not null and l.currency = ${scopeCurrency(scope)}) won_valued,
+        coalesce(sum(l.value) filter (where ${won} and l.currency = ${scopeCurrency(scope)}), 0) revenue
+      from lead l join ad_account a on a.id = l.ad_account_id
+      where ${leadCohort(scope, { since: yesterday, until: yesterday }, false)} and l.created_time <= ${cutoff}::timestamp`)
+  ).rows;
+  return { spend: num(ads.spend), impressions: 0, clicks: 0, leads: num(leads.leads), qualified: num(leads.qualified), won: num(leads.won), wonValued: num(leads.won_valued), revenue: num(leads.revenue) };
+}
+
 const div = (a: number, b: number) => (b > 0 ? a / b : null);
 
 /** FR-003: derived metrics; null when the denominator is 0 (shown as "—"). */
-export function ratios(t: Pick<Totals, "spend" | "impressions" | "clicks" | "leads" | "qualified" | "won" | "wonValued" | "revenue">) {
+export function ratios(t: Compared) {
   return {
     cpm: div(t.spend * 1000, t.impressions),
     ctr: div(t.clicks, t.impressions),

@@ -210,6 +210,25 @@ export async function uncontactedCount(): Promise<number> {
   return row.n;
 }
 
+/**
+ * The home page's "Waiting for contact" card (feature 011): uncontacted leads by how long they wait (the leads list's
+ * age filters), the member's follow-ups already due, and the 5 leads waiting longest (no personal fields).
+ */
+export async function waitingForContact(memberId: string, now = new Date()) {
+  const older = (age: keyof typeof AGES) => sql<number>`(count(*) filter (where ${lt(lead.createdTime, new Date(now.getTime() - AGES[age]))}))::int`;
+  const [[ages], [followUps], oldest] = await Promise.all([
+    db.select({ "5m": older("5m"), "1h": older("1h"), "24h": older("24h") }).from(lead).where(and(resolved, uncontacted)),
+    db.select({ n: count() }).from(lead).where(and(eq(lead.ownerId, memberId), lt(lead.followUpAt, now))),
+    db
+      .select({ id: lead.id, formName: lead.formName, createdTime: lead.createdTime })
+      .from(lead)
+      .where(and(resolved, uncontacted))
+      .orderBy(asc(lead.createdTime), asc(lead.id))
+      .limit(5),
+  ]);
+  return { ages, overdueFollowUps: followUps.n, oldest };
+}
+
 /** Members a lead can be given to (active ones). */
 export async function leadOwners() {
   return db.select({ id: user.id, name: user.name }).from(user).where(isNull(user.deactivatedAt)).orderBy(user.name);

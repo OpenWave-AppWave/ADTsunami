@@ -1,0 +1,234 @@
+import AxeBuilder from "@axe-core/playwright";
+import type { Locator, Page } from "@playwright/test";
+import en from "../messages/en.json" with { type: "json" };
+import { createMember, expect, type Member, signIn, test } from "./fixtures";
+import { compose, sql } from "./mail";
+
+// The home dashboard (feature 011) against the fake Meta (compose.dev.yaml, service fake-ads). Sklep Online (act_1001,
+// native) is tracked and synced: PLN 120.50 yesterday and PLN 109.50 today (e2e/fake-ads/server.mjs, AD_DAYS), PLN
+// 230.00 over 7 days. Four leads are stored here: ad 7101 two days and 90 minutes ago, ad 7102 ten minutes ago (all
+// three never contacted), ad 7103 twenty minutes ago (contacted, the member's follow-up an hour overdue). Cost per lead
+// over 7 days: 7103 PLN 34.50, 7101 PLN 55.00, 7102 PLN 55.50. Runs last in the shared ads chain.
+test.describe.configure({ mode: "serial" });
+
+const FAKE = "http://127.0.0.1:3002";
+const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
+const t = en.dashboard;
+const ts = en.stats;
+const run = `${Date.now()}`;
+const HOME = "/?scope=account%3A1001";
+const TILES = ["spend", "leads", "cpl", "qualified", "costPerQualified", "won", "cac"] as const;
+
+const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-tAc", statement).trim();
+const cli = (...args: string[]) => compose("exec", "-T", "web", "node", "cli.mjs", ...args).trim().split("\n").at(-1) ?? "";
+const plain = (s: string) => s.replace(/[\u00a0\u202f\u2009]/g, " ");
+
+let page: Page;
+let member: Member;
+
+const tile = (name: string) => page.getByRole("group", { name, exact: true });
+const card = (title: string) => page.getByRole("region", { name: title, exact: true });
+
+async function audit() {
+  await page.waitForLoadState("networkidle");
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG_21_AA).analyze();
+  expect(violations, `${page.url()}: ${violations.map((v) => `${v.id} (${v.nodes.length})`).join(", ")}`).toEqual([]);
+}
+
+/** The value shown on each /stats tile, to compare with the dashboard's. */
+async function statsValues(): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const key of TILES) out[key] = plain(await tile(ts.tiles[key]).locator("p").nth(1).innerText());
+  return out;
+}
+
+async function expectTiles(values: Record<string, string>) {
+  for (const key of TILES) {
+    const shown: Locator = tile(ts.tiles[key]).locator("p").nth(1);
+    await expect.poll(async () => plain(await shown.innerText()), ts.tiles[key]).toContain(values[key]);
+  }
+}
+
+test.beforeAll(async ({ browser }) => {
+  sql(
+    "delete from alert_rule; delete from lead; delete from ad; delete from adset; delete from reach_cache; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from zernio_delivery; delete from app_setting where name in ('zernio', 'zernio_webhook', 'leads_cursor_zernio', 'leads_cursor_native'); update notification set sent_at = now() where sent_at is null;",
+  );
+  await fetch(`${FAKE}/__reset`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.207.0.1" } });
+  page = await context.newPage();
+  member = createMember("dashboard");
+  await signIn(page, member);
+});
+
+test.afterAll(() => {
+  sql("delete from alert_rule; update meta_connection set status = 'ok', problem = null;");
+});
+
+test("the empty states lead from connecting Meta to tracking an account and its first sync", async () => {
+  test.setTimeout(180_000);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(member.name);
+  await expect(page.getByRole("heading", { name: t.empty.connectTitle })).toBeVisible();
+  await page.getByRole("link", { name: t.empty.connectAction }).click();
+  await expect(page).toHaveURL(/\/integrations$/);
+
+  const meta = page.getByRole("region", { name: "Meta Ads (native)" });
+  await meta.getByLabel("App ID", { exact: true }).fill("1234567890");
+  await meta.getByLabel("App secret", { exact: true }).fill("0123456789abcdef0123456789abcdef");
+  await meta.getByLabel("Access token", { exact: true }).fill("EAABfakeGoodToken0000000000000001");
+  await meta.getByRole("button", { name: "Check and save" }).click();
+  await expect(meta.getByText("Connected: 2 ad accounts")).toBeVisible();
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: t.empty.trackTitle })).toBeVisible();
+  await expect(page.getByRole("link", { name: t.empty.trackAction })).toHaveAttribute("href", "/accounts");
+
+  // Held so the worker cannot finish the first sync while the page is checked.
+  sql("update ad_account set sync_locked_until = now() + interval '10 minutes' where id = '1001';");
+  await page.goto("/accounts");
+  await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
+  await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
+  // The box ticks at once; the save follows.
+  await expect.poll(() => value("select tracked from ad_account where id = '1001';")).toBe("t");
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: t.empty.syncTitle })).toBeVisible();
+
+  sql("update ad_account set sync_locked_until = null where id = '1001';");
+  cli("ads-sync");
+  await expect.poll(() => value("select count(*) from ad_account where id = '1001' and last_synced_at is not null;"), { timeout: 90_000, intervals: [2_000] }).toBe("1");
+  const memberId = value(`select id from "user" where email = '${member.email}';`);
+  const utc = "(now() at time zone 'utc')";
+  sql(
+    `insert into lead (meta_lead_id, source, ad_id, adset_id, campaign_id, ad_account_id, created_time, intake_at, form_name, full_name, email, stage, first_contact_at, owner_id, follow_up_at) values
+      ('${run}1', 'native', '7101', '8101', '9001', '1001', ${utc} - interval '3000 minutes', now(), 'Formularz zimowy', 'Ala Pulpitowa', 'ala.${run}@example.com', 'new', null, null, null),
+      ('${run}2', 'native', '7101', '8101', '9001', '1001', ${utc} - interval '90 minutes', now(), 'Formularz zimowy', 'Bartek Pulpitowy', 'bartek.${run}@example.com', 'new', null, null, null),
+      ('${run}3', 'native', '7102', '8101', '9001', '1001', ${utc} - interval '10 minutes', now(), null, 'Celina Pulpitowa', 'celina.${run}@example.com', 'new', null, null, null),
+      ('${run}4', 'native', '7103', '8102', '9001', '1001', ${utc} - interval '20 minutes', now(), 'Formularz zimowy', 'Darek Pulpitowy', 'darek.${run}@example.com', 'contacted', ${utc}, '${memberId}', ${utc} - interval '1 hour');`,
+  );
+});
+
+test("the last 7 days: the key numbers match the statistics for the same window", async () => {
+  await page.goto("/");
+  await page.getByLabel(t.filters.scope, { exact: true }).selectOption("account:1001");
+  await expect(page).toHaveURL(/scope=account%3A1001/);
+  await expect(page.getByRole("navigation", { name: t.filters.periodsLabel }).getByRole("link", { name: t.filters.periods["7d"] })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("region", { name: t.filters.label }).getByText(t.compare["7d"])).toBeVisible();
+  await expect(tile(ts.tiles.spend)).toContainText("PLN 230.00");
+  await expect(tile(ts.tiles.leads)).toContainText("4");
+  await expect(tile(ts.tiles.cpl)).toContainText("PLN 57.50");
+
+  await page.getByRole("link", { name: t.statsLink }).click();
+  await expect(page).toHaveURL(/\/stats\?scope=account%3A1001&period=7d$/);
+  const stats = await statsValues();
+  expect(stats.spend).toBe("PLN 230.00");
+  await page.goto(HOME);
+  await expectTiles(stats);
+  await expect(page.getByRole("region", { name: ts.trend.title })).toBeVisible();
+});
+
+test("today: compared with yesterday at this time, numbers as the statistics show for today", async () => {
+  await page.goto(HOME);
+  await page.getByRole("navigation", { name: t.filters.periodsLabel }).getByRole("link", { name: t.filters.periods.today }).click();
+  await expect(page).toHaveURL(/period=today/);
+  await expect(page.getByRole("region", { name: t.filters.label }).getByText(t.compare.today)).toBeVisible();
+  await expect(tile(ts.tiles.spend)).toContainText("PLN 109.50");
+  // Yesterday's PLN 120.50 scaled to the part of today gone: the change reads against it.
+  await expect(tile(ts.tiles.spend).getByText(/vs yesterday at this time/)).toBeAttached();
+
+  const today = value("select to_char(now() at time zone 'Europe/Warsaw', 'YYYY-MM-DD');");
+  await page.getByRole("link", { name: t.statsLink }).click();
+  await expect(page).toHaveURL(new RegExp(`/stats\\?scope=account%3A1001&period=custom&since=${today}&until=${today}$`));
+  const stats = await statsValues();
+  await page.goto(`${HOME}&period=today`);
+  await expectTiles(stats);
+});
+
+test("waiting for contact: counts by waiting time, overdue follow-ups and the oldest leads without names", async () => {
+  await page.goto(HOME);
+  const waiting = card(t.waiting.title);
+  const ages = waiting.getByRole("list", { name: t.waiting.agesLabel });
+  await expect(ages.getByRole("link", { name: /^3 leads over 5 min$/ })).toBeVisible();
+  await expect(ages.getByRole("link", { name: /^2 leads over 1 h$/ })).toBeVisible();
+  await expect(ages.getByRole("link", { name: /^1 lead over 24 h$/ })).toBeVisible();
+  await expect(waiting.getByRole("link", { name: `${t.waiting.followUps} 1` })).toHaveAttribute("href", "/leads?view=today&owner=mine");
+  const oldest = waiting.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Formularz zimowy" }) });
+  await expect(oldest.first()).toContainText(/waiting 2 d \d+ h/);
+  await expect(waiting).not.toContainText("Pulpitow");
+
+  await ages.getByRole("link", { name: /over 1 h$/ }).click();
+  await expect(page).toHaveURL(/\/leads\?view=uncontacted&age=1h$/);
+  await expect(page.getByRole("main").locator("tbody tr")).toHaveCount(2);
+});
+
+test("best and worst ads by cost per lead link to the ad page", async () => {
+  await page.goto(HOME);
+  const ads = card(t.ads.title);
+  const best = ads.getByRole("listitem").filter({ hasText: "Zima - remarketing" });
+  await expect(best).toContainText("CPL PLN 34.50");
+  // Best first, worst first: 7103, 7101 on top; 7102 at the bottom; 7104 has no lead.
+  const top = ads.getByRole("list", { name: t.ads.top, exact: true }).getByRole("listitem");
+  const bottom = ads.getByRole("list", { name: t.ads.bottom, exact: true }).getByRole("listitem");
+  await expect(top).toHaveCount(2);
+  await expect(top.first()).toContainText("Zima - remarketing");
+  await expect(top.nth(1)).toContainText("Zima - karuzela");
+  await expect(bottom).toHaveCount(1);
+  await expect(bottom).toContainText("Zima - wideo");
+  await expect(ads).not.toContainText("Marka - film");
+  await best.getByRole("link", { name: "Zima - remarketing" }).click();
+  await expect(page).toHaveURL(/\/ads\/7103$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Zima - remarketing");
+});
+
+test("alerts: all clear, then an open alert with a link to its account", async () => {
+  test.setTimeout(120_000);
+  await page.goto(HOME);
+  const alerts = card(t.alerts.title);
+  await expect(alerts.getByText(t.alerts.ok)).toBeVisible();
+
+  // Cost per lead over 7 days is PLN 57.50: a PLN 50 rule holds.
+  sql(`insert into alert_rule (kind, scope_account_id, threshold, window_days, channels) values ('cpl_above', '1001', 50, 7, '{email}');`);
+  cli("evaluate-alerts");
+  await page.reload();
+  await expect(alerts.getByRole("listitem")).toHaveCount(1);
+  await expect(alerts).toContainText(en.alerts.kinds.cpl_above.name);
+  await expect(alerts.getByRole("link", { name: "Account: Sklep Online" })).toHaveAttribute("href", "/accounts/1001");
+  await alerts.getByRole("link", { name: t.alerts.all.replace("{count}", "1") }).click();
+  await expect(page).toHaveURL(/\/alerts$/);
+});
+
+test("sync: the last sync per connection, and a connection that needs reconnecting links to Integrations", async () => {
+  await page.goto(HOME);
+  const sync = card(t.sync.title);
+  await expect(sync.getByText(t.sync.kinds.native)).toBeVisible();
+  await expect(sync).toContainText(/Last sync/);
+
+  sql("update meta_connection set status = 'needs_reconnect' where kind = 'native';");
+  try {
+    await page.reload();
+    await expect(sync.getByText(t.sync.needsReconnect)).toBeVisible();
+    await sync.getByRole("link", { name: t.sync.reconnect }).click();
+    await expect(page).toHaveURL(/\/integrations$/);
+  } finally {
+    sql("update meta_connection set status = 'ok', problem = null where kind = 'native';");
+  }
+});
+
+test("the dashboard has no WCAG 2.1 AA violations and fits a phone screen", async () => {
+  test.setTimeout(120_000);
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto(HOME);
+    await audit();
+    await page.goto(`${HOME}&period=today`);
+    await audit();
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(HOME);
+    await page.waitForLoadState("networkidle");
+    // The page never scrolls sideways (DESIGN.md: tables scroll inside their own panel).
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await test.info().attach(`dashboard-${width}.png`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+  }
+});

@@ -155,9 +155,84 @@
   "dashboard": {
     "greeting": "Hi, {name}",
     "description": "How your Meta Ads are doing: spend, results and costs.",
-    "emptyTitle": "No ad accounts connected yet",
-    "emptyBody": "Connecting Meta Ads accounts, natively or through Zernio, comes next. Meanwhile, invite your team.",
-    "emptyAction": "Invite your team"
+    "statsLink": "Open statistics",
+    "filters": {
+      "label": "Dashboard view",
+      "scope": "Accounts",
+      "periodsLabel": "Period",
+      "periods": {
+        "today": "Today",
+        "7d": "7 days"
+      }
+    },
+    "compare": {
+      "today": "vs yesterday at this time",
+      "7d": "vs the previous 7 days"
+    },
+    "periodLine": "{range}, {compare}",
+    "delta": {
+      "up": "Up {value} {base}",
+      "down": "Down {value} {base}",
+      "same": "No change",
+      "new": "New: none before",
+      "none": "Nothing to compare",
+      "better": "better",
+      "worse": "worse"
+    },
+    "tiles": {
+      "title": "Key numbers"
+    },
+    "waiting": {
+      "title": "Waiting for contact",
+      "agesLabel": "Not contacted, by waiting time",
+      "leads": "{count, plural, one {lead} other {leads}}",
+      "followUps": "My overdue follow-ups",
+      "oldest": "Waiting longest",
+      "noForm": "Lead without a form",
+      "none": "Nobody is waiting for contact.",
+      "all": "Open the list"
+    },
+    "alerts": {
+      "title": "Alerts",
+      "ok": "All clear",
+      "okBody": "No alert rule holds right now.",
+      "all": "All alerts ({count})"
+    },
+    "ads": {
+      "title": "Best and worst ads",
+      "rule": "By cost per lead, ads with at least one lead in the period.",
+      "top": "Best",
+      "bottom": "Worst",
+      "empty": "No ad has a lead in this period yet.",
+      "cpl": "CPL {value}",
+      "figures": "{leads, plural, one {# lead} other {# leads}} · {spend}"
+    },
+    "sync": {
+      "title": "Sync",
+      "last": "Last sync {time}",
+      "never": "Not synced yet",
+      "needsReconnect": "Needs reconnecting",
+      "reconnect": "Reconnect in Integrations",
+      "kinds": {
+        "native": "Meta (native)",
+        "zernio": "Zernio"
+      }
+    },
+    "empty": {
+      "connectTitle": "No ad accounts connected yet",
+      "connectBody": "Connect Meta Ads, natively or through Zernio, to see spend, leads and costs here.",
+      "connectAction": "Open Integrations",
+      "trackTitle": "No tracked ad accounts",
+      "trackBody": "Choose the ad accounts ADTsunami should sync; their figures show up here.",
+      "trackAction": "Go to ad accounts",
+      "syncTitle": "First sync running",
+      "syncBody": "The figures of your tracked accounts arrive within a few minutes. This page refreshes itself."
+    },
+    "invite": {
+      "title": "Invite your team",
+      "body": "Leads get answered faster when the whole team works on them here.",
+      "action": "Invite your team"
+    }
   },
   "integrations": {
     "title": "Integrations",

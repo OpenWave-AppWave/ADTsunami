@@ -18,7 +18,7 @@ import { connectionStatus } from "@/lib/connections";
 import { LEAD_AGES, LEAD_VIEWS, leadOwners, LEADS_PAGE_SIZE, listLeads, parseLeadFilters } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
 import { leadFilterOptions } from "./filter-options";
-import { LeadName, LeadThumb, StageBadge } from "./lead-parts";
+import { LeadName, LeadThumb, StageBadge, WaitingTime } from "./lead-parts";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("leads"))("title") };
@@ -68,13 +68,6 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const exportQuery = new URLSearchParams(query);
   const filtered = FILTER_KEYS.some((key) => !KEPT.includes(key) && query.has(key));
   const view = filters.view ?? "all";
-  /** "czeka 2 h 13 min" for a lead nobody has contacted yet. */
-  const waiting = (since: Date) => {
-    const minutes = Math.max(0, Math.floor((now.getTime() - since.getTime()) / 60_000));
-    if (minutes < 60) return t("waiting.minutes", { minutes });
-    if (minutes < 1440) return t("waiting.hours", { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
-    return t("waiting.days", { days: Math.floor(minutes / 1440), hours: Math.floor((minutes % 1440) / 60) });
-  };
   const all = Object.values(counts).reduce((a, b) => a + b, 0);
   const pages = Math.max(1, Math.ceil(total / LEADS_PAGE_SIZE));
 
@@ -305,7 +298,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                     <TableCell>
                       <div className="grid justify-items-start gap-0.5">
                         <StageBadge stage={row.stage} />
-                        {row.stage === "new" && !row.firstContactAt && !row.erased && <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">{waiting(row.createdTime)}</span>}
+                        {row.stage === "new" && !row.firstContactAt && !row.erased && <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"><WaitingTime since={row.createdTime} now={now} /></span>}
                         {row.followUpAt &&
                           (row.followUpAt <= now ? (
                             <Badge variant="warning">{t("followUpOverdue")}</Badge>
