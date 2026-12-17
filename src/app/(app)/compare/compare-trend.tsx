@@ -56,7 +56,7 @@ export async function CompareTrend({ a, b, metric, sameDays }: { a: Side; b: Sid
         <h2 id="compare-trend-title" className="text-base font-semibold">
           {t("title")}
         </h2>
-        <LiveFilterForm keep={["kind", "a", "b", "period", "from", "to", "split", "aFrom", "aTo", "bFrom", "bTo", "per"]} aria-label={t("metric")} className="grid gap-1.5">
+        <LiveFilterForm keep={["kind", "a", "b", "period", "from", "to", "split", "aFrom", "aTo", "bFrom", "bTo", "per"]} aria-label={t("title")} className="grid gap-1.5">
           <Label htmlFor="compare-metric">{t("metric")}</Label>
           <NativeSelect id="compare-metric" name="metric" defaultValue={metric}>
             {TREND_METRICS.map((m) => (

@@ -2,6 +2,7 @@ import { Download, Trophy } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { cn } from "cn";
 import { AdPreview } from "@/components/ad-preview";
@@ -61,6 +62,14 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
   const params = await searchParams;
   const today = warsawToday();
   const view = parseCompareParams(params, today);
+  // Date fields that just appeared (custom range, separate periods) get their dates in the URL, which the live form
+  // mirrors into its fields.
+  const missing = (keys: string[]) => keys.some((k) => !params[k]);
+  if ((view.preset === "custom" && missing(["from", "to"])) || (view.split && missing(["aFrom", "aTo", "bFrom", "bTo"]))) {
+    const canonical = compareQuery(view);
+    if (view.preset !== "custom") canonical.set("period", view.preset);
+    redirect(`/compare?${canonical}`);
+  }
   const [t, tc, ta, format, options, a, b] = await Promise.all([
     getTranslations("compare"),
     getTranslations("adAccount.campaignStatus"),

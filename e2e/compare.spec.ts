@@ -77,13 +77,26 @@ test.beforeAll(async ({ browser }) => {
   await zernio.getByRole("button", { name: "Connect a business account" }).click();
   await page.getByRole("link", { name: "Allow" }).click();
   await expect(page).toHaveURL(/\/integrations\?zernio=ok/);
-  await page.goto("/accounts");
-  await page.getByRole("checkbox", { name: "Track Zernio Shop" }).check();
-  await expect(page.getByRole("checkbox", { name: "Track Zernio Shop" })).toBeChecked();
-  await synced("2001");
 
   since = value("select min(day) from ad_day where ad_account_id = '1001';");
   until = value("select max(day) from ad_day where ad_account_id = '1001';");
+  // The fake runs the same campaigns in both accounts, so a sync of Zernio Shop would collide with Sklep Online's
+  // campaign days: its ad set 8001 and ads are stored as the sync would store them, and the worker leaves it alone.
+  const zernioDays = [
+    ["7001", since, "80.50", 7000, 170],
+    ["7004", since, "40.00", 3000, 80],
+    ["7001", until, "50.00", 3000, 100],
+    ["7004", until, "29.50", 2000, 50],
+  ];
+  sql(
+    `update ad_account set tracked = true, last_synced_at = now(), wait_until = now() + interval '1 day' where id = '2001';
+     insert into adset (id, campaign_id, ad_account_id, name) values ('8001', '9001', '2001', 'Polska 25-45');
+     insert into ad (id, ad_account_id, campaign_id, adset_id, name, adset_name, campaign_name) values
+       ('7001', '2001', '9001', '8001', 'Zima -30% karuzela', 'Polska 25-45', 'Zimowa wyprzedaż'), ('7004', '2001', '9001', '8001', 'Zima -30% stories', 'Polska 25-45', 'Zimowa wyprzedaż');
+     insert into ad_day (ad_id, day, ad_account_id, campaign_id, adset_id, spend, impressions, clicks) values ${zernioDays
+       .map(([ad, day, spend, impressions, clicks]) => `('${ad}', '${day}', '2001', '9001', '8001', ${spend}, ${impressions}, ${clicks})`)
+       .join(", ")};`,
+  );
   expect(value("select ad_account_id from campaign where id = '9001';")).toBe("1001");
   // Leads of today (the last synced day): three of Zimowa wyprzedaż, one of Brand awareness; routing already done.
   const leads = [
@@ -154,7 +167,7 @@ test("two campaigns picked in the pickers: key numbers with the difference and t
   expect(await cells(setup, t.setup.fields.budget)).toEqual(["PLN 150.00 a day", "PLN 1,000.00 in total", t.setup.differs]);
   await expect(row(setup, t.setup.fields.buyingType)).toBeHidden();
   await setup.getByText(/^Show the 2 settings that are the same$/).click();
-  expect(await cells(setup, t.setup.fields.buyingType)).toEqual(["Auction", "Auction", t.setup.same]);
+  await expect.poll(() => cells(setup, t.setup.fields.buyingType)).toEqual(["Auction", "Auction", t.setup.same]);
 });
 
 test("the trend shows both sides for the chosen metric, with the data as a table", async () => {
@@ -165,12 +178,12 @@ test("the trend shows both sides for the chosen metric, with the data as a table
   await expect(page).toHaveURL(/a=9001/);
   await trend.getByText(t.trend.showTable).click();
   const day = await page.evaluate((iso) => new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`)), until);
-  expect(await cells(trend, day)).toEqual(["PLN 79.50", "PLN 30.00"]);
+  await expect.poll(() => cells(trend, day)).toEqual(["PLN 79.50", "PLN 30.00"]);
 });
 
 test("Compare with… on the campaign page and the account's campaign rows prefills A", async () => {
   await page.goto("/accounts/1001");
-  await expect(page.getByRole("link", { name: `${en.campaignPage.compareWith}: Brand awareness` })).toHaveAttribute("href", "/compare?kind=campaign&a=9002");
+  await expect(page.getByRole("link", { name: /^Compare with…\W+Brand awareness$/ })).toHaveAttribute("href", "/compare?kind=campaign&a=9002");
   await page.goto("/campaigns/9001");
   await page.getByRole("link", { name: en.campaignPage.compareWith }).click();
   await expect(page).toHaveURL(/\/compare\?kind=campaign&a=9001$/);
