@@ -1,9 +1,11 @@
-import { ArrowDown, ArrowUp, Download, Minus } from "lucide-react";
+import { ArrowDown, ArrowUp, Download } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { type ReactNode, Suspense } from "react";
 import { cn } from "cn";
+import { AdScoreBadges } from "@/components/ad-score-badges";
+import { DeltaChange, type DeltaWords } from "@/components/delta-change";
 import { EmptyState } from "@/components/empty-state";
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { NativeSelect } from "@/components/native-select";
@@ -15,7 +17,9 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { accountReach } from "@/lib/ads-sync";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
-import { breakdown, delta, LEVELS, parseStatsParams, type Period, periodTotals, previousPeriod, ratios, trend } from "@/lib/stats";
+import { adsWithPreview } from "@/lib/ad-previews";
+import { type AdScoreView, scoresFor } from "@/lib/ad-scores";
+import { breakdown, delta, LEVELS, parseStatsParams, type Period, periodTotals, previousPeriod, ratios, scopeParam, trend } from "@/lib/stats";
 import { TrendChart } from "./trend-chart";
 import { PRESETS, type RatedRow, type SortKey, sortBreakdown, warsawToday } from "./view";
 
@@ -25,7 +29,6 @@ export async function generateMetadata(): Promise<Metadata> {
 
 type SearchParams = Record<string, string | string[] | undefined>;
 type Format = Awaited<ReturnType<typeof getFormatter>>;
-type Better = "up" | "down" | null;
 
 export default async function StatsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const { user } = await requireMember();
@@ -59,13 +62,17 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
     trend(scope, period),
   ]);
   const { key: sort, rows: sorted } = sortBreakdown(rows, view.sort, dir);
+  // Ad and creative rows open the ad page (a creative: its first ad), for ads the team has.
+  const previewable = level === "ad" || level === "creative" ? await adsWithPreview(rows.flatMap((r) => (r.adId ? [r.adId] : []))) : new Set<string>();
+  // Ad rows carry the ad's winner, loser and fatigue badges (feature 012).
+  const scores = level === "ad" ? await scoresFor(rows.map((r) => r.key)) : new Map<string, AdScoreView>();
   const currency = scope.kind === "account" ? (scopes.accounts.find((a) => a.id === scope.id)?.currency ?? "") : scope.currency;
 
   // Only what the page applied travels on: tabs, sort links and the export repeat the validated view.
   const preset = (PRESETS as readonly string[]).includes(view.preset) ? view.preset : "30d";
   const one = (key: string) => (typeof params[key] === "string" ? (params[key] as string) : "");
   const rangeInvalid = preset === "custom" && Boolean(one("since") || one("until")) && (one("since") !== period.since || one("until") !== period.until);
-  const query = new URLSearchParams({ scope: scope.kind === "account" ? `account:${scope.id}` : `currency:${scope.currency}`, period: preset });
+  const query = new URLSearchParams({ scope: scopeParam(scope), period: preset });
   if (preset === "custom") {
     query.set("since", period.since);
     query.set("until", period.until);
@@ -93,28 +100,29 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
 
   const now = ratios(current);
   const then = ratios(before);
+  const words: DeltaWords = (key, values) => t(`delta.${key}`, values);
   const tiles: { key: string; value: string; change: ReactNode; note?: string }[] = [
-    { key: "spend", value: money(current.spend), change: <Change d={delta(current.spend, before.spend)} better={null} t={t} format={format} /> },
-    { key: "impressions", value: count(current.impressions), change: <Change d={delta(current.impressions, before.impressions)} better="up" t={t} format={format} /> },
-    { key: "cpm", value: money(now.cpm), change: <Change d={delta(now.cpm, then.cpm)} better="down" t={t} format={format} /> },
-    { key: "ctr", value: percent(now.ctr), change: <Change d={delta(now.ctr, then.ctr)} better="up" t={t} format={format} /> },
-    { key: "cpc", value: money(now.cpc), change: <Change d={delta(now.cpc, then.cpc)} better="down" t={t} format={format} /> },
-    { key: "leads", value: count(current.leads), change: <Change d={delta(current.leads, before.leads)} better="up" t={t} format={format} /> },
-    { key: "cpl", value: money(now.cpl), change: <Change d={delta(now.cpl, then.cpl)} better="down" t={t} format={format} /> },
-    { key: "qualified", value: count(current.qualified), change: <Change d={delta(current.qualified, before.qualified)} better="up" t={t} format={format} /> },
-    { key: "costPerQualified", value: money(now.costPerQualified), change: <Change d={delta(now.costPerQualified, then.costPerQualified)} better="down" t={t} format={format} /> },
-    { key: "won", value: count(current.won), change: <Change d={delta(current.won, before.won)} better="up" t={t} format={format} /> },
-    { key: "cac", value: money(now.cac), change: <Change d={delta(now.cac, then.cac)} better="down" t={t} format={format} /> },
+    { key: "spend", value: money(current.spend), change: <DeltaChange d={delta(current.spend, before.spend)} better={null} words={words} format={format} /> },
+    { key: "impressions", value: count(current.impressions), change: <DeltaChange d={delta(current.impressions, before.impressions)} better="up" words={words} format={format} /> },
+    { key: "cpm", value: money(now.cpm), change: <DeltaChange d={delta(now.cpm, then.cpm)} better="down" words={words} format={format} /> },
+    { key: "ctr", value: percent(now.ctr), change: <DeltaChange d={delta(now.ctr, then.ctr)} better="up" words={words} format={format} /> },
+    { key: "cpc", value: money(now.cpc), change: <DeltaChange d={delta(now.cpc, then.cpc)} better="down" words={words} format={format} /> },
+    { key: "leads", value: count(current.leads), change: <DeltaChange d={delta(current.leads, before.leads)} better="up" words={words} format={format} /> },
+    { key: "cpl", value: money(now.cpl), change: <DeltaChange d={delta(now.cpl, then.cpl)} better="down" words={words} format={format} /> },
+    { key: "qualified", value: count(current.qualified), change: <DeltaChange d={delta(current.qualified, before.qualified)} better="up" words={words} format={format} /> },
+    { key: "costPerQualified", value: money(now.costPerQualified), change: <DeltaChange d={delta(now.costPerQualified, then.costPerQualified)} better="down" words={words} format={format} /> },
+    { key: "won", value: count(current.won), change: <DeltaChange d={delta(current.won, before.won)} better="up" words={words} format={format} /> },
+    { key: "cac", value: money(now.cac), change: <DeltaChange d={delta(now.cac, then.cac)} better="down" words={words} format={format} /> },
     {
       key: "revenue",
       value: money(current.revenue),
-      change: <Change d={delta(current.revenue, before.revenue)} better="up" t={t} format={format} />,
+      change: <DeltaChange d={delta(current.revenue, before.revenue)} better="up" words={words} format={format} />,
       note: current.otherCurrencyValues > 0 ? t("otherCurrency", { count: current.otherCurrencyValues }) : undefined,
     },
-    { key: "roas", value: roas(now.roas), change: <Change d={delta(now.roas, then.roas)} better="up" t={t} format={format} /> },
-    { key: "averageDeal", value: money(now.averageDeal), change: <Change d={delta(now.averageDeal, then.averageDeal)} better="up" t={t} format={format} /> },
-    { key: "medianFirstContact", value: duration(current.medianFirstContactS, format), change: <Change d={delta(current.medianFirstContactS, before.medianFirstContactS)} better="down" t={t} format={format} /> },
-    { key: "medianToWon", value: duration(current.medianToWonS, format), change: <Change d={delta(current.medianToWonS, before.medianToWonS)} better="down" t={t} format={format} /> },
+    { key: "roas", value: roas(now.roas), change: <DeltaChange d={delta(now.roas, then.roas)} better="up" words={words} format={format} /> },
+    { key: "averageDeal", value: money(now.averageDeal), change: <DeltaChange d={delta(now.averageDeal, then.averageDeal)} better="up" words={words} format={format} /> },
+    { key: "medianFirstContact", value: duration(current.medianFirstContactS, format), change: <DeltaChange d={delta(current.medianFirstContactS, before.medianFirstContactS)} better="down" words={words} format={format} /> },
+    { key: "medianToWon", value: duration(current.medianToWonS, format), change: <DeltaChange d={delta(current.medianToWonS, before.medianToWonS)} better="down" words={words} format={format} /> },
   ];
 
   const steps = [
@@ -355,11 +363,16 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
                         <Link href={`/leads?campaign=${encodeURIComponent(r.key)}`} className="block truncate font-medium hover:underline">
                           {r.name}
                         </Link>
+                      ) : r.adId && previewable.has(r.adId) ? (
+                        <Link href={`/ads/${encodeURIComponent(r.adId)}`} className="block truncate font-medium hover:underline">
+                          {r.name}
+                        </Link>
                       ) : (
                         <div className="truncate font-medium">{r.name}</div>
                       )}
                       {(level === "adset" || level === "ad") && r.campaignName && <div className="truncate text-xs text-muted-foreground">{r.campaignName}</div>}
                       {level === "creative" && <div className="text-xs text-muted-foreground">{t("breakdown.ads", { count: r.ads })}</div>}
+                      <AdScoreBadges score={scores.get(r.key)} className="mt-1" />
                     </TableCell>
                     {columns.map((c) => (
                       <TableCell key={c.key} className="text-right">
@@ -394,25 +407,6 @@ function Tile({ id, label, value, change, note }: { id: string; label: string; v
       {change}
       {note && <p className="text-xs text-muted-foreground">{note}</p>}
     </div>
-  );
-}
-
-/** Change against the previous period: arrow and words, colour only as an extra (for costs a drop is good). */
-function Change({ d, better, t, format }: { d: number | "new" | null; better: Better; t: Awaited<ReturnType<typeof getTranslations<"stats">>>; format: Format }) {
-  if (d === null) return <p className="text-xs text-muted-foreground">{t("delta.none")}</p>;
-  if (d === "new") return <p className="text-xs font-medium text-text-secondary">{t("delta.new")}</p>;
-  const good = better === null || d === 0 ? null : d > 0 === (better === "up");
-  const value = format.number(Math.abs(d), { style: "percent", maximumFractionDigits: 1 });
-  const Icon = d === 0 ? Minus : d > 0 ? ArrowUp : ArrowDown;
-  return (
-    <p className={cn("inline-flex items-center gap-1 text-xs font-medium tabular-nums", good === true ? "text-success" : good === false ? "text-destructive" : "text-text-secondary")}>
-      <Icon aria-hidden className="size-3.5 shrink-0" />
-      <span aria-hidden>{d === 0 ? t("delta.same") : value}</span>
-      <span className="sr-only">
-        {d === 0 ? t("delta.same") : t(d > 0 ? "delta.up" : "delta.down", { value })}
-        {good !== null && `, ${t(good ? "delta.better" : "delta.worse")}`}
-      </span>
-    </p>
   );
 }
 

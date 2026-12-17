@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { saveNotificationPreferences } from "@/lib/lead-alerts";
 import { validateNewPassword } from "@/lib/passwords";
 import { requireMember } from "@/lib/session";
 import { changeOwnPassword, memberName, updateProfile } from "@/lib/team";
@@ -25,5 +26,12 @@ export async function changePasswordAction(_state: FormState, form: FormData): P
   const passwordError = await validateNewPassword(next);
   if (passwordError) return { error: passwordError };
   const result = await changeOwnPassword(user.id, session.token, current, next);
+  return result.ok ? { ok: true } : { error: result.error };
+}
+
+/** The member's own emails: leads (mine, all or off), the report (off, daily or weekly) and alerts (on or off). */
+export async function saveNotificationsAction(_state: FormState, form: FormData): Promise<FormState> {
+  const { user } = await requireMember();
+  const result = await saveNotificationPreferences(user.id, { leadAlerts: form.get("leadAlerts"), digest: form.get("digest"), alerts: form.get("alerts") === "on" });
   return result.ok ? { ok: true } : { error: result.error };
 }

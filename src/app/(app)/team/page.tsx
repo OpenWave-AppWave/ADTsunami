@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -16,9 +17,61 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("team"))("title") };
 }
 
-export default async function TeamPage() {
-  const [{ user }, team, canEmail, t, format] = await Promise.all([requireMember(), getTeam(), smtpConfigured(), getTranslations(), getFormatter()]);
+// Deactivated members shown before "Show all": a long-lived team keeps every former member (history refers to them).
+const RECENT_DEACTIVATED = 20;
+
+export default async function TeamPage({ searchParams }: { searchParams: Promise<{ inactive?: string }> }) {
+  const [{ user }, team, canEmail, t, format, { inactive }] = await Promise.all([
+    requireMember(),
+    getTeam(),
+    smtpConfigured(),
+    getTranslations(),
+    getFormatter(),
+    searchParams,
+  ]);
   const when = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
+  const active = team.members.filter((m) => !m.deactivatedAt);
+  const deactivated = team.members
+    .filter((m) => m.deactivatedAt)
+    .sort((a, b) => (b.deactivatedAt?.getTime() ?? 0) - (a.deactivatedAt?.getTime() ?? 0));
+  const shownDeactivated = inactive === "all" ? deactivated : deactivated.slice(0, RECENT_DEACTIVATED);
+  const memberTable = (members: typeof team.members) => (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{t("team.members.name")}</TableHead>
+          <TableHead>{t("team.members.status")}</TableHead>
+          <TableHead>{t("team.members.lastSignIn")}</TableHead>
+          <TableHead className="w-12">
+            <span className="sr-only">{t("team.members.actions")}</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {members.map((member) => (
+          <TableRow key={member.id}>
+            <TableCell className="max-w-64">
+              <div className="flex min-w-0 items-center gap-3">
+                <BlobAvatar seed={member.email} label={member.name} />
+                <div className="min-w-0">
+                  <div className="truncate font-medium">
+                    {member.name}
+                    {member.id === user.id && <span className="ml-2 text-xs text-muted-foreground">({t("common.you")})</span>}
+                  </div>
+                  <div className="truncate text-xs text-muted-foreground">{member.email}</div>
+                </div>
+              </div>
+            </TableCell>
+            <TableCell>
+              {member.deactivatedAt ? <Badge variant="neutral">{t("team.members.deactivated")}</Badge> : <Badge variant="success">{t("team.members.active")}</Badge>}
+            </TableCell>
+            <TableCell className="text-sm text-text-secondary tabular-nums">{member.lastSignInAt ? when(member.lastSignInAt) : t("common.never")}</TableCell>
+            <TableCell>{member.id !== user.id && <MemberActions id={member.id} name={member.name} deactivated={Boolean(member.deactivatedAt)} />}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
 
   return (
     <div className="grid gap-6">
@@ -38,46 +91,27 @@ export default async function TeamPage() {
         <h2 id="members-title" className="text-base font-semibold">
           {t("team.members.title")}
         </h2>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t("team.members.name")}</TableHead>
-              <TableHead>{t("team.members.status")}</TableHead>
-              <TableHead>{t("team.members.lastSignIn")}</TableHead>
-              <TableHead className="w-12">
-                <span className="sr-only">{t("team.members.actions")}</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {team.members.map((member) => (
-              <TableRow key={member.id}>
-                <TableCell className="max-w-64">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <BlobAvatar seed={member.email} label={member.name} />
-                    <div className="min-w-0">
-                      <div className="truncate font-medium">
-                        {member.name}
-                        {member.id === user.id && <span className="ml-2 text-xs text-muted-foreground">({t("common.you")})</span>}
-                      </div>
-                      <div className="truncate text-xs text-muted-foreground">{member.email}</div>
-                    </div>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  {member.deactivatedAt ? <Badge variant="neutral">{t("team.members.deactivated")}</Badge> : <Badge variant="success">{t("team.members.active")}</Badge>}
-                </TableCell>
-                <TableCell className="text-sm text-text-secondary tabular-nums">
-                  {member.lastSignInAt ? when(member.lastSignInAt) : t("common.never")}
-                </TableCell>
-                <TableCell>
-                  {member.id !== user.id && <MemberActions id={member.id} name={member.name} deactivated={Boolean(member.deactivatedAt)} />}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        {memberTable(active)}
       </section>
+
+      {deactivated.length > 0 && (
+        <section aria-labelledby="deactivated-title" className="glass-dense grid gap-3 rounded-lg p-5">
+          <div className="grid gap-1">
+            <h2 id="deactivated-title" className="text-base font-semibold">
+              {t("team.members.deactivatedTitle", { count: deactivated.length })}
+            </h2>
+            {shownDeactivated.length < deactivated.length && (
+              <p className="text-sm text-text-secondary">{t("team.members.deactivatedRecent", { shown: shownDeactivated.length, count: deactivated.length })}</p>
+            )}
+          </div>
+          {memberTable(shownDeactivated)}
+          {shownDeactivated.length < deactivated.length && (
+            <Link href="/team?inactive=all" className="text-sm font-medium underline-offset-4 hover:underline">
+              {t("team.members.showAllDeactivated", { count: deactivated.length })}
+            </Link>
+          )}
+        </section>
+      )}
 
       <section aria-labelledby="invites-title" className="glass-dense grid gap-3 rounded-lg p-5">
         <h2 id="invites-title" className="text-base font-semibold">

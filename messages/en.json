@@ -108,7 +108,27 @@
     "passwordHelp": "At least 12 characters. Your other sessions end.",
     "changePassword": "Change password",
     "passwordChanged": "Password changed. Your other sessions have ended.",
-    "languageHelp": "Applies to the whole interface on all your devices."
+    "languageHelp": "Applies to the whole interface on all your devices.",
+    "notifications": {
+      "title": "Notifications",
+      "leadAlerts": "Lead emails",
+      "leadAlertsHelp": "New leads, contact reminders and leads waiting too long.",
+      "options": {
+        "mine": "My leads and leads without an owner",
+        "all": "All leads",
+        "off": "Don't send"
+      },
+      "saved": "Notifications saved.",
+      "digest": "Email report",
+      "digestHelp": "Spend, leads, costs and the ads worth a look. Sent at 8:00 in the team time zone, the weekly one on Monday.",
+      "digestOptions": {
+        "off": "Don't send",
+        "daily": "Daily",
+        "weekly": "Weekly"
+      },
+      "alerts": "Alert emails",
+      "alertsHelp": "When a rule on the Alerts page holds."
+    }
   },
   "nav": {
     "label": "Main navigation",
@@ -128,14 +148,93 @@
     "leads": "Leads",
     "leadsNew": "{count, plural, one {# new lead} other {# new leads}}",
     "stats": "Statistics",
-    "generator": "Ad generator"
+    "winners": "Winners",
+    "generator": "Ad generator",
+    "leadSettings": "Lead handling",
+    "alerts": "Alerts",
+    "changes": "Change history"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
     "description": "How your Meta Ads are doing: spend, results and costs.",
-    "emptyTitle": "No ad accounts connected yet",
-    "emptyBody": "Connecting Meta Ads accounts, natively or through Zernio, comes next. Meanwhile, invite your team.",
-    "emptyAction": "Invite your team"
+    "statsLink": "Open statistics",
+    "filters": {
+      "label": "Dashboard view",
+      "scope": "Accounts",
+      "periodsLabel": "Period",
+      "periods": {
+        "today": "Today",
+        "7d": "7 days"
+      }
+    },
+    "compare": {
+      "today": "vs yesterday at this time",
+      "7d": "vs the previous 7 days"
+    },
+    "periodLine": "{range}, {compare}",
+    "delta": {
+      "up": "Up {value} {base}",
+      "down": "Down {value} {base}",
+      "same": "No change",
+      "new": "New: none before",
+      "none": "Nothing to compare",
+      "better": "better",
+      "worse": "worse"
+    },
+    "tiles": {
+      "title": "Key numbers"
+    },
+    "waiting": {
+      "title": "Waiting for contact",
+      "agesLabel": "Not contacted, by waiting time",
+      "leads": "{count, plural, one {lead} other {leads}}",
+      "followUps": "My overdue follow-ups",
+      "oldest": "Waiting longest",
+      "noForm": "Lead without a form",
+      "none": "Nobody is waiting for contact.",
+      "all": "Open the list"
+    },
+    "alerts": {
+      "title": "Alerts",
+      "ok": "All clear",
+      "okBody": "No alert rule holds right now.",
+      "all": "All alerts ({count})"
+    },
+    "ads": {
+      "title": "Best and worst ads",
+      "rule": "By cost per lead, ads with enough data in the period: spend of at least {multiple} × the average cost per lead or {leads} leads.",
+      "top": "Best",
+      "bottom": "Worst",
+      "empty": "No ad has enough data in this period yet.",
+      "cpl": "CPL {value}",
+      "figures": "{leads, plural, one {# lead} other {# leads}} · {spend}"
+    },
+    "sync": {
+      "title": "Sync",
+      "last": "Last sync {time}",
+      "never": "Not synced yet",
+      "needsReconnect": "Needs reconnecting",
+      "reconnect": "Reconnect in Integrations",
+      "kinds": {
+        "native": "Meta (native)",
+        "zernio": "Zernio"
+      }
+    },
+    "empty": {
+      "connectTitle": "No ad accounts connected yet",
+      "connectBody": "Connect Meta Ads, natively or through Zernio, to see spend, leads and costs here.",
+      "connectAction": "Open Integrations",
+      "trackTitle": "No tracked ad accounts",
+      "trackBody": "Choose the ad accounts ADTsunami should sync; their figures show up here.",
+      "trackAction": "Go to ad accounts",
+      "syncTitle": "First sync running",
+      "syncBody": "The figures of your tracked accounts arrive within a few minutes. This page refreshes itself."
+    },
+    "invite": {
+      "title": "Invite your team",
+      "body": "Leads get answered faster when the whole team works on them here.",
+      "action": "Invite your team"
+    }
   },
   "integrations": {
     "title": "Integrations",
@@ -191,7 +290,7 @@
       "guide": {
         "app": "In Meta for Developers, create an app of the Business type. Development mode is enough.",
         "user": "In Business Settings, add a system user with the Employee role and give it access to the ad accounts you want here.",
-        "token": "Generate a token for that system user with the ads_read and ads_management permissions.",
+        "token": "Generate a token for that system user with the ads_read permission, and ads_management to pause campaigns and change budgets from ADTsunami.",
         "secret": "In the app's advanced settings, turn on “Require App Secret”.",
         "leads": "For leads, also give the token leads_retrieval, pages_show_list, pages_read_engagement and pages_manage_ads, and give the system user access to the Facebook Pages that run lead ads."
       },
@@ -213,6 +312,11 @@
       "removeBody": "ADTsunami deletes the app secret and token at once. Synced results stay, marked disconnected. Also revoke the token in Meta Business Settings › System users.",
       "removeConfirm": "Remove connection",
       "removed": "Meta connection removed.",
+      "changes": {
+        "title": "Changes to campaigns",
+        "ok": "The token can pause and resume campaigns and change budgets, each after a member confirms it here.",
+        "readOnly": "This connection is read-only — add the ads_management permission to pause campaigns and change budgets."
+      },
       "leads": {
         "title": "Leads",
         "ok": "The token can read leads.",
@@ -263,7 +367,7 @@
       "keyRemoved": "Zernio key removed.",
       "connectionsTitle": "Zernio connections",
       "noConnections": "No Zernio connections yet.",
-      "connect": "Connect with Meta via Zernio",
+      "connect": "Connect a business account",
       "connectNeedsKey": "Save a Zernio API key to connect.",
       "refreshAll": "Refresh Zernio connections",
       "added": "{count, plural, one {# connection added} other {# connections added}}",
@@ -275,7 +379,13 @@
       "removed": "{label} removed.",
       "webhookSetUp": "Webhooks set up.",
       "webhookFailed": "Webhooks not set up: {reason}",
-      "leadsHint": "Leads through Zernio need the Facebook Page that runs the lead ads connected in Zernio as well. The Meta login above may not include Pages; connect the Page in Zernio if its leads do not show up."
+      "leadsHint": "Leads through Zernio need the Facebook Page that runs the lead ads connected in Zernio as well. The Meta login above may not include Pages; connect the Page in Zernio if its leads do not show up.",
+      "connectPersonal": "Connect a personal account",
+      "connectModes": "Business account: ad accounts in a business portfolio (Business Manager). Personal account: ad accounts set up on your own Facebook profile, outside any portfolio; after signing in you pick the Page and the ad accounts on Zernio's page. Each login is its own connection, and they can work side by side.",
+      "modeBusiness": "Business",
+      "modePersonal": "Personal",
+      "reconnect": "Reconnect",
+      "reconnectFor": "Reconnect: {label}"
     },
     "webhooks": {
       "title": "Webhooks",
@@ -353,7 +463,10 @@
       "actions": "Actions",
       "active": "Active",
       "deactivated": "Deactivated",
-      "actionsFor": "Actions for {name}"
+      "actionsFor": "Actions for {name}",
+      "deactivatedTitle": "Deactivated ({count})",
+      "deactivatedRecent": "Most recently deactivated: {shown} of {count}.",
+      "showAllDeactivated": "Show all ({count})"
     },
     "temporaryPassword": {
       "action": "Set temporary password",
@@ -411,14 +524,26 @@
         "zernio_webhook_set_up": "Zernio webhook set up",
         "zernio_webhook_removed": "Zernio webhook removed",
         "zernio_webhook_event": "Change reported by Zernio",
-        "ad_account_disabled": "Ad account disabled by Meta"
+        "ad_account_disabled": "Ad account disabled by Meta",
+        "lead_routing_saved": "Lead assignment changed",
+        "lead_alerts_saved": "Lead alerts changed",
+        "slack_saved": "Slack webhook saved",
+        "slack_removed": "Slack webhook removed",
+        "alert_rule_created": "Alert rule added",
+        "alert_rule_updated": "Alert rule changed",
+        "alert_rule_deleted": "Alert rule deleted",
+        "team_reports_saved": "Report settings changed",
+        "ad_scoring_saved": "Ad scoring rules changed",
+        "ad_change_applied": "Campaign changed",
+        "ad_change_failed": "Campaign change failed",
+        "change_notifications_saved": "Notifications about campaign changes changed"
       },
       "system": "System"
     }
   },
   "generator": {
     "title": "Ad generator",
-    "description": "Briefs built on Hormozi's Value Equation become hooks, complete lead ads, images and an Instant Form proposal. Nothing is published to Meta.",
+    "description": "Briefs built on Hormozi's Value Equation become hooks, complete lead ads, images and an Instant Form proposal. A finished ad is published to Meta paused, and spends only once you activate it.",
     "spent": "Runware this month: {spent} of {budget}",
     "newBrief": "New brief",
     "newBriefIntro": "Describe the offer. Only the offer is required; every other field makes the copy sharper.",
@@ -626,7 +751,8 @@
       "copy": "Reference copy",
       "copyHelp": "Paste the winning ad's text, if any. It is treated as data, never as instructions.",
       "saveCopy": "Save reference copy",
-      "copySaved": "Reference copy saved."
+      "copySaved": "Reference copy saved.",
+      "openAd": "Open the ad preview"
     },
     "images": {
       "title": "Images",
@@ -643,6 +769,13 @@
       "alt": "Generated image: {concept}",
       "download": "Download",
       "imageN": "image {n}"
+    },
+    "handoff": {
+      "intro": "The brief starts with this ad as its reference. Describe the offer and create the brief.",
+      "refreshIntro": "This ad is a winner, but its creative is getting tired. The brief starts with it as the reference and a note that this is a new variant.",
+      "name": "Based on: {name}",
+      "refreshName": "Refresh: {name}",
+      "refreshNote": "Variant of the tired winner “{name}”: keep the offer and angle, change the hook, the image and the first line, because people have seen this ad many times."
     }
   },
   "pageHeader": {
@@ -675,7 +808,7 @@
     "meta_app_refused": "Meta refused the App ID or app secret. Check both in the app's Basic settings.",
     "token_invalid": "Meta says the access token is not valid or has expired. Generate a new one.",
     "token_wrong_app": "This token belongs to a different Meta app than the App ID. Generate it in the same app.",
-    "permission_missing": "The token is missing the ads_read or ads_management permission. Generate a new one with both.",
+    "permission_missing": "The token is missing the ads_read permission. Generate a new one with it.",
     "meta_refused": "Meta refused the request. Check the token and the system user's access to the ad accounts.",
     "meta_unavailable": "Meta is not answering right now. Try again in a few minutes.",
     "zernio_unavailable": "Zernio is not answering right now. Try again in a few minutes.",
@@ -726,7 +859,40 @@
     "budget_reached": "The monthly Runware budget is used up. Raise it in Integrations or wait for next month.",
     "generation_invalid": "The model's answer did not match the expected format, even after a retry. Generate again.",
     "image_too_large": "The image is larger than 10 MB.",
-    "image_invalid": "Upload a PNG, JPEG or WEBP image."
+    "image_invalid": "Upload a PNG, JPEG or WEBP image.",
+    "routing_empty": "Select at least one person or turn assignment in turn off.",
+    "slack_url_invalid": "This is not a Slack webhook address. Copy the address that starts with https://hooks.slack.com/services/.",
+    "slack_refused": "Slack refused the message. Check that the webhook still exists and save it again.",
+    "slack_unavailable": "Slack is not answering right now. Try again in a few minutes.",
+    "follow_up_invalid": "Pick a time in the future (at most 5 years ahead).",
+    "alert_threshold_invalid": "Enter a threshold above zero. Frequency and percent can be at most 100.",
+    "alert_channels_required": "Choose at least one channel.",
+    "alert_scope_invalid": "This account or campaign is no longer tracked. Refresh the page.",
+    "write_not_allowed": "This connection is read-only — add the ads_management permission",
+    "no_write_permission": "No permission to make changes. Ask for advertiser access to this ad account at Meta.",
+    "change_in_progress": "This is being changed right now. Wait a moment and check the result.",
+    "changed_meanwhile": "The value at Meta changed in the meantime. The dialog now shows the current one: check it and confirm again.",
+    "already_set": "Meta already has this value. Nothing was changed.",
+    "name_mismatch": "The name does not match. Type it exactly as shown to confirm this large change.",
+    "budget_invalid": "Enter the budget as an amount above zero, with no more decimals than the currency has.",
+    "budget_not_here": "The budget is not set at this level. Change it on the campaign or on its ad sets.",
+    "budget_refused": "Meta did not accept this budget, for example below its minimum. Enter a higher amount.",
+    "change_refused": "Meta did not accept the change. Check the object in Ads Manager.",
+    "not_changeable": "At Meta this is archived or deleted, so it cannot be paused or resumed.",
+    "interrupted": "Interrupted before the result was known. The current value is in Meta and on the object's page.",
+    "change_read_failed": "The current value could not be read from Meta. Reload the page and try again.",
+    "publish_busy": "This publish is running in another tab. Reload the page in a minute.",
+    "publish_waiting": "Meta is still creating the ad. Press Continue in a minute.",
+    "publish_refused": "Meta did not accept this step. Check the fields, or the ad account in Ads Manager.",
+    "outcome_unknown": "Meta did not answer in time, so it is not known whether this object was created. Check Ads Manager before anything else; to avoid duplicates it is not sent again.",
+    "compliance_unconfirmed": "Tick every compliance note before publishing.",
+    "start_in_past": "The start date is in the past.",
+    "page_not_found": "The token no longer manages this Facebook Page.",
+    "not_paused": "Something this publish created is no longer paused, so nothing was deleted. Pause it first.",
+    "delete_refused": "Meta did not accept the deletion. Check the objects in Ads Manager.",
+    "not_only_ours": "This campaign or ad set also holds other ads, so nothing was deleted. Delete this ad in Ads Manager.",
+    "preview_expired": "The preview expired. The dialog now shows the current values: check them and confirm again.",
+    "currency_unknown": "The account currency could not be confirmed, so the budget was not changed. Change it in Ads Manager."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -856,6 +1022,15 @@
   "notifications": {
     "unknownProblem": "Meta or Zernio refused the connection.",
     "footer": "Sent to every active member of this ADTsunami team.",
+    "adChange": {
+      "subject": "Changed in Meta Ads: {name}",
+      "preheader": "{field}: {before} → {after}",
+      "heading": "A campaign was changed",
+      "intro": "{object} “{name}” ({account}): {field} {before} → {after}. Confirmed by {member}.",
+      "button": "Open change history",
+      "body": "{object} “{name}” ({account}): {field} {before} → {after}. Confirmed by {member}.\n\nChange history: {url}",
+      "slack": "*Changed in Meta Ads* · {object} “{name}” ({account}): {field} {before} → {after} · {member} · <{url}|Change history>"
+    },
     "connectionBroken": {
       "subject": "A Meta connection needs reconnecting: {label}",
       "preheader": "Updates for its ad accounts have stopped until someone reconnects it.",
@@ -871,6 +1046,91 @@
       "intro": "Meta disabled the ad account {name} (act_{id}). Reason: {reason}. Its ads do not run until Meta restores it.",
       "button": "Open the ad account",
       "body": "Meta disabled the ad account {name} (act_{id}). Reason: {reason}. Its ads do not run until Meta restores it.\n{url}"
+    },
+    "lead": {
+      "new": {
+        "subject": "New lead: {form}",
+        "heading": "New lead",
+        "intro": "A new lead came in from the form {form}."
+      },
+      "followUp": {
+        "subject": "Time to get in touch: {form}",
+        "heading": "Time to contact the lead",
+        "intro": "The planned contact time has passed: {date}."
+      },
+      "sla": {
+        "subject": "Lead waiting without contact: {form}",
+        "heading": "Lead waiting for first contact",
+        "intro": "Nobody has contacted this lead within {minutes} min."
+      },
+      "batch": {
+        "subject": "{count, plural, one {# new lead} other {# new leads}}",
+        "intro": "{count, plural, one {# new lead} other {# new leads}} came in at once, so here is one summary instead of separate messages.",
+        "button": "Open leads"
+      },
+      "batchSla": {
+        "subject": "{count, plural, one {# lead is} other {# leads are}} waiting without contact",
+        "intro": "{count, plural, one {# lead has} other {# leads have}} waited more than {minutes} min without a first contact, so here is one summary instead of separate messages."
+      },
+      "batchFollowUp": {
+        "subject": "{count, plural, one {# lead is} other {# leads are}} due for a planned contact",
+        "intro": "The planned contact time has passed for {count, plural, one {# lead} other {# leads}}, so here is one summary instead of separate messages."
+      },
+      "form": "Form: {value}",
+      "campaign": "Campaign: {value}",
+      "ad": "Ad: {value}",
+      "organic": "Source: organic",
+      "received": "Received: {value}",
+      "owner": "Owner: {value}",
+      "nobody": "nobody assigned",
+      "name": "Name: {value}",
+      "email": "Email: {value}",
+      "phone": "Phone: {value}",
+      "unknownForm": "unnamed form",
+      "button": "Open lead",
+      "footer": "Change your notifications on the Account page in ADTsunami.",
+      "slackTest": "Test message from ADTsunami: lead alerts will arrive in this channel."
+    },
+    "alert": {
+      "subject": "Alert: {rule} – {subject}",
+      "heading": "An alert rule holds",
+      "window": "{days, plural, =1 {today} other {in the last # days}}",
+      "cpl_above": "{subject}: cost per lead {window} is {value}, above the threshold of {threshold}.",
+      "spend_no_leads": "{subject}: {value} spent {window} without a lead (threshold {threshold}).",
+      "frequency_above": "{subject}: {window} the same people saw the ads {value} on average, above the threshold of {threshold}.",
+      "budget_ending_account": "{subject}: {value} of the account's spending limit is used (threshold {threshold}).",
+      "budget_ending_campaign": "{subject}: {value} of the campaign budget is left, less than one day of spend ({threshold} a day).",
+      "cost_per_qualified_above": "{subject}: cost per qualified lead {window} is {value}, above the threshold of {threshold}.",
+      "button": "Open alerts",
+      "footer": "Sent to team members with alert emails on. Turn them off on your Account page."
+    },
+    "digest": {
+      "subjectDaily": "Daily report: {range}",
+      "subjectWeekly": "Weekly report: {range}",
+      "preheader": "Spend, leads, costs and the ads worth a look.",
+      "intro": "Results for {range} compared with the period before.",
+      "noData": "No tracked ad account had spend or leads in this period.",
+      "currency": "Results in {currency}",
+      "metrics": {
+        "spend": "Spend",
+        "leads": "Leads",
+        "cpl": "Cost per lead",
+        "qualified": "Qualified",
+        "costPerQualified": "Cost per qualified",
+        "won": "Won",
+        "revenue": "Revenue"
+      },
+      "changeNew": "new",
+      "best": "Cheapest leads ({currency})",
+      "worst": "Ads to look at ({currency})",
+      "adLine": "Cost per lead {cpl} · {leads, plural, one {# lead} other {# leads}} · spend {spend}",
+      "alerts": "{count, plural, =0 {No open alerts} one {# open alert} other {# open alerts}}",
+      "alertLine": "{rule} – {subject}: {value} (threshold {threshold})",
+      "leadsTitle": "Leads",
+      "uncontacted": "{count, plural, =0 {Every lead had a first contact.} one {# lead waits for a first contact.} other {# leads wait for a first contact.}}",
+      "button": "Open the dashboard",
+      "footer": "You get this report because it is on in your notifications. Change it on your Account page.",
+      "slackTitle": "Weekly summary: {range}"
     }
   },
   "leads": {
@@ -1028,7 +1288,10 @@
         "note": "{actor} added a note",
         "contact": "{actor} logged a contact: {kind}",
         "erased": "{actor} deleted the personal data",
-        "imported": "Lead received"
+        "imported": "Lead received",
+        "ownerAuto": "Assigned automatically to {to}",
+        "followUpSet": "{actor} planned the next contact for {date}",
+        "followUpCleared": "{actor} cleared the next contact"
       },
       "delete": {
         "button": "Delete lead",
@@ -1036,9 +1299,47 @@
         "body": "Name, email, phone, answers, consents, the CRM link and the texts of notes and contacts are erased at once and cannot be restored. Stage, value and source stay for the statistics.",
         "confirm": "Delete lead",
         "done": "The lead's personal data was deleted."
+      },
+      "openAd": "Open the ad preview",
+      "followUp": {
+        "title": "Next contact",
+        "none": "Not planned.",
+        "current": "Planned for {date}",
+        "overdue": "Overdue",
+        "label": "Date and time",
+        "save": "Save time",
+        "clear": "Clear",
+        "in1h": "In 1 h",
+        "tomorrow": "Tomorrow 9:00",
+        "in3days": "In 3 days 9:00",
+        "quickLabel": "Quick pick",
+        "saved": "Next contact saved.",
+        "cleared": "Next contact cleared.",
+        "help": "The lead's owner gets a reminder by email when the time comes."
       }
     },
-    "tabCountUnit": "{count, plural, one {lead} other {leads}}"
+    "tabCountUnit": "{count, plural, one {lead} other {leads}}",
+    "viewsLabel": "Quick views",
+    "views": {
+      "all": "All",
+      "mine": "Mine",
+      "uncontacted": "Not contacted",
+      "today": "Follow-up today"
+    },
+    "agesLabel": "Waiting",
+    "ages": {
+      "any": "Any time",
+      "5m": "over 5 min",
+      "1h": "over 1 h",
+      "24h": "over 24 h"
+    },
+    "waiting": {
+      "minutes": "waiting {minutes} min",
+      "hours": "waiting {hours} h {minutes} min",
+      "days": "waiting {days} d {hours} h"
+    },
+    "followUpOverdue": "Contact overdue",
+    "followUpToday": "Contact {time}"
   },
   "stats": {
     "title": "Statistics",
@@ -1171,6 +1472,687 @@
       "showTable": "Show as table",
       "caption": "Spend and leads per day",
       "day": "Day"
+    }
+  },
+  "winners": {
+    "title": "Winners",
+    "description": "Ads with a cost per lead well below their account average. Use them as the reference in the generator or refresh a tired creative.",
+    "noAccounts": {
+      "title": "No tracked accounts",
+      "body": "Winners are picked from the ads of the accounts you track.",
+      "action": "Go to accounts"
+    },
+    "filters": {
+      "label": "Winner filters",
+      "account": "Account",
+      "allAccounts": "All tracked accounts",
+      "window": "Period",
+      "days": "Last {count, plural, one {# day} other {# days}}",
+      "tired": "Tired creatives",
+      "tiredShow": "Show",
+      "tiredHide": "Hide"
+    },
+    "rule": "Winner: CPL at most {ratio} × the account average with at least {leads} leads, or cost per qualified lead at most {ratio} × the average with {qualified} qualified, over the last {days} days.",
+    "changeRules": "Change the rules",
+    "list": {
+      "title": "Winning ads: {count}",
+      "caption": "Most improved against the account average first."
+    },
+    "empty": {
+      "title": "No winners in this period",
+      "body": "An ad becomes a winner once it has enough data and a cost per lead well below its account average. Scores are computed after every sync.",
+      "clear": "Show all"
+    },
+    "columns": {
+      "preview": "Preview",
+      "ad": "Ad",
+      "account": "Account",
+      "cpl": "CPL vs average",
+      "leads": "Leads",
+      "qualified": "Qualified",
+      "frequency": "Frequency",
+      "tired": "Fatigue",
+      "actions": "Actions"
+    },
+    "thumbAlt": "Thumbnail of the ad {name}",
+    "versus": "average {base} · {change}",
+    "notTired": "No",
+    "use": "Use in generator",
+    "refresh": "Refresh creative"
+  },
+  "ads": {
+    "status": {
+      "active": "Active",
+      "paused": "Paused",
+      "in_review": "In review",
+      "rejected": "Rejected",
+      "other": "Other",
+      "unknown": "Status not read yet"
+    },
+    "preview": {
+      "label": "Preview of the ad {name}",
+      "sponsored": "Sponsored",
+      "more": "More",
+      "less": "Less",
+      "noMedia": "No image",
+      "imageAlt": "Image of the ad {name}",
+      "cardsLabel": "Carousel cards",
+      "card": "Card {n} of {count}",
+      "cardAlt": "Card {n} of the ad {name}",
+      "play": "Play video",
+      "videoLabel": "Video of the ad {name}",
+      "posterAlt": "First frame of the video of the ad {name}",
+      "opensNewTab": "(opens in a new tab)",
+      "variants": "Variants",
+      "variantBodies": "Primary texts",
+      "variantTitles": "Headlines",
+      "cta": {
+        "LEARN_MORE": "Learn more",
+        "SIGN_UP": "Sign up",
+        "SEE_DETAILS": "See details",
+        "APPLY_NOW": "Apply now",
+        "CONTACT_US": "Contact us",
+        "GET_QUOTE": "Get quote",
+        "SUBSCRIBE": "Subscribe",
+        "DOWNLOAD": "Download",
+        "BOOK_TRAVEL": "Book now",
+        "SHOP_NOW": "Shop now",
+        "ORDER_NOW": "Order now",
+        "GET_OFFER": "Get offer",
+        "MESSAGE_PAGE": "Send message",
+        "WHATSAPP_MESSAGE": "Send WhatsApp message",
+        "CALL_NOW": "Call now",
+        "NO_BUTTON": "No button"
+      }
+    },
+    "meta": {
+      "title": "Meta's preview",
+      "show": "Show Meta's preview",
+      "note": "Meta's preview loads from facebook.com, so your browser connects to Facebook.",
+      "formatsLabel": "Placement",
+      "formats": {
+        "MOBILE_FEED_STANDARD": "Facebook feed, phone",
+        "DESKTOP_FEED_STANDARD": "Facebook feed, computer",
+        "INSTAGRAM_STANDARD": "Instagram feed",
+        "INSTAGRAM_STORY": "Instagram Stories",
+        "INSTAGRAM_REELS": "Instagram Reels",
+        "FACEBOOK_STORY_MOBILE": "Facebook Stories",
+        "FACEBOOK_REELS_MOBILE": "Facebook Reels"
+      },
+      "frameTitle": "Meta's preview: {format}",
+      "loading": "Loading Meta's preview…",
+      "none": "Meta has no preview of this ad for this placement.",
+      "failed": "Meta's preview could not be loaded. Try again in a few minutes.",
+      "unavailable": "Meta's preview needs a working connection to this ad account."
+    },
+    "gallery": {
+      "title": "Ads",
+      "intro": "How each ad looks, with its results in the last 30 days.",
+      "filtersLabel": "Filter ads",
+      "search": "Search by name",
+      "campaign": "Campaign",
+      "anyCampaign": "All campaigns",
+      "status": "Status",
+      "anyStatus": "Any status",
+      "statusActive": "Active",
+      "statusPaused": "Paused",
+      "statusOther": "Other",
+      "clear": "Clear filters",
+      "empty": {
+        "title": "No ads with results yet",
+        "body": "Ads show here once they spend or bring leads in the last 30 days."
+      },
+      "noMatch": {
+        "title": "No ads match",
+        "body": "Change or clear the filters."
+      },
+      "spend": "Spend",
+      "leads": "Leads",
+      "cpl": "Cost per lead",
+      "qualified": "Qualified",
+      "pagination": {
+        "label": "Ad pages",
+        "previous": "Previous page",
+        "next": "Next page",
+        "status": "Page {page} of {pages}",
+        "total": "{count, plural, one {# ad} other {# ads}}"
+      }
+    },
+    "page": {
+      "fallbackTitle": "Ad",
+      "back": "Back to the ad account {name}",
+      "previewTitle": "Preview",
+      "notRead": "The preview has not been read yet. It shows up within a few minutes, or press Refresh preview.",
+      "readAt": "Preview read {date}",
+      "refresh": "Refresh preview",
+      "refreshed": "Preview refreshed",
+      "detailsTitle": "Details",
+      "status": "Status",
+      "format": "Format",
+      "formats": {
+        "image": "Image",
+        "video": "Video",
+        "carousel": "Carousel",
+        "dynamic": "Dynamic, with variants",
+        "unknown": "Not known yet"
+      },
+      "campaign": "Campaign",
+      "adset": "Ad set",
+      "cta": "Call to action",
+      "link": "Link",
+      "adId": "Ad ID",
+      "resultsTitle": "Results in the last 30 days",
+      "metrics": {
+        "spend": "Spend",
+        "impressions": "Impressions",
+        "clicks": "Clicks",
+        "ctr": "CTR",
+        "results": "Results",
+        "leads": "Leads",
+        "cpl": "Cost per lead",
+        "qualified": "Qualified",
+        "costPerQualified": "Cost per qualified lead",
+        "won": "Won",
+        "revenue": "Revenue"
+      },
+      "leadsTitle": "Latest leads",
+      "noLeads": "No leads from this ad yet."
+    },
+    "score": {
+      "title": "Ad score",
+      "neutral": "Results close to the account average.",
+      "computed": "Over the last {days} days, computed {date}.",
+      "none": "No score: the ad has no spend or leads in the scored period, or its account is not tracked."
+    }
+  },
+  "scores": {
+    "badges": {
+      "winner": "Winner",
+      "loser": "Loser",
+      "tired": "Tired",
+      "learning": "Not enough data"
+    },
+    "reasons": {
+      "cpl": "CPL {value} vs account average {base} ({change})",
+      "cpq": "Cost per qualified lead {value} vs account average {base} ({change})",
+      "noLeads": "Spent {spend} without a lead (account CPL {base})",
+      "learning": "Spent {spend}, {leads, plural, one {# lead} other {# leads}}. Judged from {minSpend} spend or {minLeads} leads.",
+      "noBaseline": "The account has no leads in this period yet, so there is no average to compare with.",
+      "frequency": "Frequency over 7 days: {value}",
+      "ctrDrop": "CTR over 3 days {recent} vs {before} in the 7 days before ({change})",
+      "cplRise": "CPL over 7 days {recent} vs {before} the week before ({change})"
+    }
+  },
+  "changes": {
+    "title": "Change history",
+    "description": "Every ad created, paused, resumed, deleted and every budget change made from ADTsunami: who, what, when, and the value before and after.",
+    "objects": {
+      "campaign": "Campaign",
+      "adset": "Ad set",
+      "ad": "Ad",
+      "creative": "Creative",
+      "form": "Instant Form",
+      "image": "Image"
+    },
+    "fields": {
+      "status": "Status",
+      "daily_budget": "Daily budget",
+      "lifetime_budget": "Lifetime budget",
+      "create": "Created, paused",
+      "delete": "Deleted"
+    },
+    "values": {
+      "active": "Active",
+      "paused": "Paused",
+      "other": "Archived or deleted"
+    },
+    "states": {
+      "pending": "In progress",
+      "applied": "Done",
+      "failed": "Failed"
+    },
+    "effect": {
+      "pause": "The {type, select, campaign {campaign} adset {ad set} other {ad}} stops showing ads. Spent today so far: {spend}.",
+      "resume": "The {type, select, campaign {campaign} adset {ad set} other {ad}} starts showing ads and spending again. Spent today so far: {spend}.",
+      "daily": "Daily budget: {before} → {after} ({change}).",
+      "dailySpend": "Meta spends about {amount} a day on average: up to 75% more on some days, never more than 7 times it in a week.",
+      "lifetime": "Lifetime budget: {before} → {after} ({change}).",
+      "lifetimeLeft": "About {amount} will be left to spend."
+    },
+    "controls": {
+      "pause": "Pause",
+      "resume": "Resume",
+      "budget": "Change budget",
+      "readOnly": "This connection is read-only — add the ads_management permission",
+      "unavailable": "Changes are possible while this ad account's connection works.",
+      "activate": "Activate"
+    },
+    "dialog": {
+      "pauseTitle": "Pause “{name}”?",
+      "resumeTitle": "Resume “{name}”?",
+      "budgetTitle": "Change the budget of “{name}”?",
+      "reading": "Reading the current state from Meta…",
+      "object": "What",
+      "now": "Now at Meta",
+      "after": "After the change",
+      "differs": "Meta shows a different value than this page ({shown}). The preview uses Meta's.",
+      "alreadyPaused": "Meta already has it paused. Nothing to change.",
+      "alreadyActive": "Meta already has it active. Nothing to change.",
+      "notChangeable": "At Meta this is archived or deleted, so it cannot be paused or resumed.",
+      "noBudget": "There is no budget at this level. Change it on the campaign or on its ad sets.",
+      "amount": "New {field, select, daily_budget {daily budget} other {lifetime budget}} ({currency})",
+      "amountHelp": "Meta checks its minimum budget when you confirm.",
+      "confirmName": "Type “{name}” to confirm",
+      "confirmNameHelp": "This change is large: more than 50% up, or down to less than half.",
+      "confirmPause": "Pause {type, select, campaign {campaign} adset {ad set} other {ad}}",
+      "confirmResume": "Resume {type, select, campaign {campaign} adset {ad set} other {ad}}",
+      "confirmBudget": "Change budget",
+      "close": "Close",
+      "paused": "Paused: {name}.",
+      "resumed": "Resumed: {name}.",
+      "budgetChanged": "Budget changed: {name}."
+    },
+    "filters": {
+      "label": "Filter changes",
+      "account": "Ad account",
+      "allAccounts": "All ad accounts",
+      "member": "Member",
+      "allMembers": "Everyone",
+      "object": "Object",
+      "allObjects": "All objects"
+    },
+    "list": {
+      "title": "{count, plural, =0 {No changes} one {# change} other {# changes}}",
+      "caption": "The newest 100 changes that match the filters.",
+      "readBack": "Read from Meta right after: {value}",
+      "createdId": "Meta's ID: {id}"
+    },
+    "columns": {
+      "when": "When",
+      "member": "Who",
+      "object": "What",
+      "change": "Change",
+      "result": "Result",
+      "actions": "Actions"
+    },
+    "empty": {
+      "title": "No changes yet",
+      "body": "Pause a campaign, change a budget or publish an ad from the generator, and it shows up here.",
+      "filtered": "No change matches these filters.",
+      "clear": "Show all changes"
+    },
+    "recent": {
+      "title": "Latest changes",
+      "none": "Nothing was changed from ADTsunami yet.",
+      "all": "Full change history"
+    }
+  },
+  "campaignPage": {
+    "fallbackTitle": "Campaign",
+    "back": "Back to {name}",
+    "description": "{account} · campaign {id}",
+    "statusTitle": "Status and budget",
+    "status": "Status",
+    "budget": "Budget",
+    "daily": "{amount} a day",
+    "lifetime": "{amount} in total",
+    "onAdsets": "Set on its ad sets",
+    "live": "Read from Meta when this page opened.",
+    "cached": "From the last sync: Meta could not be read right now.",
+    "adsetsTitle": "Ad sets",
+    "adsetsLive": "Status and budgets of the ad sets could not be read from Meta right now. Reload the page to try again.",
+    "noAdsets": "No ad sets with results in the last 30 days.",
+    "adsTitle": "Ads",
+    "noAds": "No ads with results in the last 30 days.",
+    "columns": {
+      "name": "Name",
+      "status": "Status",
+      "budget": "Budget",
+      "actions": "Actions"
+    }
+  },
+  "leadSettings": {
+    "title": "Lead handling",
+    "description": "Who gets new leads, how long the first contact may take and where alerts go.",
+    "changes": {
+      "title": "Changes to campaigns",
+      "intro": "Who hears about paused and resumed campaigns, ad sets and ads and changed budgets.",
+      "enabled": "Notify about changes to campaigns",
+      "help": "An email to every active member after each change, and a Slack message when Slack is set up.",
+      "save": "Save notifications",
+      "saved": "Saved."
+    },
+    "routing": {
+      "title": "Lead assignment",
+      "intro": "New leads without an owner go to the selected people in turn. Deactivated members are skipped.",
+      "enabled": "Assign new leads in turn",
+      "members": "People in the rotation",
+      "save": "Save assignment",
+      "saved": "Lead assignment saved."
+    },
+    "alerts": {
+      "title": "Alerts",
+      "intro": "Email and Slack about a new lead, contact reminders and leads waiting too long. Each member sets which emails they get on the Account page.",
+      "sla": "Time to first contact (min)",
+      "slaHelp": "When a lead waits longer without contact, its owner and people with “All leads” get an alert. From 1 to 1440 minutes.",
+      "includeContact": "Include the lead's contact details",
+      "includeContactHelp": "Name, email and phone in the email and on Slack. These messages are kept outside ADTsunami, in mailboxes and on Slack.",
+      "save": "Save alerts",
+      "saved": "Alerts saved."
+    },
+    "slack": {
+      "title": "Slack",
+      "intro": "Lead alerts in a Slack channel through an Incoming Webhook.",
+      "saved": "Webhook saved: …{last4}",
+      "none": "No webhook saved.",
+      "url": "Webhook address",
+      "urlHelp": "Starts with https://hooks.slack.com/services/. It is stored encrypted.",
+      "urlHelpSaved": "Paste a new address to replace the saved one.",
+      "save": "Save webhook",
+      "savedToast": "Slack webhook saved.",
+      "test": "Send a test message",
+      "testSent": "Test message sent to Slack.",
+      "remove": "Remove webhook",
+      "removeTitle": "Remove the Slack webhook?",
+      "removeBody": "Lead alerts will stop going to Slack. Emails stay.",
+      "removed": "Slack webhook removed."
+    },
+    "changed": "Changed by {name}, {date}",
+    "reports": {
+      "title": "Reports",
+      "intro": "When email reports go out and whether the weekly summary goes to Slack. Who gets the report, each member sets on their Account page.",
+      "timeZone": "Team time zone",
+      "timeZoneHelp": "Reports go out at 8:00 in this zone, the weekly one on Monday.",
+      "slackWeekly": "Send the weekly summary to Slack",
+      "slackWeeklyHelp": "On Monday at 8:00, to the webhook saved above. Numbers only, no lead details.",
+      "save": "Save reports",
+      "saved": "Report settings saved."
+    },
+    "scoring": {
+      "title": "Ad scoring",
+      "intro": "When an ad is a winner, a loser or a tired creative. Each ad is compared with its account's average over the same period. Scores are computed after every sync.",
+      "windowDays": "Scored period",
+      "windowDaysHelp": "The ad's results and the account average over this many recent days. Fatigue always looks at the last 7–14 days.",
+      "days": "{count, plural, one {# day} other {# days}}",
+      "groups": {
+        "data": "Minimum data",
+        "winner": "Winner",
+        "loser": "Loser",
+        "tired": "Tired creative"
+      },
+      "fields": {
+        "minSpendMultiple": "Spend from (× account CPL)",
+        "minLeads": "Or leads from",
+        "winnerRatio": "CPL at most (× average)",
+        "winnerMinLeads": "With leads from",
+        "winnerMinQualified": "Or qualified from",
+        "loserRatio": "CPL from (× average)",
+        "loserNoLeadsMultiple": "No lead, spend from (× CPL)",
+        "tiredFrequency": "Frequency from",
+        "tiredCtrRatio": "CTR at most (× before)",
+        "tiredCplRatio": "Or CPL from (× before)"
+      },
+      "help": {
+        "minSpendMultiple": "Until then the ad shows “Not enough data”.",
+        "minLeads": "Either one is enough.",
+        "winnerRatio": "The same threshold applies to the cost per qualified lead.",
+        "winnerMinLeads": "Winner by CPL.",
+        "winnerMinQualified": "Winner by cost per qualified lead.",
+        "loserRatio": "CPL above the account average.",
+        "loserNoLeadsMultiple": "An ad that spent this much without a lead.",
+        "tiredFrequency": "How many times one person saw the ad over 7 days, on average.",
+        "tiredCtrRatio": "CTR over 3 days against the 7 days before.",
+        "tiredCplRatio": "CPL over 7 days against the week before."
+      },
+      "save": "Save ad scoring",
+      "saved": "Rules saved. Scores update within a minute."
+    }
+  },
+  "alerts": {
+    "title": "Alerts",
+    "description": "Rules watch your campaigns' results. When one holds, its alert shows up here, by email and, if you want, in Slack.",
+    "times": "{value}×",
+    "kinds": {
+      "cpl_above": {
+        "name": "Cost per lead above",
+        "help": "Alerts when the cost per lead in the period is above the threshold. It is checked only once spend reaches the threshold, so one early lead does not change the result."
+      },
+      "spend_no_leads": {
+        "name": "Spend without leads",
+        "help": "Alerts when spend in the period reaches the threshold and there is no lead."
+      },
+      "frequency_above": {
+        "name": "Frequency above",
+        "help": "Alerts when a campaign showed its ads to the same people more often than the threshold on average (impressions divided by reach)."
+      },
+      "budget_ending": {
+        "name": "Budget running out",
+        "help": "Alerts when an ad account used the given percent of its spending limit, or a campaign's budget has less than one day of spend left."
+      },
+      "cost_per_qualified_above": {
+        "name": "Cost per qualified lead above",
+        "help": "Like cost per lead, counting only leads marked as qualified."
+      }
+    },
+    "open": {
+      "title": "Open alerts",
+      "emptyTitle": "No open alerts",
+      "emptyBody": "When a rule holds, its alert shows up here and arrives by email.",
+      "rule": "Rule",
+      "subject": "Account or campaign",
+      "value": "Value",
+      "threshold": "Threshold",
+      "since": "Since",
+      "actions": "Actions",
+      "snooze": "Snooze for 24 h",
+      "snoozeLabel": "Snooze for 24 h: {rule}, {subject}",
+      "snoozed": "Snoozed until {time}",
+      "snoozedToast": "Alert snoozed for 24 hours."
+    },
+    "resolved": {
+      "title": "Resolved in the last 30 days",
+      "empty": "No alert was resolved in the last 30 days.",
+      "resolvedAt": "Resolved"
+    },
+    "rules": {
+      "title": "Rules",
+      "intro": "Checked after every results sync and at least once an hour.",
+      "empty": "No rules yet. Add the first one below.",
+      "kind": "Rule",
+      "scope": "Scope",
+      "threshold": "Threshold",
+      "window": "Period",
+      "channels": "Channels",
+      "status": "Status",
+      "actions": "Actions",
+      "on": "On",
+      "off": "Off",
+      "currentBudget": "Current budget",
+      "edit": "Edit",
+      "editLabel": "Edit rule: {rule}",
+      "delete": "Delete",
+      "deleteLabel": "Delete rule: {rule}",
+      "deleteTitle": "Delete this rule?",
+      "deleteBody": "Its open and resolved alerts are deleted with it. The change is kept in the history.",
+      "deleted": "Rule deleted.",
+      "inAccountCurrency": "{value} in the account's currency"
+    },
+    "scope": {
+      "all": "All tracked accounts",
+      "accounts": "Ad accounts",
+      "campaigns": "Campaigns",
+      "account": "Account: {name}",
+      "campaign": "Campaign: {name}"
+    },
+    "windowValue": "{days, plural, =1 {Today} other {Last # days}}",
+    "channels": {
+      "email": "Email",
+      "slack": "Slack"
+    },
+    "form": {
+      "newTitle": "New rule",
+      "editTitle": "Edit rule",
+      "kind": "Rule type",
+      "scope": "Scope",
+      "unitCurrency": "Threshold ({currency})",
+      "unitAccountCurrency": "Threshold (in each account's currency)",
+      "unitTimes": "Threshold (times per person)",
+      "unitPercent": "Threshold (% of the account's spending limit)",
+      "window": "Period",
+      "windowBudget": "Budget rules check the current budget, so the period does not matter.",
+      "channels": "Send by",
+      "slackHelp": "Slack needs a webhook in Lead handling settings.",
+      "active": "Rule is on",
+      "create": "Add rule",
+      "save": "Save rule",
+      "cancel": "Cancel editing",
+      "created": "Rule added.",
+      "saved": "Rule saved."
+    },
+    "history": {
+      "title": "Rule changes",
+      "empty": "No changes yet.",
+      "when": "When",
+      "who": "Who",
+      "change": "Change"
+    }
+  },
+  "publish": {
+    "open": "Publish to Meta",
+    "title": "Publish to Meta",
+    "description": "Creates this ad in Meta with its campaign, ad set and Instant Form, all paused. Nothing spends until you activate it.",
+    "back": "Back to the brief",
+    "version": "From {brief}, version {n}",
+    "noVersion": {
+      "title": "No copy to publish yet",
+      "body": "Generate the copy of this brief first."
+    },
+    "noAccounts": {
+      "title": "No ad account to publish to",
+      "body": "Track an ad account whose connection may make changes: a native token with ads_management, or Zernio.",
+      "action": "Ad accounts"
+    },
+    "sections": {
+      "account": "Ad account and Page",
+      "campaign": "Campaign",
+      "adset": "Ad set",
+      "ad": "Ad",
+      "form": "Instant Form",
+      "compliance": "Before publishing",
+      "preview": "Preview"
+    },
+    "fields": {
+      "account": "Ad account",
+      "page": "Facebook Page",
+      "instagram": "Also show on Instagram as @{username}",
+      "newCampaign": "New campaign",
+      "existingCampaign": "Existing lead campaign",
+      "campaignName": "Campaign name",
+      "campaign": "Lead campaign",
+      "budget": "Daily budget ({currency})",
+      "budgetHelp": "Meta checks its minimum budget when the ad set is created.",
+      "start": "Start date",
+      "startHelp": "Starts at midnight in the ad account's time zone.",
+      "countries": "Countries",
+      "countriesHelp": "Two-letter codes separated by commas, e.g. PL, DE.",
+      "ageMin": "Age from",
+      "ageMax": "Age to",
+      "placements": "Placements are automatic; Meta optimises for leads.",
+      "variant": "Ad from the package",
+      "variantOption": "Ad {n}: {headline}",
+      "primaryText": "Primary text",
+      "headline": "Headline",
+      "description": "Description",
+      "image": "Image",
+      "imageOption": "Image {n}",
+      "noImages": "This ad has no image yet. Generate one on the brief's page first.",
+      "cta": "Button",
+      "website": "Website address",
+      "websiteHelp": "Shown with the ad and as the button on the form's thank-you screen.",
+      "newForm": "New form from the proposal",
+      "existingForm": "Existing form of the Page",
+      "formName": "Form name",
+      "form": "Form",
+      "privacy": "Privacy policy address",
+      "privacyHelp": "Meta requires it. Remembered for this Page.",
+      "questions": "Custom questions (up to {max})",
+      "prefill": "Prefilled by Meta: {fields}",
+      "intro": "Intro: {headline}",
+      "thankYou": "Thank-you screen: {headline}"
+    },
+    "loading": "Reading Pages, forms and campaigns from Meta…",
+    "noPages": "This ad account's connection reaches no Facebook Page.",
+    "noCampaigns": "This account has no lead campaign with the budget on its ad sets.",
+    "noForms": "This Page has no lead forms.",
+    "compliance": {
+      "intro": "Tick each note once you have checked it or changed the ad.",
+      "none": "No notes for this ad.",
+      "fix": "What to do: {fix}"
+    },
+    "ownPreview": "As it will look",
+    "metaPreviewNeeds": "Pick a Page and enter the website address to see Meta's preview.",
+    "create": "Create (paused)",
+    "missing": "Fill in first: {fields}.",
+    "ticks": "Tick every note under “Before publishing”.",
+    "confirm": {
+      "title": "Create this ad in {account}?",
+      "intro": "Everything is created paused. Nothing spends until you activate it after a check.",
+      "campaign": "Campaign",
+      "newCampaign": "{name} (new)",
+      "adset": "Ad set",
+      "adsetValue": "{budget} a day from {date}, {countries}, age {min}–{max}",
+      "ad": "Ad",
+      "form": "Form",
+      "newForm": "{name} (new)",
+      "submit": "Create (paused)"
+    },
+    "result": {
+      "title": "Publish: {name}",
+      "description": "{account} · {member}, {date}",
+      "states": {
+        "running": "In progress",
+        "created": "Created, paused",
+        "failed": "Not finished",
+        "deleted": "Deleted"
+      },
+      "intro": {
+        "running": "Meta is still being asked to create the ad.",
+        "created": "Everything was created paused. Check it in Ads Manager, then activate it here.",
+        "failed": "It stopped before the end. What exists is listed below: continue from there, or delete it.",
+        "deleted": "What this publish created in Meta was deleted."
+      },
+      "stepsTitle": "Steps",
+      "steps": {
+        "image": "Image",
+        "form": "Instant Form",
+        "campaign": "Campaign",
+        "adset": "Ad set",
+        "creative": "Creative",
+        "ad": "Ad"
+      },
+      "stepStates": {
+        "done": "Created",
+        "pending": "In progress",
+        "failed": "Failed",
+        "applied": "Created",
+        "notYet": "Not yet"
+      },
+      "id": "ID {id}",
+      "openAdsManager": "Open in Ads Manager",
+      "opensNewTab": "(opens in a new tab)",
+      "continue": "Continue",
+      "continued": "Created, paused.",
+      "delete": "Delete what was created",
+      "deleteTitle": "Delete what this publish created?",
+      "deleteBody": "Deletes the paused campaign, ad set and ad in Meta (the image and the form stay; they spend nothing). Only while all of them are still paused.",
+      "deleteConfirm": "Delete in Meta",
+      "deleted": "Deleted in Meta.",
+      "activateTitle": "Activate",
+      "activateIntro": "Each switch reads the object live from Meta and asks you to confirm. The ad delivers only when the campaign, the ad set and the ad are all active.",
+      "existingCampaign": "{name} is the campaign you chose; its switch stays as it was.",
+      "back": "Back to the brief",
+      "listTitle": "Published to Meta",
+      "listEmpty": "Nothing published from this brief yet."
     }
   }
 }

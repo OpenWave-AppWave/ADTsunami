@@ -23,7 +23,7 @@ const tag = randomBytes(4).toString("hex");
 const digits = () => String(Math.floor(1e11 + Math.random() * 8e11));
 const OURS = "500100";
 const FOREIGN = "900900";
-const account = (id: string): AdAccountInfo => ({ id, name: `Account ${id}`, status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null });
+const account = (id: string): AdAccountInfo => ({ id, name: `Account ${id}`, status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null, spendCapMinor: null });
 const tx = <T>(work: (t: Tx) => Promise<T>) => db.transaction(work);
 
 const zLead = (extra: Partial<ZernioLead> = {}): ZernioLead => ({

@@ -1,0 +1,321 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { accountEvent, ad, adAccount, adDay, alert, alertRule, appSetting, campaign, digestSent, lead, metaConnection, notification, user } from "@/db/schema";
+import { campaignReach } from "@/lib/ads-sync";
+import type { ReachById } from "@/lib/ads-types";
+import { deleteRule, evaluateAlerts, saveRule, snoozeAlert } from "@/lib/alerts";
+import { db } from "@/lib/db";
+import { sendDigestNow, sendDueDigests } from "@/lib/digest";
+import { saveNotificationPreferences, saveSlack } from "@/lib/lead-alerts";
+import { sendPendingNotifications } from "@/lib/notifications";
+import type { SystemMessage } from "@/lib/system-mail";
+import { createMember } from "@/lib/team";
+
+// Alerts and digests (feature 010). These tests own the ads, leads, alert, notification and digest rows of the local
+// database; stop the compose worker first (it evaluates alerts, sends the outbox and digests).
+const tag = randomBytes(4).toString("hex");
+const emails = (key: string) => `report-${key}.${tag}@db-test.example`;
+// Wednesday 16 December 2026, 12:00 in Warsaw: the 3-day window is 14–16 December.
+const NOW = new Date("2026-12-16T11:00:00Z");
+const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+let ids: Record<"a" | "b" | "c", string>;
+let connectionId: string;
+
+async function clean() {
+  await db.execute(
+    sql`delete from alert; delete from alert_rule; delete from notification; delete from campaign_reach; delete from lead_event; delete from lead; delete from ad_day; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection`,
+  );
+  await db.delete(appSetting).where(inArray(appSetting.name, ["slack", "slack_summary", "team_time_zone"]));
+}
+
+const paidLead = (account: string, created: string, extra: Partial<typeof lead.$inferInsert> = {}) => ({
+  metaLeadId: randomBytes(6).toString("hex"),
+  source: "zernio" as const,
+  adAccountId: account,
+  adId: account === "801" ? "8011" : "8021",
+  campaignId: account === "801" ? "c801" : "c802",
+  createdTime: new Date(created),
+  intakeAt: new Date(created),
+  ...extra,
+});
+
+beforeAll(async () => {
+  const made = await Promise.all((["a", "b", "c"] as const).map((k) => createMember(emails(k), `Report ${k.toUpperCase()}`, "db-test-password-1234")));
+  if (!made.every((m) => m.ok)) throw new Error("member");
+  const [a, b, c] = made.map((m) => (m.ok ? m.userId : ""));
+  ids = { a, b, c };
+});
+
+beforeEach(async () => {
+  await clean();
+  connectionId = randomUUID();
+  await db.insert(metaConnection).values({ id: connectionId, kind: "native", label: "Native", accountsListedAt: new Date() });
+  await db.insert(adAccount).values([
+    { id: "801", name: "Sklep 801", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, amountSpentMinor: BigInt(95000), spendCapMinor: BigInt(100000) },
+    { id: "802", name: "Shop 802", status: 1, currency: "EUR", timeZone: "Europe/Berlin", tracked: true },
+    { id: "803", name: "Untracked 803", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: false },
+  ]);
+  await db.insert(campaign).values([
+    { id: "c801", adAccountId: "801", name: "Zima", status: "active", lifetimeBudget: "1000", budgetRemaining: "50" },
+    { id: "c802", adAccountId: "802", name: "Winter", status: "active" },
+  ]);
+  await db.insert(ad).values([
+    { id: "8011", adAccountId: "801", campaignId: "c801", name: "Zima - karuzela", thumbnail: PNG, thumbnailType: "image/png" },
+    { id: "8021", adAccountId: "802", campaignId: "c802", name: "Winter - video" },
+  ]);
+  const day = (adId: string, adAccountId: string, campaignId: string, d: string, spend: string, impressions: number, results: string | null = null) => ({
+    adId,
+    day: d,
+    adAccountId,
+    campaignId,
+    spend,
+    impressions: BigInt(impressions),
+    clicks: BigInt(10),
+    results,
+    resultType: results === null ? null : "lead",
+  });
+  await db.insert(adDay).values([
+    day("8011", "801", "c801", "2026-12-13", "50", 1000),
+    day("8011", "801", "c801", "2026-12-15", "300", 5000, "5"),
+    day("8021", "802", "c802", "2026-12-16", "80", 2000, "0"),
+  ]);
+  // 801 has leads in the app (CPL 300 / 2 = PLN 150 over 14–16 December); 802 has none, so its results count (0).
+  await db.insert(lead).values([
+    paidLead("801", "2026-12-13T10:00:00Z", { fullName: "Anna Secret", email: "anna.secret@example.com", phone: "+48 600 100 200" }),
+    paidLead("801", "2026-12-15T10:00:00Z"),
+    paidLead("801", "2026-12-15T11:00:00Z"),
+  ]);
+  await db.delete(digestSent).where(inArray(digestSent.userId, Object.values(ids)));
+  for (const id of Object.values(ids)) await saveNotificationPreferences(id, { leadAlerts: "off", digest: "off", alerts: true });
+});
+
+afterAll(async () => {
+  await clean();
+  await db.update(user).set({ deactivatedAt: new Date() }).where(sql`${user.email} like ${`%.${tag}@db-test.example`}`);
+  await db.$client.end();
+});
+
+const rule = (input: Record<string, unknown>) => saveRule(ids.a, null, { scope: "all", windowDays: 3, channels: ["email"], active: true, ...input });
+const ruleId = async (kind: string) => (await db.select({ id: alertRule.id }).from(alertRule).where(sql`${alertRule.kind} = ${kind}`))[0].id;
+const openAlerts = () => db.select().from(alert).where(isNull(alert.resolvedAt));
+const queued = () => db.select({ channel: notification.channel, subjectId: notification.subjectId }).from(notification).where(and(eq(notification.kind, "alert_opened"), isNull(notification.sentAt)));
+const outbox = () => {
+  const mails: SystemMessage[] = [];
+  const slack: string[] = [];
+  return { mails, slack, send: async (m: SystemMessage[]) => (mails.push(...m), m.map(() => null)), post: async (_: string, text: string) => (slack.push(text), null) };
+};
+const ours = (mails: SystemMessage[]) => mails.filter((m) => m.to.endsWith(`.${tag}@db-test.example`));
+
+describe("rules", () => {
+  it("are validated, scoped to tracked accounts and their campaigns, and every change is in the history", async () => {
+    expect(await rule({ kind: "cpl_above", threshold: 0 })).toEqual({ ok: false, error: "alert_threshold_invalid" });
+    expect(await rule({ kind: "cpl_above", threshold: 10, scope: "account:803" })).toEqual({ ok: false, error: "alert_scope_invalid" });
+    expect(await rule({ kind: "cpl_above", threshold: 10, scope: "campaign:c801" })).toEqual({ ok: false, error: "invalid" });
+    await db.insert(campaign).values({ id: "9801", adAccountId: "801", name: "Numeric" });
+    expect(await rule({ kind: "cpl_above", threshold: 10, scope: "campaign:9801" })).toEqual({ ok: true });
+    const [saved] = await db.select().from(alertRule);
+    expect([saved.scopeAccountId, saved.scopeCampaignId]).toEqual(["801", "9801"]);
+    expect(await saveRule(ids.b, saved.id, { kind: "spend_no_leads", scope: "account:802", threshold: 25, windowDays: 7, channels: ["slack"], active: false })).toEqual({ ok: true });
+    expect(await deleteRule(ids.b, saved.id)).toEqual({ ok: true });
+    expect(await deleteRule(ids.b, saved.id)).toEqual({ ok: false, error: "not_found" });
+    const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(inArray(accountEvent.actorId, [ids.a, ids.b])).orderBy(accountEvent.createdAt);
+    expect(events.map((e) => e.type)).toEqual(["alert_rule_created", "alert_rule_updated", "alert_rule_deleted"]);
+    expect(events[1].detail).toBe("spend_no_leads · 25 · 7 d · account:802 · slack · off");
+  });
+});
+
+describe("evaluation", () => {
+  it("opens one alert per rule and subject, queues its notifications once, and resolves it when the condition stops", async () => {
+    await saveSlack(ids.a, "https://hooks.slack.com/services/T1/B2/abc123", "en");
+    await rule({ kind: "cpl_above", threshold: 100, channels: ["email", "slack"] });
+    await rule({ kind: "spend_no_leads", threshold: 50, scope: "account:802" });
+    expect(await evaluateAlerts(NOW)).toEqual({ rules: 2, opened: 2, resolved: 0 });
+    const open = await openAlerts();
+    // Per account, in its own currency: 801 PLN 150 per lead; 802 spent EUR 80 (under 100) and reports no lead.
+    expect(open.map((a) => [a.subjectType, a.subjectId, Number(a.value), Number(a.threshold)]).sort()).toEqual([
+      ["account", "801", 150, 100],
+      ["account", "802", 80, 50],
+    ]);
+    expect((await queued()).map((n) => n.channel).sort()).toEqual(["email", "email", "slack"]);
+
+    // Again: no duplicate alert, no new notification.
+    expect(await evaluateAlerts(later(5))).toEqual({ rules: 2, opened: 0, resolved: 0 });
+    expect(await openAlerts()).toHaveLength(2);
+    expect(await queued()).toHaveLength(3);
+
+    // Two more leads: PLN 300 / 4 = 75, under the threshold; resolved without a notification.
+    await db.insert(lead).values([paidLead("801", "2026-12-16T08:00:00Z"), paidLead("801", "2026-12-16T09:00:00Z")]);
+    expect(await evaluateAlerts(later(10))).toEqual({ rules: 2, opened: 0, resolved: 1 });
+    expect(await queued()).toHaveLength(3);
+  });
+
+  it("emails members with alert emails on and posts to Slack, without personal data; a resolved alert is not sent", async () => {
+    await saveSlack(ids.a, "https://hooks.slack.com/services/T1/B2/abc123", "en");
+    await saveNotificationPreferences(ids.c, { leadAlerts: "off", digest: "off", alerts: false });
+    await rule({ kind: "cpl_above", threshold: 100, channels: ["email", "slack"] });
+    await evaluateAlerts(NOW);
+    const out = outbox();
+    await sendPendingNotifications(out.send, out.post);
+    expect(ours(out.mails).map((m) => m.to).sort()).toEqual([emails("a"), emails("b")]);
+    const mail = ours(out.mails)[0];
+    expect(mail.subject).toMatch(/^Alert: (Cost per lead above|Koszt leada powyżej progu) – Sklep 801$/);
+    expect(mail.text.replace(/\s/g, " ")).toMatch(/150[.,]00/);
+    expect(mail.text).not.toMatch(/Anna|secret|600 100/i);
+    expect(out.slack).toHaveLength(1);
+    expect(out.slack[0]).toContain("Sklep 801");
+
+    // Resolved before the outbox ran: nothing is said.
+    await rule({ kind: "spend_no_leads", threshold: 50, scope: "account:802" });
+    await evaluateAlerts(later(1));
+    await db.update(alert).set({ resolvedAt: later(2) }).where(eq(alert.subjectId, "802"));
+    const after = outbox();
+    await sendPendingNotifications(after.send, after.post);
+    expect(ours(after.mails)).toEqual([]);
+  });
+
+  it("keeps a snooze across a quick resolve and reopen: no new notification while snoozed", async () => {
+    await rule({ kind: "spend_no_leads", threshold: 50, scope: "account:802" });
+    await evaluateAlerts(NOW);
+    const [first] = await openAlerts();
+    expect(await snoozeAlert(first.id, NOW)).toEqual({ ok: true });
+    await db.update(notification).set({ sentAt: NOW });
+    // A lead for 802: its leads now come from the app (1 lead), so the alert resolves.
+    const [extra] = await db.insert(lead).values(paidLead("802", "2026-12-16T10:00:00Z")).returning({ id: lead.id });
+    expect((await evaluateAlerts(later(5))).resolved).toBe(1);
+    await db.delete(lead).where(eq(lead.id, extra.id));
+    expect((await evaluateAlerts(later(10))).opened).toBe(1);
+    const [reopened] = await openAlerts();
+    expect(reopened.id).not.toBe(first.id);
+    expect(reopened.snoozedUntil?.getTime()).toBe(NOW.getTime() + 24 * 60 * 60_000);
+    expect(reopened.notifiedAt).toBeNull();
+    expect(await queued()).toHaveLength(0);
+    // After the snooze a new opening notifies again.
+    await db.update(alert).set({ resolvedAt: later(11) }).where(eq(alert.id, reopened.id));
+    expect((await evaluateAlerts(later(25 * 60))).opened).toBe(1);
+    expect(await queued()).toHaveLength(1);
+    expect(await snoozeAlert(reopened.id, NOW)).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("frequency: reads reach per window, keeps an alert it cannot judge, resolves it when frequency drops", async () => {
+    await rule({ kind: "frequency_above", threshold: 3, windowDays: 7, scope: "account:801" });
+    let reach: ReachById | null = { c801: { reach: 1000, impressions: 5000 } };
+    const calls: string[] = [];
+    const deps = { reach: async (accountId: string, days: number, since: string, today: string) => (calls.push(`${accountId}|${days}|${since}|${today}`), reach) };
+    expect((await evaluateAlerts(NOW, deps)).opened).toBe(1);
+    expect(calls).toEqual(["801|7|2026-12-10|2026-12-16"]);
+    const [open] = await openAlerts();
+    expect([open.subjectType, open.subjectId, Number(open.value)]).toEqual(["campaign", "c801", 5]);
+    reach = null;
+    expect(await evaluateAlerts(later(60), deps)).toEqual({ rules: 1, opened: 0, resolved: 0 });
+    reach = { c801: { reach: 2000, impressions: 5000 } };
+    expect((await evaluateAlerts(later(120), deps)).resolved).toBe(1);
+  });
+
+  it("budget: a spend cap used past the percent, and a lifetime budget with less than a day of recent spend left", async () => {
+    await rule({ kind: "budget_ending", threshold: 90 });
+    await evaluateAlerts(NOW);
+    const open = await openAlerts();
+    // 950 of 1,000 used; PLN 50 left against (50 + 0 + 300) / 3 a day over 13–15 December.
+    expect(open.map((a) => [a.subjectType, a.subjectId, Number(a.value), Number(a.threshold).toFixed(2)]).sort()).toEqual([
+      ["account", "801", 95, "90.00"],
+      ["campaign", "c801", 50, "116.67"],
+    ]);
+  });
+
+  it("resolves the alerts of a rule turned off, and of a scope no longer tracked", async () => {
+    await rule({ kind: "cpl_above", threshold: 100, scope: "account:801" });
+    await rule({ kind: "spend_no_leads", threshold: 50, scope: "account:802" });
+    await evaluateAlerts(NOW);
+    expect(await openAlerts()).toHaveLength(2);
+    await saveRule(ids.a, await ruleId("cpl_above"), { kind: "cpl_above", scope: "account:801", threshold: 100, windowDays: 3, channels: ["email"], active: false });
+    await db.update(adAccount).set({ tracked: false }).where(eq(adAccount.id, "802"));
+    expect(await evaluateAlerts(later(5))).toEqual({ rules: 1, opened: 0, resolved: 2 });
+  });
+});
+
+describe("campaign reach cache", () => {
+  it("reads an account's campaigns at most once an hour per window, and falls back to the last reading", async () => {
+    let calls = 0;
+    let fail = false;
+    const value = { c801: { reach: 100, impressions: 400 } };
+    const provider = async () =>
+      ({
+        campaignReach: async () => (calls++, fail ? { ok: false as const, error: { kind: "transient" as const, code: "x" } } : { ok: true as const, value }),
+      }) as never;
+    expect(await campaignReach("801", 7, "2026-12-10", "2026-12-16", { provider, now: NOW })).toEqual(value);
+    expect(await campaignReach("801", 7, "2026-12-10", "2026-12-16", { provider, now: later(59) })).toEqual(value);
+    expect(calls).toBe(1);
+    fail = true;
+    expect(await campaignReach("801", 7, "2026-12-10", "2026-12-16", { provider, now: later(61) })).toEqual(value);
+    expect(calls).toBe(2);
+    // An account without a working connection and no reading: unknown.
+    expect(await campaignReach("802", 7, "2026-12-10", "2026-12-16", { provider, now: NOW })).toBeNull();
+  });
+});
+
+describe("digests", () => {
+  // Monday 14 December 2026, 08:30 in Warsaw: the weekly digest covers 7–13 December, the daily one 13 December.
+  const MONDAY = new Date("2026-12-14T07:30:00Z");
+
+  it("go once per member and period, by preference, with the numbers, inline thumbnails and no personal data", async () => {
+    await saveNotificationPreferences(ids.a, { leadAlerts: "off", digest: "weekly", alerts: true });
+    await saveNotificationPreferences(ids.b, { leadAlerts: "off", digest: "daily", alerts: true });
+    const out = outbox();
+    expect(await sendDueDigests(new Date("2026-12-14T06:59:00Z"), out.send, out.post)).toBe(0);
+    await sendDueDigests(MONDAY, out.send, out.post);
+    const mails = ours(out.mails);
+    expect(mails.map((m) => m.to).sort()).toEqual([emails("a"), emails("b")]);
+    const weekly = mails.find((m) => m.to === emails("a")) as SystemMessage;
+    const text = weekly.text.replace(/\s/g, " ");
+    // 801 spent PLN 50 on 13 December for its one lead; 802 (EUR) had nothing in either week and is left out.
+    expect(text).toMatch(/50[.,]00/);
+    expect(text).toContain("Zima - karuzela");
+    expect(text).not.toContain("EUR");
+    expect(weekly.images?.map((i) => i.cid)).toEqual(["ad-8011@adtsunami"]);
+    for (const m of mails) expect(m.subject + m.text + JSON.stringify(m.html)).not.toMatch(/Anna|secret|600 100/i);
+
+    const again = outbox();
+    await sendDueDigests(new Date(MONDAY.getTime() + 60 * 60_000), again.send, again.post);
+    expect(ours(again.mails)).toEqual([]);
+    const rows = await db.select().from(digestSent).where(inArray(digestSent.userId, [ids.a, ids.b]));
+    expect(rows.map((r) => [r.periodKey, r.sentAt !== null]).sort()).toEqual([
+      ["daily:2026-12-13", true],
+      ["weekly:2026-12-07", true],
+    ]);
+  });
+
+  it("try again after 10 minutes when sending failed, at most 3 times", async () => {
+    await saveNotificationPreferences(ids.c, { leadAlerts: "off", digest: "daily", alerts: true });
+    const failing = async (m: SystemMessage[]) => m.map(() => "connection_refused" as const);
+    await sendDueDigests(MONDAY, failing);
+    const count = async () => (await db.select().from(digestSent).where(eq(digestSent.userId, ids.c)))[0];
+    expect(await count()).toMatchObject({ attempts: 1, sentAt: null });
+    await sendDueDigests(new Date(MONDAY.getTime() + 5 * 60_000), failing);
+    expect((await count()).attempts).toBe(1);
+    await sendDueDigests(new Date(MONDAY.getTime() + 11 * 60_000), failing);
+    await sendDueDigests(new Date(MONDAY.getTime() + 22 * 60_000), failing);
+    expect((await count()).attempts).toBe(3);
+    const out = outbox();
+    await sendDueDigests(new Date(MONDAY.getTime() + 40 * 60_000), out.send, out.post);
+    expect(ours(out.mails)).toEqual([]);
+  });
+
+  it("post the weekly Slack summary once when the team turned it on; the CLI helper sends one member's digest once", async () => {
+    await saveSlack(ids.a, "https://hooks.slack.com/services/T1/B2/abc123", "en");
+    await db.insert(appSetting).values({ name: "slack_summary", value: JSON.stringify({ enabled: true, sentWeek: null }) });
+    const out = outbox();
+    await sendDueDigests(MONDAY, out.send, out.post);
+    await sendDueDigests(new Date(MONDAY.getTime() + 60_000), out.send, out.post);
+    expect(out.slack).toHaveLength(1);
+    expect(out.slack[0]).toContain("Weekly summary");
+
+    const sent: SystemMessage[] = [];
+    const send = async (m: SystemMessage[]) => (sent.push(...m), m.map(() => null));
+    expect(await sendDigestNow(emails("c"), "daily", NOW, send)).toBe("sent");
+    expect(await sendDigestNow(emails("c"), "daily", NOW, send)).toBe("already_sent");
+    expect(await sendDigestNow("nobody@db-test.example", "daily", NOW, send)).toBe("not_found");
+    expect(sent.map((m) => m.to)).toEqual([emails("c")]);
+  });
+});

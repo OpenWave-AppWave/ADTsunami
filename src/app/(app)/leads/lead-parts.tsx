@@ -25,6 +25,15 @@ export function LeadName({ lead }: { lead: { fullName: string | null; email: str
   return lead.erased ? t("deleted") : lead.fullName || lead.email || (lead.contentMissing ? t("noContent") : t("unnamed"));
 }
 
+/** "czeka 2 h 13 min" for a lead nobody has contacted yet. */
+export function WaitingTime({ since, now }: { since: Date; now: Date }) {
+  const t = useTranslations("leads.waiting");
+  const minutes = Math.max(0, Math.floor((now.getTime() - since.getTime()) / 60_000));
+  if (minutes < 60) return t("minutes", { minutes });
+  if (minutes < 1440) return t("hours", { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+  return t("days", { days: Math.floor(minutes / 1440), hours: Math.floor((minutes % 1440) / 60) });
+}
+
 /**
  * The ad's stored creative (served by the app, never hotlinked), a neutral placeholder when there is none, or
  * "Organic" for leads without an ad.

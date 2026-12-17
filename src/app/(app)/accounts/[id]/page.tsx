@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
@@ -8,13 +9,17 @@ import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { accountDetail, campaignResults } from "@/lib/ad-accounts";
+import { heldBudget } from "@/lib/ad-change-text";
+import { accessFor } from "@/lib/ad-changes";
 import { syncWindow } from "@/lib/ads-sync";
 import { requireMember } from "@/lib/session";
 import { RefreshButton, TrackButton } from "../account-controls";
 import { AccessBadge, AccountStatusBadge, CampaignStatusBadge, ZernioSyncBadge } from "../badges";
+import { ChangeControls, ChangeNotice } from "../../campaigns/change-controls";
+import { AdGallery } from "./ad-gallery";
 import { problemKey, syncErrorKey } from "../problems";
 
-type Props = { params: Promise<{ id: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function load(params: Props["params"]) {
   const { id } = await params;
@@ -27,12 +32,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: account?.name ?? (await getTranslations("accounts"))("title") };
 }
 
-export default async function AccountPage({ params }: Props) {
+export default async function AccountPage({ params, searchParams }: Props) {
   await requireMember();
   const account = await load(params);
   if (!account) notFound();
   const { since, until } = syncWindow(account.timeZone);
-  const [rows, t, format] = await Promise.all([campaignResults(account.id, since, until), getTranslations(), getFormatter()]);
+  const [rows, access, t, format] = await Promise.all([campaignResults(account.id, since, until), accessFor(account.id), getTranslations(), getFormatter()]);
   const now = new Date();
 
   const money = (value: number) => format.number(value, { style: "currency", currency: account.currency });
@@ -139,6 +144,7 @@ export default async function AccountPage({ params }: Props) {
             <h2 id="campaigns-title" className="text-base font-semibold">
               {t("adAccount.campaignsTitle")}
             </h2>
+            {access !== "ok" && <ChangeNotice access={access} />}
             <Table>
               <TableHeader>
                 <TableRow>
@@ -150,12 +156,21 @@ export default async function AccountPage({ params }: Props) {
                   <TableHead className="text-right">{t("adAccount.metrics.ctr")}</TableHead>
                   <TableHead className="text-right">{t("adAccount.metrics.cpc")}</TableHead>
                   <TableHead className="text-right">{t("adAccount.metrics.results")}</TableHead>
+                  {access === "ok" && (
+                    <TableHead>
+                      <span className="sr-only">{t("changes.columns.actions")}</span>
+                    </TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {campaigns.map((c) => (
                   <TableRow key={c.id}>
-                    <TableCell className="max-w-80 truncate font-medium">{c.name}</TableCell>
+                    <TableCell className="max-w-80">
+                      <Link href={`/campaigns/${c.id}`} className="block truncate font-medium hover:underline">
+                        {c.name}
+                      </Link>
+                    </TableCell>
                     <TableCell>
                       <CampaignStatusBadge status={c.status} />
                     </TableCell>
@@ -168,6 +183,18 @@ export default async function AccountPage({ params }: Props) {
                       {c.results === null ? "—" : count(c.results)}
                       {c.resultType && <div className="text-xs text-muted-foreground">{resultType(c.resultType)}</div>}
                     </TableCell>
+                    {access === "ok" && (
+                      <TableCell>
+                        <ChangeControls
+                          type="campaign"
+                          id={c.id}
+                          name={c.name}
+                          currency={account.currency}
+                          status={c.status === "active" || c.status === "paused" ? c.status : null}
+                          budget={heldBudget(c.dailyBudget, c.lifetimeBudget, account.currency)}
+                        />
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>
@@ -175,6 +202,8 @@ export default async function AccountPage({ params }: Props) {
           </section>
         </>
       )}
+
+      {(account.tracked || campaigns.length > 0) && <AdGallery account={account} params={await searchParams} />}
     </div>
   );
 }

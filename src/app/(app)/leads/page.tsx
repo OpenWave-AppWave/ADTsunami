@@ -15,17 +15,19 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LEAD_STAGES } from "@/db/schema";
 import { connectionStatus } from "@/lib/connections";
-import { leadOwners, LEADS_PAGE_SIZE, listLeads, parseLeadFilters } from "@/lib/leads";
+import { LEAD_AGES, LEAD_VIEWS, leadOwners, LEADS_PAGE_SIZE, listLeads, parseLeadFilters } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
 import { leadFilterOptions } from "./filter-options";
-import { LeadName, LeadThumb, StageBadge } from "./lead-parts";
+import { LeadName, LeadThumb, StageBadge, WaitingTime } from "./lead-parts";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("leads"))("title") };
 }
 
 /** Query names shared by the list and the export (`parseLeadFilters`); `page` only pages the list. */
-const FILTER_KEYS = ["stage", "owner", "adAccount", "campaign", "from", "to", "q"] as const;
+const FILTER_KEYS = ["view", "age", "stage", "owner", "adAccount", "campaign", "from", "to", "q"] as const;
+// Kept when the filter form changes or is cleared: the quick view, its age filter and the stage tab.
+const KEPT = ["view", "age", "stage"];
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -36,10 +38,11 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     const value = params[key];
     return (Array.isArray(value) ? value[0] : value) ?? "";
   };
-  const filters = parseLeadFilters(params, user.id);
+  const now = new Date();
+  const filters = parseLeadFilters(params, user.id, now);
   // A safe page number: anything else would fail the query and log its parameters (search text).
   const page = Math.min(Math.max(1, Math.floor(Number(one("page"))) || 1), 100_000);
-  const [{ rows, total, counts }, owners, options, connections, t, format] = await Promise.all([
+  const [{ rows, total, counts, views }, owners, options, connections, t, format] = await Promise.all([
     withoutQueryValues(listLeads(filters, page)),
     leadOwners(),
     withoutQueryValues(leadFilterOptions()),
@@ -47,12 +50,13 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     getTranslations("leads"),
     getFormatter(),
   ]);
-  const now = new Date();
 
   // Only valid filters travel on: tabs, pages and the export link keep what the list actually applied.
   const query = new URLSearchParams();
   for (const key of FILTER_KEYS) if (one(key)) query.set(key, one(key));
   if (filters.stage === undefined) query.delete("stage");
+  if (filters.view === undefined) query.delete("view");
+  if (filters.view !== "uncontacted" || !filters.waitingBefore) query.delete("age");
   const href = (change: Record<string, string | null>) => {
     const next = new URLSearchParams(query);
     for (const [key, value] of Object.entries(change)) {
@@ -62,11 +66,12 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     return next.size ? `/leads?${next}` : "/leads";
   };
   const exportQuery = new URLSearchParams(query);
-  const filtered = FILTER_KEYS.some((key) => key !== "stage" && query.has(key));
+  const filtered = FILTER_KEYS.some((key) => !KEPT.includes(key) && query.has(key));
+  const view = filters.view ?? "all";
   const all = Object.values(counts).reduce((a, b) => a + b, 0);
   const pages = Math.max(1, Math.ceil(total / LEADS_PAGE_SIZE));
 
-  if (all === 0 && !filtered) {
+  if (views.all === 0 && !filtered) {
     return (
       <div className="grid gap-6">
         <PageHeader title={t("title")} description={t("description")} />
@@ -103,6 +108,47 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         }
       />
 
+      <nav aria-label={t("viewsLabel")} className="grid gap-3">
+        <ul className="flex flex-wrap gap-1 rounded-lg bg-muted p-1 sm:w-fit">
+          {LEAD_VIEWS.map((v) => (
+            <li key={v}>
+              <Link
+                href={href({ view: v === "all" ? null : v, age: null, page: null })}
+                aria-current={view === v ? "page" : undefined}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-text-secondary hover:text-foreground",
+                  view === v && "bg-background text-foreground shadow-sm",
+                )}
+              >
+                {t(`views.${v}`)}
+                <span className="rounded-full bg-background/60 px-1.5 text-xs tabular-nums">
+                  {format.number(views[v])}
+                  <span className="sr-only"> {t("tabCountUnit", { count: views[v] })}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+        {view === "uncontacted" && (
+          <ul aria-label={t("agesLabel")} className="flex flex-wrap items-center gap-1">
+            {([null, ...LEAD_AGES] as const).map((age) => {
+              const active = (one("age") || null) === age && (age === null || Boolean(filters.waitingBefore));
+              return (
+                <li key={age ?? "any"}>
+                  <Link
+                    href={href({ age, page: null })}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(buttonVariants({ variant: active ? "secondary" : "ghost", size: "sm" }), active && "text-foreground")}
+                  >
+                    {t(`ages.${age ?? "any"}`)}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </nav>
+
       <nav aria-label={t("stagesLabel")}>
         <ul className="flex flex-wrap gap-1 border-b border-border">
           {tabs.map((tab) => {
@@ -134,7 +180,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         <h2 id="leads-title" className="sr-only">
           {t("table.label")}
         </h2>
-        <LiveFilterForm keep={["stage"]} aria-label={t("filters.label")} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(12rem,1.5fr)_repeat(3,minmax(9rem,1fr))_auto_auto]">
+        <LiveFilterForm keep={KEPT} aria-label={t("filters.label")} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(12rem,1.5fr)_repeat(3,minmax(9rem,1fr))_auto_auto]">
           <div className="grid gap-1.5">
             <Label htmlFor="leads-q">{t("filters.search")}</Label>
             <Input id="leads-q" type="search" name="q" defaultValue={one("q")} maxLength={200} aria-describedby="leads-q-help" />
@@ -188,7 +234,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         </LiveFilterForm>
         {filtered && (
           <div>
-            <Link href={href(Object.fromEntries(FILTER_KEYS.filter((k) => k !== "stage").map((k) => [k, null])))} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+            <Link href={href(Object.fromEntries(FILTER_KEYS.filter((k) => !KEPT.includes(k)).map((k) => [k, null])))} className={buttonVariants({ variant: "ghost", size: "sm" })}>
               {t("filters.clear")}
             </Link>
           </div>
@@ -252,6 +298,16 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                     <TableCell>
                       <div className="grid justify-items-start gap-0.5">
                         <StageBadge stage={row.stage} />
+                        {row.stage === "new" && !row.firstContactAt && !row.erased && <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"><WaitingTime since={row.createdTime} now={now} /></span>}
+                        {row.followUpAt &&
+                          (row.followUpAt <= now ? (
+                            <Badge variant="warning">{t("followUpOverdue")}</Badge>
+                          ) : (
+                            filters.followUpBefore &&
+                            row.followUpAt < filters.followUpBefore && (
+                              <span className="text-xs whitespace-nowrap text-muted-foreground">{t("followUpToday", { time: format.dateTime(row.followUpAt, { timeStyle: "short" }) })}</span>
+                            )
+                          ))}
                         {row.value !== null && row.currency && (
                           <span className="text-xs text-muted-foreground tabular-nums">{format.number(Number(row.value), { style: "currency", currency: row.currency })}</span>
                         )}

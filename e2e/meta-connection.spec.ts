@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, signIn, test } from "./fixtures";
+import { adWrites, createMember, expect, type FakeRequest, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Runs against the fake Meta and Zernio APIs (compose.dev.yaml, service fake-ads on 127.0.0.1:3002). One native
@@ -35,13 +35,13 @@ async function saveNative(secret: string, token: string) {
   await meta().getByRole("button", { name: "Check and save" }).click();
 }
 
-test("native connection: wrong secret, wrong app and missing permission are refused; a good token lists the ad accounts", async () => {
+test("native connection: wrong secret, wrong app and a token without ads_read are refused; a good token lists the ad accounts", async () => {
   await page.goto("/integrations");
   await saveNative("ffffffffffffffffffffffffffffffff", GOOD_TOKEN);
   await expect(meta().getByText(en.errors.meta_app_refused)).toBeVisible();
   await saveNative(APP_SECRET, "EAABfakeOtherAppToken000000000002");
   await expect(meta().getByText(en.errors.token_wrong_app)).toBeVisible();
-  await saveNative(APP_SECRET, "EAABfakeReadOnlyToken000000000003");
+  await saveNative(APP_SECRET, "EAABfakeNoAdsToken000000000000004");
   await expect(meta().getByText(en.errors.permission_missing)).toBeVisible();
   await saveNative(APP_SECRET, GOOD_TOKEN);
   await expect(meta().getByText("Connected: 2 ad accounts")).toBeVisible();
@@ -82,7 +82,7 @@ test("Zernio: a read-only key is refused; the hosted login connects and its ad a
   await zernio().getByRole("button", { name: "Check and save" }).click();
   await expect(zernio().getByText(/…0001/)).toBeVisible();
 
-  await zernio().getByRole("button", { name: "Connect with Meta via Zernio" }).click();
+  await zernio().getByRole("button", { name: "Connect a business account" }).click();
   await expect(page.getByRole("heading", { name: "Fake Zernio login" })).toBeVisible();
   await page.getByRole("link", { name: "Allow" }).click();
   await expect(page).toHaveURL(/\/integrations\?zernio=ok/);
@@ -92,11 +92,23 @@ test("Zernio: a read-only key is refused; the hosted login connects and its ad a
   await expect(page.getByRole("link", { name: "Zernio Shop" })).toBeVisible();
 });
 
+test("Zernio: a personal account connects beside the business one, on its own Zernio profile", async () => {
+  await page.goto("/integrations");
+  await zernio().getByRole("button", { name: "Connect a personal account" }).click();
+  await expect(page.getByRole("heading", { name: "Fake Zernio login" })).toBeVisible();
+  await page.getByRole("link", { name: "Allow" }).click();
+  await expect(page).toHaveURL(/\/integrations\?zernio=ok/);
+  const personal = zernio().getByRole("listitem").filter({ hasText: "Zernio · Jan Prywatny" });
+  await expect(personal.getByText("Personal", { exact: true })).toBeVisible();
+  await expect(zernio().getByRole("listitem").filter({ hasText: "Zernio · Fake Business" }).getByText("Business", { exact: true })).toBeVisible();
+  expect(sql("select count(distinct zernio_profile_id) from meta_connection where kind = 'zernio';")).toMatch(/\b2\b/);
+});
+
 test("a forged or replayed return from Zernio connects nothing", async () => {
   await page.goto(`/api/zernio/callback?state=${"A".repeat(32)}`);
   await expect(page).toHaveURL(/zernio=zernio_connect_expired/);
   await expect(zernio().getByText(en.errors.zernio_connect_expired)).toBeVisible();
-  expect(sql("select count(*) from meta_connection where kind = 'zernio';")).toMatch(/\b1\b/);
+  expect(sql("select count(*) from meta_connection where kind = 'zernio';")).toMatch(/\b2\b/);
 });
 
 test("a revoked token shows needs reconnect and keeps the old figures; a new save fixes it", async () => {
@@ -128,12 +140,9 @@ test("removing the native connection deletes its credentials and keeps the resul
 });
 
 test("no request to Meta or Zernio changed anything (SR-008)", async () => {
-  const log: { method: string; path: string }[] = await fake("/__log");
+  const log: FakeRequest[] = await fake("/__log");
   expect(log.length).toBeGreaterThan(0);
-  // Writes only to ADTsunami's own Zernio profile, logins and webhook, and the insights query (a read sent as POST).
-  const own = (path: string) => ["/zernio/profiles", "/zernio/connections", "/zernio/metrics/platform-queries/meta-ads"].includes(path) || path.startsWith("/zernio/webhooks");
-  // Meta and Zernio only: other specs share the fake (e.g. the generator's Runware calls) and run alongside.
-  const writes = log.filter((r) => (r.path.startsWith("/meta/") || r.path.startsWith("/zernio/")) && r.method !== "GET" && !own(r.path));
-  expect(writes).toEqual([]);
+  // Changes reach an ad account only after a member confirms them (feature 014, campaign-control.spec.ts); none here.
+  expect(adWrites(log)).toEqual([]);
   expect(log.filter((r) => r.path.startsWith("/meta/") && r.method !== "GET")).toEqual([]);
 });

@@ -18,7 +18,7 @@ let memberId: string;
 let goneId: string;
 const tag = randomBytes(4).toString("hex");
 const digits = () => String(Math.floor(Math.random() * 1e12));
-const account = (id: string, extra: Partial<AdAccountInfo> = {}): AdAccountInfo => ({ id, name: `Account ${id}`, status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null, ...extra });
+const account = (id: string, extra: Partial<AdAccountInfo> = {}): AdAccountInfo => ({ id, name: `Account ${id}`, status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null, spendCapMinor: null, ...extra });
 const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
 
 async function clean() {

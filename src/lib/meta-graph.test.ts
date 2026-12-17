@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResult } from "./ads-http";
-import { appsecretProof, campaignDays, classifyGraphError, debugToken, formLeads, listAdAccounts, rateLimitWait, readAd, splitRange, usagePressure } from "./meta-graph";
+import { appsecretProof, campaignDays, campaigns, classifyGraphError, debugToken, formLeads, listAdAccounts, rateLimitWait, readAd, splitRange, usagePressure } from "./meta-graph";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -155,5 +155,28 @@ describe("leads (feature 004)", () => {
       ok: true,
       value: { id: "5", adAccountId: "42", name: "Ad", adsetId: "6", adsetName: "Set", campaignId: "7", campaignName: "Camp", creativeId: "8", thumbnailUrl: "https://scontent.fbcdn.net/t.jpg" },
     });
+  });
+});
+
+describe("campaigns", () => {
+  it("reads each campaign's own budget in major units of the account currency; 0 means none", async () => {
+    vi.stubGlobal("fetch", async () =>
+      json({
+        data: [
+          { id: "1", name: "Lifetime", effective_status: "ACTIVE", daily_budget: "0", lifetime_budget: "100000", budget_remaining: "2050" },
+          { id: "2", name: "Daily", effective_status: "PAUSED", daily_budget: "15000", lifetime_budget: "0", budget_remaining: "0" },
+          { id: "3", name: "Ad set budgets", effective_status: "ACTIVE" },
+        ],
+      }),
+    );
+    const result = await campaigns(credentials, "1001", "PLN");
+    expect(result.ok && result.value.map((c) => [c.id, c.dailyBudget, c.lifetimeBudget, c.budgetRemaining])).toEqual([
+      ["1", null, "1000.00", "20.50"],
+      ["2", "150.00", null, null],
+      ["3", null, null, null],
+    ]);
+    vi.stubGlobal("fetch", async () => json({ data: [{ id: "1", name: "Yen", lifetime_budget: "50000", budget_remaining: "1200" }] }));
+    const yen = await campaigns(credentials, "1002", "JPY");
+    expect(yen.ok && [yen.value[0].lifetimeBudget, yen.value[0].budgetRemaining]).toEqual(["50000", "1200"]);
   });
 });

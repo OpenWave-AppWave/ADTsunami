@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResult } from "./ads-http";
-import { campaignDays, classifyZernioError, createConnection, keyProblem, listAdAccounts } from "./zernio";
+import { adAccountCurrency, campaignDays, classifyZernioError, createConnection, deleteAccount, keyProblem, listAdAccounts } from "./zernio";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -57,6 +57,40 @@ describe("createConnection", () => {
   });
 });
 
+describe("personal logins and removal", () => {
+  it("a personal login forces a fresh Meta login instead of reusing the profile's old one", async () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return json({ id: "conn_2", status: "awaiting_authorization", authUrl: "https://zernio.com/connect/p" }, 201);
+    });
+    await createConnection("k", "prof_2", "http://localhost:3001/api/zernio/callback?state=s", "personal");
+    expect(bodies[0]).toMatchObject({ access: "ads_only", hostedSelection: true, pickAdAccounts: true, force: true });
+  });
+
+  it("disconnects a login with DELETE /accounts/{id}; one already gone counts as done", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+      calls.push(`${init.method} ${new URL(url).pathname}`);
+      return json({ error: { code: "not_found" } }, 404);
+    });
+    expect(await deleteAccount("k", "zacc_1")).toEqual({ ok: true, value: null });
+    expect(calls[0]).toMatch(/^DELETE .*\/accounts\/zacc_1$/);
+    vi.stubGlobal("fetch", async () => json({ error: { code: "internal_error" } }, 500));
+    expect((await deleteAccount("k", "zacc_1")).ok).toBe(false);
+    expect(await deleteAccount("k", "../profiles")).toEqual({ ok: false, error: { kind: "invalid", code: "invalid_id" } });
+  });
+
+  it("reads an ad account's currency without guessing one", async () => {
+    vi.stubGlobal("fetch", async () => json({ platformAdAccountId: "act_77", currency: null }));
+    expect(await adAccountCurrency("k", "77")).toEqual({ ok: true, value: null });
+    vi.stubGlobal("fetch", async () => json({ platformAdAccountId: "act_77", currency: "PLN" }));
+    expect(await adAccountCurrency("k", "77")).toEqual({ ok: true, value: "PLN" });
+    vi.stubGlobal("fetch", async () => json({ platformAdAccountId: "act_78", currency: "PLN" }));
+    expect(await adAccountCurrency("k", "77")).toEqual({ ok: false, error: { kind: "invalid", code: "invalid_response" } });
+  });
+});
+
 describe("listAdAccounts", () => {
   it("lists one connection's ad accounts inside our profile, without lifetime spend", async () => {
     const urls: string[] = [];
@@ -65,7 +99,7 @@ describe("listAdAccounts", () => {
       return json({ data: [{ id: "z1", platform: "facebook", platformAdAccountId: "act_77", name: "Shop", currency: "PLN", timezone: "Europe/Warsaw", status: "ACTIVE" }], pagination: { hasMore: false } });
     });
     const result = await listAdAccounts("k", "prof_1", "acc_1");
-    expect(result).toEqual({ ok: true, value: [{ id: "77", name: "Shop", status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null }] });
+    expect(result).toEqual({ ok: true, value: [{ id: "77", name: "Shop", status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null, spendCapMinor: null }] });
     expect(urls[0]).toContain("profileId=prof_1");
     expect(urls[0]).toContain("connectionId=acc_1");
   });

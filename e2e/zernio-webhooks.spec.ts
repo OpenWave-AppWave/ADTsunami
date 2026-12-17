@@ -91,7 +91,7 @@ let connectionId: string;
 
 test("a campaign status change from Zernio shows on the account page", async () => {
   await page.goto("/integrations");
-  await zernio().getByRole("button", { name: "Connect with Meta via Zernio" }).click();
+  await zernio().getByRole("button", { name: "Connect a business account" }).click();
   await expect(page.getByRole("heading", { name: "Fake Zernio login" })).toBeVisible();
   await page.getByRole("link", { name: "Allow" }).click();
   await expect(page).toHaveURL(/\/integrations\?zernio=ok/);

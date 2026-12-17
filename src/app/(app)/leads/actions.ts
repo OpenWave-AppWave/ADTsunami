@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { CONTACT_KINDS, LEAD_STAGES } from "@/db/schema";
 import { withoutQueryValues } from "@/lib/db";
-import { addNote, eraseLead, logContact, updateLead } from "@/lib/leads";
+import { addNote, eraseLead, logContact, setFollowUp, updateLead } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
 
 const leadId = z.uuid();
@@ -51,6 +51,16 @@ export async function addNoteAction(id: string, body: string) {
   const parsed = z.object({ id: leadId, body: z.string().trim().min(1).max(5000) }).safeParse({ id, body });
   if (!parsed.success) return invalid;
   const result = await withoutQueryValues(addNote(parsed.data.id, user.id, parsed.data.body));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Sets the next contact time (ISO, computed in the member's browser time zone) or clears it (null). */
+export async function setFollowUpAction(id: string, version: number, at: string | null) {
+  const { user } = await requireMember();
+  const parsed = z.object({ id: leadId, version: z.number().int().positive(), at: z.iso.datetime().nullable() }).safeParse({ id, version, at });
+  if (!parsed.success) return invalid;
+  const result = await withoutQueryValues(setFollowUp(parsed.data.id, user.id, parsed.data.version, parsed.data.at ? new Date(parsed.data.at) : null));
   if (result.ok) refresh();
   return result;
 }

@@ -45,6 +45,25 @@ export async function signIn(page: Page, member: Pick<Member, "email" | "passwor
   if (expectSuccess) await expect(page).not.toHaveURL(/\/sign-in/);
 }
 
+/** One request the fake ads server logged (`GET /__log`); writes keep their body (feature 014). */
+export type FakeRequest = { method: string; path: string; query: string[]; body?: Record<string, unknown>; idempotencyKey?: string | null };
+
+/**
+ * SR-008: the requests to Meta or Zernio that changed something besides ADTsunami's own Zernio profile, logins and
+ * webhook (and the insights query and creative previews, reads sent as POST). Only changes a member confirmed may appear
+ * here (features 014 and 015).
+ * Meta and Zernio only: other specs share the fake (e.g. the generator's Runware calls) and run alongside.
+ */
+export function adWrites(log: FakeRequest[]) {
+  const own = (path: string) =>
+    ["/zernio/profiles", "/zernio/connections", "/zernio/metrics/platform-queries/meta-ads"].includes(path) ||
+    path.startsWith("/zernio/webhooks") ||
+    /^\/zernio\/ad-accounts\/act_\d+\/previews$/.test(path) ||
+    // Removing a connection disconnects ADTsunami's own Zernio login (not an ad account).
+    /^\/zernio\/accounts\/[\w-]+$/.test(path);
+  return log.filter((r) => (r.path.startsWith("/meta/") || r.path.startsWith("/zernio/")) && r.method !== "GET" && !own(r.path));
+}
+
 /** The form's own message (Next.js also renders an empty role=alert route announcer). */
 export const formAlert = (page: Page) => page.locator("form").getByRole("alert");
 

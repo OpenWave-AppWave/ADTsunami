@@ -25,7 +25,9 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
 | Smoke / e2e | `pnpm test:smoke`, `pnpm test:e2e` (need the local stack; `BASE_URL` for another target) |
 | New migration | edit `src/db/schema.ts`, then `pnpm db:generate`; custom SQL: `pnpm db:generate --custom --name <name>` |
 | Create a member | `docker compose exec web node cli.mjs create-member --email <email> --name <name>` |
-| One sync round now | `docker compose exec web node cli.mjs ads-sync` |
+| One sync round now (and the ad scores it makes due) | `docker compose exec web node cli.mjs ads-sync` |
+| Evaluate alert rules now | `docker compose exec web node cli.mjs evaluate-alerts` |
+| Send one member's digest now | `docker compose exec web node cli.mjs send-digest --email <email> --period daily\|weekly` |
 
 ## Layout
 
@@ -35,8 +37,11 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
 - `src/lib`: shared server code. Accounts: `auth.ts`, `session.ts`, `team.ts`, `passwords.ts`, `tokens.ts`,
   `rate-limit.ts`; system mail: `system-mail.ts`, `system-mail-html.ts`, `mail-connection.ts`, `net-guard.ts`;
   secrets: `secrets.ts`. Meta Ads: `ads-http.ts` (the only outgoing door to Meta and Zernio), `meta-graph.ts`,
-  `zernio.ts`, `meta-insights.ts` (one parser for both), `connections.ts`, `ad-accounts.ts`, `ads-sync.ts`.
-- `src/worker`: pg-boss worker (`ads-sync` every minute).
+  `zernio.ts`, `meta-insights.ts` (one parser for both), `connections.ts`, `ad-accounts.ts`, `ads-sync.ts`; changes to
+  campaigns, ad sets and ads (feature 014): `ad-changes.ts`; publishing a generated ad (feature 015): `ad-publish.ts`
+  (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body).
+- `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
+  `ad-scores.ts`; `alerts` after each sync with new figures and hourly; digests with the `notifications` tick).
 - `src/components`: app components; `src/components/ui`: shadcn components adapted to DESIGN.md (copied from
   `../design-system/components`).
 - `messages/{pl,en}.json`: every UI string; both files keep the same keys.
@@ -69,8 +74,23 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
   the browser with `runLong("<name>", …)`: Next.js runs Server Actions one at a time per tab.
 - Meta and Zernio are reached only through `adsRequest` (`src/lib/ads-http.ts`): fixed hosts, credentials in the
   `Authorization` header, cursor paging against the fixed host (never a URL from a response), and a runtime allow-list
-  of read calls. Changing an ad account needs a new allow-list entry, a member confirmation with a preview and a history
-  row (constitution IV); never widen the allow-list otherwise. Responses are parsed with zod; text passes `toStorable`.
+  of read calls; it refuses every write to ad objects. Changes to an ad account go only through `adsWrite`, which sends
+  exactly what one confirmed, pending `ad_change` row says (`WRITE_ROUTES`: status active/paused, daily or lifetime
+  budget; feature 015: paused creates of a lead ad's image, form, campaign, ad set, creative and ad, each an exact
+  schema, and deleting an object a publish made), after a member confirmed a live preview (`ad-changes.ts`,
+  `ad-publish.ts`, constitution IV). A new kind of change needs a `WRITE_ROUTES` entry with its exact body, a preview
+  and the history row; never widen the lists otherwise. Responses are parsed with zod; text passes `toStorable`.
+- Publishing (`ad-publish.ts`): one `ad_publish` row per publish (the plan, never changed, and each step's progress);
+  every step is one `ad_change` row (`field = create`, `object_id = <publish id>:<step>`, `read_back` = Meta's id) sent
+  through `adsWrite`; a lease (`running_until`) keeps two runs apart; a retry starts after the last finished step.
+  Zernio creates carry the step as `Idempotency-Key`; native campaigns, ad sets and ads with an unknown outcome are never
+  sent again. Everything is created `PAUSED`; activation is the 014 status change. A publish starts only with the
+  summary the member was shown (`publishSummaryAction` records it), and continues or deletes only on the connection
+  it ran on. "Delete created" removes the highest object that holds nothing else (campaign, else our ad set, else our
+  ad) and refuses (`not_only_ours`) otherwise.
+- A change (014) applies only with a preview the member saw (`change_preview`, 10 min, same key, object and value).
+  The pending row is inserted first (under a per-member lock that also counts the rate limit), then the object is
+  read live; a value that moved meanwhile closes the row `changed_meanwhile`.
 - Provider errors are `auth` (scope `connection` → needs reconnect, only if `secret_version` still matches; `account` →
   no access), `rate_limited` (wait, clamped 5 min–24 h), `transient`/`invalid` (backoff up to 6 h). Never retry auth.
 - Only the worker syncs results (`claimDue` leases with a fence token; the window is rewritten in one transaction or not
@@ -88,10 +108,12 @@ Vitest 5, Playwright 1.65 + axe. One Docker image; production on Coolify.
   `src/lib/system-mail.ts` or the schema changes, plus smoke.
 - E2E seeds members through the CLI (`createMember` in `e2e/fixtures.ts`). Each browser context gets its own
   `X-Forwarded-For`, because locally there is no proxy and the sign-in limit (3 per 10 s) would otherwise be shared.
-- Meta/Zernio/Runware e2e runs against the fake server (`e2e/fake-ads/server.mjs`, compose service `fake-ads`): web and
-  worker get `ADS_TEST_HOST=fake-ads` with `META_GRAPH_URL`/`ZERNIO_API_URL`/`RUNWARE_API_URL` on that host only
-  (`resolveBases` and `runwareUrl` refuse anything else). `POST /__scenario` switches answers (`ok`, `revoked`, `rate`),
-  `GET /__log` lists requests (SR-008 check), `POST /fake/zernio/emit` sends a signed Zernio webhook event.
+- Meta/Zernio/Runware/Slack e2e runs against the fake server (`e2e/fake-ads/server.mjs`, compose service `fake-ads`):
+  web and worker get `ADS_TEST_HOST=fake-ads` with `META_GRAPH_URL`/`ZERNIO_API_URL`/`RUNWARE_API_URL`/`SLACK_TEST_URL`
+  on that host only (`resolveBases`, `runwareUrl` and `slackBase` refuse anything else). `POST /__scenario` switches
+  answers (`ok`, `revoked`, `rate`, `write_forbidden`), `GET /__log` lists requests with the bodies of writes (SR-008
+  check, `adWrites` in `e2e/fixtures.ts`), `POST /fake/zernio/emit` sends a signed
+  Zernio webhook event, `GET /fake/slack` lists the Slack messages received.
   Specs that reset the fake or the ads tables are chained in `SHARED_ADS_STATE` (`e2e/playwright.config.ts`) and run
   one after another. Never run `pnpm test:db` while e2e runs (both own the same tables), and stop the worker
   (`docker compose stop worker`) during `pnpm test:db`: it claims accounts, leads, images and notifications too.

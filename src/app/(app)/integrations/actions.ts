@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { z } from "zod";
+import { ZERNIO_MODES } from "@/db/schema";
 import { removeRunwareKey, saveRunwareKey, setRunwareBudget } from "@/lib/ad-generator/service";
 import { relistNow } from "@/lib/ads-sync";
 import {
@@ -23,7 +24,7 @@ import { HOSTNAME } from "@/lib/net-guard";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
 import { clearSmtp, saveSmtp, sendSystemMail } from "@/lib/system-mail";
-import { removeKeyWithWebhook, removeWebhook, saveKeyWithWebhook, sendTestEvent, setUpWebhook } from "@/lib/zernio-webhooks";
+import { removeKeyWithWebhook, removeWebhook, saveKeyWithWebhook, sendTestEvent, setUpWebhook, widenWebhook } from "@/lib/zernio-webhooks";
 
 // Header-safe one-line text: no control characters (CR/LF would split mail headers).
 const line = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\p{Cc}]+$/u);
@@ -175,12 +176,23 @@ export async function removeRunwareKeyAction() {
   return result;
 }
 
-/** Starts Zernio's hosted Meta login; the browser keeps the sealed state for the return (10 minutes). */
-export async function startZernioConnectAction() {
+const connectInput = z.object({ mode: z.enum(ZERNIO_MODES), connectionId: z.uuid().optional() });
+
+/**
+ * Starts Zernio's hosted Meta login (business or personal, or a reconnect of one connection); the browser keeps the
+ * sealed state for the return (10 minutes). A login on a new Zernio profile widens the webhook to it first.
+ */
+export async function startZernioConnectAction(mode: unknown = "business", connectionId?: unknown) {
   const { user } = await requireMember();
+  const input = connectInput.safeParse({ mode, connectionId });
+  if (!input.success) return { ok: false, error: "invalid" } as const;
   if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
-  const result = await withoutQueryValues(startZernioConnect(user.id));
+  const result = await withoutQueryValues(startZernioConnect(user.id, input.data));
   if (!result.ok) return result;
+  if (result.profileCreated) {
+    const widened = await withoutQueryValues(widenWebhook(user.id));
+    if (!widened.ok) console.warn(`zernio webhook not widened: ${widened.error}`);
+  }
   (await cookies()).set(CONNECT_COOKIE, sealState(result.state), {
     httpOnly: true,
     secure: new URL(process.env.BETTER_AUTH_URL ?? "http://localhost").protocol === "https:",

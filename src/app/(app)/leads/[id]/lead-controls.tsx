@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 // Types only: the schema module (drizzle) stays out of the browser bundle; the page passes the enum values.
 import type { ContactKind, LeadStage } from "@/db/schema";
-import { addNoteAction, eraseLeadAction, type LeadChangeInput, logContactAction, updateLeadAction } from "../actions";
+import { addNoteAction, eraseLeadAction, type LeadChangeInput, logContactAction, setFollowUpAction, updateLeadAction } from "../actions";
 
 type Outcome = { ok: true } | { ok: false; error: string };
 type Run = (work: () => Promise<Outcome>, success: string, done?: () => void, inline?: (text: string) => void) => void;
@@ -302,6 +302,63 @@ function WonDialog({
         </form>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+/** A time in the member's own time zone: `days` from today at 9:00. */
+function nineAm(days: number) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  date.setHours(9, 0, 0, 0);
+  return date;
+}
+
+/**
+ * The next contact time: a date and time picker read in the browser's time zone, quick picks and Clear. The page shows
+ * the saved time (formatted on the server), so this form starts empty.
+ */
+export function FollowUpForm({ id, version, planned }: { id: string; version: number; planned: boolean }) {
+  const t = useTranslations("leads.detail.followUp");
+  const [pending, run] = useLeadMutation();
+  const [value, setValue] = useState("");
+  const save = (at: Date | null) => run(() => setFollowUpAction(id, version, at ? at.toISOString() : null), t(at ? "saved" : "cleared"), () => setValue(""));
+  const quick = [
+    { label: t("in1h"), at: () => new Date(Date.now() + 3_600_000) },
+    { label: t("tomorrow"), at: () => nineAm(1) },
+    { label: t("in3days"), at: () => nineAm(3) },
+  ];
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (value) save(new Date(value));
+      }}
+    >
+      <div className="grid gap-1.5" role="group" aria-labelledby="lead-follow-up-quick">
+        <span id="lead-follow-up-quick" className="text-xs text-muted-foreground">
+          {t("quickLabel")}
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {quick.map((q) => (
+            <Button key={q.label} type="button" variant="outline" size="sm" disabled={pending} onClick={() => save(q.at())}>
+              {q.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+      <Field id="lead-follow-up" type="datetime-local" label={t("label")} help={t("help")} value={value} onChange={(e) => setValue(e.target.value)} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="secondary" pending={pending && Boolean(value)} disabled={!value}>
+          {t("save")}
+        </Button>
+        {planned && (
+          <Button type="button" variant="ghost" disabled={pending} onClick={() => save(null)}>
+            {t("clear")}
+          </Button>
+        )}
+      </div>
+    </form>
   );
 }
 

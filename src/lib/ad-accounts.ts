@@ -35,6 +35,7 @@ export async function applyListing(tx: Tx, connectionId: string, accounts: AdAcc
           timeZone: sql`excluded.time_zone`,
           // Zernio does not report it: keep what a native listing stored.
           amountSpentMinor: sql`coalesce(excluded.amount_spent_minor, ${adAccount.amountSpentMinor})`,
+          spendCapMinor: sql`coalesce(excluded.spend_cap_minor, ${adAccount.spendCapMinor})`,
           // Accounts without a source (their connection was removed) get this one, still "disconnected" until tracked.
           connectionId: sql`coalesce(${adAccount.connectionId}, excluded.connection_id)`,
           // Back to ok: no access regained through its source, or a tracked account whose connection was removed is reached again.
@@ -177,6 +178,8 @@ export async function campaignResults(adAccountId: string, since: string, until:
       id: campaign.id,
       name: campaign.name,
       status: campaign.status,
+      dailyBudget: campaign.dailyBudget,
+      lifetimeBudget: campaign.lifetimeBudget,
       spend: sql<string>`sum(${campaignDay.spend})::text`,
       impressions: sql<string>`sum(${campaignDay.impressions})::text`,
       clicks: sql<string>`sum(${campaignDay.clicks})::text`,
@@ -187,6 +190,6 @@ export async function campaignResults(adAccountId: string, since: string, until:
     .from(campaignDay)
     .innerJoin(campaign, eq(campaign.id, campaignDay.campaignId))
     .where(and(eq(campaignDay.adAccountId, adAccountId), gte(campaignDay.day, since), lte(campaignDay.day, until)))
-    .groupBy(campaign.id, campaign.name, campaign.status)
+    .groupBy(campaign.id, campaign.name, campaign.status, campaign.dailyBudget, campaign.lifetimeBudget)
     .orderBy(desc(sql`sum(${campaignDay.spend})`));
 }

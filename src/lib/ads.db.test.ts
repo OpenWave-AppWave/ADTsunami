@@ -34,6 +34,7 @@ const account = (id: string, extra: Partial<AdAccountInfo> = {}): AdAccountInfo 
   currency: "PLN",
   timeZone: "Europe/Warsaw",
   amountSpentMinor: BigInt(12345),
+  spendCapMinor: null,
   ...extra,
 });
 const debugOk = (scopes = ["ads_read", "ads_management"], app = appId) => async () => ({ ok: true as const, value: { appId: app, valid: true, scopes, expiresAt: new Date(Date.now() + 50 * 86_400_000) } });
@@ -55,7 +56,8 @@ const dayRow = (campaignId: string, day: string, spend: string, adId = `${campai
 });
 const noCampaigns = async () => ({ ok: true as const, value: [] });
 const noReach = async () => ({ ok: true as const, value: null });
-const provider = (days: Outcome<Window>, campaigns: () => Promise<Outcome<CampaignInfo[]>> = noCampaigns) => async () => ({ list: listOk([]), days: async () => days, campaigns, reach: noReach });
+const noCampaignReach = async () => ({ ok: true as const, value: {} });
+const provider = (days: Outcome<Window>, campaigns: () => Promise<Outcome<CampaignInfo[]>> = noCampaigns) => async () => ({ list: listOk([]), days: async () => days, campaigns, reach: noReach, campaignReach: noCampaignReach, adReach: noCampaignReach });
 
 async function clean() {
   await db.execute(sql`delete from ad_day; delete from adset; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect`);
@@ -81,7 +83,7 @@ describe("native connection", () => {
   it("is refused for the wrong app, missing permissions or an invalid token, and nothing is saved", async () => {
     const input = { appId, appSecret, token };
     expect(await saveNativeConnection(input, memberId, { debug: debugOk(undefined, "999999"), list: listOk([]) })).toEqual({ ok: false, error: "token_wrong_app" });
-    expect(await saveNativeConnection(input, memberId, { debug: debugOk(["ads_read"]), list: listOk([]) })).toEqual({ ok: false, error: "permission_missing" });
+    expect(await saveNativeConnection(input, memberId, { debug: debugOk(["business_management"]), list: listOk([]) })).toEqual({ ok: false, error: "permission_missing" });
     const invalid = async () => ({ ok: true as const, value: { appId, valid: false, scopes: [], expiresAt: null } });
     expect(await saveNativeConnection(input, memberId, { debug: invalid, list: listOk([]) })).toEqual({ ok: false, error: "token_invalid" });
     const refused = async () => ({ ok: false as const, error: { kind: "auth" as const, scope: "connection" as const, code: "meta_190" } });
@@ -96,18 +98,24 @@ describe("native connection", () => {
     expect(row.secret).not.toContain(token);
     expect(row.secret).not.toContain(appSecret);
     expect(row.secretLast4).toBe(token.slice(-4));
+    expect(row.canWrite).toBe(true);
+
+    // Without ads_management the connection still reads, but may change nothing (feature 014).
+    expect(await saveNativeConnection({ appId, appSecret: "", token: "" }, memberId, { debug: debugOk(["ads_read"]), list: listOk([account(id1)]) })).toEqual({ ok: true, accounts: 1 });
+    expect((await db.select({ canWrite: metaConnection.canWrite }).from(metaConnection))[0].canWrite).toBe(false);
 
     const newToken = `EAAB${randomBytes(16).toString("hex")}`;
     expect(await saveNativeConnection({ appId, appSecret: "", token: newToken }, memberId, { debug: debugOk(), list: listOk([account(id1)]) })).toEqual({ ok: true, accounts: 1 });
     const [replaced] = await db.select().from(metaConnection);
+    expect(replaced.canWrite).toBe(true);
     expect(replaced.id).toBe(row.id);
-    expect(replaced.secretVersion).toBe(row.secretVersion + 1);
+    expect(replaced.secretVersion).toBe(row.secretVersion + 2);
     // Sealed under the same row id it is read back with.
     expect(nativeCredentials(replaced)).toEqual({ appId, appSecret, token: newToken });
     expect(await saveNativeConnection({ appId: "55555555", appSecret: "", token: "" }, memberId, { debug: debugOk(), list: listOk([]) })).toEqual({ ok: false, error: "meta_secret_required" });
 
     const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(eq(accountEvent.actorId, memberId));
-    expect(events.filter((e) => e.type === "meta_connection_saved")).toHaveLength(2);
+    expect(events.filter((e) => e.type === "meta_connection_saved")).toHaveLength(3);
     expect(JSON.stringify(events)).not.toContain(newToken);
   });
 });
@@ -201,6 +209,8 @@ describe("tracking and sync", () => {
       },
       campaigns: noCampaigns,
       reach: noReach,
+      campaignReach: noCampaignReach,
+      adReach: noCampaignReach,
     });
     await syncAccount(claim, { provider: replacedMeanwhile });
     expect((await db.select().from(metaConnection).where(eq(metaConnection.id, connectionId)))[0].status).toBe("ok");
@@ -253,7 +263,7 @@ describe("Zernio", () => {
   });
 
   it("finishes a hosted login once, only for the member and browser that started it", async () => {
-    const started = await startZernioConnect(memberId, create);
+    const started = await startZernioConnect(memberId, { mode: "business" }, { create });
     if (!started.ok) throw new Error(started.error);
     const cookie = sealState(started.state);
     const deps = { connection: connected(), account: metaAccount, list };
@@ -270,12 +280,114 @@ describe("Zernio", () => {
     expect((await db.select().from(adAccount).where(eq(adAccount.id, zernioAccount)))[0].connectionId).toBe(connection.id);
   });
 
-  it("picks up a login finished after its return window", async () => {
-    const started = await startZernioConnect(memberId, async () => ({ ok: true as const, value: { id: "zconn_2", authUrl: "https://zernio.com/connect/y" } }));
+  it("a second login (personal) goes to a new profile and is picked up after its return window", async () => {
+    const modes: string[] = [];
+    const created: string[] = [];
+    const started = await startZernioConnect(
+      memberId,
+      { mode: "personal" },
+      {
+        create: async (_key, profileId, _url, mode) => {
+          modes.push(`${profileId}:${mode}`);
+          return { ok: true as const, value: { id: "zconn_2", authUrl: "https://zernio.com/connect/y" } };
+        },
+        profile: async (_key, _deployment, suffix) => {
+          created.push(suffix);
+          return { ok: true as const, value: "prof_2" };
+        },
+      },
+    );
     if (!started.ok) throw new Error(started.error);
-    expect(await reconcileZernioConnects({ connection: connected("awaiting_authorization"), account: metaAccount, list })).toBe(0);
-    expect(await reconcileZernioConnects({ connection: connected(), account: metaAccount, list })).toBe(1);
+    // prof_1 holds the business login: Zernio keeps one Meta Ads login per profile.
+    expect(modes).toEqual(["prof_2:personal"]);
+    expect(started.profileCreated).toBe(true);
+    const personalAccount = async () => ({ ok: true as const, value: { id: "zacc_2", platform: "metaads", displayName: "Jan Kowalski" } });
+    expect(await reconcileZernioConnects({ connection: connected("awaiting_authorization", "prof_2"), account: personalAccount, list })).toBe(0);
+    expect(await reconcileZernioConnects({ connection: async () => ({ ok: true as const, value: { id: "zconn_2", status: "connected", profileId: "prof_2", accountIds: ["zacc_2"] } }), account: personalAccount, list })).toBe(1);
     expect(await db.select().from(zernioConnect)).toHaveLength(0);
+    const rows = await db.select().from(metaConnection).where(eq(metaConnection.kind, "zernio"));
+    expect(rows.map((r) => [r.zernioAccountId, r.zernioProfileId, r.zernioMode, r.label]).sort()).toEqual([
+      ["zacc_1", "prof_1", "business", "Zernio · Meta"],
+      ["zacc_2", "prof_2", "personal", "Zernio · Jan Kowalski"],
+    ]);
+    const [setting] = await db.select().from(appSetting).where(eq(appSetting.name, "zernio"));
+    expect(JSON.parse(setting.value).profiles).toEqual(["prof_2"]);
+  });
+
+  it("a reconnect stays on its connection's profile and mode; a login Zernio connects at once is recorded", async () => {
+    const [personal] = await db.select().from(metaConnection).where(eq(metaConnection.zernioAccountId, "zacc_2"));
+    const calls: string[] = [];
+    const started = await startZernioConnect(
+      memberId,
+      { mode: "business", connectionId: personal.id },
+      {
+        create: async (_key, profileId, _url, mode) => {
+          calls.push(`${profileId}:${mode}`);
+          return { ok: true as const, value: { id: "zconn_3", authUrl: null } };
+        },
+        profile: async () => {
+          throw new Error("no new profile for a reconnect");
+        },
+        connection: async () => ({ ok: true as const, value: { id: "zconn_3", status: "connected", profileId: "prof_2", accountIds: ["zacc_2"] } }),
+        account: async () => ({ ok: true as const, value: { id: "zacc_2", platform: "metaads", displayName: "Jan Kowalski" } }),
+        list,
+      },
+    );
+    expect(calls).toEqual(["prof_2:personal"]);
+    expect(started).toMatchObject({ ok: true, url: "/integrations?zernio=ok", profileCreated: false });
+    expect(await db.select().from(zernioConnect)).toHaveLength(0);
+    expect(await db.select().from(metaConnection).where(eq(metaConnection.kind, "zernio"))).toHaveLength(2);
+  });
+
+  it("a new login Zernio answers connected at once (a login left on the profile) is refused and never recorded", async () => {
+    const started = await startZernioConnect(
+      memberId,
+      { mode: "personal" },
+      {
+        create: async () => ({ ok: true as const, value: { id: "zconn_4", authUrl: null } }),
+        profile: async () => ({ ok: true as const, value: "prof_3" }),
+        connection: async () => ({ ok: true as const, value: { id: "zconn_4", status: "connected", profileId: "prof_3", accountIds: ["zacc_3"] } }),
+        account: async () => ({ ok: true as const, value: { id: "zacc_3", platform: "metaads", displayName: "Removed Login" } }),
+        list,
+      },
+    );
+    expect(started).toEqual({ ok: false, error: "zernio_connect_failed" });
+    expect(await db.select().from(zernioConnect)).toHaveLength(0);
+    expect(await db.select().from(metaConnection).where(eq(metaConnection.zernioAccountId, "zacc_3"))).toHaveLength(0);
+  });
+
+  it("two members starting a login at the same moment never share a profile", async () => {
+    // prof_3 (kept from the refused login) is free: one of them gets it, the other a new profile.
+    const profiles: string[] = [];
+    let n = 0;
+    // Both logins are inside Zernio's call at once: the profile choice cannot have waited for the other's answer.
+    const bothAsked = Promise.withResolvers<void>();
+    const deps = {
+      create: async (_key: string, profileId: string) => {
+        profiles.push(profileId);
+        if (profiles.length === 2) bothAsked.resolve();
+        await bothAsked.promise;
+        return { ok: true as const, value: { id: `zconn_r${profiles.length}`, authUrl: "https://zernio.com/connect/r" } };
+      },
+      profile: async () => ({ ok: true as const, value: `prof_new${++n}` }),
+    };
+    const [a, b] = await Promise.all([startZernioConnect(memberId, { mode: "business" }, deps), startZernioConnect(otherMemberId, { mode: "business" }, deps)]);
+    expect(a.ok && b.ok).toBe(true);
+    expect(new Set(profiles).size).toBe(2);
+    expect(profiles).toContain("prof_3");
+    await db.delete(zernioConnect);
+  });
+
+  it("removing a Zernio connection disconnects its login at Zernio; a failure there keeps the removal", async () => {
+    const [personal] = await db.select().from(metaConnection).where(eq(metaConnection.zernioAccountId, "zacc_2"));
+    const revoked: string[] = [];
+    const revoke = async (key: string, id: string) => {
+      revoked.push(`${key}:${id}`);
+      throw new Error("network down");
+    };
+    expect(await removeConnection(personal.id, memberId, { revoke })).toEqual({ ok: true });
+    expect(revoked).toEqual(["zernio-key-123456:zacc_2"]);
+    expect(await db.select().from(metaConnection).where(eq(metaConnection.id, personal.id))).toHaveLength(0);
   });
 
   it("a key from another workspace marks the old connections needs reconnect", async () => {

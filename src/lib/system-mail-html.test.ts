@@ -18,4 +18,18 @@ describe("systemMailHtml", () => {
     expect(html).toContain("a=1&amp;b=2");
     expect(html).toContain('src="cid:adtsunami-logo"');
   });
+
+  it("renders report sections escaped, with inline images by Content-ID", () => {
+    const html = systemMailHtml({
+      preheader: "p",
+      heading: "h",
+      paragraphs: [],
+      sections: [{ title: "<b>PLN</b>", rows: [{ label: "Spend", value: "PLN 1 & 2", note: "+5%" }], items: [{ title: "Ad <x>", detail: "d", image: 'ad-1@adtsunami"><script>' }], lines: ["<i>l</i>"] }],
+      footer: "f",
+    });
+    expect(html).not.toMatch(/<b>PLN|<i>l|<script>/);
+    expect(html).toContain("&lt;b&gt;PLN&lt;/b&gt;");
+    expect(html).toContain("PLN 1 &amp; 2");
+    expect(html).toContain('src="cid:ad-1@adtsunami&quot;&gt;&lt;script&gt;"');
+  });
 });

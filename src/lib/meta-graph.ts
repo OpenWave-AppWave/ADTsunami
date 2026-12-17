@@ -1,8 +1,12 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
-import { AD_FIELDS, adsRequest, type HttpResult, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
+import type { AdObject } from "@/db/schema";
+import { type LiveObject, parseLiveObject } from "@/lib/ad-object";
+import { AD_FIELDS, AD_PREVIEW_FIELDS, AD_STATUS_FIELDS, ADSET_FIELDS, adsRequest, CAMPAIGN_FIELDS, type HttpResult, MEMBER_TIMEOUT_MS, VIDEO_FIELDS, waitFor } from "@/lib/ads-http";
+import { type CreativeRead, graphPreviewHtml, parseGraphCreative, type PreviewFormat, previewSrc } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
+import { metaAmountToMajor } from "@/lib/meta-currency";
 import { INSIGHTS_FIELDS, parseInsightRows } from "@/lib/meta-insights";
 import { toStorable } from "@/lib/storable";
 
@@ -100,6 +104,7 @@ const accountItem = z.object({
   currency: z.string().regex(/^[A-Z]{3}$/),
   timezone_name: z.string().max(64),
   amount_spent: z.string().regex(/^\d{1,20}$/).optional(),
+  spend_cap: z.string().regex(/^\d{1,20}$/).optional(),
 });
 const MAX_PAGES = 100;
 
@@ -111,7 +116,7 @@ export async function listAdAccounts(credentials: NativeCredentials, options: Op
     const result = await adsRequest("meta", "GET", "/me/adaccounts", {
       bearer: credentials.token,
       query: {
-        fields: "account_id,name,account_status,disable_reason,currency,timezone_name,amount_spent",
+        fields: "account_id,name,account_status,disable_reason,currency,timezone_name,amount_spent,spend_cap",
         limit: "100",
         appsecret_proof: appsecretProof(credentials.token, credentials.appSecret),
         ...(after && { after }),
@@ -131,6 +136,7 @@ export async function listAdAccounts(credentials: NativeCredentials, options: Op
         currency: a.currency,
         timeZone: a.timezone_name,
         amountSpentMinor: a.amount_spent === undefined ? null : BigInt(a.amount_spent),
+        spendCapMinor: a.spend_cap === undefined ? null : BigInt(a.spend_cap),
       });
     }
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
@@ -139,12 +145,26 @@ export async function listAdAccounts(credentials: NativeCredentials, options: Op
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
 }
 
-const campaignItem = z.object({ id: z.string().regex(/^\d{1,32}$/), name: z.string(), objective: z.string().max(100).optional(), effective_status: z.string().max(50).optional() });
+const offsetAmount = z.string().regex(/^\d{1,20}$/).optional();
+const campaignItem = z.object({
+  id: z.string().regex(/^\d{1,32}$/),
+  name: z.string(),
+  objective: z.string().max(100).optional(),
+  effective_status: z.string().max(50).optional(),
+  daily_budget: offsetAmount,
+  lifetime_budget: offsetAmount,
+  budget_remaining: offsetAmount,
+});
+// Meta reports a budget the campaign does not have as "0" (it lives on the ad sets).
+const budget = (value: string | undefined, currency: string) => (value === undefined || value === "0" ? null : metaAmountToMajor(BigInt(value), currency));
 // Without the filter Meta leaves archived and deleted campaigns out, and their stored status would go stale.
 const CAMPAIGN_EFFECTIVE_STATUSES = JSON.stringify(["ACTIVE", "PAUSED", "DELETED", "ARCHIVED", "IN_PROCESS", "WITH_ISSUES"]);
 
-/** Every campaign of an ad account with its status (`effective_status`), archived and deleted ones included. */
-export async function campaigns(credentials: NativeCredentials, accountId: string, options: Options = {}): Promise<Outcome<CampaignInfo[]>> {
+/**
+ * Every campaign of an ad account with its status (`effective_status`) and its own budget (in Meta's offset units of
+ * the account `currency`, returned in major units), archived and deleted ones included.
+ */
+export async function campaigns(credentials: NativeCredentials, accountId: string, currency: string, options: Options = {}): Promise<Outcome<CampaignInfo[]>> {
   const found: CampaignInfo[] = [];
   let after: string | undefined;
   for (let n = 0; n < MAX_PAGES; n++) {
@@ -152,7 +172,7 @@ export async function campaigns(credentials: NativeCredentials, accountId: strin
     const result = await adsRequest("meta", "GET", `/act_${accountId}/campaigns`, {
       bearer: credentials.token,
       query: {
-        fields: "id,name,objective,effective_status",
+        fields: "id,name,objective,effective_status,daily_budget,lifetime_budget,budget_remaining",
         effective_status: CAMPAIGN_EFFECTIVE_STATUSES,
         limit: "500",
         appsecret_proof: appsecretProof(credentials.token, credentials.appSecret),
@@ -163,7 +183,18 @@ export async function campaigns(credentials: NativeCredentials, accountId: strin
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
     const parsed = page(campaignItem).safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
-    for (const c of parsed.data.data) found.push({ id: c.id, name: toStorable(c.name), objective: c.objective ?? null, status: campaignStatus(c.effective_status) });
+    for (const c of parsed.data.data) {
+      found.push({
+        id: c.id,
+        name: toStorable(c.name),
+        objective: c.objective ?? null,
+        status: campaignStatus(c.effective_status),
+        dailyBudget: budget(c.daily_budget, currency),
+        lifetimeBudget: budget(c.lifetime_budget, currency),
+        // Remaining is only meaningful next to a lifetime budget.
+        budgetRemaining: c.lifetime_budget && c.lifetime_budget !== "0" && c.budget_remaining !== undefined ? metaAmountToMajor(BigInt(c.budget_remaining), currency) : null,
+      });
+    }
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
     if (!after) return { ok: true, value: found };
   }
@@ -374,6 +405,94 @@ export async function readAd(credentials: NativeCredentials, adId: string, optio
   };
 }
 
+/** What an ad looks like (feature 008): its status, texts, call to action and image addresses. */
+export async function readAdCreative(credentials: NativeCredentials, adId: string, options: Options = {}): Promise<Outcome<CreativeRead>> {
+  if (!GRAPH_ID.safeParse(adId).success) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("meta", "GET", `/${adId}`, {
+    bearer: credentials.token,
+    query: { fields: AD_PREVIEW_FIELDS, appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+  const read = parseGraphCreative(result.body);
+  return read ? { ok: true, value: read } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
+/** A video's fresh source address (read when a member presses Play; Meta's addresses expire). */
+export async function videoSource(credentials: NativeCredentials, videoId: string, options: Options = {}): Promise<Outcome<string | null>> {
+  if (!GRAPH_ID.safeParse(videoId).success) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("meta", "GET", `/${videoId}`, {
+    bearer: credentials.token,
+    query: { fields: VIDEO_FIELDS, appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+  const parsed = z.object({ source: z.string().max(4000).optional() }).safeParse(result.body);
+  return parsed.success ? { ok: true, value: parsed.data.source ?? null } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
+/** Meta's own preview of an ad in one format: the iframe address (Meta's public embed), or null when Meta has none. */
+export async function adPreview(credentials: NativeCredentials, adId: string, format: PreviewFormat, options: Options = {}): Promise<Outcome<string | null>> {
+  if (!GRAPH_ID.safeParse(adId).success) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("meta", "GET", `/${adId}/previews`, {
+    bearer: credentials.token,
+    query: { ad_format: format, appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+  return { ok: true, value: previewSrc(graphPreviewHtml(result.body)) };
+}
+
+const OBJECT_FIELDS = { campaign: CAMPAIGN_FIELDS, adset: ADSET_FIELDS, ad: AD_STATUS_FIELDS } as const;
+
+/** A campaign (with its ad sets), ad set or ad as Meta has it now: its switch and budgets (feature 014). */
+export async function readObject(credentials: NativeCredentials, type: AdObject, id: string, options: Options = {}): Promise<Outcome<LiveObject>> {
+  if (!GRAPH_ID.safeParse(id).success) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("meta", "GET", `/${id}`, {
+    bearer: credentials.token,
+    query: { fields: OBJECT_FIELDS[type], appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+  const object = parseLiveObject(result.body);
+  return object ? { ok: true, value: object } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
+const reachRow = z.object({ campaign_id: GRAPH_ID.optional(), ad_id: GRAPH_ID.optional(), reach: z.string().regex(/^\d{1,18}$/).optional(), impressions: z.string().regex(/^\d{1,18}$/).optional() });
+
+/**
+ * Reach and impressions of each campaign (feature 010, frequency alerts) or ad (feature 012, fatigue) of an ad account
+ * over a whole period.
+ */
+export async function insightsReach(credentials: NativeCredentials, accountId: string, level: ReachLevel, since: string, until: string, options: Options = {}): Promise<Outcome<ReachById>> {
+  const found: ReachById = {};
+  let after: string | undefined;
+  for (let n = 0; n < MAX_PAGES; n++) {
+    const result = await adsRequest("meta", "GET", `/act_${accountId}/insights`, {
+      bearer: credentials.token,
+      query: {
+        level,
+        fields: `${level}_id,reach,impressions`,
+        time_range: JSON.stringify({ since, until }),
+        limit: "500",
+        appsecret_proof: appsecretProof(credentials.token, credentials.appSecret),
+        ...(after && { after }),
+      },
+      timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+    });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
+    const parsed = page(reachRow).safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    for (const r of parsed.data.data) {
+      const id = r[`${level}_id`];
+      if (id) found[id] = { reach: Number(r.reach ?? 0), impressions: Number(r.impressions ?? 0) };
+    }
+    after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
+    if (!after) return { ok: true, value: found };
+  }
+  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
 /** Reach of an ad account over a whole period (people, not additive over days); null when Meta reports none. */
 export async function accountReach(credentials: NativeCredentials, accountId: string, since: string, until: string, options: Options = {}): Promise<Outcome<number | null>> {
   const result = await adsRequest("meta", "GET", `/act_${accountId}/insights`, {
@@ -386,4 +505,55 @@ export async function accountReach(credentials: NativeCredentials, accountId: st
   if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
   const reach = parsed.data.data[0]?.reach;
   return { ok: true, value: reach === undefined ? null : Number(reach) };
+}
+
+// ---- Publishing (feature 015): reads only; every create goes through adsWrite
+
+export type PublishPage = { id: string; name: string; token: string | null; instagram: { id: string; username: string } | null };
+
+/**
+ * The Pages the token manages with their Page tokens and linked Instagram accounts. A token that may not read the
+ * Instagram link still lists its Pages (without Instagram).
+ */
+export async function publishPages(credentials: NativeCredentials, options: Options = {}): Promise<Outcome<PublishPage[]>> {
+  const result = await adsRequest("meta", "GET", "/me/accounts", {
+    bearer: credentials.token,
+    query: { fields: "id,name,access_token,instagram_business_account{id,username}", limit: "100", appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs,
+  });
+  const parsed =
+    result.ok && result.status === 200
+      ? page(
+          z.object({
+            id: GRAPH_ID,
+            name: z.string().optional(),
+            access_token: z.string().max(2000).optional(),
+            instagram_business_account: z.object({ id: GRAPH_ID, username: z.string().max(100).optional() }).optional(),
+          }),
+        ).safeParse(result.body)
+      : null;
+  if (!parsed?.success) {
+    const pages = await listPages(credentials, options);
+    return pages.ok ? { ok: true, value: pages.value.map((p) => ({ ...p, instagram: null })) } : pages;
+  }
+  return {
+    ok: true,
+    value: parsed.data.data.map((p) => ({
+      id: p.id,
+      name: toStorable(p.name ?? p.id),
+      token: p.access_token ?? null,
+      instagram: p.instagram_business_account ? { id: p.instagram_business_account.id, username: toStorable(p.instagram_business_account.username ?? p.instagram_business_account.id) } : null,
+    })),
+  };
+}
+
+/** Meta's rendering of a creative that does not exist yet (`generatepreviews`): the iframe address, or null. */
+export async function creativePreview(credentials: NativeCredentials, accountId: string, creative: object, format: PreviewFormat, options: Options = {}): Promise<Outcome<string | null>> {
+  const result = await adsRequest("meta", "GET", `/act_${accountId}/generatepreviews`, {
+    bearer: credentials.token,
+    query: { creative: JSON.stringify(creative), ad_format: format, appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
+  return { ok: true, value: previewSrc(graphPreviewHtml(result.body)) };
 }

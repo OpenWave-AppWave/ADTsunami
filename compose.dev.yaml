@@ -51,6 +51,8 @@ services:
       META_GRAPH_URL: http://fake-ads:3002/meta
       ZERNIO_API_URL: http://fake-ads:3002/zernio
       RUNWARE_API_URL: http://fake-ads:3002/runware
+      # Slack incoming webhooks go to the fake server (src/lib/slack.ts slackBase).
+      SLACK_TEST_URL: http://fake-ads:3002/slack
     depends_on:
       db:
         condition: service_healthy

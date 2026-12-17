@@ -108,7 +108,27 @@
     "passwordHelp": "Co najmniej 12 znaków. Pozostałe sesje zostaną zakończone.",
     "changePassword": "Zmień hasło",
     "passwordChanged": "Hasło zmienione. Inne sesje zostały zakończone.",
-    "languageHelp": "Dotyczy całego interfejsu na wszystkich urządzeniach."
+    "languageHelp": "Dotyczy całego interfejsu na wszystkich urządzeniach.",
+    "notifications": {
+      "title": "Powiadomienia",
+      "leadAlerts": "E-maile o leadach",
+      "leadAlertsHelp": "Nowe leady, przypomnienia o kontakcie i leady czekające za długo.",
+      "options": {
+        "mine": "Moje leady i leady bez opiekuna",
+        "all": "Wszystkie leady",
+        "off": "Nie wysyłaj"
+      },
+      "saved": "Zapisano powiadomienia.",
+      "digest": "Raport e-mailem",
+      "digestHelp": "Wydatki, leady, koszty i reklamy do sprawdzenia. Wychodzi o 8:00 w strefie czasowej zespołu, tygodniowy w poniedziałek.",
+      "digestOptions": {
+        "off": "Nie wysyłaj",
+        "daily": "Codziennie",
+        "weekly": "Co tydzień"
+      },
+      "alerts": "E-maile o alertach",
+      "alertsHelp": "Gdy reguła ze strony Alerty się spełni."
+    }
   },
   "nav": {
     "label": "Nawigacja główna",
@@ -128,14 +148,93 @@
     "leads": "Leady",
     "leadsNew": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}",
     "stats": "Statystyki",
-    "generator": "Generator reklam"
+    "winners": "Zwycięzcy",
+    "generator": "Generator reklam",
+    "leadSettings": "Obsługa leadów",
+    "alerts": "Alerty",
+    "changes": "Historia zmian"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
     "description": "Jak radzą sobie Twoje reklamy Meta: wydatki, wyniki i koszty.",
-    "emptyTitle": "Nie ma jeszcze podłączonych kont reklamowych",
-    "emptyBody": "Podłączanie kont Meta Ads, natywnie albo przez Zernio, to następny krok. W międzyczasie zaproś zespół.",
-    "emptyAction": "Zaproś zespół"
+    "statsLink": "Otwórz statystyki",
+    "filters": {
+      "label": "Widok pulpitu",
+      "scope": "Konta",
+      "periodsLabel": "Okres",
+      "periods": {
+        "today": "Dziś",
+        "7d": "7 dni"
+      }
+    },
+    "compare": {
+      "today": "vs wczoraj o tej porze",
+      "7d": "vs poprzednie 7 dni"
+    },
+    "periodLine": "{range}, {compare}",
+    "delta": {
+      "up": "Wzrost o {value} {base}",
+      "down": "Spadek o {value} {base}",
+      "same": "Bez zmian",
+      "new": "Nowe: wcześniej nic",
+      "none": "Brak danych do porównania",
+      "better": "lepiej",
+      "worse": "gorzej"
+    },
+    "tiles": {
+      "title": "Najważniejsze liczby"
+    },
+    "waiting": {
+      "title": "Czeka na kontakt",
+      "agesLabel": "Bez kontaktu, według czasu czekania",
+      "leads": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}",
+      "followUps": "Moje zaległe follow-upy",
+      "oldest": "Najdłużej czekają",
+      "noForm": "Lead bez formularza",
+      "none": "Nikt nie czeka na kontakt.",
+      "all": "Otwórz listę"
+    },
+    "alerts": {
+      "title": "Alerty",
+      "ok": "Wszystko w normie",
+      "okBody": "Żadna reguła alertu nie jest teraz spełniona.",
+      "all": "Wszystkie alerty ({count})"
+    },
+    "ads": {
+      "title": "Najlepsze i najsłabsze reklamy",
+      "rule": "Według kosztu leada, reklamy z wystarczającą ilością danych w okresie: wydatki co najmniej {multiple} × średni koszt leada albo {leads} leadów.",
+      "top": "Najlepsze",
+      "bottom": "Najsłabsze",
+      "empty": "Żadna reklama nie ma jeszcze dość danych w tym okresie.",
+      "cpl": "CPL {value}",
+      "figures": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}} · {spend}"
+    },
+    "sync": {
+      "title": "Synchronizacja",
+      "last": "Ostatnia synchronizacja {time}",
+      "never": "Jeszcze bez synchronizacji",
+      "needsReconnect": "Wymaga ponownego połączenia",
+      "reconnect": "Połącz ponownie w Integracjach",
+      "kinds": {
+        "native": "Meta (natywnie)",
+        "zernio": "Zernio"
+      }
+    },
+    "empty": {
+      "connectTitle": "Nie ma jeszcze podłączonych kont reklamowych",
+      "connectBody": "Podłącz Meta Ads, natywnie albo przez Zernio, a zobaczysz tu wydatki, leady i koszty.",
+      "connectAction": "Otwórz Integracje",
+      "trackTitle": "Brak śledzonych kont reklamowych",
+      "trackBody": "Wybierz konta reklamowe, które ADTsunami ma synchronizować; ich liczby pojawią się tutaj.",
+      "trackAction": "Przejdź do kont reklamowych",
+      "syncTitle": "Trwa pierwsza synchronizacja",
+      "syncBody": "Liczby śledzonych kont pojawią się w ciągu kilku minut. Ta strona odświeży się sama."
+    },
+    "invite": {
+      "title": "Zaproś zespół",
+      "body": "Leady dostają odpowiedź szybciej, gdy cały zespół pracuje na nich tutaj.",
+      "action": "Zaproś zespół"
+    }
   },
   "integrations": {
     "title": "Integracje",
@@ -191,7 +290,7 @@
       "guide": {
         "app": "W Meta for Developers utwórz aplikację typu Firma. Wystarczy tryb deweloperski.",
         "user": "W ustawieniach firmy dodaj użytkownika systemowego z rolą pracownika i daj mu dostęp do kont reklamowych, które mają się tu pojawić.",
-        "token": "Wygeneruj dla tego użytkownika token z uprawnieniami ads_read i ads_management.",
+        "token": "Wygeneruj dla tego użytkownika token z uprawnieniem ads_read, a z ads_management, jeśli chcesz wstrzymywać kampanie i zmieniać budżety z ADTsunami.",
         "secret": "W ustawieniach zaawansowanych aplikacji włącz „Wymagaj klucza tajnego aplikacji”.",
         "leads": "Do leadów dodaj tokenowi także leads_retrieval, pages_show_list, pages_read_engagement i pages_manage_ads, a użytkownikowi systemowemu daj dostęp do stron na Facebooku, które prowadzą reklamy kontaktowe."
       },
@@ -213,6 +312,11 @@
       "removeBody": "ADTsunami od razu usunie klucz tajny i token. Zsynchronizowane wyniki zostaną, oznaczone jako odłączone. Unieważnij też token w ustawieniach firmy w Meta › Użytkownicy systemowi.",
       "removeConfirm": "Usuń połączenie",
       "removed": "Połączenie z Meta usunięte.",
+      "changes": {
+        "title": "Zmiany w kampaniach",
+        "ok": "Token może wstrzymywać i wznawiać kampanie oraz zmieniać budżety, zawsze po potwierdzeniu tutaj przez kogoś z zespołu.",
+        "readOnly": "Ta integracja ma tylko odczyt — dodaj uprawnienie ads_management, aby wstrzymywać kampanie i zmieniać budżety."
+      },
       "leads": {
         "title": "Leady",
         "ok": "Token może odczytywać leady.",
@@ -263,7 +367,7 @@
       "keyRemoved": "Klucz Zernio usunięty.",
       "connectionsTitle": "Połączenia przez Zernio",
       "noConnections": "Nie ma jeszcze połączeń przez Zernio.",
-      "connect": "Połącz z Meta przez Zernio",
+      "connect": "Połącz konto firmowe (Business)",
       "connectNeedsKey": "Aby się połączyć, zapisz klucz API Zernio.",
       "refreshAll": "Odśwież połączenia Zernio",
       "added": "{count, plural, one {Dodano # połączenie} few {Dodano # połączenia} many {Dodano # połączeń} other {Dodano # połączenia}}",
@@ -275,7 +379,13 @@
       "removed": "Usunięto {label}.",
       "webhookSetUp": "Webhooki skonfigurowane.",
       "webhookFailed": "Webhooki nieskonfigurowane: {reason}",
-      "leadsHint": "Leady przez Zernio wymagają, aby strona na Facebooku prowadząca reklamy kontaktowe była też połączona w Zernio. Logowanie do Meta powyżej może nie obejmować stron; jeśli jej leady się nie pojawiają, połącz stronę w Zernio."
+      "leadsHint": "Leady przez Zernio wymagają, aby strona na Facebooku prowadząca reklamy kontaktowe była też połączona w Zernio. Logowanie do Meta powyżej może nie obejmować stron; jeśli jej leady się nie pojawiają, połącz stronę w Zernio.",
+      "connectPersonal": "Połącz konto prywatne",
+      "connectModes": "Konto firmowe: konta reklamowe w portfolio biznesowym (Business Manager). Konto prywatne: konta reklamowe założone na Twoim profilu na Facebooku, bez portfolio; po zalogowaniu wybierzesz stronę i konta reklamowe na stronie Zernio. Każde logowanie to osobne połączenie, mogą działać obok siebie.",
+      "modeBusiness": "Firmowe",
+      "modePersonal": "Prywatne",
+      "reconnect": "Połącz ponownie",
+      "reconnectFor": "Połącz ponownie: {label}"
     },
     "webhooks": {
       "title": "Webhooki",
@@ -353,7 +463,10 @@
       "actions": "Akcje",
       "active": "Aktywny",
       "deactivated": "Dezaktywowany",
-      "actionsFor": "Akcje dla {name}"
+      "actionsFor": "Akcje dla {name}",
+      "deactivatedTitle": "Dezaktywowani ({count})",
+      "deactivatedRecent": "Ostatnio dezaktywowani: {shown} z {count}.",
+      "showAllDeactivated": "Pokaż wszystkich ({count})"
     },
     "temporaryPassword": {
       "action": "Ustaw hasło tymczasowe",
@@ -411,14 +524,26 @@
         "zernio_webhook_set_up": "Skonfigurowano webhook Zernio",
         "zernio_webhook_removed": "Usunięto webhook Zernio",
         "zernio_webhook_event": "Zmiana zgłoszona przez Zernio",
-        "ad_account_disabled": "Meta wyłączyła konto reklamowe"
+        "ad_account_disabled": "Meta wyłączyła konto reklamowe",
+        "lead_routing_saved": "Zmieniono przydzielanie leadów",
+        "lead_alerts_saved": "Zmieniono alerty o leadach",
+        "slack_saved": "Zapisano webhook Slacka",
+        "slack_removed": "Usunięto webhook Slacka",
+        "alert_rule_created": "Dodano regułę alertu",
+        "alert_rule_updated": "Zmieniono regułę alertu",
+        "alert_rule_deleted": "Usunięto regułę alertu",
+        "team_reports_saved": "Zmieniono ustawienia raportów",
+        "ad_scoring_saved": "Zmieniono zasady oceny reklam",
+        "ad_change_applied": "Zmiana w kampanii",
+        "ad_change_failed": "Nieudana zmiana w kampanii",
+        "change_notifications_saved": "Zmieniono powiadomienia o zmianach w kampaniach"
       },
       "system": "System"
     }
   },
   "generator": {
     "title": "Generator reklam",
-    "description": "Briefy oparte na równaniu wartości Hormoziego zamieniają się w hooki, gotowe reklamy kontaktowe, obrazy i propozycję formularza błyskawicznego. Nic nie jest publikowane w Meta.",
+    "description": "Briefy oparte na równaniu wartości Hormoziego zamieniają się w hooki, gotowe reklamy kontaktowe, obrazy i propozycję formularza błyskawicznego. Gotową reklamę publikujesz w Meta jako wstrzymaną; wydaje dopiero po aktywacji.",
     "spent": "Runware w tym miesiącu: {spent} z {budget}",
     "newBrief": "Nowy brief",
     "newBriefIntro": "Opisz ofertę. Wymagana jest tylko oferta; każde kolejne pole wyostrza teksty.",
@@ -626,7 +751,8 @@
       "copy": "Tekst wzorca",
       "copyHelp": "Wklej tekst zwycięskiej reklamy, jeśli jest. Traktujemy go jako dane, nigdy jako polecenia.",
       "saveCopy": "Zapisz tekst wzorca",
-      "copySaved": "Tekst wzorca zapisany."
+      "copySaved": "Tekst wzorca zapisany.",
+      "openAd": "Otwórz podgląd reklamy"
     },
     "images": {
       "title": "Obrazy",
@@ -643,6 +769,13 @@
       "alt": "Wygenerowany obraz: {concept}",
       "download": "Pobierz",
       "imageN": "obraz {n}"
+    },
+    "handoff": {
+      "intro": "Brief powstanie z tą reklamą jako wzorcem. Opisz ofertę i utwórz brief.",
+      "refreshIntro": "Ta reklama jest zwycięzcą, ale jej kreacja się męczy. Brief powstanie z nią jako wzorcem i z notatką, że to nowy wariant.",
+      "name": "Na bazie: {name}",
+      "refreshName": "Odświeżenie: {name}",
+      "refreshNote": "Wariant zmęczonego zwycięzcy „{name}”: zachowaj ofertę i kąt, zmień hook, obraz i pierwsze zdanie, bo odbiorcy widzieli tę reklamę już wiele razy."
     }
   },
   "pageHeader": {
@@ -675,7 +808,7 @@
     "meta_app_refused": "Meta odrzuciła App ID albo klucz tajny aplikacji. Sprawdź oba w ustawieniach podstawowych aplikacji.",
     "token_invalid": "Według Meta token dostępu jest nieważny albo wygasł. Wygeneruj nowy.",
     "token_wrong_app": "Ten token należy do innej aplikacji Meta niż podane App ID. Wygeneruj go w tej samej aplikacji.",
-    "permission_missing": "Token nie ma uprawnienia ads_read albo ads_management. Wygeneruj nowy z oboma.",
+    "permission_missing": "Token nie ma uprawnienia ads_read. Wygeneruj nowy z tym uprawnieniem.",
     "meta_refused": "Meta odrzuciła żądanie. Sprawdź token i dostęp użytkownika systemowego do kont reklamowych.",
     "meta_unavailable": "Meta teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
     "zernio_unavailable": "Zernio teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
@@ -726,7 +859,40 @@
     "budget_reached": "Miesięczny budżet Runware jest wykorzystany. Zwiększ go w Integracjach albo poczekaj do następnego miesiąca.",
     "generation_invalid": "Odpowiedź modelu nie miała oczekiwanego formatu, także po ponownej próbie. Wygeneruj jeszcze raz.",
     "image_too_large": "Obraz jest większy niż 10 MB.",
-    "image_invalid": "Wgraj obraz PNG, JPEG albo WEBP."
+    "image_invalid": "Wgraj obraz PNG, JPEG albo WEBP.",
+    "routing_empty": "Zaznacz co najmniej jedną osobę albo wyłącz przydzielanie po kolei.",
+    "slack_url_invalid": "To nie jest adres webhooka Slacka. Skopiuj adres zaczynający się od https://hooks.slack.com/services/.",
+    "slack_refused": "Slack odrzucił wiadomość. Sprawdź, czy webhook nie został usunięty, i zapisz go ponownie.",
+    "slack_unavailable": "Slack teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
+    "follow_up_invalid": "Wybierz termin w przyszłości (najpóźniej za 5 lat).",
+    "alert_threshold_invalid": "Podaj próg większy od zera. Częstotliwość i procent mogą wynosić najwyżej 100.",
+    "alert_channels_required": "Wybierz co najmniej jeden kanał.",
+    "alert_scope_invalid": "To konto albo ta kampania nie jest już śledzona. Odśwież stronę.",
+    "write_not_allowed": "Ta integracja ma tylko odczyt — dodaj uprawnienie ads_management",
+    "no_write_permission": "Brak uprawnień do zmian. Poproś w Meta o dostęp reklamodawcy do tego konta.",
+    "change_in_progress": "To jest właśnie zmieniane. Poczekaj chwilę i sprawdź wynik.",
+    "changed_meanwhile": "Wartość w Meta zmieniła się w międzyczasie. Okno pokazuje teraz aktualną: sprawdź ją i potwierdź jeszcze raz.",
+    "already_set": "Meta ma już tę wartość. Nic nie zmieniono.",
+    "name_mismatch": "Nazwa się nie zgadza. Wpisz ją dokładnie tak, jak jest pokazana, aby potwierdzić dużą zmianę.",
+    "budget_invalid": "Wpisz budżet jako kwotę większą od zera, z najwyżej tyloma miejscami po przecinku, ile ma waluta.",
+    "budget_not_here": "Budżet nie jest ustawiony na tym poziomie. Zmień go w kampanii albo w jej zestawach reklam.",
+    "budget_refused": "Meta nie przyjęła tego budżetu, na przykład poniżej minimum. Wpisz wyższą kwotę.",
+    "change_refused": "Meta nie przyjęła zmiany. Sprawdź ten obiekt w Menedżerze reklam.",
+    "not_changeable": "W Meta jest zarchiwizowane albo usunięte, więc nie da się tego wstrzymać ani wznowić.",
+    "interrupted": "Przerwane, zanim wynik był znany. Aktualna wartość jest w Meta i na stronie obiektu.",
+    "change_read_failed": "Nie udało się odczytać aktualnej wartości z Meta. Odśwież stronę i spróbuj ponownie.",
+    "publish_busy": "Ta publikacja trwa w innej karcie. Odśwież stronę za minutę.",
+    "publish_waiting": "Meta wciąż tworzy reklamę. Za minutę naciśnij „Spróbuj dalej”.",
+    "publish_refused": "Meta nie przyjęła tego kroku. Sprawdź pola albo konto reklamowe w Menedżerze reklam.",
+    "outcome_unknown": "Meta nie odpowiedziała na czas, więc nie wiadomo, czy ten obiekt powstał. Najpierw sprawdź Menedżer reklam; aby nie było duplikatów, krok nie jest wysyłany ponownie.",
+    "compliance_unconfirmed": "Przed publikacją zaznacz każdą uwagę o zgodności z zasadami.",
+    "start_in_past": "Data startu jest w przeszłości.",
+    "page_not_found": "Token nie zarządza już tą stroną na Facebooku.",
+    "not_paused": "Coś, co utworzyła ta publikacja, nie jest już wstrzymane, więc nic nie usunięto. Najpierw to wstrzymaj.",
+    "delete_refused": "Meta nie przyjęła usunięcia. Sprawdź obiekty w Menedżerze reklam.",
+    "not_only_ours": "W tej kampanii lub zestawie reklam są też inne reklamy, więc nic nie usunięto. Usuń tę reklamę w Menedżerze reklam.",
+    "preview_expired": "Podgląd wygasł. Okno pokazuje teraz aktualne dane: sprawdź je i potwierdź jeszcze raz.",
+    "currency_unknown": "Nie udało się potwierdzić waluty konta, więc budżet nie został zmieniony. Zmień go w Menedżerze reklam."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -856,6 +1022,15 @@
   "notifications": {
     "unknownProblem": "Meta albo Zernio odrzuciło połączenie.",
     "footer": "Wysłano do wszystkich aktywnych członków zespołu w ADTsunami.",
+    "adChange": {
+      "subject": "Zmiana w Meta Ads: {name}",
+      "preheader": "{field}: {before} → {after}",
+      "heading": "Zmiana w kampaniach",
+      "intro": "{object} „{name}” ({account}): {field} {before} → {after}. Zatwierdza: {member}.",
+      "button": "Otwórz historię zmian",
+      "body": "{object} „{name}” ({account}): {field} {before} → {after}. Zatwierdza: {member}.\n\nHistoria zmian: {url}",
+      "slack": "*Zmiana w Meta Ads* · {object} „{name}” ({account}): {field} {before} → {after} · {member} · <{url}|Historia zmian>"
+    },
     "connectionBroken": {
       "subject": "Połączenie z Meta wymaga ponownego połączenia: {label}",
       "preheader": "Dane jego kont reklamowych nie są aktualizowane, dopóki ktoś go nie połączy ponownie.",
@@ -871,6 +1046,91 @@
       "intro": "Meta wyłączyła konto reklamowe {name} (act_{id}). Powód: {reason}. Jego reklamy nie są emitowane, dopóki Meta go nie przywróci.",
       "button": "Otwórz konto reklamowe",
       "body": "Meta wyłączyła konto reklamowe {name} (act_{id}). Powód: {reason}. Jego reklamy nie są emitowane, dopóki Meta go nie przywróci.\n{url}"
+    },
+    "lead": {
+      "new": {
+        "subject": "Nowy lead: {form}",
+        "heading": "Nowy lead",
+        "intro": "Przyszedł nowy lead z formularza {form}."
+      },
+      "followUp": {
+        "subject": "Czas na kontakt: {form}",
+        "heading": "Czas na kontakt z leadem",
+        "intro": "Minął zaplanowany termin kontaktu: {date}."
+      },
+      "sla": {
+        "subject": "Lead czeka bez kontaktu: {form}",
+        "heading": "Lead czeka na pierwszy kontakt",
+        "intro": "Nikt nie skontaktował się z tym leadem w ciągu {minutes} min."
+      },
+      "batch": {
+        "subject": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}",
+        "intro": "Przyszło naraz {count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.",
+        "button": "Otwórz leady"
+      },
+      "batchSla": {
+        "subject": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} bez kontaktu",
+        "intro": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} dłużej niż {minutes} min bez pierwszego kontaktu, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie."
+      },
+      "batchFollowUp": {
+        "subject": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} na zaplanowany kontakt",
+        "intro": "Minął zaplanowany termin kontaktu z {count, plural, one {# leadem} other {# leadami}}, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie."
+      },
+      "form": "Formularz: {value}",
+      "campaign": "Kampania: {value}",
+      "ad": "Reklama: {value}",
+      "organic": "Źródło: organiczne",
+      "received": "Otrzymano: {value}",
+      "owner": "Opiekun: {value}",
+      "nobody": "nikt nie jest przypisany",
+      "name": "Imię i nazwisko: {value}",
+      "email": "E-mail: {value}",
+      "phone": "Telefon: {value}",
+      "unknownForm": "formularz bez nazwy",
+      "button": "Otwórz lead",
+      "footer": "Swoje powiadomienia zmienisz na stronie Konto w ADTsunami.",
+      "slackTest": "Wiadomość testowa z ADTsunami: alerty o leadach będą trafiać na ten kanał."
+    },
+    "alert": {
+      "subject": "Alert: {rule} – {subject}",
+      "heading": "Reguła alertu się spełniła",
+      "window": "{days, plural, =1 {dziś} other {w ostatnich # dniach}}",
+      "cpl_above": "{subject}: koszt leada {window} wynosi {value}, powyżej progu {threshold}.",
+      "spend_no_leads": "{subject}: {window} wydano {value} bez żadnego leada (próg {threshold}).",
+      "frequency_above": "{subject}: {window} te same osoby widziały reklamy średnio {value}, powyżej progu {threshold}.",
+      "budget_ending_account": "{subject}: wykorzystano {value} limitu wydatków konta (próg {threshold}).",
+      "budget_ending_campaign": "{subject}: z budżetu kampanii zostało {value}, mniej niż jeden dzień wydatków ({threshold} dziennie).",
+      "cost_per_qualified_above": "{subject}: koszt zakwalifikowanego leada {window} wynosi {value}, powyżej progu {threshold}.",
+      "button": "Otwórz alerty",
+      "footer": "Wysłano do członków zespołu z włączonymi e-mailami o alertach. Wyłączysz je na stronie Konto."
+    },
+    "digest": {
+      "subjectDaily": "Raport dzienny: {range}",
+      "subjectWeekly": "Raport tygodniowy: {range}",
+      "preheader": "Wydatki, leady, koszty i reklamy, które warto sprawdzić.",
+      "intro": "Wyniki za {range} w porównaniu z poprzednim okresem.",
+      "noData": "Żadne śledzone konto reklamowe nie miało w tym okresie wydatków ani leadów.",
+      "currency": "Wyniki w {currency}",
+      "metrics": {
+        "spend": "Wydatki",
+        "leads": "Leady",
+        "cpl": "Koszt leada",
+        "qualified": "Zakwalifikowane",
+        "costPerQualified": "Koszt zakwalifikowanego",
+        "won": "Wygrane",
+        "revenue": "Przychód"
+      },
+      "changeNew": "nowe",
+      "best": "Najtańsze leady ({currency})",
+      "worst": "Reklamy do sprawdzenia ({currency})",
+      "adLine": "Koszt leada {cpl} · {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}} · wydatki {spend}",
+      "alerts": "{count, plural, =0 {Brak otwartych alertów} one {# otwarty alert} few {# otwarte alerty} many {# otwartych alertów} other {# otwartego alertu}}",
+      "alertLine": "{rule} – {subject}: {value} (próg {threshold})",
+      "leadsTitle": "Leady",
+      "uncontacted": "{count, plural, =0 {Wszystkie leady mają już pierwszy kontakt.} one {# lead czeka na pierwszy kontakt.} few {# leady czekają na pierwszy kontakt.} many {# leadów czeka na pierwszy kontakt.} other {# leada czeka na pierwszy kontakt.}}",
+      "button": "Otwórz pulpit",
+      "footer": "Dostajesz ten raport, bo masz go włączonego w powiadomieniach. Zmienisz to na stronie Konto.",
+      "slackTitle": "Podsumowanie tygodnia: {range}"
     }
   },
   "leads": {
@@ -1028,7 +1288,10 @@
         "note": "{actor} dodał(a) notatkę",
         "contact": "{actor} zapisał(a) kontakt: {kind}",
         "erased": "{actor} usunął(-ęła) dane osobowe",
-        "imported": "Lead otrzymany"
+        "imported": "Lead otrzymany",
+        "ownerAuto": "Przypisano automatycznie do: {to}",
+        "followUpSet": "{actor} zaplanował(a) następny kontakt na {date}",
+        "followUpCleared": "{actor} wyczyścił(a) następny kontakt"
       },
       "delete": {
         "button": "Usuń leada",
@@ -1036,9 +1299,47 @@
         "body": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, link do CRM oraz treść notatek i kontaktów zostaną usunięte od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają na potrzeby statystyk.",
         "confirm": "Usuń leada",
         "done": "Dane osobowe leada zostały usunięte."
+      },
+      "openAd": "Otwórz podgląd reklamy",
+      "followUp": {
+        "title": "Następny kontakt",
+        "none": "Nie zaplanowano.",
+        "current": "Zaplanowano na {date}",
+        "overdue": "Termin minął",
+        "label": "Data i godzina",
+        "save": "Zapisz termin",
+        "clear": "Wyczyść",
+        "in1h": "Za 1 h",
+        "tomorrow": "Jutro 9:00",
+        "in3days": "Za 3 dni 9:00",
+        "quickLabel": "Szybki wybór",
+        "saved": "Zapisano następny kontakt.",
+        "cleared": "Wyczyszczono następny kontakt.",
+        "help": "Przypomnienie przyjdzie e-mailem do opiekuna leada, gdy nadejdzie ten czas."
       }
     },
-    "tabCountUnit": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}"
+    "tabCountUnit": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}",
+    "viewsLabel": "Szybkie widoki",
+    "views": {
+      "all": "Wszystkie",
+      "mine": "Moje",
+      "uncontacted": "Bez kontaktu",
+      "today": "Follow-up na dziś"
+    },
+    "agesLabel": "Czeka",
+    "ages": {
+      "any": "Dowolnie",
+      "5m": "ponad 5 min",
+      "1h": "ponad 1 h",
+      "24h": "ponad 24 h"
+    },
+    "waiting": {
+      "minutes": "czeka {minutes} min",
+      "hours": "czeka {hours} h {minutes} min",
+      "days": "czeka {days} d {hours} h"
+    },
+    "followUpOverdue": "Kontakt zaległy",
+    "followUpToday": "Kontakt {time}"
   },
   "stats": {
     "title": "Statystyki",
@@ -1171,6 +1472,687 @@
       "showTable": "Pokaż jako tabelę",
       "caption": "Wydatki i leady dziennie",
       "day": "Dzień"
+    }
+  },
+  "winners": {
+    "title": "Zwycięzcy",
+    "description": "Reklamy z kosztem leada wyraźnie niższym niż średnia konta. Weź je za wzór w generatorze albo odśwież zmęczoną kreację.",
+    "noAccounts": {
+      "title": "Brak śledzonych kont",
+      "body": "Zwycięzców wybieramy spośród reklam kont, które śledzisz.",
+      "action": "Przejdź do kont"
+    },
+    "filters": {
+      "label": "Filtry zwycięzców",
+      "account": "Konto",
+      "allAccounts": "Wszystkie śledzone konta",
+      "window": "Okres",
+      "days": "Ostatnie {count, plural, one {# dzień} other {# dni}}",
+      "tired": "Zmęczone kreacje",
+      "tiredShow": "Pokaż",
+      "tiredHide": "Ukryj"
+    },
+    "rule": "Zwycięzca: CPL najwyżej {ratio} × średnia konta przy co najmniej {leads} leadach albo koszt kwalifikowanego leada najwyżej {ratio} × średnia przy {qualified} kwalifikowanych, z ostatnich {days} dni.",
+    "changeRules": "Zmień zasady",
+    "list": {
+      "title": "Zwycięskie reklamy: {count}",
+      "caption": "Od największej poprawy względem średniej konta."
+    },
+    "empty": {
+      "title": "Brak zwycięzców w tym okresie",
+      "body": "Reklama zostaje zwycięzcą, gdy ma dość danych i koszt leada wyraźnie niższy niż średnia konta. Oceny liczą się po każdej synchronizacji.",
+      "clear": "Pokaż wszystko"
+    },
+    "columns": {
+      "preview": "Podgląd",
+      "ad": "Reklama",
+      "account": "Konto",
+      "cpl": "CPL vs średnia",
+      "leads": "Leady",
+      "qualified": "Kwalifikowane",
+      "frequency": "Częstotliwość",
+      "tired": "Zmęczenie",
+      "actions": "Działania"
+    },
+    "thumbAlt": "Miniatura reklamy {name}",
+    "versus": "średnia {base} · {change}",
+    "notTired": "Nie",
+    "use": "Użyj w generatorze",
+    "refresh": "Odśwież kreację"
+  },
+  "ads": {
+    "status": {
+      "active": "Aktywna",
+      "paused": "Wstrzymana",
+      "in_review": "W weryfikacji",
+      "rejected": "Odrzucona",
+      "other": "Inna",
+      "unknown": "Status jeszcze nieodczytany"
+    },
+    "preview": {
+      "label": "Podgląd reklamy {name}",
+      "sponsored": "Sponsorowane",
+      "more": "Więcej",
+      "less": "Mniej",
+      "noMedia": "Brak obrazu",
+      "imageAlt": "Obraz reklamy {name}",
+      "cardsLabel": "Karty karuzeli",
+      "card": "Karta {n} z {count}",
+      "cardAlt": "Karta {n} reklamy {name}",
+      "play": "Odtwórz film",
+      "videoLabel": "Film reklamy {name}",
+      "posterAlt": "Kadr filmu reklamy {name}",
+      "opensNewTab": "(otwiera się w nowej karcie)",
+      "variants": "Warianty",
+      "variantBodies": "Teksty główne",
+      "variantTitles": "Nagłówki",
+      "cta": {
+        "LEARN_MORE": "Dowiedz się więcej",
+        "SIGN_UP": "Zarejestruj się",
+        "SEE_DETAILS": "Zobacz szczegóły",
+        "APPLY_NOW": "Złóż wniosek",
+        "CONTACT_US": "Skontaktuj się z nami",
+        "GET_QUOTE": "Uzyskaj wycenę",
+        "SUBSCRIBE": "Subskrybuj",
+        "DOWNLOAD": "Pobierz",
+        "BOOK_TRAVEL": "Zarezerwuj",
+        "SHOP_NOW": "Kup teraz",
+        "ORDER_NOW": "Zamów teraz",
+        "GET_OFFER": "Skorzystaj z oferty",
+        "MESSAGE_PAGE": "Wyślij wiadomość",
+        "WHATSAPP_MESSAGE": "Wyślij wiadomość na WhatsAppie",
+        "CALL_NOW": "Zadzwoń teraz",
+        "NO_BUTTON": "Bez przycisku"
+      }
+    },
+    "meta": {
+      "title": "Podgląd Meta",
+      "show": "Pokaż podgląd Meta",
+      "note": "Podgląd Meta wczytuje się z facebook.com, więc twoja przeglądarka połączy się z Facebookiem.",
+      "formatsLabel": "Miejsce wyświetlania",
+      "formats": {
+        "MOBILE_FEED_STANDARD": "Facebook, aktualności na telefonie",
+        "DESKTOP_FEED_STANDARD": "Facebook, aktualności na komputerze",
+        "INSTAGRAM_STANDARD": "Instagram, aktualności",
+        "INSTAGRAM_STORY": "Instagram Stories",
+        "INSTAGRAM_REELS": "Instagram Reels",
+        "FACEBOOK_STORY_MOBILE": "Facebook Stories",
+        "FACEBOOK_REELS_MOBILE": "Facebook Reels"
+      },
+      "frameTitle": "Podgląd Meta: {format}",
+      "loading": "Wczytywanie podglądu Meta…",
+      "none": "Meta nie ma podglądu tej reklamy dla tego miejsca.",
+      "failed": "Nie udało się wczytać podglądu Meta. Spróbuj ponownie za kilka minut.",
+      "unavailable": "Podgląd Meta wymaga działającego połączenia z tym kontem reklamowym."
+    },
+    "gallery": {
+      "title": "Reklamy",
+      "intro": "Jak wygląda każda reklama i jakie ma wyniki z ostatnich 30 dni.",
+      "filtersLabel": "Filtruj reklamy",
+      "search": "Szukaj po nazwie",
+      "campaign": "Kampania",
+      "anyCampaign": "Wszystkie kampanie",
+      "status": "Status",
+      "anyStatus": "Każdy status",
+      "statusActive": "Aktywne",
+      "statusPaused": "Wstrzymane",
+      "statusOther": "Inne",
+      "clear": "Wyczyść filtry",
+      "empty": {
+        "title": "Nie ma jeszcze reklam z wynikami",
+        "body": "Reklamy pojawią się tutaj, gdy w ostatnich 30 dniach wydadzą budżet albo przyniosą leady."
+      },
+      "noMatch": {
+        "title": "Żadna reklama nie pasuje",
+        "body": "Zmień albo wyczyść filtry."
+      },
+      "spend": "Wydatki",
+      "leads": "Leady",
+      "cpl": "Koszt leada",
+      "qualified": "Zakwalifikowane",
+      "pagination": {
+        "label": "Strony reklam",
+        "previous": "Poprzednia strona",
+        "next": "Następna strona",
+        "status": "Strona {page} z {pages}",
+        "total": "{count, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}"
+      }
+    },
+    "page": {
+      "fallbackTitle": "Reklama",
+      "back": "Wróć do konta reklamowego {name}",
+      "previewTitle": "Podgląd",
+      "notRead": "Podgląd nie został jeszcze odczytany. Pojawi się w ciągu kilku minut albo kliknij Odśwież podgląd.",
+      "readAt": "Podgląd odczytany {date}",
+      "refresh": "Odśwież podgląd",
+      "refreshed": "Podgląd odświeżony",
+      "detailsTitle": "Szczegóły",
+      "status": "Status",
+      "format": "Format",
+      "formats": {
+        "image": "Obraz",
+        "video": "Film",
+        "carousel": "Karuzela",
+        "dynamic": "Dynamiczna, z wariantami",
+        "unknown": "Jeszcze nieznany"
+      },
+      "campaign": "Kampania",
+      "adset": "Zestaw reklam",
+      "cta": "Wezwanie do działania",
+      "link": "Link",
+      "adId": "ID reklamy",
+      "resultsTitle": "Wyniki z ostatnich 30 dni",
+      "metrics": {
+        "spend": "Wydatki",
+        "impressions": "Wyświetlenia",
+        "clicks": "Kliknięcia",
+        "ctr": "CTR",
+        "results": "Wyniki",
+        "leads": "Leady",
+        "cpl": "Koszt leada",
+        "qualified": "Zakwalifikowane",
+        "costPerQualified": "Koszt zakwalifikowanego leada",
+        "won": "Wygrane",
+        "revenue": "Przychód"
+      },
+      "leadsTitle": "Ostatnie leady",
+      "noLeads": "Ta reklama nie przyniosła jeszcze leadów."
+    },
+    "score": {
+      "title": "Ocena reklamy",
+      "neutral": "Wyniki blisko średniej konta.",
+      "computed": "Z ostatnich {days} dni, policzono {date}.",
+      "none": "Brak oceny: reklama nie ma wydatków ani leadów w ocenianym okresie albo jej konto nie jest śledzone."
+    }
+  },
+  "scores": {
+    "badges": {
+      "winner": "Zwycięzca",
+      "loser": "Przegrana",
+      "tired": "Zmęczona",
+      "learning": "Za mało danych"
+    },
+    "reasons": {
+      "cpl": "CPL {value} vs średnia konta {base} ({change})",
+      "cpq": "Koszt kwalifikowanego leada {value} vs średnia konta {base} ({change})",
+      "noLeads": "Wydano {spend} bez leada (średni CPL konta {base})",
+      "learning": "Wydano {spend}, {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}. Ocena od {minSpend} wydatków albo {minLeads} leadów.",
+      "noBaseline": "Konto nie ma jeszcze leadów w tym okresie, więc nie ma średniej do porównania.",
+      "frequency": "Częstotliwość z 7 dni: {value}",
+      "ctrDrop": "CTR z 3 dni {recent} vs {before} w 7 dniach wcześniej ({change})",
+      "cplRise": "CPL z 7 dni {recent} vs {before} tydzień wcześniej ({change})"
+    }
+  },
+  "changes": {
+    "title": "Historia zmian",
+    "description": "Każda reklama utworzona, wstrzymana, wznowiona, usunięta i każda zmiana budżetu z ADTsunami: kto, co, kiedy oraz wartość przed i po.",
+    "objects": {
+      "campaign": "Kampania",
+      "adset": "Zestaw reklam",
+      "ad": "Reklama",
+      "creative": "Kreacja",
+      "form": "Formularz błyskawiczny",
+      "image": "Obraz"
+    },
+    "fields": {
+      "status": "Stan",
+      "daily_budget": "Budżet dzienny",
+      "lifetime_budget": "Budżet całkowity",
+      "create": "Utworzone, wstrzymane",
+      "delete": "Usunięte"
+    },
+    "values": {
+      "active": "Aktywne",
+      "paused": "Wstrzymane",
+      "other": "Zarchiwizowane lub usunięte"
+    },
+    "states": {
+      "pending": "W toku",
+      "applied": "Wprowadzona",
+      "failed": "Nieudana"
+    },
+    "effect": {
+      "pause": "{type, select, campaign {Kampania} adset {Zestaw reklam} other {Reklama}} przestanie wyświetlać reklamy. Wydatki dziś do tej pory: {spend}.",
+      "resume": "{type, select, campaign {Kampania} adset {Zestaw reklam} other {Reklama}} znów zacznie wyświetlać reklamy i wydawać budżet. Wydatki dziś do tej pory: {spend}.",
+      "daily": "Budżet dzienny: {before} → {after} ({change}).",
+      "dailySpend": "Meta wyda średnio około {amount} dziennie: w niektóre dni do 75% więcej, ale nigdy ponad 7 razy tyle w tygodniu.",
+      "lifetime": "Budżet całkowity: {before} → {after} ({change}).",
+      "lifetimeLeft": "Do wydania zostanie około {amount}."
+    },
+    "controls": {
+      "pause": "Wstrzymaj",
+      "resume": "Wznów",
+      "budget": "Zmień budżet",
+      "readOnly": "Ta integracja ma tylko odczyt — dodaj uprawnienie ads_management",
+      "unavailable": "Zmiany są możliwe, gdy integracja tego konta reklamowego działa.",
+      "activate": "Aktywuj"
+    },
+    "dialog": {
+      "pauseTitle": "Wstrzymać „{name}”?",
+      "resumeTitle": "Wznowić „{name}”?",
+      "budgetTitle": "Zmienić budżet „{name}”?",
+      "reading": "Sprawdzam aktualny stan w Meta…",
+      "object": "Co",
+      "now": "Teraz w Meta",
+      "after": "Po zmianie",
+      "differs": "Meta pokazuje inną wartość niż ta strona ({shown}). Podgląd używa wartości z Meta.",
+      "alreadyPaused": "W Meta jest już wstrzymane. Nie ma czego zmieniać.",
+      "alreadyActive": "W Meta jest już aktywne. Nie ma czego zmieniać.",
+      "notChangeable": "W Meta jest zarchiwizowane albo usunięte, więc nie da się tego wstrzymać ani wznowić.",
+      "noBudget": "Na tym poziomie nie ma budżetu. Zmień go w kampanii albo w jej zestawach reklam.",
+      "amount": "Nowy {field, select, daily_budget {budżet dzienny} other {budżet całkowity}} ({currency})",
+      "amountHelp": "Meta sprawdzi swój minimalny budżet przy potwierdzeniu.",
+      "confirmName": "Wpisz „{name}”, aby potwierdzić",
+      "confirmNameHelp": "To duża zmiana: o ponad 50% w górę albo do mniej niż połowy.",
+      "confirmPause": "Wstrzymaj {type, select, campaign {kampanię} adset {zestaw reklam} other {reklamę}}",
+      "confirmResume": "Wznów {type, select, campaign {kampanię} adset {zestaw reklam} other {reklamę}}",
+      "confirmBudget": "Zmień budżet",
+      "close": "Zamknij",
+      "paused": "Wstrzymano: {name}.",
+      "resumed": "Wznowiono: {name}.",
+      "budgetChanged": "Budżet zmieniony: {name}."
+    },
+    "filters": {
+      "label": "Filtruj zmiany",
+      "account": "Konto reklamowe",
+      "allAccounts": "Wszystkie konta reklamowe",
+      "member": "Osoba",
+      "allMembers": "Wszyscy",
+      "object": "Obiekt",
+      "allObjects": "Wszystkie obiekty"
+    },
+    "list": {
+      "title": "{count, plural, =0 {Brak zmian} one {# zmiana} few {# zmiany} many {# zmian} other {# zmiany}}",
+      "caption": "100 najnowszych zmian pasujących do filtrów.",
+      "readBack": "Odczyt z Meta zaraz po: {value}",
+      "createdId": "ID w Meta: {id}"
+    },
+    "columns": {
+      "when": "Kiedy",
+      "member": "Kto",
+      "object": "Co",
+      "change": "Zmiana",
+      "result": "Wynik",
+      "actions": "Działania"
+    },
+    "empty": {
+      "title": "Nie ma jeszcze zmian",
+      "body": "Wstrzymaj kampanię, zmień budżet albo opublikuj reklamę z generatora, a zmiana pojawi się tutaj.",
+      "filtered": "Żadna zmiana nie pasuje do tych filtrów.",
+      "clear": "Pokaż wszystkie zmiany"
+    },
+    "recent": {
+      "title": "Ostatnie zmiany",
+      "none": "Nic nie zostało jeszcze zmienione z ADTsunami.",
+      "all": "Cała historia zmian"
+    }
+  },
+  "campaignPage": {
+    "fallbackTitle": "Kampania",
+    "back": "Wróć do {name}",
+    "description": "{account} · kampania {id}",
+    "statusTitle": "Stan i budżet",
+    "status": "Stan",
+    "budget": "Budżet",
+    "daily": "{amount} dziennie",
+    "lifetime": "{amount} łącznie",
+    "onAdsets": "Ustawiony w zestawach reklam",
+    "live": "Odczytane z Meta przy otwarciu strony.",
+    "cached": "Z ostatniej synchronizacji: Meta nie odpowiedziała teraz.",
+    "adsetsTitle": "Zestawy reklam",
+    "adsetsLive": "Nie udało się teraz odczytać z Meta stanu i budżetów zestawów reklam. Odśwież stronę, aby spróbować ponownie.",
+    "noAdsets": "Brak zestawów reklam z wynikami w ostatnich 30 dniach.",
+    "adsTitle": "Reklamy",
+    "noAds": "Brak reklam z wynikami w ostatnich 30 dniach.",
+    "columns": {
+      "name": "Nazwa",
+      "status": "Stan",
+      "budget": "Budżet",
+      "actions": "Działania"
+    }
+  },
+  "leadSettings": {
+    "title": "Obsługa leadów",
+    "description": "Kto dostaje nowe leady, ile czasu jest na pierwszy kontakt i gdzie trafiają alerty.",
+    "changes": {
+      "title": "Zmiany w kampaniach",
+      "intro": "Kto dowiaduje się o wstrzymanych i wznowionych kampaniach, zestawach reklam i reklamach oraz o zmienionych budżetach.",
+      "enabled": "Powiadamiaj o zmianach w kampaniach",
+      "help": "Email do wszystkich aktywnych osób z zespołu po każdej zmianie i wiadomość na Slacku, jeśli Slack jest ustawiony.",
+      "save": "Zapisz powiadomienia",
+      "saved": "Zapisano."
+    },
+    "routing": {
+      "title": "Przydzielanie leadów",
+      "intro": "Nowe leady bez opiekuna trafiają po kolei do zaznaczonych osób. Osoby wyłączone z zespołu są pomijane.",
+      "enabled": "Przydzielaj nowe leady po kolei",
+      "members": "Osoby w kolejce",
+      "save": "Zapisz przydzielanie",
+      "saved": "Zapisano przydzielanie leadów."
+    },
+    "alerts": {
+      "title": "Alerty",
+      "intro": "E-mail i Slack o nowym leadzie, przypomnienia o kontakcie i leady czekające za długo. Kto dostaje e-maile, każdy ustawia na stronie Konto.",
+      "sla": "Czas na pierwszy kontakt (min)",
+      "slaHelp": "Gdy lead czeka dłużej bez kontaktu, opiekun i osoby z ustawieniem „Wszystkie leady” dostają alert. Od 1 do 1440 minut.",
+      "includeContact": "Dołączaj dane kontaktowe leada",
+      "includeContactHelp": "Imię i nazwisko, e-mail i telefon w e-mailu i na Slacku. Te wiadomości są przechowywane poza ADTsunami, w skrzynkach pocztowych i na Slacku.",
+      "save": "Zapisz alerty",
+      "saved": "Zapisano alerty."
+    },
+    "slack": {
+      "title": "Slack",
+      "intro": "Alerty o leadach na kanale Slacka przez przychodzący webhook (Incoming Webhook).",
+      "saved": "Webhook zapisany: …{last4}",
+      "none": "Nie zapisano webhooka.",
+      "url": "Adres webhooka",
+      "urlHelp": "Zaczyna się od https://hooks.slack.com/services/. Jest zapisywany w postaci zaszyfrowanej.",
+      "urlHelpSaved": "Wklej nowy adres, aby zastąpić zapisany.",
+      "save": "Zapisz webhook",
+      "savedToast": "Zapisano webhook Slacka.",
+      "test": "Wyślij wiadomość testową",
+      "testSent": "Wysłano wiadomość testową na Slacka.",
+      "remove": "Usuń webhook",
+      "removeTitle": "Usunąć webhook Slacka?",
+      "removeBody": "Alerty o leadach przestaną trafiać na Slacka. E-maile zostają.",
+      "removed": "Usunięto webhook Slacka."
+    },
+    "changed": "Zmienił(a) {name}, {date}",
+    "reports": {
+      "title": "Raporty",
+      "intro": "Kiedy wychodzą raporty e-mailem i czy podsumowanie tygodnia trafia na Slacka. Kto dostaje raport, każdy ustawia na stronie Konto.",
+      "timeZone": "Strefa czasowa zespołu",
+      "timeZoneHelp": "Raporty wychodzą o 8:00 w tej strefie, tygodniowy w poniedziałek.",
+      "slackWeekly": "Wysyłaj podsumowanie tygodnia na Slacka",
+      "slackWeeklyHelp": "W poniedziałek o 8:00, na webhook zapisany powyżej. Same liczby, bez danych leadów.",
+      "save": "Zapisz raporty",
+      "saved": "Zapisano ustawienia raportów."
+    },
+    "scoring": {
+      "title": "Ocena reklam",
+      "intro": "Kiedy reklama jest zwycięzcą, przegraną albo zmęczoną kreacją. Reklamę porównujemy ze średnią jej konta z tego samego okresu. Oceny liczą się po każdej synchronizacji.",
+      "windowDays": "Okres oceny",
+      "windowDaysHelp": "Wyniki reklamy i średnia konta z tylu ostatnich dni. Zmęczenie zawsze patrzy na ostatnie 7–14 dni.",
+      "days": "{count, plural, one {# dzień} other {# dni}}",
+      "groups": {
+        "data": "Minimum danych",
+        "winner": "Zwycięzca",
+        "loser": "Przegrana",
+        "tired": "Zmęczona kreacja"
+      },
+      "fields": {
+        "minSpendMultiple": "Wydatki od (× CPL konta)",
+        "minLeads": "Albo leady od",
+        "winnerRatio": "CPL najwyżej (× średnia)",
+        "winnerMinLeads": "Przy leadach od",
+        "winnerMinQualified": "Albo kwalifikowane od",
+        "loserRatio": "CPL od (× średnia)",
+        "loserNoLeadsMultiple": "Bez leada wydatki od (× CPL)",
+        "tiredFrequency": "Częstotliwość od",
+        "tiredCtrRatio": "CTR najwyżej (× wcześniej)",
+        "tiredCplRatio": "Albo CPL od (× wcześniej)"
+      },
+      "help": {
+        "minSpendMultiple": "Przed tym reklama ma odznakę „Za mało danych”.",
+        "minLeads": "Wystarczy jedno z dwóch.",
+        "winnerRatio": "Ten sam próg dla kosztu kwalifikowanego leada.",
+        "winnerMinLeads": "Zwycięzca według CPL.",
+        "winnerMinQualified": "Zwycięzca według kosztu kwalifikowanego leada.",
+        "loserRatio": "CPL wyższy od średniej konta.",
+        "loserNoLeadsMultiple": "Reklama, która wydała tyle i nie ma leada.",
+        "tiredFrequency": "Średnio tyle razy jedna osoba widziała reklamę w 7 dni.",
+        "tiredCtrRatio": "CTR z 3 dni wobec 7 dni wcześniej.",
+        "tiredCplRatio": "CPL z 7 dni wobec tygodnia wcześniej."
+      },
+      "save": "Zapisz ocenę reklam",
+      "saved": "Zasady zapisane. Oceny przeliczą się w ciągu minuty."
+    }
+  },
+  "alerts": {
+    "title": "Alerty",
+    "description": "Reguły pilnują wyników kampanii. Gdy któraś się spełni, alert trafia tutaj, na e-mail i opcjonalnie na Slacka.",
+    "times": "{value}×",
+    "kinds": {
+      "cpl_above": {
+        "name": "Koszt leada powyżej progu",
+        "help": "Alert, gdy koszt leada w wybranym okresie przekracza próg. Liczymy dopiero, gdy wydatki osiągną próg, więc jeden wczesny lead nie zmienia wyniku."
+      },
+      "spend_no_leads": {
+        "name": "Wydatki bez leadów",
+        "help": "Alert, gdy w wybranym okresie wydatki osiągną próg, a nie ma ani jednego leada."
+      },
+      "frequency_above": {
+        "name": "Częstotliwość powyżej progu",
+        "help": "Alert, gdy kampania pokazała reklamy tym samym osobom średnio częściej niż próg (wyświetlenia podzielone przez zasięg)."
+      },
+      "budget_ending": {
+        "name": "Budżet się kończy",
+        "help": "Alert, gdy konto wykorzystało podany procent limitu wydatków albo budżetowi kampanii zostało mniej niż na jeden dzień wydatków."
+      },
+      "cost_per_qualified_above": {
+        "name": "Koszt zakwalifikowanego leada powyżej progu",
+        "help": "Jak koszt leada, ale liczymy tylko leady oznaczone jako zakwalifikowane."
+      }
+    },
+    "open": {
+      "title": "Otwarte alerty",
+      "emptyTitle": "Brak otwartych alertów",
+      "emptyBody": "Gdy reguła się spełni, alert pojawi się tutaj i przyjdzie e-mailem.",
+      "rule": "Reguła",
+      "subject": "Konto lub kampania",
+      "value": "Wartość",
+      "threshold": "Próg",
+      "since": "Od",
+      "actions": "Akcje",
+      "snooze": "Wycisz na 24 h",
+      "snoozeLabel": "Wycisz na 24 h: {rule}, {subject}",
+      "snoozed": "Wyciszony do {time}",
+      "snoozedToast": "Wyciszono alert na 24 godziny."
+    },
+    "resolved": {
+      "title": "Rozwiązane w ostatnich 30 dniach",
+      "empty": "W ostatnich 30 dniach żaden alert nie został rozwiązany.",
+      "resolvedAt": "Rozwiązany"
+    },
+    "rules": {
+      "title": "Reguły",
+      "intro": "Sprawdzamy je po każdej synchronizacji wyników i co najmniej raz na godzinę.",
+      "empty": "Nie ma jeszcze reguł. Dodaj pierwszą poniżej.",
+      "kind": "Reguła",
+      "scope": "Zakres",
+      "threshold": "Próg",
+      "window": "Okres",
+      "channels": "Kanały",
+      "status": "Stan",
+      "actions": "Akcje",
+      "on": "Włączona",
+      "off": "Wyłączona",
+      "currentBudget": "Bieżący budżet",
+      "edit": "Edytuj",
+      "editLabel": "Edytuj regułę: {rule}",
+      "delete": "Usuń",
+      "deleteLabel": "Usuń regułę: {rule}",
+      "deleteTitle": "Usunąć tę regułę?",
+      "deleteBody": "Jej otwarte i rozwiązane alerty znikną razem z nią. Zmiana zostanie zapisana w historii.",
+      "deleted": "Usunięto regułę.",
+      "inAccountCurrency": "{value} w walucie konta"
+    },
+    "scope": {
+      "all": "Wszystkie śledzone konta",
+      "accounts": "Konta reklamowe",
+      "campaigns": "Kampanie",
+      "account": "Konto: {name}",
+      "campaign": "Kampania: {name}"
+    },
+    "windowValue": "{days, plural, =1 {Dziś} other {Ostatnie # dni}}",
+    "channels": {
+      "email": "E-mail",
+      "slack": "Slack"
+    },
+    "form": {
+      "newTitle": "Nowa reguła",
+      "editTitle": "Edycja reguły",
+      "kind": "Rodzaj reguły",
+      "scope": "Zakres",
+      "unitCurrency": "Próg ({currency})",
+      "unitAccountCurrency": "Próg (w walucie każdego konta)",
+      "unitTimes": "Próg (ile razy na osobę)",
+      "unitPercent": "Próg (% limitu wydatków konta)",
+      "window": "Okres",
+      "windowBudget": "Reguła budżetu sprawdza bieżący budżet, więc okres nie ma znaczenia.",
+      "channels": "Wyślij przez",
+      "slackHelp": "Slack wymaga webhooka w ustawieniach obsługi leadów.",
+      "active": "Reguła włączona",
+      "create": "Dodaj regułę",
+      "save": "Zapisz regułę",
+      "cancel": "Anuluj edycję",
+      "created": "Dodano regułę.",
+      "saved": "Zapisano regułę."
+    },
+    "history": {
+      "title": "Historia zmian reguł",
+      "empty": "Nie ma jeszcze zmian.",
+      "when": "Kiedy",
+      "who": "Kto",
+      "change": "Zmiana"
+    }
+  },
+  "publish": {
+    "open": "Opublikuj w Meta",
+    "title": "Publikacja w Meta",
+    "description": "Tworzy tę reklamę w Meta razem z kampanią, zestawem reklam i formularzem błyskawicznym, wszystko wstrzymane. Nic nie wydaje, dopóki jej nie aktywujesz.",
+    "back": "Wróć do briefu",
+    "version": "Z briefu {brief}, wersja {n}",
+    "noVersion": {
+      "title": "Nie ma jeszcze tekstów do publikacji",
+      "body": "Najpierw wygeneruj teksty tego briefu."
+    },
+    "noAccounts": {
+      "title": "Brak konta reklamowego do publikacji",
+      "body": "Śledź konto reklamowe, którego integracja może wprowadzać zmiany: natywny token z ads_management albo Zernio.",
+      "action": "Konta reklamowe"
+    },
+    "sections": {
+      "account": "Konto reklamowe i strona",
+      "campaign": "Kampania",
+      "adset": "Zestaw reklam",
+      "ad": "Reklama",
+      "form": "Formularz błyskawiczny",
+      "compliance": "Przed publikacją",
+      "preview": "Podgląd"
+    },
+    "fields": {
+      "account": "Konto reklamowe",
+      "page": "Strona na Facebooku",
+      "instagram": "Pokazuj też na Instagramie jako @{username}",
+      "newCampaign": "Nowa kampania",
+      "existingCampaign": "Istniejąca kampania kontaktowa",
+      "campaignName": "Nazwa kampanii",
+      "campaign": "Kampania kontaktowa",
+      "budget": "Budżet dzienny ({currency})",
+      "budgetHelp": "Meta sprawdza minimalny budżet przy tworzeniu zestawu reklam.",
+      "start": "Data startu",
+      "startHelp": "Start o północy w strefie czasowej konta reklamowego.",
+      "countries": "Kraje",
+      "countriesHelp": "Dwuliterowe kody oddzielone przecinkami, np. PL, DE.",
+      "ageMin": "Wiek od",
+      "ageMax": "Wiek do",
+      "placements": "Miejsca wyświetlania są automatyczne; Meta optymalizuje pod kontakty.",
+      "variant": "Reklama z pakietu",
+      "variantOption": "Reklama {n}: {headline}",
+      "primaryText": "Tekst główny",
+      "headline": "Nagłówek",
+      "description": "Opis",
+      "image": "Obraz",
+      "imageOption": "Obraz {n}",
+      "noImages": "Ta reklama nie ma jeszcze obrazu. Najpierw wygeneruj go na stronie briefu.",
+      "cta": "Przycisk",
+      "website": "Adres strony",
+      "websiteHelp": "Pokazywany przy reklamie i jako przycisk na ekranie podziękowania w formularzu.",
+      "newForm": "Nowy formularz z propozycji",
+      "existingForm": "Istniejący formularz strony",
+      "formName": "Nazwa formularza",
+      "form": "Formularz",
+      "privacy": "Adres polityki prywatności",
+      "privacyHelp": "Wymagany przez Meta. Zapamiętywany dla tej strony.",
+      "questions": "Własne pytania (najwyżej {max})",
+      "prefill": "Uzupełniane przez Meta: {fields}",
+      "intro": "Wstęp: {headline}",
+      "thankYou": "Ekran podziękowania: {headline}"
+    },
+    "loading": "Czytanie stron, formularzy i kampanii z Meta…",
+    "noPages": "Integracja tego konta reklamowego nie ma dostępu do żadnej strony na Facebooku.",
+    "noCampaigns": "To konto nie ma kampanii kontaktowej z budżetem na zestawach reklam.",
+    "noForms": "Ta strona nie ma formularzy kontaktowych.",
+    "compliance": {
+      "intro": "Zaznacz każdą uwagę, gdy ją sprawdzisz albo poprawisz reklamę.",
+      "none": "Brak uwag do tej reklamy.",
+      "fix": "Co zrobić: {fix}"
+    },
+    "ownPreview": "Tak będzie wyglądać",
+    "metaPreviewNeeds": "Wybierz stronę i wpisz adres strony, aby zobaczyć podgląd Meta.",
+    "create": "Utwórz (wstrzymane)",
+    "missing": "Najpierw uzupełnij: {fields}.",
+    "ticks": "Zaznacz każdą uwagę w sekcji „Przed publikacją”.",
+    "confirm": {
+      "title": "Utworzyć tę reklamę na koncie {account}?",
+      "intro": "Wszystko powstanie wstrzymane. Nic nie wydaje, dopóki nie aktywujesz reklamy po sprawdzeniu.",
+      "campaign": "Kampania",
+      "newCampaign": "{name} (nowa)",
+      "adset": "Zestaw reklam",
+      "adsetValue": "{budget} dziennie od {date}, {countries}, wiek {min}–{max}",
+      "ad": "Reklama",
+      "form": "Formularz",
+      "newForm": "{name} (nowy)",
+      "submit": "Utwórz (wstrzymane)"
+    },
+    "result": {
+      "title": "Publikacja: {name}",
+      "description": "{account} · {member}, {date}",
+      "states": {
+        "running": "W toku",
+        "created": "Utworzone, wstrzymane",
+        "failed": "Niedokończone",
+        "deleted": "Usunięte"
+      },
+      "intro": {
+        "running": "Meta wciąż tworzy reklamę.",
+        "created": "Wszystko powstało wstrzymane. Sprawdź to w Menedżerze reklam, a potem aktywuj tutaj.",
+        "failed": "Publikacja zatrzymała się przed końcem. Poniżej widać, co już istnieje: dokończ ją albo usuń utworzone.",
+        "deleted": "To, co ta publikacja utworzyła w Meta, zostało usunięte."
+      },
+      "stepsTitle": "Kroki",
+      "steps": {
+        "image": "Obraz",
+        "form": "Formularz błyskawiczny",
+        "campaign": "Kampania",
+        "adset": "Zestaw reklam",
+        "creative": "Kreacja",
+        "ad": "Reklama"
+      },
+      "stepStates": {
+        "done": "Utworzone",
+        "pending": "W toku",
+        "failed": "Błąd",
+        "applied": "Utworzone",
+        "notYet": "Jeszcze nie"
+      },
+      "id": "ID {id}",
+      "openAdsManager": "Otwórz w Menedżerze reklam",
+      "opensNewTab": "(otwiera się w nowej karcie)",
+      "continue": "Spróbuj dalej",
+      "continued": "Utworzone, wstrzymane.",
+      "delete": "Usuń utworzone",
+      "deleteTitle": "Usunąć to, co utworzyła ta publikacja?",
+      "deleteBody": "Usuwa w Meta wstrzymaną kampanię, zestaw reklam i reklamę (obraz i formularz zostają; nic nie wydają). Tylko gdy wszystkie są nadal wstrzymane.",
+      "deleteConfirm": "Usuń w Meta",
+      "deleted": "Usunięte w Meta.",
+      "activateTitle": "Aktywacja",
+      "activateIntro": "Każdy przełącznik czyta obiekt na żywo z Meta i prosi o potwierdzenie. Reklama wyświetla się dopiero, gdy kampania, zestaw reklam i reklama są aktywne.",
+      "existingCampaign": "{name} to wybrana przez ciebie kampania; jej przełącznik zostaje bez zmian.",
+      "back": "Wróć do briefu",
+      "listTitle": "Opublikowane w Meta",
+      "listEmpty": "Z tego briefu nic jeszcze nie opublikowano."
     }
   }
 }

@@ -6,6 +6,7 @@ import { WORKER_TIMEOUT_MS } from "@/lib/ads-http";
 import type { Outcome } from "@/lib/ads-types";
 import { nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db, withoutQueryValues } from "@/lib/db";
+import { leadIntake } from "@/lib/lead-alerts";
 import { type LeadContent, mapConsents, mapLeadFields } from "@/lib/lead-fields";
 import * as graph from "@/lib/meta-graph";
 import { toStorable } from "@/lib/storable";
@@ -43,7 +44,7 @@ type Incoming = {
  * Organic leads are filtered by the caller (the Page or Zernio account must be ours). A re-import fills only what is
  * missing, and never touches an erased lead (FR-011).
  */
-export async function storeLead(tx: Tx, input: Incoming): Promise<"stored" | "updated" | "dropped"> {
+export async function storeLead(tx: Tx, input: Incoming, now = new Date()): Promise<"stored" | "updated" | "dropped"> {
   let adAccountId: string | null = null;
   if (input.adId) {
     const [known] = await tx.select({ adAccountId: ad.adAccountId, fetchedAt: ad.fetchedAt, ours: adAccount.id }).from(ad).leftJoin(adAccount, eq(adAccount.id, ad.adAccountId)).where(eq(ad.id, input.adId));
@@ -109,6 +110,8 @@ export async function storeLead(tx: Tx, input: Incoming): Promise<"stored" | "up
     .returning({ id: lead.id, inserted: sql<boolean>`xmax = 0` });
   if (!row) return "updated";
   if (row.inserted) await tx.insert(leadEvent).values({ leadId: row.id, type: "imported", toValue: input.source });
+  // Routing and the new-lead alert, once the lead is known to be ours (a re-import or redelivery finds it handled).
+  await leadIntake(tx, [row.id], now);
   return row.inserted ? "stored" : "updated";
 }
 
@@ -141,7 +144,7 @@ export async function importZernioLead(tx: Tx, raw: zernio.ZernioLead, now = new
     createdTime: createdAt(raw.createdTime, now),
     content: raw.contentNotRetained ? null : mapLeadFields(fieldData),
     consents: raw.contentNotRetained ? null : mapConsents(raw.consents),
-  });
+  }, now);
 }
 
 /** A `lead.received` whose object came without the lead: the next tick polls Zernio instead of waiting 5 minutes. */
@@ -240,7 +243,7 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph): 
           continue;
         }
         for (const raw of leads.value) {
-          await db.transaction((tx) => storeLead(tx, nativeIncoming(raw, connection.id, page.id, form, now)));
+          await db.transaction((tx) => storeLead(tx, nativeIncoming(raw, connection.id, page.id, form, now), now));
           newest = Math.max(newest, unix(createdAt(raw.created_time, now)));
         }
         forms[form.id] = newest;

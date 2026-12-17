@@ -30,7 +30,7 @@ for (const variant of VARIANTS) {
     const page = await newUserPage(browser, variant);
     await signIn(page, member);
     await expect(page).toHaveURL(/\/$/);
-    for (const path of ["/", "/team", "/account", "/integrations", "/accounts"]) await audit(page, path);
+    for (const path of ["/", "/team", "/account", "/integrations", "/settings/leads", "/accounts"]) await audit(page, path);
     // An ad account page, when the local database has one (meta-connection.spec.ts creates them).
     const account = await page.locator('main a[href^="/accounts/"]').first().getAttribute("href", { timeout: 2_000 }).catch(() => null);
     if (account) await audit(page, account);
@@ -40,6 +40,8 @@ for (const variant of VARIANTS) {
     if (lead) await audit(page, lead);
     // The statistics panel: its empty state, or the tiles, funnel and breakdown when an ad account is tracked.
     await audit(page, "/stats");
+    await audit(page, "/alerts");
+    await audit(page, "/changes");
     await audit(page, "/generator");
     // A brief's page, when the local database has one (generator.spec.ts creates them).
     const brief = await page.locator('main a[href^="/generator/"]:not([href="/generator/new"])').first().getAttribute("href", { timeout: 2_000 }).catch(() => null);

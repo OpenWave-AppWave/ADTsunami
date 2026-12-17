@@ -193,11 +193,16 @@ export async function getBrief(id: string) {
   };
 }
 
-export async function createBrief(input: unknown, memberId: string): Promise<Result<{ id: string }>> {
+/** A new brief, optionally with a known ad as its reference from the start (the winners page hand-off, feature 012). */
+export async function createBrief(input: unknown, memberId: string, referenceAdId: string | null = null): Promise<Result<{ id: string }>> {
   const parsed = briefInput.safeParse(input);
-  if (!parsed.success) return invalid;
+  if (!parsed.success || (referenceAdId !== null && !/^\d{1,32}$/.test(referenceAdId))) return invalid;
+  if (referenceAdId) {
+    const [found] = await db.select({ id: ad.id }).from(ad).where(eq(ad.id, referenceAdId));
+    if (!found) return notFound;
+  }
   const { name, ...brief } = parsed.data;
-  const [row] = await db.insert(adBrief).values({ name, brief, createdById: memberId, updatedById: memberId }).returning({ id: adBrief.id });
+  const [row] = await db.insert(adBrief).values({ name, brief, referenceAdId, createdById: memberId, updatedById: memberId }).returning({ id: adBrief.id });
   return { ok: true, id: row.id };
 }
 
