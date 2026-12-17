@@ -6,7 +6,7 @@ import { applyAd } from "@/lib/ad-creatives";
 import { applyListing } from "@/lib/ad-accounts";
 import type { AdAccountInfo } from "@/lib/ads-types";
 import { db } from "@/lib/db";
-import { queueLeadReminders, saveAlertSettings, saveLeadAlertPreference, saveRouting, saveSlack } from "@/lib/lead-alerts";
+import { queueLeadReminders, saveAlertSettings, saveNotificationPreferences, saveRouting, saveSlack } from "@/lib/lead-alerts";
 import { logContact, setFollowUp, updateLead } from "@/lib/leads";
 import { importZernioLead } from "@/lib/leads-import";
 import { sendPendingNotifications } from "@/lib/notifications";
@@ -19,7 +19,7 @@ import type { ZernioLead } from "@/lib/zernio";
 const tag = randomBytes(4).toString("hex");
 const OURS = "500200";
 const digits = () => String(Math.floor(1e11 + Math.random() * 8e11));
-const account = (id: string): AdAccountInfo => ({ id, name: `Account ${id}`, status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null });
+const account = (id: string): AdAccountInfo => ({ id, name: `Account ${id}`, status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null, spendCapMinor: null });
 let ids: Record<"a" | "b" | "c" | "d", string>;
 const emails = (key: keyof typeof ids) => `alerts-${key}.${tag}@db-test.example`;
 
@@ -145,8 +145,8 @@ describe("new-lead alerts", () => {
   });
 
   it("go by each member's preference, without personal data by default", async () => {
-    await saveLeadAlertPreference(ids.b, "all");
-    await saveLeadAlertPreference(ids.c, "off");
+    await saveNotificationPreferences(ids.b, { leadAlerts: "all", digest: "weekly", alerts: true });
+    await saveNotificationPreferences(ids.c, { leadAlerts: "off", digest: "weekly", alerts: true });
     // d keeps the default (mine). Owned by a: a and b get it, c and d do not.
     const { row } = await importLead();
     await updateLead(row.id, ids.a, row.version, { ownerId: ids.a });
@@ -212,7 +212,7 @@ describe("reminders", () => {
     expect((await queueLeadReminders(later)).followUps).toBe(1);
     expect((await queueLeadReminders(later)).followUps).toBe(0);
     // The reminder goes to the owner only.
-    await saveLeadAlertPreference(ids.b, "all");
+    await saveNotificationPreferences(ids.b, { leadAlerts: "all", digest: "weekly", alerts: true });
     const out = outbox();
     await sendPendingNotifications(out.send, out.post);
     expect(ours(out.mails.filter((m) => m.subject.includes("Zimowy") && !m.subject.includes("Nowy") && !m.subject.includes("New")))).toEqual([emails("a")]);

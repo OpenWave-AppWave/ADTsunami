@@ -65,7 +65,7 @@ describe("listAdAccounts", () => {
       return json({ data: [{ id: "z1", platform: "facebook", platformAdAccountId: "act_77", name: "Shop", currency: "PLN", timezone: "Europe/Warsaw", status: "ACTIVE" }], pagination: { hasMore: false } });
     });
     const result = await listAdAccounts("k", "prof_1", "acc_1");
-    expect(result).toEqual({ ok: true, value: [{ id: "77", name: "Shop", status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null }] });
+    expect(result).toEqual({ ok: true, value: [{ id: "77", name: "Shop", status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null, spendCapMinor: null }] });
     expect(urls[0]).toContain("profileId=prof_1");
     expect(urls[0]).toContain("connectionId=acc_1");
   });

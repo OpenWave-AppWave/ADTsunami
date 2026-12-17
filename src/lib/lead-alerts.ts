@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, isNotNull, isNull, lte, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, appSetting, lead, LEAD_ALERT_PREFERENCES, type LeadAlertPreference, leadEvent, type LeadStage, memberPreference, notification, user } from "@/db/schema";
+import { accountEvent, appSetting, DIGEST_PREFERENCES, lead, LEAD_ALERT_PREFERENCES, leadEvent, type LeadStage, memberPreference, notification, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import type { LeadAlertKind } from "@/lib/lead-messages";
 import { isLocale, type Locale } from "@/lib/locale";
@@ -22,13 +22,14 @@ const alertsStored = z.object({ slaMinutes: z.number().int().min(1).max(1440), i
 const slackStored = z.object({ url: z.string(), last4: z.string(), locale: z.string() });
 export const DEFAULT_ALERTS = { slaMinutes: 15, includeContact: false };
 
-type SettingName = "lead_routing" | "lead_alerts" | "slack";
-async function readSetting<T>(name: SettingName, schema: z.ZodType<T>): Promise<T | null> {
+/** Team settings stored as JSON in `app_setting` (features 009 and 010). */
+type SettingName = "lead_routing" | "lead_alerts" | "slack" | "team_time_zone" | "slack_summary";
+export async function readSetting<T>(name: SettingName, schema: z.ZodType<T>): Promise<T | null> {
   const [row] = await db.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, name));
   return row ? (schema.safeParse(JSON.parse(row.value)).data ?? null) : null;
 }
 
-async function writeSetting(tx: Tx, name: SettingName, value: object, memberId: string) {
+export async function writeSetting(tx: Tx, name: SettingName, value: object, memberId: string) {
   const row = { value: JSON.stringify(value), updatedById: memberId, updatedAt: new Date() };
   await tx.insert(appSetting).values({ name, ...row }).onConflictDoUpdate({ target: appSetting.name, set: row });
 }
@@ -123,17 +124,24 @@ export async function sendSlackTest(text: string): Promise<Result> {
   return error ? { ok: false, error } : { ok: true };
 }
 
-// ---- The member's own preference
+// ---- The member's own preferences
 
-export async function leadAlertPreference(userId: string): Promise<LeadAlertPreference> {
-  const [row] = await db.select({ leadAlerts: memberPreference.leadAlerts }).from(memberPreference).where(eq(memberPreference.userId, userId));
-  return row?.leadAlerts ?? "mine";
+const preferencesInput = z.object({ leadAlerts: z.enum(LEAD_ALERT_PREFERENCES), digest: z.enum(DIGEST_PREFERENCES), alerts: z.boolean() });
+export type NotificationPreferences = z.infer<typeof preferencesInput>;
+
+/** Lead emails, the email report and alert emails (defaults: mine, weekly, on). */
+export async function notificationPreferences(userId: string): Promise<NotificationPreferences> {
+  const [row] = await db
+    .select({ leadAlerts: memberPreference.leadAlerts, digest: memberPreference.digest, alerts: memberPreference.alerts })
+    .from(memberPreference)
+    .where(eq(memberPreference.userId, userId));
+  return row ?? { leadAlerts: "mine", digest: "weekly", alerts: true };
 }
 
-export async function saveLeadAlertPreference(userId: string, value: string): Promise<Result> {
-  const parsed = z.enum(LEAD_ALERT_PREFERENCES).safeParse(value);
+export async function saveNotificationPreferences(userId: string, input: unknown): Promise<Result> {
+  const parsed = preferencesInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: "invalid" };
-  const row = { leadAlerts: parsed.data, updatedAt: new Date() };
+  const row = { ...parsed.data, updatedAt: new Date() };
   await db.insert(memberPreference).values({ userId, ...row }).onConflictDoUpdate({ target: memberPreference.userId, set: row });
   return { ok: true };
 }

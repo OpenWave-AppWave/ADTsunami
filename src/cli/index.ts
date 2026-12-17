@@ -1,11 +1,14 @@
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { runAdsSync } from "@/lib/ads-sync";
+import { evaluateAlerts } from "@/lib/alerts";
 import { db } from "@/lib/db";
+import { sendDigestNow } from "@/lib/digest";
 import { validateNewPassword } from "@/lib/passwords";
 import { createMember, memberName } from "@/lib/team";
 
-const USAGE = "usage: create-member --email <email> --name <name> [--password-stdin]\n       ads-sync";
+const USAGE =
+  "usage: create-member --email <email> --name <name> [--password-stdin]\n       ads-sync\n       evaluate-alerts\n       send-digest --email <email> [--period daily|weekly]";
 
 function promptHidden(label: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -44,8 +47,23 @@ async function readPasswordFromStdin() {
 async function main(): Promise<number> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { email: { type: "string" }, name: { type: "string" }, "password-stdin": { type: "boolean" } },
+    options: { email: { type: "string" }, name: { type: "string" }, "password-stdin": { type: "boolean" }, period: { type: "string" } },
   });
+  if (positionals[0] === "evaluate-alerts") {
+    console.log(JSON.stringify(await evaluateAlerts()));
+    return 0;
+  }
+  if (positionals[0] === "send-digest") {
+    const email = z.email().max(254).safeParse(values.email?.trim());
+    const period = z.enum(["daily", "weekly"]).safeParse(values.period ?? "weekly");
+    if (!email.success || !period.success) {
+      console.error(USAGE);
+      return 1;
+    }
+    const result = await sendDigestNow(email.data, period.data);
+    console.log(result);
+    return result === "sent" || result === "already_sent" ? 0 : 2;
+  }
   if (positionals[0] === "ads-sync") {
     if (!process.env.ENCRYPTION_KEYS) {
       console.error("ENCRYPTION_KEYS is not set");

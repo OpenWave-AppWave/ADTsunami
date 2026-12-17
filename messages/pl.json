@@ -118,7 +118,16 @@
         "all": "Wszystkie leady",
         "off": "Nie wysyłaj"
       },
-      "saved": "Zapisano powiadomienia."
+      "saved": "Zapisano powiadomienia.",
+      "digest": "Raport e-mailem",
+      "digestHelp": "Wydatki, leady, koszty i reklamy do sprawdzenia. Wychodzi o 8:00 w strefie czasowej zespołu, tygodniowy w poniedziałek.",
+      "digestOptions": {
+        "off": "Nie wysyłaj",
+        "daily": "Codziennie",
+        "weekly": "Co tydzień"
+      },
+      "alerts": "E-maile o alertach",
+      "alertsHelp": "Gdy reguła ze strony Alerty się spełni."
     }
   },
   "nav": {
@@ -140,7 +149,8 @@
     "leadsNew": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}",
     "stats": "Statystyki",
     "generator": "Generator reklam",
-    "leadSettings": "Obsługa leadów"
+    "leadSettings": "Obsługa leadów",
+    "alerts": "Alerty"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -433,7 +443,11 @@
         "lead_routing_saved": "Zmieniono przydzielanie leadów",
         "lead_alerts_saved": "Zmieniono alerty o leadach",
         "slack_saved": "Zapisano webhook Slacka",
-        "slack_removed": "Usunięto webhook Slacka"
+        "slack_removed": "Usunięto webhook Slacka",
+        "alert_rule_created": "Dodano regułę alertu",
+        "alert_rule_updated": "Zmieniono regułę alertu",
+        "alert_rule_deleted": "Usunięto regułę alertu",
+        "team_reports_saved": "Zmieniono ustawienia raportów"
       },
       "system": "System"
     }
@@ -754,7 +768,10 @@
     "slack_url_invalid": "To nie jest adres webhooka Slacka. Skopiuj adres zaczynający się od https://hooks.slack.com/services/.",
     "slack_refused": "Slack odrzucił wiadomość. Sprawdź, czy webhook nie został usunięty, i zapisz go ponownie.",
     "slack_unavailable": "Slack teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
-    "follow_up_invalid": "Wybierz termin w przyszłości (najpóźniej za 5 lat)."
+    "follow_up_invalid": "Wybierz termin w przyszłości (najpóźniej za 5 lat).",
+    "alert_threshold_invalid": "Podaj próg większy od zera. Częstotliwość i procent mogą wynosić najwyżej 100.",
+    "alert_channels_required": "Wybierz co najmniej jeden kanał.",
+    "alert_scope_invalid": "To konto albo ta kampania nie jest już śledzona. Odśwież stronę."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -935,6 +952,47 @@
       "button": "Otwórz lead",
       "footer": "Swoje powiadomienia zmienisz na stronie Konto w ADTsunami.",
       "slackTest": "Wiadomość testowa z ADTsunami: alerty o leadach będą trafiać na ten kanał."
+    },
+    "alert": {
+      "subject": "Alert: {rule} – {subject}",
+      "heading": "Reguła alertu się spełniła",
+      "window": "{days, plural, =1 {dziś} other {w ostatnich # dniach}}",
+      "cpl_above": "{subject}: koszt leada {window} wynosi {value}, powyżej progu {threshold}.",
+      "spend_no_leads": "{subject}: {window} wydano {value} bez żadnego leada (próg {threshold}).",
+      "frequency_above": "{subject}: {window} te same osoby widziały reklamy średnio {value}, powyżej progu {threshold}.",
+      "budget_ending_account": "{subject}: wykorzystano {value} limitu wydatków konta (próg {threshold}).",
+      "budget_ending_campaign": "{subject}: z budżetu kampanii zostało {value}, mniej niż jeden dzień wydatków ({threshold} dziennie).",
+      "cost_per_qualified_above": "{subject}: koszt zakwalifikowanego leada {window} wynosi {value}, powyżej progu {threshold}.",
+      "button": "Otwórz alerty",
+      "footer": "Wysłano do członków zespołu z włączonymi e-mailami o alertach. Wyłączysz je na stronie Konto."
+    },
+    "digest": {
+      "subjectDaily": "Raport dzienny: {range}",
+      "subjectWeekly": "Raport tygodniowy: {range}",
+      "preheader": "Wydatki, leady, koszty i reklamy, które warto sprawdzić.",
+      "intro": "Wyniki za {range} w porównaniu z poprzednim okresem.",
+      "noData": "Żadne śledzone konto reklamowe nie miało w tym okresie wydatków ani leadów.",
+      "currency": "Wyniki w {currency}",
+      "metrics": {
+        "spend": "Wydatki",
+        "leads": "Leady",
+        "cpl": "Koszt leada",
+        "qualified": "Zakwalifikowane",
+        "costPerQualified": "Koszt zakwalifikowanego",
+        "won": "Wygrane",
+        "revenue": "Przychód"
+      },
+      "changeNew": "nowe",
+      "best": "Najtańsze leady ({currency})",
+      "worst": "Reklamy do sprawdzenia ({currency})",
+      "adLine": "Koszt leada {cpl} · {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}} · wydatki {spend}",
+      "alerts": "{count, plural, =0 {Brak otwartych alertów} one {# otwarty alert} few {# otwarte alerty} many {# otwartych alertów} other {# otwartego alertu}}",
+      "alertLine": "{rule} – {subject}: {value} (próg {threshold})",
+      "leadsTitle": "Leady",
+      "uncontacted": "{count, plural, =0 {Wszystkie leady mają już pierwszy kontakt.} one {# lead czeka na pierwszy kontakt.} few {# leady czekają na pierwszy kontakt.} many {# leadów czeka na pierwszy kontakt.} other {# leada czeka na pierwszy kontakt.}}",
+      "button": "Otwórz pulpit",
+      "footer": "Dostajesz ten raport, bo masz go włączonego w powiadomieniach. Zmienisz to na stronie Konto.",
+      "slackTitle": "Podsumowanie tygodnia: {range}"
     }
   },
   "leads": {
@@ -1455,6 +1513,125 @@
       "removeBody": "Alerty o leadach przestaną trafiać na Slacka. E-maile zostają.",
       "removed": "Usunięto webhook Slacka."
     },
-    "changed": "Zmienił(a) {name}, {date}"
+    "changed": "Zmienił(a) {name}, {date}",
+    "reports": {
+      "title": "Raporty",
+      "intro": "Kiedy wychodzą raporty e-mailem i czy podsumowanie tygodnia trafia na Slacka. Kto dostaje raport, każdy ustawia na stronie Konto.",
+      "timeZone": "Strefa czasowa zespołu",
+      "timeZoneHelp": "Raporty wychodzą o 8:00 w tej strefie, tygodniowy w poniedziałek.",
+      "slackWeekly": "Wysyłaj podsumowanie tygodnia na Slacka",
+      "slackWeeklyHelp": "W poniedziałek o 8:00, na webhook zapisany powyżej. Same liczby, bez danych leadów.",
+      "save": "Zapisz raporty",
+      "saved": "Zapisano ustawienia raportów."
+    }
+  },
+  "alerts": {
+    "title": "Alerty",
+    "description": "Reguły pilnują wyników kampanii. Gdy któraś się spełni, alert trafia tutaj, na e-mail i opcjonalnie na Slacka.",
+    "times": "{value}×",
+    "kinds": {
+      "cpl_above": {
+        "name": "Koszt leada powyżej progu",
+        "help": "Alert, gdy koszt leada w wybranym okresie przekracza próg. Liczymy dopiero, gdy wydatki osiągną próg, więc jeden wczesny lead nie zmienia wyniku."
+      },
+      "spend_no_leads": {
+        "name": "Wydatki bez leadów",
+        "help": "Alert, gdy w wybranym okresie wydatki osiągną próg, a nie ma ani jednego leada."
+      },
+      "frequency_above": {
+        "name": "Częstotliwość powyżej progu",
+        "help": "Alert, gdy kampania pokazała reklamy tym samym osobom średnio częściej niż próg (wyświetlenia podzielone przez zasięg)."
+      },
+      "budget_ending": {
+        "name": "Budżet się kończy",
+        "help": "Alert, gdy konto wykorzystało podany procent limitu wydatków albo budżetowi kampanii zostało mniej niż na jeden dzień wydatków."
+      },
+      "cost_per_qualified_above": {
+        "name": "Koszt zakwalifikowanego leada powyżej progu",
+        "help": "Jak koszt leada, ale liczymy tylko leady oznaczone jako zakwalifikowane."
+      }
+    },
+    "open": {
+      "title": "Otwarte alerty",
+      "emptyTitle": "Brak otwartych alertów",
+      "emptyBody": "Gdy reguła się spełni, alert pojawi się tutaj i przyjdzie e-mailem.",
+      "rule": "Reguła",
+      "subject": "Konto lub kampania",
+      "value": "Wartość",
+      "threshold": "Próg",
+      "since": "Od",
+      "actions": "Akcje",
+      "snooze": "Wycisz na 24 h",
+      "snoozeLabel": "Wycisz na 24 h: {rule}, {subject}",
+      "snoozed": "Wyciszony do {time}",
+      "snoozedToast": "Wyciszono alert na 24 godziny."
+    },
+    "resolved": {
+      "title": "Rozwiązane w ostatnich 30 dniach",
+      "empty": "W ostatnich 30 dniach żaden alert nie został rozwiązany.",
+      "resolvedAt": "Rozwiązany"
+    },
+    "rules": {
+      "title": "Reguły",
+      "intro": "Sprawdzamy je po każdej synchronizacji wyników i co najmniej raz na godzinę.",
+      "empty": "Nie ma jeszcze reguł. Dodaj pierwszą poniżej.",
+      "kind": "Reguła",
+      "scope": "Zakres",
+      "threshold": "Próg",
+      "window": "Okres",
+      "channels": "Kanały",
+      "status": "Stan",
+      "actions": "Akcje",
+      "on": "Włączona",
+      "off": "Wyłączona",
+      "currentBudget": "Bieżący budżet",
+      "edit": "Edytuj",
+      "editLabel": "Edytuj regułę: {rule}",
+      "delete": "Usuń",
+      "deleteLabel": "Usuń regułę: {rule}",
+      "deleteTitle": "Usunąć tę regułę?",
+      "deleteBody": "Jej otwarte i rozwiązane alerty znikną razem z nią. Zmiana zostanie zapisana w historii.",
+      "deleted": "Usunięto regułę.",
+      "inAccountCurrency": "{value} w walucie konta"
+    },
+    "scope": {
+      "all": "Wszystkie śledzone konta",
+      "accounts": "Konta reklamowe",
+      "campaigns": "Kampanie",
+      "account": "Konto: {name}",
+      "campaign": "Kampania: {name}"
+    },
+    "windowValue": "{days, plural, =1 {Dziś} other {Ostatnie # dni}}",
+    "channels": {
+      "email": "E-mail",
+      "slack": "Slack"
+    },
+    "form": {
+      "newTitle": "Nowa reguła",
+      "editTitle": "Edycja reguły",
+      "kind": "Rodzaj reguły",
+      "scope": "Zakres",
+      "unitCurrency": "Próg ({currency})",
+      "unitAccountCurrency": "Próg (w walucie każdego konta)",
+      "unitTimes": "Próg (ile razy na osobę)",
+      "unitPercent": "Próg (% limitu wydatków konta)",
+      "window": "Okres",
+      "windowBudget": "Reguła budżetu sprawdza bieżący budżet, więc okres nie ma znaczenia.",
+      "channels": "Wyślij przez",
+      "slackHelp": "Slack wymaga webhooka w ustawieniach obsługi leadów.",
+      "active": "Reguła włączona",
+      "create": "Dodaj regułę",
+      "save": "Zapisz regułę",
+      "cancel": "Anuluj edycję",
+      "created": "Dodano regułę.",
+      "saved": "Zapisano regułę."
+    },
+    "history": {
+      "title": "Historia zmian reguł",
+      "empty": "Nie ma jeszcze zmian.",
+      "when": "Kiedy",
+      "who": "Kto",
+      "change": "Zmiana"
+    }
   }
 }

@@ -78,6 +78,13 @@
       "when": 1797458557653,
       "tag": "0010_good_madripoor",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797462711987,
+      "tag": "0011_stiff_jimmy_woo",
+      "breakpoints": true
     }
   ]
 }

@@ -8,7 +8,8 @@ import { NativeSelect } from "@/components/native-select";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 // Types only: the schema module (drizzle) stays out of the browser bundle; the page passes the values.
-import type { LeadAlertPreference } from "@/db/schema";
+import type { DIGEST_PREFERENCES, LeadAlertPreference } from "@/db/schema";
+import type { NotificationPreferences } from "@/lib/lead-alerts";
 import { changePasswordAction, saveNotificationsAction, updateProfileAction } from "./actions";
 
 export function ProfileForm({ name, email }: { name: string; email: string }) {
@@ -47,15 +48,23 @@ export function PasswordForm() {
   );
 }
 
-export function NotificationsForm({ leadAlerts, options }: { leadAlerts: LeadAlertPreference; options: readonly LeadAlertPreference[] }) {
+export function NotificationsForm({
+  preferences,
+  leadAlertOptions,
+  digestOptions,
+}: {
+  preferences: NotificationPreferences;
+  leadAlertOptions: readonly LeadAlertPreference[];
+  digestOptions: typeof DIGEST_PREFERENCES;
+}) {
   const t = useTranslations();
   const [state, action, pending] = useActionState(saveNotificationsAction, {});
   return (
     <form action={action} className="grid max-w-md gap-4">
       <div className="grid gap-1.5">
         <Label htmlFor="lead-alerts">{t("account.notifications.leadAlerts")}</Label>
-        <NativeSelect id="lead-alerts" name="leadAlerts" defaultValue={leadAlerts} aria-describedby="lead-alerts-help">
-          {options.map((o) => (
+        <NativeSelect id="lead-alerts" name="leadAlerts" defaultValue={preferences.leadAlerts} aria-describedby="lead-alerts-help">
+          {leadAlertOptions.map((o) => (
             <option key={o} value={o}>
               {t(`account.notifications.options.${o}`)}
             </option>
@@ -63,6 +72,28 @@ export function NotificationsForm({ leadAlerts, options }: { leadAlerts: LeadAle
         </NativeSelect>
         <p id="lead-alerts-help" className="text-xs text-muted-foreground">
           {t("account.notifications.leadAlertsHelp")}
+        </p>
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="digest">{t("account.notifications.digest")}</Label>
+        <NativeSelect id="digest" name="digest" defaultValue={preferences.digest} aria-describedby="digest-help">
+          {digestOptions.map((o) => (
+            <option key={o} value={o}>
+              {t(`account.notifications.digestOptions.${o}`)}
+            </option>
+          ))}
+        </NativeSelect>
+        <p id="digest-help" className="text-xs text-muted-foreground">
+          {t("account.notifications.digestHelp")}
+        </p>
+      </div>
+      <div className="grid gap-1">
+        <label className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+          <input type="checkbox" name="alerts" className="size-4 accent-[var(--brand-ink)]" defaultChecked={preferences.alerts} aria-describedby="alerts-help" />
+          {t("account.notifications.alerts")}
+        </label>
+        <p id="alerts-help" className="text-xs text-muted-foreground">
+          {t("account.notifications.alertsHelp")}
         </p>
       </div>
       {state.error && <FormMessage error={t(`errors.${state.error}`)} />}

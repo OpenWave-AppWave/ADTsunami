@@ -2,6 +2,7 @@ import { desc, eq, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { ad, adAccount, adset, campaign } from "@/db/schema";
 import { db } from "@/lib/db";
+import { addDays } from "@/lib/report-period";
 
 /** Which ad accounts the panel adds up: one account, or every tracked account in one currency (never mixed). */
 export type Scope = { kind: "account"; id: string } | { kind: "currency"; currency: string };
@@ -34,7 +35,6 @@ export async function parseStatsParams(params: Record<string, string | string[] 
   return { scopes, scope, preset, period, level, includeOrganic: get("organic") === "1", sort: get("sort") ?? "spend", dir: get("dir") === "asc" ? ("asc" as const) : ("desc" as const) };
 }
 
-const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
 /** A preset as dates (inclusive), relative to `today` (YYYY-MM-DD). */

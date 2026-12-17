@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { LocaleSwitcher } from "@/components/locale-switcher";
-import { LEAD_ALERT_PREFERENCES } from "@/db/schema";
-import { leadAlertPreference } from "@/lib/lead-alerts";
+import { DIGEST_PREFERENCES, LEAD_ALERT_PREFERENCES } from "@/db/schema";
+import { notificationPreferences } from "@/lib/lead-alerts";
 import { requireMember } from "@/lib/session";
 import { NotificationsForm, PasswordForm, ProfileForm } from "./account-forms";
 
@@ -12,7 +12,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function AccountPage() {
   const [{ user }, t] = await Promise.all([requireMember(), getTranslations()]);
-  const leadAlerts = await leadAlertPreference(user.id);
+  const preferences = await notificationPreferences(user.id);
   return (
     <div className="grid gap-6">
       <h1 className="text-xl font-semibold tracking-tight">{t("account.title")}</h1>
@@ -32,7 +32,7 @@ export default async function AccountPage() {
         <h2 id="notifications-title" className="text-base font-semibold">
           {t("account.notifications.title")}
         </h2>
-        <NotificationsForm leadAlerts={leadAlerts} options={LEAD_ALERT_PREFERENCES} />
+        <NotificationsForm preferences={preferences} leadAlertOptions={LEAD_ALERT_PREFERENCES} digestOptions={DIGEST_PREFERENCES} />
       </section>
       <section aria-labelledby="language-title" className="glass-dense grid gap-3 rounded-lg p-5">
         <h2 id="language-title" className="text-base font-semibold">

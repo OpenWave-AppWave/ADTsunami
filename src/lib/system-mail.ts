@@ -70,12 +70,14 @@ export async function clearSmtp(memberId: string): Promise<Result> {
   return removed ? { ok: true } : { ok: false, error: "not_found" };
 }
 
-export type SystemMessage = { to: string; subject: string; text: string; html?: SystemMailContent };
+/** An image shown inline in the HTML part (`cid:<cid>` in a section item). */
+export type InlineImage = { cid: string; content: Buffer; contentType: string };
+export type SystemMessage = { to: string; subject: string; text: string; html?: SystemMailContent; images?: InlineImage[] };
 
 /**
  * Sends messages through the system SMTP server over one connection: plain text plus, when `html` is given, a branded
- * HTML part with the logo inline. Returns "not_configured", or one result per message (null = sent, else its error),
- * never throws; a failed connection fails every message with its error.
+ * HTML part with the logo and `images` inline. Returns "not_configured", or one result per message (null = sent, else
+ * its error), never throws; a failed connection fails every message with its error.
  */
 export async function sendSystemMails(messages: SystemMessage[]): Promise<"not_configured" | (ConnectionError | null)[]> {
   const settings = await load();
@@ -93,14 +95,17 @@ export async function sendSystemMails(messages: SystemMessage[]): Promise<"not_c
   try {
     // The pooled transport queues them over its connections.
     return await Promise.all(
-      messages.map(async ({ html, ...plain }) => {
+      messages.map(async ({ html, images = [], ...plain }) => {
         try {
           await transport.sendMail({
             from: { name: settings.fromName, address: settings.fromEmail },
             ...plain,
             ...(html && {
               html: systemMailHtml(html),
-              attachments: [{ filename: "adtsunami.png", content: MAIL_LOGO_PNG, cid: MAIL_LOGO_CID, contentType: "image/png", contentDisposition: "inline" as const }],
+              attachments: [
+                { filename: "adtsunami.png", content: MAIL_LOGO_PNG, cid: MAIL_LOGO_CID, contentType: "image/png", contentDisposition: "inline" as const },
+                ...images.map((image) => ({ filename: `${image.cid.split("@")[0]}.${image.contentType.split("/")[1]}`, content: image.content, cid: image.cid, contentType: image.contentType, contentDisposition: "inline" as const })),
+              ],
             }),
           });
           return null;

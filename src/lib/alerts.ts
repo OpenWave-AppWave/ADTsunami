@@ -1,0 +1,397 @@
+import { and, asc, desc, eq, gt, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { accountEvent, adAccount, alert, type AlertChannel, type AlertKind, alertRule, type AlertSubjectType, appSetting, campaign, notification, user } from "@/db/schema";
+import type { AlertFacts } from "@/lib/alert-messages";
+import { costAbove, type Firing, frequencyAbove, lifetimeBudgetEnding, parseRule, spendCapUsed, spendWithoutLeads } from "@/lib/alert-rules";
+import { campaignReach } from "@/lib/ads-sync";
+import type { CampaignReach } from "@/lib/ads-types";
+import { db } from "@/lib/db";
+import type { Result } from "@/lib/team";
+
+// Alerts (feature 010): rules members set on /alerts, and the worker's evaluation that opens and resolves alerts.
+
+const SNOOZE_MS = 24 * 60 * 60_000;
+const HISTORY_MS = 30 * 24 * 60 * 60_000;
+const RULE_EVENTS = ["alert_rule_created", "alert_rule_updated", "alert_rule_deleted"] as const;
+const LIVE_CAMPAIGN = ["active", "in_process", "with_issues"] as const;
+
+type Rule = typeof alertRule.$inferSelect;
+
+/** Tracked accounts and recent campaigns a rule can watch (the form's scope list). */
+export async function alertScopes() {
+  const [accounts, campaigns] = await Promise.all([
+    db.select({ id: adAccount.id, name: adAccount.name, currency: adAccount.currency }).from(adAccount).where(eq(adAccount.tracked, true)).orderBy(asc(adAccount.name)),
+    db
+      .select({ id: campaign.id, name: campaign.name, accountId: campaign.adAccountId, currency: adAccount.currency })
+      .from(campaign)
+      .innerJoin(adAccount, and(eq(adAccount.id, campaign.adAccountId), eq(adAccount.tracked, true)))
+      .where(
+        or(
+          inArray(campaign.status, LIVE_CAMPAIGN),
+          sql`exists (select 1 from campaign_day d where d.campaign_id = ${campaign.id} and d.day >= current_date - 30)`,
+          sql`${campaign.id} in (select scope_campaign_id from alert_rule where scope_campaign_id is not null)`,
+        ),
+      )
+      .orderBy(asc(adAccount.name), asc(campaign.name))
+      .limit(500),
+  ]);
+  return { accounts, campaigns };
+}
+
+/** A rule with the names of what it watches (null scope ids: every tracked account). */
+export type RuleRow = {
+  id: string;
+  kind: AlertKind;
+  scopeAccountId: string | null;
+  scopeCampaignId: string | null;
+  accountName: string | null;
+  campaignName: string | null;
+  currency: string | null;
+  threshold: number;
+  windowDays: number;
+  channels: AlertChannel[];
+  active: boolean;
+};
+
+/** Every rule with the names of what it watches. */
+export async function listRules(): Promise<RuleRow[]> {
+  return db
+    .select({
+      id: alertRule.id,
+      kind: alertRule.kind,
+      scopeAccountId: alertRule.scopeAccountId,
+      scopeCampaignId: alertRule.scopeCampaignId,
+      accountName: adAccount.name,
+      campaignName: campaign.name,
+      currency: adAccount.currency,
+      threshold: sql<number>`${alertRule.threshold}::float8`,
+      windowDays: alertRule.windowDays,
+      channels: alertRule.channels,
+      active: alertRule.active,
+    })
+    .from(alertRule)
+    .leftJoin(adAccount, eq(adAccount.id, alertRule.scopeAccountId))
+    .leftJoin(campaign, eq(campaign.id, alertRule.scopeCampaignId))
+    .orderBy(asc(alertRule.createdAt));
+}
+
+const ruleDetail = (r: Pick<Rule, "kind" | "threshold" | "windowDays" | "scopeAccountId" | "scopeCampaignId" | "channels" | "active">) =>
+  [r.kind, Number(r.threshold), `${r.windowDays} d`, r.scopeCampaignId ? `campaign:${r.scopeCampaignId}` : r.scopeAccountId ? `account:${r.scopeAccountId}` : "all", r.channels.join("+"), r.active ? "on" : "off"].join(" · ");
+
+/** Creates (`id` null) or changes a rule after validating it; the scope must be a tracked account or one of its campaigns. */
+export async function saveRule(memberId: string, id: string | null, input: unknown): Promise<Result> {
+  const parsed = parseRule(input);
+  if (!parsed.ok) return parsed;
+  const r = parsed.value;
+  let scopeAccountId: string | null = null;
+  let scopeCampaignId: string | null = null;
+  if (r.scope.kind === "account") {
+    const [found] = await db.select({ id: adAccount.id }).from(adAccount).where(and(eq(adAccount.id, r.scope.id), eq(adAccount.tracked, true)));
+    if (!found) return { ok: false, error: "alert_scope_invalid" };
+    scopeAccountId = found.id;
+  } else if (r.scope.kind === "campaign") {
+    const [found] = await db
+      .select({ id: campaign.id, accountId: campaign.adAccountId })
+      .from(campaign)
+      .innerJoin(adAccount, and(eq(adAccount.id, campaign.adAccountId), eq(adAccount.tracked, true)))
+      .where(eq(campaign.id, r.scope.id));
+    if (!found) return { ok: false, error: "alert_scope_invalid" };
+    [scopeAccountId, scopeCampaignId] = [found.accountId, found.id];
+  }
+  const values = { kind: r.kind, scopeAccountId, scopeCampaignId, threshold: String(r.threshold), windowDays: r.windowDays, channels: r.channels, active: r.active, updatedById: memberId, updatedAt: new Date() };
+  return db.transaction(async (tx) => {
+    if (id) {
+      const [changed] = await tx.update(alertRule).set(values).where(eq(alertRule.id, id)).returning({ id: alertRule.id });
+      if (!changed) return { ok: false, error: "not_found" };
+    } else {
+      await tx.insert(alertRule).values({ ...values, createdById: memberId });
+    }
+    await tx.insert(accountEvent).values({ type: id ? "alert_rule_updated" : "alert_rule_created", actorId: memberId, detail: ruleDetail(values) });
+    return { ok: true };
+  });
+}
+
+/** Deletes a rule with its alerts (history stays in the audit log). */
+export async function deleteRule(memberId: string, id: string): Promise<Result> {
+  return db.transaction(async (tx) => {
+    const [removed] = await tx.delete(alertRule).where(eq(alertRule.id, id)).returning();
+    if (!removed) return { ok: false, error: "not_found" };
+    await tx.insert(accountEvent).values({ type: "alert_rule_deleted", actorId: memberId, detail: ruleDetail(removed) });
+    return { ok: true };
+  });
+}
+
+/** No notification about this alert (or its reopening) for 24 hours. */
+export async function snoozeAlert(id: string, now = new Date()): Promise<Result> {
+  const [row] = await db
+    .update(alert)
+    .set({ snoozedUntil: new Date(now.getTime() + SNOOZE_MS) })
+    .where(and(eq(alert.id, id), isNull(alert.resolvedAt)))
+    .returning({ id: alert.id });
+  return row ? { ok: true } : { ok: false, error: "not_found" };
+}
+
+/** An alert with its rule and subject: the account or campaign name, its ad account and currency. */
+export type AlertRow = AlertFacts & { id: string; subjectId: string; accountId: string | null; openedAt: Date; resolvedAt: Date | null; snoozedUntil: Date | null };
+
+function alertRows(where: SQL | undefined, order: SQL, limit: number): Promise<AlertRow[]> {
+  return db
+    .select({
+      id: alert.id,
+      kind: alertRule.kind,
+      windowDays: alertRule.windowDays,
+      subjectType: alert.subjectType,
+      subjectId: alert.subjectId,
+      subjectName: sql<string>`coalesce(${campaign.name}, ${adAccount.name}, ${alert.subjectId})`,
+      accountId: adAccount.id,
+      currency: sql<string>`coalesce(${adAccount.currency}, 'USD')`,
+      value: sql<number>`${alert.value}::float8`,
+      threshold: sql<number>`${alert.threshold}::float8`,
+      openedAt: alert.openedAt,
+      resolvedAt: alert.resolvedAt,
+      snoozedUntil: alert.snoozedUntil,
+    })
+    .from(alert)
+    .innerJoin(alertRule, eq(alertRule.id, alert.ruleId))
+    .leftJoin(campaign, and(eq(alert.subjectType, "campaign"), eq(campaign.id, alert.subjectId)))
+    .leftJoin(adAccount, eq(adAccount.id, sql`case when ${alert.subjectType} = 'account' then ${alert.subjectId} else ${campaign.adAccountId} end`))
+    .where(where)
+    .orderBy(order)
+    .limit(limit);
+}
+
+/** Open alerts (newest first), the count of all open ones. */
+export async function openAlerts(limit = 200) {
+  const [rows, [{ count }]] = await Promise.all([
+    alertRows(isNull(alert.resolvedAt), desc(alert.openedAt), limit),
+    db.select({ count: sql<number>`count(*)::int` }).from(alert).where(isNull(alert.resolvedAt)),
+  ]);
+  return { rows, count };
+}
+
+/** What `/alerts` shows besides the rules: open alerts, those resolved in the last 30 days, rule changes. */
+export async function alertsOverview(now = new Date()) {
+  const [open, resolved, history] = await Promise.all([
+    openAlerts(),
+    alertRows(gt(alert.resolvedAt, new Date(now.getTime() - HISTORY_MS)), desc(alert.resolvedAt), 200),
+    db
+      .select({ id: accountEvent.id, type: accountEvent.type, detail: accountEvent.detail, createdAt: accountEvent.createdAt, actor: user.name })
+      .from(accountEvent)
+      .leftJoin(user, eq(user.id, accountEvent.actorId))
+      .where(inArray(accountEvent.type, RULE_EVENTS))
+      .orderBy(desc(accountEvent.createdAt))
+      .limit(50),
+  ]);
+  return { open: open.rows, resolved, history };
+}
+
+/** An alert to notify about, or null when it is no longer open or is snoozed. */
+export async function alertToNotify(id: string, now = new Date()): Promise<AlertFacts | null> {
+  if (!/^[0-9a-f-]{36}$/.test(id)) return null;
+  const [row] = await alertRows(and(eq(alert.id, id), isNull(alert.resolvedAt), or(isNull(alert.snoozedUntil), lte(alert.snoozedUntil, now))), asc(alert.id), 1);
+  return row ?? null;
+}
+
+// ---- Evaluation
+
+type Facts = { spend: number; leads: number; qualified: number | null };
+type Window = { accounts: Map<string, Facts & { since: string; today: string }>; campaigns: Map<string, Facts & { accountId: string; impressions: number }> };
+type Budgets = { caps: Map<string, { spent: number; cap: number }>; lifetime: Map<string, { accountId: string; remaining: number; lastThreeDays: number }> };
+type Outcome = { firing: Map<string, Firing & { type: AlertSubjectType; id: string }>; unknown: Set<string> };
+
+/**
+ * Spend and leads of every tracked account and its campaigns over the last `days` days of each account's time zone.
+ * Leads come from the lead table (cohort by created time) when the account's leads reach the app, else from the
+ * results Meta reports as leads; qualified leads only from the lead table.
+ */
+async function windowFacts(days: number, now: Date): Promise<Window> {
+  const at = now.toISOString();
+  const [accounts, rows] = await Promise.all([
+    db.execute<{ id: string; today: string; since: string; lead_access: boolean }>(sql`
+      select a.id, (${at}::timestamptz at time zone a.time_zone)::date::text today, ((${at}::timestamptz at time zone a.time_zone)::date - ${days - 1}::int)::text since,
+        (c.kind = 'zernio' or coalesce(c.lead_scopes_ok, false) or exists (select 1 from lead l where l.ad_account_id = a.id)) lead_access
+      from ad_account a left join meta_connection c on c.id = a.connection_id
+      where a.tracked`),
+    db.execute<Record<string, string | null>>(sql`
+      with acc as (
+        select id, time_zone, (${at}::timestamptz at time zone time_zone)::date today from ad_account where tracked
+      ), spend as (
+        select d.ad_account_id account_id, d.campaign_id, sum(d.spend) spend, sum(d.impressions) impressions,
+          coalesce(sum(d.results) filter (where d.result_type ilike '%lead%'), 0) insight_leads
+        from ad_day d join acc on acc.id = d.ad_account_id
+        where d.day between acc.today - ${days - 1}::int and acc.today
+        group by 1, 2
+      ), leads as (
+        select l.ad_account_id account_id, coalesce(l.campaign_id, '') campaign_id, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified
+        from lead l join acc on acc.id = l.ad_account_id
+        where (l.created_time at time zone 'UTC' at time zone acc.time_zone)::date between acc.today - ${days - 1}::int and acc.today
+        group by 1, 2
+      )
+      select coalesce(s.account_id, le.account_id) account_id, nullif(coalesce(s.campaign_id, le.campaign_id), '') campaign_id,
+        s.spend, s.impressions, s.insight_leads, le.leads, le.qualified
+      from spend s full join leads le on le.account_id = s.account_id and le.campaign_id = s.campaign_id`),
+  ]);
+  const access = new Map(accounts.rows.map((a) => [a.id, a.lead_access]));
+  const window: Window = { accounts: new Map(accounts.rows.map((a) => [a.id, { spend: 0, leads: 0, qualified: a.lead_access ? 0 : null, since: a.since, today: a.today }])), campaigns: new Map() };
+  for (const r of rows.rows) {
+    const accountId = r.account_id as string;
+    const known = access.get(accountId);
+    const f = { spend: Number(r.spend ?? 0), leads: Number(known ? (r.leads ?? 0) : (r.insight_leads ?? 0)), qualified: known ? Number(r.qualified ?? 0) : null };
+    const total = window.accounts.get(accountId);
+    if (total) {
+      total.spend += f.spend;
+      total.leads += f.leads;
+      if (total.qualified !== null && f.qualified !== null) total.qualified += f.qualified;
+    }
+    if (r.campaign_id) window.campaigns.set(r.campaign_id, { ...f, accountId, impressions: Number(r.impressions ?? 0) });
+  }
+  return window;
+}
+
+/** Spend caps of tracked accounts, and live campaigns with a lifetime budget with their spend of the 3 days before today. */
+async function budgetFacts(now: Date): Promise<Budgets> {
+  const at = now.toISOString();
+  const [caps, lifetime] = await Promise.all([
+    db.execute<{ id: string; spent: string; cap: string }>(sql`
+      select id, amount_spent_minor::text spent, spend_cap_minor::text cap from ad_account
+      where tracked and spend_cap_minor > 0 and amount_spent_minor is not null`),
+    db.execute<{ id: string; account_id: string; remaining: string; last3: string }>(sql`
+      select c.id, c.ad_account_id account_id, c.budget_remaining::text remaining,
+        (select coalesce(sum(d.spend), 0) from ad_day d where d.campaign_id = c.id
+          and d.day between (${at}::timestamptz at time zone a.time_zone)::date - 3 and (${at}::timestamptz at time zone a.time_zone)::date - 1)::text last3
+      from campaign c join ad_account a on a.id = c.ad_account_id and a.tracked
+      where c.lifetime_budget > 0 and c.budget_remaining is not null and (c.status is null or c.status = 'active')`),
+  ]);
+  return {
+    caps: new Map(caps.rows.map((c) => [c.id, { spent: Number(c.spent), cap: Number(c.cap) }])),
+    lifetime: new Map(lifetime.rows.map((c) => [c.id, { accountId: c.account_id, remaining: Number(c.remaining), lastThreeDays: Number(c.last3) }])),
+  };
+}
+
+type Context = {
+  window: (days: number) => Promise<Window>;
+  budgets: () => Promise<Budgets>;
+  reach: (accountId: string, days: number, since: string, today: string) => Promise<CampaignReach | null>;
+};
+
+/** Which subjects of one rule fire, and which could not be judged (their open alerts stay as they are). */
+async function judge(rule: Rule, ctx: Context): Promise<Outcome> {
+  const out: Outcome = { firing: new Map(), unknown: new Set() };
+  const threshold = Number(rule.threshold);
+  const set = (type: AlertSubjectType, id: string, firing: Firing | null | undefined) => {
+    if (firing === undefined) out.unknown.add(`${type}:${id}`);
+    else if (firing) out.firing.set(`${type}:${id}`, { ...firing, type, id });
+  };
+  const window = await ctx.window(rule.windowDays);
+  const accounts = rule.scopeCampaignId ? [] : rule.scopeAccountId ? [rule.scopeAccountId].filter((id) => window.accounts.has(id)) : [...window.accounts.keys()];
+  // The campaign rule watches, while its account is tracked.
+  const scopedCampaign = rule.scopeCampaignId && rule.scopeAccountId && window.accounts.has(rule.scopeAccountId) ? rule.scopeCampaignId : null;
+
+  if (rule.kind === "cpl_above" || rule.kind === "spend_no_leads" || rule.kind === "cost_per_qualified_above") {
+    const check = (f: Facts) =>
+      rule.kind === "cpl_above" ? costAbove(f.spend, f.leads, threshold) : rule.kind === "spend_no_leads" ? spendWithoutLeads(f.spend, f.leads, threshold) : f.qualified === null ? undefined : costAbove(f.spend, f.qualified, threshold);
+    if (scopedCampaign) {
+      const account = window.accounts.get(rule.scopeAccountId as string);
+      set("campaign", scopedCampaign, check(window.campaigns.get(scopedCampaign) ?? { spend: 0, leads: 0, qualified: account?.qualified === null ? null : 0 }));
+    }
+    for (const id of accounts) set("account", id, check(window.accounts.get(id) as Facts));
+  } else if (rule.kind === "frequency_above") {
+    const watched = scopedCampaign
+      ? [[scopedCampaign, rule.scopeAccountId as string] as const]
+      : [...window.campaigns].filter(([, c]) => c.impressions > 0 && accounts.includes(c.accountId)).map(([id, c]) => [id, c.accountId] as const);
+    for (const [id, accountId] of watched) {
+      const account = window.accounts.get(accountId);
+      const reach = account ? await ctx.reach(accountId, rule.windowDays, account.since, account.today) : null;
+      const r = reach?.[id];
+      set("campaign", id, reach === null ? undefined : r ? frequencyAbove(r.impressions, r.reach, threshold) : null);
+    }
+  } else {
+    const budgets = await ctx.budgets();
+    for (const id of accounts) {
+      const cap = budgets.caps.get(id);
+      if (cap) set("account", id, spendCapUsed(cap.spent, cap.cap, threshold));
+    }
+    for (const [id, c] of budgets.lifetime) {
+      if (scopedCampaign ? id === scopedCampaign : accounts.includes(c.accountId)) set("campaign", id, lifetimeBudgetEnding(c.remaining, c.lastThreeDays));
+    }
+  }
+  return out;
+}
+
+/** Opens, updates and resolves one rule's alerts in one transaction; opening queues `alert_opened` on its channels. */
+async function apply(rule: Rule, outcome: Outcome, slack: boolean, now: Date) {
+  return db.transaction(async (tx) => {
+    // One evaluation of a rule at a time (the worker queue is serial; the CLI may run alongside).
+    await tx.select({ id: alertRule.id }).from(alertRule).where(eq(alertRule.id, rule.id)).for("update");
+    const open = await tx.select({ id: alert.id, subjectType: alert.subjectType, subjectId: alert.subjectId }).from(alert).where(and(eq(alert.ruleId, rule.id), isNull(alert.resolvedAt)));
+    const openIds = new Map(open.map((a) => [`${a.subjectType}:${a.subjectId}`, a.id]));
+    const resolve = [...openIds].filter(([key]) => !outcome.firing.has(key) && !outcome.unknown.has(key)).map(([, id]) => id);
+    if (resolve.length) await tx.update(alert).set({ resolvedAt: now }).where(inArray(alert.id, resolve));
+    let opened = 0;
+    const channels = rule.channels.filter((c) => c === "email" || slack);
+    for (const [key, f] of outcome.firing) {
+      const figures = { value: f.value.toFixed(4), threshold: f.threshold.toFixed(4) };
+      const openId = openIds.get(key);
+      if (openId) {
+        await tx.update(alert).set(figures).where(eq(alert.id, openId));
+        continue;
+      }
+      // A snooze outlives a quick resolve and reopen of the same subject.
+      const [snoozed] = await tx
+        .select({ until: alert.snoozedUntil })
+        .from(alert)
+        .where(and(eq(alert.ruleId, rule.id), eq(alert.subjectType, f.type), eq(alert.subjectId, f.id), gt(alert.snoozedUntil, now)))
+        .orderBy(desc(alert.snoozedUntil))
+        .limit(1);
+      const notify = !snoozed && channels.length > 0;
+      const [row] = await tx
+        .insert(alert)
+        .values({ ruleId: rule.id, subjectType: f.type, subjectId: f.id, ...figures, openedAt: now, snoozedUntil: snoozed?.until ?? null, notifiedAt: notify ? now : null })
+        .returning({ id: alert.id });
+      if (notify) await tx.insert(notification).values(channels.map((channel) => ({ kind: "alert_opened" as const, channel, subjectId: row.id })));
+      opened++;
+    }
+    return { opened, resolved: resolve.length };
+  });
+}
+
+/**
+ * One evaluation (after an ads sync and hourly): every active rule against the latest figures. A condition that holds
+ * opens one alert per rule and subject (notified unless snoozed); one that no longer holds resolves it (not notified).
+ * Alerts of rules turned off are resolved. Reach for frequency is read at most hourly per account and window.
+ */
+export async function evaluateAlerts(now = new Date(), deps: { reach?: typeof campaignReach } = {}) {
+  const resolvedOff = await db
+    .update(alert)
+    .set({ resolvedAt: now })
+    .where(and(isNull(alert.resolvedAt), inArray(alert.ruleId, db.select({ id: alertRule.id }).from(alertRule).where(eq(alertRule.active, false)))))
+    .returning({ id: alert.id });
+  const rules = await db.select().from(alertRule).where(eq(alertRule.active, true)).orderBy(asc(alertRule.createdAt));
+  if (!rules.length) return { rules: 0, opened: 0, resolved: resolvedOff.length };
+  const [slack] = await db.select({ name: appSetting.name }).from(appSetting).where(eq(appSetting.name, "slack"));
+  const windows = new Map<number, Promise<Window>>();
+  const reaches = new Map<string, Promise<CampaignReach | null>>();
+  let budgets: Promise<Budgets> | undefined;
+  const readReach = deps.reach ?? campaignReach;
+  const ctx: Context = {
+    window: (days) => {
+      let facts = windows.get(days);
+      if (!facts) windows.set(days, (facts = windowFacts(days, now)));
+      return facts;
+    },
+    budgets: () => (budgets ??= budgetFacts(now)),
+    reach: (accountId, days, since, today) => {
+      const key = `${accountId}|${days}`;
+      let reach = reaches.get(key);
+      if (!reach) reaches.set(key, (reach = readReach(accountId, days, since, today, { now })));
+      return reach;
+    },
+  };
+  let opened = 0;
+  let resolved = resolvedOff.length;
+  for (const rule of rules) {
+    const result = await apply(rule, await judge(rule, ctx), Boolean(slack), now);
+    opened += result.opened;
+    resolved += result.resolved;
+  }
+  return { rules: rules.length, opened, resolved };
+}

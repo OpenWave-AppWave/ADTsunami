@@ -6,10 +6,12 @@ import { useState, useTransition } from "react";
 import { ConfirmRemove, useErrorText } from "@/app/(app)/integrations/meta-form";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
+import { NativeSelect } from "@/components/native-select";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { runLong } from "@/lib/run-long";
-import { removeSlackAction, saveAlertSettingsAction, saveRoutingAction, saveSlackAction } from "./actions";
+import { removeSlackAction, saveAlertSettingsAction, saveReportSettingsAction, saveRoutingAction, saveSlackAction } from "./actions";
 
 type Message = { error?: string; success?: string };
 const CHECKBOX = "size-4 accent-[var(--brand-ink)]";
@@ -201,5 +203,57 @@ export function SlackSection({ saved }: { saved: { last4: string; updatedAt: Dat
         <FormMessage error={message.error} success={message.success} />
       </form>
     </div>
+  );
+}
+
+/** The team time zone digests follow and the weekly Slack summary switch (feature 010). */
+export function ReportsForm({ timeZone, slackWeekly, timeZones }: { timeZone: string; slackWeekly: boolean; timeZones: string[] }) {
+  const t = useTranslations("leadSettings.reports");
+  const errorText = useErrorText();
+  const [zone, setZone] = useState(timeZone);
+  const [slack, setSlack] = useState(slackWeekly);
+  const [message, setMessage] = useState<Message>({});
+  const [pending, startTransition] = useTransition();
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        startTransition(async () => {
+          setMessage({});
+          const result = await saveReportSettingsAction(zone, slack);
+          setMessage(result.ok ? { success: t("saved") } : { error: errorText(result.error) });
+        });
+      }}
+    >
+      <div className="grid gap-1.5">
+        <Label htmlFor="team-time-zone">{t("timeZone")}</Label>
+        <NativeSelect id="team-time-zone" value={zone} onChange={(e) => setZone(e.target.value)} aria-describedby="team-time-zone-help" className="max-w-xs">
+          {(timeZones.includes(zone) ? timeZones : [zone, ...timeZones]).map((z) => (
+            <option key={z} value={z}>
+              {z.replaceAll("_", " ")}
+            </option>
+          ))}
+        </NativeSelect>
+        <p id="team-time-zone-help" className="text-xs text-muted-foreground">
+          {t("timeZoneHelp")}
+        </p>
+      </div>
+      <div className="grid gap-1">
+        <label className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+          <input type="checkbox" className={CHECKBOX} checked={slack} aria-describedby="slack-weekly-help" onChange={(e) => setSlack(e.target.checked)} />
+          {t("slackWeekly")}
+        </label>
+        <p id="slack-weekly-help" className="text-xs text-muted-foreground">
+          {t("slackWeeklyHelp")}
+        </p>
+      </div>
+      <div>
+        <Button type="submit" pending={pending}>
+          {t("save")}
+        </Button>
+      </div>
+      <FormMessage error={message.error} success={message.success} />
+    </form>
   );
 }

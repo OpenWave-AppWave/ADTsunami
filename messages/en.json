@@ -118,7 +118,16 @@
         "all": "All leads",
         "off": "Don't send"
       },
-      "saved": "Notifications saved."
+      "saved": "Notifications saved.",
+      "digest": "Email report",
+      "digestHelp": "Spend, leads, costs and the ads worth a look. Sent at 8:00 in the team time zone, the weekly one on Monday.",
+      "digestOptions": {
+        "off": "Don't send",
+        "daily": "Daily",
+        "weekly": "Weekly"
+      },
+      "alerts": "Alert emails",
+      "alertsHelp": "When a rule on the Alerts page holds."
     }
   },
   "nav": {
@@ -140,7 +149,8 @@
     "leadsNew": "{count, plural, one {# new lead} other {# new leads}}",
     "stats": "Statistics",
     "generator": "Ad generator",
-    "leadSettings": "Lead handling"
+    "leadSettings": "Lead handling",
+    "alerts": "Alerts"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -433,7 +443,11 @@
         "lead_routing_saved": "Lead assignment changed",
         "lead_alerts_saved": "Lead alerts changed",
         "slack_saved": "Slack webhook saved",
-        "slack_removed": "Slack webhook removed"
+        "slack_removed": "Slack webhook removed",
+        "alert_rule_created": "Alert rule added",
+        "alert_rule_updated": "Alert rule changed",
+        "alert_rule_deleted": "Alert rule deleted",
+        "team_reports_saved": "Report settings changed"
       },
       "system": "System"
     }
@@ -754,7 +768,10 @@
     "slack_url_invalid": "This is not a Slack webhook address. Copy the address that starts with https://hooks.slack.com/services/.",
     "slack_refused": "Slack refused the message. Check that the webhook still exists and save it again.",
     "slack_unavailable": "Slack is not answering right now. Try again in a few minutes.",
-    "follow_up_invalid": "Pick a time in the future (at most 5 years ahead)."
+    "follow_up_invalid": "Pick a time in the future (at most 5 years ahead).",
+    "alert_threshold_invalid": "Enter a threshold above zero. Frequency and percent can be at most 100.",
+    "alert_channels_required": "Choose at least one channel.",
+    "alert_scope_invalid": "This account or campaign is no longer tracked. Refresh the page."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -935,6 +952,47 @@
       "button": "Open lead",
       "footer": "Change your notifications on the Account page in ADTsunami.",
       "slackTest": "Test message from ADTsunami: lead alerts will arrive in this channel."
+    },
+    "alert": {
+      "subject": "Alert: {rule} – {subject}",
+      "heading": "An alert rule holds",
+      "window": "{days, plural, =1 {today} other {in the last # days}}",
+      "cpl_above": "{subject}: cost per lead {window} is {value}, above the threshold of {threshold}.",
+      "spend_no_leads": "{subject}: {value} spent {window} without a lead (threshold {threshold}).",
+      "frequency_above": "{subject}: {window} the same people saw the ads {value} on average, above the threshold of {threshold}.",
+      "budget_ending_account": "{subject}: {value} of the account's spending limit is used (threshold {threshold}).",
+      "budget_ending_campaign": "{subject}: {value} of the campaign budget is left, less than one day of spend ({threshold} a day).",
+      "cost_per_qualified_above": "{subject}: cost per qualified lead {window} is {value}, above the threshold of {threshold}.",
+      "button": "Open alerts",
+      "footer": "Sent to team members with alert emails on. Turn them off on your Account page."
+    },
+    "digest": {
+      "subjectDaily": "Daily report: {range}",
+      "subjectWeekly": "Weekly report: {range}",
+      "preheader": "Spend, leads, costs and the ads worth a look.",
+      "intro": "Results for {range} compared with the period before.",
+      "noData": "No tracked ad account had spend or leads in this period.",
+      "currency": "Results in {currency}",
+      "metrics": {
+        "spend": "Spend",
+        "leads": "Leads",
+        "cpl": "Cost per lead",
+        "qualified": "Qualified",
+        "costPerQualified": "Cost per qualified",
+        "won": "Won",
+        "revenue": "Revenue"
+      },
+      "changeNew": "new",
+      "best": "Cheapest leads ({currency})",
+      "worst": "Ads to look at ({currency})",
+      "adLine": "Cost per lead {cpl} · {leads, plural, one {# lead} other {# leads}} · spend {spend}",
+      "alerts": "{count, plural, =0 {No open alerts} one {# open alert} other {# open alerts}}",
+      "alertLine": "{rule} – {subject}: {value} (threshold {threshold})",
+      "leadsTitle": "Leads",
+      "uncontacted": "{count, plural, =0 {Every lead had a first contact.} one {# lead waits for a first contact.} other {# leads wait for a first contact.}}",
+      "button": "Open the dashboard",
+      "footer": "You get this report because it is on in your notifications. Change it on your Account page.",
+      "slackTitle": "Weekly summary: {range}"
     }
   },
   "leads": {
@@ -1455,6 +1513,125 @@
       "removeBody": "Lead alerts will stop going to Slack. Emails stay.",
       "removed": "Slack webhook removed."
     },
-    "changed": "Changed by {name}, {date}"
+    "changed": "Changed by {name}, {date}",
+    "reports": {
+      "title": "Reports",
+      "intro": "When email reports go out and whether the weekly summary goes to Slack. Who gets the report, each member sets on their Account page.",
+      "timeZone": "Team time zone",
+      "timeZoneHelp": "Reports go out at 8:00 in this zone, the weekly one on Monday.",
+      "slackWeekly": "Send the weekly summary to Slack",
+      "slackWeeklyHelp": "On Monday at 8:00, to the webhook saved above. Numbers only, no lead details.",
+      "save": "Save reports",
+      "saved": "Report settings saved."
+    }
+  },
+  "alerts": {
+    "title": "Alerts",
+    "description": "Rules watch your campaigns' results. When one holds, its alert shows up here, by email and, if you want, in Slack.",
+    "times": "{value}×",
+    "kinds": {
+      "cpl_above": {
+        "name": "Cost per lead above",
+        "help": "Alerts when the cost per lead in the period is above the threshold. It is checked only once spend reaches the threshold, so one early lead does not change the result."
+      },
+      "spend_no_leads": {
+        "name": "Spend without leads",
+        "help": "Alerts when spend in the period reaches the threshold and there is no lead."
+      },
+      "frequency_above": {
+        "name": "Frequency above",
+        "help": "Alerts when a campaign showed its ads to the same people more often than the threshold on average (impressions divided by reach)."
+      },
+      "budget_ending": {
+        "name": "Budget running out",
+        "help": "Alerts when an ad account used the given percent of its spending limit, or a campaign's budget has less than one day of spend left."
+      },
+      "cost_per_qualified_above": {
+        "name": "Cost per qualified lead above",
+        "help": "Like cost per lead, counting only leads marked as qualified."
+      }
+    },
+    "open": {
+      "title": "Open alerts",
+      "emptyTitle": "No open alerts",
+      "emptyBody": "When a rule holds, its alert shows up here and arrives by email.",
+      "rule": "Rule",
+      "subject": "Account or campaign",
+      "value": "Value",
+      "threshold": "Threshold",
+      "since": "Since",
+      "actions": "Actions",
+      "snooze": "Snooze for 24 h",
+      "snoozeLabel": "Snooze for 24 h: {rule}, {subject}",
+      "snoozed": "Snoozed until {time}",
+      "snoozedToast": "Alert snoozed for 24 hours."
+    },
+    "resolved": {
+      "title": "Resolved in the last 30 days",
+      "empty": "No alert was resolved in the last 30 days.",
+      "resolvedAt": "Resolved"
+    },
+    "rules": {
+      "title": "Rules",
+      "intro": "Checked after every results sync and at least once an hour.",
+      "empty": "No rules yet. Add the first one below.",
+      "kind": "Rule",
+      "scope": "Scope",
+      "threshold": "Threshold",
+      "window": "Period",
+      "channels": "Channels",
+      "status": "Status",
+      "actions": "Actions",
+      "on": "On",
+      "off": "Off",
+      "currentBudget": "Current budget",
+      "edit": "Edit",
+      "editLabel": "Edit rule: {rule}",
+      "delete": "Delete",
+      "deleteLabel": "Delete rule: {rule}",
+      "deleteTitle": "Delete this rule?",
+      "deleteBody": "Its open and resolved alerts are deleted with it. The change is kept in the history.",
+      "deleted": "Rule deleted.",
+      "inAccountCurrency": "{value} in the account's currency"
+    },
+    "scope": {
+      "all": "All tracked accounts",
+      "accounts": "Ad accounts",
+      "campaigns": "Campaigns",
+      "account": "Account: {name}",
+      "campaign": "Campaign: {name}"
+    },
+    "windowValue": "{days, plural, =1 {Today} other {Last # days}}",
+    "channels": {
+      "email": "Email",
+      "slack": "Slack"
+    },
+    "form": {
+      "newTitle": "New rule",
+      "editTitle": "Edit rule",
+      "kind": "Rule type",
+      "scope": "Scope",
+      "unitCurrency": "Threshold ({currency})",
+      "unitAccountCurrency": "Threshold (in each account's currency)",
+      "unitTimes": "Threshold (times per person)",
+      "unitPercent": "Threshold (% of the account's spending limit)",
+      "window": "Period",
+      "windowBudget": "Budget rules check the current budget, so the period does not matter.",
+      "channels": "Send by",
+      "slackHelp": "Slack needs a webhook in Lead handling settings.",
+      "active": "Rule is on",
+      "create": "Add rule",
+      "save": "Save rule",
+      "cancel": "Cancel editing",
+      "created": "Rule added.",
+      "saved": "Rule saved."
+    },
+    "history": {
+      "title": "Rule changes",
+      "empty": "No changes yet.",
+      "when": "When",
+      "who": "Who",
+      "change": "Change"
+    }
   }
 }

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { accountStatus, campaignStatus } from "@/lib/ad-status";
 import { type CreativeRead, parseZernioCreative, parseZernioMedia, type PreviewFormat, previewSrc, withZernioMedia, type ZernioMedia, zernioPreviewHtml } from "@/lib/ad-preview";
 import { adsRequest, type HttpResult, isHostedLoginUrl, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
-import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, CampaignReach, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { INSIGHTS_FIELDS, parseInsightRows } from "@/lib/meta-insights";
 import { allow } from "@/lib/rate-limit";
 import { toStorable } from "@/lib/storable";
@@ -189,6 +189,7 @@ export async function listAdAccounts(key: string, profileId: string, accountId: 
         currency: a.currency ?? "USD",
         timeZone,
         amountSpentMinor: null,
+        spendCapMinor: null,
       });
     }
     cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
@@ -225,14 +226,25 @@ export async function campaignDays(key: string, accountId: string, adAccountId: 
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
 }
 
+// Zernio reports budgets in whole units (major) of the account currency.
+const amount = z.number().nonnegative().max(1e15).nullable().optional();
 const liveCampaignsSchema = z.object({
-  data: z.array(z.object({ platformCampaignId: z.string().regex(/^\d{1,32}$/), campaignName: z.string().nullable().optional(), platformCampaignStatus: z.string().max(50).nullable().optional() })),
+  data: z.array(
+    z.object({
+      platformCampaignId: z.string().regex(/^\d{1,32}$/),
+      campaignName: z.string().nullable().optional(),
+      platformCampaignStatus: z.string().max(50).nullable().optional(),
+      dailyBudget: amount,
+      lifetimeBudget: amount,
+      budgetRemaining: amount,
+    }),
+  ),
   pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional(),
 });
 // Meta leaves archived and deleted campaigns out unless asked for; their stored status must not go stale.
 const LIVE_STATUSES = "ACTIVE,PAUSED,IN_PROCESS,WITH_ISSUES,DELETED,ARCHIVED";
 
-/** Every campaign of an ad account with its status, read live from Meta through Zernio (names only; no objective). */
+/** Every campaign of an ad account with its status and budget, read live from Meta through Zernio (no objective). */
 export async function liveCampaigns(key: string, accountId: string, adAccountId: string, options: Options = {}): Promise<Outcome<CampaignInfo[]>> {
   const found = new Map<string, CampaignInfo>();
   let cursor: string | undefined;
@@ -247,7 +259,16 @@ export async function liveCampaigns(key: string, accountId: string, adAccountId:
     const parsed = liveCampaignsSchema.safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     for (const c of parsed.data.data) {
-      found.set(c.platformCampaignId, { id: c.platformCampaignId, name: toStorable(c.campaignName ?? c.platformCampaignId), objective: null, status: campaignStatus(c.platformCampaignStatus) });
+      const lifetime = c.lifetimeBudget ? c.lifetimeBudget.toFixed(2) : null;
+      found.set(c.platformCampaignId, {
+        id: c.platformCampaignId,
+        name: toStorable(c.campaignName ?? c.platformCampaignId),
+        objective: null,
+        status: campaignStatus(c.platformCampaignStatus),
+        dailyBudget: c.dailyBudget ? c.dailyBudget.toFixed(2) : null,
+        lifetimeBudget: lifetime,
+        budgetRemaining: lifetime && typeof c.budgetRemaining === "number" ? c.budgetRemaining.toFixed(2) : null,
+      });
     }
     cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
     if (!cursor) return { ok: true, value: [...found.values()] };
@@ -479,6 +500,38 @@ export async function adPreview(key: string, adId: string, accountId: string | n
   if (result.ok && result.status === 404) return { ok: true, value: null };
   if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
   return { ok: true, value: previewSrc(zernioPreviewHtml(result.body, format)) };
+}
+
+const campaignReachPage = z.object({
+  data: z.array(
+    z.object({
+      campaign_id: z.string().regex(/^\d{1,32}$/),
+      reach: z.union([z.string().regex(/^\d{1,18}$/), z.number().int().nonnegative()]).optional(),
+      impressions: z.union([z.string().regex(/^\d{1,18}$/), z.number().int().nonnegative()]).optional(),
+    }),
+  ),
+  pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional(),
+});
+
+/** Reach and impressions of each campaign over a whole period through Zernio's raw Meta query (feature 010). */
+export async function campaignReach(key: string, accountId: string, adAccountId: string, since: string, until: string, options: Options = {}): Promise<Outcome<CampaignReach>> {
+  const found: CampaignReach = {};
+  let cursor: string | undefined;
+  for (let n = 0; n < 20; n++) {
+    if (!allow(`zernio-query:${adAccountId}`, QUERIES_PER_HOUR, 3_600_000)) return { ok: false, error: { kind: "rate_limited", until: waitFor(60 * 60_000) } };
+    const result = await adsRequest("zernio", "POST", "/metrics/platform-queries/meta-ads", {
+      bearer: key,
+      body: { accountId, adAccountId: `act_${adAccountId}`, level: "campaign", fields: ["campaign_id", "reach", "impressions"], fromDate: since, toDate: until, limit: 500, ...(cursor && { cursor }) },
+      timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+    });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+    const parsed = campaignReachPage.safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    for (const r of parsed.data.data) found[r.campaign_id] = { reach: Number(r.reach ?? 0), impressions: Number(r.impressions ?? 0) };
+    cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
+    if (!cursor) return { ok: true, value: found };
+  }
+  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
 }
 
 /** Reach of an ad account over a whole period through Zernio's raw Meta query (level account, no daily split). */

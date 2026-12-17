@@ -34,6 +34,7 @@ const account = (id: string, extra: Partial<AdAccountInfo> = {}): AdAccountInfo 
   currency: "PLN",
   timeZone: "Europe/Warsaw",
   amountSpentMinor: BigInt(12345),
+  spendCapMinor: null,
   ...extra,
 });
 const debugOk = (scopes = ["ads_read", "ads_management"], app = appId) => async () => ({ ok: true as const, value: { appId: app, valid: true, scopes, expiresAt: new Date(Date.now() + 50 * 86_400_000) } });
@@ -55,7 +56,8 @@ const dayRow = (campaignId: string, day: string, spend: string, adId = `${campai
 });
 const noCampaigns = async () => ({ ok: true as const, value: [] });
 const noReach = async () => ({ ok: true as const, value: null });
-const provider = (days: Outcome<Window>, campaigns: () => Promise<Outcome<CampaignInfo[]>> = noCampaigns) => async () => ({ list: listOk([]), days: async () => days, campaigns, reach: noReach });
+const noCampaignReach = async () => ({ ok: true as const, value: {} });
+const provider = (days: Outcome<Window>, campaigns: () => Promise<Outcome<CampaignInfo[]>> = noCampaigns) => async () => ({ list: listOk([]), days: async () => days, campaigns, reach: noReach, campaignReach: noCampaignReach });
 
 async function clean() {
   await db.execute(sql`delete from ad_day; delete from adset; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect`);
@@ -201,6 +203,7 @@ describe("tracking and sync", () => {
       },
       campaigns: noCampaigns,
       reach: noReach,
+      campaignReach: noCampaignReach,
     });
     await syncAccount(claim, { provider: replacedMeanwhile });
     expect((await db.select().from(metaConnection).where(eq(metaConnection.id, connectionId)))[0].status).toBe("ok");

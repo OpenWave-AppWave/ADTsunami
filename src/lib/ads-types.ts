@@ -12,6 +12,8 @@ export type AdAccountInfo = {
   timeZone: string;
   /** Meta amount_spent in its currency offset units; null when the source does not report it. */
   amountSpentMinor: bigint | null;
+  /** Meta spend_cap in the same units (0 = no cap); null when the source does not report it. */
+  spendCapMinor: bigint | null;
 };
 
 /** One ad (with its campaign and ad set) on one day; the sync derives campaign days from these. */
@@ -34,8 +36,22 @@ export type CampaignDayRow = {
   resultType: string | null;
 };
 
-/** A campaign as the source lists it, with its status in the app's terms (null when unknown). */
-export type CampaignInfo = { id: string; name: string; objective: string | null; status: CampaignStatus | null };
+/**
+ * A campaign as the source lists it, with its status in the app's terms (null when unknown) and its own budget in major
+ * units of the account currency (decimal strings; null when the budget lives on its ad sets or is not reported).
+ */
+export type CampaignInfo = {
+  id: string;
+  name: string;
+  objective: string | null;
+  status: CampaignStatus | null;
+  dailyBudget: string | null;
+  lifetimeBudget: string | null;
+  budgetRemaining: string | null;
+};
+
+/** Reach and impressions per campaign over a period (feature 010, frequency alerts). */
+export type CampaignReach = Record<string, { reach: number; impressions: number }>;
 
 export type ProviderError =
   /** connection: the token or key no longer works (needs reconnect); account: no access to one ad account. Never retried. */

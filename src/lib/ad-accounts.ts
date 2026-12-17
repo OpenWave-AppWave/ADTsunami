@@ -35,6 +35,7 @@ export async function applyListing(tx: Tx, connectionId: string, accounts: AdAcc
           timeZone: sql`excluded.time_zone`,
           // Zernio does not report it: keep what a native listing stored.
           amountSpentMinor: sql`coalesce(excluded.amount_spent_minor, ${adAccount.amountSpentMinor})`,
+          spendCapMinor: sql`coalesce(excluded.spend_cap_minor, ${adAccount.spendCapMinor})`,
           // Accounts without a source (their connection was removed) get this one, still "disconnected" until tracked.
           connectionId: sql`coalesce(${adAccount.connectionId}, excluded.connection_id)`,
           // Back to ok: no access regained through its source, or a tracked account whose connection was removed is reached again.

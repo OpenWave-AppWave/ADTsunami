@@ -1,8 +1,8 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
-import { ad, adAccount, adDay, adset, campaign, campaignDay, metaConnection, reachCache, zernioConnect } from "@/db/schema";
+import { ad, adAccount, adDay, adset, campaign, campaignDay, campaignReach as campaignReachTable, metaConnection, reachCache, zernioConnect } from "@/db/schema";
 import { applyListing } from "@/lib/ad-accounts";
 import { MEMBER_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "@/lib/ads-http";
-import type { AdAccountInfo, CampaignInfo, Outcome, ProviderError, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, CampaignInfo, CampaignReach, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { markBroken, nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db, withoutQueryValues } from "@/lib/db";
 import * as graph from "@/lib/meta-graph";
@@ -22,8 +22,9 @@ type Connection = typeof metaConnection.$inferSelect;
 type Provider = {
   list: () => Promise<Outcome<AdAccountInfo[]>>;
   days: (accountId: string, since: string, until: string, deadline: number) => Promise<Outcome<Window>>;
-  campaigns: (accountId: string, deadline: number) => Promise<Outcome<CampaignInfo[]>>;
+  campaigns: (accountId: string, currency: string, deadline: number) => Promise<Outcome<CampaignInfo[]>>;
   reach: (accountId: string, since: string, until: string) => Promise<Outcome<number | null>>;
+  campaignReach: (accountId: string, since: string, until: string) => Promise<Outcome<CampaignReach>>;
 };
 
 /** The calls for one connection, with its credentials; null when a Zernio connection has no team key any more. */
@@ -34,8 +35,9 @@ async function providerFor(connection: Connection, timeoutMs = WORKER_TIMEOUT_MS
     return {
       list: () => graph.listAdAccounts(credentials, options()),
       days: (id, since, until, deadline) => graph.campaignDays(credentials, id, since, until, options(deadline)),
-      campaigns: (id, deadline) => graph.campaigns(credentials, id, options(deadline)),
+      campaigns: (id, currency, deadline) => graph.campaigns(credentials, id, currency, options(deadline)),
       reach: (id, since, until) => graph.accountReach(credentials, id, since, until, options()),
+      campaignReach: (id, since, until) => graph.campaignReach(credentials, id, since, until, options()),
     };
   }
   const setting = await zernioSetting();
@@ -44,8 +46,9 @@ async function providerFor(connection: Connection, timeoutMs = WORKER_TIMEOUT_MS
   return {
     list: () => zernio.listAdAccounts(setting.key, connection.zernioProfileId ?? setting.profileId, accountId, options()),
     days: (id, since, until, deadline) => zernio.campaignDays(setting.key, accountId, id, since, until, options(deadline)),
-    campaigns: (id, deadline) => zernio.liveCampaigns(setting.key, accountId, id, options(deadline)),
+    campaigns: (id, _currency, deadline) => zernio.liveCampaigns(setting.key, accountId, id, options(deadline)),
     reach: (id, since, until) => zernio.accountReach(setting.key, accountId, id, since, until, options()),
+    campaignReach: (id, since, until) => zernio.campaignReach(setting.key, accountId, id, since, until, options()),
   };
 }
 
@@ -118,7 +121,7 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
   }
   const { rows, pressure } = result.value;
   // Statuses are a side read: when it fails the results still land and the stored statuses stay as they were.
-  const listed = await provider.campaigns(account.id, claim.claimedAt.getTime() + DEADLINE_MS);
+  const listed = await provider.campaigns(account.id, account.currency, claim.claimedAt.getTime() + DEADLINE_MS);
   const statuses = listed.ok ? listed.value : [];
   const pause = new Date(Date.now() + PRESSURE_PAUSE_MS);
   if (pressure === "connection") await db.update(metaConnection).set({ waitUntil: pause }).where(eq(metaConnection.id, connection.id));
@@ -164,6 +167,14 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
             updatedAt: now,
           },
         });
+      // Budgets come only with the status read: a campaign seen only in the results keeps what it had.
+      if (statuses.length) {
+        await tx.execute(sql`
+          update campaign c set daily_budget = v.daily::numeric, lifetime_budget = v.lifetime::numeric, budget_remaining = v.remaining::numeric
+          from jsonb_to_recordset(${JSON.stringify(statuses.map((s) => ({ id: s.id, daily: s.dailyBudget, lifetime: s.lifetimeBudget, remaining: s.budgetRemaining })))}::jsonb)
+            as v(id text, daily text, lifetime text, remaining text)
+          where c.id = v.id and c.ad_account_id = ${account.id}`);
+      }
     }
     // Ad sets and ads by name (the worker reads an ad's creative and thumbnail later, see ad-creatives.ts).
     const adsets = new Map(rows.filter((r) => r.adsetId).map((r) => [r.adsetId as string, { id: r.adsetId as string, campaignId: r.campaignId, adAccountId: account.id, name: r.adsetName ?? (r.adsetId as string), updatedAt: now }]));
@@ -274,6 +285,36 @@ export async function runAdsSync(now = new Date()) {
   for (const claim of claims) if ((await withoutQueryValues(syncAccount(claim))) === "synced") synced++;
   await db.delete(zernioConnect).where(lt(zernioConnect.expiresAt, now));
   return { listed, claimed: claims.length, synced };
+}
+
+const CAMPAIGN_REACH_TTL_MS = 60 * 60_000;
+
+/**
+ * Reach and impressions of an ad account's campaigns over an alert window ending on `day` (feature 010): read live with
+ * one call per account and kept an hour, so frequency alerts read Meta at most hourly. Null when unknown (no working
+ * connection or the source refused); an older reading of the same window is used then.
+ */
+export async function campaignReach(
+  adAccountId: string,
+  windowDays: number,
+  since: string,
+  day: string,
+  deps: { provider?: (c: Connection) => Promise<Provider | null>; now?: Date } = {},
+): Promise<CampaignReach | null> {
+  const now = deps.now ?? new Date();
+  const key = and(eq(campaignReachTable.adAccountId, adAccountId), eq(campaignReachTable.windowDays, windowDays), eq(campaignReachTable.day, day));
+  const [cached] = await db.select().from(campaignReachTable).where(key);
+  if (cached && now.getTime() - cached.fetchedAt.getTime() < CAMPAIGN_REACH_TTL_MS) return cached.campaigns;
+  const [row] = await db.select({ connection: metaConnection }).from(adAccount).innerJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId)).where(and(eq(adAccount.id, adAccountId), eq(metaConnection.status, "ok")));
+  if (!row) return cached?.campaigns ?? null;
+  const provider = await (deps.provider ?? ((c: Connection) => providerFor(c)))(row.connection);
+  const result = provider ? await withoutQueryValues(provider.campaignReach(adAccountId, since, day)) : null;
+  if (!result?.ok) return cached?.campaigns ?? null;
+  const values = { adAccountId, windowDays, day, campaigns: result.value, fetchedAt: now };
+  await db.insert(campaignReachTable).values(values).onConflictDoUpdate({ target: [campaignReachTable.adAccountId, campaignReachTable.windowDays, campaignReachTable.day], set: { campaigns: result.value, fetchedAt: now } });
+  // Older windows are never read again.
+  await db.delete(campaignReachTable).where(and(eq(campaignReachTable.adAccountId, adAccountId), lt(campaignReachTable.day, since)));
+  return result.value;
 }
 
 const REACH_TTL_MS = 6 * 60 * 60_000;

@@ -204,6 +204,12 @@ export async function newLeadCount(): Promise<number> {
   return row.n;
 }
 
+/** Leads in the "Not contacted" view (feature 009), for the digest. */
+export async function uncontactedCount(): Promise<number> {
+  const [row] = await db.select({ n: count() }).from(lead).where(and(resolved, uncontacted));
+  return row.n;
+}
+
 /** Members a lead can be given to (active ones). */
 export async function leadOwners() {
   return db.select({ id: user.id, name: user.name }).from(user).where(isNull(user.deactivatedAt)).orderBy(user.name);

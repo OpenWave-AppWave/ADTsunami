@@ -4,6 +4,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { withoutQueryValues } from "@/lib/db";
+import { saveReportSettings } from "@/lib/digest";
 import { removeSlack, saveAlertSettings, saveRouting, saveSlack, sendSlackTest } from "@/lib/lead-alerts";
 import { isLocale } from "@/lib/locale";
 import { allow } from "@/lib/rate-limit";
@@ -53,4 +54,12 @@ export async function sendSlackTestAction() {
   if (!allow(`slack-test:${user.id}`, 5, 60_000)) return { ok: false, error: "rate_limited" } as const;
   const t = await getTranslations("notifications.lead");
   return withoutQueryValues(sendSlackTest(t("slackTest")));
+}
+
+/** The team time zone of digests and the weekly Slack summary on or off (feature 010). */
+export async function saveReportSettingsAction(timeZone: string, slackWeekly: boolean) {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(saveReportSettings(user.id, { timeZone, slackWeekly }));
+  if (result.ok) refresh();
+  return result;
 }

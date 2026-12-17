@@ -4,7 +4,9 @@ import { PgBoss } from "pg-boss";
 import { pollPendingImages } from "@/lib/ad-generator/service";
 import { refreshCreatives } from "@/lib/ad-previews";
 import { runAdsSync } from "@/lib/ads-sync";
+import { evaluateAlerts } from "@/lib/alerts";
 import { db, withoutQueryValues } from "@/lib/db";
+import { sendDueDigests } from "@/lib/digest";
 import { queueLeadReminders } from "@/lib/lead-alerts";
 import { runLeadsSync } from "@/lib/leads-import";
 import { pruneOld, sendPendingNotifications } from "@/lib/notifications";
@@ -18,12 +20,21 @@ const boss = new PgBoss(databaseUrl);
 boss.on("error", (error) => console.error("pg-boss error", error instanceof Error ? error.message : error));
 await boss.start();
 
+// Alert rules (feature 010): after every sync round that brought new figures, and hourly. One evaluation runs at a
+// time, with at most one more waiting.
+await boss.createQueue("alerts", { policy: "stately", expireInSeconds: 600 });
+await boss.schedule("alerts", "5 * * * *", null, { tz: "UTC" });
+await boss.work("alerts", async () => {
+  const s = await withoutQueryValues(evaluateAlerts());
+  if (s.opened || s.resolved) console.log(`alerts: ${s.opened} opened, ${s.resolved} resolved (${s.rules} rules)`);
+});
 // Every minute: stale connections are re-listed and up to 5 due accounts synced (each at most 8 minutes).
 await boss.createQueue("ads-sync", { expireInSeconds: 900 });
 await boss.schedule("ads-sync", "* * * * *", null, { tz: "UTC" });
 await boss.work("ads-sync", async () => {
   const s = await runAdsSync();
   if (s.listed + s.claimed) console.log(`ads-sync: listed ${s.listed} connections, synced ${s.synced} of ${s.claimed} accounts`);
+  if (s.synced) await boss.send("alerts");
 });
 // Every minute, on its own queue: lead polls when due (each source every 5 minutes), then ads and thumbnails of new leads.
 await boss.createQueue("leads-sync", { expireInSeconds: 600 });
@@ -33,7 +44,7 @@ await boss.work("leads-sync", async () => {
   if (s.zernio || s.native || s.ads || s.thumbnails) console.log(`leads-sync: read ${s.zernio ?? 0} Zernio and ${s.native ?? 0} native leads, ${s.ads} ads, ${s.thumbnails} thumbnails`);
 });
 // Every minute, on its own queue so a long sync never delays an email: follow-up reminders and SLA alerts that came
-// due are queued, then the outbox is sent (email and Slack), then old rows dropped.
+// due are queued, then the outbox is sent (email and Slack), then digests that came due (feature 010), then old rows dropped.
 await boss.createQueue("notifications", { expireInSeconds: 300 });
 await boss.schedule("notifications", "* * * * *", null, { tz: "UTC" });
 await boss.work("notifications", async () => {
@@ -41,6 +52,8 @@ await boss.work("notifications", async () => {
   if (due.followUps || due.sla) console.log(`notifications: ${due.followUps} follow-up reminders, ${due.sla} SLA alerts queued`);
   const sent = await withoutQueryValues(sendPendingNotifications());
   if (sent) console.log(`notifications: ${sent} sent`);
+  const digests = await withoutQueryValues(sendDueDigests());
+  if (digests) console.log(`notifications: ${digests} digests sent`);
   await pruneOld();
 });
 // Every minute: pending generated images are checked at Runware and stored once ready (the open page also polls).

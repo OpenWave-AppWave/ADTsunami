@@ -55,6 +55,10 @@ export const ACCOUNT_EVENT_TYPES = [
   "lead_alerts_saved",
   "slack_saved",
   "slack_removed",
+  "alert_rule_created",
+  "alert_rule_updated",
+  "alert_rule_deleted",
+  "team_reports_saved",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 
@@ -95,7 +99,20 @@ export const accountEvent = pgTable(
 
 const inList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
 
-export const SETTING_NAMES = ["system_smtp", "zernio", "deployment_id", "zernio_webhook", "leads_cursor_zernio", "leads_cursor_native", "runware", "lead_routing", "lead_alerts", "slack"] as const;
+export const SETTING_NAMES = [
+  "system_smtp",
+  "zernio",
+  "deployment_id",
+  "zernio_webhook",
+  "leads_cursor_zernio",
+  "leads_cursor_native",
+  "runware",
+  "lead_routing",
+  "lead_alerts",
+  "slack",
+  "team_time_zone",
+  "slack_summary",
+] as const;
 
 /**
  * Settings changed from the panel: `system_smtp` (system mail server, password encrypted), `zernio` (team API key,
@@ -104,7 +121,8 @@ export const SETTING_NAMES = ["system_smtp", "zernio", "deployment_id", "zernio_
  * `leads_cursor_zernio` / `leads_cursor_native` (lead polling: last poll and newest lead time seen, per form for native),
  * `runware` (team API key, encrypted, with the monthly generation budget in USD), `lead_routing` (round-robin: on/off,
  * members in the rotation, next slot), `lead_alerts` (SLA minutes, contact details in alerts), `slack` (incoming webhook
- * URL, encrypted, last 4 characters, message language).
+ * URL, encrypted, last 4 characters, message language), `team_time_zone` (when digests go out, feature 010),
+ * `slack_summary` (weekly summary to Slack on/off and the last week sent).
  */
 export const appSetting = pgTable(
   "app_setting",
@@ -179,6 +197,8 @@ export const adAccount = pgTable(
     timeZone: text("time_zone").notNull(),
     // Meta's amount_spent in its currency offset units (restarts with the spend cap); null when the source has none.
     amountSpentMinor: bigint("amount_spent_minor", { mode: "bigint" }),
+    // Meta's spend_cap in the same units; 0 = no cap, null when the source does not report it (Zernio).
+    spendCapMinor: bigint("spend_cap_minor", { mode: "bigint" }),
     tracked: boolean("tracked").notNull().default(false),
     connectionId: uuid("connection_id").references(() => metaConnection.id, { onDelete: "set null" }),
     access: text("access", { enum: ACCOUNT_ACCESS }).notNull().default("ok"),
@@ -228,6 +248,11 @@ export const campaign = pgTable(
     // App status (CAMPAIGN_STATUSES); null until first read. statusAt: time of its source, so an older one never wins.
     status: text("status", { enum: CAMPAIGN_STATUSES }),
     statusAt: timestamp("status_at"),
+    // The campaign's own budget in major units of the account currency, read with its status; null when it has none
+    // (the budget lives on its ad sets) or the read did not report it.
+    dailyBudget: numeric("daily_budget", { precision: 20, scale: 2 }),
+    lifetimeBudget: numeric("lifetime_budget", { precision: 20, scale: 2 }),
+    budgetRemaining: numeric("budget_remaining", { precision: 20, scale: 2 }),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [index("campaign_account_idx").on(table.adAccountId), check("campaign_status_check", sql`${table.status} in (${inList(CAMPAIGN_STATUSES)})`)],
@@ -280,7 +305,7 @@ export const zernioDelivery = pgTable(
   (table) => [index("zernio_delivery_received_idx").on(table.receivedAt)],
 );
 
-export const NOTIFICATION_KINDS = ["connection_broken", "ad_account_disabled", "lead_new", "lead_follow_up", "lead_sla"] as const;
+export const NOTIFICATION_KINDS = ["connection_broken", "ad_account_disabled", "lead_new", "lead_follow_up", "lead_sla", "alert_opened"] as const;
 export const NOTIFICATION_CHANNELS = ["email", "slack"] as const;
 
 /**
@@ -293,7 +318,7 @@ export const notification = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     kind: text("kind", { enum: NOTIFICATION_KINDS }).notNull(),
     channel: text("channel", { enum: NOTIFICATION_CHANNELS }).notNull().default("email"),
-    // Connection uuid, ad account id or lead uuid.
+    // Connection uuid, ad account id, lead uuid or alert uuid.
     subjectId: text("subject_id").notNull(),
     // Problem code, Meta's disable reason, or the follow-up time a reminder is about.
     detail: text("detail"),
@@ -458,7 +483,8 @@ export const DIGEST_PREFERENCES = ["off", "daily", "weekly"] as const;
 
 /**
  * A member's own notification settings (feature 009); no row means the defaults. `lead_alerts`: `mine` (leads assigned
- * to me, or every lead nobody is assigned to), `all`, `off`. `digest` and `alerts` are used by feature 010.
+ * to me, or every lead nobody is assigned to), `all`, `off`. `digest` (feature 010): the email report `off`, `daily` or
+ * `weekly`; `alerts`: emails about opened alerts.
  */
 export const memberPreference = pgTable(
   "member_preference",
@@ -518,6 +544,107 @@ export const reachCache = pgTable("reach_cache", {
   reach: bigint("reach", { mode: "number" }),
   fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
 });
+
+// ---- Alerts and reports (feature 010)
+
+export const ALERT_KINDS = ["cpl_above", "spend_no_leads", "frequency_above", "budget_ending", "cost_per_qualified_above"] as const;
+export type AlertKind = (typeof ALERT_KINDS)[number];
+export const ALERT_WINDOWS = [1, 3, 7] as const;
+export const ALERT_CHANNELS = ["email", "slack"] as const;
+export type AlertChannel = (typeof ALERT_CHANNELS)[number];
+const ALERT_SUBJECTS = ["account", "campaign"] as const;
+export type AlertSubjectType = (typeof ALERT_SUBJECTS)[number];
+
+/**
+ * A team rule the worker checks after every sync and hourly. Scope: every tracked account (both ids null), one account,
+ * or one campaign (both ids). Threshold in major units of the account currency, × (frequency) or % (spend cap used).
+ */
+export const alertRule = pgTable(
+  "alert_rule",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind", { enum: ALERT_KINDS }).notNull(),
+    scopeAccountId: text("scope_account_id").references(() => adAccount.id, { onDelete: "cascade" }),
+    scopeCampaignId: text("scope_campaign_id").references(() => campaign.id, { onDelete: "cascade" }),
+    threshold: numeric("threshold", { precision: 20, scale: 4 }).notNull(),
+    windowDays: integer("window_days").notNull().default(7),
+    channels: text("channels").array().$type<AlertChannel[]>().notNull().default(sql`'{email}'`),
+    active: boolean("active").notNull().default(true),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    updatedById: text("updated_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check("alert_rule_kind_check", sql`${table.kind} in (${inList(ALERT_KINDS)})`),
+    check("alert_rule_window_check", sql`${table.windowDays} in (${sql.raw(ALERT_WINDOWS.join(", "))})`),
+    check("alert_rule_channels_check", sql`${table.channels} <@ array[${inList(ALERT_CHANNELS)}]::text[]`),
+    check("alert_rule_scope_check", sql`${table.scopeCampaignId} is null or ${table.scopeAccountId} is not null`),
+    check("alert_rule_threshold_check", sql`${table.threshold} > 0`),
+  ],
+);
+
+/**
+ * One time a rule's condition held for an account or campaign: open until the condition is false at an evaluation
+ * (resolved_at). At most one open alert per rule and subject. `value` and `threshold`: the last figures seen (for a
+ * campaign's lifetime budget, the remaining budget against one day of its recent spend). `notified_at`: when its
+ * notification was queued (null when it opened while snoozed); `snoozed_until`: no notification before then.
+ */
+export const alert = pgTable(
+  "alert",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ruleId: uuid("rule_id")
+      .notNull()
+      .references(() => alertRule.id, { onDelete: "cascade" }),
+    subjectType: text("subject_type", { enum: ALERT_SUBJECTS }).notNull(),
+    subjectId: text("subject_id").notNull(),
+    value: numeric("value", { precision: 20, scale: 4 }).notNull(),
+    threshold: numeric("threshold", { precision: 20, scale: 4 }).notNull(),
+    openedAt: timestamp("opened_at").defaultNow().notNull(),
+    resolvedAt: timestamp("resolved_at"),
+    notifiedAt: timestamp("notified_at"),
+    snoozedUntil: timestamp("snoozed_until"),
+  },
+  (table) => [
+    check("alert_subject_type_check", sql`${table.subjectType} in (${inList(ALERT_SUBJECTS)})`),
+    uniqueIndex("alert_open_idx").on(table.ruleId, table.subjectType, table.subjectId).where(sql`resolved_at is null`),
+    index("alert_resolved_idx").on(table.resolvedAt),
+  ],
+);
+
+/**
+ * Reach and impressions of an ad account's campaigns over one alert window ending on `day` (the account's today), read
+ * live (reach is not additive over days) with one call per account and kept an hour.
+ */
+export const campaignReach = pgTable(
+  "campaign_reach",
+  {
+    adAccountId: text("ad_account_id")
+      .notNull()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    windowDays: integer("window_days").notNull(),
+    day: date("day").notNull(),
+    campaigns: jsonb("campaigns").$type<Record<string, { reach: number; impressions: number }>>().notNull(),
+    fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.adAccountId, table.windowDays, table.day] })],
+);
+
+/** A digest claimed for a member and period (`daily:<day>` or `weekly:<monday>`): sent at most once, up to 3 attempts. */
+export const digestSent = pgTable(
+  "digest_sent",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    periodKey: text("period_key").notNull(),
+    attempts: integer("attempts").notNull().default(1),
+    attemptedAt: timestamp("attempted_at").defaultNow().notNull(),
+    sentAt: timestamp("sent_at"),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.periodKey] })],
+);
 
 // ---- Ad generator (feature 006)
 

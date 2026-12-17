@@ -5,6 +5,8 @@ import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
 import { ad, adAccount, campaign, lead, type LeadAlertPreference, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, user, zernioDelivery } from "@/db/schema";
 import { db } from "@/lib/db";
+import { alertMail, alertSlack } from "@/lib/alert-messages";
+import { alertToNotify } from "@/lib/alerts";
 import { alertSettings, type SlackTarget, slackWebhook } from "@/lib/lead-alerts";
 import { batchMail, batchSlack, type LeadAlertKind, leadAlertMail, leadAlertSlack, type LeadFacts, type Render } from "@/lib/lead-messages";
 import { isLocale, type Locale } from "@/lib/locale";
@@ -32,7 +34,7 @@ export async function queueNotification(tx: Tx, kind: Kind, subjectId: string, d
 }
 
 type Mail = Omit<SystemMessage, "to">;
-type Member = { id: string; email: string; locale: Locale; leadAlerts: LeadAlertPreference };
+type Member = { id: string; email: string; locale: Locale; leadAlerts: LeadAlertPreference; alerts: boolean };
 type Row = { id: string; kind: Kind; channel: Channel; subject_id: string; detail: string | null; attempts: number };
 type Team = { includeContact: boolean; slaMinutes: number };
 
@@ -97,6 +99,13 @@ function leadRecipients(kind: LeadAlertKind, ownerId: string | null, members: Me
 
 async function prepare(row: Row, members: Member[], team: () => Promise<Team>): Promise<Prepared> {
   const base = process.env.BETTER_AUTH_URL;
+  if (row.kind === "alert_opened") {
+    // Resolved or snoozed since it was queued: nothing to say.
+    const facts = await alertToNotify(row.subject_id);
+    if (!facts) return null;
+    const args = (locale: Locale) => [facts, translator(locale), createFormatter({ locale, timeZone: TIME_ZONE }), base ?? ""] as const;
+    return { to: members.filter((m) => m.alerts), mail: (locale) => alertMail(...args(locale)), slack: (locale) => alertSlack(...args(locale)) };
+  }
   if (row.kind === "connection_broken") {
     const [c] = await db
       .select({ label: metaConnection.label, problem: metaConnection.problem })
@@ -220,11 +229,11 @@ export async function sendPendingNotifications(send = sendSystemMails, post = po
   const members = async () =>
     (roster ??= (
       await db
-        .select({ id: user.id, email: user.email, locale: user.locale, leadAlerts: memberPreference.leadAlerts })
+        .select({ id: user.id, email: user.email, locale: user.locale, leadAlerts: memberPreference.leadAlerts, alerts: memberPreference.alerts })
         .from(user)
         .leftJoin(memberPreference, eq(memberPreference.userId, user.id))
         .where(isNull(user.deactivatedAt))
-    ).map((m) => ({ id: m.id, email: m.email, locale: isLocale(m.locale) ? m.locale : "en", leadAlerts: m.leadAlerts ?? "mine" })));
+    ).map((m) => ({ id: m.id, email: m.email, locale: isLocale(m.locale) ? m.locale : "en", leadAlerts: m.leadAlerts ?? "mine", alerts: m.alerts ?? true })));
   let settings: Team | undefined;
   const team = async () => (settings ??= await alertSettings());
   const summarized = await sendSummaries(members, send, post);

@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 // Specs that reset the fake ads server and the ads tables share that state: they run one after another, in this order,
 // while the other specs run in parallel.
-const SHARED_ADS_STATE = ["meta-connection.spec.ts", "zernio-webhooks.spec.ts", "leads.spec.ts", "stats.spec.ts", "ad-previews.spec.ts", "speed-to-lead.spec.ts"];
+const SHARED_ADS_STATE = ["meta-connection.spec.ts", "zernio-webhooks.spec.ts", "leads.spec.ts", "stats.spec.ts", "ad-previews.spec.ts", "speed-to-lead.spec.ts", "alerts.spec.ts"];
 
 // Lives with the specs to keep the project root for files tools require there.
 export default defineConfig({

@@ -206,10 +206,13 @@ function paginate(items, cursor, limit) {
 const newestFirst = (items, created) => [...items].sort((a, b) => Date.parse(created(b)) - Date.parse(created(a)));
 
 /** The fake's campaigns with their current status (a `campaign.status_changed` emitted by a test changes it here too). */
+// Budgets (feature 010): Meta's offset units (1/100 of the currency); Zernio answers them in whole units.
 const CAMPAIGNS = [
-  { id: "9001", name: "Zimowa wyprzedaż", objective: "OUTCOME_LEADS", status: "ACTIVE" },
-  { id: "9002", name: "Brand awareness", objective: "OUTCOME_AWARENESS", status: "ACTIVE" },
+  { id: "9001", name: "Zimowa wyprzedaż", objective: "OUTCOME_LEADS", status: "ACTIVE", dailyBudget: 15000 },
+  { id: "9002", name: "Brand awareness", objective: "OUTCOME_AWARENESS", status: "ACTIVE", lifetimeBudget: 100000, budgetRemaining: 2000 },
 ];
+const minor = (value) => (value === undefined ? "0" : String(value));
+const major = (value) => (value === undefined ? null : value / 100);
 const campaignStatus = (c) => state.campaignStatuses.get(c.id) ?? c.status;
 
 /** A webhook as Zernio shows it (never its secret). */
@@ -299,6 +302,12 @@ function insightRows(accountId, until) {
 }
 // Reach of any ad account over any period (a whole-period figure Meta does not split by day).
 const REACH = 12345;
+// Reach per campaign over any period (feature 010, frequency): its impressions in AD_DAYS shown 2.5 times per person.
+function campaignReach(accountId) {
+  const totals = new Map();
+  for (const [adId, , , impressions] of AD_DAYS[accountId] ?? []) totals.set(ADS[adId].campaignId, (totals.get(ADS[adId].campaignId) ?? 0) + impressions);
+  return [...totals].map(([campaignId, impressions]) => ({ campaign_id: campaignId, impressions, reach: Math.round(impressions / 2.5) }));
+}
 
 function meta(req, res, url) {
   const path = url.pathname.slice("/meta".length);
@@ -330,14 +339,25 @@ function meta(req, res, url) {
   if (path === "/me/adaccounts") {
     return send(res, 200, {
       data: [
-        { id: "act_1001", account_id: "1001", name: "Sklep Online", account_status: 1, disable_reason: 0, currency: "PLN", timezone_name: "Europe/Warsaw", amount_spent: "1234567" },
-        { id: "act_1002", account_id: "1002", name: "Brand JPY", account_status: 2, disable_reason: 3, currency: "JPY", timezone_name: "Asia/Tokyo", amount_spent: "50000" },
+        { id: "act_1001", account_id: "1001", name: "Sklep Online", account_status: 1, disable_reason: 0, currency: "PLN", timezone_name: "Europe/Warsaw", amount_spent: "1234567", spend_cap: "1500000" },
+        { id: "act_1002", account_id: "1002", name: "Brand JPY", account_status: 2, disable_reason: 3, currency: "JPY", timezone_name: "Asia/Tokyo", amount_spent: "50000", spend_cap: "0" },
       ],
       paging: { cursors: { before: "b", after: "a" } },
     });
   }
   if (/^\/act_\d+\/campaigns$/.test(path)) {
-    return send(res, 200, { data: CAMPAIGNS.map((c) => ({ id: c.id, name: c.name, objective: c.objective, effective_status: campaignStatus(c) })), paging: { cursors: { before: "b", after: "a" } } });
+    return send(res, 200, {
+      data: CAMPAIGNS.map((c) => ({
+        id: c.id,
+        name: c.name,
+        objective: c.objective,
+        effective_status: campaignStatus(c),
+        daily_budget: minor(c.dailyBudget),
+        lifetime_budget: minor(c.lifetimeBudget),
+        budget_remaining: minor(c.budgetRemaining),
+      })),
+      paging: { cursors: { before: "b", after: "a" } },
+    });
   }
   const insights = path.match(/^\/act_(\d+)\/insights$/);
   if (insights) {
@@ -346,6 +366,9 @@ function meta(req, res, url) {
     }
     const level = url.searchParams.get("level");
     if (level === "account" && url.searchParams.get("fields") === "reach") return send(res, 200, { data: [{ reach: String(REACH) }], paging: { cursors: { before: "b", after: "a" } } });
+    if (level === "campaign" && url.searchParams.get("fields") === "campaign_id,reach,impressions") {
+      return send(res, 200, { data: campaignReach(insights[1]).map((c) => ({ ...c, reach: String(c.reach), impressions: String(c.impressions) })), paging: { cursors: { before: "b", after: "a" } } });
+    }
     if (level !== "ad" || url.searchParams.get("time_increment") !== "1") return graphError(res, 100);
     // Without the ad status filter Meta leaves deleted and archived ads out; the app always asks for them.
     const filtering = JSON.parse(url.searchParams.get("filtering") ?? "[]");
@@ -434,7 +457,17 @@ async function zernio(req, res, url) {
     return send(res, 200, { data: [{ id: "za_1", platform: "facebook", platformAdAccountId: "act_2001", name: "Zernio Shop", currency: "EUR", timezone: "Europe/Berlin", status: "ACTIVE" }], pagination: { nextCursor: null, hasMore: false } });
   }
   if (/^\/ad-accounts\/act_\d+\/live-campaigns$/.test(path)) {
-    return send(res, 200, { data: CAMPAIGNS.map((c) => ({ platformCampaignId: c.id, campaignName: c.name, platformCampaignStatus: campaignStatus(c) })), pagination: { nextCursor: null, hasMore: false } });
+    return send(res, 200, {
+      data: CAMPAIGNS.map((c) => ({
+        platformCampaignId: c.id,
+        campaignName: c.name,
+        platformCampaignStatus: campaignStatus(c),
+        dailyBudget: major(c.dailyBudget),
+        lifetimeBudget: major(c.lifetimeBudget),
+        budgetRemaining: major(c.budgetRemaining),
+      })),
+      pagination: { nextCursor: null, hasMore: false },
+    });
   }
   if (path.startsWith("/webhooks")) return webhooks(req, res, url, path, permission);
   if (path === "/leads" && req.method === "GET") {
@@ -492,6 +525,7 @@ async function zernio(req, res, url) {
     const pagination = { nextCursor: null, hasMore: false };
     const accountId = String(input.adAccountId ?? "").replace(/^act_/, "");
     if (input.level === "account" && input.fields?.length === 1 && input.fields[0] === "reach") return send(res, 200, { data: [{ reach: REACH }], meta, pagination });
+    if (input.level === "campaign" && input.fields?.join() === "campaign_id,reach,impressions") return send(res, 200, { data: campaignReach(accountId), meta, pagination });
     if (input.level !== "ad" || input.timeIncrement !== 1) return zernioError(res, 400, "invalid_field_value");
     return send(res, 200, { data: insightRows(accountId, input.toDate), meta, pagination });
   }
