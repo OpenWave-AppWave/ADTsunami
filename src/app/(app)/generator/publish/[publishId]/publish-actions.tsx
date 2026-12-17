@@ -3,13 +3,14 @@
 import { RotateCw, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useErrorText } from "@/app/(app)/integrations/meta-form";
 import { FormMessage } from "@/components/form-message";
 import { useToast } from "@/components/toast";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
+import { useLongTask } from "@/lib/use-long-task";
 
 /** "Spróbuj dalej" and "Usuń utworzone" (the deletion after a confirmation) for one publish. */
 export function PublishActions({ id, canContinue, canDelete }: { id: string; canContinue: boolean; canDelete: boolean }) {
@@ -20,7 +21,7 @@ export function PublishActions({ id, canContinue, canDelete }: { id: string; can
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   if (!canContinue && !canDelete) return null;
 
   const run = (action: "continuePublish" | "deletePublished") =>

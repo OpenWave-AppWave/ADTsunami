@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
-import { accountEvent, adAccount, adAccountReach, campaign, campaignDay, metaConnection } from "@/db/schema";
+import { accountEvent, adAccount, adAccountReach, campaign, campaignDay, metaConnection, removedAdAccount, user } from "@/db/schema";
 import type { AdAccountInfo } from "@/lib/ads-types";
 import { db } from "@/lib/db";
+import { rewindLeadCursors } from "@/lib/lead-cursors";
 import { queueNotification } from "@/lib/notifications";
 import { allow } from "@/lib/rate-limit";
 import type { Result, Tx } from "@/lib/team";
@@ -14,7 +15,10 @@ const REFRESHES_PER_HOUR = 20;
  * "no access" for accounts it supplied that are no longer there. Runs inside the caller's transaction. A tracked account
  * that goes from a known status to disabled (2) queues one email; a status the source did not know (null) changes nothing.
  */
-export async function applyListing(tx: Tx, connectionId: string, accounts: AdAccountInfo[], now = new Date()) {
+export async function applyListing(tx: Tx, connectionId: string, listing: AdAccountInfo[], now = new Date()) {
+  // Accounts a member removed stay out until restored.
+  const removed = listing.length ? new Set((await tx.select({ id: removedAdAccount.id }).from(removedAdAccount).where(inArray(removedAdAccount.id, listing.map((a) => a.id)))).map((r) => r.id)) : new Set<string>();
+  const accounts = listing.filter((a) => !removed.has(a.id));
   const listedIds = accounts.map((a) => a.id);
   // Locked in id order (no deadlock with another listing), so two listings cannot both see the same transition.
   const before = listedIds.length
@@ -45,6 +49,8 @@ export async function applyListing(tx: Tx, connectionId: string, accounts: AdAcc
       });
   }
   const previous = new Map(before.map((b) => [b.id, b]));
+  // Leads of an ad account we did not have were dropped as not ours: read the last 90 days again.
+  if (accounts.some((a) => !previous.has(a.id))) await rewindLeadCursors(tx, now);
   for (const a of accounts) {
     const old = previous.get(a.id);
     if (a.status !== 2 || !old?.tracked || old.status === 2 || old.status === 0) continue;
@@ -192,4 +198,38 @@ export async function campaignResults(adAccountId: string, since: string, until:
     .where(and(eq(campaignDay.adAccountId, adAccountId), gte(campaignDay.day, since), lte(campaignDay.day, until)))
     .groupBy(campaign.id, campaign.name, campaign.status, campaign.dailyBudget, campaign.lifetimeBudget)
     .orderBy(desc(sql`sum(${campaignDay.spend})`));
+}
+
+/**
+ * Removes an ad account from ADTsunami: its synced results, ad sets, scores and alert rules scoped to it go (cascade),
+ * leads and the change history stay, and listings skip it until it is restored.
+ */
+export async function removeAdAccount(adAccountId: string, memberId: string): Promise<Result> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ name: adAccount.name }).from(adAccount).where(eq(adAccount.id, adAccountId)).for("update");
+    if (!row) return { ok: false, error: "not_found" };
+    await tx.insert(removedAdAccount).values({ id: adAccountId, name: row.name, removedById: memberId }).onConflictDoNothing();
+    await tx.delete(adAccount).where(eq(adAccount.id, adAccountId));
+    await tx.insert(accountEvent).values({ type: "ad_account_removed", actorId: memberId, detail: `${row.name} · act_${adAccountId}` });
+    return { ok: true };
+  });
+}
+
+/** Brings a removed ad account back: every connection lists its accounts again at the next worker tick. */
+export async function restoreAdAccount(adAccountId: string, memberId: string): Promise<Result> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.delete(removedAdAccount).where(eq(removedAdAccount.id, adAccountId)).returning({ name: removedAdAccount.name });
+    if (!row) return { ok: false, error: "not_found" };
+    await tx.update(metaConnection).set({ accountsListedAt: null });
+    await tx.insert(accountEvent).values({ type: "ad_account_restored", actorId: memberId, detail: `${row.name} · act_${adAccountId}` });
+    return { ok: true };
+  });
+}
+
+export async function listRemovedAccounts() {
+  return db
+    .select({ id: removedAdAccount.id, name: removedAdAccount.name, removedAt: removedAdAccount.removedAt, removedBy: user.name })
+    .from(removedAdAccount)
+    .leftJoin(user, eq(user.id, removedAdAccount.removedById))
+    .orderBy(desc(removedAdAccount.removedAt));
 }

@@ -2,7 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { ConfirmRemove, useErrorText } from "@/app/(app)/integrations/meta-form";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { SCORE_WINDOWS, type ScoreRules, scoreRulesSchema } from "@/lib/ad-score-rules";
 import { runLong } from "@/lib/run-long";
+import { useLongTask } from "@/lib/use-long-task";
 import { removeSlackAction, saveAlertSettingsAction, saveChangeNotificationsAction, saveReportSettingsAction, saveRoutingAction, saveScoreRulesAction, saveSlackAction } from "./actions";
 
 type Message = { error?: string; success?: string };
@@ -24,7 +25,7 @@ export function RoutingForm({ enabled, members, selected }: { enabled: boolean; 
   const [on, setOn] = useState(enabled);
   const [ids, setIds] = useState(selected);
   const [message, setMessage] = useState<Message>({});
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   return (
     <form
       className="grid gap-4"
@@ -72,7 +73,7 @@ export function AlertsForm({ slaMinutes, includeContact }: { slaMinutes: number;
   const [minutes, setMinutes] = useState(String(slaMinutes));
   const [contact, setContact] = useState(includeContact);
   const [message, setMessage] = useState<Message>({});
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   return (
     <form
       className="grid gap-4"
@@ -127,7 +128,7 @@ export function SlackSection({ saved }: { saved: { last4: string; updatedAt: Dat
   const router = useRouter();
   const [url, setUrl] = useState("");
   const [message, setMessage] = useState<Message>({});
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   return (
     <div className="grid gap-5">
       <div className="grid gap-1.5 text-sm">
@@ -213,7 +214,7 @@ export function ChangeNotificationsForm({ enabled }: { enabled: boolean }) {
   const errorText = useErrorText();
   const [on, setOn] = useState(enabled);
   const [message, setMessage] = useState<Message>({});
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   return (
     <form
       className="grid gap-4"
@@ -252,7 +253,7 @@ export function ReportsForm({ timeZone, slackWeekly, timeZones }: { timeZone: st
   const [zone, setZone] = useState(timeZone);
   const [slack, setSlack] = useState(slackWeekly);
   const [message, setMessage] = useState<Message>({});
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   return (
     <form
       className="grid gap-4"
@@ -311,7 +312,7 @@ export function ScoringForm({ rules }: { rules: ScoreRules }) {
   const errorText = useErrorText();
   const [values, setValues] = useState<Record<keyof ScoreRules, string>>(() => Object.fromEntries(Object.entries(rules).map(([k, v]) => [k, String(v)])) as Record<keyof ScoreRules, string>);
   const [message, setMessage] = useState<Message>({});
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   const set = (key: keyof ScoreRules) => (e: { target: { value: string } }) => setValues({ ...values, [key]: e.target.value });
   return (
     <form

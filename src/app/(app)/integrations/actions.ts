@@ -208,7 +208,7 @@ export async function refreshConnectionAction(connectionId?: string) {
   const { user } = await requireMember();
   if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
   if (connectionId === undefined) {
-    const finished = await withoutQueryValues(reconcileZernioConnects());
+    const finished = await withoutQueryValues(reconcileZernioConnects({}, user.id));
     revalidatePath("/", "layout");
     return { ok: true, finished } as const;
   }

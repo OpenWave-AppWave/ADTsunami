@@ -72,28 +72,61 @@ export async function verifyKey(key: string): Promise<RunwareOutcome<null>> {
   return result.ok ? { ok: true, value: null } : result;
 }
 
-const textResult = z.object({ text: z.string().max(200_000), cost: z.number().optional() });
+const textItem = z.object({ taskUUID: z.string().optional(), status: z.string().optional(), text: z.string().max(200_000).optional(), cost: z.number().optional() });
+// A full copy package can take the model several minutes: Runware's sync wait ends at 120 s, so the task is queued and
+// read back until it ends (an HTTP request to ADTsunami stays open meanwhile; the member may leave the page).
+const TEXT_WAIT_MS = 6 * 60_000;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** One LLM completion (synchronous); `images` (data URIs) let the model look at a reference ad. */
-export async function textInference(key: string, input: { model: string; system: string; user: string; maxTokens: number; images?: string[] }): Promise<RunwareOutcome<{ text: string; cost: number | null }>> {
-  const result = await runTasks(
+type TextOptions = { waitMs?: number; pollMs?: number };
+
+/** One LLM completion; `images` (data URIs) let the model look at a reference ad. Queued (async) and polled. */
+export async function textInference(
+  key: string,
+  input: { model: string; system: string; user: string; maxTokens: number; images?: string[] },
+  options: TextOptions = {},
+): Promise<RunwareOutcome<{ text: string; cost: number | null }>> {
+  const taskUUID = randomUUID();
+  const done = (items: Record<string, unknown>[]): RunwareOutcome<{ text: string; cost: number | null }> | null => {
+    const item = items.map((v) => textItem.safeParse(v)).find((p) => p.success && (p.data.taskUUID ?? taskUUID) === taskUUID);
+    if (!item?.success) return null;
+    if (item.data.status === "error") return { ok: false, error: { code: "runware_invalid_response", retryable: true } };
+    return item.data.text !== undefined ? { ok: true, value: { text: item.data.text, cost: item.data.cost ?? null } } : null;
+  };
+  const queued = await runTasks(
     key,
     [
       {
         taskType: "textInference",
-        taskUUID: randomUUID(),
+        taskUUID,
         model: input.model,
         messages: [{ role: "user", content: input.user }],
         settings: { systemPrompt: input.system, maxTokens: input.maxTokens },
         ...(input.images?.length && { inputs: { images: input.images } }),
+        deliveryMethod: "async",
         includeCost: true,
       },
     ],
-    120_000,
+    30_000,
   );
-  if (!result.ok) return result;
-  const parsed = textResult.safeParse(result.value[0]);
-  return parsed.success ? { ok: true, value: { text: parsed.data.text, cost: parsed.data.cost ?? null } } : { ok: false, error: { code: "runware_invalid_response", retryable: false } };
+  if (!queued.ok) return queued;
+  const immediate = done(queued.value);
+  if (immediate) return immediate;
+  const deadline = Date.now() + (options.waitMs ?? TEXT_WAIT_MS);
+  let pause = options.pollMs ?? 2_000;
+  while (Date.now() < deadline) {
+    await sleep(pause);
+    pause = Math.min(pause * 1.5, options.pollMs ?? 5_000);
+    const polled = await runTasks(key, [{ taskType: "getResponse", taskUUID }], 30_000);
+    // A failed read is tried again until the deadline; a refusal of the task itself ends it.
+    if (!polled.ok) {
+      if (polled.error.retryable) continue;
+      return polled;
+    }
+    const result = done(polled.value);
+    if (result) return result;
+  }
+  return { ok: false, error: { code: "runware_timeout", retryable: true } };
 }
 
 export type ImageRequest = { taskUUID: string; model: string; prompt: string; width: number; height: number; references: string[] };

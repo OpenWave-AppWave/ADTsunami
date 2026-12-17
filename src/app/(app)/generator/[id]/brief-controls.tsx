@@ -2,7 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useId, useState, useTransition } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { Textarea } from "@/components/textarea";
@@ -15,6 +15,7 @@ import { LeadThumb } from "@/app/(app)/leads/lead-parts";
 import type { Brief } from "@/lib/ad-generator/schema";
 import type { BriefDetail, WinnerAd } from "@/lib/ad-generator/service";
 import { runLong } from "@/lib/run-long";
+import { useLongTask } from "@/lib/use-long-task";
 import { createBriefAction, deleteBriefAction, setReferenceCopyAction, setWinnerReferenceAction } from "../actions";
 
 const MAX_UPLOAD = 10 * 1024 * 1024;
@@ -46,7 +47,7 @@ export function DuplicateBrief({ name, brief }: { name: string; brief: Brief }) 
   const errorText = useErrorText();
   const toast = useToast();
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   return (
     <Button
       type="button"
@@ -72,7 +73,7 @@ export function GenerateCopy({ briefId, blocked, estimate }: { briefId: string; 
   const router = useRouter();
   const [focus, setFocus] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   return (
     <form
       className="grid gap-3"
@@ -134,7 +135,7 @@ export function ReferencePicker({
   const fileId = useId();
   const [file, setFile] = useState<File | null>(null);
   const [copy, setCopy] = useState(referenceCopy ?? "");
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   const run = (work: () => Promise<{ ok: boolean; error?: string }>, done: string) =>
     startTransition(async () => {
       const result = await work();

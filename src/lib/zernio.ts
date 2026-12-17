@@ -156,6 +156,19 @@ export async function deleteAccount(key: string, id: string, timeoutMs = MEMBER_
 
 const accountSchema = z.object({ id: z.string(), platform: z.string(), displayName: z.string().max(200).nullish(), username: z.string().max(200).nullish() });
 
+const profileAccountsSchema = z.object({
+  data: z.array(z.object({ id: z.string().regex(ZERNIO_ID), platform: z.string(), status: z.string().nullish(), platformUserId: z.string().max(200).nullish(), displayName: z.string().max(200).nullish(), username: z.string().max(200).nullish() })),
+});
+
+/** The accounts (logins) Zernio holds on one profile. */
+export async function profileAccounts(key: string, profileId: string): Promise<Outcome<z.infer<typeof profileAccountsSchema>["data"]>> {
+  if (!ZERNIO_ID.test(profileId)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const result = await adsRequest("zernio", "GET", "/accounts", { bearer: key, query: { profileId, limit: "50" } });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const parsed = profileAccountsSchema.safeParse(result.body);
+  return parsed.success ? { ok: true, value: parsed.data.data } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
 /** A connected account at Zernio and its platform (the ads account of a login is the Meta Ads one). */
 export async function getAccount(key: string, id: string): Promise<Outcome<z.infer<typeof accountSchema>>> {
   if (!ZERNIO_ID.test(id)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };

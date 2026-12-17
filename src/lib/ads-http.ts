@@ -94,6 +94,8 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "zernio", method: "POST", path: /^\/connections$/, query: [] },
   { service: "zernio", method: "GET", path: /^\/connections\/[A-Za-z0-9_-]{1,64}$/, query: [] },
   { service: "zernio", method: "GET", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}$/, query: [] },
+  // The logins on one of this deployment's profiles (recording a login whose return was lost).
+  { service: "zernio", method: "GET", path: /^\/accounts$/, query: ["profileId", "limit"] },
   // Removing a Zernio login revokes it there too (not an ad object).
   { service: "zernio", method: "DELETE", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}$/, query: [] },
   // An ad account's currency as Zernio stores it, read before a budget change is converted to whole units.

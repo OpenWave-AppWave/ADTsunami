@@ -7,7 +7,8 @@ import { NativeSelect } from "@/components/native-select";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { useErrorText } from "../integrations/meta-form";
-import { requestRefreshAction, setSourceAction, setTrackedAction } from "./actions";
+import { ConfirmRemove } from "../integrations/meta-form";
+import { removeAdAccountAction, requestRefreshAction, restoreAdAccountAction, setSourceAction, setTrackedAction } from "./actions";
 
 function useRun() {
   const errorText = useErrorText();
@@ -101,6 +102,37 @@ export function TrackButton({ id, name }: { id: string; name: string }) {
   return (
     <Button type="button" pending={pending} onClick={() => run(() => setTrackedAction(id, true), t("tracked", { name }))}>
       {t("track")}
+    </Button>
+  );
+}
+
+/** Removes an account from ADTsunami after a confirmation (its results go, its leads stay; it can be restored). */
+export function RemoveAccount({ id, name }: { id: string; name: string }) {
+  const t = useTranslations("accounts");
+  const errorText = useErrorText();
+  const toast = useToast();
+  return (
+    <ConfirmRemove
+      label={t("remove")}
+      ariaLabel={t("removeFor", { name })}
+      title={t("removeTitle", { name })}
+      body={t("removeBody")}
+      confirm={t("removeConfirm")}
+      onConfirm={async () => {
+        const result = await removeAdAccountAction(id);
+        if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
+        toast({ title: t("removed", { name }) });
+      }}
+    />
+  );
+}
+
+export function RestoreAccount({ id, name }: { id: string; name: string }) {
+  const t = useTranslations("accounts");
+  const [pending, run] = useRun();
+  return (
+    <Button type="button" variant="secondary" size="sm" disabled={pending} aria-label={t("restoreFor", { name })} onClick={() => run(() => restoreAdAccountAction(id), t("restored", { name }))}>
+      {t("restore")}
     </Button>
   );
 }

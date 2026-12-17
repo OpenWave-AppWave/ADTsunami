@@ -2,7 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useState, useTransition } from "react";
+import { type ReactNode, useState } from "react";
 import { problemKey } from "@/app/(app)/accounts/problems";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
@@ -21,6 +21,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
+import { useLongTask } from "@/lib/use-long-task";
 import { removeConnectionAction } from "./actions";
 
 export type ConnectionView = {
@@ -117,7 +118,7 @@ export function ConfirmRemove({
 }) {
   const t = useTranslations("common");
   const [open, setOpen] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
       <AlertDialogTrigger asChild>
@@ -157,7 +158,7 @@ export function RefreshAccountsButton({ connectionId, label, disabled }: { conne
   const errorText = useErrorText();
   const toast = useToast();
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   return (
     <Button
       type="button"
@@ -188,7 +189,7 @@ export function MetaForm({ saved, expiresSoon, leadScopes }: { saved: Connection
   const router = useRouter();
   const [values, setValues] = useState({ appId: saved?.appId ?? "", appSecret: "", token: "" });
   const [message, setMessage] = useState<{ error?: string; success?: string }>({});
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useLongTask();
   const set = (key: keyof typeof values) => (e: { target: { value: string } }) => setValues({ ...values, [key]: e.target.value });
   const date = (value: Date) => format.dateTime(value, { dateStyle: "medium" });
   const keep = Boolean(saved) && values.appId.trim() === saved?.appId;

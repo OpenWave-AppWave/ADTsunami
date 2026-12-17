@@ -537,7 +537,9 @@
         "ad_scoring_saved": "Ad scoring rules changed",
         "ad_change_applied": "Campaign changed",
         "ad_change_failed": "Campaign change failed",
-        "change_notifications_saved": "Notifications about campaign changes changed"
+        "change_notifications_saved": "Notifications about campaign changes changed",
+        "ad_account_removed": "Ad account removed from ADTsunami",
+        "ad_account_restored": "Ad account restored"
       },
       "system": "System"
     }
@@ -909,7 +911,8 @@
       "spent": "Spent",
       "source": "Source",
       "track": "Track",
-      "updated": "Last updated"
+      "updated": "Last updated",
+      "actions": "Actions"
     },
     "status": {
       "1": "Active",
@@ -950,7 +953,20 @@
       "other": "Disabled by Meta"
     },
     "zernioSync": "Zernio cannot sync",
-    "zernioSyncTitle": "Zernio reports: {problem}"
+    "zernioSyncTitle": "Zernio reports: {problem}",
+    "remove": "Remove",
+    "removeFor": "Remove {name} from ADTsunami",
+    "removeTitle": "Remove {name} from ADTsunami?",
+    "removeBody": "The account leaves the list, and its synced results, ad scores and alert rules for this account are deleted. Leads and the change history stay. Nothing changes at Meta. You can restore it later.",
+    "removeConfirm": "Remove account",
+    "removed": "Removed {name} from ADTsunami.",
+    "removedTitle": "Removed accounts ({count})",
+    "removedHelp": "These accounts are skipped when connections are listed. A restored one returns to the list, untracked, within a minute.",
+    "removedBy": "removed by {name}, {date}",
+    "someone": "someone",
+    "restore": "Restore",
+    "restoreFor": "Restore {name}",
+    "restored": "Restored {name}. It will be back on the list within a minute."
   },
   "adAccount": {
     "description": "act_{id} · {currency} · {timeZone}",
