@@ -15,3 +15,4 @@ ed652aba95e12c37e47a447892081f6c6c2d75b1:src/lib/ad-changes.db.test.ts:generic-a
 ed652aba95e12c37e47a447892081f6c6c2d75b1:e2e/campaign-control.spec.ts:generic-api-key:16
 d7c2bc1ed7075c9c0a575909dfc407b92ced0a86:e2e/alerts.spec.ts:generic-api-key:16
 4b2f6a1d0d23304b143c2831ef957e5fda3f9567:e2e/ad-previews.spec.ts:generic-api-key:15
+e3b92cde24ba6d6bda9d72ff51fbb658a4e818b5:e2e/compare.spec.ts:generic-api-key:25
