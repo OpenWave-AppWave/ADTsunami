@@ -11,6 +11,9 @@ services:
     environment:
       <<: *app-env
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is required}
+    # Call recordings (feature 018): uploads are written here, the worker transcribes them from here.
+    volumes:
+      - recordings:/data/recordings
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 10s
@@ -24,6 +27,8 @@ services:
     build: .
     command: ["node", "worker.mjs"]
     environment: *app-env
+    volumes:
+      - recordings:/data/recordings
     # Healthy while the heartbeat file is under 90 s old: the worker rewrites it whenever pg-boss hands out a job and every
     # 30 s after a database round trip. A missing file (statSync returns undefined) is unhealthy.
     healthcheck:
@@ -36,3 +41,6 @@ services:
       web:
         condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  recordings:

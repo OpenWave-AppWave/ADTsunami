@@ -1,8 +1,9 @@
 import { and, asc, count, desc, eq, gte, ilike, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { ad, adAccount, campaign, CONTACT_KINDS, type ContactKind, lead, type LeadAnswer, LEAD_STAGES, leadEvent, type LeadStage, user } from "@/db/schema";
+import { ad, adAccount, campaign, CONTACT_KINDS, type ContactKind, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, type LeadStage, user } from "@/db/schema";
 import { db } from "@/lib/db";
+import { removeRecordingFiles } from "@/lib/recordings";
 import { toStorable } from "@/lib/storable";
 import type { Result } from "@/lib/team";
 
@@ -552,22 +553,28 @@ export async function setFollowUp(id: string, memberId: string, version: number,
 
 /**
  * Erases a lead's personal data in place (FR-011, SR-006): contact data, answers, consents, CRM link, note and contact
- * texts. Ids, dates, stages, value and source stay for the statistics; a re-import never fills it again.
+ * texts, and call recordings (rows and files, feature 018). Ids, dates, stages, value and source stay for the
+ * statistics; a re-import never fills it again.
  */
 export async function eraseLead(id: string, memberId: string): Promise<Result> {
   if (!z.uuid().safeParse(id).success) return { ok: false, error: "invalid" };
-  return db.transaction(async (tx) => {
+  const erased = await db.transaction(async (tx) => {
     const [current] = await tx.select({ erasedAt: lead.erasedAt, version: lead.version }).from(lead).where(eq(lead.id, id)).for("update");
-    if (!current) return { ok: false, error: "not_found" };
-    if (current.erasedAt) return { ok: true };
+    if (!current) return { ok: false as const, error: "not_found" };
+    if (current.erasedAt) return { ok: true as const, recordings: [] };
     await tx
       .update(lead)
       .set({ fullName: null, email: null, phone: null, answers: [], consents: null, crmRef: null, erasedAt: new Date(), version: current.version + 1 })
       .where(eq(lead.id, id));
     await tx.update(leadEvent).set({ body: null }).where(eq(leadEvent.leadId, id));
     await tx.insert(leadEvent).values({ leadId: id, type: "erased", actorId: memberId });
-    return { ok: true };
+    const recordings = await tx.delete(leadRecording).where(eq(leadRecording.leadId, id)).returning({ id: leadRecording.id });
+    return { ok: true as const, recordings: recordings.map((r) => r.id) };
   });
+  if (!erased.ok) return erased;
+  // After the commit: a failed erasure keeps its files. A file left behind here is removed by the daily sweep.
+  await removeRecordingFiles(erased.recordings);
+  return { ok: true };
 }
 
 // A lead can carry 50 answers of 2,000 characters: small batches keep the export's memory bounded.

@@ -74,6 +74,9 @@ test.afterAll(() => {
 
 test("the lead handling page sets the rotation and a Slack webhook that gets a test message", async () => {
   test.setTimeout(90_000);
+  // An empty saved rotation: with none saved the page ticks every active member, and the local database can hold
+  // hundreds left by other specs.
+  sql(`insert into app_setting (name, value) values ('lead_routing', '{"enabled":false,"memberIds":[],"next":0}') on conflict (name) do update set value = excluded.value;`);
   await page.goto("/");
   await page.getByRole("navigation", { name: en.nav.label }).getByRole("link", { name: en.nav.leadSettings }).click();
   await expect(page.getByRole("heading", { name: s.title, level: 1 })).toBeVisible();
@@ -81,8 +84,7 @@ test("the lead handling page sets the rotation and a Slack webhook that gets a t
   // Only this member in the rotation (the local database holds members of other specs).
   const routing = page.getByRole("region", { name: s.routing.title });
   await routing.getByLabel(s.routing.enabled).check();
-  const people = routing.getByRole("group", { name: s.routing.members }).getByRole("checkbox");
-  for (const box of await people.all()) await box.uncheck();
+  await expect(routing.getByRole("group", { name: s.routing.members }).getByRole("checkbox", { checked: true })).toHaveCount(0);
   await routing.getByLabel(member.name, { exact: true }).check();
   await routing.getByRole("button", { name: s.routing.save }).click();
   await expect(routing.getByRole("status")).toHaveText(s.routing.saved);

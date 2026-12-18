@@ -134,6 +134,13 @@
       "when": 1797536722645,
       "tag": "0018_password_changed",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797591442853,
+      "tag": "0019_call_recordings",
+      "breakpoints": true
     }
   ]
 }

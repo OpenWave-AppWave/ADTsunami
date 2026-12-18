@@ -1,0 +1,122 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { call, keyInfo, openRouterUrl, parseSummary, parseTranscription, summaryBody, summaryInput, transcribe, transcriptionBody } from "./openrouter";
+
+afterEach(() => vi.unstubAllGlobals());
+const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+
+describe("openRouterUrl (test hook)", () => {
+  it("uses OpenRouter's host unless the fake server is configured", () => {
+    expect(openRouterUrl({})).toBe("https://openrouter.ai/api/v1");
+    expect(openRouterUrl({ OPENROUTER_API_URL: "http://fake-ads:3002/openrouter/api/v1", ADS_TEST_HOST: "fake-ads" })).toBe("http://fake-ads:3002/openrouter/api/v1");
+    expect(() => openRouterUrl({ OPENROUTER_API_URL: "https://evil.example/api/v1", ADS_TEST_HOST: "fake-ads" })).toThrow();
+    expect(() => openRouterUrl({ OPENROUTER_API_URL: "https://evil.example/api/v1" })).toThrow();
+  });
+});
+
+describe("call", () => {
+  it("refuses paths outside the allow-list before sending", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    await expect(call("k", "/credits" as "/key")).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("sends the key as a bearer token and maps statuses to codes", async () => {
+    const fetch = vi.fn(async () => answer(401, { error: { message: "No auth" } }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await keyInfo("sk-or-secret")).toEqual({ ok: false, error: { code: "openrouter_key_refused", status: 401 } });
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://openrouter.ai/api/v1/key");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer sk-or-secret");
+    for (const [status, code] of [[402, "openrouter_balance"], [429, "rate_limited"], [422, "openrouter_refused"], [503, "openrouter_unavailable"]] as const) {
+      vi.stubGlobal("fetch", async () => answer(status, {}));
+      expect(await call("k", "/key")).toMatchObject({ ok: false, error: { code } });
+    }
+  });
+
+  it("reads the key's limit and usage", async () => {
+    vi.stubGlobal("fetch", async () => answer(200, { data: { limit: null, usage: 1.5 } }));
+    expect(await keyInfo("k")).toEqual({ ok: true, value: { limit: null, usage: 1.5 } });
+  });
+});
+
+describe("speech-to-text", () => {
+  it("asks for speakers, verbose answers and zero data retention, with inline Ogg audio", () => {
+    expect(transcriptionBody("elevenlabs/scribe-v2", "AAAA", true)).toEqual({
+      model: "elevenlabs/scribe-v2",
+      input_audio: { data: "AAAA", format: "ogg" },
+      response_format: "verbose_json",
+      diarize: true,
+      provider: { zdr: true },
+    });
+    expect(transcriptionBody("openai/whisper-1", "AAAA", false, "pl")).toEqual({ model: "openai/whisper-1", input_audio: { data: "AAAA", format: "ogg" }, language: "pl", provider: { zdr: true } });
+  });
+
+  it("asks once more without speakers when the model refuses them", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return bodies.length === 1 ? answer(400, { error: { message: "diarize not supported" } }) : answer(200, { text: "Hello." });
+    });
+    expect(await transcribe("k", "openai/whisper-1", "AAAA")).toEqual({ ok: true, value: { text: "Hello.", segments: null } });
+    expect(bodies.map((b) => b.diarize ?? null)).toEqual([true, null]);
+  });
+
+  it("numbers speakers 1, 2, … from segments in order of appearance", () => {
+    const parsed = parseTranscription({
+      text: "a b c",
+      segments: [
+        { id: 0, start: 0, end: 1, text: " a ", speaker: 3 },
+        { id: 1, start: 1, end: 2, text: "b", speaker: 0 },
+        { id: 2, start: 2, end: 3, text: "c", speaker: 3 },
+      ],
+    });
+    expect(parsed?.segments).toEqual([
+      { speaker: 1, start: 0, end: 1, text: "a" },
+      { speaker: 2, start: 1, end: 2, text: "b" },
+      { speaker: 1, start: 2, end: 3, text: "c" },
+    ]);
+  });
+
+  it("groups words by speaker when only words carry labels, and keeps plain segments without them", () => {
+    const words = [
+      { word: "Dzień", start: 0, end: 0.3, speaker_label: "speaker_0" },
+      { word: "dobry", start: 0.3, end: 0.6, speaker_label: "speaker_0" },
+      { word: ",", start: 0.6, end: 0.6, speaker_label: "speaker_0" },
+      { word: "(laughs)", type: "audio_event", start: 0.6, end: 0.9 },
+      { word: "Witam", start: 1, end: 1.4, speaker_label: "speaker_1" },
+    ];
+    expect(parseTranscription({ text: "Dzień dobry, Witam", words })?.segments).toEqual([
+      { speaker: 1, start: 0, end: 0.6, text: "Dzień dobry," },
+      { speaker: 2, start: 1, end: 1.4, text: "Witam" },
+    ]);
+    expect(parseTranscription({ text: "x", segments: [{ id: 0, start: 0, end: 1, text: "x" }] })?.segments).toEqual([{ speaker: null, start: 0, end: 1, text: "x" }]);
+    expect(parseTranscription({ segments: [] })).toBeNull();
+  });
+});
+
+describe("summary", () => {
+  it("sends the speaker-labelled transcript, capped, and asks for JSON in the team language", () => {
+    const input = summaryInput("a b", [
+      { speaker: 1, start: 0, end: 1, text: "a" },
+      { speaker: 2, start: 1, end: 2, text: "b" },
+    ]);
+    expect(input).toBe("Speaker 1: a\nSpeaker 2: b");
+    expect(summaryInput("x".repeat(70_000), null)).toHaveLength(60_000);
+    const body = summaryBody("google/gemini-3.8-flash", input, "pl");
+    expect(body).toMatchObject({ model: "google/gemini-3.8-flash", response_format: { type: "json_object" }, provider: { zdr: true } });
+    expect(body.messages[0].content).toContain("in Polish");
+    expect(body.messages[1]).toEqual({ role: "user", content: input });
+  });
+
+  it("parses the model's JSON (also inside a fence), caps it, and refuses anything else", () => {
+    const reply = (content: string | null) => ({ choices: [{ message: { content } }] });
+    const long = { summary: "s".repeat(2000), agreements: Array.from({ length: 12 }, (_, i) => `a${i}`), nextSteps: [" next ", ""] };
+    expect(parseSummary(reply(`\`\`\`json\n${JSON.stringify(long)}\n\`\`\``))).toEqual({ summary: "s".repeat(1200), agreements: long.agreements.slice(0, 10), nextSteps: ["next"] });
+    expect(parseSummary(reply(JSON.stringify({ summary: "ok" })))).toEqual({ summary: "ok", agreements: [], nextSteps: [] });
+    expect(parseSummary(reply("Sure! Here is the summary."))).toBeNull();
+    expect(parseSummary(reply(JSON.stringify({ summary: "" })))).toBeNull();
+    expect(parseSummary(reply(null))).toBeNull();
+    expect(parseSummary({})).toBeNull();
+  });
+});

@@ -15,6 +15,9 @@ RUN pnpm build && pnpm build:server
 
 FROM base AS runner
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
+# Call recordings (feature 018): ffprobe/ffmpeg in the worker; the volume's mount point owned by the app user, so a new
+# named volume starts writable.
+RUN apk add --no-cache ffmpeg && mkdir -p /data/recordings && chown node:node /data/recordings
 COPY --from=build /app/public ./public
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static

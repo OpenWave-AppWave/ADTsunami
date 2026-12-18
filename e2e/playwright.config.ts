@@ -6,6 +6,8 @@ const SHARED_ADS_STATE = [
   "meta-connection.spec.ts",
   "zernio-webhooks.spec.ts",
   "leads.spec.ts",
+  // Adds its own lead; the leads spec before it empties the table.
+  "recordings.spec.ts",
   "stats.spec.ts",
   "ad-previews.spec.ts",
   "speed-to-lead.spec.ts",
