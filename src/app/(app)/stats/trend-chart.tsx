@@ -83,7 +83,9 @@ export async function TrendChart({ days, currency }: { days: { day: string; spen
           <TableBody>
             {days.map((d) => (
               <TableRow key={d.day}>
-                <TableCell>{date(d.day)}</TableCell>
+                <TableCell>
+                  <span className="block max-w-[min(16rem,100cqw_-_11rem)] truncate">{date(d.day)}</span>
+                </TableCell>
                 <TableCell className="text-right">{money(d.spend)}</TableCell>
                 <TableCell className="text-right">{format.number(d.leads)}</TableCell>
               </TableRow>

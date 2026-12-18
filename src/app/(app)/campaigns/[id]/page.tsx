@@ -18,6 +18,7 @@ import { requireMember } from "@/lib/session";
 import { CampaignStatusBadge } from "../../accounts/badges";
 import { RecentChanges } from "../../changes/change-parts";
 import { ChangeControls, ChangeNotice } from "../change-controls";
+import { actionLabelsFrom, stickyActionCell, stickyActionHead } from "../sticky-actions";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -109,10 +110,10 @@ export default async function CampaignPage({ params }: Props) {
             <TableHeader>
               <TableRow>
                 <TableHead>{t("columns.name")}</TableHead>
-                <TableHead>{t("columns.status")}</TableHead>
-                <TableHead>{t("columns.budget")}</TableHead>
+                <TableHead className="hidden @md:table-cell">{t("columns.status")}</TableHead>
+                <TableHead className="hidden @lg:table-cell">{t("columns.budget")}</TableHead>
                 {controls && live && (
-                  <TableHead>
+                  <TableHead className={stickyActionHead}>
                     <span className="sr-only">{t("columns.actions")}</span>
                   </TableHead>
                 )}
@@ -122,23 +123,29 @@ export default async function CampaignPage({ params }: Props) {
               {live
                 ? live.adsets.map((a) => (
                     <TableRow key={a.id}>
-                      <TableCell className="max-w-72 truncate font-medium">{a.name ?? a.id}</TableCell>
-                      <TableCell>
+                      <TableCell className="font-medium">
+                        <span className="block truncate max-w-[min(16rem,100cqw_-_8rem)] @md:max-w-[min(16rem,100cqw_-_16rem)] @lg:max-w-[min(16rem,100cqw_-_26rem)] @3xl:max-w-[min(16rem,100cqw_-_37rem)]">{a.name ?? a.id}</span>
+                      </TableCell>
+                      <TableCell className="hidden @md:table-cell">
                         <AdStatusBadge status={adStatus(a.delivery)} />
                       </TableCell>
-                      <TableCell className="whitespace-nowrap tabular-nums">{liveBudget(a) ? shownBudget(liveBudget(a)) : "—"}</TableCell>
+                      <TableCell className="hidden tabular-nums @lg:table-cell">{liveBudget(a) ? shownBudget(liveBudget(a)) : "—"}</TableCell>
                       {controls && (
-                        <TableCell>
-                          <ChangeControls type="adset" id={a.id} name={a.name ?? a.id} currency={found.currency} status={liveSwitch(a)} budget={liveBudget(a)} />
+                        <TableCell className={stickyActionCell}>
+                          <div className={`flex gap-1.5 *:flex-nowrap ${actionLabelsFrom["3xl"]}`}>
+                            <ChangeControls type="adset" id={a.id} name={a.name ?? a.id} currency={found.currency} status={liveSwitch(a)} budget={liveBudget(a)} />
+                          </div>
                         </TableCell>
                       )}
                     </TableRow>
                   ))
                 : found.adsets.map((a) => (
                     <TableRow key={a.id}>
-                      <TableCell className="max-w-72 truncate font-medium">{a.name}</TableCell>
-                      <TableCell>—</TableCell>
-                      <TableCell>—</TableCell>
+                      <TableCell className="font-medium">
+                        <span className="block truncate max-w-[min(16rem,100cqw_-_8rem)] @md:max-w-[min(16rem,100cqw_-_16rem)] @lg:max-w-[min(16rem,100cqw_-_26rem)] @3xl:max-w-[min(16rem,100cqw_-_37rem)]">{a.name}</span>
+                      </TableCell>
+                      <TableCell className="hidden @md:table-cell">—</TableCell>
+                      <TableCell className="hidden @lg:table-cell">—</TableCell>
                     </TableRow>
                   ))}
             </TableBody>
@@ -154,9 +161,9 @@ export default async function CampaignPage({ params }: Props) {
             <TableHeader>
               <TableRow>
                 <TableHead>{t("columns.name")}</TableHead>
-                <TableHead>{t("columns.status")}</TableHead>
+                <TableHead className="hidden @md:table-cell">{t("columns.status")}</TableHead>
                 {controls && (
-                  <TableHead>
+                  <TableHead className={stickyActionHead}>
                     <span className="sr-only">{t("columns.actions")}</span>
                   </TableHead>
                 )}
@@ -165,17 +172,19 @@ export default async function CampaignPage({ params }: Props) {
             <TableBody>
               {found.ads.map((a) => (
                 <TableRow key={a.id}>
-                  <TableCell className="max-w-72">
-                    <Link href={`/ads/${a.id}`} className="block truncate font-medium hover:underline">
+                  <TableCell>
+                    <Link href={`/ads/${a.id}`} className="block truncate font-medium hover:underline max-w-[min(16rem,100cqw_-_6rem)] @md:max-w-[min(16rem,100cqw_-_14rem)] @xl:max-w-[min(16rem,100cqw_-_20rem)]">
                       {a.name ?? a.id}
                     </Link>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="hidden @md:table-cell">
                     <AdStatusBadge status={a.status} />
                   </TableCell>
                   {controls && (
-                    <TableCell>
-                      <ChangeControls type="ad" id={a.id} name={a.name ?? a.id} currency={found.currency} status={a.status === "active" || a.status === "paused" ? a.status : null} budget={null} />
+                    <TableCell className={stickyActionCell}>
+                      <div className={`flex gap-1.5 *:flex-nowrap ${actionLabelsFrom.xl}`}>
+                        <ChangeControls type="ad" id={a.id} name={a.name ?? a.id} currency={found.currency} status={a.status === "active" || a.status === "paused" ? a.status : null} budget={null} />
+                      </div>
                     </TableCell>
                   )}
                 </TableRow>

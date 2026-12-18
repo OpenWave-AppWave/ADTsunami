@@ -56,7 +56,7 @@ export default async function ChangesPage({ searchParams }: { searchParams: Prom
       {header}
 
       <section aria-label={t("filters.label")} className="glass-dense grid gap-3 rounded-lg p-4">
-        <LiveFilterForm aria-label={t("filters.label")} className="grid items-end gap-3 sm:grid-cols-3">
+        <LiveFilterForm aria-label={t("filters.label")} className="grid items-end gap-3 @2xl/main:grid-cols-3">
           <div className="grid gap-1.5">
             <Label htmlFor="changes-account">{t("filters.account")}</Label>
             <NativeSelect id="changes-account" name="account" defaultValue={accountId ?? ""} className={cn(accountId && "border-brand-ink")}>
@@ -113,29 +113,41 @@ export default async function ChangesPage({ searchParams }: { searchParams: Prom
             <TableCaption className="caption-bottom text-xs">{t("list.caption")}</TableCaption>
             <TableHeader>
               <TableRow>
-                <TableHead>{t("columns.when")}</TableHead>
-                <TableHead>{t("columns.member")}</TableHead>
                 <TableHead>{t("columns.object")}</TableHead>
                 <TableHead>{t("columns.change")}</TableHead>
-                <TableHead>{t("columns.result")}</TableHead>
+                <TableHead className="hidden @sm:table-cell">{t("columns.result")}</TableHead>
+                <TableHead className="hidden @md:table-cell">{t("columns.when")}</TableHead>
+                <TableHead className="hidden @3xl:table-cell">{t("columns.member")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {rows.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell className="whitespace-nowrap tabular-nums">
-                    <time dateTime={row.requestedAt.toISOString()}>{format.dateTime(row.requestedAt, { dateStyle: "medium", timeStyle: "short" })}</time>
-                  </TableCell>
-                  <TableCell className="max-w-40 truncate">{row.memberName}</TableCell>
-                  <TableCell className="max-w-72">
-                    <ChangeObject row={row} />
-                    <span className="block truncate text-xs text-muted-foreground">{row.accountName ?? row.adAccountId}</span>
+                  <TableCell>
+                    {/* The cap sits inside the cell (a <td>'s max-width is undefined); on a phone the object gets what the change leaves. */}
+                    <div className="grid w-max max-w-[min(14rem,100cqw_-_10rem)] min-w-16">
+                      <ChangeObject row={row} />
+                      <span className="block truncate text-xs text-muted-foreground">{row.accountName ?? row.adAccountId}</span>
+                    </div>
                   </TableCell>
                   <TableCell>
-                    <ChangeSummary row={row} />
+                    <div className="max-w-64 min-w-28 break-words whitespace-normal">
+                      <ChangeSummary row={row} />
+                    </div>
                   </TableCell>
-                  <TableCell>
-                    <ChangeResult row={row} />
+                  <TableCell className="hidden whitespace-normal @sm:table-cell">
+                    <div className="max-w-44 min-w-24">
+                      <ChangeResult row={row} />
+                    </div>
+                  </TableCell>
+                  <TableCell className="hidden whitespace-nowrap tabular-nums @md:table-cell">
+                    <time dateTime={row.requestedAt.toISOString()} className="grid">
+                      <span>{format.dateTime(row.requestedAt, { dateStyle: "short" })}</span>
+                      <span className="text-xs text-text-secondary">{format.dateTime(row.requestedAt, { timeStyle: "short" })}</span>
+                    </time>
+                  </TableCell>
+                  <TableCell className="hidden @3xl:table-cell">
+                    <span className="block max-w-32 truncate">{row.memberName}</span>
                   </TableCell>
                 </TableRow>
               ))}

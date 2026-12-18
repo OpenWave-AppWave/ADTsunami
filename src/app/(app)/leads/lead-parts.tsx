@@ -50,7 +50,7 @@ export function WaitingTime({ since, now }: { since: Date; now: Date }) {
  */
 export function LeadThumb({ adId, adName, hasThumbnail, organic, size }: { adId: string | null; adName: string | null; hasThumbnail: boolean; organic: boolean; size: 40 | 160 }) {
   const t = useTranslations("leads");
-  const box = cn("shrink-0 overflow-hidden rounded-md border border-border bg-muted", size === 40 ? "size-10" : "size-40");
+  const box = cn("max-w-none shrink-0 overflow-hidden rounded-md border border-border bg-muted", size === 40 ? "size-10" : "size-40");
   if (adId && hasThumbnail) {
     return (
       // The thumbnail route needs the member's session cookie and serves fixed image bytes; next/image adds nothing.

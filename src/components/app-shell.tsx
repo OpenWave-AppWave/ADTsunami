@@ -34,17 +34,19 @@ export async function AppShell({ user, children }: { user: { id: string; name: s
         </a>
         <Sidebar collapsed={store.get(SIDEBAR_COOKIE)?.value === SIDEBAR_COLLAPSED} user={account} counts={counts} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="glass-float sticky top-0 z-30 flex h-14 items-center gap-2 border-x-0 border-t-0 px-4 md:px-6">
+          <header className="glass-float sticky top-0 z-30 flex h-14 items-center gap-1 border-x-0 border-t-0 px-3 sm:gap-2 sm:px-4 md:px-6">
             <MobileNav user={account} counts={counts} />
-            <Wordmark className="md:hidden" />
+            {/* Below 360 px the name would push the controls off screen: the mark alone, still named for screen readers. */}
+            <Wordmark className="lg:hidden" nameClassName="max-[359px]:sr-only" />
             <div className="flex-1" />
             <CommandPalette />
-            <div className="flex items-center gap-2 md:hidden">
+            <div className="flex items-center gap-1 sm:gap-2 lg:hidden">
               <ThemeToggle />
               <AccountMenu name={user.name} email={user.email} />
             </div>
           </header>
-          <main id="main" className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-6">
+          {/* A size container: page layouts break on the room they get (the sidebar takes 240 px from lg), not the viewport. */}
+          <main id="main" className="@container/main mx-auto w-full max-w-6xl flex-1 p-4 md:p-6">
             {(warnings.expiring.length > 0 || warnings.broken.length > 0) && (
               <section aria-labelledby="connection-banner" className={`mb-5 grid gap-1.5 rounded-lg border p-4 text-sm ${warnings.broken.length ? "border-destructive/30 bg-destructive/10" : "border-warning/30 bg-warning/10"}`}>
                 <h2 id="connection-banner" className="flex items-center gap-2 font-semibold">

@@ -56,7 +56,14 @@ export default async function LeadPage({ params }: Props) {
             {lead.formName && <span>{t("detail.form", { name: lead.formName })}</span>}
           </span>
         }
-        actions={!erased && <DeleteLead id={lead.id} />}
+        actions={
+          !erased && (
+            // The ghost button's own padding would indent its text; the text lines up with the page edge whether it sits beside or under the title.
+            <div className="-mx-4">
+              <DeleteLead id={lead.id} />
+            </div>
+          )
+        }
       />
 
       {(erased || lead.contentMissing) && (
@@ -67,14 +74,14 @@ export default async function LeadPage({ params }: Props) {
 
       {meetingOutcomeDue(lead, now) && <MeetingOutcome key={lead.version} id={lead.id} version={lead.version} />}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="grid min-w-0 gap-6">
+      <div className="grid items-start gap-6 @4xl/main:grid-cols-[minmax(0,1fr)_20rem] @5xl/main:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid min-w-0 gap-6 @container">
           <Section id="lead-contact" title={t("detail.contactTitle")}>
-            <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
+            <dl className="grid gap-x-8 gap-y-3 text-sm @2xl:grid-cols-2 *:min-w-0">
               <Item label={t("detail.name")}>{lead.fullName ?? "—"}</Item>
               <Item label={t("detail.email")}>
                 {mailto ? (
-                  <a href={mailto} className="font-medium break-all underline underline-offset-2">
+                  <a href={mailto} className="font-medium [overflow-wrap:anywhere] underline underline-offset-2">
                     {lead.email}
                   </a>
                 ) : (
@@ -137,7 +144,7 @@ export default async function LeadPage({ params }: Props) {
                 ) : (
                   <LeadThumb adId={lead.adId} adName={ad?.name ?? null} hasThumbnail={ad?.hasThumbnail ?? false} organic={false} size={160} />
                 )}
-                <div className="grid min-w-0 flex-1 content-start gap-3 text-sm">
+                <div className="grid min-w-0 flex-[1_1_14rem] content-start gap-3 text-sm">
                   <dl className="grid gap-3">
                     <Item label={t("detail.ad")}>
                       {ad?.name ?? lead.adId ?? "—"}

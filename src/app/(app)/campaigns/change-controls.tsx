@@ -118,19 +118,21 @@ export function ChangeControls(props: ChangeControlsProps) {
       else setError(errorText(result.error));
     });
 
+  const statusLabel = t(status === "active" ? "controls.pause" : activate ? "controls.activate" : "controls.resume");
+
   return (
     <span className="flex flex-wrap justify-end gap-1.5">
       {status && (
-        <Button type="button" variant="outline" size="sm" onClick={() => open("status")}>
+        <Button type="button" variant="outline" size="sm" title={statusLabel} onClick={() => open("status")}>
           {status === "active" ? <Pause aria-hidden /> : <Play aria-hidden />}
-          {t(status === "active" ? "controls.pause" : activate ? "controls.activate" : "controls.resume")}
+          <span data-label>{statusLabel}</span>
           <span className="sr-only">: {name}</span>
         </Button>
       )}
       {budget && (
-        <Button type="button" variant="outline" size="sm" onClick={() => open("budget")}>
+        <Button type="button" variant="outline" size="sm" title={t("controls.budget")} onClick={() => open("budget")}>
           <Wallet aria-hidden />
-          {t("controls.budget")}
+          <span data-label>{t("controls.budget")}</span>
           <span className="sr-only">: {name}</span>
         </Button>
       )}

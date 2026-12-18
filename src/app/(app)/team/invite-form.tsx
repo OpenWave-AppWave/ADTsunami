@@ -15,7 +15,7 @@ export function InviteForm({ canEmail }: { canEmail: boolean }) {
   const [state, action, pending] = useActionState(createInviteAction, {});
   return (
     <div className="grid gap-4">
-      <form action={action} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+      <form action={action} className="flex flex-col gap-3 @xl/main:flex-row @xl/main:items-end">
         <div className="flex-1">
           <Field id="invite-email" name="email" type="email" required maxLength={254} label={t("common.email")} error={state.error && errorText(state.error)} />
         </div>

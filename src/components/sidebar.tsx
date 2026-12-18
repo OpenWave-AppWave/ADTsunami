@@ -43,7 +43,7 @@ export function Sidebar({ collapsed: initial, user, counts }: { collapsed: boole
     <TooltipProvider>
       <aside
         className={cn(
-          "glass-panel sticky top-0 hidden h-dvh shrink-0 flex-col gap-6 overflow-x-hidden border-y-0 border-l-0 py-4 transition-[width] duration-[240ms] ease-glide motion-reduce:transition-none md:flex",
+          "glass-panel sticky top-0 hidden h-dvh shrink-0 flex-col gap-6 overflow-x-hidden border-y-0 border-l-0 py-4 transition-[width] duration-[240ms] ease-glide motion-reduce:transition-none lg:flex",
           collapsed ? "w-16 px-3" : "w-60 px-4",
         )}
       >

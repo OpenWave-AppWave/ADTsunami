@@ -61,7 +61,7 @@ export default async function WinnersPage({ searchParams }: { searchParams: Prom
       {header}
 
       <section aria-label={t("filters.label")} className="glass-dense grid gap-3 rounded-lg p-4">
-        <LiveFilterForm aria-label={t("filters.label")} className="grid items-end gap-3 sm:grid-cols-3">
+        <LiveFilterForm aria-label={t("filters.label")} className="grid items-end gap-3 @2xl/main:grid-cols-3">
           <div className="grid gap-1.5">
             <Label htmlFor="winners-account">{t("filters.account")}</Label>
             <NativeSelect id="winners-account" name="account" defaultValue={accountId ?? ""} className={cn(accountId && "border-brand-ink")}>
@@ -122,16 +122,16 @@ export default async function WinnersPage({ searchParams }: { searchParams: Prom
             <TableCaption className="caption-bottom text-xs">{t("list.caption")}</TableCaption>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-14">
+                <TableHead className="hidden w-14 @md:table-cell">
                   <span className="sr-only">{t("columns.preview")}</span>
                 </TableHead>
                 <TableHead>{t("columns.ad")}</TableHead>
-                <TableHead>{t("columns.account")}</TableHead>
+                <TableHead className="hidden @3xl:table-cell">{t("columns.account")}</TableHead>
                 <TableHead className="text-right">{t("columns.cpl")}</TableHead>
-                <TableHead className="text-right">{t("columns.leads")}</TableHead>
-                <TableHead className="text-right">{t("columns.qualified")}</TableHead>
-                <TableHead className="text-right">{t("columns.frequency")}</TableHead>
-                <TableHead>{t("columns.tired")}</TableHead>
+                <TableHead className="hidden text-right @sm:table-cell">{t("columns.leads")}</TableHead>
+                <TableHead className="hidden text-right @2xl:table-cell">{t("columns.qualified")}</TableHead>
+                <TableHead className="hidden text-right @4xl:table-cell">{t("columns.frequency")}</TableHead>
+                <TableHead className="hidden @xl:table-cell">{t("columns.tired")}</TableHead>
                 <TableHead>
                   <span className="sr-only">{t("columns.actions")}</span>
                 </TableHead>
@@ -140,33 +140,36 @@ export default async function WinnersPage({ searchParams }: { searchParams: Prom
             <TableBody>
               {rows.map((r) => (
                 <TableRow key={r.adId}>
-                  <TableCell>
+                  <TableCell className="hidden @md:table-cell">
                     <AdImage adId={r.adId} image={r.image} alt={t("thumbAlt", { name: r.name })} className="size-10 max-w-none rounded-md border border-border" />
                   </TableCell>
-                  <TableCell className="max-w-64">
-                    <Link href={`/ads/${r.adId}`} className="block truncate font-medium hover:underline">
+                  <TableCell>
+                    {/* The cap sits inside the cell (a <td>'s max-width is undefined); on a phone the name gets what CPL and the actions leave. */}
+                    <Link href={`/ads/${r.adId}`} className="block max-w-[min(16rem,100cqw_-_16rem)] min-w-16 truncate font-medium hover:underline">
                       {r.name}
                     </Link>
                   </TableCell>
-                  <TableCell className="max-w-48 truncate text-text-secondary">{r.accountName}</TableCell>
-                  <TableCell className="text-right whitespace-nowrap tabular-nums">
+                  <TableCell className="hidden text-text-secondary @3xl:table-cell">
+                    <span className="block max-w-48 truncate">{r.accountName}</span>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
                     {r.cpl === null ? (
                       "—"
                     ) : (
                       <>
                         <span className="font-semibold">{money(r.cpl, r.currency)}</span>
                         {r.baselineCpl !== null && (
-                          <span className="block text-xs text-text-secondary">
+                          <span className="block min-w-24 text-xs whitespace-normal text-text-secondary">
                             {t("versus", { base: money(r.baselineCpl, r.currency), change: format.number(r.cpl / r.baselineCpl - 1, { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 0 }) })}
                           </span>
                         )}
                       </>
                     )}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{format.number(r.leads)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{format.number(r.qualified)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{r.frequency === null ? "—" : format.number(r.frequency, { maximumFractionDigits: 1 })}</TableCell>
-                  <TableCell>{r.tired ? <AdScoreBadges score={{ badge: "neutral", tired: true, reasons: r.reasons, currency: r.currency }} /> : <span className="text-muted-foreground">{t("notTired")}</span>}</TableCell>
+                  <TableCell className="hidden text-right tabular-nums @sm:table-cell">{format.number(r.leads)}</TableCell>
+                  <TableCell className="hidden text-right tabular-nums @2xl:table-cell">{format.number(r.qualified)}</TableCell>
+                  <TableCell className="hidden text-right tabular-nums @4xl:table-cell">{r.frequency === null ? "—" : format.number(r.frequency, { maximumFractionDigits: 1 })}</TableCell>
+                  <TableCell className="hidden @xl:table-cell">{r.tired ? <AdScoreBadges score={{ badge: "neutral", tired: true, reasons: r.reasons, currency: r.currency }} /> : <span className="text-muted-foreground">{t("notTired")}</span>}</TableCell>
                   <TableCell>
                     <span className="flex flex-col items-end gap-1.5">
                       <Link href={`/generator/new?winner=${r.adId}`} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "whitespace-nowrap")}>

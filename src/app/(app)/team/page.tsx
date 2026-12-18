@@ -36,12 +36,12 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
     .sort((a, b) => (b.deactivatedAt?.getTime() ?? 0) - (a.deactivatedAt?.getTime() ?? 0));
   const shownDeactivated = inactive === "all" ? deactivated : deactivated.slice(0, RECENT_DEACTIVATED);
   const memberTable = (members: typeof team.members) => (
-    <Table>
+    <Table containerClassName="max-h-[70dvh]">
       <TableHeader>
         <TableRow>
           <TableHead>{t("team.members.name")}</TableHead>
-          <TableHead>{t("team.members.status")}</TableHead>
-          <TableHead>{t("team.members.lastSignIn")}</TableHead>
+          <TableHead className="hidden @md:table-cell">{t("team.members.status")}</TableHead>
+          <TableHead className="hidden @xl:table-cell">{t("team.members.lastSignIn")}</TableHead>
           <TableHead className="w-12">
             <span className="sr-only">{t("team.members.actions")}</span>
           </TableHead>
@@ -50,8 +50,8 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
       <TableBody>
         {members.map((member) => (
           <TableRow key={member.id}>
-            <TableCell className="max-w-64">
-              <div className="flex min-w-0 items-center gap-3">
+            <TableCell>
+              <div className="flex max-w-[min(16rem,100cqw_-_5rem)] min-w-0 items-center gap-3">
                 <BlobAvatar seed={member.email} label={member.name} />
                 <div className="min-w-0">
                   <div className="truncate font-medium">
@@ -62,10 +62,10 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                 </div>
               </div>
             </TableCell>
-            <TableCell>
+            <TableCell className="hidden @md:table-cell">
               {member.deactivatedAt ? <Badge variant="neutral">{t("team.members.deactivated")}</Badge> : <Badge variant="success">{t("team.members.active")}</Badge>}
             </TableCell>
-            <TableCell className="text-sm text-text-secondary tabular-nums">{member.lastSignInAt ? when(member.lastSignInAt) : t("common.never")}</TableCell>
+            <TableCell className="hidden text-sm text-text-secondary tabular-nums @xl:table-cell">{member.lastSignInAt ? when(member.lastSignInAt) : t("common.never")}</TableCell>
             <TableCell>{member.id !== user.id && <MemberActions id={member.id} name={member.name} deactivated={Boolean(member.deactivatedAt)} />}</TableCell>
           </TableRow>
         ))}

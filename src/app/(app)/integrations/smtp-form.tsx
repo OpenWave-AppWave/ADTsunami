@@ -53,11 +53,11 @@ export function SmtpForm({ saved }: { saved: Saved }) {
         });
       }}
     >
-      <div className="grid items-start gap-4 sm:grid-cols-[1fr_12rem]">
+      <div className="grid items-start gap-4 @2xl/main:grid-cols-2">
         <Field id="smtp-host" label={t("integrations.smtp.fields.host")} placeholder="smtp.postmarkapp.com" required maxLength={253} value={values.host} onChange={set("host")} autoComplete="off" />
         <Field id="smtp-port" type="number" inputMode="numeric" min={1} max={65535} label={t("integrations.smtp.fields.port")} help={t("integrations.smtp.portHelp")} required value={String(values.port)} onChange={set("port")} />
       </div>
-      <div className="grid items-start gap-4 sm:grid-cols-2">
+      <div className="grid items-start gap-4 @2xl/main:grid-cols-2">
         <Field id="smtp-username" label={t("integrations.smtp.fields.username")} required maxLength={254} value={values.username} onChange={set("username")} autoComplete="off" />
         <Field
           id="smtp-password"

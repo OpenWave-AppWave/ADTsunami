@@ -63,7 +63,7 @@ export function AdPreview({ adId, name, advertiser, creative, media, hasThumbnai
       )}
 
       {creative.format === "carousel" && creative.cards.length > 0 ? (
-        <ul aria-label={t("cardsLabel")} className="flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3">
+        <ul aria-label={t("cardsLabel")} className="flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 contain-inline-size">
           {creative.cards.map((card, i) => {
             const src = image(i + 1);
             return (
@@ -94,8 +94,9 @@ export function AdPreview({ adId, name, advertiser, creative, media, hasThumbnai
       )}
 
       {(domain || creative.title || creative.description || cta) && (
-        <footer className="flex items-center gap-3 bg-muted/60 px-4 py-3">
-          <div className="grid min-w-0 flex-1 gap-0.5">
+        <footer className="flex flex-wrap items-center gap-3 bg-muted/60 px-4 py-3">
+          {/* At least 10rem for the texts: in a narrow card the button wraps below them instead of squeezing them. */}
+          <div className="grid min-w-40 flex-1 gap-0.5">
             {domain && <span className="truncate text-xs text-muted-foreground">{domain}</span>}
             {creative.title && <span className="line-clamp-2 text-sm font-semibold">{creative.title}</span>}
             {creative.description && <span className="line-clamp-2 text-xs text-text-secondary">{creative.description}</span>}

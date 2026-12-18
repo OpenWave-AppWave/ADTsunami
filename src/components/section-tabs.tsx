@@ -10,14 +10,15 @@ export function SectionTabs({ label, tabs }: { label: string; tabs: { href: stri
   const match = tabs.slice(1).find((tab) => pathname.startsWith(tab.href))?.href ?? tabs[0].href;
   return (
     <nav aria-label={label}>
-      <ul className="flex flex-wrap gap-1 border-b border-border">
+      {/* One row that scrolls on narrow screens; the divider is a shadow so the active underline sits on it inside the scroll box. */}
+      <ul className="flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--border)] contain-inline-size [scrollbar-width:none]">
         {tabs.map((tab) => (
-          <li key={tab.href}>
+          <li key={tab.href} className="shrink-0">
             <Link
               href={tab.href}
               aria-current={tab.href === match ? "page" : undefined}
               className={cn(
-                "-mb-px inline-flex h-9 items-center border-b-2 border-transparent px-3 text-sm font-medium text-text-secondary hover:text-foreground",
+                "inline-flex h-9 items-center border-b-2 border-transparent px-3 text-sm font-medium whitespace-nowrap text-text-secondary hover:text-foreground",
                 tab.href === match && "border-brand-ink text-foreground",
               )}
             >

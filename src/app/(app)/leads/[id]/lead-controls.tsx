@@ -140,7 +140,7 @@ export function LeadControls(props: LeadControlsProps) {
       <div className="grid gap-1.5">
         <Label htmlFor="lead-owner">{t("detail.owner")}</Label>
         <div className="flex flex-wrap gap-2">
-          <NativeSelect id="lead-owner" className="min-w-0 flex-1" value={shownOwner} disabled={pending} onChange={(e) => changeOwner(e.target.value)}>
+          <NativeSelect id="lead-owner" className="min-w-0 flex-[1_1_12rem]" value={shownOwner} disabled={pending} onChange={(e) => changeOwner(e.target.value)}>
             <option value="">{t("nobody")}</option>
             {!ownerKnown && ownerId && <option value={ownerId}>{ownerName ?? t("detail.history.formerMember")}</option>}
             {owners.map((o) => (

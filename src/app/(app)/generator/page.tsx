@@ -67,25 +67,27 @@ export default async function GeneratorPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>{t("table.name")}</TableHead>
-                <TableHead>{t("table.language")}</TableHead>
-                <TableHead className="text-right">{t("table.versions")}</TableHead>
-                <TableHead className="text-right">{t("table.images")}</TableHead>
+                <TableHead className="hidden @xl:table-cell">{t("table.language")}</TableHead>
+                <TableHead className="hidden text-right @md:table-cell">{t("table.versions")}</TableHead>
+                <TableHead className="hidden text-right @xl:table-cell">{t("table.images")}</TableHead>
                 <TableHead>{t("table.updated")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {briefs.map((brief) => (
                 <TableRow key={brief.id} className="relative">
-                  <TableCell className="max-w-72">
-                    {/* The link covers the whole row; the row's other cells hold no controls. */}
-                    <Link href={`/generator/${brief.id}`} className="block truncate font-medium after:absolute after:inset-0 hover:underline">
-                      {brief.name}
-                    </Link>
-                    <div className="truncate text-xs text-muted-foreground">{brief.offer}</div>
+                  <TableCell>
+                    <div className="max-w-[min(18rem,100cqw_-_12rem)]">
+                      {/* The link covers the whole row; the row's other cells hold no controls. */}
+                      <Link href={`/generator/${brief.id}`} className="block truncate font-medium after:absolute after:inset-0 hover:underline">
+                        {brief.name}
+                      </Link>
+                      <div className="truncate text-xs text-muted-foreground">{brief.offer}</div>
+                    </div>
                   </TableCell>
-                  <TableCell>{t(`languages.${brief.language}`)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{format.number(brief.versions)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{format.number(brief.images)}</TableCell>
+                  <TableCell className="hidden @xl:table-cell">{t(`languages.${brief.language}`)}</TableCell>
+                  <TableCell className="hidden text-right tabular-nums @md:table-cell">{format.number(brief.versions)}</TableCell>
+                  <TableCell className="hidden text-right tabular-nums @xl:table-cell">{format.number(brief.images)}</TableCell>
                   <TableCell className="whitespace-nowrap text-text-secondary">
                     <time dateTime={brief.updatedAt.toISOString()}>{format.dateTime(brief.updatedAt, { dateStyle: "medium", timeStyle: "short" })}</time>
                   </TableCell>

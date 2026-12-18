@@ -230,7 +230,7 @@ export function ReferencePicker({
             required
             aria-describedby={`${fileId}-help`}
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="max-w-full flex-1"
+            className="w-full max-w-full min-w-0 flex-1 file:mr-3 file:h-full file:cursor-pointer file:rounded-md file:border-0 file:bg-secondary file:px-3 file:text-sm file:font-medium file:text-secondary-foreground"
           />
           <Button type="submit" variant="secondary" disabled={pending || !file}>
             {t("uploadButton")}

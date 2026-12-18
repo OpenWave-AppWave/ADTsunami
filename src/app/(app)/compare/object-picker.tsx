@@ -53,7 +53,7 @@ export function ObjectPicker({
   };
 
   return (
-    <div className="grid gap-1.5">
+    <div className="grid min-w-0 gap-1.5">
       <Label htmlFor={id}>{label}</Label>
       <div className="relative">
         <Input

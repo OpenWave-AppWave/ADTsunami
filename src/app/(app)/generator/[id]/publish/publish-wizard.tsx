@@ -195,10 +195,10 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
   const chosenForm = page?.forms.find((f) => f.id === formId);
 
   return (
-    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
-      <div className="grid min-w-0 gap-6">
+    <div className="grid items-start gap-6 @2xl/main:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] @5xl/main:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+      <div className="@container grid min-w-0 gap-6">
         <Section id="publish-account" title={t("sections.account")}>
-          <div className="grid items-start gap-4 sm:grid-cols-2">
+          <div className="grid items-start gap-4">
             <div className="grid gap-1.5">
               <Label htmlFor="publish-account-id">{t("fields.account")}</Label>
               <NativeSelect
@@ -248,7 +248,7 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
         </Section>
 
         <Section id="publish-campaign" title={t("sections.campaign")}>
-          <div className="grid items-start gap-4 sm:grid-cols-2">
+          <div className="grid items-start gap-4">
             <div className="grid gap-1.5">
               <Label htmlFor="publish-campaign-id">{t("fields.campaign")}</Label>
               <NativeSelect id="publish-campaign-id" value={campaignId} onChange={(e) => setCampaignId(e.target.value)} aria-describedby={targets?.campaigns.length ? undefined : "publish-no-campaigns"}>
@@ -270,7 +270,7 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
         </Section>
 
         <Section id="publish-adset" title={t("sections.adset")}>
-          <div className="grid items-start gap-4 sm:grid-cols-2">
+          <div className="grid items-start gap-4 @xl:grid-cols-2">
             <Field
               id="publish-budget"
               label={t("fields.budget", { currency: account.currency })}
@@ -304,7 +304,7 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
             </NativeSelect>
           </div>
           <Textarea id="publish-primary" label={t("fields.primaryText")} rows={6} maxLength={3000} value={texts.primaryText} onChange={(e) => setTexts({ ...texts, primaryText: e.target.value })} />
-          <div className="grid items-start gap-4 sm:grid-cols-2">
+          <div className="grid items-start gap-4 @xl:grid-cols-2">
             <Field id="publish-headline" label={t("fields.headline")} maxLength={255} value={texts.headline} onChange={(e) => setTexts({ ...texts, headline: e.target.value })} />
             <Field id="publish-description" label={t("fields.description")} maxLength={255} value={texts.description} onChange={(e) => setTexts({ ...texts, description: e.target.value })} />
           </div>
@@ -327,7 +327,7 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
               </div>
             )}
           </fieldset>
-          <div className="grid items-start gap-4 sm:grid-cols-2">
+          <div className="grid items-start gap-4 @xl:grid-cols-2">
             <div className="grid gap-1.5">
               <Label htmlFor="publish-cta">{t("fields.cta")}</Label>
               <NativeSelect id="publish-cta" value={cta} onChange={(e) => setCta(e.target.value as LeadCta)}>
@@ -361,7 +361,7 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
           </div>
           {!formId && (
             <>
-              <div className="grid items-start gap-4 sm:grid-cols-2">
+              <div className="grid items-start gap-4 @xl:grid-cols-2">
                 <Field id="publish-form-name" label={t("fields.formName")} maxLength={200} value={formName} onChange={(e) => setFormName(e.target.value)} />
                 <Field id="publish-privacy" type="url" label={t("fields.privacy")} help={t("fields.privacyHelp")} autoComplete="url" maxLength={2000} value={privacy} onChange={(e) => setPrivacy(e.target.value)} />
               </div>
@@ -398,7 +398,7 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
         </Section>
       </div>
 
-      <div className="grid min-w-0 gap-6">
+      <div className="grid min-w-0 gap-6 @2xl/main:sticky @2xl/main:top-20 @2xl/main:max-h-[calc(100dvh-6rem)] @2xl/main:overflow-y-auto @2xl/main:overscroll-contain">
         <Section id="publish-preview" title={t("sections.preview")}>
           <div className="grid gap-2">
             <h3 className="text-sm font-medium">{t("ownPreview")}</h3>
@@ -445,11 +445,10 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
                       setProblem(null);
                     }}
                   />
-                  <span className="grid gap-1">
-                    <span>
-                      <Badge variant={SEVERITY[note.severity]}>{tg(`severity.${note.severity}`)}</Badge> {note.issue}
-                    </span>
-                    {note.fix && <span className="text-xs text-text-secondary">{t("compliance.fix", { fix: note.fix })}</span>}
+                  <span className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1">
+                    <Badge variant={SEVERITY[note.severity]}>{tg(`severity.${note.severity}`)}</Badge>
+                    <span>{note.issue}</span>
+                    {note.fix && <span className="col-start-2 text-xs text-text-secondary">{t("compliance.fix", { fix: note.fix })}</span>}
                   </span>
                 </label>
               ))}

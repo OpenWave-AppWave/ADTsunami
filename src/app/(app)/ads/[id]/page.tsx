@@ -84,7 +84,7 @@ export default async function AdPage({ params }: Props) {
       />
       {access !== "ok" && <ChangeNotice access={access} />}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)]">
+      <div className="grid items-start gap-6 @4xl/main:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">
         <div className="grid min-w-0 gap-6">
           <Section id="ad-preview" title={t("page.previewTitle")}>
             {creative ? (
@@ -101,11 +101,8 @@ export default async function AdPage({ params }: Props) {
           <Section id="ad-meta-preview" title={t("meta.title")}>
             {found.connectionKind ? <MetaPreview adId={found.id} /> : <p className="text-sm text-text-secondary">{t("meta.unavailable")}</p>}
           </Section>
-        </div>
-
-        <div className="grid min-w-0 gap-6">
           <Section id="ad-details" title={t("page.detailsTitle")}>
-            <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
+            <dl className="grid gap-x-8 gap-y-3 text-sm grid-cols-[repeat(auto-fill,minmax(min(100%,12rem),1fr))]">
               <Item label={t("page.status")}>
                 <AdStatusBadge status={found.status} />
               </Item>
@@ -140,12 +137,14 @@ export default async function AdPage({ params }: Props) {
               <p className="text-sm text-text-secondary">{t("score.none")}</p>
             )}
           </Section>
+        </div>
 
+        <div className="grid min-w-0 gap-6">
           <section aria-labelledby="ad-results-title" className="grid gap-3">
             <h2 id="ad-results-title" className="text-base font-semibold">
               {t("page.resultsTitle")}
             </h2>
-            <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
+            <dl className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-3">
               <Tile label={t("page.metrics.spend")} value={money(totals.spend)} />
               <Tile label={t("page.metrics.impressions")} value={count(totals.impressions)} />
               <Tile label={t("page.metrics.clicks")} value={count(totals.clicks)} />
@@ -174,9 +173,9 @@ export default async function AdPage({ params }: Props) {
                     <Link href={`/leads/${l.id}`} className="min-w-0 truncate font-medium hover:underline">
                       <LeadName lead={{ fullName: l.fullName, email: l.email, erased: l.erasedAt !== null, contentMissing: l.contentMissing }} />
                     </Link>
-                    <span className="flex items-center gap-3">
+                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <StageBadge stage={l.stage} />
-                      <time dateTime={l.createdTime.toISOString()} className="text-xs text-muted-foreground">
+                      <time dateTime={l.createdTime.toISOString()} className="text-xs whitespace-nowrap text-muted-foreground">
                         {when(l.createdTime)}
                       </time>
                     </span>
@@ -213,7 +212,7 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
 
 function Tile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="glass-panel grid gap-1 rounded-lg p-4">
+    <div className="glass-panel grid grid-rows-[1fr_auto] gap-1 rounded-lg p-4">
       <dt className="text-xs font-medium text-text-secondary">{label}</dt>
       <dd className="text-xl font-semibold tabular-nums">{value}</dd>
     </div>

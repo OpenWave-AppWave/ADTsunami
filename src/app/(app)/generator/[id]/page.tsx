@@ -71,8 +71,8 @@ export default async function BriefPage({ params, searchParams }: Props) {
         }
       />
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
-        <div className="grid min-w-0 gap-6">
+      <div className="grid items-start gap-6 @4xl/main:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+        <div className="grid min-w-0 gap-6 @4xl/main:sticky @4xl/main:top-20 @4xl/main:max-h-[calc(100dvh-6rem)] @4xl/main:overflow-y-auto @4xl/main:overscroll-contain">
           <Section id="brief" title={t("briefTitle")}>
             <BriefForm id={detail.id} initial={{ name: detail.name, ...detail.brief }} />
           </Section>

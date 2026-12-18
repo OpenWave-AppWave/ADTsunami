@@ -97,7 +97,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const owner = one("owner");
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -109,15 +109,17 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         }
       />
 
-      <nav aria-label={t("viewsLabel")} className="grid gap-3">
-        <ul className="flex flex-wrap gap-1 rounded-lg bg-muted p-1 sm:w-fit">
+      <nav aria-label={t("viewsLabel")} className="grid grid-cols-1 gap-3">
+        {/* Inline-size containment would collapse a fit-content box, so the scroll box wraps the pill row. */}
+        <div className="overflow-x-auto contain-inline-size">
+        <ul className="flex w-fit flex-nowrap gap-1 rounded-lg bg-muted p-1">
           {LEAD_VIEWS.map((v) => (
-            <li key={v}>
+            <li key={v} className="shrink-0">
               <Link
                 href={href({ view: v === "all" ? null : v, age: null, when: null, page: null })}
                 aria-current={view === v ? "page" : undefined}
                 className={cn(
-                  "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-text-secondary hover:text-foreground",
+                  "relative inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset font-medium text-text-secondary hover:text-foreground",
                   view === v && "bg-background text-foreground shadow-sm",
                 )}
               >
@@ -130,6 +132,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             </li>
           ))}
         </ul>
+        </div>
         {view === "uncontacted" && (
           <ul aria-label={t("agesLabel")} className="flex flex-wrap items-center gap-1">
             {([null, ...LEAD_AGES] as const).map((age) => {
@@ -169,16 +172,16 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       </nav>
 
       <nav aria-label={t("stagesLabel")}>
-        <ul className="flex flex-wrap gap-1 border-b border-border">
+        <ul className="flex flex-nowrap gap-1 overflow-x-auto border-b border-border contain-inline-size">
           {tabs.map((tab) => {
             const active = (filters.stage ?? null) === tab.stage;
             return (
-              <li key={tab.stage ?? "all"}>
+              <li key={tab.stage ?? "all"} className="shrink-0">
                 <Link
                   href={href({ stage: tab.stage, page: null })}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "-mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-sm font-medium text-text-secondary hover:text-foreground",
+                    "relative -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-sm font-medium whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset text-text-secondary hover:text-foreground",
                     active && "border-brand-ink text-foreground",
                   )}
                 >
@@ -195,11 +198,11 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         </ul>
       </nav>
 
-      <section aria-labelledby="leads-title" className="group/live glass-dense grid gap-4 rounded-lg p-5">
+      <section aria-labelledby="leads-title" className="group/live glass-dense grid grid-cols-1 gap-4 rounded-lg p-5">
         <h2 id="leads-title" className="sr-only">
           {t("table.label")}
         </h2>
-        <LiveFilterForm keep={KEPT} aria-label={t("filters.label")} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(12rem,1.5fr)_repeat(3,minmax(9rem,1fr))_auto_auto]">
+        <LiveFilterForm keep={KEPT} aria-label={t("filters.label")} className="grid items-end gap-3 @md/main:grid-cols-2 @3xl/main:grid-cols-3 @5xl/main:grid-cols-[minmax(12rem,1.5fr)_repeat(3,minmax(0,1fr))_minmax(9rem,auto)_minmax(9rem,auto)] *:min-w-0">
           <div className="grid gap-1.5">
             <Label htmlFor="leads-q">{t("filters.search")}</Label>
             <Input id="leads-q" type="search" name="q" defaultValue={one("q")} maxLength={200} aria-describedby="leads-q-help" />
@@ -266,51 +269,52 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             <Table containerClassName="max-h-[75dvh]" aria-label={t("table.label")}>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-14">
+                  <TableHead className="hidden w-14 @md:table-cell">
                     <span className="sr-only">{t("table.thumbnail")}</span>
                   </TableHead>
                   <TableHead>{t("table.name")}</TableHead>
-                  <TableHead>{t("table.contact")}</TableHead>
-                  <TableHead>{t("table.source")}</TableHead>
+                  <TableHead className="hidden @xl:table-cell">{t("table.contact")}</TableHead>
+                  <TableHead className="hidden @4xl:table-cell">{t("table.source")}</TableHead>
                   <TableHead>{t("table.stage")}</TableHead>
-                  <TableHead>{t("table.crm")}</TableHead>
-                  <TableHead>{t("table.owner")}</TableHead>
-                  <TableHead>{t("table.created")}</TableHead>
+                  <TableHead className="hidden @5xl:table-cell">{t("table.crm")}</TableHead>
+                  <TableHead className="hidden @3xl:table-cell">{t("table.owner")}</TableHead>
+                  <TableHead className="hidden @2xl:table-cell">{t("table.created")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((row) => (
                   <TableRow key={row.id} className="relative">
-                    <TableCell>
+                    <TableCell className="hidden w-14 min-w-14 @md:table-cell">
                       <LeadThumb adId={row.adId} adName={row.adName} hasThumbnail={row.hasThumbnail} organic={row.organic} size={40} />
                     </TableCell>
-                    <TableCell className="max-w-56">
+                    <TableCell>
                       {/* The link covers the whole row; the row's other cells hold no controls. */}
                       <Link
                         href={`/leads/${row.id}`}
-                        className={cn("block truncate font-medium after:absolute after:inset-0 hover:underline", (row.erased || (!row.fullName && row.contentMissing)) && "text-text-secondary italic")}
+                        className={cn("block max-w-[min(9rem,100cqw_-_12rem)] truncate font-medium after:absolute after:inset-0 hover:underline", (row.erased || (!row.fullName && row.contentMissing)) && "text-text-secondary italic")}
                       >
                         <LeadName lead={row} />
                       </Link>
-                      {row.formName && <div className="truncate text-xs text-muted-foreground">{row.formName}</div>}
+                      {/* Width caps sit inside the cell (a <td>'s max-width is undefined in CSS); cqw: on a phone the name gets what the stage column leaves. */}
+                      {row.formName && <div className="max-w-[min(9rem,100cqw_-_12rem)] truncate text-xs text-muted-foreground">{row.formName}</div>}
                     </TableCell>
-                    <TableCell className="max-w-56 text-text-secondary">
+                    <TableCell className="hidden text-text-secondary @xl:table-cell">
                       {row.email || row.phone ? (
                         <>
-                          {row.email && <div className="truncate">{row.email}</div>}
-                          {row.phone && <div className="truncate text-xs text-muted-foreground">{row.phone}</div>}
+                          {row.email && <div className="max-w-36 truncate">{row.email}</div>}
+                          {row.phone && <div className="max-w-36 truncate text-xs text-muted-foreground">{row.phone}</div>}
                         </>
                       ) : (
                         "—"
                       )}
                     </TableCell>
-                    <TableCell className="max-w-64">
+                    <TableCell className="hidden @4xl:table-cell">
                       {row.organic ? (
                         <span className="text-text-secondary">{t("organic")}</span>
                       ) : (
                         <>
-                          <div className="truncate">{row.campaignName ?? row.campaignId ?? "—"}</div>
-                          <div className="truncate text-xs text-muted-foreground">{row.adName ?? row.adId}</div>
+                          <div className="max-w-36 truncate">{row.campaignName ?? row.campaignId ?? "—"}</div>
+                          <div className="max-w-36 truncate text-xs text-muted-foreground">{row.adName ?? row.adId}</div>
                         </>
                       )}
                     </TableCell>
@@ -338,7 +342,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                         )}
                       </div>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="hidden @5xl:table-cell">
                       {row.inCrm ? (
                         <Badge variant="success">{t("inCrm")}</Badge>
                       ) : (
@@ -348,8 +352,10 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                         </span>
                       )}
                     </TableCell>
-                    <TableCell className="max-w-40 truncate">{row.ownerName ?? <span className="text-muted-foreground">{t("nobody")}</span>}</TableCell>
-                    <TableCell className="whitespace-nowrap text-text-secondary">
+                    <TableCell className="hidden @3xl:table-cell">
+                      <div className="max-w-36 truncate">{row.ownerName ?? <span className="text-muted-foreground">{t("nobody")}</span>}</div>
+                    </TableCell>
+                    <TableCell className="hidden whitespace-nowrap text-text-secondary @2xl:table-cell">
                       <time dateTime={row.createdTime.toISOString()} title={format.dateTime(row.createdTime, { dateStyle: "medium", timeStyle: "short" })}>
                         {format.relativeTime(row.createdTime, now)}
                       </time>

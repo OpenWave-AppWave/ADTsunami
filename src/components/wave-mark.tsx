@@ -38,12 +38,12 @@ export function LogoMark({ className }: { className?: string }) {
   );
 }
 
-/** Mark and lowercase name; `large` on the standalone pages (sign-in, invite, unsubscribe). */
-export function Wordmark({ className, large = false }: { className?: string; large?: boolean }) {
+/** Mark and lowercase name; `large` on the standalone pages (sign-in, invite, unsubscribe); `nameClassName` hides the name where room runs out. */
+export function Wordmark({ className, nameClassName, large = false }: { className?: string; nameClassName?: string; large?: boolean }) {
   return (
     <span className={cn("group inline-flex items-center leading-none font-semibold tracking-tight", large ? "gap-3 text-2xl" : "gap-2.5 text-lg", className)}>
       <LogoMark className={large ? "size-10" : undefined} />
-      adtsunami
+      <span className={nameClassName}>adtsunami</span>
     </span>
   );
 }

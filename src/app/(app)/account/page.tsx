@@ -14,7 +14,7 @@ export default async function AccountPage() {
   const [{ user }, t] = await Promise.all([requireMember(), getTranslations()]);
   const preferences = await notificationPreferences(user.id);
   return (
-    <div className="grid gap-6">
+    <div className="grid max-w-3xl gap-6">
       <h1 className="text-xl font-semibold tracking-tight">{t("account.title")}</h1>
       <section aria-labelledby="profile-title" className="glass-dense grid gap-4 rounded-lg p-5">
         <h2 id="profile-title" className="text-base font-semibold">

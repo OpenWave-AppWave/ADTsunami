@@ -47,7 +47,7 @@ export function BriefForm({ id, initial, referenceAdId }: { id?: string; initial
 
   return (
     <form
-      className="grid gap-4"
+      className="@container grid gap-4"
       onSubmit={(e) => {
         e.preventDefault();
         startTransition(async () => {
@@ -62,7 +62,7 @@ export function BriefForm({ id, initial, referenceAdId }: { id?: string; initial
         });
       }}
     >
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+      <div className="grid gap-4 @md:grid-cols-[minmax(0,1fr)_10rem]">
         <Field id="brief-name" label={t("fields.name")} required maxLength={200} value={values.name} onChange={set("name")} />
         <div className="grid content-start gap-1.5">
           <Label htmlFor="brief-language">{t("fields.language")}</Label>
