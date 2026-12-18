@@ -30,6 +30,11 @@ export type ChangeControlsProps = {
   budget: { field: BudgetField; units: string } | null;
   /** Resume reads "Activate" (feature 015: an object just created paused). */
   activate?: boolean;
+  /**
+   * Feature 019: one button carrying out an AI manager recommendation (pause, or the budget prefilled with its
+   * proposal); the confirmed change marks the recommendation applied.
+   */
+  recommendation?: { id: string; label: string; amount?: string };
 };
 
 /**
@@ -38,7 +43,7 @@ export type ChangeControlsProps = {
  * budget change); only then is anything written.
  */
 export function ChangeControls(props: ChangeControlsProps) {
-  const { type, id, name, currency, status, budget, activate } = props;
+  const { type, id, name, currency, status, budget, activate, recommendation } = props;
   const t = useTranslations("changes");
   const common = useTranslations("common");
   const errorText = useErrorText();
@@ -61,7 +66,7 @@ export function ChangeControls(props: ChangeControlsProps) {
       if (!result.ok) return setError(errorText(result.error));
       const held = result.preview.dailyBudget ?? result.preview.lifetimeBudget;
       setPreview(result.preview);
-      setAmount(held ? metaAmountToMajor(BigInt(held), currency) : "");
+      setAmount(recommendation?.amount ?? (held ? metaAmountToMajor(BigInt(held), currency) : ""));
       setTypedName("");
       setError(message);
     });
@@ -101,15 +106,16 @@ export function ChangeControls(props: ChangeControlsProps) {
   const confirm = () =>
     startTransition(async () => {
       if (!preview || !current || !after) return;
-      const result = await runLong("applyAdChange", {
+      const request = {
         key: preview.key,
         type,
         id,
-        field: mode === "status" ? "status" : (field as BudgetField),
+        field: mode === "status" ? ("status" as const) : (field as BudgetField),
         before: current,
         after,
         ...(needsName && { confirmName: typedName }),
-      });
+      };
+      const result = recommendation ? await runLong("applyRecommendation", recommendation.id, request) : await runLong("applyAdChange", request);
       if (result.ok) {
         toast({ title: t(mode === "budget" ? "dialog.budgetChanged" : intent === "paused" ? "dialog.paused" : "dialog.resumed", { name: shownName }) });
         setMode(null);
@@ -122,14 +128,21 @@ export function ChangeControls(props: ChangeControlsProps) {
 
   return (
     <span className="flex flex-wrap justify-end gap-1.5">
-      {status && (
+      {recommendation && (
+        <Button type="button" size="sm" onClick={() => open(status ? "status" : "budget")}>
+          {status ? <Pause aria-hidden /> : <Wallet aria-hidden />}
+          {recommendation.label}
+          <span className="sr-only">: {name}</span>
+        </Button>
+      )}
+      {!recommendation && status && (
         <Button type="button" variant="outline" size="sm" title={statusLabel} onClick={() => open("status")}>
           {status === "active" ? <Pause aria-hidden /> : <Play aria-hidden />}
           <span data-label>{statusLabel}</span>
           <span className="sr-only">: {name}</span>
         </Button>
       )}
-      {budget && (
+      {!recommendation && budget && (
         <Button type="button" variant="outline" size="sm" title={t("controls.budget")} onClick={() => open("budget")}>
           <Wallet aria-hidden />
           <span data-label>{t("controls.budget")}</span>

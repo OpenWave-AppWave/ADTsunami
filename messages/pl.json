@@ -153,7 +153,8 @@
     "leadSettings": "Obsługa leadów",
     "alerts": "Alerty",
     "changes": "Historia zmian",
-    "compare": "Porównanie"
+    "compare": "Porównanie",
+    "manager": "Menedżer AI"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -441,7 +442,8 @@
       "fields": {
         "key": "Klucz API OpenRouter",
         "sttModel": "Model transkrypcji",
-        "llmModel": "Model podsumowań"
+        "llmModel": "Model podsumowań",
+        "budget": "Budżet AI miesięcznie (USD)"
       },
       "keyHelp": "Klucz API z ustawień OpenRouter. Przed zapisem sprawdzamy go w OpenRouter.",
       "keyHelpSaved": "Wpisz nowy klucz, aby zastąpić zapisany.",
@@ -457,7 +459,11 @@
       "removeKey": "Usuń klucz",
       "removeKeyTitle": "Usunąć klucz OpenRouter?",
       "removeKeyBody": "Nowych nagrań rozmów nie da się dodać, dopóki nie zapiszesz nowego klucza. Nagrania, transkrypcje i podsumowania zostają.",
-      "keyRemoved": "Klucz OpenRouter usunięty."
+      "keyRemoved": "Klucz OpenRouter usunięty.",
+      "spent": "AI menedżera w tym miesiącu: {spent} z {budget}",
+      "budgetHelp": "Dotyczy tekstów menedżera AI przez OpenRouter (nie nagrań). 0 je zatrzymuje.",
+      "saveBudget": "Zapisz budżet",
+      "budgetSaved": "Budżet zapisany."
     }
   },
   "connection": {
@@ -1215,7 +1221,11 @@
       "uncontacted": "{count, plural, =0 {Wszystkie leady mają już pierwszy kontakt.} one {# lead czeka na pierwszy kontakt.} few {# leady czekają na pierwszy kontakt.} many {# leadów czeka na pierwszy kontakt.} other {# leada czeka na pierwszy kontakt.}}",
       "button": "Otwórz pulpit",
       "footer": "Dostajesz ten raport, bo masz go włączonego w powiadomieniach. Zmienisz to na stronie Konto.",
-      "slackTitle": "Podsumowanie tygodnia: {range}"
+      "slackTitle": "Podsumowanie tygodnia: {range}",
+      "managerTitle": "Menedżer AI",
+      "managerLink": "Plan menedżera",
+      "managerLine": "{account}: {items}",
+      "autopilotLine": "Autopilot – {account}: {name}, {before} → {after}"
     }
   },
   "leads": {
@@ -2219,7 +2229,8 @@
       "title": "Ostatnie zmiany",
       "none": "Nic nie zostało jeszcze zmienione z ADTsunami.",
       "all": "Cała historia zmian"
-    }
+    },
+    "autopilot": "Autopilot"
   },
   "campaignPage": {
     "fallbackTitle": "Kampania",
@@ -2594,6 +2605,460 @@
       "back": "Wróć do briefu",
       "listTitle": "Opublikowane w Meta",
       "listEmpty": "Z tego briefu nic jeszcze nie opublikowano."
+    }
+  },
+  "manager": {
+    "title": "Menedżer AI",
+    "description": "Codzienny plan dla każdego śledzonego konta: co wyłączyć, co skalować, co przetestować. Liczby liczy kod, AI tylko tłumaczy.",
+    "noAccounts": {
+      "title": "Brak śledzonych kont",
+      "body": "Menedżer pracuje na kontach reklamowych, które śledzisz. Włącz śledzenie konta, aby zobaczyć plan.",
+      "action": "Przejdź do kont"
+    },
+    "tabs": {
+      "label": "Sekcje menedżera",
+      "plan": "Plan",
+      "tests": "Testy",
+      "settings": "Ustawienia",
+      "offer": "Oferta",
+      "builder": "Kreator"
+    },
+    "filters": {
+      "label": "Filtr kont",
+      "account": "Konto reklamowe",
+      "allAccounts": "Wszystkie śledzone"
+    },
+    "phase": {
+      "track": {
+        "label": "Mierz",
+        "help": "Za mało danych albo brak docelowego CPL: najpierw zbierz leady."
+      },
+      "lose": {
+        "label": "Tracisz",
+        "help": "CPL z 14 dni powyżej docelowego: tnij to, co nie działa."
+      },
+      "print": {
+        "label": "Zarabiasz",
+        "help": "CPL z 14 dni w celu przy co najmniej 5 leadach: dokładaj więcej."
+      }
+    },
+    "header": {
+      "cpl": "CPL 7 dni / docelowy",
+      "cplValue": "{cpl} / {target}",
+      "week": "Wydatki tygodnia / limity",
+      "weekValue": "{spend} z {cap} (dziennie {daily})",
+      "autopilot": "Autopilot"
+    },
+    "autopilot": {
+      "teamOff": "Autopilot wyłączony dla całego zespołu",
+      "off": "Autopilot wyłączony",
+      "stopped": "Autopilot zatrzymany do jutra: {reason}",
+      "on": "Włączony: {actions}",
+      "rowError": "Autopilot tego nie zrobił: {error}"
+    },
+    "setTarget": {
+      "title": "Ustaw docelowy koszt leada",
+      "body": "Bez niego nie ma planu. Podpowiedź: CPL z ostatnich 30 dni to {cpl}.",
+      "noData": "Bez niego nie ma planu. W ostatnich 30 dniach nie było leadów do podpowiedzi.",
+      "action": "Ustaw cel"
+    },
+    "focus": {
+      "title": "Fokus dnia",
+      "template": "Najpierw: {title} – {name}.",
+      "nothing": "Nic pilnego. Trzymaj kurs i zbieraj dane.",
+      "aiFailed": "Tekst AI niedostępny ({error}), pokazujemy szablon."
+    },
+    "empty": {
+      "title": "Nic do zrobienia",
+      "body": "Liczby są w normie. Plan liczy się co rano i po synchronizacji."
+    },
+    "listLabel": "Rekomendacje: {name}",
+    "doneToday": "Zrobione dziś ({count})",
+    "applied": "zastosowane ({name})",
+    "dismissed": "odrzucone ({name})",
+    "kinds": {
+      "pause_ad": {
+        "title": "Wstrzymaj reklamę",
+        "short": "pauza reklamy"
+      },
+      "cut_budget": {
+        "title": "Zmniejsz budżet",
+        "short": "cięcie budżetu"
+      },
+      "scale_budget": {
+        "title": "Zwiększ budżet",
+        "short": "skalowanie"
+      },
+      "fix_nurture": {
+        "title": "Popraw obsługę leadów",
+        "short": "obsługa leadów"
+      },
+      "refresh_creative": {
+        "title": "Odśwież kreację",
+        "short": "nowa kreacja"
+      },
+      "more_ads": {
+        "title": "Dodaj więcej reklam",
+        "short": "więcej reklam"
+      },
+      "new_test": {
+        "title": "Zacznij test tygodnia",
+        "short": "nowy test"
+      },
+      "spend_ceiling": {
+        "title": "Blisko limitu tygodnia",
+        "short": "limit tygodnia"
+      }
+    },
+    "reasons": {
+      "no_leads": "Wydano {spend} bez żadnego leada przy docelowym CPL {target}.",
+      "cpl_high": "CPL {cpl} przy docelowym {target}, wydano {spend}.",
+      "cpl_low": "CPL {cpl} poniżej docelowego {target}, {leads} leadów w 7 dni, budżet wydany prawie w całości w {days} z 7 dni.",
+      "slow_contact": "Mediana pierwszego kontaktu to {minutes} min. Dzwoń w 5 minut: to problem sprzedaży, nie reklamy.",
+      "uncontacted": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} ponad 24 godziny na kontakt.",
+      "tired": "Reklama się męczy: przygotuj nową wersję kreacji, zanim CPL wzrośnie.",
+      "print_few_ads": "Konto zarabia, a wydaje tylko {count, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}. Najpierw więcej tego, co działa.",
+      "ctr_drop": "CTR z 7 dni {ctr7} wobec {ctr30} z 30 dni: przetestuj {variable}.",
+      "no_test": "W tym tygodniu nie ma testu. Przetestuj: {variable}.",
+      "week_cap": "Wydano {weekSpend} z tygodniowego limitu {weeklyCap}. Do poniedziałku bez zwiększania budżetów."
+    },
+    "figures": {
+      "spend": "Wydatek ({days} dni)",
+      "leads": "Leady",
+      "cpl": "CPL",
+      "target": "Docelowy CPL",
+      "budget": "Budżet dzienny",
+      "week": "Tydzień"
+    },
+    "readOnly": "Brak uprawnień do zmian: to tylko porada.",
+    "apply": "Zastosuj",
+    "open": "Otwórz",
+    "dismiss": "Odrzuć",
+    "dismissTitle": "Odrzucić rekomendację?",
+    "dismissReason": "Powód (opcjonalnie)",
+    "recompute": "Przelicz plan",
+    "recomputed": {
+      "title": "Plan przeliczony: {count, plural, one {# rekomendacja} few {# rekomendacje} many {# rekomendacji} other {# rekomendacji}}.",
+      "ai": "AI napisało wyjaśnienia.",
+      "limited": "Wyjaśnienia AI najwyżej raz na godzinę: zostają poprzednie.",
+      "aiFailed": "Wyjaśnienia AI niedostępne: {error}"
+    },
+    "errors": {
+      "budget_reached": "Miesięczny budżet AI jest wykorzystany. Plan pokazuje teksty z szablonu.",
+      "ai_not_configured": "Najpierw zapisz klucz Runware albo OpenRouter w Integracjach.",
+      "ai_invalid": "AI odpowiedziało w złym formacie. Plan pokazuje teksty z szablonu.",
+      "invalid_model": "Wpisz identyfikator modelu w formacie wybranego dostawcy.",
+      "autopilot_needs_goals": "Autopilot potrzebuje docelowego CPL oraz dziennego i tygodniowego limitu wydatków.",
+      "cooldown": "Obiekt był zmieniany niedawno (okres spokoju).",
+      "daily_cap": "Zmiana przekroczyłaby dzienny limit wydatków.",
+      "weekly_cap": "Tygodniowy limit wydatków jest osiągnięty.",
+      "step_too_large": "Zmiana większa niż dozwolony krok.",
+      "autopilot_daily_limit": "Dzisiejszy limit zmian autopilota jest wykorzystany.",
+      "autopilot_off": "Autopilot jest wyłączony.",
+      "not_open": "Ta rekomendacja jest już zamknięta.",
+      "action_off": "Autopilot nie ma już tego działania w ustawieniach."
+    },
+    "tests": {
+      "title": "Testy: {name}",
+      "moveOn": "4 testy bez zwycięzcy na jednej zmiennej: czas przejść do kolejnej – {variable}.",
+      "empty": {
+        "title": "Brak testów",
+        "body": "Jeden test w tygodniu: zmień jedną rzecz i porównaj dwie reklamy."
+      },
+      "statuses": {
+        "running": "W toku",
+        "won_a": "Wygrała A",
+        "won_b": "Wygrała B",
+        "no_winner": "Bez zwycięzcy",
+        "stopped": "Przerwany"
+      },
+      "variables": {
+        "hook": "Haczyk (hook)",
+        "callout": "Wywołanie (callout)",
+        "offer": "Oferta",
+        "image": "Obraz",
+        "form": "Formularz",
+        "audience": "Grupa odbiorców",
+        "other": "Inne"
+      },
+      "dates": "{from} – {to}",
+      "columns": {
+        "ad": "Reklama",
+        "spend": "Wydatek",
+        "leads": "Leady",
+        "cpl": "CPL",
+        "ctr": "CTR"
+      },
+      "significance": "Istotność – CPL: {cpl}; CTR: {ctr}.",
+      "verdict": {
+        "95": "{side} lepsza (95%)",
+        "90": "{side} prawdopodobnie lepsza (90%)",
+        "none": "bez wyraźnej różnicy",
+        "low": "za mało danych"
+      },
+      "ads": "A: {a} · B: {b}",
+      "needTwoAds": "Do testu potrzeba dwóch reklam tego konta.",
+      "new": "Nowy test",
+      "created": "Test zaczęty.",
+      "fields": {
+        "variable": "Zmienna (ograniczenie)",
+        "adA": "Reklama A",
+        "adB": "Reklama B",
+        "hypothesis": "Hipoteza"
+      },
+      "hypothesisHelp": "Co zmieniasz i czego się spodziewasz, do 500 znaków. Test trwa 7 dni.",
+      "start": "Zacznij test",
+      "sameAd": "Wybierz dwie różne reklamy.",
+      "pickWinner": "Wybierz zwycięzcę",
+      "winA": "Wygrała A",
+      "winB": "Wygrała B",
+      "noWinner": "Bez zwycięzcy",
+      "stop": "Przerwij",
+      "decided": {
+        "won_a": "Zapisano: wygrała A.",
+        "won_b": "Zapisano: wygrała B.",
+        "no_winner": "Zapisano: bez zwycięzcy.",
+        "stopped": "Test przerwany."
+      }
+    },
+    "settings": {
+      "accountTitle": "Cele i autopilot: {name}",
+      "ai": {
+        "title": "Model AI",
+        "body": "AI pisze tylko wyjaśnienia i fokus dnia. Liczby i decyzje liczy kod; AI nie widzi danych leadów.",
+        "provider": "Dostawca",
+        "providers": {
+          "runware": "Runware",
+          "openrouter": "OpenRouter"
+        },
+        "addKey": "Dodaj klucz w Integracjach",
+        "model": "Model",
+        "modelHelp": "Domyślnie {model}. Propozycje: {suggestions}.",
+        "noKey": "Zapisz klucz Runware albo OpenRouter w Integracjach, aby AI pisało wyjaśnienia.",
+        "save": "Zapisz model",
+        "saved": "Model AI zapisany."
+      },
+      "goal": {
+        "title": "Cele i ekonomia",
+        "fields": {
+          "targetCpl": "Docelowy CPL ({currency})",
+          "profit30d": "Zysk brutto z klienta w 30 dni ({currency})",
+          "closeRate": "Konwersja lead → klient (%)",
+          "monthlyLeadGoal": "Cel leadów miesięcznie",
+          "dailySpendCap": "Limit wydatków dziennie ({currency})",
+          "weeklySpendCap": "Limit wydatków tygodniowo ({currency})"
+        },
+        "targetHelp": "Podpowiedź: CPL z 30 dni to {cpl}.",
+        "targetHelpNoData": "Bez docelowego CPL nie ma planu.",
+        "profitHelp": "Opcjonalnie, do wyliczenia maksymalnego CPL.",
+        "closeRateHelp": "Opcjonalnie. Puste: liczymy z 90 dni, gdy są co najmniej 3 wygrane.",
+        "closeRateHelp90": "Puste: z 90 dni wychodzi {rate}.",
+        "capHelp": "Wymagany do autopilota.",
+        "hormozi": {
+          "title": "Wzór Hormoziego",
+          "result": "Maks. koszt klienta {cac} (zysk z 30 dni ≥ 2 × CAC), więc maks. CPL {cpl}.",
+          "cacOnly": "Maks. koszt klienta {cac}. Podaj konwersję, aby wyliczyć CPL.",
+          "use": "Użyj jako docelowy CPL",
+          "empty": "Podaj zysk z klienta w 30 dni, aby wyliczyć maksymalny CPL."
+        },
+        "save": "Zapisz cele",
+        "saved": "Cele zapisane."
+      },
+      "autopilot": {
+        "title": "Autopilot",
+        "body": "Sam wstrzymuje przegrywające reklamy i zmienia istniejące budżety w twardych limitach. Każda zmiana trafia do historii i powiadomień.",
+        "stateOn": "Autopilot włączony",
+        "stateOff": "Autopilot wyłączony",
+        "readOnly": "Brak uprawnień do zmian na tym koncie: autopilot niedostępny.",
+        "needsGoals": "Ustaw docelowy CPL oraz dzienny i tygodniowy limit wydatków, aby włączyć autopilota.",
+        "actions": "Co może robić",
+        "fields": {
+          "maxStepPct": "Największy krok budżetu (%)",
+          "cooldownDays": "Okres spokoju obiektu (dni)",
+          "maxChangesPerDay": "Zmian dziennie najwyżej"
+        },
+        "range": "Od {min} do {max}.",
+        "save": "Zapisz autopilota",
+        "turnOn": "Włącz autopilota",
+        "turnOff": "Wyłącz autopilota",
+        "saved": "Autopilot zapisany.",
+        "confirmTitle": "Włączyć autopilota dla {name}?",
+        "confirmBody": "Autopilot będzie działał sam, codziennie rano i po synchronizacjach, w tych limitach:",
+        "confirmActions": "Działania: {actions}",
+        "confirmStep": "Krok budżetu najwyżej {step}%",
+        "confirmCooldown": "Ten sam obiekt najwyżej raz na {days} dni",
+        "confirmPerDay": "Najwyżej {count} zmian dziennie",
+        "confirmCaps": "Docelowy CPL {target}, limit dzienny {daily}, tygodniowy {weekly}",
+        "confirmNever": "Nigdy nie wznawia, nie tworzy ani nie usuwa niczego.",
+        "confirm": "Włącz autopilota"
+      },
+      "team": {
+        "title": "Wyłącznik zespołu",
+        "body": "Jednym przyciskiem zatrzymuje autopilota na wszystkich kontach.",
+        "on": "Autopilot dozwolony",
+        "off": "Autopilot zatrzymany dla całego zespołu",
+        "stopAll": "Zatrzymaj autopilota wszędzie",
+        "allow": "Zezwól na autopilota",
+        "saved": "Zapisano."
+      },
+      "rules": {
+        "title": "Progi planu",
+        "body": "Mnożniki odnoszą się do docelowego CPL konta.",
+        "fields": {
+          "pauseNoLeadsSpend": "Pauza bez leadów: wydatek ≥ × docelowy CPL",
+          "pauseHighSpend": "Pauza przy drogich leadach: wydatek ≥ × docelowy CPL",
+          "pauseHighCpl": "…gdy CPL ≥ × docelowy CPL",
+          "minDeliveryDays": "Reklama emituje się co najmniej (dni)",
+          "quietDays": "Bez zmian obiektu od (dni)",
+          "cutCpl": "Cięcie: CPL 7 dni ≥ × docelowy",
+          "cutSpend": "Cięcie: wydatek 7 dni ≥ × docelowy CPL",
+          "scaleCpl": "Skalowanie: CPL 7 dni ≤ × docelowy",
+          "scaleMinLeads": "Skalowanie: co najmniej leadów w 7 dni",
+          "scaleSpentShare": "Skalowanie: dzień wydaje ≥ część budżetu (0–1)",
+          "scaleDays": "…w tylu dniach z 7",
+          "stepPct": "Krok zmiany budżetu (%)",
+          "nurtureMedianMinutes": "Obsługa leadów: mediana kontaktu powyżej (min)",
+          "nurtureUncontacted": "Obsługa leadów: leadów bez kontaktu ponad 24 h",
+          "moreAdsMin": "Więcej reklam, gdy aktywnych z wydatkiem mniej niż",
+          "ceilingShare": "Limit tygodnia: ostrzeż od części limitu (0–1)",
+          "ctrDrop": "Test haczyka, gdy CTR 7 dni < × CTR 30 dni"
+        },
+        "save": "Zapisz progi",
+        "saved": "Progi zapisane."
+      }
+    },
+    "offer": {
+      "scopeLabel": "Wybór oferty",
+      "scope": "Oferta dla",
+      "default": "Domyślna oferta zespołu",
+      "title": "Oferta: {name}",
+      "intro": "Opisz ofertę tak, jak w generatorze reklam. Każdy zapis tworzy nową wersję; obowiązuje najnowsza.",
+      "formLabel": "Oferta",
+      "inherited": "To konto nie ma jeszcze własnej oferty: formularz pokazuje domyślną ofertę zespołu. Zapis utworzy ofertę tego konta.",
+      "savedAt": "Zapisano {date}",
+      "save": "Zapisz ofertę",
+      "saved": "Oferta zapisana.",
+      "fields": {
+        "price": "Cena"
+      },
+      "help": {
+        "price": "Ile płaci klient i za co (np. „1 900 zł za montaż z gwarancją 3 lata”)."
+      },
+      "useInGenerator": "Użyj w generatorze",
+      "audit": {
+        "title": "Ocena oferty",
+        "intro": "AI ocenia ofertę według równania wartości Hormoziego (1–10) i dla każdego elementu proponuje jedną konkretną poprawkę. Widzi tylko tekst oferty.",
+        "run": "Oceń ofertę",
+        "running": "AI ocenia ofertę…",
+        "done": "Ocena gotowa.",
+        "needsSave": "Najpierw zapisz ofertę.",
+        "empty": {
+          "title": "Brak oceny",
+          "body": "Zapisz ofertę i kliknij „Oceń ofertę”."
+        },
+        "stale": "Ta ocena dotyczy wcześniejszej wersji oferty.",
+        "scorecard": "Karta oceny",
+        "score": "{score}/10",
+        "keys": {
+          "dreamOutcome": "Wymarzony efekt",
+          "likelihood": "Prawdopodobieństwo sukcesu",
+          "timeDelay": "Czas do efektu",
+          "effort": "Wysiłek i poświęcenie",
+          "guarantee": "Gwarancja",
+          "scarcityUrgency": "Niedostępność i pilność",
+          "bonuses": "Bonusy",
+          "naming": "Nazwa (MAGIC)"
+        },
+        "magic": "Proponowana nazwa (MAGIC)",
+        "callouts": "Trzy lepsze wywołania (callouts)",
+        "meta": "Model {model} · koszt {cost} · {date}"
+      },
+      "errors": {
+        "budget_reached": "Miesięczny budżet AI jest wykorzystany. Podnieś go w Integracjach albo poczekaj do nowego miesiąca.",
+        "ai_not_configured": "Najpierw zapisz klucz Runware albo OpenRouter w Integracjach.",
+        "ai_invalid": "AI odpowiedziało w złym formacie. Spróbuj ponownie."
+      }
+    },
+    "builder": {
+      "new": {
+        "title": "Nowa kampania",
+        "intro": "Budżet liczymy z celu, a AI proponuje 3–5 różnych koncepcji reklam (inne wywołanie i kąt, nie warianty jednej reklamy).",
+        "offer": "Oferta",
+        "ownOffer": "Oferta konta",
+        "defaultOffer": "Domyślna oferta",
+        "noOffer": "To konto nie ma oferty ani nie ma domyślnej oferty zespołu.",
+        "writeOffer": "Opisz ofertę",
+        "leads": "Leady miesięcznie",
+        "cpl": "Docelowy CPL ({currency})",
+        "fromGoals": "Z celów konta; możesz zmienić.",
+        "formLater": "Formularz (istniejący albo nowy) wybierasz przy publikacji.",
+        "submit": "Zaproponuj koncepcje",
+        "running": "AI pisze koncepcje…"
+      },
+      "budget": {
+        "daily": "Budżet dzienny: {amount}",
+        "formula": "{leads} leadów × {cpl} × 1,2 ÷ {days} dni = {amount} dziennie (zaokrąglone w górę)",
+        "capped": "Ograniczony dziennym limitem wydatków konta: {cap}.",
+        "perAdset": "Na każdą z {count} grup reklam (jedna na koncepcję): {amount} dziennie."
+      },
+      "drafts": {
+        "title": "Zapisane szkice",
+        "empty": {
+          "title": "Brak szkiców",
+          "body": "Szkic zapisuje się sam, gdy AI zaproponuje koncepcje."
+        },
+        "item": "{account}: {count} koncepcji",
+        "draft": "szkic",
+        "published": "opublikowany"
+      },
+      "draft": {
+        "title": "Szkic kampanii: {account}",
+        "back": "Wszystkie szkice",
+        "name": "Kreator",
+        "inputs": "Kraje: {countries} · wiek {min}–{max}"
+      },
+      "concepts": {
+        "title": "Koncepcje ({count})",
+        "intro": "Każda koncepcja to osobna reklama. Popraw teksty, zapisz, potem wygeneruj obrazy i wybierz po jednym na koncepcję.",
+        "n": "Koncepcja {n}: {headline}",
+        "callout": "Wywołanie: {type}",
+        "angle": "Kąt: {angle}",
+        "save": "Zapisz zmiany w tekstach",
+        "saveHint": "Zapis tworzy nową wersję tekstów: obrazy generujesz po zapisie.",
+        "saveBeforeImages": "Najpierw zapisz zmiany w tekstach.",
+        "saved": "Teksty zapisane.",
+        "pickImage": "Obraz do publikacji"
+      },
+      "publish": {
+        "title": "Publikacja w Meta",
+        "intro": "Utworzymy jedną nową kampanię, a w niej {count} grup reklam po {amount} dziennie z jedną reklamą każda. Wszystko wstrzymane: nic nie wydaje, dopóki tego nie włączysz.",
+        "create": "Utwórz kampanię (wstrzymaną)",
+        "saveFirst": "Najpierw zapisz zmiany w tekstach.",
+        "done": "Utworzono {count} reklam, wszystkie wstrzymane."
+      },
+      "confirm": {
+        "title": "Utworzyć kampanię z {count} reklamami w {account}?",
+        "adsets": "Grupy reklam",
+        "adsetsValue": "{count} × {budget} dziennie od {date}, {countries}, wiek {min}–{max}",
+        "ads": "Reklamy"
+      },
+      "published": {
+        "title": "Opublikowano",
+        "intro": "Każda reklama ma swoją stronę publikacji: tam ją sprawdzisz, dokończysz albo usuniesz.",
+        "states": {
+          "running": "W toku",
+          "created": "Utworzona (wstrzymana)",
+          "failed": "Przerwana",
+          "deleted": "Usunięta"
+        }
+      },
+      "errors": {
+        "budget_reached": "Miesięczny budżet AI jest wykorzystany. Podnieś go w Integracjach albo poczekaj do nowego miesiąca.",
+        "ai_not_configured": "Najpierw zapisz klucz Runware albo OpenRouter w Integracjach.",
+        "ai_invalid": "AI nie zwróciło 3–5 różnych koncepcji w dobrym formacie. Spróbuj ponownie.",
+        "build_published": "Ten szkic jest już opublikowany.",
+        "publish_incomplete": "Publikacja jednej z reklam się nie zakończyła. Otwórz ją i kliknij „Spróbuj dalej”."
+      }
     }
   }
 }

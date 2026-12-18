@@ -39,6 +39,17 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 - Pause and resume campaigns, ad sets and ads, and change budgets. Every change shows a live preview from Meta first,
   needs a member's confirmation and is recorded in the change history.
 
+**AI manager (after Hormozi)**
+- A daily plan for every account: what to pause, which budgets to raise or cut, which creative to refresh, what to
+  test this week, and when the problem is lead handling rather than the ads. Code computes the numbers and thresholds
+  against your target cost per lead; the AI (Runware or OpenRouter, model of your choice) only explains them and sets
+  the focus of the day.
+- Apply any recommendation in one click through the usual preview and confirmation. An optional autopilot for a
+  chosen account pauses losing ads and changes existing budgets within hard caps (step, cooldown, changes per day,
+  daily and weekly spend ceilings), with a kill switch and a notification for every change.
+- A weekly A/B test log, an offer audit on the value equation, and a campaign builder that works the budget back from
+  a lead goal and drafts 3–5 distinct concepts, published paused.
+
 **Ad generator**
 - Builds lead ads from an offer using Hormozi's Value Equation, or from one of your winning ads: hooks, ad copy,
   images and an Instant Form proposal. Copy and images come from [Runware](https://runware.ai), within a monthly
@@ -66,7 +77,8 @@ flowchart LR
   digests, image generation).
 - PostgreSQL is the only datastore. The web container applies database migrations when it starts.
 - Every call to Meta and Zernio goes through one module with a fixed list of allowed hosts and requests. Calls that
-  change an ad account are refused unless they match a change a member has just confirmed.
+  change an ad account are refused unless they match a change a member has just confirmed, or one an account's
+  autopilot made within its stored caps.
 - Access tokens, API keys, the SMTP password and the Slack webhook are stored encrypted with `ENCRYPTION_KEYS`. They
   never reach the browser or the logs.
 

@@ -113,7 +113,7 @@ async function prepare(row: Row, members: Member[], team: () => Promise<Team>): 
     const [c] = await db
       .select({ type: adChange.objectType, name: adChange.objectName, field: adChange.field, before: adChange.before, after: adChange.after, currency: adChange.currency, account: adAccount.name, member: user.name })
       .from(adChange)
-      .innerJoin(user, eq(user.id, adChange.requestedBy))
+      .leftJoin(user, eq(user.id, adChange.requestedBy))
       .leftJoin(adAccount, eq(adAccount.id, adChange.adAccountId))
       .where(and(sql`${adChange.id}::text = ${row.subject_id}`, eq(adChange.state, "applied")));
     if (!c) return null;
@@ -129,7 +129,8 @@ async function prepare(row: Row, members: Member[], team: () => Promise<Team>): 
         field: t(`fields.${c.field}`),
         before: shown(c.before),
         after: shown(c.after),
-        member: oneLine(c.member),
+        // No member: the account's autopilot made it (feature 019).
+        member: oneLine(c.member ?? t("autopilot")),
         url,
       };
     };

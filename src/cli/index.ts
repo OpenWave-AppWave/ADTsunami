@@ -4,12 +4,14 @@ import { scoreDueAccounts } from "@/lib/ad-scores";
 import { runAdsSync } from "@/lib/ads-sync";
 import { evaluateAlerts } from "@/lib/alerts";
 import { db } from "@/lib/db";
+import { runAutopilot } from "@/lib/manager/autopilot";
+import { dueAccounts, runPlan } from "@/lib/manager/plan";
 import { sendDigestNow } from "@/lib/digest";
 import { validateNewPassword } from "@/lib/passwords";
 import { createMember, memberName } from "@/lib/team";
 
 const USAGE =
-  "usage: create-member --email <email> --name <name> [--password-stdin]\n       ads-sync\n       evaluate-alerts\n       send-digest --email <email> [--period daily|weekly]";
+  "usage: create-member --email <email> --name <name> [--password-stdin]\n       ads-sync\n       evaluate-alerts\n       manager-run [--account <id>]\n       send-digest --email <email> [--period daily|weekly]";
 
 function promptHidden(label: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -48,10 +50,23 @@ async function readPasswordFromStdin() {
 async function main(): Promise<number> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { email: { type: "string" }, name: { type: "string" }, "password-stdin": { type: "boolean" }, period: { type: "string" } },
+    options: { email: { type: "string" }, name: { type: "string" }, "password-stdin": { type: "boolean" }, period: { type: "string" }, account: { type: "string" } },
   });
   if (positionals[0] === "evaluate-alerts") {
     console.log(JSON.stringify(await evaluateAlerts()));
+    return 0;
+  }
+  if (positionals[0] === "manager-run") {
+    // The worker's scheduled run now (without the AI's texts), then autopilot: one account or every one with a target.
+    if (!process.env.ENCRYPTION_KEYS) {
+      console.error("ENCRYPTION_KEYS is not set");
+      return 1;
+    }
+    const ids = values.account ? [values.account] : await dueAccounts("daily");
+    for (const id of ids) {
+      const run = await runPlan(id, { ai: false, memberId: null });
+      console.log(JSON.stringify({ account: id, run, autopilot: run.ok ? await runAutopilot(id) : null }));
+    }
     return 0;
   }
   if (positionals[0] === "send-digest") {

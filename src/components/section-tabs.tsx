@@ -4,10 +4,13 @@ import { cn } from "cn";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-/** Sub-navigation of a section; the first tab is active unless another tab's path matches. */
-export function SectionTabs({ label, tabs }: { label: string; tabs: { href: string; label: string }[] }) {
+/**
+ * Sub-navigation of a section; the first tab is active unless another tab's path matches, or `current` (the href of the
+ * active tab, for tabs kept in the query string) says which.
+ */
+export function SectionTabs({ label, tabs, current }: { label: string; tabs: { href: string; label: string }[]; current?: string }) {
   const pathname = usePathname();
-  const match = tabs.slice(1).find((tab) => pathname.startsWith(tab.href))?.href ?? tabs[0].href;
+  const match = current ?? tabs.slice(1).find((tab) => pathname.startsWith(tab.href))?.href ?? tabs[0].href;
   return (
     <nav aria-label={label}>
       {/* One row that scrolls on narrow screens; the divider is a shadow so the active underline sits on it inside the scroll box. */}

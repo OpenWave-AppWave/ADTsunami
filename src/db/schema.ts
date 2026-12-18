@@ -5,6 +5,7 @@ import type { Flag } from "../lib/ad-generator/enforce";
 import type { Progress, PublishPlan } from "../lib/ad-publish-plan";
 import type { AdCreative, AdStatus } from "../lib/ad-preview";
 import { AD_BADGES, type AdBadge, type ScoreReason } from "../lib/ad-score-rules";
+import type { Proposed, Snapshot } from "../lib/manager/engine";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -71,6 +72,16 @@ export const ACCOUNT_EVENT_TYPES = [
   "openrouter_key_saved",
   "openrouter_key_removed",
   "openrouter_models_set",
+  "openrouter_budget_set",
+  "ai_text_set",
+  "goal_set",
+  "manager_rules_set",
+  "autopilot_on",
+  "autopilot_off",
+  "autopilot_changed",
+  "offer_saved",
+  "offer_audited",
+  "build_published",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 
@@ -128,6 +139,9 @@ export const SETTING_NAMES = [
   "change_notifications",
   "publish_pages",
   "openrouter",
+  "ai_text",
+  "manager_rules",
+  "manager_autopilot_global",
 ] as const;
 
 /**
@@ -141,7 +155,9 @@ export const SETTING_NAMES = [
  * `slack_summary` (weekly summary to Slack on/off and the last week sent), `ad_scoring` (winner, loser and fatigue
  * rules, feature 012), `change_notifications` (email and Slack about changes to campaigns on/off, feature 014),
  * `publish_pages` (per Facebook Page: the privacy policy and website addresses last used to publish, feature 015),
- * `openrouter` (team API key, encrypted, with the speech-to-text and summary model ids, feature 018).
+ * `openrouter` (team API key, encrypted, with the speech-to-text and summary model ids, feature 018, and the monthly AI
+ * budget, feature 019), `ai_text` (the manager's AI provider and model), `manager_rules` (the plan's thresholds),
+ * `manager_autopilot_global` (the team's autopilot switch, default on).
  */
 export const appSetting = pgTable(
   "app_setting",
@@ -789,6 +805,8 @@ export type AdChangeObject = (typeof AD_CHANGE_OBJECTS)[number];
 export const AD_CHANGE_FIELDS = ["status", "daily_budget", "lifetime_budget", "create", "delete"] as const;
 export type AdChangeField = (typeof AD_CHANGE_FIELDS)[number];
 export const AD_CHANGE_STATES = ["pending", "applied", "failed"] as const;
+/** Who asked for a change: a member (`requested_by`) or an account's autopilot policy (feature 019, no member). */
+export const AD_CHANGE_ACTORS = ["member", "autopilot"] as const;
 
 /**
  * Every change made to a live ad account (constitution IV): who asked, what, the value before (read live just before)
@@ -816,9 +834,8 @@ export const adChange = pgTable(
     before: text("before").notNull(),
     after: text("after").notNull(),
     currency: text("currency"),
-    requestedBy: text("requested_by")
-      .notNull()
-      .references(() => user.id),
+    requestedBy: text("requested_by").references(() => user.id),
+    actor: text("actor", { enum: AD_CHANGE_ACTORS }).notNull().default("member"),
     requestedAt: timestamp("requested_at").defaultNow().notNull(),
     idempotencyKey: text("idempotency_key").notNull().unique(),
     state: text("state", { enum: AD_CHANGE_STATES }).notNull().default("pending"),
@@ -831,6 +848,7 @@ export const adChange = pgTable(
     check("ad_change_field_check", sql`${table.field} in (${inList(AD_CHANGE_FIELDS)})`),
     check("ad_change_state_check", sql`${table.state} in (${inList(AD_CHANGE_STATES)})`),
     check("ad_change_source_check", sql`${table.source} in (${inList(CONNECTION_KINDS)})`),
+    check("ad_change_actor_check", sql`${table.actor} in (${inList(AD_CHANGE_ACTORS)}) and (${table.actor} = 'member') = (${table.requestedBy} is not null)`),
     // Statuses switch between active and paused only; budgets are whole offset units of a campaign or ad set; a create
     // starts from nothing with its body; only a paused campaign, ad set or ad is deleted.
     check(
@@ -950,21 +968,31 @@ export const adImage = pgTable(
   ],
 );
 
+export const GENERATION_KINDS = ["copy", "image", "manager", "audit", "builder"] as const;
+export const AI_PROVIDERS = ["runware", "openrouter"] as const;
+export type AiProvider = (typeof AI_PROVIDERS)[number];
+
 /**
- * Every Runware task's cost (feature 006): reserved with the estimate before the task is sent, settled when Runware
- * reports it. No foreign key: deleting a brief never lowers the month's spend or the hourly image count.
+ * Every AI task's cost (feature 006; feature 019 adds the manager, offer audit and builder kinds and OpenRouter):
+ * reserved with the estimate before the task is sent, settled when the provider reports it. Each provider's monthly
+ * budget counts its own rows. No foreign key: deleting a brief never lowers the month's spend or the hourly image count.
  */
 export const generationCost = pgTable(
   "generation_cost",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    kind: text("kind", { enum: ["copy", "image"] }).notNull(),
+    kind: text("kind", { enum: GENERATION_KINDS }).notNull(),
+    provider: text("provider", { enum: AI_PROVIDERS }).notNull().default("runware"),
     memberId: text("member_id"),
     taskUuid: text("task_uuid").unique(),
     cost: numeric("cost", { precision: 12, scale: 6 }).notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
-  (table) => [check("generation_cost_kind_check", sql`${table.kind} in ('copy', 'image')`), index("generation_cost_created_idx").on(table.createdAt)],
+  (table) => [
+    check("generation_cost_kind_check", sql`${table.kind} in (${inList(GENERATION_KINDS)})`),
+    check("generation_cost_provider_check", sql`${table.provider} in (${inList(AI_PROVIDERS)})`),
+    index("generation_cost_created_idx").on(table.createdAt),
+  ],
 );
 
 // ---- Publishing from the generator (feature 015)
@@ -1003,4 +1031,197 @@ export const adPublish = pgTable(
     index("ad_publish_brief_idx").on(table.briefId),
     index("ad_publish_member_idx").on(table.createdById, table.createdAt),
   ],
+);
+
+// ---- AI campaign manager (feature 019)
+
+/**
+ * The goals and economics of one tracked ad account, in its currency (major units): the target CPL the plan judges
+ * against, the optional Hormozi economics (30-day gross profit per customer, close rate %), the monthly lead goal and
+ * the daily and weekly spend caps autopilot needs.
+ */
+export const adAccountGoal = pgTable("ad_account_goal", {
+  adAccountId: text("ad_account_id")
+    .primaryKey()
+    .references(() => adAccount.id, { onDelete: "cascade" }),
+  targetCpl: numeric("target_cpl", { precision: 20, scale: 2 }),
+  profit30d: numeric("profit_30d", { precision: 20, scale: 2 }),
+  closeRate: numeric("close_rate", { precision: 5, scale: 2 }),
+  monthlyLeadGoal: integer("monthly_lead_goal"),
+  dailySpendCap: numeric("daily_spend_cap", { precision: 20, scale: 2 }),
+  weeklySpendCap: numeric("weekly_spend_cap", { precision: 20, scale: 2 }),
+  updatedById: text("updated_by_id").references(() => user.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const AUTOPILOT_ACTIONS = ["pause_ad", "scale_budget", "cut_budget"] as const;
+export type AutopilotAction = (typeof AUTOPILOT_ACTIONS)[number];
+
+/**
+ * One ad account's autopilot policy (constitution IV): which actions it may take and its hard caps. `stopped_on`: the
+ * day (Europe/Warsaw) a failed change stopped it; it runs again the next day.
+ */
+export const managerAutopilot = pgTable(
+  "manager_autopilot",
+  {
+    adAccountId: text("ad_account_id")
+      .primaryKey()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(false),
+    actions: jsonb("actions").$type<AutopilotAction[]>().notNull().default([]),
+    maxStepPct: integer("max_step_pct").notNull().default(20),
+    cooldownDays: integer("cooldown_days").notNull().default(3),
+    maxChangesPerDay: integer("max_changes_per_day").notNull().default(5),
+    enabledById: text("enabled_by_id").references(() => user.id, { onDelete: "set null" }),
+    enabledAt: timestamp("enabled_at"),
+    stoppedOn: date("stopped_on"),
+    stopReason: text("stop_reason"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check("manager_autopilot_caps_check", sql`${table.maxStepPct} between 5 and 30 and ${table.cooldownDays} between 1 and 14 and ${table.maxChangesPerDay} between 1 and 20`),
+  ],
+);
+
+/** One plan run of one account: when, whether the AI wrote the texts, and the focus of the day (AI or null: template). */
+export const managerRun = pgTable(
+  "manager_run",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    adAccountId: text("ad_account_id")
+      .notNull()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    planDate: date("plan_date").notNull(),
+    withAi: boolean("with_ai").notNull().default(false),
+    focus: text("focus"),
+    model: text("model"),
+    aiError: text("ai_error"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("manager_run_account_idx").on(table.adAccountId, table.createdAt)],
+);
+
+export const RECOMMENDATION_KINDS = ["pause_ad", "cut_budget", "scale_budget", "fix_nurture", "refresh_creative", "more_ads", "new_test", "spend_ceiling"] as const;
+export type RecommendationKind = (typeof RECOMMENDATION_KINDS)[number];
+export const RECOMMENDATION_STATUSES = ["open", "applied", "dismissed", "expired", "superseded"] as const;
+export type RecommendationStatus = (typeof RECOMMENDATION_STATUSES)[number];
+
+/**
+ * One recommendation of a plan run (feature 019): computed in code, every number it used in `snapshot`, the change it
+ * proposes (`proposed`: a write for the 014 dialog, or a link), the explanation (AI or template). Applied rows point at
+ * their `ad_change`; `error_code` is autopilot's last failure on it.
+ */
+export const managerRecommendation = pgTable(
+  "manager_recommendation",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    adAccountId: text("ad_account_id")
+      .notNull()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    runId: uuid("run_id").references(() => managerRun.id, { onDelete: "set null" }),
+    planDate: date("plan_date").notNull(),
+    kind: text("kind", { enum: RECOMMENDATION_KINDS }).notNull(),
+    level: text("level", { enum: ["account", "campaign", "adset", "ad"] }).notNull(),
+    objectId: text("object_id").notNull(),
+    objectName: text("object_name").notNull(),
+    snapshot: jsonb("snapshot").$type<Snapshot>().notNull(),
+    proposed: jsonb("proposed").$type<Proposed>().notNull(),
+    priority: integer("priority").notNull(),
+    status: text("status", { enum: RECOMMENDATION_STATUSES }).notNull().default("open"),
+    explanation: text("explanation"),
+    explanationModel: text("explanation_model"),
+    decidedById: text("decided_by_id").references(() => user.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at"),
+    dismissReason: text("dismiss_reason"),
+    adChangeId: uuid("ad_change_id"),
+    errorCode: text("error_code"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check("manager_recommendation_kind_check", sql`${table.kind} in (${inList(RECOMMENDATION_KINDS)})`),
+    check("manager_recommendation_status_check", sql`${table.status} in (${inList(RECOMMENDATION_STATUSES)})`),
+    uniqueIndex("manager_recommendation_open_idx").on(table.adAccountId, table.kind, table.objectId).where(sql`status = 'open'`),
+    index("manager_recommendation_account_idx").on(table.adAccountId, table.planDate),
+  ],
+);
+
+export const TEST_VARIABLES = ["hook", "callout", "offer", "image", "form", "audience", "other"] as const;
+export type TestVariable = (typeof TEST_VARIABLES)[number];
+export const TEST_STATUSES = ["running", "won_a", "won_b", "no_winner", "stopped"] as const;
+
+/** One split test of two ads of an account ("better": one per account per week); the variable is the constraint. */
+export const managerTest = pgTable(
+  "manager_test",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    adAccountId: text("ad_account_id")
+      .notNull()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    variable: text("variable", { enum: TEST_VARIABLES }).notNull(),
+    hypothesis: text("hypothesis").notNull(),
+    adAId: text("ad_a_id").notNull(),
+    adBId: text("ad_b_id").notNull(),
+    startedOn: date("started_on").notNull(),
+    endsOn: date("ends_on").notNull(),
+    status: text("status", { enum: TEST_STATUSES }).notNull().default("running"),
+    note: text("note"),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    decidedById: text("decided_by_id").references(() => user.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check("manager_test_variable_check", sql`${table.variable} in (${inList(TEST_VARIABLES)})`),
+    check("manager_test_status_check", sql`${table.status} in (${inList(TEST_STATUSES)})`),
+    check("manager_test_ads_check", sql`${table.adAId} <> ${table.adBId} and ${table.endsOn} >= ${table.startedOn} and length(${table.hypothesis}) <= 500`),
+    index("manager_test_account_idx").on(table.adAccountId, table.startedOn),
+  ],
+);
+
+/** Phase B (offer audit): an offer brief per ad account (null: the team's default offer); the latest row wins. */
+export const managerOffer = pgTable(
+  "manager_offer",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    adAccountId: text("ad_account_id").references(() => adAccount.id, { onDelete: "cascade" }),
+    offer: jsonb("offer").$type<Record<string, unknown>>().notNull(),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("manager_offer_account_idx").on(table.adAccountId, table.createdAt)],
+);
+
+/** Phase B: one value-equation audit of an offer (the offer as it was, the validated result, model and cost). */
+export const managerOfferAudit = pgTable(
+  "manager_offer_audit",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    offerId: uuid("offer_id").references(() => managerOffer.id, { onDelete: "set null" }),
+    adAccountId: text("ad_account_id").references(() => adAccount.id, { onDelete: "cascade" }),
+    offer: jsonb("offer").$type<Record<string, unknown>>().notNull(),
+    result: jsonb("result").$type<Record<string, unknown>>().notNull(),
+    provider: text("provider", { enum: AI_PROVIDERS }).notNull(),
+    model: text("model").notNull(),
+    cost: numeric("cost", { precision: 12, scale: 6 }).notNull().default("0"),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("manager_offer_audit_account_idx").on(table.adAccountId, table.createdAt)],
+);
+
+/** Phase B: a campaign builder draft (inputs, concepts, the ids its publishes made) a member can come back to. */
+export const managerBuild = pgTable(
+  "manager_build",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    adAccountId: text("ad_account_id").references(() => adAccount.id, { onDelete: "cascade" }),
+    offerId: uuid("offer_id").references(() => managerOffer.id, { onDelete: "set null" }),
+    inputs: jsonb("inputs").$type<Record<string, unknown>>().notNull(),
+    concepts: jsonb("concepts").$type<Record<string, unknown>[]>().notNull().default([]),
+    publishIds: jsonb("publish_ids").$type<string[]>().notNull().default([]),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("manager_build_account_idx").on(table.adAccountId, table.updatedAt)],
 );

@@ -281,7 +281,7 @@ function Panel({ id, title, intro, children }: { id: string; title: string; intr
 }
 
 /** Image generation for one ad of the saved version, and its images (polled every 3 s while any is pending). */
-function ImagesPanel({ versionId, adIndex, ad, images, blocked }: { versionId: string; adIndex: number; ad: Ad; images: BriefImage[]; blocked: string | null }) {
+export function ImagesPanel({ versionId, adIndex, ad, images, blocked }: { versionId: string; adIndex: number; ad: Ad; images: BriefImage[]; blocked: string | null }) {
   const t = useTranslations("generator.images");
   const tg = useTranslations("generator");
   const errorText = useErrorText();

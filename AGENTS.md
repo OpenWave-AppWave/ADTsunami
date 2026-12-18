@@ -28,6 +28,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 | One sync round now (and the ad scores it makes due) | `docker compose exec web node cli.mjs ads-sync` |
 | Evaluate alert rules now | `docker compose exec web node cli.mjs evaluate-alerts` |
 | Send one member's digest now | `docker compose exec web node cli.mjs send-digest --email <email> --period daily\|weekly` |
+| AI manager plan and autopilot now (no AI text) | `docker compose exec web node cli.mjs manager-run [--account <id>]` |
 
 ## Layout
 
@@ -111,6 +112,14 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `/api/uploads/recordings` (outside the proxy matcher, session and origin checked in the handler); the worker's
   `recordings` queue (one at a time) runs ffprobe/ffmpeg, then OpenRouter only through `src/lib/openrouter.ts`
   (path allow-list, `zdr`). File names, transcripts and summaries are personal data: never logged, deleted on erasure.
+- AI campaign manager (feature 019, `src/lib/manager/`): `engine.ts` computes every recommendation in code (pure,
+  thresholds in `manager_rules`) and stores its numbers in the row's snapshot; the AI (`src/lib/ai-text.ts`, Runware or
+  OpenRouter as the team chose, metered in `generation_cost` per provider budget) only writes texts from numbers and
+  object names, never lead data, and never decides a write. Members apply a recommendation through the 014 dialog;
+  autopilot (`autopilot.ts`, constitution IV) only pauses ads and changes existing daily budgets through
+  `applyAutopilotChange`: caps re-checked under `manager_autopilot:<account>` in the transaction that records the
+  `ad_change` row (`actor = autopilot`, no member, key `autopilot:<recommendation id>`), live re-read, `adsWrite`,
+  team notification. Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
 - UI: tokens and glass utilities (`glass-panel`, `glass-dense`, `glass-float`) from `src/app/globals.css`, which
   mirrors `../design-system/css/globals.css`. Dense data sits on `glass-dense`. No hard-coded strings. Top-level pages
   use `PageHeader` and `EmptyState`; action feedback goes through toasts or `FormMessage`.

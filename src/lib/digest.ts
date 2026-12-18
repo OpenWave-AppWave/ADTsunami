@@ -1,12 +1,12 @@
-import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { createFormatter, createTranslator } from "next-intl";
 import { z } from "zod";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
-import { accountEvent, ad, adMedia, appSetting, digestSent, user } from "@/db/schema";
+import { accountEvent, ad, adAccount, adChange, adMedia, appSetting, digestSent, managerRecommendation, user } from "@/db/schema";
 import { openAlerts } from "@/lib/alerts";
 import { db } from "@/lib/db";
-import { type DigestAd, type DigestCurrency, type DigestData, digestMail, type DigestMessage, type DigestRender, digestSlack } from "@/lib/digest-mail";
+import { type DigestAd, type DigestCurrency, type DigestData, type DigestManager, digestMail, type DigestMessage, type DigestRender, digestSlack } from "@/lib/digest-mail";
 import { readSetting, slackWebhook, writeSetting } from "@/lib/lead-alerts";
 import { uncontactedCount } from "@/lib/leads";
 import { isLocale, type Locale } from "@/lib/locale";
@@ -89,7 +89,7 @@ async function thumbnails(ids: string[]): Promise<Map<string, InlineImage>> {
 }
 
 /** The figures of a digest period per currency of the tracked accounts (like the stats panel), open alerts, uncontacted leads. */
-export async function digestData(kind: DigestKind, period: Period, previous: Period): Promise<DigestData> {
+export async function digestData(kind: DigestKind, period: Period, previous: Period, timeZone = DEFAULT_TEAM_TIME_ZONE): Promise<DigestData> {
   const { currencies } = await statsScopes();
   const blocks: (Omit<DigestCurrency, "best" | "worst"> & { best: BreakdownRow[]; worst: BreakdownRow[] })[] = [];
   for (const { currency } of currencies) {
@@ -100,14 +100,49 @@ export async function digestData(kind: DigestKind, period: Period, previous: Per
   }
   const images = await thumbnails(blocks.flatMap((b) => [...b.best, ...b.worst].map((r) => r.key)));
   const ads = (rows: BreakdownRow[]): DigestAd[] => rows.map((r) => ({ id: r.key, name: r.name, spend: r.spend, leads: r.leads, image: images.get(r.key) ?? null }));
-  const [alerts, uncontacted] = await Promise.all([openAlerts(5), uncontactedCount()]);
+  const [alerts, uncontacted, manager] = await Promise.all([openAlerts(5), uncontactedCount(), managerDigest(period, timeZone)]);
   return {
     kind,
     period,
     currencies: blocks.map((b) => ({ ...b, best: ads(b.best), worst: ads(b.worst) })),
     alerts: { count: alerts.count, top: alerts.rows },
     uncontacted,
+    manager,
   };
+}
+
+/** Feature 019: open recommendations per tracked account by kind, and the autopilot's applied changes in the period. */
+export async function managerDigest(period: Period, timeZone: string): Promise<DigestManager> {
+  const [open, changes] = await Promise.all([
+    db
+      .select({ name: adAccount.name, kind: managerRecommendation.kind, n: sql<number>`count(*)::int` })
+      .from(managerRecommendation)
+      .innerJoin(adAccount, and(eq(adAccount.id, managerRecommendation.adAccountId), eq(adAccount.tracked, true)))
+      .where(eq(managerRecommendation.status, "open"))
+      .groupBy(adAccount.name, managerRecommendation.kind)
+      .orderBy(adAccount.name),
+    db
+      .select({ account: sql<string>`coalesce(${adAccount.name}, ${adChange.adAccountId})`, name: adChange.objectName, field: adChange.field, before: adChange.before, after: adChange.after, currency: adChange.currency })
+      .from(adChange)
+      .leftJoin(adAccount, eq(adAccount.id, adChange.adAccountId))
+      .where(
+        and(
+          eq(adChange.actor, "autopilot"),
+          eq(adChange.state, "applied"),
+          sql`(${adChange.appliedAt} at time zone 'UTC' at time zone ${timeZone})::date between ${period.since} and ${period.until}`,
+        ),
+      )
+      // The latest 50, newest first.
+      .orderBy(desc(adChange.appliedAt))
+      .limit(50),
+  ]);
+  const accounts = new Map<string, DigestManager["accounts"][number]>();
+  for (const r of open) {
+    const a = accounts.get(r.name) ?? { name: r.name, counts: {} };
+    a.counts[r.kind] = r.n;
+    accounts.set(r.name, a);
+  }
+  return { accounts: [...accounts.values()], autopilot: changes };
 }
 
 // ---- Sending
@@ -176,11 +211,11 @@ export async function sendDueDigests(now = new Date(), send = sendSystemMails, p
     const { key, period, previous } = digestPeriod(kind, now, timeZone);
     let data: DigestData | undefined;
     const recipients = await claim(key, now, sql`coalesce(p.digest, 'weekly') = ${kind}`);
-    if (recipients.length) sent += await deliver(key, recipients, (data = await digestData(kind, period, previous)), timeZone, send);
+    if (recipients.length) sent += await deliver(key, recipients, (data = await digestData(kind, period, previous, timeZone)), timeZone, send);
     if (kind !== "weekly" || !slackWeekly) continue;
     const slack = await slackWebhook();
     if (!slack || !(await claimSlackWeek(key))) continue;
-    const error = await post(slack.url, digestSlack(data ?? (await digestData(kind, period, previous)), render(slack.locale, timeZone)));
+    const error = await post(slack.url, digestSlack(data ?? (await digestData(kind, period, previous, timeZone)), render(slack.locale, timeZone)));
     if (error) console.error(`digest ${key}: Slack summary not sent (${error})`);
   }
   return sent;
@@ -197,5 +232,5 @@ export async function sendDigestNow(email: string, kind: DigestKind, now = new D
   const { key, period, previous } = digestPeriod(kind, now, timeZone);
   const recipients = await claim(key, now, sql`u.id = ${member.id}`);
   if (!recipients.length) return "already_sent";
-  return (await deliver(key, recipients, await digestData(kind, period, previous), timeZone, send)) ? "sent" : "not_sent";
+  return (await deliver(key, recipients, await digestData(kind, period, previous, timeZone), timeZone, send)) ? "sent" : "not_sent";
 }

@@ -10,10 +10,10 @@ import { Button } from "@/components/ui/button";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
-import { removeOpenRouterKeyAction, setOpenRouterModelsAction } from "./actions";
+import { removeOpenRouterKeyAction, setOpenRouterBudgetAction, setOpenRouterModelsAction } from "./actions";
 import { ConfirmRemove } from "./meta-form";
 
-type OpenRouterView = { last4: string; sttModel: string; llmModel: string; updatedAt: Date; updatedBy: string | null } | null;
+type OpenRouterView = { last4: string; sttModel: string; llmModel: string; budgetUsd: number; monthSpentUsd: number; updatedAt: Date; updatedBy: string | null } | null;
 const MODEL_PATTERN = "[a-z0-9._\\-]+/[a-z0-9._:\\-]+";
 
 /** OpenRouter: the team's API key (transcripts and summaries of call recordings) and the two models it uses. */
@@ -29,6 +29,8 @@ export function OpenRouterSection({ saved, defaults }: { saved: OpenRouterView; 
   const [llmModel, setLlmModel] = useState(saved?.llmModel ?? defaults.llmModel);
   const [keyMessage, setKeyMessage] = useState<{ error?: string; success?: string }>({});
   const [modelMessage, setModelMessage] = useState<{ error?: string; success?: string }>({});
+  const [budget, setBudget] = useState(String(saved?.budgetUsd ?? 10));
+  const [budgetMessage, setBudgetMessage] = useState<{ error?: string; success?: string }>({});
   const [pending, startTransition] = useLongTask();
   const usd = (value: number) => format.number(value, { style: "currency", currency: "USD" });
 
@@ -133,6 +135,31 @@ export function OpenRouterSection({ saved, defaults }: { saved: OpenRouterView; 
             </Button>
           </div>
           <FormMessage error={modelMessage.error} success={modelMessage.success} />
+        </form>
+      )}
+
+      {saved && (
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            startTransition(async () => {
+              setBudgetMessage({});
+              const result = await setOpenRouterBudgetAction(Number(budget));
+              if (!result.ok) return setBudgetMessage({ error: errorText(result.error) });
+              setBudgetMessage({ success: t("budgetSaved") });
+              router.refresh();
+            });
+          }}
+        >
+          <p className="text-sm text-text-secondary tabular-nums">{t("spent", { spent: usd(saved.monthSpentUsd), budget: usd(saved.budgetUsd) })}</p>
+          <Field id="openrouter-budget" type="number" inputMode="decimal" min={0} max={10000} step="0.01" label={t("fields.budget")} help={t("budgetHelp")} required value={budget} onChange={(e) => setBudget(e.target.value)} />
+          <div>
+            <Button type="submit" variant="secondary" pending={pending}>
+              {t("saveBudget")}
+            </Button>
+          </div>
+          <FormMessage error={budgetMessage.error} success={budgetMessage.success} />
         </form>
       )}
     </div>

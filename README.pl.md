@@ -43,6 +43,16 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 - Wstrzymujesz i wznawiasz kampanie, zestawy reklam i reklamy oraz zmieniasz budżety. Przed każdą zmianą widać
   aktualny podgląd z Meta. Zmiana wymaga potwierdzenia członka zespołu i trafia do historii zmian.
 
+**Menedżer AI (według Hormoziego)**
+- Codzienny plan dla każdego konta: co wstrzymać, gdzie zwiększyć albo zmniejszyć budżet, którą kreację odświeżyć,
+  co przetestować w tym tygodniu i kiedy problemem jest obsługa leadów, a nie reklamy. Liczby i progi liczy kod
+  względem docelowego kosztu leada; AI (Runware albo OpenRouter, model do wyboru) tylko wyjaśnia i ustala fokus dnia.
+- Każdą rekomendację stosujesz jednym kliknięciem przez zwykły podgląd i potwierdzenie. Opcjonalny autopilot dla
+  wybranego konta wstrzymuje przegrane reklamy i zmienia istniejące budżety w twardych limitach (krok, odstęp, liczba
+  zmian dziennie, limit wydatków dziennych i tygodniowych), z wyłącznikiem i powiadomieniem o każdej zmianie.
+- Dziennik testów A/B (jeden test tygodniowo), audyt oferty według równania wartości i kreator kampanii: budżet
+  liczony wstecz z celu leadów i 3–5 różnych koncepcji, publikowanych jako wstrzymane.
+
 **Generator reklam**
 - Tworzy reklamy leadowe z oferty według Value Equation Hormoziego albo na wzór Twojej zwycięskiej reklamy: hooki,
   teksty, grafiki i propozycję formularza błyskawicznego. Teksty i grafiki pochodzą z [Runware](https://runware.ai),
@@ -70,7 +80,8 @@ flowchart LR
   przypomnienia, podsumowania, generowanie grafik).
 - PostgreSQL to jedyna baza danych. Kontener web wykonuje migracje bazy przy starcie.
 - Każde wywołanie Meta i Zernio przechodzi przez jeden moduł ze stałą listą dozwolonych adresów i zapytań. Wywołania
-  zmieniające konto reklamowe są odrzucane, chyba że odpowiadają zmianie, którą członek zespołu właśnie potwierdził.
+  zmieniające konto reklamowe są odrzucane, chyba że odpowiadają zmianie, którą członek zespołu właśnie potwierdził,
+  albo zmianie autopilota konta w jego zapisanych limitach.
 - Tokeny dostępu, klucze API, hasło SMTP i webhook Slacka są zapisywane zaszyfrowane kluczami `ENCRYPTION_KEYS`.
   Nigdy nie trafiają do przeglądarki ani do logów.
 

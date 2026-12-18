@@ -31,7 +31,7 @@ import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import * as graph from "@/lib/meta-graph";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { allow } from "@/lib/rate-limit";
-import { isUniqueViolation, type Result } from "@/lib/team";
+import { isUniqueViolation, type Result, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 // Feature 014 (constitution IV): pausing and resuming campaigns, ad sets and ads, and changing budgets, only after a
@@ -246,7 +246,8 @@ function writeError(source: Source["kind"], result: HttpResult, field: AdChangeF
   return field === "status" ? "change_refused" : "budget_refused";
 }
 
-type Applied = { found: Found; request: ChangeRequest; before: string; name: string; memberId: string };
+/** One change on its way: `memberId` null for autopilot (feature 019), which always notifies the team. */
+type Applied = { found: Found; request: ChangeRequest; before: string; name: string; memberId: string | null };
 
 /**
  * Confirms a previewed change: needs the preview the member saw under the dialog's key (the value before is the one it
@@ -318,11 +319,23 @@ export async function applyChange(memberId: string, request: ChangeRequest): Pro
     return (await byKey(request.key, request, memberId)) ?? { ok: false, error: "change_in_progress" };
   }
   if (!changeId) return { ok: false, error: "rate_limited" };
+  return send(changeId, source, { found, request, before, name, memberId });
+}
 
-  // Read live only now that the pending row holds the object: no other change can land between this read and the write.
-  const applied: Applied = { found, request, before, name, memberId };
+/**
+ * Sends one recorded pending change: reads the object live (only now that the pending row holds it, so no other change
+ * can land between this read and the write; a moved value closes the row `changed_meanwhile`), sends the one write
+ * through `adsWrite`, reads the value back and records the outcome.
+ */
+async function send(changeId: string, source: Source, applied: Applied, guard?: () => Promise<string | null>): Promise<ChangeOutcome> {
+  const { found, request, before } = applied;
   const live = await read(source, request);
-  const refused = !live.ok ? readError(live.error, source.kind) : live.value.accountId && live.value.accountId !== found.adAccountId ? "not_found" : liveValue(live.value, request.field) !== before ? "changed_meanwhile" : null;
+  const refused = !live.ok
+    ? readError(live.error, source.kind)
+    : live.value.accountId && live.value.accountId !== found.adAccountId ? "not_found"
+    : liveValue(live.value, request.field) !== before ? "changed_meanwhile"
+    // Checked again right before the write: the live read may have taken half a minute (autopilot's kill switches).
+    : ((await guard?.()) ?? null);
   if (refused) {
     await finish(changeId, refused, live.ok ? liveValue(live.value, request.field) : null, live.ok && refused === "changed_meanwhile" ? live.value : null, applied);
     return { ok: false, error: refused };
@@ -343,7 +356,7 @@ const shown = (field: AdChangeField, value: string, currency: string) => (field 
 
 /** Records the outcome once, with the team history, our cached copy (from the read-back) and the team's notification. */
 async function finish(changeId: string, problem: string | null, readBack: string | null, live: LiveObject | null, { found, request, before, name, memberId }: Applied) {
-  const notify = problem === null && (await changeNotificationsOn());
+  const notify = problem === null && (memberId === null || (await changeNotificationsOn()));
   await db.transaction(async (tx) => {
     const now = new Date();
     const [row] = await tx
@@ -366,12 +379,101 @@ async function finish(changeId: string, problem: string | null, readBack: string
         .where(eq(campaign.id, request.id));
     }
     if (live?.delivery && request.type === "ad") await tx.update(ad).set({ status: adStatus(live.delivery), updatedAt: now }).where(eq(ad.id, request.id));
-    const detail = `${request.type} ${request.id} ${name.replace(/[\r\n]+/g, " ").slice(0, 120)} · ${request.field}: ${shown(request.field, before, found.currency)} → ${shown(request.field, request.after, found.currency)}${problem ? ` · ${problem}` : ""}`;
+    const detail = `${memberId === null ? "autopilot · " : ""}${request.type} ${request.id} ${name.replace(/[\r\n]+/g, " ").slice(0, 120)} · ${request.field}: ${shown(request.field, before, found.currency)} → ${shown(request.field, request.after, found.currency)}${problem ? ` · ${problem}` : ""}`;
     await tx.insert(accountEvent).values({ type: problem ? "ad_change_failed" : "ad_change_applied", actorId: memberId, detail });
     if (!notify) return;
     const [slack] = await tx.select({ name: appSetting.name }).from(appSetting).where(eq(appSetting.name, "slack"));
     await tx.insert(notification).values((slack ? (["email", "slack"] as const) : (["email"] as const)).map((channel) => ({ kind: "ad_change" as const, channel, subjectId: changeId })));
   });
+}
+
+// ---- Autopilot (feature 019, constitution IV)
+
+export type AutopilotChange = {
+  /** The recommendation it carries out: its id makes the idempotency key, so a second run finds the row. */
+  recommendationId: string;
+  target: { type: "campaign" | "adset" | "ad"; id: string };
+  field: "status" | "daily_budget";
+  /** The value to write (offset units for budgets) from the live value, or the code refusing the change. */
+  decide: (live: string) => string | { error: string };
+  /**
+   * The policy's caps, checked inside the transaction that records the pending row, under the account's advisory lock
+   * (so two runs cannot pass them together): an error code refuses the change.
+   */
+  check: (tx: Tx, before: string, after: string) => Promise<string | null>;
+  /** Asked once more right before `adsWrite` (the switches); an error code closes the row failed with it. */
+  guard: () => Promise<string | null>;
+};
+export type AutopilotOutcome = ChangeOutcome & { changeId?: string };
+
+/**
+ * A change by an account's autopilot policy: reads the object live first, decides the value from it, records the
+ * pending row (actor `autopilot`, no member) after the caps passed under the account's lock, then sends it exactly like
+ * a member's change (live re-read, `adsWrite`, read-back) and announces it to the team. It never activates anything.
+ */
+export async function applyAutopilotChange(change: AutopilotChange): Promise<AutopilotOutcome> {
+  const key = `autopilot:${change.recommendationId}`;
+  const [known] = await db.select({ id: adChange.id, state: adChange.state, errorCode: adChange.errorCode, readBack: adChange.readBack }).from(adChange).where(eq(adChange.idempotencyKey, key));
+  if (known) return { ...outcome(known), changeId: known.id };
+  const found = await objectFor(change.target);
+  if (!found) return { ok: false, error: "not_found" };
+  const source = await sourceFor(found.connection);
+  if ("error" in source) return { ok: false, error: source.error };
+  const live = await read(source, change.target);
+  if (!live.ok) return { ok: false, error: readError(live.error, source.kind) };
+  if (live.value.accountId && live.value.accountId !== found.adAccountId) return { ok: false, error: "not_found" };
+  const before = liveValue(live.value, change.field);
+  if (before === null) return { ok: false, error: change.field === "status" ? "not_changeable" : "budget_not_here" };
+  const after = change.decide(before);
+  if (typeof after !== "string") return { ok: false, error: after.error };
+  if (change.field === "status" && after !== "paused") throw new Error("autopilot only pauses");
+  if (after === before) return { ok: false, error: "already_set" };
+  if (source.kind === "zernio" && change.field !== "status") {
+    const currency = await zernio.adAccountCurrency(source.key, found.adAccountId);
+    if (!currency.ok) return { ok: false, error: readError(currency.error, "zernio") };
+    if (currency.value !== found.currency) return { ok: false, error: "currency_unknown" };
+  }
+  const request: ChangeRequest = { key: change.recommendationId, type: change.target.type, id: change.target.id, field: change.field, before, after };
+  const name = live.value.name ?? found.name;
+  let recorded: { id: string } | { error: string };
+  try {
+    recorded = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${found.adAccountId}`}))`);
+      const [again] = await tx.select({ id: adChange.id }).from(adChange).where(eq(adChange.idempotencyKey, key));
+      if (again) return { error: "change_in_progress" };
+      const refused = await change.check(tx, before, after);
+      if (refused) return { error: refused };
+      await tx
+        .update(adChange)
+        .set({ state: "failed", errorCode: "interrupted" })
+        .where(and(eq(adChange.objectId, request.id), eq(adChange.state, "pending"), sql`${adChange.requestedAt} < now() - ${STALE}::interval`));
+      const [row] = await tx
+        .insert(adChange)
+        .values({
+          connectionId: (found.connection as Connection).id,
+          source: source.kind,
+          adAccountId: found.adAccountId,
+          campaignId: found.campaignId,
+          objectType: request.type,
+          objectId: request.id,
+          objectName: name,
+          field: request.field,
+          before,
+          after,
+          currency: request.field === "status" ? null : found.currency,
+          requestedBy: null,
+          actor: "autopilot",
+          idempotencyKey: key,
+        })
+        .returning({ id: adChange.id });
+      return { id: row.id };
+    });
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
+    return { ok: false, error: "change_in_progress" };
+  }
+  if ("error" in recorded) return { ok: false, error: recorded.error };
+  return { ...(await send(recorded.id, source, { found, request, before, name, memberId: null }, change.guard)), changeId: recorded.id };
 }
 
 // ---- The team setting: email and Slack about changes (default on)
@@ -413,10 +515,11 @@ export async function changeHistory(filters: HistoryFilters, limit = 100) {
       errorCode: adChange.errorCode,
       readBack: adChange.readBack,
       requestedAt: adChange.requestedAt,
+      actor: adChange.actor,
       memberName: user.name,
     })
     .from(adChange)
-    .innerJoin(user, eq(user.id, adChange.requestedBy))
+    .leftJoin(user, eq(user.id, adChange.requestedBy))
     .leftJoin(adAccount, eq(adAccount.id, adChange.adAccountId))
     .where(
       and(
@@ -499,6 +602,18 @@ export async function liveSetup(memberId: string, type: "campaign" | "adset", id
   const source = found && (await sourceOf(found.connection));
   if (!found || !source) return null;
   const live = source.kind === "native" ? await graph.readSetup(source.credentials, type, id) : await zernio.readSetup(source.key, source.accountId, type, id);
+  return live.ok && (!live.value.accountId || live.value.accountId === found.adAccountId) ? live.value : null;
+}
+
+/**
+ * A campaign and its ad sets as Meta has them now, for the AI manager's plan run (feature 019, the worker): ad set
+ * budgets are not in our copy. Null when it cannot be read.
+ */
+export async function livePlanCampaign(id: string): Promise<LiveObject | null> {
+  const found = await objectFor({ type: "campaign", id });
+  const source = found && (await sourceOf(found.connection));
+  if (!found || !source) return null;
+  const live = await read(source, { type: "campaign", id });
   return live.ok && (!live.value.accountId || live.value.accountId === found.adAccountId) ? live.value : null;
 }
 
