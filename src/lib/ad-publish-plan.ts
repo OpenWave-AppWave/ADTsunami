@@ -252,7 +252,7 @@ export function storySpec(p: Pick<PublishPlan, "pageId" | "instagramId" | "websi
 }
 
 // The form the ad opens: the chosen one or the one this publish created.
-const formId = (plan: PublishPlan, progress: Progress) => (plan.form.kind === "existing" ? plan.form.id : (progress.form?.id ?? ""));
+export const formId = (plan: PublishPlan, progress: Progress) => (plan.form.kind === "existing" ? plan.form.id : (progress.form?.id ?? ""));
 
 /**
  * The body of one native step, as form fields (nested values as JSON). The image step names the stored image; `adsWrite`

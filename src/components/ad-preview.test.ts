@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import messages from "../../messages/pl.json";
 import { AdPreview } from "./ad-preview";
 
-const creative = { format: "carousel" as const, title: null, body: null, description: null, cta: null, linkUrl: null, pageId: null, cards: [{ title: null, body: null, linkUrl: null }], videoId: null, bodies: [], titles: [] };
+const creative = { format: "carousel" as const, title: null, body: null, description: null, cta: null, linkUrl: null, pageId: null, leadFormId: null, cards: [{ title: null, body: null, linkUrl: null }], videoId: null, bodies: [], titles: [] };
 const render = (version: Date | null) =>
   renderToStaticMarkup(
     // The provider's props type requires children (a .ts test file has no JSX).

@@ -13,7 +13,7 @@ const image = async (url: string) => (url.includes("broken") ? null : { bytes: P
 
 const carousel: CreativeRead = {
   status: "active",
-  creative: { format: "carousel", title: "Winter", body: "Body", description: null, cta: "LEARN_MORE", linkUrl: "https://shop.example/", pageId: null, cards: [{ title: "A", body: null, linkUrl: null }, { title: "B", body: null, linkUrl: null }], videoId: null, bodies: [], titles: [] },
+  creative: { format: "carousel", title: "Winter", body: "Body", description: null, cta: "LEARN_MORE", linkUrl: "https://shop.example/", pageId: null, leadFormId: null, cards: [{ title: "A", body: null, linkUrl: null }, { title: "B", body: null, linkUrl: null }], videoId: null, bodies: [], titles: [] },
   media: ["https://scontent.fbcdn.net/0.jpg", "https://scontent.fbcdn.net/1.jpg", "https://scontent.fbcdn.net/broken.jpg"],
   videoUrl: null,
 };

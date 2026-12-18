@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { appSetting } from "@/db/schema";
 import { db } from "@/lib/db";
@@ -12,7 +12,8 @@ import type { Tx } from "@/lib/team";
 export const BACKFILL_S = 90 * 86_400;
 
 // v2: cursors written before 90-day backfills and rewinds; an older cursor reads as none, so the next poll backfills.
-const zernioCursor = z.object({ v: z.literal(2), since: z.number(), polledAt: z.number() });
+// Zernio's `pagesAt` / `forms`: the last check of the lead Pages, and per lead form the newest lead time read from it.
+const zernioCursor = z.object({ v: z.literal(2), since: z.number(), polledAt: z.number(), pagesAt: z.number().optional(), forms: z.record(z.string(), z.number()).optional() });
 const nativeCursor = z.object({ v: z.literal(2), polledAt: z.number(), forms: z.record(z.string(), z.number()) });
 const CURSORS = { leads_cursor_zernio: zernioCursor, leads_cursor_native: nativeCursor } as const;
 type CursorName = keyof typeof CURSORS;
@@ -29,11 +30,18 @@ export async function writeCursor<N extends CursorName>(name: N, value: Cursor<N
   await tx.insert(appSetting).values({ name, ...row }).onConflictDoUpdate({ target: appSetting.name, set: row });
 }
 
+const rewound = (forms: Record<string, number> | undefined, back: number) => forms && Object.fromEntries(Object.entries(forms).map(([id, at]) => [id, Math.min(at, back)]));
+
 /** A new ad account appeared: both sources read the last 90 days again at their next tick. */
 export async function rewindLeadCursors(tx: Tx, now = new Date()) {
   const back = Math.floor(now.getTime() / 1000) - BACKFILL_S;
   const zernio = await readCursor("leads_cursor_zernio", tx, true);
-  if (zernio) await writeCursor("leads_cursor_zernio", { since: Math.min(zernio.since, back), polledAt: 0 }, tx);
+  if (zernio) await writeCursor("leads_cursor_zernio", { since: Math.min(zernio.since, back), polledAt: 0, pagesAt: 0, forms: rewound(zernio.forms, back) }, tx);
   const native = await readCursor("leads_cursor_native", tx, true);
-  if (native) await writeCursor("leads_cursor_native", { polledAt: 0, forms: Object.fromEntries(Object.entries(native.forms).map(([id, at]) => [id, Math.min(at, back)])) }, tx);
+  if (native) await writeCursor("leads_cursor_native", { polledAt: 0, forms: rewound(native.forms, back) ?? {} }, tx);
+}
+
+/** A Zernio login was recorded (new or reconnected, maybe with another Page): its lead Pages are checked at the next tick. */
+export async function checkLeadPagesSoon(tx: Tx) {
+  await tx.update(appSetting).set({ value: sql`jsonb_set(${appSetting.value}::jsonb, '{pagesAt}', '0')::text` }).where(eq(appSetting.name, "leads_cursor_zernio"));
 }

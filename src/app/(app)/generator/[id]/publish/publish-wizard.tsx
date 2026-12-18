@@ -414,6 +414,7 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
                 cta,
                 linkUrl: isHttpsUrl(website.trim()) ? website.trim() : null,
                 pageId: null,
+                leadFormId: null,
                 cards: [],
                 videoId: null,
                 bodies: [],

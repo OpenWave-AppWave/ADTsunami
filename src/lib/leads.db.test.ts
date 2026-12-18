@@ -1,14 +1,14 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ad, appSetting, campaign, lead, leadEvent, metaConnection, user } from "@/db/schema";
+import { ad, adAccount, appSetting, campaign, lead, leadEvent, metaConnection, user } from "@/db/schema";
 import { resolveAds } from "@/lib/ad-creatives";
 import { applyListing } from "@/lib/ad-accounts";
 import type { AdAccountInfo, AdInfo, Outcome } from "@/lib/ads-types";
 import { saveNativeConnection } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { addNote, eraseLead, exportLeadRows, leadDetail, listLeads, logContact, newLeadCount, parseLeadFilters, updateLead } from "@/lib/leads";
-import { importZernioLead, pollNativeLeads, pollZernioLeads, storeLead } from "@/lib/leads-import";
+import { checkZernioLeadPages, importZernioLead, pollNativeLeads, pollZernioLeads, storeLead } from "@/lib/leads-import";
 import type { GraphLead, PageToken } from "@/lib/meta-graph";
 import { encryptSecret } from "@/lib/secrets";
 import { createMember, type Tx } from "@/lib/team";
@@ -243,6 +243,58 @@ describe("import", () => {
     expect(await pollZernioLeads(new Date(now.getTime() + 5 * 60_000), api)).toBe(1);
     expect(sinces[1]).toBe(Math.floor(created.getTime() / 1000) - 60);
     expect(await db.select().from(lead)).toHaveLength(2);
+  });
+
+  it("checks the Pages a Zernio login's lead ads use and reads their forms, live before the oldest stored lead", async () => {
+    const value = JSON.stringify({ key: encryptSecret("zernio-key", "app_setting:zernio:key"), last4: "-key", workspaceId: "w", profileId: "p" });
+    await db.insert(appSetting).values({ name: "zernio", value });
+    const now = new Date();
+    const unix = (d: Date) => Math.floor(d.getTime() / 1000);
+    await db.insert(appSetting).values({ name: "leads_cursor_zernio", value: JSON.stringify({ v: 2, since: unix(now), polledAt: now.getTime() }) });
+    await db.update(adAccount).set({ tracked: true }).where(eq(adAccount.id, OURS));
+    await db.insert(campaign).values({ id: "71", adAccountId: OURS, name: "Zima", objective: "OUTCOME_LEADS" });
+    // A lead ad on a Page the login was granted (4001) and one on a Page it was not (4009); a traffic ad is not asked about.
+    const creative = (pageId: string, leadFormId: string | null) => ({ format: "image", pageId, leadFormId });
+    await db.insert(ad).values([
+      { id: "8101", adAccountId: OURS, campaignId: "71", creative: creative("4001", "3001") as never },
+      { id: "8102", adAccountId: OURS, campaignId: "71", creative: creative("4009", null) as never },
+      { id: "8103", adAccountId: OURS, campaignId: null, creative: creative("4777", null) as never },
+    ]);
+    const stored = zLead({ isOrganic: true, accountId: "zacc_ours", formId: "3001", createdTime: new Date(now.getTime() - 2 * 86_400_000).toISOString() });
+    const older = zLead({ isOrganic: true, accountId: "zacc_ours", formId: "3001", createdTime: new Date(now.getTime() - 30 * 86_400_000).toISOString() });
+    const windows: { since: number; until?: number }[] = [];
+    const api = {
+      adIdentities: async () => ({ ok: true as const, value: [{ id: "4001", name: "Our Page", instagram: null }] }),
+      pageLeadForms: async (_key: string, accountId: string, pageId: string): Promise<Outcome<{ id: string; name: string }[]>> => {
+        expect(accountId).toBe("zacc_ours");
+        return pageId === "4001" ? { ok: true, value: [{ id: "3001", name: "Form" }] } : { ok: false, error: { kind: "invalid", code: "zernio_invalid_field_value_pageid" } };
+      },
+      formLeads: async (_key: string, _account: string, pageId: string, formId: string, window: { since: number; until?: number }) => {
+        expect([pageId, formId]).toEqual(["4001", "3001"]);
+        windows.push(window);
+        // Zernio stored the newer lead; the time before it holds nothing stored, so it is read live.
+        return { ok: true as const, value: window.until ? { leads: [older], live: true } : { leads: [stored], live: false } };
+      },
+    };
+    expect(await checkZernioLeadPages(now, api)).toBe(2);
+    expect(windows).toEqual([{ since: unix(now) - 90 * 86_400 - 60 }, { since: unix(now) - 90 * 86_400 - 60, until: unix(new Date(stored.createdTime!)) - 1 }]);
+    const rows = await db.select().from(lead).where(eq(lead.formId, "3001"));
+    expect(rows.map((r) => r.pageId)).toEqual(["4001", "4001"]);
+    const [connection] = await db.select().from(metaConnection).where(eq(metaConnection.zernioAccountId, "zacc_ours"));
+    expect([...(connection.leadPages ?? [])].sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+      { id: "4001", name: "Our Page", readable: true, campaign: "Zima" },
+      { id: "4009", name: "", readable: false, campaign: "Zima" },
+    ]);
+
+    // Every 15 minutes; then the form is read from its newest lead on, in one window.
+    expect(await checkZernioLeadPages(new Date(now.getTime() + 60_000), api)).toBeNull();
+    windows.length = 0;
+    expect(await checkZernioLeadPages(new Date(now.getTime() + 15 * 60_000), api)).toBe(1);
+    expect(windows).toEqual([{ since: unix(new Date(stored.createdTime!)) - 60 }]);
+    // The lead poll keeps the form cursors.
+    await pollZernioLeads(new Date(now.getTime() + 20 * 60_000), { listLeads: async () => ({ ok: true, value: [] }) });
+    const cursor = JSON.parse((await db.select().from(appSetting).where(eq(appSetting.name, "leads_cursor_zernio")))[0].value);
+    expect(cursor.forms).toEqual({ "3001": unix(new Date(stored.createdTime!)) });
   });
 
   it("polls the native Pages' forms, records lead permissions and readable Pages", async () => {

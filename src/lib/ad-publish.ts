@@ -9,6 +9,7 @@ import type { LiveObject } from "@/lib/ad-object";
 import type { PreviewFormat } from "@/lib/ad-preview";
 import {
   buildPlan,
+  formId,
   nativeBody,
   nextDay,
   type PreviewInput,
@@ -480,7 +481,7 @@ async function cacheCreated(row: Row, progress: Progress) {
         campaignName: plan.campaign.name,
         creativeId: progress.creative?.id ?? null,
         status: "paused",
-        creative: { format: "image", title: plan.headline, body: plan.primaryText, description: plan.description || null, cta: plan.cta, linkUrl: plan.websiteUrl, pageId: plan.pageId, cards: [], videoId: null, bodies: [], titles: [] },
+        creative: { format: "image", title: plan.headline, body: plan.primaryText, description: plan.description || null, cta: plan.cta, linkUrl: plan.websiteUrl, pageId: plan.pageId, leadFormId: formId(plan, progress) || null, cards: [], videoId: null, bodies: [], titles: [] },
         creativeFetchedAt: now,
         fetchedAt: now,
       })

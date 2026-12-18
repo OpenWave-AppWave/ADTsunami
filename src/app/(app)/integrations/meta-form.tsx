@@ -36,9 +36,9 @@ export type ConnectionView = {
   updatedAt: Date;
   updatedBy: string | null;
   accounts: number;
-  /** Native only: whether the token has the lead permissions (null until checked) and the Pages it reaches. */
+  /** Native only: whether the token has the lead permissions (null until checked). Both: the Pages leads come from. */
   leadScopesOk: boolean | null;
-  leadPages: { id: string; name: string; readable: boolean }[] | null;
+  leadPages: { id: string; name: string; readable: boolean; campaign?: string | null }[] | null;
   /** Native only (feature 014): whether the token holds ads_management, so campaigns may be changed. */
   canWrite: boolean | null;
   /** Zernio only: a business login or a person's ad accounts. */

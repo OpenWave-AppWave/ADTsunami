@@ -20,7 +20,7 @@ describe("parseGraphCreative", () => {
     });
     expect(read).toEqual({
       status: "active",
-      creative: { format: "image", title: "Headline", body: "Primary text", description: "Desc", cta: "LEARN_MORE", linkUrl: "https://shop.example/a", pageId: "5001", cards: [], videoId: null, bodies: [], titles: [] },
+      creative: { format: "image", title: "Headline", body: "Primary text", description: "Desc", cta: "LEARN_MORE", linkUrl: "https://shop.example/a", pageId: "5001", leadFormId: null, cards: [], videoId: null, bodies: [], titles: [] },
       media: [`${CDN}/main.jpg`],
       videoUrl: null,
     });
@@ -123,6 +123,7 @@ const ZERNIO_SAMPLE = {
       mediaUrls: [`${CDN}/c1.jpg`, `${CDN}/c2.jpg`, `${CDN}/c3.jpg`],
       assetFeed: { images: [], videos: [] },
       pageId: "104000000000001",
+      leadGenFormId: "1180652241095191",
       instagramPermalinkUrl: "https://www.instagram.com/p/abc/",
     },
     targeting: { geo_locations: { countries: ["PL"] } },
@@ -141,6 +142,7 @@ describe("parseZernioCreative", () => {
         cta: "SHOP_NOW",
         linkUrl: "https://sklep.example/zima",
         pageId: "104000000000001",
+        leadFormId: "1180652241095191",
         cards: [
           { title: null, body: null, linkUrl: null },
           { title: null, body: null, linkUrl: null },

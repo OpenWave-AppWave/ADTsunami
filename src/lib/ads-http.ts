@@ -104,7 +104,8 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   // A query (read) of Meta insights through Zernio; POST because the query is a body.
   { service: "zernio", method: "POST", path: /^\/metrics\/platform-queries\/meta-ads$/, query: [] },
   { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/live-campaigns$/, query: ["connectionId", "status", "limit", "cursor"] },
-  { service: "zernio", method: "GET", path: /^\/leads$/, query: ["platform", "since", "limit", "cursor"] },
+  // The team's stored leads, or one form's leads on a Page the login was granted (read live from Meta when Zernio stored none).
+  { service: "zernio", method: "GET", path: /^\/leads$/, query: ["platform", "since", "until", "accountId", "pageId", "formId", "limit", "cursor"] },
   { service: "zernio", method: "GET", path: /^\/ads\/\d{1,32}$/, query: ["accountId", "include"], fixed: { include: ["details"] } },
   // Ad previews (feature 008): fresh media links and Meta's preview iframe, read through Zernio.
   { service: "zernio", method: "GET", path: /^\/ads\/\d{1,32}\/media$/, query: ["accountId"] },

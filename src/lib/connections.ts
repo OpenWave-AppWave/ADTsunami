@@ -5,6 +5,7 @@ import { accountEvent, adAccount, appSetting, metaConnection, user, zernioConnec
 import { applyListing } from "@/lib/ad-accounts";
 import type { AdAccountInfo, ProviderError } from "@/lib/ads-types";
 import { db } from "@/lib/db";
+import { checkLeadPagesSoon } from "@/lib/lead-cursors";
 import * as graph from "@/lib/meta-graph";
 import type { NativeCredentials } from "@/lib/meta-graph";
 import { queueNotification } from "@/lib/notifications";
@@ -390,6 +391,18 @@ type ZernioLogin = { memberId: string; profileId: string; mode: ZernioMode; acco
 async function recordZernioLogin(tx: Tx, login: ZernioLogin) {
   const now = new Date();
   const label = zernioLabel(login.account.name);
+  // One login per profile: a reconnect that landed on another Zernio account (another Page picked) moves the connection.
+  await tx
+    .update(metaConnection)
+    .set({ zernioAccountId: login.account.id })
+    .where(
+      and(
+        eq(metaConnection.kind, "zernio"),
+        eq(metaConnection.zernioProfileId, login.profileId),
+        ne(metaConnection.zernioAccountId, login.account.id),
+        sql`not exists (select 1 from ${metaConnection} m where m.zernio_account_id = ${login.account.id})`,
+      ),
+    );
   const [row] = await tx
     .insert(metaConnection)
     .values({
@@ -421,6 +434,7 @@ async function recordZernioLogin(tx: Tx, login: ZernioLogin) {
     })
     .returning({ id: metaConnection.id, label: metaConnection.label });
   await applyListing(tx, row.id, login.accounts, now);
+  await checkLeadPagesSoon(tx);
   await tx.insert(accountEvent).values({ type: "meta_connection_saved", actorId: login.memberId, detail: row.label });
 }
 

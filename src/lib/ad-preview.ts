@@ -22,6 +22,8 @@ export type AdCreative = {
   cta: string | null;
   linkUrl: string | null;
   pageId: string | null;
+  /** The instant form a lead ad opens; its leads reach the app only through `pageId`. */
+  leadFormId: string | null;
   cards: AdCard[];
   videoId: string | null;
   /** Asset feed (dynamic) variants. */
@@ -109,7 +111,7 @@ const n = z.union([z.string(), z.number()]).nullish().catch(undefined);
 const list = <T extends z.ZodType>(item: T) => z.array(z.unknown()).catch([]).transform((items) => items.map((i) => item.safeParse(i)).flatMap((r) => (r.success ? [r.data as z.infer<T>] : [])));
 const obj = <T extends z.ZodRawShape>(shape: T) => z.object(shape).nullish().catch(undefined);
 
-const graphCta = obj({ type: s, value: obj({ link: s }) });
+const graphCta = obj({ type: s, value: obj({ link: s, lead_gen_form_id: n }) });
 const graphChild = z.object({ link: s, name: s, description: s, picture: s, image_url: s, call_to_action: graphCta });
 const graphTextItem = z.union([z.object({ text: s }), z.string()]);
 const graphSchema = z.object({
@@ -165,6 +167,7 @@ export function parseGraphCreative(body: unknown): CreativeRead | null {
     cta: cta(link?.call_to_action?.type ?? video?.call_to_action?.type ?? c?.call_to_action_type ?? feed?.call_to_action_types?.[0]),
     linkUrl: safeLink(link?.link ?? link?.call_to_action?.value?.link ?? video?.call_to_action?.value?.link ?? c?.link_url ?? feed?.link_urls?.[0]?.website_url),
     pageId: id(story?.page_id),
+    leadFormId: id(link?.call_to_action?.value?.lead_gen_form_id ?? video?.call_to_action?.value?.lead_gen_form_id),
     cards: format === "carousel" ? children.map((card) => ({ title: text(card.name), body: text(card.description), linkUrl: safeLink(card.link ?? card.call_to_action?.value?.link) })) : [],
     videoId,
     bodies,
@@ -193,6 +196,7 @@ const zernioCreative = z.object({
   mediaUrls: list(z.string()),
   assetFeed: obj({ images: list(z.object({ url: s })), videos: list(z.object({ videoId: n, video_id: n, url: s, thumbnailUrl: s })) }),
   pageId: n,
+  leadGenFormId: n,
   instagramPermalinkUrl: s,
 });
 const zernioSchema = z.object({
@@ -238,6 +242,7 @@ export function parseZernioCreative(body: unknown): CreativeRead | null {
     cta: cta(ctaValue),
     linkUrl: safeLink(c?.linkUrl),
     pageId: id(c?.pageId),
+    leadFormId: id(c?.leadGenFormId),
     // Zernio sends the cards' images only; their texts stay empty.
     cards: format === "carousel" ? mediaUrls.map(() => ({ title: null, body: null, linkUrl: null })) : [],
     videoId,
@@ -334,6 +339,7 @@ export function storedCreative(value: unknown): AdCreative | null {
     cta: str(v.cta),
     linkUrl: safeLink(str(v.linkUrl)),
     pageId: str(v.pageId),
+    leadFormId: str(v.leadFormId),
     cards: Array.isArray(v.cards) ? v.cards.slice(0, MAX_CARDS).map((c) => ({ title: str(c?.title), body: str(c?.body), linkUrl: safeLink(str(c?.linkUrl)) })) : [],
     videoId: str(v.videoId),
     bodies: strs(v.bodies),

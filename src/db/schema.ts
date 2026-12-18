@@ -180,9 +180,11 @@ export const metaConnection = pgTable(
     accountsListedAt: timestamp("accounts_listed_at"),
     listLockedUntil: timestamp("list_locked_until"),
     waitUntil: timestamp("wait_until"),
-    // Native only (feature 004): whether the token holds the lead permissions, and the Pages leads are read from.
+    // Native only (feature 004): whether the token holds the lead permissions.
     leadScopesOk: boolean("lead_scopes_ok"),
-    leadPages: jsonb("lead_pages").$type<{ id: string; name: string; readable: boolean }[]>(),
+    // The Pages leads are read from and whether the connection can read them. Native: its Pages; Zernio: the Pages its
+    // tracked accounts' lead ads collect on (name "" when the login was not granted it, with one campaign using it).
+    leadPages: jsonb("lead_pages").$type<{ id: string; name: string; readable: boolean; campaign?: string | null }[]>(),
     // Native only (feature 014): whether the token holds ads_management, so campaigns may be paused and budgets changed.
     canWrite: boolean("can_write"),
     createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
