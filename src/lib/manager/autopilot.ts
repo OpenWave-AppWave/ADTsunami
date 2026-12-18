@@ -89,6 +89,8 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
             eq(adChange.actor, "autopilot"),
             sql`${adChange.state} <> 'failed'`,
             sql`(${adChange.requestedAt} at time zone 'UTC' at time zone ${MANAGER_TIME_ZONE})::date = ${today}::date`,
+            // A member switching the autopilot on again (confirming its caps) starts a new count for the day.
+            caps.policy.enabledAt ? sql`${adChange.requestedAt} >= ${caps.policy.enabledAt}` : undefined,
           ),
         );
       if (done >= caps.policy.maxChangesPerDay) return "autopilot_daily_limit";
