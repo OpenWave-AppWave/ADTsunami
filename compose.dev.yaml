@@ -29,7 +29,7 @@ services:
     ports:
       - "127.0.0.1:3994:3993"
 
-  # Fake Meta Graph, Zernio and Runware APIs for e2e (recorded answers, switchable scenarios, a log of every request).
+  # Fake Meta Graph, Zernio, Runware and OpenRouter APIs for e2e (recorded answers, switchable scenarios, a log of every request).
   # Published on 3002 because the browser in e2e opens its fake Zernio login page.
   fake-ads:
     image: node:24.20.0-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf
@@ -51,6 +51,7 @@ services:
       META_GRAPH_URL: http://fake-ads:3002/meta
       ZERNIO_API_URL: http://fake-ads:3002/zernio
       RUNWARE_API_URL: http://fake-ads:3002/runware
+      OPENROUTER_API_URL: http://fake-ads:3002/openrouter/api/v1
       # Slack incoming webhooks go to the fake server (src/lib/slack.ts slackBase).
       SLACK_TEST_URL: http://fake-ads:3002/slack
     depends_on:

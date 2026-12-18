@@ -5,6 +5,7 @@ import { z } from "zod";
 import { CONTACT_KINDS, LEAD_STAGES } from "@/db/schema";
 import { withoutQueryValues } from "@/lib/db";
 import { addNote, eraseLead, logContact, setFollowUp, updateLead } from "@/lib/leads";
+import { deleteRecording, retryRecording } from "@/lib/recordings";
 import { requireMember } from "@/lib/session";
 
 const leadId = z.uuid();
@@ -63,6 +64,26 @@ export async function setFollowUpAction(id: string, version: number, at: string 
   const parsed = z.object({ id: leadId, version: z.number().int().positive(), at: z.iso.datetime().nullable() }).safeParse({ id, version, at });
   if (!parsed.success) return invalid;
   const result = await withoutQueryValues(setFollowUp(parsed.data.id, user.id, parsed.data.version, parsed.data.at ? new Date(parsed.data.at) : null));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Deletes a call recording: its row, transcript, summary and files (feature 018). */
+export async function deleteRecordingAction(id: string) {
+  await requireMember();
+  const parsed = z.uuid().safeParse(id);
+  if (!parsed.success) return invalid;
+  const result = await withoutQueryValues(deleteRecording(parsed.data));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Sends a recording to the worker again after a passing failure (or a missing summary). */
+export async function retryRecordingAction(id: string) {
+  await requireMember();
+  const parsed = z.uuid().safeParse(id);
+  if (!parsed.success) return invalid;
+  const result = await withoutQueryValues(retryRecording(parsed.data));
   if (result.ok) refresh();
   return result;
 }

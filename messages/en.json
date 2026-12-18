@@ -432,6 +432,32 @@
       "removeTitle": "Remove webhooks?",
       "removeBody": "Changes will arrive with the hourly sync.",
       "removed": "Webhooks removed."
+    },
+    "openrouter": {
+      "title": "OpenRouter",
+      "intro": "Transcribes call recordings attached to leads (with speakers) and summarises them. OpenRouter bills your OpenRouter account; providers are asked not to keep the audio or text.",
+      "noKey": "No API key saved",
+      "keyLast4": "API key …{last4}",
+      "fields": {
+        "key": "OpenRouter API key",
+        "sttModel": "Speech-to-text model",
+        "llmModel": "Summary model"
+      },
+      "keyHelp": "An API key from OpenRouter's settings. It is checked with OpenRouter before saving.",
+      "keyHelpSaved": "Enter a new key to replace the saved one.",
+      "sttHelp": "Default {model} (labels speakers).",
+      "llmHelp": "Default {model}.",
+      "save": "Check and save",
+      "saved": "OpenRouter key checked and saved.",
+      "test": "Test key",
+      "testOk": "The key works. Used {usage} of its {limit} limit.",
+      "testOkNoLimit": "The key works. Used {usage}; the key has no credit limit.",
+      "saveModels": "Save models",
+      "modelsSaved": "Models saved.",
+      "removeKey": "Remove key",
+      "removeKeyTitle": "Remove the OpenRouter key?",
+      "removeKeyBody": "New call recordings cannot be uploaded until you save a new key. Recordings, transcripts and summaries stay.",
+      "keyRemoved": "OpenRouter key removed."
     }
   },
   "connection": {
@@ -552,7 +578,10 @@
         "change_notifications_saved": "Notifications about campaign changes changed",
         "password_changed": "Password changed",
         "ad_account_removed": "Ad account removed from ADTsunami",
-        "ad_account_restored": "Ad account restored"
+        "ad_account_restored": "Ad account restored",
+        "openrouter_key_saved": "OpenRouter key saved",
+        "openrouter_key_removed": "OpenRouter key removed",
+        "openrouter_models_set": "OpenRouter models changed"
       },
       "system": "System"
     }
@@ -910,7 +939,11 @@
     "delete_refused": "Meta did not accept the deletion. Check the objects in Ads Manager.",
     "not_only_ours": "This campaign or ad set also holds other ads, so nothing was deleted. Delete this ad in Ads Manager.",
     "preview_expired": "The preview expired. The dialog now shows the current values: check them and confirm again.",
-    "currency_unknown": "The account currency could not be confirmed, so the budget was not changed. Change it in Ads Manager."
+    "currency_unknown": "The account currency could not be confirmed, so the budget was not changed. Change it in Ads Manager.",
+    "openrouter_key_refused": "OpenRouter refused this API key.",
+    "openrouter_unavailable": "OpenRouter did not answer. Try again in a moment.",
+    "openrouter_not_configured": "Save an OpenRouter API key in Integrations first.",
+    "invalid_model": "Enter model ids as OpenRouter writes them, e.g. vendor/model."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -1347,12 +1380,15 @@
         "followUpSet": "{actor} planned the next contact for {date}",
         "followUpCleared": "{actor} cleared the next contact",
         "meetingSet": "{actor} booked a meeting for {date}",
-        "meetingCleared": "{actor} removed the meeting time"
+        "meetingCleared": "{actor} removed the meeting time",
+        "recordingUploaded": "{actor} added a call recording",
+        "recordingTranscribed": "Call recording transcribed",
+        "recordingFailed": "Call recording could not be transcribed"
       },
       "delete": {
         "button": "Delete lead",
         "title": "Delete this lead's personal data?",
-        "body": "Name, email, phone, answers, consents, the CRM link and the texts of notes and contacts are erased at once and cannot be restored. Stage, value and source stay for the statistics.",
+        "body": "Name, email, phone, answers, consents, the CRM link, the texts of notes and contacts, and call recordings with their transcripts are erased at once and cannot be restored. Stage, value and source stay for the statistics.",
         "confirm": "Delete lead",
         "done": "The lead's personal data was deleted."
       },
@@ -1393,6 +1429,64 @@
         "outcomeBody": "It was due more than 2 hours ago. Record how it went.",
         "happened": "It happened",
         "noShow": "No-show"
+      },
+      "newTab": "opens in a new tab",
+      "recordings": {
+        "title": "Conversations",
+        "file": "Call recording (audio or video)",
+        "fileHelp": "Up to 1 GB and 2 hours. It is transcribed with speakers and summarised through OpenRouter.",
+        "upload": "Upload recording",
+        "uploading": "Upload progress",
+        "uploadingPercent": "Uploading… {percent}",
+        "uploaded": "Recording uploaded. The transcript follows in a few minutes.",
+        "noKey": "To transcribe recordings, <link>save an OpenRouter API key in Integrations</link>.",
+        "empty": "No recordings yet.",
+        "addedBy": "Added by {name}, {date}",
+        "formerMember": "former member",
+        "player": "Play {name}",
+        "captions": "Transcript",
+        "status": {
+          "uploading": "The upload was not finished.",
+          "uploaded": "Waiting to be transcribed…",
+          "processing": "Transcribing…",
+          "failed": "Could not transcribe: {reason}"
+        },
+        "summary": "Summary",
+        "agreements": "Agreements",
+        "nextSteps": "Next steps",
+        "noSummary": "No summary: {reason}",
+        "transcript": "Transcript",
+        "speaker": "Speaker {n}",
+        "noSpeech": "No speech was recognised.",
+        "retry": "Try again",
+        "retrySummary": "Summarise again",
+        "retried": "Sent to transcription again.",
+        "delete": "Delete recording",
+        "deleteTitle": "Delete this recording?",
+        "deleteBody": "The file, its transcript and summary are deleted at once and cannot be restored.",
+        "deleted": "Recording deleted.",
+        "errors": {
+          "too_large": "The file is larger than 1 GB.",
+          "too_long": "the recording is longer than 2 hours",
+          "no_audio": "the file has no sound",
+          "not_media": "This is not an audio or video file.",
+          "disk_full": "There is not enough space for this recording on the server.",
+          "transcode_failed": "the audio could not be prepared",
+          "audio_too_large": "the audio is too large to send",
+          "openrouter_key_refused": "OpenRouter refused the API key",
+          "openrouter_balance": "the OpenRouter account has no credit left",
+          "openrouter_unavailable": "OpenRouter did not answer",
+          "openrouter_timeout": "OpenRouter took too long",
+          "openrouter_refused": "the model refused the recording",
+          "openrouter_invalid_response": "OpenRouter's answer could not be read",
+          "openrouter_not_configured": "no OpenRouter API key is saved",
+          "summary_invalid": "the model's answer could not be read",
+          "no_speech": "no speech was recognised",
+          "rate_limited": "too many requests, try again later",
+          "upload_interrupted": "The connection dropped. Try the upload again.",
+          "offset_mismatch": "The upload got out of step. Try again.",
+          "not_retryable": "This recording cannot be tried again."
+        }
       }
     },
     "tabCountUnit": "{count, plural, one {lead} other {leads}}",

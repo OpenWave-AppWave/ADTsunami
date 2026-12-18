@@ -53,7 +53,8 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Only real static files skip the proxy: a page URL ending in ".png" must still get the CSP. api/webhooks/ is public
-  // and must not be buffered by the proxy (its routes read and limit the raw body themselves).
-  matcher: ["/((?!_next/|api/webhooks/|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$|robots\\.txt$).*)"],
+  // Only real static files skip the proxy: a page URL ending in ".png" must still get the CSP. api/webhooks/ (public) and
+  // api/uploads/ (recordings up to 1 GB, feature 018) must not be buffered by the proxy: their routes read and limit the
+  // raw body and check the session themselves.
+  matcher: ["/((?!_next/|api/webhooks/|api/uploads/|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$|robots\\.txt$).*)"],
 };

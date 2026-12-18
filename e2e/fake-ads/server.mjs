@@ -6,6 +6,8 @@
 // Runware (feature 006): POST /runware answers task arrays; generated images are served from /runware-images/:uuid.jpg.
 // Slack (feature 009): POST /slack/services/:team/:channel/:secret stands in for hooks.slack.com (SLACK_TEST_URL); a
 // secret "gone" answers 404 like a deleted webhook; GET /fake/slack lists the messages received.
+// OpenRouter (feature 018): /openrouter/api/v1/key, /audio/transcriptions (two speakers when diarize is asked) and
+// /chat/completions (the JSON summary); 401 without the good key. Requests are logged without the audio.
 // The comparison (feature 016): campaigns and ad sets answer setup reads; reach comes per ad set too.
 // Campaign control (feature 014): campaigns, ad sets and ads answer live reads (Meta `/{id}?fields=…`, Zernio
 // `/campaigns/{id}`, `/ad-sets/{id}`, `/ads/{id}/live-status`) and take writes (Meta `POST /{id}`, Zernio `PATCH`);
@@ -1077,6 +1079,43 @@ async function runware(req, res) {
   return send(res, 200, { data });
 }
 
+// OpenRouter's one good key (a fake: real keys never appear in tests), the transcript and the summary every call returns.
+const OPENROUTER_KEY = "sk-or-v1-fake-good-key-0001";
+export const TRANSCRIPT_SEGMENTS = [
+  { id: 0, start: 0, end: 2.1, text: "Dzień dobry, dzwonię w sprawie wyceny ogrodu.", speaker: 0 },
+  { id: 1, start: 2.1, end: 4.8, text: "Dzień dobry, chętnie przyjedziemy w czwartek o dziesiątej.", speaker: 1 },
+  { id: 2, start: 4.8, end: 6.0, text: "Pasuje, proszę o wycenę mailem.", speaker: 0 },
+];
+export const SUMMARY = {
+  summary: "Klient prosi o wycenę ogrodu; ustalono wizytę w czwartek.",
+  agreements: ["Wizyta w czwartek o 10:00"],
+  nextSteps: ["Wysłać wycenę mailem po wizycie"],
+};
+
+/** OpenRouter: the key check, speech-to-text (segments with two speakers when diarize is asked) and chat completions. */
+async function openrouter(req, res, url) {
+  const path = url.pathname.slice("/openrouter/api/v1".length);
+  if (bearer(req) !== OPENROUTER_KEY) return send(res, 401, { error: { code: 401, message: "No auth credentials found" } });
+  if (path === "/key" && req.method === "GET") return send(res, 200, { data: { label: "fake", limit: 10, usage: 0.25, limit_remaining: 9.75, is_free_tier: false } });
+  if (req.method !== "POST") return send(res, 404, { error: { code: 404, message: "not found" } });
+  const input = await body(req);
+  const entry = state.log.at(-1);
+  if (path === "/audio/transcriptions") {
+    const { data = "", format } = input.input_audio ?? {};
+    Object.assign(entry, { body: { model: input.model, format, audioBytes: Buffer.from(data, "base64").length, diarize: input.diarize ?? null, response_format: input.response_format ?? null, provider: input.provider ?? null } });
+    if (!input.model || !data || format !== "ogg") return send(res, 400, { error: { code: 400, message: "input_audio required" } });
+    const text = TRANSCRIPT_SEGMENTS.map((s) => s.text).join(" ");
+    if (!input.diarize) return send(res, 200, { text });
+    return send(res, 200, { text, language: "polish", duration: 6, segments: TRANSCRIPT_SEGMENTS, usage: { seconds: 6, cost: 0.001 } });
+  }
+  if (path === "/chat/completions") {
+    Object.assign(entry, { body: { model: input.model, response_format: input.response_format ?? null, provider: input.provider ?? null, messages: input.messages?.length ?? 0 } });
+    if (!input.model || !Array.isArray(input.messages)) return send(res, 400, { error: { code: 400, message: "messages required" } });
+    return send(res, 200, { id: "gen-fake", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(SUMMARY) } }], usage: { total_tokens: 100 } });
+  }
+  return send(res, 404, { error: { code: 404, message: "not found" } });
+}
+
 /** The hosted login page: Allow marks the connection connected and returns to ADTsunami; Deny returns with an error. */
 function hosted(req, res, url) {
   const [, , id, action] = url.pathname.split("/");
@@ -1139,6 +1178,7 @@ createServer(async (req, res) => {
     if (url.pathname.startsWith("/meta/")) return meta(req, res, url);
     if (url.pathname.startsWith("/zernio/")) return zernio(req, res, url);
     if (url.pathname === "/runware" && req.method === "POST") return runware(req, res);
+    if (url.pathname.startsWith("/openrouter/api/v1/")) return openrouter(req, res, url);
     const slack = url.pathname.match(/^\/slack\/services\/\w+\/\w+\/(\w+)$/);
     if (slack && req.method === "POST") {
       if (slack[1] === "gone") return send(res, 404, "no_service");

@@ -68,6 +68,9 @@ export const ACCOUNT_EVENT_TYPES = [
   "ad_change_failed",
   "change_notifications_saved",
   "password_changed",
+  "openrouter_key_saved",
+  "openrouter_key_removed",
+  "openrouter_models_set",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 
@@ -124,6 +127,7 @@ export const SETTING_NAMES = [
   "ad_scoring",
   "change_notifications",
   "publish_pages",
+  "openrouter",
 ] as const;
 
 /**
@@ -136,7 +140,8 @@ export const SETTING_NAMES = [
  * URL, encrypted, last 4 characters, message language), `team_time_zone` (when digests go out, feature 010),
  * `slack_summary` (weekly summary to Slack on/off and the last week sent), `ad_scoring` (winner, loser and fatigue
  * rules, feature 012), `change_notifications` (email and Slack about changes to campaigns on/off, feature 014),
- * `publish_pages` (per Facebook Page: the privacy policy and website addresses last used to publish, feature 015).
+ * `publish_pages` (per Facebook Page: the privacy policy and website addresses last used to publish, feature 015),
+ * `openrouter` (team API key, encrypted, with the speech-to-text and summary model ids, feature 018).
  */
 export const appSetting = pgTable(
   "app_setting",
@@ -488,7 +493,7 @@ export const lead = pgTable(
   ],
 );
 
-export const LEAD_EVENT_TYPES = ["stage", "owner", "crm", "value", "note", "contact", "erased", "imported", "follow_up", "meeting"] as const;
+export const LEAD_EVENT_TYPES = ["stage", "owner", "crm", "value", "note", "contact", "erased", "imported", "follow_up", "meeting", "recording"] as const;
 export type LeadEventType = (typeof LEAD_EVENT_TYPES)[number];
 export const CONTACT_KINDS = ["call", "email", "message", "meeting"] as const;
 export type ContactKind = (typeof CONTACT_KINDS)[number];
@@ -514,6 +519,42 @@ export const leadEvent = pgTable(
     check("lead_event_contact_kind_check", sql`${table.contactKind} is null or ${table.contactKind} in (${inList(CONTACT_KINDS)})`),
     index("lead_event_lead_idx").on(table.leadId, table.createdAt),
   ],
+);
+
+export const RECORDING_STATUSES = ["uploading", "uploaded", "processing", "done", "failed"] as const;
+export type RecordingStatus = (typeof RECORDING_STATUSES)[number];
+/** Speaker: 1, 2, … in order of first appearance, null when the model labels none. Seconds from the start. */
+export type RecordingSegment = { speaker: number | null; start: number; end: number; text: string };
+export type RecordingSummary = { summary: string; agreements: string[]; nextSteps: string[] };
+
+/**
+ * A call recording attached to a lead (feature 018). The files live on the `recordings` volume (`<id>` the original,
+ * `<id>.ogg` the audio sent for transcription), never in Postgres. File name, transcript, segments and summary are
+ * personal data: never logged, deleted with the lead (erasure deletes rows and files).
+ */
+export const leadRecording = pgTable(
+  "lead_recording",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => lead.id, { onDelete: "cascade" }),
+    fileName: text("file_name").notNull(),
+    mime: text("mime").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    durationMs: integer("duration_ms"),
+    status: text("status", { enum: RECORDING_STATUSES }).notNull().default("uploading"),
+    error: text("error"),
+    transcript: text("transcript"),
+    segments: jsonb("segments").$type<RecordingSegment[]>(),
+    summary: jsonb("summary").$type<RecordingSummary>(),
+    sttModel: text("stt_model"),
+    llmModel: text("llm_model"),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    transcribedAt: timestamp("transcribed_at"),
+  },
+  (table) => [check("lead_recording_status_check", sql`${table.status} in (${inList(RECORDING_STATUSES)})`), index("lead_recording_lead_idx").on(table.leadId, table.createdAt)],
 );
 
 export const LEAD_ALERT_PREFERENCES = ["mine", "all", "off"] as const;

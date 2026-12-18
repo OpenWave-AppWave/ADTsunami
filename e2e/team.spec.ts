@@ -25,6 +25,8 @@ test("a temporary password ends sessions and forces a new password", async ({ pa
   await expect(targetPage).toHaveURL(/\/sign-in/);
   await signIn(targetPage, { email: target.email, password: temporary });
   await expect(targetPage).toHaveURL(/\/new-password$/);
+  // The form card fades in: axe measures contrast mid-fade under load unless the entry animation has ended.
+  await targetPage.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
   const { violations } = await new AxeBuilder({ page: targetPage }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
   await targetPage.goto("/team");

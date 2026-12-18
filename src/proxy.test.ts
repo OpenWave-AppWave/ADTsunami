@@ -35,7 +35,7 @@ describe("proxy Content-Security-Policy", () => {
   it("runs on page URLs that end like a file, and skips only the real static files", () => {
     const matcher = new RegExp(`^${config.matcher[0]}$`);
     for (const path of ["/ads/x.png", "/leads/a.txt", "/favicon.ico.html", "/icon.svgx"]) expect(matcher.test(path), path).toBe(true);
-    for (const path of ["/favicon.ico", "/icon.svg", "/apple-icon.png", "/robots.txt", "/_next/static/a.js", "/api/webhooks/zernio"]) expect(matcher.test(path), path).toBe(false);
+    for (const path of ["/favicon.ico", "/icon.svg", "/apple-icon.png", "/robots.txt", "/_next/static/a.js", "/api/webhooks/zernio", "/api/uploads/recordings"]) expect(matcher.test(path), path).toBe(false);
   });
 
   it("leaves API answers to next.config and still refuses signed-out requests", () => {

@@ -1,0 +1,227 @@
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { and, eq, inArray, like } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { accountEvent, appSetting, lead, leadEvent, leadRecording } from "@/db/schema";
+import { db } from "@/lib/db";
+import { eraseLead } from "@/lib/leads";
+import type { OpenRouterOutcome } from "@/lib/openrouter";
+import { createMember } from "@/lib/team";
+import {
+  appendChunk,
+  deleteRecording,
+  listRecordings,
+  openRouterStatus,
+  processRecording,
+  removeOpenRouterKey,
+  retryRecording,
+  saveOpenRouterKey,
+  setOpenRouterModels,
+  startUpload,
+  sweepRecordings,
+  testOpenRouterKey,
+} from "./recordings";
+
+// These tests own the lead_recording table and the `openrouter` setting; stop the compose worker first (it would
+// transcribe the recordings made here). Files go to a temporary RECORDINGS_DIR; the audio is a 2 s sine made by ffmpeg.
+const tag = randomBytes(4).toString("hex");
+const KEY = "sk-or-v1-db-test-key-0001";
+const dir = mkdtempSync(join(tmpdir(), "recordings-"));
+const sine = join(dir, "sine.ogg");
+let memberId: string;
+let leadId: string;
+
+const goodKey = vi.fn(async (): Promise<OpenRouterOutcome<{ limit: number | null; usage: number }>> => ({ ok: true, value: { limit: 10, usage: 0.5 } }));
+const plenty = async () => 100 * 1024 ** 3;
+const body = (bytes: Buffer) => new Blob([new Uint8Array(bytes)]).stream();
+const twoSpeakers = vi.fn(async () => ({
+  ok: true as const,
+  value: {
+    text: "Dzień dobry. Dzień dobry, słucham.",
+    segments: [
+      { speaker: 1, start: 0, end: 1, text: "Dzień dobry." },
+      { speaker: 2, start: 1, end: 2, text: "Dzień dobry, słucham." },
+    ],
+  },
+}));
+const summary = vi.fn(async () => ({ ok: true as const, value: { summary: "Rozmowa testowa.", agreements: ["Spotkanie w piątek"], nextSteps: ["Wysłać ofertę"] } }));
+
+/** Uploads `bytes` in one part; answers the recording id. */
+async function upload(bytes: Buffer, queue = vi.fn(async () => {})) {
+  const started = await startUpload({ leadId, memberId, fileName: "rozmowa\u202e.ogg", size: bytes.length, type: "audio/ogg" }, plenty);
+  if (!started.ok) throw new Error(started.error);
+  const done = await appendChunk(started.id, memberId, 0, body(bytes), queue, plenty);
+  return { id: started.id, done, queue };
+}
+
+const files = (id: string) => ["", ".ogg", ".part"].filter((s) => existsSync(join(dir, `${id}${s}`)));
+
+beforeAll(async () => {
+  process.env.RECORDINGS_DIR = dir;
+  execFileSync("ffmpeg", ["-nostdin", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-ac", "1", "-c:a", "libopus", "-b:a", "16k", sine]);
+  const member = await createMember(`recordings.${tag}@db-test.example`, "Recording Tester", "db-test-password-1234");
+  if (!member.ok) throw new Error("member");
+  memberId = member.userId;
+});
+
+beforeEach(async () => {
+  await db.delete(appSetting).where(eq(appSetting.name, "openrouter"));
+  const [row] = await db.insert(lead).values({ metaLeadId: `rec-${tag}-${randomBytes(4).toString("hex")}`, source: "native", organic: true, createdTime: new Date(), fullName: "Jan Test", intakeAt: new Date() }).returning({ id: lead.id });
+  leadId = row.id;
+  await saveOpenRouterKey(KEY, memberId, goodKey);
+});
+
+afterAll(async () => {
+  await db.delete(lead).where(like(lead.metaLeadId, `rec-${tag}-%`));
+  await db.delete(appSetting).where(eq(appSetting.name, "openrouter"));
+  rmSync(dir, { recursive: true, force: true });
+  await db.$client.end();
+});
+
+describe("OpenRouter setting", () => {
+  it("saves the key encrypted after OpenRouter accepts it, changes models, tests and removes it, each with an account event", async () => {
+    const [row] = await db.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, "openrouter"));
+    expect(row.value).not.toContain(KEY);
+    expect(await openRouterStatus()).toMatchObject({ last4: "0001", sttModel: "elevenlabs/scribe-v2", llmModel: "google/gemini-3.8-flash" });
+
+    expect(await saveOpenRouterKey("sk-or-v1-refused-0002", memberId, async () => ({ ok: false, error: { code: "openrouter_key_refused" } }))).toEqual({ ok: false, error: "openrouter_key_refused" });
+    expect(await setOpenRouterModels("Not A Model", "x", memberId)).toEqual({ ok: false, error: "invalid_model" });
+    expect(await setOpenRouterModels("openai/whisper-1", "anthropic/claude-haiku-4.5:beta", memberId)).toEqual({ ok: true });
+    // A new key keeps the chosen models.
+    await saveOpenRouterKey("sk-or-v1-db-test-key-0003", memberId, goodKey);
+    expect(await openRouterStatus()).toMatchObject({ last4: "0003", sttModel: "openai/whisper-1", llmModel: "anthropic/claude-haiku-4.5:beta" });
+
+    const seen = vi.fn(goodKey);
+    expect(await testOpenRouterKey(seen)).toEqual({ ok: true, limit: 10, usage: 0.5 });
+    expect(seen).toHaveBeenCalledWith("sk-or-v1-db-test-key-0003");
+    expect(await removeOpenRouterKey(memberId)).toEqual({ ok: true });
+    expect(await openRouterStatus()).toBeNull();
+    expect(await testOpenRouterKey(seen)).toEqual({ ok: false, error: "openrouter_not_configured" });
+
+    const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(eq(accountEvent.actorId, memberId));
+    expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(["openrouter_key_saved", "openrouter_models_set", "openrouter_key_removed"]));
+    expect(events.every((e) => !e.detail?.includes("db-test-key"))).toBe(true);
+  });
+});
+
+describe("recording lifecycle", () => {
+  it("uploads, transcribes with speakers and summarises a real audio file", async () => {
+    const { id, done, queue } = await upload(readFileSync(sine));
+    expect(done).toEqual({ ok: true, received: readFileSync(sine).length, done: true });
+    expect(queue).toHaveBeenCalledWith(id);
+    expect(files(id)).toEqual([""]);
+
+    expect(await processRecording(id, { transcribe: twoSpeakers, summarize: summary })).toBe("done");
+    expect(twoSpeakers).toHaveBeenCalledWith(KEY, "elevenlabs/scribe-v2", expect.any(String));
+    expect(summary).toHaveBeenCalledWith(KEY, "google/gemini-3.8-flash", "Speaker 1: Dzień dobry.\nSpeaker 2: Dzień dobry, słucham.", "pl");
+    const [r] = await listRecordings(leadId);
+    expect(r).toMatchObject({ id, status: "done", mime: "audio/ogg", fileName: "rozmowa.ogg", error: null, summary: { agreements: ["Spotkanie w piątek"] }, createdBy: "Recording Tester" });
+    expect(r.durationMs).toBeGreaterThan(1500);
+    expect(r.segments?.map((s) => s.speaker)).toEqual([1, 2]);
+    expect(files(id)).toEqual(["", ".ogg"]);
+    const history = await db.select({ toValue: leadEvent.toValue }).from(leadEvent).where(and(eq(leadEvent.leadId, leadId), eq(leadEvent.type, "recording")));
+    expect(history.map((h) => h.toValue)).toEqual(["uploaded", "transcribed"]);
+
+    expect(await deleteRecording(id)).toEqual({ ok: true });
+    expect(files(id)).toEqual([]);
+    expect(await listRecordings(leadId)).toEqual([]);
+  });
+
+  it("keeps the transcript when the summary fails, and summarises again on retry without transcribing again", async () => {
+    const { id } = await upload(readFileSync(sine));
+    expect(await processRecording(id, { transcribe: twoSpeakers, summarize: async () => ({ ok: false, error: { code: "openrouter_unavailable" } }) })).toBe("done");
+    expect((await listRecordings(leadId))[0]).toMatchObject({ status: "done", summary: null, error: "openrouter_unavailable", transcript: "Dzień dobry. Dzień dobry, słucham." });
+    const queue = vi.fn(async () => {});
+    expect(await retryRecording(id, queue)).toEqual({ ok: true });
+    expect(queue).toHaveBeenCalledWith(id);
+    const transcribeAgain = vi.fn(async () => ({ ok: false as const, error: { code: "should_not_run" } }));
+    expect(await processRecording(id, { transcribe: transcribeAgain, summarize: summary })).toBe("done");
+    expect(transcribeAgain).not.toHaveBeenCalled();
+    expect((await listRecordings(leadId))[0]).toMatchObject({ status: "done", error: null, summary: { summary: "Rozmowa testowa." } });
+  });
+
+  it("fails passing errors with a retry, and final ones (too long, not media) without", async () => {
+    const { id } = await upload(readFileSync(sine));
+    expect(await processRecording(id, { transcribe: async () => ({ ok: false, error: { code: "openrouter_unavailable" } }) })).toBe("failed");
+    expect((await listRecordings(leadId))[0]).toMatchObject({ status: "failed", error: "openrouter_unavailable", transcript: null });
+    expect(await retryRecording(id, async () => {})).toEqual({ ok: true });
+
+    expect(await processRecording(id, { probe: async () => ({ durationMs: 3 * 3_600_000, audio: true, video: false }) })).toBe("failed");
+    expect((await listRecordings(leadId))[0]).toMatchObject({ status: "failed", error: "too_long" });
+    expect(await retryRecording(id, async () => {})).toEqual({ ok: false, error: "not_retryable" });
+    const history = await db.select({ toValue: leadEvent.toValue, fromValue: leadEvent.fromValue }).from(leadEvent).where(and(eq(leadEvent.leadId, leadId), eq(leadEvent.toValue, "failed")));
+    expect(history.map((h) => h.fromValue)).toEqual(["openrouter_unavailable", "too_long"]);
+
+    // Looks like Ogg, is not: ffprobe refuses it and the file is deleted.
+    const fake = await upload(Buffer.concat([Buffer.from("OggS"), randomBytes(2000)]));
+    expect(await processRecording(fake.id)).toBe("failed");
+    expect((await listRecordings(leadId))[0]).toMatchObject({ id: fake.id, status: "failed", error: "not_media" });
+    expect(files(fake.id)).toEqual([]);
+  });
+
+  it("refuses an upload without a key, and files that are no media or grow past their size, deleting them", async () => {
+    await removeOpenRouterKey(memberId);
+    expect(await startUpload({ leadId, memberId, fileName: "a.mp3", size: 10, type: "audio/mpeg" }, plenty)).toEqual({ ok: false, error: "openrouter_not_configured" });
+    await saveOpenRouterKey(KEY, memberId, goodKey);
+    expect(await startUpload({ leadId, memberId, fileName: "a.mp3", size: 10, type: "audio/mpeg" }, async () => 1024 ** 3)).toEqual({ ok: false, error: "disk_full" });
+    // Uploads still open count with what they have not sent yet.
+    await db.delete(leadRecording).where(eq(leadRecording.status, "uploading"));
+    const open = await startUpload({ leadId, memberId, fileName: "open.ogg", size: 500, type: "" }, plenty);
+    if (!open.ok) throw new Error(open.error);
+    expect(await startUpload({ leadId, memberId, fileName: "a.mp3", size: 10, type: "audio/mpeg" }, async () => 1024 ** 3 + 509)).toEqual({ ok: false, error: "disk_full" });
+    expect(await startUpload({ leadId, memberId, fileName: "a.mp3", size: 10, type: "audio/mpeg" }, async () => 1024 ** 3 + 510)).toMatchObject({ ok: true });
+    await deleteRecording(open.id);
+
+    const pdf = await upload(Buffer.from("%PDF-1.7 not audio"));
+    expect(pdf.done).toEqual({ ok: false, error: "not_media" });
+    expect(pdf.queue).not.toHaveBeenCalled();
+    expect(files(pdf.id)).toEqual([]);
+
+    const started = await startUpload({ leadId, memberId, fileName: "b.ogg", size: 100, type: "" }, plenty);
+    if (!started.ok) throw new Error(started.error);
+    const queue = async () => {};
+    expect(await appendChunk(started.id, "someone-else", 0, body(Buffer.alloc(10)), queue, plenty)).toEqual({ ok: false, error: "not_found" });
+    expect(await appendChunk(started.id, memberId, 0, body(Buffer.from("OggS".padEnd(60, "x"))), queue, plenty)).toEqual({ ok: true, received: 60, done: false });
+    expect(await appendChunk(started.id, memberId, 0, body(Buffer.alloc(10)), queue, plenty)).toEqual({ ok: false, error: "offset_mismatch" });
+    // The volume filled up since the upload started: the part is refused before it is read, the upload can go on later.
+    expect(await appendChunk(started.id, memberId, 60, body(Buffer.alloc(40)), queue, async () => 1024 ** 3 + 39)).toEqual({ ok: false, error: "disk_full" });
+    expect(await appendChunk(started.id, memberId, 60, body(Buffer.alloc(41)), queue, plenty)).toEqual({ ok: false, error: "too_large" });
+    expect(files(started.id)).toEqual([]);
+    expect(await db.select().from(leadRecording).where(eq(leadRecording.id, started.id))).toEqual([]);
+  });
+
+  it("erasing the lead deletes its recordings and their files", async () => {
+    const { id } = await upload(readFileSync(sine));
+    await processRecording(id, { transcribe: twoSpeakers, summarize: summary });
+    expect(files(id)).toEqual(["", ".ogg"]);
+    expect(await eraseLead(leadId, memberId)).toEqual({ ok: true });
+    expect(await listRecordings(leadId)).toEqual([]);
+    expect(files(id)).toEqual([]);
+  });
+
+  it("the sweep removes hour-old files without a recording and day-old unfinished uploads, and keeps the rest", async () => {
+    const kept = await upload(readFileSync(sine));
+    const orphan = "0b7e4d4c-9a8e-4c1f-8e3a-6f1d2c3b4a5e";
+    const fresh = "1c8f5e5d-0b9f-4d20-9f4b-7a2e3d4c5b6f";
+    for (const name of [orphan, `${orphan}.ogg`, fresh, "notes.txt"]) writeFileSync(join(dir, name), "x");
+    const old = new Date(Date.now() - 2 * 3_600_000);
+    for (const name of [orphan, `${orphan}.ogg`, "notes.txt"]) utimesSync(join(dir, name), old, old);
+    utimesSync(join(dir, kept.id), old, old);
+    const started = await startUpload({ leadId, memberId, fileName: "c.ogg", size: 100, type: "" }, plenty);
+    if (!started.ok) throw new Error(started.error);
+    await db.update(leadRecording).set({ createdAt: new Date(Date.now() - 25 * 3_600_000) }).where(eq(leadRecording.id, started.id));
+
+    const swept = await sweepRecordings();
+    expect(swept.orphans).toBeGreaterThanOrEqual(2);
+    expect(swept.abandoned).toBeGreaterThanOrEqual(1);
+    expect(files(orphan)).toEqual([]);
+    expect(files(fresh)).toEqual([""]);
+    expect(files(kept.id)).toEqual([""]);
+    expect(files(started.id)).toEqual([]);
+    expect(existsSync(join(dir, "notes.txt"))).toBe(true);
+    expect(await db.select({ id: leadRecording.id }).from(leadRecording).where(inArray(leadRecording.id, [kept.id, started.id]))).toEqual([{ id: kept.id }]);
+  });
+});

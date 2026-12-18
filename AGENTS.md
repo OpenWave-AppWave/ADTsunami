@@ -106,6 +106,11 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - The Zernio return (`/api/zernio/callback`) checks the session itself, requires the sealed state cookie to match the
   query, consumes the `zernio_connect` row once and confirms the connection with Zernio. Return URLs come from
   `BETTER_AUTH_URL`.
+- Call recordings (feature 018): files live on the `recordings` volume (`RECORDINGS_DIR`, default `/data/recordings`,
+  web and worker), named by the `lead_recording` id, never in Postgres. Uploads go in parts through
+  `/api/uploads/recordings` (outside the proxy matcher, session and origin checked in the handler); the worker's
+  `recordings` queue (one at a time) runs ffprobe/ffmpeg, then OpenRouter only through `src/lib/openrouter.ts`
+  (path allow-list, `zdr`). File names, transcripts and summaries are personal data: never logged, deleted on erasure.
 - UI: tokens and glass utilities (`glass-panel`, `glass-dense`, `glass-float`) from `src/app/globals.css`, which
   mirrors `../design-system/css/globals.css`. Dense data sits on `glass-dense`. No hard-coded strings. Top-level pages
   use `PageHeader` and `EmptyState`; action feedback goes through toasts or `FormMessage`.
@@ -117,8 +122,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - E2E seeds members through the CLI (`createMember` in `e2e/fixtures.ts`). Each browser context gets its own
   `X-Forwarded-For`, because locally there is no proxy and the sign-in limit (3 per 10 s) would otherwise be shared.
 - Meta/Zernio/Runware/Slack e2e runs against the fake server (`e2e/fake-ads/server.mjs`, compose service `fake-ads`):
-  web and worker get `ADS_TEST_HOST=fake-ads` with `META_GRAPH_URL`/`ZERNIO_API_URL`/`RUNWARE_API_URL`/`SLACK_TEST_URL`
-  on that host only (`resolveBases`, `runwareUrl` and `slackBase` refuse anything else). `POST /__scenario` switches
+  web and worker get `ADS_TEST_HOST=fake-ads` with `META_GRAPH_URL`/`ZERNIO_API_URL`/`RUNWARE_API_URL`/`SLACK_TEST_URL`/
+  `OPENROUTER_API_URL` on that host only (`resolveBases`, `runwareUrl`, `slackBase` and `openRouterUrl` refuse anything
+  else). `POST /__scenario` switches
   answers (`ok`, `revoked`, `rate`, `write_forbidden`), `GET /__log` lists requests with the bodies of writes (SR-008
   check, `adWrites` in `e2e/fixtures.ts`), `POST /fake/zernio/emit` sends a signed
   Zernio webhook event, `GET /fake/slack` lists the Slack messages received.

@@ -8,8 +8,10 @@ import { evaluateAlerts } from "@/lib/alerts";
 import { db, withoutQueryValues } from "@/lib/db";
 import { sendDueDigests } from "@/lib/digest";
 import { queueLeadReminders } from "@/lib/lead-alerts";
+import { RECORDINGS_QUEUE } from "@/lib/jobs";
 import { runLeadsSync } from "@/lib/leads-import";
 import { pruneOld, sendPendingNotifications } from "@/lib/notifications";
+import { pendingRecordings, processRecording, sweepRecordings } from "@/lib/recordings";
 import { beat, beating, withTimeout } from "@/worker/job";
 
 // Fail at start, not at the first sync: credentials need the key material, links need the public URL.
@@ -76,6 +78,26 @@ await boss.work("ad-previews", beating(async (signal) => {
   const s = await withoutQueryValues(refreshCreatives(undefined, undefined, signal));
   if (s.due) console.log(`ad-previews: read ${s.read} of ${s.due} creatives`);
 }));
+// Call recordings (feature 018): one transcription at a time (ffmpeg, then up to 15 minutes of speech-to-text and the
+// summary), sent by the upload. Daily: abandoned uploads and files without a recording are deleted, and recordings
+// whose job was lost are sent again (also at start). Outcomes only: transcripts and summaries are never logged.
+await boss.createQueue(RECORDINGS_QUEUE, { expireInSeconds: 5400, retryLimit: 1 });
+await boss.work<{ id: string }>(RECORDINGS_QUEUE, { localConcurrency: 1, batchSize: 1 }, async ([job]) => {
+  void beat();
+  const outcome = await withoutQueryValues(processRecording(job.data.id));
+  if (outcome !== "skipped") console.log(`recordings: one ${outcome}`);
+});
+const requeueRecordings = async () => {
+  for (const id of await withoutQueryValues(pendingRecordings())) await boss.send(RECORDINGS_QUEUE, { id });
+};
+await boss.createQueue("recordings-sweep", { policy: "stately", expireInSeconds: 600 });
+await boss.schedule("recordings-sweep", "17 3 * * *", null, { tz: "UTC" });
+await boss.work("recordings-sweep", beating(async () => {
+  const s = await withoutQueryValues(sweepRecordings());
+  if (s.abandoned || s.orphans) console.log(`recordings-sweep: ${s.abandoned} abandoned uploads, ${s.orphans} orphaned files removed`);
+  await requeueRecordings();
+}));
+await requeueRecordings();
 console.log("worker ready");
 
 // Heartbeat for the container healthcheck (compose.yaml): rewritten whenever pg-boss hands out a job (beating) and

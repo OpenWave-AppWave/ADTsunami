@@ -432,6 +432,32 @@
       "removeTitle": "Usunąć webhooki?",
       "removeBody": "Zmiany będą docierać przy godzinnej synchronizacji.",
       "removed": "Webhooki usunięte."
+    },
+    "openrouter": {
+      "title": "OpenRouter",
+      "intro": "Transkrybuje nagrania rozmów dodane do leadów (z podziałem na rozmówców) i je podsumowuje. OpenRouter obciąża Twoje konto OpenRouter; dostawców prosimy, by nie przechowywali nagrań ani tekstów.",
+      "noKey": "Brak zapisanego klucza API",
+      "keyLast4": "Klucz API …{last4}",
+      "fields": {
+        "key": "Klucz API OpenRouter",
+        "sttModel": "Model transkrypcji",
+        "llmModel": "Model podsumowań"
+      },
+      "keyHelp": "Klucz API z ustawień OpenRouter. Przed zapisem sprawdzamy go w OpenRouter.",
+      "keyHelpSaved": "Wpisz nowy klucz, aby zastąpić zapisany.",
+      "sttHelp": "Domyślnie {model} (rozpoznaje rozmówców).",
+      "llmHelp": "Domyślnie {model}.",
+      "save": "Sprawdź i zapisz",
+      "saved": "Klucz OpenRouter sprawdzony i zapisany.",
+      "test": "Testuj klucz",
+      "testOk": "Klucz działa. Wykorzystano {usage} z limitu {limit}.",
+      "testOkNoLimit": "Klucz działa. Wykorzystano {usage}; klucz nie ma limitu kredytów.",
+      "saveModels": "Zapisz modele",
+      "modelsSaved": "Modele zapisane.",
+      "removeKey": "Usuń klucz",
+      "removeKeyTitle": "Usunąć klucz OpenRouter?",
+      "removeKeyBody": "Nowych nagrań rozmów nie da się dodać, dopóki nie zapiszesz nowego klucza. Nagrania, transkrypcje i podsumowania zostają.",
+      "keyRemoved": "Klucz OpenRouter usunięty."
     }
   },
   "connection": {
@@ -552,7 +578,10 @@
         "change_notifications_saved": "Zmieniono powiadomienia o zmianach w kampaniach",
         "password_changed": "Zmiana hasła",
         "ad_account_removed": "Usunięto konto reklamowe z ADTsunami",
-        "ad_account_restored": "Przywrócono konto reklamowe"
+        "ad_account_restored": "Przywrócono konto reklamowe",
+        "openrouter_key_saved": "Zapis klucza OpenRouter",
+        "openrouter_key_removed": "Usunięcie klucza OpenRouter",
+        "openrouter_models_set": "Zmiana modeli OpenRouter"
       },
       "system": "System"
     }
@@ -910,7 +939,11 @@
     "delete_refused": "Meta nie przyjęła usunięcia. Sprawdź obiekty w Menedżerze reklam.",
     "not_only_ours": "W tej kampanii lub zestawie reklam są też inne reklamy, więc nic nie usunięto. Usuń tę reklamę w Menedżerze reklam.",
     "preview_expired": "Podgląd wygasł. Okno pokazuje teraz aktualne dane: sprawdź je i potwierdź jeszcze raz.",
-    "currency_unknown": "Nie udało się potwierdzić waluty konta, więc budżet nie został zmieniony. Zmień go w Menedżerze reklam."
+    "currency_unknown": "Nie udało się potwierdzić waluty konta, więc budżet nie został zmieniony. Zmień go w Menedżerze reklam.",
+    "openrouter_key_refused": "OpenRouter odrzucił ten klucz API.",
+    "openrouter_unavailable": "OpenRouter nie odpowiedział. Spróbuj ponownie za chwilę.",
+    "openrouter_not_configured": "Najpierw zapisz klucz API OpenRouter w Integracjach.",
+    "invalid_model": "Wpisz identyfikatory modeli tak, jak zapisuje je OpenRouter, np. dostawca/model."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -1347,12 +1380,15 @@
         "followUpSet": "{actor} zaplanował(a) następny kontakt na {date}",
         "followUpCleared": "{actor} wyczyścił(a) następny kontakt",
         "meetingSet": "{actor} umówił(a) spotkanie na {date}",
-        "meetingCleared": "{actor} usunął(-ęła) termin spotkania"
+        "meetingCleared": "{actor} usunął(-ęła) termin spotkania",
+        "recordingUploaded": "{actor} dodał(a) nagranie rozmowy",
+        "recordingTranscribed": "Nagranie rozmowy przetranskrybowane",
+        "recordingFailed": "Nie udało się przetranskrybować nagrania rozmowy"
       },
       "delete": {
         "button": "Usuń leada",
         "title": "Usunąć dane osobowe tego leada?",
-        "body": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, link do CRM oraz treść notatek i kontaktów zostaną usunięte od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają na potrzeby statystyk.",
+        "body": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, link do CRM, treść notatek i kontaktów oraz nagrania rozmów z transkrypcjami zostaną usunięte od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają na potrzeby statystyk.",
         "confirm": "Usuń leada",
         "done": "Dane osobowe leada zostały usunięte."
       },
@@ -1393,6 +1429,64 @@
         "outcomeBody": "Termin minął ponad 2 godziny temu. Zapisz, jak poszło.",
         "happened": "Odbyło się",
         "noShow": "Nie przyszedł"
+      },
+      "newTab": "otwiera się w nowej karcie",
+      "recordings": {
+        "title": "Rozmowy",
+        "file": "Nagranie rozmowy (audio lub wideo)",
+        "fileHelp": "Do 1 GB i 2 godzin. Transkrypcja z podziałem na rozmówców i podsumowanie przez OpenRouter.",
+        "upload": "Wyślij nagranie",
+        "uploading": "Postęp wysyłania",
+        "uploadingPercent": "Wysyłanie… {percent}",
+        "uploaded": "Nagranie wysłane. Transkrypcja pojawi się za kilka minut.",
+        "noKey": "Aby transkrybować nagrania, <link>zapisz klucz API OpenRouter w Integracjach</link>.",
+        "empty": "Brak nagrań.",
+        "addedBy": "Dodane przez {name}, {date}",
+        "formerMember": "byłego członka zespołu",
+        "player": "Odtwórz {name}",
+        "captions": "Transkrypcja",
+        "status": {
+          "uploading": "Wysyłanie nie zostało dokończone.",
+          "uploaded": "Czeka na transkrypcję…",
+          "processing": "Trwa transkrypcja…",
+          "failed": "Nie udało się przetranskrybować: {reason}"
+        },
+        "summary": "Podsumowanie",
+        "agreements": "Ustalenia",
+        "nextSteps": "Następne kroki",
+        "noSummary": "Brak podsumowania: {reason}",
+        "transcript": "Transkrypcja",
+        "speaker": "Rozmówca {n}",
+        "noSpeech": "Nie rozpoznano mowy.",
+        "retry": "Spróbuj ponownie",
+        "retrySummary": "Podsumuj ponownie",
+        "retried": "Wysłano ponownie do transkrypcji.",
+        "delete": "Usuń nagranie",
+        "deleteTitle": "Usunąć to nagranie?",
+        "deleteBody": "Plik, jego transkrypcja i podsumowanie zostaną usunięte od razu i nie da się ich przywrócić.",
+        "deleted": "Nagranie usunięte.",
+        "errors": {
+          "too_large": "Plik jest większy niż 1 GB.",
+          "too_long": "nagranie trwa dłużej niż 2 godziny",
+          "no_audio": "plik nie ma dźwięku",
+          "not_media": "To nie jest plik audio ani wideo.",
+          "disk_full": "Na serwerze brakuje miejsca na to nagranie.",
+          "transcode_failed": "nie udało się przygotować dźwięku",
+          "audio_too_large": "dźwięk jest za duży, by go wysłać",
+          "openrouter_key_refused": "OpenRouter odrzucił klucz API",
+          "openrouter_balance": "na koncie OpenRouter skończyły się środki",
+          "openrouter_unavailable": "OpenRouter nie odpowiedział",
+          "openrouter_timeout": "OpenRouter odpowiadał zbyt długo",
+          "openrouter_refused": "model odrzucił nagranie",
+          "openrouter_invalid_response": "nie udało się odczytać odpowiedzi OpenRouter",
+          "openrouter_not_configured": "nie zapisano klucza API OpenRouter",
+          "summary_invalid": "nie udało się odczytać odpowiedzi modelu",
+          "no_speech": "nie rozpoznano mowy",
+          "rate_limited": "zbyt wiele żądań, spróbuj później",
+          "upload_interrupted": "Połączenie zostało przerwane. Spróbuj wysłać ponownie.",
+          "offset_mismatch": "Wysyłanie się rozjechało. Spróbuj ponownie.",
+          "not_retryable": "Tego nagrania nie da się spróbować ponownie."
+        }
       }
     },
     "tabCountUnit": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}",

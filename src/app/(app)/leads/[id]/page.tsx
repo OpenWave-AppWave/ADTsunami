@@ -12,10 +12,13 @@ import { adForTeam, mediaPositions } from "@/lib/ad-previews";
 import { scoresFor } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
 import { leadDetail, type LeadHistoryEntry, leadOwners, meetingOutcomeDue } from "@/lib/leads";
+import { linkify } from "@/lib/linkify";
+import { listRecordings, openRouterStatus } from "@/lib/recordings";
 import { requireMember } from "@/lib/session";
 import { LeadName, LeadThumb, StageBadge } from "../lead-parts";
 import { Badge } from "@/components/ui/badge";
 import { DeleteLead, FollowUpForm, LeadControls, LogContactForm, MeetingForm, MeetingOutcome, NoteForm } from "./lead-controls";
+import { Recordings } from "./recordings";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -27,7 +30,14 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function LeadPage({ params }: Props) {
   const { user } = await requireMember();
   const { id } = await params;
-  const [detail, owners, t, format] = await Promise.all([leadDetail(id), leadOwners(), getTranslations("leads"), getFormatter()]);
+  const [detail, owners, recordings, openRouter, t, format] = await Promise.all([
+    leadDetail(id),
+    leadOwners(),
+    withoutQueryValues(listRecordings(id)),
+    openRouterStatus(),
+    getTranslations("leads"),
+    getFormatter(),
+  ]);
   if (!detail) notFound();
   const { lead, ad, adAccount, history } = detail;
   // The lead's ad as it looks (feature 008), when it is an ad of an ad account the team has.
@@ -130,6 +140,10 @@ export default async function LeadPage({ params }: Props) {
               </dl>
             </Section>
           )}
+
+          <Section id="lead-recordings" title={t("detail.recordings.title")}>
+            <Recordings leadId={lead.id} recordings={recordings} configured={openRouter !== null} erased={erased} />
+          </Section>
 
           <Section id="lead-source" title={t("detail.sourceTitle")}>
             {lead.organic ? (
@@ -267,6 +281,8 @@ async function History({ entries }: { entries: LeadHistoryEntry[] }) {
         return e.toValue ? t("detail.history.followUpSet", { actor, date: format.dateTime(new Date(e.toValue), { dateStyle: "medium", timeStyle: "short" }) }) : t("detail.history.followUpCleared", { actor });
       case "meeting":
         return e.toValue ? t("detail.history.meetingSet", { actor, date: format.dateTime(new Date(e.toValue), { dateStyle: "medium", timeStyle: "short" }) }) : t("detail.history.meetingCleared", { actor });
+      case "recording":
+        return e.toValue === "uploaded" ? t("detail.history.recordingUploaded", { actor }) : e.toValue === "transcribed" ? t("detail.history.recordingTranscribed") : t("detail.history.recordingFailed");
     }
   };
   return (
@@ -277,7 +293,7 @@ async function History({ entries }: { entries: LeadHistoryEntry[] }) {
           <time dateTime={e.createdAt.toISOString()} className="text-xs text-muted-foreground">
             {format.dateTime(e.createdAt, { dateStyle: "medium", timeStyle: "short" })}
           </time>
-          {e.body && <p className="rounded-md bg-muted/50 px-3 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{e.body}</p>}
+          {e.body && <p className="rounded-md bg-muted/50 px-3 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{linkify(e.body, t("detail.newTab"))}</p>}
         </li>
       ))}
     </ol>
