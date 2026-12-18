@@ -1,4 +1,4 @@
-import { and, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { ad, adAccount, appSetting, campaign, lead, leadEvent, type LeadConsent, metaConnection } from "@/db/schema";
 import { resolveAds } from "@/lib/ad-creatives";
 import { WORKER_TIMEOUT_MS } from "@/lib/ads-http";
@@ -14,6 +14,9 @@ import type { Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 const POLL_EVERY_MS = 5 * 60_000;
+// Zernio's lead Pages: whether each login can read them, and their forms' leads read one by one.
+const PAGES_EVERY_MS = 15 * 60_000;
+const LEAD_OBJECTIVES = ["OUTCOME_LEADS", "LEAD_GENERATION"];
 // Leads can be stored at the source a little after their created time: each poll overlaps the last one.
 const OVERLAP_S = 60;
 
@@ -118,8 +121,8 @@ const createdAt = (value: string | null | undefined, now: Date) => {
   return Number.isNaN(time) ? now : new Date(Math.min(time, now.getTime()));
 };
 
-/** One Zernio lead (poll or `lead.received`): Meta only; organic only through a Zernio account of ours. */
-export async function importZernioLead(tx: Tx, raw: zernio.ZernioLead, now = new Date()): Promise<"stored" | "updated" | "dropped"> {
+/** One Zernio lead (poll, a form read on `pageId`, or `lead.received`): Meta only; organic only through a Zernio account of ours. */
+export async function importZernioLead(tx: Tx, raw: zernio.ZernioLead, now = new Date(), pageId: string | null = null): Promise<"stored" | "updated" | "dropped"> {
   if (raw.platform !== "meta") return "dropped";
   const [connection] = raw.accountId
     ? await tx.select({ id: metaConnection.id }).from(metaConnection).where(and(eq(metaConnection.kind, "zernio"), eq(metaConnection.zernioAccountId, raw.accountId)))
@@ -131,7 +134,7 @@ export async function importZernioLead(tx: Tx, raw: zernio.ZernioLead, now = new
     metaLeadId: raw.leadgenId,
     source: "zernio",
     connectionId: connection?.id ?? null,
-    pageId: null,
+    pageId,
     formId: raw.formId ?? null,
     formName: raw.formName ? toStorable(raw.formName) : null,
     adId: organic ? null : (raw.adId ?? null),
@@ -167,8 +170,108 @@ export async function pollZernioLeads(now = new Date(), api: Pick<typeof zernio,
       newest = Math.max(newest, unix(createdAt(raw.createdTime, now)));
     }
   } else console.warn(`leads: Zernio poll failed (${result.error.kind === "rate_limited" ? "rate_limited" : result.error.code})`);
-  await writeCursor("leads_cursor_zernio", { since: newest, polledAt: now.getTime() });
+  await writeCursor("leads_cursor_zernio", { ...cursor, since: newest, polledAt: now.getTime() });
   return result.ok ? result.value.length : 0;
+}
+
+type LeadPage = { id: string; name: string; readable: boolean; campaign?: string | null };
+type PagesApi = Pick<typeof zernio, "pageLeadForms" | "formLeads" | "adIdentities">;
+
+/**
+ * Zernio keeps a Meta lead only from a Page its login was granted, so for each working Zernio connection: the Pages
+ * its tracked accounts' lead ads collect on, whether the login can read them (`lead_pages`, shown in the panel), and
+ * each readable Page's forms read one by one. Zernio reads a form live from Meta when it stored nothing in the window,
+ * which brings the leads from before the Page reached Zernio (first read: 90 days) and any its webhook missed.
+ */
+export async function checkZernioLeadPages(now = new Date(), api: PagesApi = zernio, signal?: AbortSignal): Promise<number | null> {
+  const setting = await zernioSetting();
+  const cursor = await readCursor("leads_cursor_zernio");
+  if (!setting || !cursor || now.getTime() - (cursor.pagesAt ?? 0) < PAGES_EVERY_MS) return null;
+  const options = { timeoutMs: WORKER_TIMEOUT_MS };
+  const forms = { ...cursor.forms };
+  let read = 0;
+  let limited = false;
+  const connections = await db
+    .select({ id: metaConnection.id, accountId: metaConnection.zernioAccountId, leadPages: metaConnection.leadPages })
+    .from(metaConnection)
+    .where(and(eq(metaConnection.kind, "zernio"), eq(metaConnection.status, "ok"), isNotNull(metaConnection.zernioAccountId)));
+  for (const connection of connections) {
+    if (limited) break;
+    const accountId = connection.accountId as string;
+    const pageId = sql<string>`${ad.creative}->>'pageId'`;
+    const used = await db
+      .select({ pageId, adAccountId: adAccount.id, campaign: sql<string | null>`min(${campaign.name})` })
+      .from(ad)
+      .innerJoin(adAccount, eq(adAccount.id, ad.adAccountId))
+      .leftJoin(campaign, eq(campaign.id, ad.campaignId))
+      .where(
+        and(
+          eq(adAccount.connectionId, connection.id),
+          eq(adAccount.tracked, true),
+          sql`${pageId} ~ '^[0-9]{1,32}$'`,
+          or(sql`${ad.creative}->>'leadFormId' is not null`, sql`upper(${campaign.objective}) in (${sql.join(LEAD_OBJECTIVES.map((o) => sql`${o}`), sql`, `)})`),
+        ),
+      )
+      .groupBy(pageId, adAccount.id);
+    const before = new Map((connection.leadPages ?? []).map((p) => [p.id, p]));
+    const pages = new Map<string, LeadPage>();
+    for (const u of used) pages.set(u.pageId, { id: u.pageId, name: before.get(u.pageId)?.name ?? "", readable: before.get(u.pageId)?.readable ?? true, campaign: pages.get(u.pageId)?.campaign ?? u.campaign });
+    // Page names the ad accounts can run as (a Page the login was not granted is not among them).
+    for (const adAccountId of new Set(used.filter((u) => !pages.get(u.pageId)?.name).map((u) => u.adAccountId))) {
+      const identities = await api.adIdentities(setting.key, accountId, adAccountId, options);
+      if (identities.ok) for (const p of identities.value) if (pages.has(p.id)) pages.get(p.id)!.name = p.name;
+    }
+    for (const page of pages.values()) {
+      if (limited) break;
+      signal?.throwIfAborted();
+      const listed = await api.pageLeadForms(setting.key, accountId, page.id, options);
+      if (!listed.ok) {
+        limited = listed.error.kind === "rate_limited";
+        // Refused because the login was not granted this Page; anything else leaves the last answer.
+        if (listed.error.kind === "invalid" && listed.error.code.startsWith("zernio_invalid_field_value")) page.readable = false;
+        continue;
+      }
+      page.readable = true;
+      for (const form of listed.value) {
+        if (limited) break;
+        const leads = await readForm(api, setting.key, accountId, page.id, form.id, forms[form.id], now);
+        if (!leads.ok) {
+          limited = leads.error.kind === "rate_limited";
+          continue;
+        }
+        let newest = forms[form.id] ?? unix(now) - BACKFILL_S;
+        for (const raw of leads.value) {
+          signal?.throwIfAborted();
+          await db.transaction((tx) => importZernioLead(tx, raw, now, page.id));
+          newest = Math.max(newest, unix(createdAt(raw.createdTime, now)));
+        }
+        forms[form.id] = newest;
+        read += leads.value.length;
+      }
+    }
+    await db.update(metaConnection).set({ leadPages: [...pages.values()] }).where(eq(metaConnection.id, connection.id));
+  }
+  // Merged, not replaced: a `lead.received` may have asked for an earlier poll meanwhile.
+  await db
+    .update(appSetting)
+    .set({ value: sql`(${appSetting.value}::jsonb || ${JSON.stringify({ pagesAt: now.getTime(), forms })}::jsonb)::text`, updatedAt: now })
+    .where(eq(appSetting.name, "leads_cursor_zernio"));
+  return read;
+}
+
+/**
+ * One form's leads since its last read. The first read reaches 90 days back; when Zernio answers stored leads then,
+ * the time before the oldest of them is read again, live, as Zernio kept nothing there.
+ */
+async function readForm(api: PagesApi, key: string, accountId: string, pageId: string, formId: string, last: number | undefined, now: Date): Promise<Outcome<zernio.ZernioLead[]>> {
+  const options = { timeoutMs: WORKER_TIMEOUT_MS };
+  const since = Math.max(1, (last ?? unix(now) - BACKFILL_S) - OVERLAP_S);
+  const result = await api.formLeads(key, accountId, pageId, formId, { since }, options);
+  if (!result.ok || last !== undefined || result.value.live || !result.value.leads.length) return result.ok ? { ok: true, value: result.value.leads } : result;
+  const oldest = Math.min(...result.value.leads.map((l) => unix(createdAt(l.createdTime, now))));
+  if (oldest <= since) return { ok: true, value: result.value.leads };
+  const older = await api.formLeads(key, accountId, pageId, formId, { since, until: oldest - 1 }, options);
+  return older.ok ? { ok: true, value: [...result.value.leads, ...older.value.leads] } : older;
 }
 
 const PLATFORMS: Record<string, "facebook" | "instagram"> = { fb: "facebook", facebook: "facebook", ig: "instagram", instagram: "instagram" };
@@ -246,11 +349,13 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph, s
 
 /** One worker tick: due polls of both sources, then ads and thumbnails of new leads; an aborted `signal` stops it between leads. */
 export async function runLeadsSync(now = new Date(), signal?: AbortSignal) {
-  const zernioRead = await withoutQueryValues(pollZernioLeads(now, undefined, signal));
+  const polled = await withoutQueryValues(pollZernioLeads(now, undefined, signal));
+  const fromForms = await withoutQueryValues(checkZernioLeadPages(now, undefined, signal));
   const nativeRead = await withoutQueryValues(pollNativeLeads(now, undefined, signal));
   signal?.throwIfAborted();
   const ads = await withoutQueryValues(resolveAds(now));
   // A paid lead whose ad could not be resolved in 2 days cannot be shown to be ours (FR-002): its data is not kept.
   await db.delete(lead).where(and(eq(lead.organic, false), isNull(lead.adAccountId), lt(lead.receivedAt, new Date(now.getTime() - 2 * 86_400_000))));
+  const zernioRead = polled === null && fromForms === null ? null : (polled ?? 0) + (fromForms ?? 0);
   return { zernio: zernioRead, native: nativeRead, ...ads };
 }

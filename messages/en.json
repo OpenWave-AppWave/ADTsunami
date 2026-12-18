@@ -383,7 +383,16 @@
       "removed": "{label} removed.",
       "webhookSetUp": "Webhooks set up.",
       "webhookFailed": "Webhooks not set up: {reason}",
-      "leadsHint": "Leads through Zernio need the Facebook Page that runs the lead ads connected in Zernio as well. The Meta login above may not include Pages; connect the Page in Zernio if its leads do not show up.",
+      "leadsHint": "Leads through Zernio come from the Facebook Pages the tracked accounts' lead ads run on. Every 15 minutes we check that the login can reach those Pages and fetch their leads, including ones from before the connection (up to 90 days).",
+      "leadPages": {
+        "title": "Pages with lead forms",
+        "unnamed": "Page {id}",
+        "campaign": "campaign: {name}",
+        "readable": "Leads arrive",
+        "notReadable": "No access",
+        "missingPersonal": "Zernio has no access to the Page this connection's ads collect leads on, so those leads do not arrive. Click “Reconnect”, choose “Edit settings” in Meta's dialog and tick this Page, then pick it from the list on Zernio's page. We then fetch the last 90 days of its leads within 15 minutes.",
+        "missingBusiness": "Zernio has no access to the Page this connection's ads collect leads on, so those leads do not arrive. Share this Page with the Zernio app in your Meta business settings. We then fetch the last 90 days of its leads within 15 minutes."
+      },
       "connectPersonal": "Connect a personal account",
       "connectModes": "Business account: ad accounts in a business portfolio (Business Manager). Personal account: ad accounts set up on your own Facebook profile, outside any portfolio; after signing in you pick the Page and the ad accounts on Zernio's page. Each login is its own connection, and they can work side by side.",
       "modeBusiness": "Business",

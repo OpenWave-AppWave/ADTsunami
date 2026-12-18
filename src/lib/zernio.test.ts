@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResult } from "./ads-http";
-import { adAccountCurrency, campaignDays, classifyZernioError, createConnection, deleteAccount, keyProblem, listAdAccounts } from "./zernio";
+import { adAccountCurrency, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, keyProblem, listAdAccounts } from "./zernio";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -102,6 +102,30 @@ describe("listAdAccounts", () => {
     expect(result).toEqual({ ok: true, value: [{ id: "77", name: "Shop", status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null, spendCapMinor: null }] });
     expect(urls[0]).toContain("profileId=prof_1");
     expect(urls[0]).toContain("connectionId=acc_1");
+  });
+});
+
+describe("formLeads", () => {
+  const lead = { platform: "meta", leadgenId: "991", formId: "3001", accountId: "acc_1", adId: "120", createdTime: "2026-12-05T01:17:29+0000" };
+
+  it("reads one form through a Page across pages and says when Zernio read it live", async () => {
+    const urls: URL[] = [];
+    vi.stubGlobal("fetch", async (url: URL) => {
+      urls.push(new URL(url));
+      return urls.length === 1
+        ? json({ data: [lead], pagination: { hasMore: true, nextCursor: "c2" }, meta: { source: "live" } })
+        : json({ data: [{ ...lead, leadgenId: "992" }, { broken: true }], pagination: { hasMore: false }, meta: { source: "live" } });
+    });
+    const result = await formLeads("k", "acc_1", "4001", "3001", { since: 100, until: 200 });
+    expect(result.ok && result.value.leads.map((l) => l.leadgenId)).toEqual(["991", "992"]);
+    expect(result.ok && result.value.live).toBe(true);
+    expect(Object.fromEntries(urls[0].searchParams)).toEqual({ accountId: "acc_1", pageId: "4001", formId: "3001", since: "100", until: "200", limit: "100" });
+    expect(urls[1].searchParams.get("cursor")).toBe("c2");
+  });
+
+  it("names a Page the login was not granted", async () => {
+    vi.stubGlobal("fetch", async () => json({ error: { code: "invalid_field_value", param: "pageId", type: "x", message: "m" } }, 400));
+    expect(await formLeads("k", "acc_1", "4009", "3001", { since: 100 })).toEqual({ ok: false, error: { kind: "invalid", code: "zernio_invalid_field_value_pageid" } });
   });
 });
 

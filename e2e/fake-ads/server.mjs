@@ -204,7 +204,7 @@ const send = (res, status, body, headers = {}) => {
   res.end(JSON.stringify(body));
 };
 const graphError = (res, code, subcode, headers) => send(res, 400, { error: { message: "fake", type: "OAuthException", code, ...(subcode && { error_subcode: subcode }), fbtrace_id: "fake" } }, headers);
-const zernioError = (res, status, code) => send(res, status, { error: { code, type: "fake", message: code, retryable: status >= 500, requestId: "fake" } });
+const zernioError = (res, status, code, param) => send(res, status, { error: { code, type: "fake", message: code, ...(param && { param }), retryable: status >= 500, requestId: "fake" } });
 const bearer = (req) => (req.headers.authorization ?? "").replace(/^Bearer /, "");
 const body = (req) =>
   new Promise((resolve) => {
@@ -754,13 +754,18 @@ async function zernio(req, res, url) {
   if (published !== false) return published;
   if (path === "/leads" && req.method === "GET") {
     const platform = url.searchParams.get("platform");
+    const formId = url.searchParams.get("formId");
+    const pageId = url.searchParams.get("pageId");
+    // A form read through a Page the login was not granted (any Page but ours), as Zernio refuses it.
+    if (pageId && pageId !== PAGE.id) return zernioError(res, 400, "invalid_field_value", "pageId");
     const since = Number(url.searchParams.get("since") ?? 0);
+    const until = Number(url.searchParams.get("until") ?? Number.MAX_SAFE_INTEGER);
     const matching = newestFirst(
-      state.zernioLeads.filter((l) => (!platform || l.platform === platform) && unixSeconds(l.createdTime) >= since),
+      state.zernioLeads.filter((l) => (!platform || l.platform === platform) && (!formId || l.formId === formId) && unixSeconds(l.createdTime) >= since && unixSeconds(l.createdTime) <= until),
       (l) => l.createdTime,
     );
     const { items, next } = paginate(matching, url.searchParams.get("cursor"), url.searchParams.get("limit"));
-    return send(res, 200, { data: items, pagination: { nextCursor: next, hasMore: Boolean(next) } });
+    return send(res, 200, { data: items, pagination: { nextCursor: next, hasMore: Boolean(next) }, ...(formId && { meta: { source: "stored" } }) });
   }
   const [, mediaAd, part] = path.match(/^\/ads\/(\d+)\/(media|previews)$/) ?? [];
   if (mediaAd) {
@@ -886,7 +891,11 @@ async function zernioPublish(req, res, url, path) {
     const ig = { igUserId: INSTAGRAM.id, username: INSTAGRAM.username };
     return send(res, 200, { accounts: [{ ...ig, isPageBacked: false, source: "ad_account" }], pages: [{ pageId: PAGE.id, name: PAGE.name, instagramBusinessAccount: ig }], resolved: { pageId: PAGE.id, igUserId: INSTAGRAM.id, source: "ad_account" } });
   }
-  if (req.method === "GET" && /^\/accounts\/[\w-]+\/lead-forms$/.test(path)) return send(res, 200, { data: [FORM], pagination: { nextCursor: null, hasMore: false }, meta: { platform: "meta", pageId: PAGE.id } });
+  if (req.method === "GET" && /^\/accounts\/[\w-]+\/lead-forms$/.test(path)) {
+    const pageId = url.searchParams.get("pageId");
+    if (pageId && pageId !== PAGE.id) return zernioError(res, 400, "invalid_field_value", "pageId");
+    return send(res, 200, { data: [FORM], pagination: { nextCursor: null, hasMore: false }, meta: { platform: "meta", pageId: PAGE.id } });
+  }
   return false;
 }
 

@@ -383,7 +383,16 @@
       "removed": "Usunięto {label}.",
       "webhookSetUp": "Webhooki skonfigurowane.",
       "webhookFailed": "Webhooki nieskonfigurowane: {reason}",
-      "leadsHint": "Leady przez Zernio wymagają, aby strona na Facebooku prowadząca reklamy kontaktowe była też połączona w Zernio. Logowanie do Meta powyżej może nie obejmować stron; jeśli jej leady się nie pojawiają, połącz stronę w Zernio.",
+      "leadsHint": "Leady przez Zernio przychodzą ze stron na Facebooku, na których działają reklamy kontaktowe śledzonych kont. Co 15 minut sprawdzamy, czy logowanie ma dostęp do tych stron, i dociągamy z nich leady, także sprzed połączenia (do 90 dni).",
+      "leadPages": {
+        "title": "Strony z formularzami leadów",
+        "unnamed": "Strona {id}",
+        "campaign": "kampania: {name}",
+        "readable": "Leady docierają",
+        "notReadable": "Brak dostępu",
+        "missingPersonal": "Zernio nie ma dostępu do strony, na której reklamy tego połączenia zbierają leady, więc te leady nie docierają. Kliknij „Połącz ponownie”, w oknie Meta wybierz „Edytuj ustawienia” i zaznacz tę stronę, a na stronie Zernio wybierz ją z listy. Leady z ostatnich 90 dni dociągniemy wtedy w ciągu 15 minut.",
+        "missingBusiness": "Zernio nie ma dostępu do strony, na której reklamy tego połączenia zbierają leady, więc te leady nie docierają. Udostępnij tę stronę aplikacji Zernio w ustawieniach firmy w Meta. Leady z ostatnich 90 dni dociągniemy wtedy w ciągu 15 minut."
+      },
       "connectPersonal": "Połącz konto prywatne",
       "connectModes": "Konto firmowe: konta reklamowe w portfolio biznesowym (Business Manager). Konto prywatne: konta reklamowe założone na Twoim profilu na Facebooku, bez portfolio; po zalogowaniu wybierzesz stronę i konta reklamowe na stronie Zernio. Każde logowanie to osobne połączenie, mogą działać obok siebie.",
       "modeBusiness": "Firmowe",

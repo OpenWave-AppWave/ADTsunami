@@ -6,6 +6,7 @@ import { type ReactNode, useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { useToast } from "@/components/toast";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
@@ -14,6 +15,28 @@ import { ConfirmRemove, ConnectionStatus, type ConnectionView, RefreshAccountsBu
 import { useErrorText } from "@/lib/error-text";
 
 type KeyView = { last4: string; updatedAt: Date; updatedBy: string | null } | null;
+
+/** The Pages a login's lead ads collect on; a Page the login was not granted brings no leads, and says how to fix it. */
+function LeadPages({ connection }: { connection: ConnectionView }) {
+  const t = useTranslations("integrations.zernio.leadPages");
+  const pages = connection.leadPages ?? [];
+  if (!pages.length) return null;
+  return (
+    <div className="grid gap-1.5 pt-1">
+      <h4 className="text-xs font-medium text-muted-foreground">{t("title")}</h4>
+      <ul className="grid gap-1">
+        {pages.map((p) => (
+          <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>{p.name || t("unnamed", { id: p.id })}</span>
+            {p.campaign && <span className="text-xs text-muted-foreground">{t("campaign", { name: p.campaign })}</span>}
+            <Badge variant={p.readable ? "success" : "warning"}>{p.readable ? t("readable") : t("notReadable")}</Badge>
+          </li>
+        ))}
+      </ul>
+      {pages.some((p) => !p.readable) && <p className="text-warning">{t(connection.zernioMode === "personal" ? "missingPersonal" : "missingBusiness")}</p>}
+    </div>
+  );
+}
 
 /** Zernio: the team's API key, its webhook (`webhooks`, while a key is saved), its Meta connections and the hosted "Connect with Meta" round trip. */
 export function ZernioSection({
@@ -144,9 +167,11 @@ export function ZernioSection({
                     {" · "}
                     {t("changed", { name: c.updatedBy ?? t("system"), date: format.dateTime(c.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}
                   </p>
+                  <LeadPages connection={c} />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {c.status === "needs_reconnect" && (
+                  {/* A personal login opens Meta's dialog again, where a missing Page can be granted. */}
+                  {(c.status === "needs_reconnect" || (c.zernioMode === "personal" && c.leadPages?.some((p) => !p.readable))) && (
                     <Button
                       type="button"
                       size="sm"
