@@ -83,18 +83,23 @@ export async function CompareSetup({ a, b, memberId }: { a: CompareObject; b: Co
           <TableHead>{t("setting")}</TableHead>
           <TableHead>A</TableHead>
           <TableHead>B</TableHead>
-          <TableHead>{t("compared")}</TableHead>
+          <TableHead className="hidden @md:table-cell">{t("compared")}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {list.map((r) => (
           <TableRow key={r.key}>
             <TableHead scope="row" className="font-medium text-foreground">
-              {t(`fields.${r.key}`)}
+              {/* Caps sit inside the cells (a cell's max-width is undefined): on a phone the values wrap and the label keeps the rest. */}
+              <span className="block max-w-[min(16rem,100cqw_-_12.5rem)] break-words whitespace-normal">{t(`fields.${r.key}`)}</span>
             </TableHead>
-            <TableCell>{r.va}</TableCell>
-            <TableCell>{r.vb}</TableCell>
-            <TableCell>{r.differs ? <Badge variant="info">{t("differs")}</Badge> : <span className="text-xs text-text-secondary">{t("same")}</span>}</TableCell>
+            <TableCell className="whitespace-normal">
+              <div className="max-w-64 min-w-12 wrap-anywhere">{r.va}</div>
+            </TableCell>
+            <TableCell className="whitespace-normal">
+              <div className="max-w-64 min-w-12 wrap-anywhere">{r.vb}</div>
+            </TableCell>
+            <TableCell className="hidden @md:table-cell">{r.differs ? <Badge variant="info">{t("differs")}</Badge> : <span className="text-xs text-text-secondary">{t("same")}</span>}</TableCell>
           </TableRow>
         ))}
       </TableBody>

@@ -51,12 +51,12 @@ export async function CompareTrend({ a, b, metric, sameDays }: { a: Side; b: Sid
   const label = (i: number) => (sameDays ? date(a.days[i].day) : t("dayN", { n: i + 1 }));
 
   return (
-    <section aria-labelledby="compare-trend-title" className="glass-dense grid content-start gap-3 rounded-lg p-5">
+    <section aria-labelledby="compare-trend-title" className="glass-dense grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3 rounded-lg p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 id="compare-trend-title" className="text-base font-semibold">
           {t("title")}
         </h2>
-        <LiveFilterForm keep={["kind", "a", "b", "period", "from", "to", "split", "aFrom", "aTo", "bFrom", "bTo", "per"]} aria-label={t("title")} className="grid gap-1.5">
+        <LiveFilterForm keep={["kind", "a", "b", "period", "from", "to", "split", "aFrom", "aTo", "bFrom", "bTo", "per"]} aria-label={t("title")} className="grid min-w-0 gap-1.5">
           <Label htmlFor="compare-metric">{t("metric")}</Label>
           <NativeSelect id="compare-metric" name="metric" defaultValue={metric}>
             {TREND_METRICS.map((m) => (
@@ -116,7 +116,9 @@ export async function CompareTrend({ a, b, metric, sameDays }: { a: Side; b: Sid
             {Array.from({ length: n }, (_, i) => (
               <TableRow key={i}>
                 <TableHead scope="row" className="font-normal text-foreground">
-                  {sameDays ? label(i) : `${label(i)} (${[a.days[i], b.days[i]].map((d) => (d ? date(d.day) : "—")).join(" / ")})`}
+                  <span className="block max-w-[min(16rem,100cqw_-_13rem)] break-words whitespace-normal">
+                    {sameDays ? label(i) : `${label(i)} (${[a.days[i], b.days[i]].map((d) => (d ? date(d.day) : "—")).join(" / ")})`}
+                  </span>
                 </TableHead>
                 <TableCell className="text-right tabular-nums">{i < va.length ? value(va[i], a.currency) : "—"}</TableCell>
                 <TableCell className="text-right tabular-nums">{i < vb.length ? value(vb[i], b.currency) : "—"}</TableCell>

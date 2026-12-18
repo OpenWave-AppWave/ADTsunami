@@ -2253,7 +2253,7 @@
   },
   "alerts": {
     "title": "Alerty",
-    "description": "Reguły pilnują wyników kampanii. Gdy któraś się spełni, alert trafia tutaj, na e-mail i opcjonalnie na Slacka.",
+    "description": "Reguły pilnują wyników kampanii. Gdy któraś się spełni, alert trafia tutaj, na e‑mail i opcjonalnie na Slacka.",
     "times": "{value}×",
     "kinds": {
       "cpl_above": {
@@ -2284,7 +2284,7 @@
     "open": {
       "title": "Otwarte alerty",
       "emptyTitle": "Brak otwartych alertów",
-      "emptyBody": "Gdy reguła się spełni, alert pojawi się tutaj i przyjdzie e-mailem.",
+      "emptyBody": "Gdy reguła się spełni, alert pojawi się tutaj i przyjdzie e‑mailem.",
       "rule": "Reguła",
       "subject": "Konto lub kampania",
       "value": "Wartość",

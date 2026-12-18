@@ -68,10 +68,10 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
             <TableHeader>
               <TableRow>
                 <TableHead>{t("open.rule")}</TableHead>
-                <TableHead>{t("open.subject")}</TableHead>
+                <TableHead className="hidden @md:table-cell">{t("open.subject")}</TableHead>
                 <TableHead className="text-right">{t("open.value")}</TableHead>
-                <TableHead className="text-right">{t("open.threshold")}</TableHead>
-                <TableHead>{t("open.since")}</TableHead>
+                <TableHead className="hidden text-right @xl:table-cell">{t("open.threshold")}</TableHead>
+                <TableHead className="hidden @2xl:table-cell">{t("open.since")}</TableHead>
                 <TableHead>
                   <span className="sr-only">{t("open.actions")}</span>
                 </TableHead>
@@ -83,11 +83,16 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
                 const snoozed = a.snoozedUntil && a.snoozedUntil > now;
                 return (
                   <TableRow key={a.id}>
-                    <TableCell className="font-medium">{t(`kinds.${a.kind}.name`)}</TableCell>
-                    <TableCell>{subject(a)}</TableCell>
+                    <TableCell className="font-medium">
+                      <div className="max-w-[min(16rem,100cqw_-_14rem)] min-w-16 *:block *:truncate">
+                        <span>{t(`kinds.${a.kind}.name`)}</span>
+                        <span className="text-xs font-normal @md:hidden">{subject(a)}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden @md:table-cell">{subject(a)}</TableCell>
                     <TableCell className="text-right font-semibold tabular-nums">{f.value}</TableCell>
-                    <TableCell className="text-right tabular-nums text-text-secondary">{f.threshold}</TableCell>
-                    <TableCell className="whitespace-nowrap">{when(a.openedAt)}</TableCell>
+                    <TableCell className="hidden text-right tabular-nums text-text-secondary @xl:table-cell">{f.threshold}</TableCell>
+                    <TableCell className="hidden whitespace-nowrap @2xl:table-cell">{when(a.openedAt)}</TableCell>
                     <TableCell className="text-right">
                       {snoozed ? (
                         <Badge variant="neutral">{t("open.snoozed", { time: when(a.snoozedUntil as Date) })}</Badge>
@@ -111,11 +116,11 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
             <TableHeader>
               <TableRow>
                 <TableHead>{t("rules.kind")}</TableHead>
-                <TableHead>{t("rules.scope")}</TableHead>
-                <TableHead className="text-right">{t("rules.threshold")}</TableHead>
-                <TableHead>{t("rules.window")}</TableHead>
-                <TableHead>{t("rules.channels")}</TableHead>
-                <TableHead>{t("rules.status")}</TableHead>
+                <TableHead className="hidden @xl:table-cell">{t("rules.scope")}</TableHead>
+                <TableHead className="hidden text-right @md:table-cell">{t("rules.threshold")}</TableHead>
+                <TableHead className="hidden @2xl:table-cell">{t("rules.window")}</TableHead>
+                <TableHead className="hidden @3xl:table-cell">{t("rules.channels")}</TableHead>
+                <TableHead className="hidden @sm:table-cell">{t("rules.status")}</TableHead>
                 <TableHead>
                   <span className="sr-only">{t("rules.actions")}</span>
                 </TableHead>
@@ -124,12 +129,14 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
             <TableBody>
               {rules.map((r) => (
                 <TableRow key={r.id} aria-current={r.id === editing?.id ? "true" : undefined}>
-                  <TableCell className="font-medium">{ruleName(r)}</TableCell>
-                  <TableCell>{ruleScope(r)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{ruleThreshold(r)}</TableCell>
-                  <TableCell className="whitespace-nowrap">{r.kind === "budget_ending" ? t("rules.currentBudget") : t("windowValue", { days: r.windowDays })}</TableCell>
-                  <TableCell>{r.channels.map((c) => t(`channels.${c}`)).join(", ")}</TableCell>
-                  <TableCell>{r.active ? <Badge variant="success">{t("rules.on")}</Badge> : <Badge variant="neutral">{t("rules.off")}</Badge>}</TableCell>
+                  <TableCell className="font-medium">
+                    <span className="block max-w-[min(16rem,100cqw_-_12rem)] min-w-16 truncate">{ruleName(r)}</span>
+                  </TableCell>
+                  <TableCell className="hidden @xl:table-cell">{ruleScope(r)}</TableCell>
+                  <TableCell className="hidden text-right tabular-nums @md:table-cell">{ruleThreshold(r)}</TableCell>
+                  <TableCell className="hidden whitespace-nowrap @2xl:table-cell">{r.kind === "budget_ending" ? t("rules.currentBudget") : t("windowValue", { days: r.windowDays })}</TableCell>
+                  <TableCell className="hidden @3xl:table-cell">{r.channels.map((c) => t(`channels.${c}`)).join(", ")}</TableCell>
+                  <TableCell className="hidden @sm:table-cell">{r.active ? <Badge variant="success">{t("rules.on")}</Badge> : <Badge variant="neutral">{t("rules.off")}</Badge>}</TableCell>
                   <TableCell className="text-right whitespace-nowrap">
                     <Link href={`/alerts?edit=${r.id}#rule-form`} aria-label={t("rules.editLabel", { rule: ruleName(r) })} className={buttonVariants({ variant: "ghost", size: "sm" })}>
                       {t("rules.edit")}
@@ -159,15 +166,15 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
         {overview.resolved.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("resolved.empty")}</p>
         ) : (
-          <Table containerClassName="max-h-[60dvh]">
+          <Table containerClassName={overview.resolved.length > 12 ? "max-h-[60dvh]" : undefined}>
             <TableHeader>
               <TableRow>
                 <TableHead>{t("open.rule")}</TableHead>
-                <TableHead>{t("open.subject")}</TableHead>
+                <TableHead className="hidden @md:table-cell">{t("open.subject")}</TableHead>
                 <TableHead className="text-right">{t("open.value")}</TableHead>
-                <TableHead className="text-right">{t("open.threshold")}</TableHead>
-                <TableHead>{t("open.since")}</TableHead>
-                <TableHead>{t("resolved.resolvedAt")}</TableHead>
+                <TableHead className="hidden text-right @xl:table-cell">{t("open.threshold")}</TableHead>
+                <TableHead className="hidden @2xl:table-cell">{t("open.since")}</TableHead>
+                <TableHead className="hidden @sm:table-cell">{t("resolved.resolvedAt")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -175,12 +182,17 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
                 const f = figures(a);
                 return (
                   <TableRow key={a.id}>
-                    <TableCell className="font-medium">{t(`kinds.${a.kind}.name`)}</TableCell>
-                    <TableCell>{subject(a)}</TableCell>
+                    <TableCell className="font-medium">
+                      <div className="max-w-[min(16rem,100cqw_-_7rem)] min-w-16 *:block *:truncate">
+                        <span>{t(`kinds.${a.kind}.name`)}</span>
+                        <span className="text-xs font-normal @md:hidden">{subject(a)}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden @md:table-cell">{subject(a)}</TableCell>
                     <TableCell className="text-right tabular-nums">{f.value}</TableCell>
-                    <TableCell className="text-right tabular-nums text-text-secondary">{f.threshold}</TableCell>
-                    <TableCell className="whitespace-nowrap">{when(a.openedAt)}</TableCell>
-                    <TableCell className="whitespace-nowrap">{a.resolvedAt && when(a.resolvedAt)}</TableCell>
+                    <TableCell className="hidden text-right tabular-nums text-text-secondary @xl:table-cell">{f.threshold}</TableCell>
+                    <TableCell className="hidden whitespace-nowrap @2xl:table-cell">{when(a.openedAt)}</TableCell>
+                    <TableCell className="hidden whitespace-nowrap @sm:table-cell">{a.resolvedAt && when(a.resolvedAt)}</TableCell>
                   </TableRow>
                 );
               })}
@@ -193,12 +205,12 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
         {overview.history.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("history.empty")}</p>
         ) : (
-          <Table containerClassName="max-h-[50dvh]">
+          <Table containerClassName={overview.history.length > 12 ? "max-h-[50dvh]" : undefined}>
             <TableHeader>
               <TableRow>
                 <TableHead>{t("history.change")}</TableHead>
-                <TableHead>{t("history.who")}</TableHead>
-                <TableHead>{t("history.when")}</TableHead>
+                <TableHead className="hidden @md:table-cell">{t("history.who")}</TableHead>
+                <TableHead className="hidden @sm:table-cell">{t("history.when")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -207,11 +219,13 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
                 return (
                   <TableRow key={e.id}>
                     <TableCell>
-                      <div className="font-medium">{tt(`team.events.types.${e.type}`)}</div>
-                      {kind && (ALERT_KINDS as readonly string[]).includes(kind) && <div className="text-xs text-muted-foreground">{t(`kinds.${kind as (typeof ALERT_KINDS)[number]}.name`)}</div>}
+                      <div className="max-w-[min(16rem,100cqw_-_1.5rem)] min-w-16 *:truncate @sm:max-w-[min(16rem,100cqw_-_12rem)]">
+                        <div className="font-medium">{tt(`team.events.types.${e.type}`)}</div>
+                        {kind && (ALERT_KINDS as readonly string[]).includes(kind) && <div className="text-xs text-muted-foreground">{t(`kinds.${kind as (typeof ALERT_KINDS)[number]}.name`)}</div>}
+                      </div>
                     </TableCell>
-                    <TableCell>{e.actor ?? "—"}</TableCell>
-                    <TableCell className="whitespace-nowrap">{when(e.createdAt)}</TableCell>
+                    <TableCell className="hidden @md:table-cell">{e.actor ?? "—"}</TableCell>
+                    <TableCell className="hidden whitespace-nowrap @sm:table-cell">{when(e.createdAt)}</TableCell>
                   </TableRow>
                 );
               })}

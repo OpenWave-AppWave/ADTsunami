@@ -18,6 +18,7 @@ import { requireMember } from "@/lib/session";
 import { RefreshButton, TrackButton } from "../account-controls";
 import { AccessBadge, AccountStatusBadge, CampaignStatusBadge, ZernioSyncBadge } from "../badges";
 import { ChangeControls, ChangeNotice } from "../../campaigns/change-controls";
+import { actionLabelsFrom, stickyActionCell, stickyActionHead } from "../../campaigns/sticky-actions";
 import { AdGallery } from "./ad-gallery";
 import { problemKey, syncErrorKey } from "../problems";
 
@@ -132,7 +133,7 @@ export default async function AccountPage({ params, searchParams }: Props) {
             <h2 id="totals-title" className="text-base font-semibold">
               {t("adAccount.totalsTitle")}
             </h2>
-            <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+            <dl className="grid grid-cols-2 gap-3 @lg/main:grid-cols-3 @5xl/main:grid-cols-6">
               <Tile label={t("adAccount.metrics.spend")} value={money(totals.spend)} />
               <Tile label={t("adAccount.metrics.impressions")} value={count(totals.impressions)} />
               <Tile label={t("adAccount.metrics.clicks")} value={count(totals.clicks)} />
@@ -151,14 +152,14 @@ export default async function AccountPage({ params, searchParams }: Props) {
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("adAccount.metrics.campaign")}</TableHead>
-                  <TableHead>{t("adAccount.metrics.status")}</TableHead>
-                  <TableHead className="text-right">{t("adAccount.metrics.spend")}</TableHead>
-                  <TableHead className="text-right">{t("adAccount.metrics.impressions")}</TableHead>
-                  <TableHead className="text-right">{t("adAccount.metrics.clicks")}</TableHead>
-                  <TableHead className="text-right">{t("adAccount.metrics.ctr")}</TableHead>
-                  <TableHead className="text-right">{t("adAccount.metrics.cpc")}</TableHead>
-                  <TableHead className="text-right">{t("adAccount.metrics.results")}</TableHead>
-                  <TableHead>
+                  <TableHead className="hidden @xl:table-cell">{t("adAccount.metrics.status")}</TableHead>
+                  <TableHead className="hidden text-right @md:table-cell">{t("adAccount.metrics.spend")}</TableHead>
+                  <TableHead className="hidden text-right @4xl:table-cell">{t("adAccount.metrics.impressions")}</TableHead>
+                  <TableHead className="hidden text-right @3xl:table-cell">{t("adAccount.metrics.clicks")}</TableHead>
+                  <TableHead className="hidden text-right @5xl:table-cell">{t("adAccount.metrics.ctr")}</TableHead>
+                  <TableHead className="hidden text-right @5xl:table-cell">{t("adAccount.metrics.cpc")}</TableHead>
+                  <TableHead className="hidden text-right @2xl:table-cell">{t("adAccount.metrics.results")}</TableHead>
+                  <TableHead className={stickyActionHead}>
                     <span className="sr-only">{t("changes.columns.actions")}</span>
                   </TableHead>
                 </TableRow>
@@ -166,28 +167,28 @@ export default async function AccountPage({ params, searchParams }: Props) {
               <TableBody>
                 {campaigns.map((c) => (
                   <TableRow key={c.id}>
-                    <TableCell className="max-w-80">
-                      <Link href={`/campaigns/${c.id}`} className="block truncate font-medium hover:underline">
+                    <TableCell>
+                      <Link href={`/campaigns/${c.id}`} className="block truncate font-medium hover:underline max-w-[min(16rem,100cqw_-_11rem)] @md:max-w-[min(16rem,100cqw_-_18rem)] @xl:max-w-[min(16rem,100cqw_-_26rem)] @2xl:max-w-[min(16rem,100cqw_-_33rem)] @3xl:max-w-[min(16rem,100cqw_-_39rem)] @4xl:max-w-[min(16rem,100cqw_-_47rem)] @5xl:max-w-[min(16rem,100cqw_-_57rem)]">
                         {c.name}
                       </Link>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="hidden @xl:table-cell">
                       <CampaignStatusBadge status={c.status} />
                     </TableCell>
-                    <TableCell className="text-right">{money(c.spend)}</TableCell>
-                    <TableCell className="text-right">{count(c.impressions)}</TableCell>
-                    <TableCell className="text-right">{count(c.clicks)}</TableCell>
-                    <TableCell className="text-right">{ctr(c.clicks, c.impressions)}</TableCell>
-                    <TableCell className="text-right">{cpc(c.spend, c.clicks)}</TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="hidden text-right @md:table-cell">{money(c.spend)}</TableCell>
+                    <TableCell className="hidden text-right @4xl:table-cell">{count(c.impressions)}</TableCell>
+                    <TableCell className="hidden text-right @3xl:table-cell">{count(c.clicks)}</TableCell>
+                    <TableCell className="hidden text-right @5xl:table-cell">{ctr(c.clicks, c.impressions)}</TableCell>
+                    <TableCell className="hidden text-right @5xl:table-cell">{cpc(c.spend, c.clicks)}</TableCell>
+                    <TableCell className="hidden text-right @2xl:table-cell">
                       {c.results === null ? "—" : count(c.results)}
                       {c.resultType && <div className="text-xs text-muted-foreground">{resultType(c.resultType)}</div>}
                     </TableCell>
-                    <TableCell>
-                      <span className="flex flex-wrap justify-end gap-1.5">
-                        <Link href={`/compare?kind=campaign&a=${c.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                    <TableCell className={stickyActionCell}>
+                      <span className={`flex justify-end gap-1.5 *:flex-nowrap ${actionLabelsFrom.never}`}>
+                        <Link href={`/compare?kind=campaign&a=${c.id}`} title={t("campaignPage.compareWith")} className={buttonVariants({ variant: "outline", size: "sm" })}>
                           <GitCompare aria-hidden />
-                          {t("campaignPage.compareWith")}
+                          <span data-label>{t("campaignPage.compareWith")}</span>
                           <span className="sr-only">: {c.name}</span>
                         </Link>
                         {access === "ok" && (
@@ -226,7 +227,7 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
 
 function Tile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="glass-panel grid gap-1 rounded-lg p-4">
+    <div className="glass-panel grid grid-rows-[1fr_auto] gap-1 rounded-lg p-4">
       <dt className="text-xs font-medium text-text-secondary">{label}</dt>
       <dd className="text-xl font-semibold tabular-nums">{value}</dd>
     </div>

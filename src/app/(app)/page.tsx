@@ -133,7 +133,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
       <section aria-label={t("filters.label")} className="glass-dense grid gap-3 rounded-lg p-4">
         <div className="flex flex-wrap items-end gap-3">
-          <LiveFilterForm keep={["period"]} aria-label={t("filters.label")} className="grid min-w-0 flex-1 gap-1.5 sm:max-w-sm">
+          <LiveFilterForm keep={["period"]} aria-label={t("filters.label")} className="grid max-w-sm min-w-0 flex-[1_1_14rem] gap-1.5">
             <Label htmlFor="home-scope">{t("filters.scope")}</Label>
             <NativeSelect id="home-scope" name="scope" defaultValue={scopeParam(scope)}>
               <optgroup label={ts("filters.currencies")}>
@@ -177,14 +177,14 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <h2 id="home-tiles-title" className="text-base font-semibold">
             {t("tiles.title")}
           </h2>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 @2xl/main:grid-cols-3 @4xl/main:grid-cols-4">
             {tiles.map((x) => (
               <div key={x.key} role="group" aria-labelledby={`home-tile-${x.key}`} className="glass-panel grid content-start gap-1 rounded-lg p-4">
                 <p id={`home-tile-${x.key}`} className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary">
                   {x.dot && <span aria-hidden className={cn("size-2 rounded-full", x.dot)} />}
                   {ts(`tiles.${x.key}`)}
                 </p>
-                <p className="text-xl font-semibold tracking-tight sm:text-3xl">
+                <p className="text-xl font-semibold tracking-tight @2xl/main:text-3xl">
                   {x.value === null ? "—" : x.key === "roas" ? ts("roasValue", { value: format.number(x.value, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }) : <AnimatedNumber value={x.value} options={x.options} />}
                 </p>
                 <DeltaChange d={x.change} better={x.better} words={words} format={format} />
@@ -193,10 +193,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           </div>
         </section>
 
-        <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
+        <div className="grid items-start gap-6 @4xl/main:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <TrendChart days={figures.days} currency={currency} />
           <Card id="home-waiting" title={t("waiting.title")} footer={<FooterLink href="/leads?view=uncontacted">{t("waiting.all")}</FooterLink>}>
-            <ul aria-label={t("waiting.agesLabel")} className="grid grid-cols-3 gap-2">
+            <ul aria-label={t("waiting.agesLabel")} className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2">
               {LEAD_AGES.map((age) => (
                 <li key={age}>
                   <Link href={`/leads?view=uncontacted&age=${age}`} className="grid gap-0.5 rounded-md border border-border p-3 hover:bg-accent">
@@ -204,7 +204,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                       {format.number(waiting.ages[age])}
                       <span className="sr-only"> {t("waiting.leads", { count: waiting.ages[age] })}</span>
                     </span>
-                    <span className="text-xs text-text-secondary">{tl(`ages.${age}`)}</span>
+                    <span className="text-xs whitespace-nowrap text-text-secondary">{tl(`ages.${age}`)}</span>
                   </Link>
                 </li>
               ))}

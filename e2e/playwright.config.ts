@@ -17,6 +17,8 @@ const SHARED_ADS_STATE = [
   "publish.spec.ts",
   "compare.spec.ts",
   "meetings.spec.ts",
+  // Last: every kind of record exists by now for the detail pages it checks at six widths.
+  "responsive.spec.ts",
 ];
 
 // Lives with the specs to keep the project root for files tools require there.

@@ -42,13 +42,13 @@ export default async function AccountsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>{t("table.account")}</TableHead>
-                <TableHead>{t("table.status")}</TableHead>
-                <TableHead>{t("table.currency")}</TableHead>
-                <TableHead>{t("table.timeZone")}</TableHead>
-                <TableHead className="text-right">{t("table.spent")}</TableHead>
-                <TableHead>{t("table.source")}</TableHead>
                 <TableHead>{t("table.track")}</TableHead>
-                <TableHead>{t("table.updated")}</TableHead>
+                <TableHead className="hidden @2xl:table-cell">{t("table.status")}</TableHead>
+                <TableHead className="hidden @5xl:table-cell">{t("table.currency")}</TableHead>
+                <TableHead className="hidden @5xl:table-cell">{t("table.timeZone")}</TableHead>
+                <TableHead className="hidden text-right @3xl:table-cell">{t("table.spent")}</TableHead>
+                <TableHead className="hidden @lg:table-cell">{t("table.source")}</TableHead>
+                <TableHead className="hidden @4xl:table-cell">{t("table.updated")}</TableHead>
                 <TableHead className="w-12">
                   <span className="sr-only">{t("table.actions")}</span>
                 </TableHead>
@@ -60,22 +60,25 @@ export default async function AccountsPage() {
                 const current = a.reach.find((r) => r.connectionId === a.connectionId);
                 return (
                   <TableRow key={a.id}>
-                    <TableCell className="max-w-72">
-                      <Link href={`/accounts/${a.id}`} className="block truncate font-medium hover:underline">
+                    <TableCell>
+                      <Link href={`/accounts/${a.id}`} title={a.name} className="block truncate font-medium hover:underline max-w-[min(16rem,100cqw_-_10rem)] @lg:max-w-[min(16rem,100cqw_-_22rem)] @2xl:max-w-[min(16rem,100cqw_-_31rem)] @3xl:max-w-[min(16rem,100cqw_-_40rem)] @4xl:max-w-[min(16rem,100cqw_-_48rem)] @5xl:max-w-[min(16rem,100cqw_-_52rem)]">
                         {a.name}
                       </Link>
                       <div className="text-xs text-muted-foreground">act_{a.id}</div>
                     </TableCell>
                     <TableCell>
+                      <TrackSwitch id={a.id} name={a.name} tracked={a.tracked} />
+                    </TableCell>
+                    <TableCell className="hidden @2xl:table-cell">
                       <div className="flex flex-wrap gap-1.5">
                         <AccountStatusBadge status={a.status} disableReason={a.disableReason} />
                         <AccessBadge access={a.access} connectionStatus={a.connectionStatus} />
                         <ZernioSyncBadge problem={a.zernioSyncProblem} />
                       </div>
                     </TableCell>
-                    <TableCell>{a.currency}</TableCell>
-                    <TableCell className="text-text-secondary">{a.timeZone}</TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="hidden @5xl:table-cell">{a.currency}</TableCell>
+                    <TableCell className="hidden text-text-secondary @5xl:table-cell">{a.timeZone}</TableCell>
+                    <TableCell className="hidden text-right @3xl:table-cell">
                       {a.amountSpentMinor !== null ? (
                         <>
                           <div>{money(metaAmountToMajor(a.amountSpentMinor, a.currency))}</div>
@@ -90,17 +93,14 @@ export default async function AccountsPage() {
                         "—"
                       )}
                     </TableCell>
-                    <TableCell className="text-text-secondary">
+                    <TableCell className="hidden text-text-secondary @lg:table-cell">
                       {a.reach.length > 1 ? (
                         <SourceSelect id={a.id} name={a.name} value={current ? a.connectionId : null} options={a.reach.map((r) => ({ id: r.connectionId, label: r.label }))} />
                       ) : (
                         (current?.label ?? a.reach[0]?.label ?? "—")
                       )}
                     </TableCell>
-                    <TableCell>
-                      <TrackSwitch id={a.id} name={a.name} tracked={a.tracked} />
-                    </TableCell>
-                    <TableCell className="text-text-secondary">
+                    <TableCell className="hidden min-w-24 whitespace-normal text-text-secondary @4xl:table-cell">
                       {a.lastSyncedAt ? (
                         <time dateTime={a.lastSyncedAt.toISOString()} title={format.dateTime(a.lastSyncedAt, { dateStyle: "medium", timeStyle: "short" })}>
                           {format.relativeTime(a.lastSyncedAt, now)}

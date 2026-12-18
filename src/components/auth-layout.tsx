@@ -22,7 +22,8 @@ export async function AuthLayout({ title, description, children }: { title: stri
   const t = await getTranslations("authBrand");
   return (
     <main className="grid min-h-dvh place-items-center p-4 lg:p-8">
-      <div className="grid w-full max-w-sm gap-6 lg:max-w-5xl lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-stretch lg:gap-8">
+      {/* The form column is exactly as wide as the form, so the pair sits centred with one even gap between them. */}
+      <div className="grid w-full max-w-sm gap-6 lg:max-w-4xl lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-stretch lg:gap-8">
         <div className="glass-panel relative hidden min-h-[30rem] overflow-hidden rounded-xl p-10 pb-40 lg:grid lg:content-start lg:gap-8">
           <Wordmark large />
           {/* Not a heading: the form's title is the page's h1 and comes later in the document. */}
@@ -41,7 +42,7 @@ export async function AuthLayout({ title, description, children }: { title: stri
         </div>
         <div className="grid content-center gap-6 lg:py-10">
           <Wordmark large className="justify-self-center lg:hidden" />
-          <section className="glass-dense grid w-full animate-enter gap-5 justify-self-center rounded-xl p-6 sm:p-8 lg:max-w-sm">
+          <section className="glass-dense grid w-full animate-enter gap-5 justify-self-center rounded-xl p-6 sm:p-8">
             <div className="grid gap-1.5">
               <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
               {description && <p className="text-sm text-text-secondary">{description}</p>}

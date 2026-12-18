@@ -139,7 +139,6 @@ export function RuleForm({
         required
         value={threshold}
         onChange={(e) => setThreshold(e.target.value)}
-        className="max-w-40"
       />
       <div className="grid gap-1.5">
         <Label htmlFor="rule-window">{t("form.window")}</Label>
@@ -149,7 +148,6 @@ export function RuleForm({
           disabled={budget}
           aria-describedby={budget ? "rule-window-help" : undefined}
           onChange={(e) => setWindowDays(Number(e.target.value))}
-          className="max-w-xs"
         >
           {windows.map((w) => (
             <option key={w} value={w}>

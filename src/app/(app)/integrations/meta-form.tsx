@@ -247,7 +247,7 @@ export function MetaForm({ saved, expiresSoon, leadScopes }: { saved: Connection
           });
         }}
       >
-        <div className="grid items-start gap-4 sm:grid-cols-2">
+        <div className="grid items-start gap-4 @2xl/main:grid-cols-2">
           <Field id="meta-app-id" label={t("meta.fields.appId")} required inputMode="numeric" maxLength={32} value={values.appId} onChange={set("appId")} autoComplete="off" />
           <Field
             id="meta-app-secret"

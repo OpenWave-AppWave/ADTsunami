@@ -39,23 +39,34 @@ export function RoutingForm({ enabled, members, selected }: { enabled: boolean; 
         });
       }}
     >
-      <label className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+      <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">
         <input type="checkbox" className={CHECKBOX} checked={on} onChange={(e) => setOn(e.target.checked)} />
         {t("enabled")}
       </label>
-      <fieldset className="grid gap-2" disabled={!on}>
+      <fieldset className="grid min-w-0 gap-2">
         <legend className="mb-2 text-sm font-medium">{t("members")}</legend>
-        {members.map((m) => (
-          <label key={m.id} className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-50">
-            <input
-              type="checkbox"
-              className={CHECKBOX}
-              checked={ids.includes(m.id)}
-              onChange={(e) => setIds((current) => (e.target.checked ? [...current, m.id] : current.filter((id) => id !== m.id)))}
-            />
-            {m.name}
-          </label>
-        ))}
+        {/*
+         * Focusable like a table's scroll box: with routing off the checkboxes are disabled, yet the list still scrolls
+         * (WCAG 2.1.1). They are disabled one by one, since a disabled fieldset would take the box out of the tab order too.
+         */}
+        <div tabIndex={0} className="@container max-h-80 overflow-y-auto rounded-md border border-border px-3 py-1">
+          <div className="grid gap-x-4 @md:grid-cols-2 @2xl:grid-cols-3">
+            {members.map((m) => (
+              <label key={m.id} className="flex min-h-9 min-w-0 cursor-pointer items-center gap-2 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-50">
+                <input
+                  type="checkbox"
+                  className={CHECKBOX}
+                  disabled={!on}
+                  checked={ids.includes(m.id)}
+                  onChange={(e) => setIds((current) => (e.target.checked ? [...current, m.id] : current.filter((id) => id !== m.id)))}
+                />
+                <span className="truncate" title={m.name}>
+                  {m.name}
+                </span>
+              </label>
+            ))}
+          </div>
+        </div>
       </fieldset>
       <div>
         <Button type="submit" pending={pending}>
@@ -117,7 +128,7 @@ export function AlertsForm({ slaMinutes, includeContact, meetingReminderMinutes 
         className="max-w-32"
       />
       <div className="grid gap-1">
-        <label className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">
           <input type="checkbox" className={CHECKBOX} checked={contact} aria-describedby="lead-contact-help" onChange={(e) => setContact(e.target.checked)} />
           {t("includeContact")}
         </label>
@@ -244,7 +255,7 @@ export function ChangeNotificationsForm({ enabled }: { enabled: boolean }) {
       }}
     >
       <div className="grid gap-1">
-        <label className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">
           <input type="checkbox" className={CHECKBOX} checked={on} aria-describedby="change-notifications-help" onChange={(e) => setOn(e.target.checked)} />
           {t("enabled")}
         </label>
@@ -296,7 +307,7 @@ export function ReportsForm({ timeZone, slackWeekly, timeZones }: { timeZone: st
         </p>
       </div>
       <div className="grid gap-1">
-        <label className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">
           <input type="checkbox" className={CHECKBOX} checked={slack} aria-describedby="slack-weekly-help" onChange={(e) => setSlack(e.target.checked)} />
           {t("slackWeekly")}
         </label>
@@ -358,7 +369,7 @@ export function ScoringForm({ rules }: { rules: ScoreRules }) {
       {SCORE_GROUPS.map((group) => (
         <fieldset key={group.key} className="grid gap-3 border-t border-border pt-4">
           <legend className="float-left mb-1 text-sm font-semibold">{t(`groups.${group.key}`)}</legend>
-          <div className="clear-left grid items-start gap-4 sm:grid-cols-3">
+          <div className="clear-left grid items-start gap-4 @lg/main:grid-cols-3">
             {group.fields.map((key) => (
               <Field
                 key={key}

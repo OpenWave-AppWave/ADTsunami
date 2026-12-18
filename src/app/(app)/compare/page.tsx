@@ -100,7 +100,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
   const both = a && b;
 
   return (
-    <div className="group/live grid gap-6">
+    <div className="group/live grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -137,10 +137,10 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
         </ul>
       </nav>
 
-      <section aria-label={t("filters.label")} className="glass-dense relative z-20 grid gap-3 rounded-lg p-4">
-        <LiveFilterForm keep={["metric"]} aria-label={t("filters.label")} className="grid gap-3">
+      <section aria-label={t("filters.label")} className="glass-dense relative z-20 grid min-w-0 gap-3 rounded-lg p-4">
+        <LiveFilterForm keep={["metric"]} aria-label={t("filters.label")} className="grid min-w-0 gap-3">
           <input type="hidden" name="kind" value={view.kind} />
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-3 @2xl/main:grid-cols-2 *:min-w-0">
             {(["a", "b"] as const).map((side) => {
               const picked = side === "a" ? a : b;
               return (
@@ -157,8 +157,8 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
               );
             })}
           </div>
-          <div className="grid items-end gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap">
-            <div className="grid gap-1.5">
+          <div className="grid items-end gap-3 @xl/main:grid-cols-2 @4xl/main:flex @4xl/main:flex-wrap">
+            <div className="grid min-w-0 gap-1.5">
               <Label htmlFor="compare-period">{t(view.split ? "filters.periodDefault" : "filters.period")}</Label>
               <NativeSelect id="compare-period" name="period" defaultValue={view.preset}>
                 {COMPARE_PRESETS.map((p) => (
@@ -178,7 +178,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
             <Check name="per" value="day" checked={view.perDay} label={t("filters.perDay")} />
           </div>
           {view.split && (
-            <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid items-end gap-3 @xl/main:grid-cols-2 @4xl/main:grid-cols-4">
               <DateField id="compare-a-from" name="aFrom" label={t("filters.sideSince", { side: "A" })} value={view.aPeriod.since} max={today} />
               <DateField id="compare-a-to" name="aTo" label={t("filters.sideUntil", { side: "A" })} value={view.aPeriod.until} max={today} />
               <DateField id="compare-b-from" name="bFrom" label={t("filters.sideSince", { side: "B" })} value={view.bPeriod.since} max={today} />
@@ -220,7 +220,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
 
 function DateField({ id, name, label, value, max }: { id: string; name: string; label: string; value: string; max: string }) {
   return (
-    <div className="grid gap-1.5">
+    <div className="grid min-w-0 gap-1.5">
       <Label htmlFor={id}>{label}</Label>
       <Input id={id} type="date" name={name} defaultValue={value} max={max} />
     </div>
@@ -257,13 +257,13 @@ async function Comparison({ view, a, b, memberId, t, format, range }: { view: Co
   const sameDays = samePeriod(view.aPeriod, view.bPeriod);
 
   return (
-    <div className="grid gap-6 transition-opacity group-has-[[data-pending]]/live:opacity-60">
-      <div className="grid gap-3 md:grid-cols-2">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 transition-opacity group-has-[[data-pending]]/live:opacity-60">
+      <div className="grid gap-3 @2xl/main:grid-cols-2 *:min-w-0">
         <SideCard side="A" o={a} period={view.aPeriod} figures={fa} ctx={ctx} />
         <SideCard side="B" o={b} period={view.bPeriod} figures={fb} ctx={ctx} />
       </div>
 
-      <section aria-labelledby="compare-kpi-title" className="glass-dense grid gap-3 rounded-lg p-5">
+      <section aria-labelledby="compare-kpi-title" className="glass-dense grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg p-5">
         <h2 id="compare-kpi-title" className="text-base font-semibold">
           {t("kpi.title")}
         </h2>
@@ -275,8 +275,8 @@ async function Comparison({ view, a, b, memberId, t, format, range }: { view: Co
               <TableHead>{t("kpi.metric")}</TableHead>
               <TableHead className="text-right">A</TableHead>
               <TableHead className="text-right">B</TableHead>
-              <TableHead>{t("kpi.difference")}</TableHead>
-              <TableHead>{t("kpi.better")}</TableHead>
+              <TableHead className="hidden @sm:table-cell">{t("kpi.difference")}</TableHead>
+              <TableHead className="hidden @md:table-cell">{t("kpi.better")}</TableHead>
             </TableRow>
           </TableHeader>
           <MetricRows keys={["spend", "impressions"]} a={fa.totals} b={fb.totals} ca={a.currency} cb={b.currency} perDay={view.perDay} ctx={ctx} />
@@ -304,22 +304,22 @@ async function Comparison({ view, a, b, memberId, t, format, range }: { view: Co
       <Funnel fa={fa} fb={fb} ctx={ctx} />
 
       {ads ? (
-        <section aria-labelledby="compare-previews-title" className="glass-dense grid gap-4 rounded-lg p-5">
+        <section aria-labelledby="compare-previews-title" className="glass-dense grid grid-cols-[minmax(0,1fr)] gap-4 rounded-lg p-5">
           <h2 id="compare-previews-title" className="text-base font-semibold">
             {t("previews.title")}
           </h2>
-          <div className="grid gap-6 md:grid-cols-2">
+          <div className="grid gap-6 @2xl/main:grid-cols-2 *:min-w-0">
             <PreviewSide side="A" o={a} ad={adA} media={mediaA} t={t} />
             <PreviewSide side="B" o={b} ad={adB} media={mediaB} t={t} />
           </div>
           <Texts a={adA?.creative ?? null} b={adB?.creative ?? null} ctx={ctx} />
         </section>
       ) : (
-        <section aria-labelledby="compare-ads-title" className="glass-dense grid gap-4 rounded-lg p-5">
+        <section aria-labelledby="compare-ads-title" className="glass-dense grid grid-cols-[minmax(0,1fr)] gap-4 rounded-lg p-5">
           <h2 id="compare-ads-title" className="text-base font-semibold">
             {t("ads.title")}
           </h2>
-          <div className="grid gap-6 md:grid-cols-2">
+          <div className="grid gap-6 @2xl/main:grid-cols-2 *:min-w-0">
             <BestList side="A" o={a} rows={bestA} scores={scores} ctx={ctx} />
             <BestList side="B" o={b} rows={bestB} scores={scores} ctx={ctx} />
           </div>
@@ -328,7 +328,7 @@ async function Comparison({ view, a, b, memberId, t, format, range }: { view: Co
 
       <Suspense
         fallback={
-          <section aria-labelledby="compare-setup-title" className="glass-dense grid gap-3 rounded-lg p-5">
+          <section aria-labelledby="compare-setup-title" className="glass-dense grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg p-5">
             <h2 id="compare-setup-title" className="text-base font-semibold">
               {t(ads ? "setup.adsetTitle" : "setup.title")}
             </h2>
@@ -348,7 +348,7 @@ function SideCard({ side, o, period, figures, ctx: { t, range } }: { side: "A" |
   const page = o.kind === "campaign" ? `/campaigns/${o.id}` : o.kind === "ad" ? `/ads/${o.id}` : null;
   const empty = figures.totals.spend === 0 && figures.totals.impressions === 0 && figures.totals.leads === 0;
   return (
-    <section aria-label={t("sideLabel", { side, name: o.name })} className="glass-dense grid content-start gap-1 rounded-lg p-4">
+    <section aria-label={t("sideLabel", { side, name: o.name })} className="glass-dense grid min-w-0 content-start gap-1 rounded-lg p-4">
       <p className="text-xs font-semibold text-text-secondary">{side}</p>
       <p className="truncate text-base font-semibold">
         {page ? (
@@ -407,18 +407,19 @@ function MetricRows({
         return (
           <TableRow key={key}>
             <TableHead scope="row" className="font-medium text-foreground">
-              {t(`kpi.metrics.${key}`)}
+              {/* Row labels wrap inside a cap (a <th>'s max-width is undefined) so A and B keep their room on a phone. */}
+              <span className="block max-w-[min(16rem,100cqw_-_12.5rem)] break-words whitespace-normal">{t(`kpi.metrics.${key}`)}</span>
             </TableHead>
             <TableCell className="text-right tabular-nums">{loading ? t("reach.loading") : shown(metric.unit, va[key], ca, ctx)}</TableCell>
             <TableCell className="text-right tabular-nums">{loading ? t("reach.loading") : shown(metric.unit, vb[key], cb, ctx)}</TableCell>
-            <TableCell>
+            <TableCell className="hidden @sm:table-cell">
               {loading ? null : diff === "currency" ? (
                 <span className="text-xs text-text-secondary">{t("kpi.differentCurrencies")}</span>
               ) : (
                 <DeltaChange d={diff} better={metric.better} words={words} format={format} />
               )}
             </TableCell>
-            <TableCell>
+            <TableCell className="hidden @md:table-cell">
               {winner === "a" || winner === "b" ? (
                 <span className="inline-flex items-center gap-1 text-sm font-semibold">
                   <Trophy aria-hidden className="size-3.5 text-brand-ink" />
@@ -449,7 +450,7 @@ function Significance({ a, b, ca, cb, ctx }: { a: SideTotals; b: SideTotals; ca:
   const va = metricValues(a);
   const vb = metricValues(b);
   return (
-    <section aria-labelledby="compare-significance-title" className="glass-dense grid gap-3 rounded-lg p-5">
+    <section aria-labelledby="compare-significance-title" className="glass-dense grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg p-5">
       <h2 id="compare-significance-title" className="text-base font-semibold">
         {t("significance.title")}
       </h2>
@@ -458,8 +459,8 @@ function Significance({ a, b, ca, cb, ctx }: { a: SideTotals; b: SideTotals; ca:
         <TableHeader>
           <TableRow>
             <TableHead>{t("significance.test")}</TableHead>
-            <TableHead className="text-right">A</TableHead>
-            <TableHead className="text-right">B</TableHead>
+            <TableHead className="hidden text-right @md:table-cell">A</TableHead>
+            <TableHead className="hidden text-right @md:table-cell">B</TableHead>
             <TableHead>{t("significance.result")}</TableHead>
           </TableRow>
         </TableHeader>
@@ -472,13 +473,13 @@ function Significance({ a, b, ca, cb, ctx }: { a: SideTotals; b: SideTotals; ca:
             return (
               <TableRow key={key}>
                 <TableHead scope="row" className="font-medium text-foreground">
-                  {t(`significance.rows.${key}`)}
+                  <span className="block max-w-[min(16rem,100cqw_-_11rem)] break-words whitespace-normal">{t(`significance.rows.${key}`)}</span>
                 </TableHead>
-                <TableCell className="text-right tabular-nums">{shown(unit, va[key], ca, ctx)}</TableCell>
-                <TableCell className="text-right tabular-nums">{shown(unit, vb[key], cb, ctx)}</TableCell>
-                <TableCell>
+                <TableCell className="hidden text-right tabular-nums @md:table-cell">{shown(unit, va[key], ca, ctx)}</TableCell>
+                <TableCell className="hidden text-right tabular-nums @md:table-cell">{shown(unit, vb[key], cb, ctx)}</TableCell>
+                <TableCell className="whitespace-normal">
                   {test ? (
-                    <span className="inline-flex flex-wrap items-center gap-2">
+                    <span className="inline-flex min-w-28 flex-wrap items-center gap-x-2 gap-y-1">
                       <Badge variant={VERDICT_TONE[test.verdict]}>{t(`significance.verdicts.${test.verdict}`)}</Badge>
                       {leader && <span className="text-xs text-text-secondary">{t("significance.leader", { side: leader })}</span>}
                     </span>
@@ -513,11 +514,11 @@ function Funnel({ fa, fb, ctx }: { fa: SideFigures; fb: SideFigures; ctx: Ctx })
     ["within24h", (f) => within(f, f.funnel.within24h)],
   ];
   return (
-    <section aria-labelledby="compare-funnel-title" className="glass-dense grid gap-4 rounded-lg p-5">
+    <section aria-labelledby="compare-funnel-title" className="glass-dense grid grid-cols-[minmax(0,1fr)] gap-4 rounded-lg p-5">
       <h2 id="compare-funnel-title" className="text-base font-semibold">
         {t("funnel.title")}
       </h2>
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 @5xl/main:grid-cols-2 *:min-w-0">
         <Table>
           <TableCaption className="caption-top mt-0 mb-2 text-left text-xs">{t("funnel.caption")}</TableCaption>
           <TableHeader>
@@ -531,10 +532,10 @@ function Funnel({ fa, fb, ctx }: { fa: SideFigures; fb: SideFigures; ctx: Ctx })
             {steps.map((s) => (
               <TableRow key={s.key}>
                 <TableHead scope="row" className="font-medium text-foreground">
-                  {t(`funnel.steps.${s.key}`)}
+                  <span className="block max-w-[min(16rem,100cqw_-_15rem)] break-words whitespace-normal">{t(`funnel.steps.${s.key}`)}</span>
                 </TableHead>
-                <TableCell className="text-right tabular-nums">{step(s.a)}</TableCell>
-                <TableCell className="text-right tabular-nums">{step(s.b)}</TableCell>
+                <TableCell className="text-right text-xs whitespace-normal tabular-nums @sm:text-sm">{step(s.a)}</TableCell>
+                <TableCell className="text-right text-xs whitespace-normal tabular-nums @sm:text-sm">{step(s.b)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -543,7 +544,7 @@ function Funnel({ fa, fb, ctx }: { fa: SideFigures; fb: SideFigures; ctx: Ctx })
           <TableCaption className="caption-top mt-0 mb-2 text-left text-xs">{t("funnel.contactCaption")}</TableCaption>
           <TableHeader>
             <TableRow>
-              <TableHead>{t("funnel.contactTitle")}</TableHead>
+              <TableHead className="whitespace-normal">{t("funnel.contactTitle")}</TableHead>
               <TableHead className="text-right">A</TableHead>
               <TableHead className="text-right">B</TableHead>
             </TableRow>
@@ -552,7 +553,7 @@ function Funnel({ fa, fb, ctx }: { fa: SideFigures; fb: SideFigures; ctx: Ctx })
             {contact.map(([key, value]) => (
               <TableRow key={key}>
                 <TableHead scope="row" className="font-medium text-foreground">
-                  {t(`funnel.contact.${key}`)}
+                  <span className="block max-w-[min(16rem,100cqw_-_13rem)] break-words whitespace-normal">{t(`funnel.contact.${key}`)}</span>
                 </TableHead>
                 <TableCell className="text-right tabular-nums">{value(fa)}</TableCell>
                 <TableCell className="text-right tabular-nums">{value(fb)}</TableCell>
@@ -643,18 +644,22 @@ async function Texts({ a, b, ctx: { t } }: { a: AdCreative | null; b: AdCreative
           <TableHead>{t("previews.field")}</TableHead>
           <TableHead>A</TableHead>
           <TableHead>B</TableHead>
-          <TableHead>{t("previews.compared")}</TableHead>
+          <TableHead className="hidden @md:table-cell">{t("previews.compared")}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {rows.map(([key, va, vb]) => (
           <TableRow key={key}>
             <TableHead scope="row" className="align-top font-medium text-foreground">
-              {t(`previews.fields.${key}`)}
+              <span className="block max-w-[min(10rem,100cqw_-_14rem)] min-w-12 truncate">{t(`previews.fields.${key}`)}</span>
             </TableHead>
-            <TableCell className="max-w-80 align-top text-sm break-words whitespace-pre-line">{va ?? "—"}</TableCell>
-            <TableCell className="max-w-80 align-top text-sm break-words whitespace-pre-line">{vb ?? "—"}</TableCell>
-            <TableCell className="align-top">{va === vb ? <span className="text-xs text-text-secondary">{t("same")}</span> : <Badge variant="info">{t("differs")}</Badge>}</TableCell>
+            <TableCell className="align-top text-sm whitespace-pre-line">
+              <div className="max-w-80 wrap-anywhere">{va ?? "—"}</div>
+            </TableCell>
+            <TableCell className="align-top text-sm whitespace-pre-line">
+              <div className="max-w-80 wrap-anywhere">{vb ?? "—"}</div>
+            </TableCell>
+            <TableCell className="hidden align-top @md:table-cell">{va === vb ? <span className="text-xs text-text-secondary">{t("same")}</span> : <Badge variant="info">{t("differs")}</Badge>}</TableCell>
           </TableRow>
         ))}
       </TableBody>

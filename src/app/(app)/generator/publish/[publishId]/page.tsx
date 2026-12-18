@@ -42,7 +42,7 @@ export default async function PublishResultPage({ params }: Props) {
         </Link>
       )}
       <PageHeader
-        title={t("result.title", { name: plan.campaign.name })}
+        title={t("result.title", { name: plan.campaign.name.replaceAll(" · ", "\u00a0· ") })}
         description={t("result.description", { account: detail.accountName, member: detail.memberName, date: format.dateTime(detail.createdAt, { dateStyle: "medium", timeStyle: "short" }) })}
       />
 

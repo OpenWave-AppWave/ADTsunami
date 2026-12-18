@@ -10,10 +10,11 @@ import { cn } from "cn"
 function Table({ className, containerClassName, ...props }: React.ComponentProps<"table"> & { containerClassName?: string }) {
   return (
     // Focusable so keyboard users can scroll a table that is wider than its panel (WCAG 2.1.1).
+    // `@container`: a wide table scrolls here instead of widening the page, and cells can hide below a width (`hidden @xl:table-cell`).
     <div
       data-slot="table-container"
       tabIndex={0}
-      className={cn("relative w-full overflow-auto rounded-md", containerClassName)}
+      className={cn("@container relative w-full overflow-auto rounded-md", containerClassName)}
     >
       <table
         data-slot="table"
@@ -99,14 +100,18 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
 
 function TableCaption({
   className,
+  children,
   ...props
 }: React.ComponentProps<"caption">) {
   return (
     <caption
       data-slot="table-caption"
-      className={cn("mt-4 text-sm text-muted-foreground", className)}
+      className={cn("mt-4 text-left text-sm text-muted-foreground", className)}
       {...props}
-    />
+    >
+      {/* Pinned to the visible box: on a table wider than its panel the caption wraps there instead of scrolling away. */}
+      <span className="sticky left-0 block w-[100cqw] whitespace-normal">{children}</span>
+    </caption>
   )
 }
 

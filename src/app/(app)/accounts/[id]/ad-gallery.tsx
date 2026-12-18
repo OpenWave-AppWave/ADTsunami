@@ -47,12 +47,12 @@ export async function AdGallery({ account, params }: { account: { id: string; ti
         </h2>
         <p className="text-sm text-text-secondary">{t("intro")}</p>
       </div>
-      <LiveFilterForm aria-label={t("filtersLabel")} className="grid items-end gap-3 sm:grid-cols-3">
-        <div className="grid gap-1.5">
+      <LiveFilterForm aria-label={t("filtersLabel")} className="grid items-end gap-3 @2xl/main:grid-cols-3">
+        <div className="grid min-w-0 gap-1.5">
           <Label htmlFor="ads-q">{t("search")}</Label>
           <Input id="ads-q" type="search" name="q" defaultValue={filters.q ?? ""} maxLength={200} />
         </div>
-        <div className="grid gap-1.5">
+        <div className="grid min-w-0 gap-1.5">
           <Label htmlFor="ads-campaign">{t("campaign")}</Label>
           <NativeSelect id="ads-campaign" name="campaign" defaultValue={filters.campaign ?? ""} className={cn(filters.campaign && "border-brand-ink")}>
             <option value="">{t("anyCampaign")}</option>
@@ -63,7 +63,7 @@ export async function AdGallery({ account, params }: { account: { id: string; ti
             ))}
           </NativeSelect>
         </div>
-        <div className="grid gap-1.5">
+        <div className="grid min-w-0 gap-1.5">
           <Label htmlFor="ads-status">{t("status")}</Label>
           <NativeSelect id="ads-status" name="status" defaultValue={filters.status ?? ""} className={cn(filters.status && "border-brand-ink")}>
             <option value="">{t("anyStatus")}</option>
@@ -81,10 +81,10 @@ export async function AdGallery({ account, params }: { account: { id: string; ti
           <EmptyState compact headingLevel={3} title={t("empty.title")} description={t("empty.body")} />
         )
       ) : (
-        <ul className="grid gap-4 transition-opacity group-has-[[data-pending]]/live:opacity-60 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <ul className="grid gap-4 transition-opacity group-has-[[data-pending]]/live:opacity-60 grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))]">
           {ads.map((a) => (
             // The score badges explain themselves on focus, so they sit next to the link, not inside it.
-            <li key={a.id} className="grid h-full content-start overflow-hidden rounded-lg border border-border bg-dense-solid transition-colors duration-120 has-[a:hover]:border-ring/60">
+            <li key={a.id} className="grid h-full grid-rows-[auto_1fr] overflow-hidden rounded-lg border border-border bg-dense-solid transition-colors duration-120 has-[a:hover]:border-ring/60">
               <Link href={`/ads/${a.id}`} className="group grid content-start">
                 <AdImage adId={a.id} image={a.image} alt="" className="aspect-square w-full" />
                 <span className="grid gap-0.5 px-3 pt-3">
@@ -92,7 +92,7 @@ export async function AdGallery({ account, params }: { account: { id: string; ti
                   {a.campaignName && <span className="truncate text-xs text-muted-foreground">{a.campaignName}</span>}
                 </span>
               </Link>
-              <div className="grid gap-2 p-3 pt-2">
+              <div className="grid content-between gap-2 p-3 pt-2">
                 <span className="flex flex-wrap gap-1.5">
                   <AdStatusBadge status={a.status} />
                   <AdScoreBadges score={scores.get(a.id)} className="contents" />

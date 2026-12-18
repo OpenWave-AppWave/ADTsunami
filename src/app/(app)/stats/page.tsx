@@ -139,23 +139,24 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   ] as const;
 
   const label = (key: SortKey) => t(`breakdown.columns.${key}`);
-  const columns: { key: SortKey; cell: (r: RatedRow) => string }[] = [
+  // `hide`: below which table width a column steps aside (spend always shows, CPL from a phone's width up; the sorted column always shows).
+  const columns: { key: SortKey; cell: (r: RatedRow) => string; hide?: string }[] = [
     { key: "spend", cell: (r) => money(r.spend) },
-    { key: "impressions", cell: (r) => count(r.impressions) },
-    { key: "clicks", cell: (r) => count(r.clicks) },
-    { key: "ctr", cell: (r) => percent(r.ctr) },
-    { key: "cpc", cell: (r) => money(r.cpc) },
-    { key: "cpm", cell: (r) => money(r.cpm) },
-    { key: "leads", cell: (r) => count(r.leads) },
-    { key: "cpl", cell: (r) => money(r.cpl) },
-    { key: "meetings", cell: (r) => count(r.meetings) },
-    { key: "costPerMeeting", cell: (r) => money(r.costPerMeeting) },
-    { key: "qualified", cell: (r) => count(r.qualified) },
-    { key: "costPerQualified", cell: (r) => money(r.costPerQualified) },
-    { key: "won", cell: (r) => count(r.won) },
-    { key: "cac", cell: (r) => money(r.cac) },
-    { key: "revenue", cell: (r) => money(r.revenue) },
-    { key: "roas", cell: (r) => roas(r.roas) },
+    { key: "impressions", cell: (r) => count(r.impressions), hide: "hidden @3xl:table-cell" },
+    { key: "clicks", cell: (r) => count(r.clicks), hide: "hidden @md:table-cell" },
+    { key: "ctr", cell: (r) => percent(r.ctr), hide: "hidden @xl:table-cell" },
+    { key: "cpc", cell: (r) => money(r.cpc), hide: "hidden @4xl:table-cell" },
+    { key: "cpm", cell: (r) => money(r.cpm), hide: "hidden @4xl:table-cell" },
+    { key: "leads", cell: (r) => count(r.leads), hide: "hidden @sm:table-cell" },
+    { key: "cpl", cell: (r) => money(r.cpl), hide: "hidden @min-[19rem]:table-cell" },
+    { key: "meetings", cell: (r) => count(r.meetings), hide: "hidden @3xl:table-cell" },
+    { key: "costPerMeeting", cell: (r) => money(r.costPerMeeting), hide: "hidden @5xl:table-cell" },
+    { key: "qualified", cell: (r) => count(r.qualified), hide: "hidden @3xl:table-cell" },
+    { key: "costPerQualified", cell: (r) => money(r.costPerQualified), hide: "hidden @5xl:table-cell" },
+    { key: "won", cell: (r) => count(r.won), hide: "hidden @4xl:table-cell" },
+    { key: "cac", cell: (r) => money(r.cac), hide: "hidden @5xl:table-cell" },
+    { key: "revenue", cell: (r) => money(r.revenue), hide: "hidden @5xl:table-cell" },
+    { key: "roas", cell: (r) => roas(r.roas), hide: "hidden @5xl:table-cell" },
   ];
   const sortHead = (key: SortKey, className?: string) => {
     const active = sort === key;
@@ -188,8 +189,8 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
       />
 
       <section aria-label={t("filters.label")} className="glass-dense grid gap-2 rounded-lg p-4">
-        <LiveFilterForm keep={["level", "sort", "dir"]} aria-label={t("filters.label")} className="grid items-end gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap">
-          <div className="grid gap-1.5 lg:min-w-64">
+        <LiveFilterForm keep={["level", "sort", "dir"]} aria-label={t("filters.label")} className="grid items-end gap-3 @xl/main:grid-cols-2 @4xl/main:flex @4xl/main:flex-wrap">
+          <div className="grid min-w-0 gap-1.5 @4xl/main:min-w-64">
             <Label htmlFor="stats-scope">{t("filters.scope")}</Label>
             <NativeSelect id="stats-scope" name="scope" defaultValue={query.get("scope") ?? ""}>
               <optgroup label={t("filters.currencies")}>
@@ -248,7 +249,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
           <h2 id="stats-tiles-title" className="text-base font-semibold">
             {t("tiles.title")}
           </h2>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 @2xl/main:grid-cols-3 @5xl/main:grid-cols-6">
             {tiles.slice(0, 2).map((tile) => (
               <Tile key={tile.key} id={`stats-tile-${tile.key}`} label={t(`tiles.${tile.key}`)} value={tile.value} change={tile.change} note={tile.note} />
             ))}
@@ -265,7 +266,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
           </div>
         </section>
 
-        <div className="grid gap-6 lg:grid-cols-[2fr_3fr]">
+        <div className="grid items-start gap-6 @4xl/main:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <section aria-labelledby="stats-funnel-title" className="glass-dense grid content-start gap-4 rounded-lg p-5">
             <h2 id="stats-funnel-title" className="text-base font-semibold">
               {t("funnel.title")}
@@ -277,7 +278,13 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
                     <span className="font-medium">{t(`funnel.steps.${key}`)}</span>
                     <span className="tabular-nums">
                       <span className="font-semibold">{count(n)}</span>
-                      {i > 0 && <span className="text-xs text-text-secondary">{` · ${t("funnel.step", { value: share(n, steps[i - 1][1]) })} · ${t("funnel.overall", { value: share(n, current.leads) })}`}</span>}
+                      {i > 0 && (
+                        <span className="text-xs text-text-secondary">
+                          {" "}
+                          <span className="whitespace-nowrap">{`· ${t("funnel.step", { value: share(n, steps[i - 1][1]) })}`}</span>{" "}
+                          <span className="whitespace-nowrap">{`· ${t("funnel.overall", { value: share(n, current.leads) })}`}</span>
+                        </span>
+                      )}
                     </span>
                   </div>
                   <div aria-hidden className="h-2 overflow-hidden rounded-full bg-muted">
@@ -344,12 +351,12 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
                     </TableHead>
                   )}
                   {thumbs && (
-                    <TableHead className="w-11">
+                    <TableHead className="hidden w-11 @md:table-cell">
                       <span className="sr-only">{t("breakdown.thumbnail")}</span>
                     </TableHead>
                   )}
                   {sortHead("name")}
-                  {columns.map((c) => sortHead(c.key, "text-right"))}
+                  {columns.map((c) => sortHead(c.key, cn("text-right", c.key !== sort && c.hide)))}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -367,7 +374,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
                       </TableCell>
                     )}
                     {thumbs && (
-                      <TableCell>
+                      <TableCell className="hidden @md:table-cell">
                         {r.hasThumbnail && r.adId ? (
                           // The thumbnail route needs the member's session cookie and serves fixed image bytes; next/image adds nothing.
                           // eslint-disable-next-line @next/next/no-img-element
@@ -384,7 +391,16 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
                         )}
                       </TableCell>
                     )}
-                    <TableCell className="max-w-72">
+                    <TableCell>
+                      {/* The cap sits inside the cell (a <td>'s max-width is undefined); on a phone the name gets what spend, CPL and the tick leave. */}
+                      <div
+                        className={cn(
+                          "min-w-0",
+                          ticks
+                            ? "max-w-[min(16rem,100cqw_-_9.5rem)] @min-[19rem]:max-w-[min(16rem,100cqw_-_14.5rem)]"
+                            : "max-w-[min(16rem,100cqw_-_7rem)] @min-[19rem]:max-w-[min(16rem,100cqw_-_12rem)]",
+                        )}
+                      >
                       {level === "campaign" ? (
                         <Link href={`/leads?campaign=${encodeURIComponent(r.key)}`} className="block truncate font-medium hover:underline">
                           {r.name}
@@ -399,9 +415,10 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
                       {(level === "adset" || level === "ad") && r.campaignName && <div className="truncate text-xs text-muted-foreground">{r.campaignName}</div>}
                       {level === "creative" && <div className="text-xs text-muted-foreground">{t("breakdown.ads", { count: r.ads })}</div>}
                       <AdScoreBadges score={scores.get(r.key)} className="mt-1" />
+                      </div>
                     </TableCell>
                     {columns.map((c) => (
-                      <TableCell key={c.key} className="text-right">
+                      <TableCell key={c.key} className={cn("text-right", c.key !== sort && c.hide)}>
                         {c.cell(r)}
                       </TableCell>
                     ))}
@@ -418,11 +435,11 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
 
 function Tile({ id, label, value, change, note }: { id: string; label: string; value: string; change?: ReactNode; note?: string }) {
   return (
-    <div role="group" aria-labelledby={id} className="glass-panel grid content-start gap-1 rounded-lg p-4">
-      <p id={id} className="text-xs font-medium text-text-secondary">
+    <div role="group" aria-labelledby={id} className="glass-panel grid min-w-0 content-start gap-1 rounded-lg p-4">
+      <p id={id} className="text-xs font-medium break-words text-text-secondary">
         {label}
       </p>
-      <p className="text-xl font-semibold tracking-tight tabular-nums">{value}</p>
+      <p className="text-xl font-semibold tracking-tight break-words tabular-nums">{value}</p>
       {change}
       {note && <p className="text-xs text-muted-foreground">{note}</p>}
     </div>
