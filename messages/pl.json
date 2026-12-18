@@ -2619,7 +2619,9 @@
       "label": "Sekcje menedżera",
       "plan": "Plan",
       "tests": "Testy",
-      "settings": "Ustawienia"
+      "settings": "Ustawienia",
+      "offer": "Oferta",
+      "builder": "Kreator"
     },
     "filters": {
       "label": "Filtr kont",
@@ -2922,6 +2924,139 @@
         },
         "save": "Zapisz progi",
         "saved": "Progi zapisane."
+      }
+    },
+    "offer": {
+      "scopeLabel": "Wybór oferty",
+      "scope": "Oferta dla",
+      "default": "Domyślna oferta zespołu",
+      "title": "Oferta: {name}",
+      "intro": "Opisz ofertę tak, jak w generatorze reklam. Każdy zapis tworzy nową wersję; obowiązuje najnowsza.",
+      "formLabel": "Oferta",
+      "inherited": "To konto nie ma jeszcze własnej oferty: formularz pokazuje domyślną ofertę zespołu. Zapis utworzy ofertę tego konta.",
+      "savedAt": "Zapisano {date}",
+      "save": "Zapisz ofertę",
+      "saved": "Oferta zapisana.",
+      "fields": {
+        "price": "Cena"
+      },
+      "help": {
+        "price": "Ile płaci klient i za co (np. „1 900 zł za montaż z gwarancją 3 lata”)."
+      },
+      "useInGenerator": "Użyj w generatorze",
+      "audit": {
+        "title": "Ocena oferty",
+        "intro": "AI ocenia ofertę według równania wartości Hormoziego (1–10) i dla każdego elementu proponuje jedną konkretną poprawkę. Widzi tylko tekst oferty.",
+        "run": "Oceń ofertę",
+        "running": "AI ocenia ofertę…",
+        "done": "Ocena gotowa.",
+        "needsSave": "Najpierw zapisz ofertę.",
+        "empty": {
+          "title": "Brak oceny",
+          "body": "Zapisz ofertę i kliknij „Oceń ofertę”."
+        },
+        "stale": "Ta ocena dotyczy wcześniejszej wersji oferty.",
+        "scorecard": "Karta oceny",
+        "score": "{score}/10",
+        "keys": {
+          "dreamOutcome": "Wymarzony efekt",
+          "likelihood": "Prawdopodobieństwo sukcesu",
+          "timeDelay": "Czas do efektu",
+          "effort": "Wysiłek i poświęcenie",
+          "guarantee": "Gwarancja",
+          "scarcityUrgency": "Niedostępność i pilność",
+          "bonuses": "Bonusy",
+          "naming": "Nazwa (MAGIC)"
+        },
+        "magic": "Proponowana nazwa (MAGIC)",
+        "callouts": "Trzy lepsze wywołania (callouts)",
+        "meta": "Model {model} · koszt {cost} · {date}"
+      },
+      "errors": {
+        "budget_reached": "Miesięczny budżet AI jest wykorzystany. Podnieś go w Integracjach albo poczekaj do nowego miesiąca.",
+        "ai_not_configured": "Najpierw zapisz klucz Runware albo OpenRouter w Integracjach.",
+        "ai_invalid": "AI odpowiedziało w złym formacie. Spróbuj ponownie."
+      }
+    },
+    "builder": {
+      "new": {
+        "title": "Nowa kampania",
+        "intro": "Budżet liczymy z celu, a AI proponuje 3–5 różnych koncepcji reklam (inne wywołanie i kąt, nie warianty jednej reklamy).",
+        "offer": "Oferta",
+        "ownOffer": "Oferta konta",
+        "defaultOffer": "Domyślna oferta",
+        "noOffer": "To konto nie ma oferty ani nie ma domyślnej oferty zespołu.",
+        "writeOffer": "Opisz ofertę",
+        "leads": "Leady miesięcznie",
+        "cpl": "Docelowy CPL ({currency})",
+        "fromGoals": "Z celów konta; możesz zmienić.",
+        "formLater": "Formularz (istniejący albo nowy) wybierasz przy publikacji.",
+        "submit": "Zaproponuj koncepcje",
+        "running": "AI pisze koncepcje…"
+      },
+      "budget": {
+        "daily": "Budżet dzienny: {amount}",
+        "formula": "{leads} leadów × {cpl} × 1,2 ÷ {days} dni = {amount} dziennie (zaokrąglone w górę)",
+        "capped": "Ograniczony dziennym limitem wydatków konta: {cap}.",
+        "perAdset": "Na każdą z {count} grup reklam (jedna na koncepcję): {amount} dziennie."
+      },
+      "drafts": {
+        "title": "Zapisane szkice",
+        "empty": {
+          "title": "Brak szkiców",
+          "body": "Szkic zapisuje się sam, gdy AI zaproponuje koncepcje."
+        },
+        "item": "{account}: {count} koncepcji",
+        "draft": "szkic",
+        "published": "opublikowany"
+      },
+      "draft": {
+        "title": "Szkic kampanii: {account}",
+        "back": "Wszystkie szkice",
+        "name": "Kreator",
+        "inputs": "Kraje: {countries} · wiek {min}–{max}"
+      },
+      "concepts": {
+        "title": "Koncepcje ({count})",
+        "intro": "Każda koncepcja to osobna reklama. Popraw teksty, zapisz, potem wygeneruj obrazy i wybierz po jednym na koncepcję.",
+        "n": "Koncepcja {n}: {headline}",
+        "callout": "Wywołanie: {type}",
+        "angle": "Kąt: {angle}",
+        "save": "Zapisz zmiany w tekstach",
+        "saveHint": "Zapis tworzy nową wersję tekstów: obrazy generujesz po zapisie.",
+        "saveBeforeImages": "Najpierw zapisz zmiany w tekstach.",
+        "saved": "Teksty zapisane.",
+        "pickImage": "Obraz do publikacji"
+      },
+      "publish": {
+        "title": "Publikacja w Meta",
+        "intro": "Utworzymy jedną nową kampanię, a w niej {count} grup reklam po {amount} dziennie z jedną reklamą każda. Wszystko wstrzymane: nic nie wydaje, dopóki tego nie włączysz.",
+        "create": "Utwórz kampanię (wstrzymaną)",
+        "saveFirst": "Najpierw zapisz zmiany w tekstach.",
+        "done": "Utworzono {count} reklam, wszystkie wstrzymane."
+      },
+      "confirm": {
+        "title": "Utworzyć kampanię z {count} reklamami w {account}?",
+        "adsets": "Grupy reklam",
+        "adsetsValue": "{count} × {budget} dziennie od {date}, {countries}, wiek {min}–{max}",
+        "ads": "Reklamy"
+      },
+      "published": {
+        "title": "Opublikowano",
+        "intro": "Każda reklama ma swoją stronę publikacji: tam ją sprawdzisz, dokończysz albo usuniesz.",
+        "states": {
+          "running": "W toku",
+          "created": "Utworzona (wstrzymana)",
+          "failed": "Przerwana",
+          "deleted": "Usunięta"
+        }
+      },
+      "errors": {
+        "budget_reached": "Miesięczny budżet AI jest wykorzystany. Podnieś go w Integracjach albo poczekaj do nowego miesiąca.",
+        "ai_not_configured": "Najpierw zapisz klucz Runware albo OpenRouter w Integracjach.",
+        "ai_invalid": "AI nie zwróciło 3–5 różnych koncepcji w dobrym formacie. Spróbuj ponownie.",
+        "build_published": "Ten szkic jest już opublikowany.",
+        "publish_incomplete": "Publikacja jednej z reklam się nie zakończyła. Otwórz ją i kliknij „Spróbuj dalej”."
       }
     }
   }

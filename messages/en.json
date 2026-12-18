@@ -2619,7 +2619,9 @@
       "label": "Manager sections",
       "plan": "Plan",
       "tests": "Tests",
-      "settings": "Settings"
+      "settings": "Settings",
+      "offer": "Offer",
+      "builder": "Builder"
     },
     "filters": {
       "label": "Account filter",
@@ -2922,6 +2924,139 @@
         },
         "save": "Save thresholds",
         "saved": "Thresholds saved."
+      }
+    },
+    "offer": {
+      "scopeLabel": "Offer choice",
+      "scope": "Offer for",
+      "default": "Team default offer",
+      "title": "Offer: {name}",
+      "intro": "Describe the offer as in the ad generator. Every save makes a new version; the latest one counts.",
+      "formLabel": "Offer",
+      "inherited": "This account has no offer of its own yet: the form shows the team default. Saving creates this account's offer.",
+      "savedAt": "Saved {date}",
+      "save": "Save offer",
+      "saved": "Offer saved.",
+      "fields": {
+        "price": "Price"
+      },
+      "help": {
+        "price": "What the customer pays and for what (e.g. “PLN 1,900 for installation with a 3-year guarantee”)."
+      },
+      "useInGenerator": "Use in generator",
+      "audit": {
+        "title": "Offer audit",
+        "intro": "The AI scores the offer on Hormozi's value equation (1–10) and suggests one concrete improvement for each part. It sees only the offer text.",
+        "run": "Evaluate the offer",
+        "running": "The AI is evaluating the offer…",
+        "done": "Audit ready.",
+        "needsSave": "Save the offer first.",
+        "empty": {
+          "title": "No audit yet",
+          "body": "Save the offer and click “Evaluate the offer”."
+        },
+        "stale": "This audit is of an earlier version of the offer.",
+        "scorecard": "Scorecard",
+        "score": "{score}/10",
+        "keys": {
+          "dreamOutcome": "Dream outcome",
+          "likelihood": "Perceived likelihood",
+          "timeDelay": "Time delay",
+          "effort": "Effort and sacrifice",
+          "guarantee": "Guarantee",
+          "scarcityUrgency": "Scarcity and urgency",
+          "bonuses": "Bonuses",
+          "naming": "Name (MAGIC)"
+        },
+        "magic": "Suggested name (MAGIC)",
+        "callouts": "Three better callouts",
+        "meta": "Model {model} · cost {cost} · {date}"
+      },
+      "errors": {
+        "budget_reached": "The monthly AI budget is used up. Raise it in Integrations or wait for the new month.",
+        "ai_not_configured": "Save a Runware or OpenRouter key in Integrations first.",
+        "ai_invalid": "The AI answered in the wrong format. Try again."
+      }
+    },
+    "builder": {
+      "new": {
+        "title": "New campaign",
+        "intro": "The budget is worked back from the goal; the AI proposes 3–5 different ad concepts (a different callout and angle each, not variants of one ad).",
+        "offer": "Offer",
+        "ownOffer": "Account offer",
+        "defaultOffer": "Default offer",
+        "noOffer": "This account has no offer and the team has no default offer.",
+        "writeOffer": "Describe the offer",
+        "leads": "Leads per month",
+        "cpl": "Target CPL ({currency})",
+        "fromGoals": "From the account's goals; you can change it.",
+        "formLater": "You choose the form (existing or new) when publishing.",
+        "submit": "Propose concepts",
+        "running": "The AI is writing concepts…"
+      },
+      "budget": {
+        "daily": "Daily budget: {amount}",
+        "formula": "{leads} leads × {cpl} × 1.2 ÷ {days} days = {amount} a day (rounded up)",
+        "capped": "Capped by the account's daily spend cap: {cap}.",
+        "perAdset": "For each of the {count} ad sets (one per concept): {amount} a day."
+      },
+      "drafts": {
+        "title": "Saved drafts",
+        "empty": {
+          "title": "No drafts",
+          "body": "A draft saves itself once the AI proposes concepts."
+        },
+        "item": "{account}: {count} concepts",
+        "draft": "draft",
+        "published": "published"
+      },
+      "draft": {
+        "title": "Campaign draft: {account}",
+        "back": "All drafts",
+        "name": "Builder",
+        "inputs": "Countries: {countries} · age {min}–{max}"
+      },
+      "concepts": {
+        "title": "Concepts ({count})",
+        "intro": "Each concept is its own ad. Edit the texts, save, then generate images and pick one per concept.",
+        "n": "Concept {n}: {headline}",
+        "callout": "Callout: {type}",
+        "angle": "Angle: {angle}",
+        "save": "Save text changes",
+        "saveHint": "Saving makes a new version of the texts: generate images after saving.",
+        "saveBeforeImages": "Save the text changes first.",
+        "saved": "Texts saved.",
+        "pickImage": "Image to publish"
+      },
+      "publish": {
+        "title": "Publish to Meta",
+        "intro": "Creates one new campaign with {count} ad sets of {amount} a day, one ad each. Everything paused: nothing spends until you activate it.",
+        "create": "Create campaign (paused)",
+        "saveFirst": "Save the text changes first.",
+        "done": "Created {count} ads, all paused."
+      },
+      "confirm": {
+        "title": "Create a campaign with {count} ads in {account}?",
+        "adsets": "Ad sets",
+        "adsetsValue": "{count} × {budget} a day from {date}, {countries}, age {min}–{max}",
+        "ads": "Ads"
+      },
+      "published": {
+        "title": "Published",
+        "intro": "Each ad has its publish page: check, finish or delete it there.",
+        "states": {
+          "running": "Running",
+          "created": "Created (paused)",
+          "failed": "Stopped",
+          "deleted": "Deleted"
+        }
+      },
+      "errors": {
+        "budget_reached": "The monthly AI budget is used up. Raise it in Integrations or wait for the new month.",
+        "ai_not_configured": "Save a Runware or OpenRouter key in Integrations first.",
+        "ai_invalid": "The AI did not return 3–5 different concepts in the right format. Try again.",
+        "build_published": "This draft is already published.",
+        "publish_incomplete": "One ad's publish did not finish. Open it and click “Continue”."
       }
     }
   }

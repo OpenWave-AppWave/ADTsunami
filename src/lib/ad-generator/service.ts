@@ -343,7 +343,7 @@ export async function winnerAds() {
 // ---- Copy
 
 /** Stores a new version of a brief (numbered under a lock on the brief); null when the brief is gone. */
-async function insertVersion(briefId: string, values: { content: CopyPackage; flags: Flag[]; edited: boolean; model: string; cost: number; createdById: string }) {
+export async function insertVersion(briefId: string, values: { content: CopyPackage; flags: Flag[]; edited: boolean; model: string; cost: number; createdById: string }) {
   return db.transaction(async (tx) => {
     const [brief] = await tx.select({ id: adBrief.id }).from(adBrief).where(eq(adBrief.id, briefId)).for("update");
     if (!brief) return null;

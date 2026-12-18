@@ -79,6 +79,9 @@ export const ACCOUNT_EVENT_TYPES = [
   "autopilot_on",
   "autopilot_off",
   "autopilot_changed",
+  "offer_saved",
+  "offer_audited",
+  "build_published",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 

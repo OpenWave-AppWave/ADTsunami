@@ -148,6 +148,13 @@
       "when": 1797613985867,
       "tag": "0020_ai_campaign_manager",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797616113683,
+      "tag": "0021_manager_offer_events",
+      "breakpoints": true
     }
   ]
 }

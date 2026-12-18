@@ -573,7 +573,8 @@ async function meta(req, res, url) {
     if (!PREVIEW_FORMATS.includes(format) || !parseJson(url.searchParams.get("creative") ?? "")?.object_story_spec) return graphError(res, 100);
     return send(res, 200, { data: [{ body: previewHtml("new", format) }] });
   }
-  if (path === `/${PAGE.id}/leadgen_forms`) return send(res, 200, { data: [FORM], paging: { cursors: { before: "b", after: "a" } } });
+  // Forms a publish created are listed too, as Meta does (the builder's next ads join the form its first ad made).
+  if (path === `/${PAGE.id}/leadgen_forms`) return send(res, 200, { data: [FORM, ...[...state.created.forms.values()].map((f) => ({ ...f, status: "ACTIVE" }))], paging: { cursors: { before: "b", after: "a" } } });
   const formLeads = path.match(/^\/(\d+)\/leads$/);
   if (formLeads) {
     if (formLeads[1] !== FORM.id) return graphError(res, 100, 33);
@@ -917,7 +918,7 @@ async function zernioPublish(req, res, url, path) {
   if (req.method === "GET" && /^\/accounts\/[\w-]+\/lead-forms$/.test(path)) {
     const pageId = url.searchParams.get("pageId");
     if (pageId && pageId !== PAGE.id) return zernioError(res, 400, "invalid_field_value", "pageId");
-    return send(res, 200, { data: [FORM], pagination: { nextCursor: null, hasMore: false }, meta: { platform: "meta", pageId: PAGE.id } });
+    return send(res, 200, { data: [FORM, ...state.created.forms.values()], pagination: { nextCursor: null, hasMore: false }, meta: { platform: "meta", pageId: PAGE.id } });
   }
   return false;
 }
@@ -1079,6 +1080,40 @@ export function managerAnswer(userText) {
   };
 }
 
+/** Feature 019 phase B: the offer audit's scorecard (the user message starts with `TASK: offer_audit`). */
+export const AUDIT = {
+  scores: {
+    dreamOutcome: { score: 8, improvement: "Pokaż efekt jednym obrazem: zielony trawnik bez kosiarki w weekend." },
+    likelihood: { score: 5, improvement: "Dodaj liczbę ogrodów i jedną opinię klienta z Wielkopolski." },
+    timeDelay: { score: 7, improvement: "Obiecaj montaż w jeden dzień od podpisania umowy." },
+    effort: { score: 9, improvement: "Napisz, że klient nic nie robi: wycena, montaż i serwis są po waszej stronie." },
+    guarantee: { score: 4, improvement: "Daj gwarancję zwrotu pieniędzy, jeśli trawnik nie będzie zielony po 30 dniach." },
+    scarcityUrgency: { score: 3, improvement: "Podaj prawdziwy limit montaży w miesiącu." },
+    bonuses: { score: 6, improvement: "Dodaj bezpłatny pierwszy przegląd wiosenny." },
+    naming: { score: 5, improvement: "Nazwij ofertę według MAGIC: cel, czas i odbiorca." },
+  },
+  magicName: "Ogród bez pracy w 1 dzień dla zapracowanych właścicieli domów",
+  callouts: ["Właściciele domów z ogrodem: to dla was.", "Chcesz zielony trawnik bez weekendów z kosiarką?", "Koniec z podlewaniem o 6 rano!"],
+};
+
+/** Feature 019 phase B: three distinct concepts (callout type and angle differ) for `TASK: campaign_concepts`. */
+export const CONCEPTS = {
+  ...COPY_PACKAGE,
+  ads: COPY_PACKAGE.ads.map((a, i) => ({
+    ...a,
+    callout: ["question", "label", "exclamation"][i],
+    angle: ["Co: efekt bez wysiłku", "Kto: sąsiedzi z zadbanymi ogrodami", "Kiedy: koniec porannego podlewania"][i],
+  })),
+};
+
+/** The answer for a phase B task marker in a user message, else null. */
+export function phaseBAnswer(userText) {
+  const text = String(userText ?? "");
+  if (text.startsWith("TASK: offer_audit")) return AUDIT;
+  if (text.startsWith("TASK: campaign_concepts")) return CONCEPTS;
+  return null;
+}
+
 /**
  * Runware's REST endpoint: a task array; 401 without the good key; `textInference` answers COPY_PACKAGE; `imageInference`
  * (async) is queued; `getResponse` answers processing once, then the image (a prompt containing REFUSE: rejectedContent).
@@ -1092,7 +1127,7 @@ async function runware(req, res) {
     const { taskType, taskUUID } = task;
     if (taskType === "authentication") data.push({ taskType, connectionSessionUUID: "fake-session" });
     else if (taskType === "textInference") {
-      const answer = managerAnswer(task.messages?.[0]?.content) ?? COPY_PACKAGE;
+      const answer = managerAnswer(task.messages?.[0]?.content) ?? phaseBAnswer(task.messages?.[0]?.content) ?? COPY_PACKAGE;
       // Async like the live API: acknowledged now, the text read back with getResponse after one "processing".
       if (task.deliveryMethod === "async") {
         runwareTasks.set(taskUUID, { polls: 0, text: true, answer });
@@ -1151,7 +1186,7 @@ async function openrouter(req, res, url) {
   if (path === "/chat/completions") {
     Object.assign(entry, { body: { model: input.model, response_format: input.response_format ?? null, provider: input.provider ?? null, messages: input.messages?.length ?? 0 } });
     if (!input.model || !Array.isArray(input.messages)) return send(res, 400, { error: { code: 400, message: "messages required" } });
-    const manager = managerAnswer(input.messages.at(-1)?.content);
+    const manager = managerAnswer(input.messages.at(-1)?.content) ?? phaseBAnswer(input.messages.at(-1)?.content);
     if (manager) return send(res, 200, { id: "gen-fake", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(manager) } }], usage: { total_tokens: 100, cost: 0.002 } });
     return send(res, 200, { id: "gen-fake", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(SUMMARY) } }], usage: { total_tokens: 100 } });
   }

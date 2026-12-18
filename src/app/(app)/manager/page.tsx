@@ -14,6 +14,8 @@ import { withoutQueryValues } from "@/lib/db";
 import { managerAccounts } from "@/lib/manager/view";
 import { autopilotAllowed, managerRules } from "@/lib/manager/settings";
 import { requireMember } from "@/lib/session";
+import { BuilderTab } from "./builder-tab";
+import { OfferTab } from "./offer-tab";
 import { PlanTab } from "./plan-tab";
 import { SettingsTab } from "./settings-tab";
 import { TestsTab } from "./tests-tab";
@@ -22,11 +24,10 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("manager"))("title") };
 }
 
-// Phase B adds "offer" and "builder".
-const TABS = ["plan", "tests", "settings"] as const;
+const TABS = ["plan", "tests", "offer", "builder", "settings"] as const;
 type SearchParams = Record<string, string | string[] | undefined>;
 
-/** The AI campaign manager (feature 019): the daily plan, the test log and the settings, per tracked ad account. */
+/** The AI campaign manager (feature 019): the daily plan, the test log, the offer audit, the builder and the settings. */
 export default async function ManagerPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requireMember();
   const params = await searchParams;
@@ -76,6 +77,8 @@ export default async function ManagerPage({ searchParams }: { searchParams: Prom
       <div className="grid gap-6 transition-opacity group-has-[[data-pending]]/live:opacity-60">
         {tab === "plan" && <PlanTab accounts={accounts} allowed={await autopilotAllowed()} />}
         {tab === "tests" && <TestsTab accounts={accounts} variable={one("variable")} preselect={accountId ?? one("account")} />}
+        {tab === "offer" && <OfferTab accounts={accounts} scope={one("scope") || accountId} />}
+        {tab === "builder" && <BuilderTab accounts={accounts} buildId={one("build")} preselect={accountId} />}
         {tab === "settings" && (
           <SettingsTab
             accounts={accounts}

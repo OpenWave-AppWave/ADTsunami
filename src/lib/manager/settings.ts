@@ -21,7 +21,7 @@ export function planDay(now = new Date()) {
 const isAccountId = (id: unknown): id is string => typeof id === "string" && /^\d{1,32}$/.test(id);
 const invalid = { ok: false, error: "invalid" } as const;
 
-async function trackedAccount(id: unknown) {
+export async function trackedAccount(id: unknown) {
   if (!isAccountId(id)) return null;
   const [row] = await db.select({ id: adAccount.id, name: adAccount.name }).from(adAccount).where(and(eq(adAccount.id, id), eq(adAccount.tracked, true)));
   return row ?? null;

@@ -6,6 +6,8 @@ import { AdImage } from "@/components/ad-parts";
 import { PageHeader } from "@/components/page-header";
 import { adForTeam } from "@/lib/ad-previews";
 import { withoutQueryValues } from "@/lib/db";
+import { offerById } from "@/lib/manager/offer";
+import { briefFromOffer } from "@/lib/manager/offer-rules";
 import { requireMember } from "@/lib/session";
 import { BriefForm } from "../brief-form";
 
@@ -13,13 +15,21 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("generator"))("newBrief") };
 }
 
-type Props = { searchParams: Promise<{ winner?: string | string[]; refresh?: string | string[] }> };
+type Props = { searchParams: Promise<{ winner?: string | string[]; refresh?: string | string[]; offer?: string | string[] }> };
 
-/** A new brief; `?winner=<adId>` (the winners page) starts it with that ad as the reference, `&refresh=1` as a fresh variant of a tired winner. */
+/**
+ * A new brief; `?winner=<adId>` (the winners page) starts it with that ad as the reference, `&refresh=1` as a fresh
+ * variant of a tired winner; `?offer=<id>` (the manager's "Oferta" tab) fills it with that saved offer.
+ */
 export default async function NewBriefPage({ searchParams }: Props) {
   await requireMember();
   const query = await searchParams;
-  const [t, winner] = await Promise.all([getTranslations("generator"), typeof query.winner === "string" ? withoutQueryValues(adForTeam(query.winner)) : null]);
+  const [t, winner, offer] = await Promise.all([
+    getTranslations("generator"),
+    typeof query.winner === "string" ? withoutQueryValues(adForTeam(query.winner)) : null,
+    typeof query.offer === "string" ? offerById(query.offer) : null,
+  ]);
+  const fromOffer = offer && briefFromOffer(offer.offer);
   const refresh = Boolean(winner) && query.refresh === "1";
   const name = winner ? (winner.name ?? winner.id) : "";
   return (
@@ -49,9 +59,12 @@ export default async function NewBriefPage({ searchParams }: Props) {
       )}
       <section aria-label={t("briefTitle")} className="glass-dense rounded-lg p-5">
         <BriefForm
-          key={`${winner?.id ?? ""}${refresh}`}
+          key={`${winner?.id ?? ""}${refresh}${offer?.id ?? ""}`}
           referenceAdId={winner?.id}
-          initial={winner ? { name: t(refresh ? "handoff.refreshName" : "handoff.name", { name }).slice(0, 200), ...(refresh && { industryNotes: t("handoff.refreshNote", { name }).slice(0, 1000) }) } : undefined}
+          initial={{
+            ...(fromOffer && { ...fromOffer, name: (fromOffer.offerName || fromOffer.offer).slice(0, 200) }),
+            ...(winner && { name: t(refresh ? "handoff.refreshName" : "handoff.name", { name }).slice(0, 200), ...(refresh && { industryNotes: t("handoff.refreshNote", { name }).slice(0, 1000) }) }),
+          }}
         />
       </section>
     </div>

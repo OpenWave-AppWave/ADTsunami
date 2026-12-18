@@ -31,6 +31,8 @@ function pages() {
     campaign && other ? `/compare?a=${campaign}&b=${other}` : "/compare",
     "/manager",
     "/manager?tab=tests",
+    "/manager?tab=offer",
+    "/manager?tab=builder",
     "/manager?tab=settings",
     "/winners",
     "/alerts",

@@ -25,7 +25,14 @@ import {
 } from "@/app/(app)/generator/actions";
 import { refreshAdPreviewAction } from "@/app/(app)/ads/actions";
 import { applyAdChangeAction, previewAdChangeAction } from "@/app/(app)/campaigns/actions";
-import { applyRecommendationAction, recomputePlanAction } from "@/app/(app)/manager/actions";
+import {
+  applyRecommendationAction,
+  auditOfferAction,
+  createBuildAction,
+  previewBuildPublishAction,
+  publishBuildAction,
+  recomputePlanAction,
+} from "@/app/(app)/manager/actions";
 import { sendSlackTestAction } from "@/app/(app)/settings/leads/actions";
 
 /**
@@ -61,5 +68,9 @@ export const LONG_ACTIONS = {
   deletePublished: deletePublishedAction,
   recomputePlan: recomputePlanAction,
   applyRecommendation: applyRecommendationAction,
+  auditOffer: auditOfferAction,
+  createBuild: createBuildAction,
+  previewBuildPublish: previewBuildPublishAction,
+  publishBuild: publishBuildAction,
 };
 export type LongActions = typeof LONG_ACTIONS;

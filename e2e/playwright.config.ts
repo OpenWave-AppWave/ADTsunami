@@ -21,6 +21,8 @@ const SHARED_ADS_STATE = [
   "meetings.spec.ts",
   // The AI manager (feature 019): its own fake scenario, a campaign whose ids change every run.
   "manager.spec.ts",
+  // Phase B: the offer audit and the builder, publishing a paused campaign to the fake Meta through 015.
+  "manager-builder.spec.ts",
   // Last: every kind of record exists by now for the detail pages it checks at six widths.
   "responsive.spec.ts",
 ];
