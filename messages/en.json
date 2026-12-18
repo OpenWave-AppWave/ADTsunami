@@ -2755,7 +2755,8 @@
       "step_too_large": "The change is larger than the allowed step.",
       "autopilot_daily_limit": "Today’s autopilot change limit is used up.",
       "autopilot_off": "Autopilot is off.",
-      "not_open": "This recommendation is already closed."
+      "not_open": "This recommendation is already closed.",
+      "action_off": "Autopilot no longer has this action in its settings."
     },
     "tests": {
       "title": "Tests: {name}",

@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { createFormatter, createTranslator } from "next-intl";
 import { z } from "zod";
 import en from "../../messages/en.json";
@@ -132,7 +132,8 @@ export async function managerDigest(period: Period, timeZone: string): Promise<D
           sql`(${adChange.appliedAt} at time zone 'UTC' at time zone ${timeZone})::date between ${period.since} and ${period.until}`,
         ),
       )
-      .orderBy(adChange.appliedAt)
+      // The latest 50, newest first.
+      .orderBy(desc(adChange.appliedAt))
       .limit(50),
   ]);
   const accounts = new Map<string, DigestManager["accounts"][number]>();

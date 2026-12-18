@@ -327,10 +327,15 @@ export async function applyChange(memberId: string, request: ChangeRequest): Pro
  * can land between this read and the write; a moved value closes the row `changed_meanwhile`), sends the one write
  * through `adsWrite`, reads the value back and records the outcome.
  */
-async function send(changeId: string, source: Source, applied: Applied): Promise<ChangeOutcome> {
+async function send(changeId: string, source: Source, applied: Applied, guard?: () => Promise<string | null>): Promise<ChangeOutcome> {
   const { found, request, before } = applied;
   const live = await read(source, request);
-  const refused = !live.ok ? readError(live.error, source.kind) : live.value.accountId && live.value.accountId !== found.adAccountId ? "not_found" : liveValue(live.value, request.field) !== before ? "changed_meanwhile" : null;
+  const refused = !live.ok
+    ? readError(live.error, source.kind)
+    : live.value.accountId && live.value.accountId !== found.adAccountId ? "not_found"
+    : liveValue(live.value, request.field) !== before ? "changed_meanwhile"
+    // Checked again right before the write: the live read may have taken half a minute (autopilot's kill switches).
+    : ((await guard?.()) ?? null);
   if (refused) {
     await finish(changeId, refused, live.ok ? liveValue(live.value, request.field) : null, live.ok && refused === "changed_meanwhile" ? live.value : null, applied);
     return { ok: false, error: refused };
@@ -396,6 +401,8 @@ export type AutopilotChange = {
    * (so two runs cannot pass them together): an error code refuses the change.
    */
   check: (tx: Tx, before: string, after: string) => Promise<string | null>;
+  /** Asked once more right before `adsWrite` (the switches); an error code closes the row failed with it. */
+  guard: () => Promise<string | null>;
 };
 export type AutopilotOutcome = ChangeOutcome & { changeId?: string };
 
@@ -466,7 +473,7 @@ export async function applyAutopilotChange(change: AutopilotChange): Promise<Aut
     return { ok: false, error: "change_in_progress" };
   }
   if ("error" in recorded) return { ok: false, error: recorded.error };
-  return { ...(await send(recorded.id, source, { found, request, before, name, memberId: null })), changeId: recorded.id };
+  return { ...(await send(recorded.id, source, { found, request, before, name, memberId: null }, change.guard)), changeId: recorded.id };
 }
 
 // ---- The team setting: email and Slack about changes (default on)

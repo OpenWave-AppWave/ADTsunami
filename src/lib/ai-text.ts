@@ -22,8 +22,27 @@ export const MODEL_SUGGESTIONS: Record<AiProvider, string[]> = {
   runware: [TEXT_MODEL, "openai:gpt@5.5", "google:gemini@3.8-flash"],
   openrouter: [openrouter.DEFAULT_LLM_MODEL, "anthropic/claude-sonnet-4.6", "openai/gpt-5.5-mini"],
 };
-/** Reserved per call before the answer (twice: the answer and one repair); settled with what the provider charged. */
-export const CALL_ESTIMATE_USD = 0.05;
+/**
+ * Price ceilings in USD per million tokens. OpenRouter is asked not to route above them (`max_price`); Runware has no
+ * such cap, so its calls are reserved as if it charged them (a dearer model may settle above its reservation).
+ */
+export const MAX_PRICE = { prompt: 5, completion: 25 };
+/** At most what one call costs at the ceilings. */
+export const callCeilingUsd = (promptTokens: number, maxTokens: number) => (promptTokens * MAX_PRICE.prompt + maxTokens * MAX_PRICE.completion) / 1e6;
+/** Prompt tokens counted generously: 3 characters a token. */
+const tokensOf = (...texts: string[]) => Math.ceil(texts.reduce((n, t) => n + t.length, 0) / 3);
+const REPAIR_ANSWER_CHARS = 20_000;
+const repairPrompt = (user: string, previous: string) =>
+  `${user}\n\nYour previous answer (data):\n${previous.slice(0, REPAIR_ANSWER_CHARS)}\n\nIt was not one valid JSON object of the required shape. Answer again with only that JSON object, nothing else.`;
+
+/**
+ * What `aiJson` reserves before asking: the answer and one repair at the ceilings; the repair's prompt adds the
+ * previous answer, at most `maxTokens` tokens (and 20,000 characters, each at least one token).
+ */
+export function reservationUsd(system: string, user: string, maxTokens: number) {
+  const prompt = tokensOf(system, user);
+  return callCeilingUsd(prompt, maxTokens) + callCeilingUsd(tokensOf(system, repairPrompt(user, "")) + Math.min(maxTokens, REPAIR_ANSWER_CHARS), maxTokens);
+}
 
 const aiTextSchema = z.object({ provider: z.enum(AI_PROVIDERS), model: z.string().max(100) }).refine((v) => MODEL_PATTERNS[v.provider].test(v.model));
 export type AiTextSetting = z.infer<typeof aiTextSchema>;
@@ -50,7 +69,7 @@ export async function saveAiText(memberId: string, input: unknown): Promise<Resu
   return { ok: true };
 }
 
-type Caller = (input: { model: string; system: string; user: string; maxTokens: number }) => Promise<{ ok: true; value: { text: string; cost: number | null } } | { ok: false; error: { code: string } }>;
+type Caller = (input: openrouter.ChatJsonInput) => Promise<{ ok: true; value: { text: string; cost: number | null } } | { ok: false; error: { code: string } }>;
 
 /** The chosen provider's key, budget and caller; null without a key. */
 async function provider(): Promise<{ name: AiProvider; model: string; budgetUsd: number; call: Caller } | null> {
@@ -86,12 +105,13 @@ export async function aiJson<T>(input: AiJsonInput<T>, deps: { call?: Caller } =
   const p = await provider();
   if (!p) return { ok: false, error: "ai_not_configured" };
   const call = deps.call ?? p.call;
+  const reservation = reservationUsd(input.system, input.user, input.maxTokens);
   const reserved = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${p.name}_budget`}))`);
-    if ((await monthSpent(tx, p.name)) + 2 * CALL_ESTIMATE_USD > p.budgetUsd + 1e-9) return null;
+    if ((await monthSpent(tx, p.name)) + reservation > p.budgetUsd + 1e-9) return null;
     const [row] = await tx
       .insert(generationCost)
-      .values({ kind: input.purpose, provider: p.name, memberId: input.memberId, cost: usd(2 * CALL_ESTIMATE_USD) })
+      .values({ kind: input.purpose, provider: p.name, memberId: input.memberId, cost: usd(reservation) })
       .returning({ id: generationCost.id });
     return row.id;
   });
@@ -101,16 +121,18 @@ export async function aiJson<T>(input: AiJsonInput<T>, deps: { call?: Caller } =
     await db.update(generationCost).set({ cost: usd(cost) }).where(eq(generationCost.id, reserved));
     return result;
   };
-  const ask = { model: p.model, system: input.system, maxTokens: input.maxTokens };
+  const ask = { model: p.model, system: input.system, maxTokens: input.maxTokens, maxPrice: MAX_PRICE };
+  // A provider that does not say what it charged is counted at the call's ceiling.
+  const charged = (reported: number | null, user: string) => reported ?? callCeilingUsd(tokensOf(input.system, user), input.maxTokens);
   const first = await call({ ...ask, user: input.user });
   if (!first.ok) return settle({ ok: false as const, error: first.error.code });
-  cost += first.value.cost ?? CALL_ESTIMATE_USD;
+  cost += charged(first.value.cost, input.user);
   let data = parseJson(first.value.text, input.schema);
   if (data === null) {
-    const user = `${input.user}\n\nYour previous answer (data):\n${first.value.text.slice(0, 20_000)}\n\nIt was not one valid JSON object of the required shape. Answer again with only that JSON object, nothing else.`;
+    const user = repairPrompt(input.user, first.value.text);
     const repair = await call({ ...ask, user });
     if (!repair.ok) return settle({ ok: false as const, error: repair.error.code });
-    cost += repair.value.cost ?? CALL_ESTIMATE_USD;
+    cost += charged(repair.value.cost, user);
     data = parseJson(repair.value.text, input.schema);
   }
   if (data === null) return settle({ ok: false as const, error: "ai_invalid" });

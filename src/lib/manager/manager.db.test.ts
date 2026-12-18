@@ -32,6 +32,8 @@ let connectionId: string;
 
 let live: Record<string, { status: string; daily?: number }>;
 let writes: { id: string; body: URLSearchParams }[];
+// A test's hook into Meta's side: runs before each request is answered (changes a setting mid-run).
+let onRequest: ((method: string, id: string) => Promise<void>) | null;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 async function clean() {
@@ -80,9 +82,11 @@ beforeEach(async () => {
   await db.insert(adAccountGoal).values({ adAccountId: ACCOUNT, targetCpl: "50", dailySpendCap: "500", weeklySpendCap: "100000", updatedById: memberId });
   live = { [CAMPAIGN]: { status: "ACTIVE", daily: 10000 }, [LOSER]: { status: "ACTIVE" }, [OTHER]: { status: "ACTIVE" } };
   writes = [];
+  onRequest = null;
   vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
     const url = new URL(input);
     const id = url.pathname.split("/").at(-1) as string;
+    await onRequest?.(init.method ?? "GET", id);
     if (init.method === "POST") {
       const body = new URLSearchParams(String(init.body));
       writes.push({ id, body });
@@ -191,14 +195,82 @@ describe("applyRecommendation", () => {
 describe("autopilot", () => {
   const turnOn = async (actions: string[], extra = {}) =>
     expect(await saveAutopilot(memberId, ACCOUNT, { enabled: true, actions, maxStepPct: 20, cooldownDays: 3, maxChangesPerDay: 5, ...extra })).toEqual({ ok: true });
-  const scaleRow = async (snapshot: Partial<Snapshot> = {}) => {
+  const scaleRow = async (snapshot: Partial<Snapshot> = {}, objectId = CAMPAIGN, priority = 1) => {
     const proposed: Proposed = { type: "budget", objectType: "campaign", before: 100, after: 120 };
     const [row] = await db
       .insert(managerRecommendation)
-      .values({ adAccountId: ACCOUNT, planDate: today, kind: "scale_budget", level: "campaign", objectId: CAMPAIGN, objectName: "Kampania", snapshot: { currency: "PLN", target: 50, budgetBefore: 100, budgetsTotal: 100, reasons: ["cpl_low"], writable: true, ...snapshot }, proposed, priority: 1 })
+      .values({ adAccountId: ACCOUNT, planDate: today, kind: "scale_budget", level: "campaign", objectId, objectName: "Kampania", snapshot: { currency: "PLN", target: 50, budgetBefore: 100, budgetsTotal: 100, reasons: ["cpl_low"], writable: true, ...snapshot }, proposed, priority })
       .returning();
     return row;
   };
+  /** Two campaigns of PLN 100.00 a day, each with a scale row computed when both were 100 (total 200). */
+  const twoScaleRows = async () => {
+    const second = `99${RUN}${n}`;
+    await db.insert(campaign).values({ id: second, adAccountId: ACCOUNT, name: "Kampania 2", status: "active", dailyBudget: "100.00" });
+    live[second] = { status: "ACTIVE", daily: 10000 };
+    const rows = [await scaleRow({ budgetsTotal: 200 }), await scaleRow({ budgetsTotal: 200 }, second, 2)];
+    return { second, rows };
+  };
+  const errorOf = async (id: string) => (await db.select().from(managerRecommendation).where(eq(managerRecommendation.id, id)))[0].errorCode;
+
+  it("counts increases made since the plan (this run included) against the daily cap", async () => {
+    await turnOn(["scale_budget"]);
+    await db.update(adAccountGoal).set({ dailySpendCap: "220" }).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+    const { rows } = await twoScaleRows();
+    expect(await runAutopilot(ACCOUNT)).toMatchObject({ applied: 1, refused: 1 });
+    // 120 + 100 = 220: the second has no room left, though the plan saw 100 + 100.
+    expect(writes.map((w) => [w.id, w.body.get("daily_budget")])).toEqual([[CAMPAIGN, "12000"]]);
+    expect(await errorOf(rows[1].id)).toBe("daily_cap");
+  });
+
+  it("reads the policy again for every change: a smaller step applies to the next row", async () => {
+    await turnOn(["scale_budget"]);
+    const { second } = await twoScaleRows();
+    onRequest = async (method) => {
+      if (method === "POST") await db.update(managerAutopilot).set({ maxStepPct: 5 }).where(eq(managerAutopilot.adAccountId, ACCOUNT));
+    };
+    await runAutopilot(ACCOUNT);
+    expect(writes.map((w) => [w.id, w.body.get("daily_budget")])).toEqual([
+      [CAMPAIGN, "12000"],
+      [second, "10500"],
+    ]);
+  });
+
+  it("reads the goal again for every change: a weekly cap lowered mid-run stops the next increase", async () => {
+    await turnOn(["scale_budget"]);
+    const { rows } = await twoScaleRows();
+    onRequest = async (method) => {
+      if (method === "POST") await db.update(adAccountGoal).set({ weeklySpendCap: "1" }).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+    };
+    expect(await runAutopilot(ACCOUNT)).toMatchObject({ applied: 1, refused: 1 });
+    expect(await errorOf(rows[1].id)).toBe("weekly_cap");
+  });
+
+  it("refuses an action taken away mid-run", async () => {
+    await turnOn(["scale_budget"]);
+    const { rows } = await twoScaleRows();
+    onRequest = async (method) => {
+      if (method === "POST") await db.update(managerAutopilot).set({ actions: ["pause_ad"] }).where(eq(managerAutopilot.adAccountId, ACCOUNT));
+    };
+    expect(await runAutopilot(ACCOUNT)).toMatchObject({ applied: 1, refused: 1 });
+    expect(await errorOf(rows[1].id)).toBe("action_off");
+    expect(writes).toHaveLength(1);
+  });
+
+  it("a kill switch turned off during the live read stops the write: the change closes failed", async () => {
+    await turnOn(["scale_budget"]);
+    const row = await scaleRow();
+    let reads = 0;
+    onRequest = async (method, id) => {
+      // The second read is the one right before the write (the first decided the value).
+      if (method !== "POST" && id === CAMPAIGN && ++reads === 2) await setAutopilotAllowed(memberId, false);
+    };
+    expect((await runAutopilot(ACCOUNT)).stopped).toBe("autopilot_off");
+    expect(writes).toEqual([]);
+    const [change] = await db.select().from(adChange).where(eq(adChange.idempotencyKey, `autopilot:${row.id}`));
+    expect(change).toMatchObject({ state: "failed", errorCode: "autopilot_off", actor: "autopilot" });
+    expect(await errorOf(row.id)).toBe("autopilot_off");
+  });
 
   it("needs a target and both caps, and write access", async () => {
     await db.update(adAccountGoal).set({ weeklySpendCap: null }).where(eq(adAccountGoal.adAccountId, ACCOUNT));

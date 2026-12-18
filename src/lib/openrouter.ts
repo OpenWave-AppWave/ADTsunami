@@ -191,28 +191,33 @@ export function parseSummary(answer: unknown): RecordingSummary | null {
 
 const usageAnswer = z.object({ choices: chatAnswer.shape.choices, usage: z.object({ cost: z.number().nonnegative().optional() }).optional() });
 
+export type ChatJsonInput = { model: string; system: string; user: string; maxTokens: number; maxPrice?: { prompt: number; completion: number } };
+
+/**
+ * The request of one JSON chat completion: zero data retention and, when given, OpenRouter's `max_price` (USD per
+ * million prompt and completion tokens), so no provider dearer than that serves it.
+ */
+export function chatJsonBody(input: ChatJsonInput) {
+  return {
+    model: input.model,
+    messages: [
+      { role: "system", content: input.system },
+      { role: "user", content: input.user },
+    ],
+    response_format: { type: "json_object" },
+    usage: { include: true },
+    temperature: 0.2,
+    max_tokens: input.maxTokens,
+    provider: { zdr: true, ...(input.maxPrice && { max_price: input.maxPrice }) },
+  };
+}
+
 /**
  * One chat completion that must answer one JSON object (feature 019, the AI manager): the model's text and what
- * OpenRouter charged (null when it did not say). Zero data retention; the caller validates the text.
+ * OpenRouter charged (null when it did not say). The caller validates the text.
  */
-export async function chatJson(key: string, input: { model: string; system: string; user: string; maxTokens: number }): Promise<OpenRouterOutcome<{ text: string; cost: number | null }>> {
-  const result = await call(
-    key,
-    "/chat/completions",
-    {
-      model: input.model,
-      messages: [
-        { role: "system", content: input.system },
-        { role: "user", content: input.user },
-      ],
-      response_format: { type: "json_object" },
-      usage: { include: true },
-      temperature: 0.2,
-      max_tokens: input.maxTokens,
-      provider: { zdr: true },
-    },
-    CHAT_TIMEOUT_MS,
-  );
+export async function chatJson(key: string, input: ChatJsonInput): Promise<OpenRouterOutcome<{ text: string; cost: number | null }>> {
+  const result = await call(key, "/chat/completions", chatJsonBody(input), CHAT_TIMEOUT_MS);
   if (!result.ok) return result;
   const answer = usageAnswer.safeParse(result.value);
   const text = answer.success ? answer.data.choices[0].message.content : null;
