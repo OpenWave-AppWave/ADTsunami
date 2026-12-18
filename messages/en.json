@@ -153,7 +153,8 @@
     "leadSettings": "Lead handling",
     "alerts": "Alerts",
     "changes": "Change history",
-    "compare": "Comparison"
+    "compare": "Comparison",
+    "manager": "AI manager"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -441,7 +442,8 @@
       "fields": {
         "key": "OpenRouter API key",
         "sttModel": "Speech-to-text model",
-        "llmModel": "Summary model"
+        "llmModel": "Summary model",
+        "budget": "Monthly AI budget (USD)"
       },
       "keyHelp": "An API key from OpenRouter's settings. It is checked with OpenRouter before saving.",
       "keyHelpSaved": "Enter a new key to replace the saved one.",
@@ -457,7 +459,11 @@
       "removeKey": "Remove key",
       "removeKeyTitle": "Remove the OpenRouter key?",
       "removeKeyBody": "New call recordings cannot be uploaded until you save a new key. Recordings, transcripts and summaries stay.",
-      "keyRemoved": "OpenRouter key removed."
+      "keyRemoved": "OpenRouter key removed.",
+      "spent": "AI manager this month: {spent} of {budget}",
+      "budgetHelp": "Covers the AI manager’s texts through OpenRouter (not recordings). 0 stops them.",
+      "saveBudget": "Save budget",
+      "budgetSaved": "Budget saved."
     }
   },
   "connection": {
@@ -1215,7 +1221,11 @@
       "uncontacted": "{count, plural, =0 {Every lead had a first contact.} one {# lead waits for a first contact.} other {# leads wait for a first contact.}}",
       "button": "Open the dashboard",
       "footer": "You get this report because it is on in your notifications. Change it on your Account page.",
-      "slackTitle": "Weekly summary: {range}"
+      "slackTitle": "Weekly summary: {range}",
+      "managerTitle": "AI manager",
+      "managerLink": "Manager plan",
+      "managerLine": "{account}: {items}",
+      "autopilotLine": "Autopilot – {account}: {name}, {before} → {after}"
     }
   },
   "leads": {
@@ -2219,7 +2229,8 @@
       "title": "Latest changes",
       "none": "Nothing was changed from ADTsunami yet.",
       "all": "Full change history"
-    }
+    },
+    "autopilot": "Autopilot"
   },
   "campaignPage": {
     "fallbackTitle": "Campaign",
@@ -2594,6 +2605,324 @@
       "back": "Back to the brief",
       "listTitle": "Published to Meta",
       "listEmpty": "Nothing published from this brief yet."
+    }
+  },
+  "manager": {
+    "title": "AI manager",
+    "description": "A daily plan for every tracked account: what to stop, what to scale, what to test. Code computes the numbers, the AI only explains.",
+    "noAccounts": {
+      "title": "No tracked accounts",
+      "body": "The manager works on the ad accounts you track. Track an account to see its plan.",
+      "action": "Go to accounts"
+    },
+    "tabs": {
+      "label": "Manager sections",
+      "plan": "Plan",
+      "tests": "Tests",
+      "settings": "Settings"
+    },
+    "filters": {
+      "label": "Account filter",
+      "account": "Ad account",
+      "allAccounts": "All tracked"
+    },
+    "phase": {
+      "track": {
+        "label": "Track",
+        "help": "Too little data or no target CPL: collect leads first."
+      },
+      "lose": {
+        "label": "Losing",
+        "help": "14-day CPL above target: cut what does not work."
+      },
+      "print": {
+        "label": "Printing",
+        "help": "14-day CPL on target with at least 5 leads: add more."
+      }
+    },
+    "header": {
+      "cpl": "7-day CPL / target",
+      "cplValue": "{cpl} / {target}",
+      "week": "Week spend / caps",
+      "weekValue": "{spend} of {cap} (daily {daily})",
+      "autopilot": "Autopilot"
+    },
+    "autopilot": {
+      "teamOff": "Autopilot off for the whole team",
+      "off": "Autopilot off",
+      "stopped": "Autopilot stopped until tomorrow: {reason}",
+      "on": "On: {actions}",
+      "rowError": "Autopilot did not do this: {error}"
+    },
+    "setTarget": {
+      "title": "Set a target cost per lead",
+      "body": "There is no plan without it. Hint: the last 30 days CPL is {cpl}.",
+      "noData": "There is no plan without it. There were no leads in the last 30 days to suggest one.",
+      "action": "Set the target"
+    },
+    "focus": {
+      "title": "Focus of the day",
+      "template": "First: {title} – {name}.",
+      "nothing": "Nothing urgent. Hold the course and collect data.",
+      "aiFailed": "AI text unavailable ({error}), showing the template."
+    },
+    "empty": {
+      "title": "Nothing to do",
+      "body": "The numbers are fine. The plan is computed every morning and after syncs."
+    },
+    "listLabel": "Recommendations: {name}",
+    "doneToday": "Done today ({count})",
+    "applied": "applied ({name})",
+    "dismissed": "dismissed ({name})",
+    "kinds": {
+      "pause_ad": {
+        "title": "Pause the ad",
+        "short": "pause ad"
+      },
+      "cut_budget": {
+        "title": "Cut the budget",
+        "short": "cut budget"
+      },
+      "scale_budget": {
+        "title": "Raise the budget",
+        "short": "scale"
+      },
+      "fix_nurture": {
+        "title": "Fix lead handling",
+        "short": "lead handling"
+      },
+      "refresh_creative": {
+        "title": "Refresh the creative",
+        "short": "new creative"
+      },
+      "more_ads": {
+        "title": "Add more ads",
+        "short": "more ads"
+      },
+      "new_test": {
+        "title": "Start this week’s test",
+        "short": "new test"
+      },
+      "spend_ceiling": {
+        "title": "Close to the weekly cap",
+        "short": "weekly cap"
+      }
+    },
+    "reasons": {
+      "no_leads": "Spent {spend} without a single lead at a target CPL of {target}.",
+      "cpl_high": "CPL {cpl} against a target of {target}, spent {spend}.",
+      "cpl_low": "CPL {cpl} below the target {target}, {leads} leads in 7 days, budget almost fully spent on {days} of 7 days.",
+      "slow_contact": "Median first contact is {minutes} min. Call within 5 minutes: this is a sales problem, not an ads problem.",
+      "uncontacted": "{count, plural, one {# lead has} other {# leads have}} waited over 24 hours for contact.",
+      "tired": "The ad is getting tired: prepare a new version of the creative before CPL rises.",
+      "print_few_ads": "The account is profitable but only {count, plural, one {# ad spends} other {# ads spend}}. More of what works first.",
+      "ctr_drop": "7-day CTR {ctr7} against {ctr30} over 30 days: test the {variable}.",
+      "no_test": "No test this week. Test: {variable}.",
+      "week_cap": "Spent {weekSpend} of the weekly cap {weeklyCap}. No budget increases until Monday."
+    },
+    "figures": {
+      "spend": "Spend ({days} days)",
+      "leads": "Leads",
+      "cpl": "CPL",
+      "target": "Target CPL",
+      "budget": "Daily budget",
+      "week": "Week"
+    },
+    "readOnly": "No permission to make changes: advice only.",
+    "apply": "Apply",
+    "open": "Open",
+    "dismiss": "Dismiss",
+    "dismissTitle": "Dismiss the recommendation?",
+    "dismissReason": "Reason (optional)",
+    "recompute": "Recompute plan",
+    "recomputed": {
+      "title": "Plan recomputed: {count, plural, one {# recommendation} other {# recommendations}}.",
+      "ai": "The AI wrote the explanations.",
+      "limited": "AI explanations at most once an hour: the earlier ones stay.",
+      "aiFailed": "AI explanations unavailable: {error}"
+    },
+    "errors": {
+      "budget_reached": "The monthly AI budget is used up. The plan shows template texts.",
+      "ai_not_configured": "Save a Runware or OpenRouter key in Integrations first.",
+      "ai_invalid": "The AI answered in the wrong format. The plan shows template texts.",
+      "invalid_model": "Enter the model id in the chosen provider’s format.",
+      "autopilot_needs_goals": "Autopilot needs a target CPL and both daily and weekly spend caps.",
+      "cooldown": "The object was changed recently (cooldown).",
+      "daily_cap": "The change would go over the daily spend cap.",
+      "weekly_cap": "The weekly spend cap is reached.",
+      "step_too_large": "The change is larger than the allowed step.",
+      "autopilot_daily_limit": "Today’s autopilot change limit is used up.",
+      "autopilot_off": "Autopilot is off.",
+      "not_open": "This recommendation is already closed."
+    },
+    "tests": {
+      "title": "Tests: {name}",
+      "moveOn": "4 tests without a winner on one variable: time to move on to the next – {variable}.",
+      "empty": {
+        "title": "No tests",
+        "body": "One test a week: change one thing and compare two ads."
+      },
+      "statuses": {
+        "running": "Running",
+        "won_a": "A won",
+        "won_b": "B won",
+        "no_winner": "No winner",
+        "stopped": "Stopped"
+      },
+      "variables": {
+        "hook": "Hook",
+        "callout": "Callout",
+        "offer": "Offer",
+        "image": "Image",
+        "form": "Form",
+        "audience": "Audience",
+        "other": "Other"
+      },
+      "dates": "{from} – {to}",
+      "columns": {
+        "ad": "Ad",
+        "spend": "Spend",
+        "leads": "Leads",
+        "cpl": "CPL",
+        "ctr": "CTR"
+      },
+      "significance": "Significance – CPL: {cpl}; CTR: {ctr}.",
+      "verdict": {
+        "95": "{side} better (95%)",
+        "90": "{side} likely better (90%)",
+        "none": "no clear difference",
+        "low": "too little data"
+      },
+      "ads": "A: {a} · B: {b}",
+      "needTwoAds": "A test needs two ads of this account.",
+      "new": "New test",
+      "created": "Test started.",
+      "fields": {
+        "variable": "Variable (constraint)",
+        "adA": "Ad A",
+        "adB": "Ad B",
+        "hypothesis": "Hypothesis"
+      },
+      "hypothesisHelp": "What you change and what you expect, up to 500 characters. The test runs 7 days.",
+      "start": "Start the test",
+      "sameAd": "Choose two different ads.",
+      "pickWinner": "Pick the winner",
+      "winA": "A won",
+      "winB": "B won",
+      "noWinner": "No winner",
+      "stop": "Stop",
+      "decided": {
+        "won_a": "Saved: A won.",
+        "won_b": "Saved: B won.",
+        "no_winner": "Saved: no winner.",
+        "stopped": "Test stopped."
+      }
+    },
+    "settings": {
+      "accountTitle": "Goals and autopilot: {name}",
+      "ai": {
+        "title": "AI model",
+        "body": "The AI only writes the explanations and the focus of the day. Code computes numbers and decisions; the AI never sees lead data.",
+        "provider": "Provider",
+        "providers": {
+          "runware": "Runware",
+          "openrouter": "OpenRouter"
+        },
+        "addKey": "Add a key in Integrations",
+        "model": "Model",
+        "modelHelp": "Default {model}. Suggestions: {suggestions}.",
+        "noKey": "Save a Runware or OpenRouter key in Integrations so the AI can write explanations.",
+        "save": "Save model",
+        "saved": "AI model saved."
+      },
+      "goal": {
+        "title": "Goals and economics",
+        "fields": {
+          "targetCpl": "Target CPL ({currency})",
+          "profit30d": "Gross profit per customer in 30 days ({currency})",
+          "closeRate": "Lead → customer rate (%)",
+          "monthlyLeadGoal": "Monthly lead goal",
+          "dailySpendCap": "Daily spend cap ({currency})",
+          "weeklySpendCap": "Weekly spend cap ({currency})"
+        },
+        "targetHelp": "Hint: the 30-day CPL is {cpl}.",
+        "targetHelpNoData": "There is no plan without a target CPL.",
+        "profitHelp": "Optional, to work out the maximum CPL.",
+        "closeRateHelp": "Optional. Empty: worked out over 90 days when there are at least 3 won.",
+        "closeRateHelp90": "Empty: 90 days give {rate}.",
+        "capHelp": "Required for autopilot.",
+        "hormozi": {
+          "title": "Hormozi’s formula",
+          "result": "Max cost per customer {cac} (30-day profit ≥ 2 × CAC), so max CPL {cpl}.",
+          "cacOnly": "Max cost per customer {cac}. Add the close rate to work out the CPL.",
+          "use": "Use as target CPL",
+          "empty": "Enter the 30-day profit per customer to work out the maximum CPL."
+        },
+        "save": "Save goals",
+        "saved": "Goals saved."
+      },
+      "autopilot": {
+        "title": "Autopilot",
+        "body": "Pauses losing ads and changes existing budgets on its own, within hard caps. Every change goes to the history and the notifications.",
+        "stateOn": "Autopilot on",
+        "stateOff": "Autopilot off",
+        "readOnly": "No permission to make changes on this account: autopilot unavailable.",
+        "needsGoals": "Set a target CPL and both daily and weekly spend caps to turn autopilot on.",
+        "actions": "What it may do",
+        "fields": {
+          "maxStepPct": "Largest budget step (%)",
+          "cooldownDays": "Object cooldown (days)",
+          "maxChangesPerDay": "Changes per day at most"
+        },
+        "range": "From {min} to {max}.",
+        "save": "Save autopilot",
+        "turnOn": "Turn autopilot on",
+        "turnOff": "Turn autopilot off",
+        "saved": "Autopilot saved.",
+        "confirmTitle": "Turn autopilot on for {name}?",
+        "confirmBody": "Autopilot will act on its own every morning and after syncs, within these caps:",
+        "confirmActions": "Actions: {actions}",
+        "confirmStep": "Budget step at most {step}%",
+        "confirmCooldown": "The same object at most once every {days} days",
+        "confirmPerDay": "At most {count} changes a day",
+        "confirmCaps": "Target CPL {target}, daily cap {daily}, weekly cap {weekly}",
+        "confirmNever": "It never resumes, creates or deletes anything.",
+        "confirm": "Turn autopilot on"
+      },
+      "team": {
+        "title": "Team kill switch",
+        "body": "Stops autopilot on every account with one button.",
+        "on": "Autopilot allowed",
+        "off": "Autopilot stopped for the whole team",
+        "stopAll": "Stop autopilot everywhere",
+        "allow": "Allow autopilot",
+        "saved": "Saved."
+      },
+      "rules": {
+        "title": "Plan thresholds",
+        "body": "Multipliers apply to the account’s target CPL.",
+        "fields": {
+          "pauseNoLeadsSpend": "Pause without leads: spend ≥ × target CPL",
+          "pauseHighSpend": "Pause on dear leads: spend ≥ × target CPL",
+          "pauseHighCpl": "…when CPL ≥ × target CPL",
+          "minDeliveryDays": "Ad delivering for at least (days)",
+          "quietDays": "Object unchanged for (days)",
+          "cutCpl": "Cut: 7-day CPL ≥ × target",
+          "cutSpend": "Cut: 7-day spend ≥ × target CPL",
+          "scaleCpl": "Scale: 7-day CPL ≤ × target",
+          "scaleMinLeads": "Scale: at least leads in 7 days",
+          "scaleSpentShare": "Scale: a day spends ≥ share of the budget (0–1)",
+          "scaleDays": "…on this many days of 7",
+          "stepPct": "Budget step (%)",
+          "nurtureMedianMinutes": "Lead handling: median first contact above (min)",
+          "nurtureUncontacted": "Lead handling: leads uncontacted over 24 h",
+          "moreAdsMin": "More ads when active ads with spend are fewer than",
+          "ceilingShare": "Weekly cap: warn from this share (0–1)",
+          "ctrDrop": "Hook test when 7-day CTR < × 30-day CTR"
+        },
+        "save": "Save thresholds",
+        "saved": "Thresholds saved."
+      }
     }
   }
 }

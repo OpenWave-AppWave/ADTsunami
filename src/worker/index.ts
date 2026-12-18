@@ -10,6 +10,8 @@ import { sendDueDigests } from "@/lib/digest";
 import { queueLeadReminders } from "@/lib/lead-alerts";
 import { RECORDINGS_QUEUE } from "@/lib/jobs";
 import { runLeadsSync } from "@/lib/leads-import";
+import { runAutopilot } from "@/lib/manager/autopilot";
+import { dueAccounts, runPlan } from "@/lib/manager/plan";
 import { pruneOld, sendPendingNotifications } from "@/lib/notifications";
 import { pendingRecordings, processRecording, sweepRecordings } from "@/lib/recordings";
 import { beat, beating, withTimeout } from "@/worker/job";
@@ -33,6 +35,8 @@ await boss.work("alerts", beating(async (signal) => {
 }));
 // Every minute: stale connections are re-listed and up to 5 due accounts synced (each at most 8 minutes), then the ads
 // of accounts synced since their last scoring get their winner, loser and fatigue badges (feature 012).
+// Created first: the sync below queues manager runs.
+await boss.createQueue("manager", { expireInSeconds: 1800 });
 await boss.createQueue("ads-sync", { expireInSeconds: 900 });
 await boss.schedule("ads-sync", "* * * * *", null, { tz: "UTC" });
 await boss.work("ads-sync", beating(async (signal) => {
@@ -41,7 +45,20 @@ await boss.work("ads-sync", beating(async (signal) => {
   if (s.synced) await boss.send("alerts");
   const scored = await withoutQueryValues(scoreDueAccounts(undefined, signal));
   if (scored) console.log(`ads-sync: scored the ads of ${scored} accounts`);
+  if (s.synced) await boss.send("manager", { daily: false });
 }));
+// The AI manager (feature 019), one run at a time: every tracked account with a target CPL at 07:30 Europe/Warsaw (with
+// the AI's texts), and after syncs those without a run for 6 hours (no AI); autopilot follows each account's run.
+await boss.schedule("manager", "30 7 * * *", { daily: true }, { tz: "Europe/Warsaw" });
+await boss.work<{ daily?: boolean }>("manager", { localConcurrency: 1, batchSize: 1 }, async ([job]) => {
+  void beat();
+  const daily = job.data?.daily === true;
+  for (const id of await dueAccounts(daily ? "daily" : "sync")) {
+    const run = await withoutQueryValues(runPlan(id, { ai: daily, memberId: null }));
+    const pilot = run.ok ? await withoutQueryValues(runAutopilot(id)) : null;
+    console.log(`manager: ${run.ok ? `${run.count} recommendations, AI ${run.ai}` : run.error}${pilot?.applied || pilot?.stopped ? `, autopilot ${pilot.applied} changes${pilot.stopped ? ` (stopped: ${pilot.stopped})` : ""}` : ""}`);
+  }
+});
 // Every minute, on its own queue: lead polls when due (each source every 5 minutes), then ads and thumbnails of new leads.
 await boss.createQueue("leads-sync", { expireInSeconds: 600 });
 await boss.schedule("leads-sync", "* * * * *", null, { tz: "UTC" });

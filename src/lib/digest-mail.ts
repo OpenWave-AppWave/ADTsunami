@@ -1,6 +1,9 @@
 import type { createTranslator, DateTimeFormatOptions } from "next-intl";
 import type pl from "../../messages/pl.json";
 import { alertFigures, type AlertFacts, type NumberFormat } from "@/lib/alert-messages";
+import type { AdChangeField } from "@/db/schema";
+import { type ChangeT, changeValue } from "@/lib/ad-change-text";
+import type { Kind as ManagerKind } from "@/lib/manager/engine";
 import type { DigestKind } from "@/lib/report-period";
 import { slackEscape } from "@/lib/slack";
 import { delta, type Period, ratios } from "@/lib/stats";
@@ -15,7 +18,12 @@ export type DigestCurrency = { currency: string; now: DigestFigures; before: Dig
  * What a digest reports: per currency (never summed across currencies), open alerts and uncontacted leads. It holds no
  * personal data: counts, ad and account names only.
  */
-export type DigestData = { kind: DigestKind; period: Period; currencies: DigestCurrency[]; alerts: { count: number; top: AlertFacts[] }; uncontacted: number };
+export type DigestData = { kind: DigestKind; period: Period; currencies: DigestCurrency[]; alerts: { count: number; top: AlertFacts[] }; uncontacted: number; manager: DigestManager };
+/** Feature 019: open recommendations per account (counts by kind) and the autopilot's changes in the period. */
+export type DigestManager = {
+  accounts: { name: string; counts: Partial<Record<ManagerKind, number>> }[];
+  autopilot: { account: string; name: string; field: AdChangeField; before: string; after: string; currency: string | null }[];
+};
 
 type T = ReturnType<typeof createTranslator<typeof pl>>;
 export type DigestRender = { t: T; format: NumberFormat & { dateTimeRange: (start: Date, end: Date, options?: DateTimeFormatOptions) => string }; baseUrl: string };
@@ -88,7 +96,14 @@ export function digestMail(d: DigestData, r: DigestRender): DigestMessage {
   text.push(alertsTitle, ...alertLines.map((l) => `- ${l}`), "");
   const uncontacted = t("notifications.digest.uncontacted", { count: d.uncontacted });
   sections.push({ title: t("notifications.digest.leadsTitle"), lines: [uncontacted] });
-  text.push(uncontacted, "", `${t("notifications.digest.button")}: ${url}`);
+  text.push(uncontacted, "");
+  const manager = managerLines(d.manager, r);
+  if (manager.length) {
+    const title = t("notifications.digest.managerTitle");
+    sections.push({ title, lines: manager });
+    text.push(title, ...manager.map((l) => `- ${l}`), `${t("notifications.digest.managerLink")}: ${new URL("/manager", r.baseUrl).toString()}`, "");
+  }
+  text.push(`${t("notifications.digest.button")}: ${url}`);
   const images = d.currencies.flatMap((c) => [...c.best, ...c.worst]).flatMap((a) => (a.image ? [a.image] : []));
   return {
     subject,
@@ -96,6 +111,27 @@ export function digestMail(d: DigestData, r: DigestRender): DigestMessage {
     html: { preheader: t("notifications.digest.preheader"), heading: subject, paragraphs: [intro], sections, button: { label: t("notifications.digest.button"), url }, footer: t("notifications.digest.footer") },
     images: [...new Map(images.map((i) => [i.cid, i])).values()],
   };
+}
+
+/** One line per account with open recommendations, then one per autopilot change. */
+function managerLines(m: DigestManager, r: DigestRender): string[] {
+  const { t, format } = r;
+  const accounts = m.accounts.map((a) =>
+    t("notifications.digest.managerLine", {
+      account: oneLine(a.name),
+      items: (Object.entries(a.counts) as [ManagerKind, number][]).map(([kind, n]) => `${n} × ${t(`manager.kinds.${kind}.short`)}`).join(", "),
+    }),
+  );
+  const changeT: ChangeT = (key, values) => (t as unknown as ChangeT)(`changes.${key}`, values);
+  const changes = m.autopilot.map((c) =>
+    t("notifications.digest.autopilotLine", {
+      account: oneLine(c.account),
+      name: oneLine(c.name),
+      before: changeValue(changeT, format, c.field, c.before, c.currency),
+      after: changeValue(changeT, format, c.field, c.after, c.currency),
+    }),
+  );
+  return [...accounts, ...changes];
 }
 
 /** The weekly Slack summary: the same figures, shortly (mrkdwn, names escaped). */

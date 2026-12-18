@@ -7,7 +7,7 @@
 // Slack (feature 009): POST /slack/services/:team/:channel/:secret stands in for hooks.slack.com (SLACK_TEST_URL); a
 // secret "gone" answers 404 like a deleted webhook; GET /fake/slack lists the messages received.
 // OpenRouter (feature 018): /openrouter/api/v1/key, /audio/transcriptions (two speakers when diarize is asked) and
-// /chat/completions (the JSON summary); 401 without the good key. Requests are logged without the audio.
+// /chat/completions (the JSON summary, or the AI manager's explanations, feature 019); 401 without the good key. Requests are logged without the audio.
 // The comparison (feature 016): campaigns and ad sets answer setup reads; reach comes per ad set too.
 // Campaign control (feature 014): campaigns, ad sets and ads answer live reads (Meta `/{id}?fields=…`, Zernio
 // `/campaigns/{id}`, `/ad-sets/{id}`, `/ads/{id}/live-status`) and take writes (Meta `POST /{id}`, Zernio `PATCH`);
@@ -249,9 +249,9 @@ const ADSETS = Object.fromEntries(Object.values(ADS).map((a) => [a.adsetId, { id
  * switch, its delivery (paused above it shows as CAMPAIGN_PAUSED or ADSET_PAUSED) and the budget it holds. Campaigns
  * belong to the account of the source asking (`accountId`): the fake runs the same campaigns in both.
  */
-const campaignOf = (id) => CAMPAIGNS.find((c) => c.id === id) ?? state.created.campaigns.get(id);
+const campaignOf = (id) => CAMPAIGNS.find((c) => c.id === id) ?? state.created.campaigns.get(id) ?? (state.manager?.campaign.id === id ? state.manager.campaign : undefined);
 const adsetOf = (id) => ADSETS[id] ?? state.created.adsets.get(id);
-const adOf = (id) => ADS[id] ?? state.created.ads.get(id);
+const adOf = (id) => ADS[id] ?? state.created.ads.get(id) ?? state.manager?.ads[id];
 function graphObject(id, accountId) {
   const campaign = campaignOf(id);
   if (campaign) {
@@ -409,12 +409,32 @@ const WINNER_DAYS = Array.from({ length: 14 }, (_, i) => -i)
     ["7103", offset, "10.00", 800, 24, null],
   ])
   .concat([["7104", 0, "10.00", 5000, 20, null]]);
-const adDays = (accountId) => (state.scenario === "winners" && accountId === "1001" ? WINNER_DAYS : (AD_DAYS[accountId] ?? []));
+/**
+ * Scenario `manager` (feature 019, manager.spec.ts): Sklep Online gets one more lead campaign (PLN 100.00 a day) with
+ * two ads, with new ids each time the scenario is set (the history of changes is append-only: cooldowns never see an
+ * earlier run's changes), and only their figures: three days of PLN 40.00 and PLN 20.00 a day, no lead results.
+ */
+function managerObjects(seed) {
+  const campaign = { id: `93${seed}`, name: "Leady testowe", objective: "OUTCOME_LEADS", status: "ACTIVE", dailyBudget: 10000, accountId: "1001" };
+  const ad = (name) => ({ name, accountId: "1001", adsetId: `83${seed}`, adsetName: "Testowy zestaw", campaignId: campaign.id, campaignName: campaign.name });
+  const ads = { [`73${seed}1`]: ad("Test - haczyk A"), [`73${seed}2`]: ad("Test - haczyk B") };
+  const [a, b] = Object.keys(ads);
+  const days = [0, -1, -2].flatMap((offset) => [
+    [a, offset, "40.00", 2000, 40, null],
+    [b, offset, "20.00", 2000, 30, null],
+  ]);
+  return { campaign, ads, days };
+}
+const adDays = (accountId) =>
+  state.scenario === "winners" && accountId === "1001" ? WINNER_DAYS
+  : state.scenario === "manager" && accountId === "1001" ? state.manager.days
+  : (AD_DAYS[accountId] ?? []);
 const OBJECTIVES = Object.fromEntries(CAMPAIGNS.map((c) => [c.id, c.objective]));
+const objectiveOf = (campaignId) => OBJECTIVES[campaignId] ?? campaignOf(campaignId)?.objective;
 /** Meta insights rows (level=ad, time_increment=1) of an ad account for the last two days of a range (14 in `winners`). */
 function insightRows(accountId, until) {
   return adDays(accountId).map(([adId, offset, spend, impressions, clicks, results]) => {
-    const a = ADS[adId];
+    const a = adOf(adId);
     const date = day(until, offset);
     return {
       campaign_id: a.campaignId,
@@ -423,7 +443,7 @@ function insightRows(accountId, until) {
       adset_name: a.adsetName,
       ad_id: adId,
       ad_name: a.name,
-      objective: OBJECTIVES[a.campaignId],
+      objective: objectiveOf(a.campaignId),
       spend,
       impressions: String(impressions),
       clicks: String(clicks),
@@ -438,13 +458,13 @@ const REACH = 12345;
 // Reach per campaign over any period (feature 010, frequency): its impressions in AD_DAYS shown 2.5 times per person.
 function campaignReach(accountId) {
   const totals = new Map();
-  for (const [adId, , , impressions] of adDays(accountId)) totals.set(ADS[adId].campaignId, (totals.get(ADS[adId].campaignId) ?? 0) + impressions);
+  for (const [adId, , , impressions] of adDays(accountId)) totals.set(adOf(adId).campaignId, (totals.get(adOf(adId).campaignId) ?? 0) + impressions);
   return [...totals].map(([campaignId, impressions]) => ({ campaign_id: campaignId, impressions, reach: Math.round(impressions / 2.5) }));
 }
 // Reach per ad set over any period (feature 016, the comparison): its impressions shown 2.5 times per person.
 function adsetReach(accountId) {
   const totals = new Map();
-  for (const [adId, , , impressions] of adDays(accountId)) totals.set(ADS[adId].adsetId, (totals.get(ADS[adId].adsetId) ?? 0) + impressions);
+  for (const [adId, , , impressions] of adDays(accountId)) totals.set(adOf(adId).adsetId, (totals.get(adOf(adId).adsetId) ?? 0) + impressions);
   return [...totals].map(([adsetId, impressions]) => ({ adset_id: adsetId, impressions, reach: Math.round(impressions / 2.5) }));
 }
 // Reach per ad over the last 7 days of a range (feature 012, fatigue): its impressions shown FREQUENCY times per person.
@@ -573,8 +593,9 @@ async function meta(req, res, url) {
     });
   }
   if (/^\/act_\d+\/campaigns$/.test(path)) {
+    const extra = state.manager && path === "/act_1001/campaigns" ? [state.manager.campaign] : [];
     return send(res, 200, {
-      data: CAMPAIGNS.map(withBudget).map((c) => ({
+      data: [...CAMPAIGNS, ...extra].map(withBudget).map((c) => ({
         id: c.id,
         name: c.name,
         objective: c.objective,
@@ -1041,6 +1062,24 @@ async function control(req, res, url) {
 }
 
 /**
+ * Feature 019: the AI manager's answer for the recommendations a user message lists (JSON with `recommendations`),
+ * the same from Runware and OpenRouter; null for any other prompt (the generator's copy, a recording summary).
+ */
+export function managerAnswer(userText) {
+  let input;
+  try {
+    input = JSON.parse(String(userText ?? ""));
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(input?.recommendations)) return null;
+  return {
+    focus: "Fokus od AI: najpierw zatrzymaj to, co traci pieniądze.",
+    items: input.recommendations.map((r) => ({ id: String(r.id), text: `Wyjaśnienie AI (${r.kind}).` })),
+  };
+}
+
+/**
  * Runware's REST endpoint: a task array; 401 without the good key; `textInference` answers COPY_PACKAGE; `imageInference`
  * (async) is queued; `getResponse` answers processing once, then the image (a prompt containing REFUSE: rejectedContent).
  */
@@ -1053,11 +1092,12 @@ async function runware(req, res) {
     const { taskType, taskUUID } = task;
     if (taskType === "authentication") data.push({ taskType, connectionSessionUUID: "fake-session" });
     else if (taskType === "textInference") {
+      const answer = managerAnswer(task.messages?.[0]?.content) ?? COPY_PACKAGE;
       // Async like the live API: acknowledged now, the text read back with getResponse after one "processing".
       if (task.deliveryMethod === "async") {
-        runwareTasks.set(taskUUID, { polls: 0, text: true });
+        runwareTasks.set(taskUUID, { polls: 0, text: true, answer });
         data.push({ taskType, taskUUID, status: "processing" });
-      } else data.push({ taskType, taskUUID, text: JSON.stringify(COPY_PACKAGE), cost: 0.012 });
+      } else data.push({ taskType, taskUUID, text: JSON.stringify(answer), cost: 0.012 });
     }
     else if (taskType === "imageInference") {
       if (runwareTasks.has(taskUUID)) return send(res, 400, { errors: [{ code: "conflictTaskUUID", taskUUID, message: "Task already exists", retryable: false }] });
@@ -1069,7 +1109,7 @@ async function runware(req, res) {
       if (queued.refuse) return send(res, 400, { errors: [{ code: "rejectedContent", taskUUID, message: "Content refused", retryable: false }] });
       if (queued.text) {
         if (queued.polls++ === 0) data.push({ taskType: "textInference", taskUUID, status: "processing" });
-        else data.push({ taskType: "textInference", taskUUID, status: "success", text: JSON.stringify(COPY_PACKAGE), cost: 0.012 });
+        else data.push({ taskType: "textInference", taskUUID, status: "success", text: JSON.stringify(queued.answer ?? COPY_PACKAGE), cost: 0.012 });
         continue;
       }
       if (queued.polls++ === 0) data.push({ taskType: "imageInference", taskUUID, status: "processing" });
@@ -1111,6 +1151,8 @@ async function openrouter(req, res, url) {
   if (path === "/chat/completions") {
     Object.assign(entry, { body: { model: input.model, response_format: input.response_format ?? null, provider: input.provider ?? null, messages: input.messages?.length ?? 0 } });
     if (!input.model || !Array.isArray(input.messages)) return send(res, 400, { error: { code: 400, message: "messages required" } });
+    const manager = managerAnswer(input.messages.at(-1)?.content);
+    if (manager) return send(res, 200, { id: "gen-fake", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(manager) } }], usage: { total_tokens: 100, cost: 0.002 } });
     return send(res, 200, { id: "gen-fake", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(SUMMARY) } }], usage: { total_tokens: 100 } });
   }
   return send(res, 404, { error: { code: 404, message: "not found" } });
@@ -1144,7 +1186,8 @@ createServer(async (req, res) => {
     }
     if (url.pathname === "/__scenario" && req.method === "POST") {
       state.scenario = (await body(req)).scenario ?? "ok";
-      return send(res, 200, { scenario: state.scenario });
+      if (state.scenario === "manager") state.manager = managerObjects(String(Date.now()).slice(-8));
+      return send(res, 200, { scenario: state.scenario, ...(state.scenario === "manager" && { campaignId: state.manager.campaign.id, adIds: Object.keys(state.manager.ads) }) });
     }
     if (url.pathname.startsWith("/hosted/")) return hosted(req, res, url);
     const thumbnail = url.pathname.match(/^\/assets\/thumbnails\/(\d+)\.png$/);

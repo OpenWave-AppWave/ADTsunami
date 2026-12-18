@@ -22,7 +22,7 @@ import {
 import { withoutQueryValues } from "@/lib/db";
 import { HOSTNAME } from "@/lib/net-guard";
 import { allow } from "@/lib/rate-limit";
-import { removeOpenRouterKey, saveOpenRouterKey, setOpenRouterModels, testOpenRouterKey } from "@/lib/recordings";
+import { removeOpenRouterKey, saveOpenRouterKey, setOpenRouterBudget, setOpenRouterModels, testOpenRouterKey } from "@/lib/recordings";
 import { requireMember } from "@/lib/session";
 import { clearSmtp, saveSmtp, sendSystemMail } from "@/lib/system-mail";
 import { removeKeyWithWebhook, removeWebhook, saveKeyWithWebhook, sendTestEvent, setUpWebhook, widenWebhook } from "@/lib/zernio-webhooks";
@@ -202,6 +202,16 @@ export async function setOpenRouterModelsAction(sttModel: string, llmModel: stri
   const parsed = z.object({ sttModel: z.string().trim().max(100), llmModel: z.string().trim().max(100) }).safeParse({ sttModel, llmModel });
   if (!parsed.success) return { ok: false, error: "invalid_model" } as const;
   const result = await withoutQueryValues(setOpenRouterModels(parsed.data.sttModel, parsed.data.llmModel, user.id));
+  revalidatePath("/", "layout");
+  return result;
+}
+
+/** The monthly AI budget for OpenRouter (feature 019, USD); 0 stops AI text through OpenRouter. */
+export async function setOpenRouterBudgetAction(budgetUsd: number) {
+  const { user } = await requireMember();
+  const parsed = budget.safeParse(budgetUsd);
+  if (!parsed.success) return { ok: false, error: "invalid" } as const;
+  const result = await withoutQueryValues(setOpenRouterBudget(parsed.data, user.id));
   revalidatePath("/", "layout");
   return result;
 }

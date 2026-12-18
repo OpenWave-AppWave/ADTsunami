@@ -189,6 +189,36 @@ export function parseSummary(answer: unknown): RecordingSummary | null {
   }
 }
 
+const usageAnswer = z.object({ choices: chatAnswer.shape.choices, usage: z.object({ cost: z.number().nonnegative().optional() }).optional() });
+
+/**
+ * One chat completion that must answer one JSON object (feature 019, the AI manager): the model's text and what
+ * OpenRouter charged (null when it did not say). Zero data retention; the caller validates the text.
+ */
+export async function chatJson(key: string, input: { model: string; system: string; user: string; maxTokens: number }): Promise<OpenRouterOutcome<{ text: string; cost: number | null }>> {
+  const result = await call(
+    key,
+    "/chat/completions",
+    {
+      model: input.model,
+      messages: [
+        { role: "system", content: input.system },
+        { role: "user", content: input.user },
+      ],
+      response_format: { type: "json_object" },
+      usage: { include: true },
+      temperature: 0.2,
+      max_tokens: input.maxTokens,
+      provider: { zdr: true },
+    },
+    CHAT_TIMEOUT_MS,
+  );
+  if (!result.ok) return result;
+  const answer = usageAnswer.safeParse(result.value);
+  const text = answer.success ? answer.data.choices[0].message.content : null;
+  return text ? { ok: true, value: { text, cost: answer.data?.usage?.cost ?? null } } : { ok: false, error: { code: "openrouter_invalid_response" } };
+}
+
 export async function summarize(key: string, model: string, transcript: string, language: keyof typeof LANGUAGE_NAMES): Promise<OpenRouterOutcome<RecordingSummary>> {
   const result = await call(key, "/chat/completions", summaryBody(model, transcript, language), CHAT_TIMEOUT_MS);
   if (!result.ok) return result;

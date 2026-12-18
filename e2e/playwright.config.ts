@@ -19,6 +19,8 @@ const SHARED_ADS_STATE = [
   "publish.spec.ts",
   "compare.spec.ts",
   "meetings.spec.ts",
+  // The AI manager (feature 019): its own fake scenario, a campaign whose ids change every run.
+  "manager.spec.ts",
   // Last: every kind of record exists by now for the detail pages it checks at six widths.
   "responsive.spec.ts",
 ];

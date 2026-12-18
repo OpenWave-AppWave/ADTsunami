@@ -1,0 +1,180 @@
+import { and, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { accountEvent, ad, adAccount, adAccountGoal, AUTOPILOT_ACTIONS, managerAutopilot, managerTest, TEST_VARIABLES } from "@/db/schema";
+import { accessFor } from "@/lib/ad-changes";
+import { db } from "@/lib/db";
+import { readSetting, writeSetting } from "@/lib/lead-alerts";
+import { DEFAULT_MANAGER_RULES, type ManagerRules, managerRulesSchema } from "@/lib/manager/engine";
+import { addDays, localTime } from "@/lib/report-period";
+import type { Result } from "@/lib/team";
+
+// Feature 019: what members set for the AI manager (goals, thresholds, autopilot, the test log). Every change is one
+// transaction with its `account_event`.
+
+export const MANAGER_TIME_ZONE = "Europe/Warsaw";
+/** The plan's date and the week's Monday: Europe/Warsaw, for the whole team. */
+export function planDay(now = new Date()) {
+  const { date, weekday } = localTime(now, MANAGER_TIME_ZONE);
+  return { date, monday: addDays(date, -(weekday - 1)) };
+}
+
+const isAccountId = (id: unknown): id is string => typeof id === "string" && /^\d{1,32}$/.test(id);
+const invalid = { ok: false, error: "invalid" } as const;
+
+async function trackedAccount(id: unknown) {
+  if (!isAccountId(id)) return null;
+  const [row] = await db.select({ id: adAccount.id, name: adAccount.name }).from(adAccount).where(and(eq(adAccount.id, id), eq(adAccount.tracked, true)));
+  return row ?? null;
+}
+
+// ---- Rules
+
+export async function managerRules(): Promise<ManagerRules> {
+  return (await readSetting("manager_rules", managerRulesSchema)) ?? DEFAULT_MANAGER_RULES;
+}
+
+export async function saveManagerRules(memberId: string, input: unknown): Promise<Result> {
+  const parsed = managerRulesSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  await db.transaction(async (tx) => {
+    await writeSetting(tx, "manager_rules", parsed.data, memberId);
+    await tx.insert(accountEvent).values({ type: "manager_rules_set", actorId: memberId, detail: `step ${parsed.data.stepPct}%` });
+  });
+  return { ok: true };
+}
+
+// ---- Goals
+
+const money = z.number().positive().max(1e9).nullable();
+export const goalInput = z.object({
+  targetCpl: money,
+  profit30d: money,
+  closeRate: z.number().min(0.01).max(100).nullable(),
+  monthlyLeadGoal: z.number().int().min(1).max(1_000_000).nullable(),
+  dailySpendCap: money,
+  weeklySpendCap: money,
+});
+const decimal = (v: number | null) => (v === null ? null : String(v));
+
+export async function saveGoal(memberId: string, accountId: unknown, input: unknown): Promise<Result> {
+  const account = await trackedAccount(accountId);
+  const parsed = goalInput.safeParse(input);
+  if (!account || !parsed.success) return invalid;
+  const g = parsed.data;
+  const values = {
+    targetCpl: decimal(g.targetCpl),
+    profit30d: decimal(g.profit30d),
+    closeRate: decimal(g.closeRate),
+    monthlyLeadGoal: g.monthlyLeadGoal,
+    dailySpendCap: decimal(g.dailySpendCap),
+    weeklySpendCap: decimal(g.weeklySpendCap),
+    updatedById: memberId,
+    updatedAt: new Date(),
+  };
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${account.id}`}))`);
+    const [pilot] = await tx.select({ enabled: managerAutopilot.enabled }).from(managerAutopilot).where(eq(managerAutopilot.adAccountId, account.id));
+    // Autopilot never runs without its caps.
+    if (pilot?.enabled && (g.targetCpl === null || g.dailySpendCap === null || g.weeklySpendCap === null)) return { ok: false, error: "autopilot_needs_goals" };
+    await tx.insert(adAccountGoal).values({ adAccountId: account.id, ...values }).onConflictDoUpdate({ target: adAccountGoal.adAccountId, set: values });
+    await tx.insert(accountEvent).values({ type: "goal_set", actorId: memberId, detail: `${account.name.slice(0, 80)} · CPL ${g.targetCpl ?? "—"}` });
+    return { ok: true };
+  });
+}
+
+// ---- Autopilot
+
+export const autopilotInput = z.object({
+  enabled: z.boolean(),
+  actions: z.array(z.enum(AUTOPILOT_ACTIONS)).max(3).transform((v) => [...new Set(v)]),
+  maxStepPct: z.number().int().min(5).max(30),
+  cooldownDays: z.number().int().min(1).max(14),
+  maxChangesPerDay: z.number().int().min(1).max(20),
+});
+
+export async function saveAutopilot(memberId: string, accountId: unknown, input: unknown): Promise<Result> {
+  const account = await trackedAccount(accountId);
+  const parsed = autopilotInput.safeParse(input);
+  if (!account || !parsed.success) return invalid;
+  const p = parsed.data;
+  if (p.enabled) {
+    if (!p.actions.length) return invalid;
+    if ((await accessFor(account.id)) !== "ok") return { ok: false, error: "no_write_permission" };
+  }
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${account.id}`}))`);
+    const [goal] = await tx.select().from(adAccountGoal).where(eq(adAccountGoal.adAccountId, account.id));
+    if (p.enabled && (!goal?.targetCpl || !goal.dailySpendCap || !goal.weeklySpendCap)) return { ok: false, error: "autopilot_needs_goals" };
+    const [before] = await tx.select({ enabled: managerAutopilot.enabled }).from(managerAutopilot).where(eq(managerAutopilot.adAccountId, account.id)).for("update");
+    const turnedOn = p.enabled && !before?.enabled;
+    const values = {
+      ...p,
+      ...(turnedOn && { enabledById: memberId, enabledAt: new Date(), stoppedOn: null, stopReason: null }),
+      updatedAt: new Date(),
+    };
+    await tx.insert(managerAutopilot).values({ adAccountId: account.id, ...values }).onConflictDoUpdate({ target: managerAutopilot.adAccountId, set: values });
+    const type = turnedOn ? "autopilot_on" : !p.enabled && before?.enabled ? "autopilot_off" : "autopilot_changed";
+    await tx.insert(accountEvent).values({
+      type,
+      actorId: memberId,
+      detail: `${account.name.slice(0, 80)} · ${p.actions.join(",") || "—"} · step ${p.maxStepPct}% · cooldown ${p.cooldownDays} d · ${p.maxChangesPerDay}/day`,
+    });
+    return { ok: true };
+  });
+}
+
+const globalStored = z.object({ enabled: z.boolean() });
+
+/** The team's switch over every autopilot (default on: allowed). */
+export async function autopilotAllowed() {
+  return (await readSetting("manager_autopilot_global", globalStored))?.enabled ?? true;
+}
+
+export async function setAutopilotAllowed(memberId: string, enabled: boolean): Promise<Result> {
+  if (typeof enabled !== "boolean") return invalid;
+  await db.transaction(async (tx) => {
+    await writeSetting(tx, "manager_autopilot_global", { enabled }, memberId);
+    await tx.insert(accountEvent).values({ type: enabled ? "autopilot_on" : "autopilot_off", actorId: memberId, detail: "team" });
+  });
+  return { ok: true };
+}
+
+// ---- Test log
+
+export const testInput = z.object({
+  accountId: z.string().regex(/^\d{1,32}$/),
+  variable: z.enum(TEST_VARIABLES),
+  hypothesis: z.string().trim().min(1).max(500),
+  adAId: z.string().regex(/^\d{1,32}$/),
+  adBId: z.string().regex(/^\d{1,32}$/),
+  days: z.number().int().min(1).max(60).default(7),
+});
+
+export async function createTest(memberId: string, input: unknown, now = new Date()): Promise<Result<{ id: string }>> {
+  const parsed = testInput.safeParse(input);
+  if (!parsed.success || parsed.data.adAId === parsed.data.adBId) return invalid;
+  const t = parsed.data;
+  if (!(await trackedAccount(t.accountId))) return invalid;
+  const ads = await db.select({ id: ad.id }).from(ad).where(and(eq(ad.adAccountId, t.accountId), sql`${ad.id} in (${t.adAId}, ${t.adBId})`));
+  if (ads.length !== 2) return { ok: false, error: "not_found" };
+  const { date } = planDay(now);
+  const [row] = await db
+    .insert(managerTest)
+    .values({ adAccountId: t.accountId, variable: t.variable, hypothesis: t.hypothesis, adAId: t.adAId, adBId: t.adBId, startedOn: date, endsOn: addDays(date, t.days), createdById: memberId })
+    .returning({ id: managerTest.id });
+  return { ok: true, id: row.id };
+}
+
+const decision = z.object({ id: z.uuid(), status: z.enum(["won_a", "won_b", "no_winner", "stopped"]), note: z.string().trim().max(500).optional() });
+
+export async function decideTest(memberId: string, input: unknown): Promise<Result> {
+  const parsed = decision.safeParse(input);
+  if (!parsed.success) return invalid;
+  const { id, status, note } = parsed.data;
+  const [row] = await db
+    .update(managerTest)
+    .set({ status, note: note || null, decidedById: memberId, decidedAt: new Date() })
+    .where(and(eq(managerTest.id, id), eq(managerTest.status, "running")))
+    .returning({ id: managerTest.id });
+  return row ? { ok: true } : { ok: false, error: "not_found" };
+}

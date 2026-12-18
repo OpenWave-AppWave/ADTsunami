@@ -25,10 +25,11 @@ import {
 } from "@/app/(app)/generator/actions";
 import { refreshAdPreviewAction } from "@/app/(app)/ads/actions";
 import { applyAdChangeAction, previewAdChangeAction } from "@/app/(app)/campaigns/actions";
+import { applyRecommendationAction, recomputePlanAction } from "@/app/(app)/manager/actions";
 import { sendSlackTestAction } from "@/app/(app)/settings/leads/actions";
 
 /**
- * Server Actions that wait on the network (SMTP, Meta, Zernio, Runware, OpenRouter, Slack). The browser calls them through
+ * Server Actions that wait on the network (SMTP, Meta, Zernio, Runware, OpenRouter, Slack, the AI manager). The browser calls them through
  * `/api/run/<name>` (`runLong`), because Next.js runs Server Actions one at a time per tab: a 20-second test would
  * hold up every other click. Each still starts with `requireMember()` and validates its input.
  */
@@ -58,5 +59,7 @@ export const LONG_ACTIONS = {
   publish: publishAction,
   continuePublish: continuePublishAction,
   deletePublished: deletePublishedAction,
+  recomputePlan: recomputePlanAction,
+  applyRecommendation: applyRecommendationAction,
 };
 export type LongActions = typeof LONG_ACTIONS;

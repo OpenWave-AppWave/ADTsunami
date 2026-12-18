@@ -147,7 +147,7 @@ export default async function ChangesPage({ searchParams }: { searchParams: Prom
                     </time>
                   </TableCell>
                   <TableCell className="hidden @3xl:table-cell">
-                    <span className="block max-w-32 truncate">{row.memberName}</span>
+                    <span className="block max-w-32 truncate">{row.memberName ?? t("autopilot")}</span>
                   </TableCell>
                 </TableRow>
               ))}

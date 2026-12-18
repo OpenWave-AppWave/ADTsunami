@@ -11,6 +11,7 @@ import { z } from "zod";
 import { accountEvent, appSetting, lead, leadEvent, leadRecording, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { queueRecording } from "@/lib/jobs";
+import { monthSpent } from "@/lib/ad-generator/service";
 import * as openrouter from "@/lib/openrouter";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import type { Result } from "@/lib/team";
@@ -19,7 +20,10 @@ import type { Result } from "@/lib/team";
 
 const OPENROUTER_AAD = "app_setting:openrouter:key";
 const KEY = /^[^\s\p{Cc}]{8,500}$/u;
-const stored = z.object({ key: z.string(), last4: z.string(), sttModel: z.string(), llmModel: z.string() });
+/** Monthly OpenRouter budget for AI text (feature 019), USD; 0 stops it. Recordings are not metered (feature 018). */
+export const DEFAULT_OPENROUTER_BUDGET_USD = 10;
+const budgetSchema = z.number().min(0).max(10_000);
+const stored = z.object({ key: z.string(), last4: z.string(), sttModel: z.string(), llmModel: z.string(), budgetUsd: z.number().default(DEFAULT_OPENROUTER_BUDGET_USD) });
 const notConfigured = { ok: false, error: "openrouter_not_configured" } as const;
 
 async function storedSetting() {
@@ -27,8 +31,8 @@ async function storedSetting() {
   return row ? stored.parse(JSON.parse(row.value)) : null;
 }
 
-/** The decrypted key and the models (server only). */
-async function openRouterSetting() {
+/** The decrypted key, the models and the AI budget (server only). */
+export async function openRouterSetting() {
   const setting = await storedSetting();
   return setting && { ...setting, key: decryptSecret(setting.key, OPENROUTER_AAD) };
 }
@@ -47,6 +51,7 @@ export async function saveOpenRouterKey(key: string, memberId: string, verify = 
       last4: key.slice(-4),
       sttModel: previous?.sttModel ?? openrouter.DEFAULT_STT_MODEL,
       llmModel: previous?.llmModel ?? openrouter.DEFAULT_LLM_MODEL,
+      budgetUsd: previous?.budgetUsd ?? DEFAULT_OPENROUTER_BUDGET_USD,
     } satisfies z.infer<typeof stored>);
     const row = { value, updatedById: memberId, updatedAt: new Date() };
     await tx.insert(appSetting).values({ name: "openrouter", ...row }).onConflictDoUpdate({ target: appSetting.name, set: row });
@@ -68,6 +73,19 @@ export async function setOpenRouterModels(sttModel: string, llmModel: string, me
   });
 }
 
+/** Changes the monthly AI budget (USD; 0 stops AI text through OpenRouter). */
+export async function setOpenRouterBudget(budgetUsd: number, memberId: string): Promise<Result> {
+  if (!budgetSchema.safeParse(budgetUsd).success) return { ok: false, error: "invalid" };
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, "openrouter")).for("update");
+    if (!row) return notConfigured;
+    const value = JSON.stringify({ ...stored.parse(JSON.parse(row.value)), budgetUsd });
+    await tx.update(appSetting).set({ value, updatedById: memberId, updatedAt: new Date() }).where(eq(appSetting.name, "openrouter"));
+    await tx.insert(accountEvent).values({ type: "openrouter_budget_set", actorId: memberId, detail: `${budgetUsd} USD` });
+    return { ok: true };
+  });
+}
+
 export async function removeOpenRouterKey(memberId: string): Promise<Result> {
   return db.transaction(async (tx) => {
     const [removed] = await tx.delete(appSetting).where(eq(appSetting.name, "openrouter")).returning({ value: appSetting.value });
@@ -85,8 +103,8 @@ export async function openRouterStatus() {
     .leftJoin(user, eq(user.id, appSetting.updatedById))
     .where(eq(appSetting.name, "openrouter"));
   if (!row) return null;
-  const { last4, sttModel, llmModel } = stored.parse(JSON.parse(row.value));
-  return { last4, sttModel, llmModel, updatedAt: row.updatedAt, updatedBy: row.updatedBy };
+  const { last4, sttModel, llmModel, budgetUsd } = stored.parse(JSON.parse(row.value));
+  return { last4, sttModel, llmModel, budgetUsd, monthSpentUsd: await monthSpent(db, "openrouter"), updatedAt: row.updatedAt, updatedBy: row.updatedBy };
 }
 
 /** Asks OpenRouter about the saved key: its credit limit (null: none) and what it has used, in USD. */

@@ -31,6 +31,7 @@ const data: DigestData = {
   ],
   alerts: { count: 1, top: [{ kind: "cpl_above", subjectType: "account", subjectName: "Sklep Online", currency: "PLN", value: 115, threshold: 50, windowDays: 3 }] },
   uncontacted: 2,
+  manager: { accounts: [], autopilot: [] },
 };
 
 describe("digestMail", () => {
@@ -67,6 +68,18 @@ describe("digestMail", () => {
     const mail = digestMail(data, render("en"));
     const slack = digestSlack(data, render("en"));
     for (const out of [mail.text, JSON.stringify(mail.html), slack]) expect(out).not.toMatch(/@(?!adtsunami)|\+?\d{3}[ -]?\d{3}[ -]?\d{3}/);
+  });
+
+  it("lists open recommendations per account and the autopilot's changes, with a link to the manager", () => {
+    const manager: DigestData["manager"] = {
+      accounts: [{ name: "Sklep Online", counts: { pause_ad: 2, scale_budget: 1 } }],
+      autopilot: [{ account: "Sklep Online", name: "Zimowa wyprzedaż", field: "daily_budget", before: "15000", after: "18000", currency: "PLN" }],
+    };
+    const text = plain(digestMail({ ...data, manager }, render("en")).text);
+    expect(text).toContain("- Sklep Online: 2 × pause ad, 1 × scale");
+    expect(text).toContain("- Autopilot – Sklep Online: Zimowa wyprzedaż, PLN 150.00 → PLN 180.00");
+    expect(text).toContain("Manager plan: https://app.test/manager");
+    expect(digestMail(data, render("en")).text).not.toContain("AI manager");
   });
 
   it("says so when nothing was spent", () => {

@@ -91,7 +91,7 @@ export function RecentChanges({ rows, id }: { rows: HistoryRow[]; id: string }) 
                 </span>
                 <ChangeSummary row={row} />
                 <span className="text-xs text-muted-foreground">
-                  <time dateTime={row.requestedAt.toISOString()}>{format.dateTime(row.requestedAt, { dateStyle: "medium", timeStyle: "short" })}</time> · {row.memberName}
+                  <time dateTime={row.requestedAt.toISOString()}>{format.dateTime(row.requestedAt, { dateStyle: "medium", timeStyle: "short" })}</time> · {row.memberName ?? t("autopilot")}
                 </span>
               </span>
               <ChangeResult row={row} />

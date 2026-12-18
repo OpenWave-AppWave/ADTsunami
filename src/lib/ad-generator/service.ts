@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, ad, adBrief, adCopyVersion, adImage, appSetting, generationCost, user } from "@/db/schema";
+import { accountEvent, ad, adBrief, adCopyVersion, adImage, type AiProvider, appSetting, generationCost, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { withoutMetadata } from "@/lib/image-metadata";
 import { allow } from "@/lib/rate-limit";
@@ -40,8 +40,8 @@ async function storedSetting() {
   return row ? runwareStored.parse(JSON.parse(row.value)) : null;
 }
 
-/** The decrypted key and the budget (server only). */
-async function runwareSetting() {
+/** The decrypted key and the budget (server only; also the AI manager's Runware provider, feature 019). */
+export async function runwareSetting() {
   const stored = await storedSetting();
   return stored && { key: decryptSecret(stored.key, RUNWARE_AAD), budgetUsd: stored.budgetUsd };
 }
@@ -49,9 +49,15 @@ async function runwareSetting() {
 /** First day of the current UTC month: spend counts from here. */
 export const monthStart = (now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 
-/** Every task reserved or charged this UTC month (the ledger outlives briefs; estimates until Runware reports the cost). */
-async function monthSpent(tx: Tx | typeof db = db): Promise<number> {
-  const [row] = await tx.select({ total: sql<string>`coalesce(sum(${generationCost.cost}), 0)` }).from(generationCost).where(gte(generationCost.createdAt, monthStart()));
+/**
+ * Every task of one provider reserved or charged this UTC month (the ledger outlives briefs; estimates until the
+ * provider reports the cost). Each provider's budget counts only its own rows.
+ */
+export async function monthSpent(tx: Tx | typeof db = db, provider: AiProvider = "runware"): Promise<number> {
+  const [row] = await tx
+    .select({ total: sql<string>`coalesce(sum(${generationCost.cost}), 0)` })
+    .from(generationCost)
+    .where(and(eq(generationCost.provider, provider), gte(generationCost.createdAt, monthStart())));
   return Number(row.total);
 }
 

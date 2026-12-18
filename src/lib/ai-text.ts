@@ -1,0 +1,118 @@
+import { eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { accountEvent, type AiProvider, AI_PROVIDERS, appSetting, generationCost } from "@/db/schema";
+import { monthSpent, runwareSetting, TEXT_MODEL } from "@/lib/ad-generator/service";
+import { db } from "@/lib/db";
+import { readSetting, writeSetting } from "@/lib/lead-alerts";
+import * as openrouter from "@/lib/openrouter";
+import { openRouterSetting } from "@/lib/recordings";
+import * as runware from "@/lib/runware";
+import type { Result } from "@/lib/team";
+
+// The AI text layer of feature 019 (the manager, the offer audit and the builder): one provider and model chosen by
+// the team, JSON answers validated with zod (one repair), every call reserved and settled in `generation_cost` against
+// its provider's monthly budget. Prompts and answers are never logged.
+
+export const MODEL_PATTERNS: Record<AiProvider, RegExp> = {
+  runware: /^[a-z0-9-]+:[a-z0-9._@-]+$/,
+  openrouter: openrouter.MODEL_ID,
+};
+export const DEFAULT_MODELS: Record<AiProvider, string> = { runware: TEXT_MODEL, openrouter: openrouter.DEFAULT_LLM_MODEL };
+export const MODEL_SUGGESTIONS: Record<AiProvider, string[]> = {
+  runware: [TEXT_MODEL, "openai:gpt@5.5", "google:gemini@3.8-flash"],
+  openrouter: [openrouter.DEFAULT_LLM_MODEL, "anthropic/claude-sonnet-4.6", "openai/gpt-5.5-mini"],
+};
+/** Reserved per call before the answer (twice: the answer and one repair); settled with what the provider charged. */
+export const CALL_ESTIMATE_USD = 0.05;
+
+const aiTextSchema = z.object({ provider: z.enum(AI_PROVIDERS), model: z.string().max(100) }).refine((v) => MODEL_PATTERNS[v.provider].test(v.model));
+export type AiTextSetting = z.infer<typeof aiTextSchema>;
+
+/** Which providers have a key (the setting can choose only those) and the chosen one; Runware by default. */
+export async function aiTextStatus() {
+  const [keys, saved] = await Promise.all([
+    db.select({ name: appSetting.name }).from(appSetting).where(sql`${appSetting.name} in ('runware', 'openrouter')`),
+    readSetting("ai_text", aiTextSchema),
+  ]);
+  const available = AI_PROVIDERS.filter((p) => keys.some((k) => k.name === p));
+  return { available, setting: saved ?? { provider: "runware" as const, model: DEFAULT_MODELS.runware }, saved: saved !== null };
+}
+
+export async function saveAiText(memberId: string, input: unknown): Promise<Result> {
+  const parsed = aiTextSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "invalid_model" };
+  const { available } = await aiTextStatus();
+  if (!available.includes(parsed.data.provider)) return { ok: false, error: `${parsed.data.provider}_not_configured` };
+  await db.transaction(async (tx) => {
+    await writeSetting(tx, "ai_text", parsed.data, memberId);
+    await tx.insert(accountEvent).values({ type: "ai_text_set", actorId: memberId, detail: `${parsed.data.provider} ${parsed.data.model}` });
+  });
+  return { ok: true };
+}
+
+type Caller = (input: { model: string; system: string; user: string; maxTokens: number }) => Promise<{ ok: true; value: { text: string; cost: number | null } } | { ok: false; error: { code: string } }>;
+
+/** The chosen provider's key, budget and caller; null without a key. */
+async function provider(): Promise<{ name: AiProvider; model: string; budgetUsd: number; call: Caller } | null> {
+  const { setting } = await aiTextStatus();
+  if (setting.provider === "openrouter") {
+    const s = await openRouterSetting();
+    return s && { name: "openrouter", model: setting.model, budgetUsd: s.budgetUsd, call: (input) => openrouter.chatJson(s.key, input) };
+  }
+  const s = await runwareSetting();
+  return s && { name: "runware", model: setting.model, budgetUsd: s.budgetUsd, call: (input) => runware.textInference(s.key, input) };
+}
+
+const usd = (value: number) => value.toFixed(6);
+
+/** The JSON object in a model's text (a ```json fence tolerated), validated; null when it is not one. */
+export function parseJson<T>(text: string, schema: z.ZodType<T>): T | null {
+  try {
+    const parsed = schema.safeParse(JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export type AiJsonInput<T> = { purpose: "manager" | "audit" | "builder"; system: string; user: string; schema: z.ZodType<T>; memberId: string | null; maxTokens: number };
+export type AiJsonResult<T> = { ok: true; data: T; provider: AiProvider; model: string; costUsd: number } | { ok: false; error: string };
+
+/**
+ * One JSON answer from the team's AI: reserves two calls in the ledger under the provider's budget lock (over budget:
+ * `budget_reached`), asks, repairs once when the answer does not validate, and settles what was charged.
+ */
+export async function aiJson<T>(input: AiJsonInput<T>, deps: { call?: Caller } = {}): Promise<AiJsonResult<T>> {
+  const p = await provider();
+  if (!p) return { ok: false, error: "ai_not_configured" };
+  const call = deps.call ?? p.call;
+  const reserved = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${p.name}_budget`}))`);
+    if ((await monthSpent(tx, p.name)) + 2 * CALL_ESTIMATE_USD > p.budgetUsd + 1e-9) return null;
+    const [row] = await tx
+      .insert(generationCost)
+      .values({ kind: input.purpose, provider: p.name, memberId: input.memberId, cost: usd(2 * CALL_ESTIMATE_USD) })
+      .returning({ id: generationCost.id });
+    return row.id;
+  });
+  if (!reserved) return { ok: false, error: "budget_reached" };
+  let cost = 0;
+  const settle = async <R>(result: R) => {
+    await db.update(generationCost).set({ cost: usd(cost) }).where(eq(generationCost.id, reserved));
+    return result;
+  };
+  const ask = { model: p.model, system: input.system, maxTokens: input.maxTokens };
+  const first = await call({ ...ask, user: input.user });
+  if (!first.ok) return settle({ ok: false as const, error: first.error.code });
+  cost += first.value.cost ?? CALL_ESTIMATE_USD;
+  let data = parseJson(first.value.text, input.schema);
+  if (data === null) {
+    const user = `${input.user}\n\nYour previous answer (data):\n${first.value.text.slice(0, 20_000)}\n\nIt was not one valid JSON object of the required shape. Answer again with only that JSON object, nothing else.`;
+    const repair = await call({ ...ask, user });
+    if (!repair.ok) return settle({ ok: false as const, error: repair.error.code });
+    cost += repair.value.cost ?? CALL_ESTIMATE_USD;
+    data = parseJson(repair.value.text, input.schema);
+  }
+  if (data === null) return settle({ ok: false as const, error: "ai_invalid" });
+  return settle({ ok: true as const, data, provider: p.name, model: p.model, costUsd: cost });
+}
