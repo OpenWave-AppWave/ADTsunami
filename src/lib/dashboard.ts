@@ -1,13 +1,34 @@
 import { asc, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
 import { ad, adAccount, invite, metaConnection, user } from "@/db/schema";
 import type { AdStatus } from "@/lib/ad-preview";
 import { enoughData, type ScoreRules } from "@/lib/ad-score-rules";
 import { type AdScoreView, scoreRules, scoresFor } from "@/lib/ad-scores";
 import { db } from "@/lib/db";
-import { type BreakdownRow, breakdown, type Compared, parseScope, type Period, periodTotals, presetPeriod, previousPeriod, ratios, sameTimeYesterday, type Scope, type StatsScopes, statsScopes, type Totals, trend } from "@/lib/stats";
+import { addDays } from "@/lib/report-period";
+import { type BreakdownRow, breakdown, type Compared, daysBetween, parseScope, type Period, periodTotals, presetPeriod, previousPeriod, ratios, sameTimeYesterday, type Scope, type StatsScopes, statsScopes, type Totals, trend } from "@/lib/stats";
 
-export const DASHBOARD_PERIODS = ["today", "7d"] as const;
+export const DASHBOARD_PERIODS = ["today", "7d", "30d", "90d", "this_month", "last_month", "custom"] as const;
 export type DashboardPeriod = (typeof DASHBOARD_PERIODS)[number];
+const MAX_DAYS = 366;
+const isoDay = z.iso.date();
+
+/**
+ * The URL's period, validated: a preset, or a custom range of at most 366 days that starts first and ends by today.
+ * A custom range that does not work shows the last 7 days and says so (`rangeInvalid`); one not filled in yet too.
+ */
+export function parseDashboardPeriod(params: { period?: string; since?: string; until?: string }, today: string): { key: DashboardPeriod; period: Period; rangeInvalid: boolean } {
+  const key = (DASHBOARD_PERIODS as readonly string[]).includes(params.period ?? "") ? (params.period as DashboardPeriod) : "7d";
+  if (key === "today") return { key, period: { since: today, until: today }, rangeInvalid: false };
+  if (key !== "custom") return { key, period: presetPeriod(key, today), rangeInvalid: false };
+  const since = isoDay.safeParse(params.since);
+  const until = isoDay.safeParse(params.until);
+  // Postgres has no year 0: dates before 2000 are refused like any other broken range.
+  if (since.success && until.success && "2000-01-01" <= since.data && since.data <= until.data && until.data <= today && daysBetween(since.data, until.data) < MAX_DAYS) {
+    return { key, period: { since: since.data, until: until.data }, rangeInvalid: false };
+  }
+  return { key, period: presetPeriod("7d", today), rangeInvalid: Boolean(params.since || params.until) };
+}
 
 export type RankedAd = BreakdownRow & { cpl: number };
 
@@ -40,15 +61,16 @@ export type DashboardFigures = {
 };
 
 /**
- * Everything the home page shows for a scope, its queries in parallel: totals of today or the last 7 days against
- * yesterday at this time or the 7 days before, the 14-day trend and the best and worst ads of the period.
+ * Everything the home page shows for a scope, its queries in parallel: totals of the period against yesterday at this
+ * time (today) or the period of the same length right before, the daily trend (the period, at least its last 14 days)
+ * and the best and worst ads of the period.
  */
-async function figures(scope: Scope, periodKey: DashboardPeriod, today: string, now: Date): Promise<DashboardFigures> {
-  const period = periodKey === "today" ? { since: today, until: today } : presetPeriod("7d", today);
+async function figures(scope: Scope, periodKey: DashboardPeriod, period: Period, today: string, now: Date): Promise<DashboardFigures> {
+  const trendSince = addDays(period.until, -13);
   const [current, before, days, rows, rules] = await Promise.all([
     periodTotals(scope, period, false),
     periodKey === "today" ? sameTimeYesterday(scope, today, now) : periodTotals(scope, previousPeriod(period), false),
-    trend(scope, presetPeriod("14d", today)),
+    trend(scope, { since: period.since < trendSince ? period.since : trendSince, until: period.until }),
     breakdown("ad", scope, period),
     scoreRules(),
   ]);
@@ -62,10 +84,10 @@ async function figures(scope: Scope, periodKey: DashboardPeriod, today: string, 
 }
 
 /** The tracked accounts, the scope the URL names (as `/stats` reads it) and, when there is one, its figures. */
-export async function dashboardView(scopeValue: string | undefined, period: DashboardPeriod, today: string, now: Date): Promise<{ scopes: StatsScopes; scope: Scope | null; figures: DashboardFigures | null }> {
+export async function dashboardView(scopeValue: string | undefined, periodKey: DashboardPeriod, period: Period, today: string, now: Date): Promise<{ scopes: StatsScopes; scope: Scope | null; figures: DashboardFigures | null }> {
   const scopes = await statsScopes();
   const scope = parseScope(scopes, scopeValue);
-  return { scopes, scope, figures: scope ? await figures(scope, period, today, now) : null };
+  return { scopes, scope, figures: scope ? await figures(scope, periodKey, period, today, now) : null };
 }
 
 /** Each connection with its state and the last successful sync of the tracked accounts it supplies; never a secret. */

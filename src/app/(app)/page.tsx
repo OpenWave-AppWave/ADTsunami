@@ -15,13 +15,14 @@ import { NativeSelect } from "@/components/native-select";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { alertFigures } from "@/lib/alert-messages";
 import { openAlerts } from "@/lib/alerts";
-import { DASHBOARD_PERIODS, type DashboardPeriod, dashboardView, syncOverview, teamIsAlone } from "@/lib/dashboard";
+import { DASHBOARD_PERIODS, dashboardView, parseDashboardPeriod, syncOverview, teamIsAlone } from "@/lib/dashboard";
 import { LEAD_AGES, waitingForContact } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
-import { delta, ratios, scopeParam } from "@/lib/stats";
+import { daysBetween, delta, ratios, scopeParam } from "@/lib/stats";
 import { WaitingTime } from "./leads/lead-parts";
 import { TrendChart } from "./stats/trend-chart";
 import { warsawToday } from "./stats/view";
@@ -32,11 +33,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const { user } = await requireMember();
   const params = await searchParams;
   const one = (key: string) => (typeof params[key] === "string" ? (params[key] as string) : undefined);
-  const period: DashboardPeriod = one("period") === "today" ? "today" : "7d";
   const now = new Date();
   const today = warsawToday();
+  const { key: period, period: dates, rangeInvalid } = parseDashboardPeriod({ period: one("period"), since: one("since"), until: one("until") }, today);
   const [view, connections, alone, waiting, alerts, t, ts, tl, tAlerts, format] = await Promise.all([
-    dashboardView(one("scope"), period, today, now),
+    dashboardView(one("scope"), period, dates, today, now),
     syncOverview(),
     teamIsAlone(),
     waitingForContact(user.id, now),
@@ -91,20 +92,20 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const currency = scope.kind === "account" ? (scopes.accounts.find((a) => a.id === scope.id)?.currency ?? "") : scope.currency;
   const moneyOptions: NumberFormatOptions = { style: "currency", currency };
   const money = (v: number) => format.number(v, moneyOptions);
-  const base = t(`compare.${period}`);
+  const base = period === "today" ? t("compare.today") : t("compare.previous", { days: daysBetween(dates.since, dates.until) + 1 });
   const words: DeltaWords = (key, values) => (key === "up" || key === "down" ? t(`delta.${key}`, { value: values?.value ?? "", base }) : t(`delta.${key}`));
   const date = (iso: string) => new Date(`${iso}T00:00:00Z`);
   const range =
-    period === "today"
-      ? format.dateTime(date(figures.period.since), { dateStyle: "medium", timeZone: "UTC" })
-      : format.dateTimeRange(date(figures.period.since), date(figures.period.until), { dateStyle: "medium", timeZone: "UTC" });
-  const periodHref = (p: DashboardPeriod) => `/?${new URLSearchParams({ scope: scopeParam(scope), ...(p === "today" && { period: p }) })}`;
+    dates.since === dates.until
+      ? format.dateTime(date(dates.since), { dateStyle: "medium", timeZone: "UTC" })
+      : format.dateTimeRange(date(dates.since), date(dates.until), { dateStyle: "medium", timeZone: "UTC" });
+  // Statistics has every preset but today, which it shows as a one-day custom range.
   const statsQuery = new URLSearchParams({ scope: scopeParam(scope) });
-  if (period === "today") {
+  if (period === "today" || period === "custom") {
     statsQuery.set("period", "custom");
-    statsQuery.set("since", today);
-    statsQuery.set("until", today);
-  } else statsQuery.set("period", "7d");
+    statsQuery.set("since", dates.since);
+    statsQuery.set("until", dates.until);
+  } else statsQuery.set("period", period);
 
   const rate = ratios(current);
   const rateBefore = ratios(before);
@@ -132,8 +133,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       )}
 
       <section aria-label={t("filters.label")} className="glass-dense grid gap-3 rounded-lg p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <LiveFilterForm keep={["period"]} aria-label={t("filters.label")} className="grid max-w-sm min-w-0 flex-[1_1_14rem] gap-1.5">
+        <LiveFilterForm aria-label={t("filters.label")} className="flex flex-wrap items-end gap-3">
+          <div className="grid max-w-sm min-w-0 flex-[1_1_14rem] gap-1.5">
             <Label htmlFor="home-scope">{t("filters.scope")}</Label>
             <NativeSelect id="home-scope" name="scope" defaultValue={scopeParam(scope)}>
               <optgroup label={ts("filters.currencies")}>
@@ -151,24 +152,35 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                 ))}
               </optgroup>
             </NativeSelect>
-          </LiveFilterForm>
-          <nav aria-label={t("filters.periodsLabel")}>
-            <ul className="flex gap-1 rounded-lg bg-muted p-1">
+          </div>
+          <div className="grid min-w-0 flex-[0_1_12rem] gap-1.5">
+            <Label htmlFor="home-period">{t("filters.periodsLabel")}</Label>
+            <NativeSelect id="home-period" name="period" defaultValue={period}>
               {DASHBOARD_PERIODS.map((p) => (
-                <li key={p}>
-                  <Link
-                    href={periodHref(p)}
-                    scroll={false}
-                    aria-current={p === period ? "page" : undefined}
-                    className={cn("inline-flex h-8 items-center rounded-md px-3 text-sm font-medium text-text-secondary hover:text-foreground", p === period && "bg-background text-foreground shadow-sm")}
-                  >
-                    {t(`filters.periods.${p}`)}
-                  </Link>
-                </li>
+                <option key={p} value={p}>
+                  {t(`filters.periods.${p}`)}
+                </option>
               ))}
-            </ul>
-          </nav>
-        </div>
+            </NativeSelect>
+          </div>
+          {period === "custom" && (
+            <>
+              <div className="grid gap-1.5">
+                <Label htmlFor="home-since">{ts("filters.since")}</Label>
+                <Input id="home-since" type="date" name="since" defaultValue={one("since") || dates.since} max={today} aria-invalid={rangeInvalid || undefined} aria-describedby="home-range-help" />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="home-until">{ts("filters.until")}</Label>
+                <Input id="home-until" type="date" name="until" defaultValue={one("until") || dates.until} max={today} aria-invalid={rangeInvalid || undefined} aria-describedby="home-range-help" />
+              </div>
+            </>
+          )}
+        </LiveFilterForm>
+        {period === "custom" && (
+          <p id="home-range-help" className={cn("text-xs", rangeInvalid ? "text-destructive" : "text-muted-foreground")}>
+            {rangeInvalid ? t("filters.rangeInvalid") : ts("filters.rangeHelp")}
+          </p>
+        )}
         <p className="text-xs text-text-secondary">{t("periodLine", { range, compare: base })}</p>
       </section>
 

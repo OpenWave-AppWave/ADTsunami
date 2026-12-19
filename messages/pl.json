@@ -166,12 +166,18 @@
       "periodsLabel": "Okres",
       "periods": {
         "today": "Dziś",
-        "7d": "7 dni"
-      }
+        "7d": "Ostatnie 7 dni",
+        "30d": "Ostatnie 30 dni",
+        "90d": "Ostatnie 90 dni",
+        "this_month": "Ten miesiąc",
+        "last_month": "Poprzedni miesiąc",
+        "custom": "Własny zakres"
+      },
+      "rangeInvalid": "Ten zakres nie działa: początek musi być pierwszy, koniec nie może wypaść po dziś, a zakres może mieć najwyżej 366 dni. Pokazujemy ostatnie 7 dni."
     },
     "compare": {
       "today": "vs wczoraj o tej porze",
-      "7d": "vs poprzednie 7 dni"
+      "previous": "{days, plural, one {vs poprzedni dzień} other {vs poprzednie # dni}}"
     },
     "periodLine": "{range}, {compare}",
     "delta": {
