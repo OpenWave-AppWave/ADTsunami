@@ -166,12 +166,18 @@
       "periodsLabel": "Period",
       "periods": {
         "today": "Today",
-        "7d": "7 days"
-      }
+        "7d": "Last 7 days",
+        "30d": "Last 30 days",
+        "90d": "Last 90 days",
+        "this_month": "This month",
+        "last_month": "Last month",
+        "custom": "Custom range"
+      },
+      "rangeInvalid": "This range does not work: the start must come first, the end cannot be after today and it can span at most 366 days. Showing the last 7 days."
     },
     "compare": {
       "today": "vs yesterday at this time",
-      "7d": "vs the previous 7 days"
+      "previous": "{days, plural, one {vs the previous day} other {vs the previous # days}}"
     },
     "periodLine": "{range}, {compare}",
     "delta": {

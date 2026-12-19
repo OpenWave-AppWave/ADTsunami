@@ -111,8 +111,8 @@ test("the last 7 days: the key numbers match the statistics for the same window"
   await page.goto("/");
   await page.getByLabel(t.filters.scope, { exact: true }).selectOption("account:1001");
   await expect(page).toHaveURL(/scope=account%3A1001/);
-  await expect(page.getByRole("navigation", { name: t.filters.periodsLabel }).getByRole("link", { name: t.filters.periods["7d"] })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("region", { name: t.filters.label }).getByText(t.compare["7d"])).toBeVisible();
+  await expect(page.getByLabel(t.filters.periodsLabel, { exact: true })).toHaveValue("7d");
+  await expect(page.getByRole("region", { name: t.filters.label }).getByText("vs the previous 7 days")).toBeVisible();
   await expect(tile(ts.tiles.spend)).toContainText("PLN 230.00");
   await expect(tile(ts.tiles.leads)).toContainText("4");
   await expect(tile(ts.tiles.cpl)).toContainText("PLN 57.50");
@@ -128,7 +128,7 @@ test("the last 7 days: the key numbers match the statistics for the same window"
 
 test("today: compared with yesterday at this time, numbers as the statistics show for today", async () => {
   await page.goto(HOME);
-  await page.getByRole("navigation", { name: t.filters.periodsLabel }).getByRole("link", { name: t.filters.periods.today }).click();
+  await page.getByLabel(t.filters.periodsLabel, { exact: true }).selectOption("today");
   await expect(page).toHaveURL(/period=today/);
   await expect(page.getByRole("region", { name: t.filters.label }).getByText(t.compare.today)).toBeVisible();
   await expect(tile(ts.tiles.spend)).toContainText("PLN 109.50");
@@ -141,6 +141,38 @@ test("today: compared with yesterday at this time, numbers as the statistics sho
   const stats = await statsValues();
   await page.goto(`${HOME}&period=today`);
   await expectTiles(stats);
+});
+
+test("wider periods: 30 days and a custom range match the statistics, a broken range falls back to 7 days", async () => {
+  await page.goto(HOME);
+  await page.getByLabel(t.filters.periodsLabel, { exact: true }).selectOption("30d");
+  await expect(page).toHaveURL(/period=30d/);
+  await expect(page.getByRole("region", { name: t.filters.label }).getByText("vs the previous 30 days")).toBeVisible();
+  await page.getByRole("link", { name: t.statsLink }).click();
+  await expect(page).toHaveURL(/\/stats\?scope=account%3A1001&period=30d$/);
+  const month = await statsValues();
+  await page.goto(`${HOME}&period=30d`);
+  await expectTiles(month);
+
+  // A custom range: the dates appear, the numbers match the statistics for the same days.
+  const today = value("select to_char(now() at time zone 'Europe/Warsaw', 'YYYY-MM-DD');");
+  const since = value("select to_char((now() at time zone 'Europe/Warsaw')::date - 2, 'YYYY-MM-DD');");
+  await page.getByLabel(t.filters.periodsLabel, { exact: true }).selectOption("custom");
+  await page.getByLabel(ts.filters.since, { exact: true }).fill(since);
+  await page.getByLabel(ts.filters.until, { exact: true }).fill(today);
+  await expect(page).toHaveURL(new RegExp(`period=custom&since=${since}&until=${today}`));
+  await expect(page.getByRole("region", { name: t.filters.label }).getByText("vs the previous 3 days")).toBeVisible();
+  await page.getByRole("link", { name: t.statsLink }).click();
+  await expect(page).toHaveURL(new RegExp(`/stats\\?scope=account%3A1001&period=custom&since=${since}&until=${today}$`));
+  const custom = await statsValues();
+  await page.goto(`${HOME}&period=custom&since=${since}&until=${today}`);
+  await expectTiles(custom);
+
+  // The end after the start: the last 7 days are shown and the range is marked.
+  await page.goto(`${HOME}&period=custom&since=${today}&until=${since}`);
+  await expect(page.getByText(t.filters.rangeInvalid)).toBeVisible();
+  await expect(page.getByLabel(ts.filters.since, { exact: true })).toHaveAttribute("aria-invalid", "true");
+  await expect(tile(ts.tiles.spend)).toContainText("PLN 230.00");
 });
 
 test("waiting for contact: counts by waiting time, overdue follow-ups and the oldest leads without names", async () => {
