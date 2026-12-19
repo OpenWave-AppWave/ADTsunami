@@ -15,7 +15,7 @@ describe("proxy Content-Security-Policy", () => {
       expect(nonce).toMatch(/^[A-Za-z0-9+/=]{20,}$/);
       expect(directive(policy, "script-src")).toBe(`script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`);
       expect(response.headers.get("x-middleware-request-content-security-policy")).toBe(policy);
-      for (const d of ["default-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "frame-src https://www.facebook.com", "form-action 'self'"]) expect(policy).toContain(d);
+      for (const d of ["default-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "frame-src https://www.facebook.com https://business.facebook.com", "form-action 'self'"]) expect(policy).toContain(d);
       return nonce;
     });
     expect(new Set(nonces).size).toBe(3);

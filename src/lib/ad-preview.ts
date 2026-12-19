@@ -310,6 +310,9 @@ export function zernioPreviewHtml(body: unknown, format: PreviewFormat): string 
   return (parsed.data.previews.find((p) => p.format === format) ?? parsed.data.previews[0])?.html ?? null;
 }
 
+/** The hosts Meta serves ad previews from (Graph answers `www.`, previews read through Zernio come from `business.`). */
+export const PREVIEW_HOSTS = ["www.facebook.com", "business.facebook.com"] as const;
+
 /** The `src` of Meta's preview iframe snippet: only Meta's preview address is accepted. */
 export function previewSrc(html: string | null): string | null {
   if (!html) return null;
@@ -318,7 +321,7 @@ export function previewSrc(html: string | null): string | null {
   const decoded = match[1].replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#039;|&#39;/g, "'");
   try {
     const url = new URL(decoded);
-    if (url.protocol !== "https:" || url.hostname !== "www.facebook.com" || url.pathname !== "/ads/api/preview_iframe.php" || url.username || url.password || url.port) return null;
+    if (url.protocol !== "https:" || !(PREVIEW_HOSTS as readonly string[]).includes(url.hostname) || url.pathname !== "/ads/api/preview_iframe.php" || url.username || url.password || url.port) return null;
     return url.toString();
   } catch {
     return null;

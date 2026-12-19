@@ -14,7 +14,8 @@ export function contentSecurityPolicy(nonce: string, dev = process.env.NODE_ENV 
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "media-src 'self'",
-    "frame-src https://www.facebook.com",
+    // Meta's preview hosts, as PREVIEW_HOSTS in lib/ad-preview.ts.
+    "frame-src https://www.facebook.com https://business.facebook.com",
     "connect-src 'self'",
     "font-src 'self'",
     "object-src 'none'",
