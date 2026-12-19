@@ -83,7 +83,8 @@ const videoUrl = (id) => `${ASSET_URL}/assets/videos/${id}.mp4`;
 // Bytes the fake serves as every video: enough for a few ranges (players are not expected to decode them).
 const VIDEO = Buffer.alloc(256 * 1024, 7);
 const PREVIEW_FORMATS = ["MOBILE_FEED_STANDARD", "DESKTOP_FEED_STANDARD", "INSTAGRAM_STANDARD", "INSTAGRAM_STORY", "INSTAGRAM_REELS", "FACEBOOK_STORY_MOBILE", "FACEBOOK_REELS_MOBILE"];
-const previewHtml = (adId, format) => `<iframe src="https://www.facebook.com/ads/api/preview_iframe.php?d=fake_${adId}&amp;t=${format}" width="540" height="690" scrolling="yes" style="border:none;"></iframe>`;
+// Graph answers www.facebook.com; Zernio's previews come from business.facebook.com, as the real APIs do.
+const previewHtml = (adId, format, host = "www") => `<iframe src="https://${host}.facebook.com/ads/api/preview_iframe.php?d=fake_${adId}&amp;t=${format}" width="540" height="690" scrolling="yes" style="border:none;"></iframe>`;
 
 /** Graph's creative of an ad as AD_PREVIEW_FIELDS asks for it. */
 function graphCreative(adId) {
@@ -798,7 +799,7 @@ async function zernio(req, res, url) {
     if (part === "media") return send(res, 200, { ...common, media: zernioMedia(mediaAd), creative: { id: creativeId(mediaAd), effectiveInstagramMediaId: null, effectiveObjectStoryId: null } });
     const formats = (url.searchParams.get("formats") ?? "DESKTOP_FEED_STANDARD").split(",");
     if (formats.some((f) => !PREVIEW_FORMATS.includes(f))) return zernioError(res, 400, "invalid_field_value");
-    return send(res, 200, { ...common, previews: formats.map((format) => ({ format, html: previewHtml(mediaAd, format) })) });
+    return send(res, 200, { ...common, previews: formats.map((format) => ({ format, html: previewHtml(mediaAd, format, "business") })) });
   }
   const zernioAd = path.match(/^\/ads\/(\d+)$/)?.[1];
   if (zernioAd) {
@@ -909,7 +910,7 @@ async function zernioPublish(req, res, url, path) {
   if (req.method === "POST" && /^\/ad-accounts\/act_\d+\/previews$/.test(path)) {
     const input = await body(req);
     if (!input.creativeSpec?.object_story_spec || !input.formats?.every((f) => PREVIEW_FORMATS.includes(f))) return zernioError(res, 400, "invalid_field_value");
-    return send(res, 200, { previews: input.formats.map((format) => ({ format, html: previewHtml("new", format) })) });
+    return send(res, 200, { previews: input.formats.map((format) => ({ format, html: previewHtml("new", format, "business") })) });
   }
   if (req.method === "GET" && /^\/ad-accounts\/act_\d+\/instagram-identities$/.test(path)) {
     const ig = { igUserId: INSTAGRAM.id, username: INSTAGRAM.username };

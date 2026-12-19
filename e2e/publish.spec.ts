@@ -40,7 +40,7 @@ test.beforeAll(async ({ browser }) => {
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.215.0.1" } });
   page = await context.newPage();
   // Meta's preview is an iframe from facebook.com: the test never leaves the machine.
-  await page.route("https://www.facebook.com/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Meta preview</title>" }));
+  await page.route(/^https:\/\/(www|business)\.facebook\.com\//, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Meta preview</title>" }));
   member = createMember("publish");
   await signIn(page, member);
   memberId = value(`select id from "user" where email = '${member.email}';`);

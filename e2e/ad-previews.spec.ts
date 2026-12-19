@@ -36,7 +36,7 @@ test.beforeAll(async ({ browser }) => {
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.204.0.1" } });
   page = await context.newPage();
   // Meta's preview is an iframe from facebook.com: the test never leaves the machine.
-  await page.route("https://www.facebook.com/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Meta preview</title>" }));
+  await page.route(/^https:\/\/(www|business)\.facebook\.com\//, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Meta preview</title>" }));
   await signIn(page, createMember("previews"));
 
   // Native: Sklep Online tracked and synced.
@@ -168,7 +168,7 @@ test("a Zernio video ad plays and shows Meta's preview through Zernio", async ()
   await ranged;
   const section = page.getByRole("region", { name: t.meta.title });
   await section.getByRole("button", { name: t.meta.show }).click();
-  await expect(section.locator("iframe")).toHaveAttribute("src", "https://www.facebook.com/ads/api/preview_iframe.php?d=fake_7005&t=MOBILE_FEED_STANDARD");
+  await expect(section.locator("iframe")).toHaveAttribute("src", "https://business.facebook.com/ads/api/preview_iframe.php?d=fake_7005&t=MOBILE_FEED_STANDARD");
   const log: LogEntry[] = await fake("/__log");
   expect(log.some((e) => e.path === "/zernio/ads/7005/media")).toBe(true);
   expect(log.some((e) => e.path === "/zernio/ads/7005/previews" && e.query.includes("formats"))).toBe(true);

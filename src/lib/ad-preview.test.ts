@@ -199,19 +199,22 @@ describe("Zernio media and previews", () => {
   });
 
   it("finds the iframe of the asked format", () => {
-    const body = { previews: [{ format: "INSTAGRAM_STORY", html: '<iframe src="https://www.facebook.com/ads/api/preview_iframe.php?d=AQ&amp;t=1"></iframe>' }] };
-    expect(previewSrc(zernioPreviewHtml(body, "INSTAGRAM_STORY"))).toBe("https://www.facebook.com/ads/api/preview_iframe.php?d=AQ&t=1");
+    const body = { previews: [{ format: "INSTAGRAM_STORY", html: '<iframe src="https://business.facebook.com/ads/api/preview_iframe.php?d=AQ&amp;t=1"></iframe>' }] };
+    expect(previewSrc(zernioPreviewHtml(body, "INSTAGRAM_STORY"))).toBe("https://business.facebook.com/ads/api/preview_iframe.php?d=AQ&t=1");
   });
 });
 
 describe("previewSrc", () => {
   it("accepts only Meta's preview iframe address", () => {
     expect(previewSrc('<iframe src="https://www.facebook.com/ads/api/preview_iframe.php?d=x&amp;t=y" width="540"></iframe>')).toBe("https://www.facebook.com/ads/api/preview_iframe.php?d=x&t=y");
+    expect(previewSrc('<iframe src="https://business.facebook.com/ads/api/preview_iframe.php?d=x&amp;t=y"></iframe>')).toBe("https://business.facebook.com/ads/api/preview_iframe.php?d=x&t=y");
     for (const html of [
       '<iframe src="https://evil.example/ads/api/preview_iframe.php?d=x"></iframe>',
       '<iframe src="http://www.facebook.com/ads/api/preview_iframe.php?d=x"></iframe>',
       '<iframe src="https://www.facebook.com/login.php"></iframe>',
       '<iframe src="https://www.facebook.com.evil.example/ads/api/preview_iframe.php"></iframe>',
+      '<iframe src="https://evil.facebook.com/ads/api/preview_iframe.php?d=x"></iframe>',
+      '<iframe src="https://business.facebook.com/login.php"></iframe>',
       '<iframe src="javascript:alert(1)"></iframe>',
       "no iframe",
     ]) {
