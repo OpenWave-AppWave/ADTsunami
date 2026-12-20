@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { removeAdAccount, requestSync, restoreAdAccount, setSource, setTracked } from "@/lib/ad-accounts";
+import { requestBackfill } from "@/lib/ad-backfill";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
@@ -34,6 +35,16 @@ export async function requestRefreshAction(id: string) {
   const parsed = accountId.safeParse(id);
   if (!parsed.success) return { ok: false, error: "not_found" } as const;
   const result = await withoutQueryValues(requestSync(parsed.data, user.id));
+  revalidatePath(`/accounts/${parsed.data}`);
+  return result;
+}
+
+/** "Fetch older data" (feature 020): asks the worker to read older months; idempotent while one runs. */
+export async function requestBackfillAction(id: string) {
+  const { user } = await requireMember();
+  const parsed = accountId.safeParse(id);
+  if (!parsed.success) return { ok: false, error: "not_found" } as const;
+  const result = await withoutQueryValues(requestBackfill(parsed.data, user.id));
   revalidatePath(`/accounts/${parsed.data}`);
   return result;
 }

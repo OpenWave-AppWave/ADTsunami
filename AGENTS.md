@@ -25,7 +25,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 | Smoke / e2e | `pnpm test:smoke`, `pnpm test:e2e` (need the local stack; `BASE_URL` for another target) |
 | New migration | edit `src/db/schema.ts`, then `pnpm db:generate`; custom SQL: `pnpm db:generate --custom --name <name>` |
 | Create a member | `docker compose exec web node cli.mjs create-member --email <email> --name <name>` |
-| One sync round now (and the ad scores it makes due) | `docker compose exec web node cli.mjs ads-sync` |
+| One sync round now (and the ad scores and older-data reads it makes due) | `docker compose exec web node cli.mjs ads-sync` |
 | Evaluate alert rules now | `docker compose exec web node cli.mjs evaluate-alerts` |
 | Send one member's digest now | `docker compose exec web node cli.mjs send-digest --email <email> --period daily\|weekly` |
 | AI manager plan and autopilot now (no AI text) | `docker compose exec web node cli.mjs manager-run [--account <id>]` |
@@ -38,11 +38,14 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - `src/lib`: shared server code. Accounts: `auth.ts`, `session.ts`, `team.ts`, `passwords.ts`, `tokens.ts`,
   `rate-limit.ts`; system mail: `system-mail.ts`, `system-mail-html.ts`, `mail-connection.ts`, `net-guard.ts`;
   secrets: `secrets.ts`. Meta Ads: `ads-http.ts` (the only outgoing door to Meta and Zernio), `meta-graph.ts`,
-  `zernio.ts`, `meta-insights.ts` (one parser for both), `connections.ts`, `ad-accounts.ts`, `ads-sync.ts`; changes to
+  `zernio.ts`, `meta-insights.ts` (one parser for both), `connections.ts`, `ad-accounts.ts`, `ads-sync.ts`; ad analysis
+  (feature 020): `ad-backfill.ts` ("Fetch older data", month by month in the worker) and `ad-breakdowns.ts` (placement,
+  age, gender on demand, cached 6 h, `/api/breakdowns`); changes to
   campaigns, ad sets and ads (feature 014): `ad-changes.ts`; publishing a generated ad (feature 015): `ad-publish.ts`
   (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body).
 - `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
-  `ad-scores.ts`; `alerts` after each sync with new figures and hourly; digests with the `notifications` tick).
+  `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
+  `notifications` tick).
 - `src/components`: app components; `src/components/ui`: shadcn components adapted to DESIGN.md (copied from
   `../design-system/components`).
 - `messages/{pl,en}.json`: every UI string; both files keep the same keys.

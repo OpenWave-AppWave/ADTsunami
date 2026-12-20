@@ -116,6 +116,7 @@ export async function adForTeam(adId: string) {
       adAccountName: adAccount.name,
       currency: adAccount.currency,
       timeZone: adAccount.timeZone,
+      tracked: adAccount.tracked,
       campaignId: ad.campaignId,
       campaignName: sql<string | null>`coalesce(${campaign.name}, ${ad.campaignName})`,
       adsetName: ad.adsetName,
@@ -225,6 +226,7 @@ export function parseGalleryFilters(params: Record<string, string | string[] | u
 }
 
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
+const orNull = (v: string | null) => (v === null ? null : Number(v));
 
 /**
  * The ads of one ad account with results in its 30-day window or with leads, newest activity first, 24 per page:
@@ -296,7 +298,11 @@ export async function adResults(found: { id: string; adAccountId: string; timeZo
   const [[ads], [leads], trend, recent] = await Promise.all([
     db
       .execute<Record<string, string | null>>(
-        sql`select coalesce(sum(spend), 0) spend, coalesce(sum(impressions), 0) impressions, coalesce(sum(clicks), 0) clicks, sum(results) results, max(result_type) result_type
+        // Feature 020: figures stored before they were read are null; their ratios count only days that carry them.
+        sql`select coalesce(sum(spend), 0) spend, coalesce(sum(impressions), 0) impressions, coalesce(sum(clicks), 0) clicks, sum(results) results, max(result_type) result_type,
+          sum(link_clicks) link_clicks, sum(impressions) filter (where link_clicks is not null) link_impressions, sum(landing_page_views) landing_page_views,
+          sum(video_plays) video_plays, sum(impressions) filter (where video_plays is not null) video_impressions,
+          sum(thruplays) thruplays, sum(video_plays) filter (where thruplays is not null) hold_plays
           from ad_day where ad_id = ${found.id} and day between ${since} and ${until}`,
       )
       .then((r) => r.rows),
@@ -333,6 +339,13 @@ export async function adResults(found: { id: string; adAccountId: string; timeZo
       clicks: num(ads.clicks),
       results: ads.results === null ? null : Number(ads.results),
       resultType: ads.result_type,
+      linkClicks: orNull(ads.link_clicks),
+      linkImpressions: orNull(ads.link_impressions),
+      landingPageViews: orNull(ads.landing_page_views),
+      videoPlays: orNull(ads.video_plays),
+      videoImpressions: orNull(ads.video_impressions),
+      thruplays: orNull(ads.thruplays),
+      holdPlays: orNull(ads.hold_plays),
       leads: num(leads.leads),
       meetings: num(leads.meetings),
       qualified: num(leads.qualified),

@@ -8,6 +8,7 @@ import {
   adsRequest,
   assertAllowed,
   assertWriteAllowed,
+  BREAKDOWN_VALUES,
   CAMPAIGN_FIELDS,
   CAMPAIGN_SETUP_FIELDS,
   fetchThumbnail,
@@ -23,6 +24,7 @@ import {
   type WriteRequest,
   writeRequest,
 } from "./ads-http";
+import { BREAKDOWNS } from "./meta-insights";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -33,6 +35,14 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
     expect(() => assertAllowed("zernio", "POST", "/metrics/platform-queries/meta-ads", {})).not.toThrow();
     expect(() => assertAllowed("meta", "GET", "/act_123/campaigns", { fields: "id", effective_status: "[]", after: "x" })).not.toThrow();
     expect(() => assertAllowed("zernio", "GET", "/ad-accounts/act_123/live-campaigns", { connectionId: "c1", status: "ACTIVE", cursor: "x" })).not.toThrow();
+  });
+
+  it("lets insights be split only by placement, age or gender (feature 020)", () => {
+    for (const breakdowns of Object.values(BREAKDOWNS)) expect(() => assertAllowed("meta", "GET", "/act_123/insights", { level: "ad", breakdowns, appsecret_proof: "p" })).not.toThrow();
+    for (const breakdowns of ["frequency_value", "impression_device", "age,gender", ""]) {
+      expect(() => assertAllowed("meta", "GET", "/act_123/insights", { level: "ad", breakdowns })).toThrow(ForbiddenCall);
+    }
+    expect(BREAKDOWN_VALUES).toEqual(Object.values(BREAKDOWNS));
   });
 
   it("lets the lead reads through (feature 004)", () => {

@@ -1,4 +1,4 @@
-import type { CampaignStatus } from "@/db/schema";
+import type { BreakdownSegment, CampaignStatus } from "@/db/schema";
 
 /** What both ad data sources (native Meta, Zernio) give the rest of the app (contracts/provider.md). */
 export type AdAccountInfo = {
@@ -34,6 +34,12 @@ export type CampaignDayRow = {
   /** Null when Meta did not report results. */
   results: string | null;
   resultType: string | null;
+  /** Feature 020: null when Meta sent the figure in a shape the app does not know (a missing one counts 0). */
+  linkClicks: bigint | null;
+  landingPageViews: bigint | null;
+  /** 3-second video plays. */
+  videoPlays: bigint | null;
+  thruplays: bigint | null;
 };
 
 /**
@@ -49,6 +55,11 @@ export type CampaignInfo = {
   lifetimeBudget: string | null;
   budgetRemaining: string | null;
 };
+
+/** A breakdown of one object's insights (feature 020): its segments and the type of its results. */
+export type Breakdown = { segments: BreakdownSegment[]; resultType: string | null };
+export const BREAKDOWN_LEVELS = ["account", "campaign", "adset", "ad"] as const;
+export type BreakdownLevel = (typeof BREAKDOWN_LEVELS)[number];
 
 /** Reach and impressions over a whole period by campaign, ad set or ad id (insights `level=campaign|adset|ad`). */
 export type ReachById = Record<string, { reach: number; impressions: number }>;

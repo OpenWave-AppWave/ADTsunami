@@ -1087,6 +1087,26 @@
       "in_process": "W trakcie",
       "archived": "Zarchiwizowana",
       "deleted": "Usunięta"
+    },
+    "backfill": {
+      "title": "Starsze dane",
+      "intro": "Na bieżąco odświeżamy tylko ostatnie 30 dni. Pobierz starsze miesiące z Meta, do 37 miesięcy wstecz. Pobieranie idzie w tle i trzyma się limitów Meta.",
+      "request": "Pobierz starsze dane",
+      "again": "Pobierz starsze dane ponownie",
+      "requested": "Pobieranie starszych danych ruszyło.",
+      "starting": "Pobieranie starszych danych…",
+      "running": "Pobieranie starszych danych… Na razie pobrane od {date}.",
+      "done": "Pobrane od {date}. Dni starszych niż ostatnie 30 Meta już nie odświeża.",
+      "noOlder": "Meta nie ma danych starszych niż ostatnie 30 dni dla tego konta reklamowego.",
+      "failed": "Pobieranie starszych danych zatrzymało się.",
+      "kept": "Dane pobrane od {date} zostają.",
+      "errors": {
+        "limit": "Pobieranie trafiło na limity Meta albo Zernio. Spróbuj później.",
+        "connection": "Połączenie trzeba odnowić w Integracjach.",
+        "access": "Połączenie nie ma już dostępu do tego konta reklamowego.",
+        "unavailable": "Meta albo Zernio nie odpowiedziały na czas. Spróbuj później.",
+        "invalid": "Meta albo Zernio zwróciły odpowiedź, której ADTsunami nie umie odczytać."
+      }
     }
   },
   "palette": {
@@ -2103,7 +2123,13 @@
         "qualified": "Zakwalifikowane",
         "costPerQualified": "Koszt zakwalifikowanego leada",
         "won": "Wygrane",
-        "revenue": "Przychód"
+        "revenue": "Przychód",
+        "cpm": "CPM",
+        "linkClicks": "Kliknięcia linku",
+        "linkCtr": "CTR linku",
+        "landingPageViews": "Wyświetlenia strony docelowej",
+        "hookRate": "Hook rate (odtworzenia 3 s)",
+        "holdRate": "Hold rate (ThruPlay)"
       },
       "leadsTitle": "Ostatnie leady",
       "noLeads": "Ta reklama nie przyniosła jeszcze leadów."
@@ -2113,6 +2139,83 @@
       "neutral": "Wyniki blisko średniej konta.",
       "computed": "Z ostatnich {days} dni, policzono {date}.",
       "none": "Brak oceny: reklama nie ma wydatków ani leadów w ocenianym okresie albo jej konto nie jest śledzone."
+    },
+    "breakdown": {
+      "title": "Podział",
+      "intro": "Dane Meta tej reklamy z ostatnich 30 dni w podziale na miejsce wyświetlania, wiek albo płeć. Czytane z Meta, gdy o nie poprosisz.",
+      "show": "Pokaż podział",
+      "dimension": "Podziel według",
+      "dimensions": {
+        "placement": "Miejsce",
+        "age": "Wiek",
+        "gender": "Płeć"
+      },
+      "tableLabel": "Podział według: {dimension}",
+      "columns": {
+        "segment": "Grupa",
+        "spend": "Wydatki",
+        "impressions": "Wyświetlenia",
+        "linkClicks": "Kliknięcia linku",
+        "linkCtr": "CTR linku",
+        "results": "Wyniki",
+        "costPerResult": "Koszt wyniku"
+      },
+      "loading": "Czytamy podział z Meta…",
+      "empty": "Meta nie podała nic dla tego okresu.",
+      "retry": "Spróbuj ponownie",
+      "crmNote": "Leadów z CRM nie da się podzielić według miejsca, wieku ani płci: Meta nie podaje, z której grupy przyszedł lead, więc dzielimy tylko dane Meta.",
+      "resultType": "Wyniki: {type}.",
+      "fetchedAt": "Odczytane z Meta {time}.",
+      "platforms": {
+        "facebook": "Facebook",
+        "instagram": "Instagram",
+        "audience_network": "Audience Network",
+        "messenger": "Messenger",
+        "threads": "Threads",
+        "unknown": "Nieznane"
+      },
+      "positions": {
+        "feed": "Aktualności",
+        "story": "Relacje",
+        "facebook_stories": "Relacje",
+        "facebook_reels": "Rolki",
+        "facebook_reels_overlay": "Nakładki w rolkach",
+        "instream_video": "Wideo in-stream",
+        "marketplace": "Marketplace",
+        "video_feeds": "Kanały wideo",
+        "right_hand_column": "Prawa kolumna",
+        "search": "Wyszukiwanie",
+        "profile_feed": "Kanał profilu",
+        "notification": "Powiadomienia",
+        "instagram_stories": "Relacje",
+        "instagram_reels": "Rolki",
+        "instagram_explore": "Eksploruj",
+        "instagram_explore_grid_home": "Eksploruj, strona główna",
+        "instagram_profile_feed": "Kanał profilu",
+        "instagram_search": "Wyszukiwanie",
+        "an_classic": "Natywne, banery i pełnoekranowe",
+        "rewarded_video": "Wideo z nagrodą",
+        "messenger_inbox": "Skrzynka",
+        "messenger_stories": "Relacje",
+        "threads_feed": "Aktualności",
+        "unknown": "Nieznane"
+      },
+      "ages": {
+        "Unknown": "Nieznany"
+      },
+      "genders": {
+        "female": "Kobiety",
+        "male": "Mężczyźni",
+        "unknown": "Nieznana"
+      },
+      "errors": {
+        "not_found": "To konto reklamowe nie jest śledzone albo reklamy na nim nie ma.",
+        "invalid": "Tego okresu nie da się podzielić.",
+        "rate_limited": "Za dużo podziałów w krótkim czasie albo Meta poprosiła o zwolnienie tempa. Spróbuj za minutę.",
+        "not_available": "Ten podział nie jest dostępny dla tego konta reklamowego.",
+        "meta_unavailable": "Meta albo Zernio nie odpowiadają. Spróbuj za kilka minut.",
+        "network": "Nie udało się wczytać podziału. Sprawdź połączenie i spróbuj ponownie."
+      }
     }
   },
   "scores": {

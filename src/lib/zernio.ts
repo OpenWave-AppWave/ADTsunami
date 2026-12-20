@@ -4,8 +4,8 @@ import { type CreativeRead, parseZernioCreative, parseZernioMedia, type PreviewF
 import type { AdObject } from "@/db/schema";
 import { type LiveObject, type ObjectSetup, parseLiveObject, parseSetup, switchState } from "@/lib/ad-object";
 import { ADSET_FIELDS, ADSET_SETUP_FIELDS, adsRequest, CAMPAIGN_FIELDS, CAMPAIGN_SETUP_FIELDS, type HttpResult, isHostedLoginUrl, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
-import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
-import { INSIGHTS_FIELDS, parseInsightRows } from "@/lib/meta-insights";
+import type { AdAccountInfo, AdInfo, Breakdown, BreakdownLevel, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
+import { BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows } from "@/lib/meta-insights";
 import { allow } from "@/lib/rate-limit";
 import { toStorable } from "@/lib/storable";
 
@@ -655,6 +655,51 @@ export async function insightsReach(key: string, accountId: string, adAccountId:
     }
     cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
     if (!cursor) return { ok: true, value: found };
+  }
+  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+/** One object's (or the whole account's) figures split by placement, age or gender (feature 020), through Zernio's raw Meta query. */
+export async function insightsBreakdown(
+  key: string,
+  accountId: string,
+  adAccountId: string,
+  level: BreakdownLevel,
+  objectId: string | null,
+  dimension: Dimension,
+  since: string,
+  until: string,
+  options: Options = {},
+): Promise<Outcome<Breakdown>> {
+  const rows: unknown[] = [];
+  let cursor: string | undefined;
+  for (let n = 0; n < 20; n++) {
+    if (!allow(`zernio-query:${adAccountId}`, QUERIES_PER_HOUR, 3_600_000)) return { ok: false, error: { kind: "rate_limited", until: waitFor(60 * 60_000) } };
+    const result = await adsRequest("zernio", "POST", "/metrics/platform-queries/meta-ads", {
+      bearer: key,
+      body: {
+        accountId,
+        adAccountId: `act_${adAccountId}`,
+        level,
+        fields: BREAKDOWN_FIELDS,
+        breakdowns: BREAKDOWNS[dimension].split(","),
+        ...(objectId && { filtering: [{ field: `${level}.id`, operator: "EQUAL", value: objectId }] }),
+        fromDate: since,
+        toDate: until,
+        limit: 500,
+        ...(cursor && { cursor }),
+      },
+      timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+    });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+    const parsed = queryPage.safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    rows.push(...parsed.data.data);
+    cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
+    if (!cursor) {
+      const breakdown = parseBreakdownRows(rows, dimension);
+      return breakdown ? { ok: true, value: breakdown } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    }
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
 }

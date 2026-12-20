@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { scoreDueAccounts } from "@/lib/ad-scores";
+import { runBackfills } from "@/lib/ad-backfill";
 import { runAdsSync } from "@/lib/ads-sync";
 import { evaluateAlerts } from "@/lib/alerts";
 import { db } from "@/lib/db";
@@ -86,7 +87,7 @@ async function main(): Promise<number> {
       return 1;
     }
     const synced = await runAdsSync();
-    console.log(JSON.stringify({ ...synced, scored: await scoreDueAccounts() }));
+    console.log(JSON.stringify({ ...synced, scored: await scoreDueAccounts(), backfilled: await runBackfills() }));
     return 0;
   }
   if (positionals[0] !== "create-member") {
