@@ -16,7 +16,9 @@
     "you": "Ty",
     "required": "wymagane",
     "skipToContent": "Przejdź do treści",
-    "loading": "Ładowanie…"
+    "loading": "Ładowanie…",
+    "close": "Zamknij",
+    "copyFailed": "Nie udało się skopiować. Zaznacz tekst i skopiuj go ręcznie."
   },
   "toast": {
     "label": "Powiadomienia",
@@ -82,7 +84,7 @@
   },
   "newPassword": {
     "title": "Ustaw nowe hasło",
-    "body": "Zalogowałeś się hasłem tymczasowym. Ustaw własne, aby kontynuować.",
+    "body": "Logujesz się hasłem tymczasowym. Ustaw własne hasło, żeby przejść dalej.",
     "submit": "Ustaw hasło"
   },
   "invite": {
@@ -93,7 +95,7 @@
     "passwordHelp": "Co najmniej 12 znaków.",
     "invalidTitle": "Zaproszenie nieważne",
     "invalidBody": "Link został już użyty, anulowany albo wygasł. Poproś zespół o nowy.",
-    "signedInTitle": "Jesteś zalogowany jako {email}",
+    "signedInTitle": "Zalogowano jako {email}",
     "signedInBody": "Wyloguj się, aby przyjąć zaproszenie na inne konto.",
     "toSignIn": "Przejdź do logowania"
   },
@@ -128,7 +130,12 @@
       },
       "alerts": "E-maile o alertach",
       "alertsHelp": "Gdy reguła ze strony Alerty się spełni."
-    }
+    },
+    "menu": "Menu konta",
+    "page": "Konto",
+    "signOut": "Wyloguj",
+    "display": "Język i motyw",
+    "themeHelp": "Dotyczy tylko tej przeglądarki."
   },
   "nav": {
     "label": "Nawigacja główna",
@@ -196,13 +203,12 @@
       "title": "Czeka na kontakt",
       "agesLabel": "Bez kontaktu, według czasu czekania",
       "leads": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}",
-      "followUps": "Moje zaległe follow-upy",
+      "followUps": "Moje kontakty na dziś",
       "meetingsToday": "Spotkania dziś",
       "nextMeetings": "Najbliższe spotkania dziś",
       "noMeetings": "Dziś nie ma już spotkań.",
       "oldest": "Najdłużej czekają",
       "noForm": "Lead bez formularza",
-      "none": "Nikt nie czeka na kontakt.",
       "all": "Otwórz listę"
     },
     "alerts": {
@@ -216,9 +222,9 @@
       "rule": "Według kosztu leada, reklamy z wystarczającą ilością danych w okresie: wydatki co najmniej {multiple} × średni koszt leada albo {leads} leadów.",
       "top": "Najlepsze",
       "bottom": "Najsłabsze",
-      "empty": "Żadna reklama nie ma jeszcze dość danych w tym okresie.",
+      "empty": "Żadna reklama nie ma jeszcze dość danych w tym okresie. Wybierz dłuższy okres albo wróć tu za kilka dni.",
       "cpl": "CPL {value}",
-      "figures": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}} · {spend}"
+      "figures": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, wydatki {spend}"
     },
     "sync": {
       "title": "Synchronizacja",
@@ -245,18 +251,33 @@
       "title": "Zaproś zespół",
       "body": "Leady dostają odpowiedź szybciej, gdy cały zespół pracuje na nich tutaj.",
       "action": "Zaproś zespół"
-    }
+    },
+    "status": {
+      "meetings": "{count, plural, =0 {Dziś bez spotkań} one {<b>#</b> spotkanie dziś} few {<b>#</b> spotkania dziś} many {<b>#</b> spotkań dziś} other {<b>#</b> spotkania dziś}}",
+      "waiting": "{count, plural, =0 {Nikt nie czeka na kontakt} one {<b>#</b> lead bez kontaktu {age}} few {<b>#</b> leady bez kontaktu {age}} many {<b>#</b> leadów bez kontaktu {age}} other {<b>#</b> leada bez kontaktu {age}}}"
+    },
+    "trend": {
+      "title": "Wydatki dziennie",
+      "label": "Wydatki dziennie, {range}"
+    },
+    "funnel": {
+      "title": "Od leada do wygranej",
+      "share": "{value} leadów",
+      "none": "Brak w tym okresie"
+    },
+    "title": "Pulpit",
+    "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania."
   },
   "integrations": {
     "title": "Integracje",
     "intro": "Usługi, z którymi łączy się ADTsunami.",
-    "changed": "Zmienił(a) {name}, {date}",
+    "changed": "Ostatnia zmiana: {name}, {date}",
     "system": "system",
     "smtp": {
       "title": "Poczta systemowa (SMTP)",
       "intro": "Serwer, przez który ADTsunami wysyła własne wiadomości: linki do resetu hasła i zaproszenia. Użyj usługi transakcyjnej (Postmark, Amazon SES, Brevo, Mailgun) albo skrzynki przeznaczonej do tego.",
       "on": "Skonfigurowano",
-      "off": "Nie skonfigurowano: reset hasła i zaproszenia przez e-mail są wyłączone",
+      "off": "Reset hasła i zaproszenia przez e-mail są wyłączone.",
       "fields": {
         "host": "Serwer SMTP",
         "port": "Port",
@@ -271,22 +292,26 @@
       "saved": "Zalogowano do serwera i zapisano.",
       "removed": "Usunięto. Reset hasła i zaproszenia przez e-mail są wyłączone.",
       "remove": "Usuń",
-      "connection": "Nie zapisano: {reason}.",
+      "connection": "Nie zapisano: {reason}. Sprawdź dane serwera i spróbuj ponownie.",
       "invalid": "Sprawdź pole „{field}”.",
       "test": {
         "send": "Wyślij mi test",
-        "sent": "Wysłano test na {email}.",
+        "sent": "Wysłano test na {email}. Nie widzisz go po kilku minutach? Sprawdź spam i adres nadawcy.",
         "subject": "Wiadomość testowa ADTsunami",
         "body": "To test z ADTsunami. Poczta systemowa (linki do resetu hasła, zaproszenia) wychodzi przez ten serwer.",
         "heading": "Poczta systemowa działa",
         "footer": "Wysłane z ADTsunami › Integracje › Poczta systemowa."
       },
-      "portHelp": "465 (SSL/TLS) albo 587 (STARTTLS)"
+      "portHelp": "465 (SSL/TLS) albo 587 (STARTTLS)",
+      "removeTitle": "Usunąć serwer poczty systemowej?",
+      "removeBody": "Reset hasła i zaproszenia przez e-mail przestaną działać, dopóki nie zapiszesz serwera ponownie.",
+      "removeConfirm": "Usuń serwer"
     },
     "status": {
       "ok": "Działa",
       "needs_reconnect": "Wymaga ponownego połączenia",
-      "off": "Nieskonfigurowane"
+      "off": "Nieskonfigurowane",
+      "on": "Skonfigurowane"
     },
     "accounts": "Dostępne konta reklamowe: {count, number}",
     "refreshAccounts": "Odśwież konta",
@@ -297,7 +322,7 @@
     "meta": {
       "title": "Meta Ads (bezpośrednio)",
       "intro": "Łączy przez własną aplikację Meta zespołu i token użytkownika systemowego. Dane nie trafiają do nikogo trzeciego.",
-      "guideTitle": "Konfiguracja",
+      "guideTitle": "Jak przygotować aplikację Meta",
       "guide": {
         "app": "W Meta for Developers utwórz aplikację typu Firma. Wystarczy tryb deweloperski.",
         "user": "W ustawieniach firmy dodaj użytkownika systemowego z rolą pracownika i daj mu dostęp do kont reklamowych, które mają się tu pojawić.",
@@ -306,9 +331,9 @@
         "leads": "Do leadów dodaj tokenowi także leads_retrieval, pages_show_list, pages_read_engagement i pages_manage_ads, a użytkownikowi systemowemu daj dostęp do stron na Facebooku, które prowadzą reklamy kontaktowe."
       },
       "token": "Token …{last4}",
-      "expires": "wygasa {date}",
-      "expiresSoon": "wygasa {date}, wkrótce go wymień",
-      "noExpiry": "nie wygasa",
+      "expires": "Wygasa {date}",
+      "expiresSoon": "Wygasa {date}, wkrótce go wymień",
+      "noExpiry": "Nie wygasa",
       "fields": {
         "appId": "App ID",
         "appSecret": "Klucz tajny aplikacji",
@@ -318,7 +343,7 @@
       "keepSecret": "Zostaw puste, aby zachować zapisany klucz (tylko dla tego samego App ID).",
       "keepToken": "Zostaw puste, aby zachować zapisany token (tylko dla tego samego App ID).",
       "save": "Sprawdź i zapisz",
-      "saved": "Połączono. Konta reklamowe: {count, number}",
+      "saved": "Połączono z Meta. Dostępne konta reklamowe: {count, number}. W zakładce Konta reklamowe wybierz te, które chcesz śledzić.",
       "removeTitle": "Usunąć połączenie z Meta?",
       "removeBody": "ADTsunami od razu usunie klucz tajny i token. Zsynchronizowane wyniki zostaną, oznaczone jako odłączone. Unieważnij też token w ustawieniach firmy w Meta › Użytkownicy systemowi.",
       "removeConfirm": "Usuń połączenie",
@@ -326,7 +351,7 @@
       "changes": {
         "title": "Zmiany w kampaniach",
         "ok": "Token może wstrzymywać i wznawiać kampanie oraz zmieniać budżety, zawsze po potwierdzeniu tutaj przez kogoś z zespołu.",
-        "readOnly": "Ta integracja ma tylko odczyt — dodaj uprawnienie ads_management, aby wstrzymywać kampanie i zmieniać budżety."
+        "readOnly": "Token ma tylko odczyt. Aby wstrzymywać kampanie i zmieniać budżety, wygeneruj token z uprawnieniem ads_management i zapisz go tu ponownie."
       },
       "leads": {
         "title": "Leady",
@@ -334,7 +359,7 @@
         "missing": "Leady wymagają uprawnień: {scopes}. Wygeneruj nowy token z tymi uprawnieniami i zapisz go tu ponownie. Reklamy działają w tym czasie dalej.",
         "unknown": "Uprawnienia do leadów nie są jeszcze sprawdzone. Zapisz połączenie ponownie, aby je sprawdzić.",
         "pagesTitle": "Strony na Facebooku",
-        "noPages": "Token nie zarządza żadną stroną na Facebooku, więc leadów nie da się odczytać bezpośrednio.",
+        "noPages": "Token nie zarządza żadną stroną na Facebooku, więc leadów nie da się odczytać bezpośrednio. Daj użytkownikowi systemowemu dostęp do stron z reklamami kontaktowymi i zapisz połączenie ponownie.",
         "readable": "Leady dostępne",
         "notReadable": "Brak dostępu do leadów"
       }
@@ -354,7 +379,7 @@
       "budgetHelp": "Nowe generowanie zatrzymuje się, gdy koszt w tym miesiącu go osiągnie. 0 zatrzymuje je od razu.",
       "save": "Sprawdź i zapisz",
       "saveBudget": "Zapisz budżet",
-      "saved": "Klucz Runware sprawdzony i zapisany.",
+      "saved": "Klucz Runware działa i jest zapisany. Generator reklam jest gotowy.",
       "budgetSaved": "Budżet zapisany.",
       "removeKey": "Usuń klucz",
       "removeKeyTitle": "Usunąć klucz Runware?",
@@ -371,7 +396,7 @@
       },
       "keyHelp": "Klucz do odczytu i zapisu z ustawień kluczy API w Zernio.",
       "save": "Sprawdź i zapisz",
-      "saved": "Klucz Zernio sprawdzony i zapisany.",
+      "saved": "Klucz Zernio działa i jest zapisany. Możesz łączyć konta Meta przez Zernio.",
       "removeKey": "Usuń klucz",
       "removeKeyTitle": "Usunąć klucz Zernio?",
       "removeKeyBody": "Połączenia przez Zernio przestaną się aktualizować, dopóki nie zapiszesz nowego klucza. Zsynchronizowane wyniki zostaną.",
@@ -382,14 +407,14 @@
       "connectNeedsKey": "Aby się połączyć, zapisz klucz API Zernio.",
       "refreshAll": "Odśwież połączenia Zernio",
       "added": "{count, plural, one {Dodano # połączenie} few {Dodano # połączenia} many {Dodano # połączeń} other {Dodano # połączenia}}",
-      "nothingNew": "Nic nowego",
+      "nothingNew": "Brak nowych połączeń w Zernio.",
       "callbackOk": "Połączono przez Zernio. Konta reklamowe znajdziesz w zakładce Konta reklamowe.",
       "removeTitle": "Usunąć {label}?",
       "removeBody": "ADTsunami przestanie korzystać z tego połączenia. Zsynchronizowane wyniki zostaną, oznaczone jako odłączone. Odłącz je też w Zernio.",
       "removeConfirm": "Usuń połączenie",
       "removed": "Usunięto {label}.",
       "webhookSetUp": "Webhooki skonfigurowane.",
-      "webhookFailed": "Webhooki nieskonfigurowane: {reason}",
+      "webhookFailed": "Nie udało się skonfigurować webhooków: {reason}. Do tego czasu zmiany docierają przy godzinnej synchronizacji.",
       "leadsHint": "Leady przez Zernio przychodzą ze stron na Facebooku, na których działają reklamy kontaktowe śledzonych kont. Co 15 minut sprawdzamy, czy logowanie ma dostęp do tych stron, i dociągamy z nich leady, także sprzed połączenia (do 90 dni).",
       "leadPages": {
         "title": "Strony z formularzami leadów",
@@ -420,9 +445,9 @@
         "missing": "Usunięte w Zernio",
         "unknown": "Nieznany stan"
       },
-      "turnedOffByZernio": "Zernio wyłączyło webhook po nieudanych dostarczeniach.",
-      "elsewhere": "Webhook wskazuje na {url}.",
-      "missing": "Webhooka nie ma już w Zernio.",
+      "turnedOffByZernio": "Zernio wyłączyło webhook po nieudanych dostarczeniach. „Napraw” włączy go ponownie.",
+      "elsewhere": "Webhook wskazuje na {url}, więc zdarzenia tu nie docierają. „Napraw” ustawi właściwy adres.",
+      "missing": "Webhooka nie ma już w Zernio. „Napraw” utworzy go ponownie.",
       "unknown": "Zernio nie odpowiedziało. Zmiany nadal docierają przy godzinnej synchronizacji.",
       "lastEvent": "Ostatnie zdarzenie: {time}",
       "noEvents": "Jeszcze nie odebrano zdarzeń",
@@ -431,13 +456,13 @@
       "setUp": "Skonfiguruj webhooki",
       "repair": "Napraw",
       "test": "Wyślij test",
-      "delivered": "Zernio dostarczyło test",
-      "notDelivered": "Zernio nie dostarczyło testu",
+      "delivered": "Zernio dostarczyło test. Webhooki działają.",
+      "notDelivered": "Zernio nie dostarczyło testu. Wyślij go ponownie za kilka minut, a jeśli znów się nie uda, usuń webhooki i skonfiguruj je od nowa.",
       "setUpDone": "Webhooki skonfigurowane.",
       "reason": "Ostatnia próba nie powiodła się: {reason}",
       "remove": "Usuń webhooki",
       "removeTitle": "Usunąć webhooki?",
-      "removeBody": "Zmiany będą docierać przy godzinnej synchronizacji.",
+      "removeBody": "Zmiany z Zernio przestaną docierać od razu. Zobaczysz je dopiero przy godzinnej synchronizacji.",
       "removed": "Webhooki usunięte."
     },
     "openrouter": {
@@ -456,7 +481,7 @@
       "sttHelp": "Domyślnie {model} (rozpoznaje rozmówców).",
       "llmHelp": "Domyślnie {model}.",
       "save": "Sprawdź i zapisz",
-      "saved": "Klucz OpenRouter sprawdzony i zapisany.",
+      "saved": "Klucz OpenRouter działa i jest zapisany. Nagrania rozmów dodasz teraz na stronie leada.",
       "test": "Testuj klucz",
       "testOk": "Klucz działa. Wykorzystano {usage} z limitu {limit}.",
       "testOkNoLimit": "Klucz działa. Wykorzystano {usage}; klucz nie ma limitu kredytów.",
@@ -469,7 +494,9 @@
       "spent": "AI menedżera w tym miesiącu: {spent} z {budget}",
       "budgetHelp": "Dotyczy tekstów menedżera AI przez OpenRouter (nie nagrań). 0 je zatrzymuje.",
       "saveBudget": "Zapisz budżet",
-      "budgetSaved": "Budżet zapisany."
+      "budgetSaved": "Budżet zapisany.",
+      "modelsTitle": "Modele",
+      "budgetTitle": "Menedżer AI"
     }
   },
   "connection": {
@@ -487,14 +514,14 @@
     "title": "Zespół",
     "invite": {
       "title": "Zaproś osobę",
-      "help": "Link działa raz, przez 48 godzin. Wyślij go sam albo skonfiguruj pocztę systemową w Integracjach, a ADTsunami wyśle zaproszenie mailem.",
+      "help": "Link działa raz, przez 48 godzin. Prześlij go dalej albo ustaw pocztę systemową w <link>Integracjach</link>, a ADTsunami wyśle zaproszenie mailem.",
       "submit": "Utwórz link",
       "created": "Link zaproszenia dla {email}",
       "shownOnce": "Link widać tylko teraz. Ważny do {date}.",
       "helpMail": "ADTsunami wyśle zaproszenie mailem przez pocztę systemową. Link działa raz, przez 48 godzin, i pokażemy go też tutaj.",
       "submitMail": "Wyślij zaproszenie",
       "mailed": "Wysłano zaproszenie na {email}.",
-      "mailFailed": "Mail nie wyszedł ({reason}). Wyślij link sam.",
+      "mailFailed": "Nie udało się wysłać maila ({reason}). Skopiuj link poniżej i prześlij go tej osobie.",
       "mail": {
         "subject": "{name} zaprasza Cię do ADTsunami",
         "preheader": "Załóż konto: link działa raz, przez 48 godzin.",
@@ -517,7 +544,8 @@
       "actionsFor": "Akcje dla {name}",
       "deactivatedTitle": "Dezaktywowani ({count})",
       "deactivatedRecent": "Ostatnio dezaktywowani: {shown} z {count}.",
-      "showAllDeactivated": "Pokaż wszystkich ({count})"
+      "showAllDeactivated": "Pokaż wszystkich ({count})",
+      "never": "Nigdy"
     },
     "temporaryPassword": {
       "action": "Ustaw hasło tymczasowe",
@@ -537,7 +565,7 @@
     },
     "invites": {
       "title": "Otwarte zaproszenia",
-      "empty": "Brak otwartych zaproszeń.",
+      "empty": "Brak otwartych zaproszeń. Nowe utworzysz w sekcji „Zaproś osobę”.",
       "email": "E-mail",
       "createdBy": "Zaprasza",
       "expires": "Wygasa",
@@ -588,12 +616,22 @@
         "ad_change_applied": "Zmiana w kampanii",
         "ad_change_failed": "Nieudana zmiana w kampanii",
         "change_notifications_saved": "Zmieniono powiadomienia o zmianach w kampaniach",
-        "password_changed": "Zmiana hasła",
+        "password_changed": "Zmieniono hasło",
         "ad_account_removed": "Usunięto konto reklamowe z ADTsunami",
         "ad_account_restored": "Przywrócono konto reklamowe",
-        "openrouter_key_saved": "Zapis klucza OpenRouter",
-        "openrouter_key_removed": "Usunięcie klucza OpenRouter",
-        "openrouter_models_set": "Zmiana modeli OpenRouter"
+        "openrouter_key_saved": "Zapisano klucz OpenRouter",
+        "openrouter_key_removed": "Usunięto klucz OpenRouter",
+        "openrouter_models_set": "Zmieniono modele OpenRouter",
+        "autopilot_on": "Włączono autopilota Menedżera AI",
+        "autopilot_off": "Wyłączono autopilota Menedżera AI",
+        "autopilot_changed": "Zmieniono ustawienia autopilota",
+        "build_published": "Opublikowano kampanię z Kreatora",
+        "offer_audited": "Sprawdzono ofertę",
+        "offer_saved": "Zapisano ofertę",
+        "goal_set": "Zmieniono cele konta",
+        "manager_rules_set": "Zmieniono zasady Menedżera AI",
+        "openrouter_budget_set": "Zmieniono budżet OpenRouter",
+        "ai_text_set": "Zmieniono model AI do tekstów"
       },
       "system": "System"
     }
@@ -609,7 +647,7 @@
     "budgetReached": "Miesięczny budżet wykorzystany. Generowanie wróci {date} albo po zwiększeniu budżetu w Integracjach.",
     "empty": {
       "title": "Nie ma jeszcze briefów",
-      "body": "Brief opisuje ofertę; na jego podstawie generator pisze 10 hooków, 3–5 reklam, obrazy i formularz kontaktowy, opcjonalnie wzorując się na zwycięskiej reklamie."
+      "body": "Brief opisuje ofertę. Na jego podstawie generator pisze 10 hooków, 3–5 reklam, obrazy i formularz kontaktowy, opcjonalnie wzorując się na zwycięskiej reklamie. Zacznij od formularza „Nowy brief”."
     },
     "briefs": "Briefy",
     "table": {
@@ -650,7 +688,7 @@
       "proof": "Wyniki, opinie, liczby, kwalifikacje, które czynią to wiarygodnym.",
       "timeToResult": "Jak szybko widać pierwszy efekt.",
       "effortRemoved": "Czego nie muszą już robić ani poświęcać.",
-      "guarantee": "np. „Jeśli nie osiągniesz X w Y, zrobimy Z.”",
+      "guarantee": "np. „Jeśli nie osiągniesz X w Y, zrobimy Z”.",
       "scarcityUrgency": "Tylko prawdziwe, z prawdziwym powodem (miejsca, terminy, zmiana ceny).",
       "bonuses": "Dodatki, które usuwają kolejną przeszkodę.",
       "leadMagnet": "Darmowy pierwszy krok, jeśli jest.",
@@ -671,7 +709,7 @@
     "generateCopy": "Generuj teksty",
     "generateImages": "Generuj obrazy",
     "estimate": "Szacowany koszt: {cost}",
-    "generatingCopy": "Piszę teksty… to trwa do minuty. Możesz dalej pracować na stronie.",
+    "generatingCopy": "Piszę teksty reklam na podstawie briefu",
     "copyTitle": "Teksty",
     "versions": {
       "label": "Wersje",
@@ -795,8 +833,8 @@
       "clear": "Usuń wzorzec",
       "cleared": "Wzorzec usunięty.",
       "winners": "Wybierz zwycięską reklamę ({count})",
-      "noWinners": "Brak reklam z leadami w ostatnich 90 dniach.",
-      "metrics": "CPL {cpl} · na kwalifikowanego {cpq} · leady: {leads}, kwalifikowane: {qualified}",
+      "noWinners": "Brak reklam z leadami w ostatnich 90 dniach. Możesz wgrać obraz jako wzorzec albo pisać tylko z briefu.",
+      "metrics": "CPL {cpl}, na kwalifikowanego {cpq}, leady: {leads}, kwalifikowane: {qualified}",
       "use": "Użyj",
       "useFor": "Użyj {name} jako wzorca",
       "inUse": "W użyciu",
@@ -814,18 +852,17 @@
     "images": {
       "title": "Obrazy",
       "model": "Model",
-      "modelOption": "{name} · {price} za obraz",
+      "modelOption": "{name}, {price} za obraz",
       "format": "Format",
       "count": "Liczba",
       "estimate": "Szacowany koszt: {cost}",
-      "queued": "{count, plural, one {Rozpoczęto # obraz} few {Rozpoczęto # obrazy} many {Rozpoczęto # obrazów} other {Rozpoczęto # obrazu}}.",
-      "waiting": "{count, plural, one {Generuje się # obraz…} few {Generują się # obrazy…} many {Generuje się # obrazów…} other {Generuje się # obrazu…}}",
       "pending": "Generowanie…",
       "refused": "Odrzucony przez kontrolę bezpieczeństwa modelu (bez opłaty).",
       "failed": "Nie udało się: {reason}",
       "alt": "Wygenerowany obraz: {concept}",
       "download": "Pobierz",
-      "imageN": "obraz {n}"
+      "imageN": "obraz {n}",
+      "perImage": "{price} za obraz"
     },
     "handoff": {
       "intro": "Brief powstanie z tą reklamą jako wzorcem. Opisz ofertę i utwórz brief.",
@@ -833,6 +870,21 @@
       "name": "Na bazie: {name}",
       "refreshName": "Odświeżenie: {name}",
       "refreshNote": "Wariant zmęczonego zwycięzcy „{name}”: zachowaj ofertę i kąt, zmień hook, obraz i pierwsze zdanie, bo odbiorcy widzieli tę reklamę już wiele razy."
+    },
+    "progress": {
+      "stages": {
+        "copy": "Teksty",
+        "images": "Obrazy",
+        "publish": "Publikacja"
+      },
+      "copyExpect": "Zwykle trwa to do minuty. Możesz dalej pracować na tej stronie, a nowa wersja otworzy się sama.",
+      "copyDone": "Teksty gotowe. Przejrzyj reklamy i wygeneruj do nich obrazy.",
+      "images": "{count, plural, one {Generuję # obraz} few {Generuję # obrazy} many {Generuję # obrazów} other {Generuję # obrazu}}",
+      "imagesExpect": "Obrazy powstają na serwerze, więc możesz zamknąć tę stronę: pojawią się tutaj. Jeśli któryś nie powstanie w ciągu 10 minut, zobaczysz tu powód.",
+      "imagesDone": "{count, plural, one {Obraz gotowy.} few {# obrazy gotowe.} many {# obrazów gotowych.} other {# obrazu gotowe.}} Obraz do reklamy wybierzesz przy publikacji.",
+      "imagesPartial": "Gotowe: {done} z {total}. Przy pozostałych widać powód: wygeneruj je jeszcze raz albo wybierz inny model.",
+      "imagesFailed": "Żaden obraz nie powstał. Powód widać przy każdym z nich: spróbuj jeszcze raz albo wybierz inny model.",
+      "toPublish": "Przejdź do publikacji"
     }
   },
   "pageHeader": {
@@ -842,7 +894,7 @@
     "generic": "Coś poszło nie tak. Spróbuj ponownie.",
     "invalid_email": "Podaj poprawny adres e-mail.",
     "invalid_name": "Podaj imię i nazwisko (do 100 znaków, bez linków).",
-    "invalid_locale": "Nieobsługiwany język.",
+    "invalid_locale": "Ten język nie jest obsługiwany. Wybierz polski albo angielski.",
     "password_too_short": "Hasło musi mieć co najmniej 12 znaków.",
     "password_too_long": "Hasło może mieć najwyżej 128 znaków.",
     "password_compromised": "To hasło wyciekło w znanych naruszeniach danych. Wybierz inne.",
@@ -852,8 +904,8 @@
     "already_member": "Ta osoba ma już konto.",
     "invite_open": "Dla tego adresu istnieje już otwarte zaproszenie.",
     "invite_invalid": "To zaproszenie jest już nieważne.",
-    "not_found": "Nie znaleziono. Odśwież stronę.",
-    "self": "Tej operacji nie można wykonać na własnym koncie.",
+    "not_found": "Tego już tu nie ma, być może ktoś to usunął. Odśwież stronę.",
+    "self": "Tego nie zrobisz na własnym koncie. Poproś o to kogoś z zespołu.",
     "inactive": "To konto jest dezaktywowane.",
     "unauthorized": "Twoja sesja wygasła. Zaloguj się ponownie.",
     "signed_in": "Wyloguj się, aby przyjąć zaproszenie.",
@@ -889,7 +941,7 @@
     "busy": "To połączenie właśnie się aktualizuje. Spróbuj ponownie za minutę.",
     "service_unavailable": "Meta albo Zernio teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
     "not_tracked": "Najpierw zacznij śledzić to konto reklamowe.",
-    "refresh_too_soon": "To konto reklamowe odświeżono niecałe 5 minut temu. Spróbuj później.",
+    "refresh_too_soon": "To konto reklamowe odświeżono niecałe 5 minut temu. Spróbuj ponownie za kilka minut.",
     "no_access": "Żadne połączenie nie ma już dostępu do tego konta reklamowego. Nadaj dostęp w Meta, a potem odśwież połączenie.",
     "workspace_changed": "Klucz Zernio należy teraz do innej przestrzeni roboczej. Połącz się ponownie z Meta przez Zernio.",
     "zernio_key_removed": "Klucz Zernio został usunięty. Zapisz klucz i połącz się ponownie.",
@@ -915,7 +967,7 @@
     "runware_invalid_response": "Runware przysłał odpowiedź, której nie da się odczytać. Spróbuj ponownie.",
     "budget_reached": "Miesięczny budżet Runware jest wykorzystany. Zwiększ go w Integracjach albo poczekaj do następnego miesiąca.",
     "generation_invalid": "Odpowiedź modelu nie miała oczekiwanego formatu, także po ponownej próbie. Wygeneruj jeszcze raz.",
-    "image_too_large": "Obraz jest większy niż 10 MB.",
+    "image_too_large": "Obraz jest większy niż 10 MB. Zmniejsz go albo wybierz inny.",
     "image_invalid": "Wgraj obraz PNG, JPEG albo WEBP.",
     "routing_empty": "Zaznacz co najmniej jedną osobę albo wyłącz przydzielanie po kolei.",
     "slack_url_invalid": "To nie jest adres webhooka Slacka. Skopiuj adres zaczynający się od https://hooks.slack.com/services/.",
@@ -927,7 +979,7 @@
     "alert_threshold_invalid": "Podaj próg większy od zera. Częstotliwość i procent mogą wynosić najwyżej 100.",
     "alert_channels_required": "Wybierz co najmniej jeden kanał.",
     "alert_scope_invalid": "To konto albo ta kampania nie jest już śledzona. Odśwież stronę.",
-    "write_not_allowed": "Ta integracja ma tylko odczyt — dodaj uprawnienie ads_management",
+    "write_not_allowed": "Ta integracja ma tylko odczyt. Wygeneruj token z uprawnieniem ads_management i zapisz go w Integracjach.",
     "no_write_permission": "Brak uprawnień do zmian. Poproś w Meta o dostęp reklamodawcy do tego konta.",
     "change_in_progress": "To jest właśnie zmieniane. Poczekaj chwilę i sprawdź wynik.",
     "changed_meanwhile": "Wartość w Meta zmieniła się w międzyczasie. Okno pokazuje teraz aktualną: sprawdź ją i potwierdź jeszcze raz.",
@@ -938,21 +990,21 @@
     "budget_refused": "Meta nie przyjęła tego budżetu, na przykład poniżej minimum. Wpisz wyższą kwotę.",
     "change_refused": "Meta nie przyjęła zmiany. Sprawdź ten obiekt w Menedżerze reklam.",
     "not_changeable": "W Meta jest zarchiwizowane albo usunięte, więc nie da się tego wstrzymać ani wznowić.",
-    "interrupted": "Przerwane, zanim wynik był znany. Aktualna wartość jest w Meta i na stronie obiektu.",
+    "interrupted": "Przerwane przed poznaniem wyniku. Sprawdź aktualny stan na stronie obiektu albo w Meta.",
     "change_read_failed": "Nie udało się odczytać aktualnej wartości z Meta. Odśwież stronę i spróbuj ponownie.",
     "publish_busy": "Ta publikacja trwa w innej karcie. Odśwież stronę za minutę.",
-    "publish_waiting": "Meta wciąż tworzy reklamę. Za minutę naciśnij „Spróbuj dalej”.",
+    "publish_waiting": "Meta wciąż tworzy reklamę. Za minutę wybierz „Dokończ publikację”.",
     "publish_refused": "Meta nie przyjęła tego kroku. Sprawdź pola albo konto reklamowe w Menedżerze reklam.",
     "outcome_unknown": "Meta nie odpowiedziała na czas, więc nie wiadomo, czy ten obiekt powstał. Najpierw sprawdź Menedżer reklam; aby nie było duplikatów, krok nie jest wysyłany ponownie.",
     "compliance_unconfirmed": "Przed publikacją zaznacz każdą uwagę o zgodności z zasadami.",
-    "start_in_past": "Data startu jest w przeszłości.",
-    "page_not_found": "Token nie zarządza już tą stroną na Facebooku.",
+    "start_in_past": "Data startu jest w przeszłości. Wybierz dziś albo późniejszy dzień.",
+    "page_not_found": "Token nie zarządza już tą stroną na Facebooku. Wybierz inną stronę albo przywróć dostęp w ustawieniach firmy w Meta.",
     "not_paused": "Coś, co utworzyła ta publikacja, nie jest już wstrzymane, więc nic nie usunięto. Najpierw to wstrzymaj.",
     "delete_refused": "Meta nie przyjęła usunięcia. Sprawdź obiekty w Menedżerze reklam.",
     "not_only_ours": "W tej kampanii lub zestawie reklam są też inne reklamy, więc nic nie usunięto. Usuń tę reklamę w Menedżerze reklam.",
     "preview_expired": "Podgląd wygasł. Okno pokazuje teraz aktualne dane: sprawdź je i potwierdź jeszcze raz.",
     "currency_unknown": "Nie udało się potwierdzić waluty konta, więc budżet nie został zmieniony. Zmień go w Menedżerze reklam.",
-    "openrouter_key_refused": "OpenRouter odrzucił ten klucz API.",
+    "openrouter_key_refused": "OpenRouter odrzucił ten klucz API. Sprawdź, czy skopiowano go w całości i czy nie został usunięty.",
     "openrouter_unavailable": "OpenRouter nie odpowiedział. Spróbuj ponownie za chwilę.",
     "openrouter_not_configured": "Najpierw zapisz klucz API OpenRouter w Integracjach.",
     "invalid_model": "Wpisz identyfikatory modeli tak, jak zapisuje je OpenRouter, np. dostawca/model."
@@ -962,13 +1014,13 @@
     "description": "Wszystkie konta reklamowe Meta dostępne przez Twoje połączenia. Wybierz, które ADTsunami ma synchronizować.",
     "emptyTitle": "Nie ma jeszcze kont reklamowych",
     "emptyBody": "Połącz Meta bezpośrednio albo przez Zernio, a Twoje konta reklamowe pojawią się tutaj.",
-    "emptyAction": "Przejdź do integracji",
+    "emptyAction": "Otwórz Integracje",
     "table": {
       "account": "Konto reklamowe",
       "status": "Status",
       "currency": "Waluta",
       "timeZone": "Strefa czasowa",
-      "spent": "Wydano",
+      "spent": "Wydano łącznie",
       "source": "Źródło",
       "track": "Śledź",
       "updated": "Ostatnia aktualizacja",
@@ -991,7 +1043,7 @@
       "needs_reconnect": "Wymaga ponownego połączenia"
     },
     "spentMeta": "Wydano dotąd (Meta)",
-    "spent30": "30 dni (zsynchronizowane)",
+    "spent30": "Ostatnie 30 dni",
     "sourceFor": "Źródło danych dla {name}",
     "noSource": "Brak połączenia",
     "sourceChanged": "Zmieniono źródło danych dla {name}.",
@@ -1021,17 +1073,19 @@
     "removeConfirm": "Usuń konto",
     "removed": "Usunięto {name} z ADTsunami.",
     "removedTitle": "Usunięte konta ({count})",
-    "removedHelp": "Te konta są pomijane przy odświeżaniu połączeń. Przywrócone wróci na listę jako nieśledzone w ciągu minuty.",
-    "removedBy": "usunął(-ęła) {name}, {date}",
+    "removedHelp": "ADTsunami pomija je przy odświeżaniu połączeń. Przywrócone konto wróci na listę w ciągu minuty jako nieśledzone.",
+    "removedBy": "Usunięte {date} przez {name}",
     "someone": "ktoś",
     "restore": "Przywróć",
     "restoreFor": "Przywróć {name}",
-    "restored": "Przywrócono {name}. Pojawi się na liście w ciągu minuty."
+    "restored": "Przywrócono {name}. Pojawi się na liście w ciągu minuty.",
+    "trackedCount": "Śledzone: {tracked} z {count}",
+    "removedAt": "Usunięte {date}"
   },
   "adAccount": {
-    "description": "act_{id} · {currency} · {timeZone}",
+    "description": "<code>act_{id}</code>, waluta {currency}, strefa czasowa {timeZone}",
     "refresh": "Odśwież",
-    "refreshRequested": "Odświeżanie zlecone.",
+    "refreshRequested": "Odświeżanie zlecone. Nowe liczby pojawią się na stronie konta, gdy synchronizacja się skończy.",
     "statusTitle": "Stan synchronizacji",
     "status": "Status",
     "source": "Źródło",
@@ -1043,7 +1097,7 @@
     "syncErrors": {
       "limit": "Ostatnia synchronizacja trafiła na limity Meta albo Zernio. Ponowi się sama.",
       "connection": "Ostatnia synchronizacja się nie udała: połączenie trzeba odnowić w Integracjach.",
-      "access": "Ostatnia synchronizacja się nie udała: połączenie nie ma już dostępu do tego konta reklamowego.",
+      "access": "Ostatnia synchronizacja się nie udała: połączenie nie ma już dostępu do tego konta reklamowego. Nadaj dostęp w Meta, a potem odśwież połączenie w Integracjach.",
       "unavailable": "Ostatnia synchronizacja się nie udała: Meta albo Zernio nie odpowiedziały na czas. Ponowi się sama.",
       "invalid": "Ostatnia synchronizacja się nie udała: Meta albo Zernio zwróciły odpowiedź, której ADTsunami nie umie odczytać. Ponowi się sama."
     },
@@ -1087,6 +1141,10 @@
       "in_process": "W trakcie",
       "archived": "Zarchiwizowana",
       "deleted": "Usunięta"
+    },
+    "progress": {
+      "label": "Synchronizuję wyniki tego konta",
+      "expect": "Synchronizacja zaczyna się zwykle w ciągu minuty i trwa na serwerze. Możesz zamknąć tę stronę: nowe liczby pojawią się tutaj same."
     }
   },
   "palette": {
@@ -1100,9 +1158,14 @@
   "shell": {
     "banner": {
       "title": "Połączenia z Meta wymagają uwagi",
-      "broken": "{label} wymaga ponownego połączenia. <link>Przejdź do integracji</link>",
+      "broken": "{label} wymaga ponownego połączenia. <link>Otwórz Integracje.</link>",
       "expiring": "Token dostępu Meta połączenia {label} wygasa {date}. <link>Wymień go w Integracjach.</link>"
-    }
+    },
+    "nav": "Nawigacja główna",
+    "menu": "Menu",
+    "skipToContent": "Przejdź do treści",
+    "collapse": "Zwiń panel boczny",
+    "expand": "Rozwiń panel boczny"
   },
   "notifications": {
     "unknownProblem": "Meta albo Zernio odrzuciło połączenie.",
@@ -1114,7 +1177,7 @@
       "intro": "{object} „{name}” ({account}): {field} {before} → {after}. Zatwierdza: {member}.",
       "button": "Otwórz historię zmian",
       "body": "{object} „{name}” ({account}): {field} {before} → {after}. Zatwierdza: {member}.\n\nHistoria zmian: {url}",
-      "slack": "*Zmiana w Meta Ads* · {object} „{name}” ({account}): {field} {before} → {after} · {member} · <{url}|Historia zmian>"
+      "slack": "*Zmiana w Meta Ads*\n{object} „{name}” ({account}): {field} {before} → {after}. Zatwierdza: {member}. <{url}|Historia zmian>"
     },
     "connectionBroken": {
       "subject": "Połączenie z Meta wymaga ponownego połączenia: {label}",
@@ -1202,7 +1265,7 @@
     "digest": {
       "subjectDaily": "Raport dzienny: {range}",
       "subjectWeekly": "Raport tygodniowy: {range}",
-      "preheader": "Wydatki, leady, koszty i reklamy, które warto sprawdzić.",
+      "preheader": "Wydatki, leady, koszty i reklamy do sprawdzenia.",
       "intro": "Wyniki za {range} w porównaniu z poprzednim okresem.",
       "noData": "Żadne śledzone konto reklamowe nie miało w tym okresie wydatków ani leadów.",
       "currency": "Wyniki w {currency}",
@@ -1264,7 +1327,9 @@
       "to": "Do",
       "search": "Szukaj",
       "searchHelp": "Imię, e-mail, telefon lub odpowiedzi",
-      "clear": "Wyczyść filtry"
+      "clear": "Wyczyść filtry",
+      "chip": "{filter}: {value}",
+      "members": "Osoby z zespołu"
     },
     "export": "Eksportuj CSV",
     "table": {
@@ -1298,7 +1363,7 @@
     "empty": {
       "connectTitle": "Nie ma jeszcze połączenia z Meta",
       "connectBody": "Połącz Meta bezpośrednio albo przez Zernio, a leady z Twoich formularzy pojawią się tutaj.",
-      "connectAction": "Otwórz integracje",
+      "connectAction": "Otwórz Integracje",
       "noneTitle": "Nie ma jeszcze leadów",
       "noneBody": "Nowe leady z formularzy kontaktowych Meta pojawiają się tu w ciągu kilku minut.",
       "noMatchTitle": "Żaden lead nie pasuje do filtrów",
@@ -1394,7 +1459,7 @@
         "imported": "Lead otrzymany",
         "ownerAuto": "Przypisano automatycznie do: {to}",
         "followUpSet": "{actor} zaplanował(a) następny kontakt na {date}",
-        "followUpCleared": "{actor} wyczyścił(a) następny kontakt",
+        "followUpCleared": "{actor} usunął(-ęła) termin następnego kontaktu",
         "meetingSet": "{actor} umówił(a) spotkanie na {date}",
         "meetingCleared": "{actor} usunął(-ęła) termin spotkania",
         "recordingUploaded": "{actor} dodał(a) nagranie rozmowy",
@@ -1402,10 +1467,10 @@
         "recordingFailed": "Nie udało się przetranskrybować nagrania rozmowy"
       },
       "delete": {
-        "button": "Usuń leada",
+        "button": "Usuń dane osobowe",
         "title": "Usunąć dane osobowe tego leada?",
         "body": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, link do CRM, treść notatek i kontaktów oraz nagrania rozmów z transkrypcjami zostaną usunięte od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają na potrzeby statystyk.",
-        "confirm": "Usuń leada",
+        "confirm": "Usuń dane osobowe",
         "done": "Dane osobowe leada zostały usunięte."
       },
       "openAd": "Otwórz podgląd reklamy",
@@ -1416,14 +1481,15 @@
         "overdue": "Termin minął",
         "label": "Data i godzina",
         "save": "Zapisz termin",
-        "clear": "Wyczyść",
+        "clear": "Usuń termin",
         "in1h": "Za 1 h",
         "tomorrow": "Jutro 9:00",
         "in3days": "Za 3 dni 9:00",
         "quickLabel": "Szybki wybór",
         "saved": "Zapisano następny kontakt.",
-        "cleared": "Wyczyszczono następny kontakt.",
-        "help": "Przypomnienie przyjdzie e-mailem do opiekuna leada, gdy nadejdzie ten czas."
+        "cleared": "Usunięto termin następnego kontaktu.",
+        "help": "Przypomnienie przyjdzie e-mailem do opiekuna leada, gdy nadejdzie ten czas.",
+        "required": "Podaj datę i godzinę następnego kontaktu."
       },
       "meeting": {
         "title": "Spotkanie",
@@ -1452,19 +1518,15 @@
         "file": "Nagranie rozmowy (audio lub wideo)",
         "fileHelp": "Do 1 GB i 2 godzin. Transkrypcja z podziałem na rozmówców i podsumowanie przez OpenRouter.",
         "upload": "Wyślij nagranie",
-        "uploading": "Postęp wysyłania",
-        "uploadingPercent": "Wysyłanie… {percent}",
-        "uploaded": "Nagranie wysłane. Transkrypcja pojawi się za kilka minut.",
+        "uploaded": "Nagranie wysłane. Transkrypcja i podsumowanie pojawią się poniżej, a tę stronę możesz już zamknąć.",
         "noKey": "Aby transkrybować nagrania, <link>zapisz klucz API OpenRouter w Integracjach</link>.",
-        "empty": "Brak nagrań.",
+        "empty": "Brak nagrań. Dodaj nagranie rozmowy, a dostaniesz transkrypcję i podsumowanie.",
         "addedBy": "Dodane przez {name}, {date}",
         "formerMember": "byłego członka zespołu",
         "player": "Odtwórz {name}",
         "captions": "Transkrypcja",
         "status": {
-          "uploading": "Wysyłanie nie zostało dokończone.",
-          "uploaded": "Czeka na transkrypcję…",
-          "processing": "Trwa transkrypcja…",
+          "uploading": "Wysyłanie przerwało się. Usuń to nagranie i wyślij plik jeszcze raz.",
           "failed": "Nie udało się przetranskrybować: {reason}"
         },
         "summary": "Podsumowanie",
@@ -1482,10 +1544,10 @@
         "deleteBody": "Plik, jego transkrypcja i podsumowanie zostaną usunięte od razu i nie da się ich przywrócić.",
         "deleted": "Nagranie usunięte.",
         "errors": {
-          "too_large": "Plik jest większy niż 1 GB.",
+          "too_large": "Plik jest większy niż 1 GB. Wybierz mniejszy plik albo skróć nagranie.",
           "too_long": "nagranie trwa dłużej niż 2 godziny",
           "no_audio": "plik nie ma dźwięku",
-          "not_media": "To nie jest plik audio ani wideo.",
+          "not_media": "To nie jest plik audio ani wideo. Wybierz nagranie rozmowy.",
           "disk_full": "Na serwerze brakuje miejsca na to nagranie.",
           "transcode_failed": "nie udało się przygotować dźwięku",
           "audio_too_large": "dźwięk jest za duży, by go wysłać",
@@ -1500,8 +1562,23 @@
           "no_speech": "nie rozpoznano mowy",
           "rate_limited": "zbyt wiele żądań, spróbuj później",
           "upload_interrupted": "Połączenie zostało przerwane. Spróbuj wysłać ponownie.",
-          "offset_mismatch": "Wysyłanie się rozjechało. Spróbuj ponownie.",
-          "not_retryable": "Tego nagrania nie da się spróbować ponownie."
+          "offset_mismatch": "Wysyłanie się nie powiodło. Wyślij plik jeszcze raz.",
+          "not_retryable": "Tego nagrania nie da się przetworzyć ponownie. Usuń je i wyślij jeszcze raz."
+        },
+        "choose": "Wybierz plik",
+        "noFile": "Nie wybrano pliku",
+        "progress": {
+          "stages": {
+            "upload": "Wysyłanie",
+            "transcribe": "Transkrypcja i podsumowanie",
+            "done": "Gotowe"
+          },
+          "uploading": "Wysyłam nagranie",
+          "uploadExpect": "Nie zamykaj tej strony, dopóki plik się wysyła. Potem możesz wyjść, bo transkrypcję robi serwer.",
+          "queued": "Nagranie czeka w kolejce na transkrypcję",
+          "processing": "Transkrybuję rozmowę i piszę podsumowanie",
+          "workExpect": "Możesz zamknąć tę stronę. Transkrypcja i podsumowanie pojawią się tutaj.",
+          "uploadingFigure": "{sent} z {size}"
         }
       }
     },
@@ -1511,7 +1588,7 @@
       "all": "Wszystkie",
       "mine": "Moje",
       "uncontacted": "Bez kontaktu",
-      "today": "Follow-up na dziś",
+      "today": "Kontakty na dziś",
       "meetings": "Spotkania"
     },
     "agesLabel": "Czeka",
@@ -1567,7 +1644,7 @@
       "a": "A ({kind})",
       "b": "B ({kind})",
       "hint": "Wpisz, aby wyszukać, i wybierz z listy.",
-      "noMatches": "Nic nie pasuje.",
+      "noMatches": "Nic nie pasuje. Wpisz inną nazwę kampanii albo konta.",
       "placeholder": "Szukaj po nazwie albo koncie",
       "period": "Okres",
       "periodDefault": "Okres (domyślny dla obu)",
@@ -1585,7 +1662,8 @@
       "sideUntil": "{side} do",
       "rangeInvalid": "Ten zakres nie działa: początek musi być pierwszy, koniec nie może wypaść po dziś, a zakres może mieć najwyżej 366 dni. Pokazujemy ostatnie 30 dni.",
       "periodLine": "Obie strony: {range}",
-      "periods": "A: {a} · B: {b}"
+      "periods": "A: {a}, B: {b}",
+      "sidePeriod": "{side}: {range}"
     },
     "empty": {
       "title": "Wybierz dwie rzeczy do porównania",
@@ -1595,7 +1673,7 @@
       "noObjectsAction": "Przejdź do kont reklamowych"
     },
     "kpi": {
-      "title": "Kluczowe liczby",
+      "title": "Najważniejsze liczby",
       "currencies": "A jest w {a}, a B w {b}: kwot nie porównujemy, wskaźniki tak.",
       "caption": "Sumy każdej strony w jej okresie, w walucie jej konta reklamowego. Różnica: B względem A.",
       "captionPerDay": "Sumy na dzień okresu każdej strony, w walucie jej konta reklamowego. Różnica: B względem A.",
@@ -1656,8 +1734,8 @@
         "cpl": "CPL (leady na wydaną kwotę)"
       },
       "verdicts": {
-        "95": "Istotna (95%)",
         "90": "Prawdopodobna (90%)",
+        "95": "Istotna (95%)",
         "none": "Brak wyraźnej różnicy",
         "low": "Za mało danych"
       }
@@ -1680,7 +1758,9 @@
       "dayN": "Dzień {n}",
       "day": "Dzień",
       "showTable": "Pokaż jako tabelę",
-      "caption": "{metric} każdego dnia obu stron."
+      "caption": "{metric} każdego dnia obu stron.",
+      "max": "maks. {value}",
+      "empty": "W tym okresie ten wskaźnik wynosi zero albo nie da się go policzyć."
     },
     "funnel": {
       "title": "Lejek leadów",
@@ -1710,7 +1790,8 @@
       "none": "Brak reklam z wynikami w tym okresie.",
       "listLabel": "Najlepsze reklamy {side}",
       "thumbAlt": "Podgląd: {name}",
-      "figures": "CPL {cpl} · {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}} · wydano {spend}"
+      "figures": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, wydano {spend}",
+      "cpl": "CPL {value}"
     },
     "previews": {
       "title": "Reklamy obok siebie",
@@ -1733,7 +1814,7 @@
       "adsetTitle": "Ustawienia ich zestawów reklam",
       "loading": "Odczytujemy ustawienia z Meta…",
       "live": "Odczytane z Meta przed chwilą.",
-      "cached": "Nie udało się odczytać z Meta każdej strony: pokazujemy to, co mamy zapisane.",
+      "cached": "Dla części porównania Meta nie odpowiedziała, więc pokazujemy ostatnio zapisane ustawienia.",
       "unavailable": "Nie udało się odczytać ustawień z Meta. Spróbuj za minutę.",
       "setting": "Ustawienie",
       "compared": "Porównanie",
@@ -1777,7 +1858,7 @@
   },
   "stats": {
     "title": "Statystyki",
-    "description": "Wydatki, leady i to, czym się stały — dla jednej waluty lub jednego konta reklamowego naraz.",
+    "description": "Wydatki, leady i to, czym się stały. Jedno konto reklamowe albo jedna waluta naraz.",
     "export": "Eksportuj CSV",
     "periodLabel": "{range}, w porównaniu z {previous}",
     "roasValue": "{value}×",
@@ -1811,7 +1892,7 @@
       "organic": "Uwzględnij leady organiczne"
     },
     "tiles": {
-      "title": "Kluczowe liczby",
+      "title": "Najważniejsze liczby",
       "spend": "Wydatki",
       "impressions": "Wyświetlenia",
       "reach": "Zasięg",
@@ -1909,7 +1990,7 @@
       },
       "empty": {
         "title": "Nic w tym okresie",
-        "body": "Brak wydatków i leadów dla tego zakresu i okresu."
+        "body": "Brak wydatków i leadów dla tego zakresu i okresu. Wybierz dłuższy okres albo inny zakres."
       }
     },
     "trend": {
@@ -1921,15 +2002,16 @@
       "showTable": "Pokaż jako tabelę",
       "caption": "Wydatki i leady dziennie",
       "day": "Dzień"
-    }
+    },
+    "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania."
   },
   "winners": {
     "title": "Zwycięzcy",
     "description": "Reklamy z kosztem leada wyraźnie niższym niż średnia konta. Weź je za wzór w generatorze albo odśwież zmęczoną kreację.",
     "noAccounts": {
       "title": "Brak śledzonych kont",
-      "body": "Zwycięzców wybieramy spośród reklam kont, które śledzisz.",
-      "action": "Przejdź do kont"
+      "body": "Zwycięzców wybieramy spośród reklam kont, które śledzisz. Zacznij śledzić konto reklamowe, aby ich tu zobaczyć.",
+      "action": "Przejdź do kont reklamowych"
     },
     "filters": {
       "label": "Filtry zwycięzców",
@@ -1939,7 +2021,8 @@
       "days": "Ostatnie {count, plural, one {# dzień} other {# dni}}",
       "tired": "Zmęczone kreacje",
       "tiredShow": "Pokaż",
-      "tiredHide": "Ukryj"
+      "tiredHide": "Ukryj",
+      "hideTired": "Ukryj zmęczone kreacje"
     },
     "rule": "Zwycięzca: CPL najwyżej {ratio} × średnia konta przy co najmniej {leads} leadach albo koszt kwalifikowanego leada najwyżej {ratio} × średnia przy {qualified} kwalifikowanych, z ostatnich {days} dni.",
     "changeRules": "Zmień zasady",
@@ -1964,7 +2047,7 @@
       "actions": "Działania"
     },
     "thumbAlt": "Miniatura reklamy {name}",
-    "versus": "średnia {base} · {change}",
+    "versus": "{change} wobec średniej {base}",
     "notTired": "Nie",
     "use": "Użyj w generatorze",
     "refresh": "Odśwież kreację"
@@ -2032,11 +2115,11 @@
       "loading": "Wczytywanie podglądu Meta…",
       "none": "Meta nie ma podglądu tej reklamy dla tego miejsca.",
       "failed": "Nie udało się wczytać podglądu Meta. Spróbuj ponownie za kilka minut.",
-      "unavailable": "Podgląd Meta wymaga działającego połączenia z tym kontem reklamowym."
+      "unavailable": "Podgląd Meta wymaga działającego połączenia z tym kontem reklamowym. Napraw połączenie w Integracjach."
     },
     "gallery": {
       "title": "Reklamy",
-      "intro": "Jak wygląda każda reklama i jakie ma wyniki z ostatnich 30 dni.",
+      "intro": "Wyniki z ostatnich 30 dni.",
       "filtersLabel": "Filtruj reklamy",
       "search": "Szukaj po nazwie",
       "campaign": "Kampania",
@@ -2072,10 +2155,10 @@
       "compareWith": "Porównaj z…",
       "back": "Wróć do konta reklamowego {name}",
       "previewTitle": "Podgląd",
-      "notRead": "Podgląd nie został jeszcze odczytany. Pojawi się w ciągu kilku minut albo kliknij Odśwież podgląd.",
+      "notRead": "Podgląd nie został jeszcze odczytany. Pojawi się w ciągu kilku minut, a od razu wczytasz go przyciskiem „Odśwież podgląd”.",
       "readAt": "Podgląd odczytany {date}",
       "refresh": "Odśwież podgląd",
-      "refreshed": "Podgląd odświeżony",
+      "refreshed": "Podgląd odświeżony: tak reklama wygląda teraz w Meta.",
       "detailsTitle": "Szczegóły",
       "status": "Status",
       "format": "Format",
@@ -2106,7 +2189,8 @@
         "revenue": "Przychód"
       },
       "leadsTitle": "Ostatnie leady",
-      "noLeads": "Ta reklama nie przyniosła jeszcze leadów."
+      "noLeads": "Ta reklama nie przyniosła jeszcze leadów.",
+      "inCampaign": "Kampania „{campaign}”"
     },
     "score": {
       "title": "Ocena reklamy",
@@ -2173,8 +2257,8 @@
       "pause": "Wstrzymaj",
       "resume": "Wznów",
       "budget": "Zmień budżet",
-      "readOnly": "Ta integracja ma tylko odczyt — dodaj uprawnienie ads_management",
-      "unavailable": "Zmiany są możliwe, gdy integracja tego konta reklamowego działa.",
+      "readOnly": "Ta integracja ma dostęp tylko do odczytu. Aby wstrzymywać kampanie i zmieniać budżety, dodaj jej uprawnienie ads_management.",
+      "unavailable": "Połączenie z tym kontem reklamowym nie działa. Napraw je w Integracjach, a zmiany znów będą możliwe.",
       "activate": "Aktywuj"
     },
     "dialog": {
@@ -2215,7 +2299,7 @@
       "title": "{count, plural, =0 {Brak zmian} one {# zmiana} few {# zmiany} many {# zmian} other {# zmiany}}",
       "caption": "100 najnowszych zmian pasujących do filtrów.",
       "readBack": "Odczyt z Meta zaraz po: {value}",
-      "createdId": "ID w Meta: {id}"
+      "createdIdLabel": "ID w Meta:"
     },
     "columns": {
       "when": "Kiedy",
@@ -2242,7 +2326,7 @@
     "fallbackTitle": "Kampania",
     "compareWith": "Porównaj z…",
     "back": "Wróć do {name}",
-    "description": "{account} · kampania {id}",
+    "description": "Kampania <code>{id}</code>",
     "statusTitle": "Stan i budżet",
     "status": "Stan",
     "budget": "Budżet",
@@ -2270,13 +2354,13 @@
       "title": "Zmiany w kampaniach",
       "intro": "Kto dowiaduje się o wstrzymanych i wznowionych kampaniach, zestawach reklam i reklamach oraz o zmienionych budżetach.",
       "enabled": "Powiadamiaj o zmianach w kampaniach",
-      "help": "Email do wszystkich aktywnych osób z zespołu po każdej zmianie i wiadomość na Slacku, jeśli Slack jest ustawiony.",
+      "help": "E-mail do wszystkich aktywnych osób z zespołu po każdej zmianie i wiadomość na Slacku, jeśli Slack jest ustawiony.",
       "save": "Zapisz powiadomienia",
-      "saved": "Zapisano."
+      "saved": "Zapisano powiadomienia o zmianach."
     },
     "routing": {
       "title": "Przydzielanie leadów",
-      "intro": "Nowe leady bez opiekuna trafiają po kolei do zaznaczonych osób. Osoby wyłączone z zespołu są pomijane.",
+      "intro": "Nowe leady bez opiekuna trafiają po kolei do zaznaczonych osób. Dezaktywowane osoby są pomijane.",
       "enabled": "Przydzielaj nowe leady po kolei",
       "members": "Osoby w kolejce",
       "save": "Zapisz przydzielanie",
@@ -2298,20 +2382,20 @@
       "title": "Slack",
       "intro": "Alerty o leadach na kanale Slacka przez przychodzący webhook (Incoming Webhook).",
       "saved": "Webhook zapisany: …{last4}",
-      "none": "Nie zapisano webhooka.",
+      "none": "Nie zapisano jeszcze webhooka, więc alerty o leadach wychodzą tylko e-mailem.",
       "url": "Adres webhooka",
       "urlHelp": "Zaczyna się od https://hooks.slack.com/services/. Jest zapisywany w postaci zaszyfrowanej.",
       "urlHelpSaved": "Wklej nowy adres, aby zastąpić zapisany.",
       "save": "Zapisz webhook",
       "savedToast": "Zapisano webhook Slacka.",
       "test": "Wyślij wiadomość testową",
-      "testSent": "Wysłano wiadomość testową na Slacka.",
+      "testSent": "Wysłano wiadomość testową na Slacka. Nie ma jej na kanale? Sprawdź, czy webhook wskazuje właściwy kanał.",
       "remove": "Usuń webhook",
       "removeTitle": "Usunąć webhook Slacka?",
       "removeBody": "Alerty o leadach przestaną trafiać na Slacka. E-maile zostają.",
       "removed": "Usunięto webhook Slacka."
     },
-    "changed": "Zmienił(a) {name}, {date}",
+    "changed": "Ostatnia zmiana: {name}, {date}",
     "reports": {
       "title": "Raporty",
       "intro": "Kiedy wychodzą raporty e-mailem i czy podsumowanie tygodnia trafia na Slacka. Kto dostaje raport, każdy ustawia na stronie Konto.",
@@ -2415,7 +2499,7 @@
     "rules": {
       "title": "Reguły",
       "intro": "Sprawdzamy je po każdej synchronizacji wyników i co najmniej raz na godzinę.",
-      "empty": "Nie ma jeszcze reguł. Dodaj pierwszą poniżej.",
+      "empty": "Nie ma jeszcze reguł. Pierwszą dodasz w formularzu „Nowa reguła”.",
       "kind": "Reguła",
       "scope": "Zakres",
       "threshold": "Próg",
@@ -2459,7 +2543,7 @@
       "window": "Okres",
       "windowBudget": "Reguła budżetu sprawdza bieżący budżet, więc okres nie ma znaczenia.",
       "channels": "Wyślij przez",
-      "slackHelp": "Slack wymaga webhooka w ustawieniach obsługi leadów.",
+      "slackHelp": "Żeby wysyłać na Slacka, zapisz webhook na stronie Obsługa leadów.",
       "active": "Reguła włączona",
       "create": "Dodaj regułę",
       "save": "Zapisz regułę",
@@ -2488,7 +2572,7 @@
     "noAccounts": {
       "title": "Brak konta reklamowego do publikacji",
       "body": "Śledź konto reklamowe, którego integracja może wprowadzać zmiany: natywny token z ads_management albo Zernio.",
-      "action": "Konta reklamowe"
+      "action": "Przejdź do kont reklamowych"
     },
     "sections": {
       "account": "Konto reklamowe i strona",
@@ -2536,12 +2620,14 @@
       "questions": "Własne pytania (najwyżej {max})",
       "prefill": "Uzupełniane przez Meta: {fields}",
       "intro": "Wstęp: {headline}",
-      "thankYou": "Ekran podziękowania: {headline}"
+      "thankYou": "Ekran podziękowania: {headline}",
+      "existingCampaigns": "Istniejące kampanie kontaktowe",
+      "existingForms": "Formularze tej strony"
     },
     "loading": "Czytanie stron, formularzy i kampanii z Meta…",
-    "noPages": "Integracja tego konta reklamowego nie ma dostępu do żadnej strony na Facebooku.",
-    "noCampaigns": "To konto nie ma kampanii kontaktowej z budżetem na zestawach reklam.",
-    "noForms": "Ta strona nie ma formularzy kontaktowych.",
+    "noPages": "Integracja tego konta reklamowego nie ma dostępu do żadnej strony na Facebooku. Nadaj jej dostęp do strony w Meta i odśwież tę stronę.",
+    "noCampaigns": "To konto nie ma kampanii kontaktowej z budżetem na zestawach reklam. Wybierz „Nowa kampania”.",
+    "noForms": "Ta strona nie ma formularzy kontaktowych. Wybierz „Nowy formularz z propozycji”.",
     "compliance": {
       "intro": "Zaznacz każdą uwagę, gdy ją sprawdzisz albo poprawisz reklamę.",
       "none": "Brak uwag do tej reklamy.",
@@ -2566,7 +2652,7 @@
     },
     "result": {
       "title": "Publikacja: {name}",
-      "description": "{account} · {member}, {date}",
+      "description": "{account}, {member}, {date}",
       "states": {
         "running": "W toku",
         "created": "Utworzone, wstrzymane",
@@ -2574,7 +2660,7 @@
         "deleted": "Usunięte"
       },
       "intro": {
-        "running": "Meta wciąż tworzy reklamę.",
+        "running": "Ta publikacja zatrzymała się w trakcie. Poniżej widać, co już powstało w Meta. Reklamę możesz utworzyć jeszcze raz z briefu.",
         "created": "Wszystko powstało wstrzymane. Sprawdź to w Menedżerze reklam, a potem aktywuj tutaj.",
         "failed": "Publikacja zatrzymała się przed końcem. Poniżej widać, co już istnieje: dokończ ją albo usuń utworzone.",
         "deleted": "To, co ta publikacja utworzyła w Meta, zostało usunięte."
@@ -2595,14 +2681,14 @@
         "applied": "Utworzone",
         "notYet": "Jeszcze nie"
       },
-      "id": "ID {id}",
+      "id": "ID <code>{id}</code>",
       "openAdsManager": "Otwórz w Menedżerze reklam",
       "opensNewTab": "(otwiera się w nowej karcie)",
-      "continue": "Spróbuj dalej",
-      "continued": "Utworzone, wstrzymane.",
+      "continue": "Dokończ publikację",
+      "continued": "Publikacja dokończona. Wszystko jest wstrzymane: sprawdź to w Menedżerze reklam i aktywuj poniżej.",
       "delete": "Usuń utworzone",
       "deleteTitle": "Usunąć to, co utworzyła ta publikacja?",
-      "deleteBody": "Usuwa w Meta wstrzymaną kampanię, zestaw reklam i reklamę (obraz i formularz zostają; nic nie wydają). Tylko gdy wszystkie są nadal wstrzymane.",
+      "deleteBody": "Usuwa w Meta wstrzymaną kampanię, zestaw reklam i reklamę. Obraz i formularz zostają, bo nic nie wydają. Działa tylko wtedy, gdy wszystko jest nadal wstrzymane.",
       "deleteConfirm": "Usuń w Meta",
       "deleted": "Usunięte w Meta.",
       "activateTitle": "Aktywacja",
@@ -2611,6 +2697,11 @@
       "back": "Wróć do briefu",
       "listTitle": "Opublikowane w Meta",
       "listEmpty": "Z tego briefu nic jeszcze nie opublikowano."
+    },
+    "progress": {
+      "label": "Tworzę reklamę w Meta",
+      "expectDialog": "Wszystko powstaje wstrzymane i nic nie wydaje. Po ostatnim kroku otworzy się strona z wynikiem.",
+      "expectPage": "Możesz zamknąć tę stronę: publikacja trwa na serwerze. Wynik zobaczysz tutaj i przy briefie."
     }
   },
   "manager": {
@@ -2619,7 +2710,7 @@
     "noAccounts": {
       "title": "Brak śledzonych kont",
       "body": "Menedżer pracuje na kontach reklamowych, które śledzisz. Włącz śledzenie konta, aby zobaczyć plan.",
-      "action": "Przejdź do kont"
+      "action": "Przejdź do kont reklamowych"
     },
     "tabs": {
       "label": "Sekcje menedżera",
@@ -2653,7 +2744,13 @@
       "cplValue": "{cpl} / {target}",
       "week": "Wydatki tygodnia / limity",
       "weekValue": "{spend} z {cap} (dziennie {daily})",
-      "autopilot": "Autopilot"
+      "autopilot": "Autopilot",
+      "cpl7": "CPL z 7 dni",
+      "target": "Cel {target}",
+      "weekSpend": "Wydatki w tym tygodniu",
+      "ofCap": "z limitu {cap}",
+      "noCap": "Bez limitu tygodnia",
+      "dailyCap": "Limit dzienny {daily}"
     },
     "autopilot": {
       "teamOff": "Autopilot wyłączony dla całego zespołu",
@@ -2723,7 +2820,7 @@
       "slow_contact": "Mediana pierwszego kontaktu to {minutes} min. Dzwoń w 5 minut: to problem sprzedaży, nie reklamy.",
       "uncontacted": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} ponad 24 godziny na kontakt.",
       "tired": "Reklama się męczy: przygotuj nową wersję kreacji, zanim CPL wzrośnie.",
-      "print_few_ads": "Konto zarabia, a wydaje tylko {count, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}. Najpierw więcej tego, co działa.",
+      "print_few_ads": "Konto zarabia, a wydatki idą tylko na {count, plural, one {# reklamę} few {# reklamy} many {# reklam} other {# reklamy}}. Najpierw dołóż więcej tego, co działa.",
       "ctr_drop": "CTR z 7 dni {ctr7} wobec {ctr30} z 30 dni: przetestuj {variable}.",
       "no_test": "W tym tygodniu nie ma testu. Przetestuj: {variable}.",
       "week_cap": "Wydano {weekSpend} z tygodniowego limitu {weeklyCap}. Do poniedziałku bez zwiększania budżetów."
@@ -2754,7 +2851,7 @@
       "ai_not_configured": "Najpierw zapisz klucz Runware albo OpenRouter w Integracjach.",
       "ai_invalid": "AI odpowiedziało w złym formacie. Plan pokazuje teksty z szablonu.",
       "invalid_model": "Wpisz identyfikator modelu w formacie wybranego dostawcy.",
-      "autopilot_needs_goals": "Autopilot potrzebuje docelowego CPL oraz dziennego i tygodniowego limitu wydatków.",
+      "autopilot_needs_goals": "Autopilot potrzebuje docelowego CPL oraz dziennego i tygodniowego limitu wydatków. Ustaw je w zakładce Ustawienia.",
       "cooldown": "Obiekt był zmieniany niedawno (okres spokoju).",
       "daily_cap": "Zmiana przekroczyłaby dzienny limit wydatków.",
       "weekly_cap": "Tygodniowy limit wydatków jest osiągnięty.",
@@ -2769,7 +2866,7 @@
       "moveOn": "4 testy bez zwycięzcy na jednej zmiennej: czas przejść do kolejnej – {variable}.",
       "empty": {
         "title": "Brak testów",
-        "body": "Jeden test w tygodniu: zmień jedną rzecz i porównaj dwie reklamy."
+        "body": "Jeden test w tygodniu: zmień jedną rzecz i porównaj dwie reklamy. Zacznij od „Nowy test”."
       },
       "statuses": {
         "running": "W toku",
@@ -2779,7 +2876,7 @@
         "stopped": "Przerwany"
       },
       "variables": {
-        "hook": "Haczyk (hook)",
+        "hook": "Hook",
         "callout": "Wywołanie (callout)",
         "offer": "Oferta",
         "image": "Obraz",
@@ -2797,15 +2894,15 @@
       },
       "significance": "Istotność – CPL: {cpl}; CTR: {ctr}.",
       "verdict": {
-        "95": "{side} lepsza (95%)",
         "90": "{side} prawdopodobnie lepsza (90%)",
+        "95": "{side} lepsza (95%)",
         "none": "bez wyraźnej różnicy",
         "low": "za mało danych"
       },
-      "ads": "A: {a} · B: {b}",
+      "ads": "A: {a}, B: {b}",
       "needTwoAds": "Do testu potrzeba dwóch reklam tego konta.",
       "new": "Nowy test",
-      "created": "Test zaczęty.",
+      "created": "Test rozpoczęty. Gdy obie reklamy zbiorą wyniki, wybierz zwycięzcę na liście testów.",
       "fields": {
         "variable": "Zmienna (ograniczenie)",
         "adA": "Reklama A",
@@ -2842,7 +2939,9 @@
         "modelHelp": "Domyślnie {model}. Propozycje: {suggestions}.",
         "noKey": "Zapisz klucz Runware albo OpenRouter w Integracjach, aby AI pisało wyjaśnienia.",
         "save": "Zapisz model",
-        "saved": "Model AI zapisany."
+        "saved": "Model AI zapisany.",
+        "modelDefault": "Domyślnie {model}.",
+        "suggestions": "Propozycje"
       },
       "goal": {
         "title": "Cele i ekonomia",
@@ -2896,7 +2995,8 @@
         "confirmPerDay": "Najwyżej {count} zmian dziennie",
         "confirmCaps": "Docelowy CPL {target}, limit dzienny {daily}, tygodniowy {weekly}",
         "confirmNever": "Nigdy nie wznawia, nie tworzy ani nie usuwa niczego.",
-        "confirm": "Włącz autopilota"
+        "confirm": "Włącz autopilota",
+        "offHint": "Działania i limity zapiszą się, gdy go włączysz."
       },
       "team": {
         "title": "Wyłącznik zespołu",
@@ -2927,7 +3027,7 @@
           "nurtureUncontacted": "Obsługa leadów: leadów bez kontaktu ponad 24 h",
           "moreAdsMin": "Więcej reklam, gdy aktywnych z wydatkiem mniej niż",
           "ceilingShare": "Limit tygodnia: ostrzeż od części limitu (0–1)",
-          "ctrDrop": "Test haczyka, gdy CTR 7 dni < × CTR 30 dni"
+          "ctrDrop": "Test hooka, gdy CTR 7 dni < × CTR 30 dni"
         },
         "save": "Zapisz progi",
         "saved": "Progi zapisane."
@@ -2955,8 +3055,8 @@
         "title": "Ocena oferty",
         "intro": "AI ocenia ofertę według równania wartości Hormoziego (1–10) i dla każdego elementu proponuje jedną konkretną poprawkę. Widzi tylko tekst oferty.",
         "run": "Oceń ofertę",
-        "running": "AI ocenia ofertę…",
-        "done": "Ocena gotowa.",
+        "running": "AI ocenia ofertę",
+        "done": "Ocena gotowa. Zacznij od poprawki przy najniższej ocenie.",
         "needsSave": "Najpierw zapisz ofertę.",
         "empty": {
           "title": "Brak oceny",
@@ -2977,7 +3077,7 @@
         },
         "magic": "Proponowana nazwa (MAGIC)",
         "callouts": "Trzy lepsze wywołania (callouts)",
-        "meta": "Model {model} · koszt {cost} · {date}"
+        "meta": "Ocena z {date}, model {model}, koszt {cost}."
       },
       "errors": {
         "budget_reached": "Miesięczny budżet AI jest wykorzystany. Podnieś go w Integracjach albo poczekaj do nowego miesiąca.",
@@ -2999,13 +3099,13 @@
         "fromGoals": "Z celów konta; możesz zmienić.",
         "formLater": "Formularz (istniejący albo nowy) wybierasz przy publikacji.",
         "submit": "Zaproponuj koncepcje",
-        "running": "AI pisze koncepcje…"
+        "running": "AI pisze koncepcje kampanii"
       },
       "budget": {
         "daily": "Budżet dzienny: {amount}",
         "formula": "{leads} leadów × {cpl} × 1,2 ÷ {days} dni = {amount} dziennie (zaokrąglone w górę)",
         "capped": "Ograniczony dziennym limitem wydatków konta: {cap}.",
-        "perAdset": "Na każdą z {count} grup reklam (jedna na koncepcję): {amount} dziennie."
+        "perAdset": "Na każdy z {count} zestawów reklam (jeden na koncepcję): {amount} dziennie."
       },
       "drafts": {
         "title": "Zapisane szkice",
@@ -3013,15 +3113,15 @@
           "title": "Brak szkiców",
           "body": "Szkic zapisuje się sam, gdy AI zaproponuje koncepcje."
         },
-        "item": "{account}: {count} koncepcji",
-        "draft": "szkic",
-        "published": "opublikowany"
+        "item": "{account}: koncepcje ({count})",
+        "draft": "Szkic",
+        "published": "Opublikowany"
       },
       "draft": {
         "title": "Szkic kampanii: {account}",
         "back": "Wszystkie szkice",
         "name": "Kreator",
-        "inputs": "Kraje: {countries} · wiek {min}–{max}"
+        "inputs": "Kraje: {countries}, wiek {min}–{max}"
       },
       "concepts": {
         "title": "Koncepcje ({count})",
@@ -3037,14 +3137,14 @@
       },
       "publish": {
         "title": "Publikacja w Meta",
-        "intro": "Utworzymy jedną nową kampanię, a w niej {count} grup reklam po {amount} dziennie z jedną reklamą każda. Wszystko wstrzymane: nic nie wydaje, dopóki tego nie włączysz.",
+        "intro": "Utworzymy jedną nową kampanię, a w niej zestawy reklam ({count}) po {amount} dziennie, w każdym jedna reklama. Wszystko wstrzymane: nic nie wydaje, dopóki tego nie włączysz.",
         "create": "Utwórz kampanię (wstrzymaną)",
         "saveFirst": "Najpierw zapisz zmiany w tekstach.",
-        "done": "Utworzono {count} reklam, wszystkie wstrzymane."
+        "done": "Utworzono reklamy ({count}), wszystkie wstrzymane."
       },
       "confirm": {
         "title": "Utworzyć kampanię z {count} reklamami w {account}?",
-        "adsets": "Grupy reklam",
+        "adsets": "Zestawy reklam",
         "adsetsValue": "{count} × {budget} dziennie od {date}, {countries}, wiek {min}–{max}",
         "ads": "Reklamy"
       },
@@ -3063,8 +3163,63 @@
         "ai_not_configured": "Najpierw zapisz klucz Runware albo OpenRouter w Integracjach.",
         "ai_invalid": "AI nie zwróciło 3–5 różnych koncepcji w dobrym formacie. Spróbuj ponownie.",
         "build_published": "Ten szkic jest już opublikowany.",
-        "publish_incomplete": "Publikacja jednej z reklam się nie zakończyła. Otwórz ją i kliknij „Spróbuj dalej”."
+        "publish_incomplete": "Publikacja jednej z reklam się nie zakończyła. Otwórz ją i wybierz „Dokończ publikację”."
       }
+    },
+    "progress": {
+      "auditExpect": "Zwykle do minuty. Ocena zapisze się i pojawi tutaj, nawet jeśli przejdziesz gdzie indziej.",
+      "buildExpect": "Zwykle do minuty. Potem otworzy się szkic: sprawdzisz budżet i teksty, zanim cokolwiek powstanie w Meta.",
+      "publishBuild": "{count, plural, one {Tworzę # reklamę w Meta} few {Tworzę # reklamy w Meta} many {Tworzę # reklam w Meta} other {Tworzę # reklamy w Meta}}",
+      "publishBuildExpect": "Wszystko powstaje wstrzymane i nic nie wydaje. Gdy skończę, wynik zobaczysz na tej stronie.",
+      "recomputing": "Przeliczam"
     }
+  },
+  "filters": {
+    "applied": "Zastosowane filtry",
+    "remove": "Usuń filtr: {filter}",
+    "clear": "Wyczyść filtry",
+    "more": "Filtry",
+    "moreCount": "Filtry ({count})"
+  },
+  "error": {
+    "title": "Nie udało się wczytać tej strony",
+    "description": "Może to być chwilowy problem z połączeniem. Spróbuj ponownie za chwilę.",
+    "code": "Kod błędu:",
+    "retry": "Spróbuj ponownie"
+  },
+  "date": {
+    "pick": "Otwórz kalendarz",
+    "pickTime": "Wybierz godzinę",
+    "clear": "Wyczyść datę",
+    "time": "Godzina",
+    "presets": "Szybki wybór",
+    "placeholder": {
+      "date": "np. 20.12.2026",
+      "datetime": "np. jutro 9:00",
+      "time": "np. 9:30"
+    },
+    "unreadable": {
+      "date": "Nie rozpoznaję tej daty. Wpisz np. 20.12.2026 albo „jutro”.",
+      "datetime": "Nie rozpoznaję tej daty. Wpisz np. 20.12.2026 9:00 albo „jutro 9”.",
+      "time": "Nie rozpoznaję tej godziny. Wpisz np. 9:30 albo 14."
+    }
+  },
+  "chart": {
+    "today": "dziś",
+    "partial": "Dziś jeszcze trwa: ostatni odcinek jest przerywany."
+  },
+  "select": {
+    "placeholder": "Wybierz…",
+    "search": "Szukaj",
+    "empty": "Nic nie pasuje do „{query}”.",
+    "none": "Brak pozycji do wyboru."
+  },
+  "notFound": {
+    "title": "Nie ma takiej strony",
+    "description": "Link może być niepełny albo to, do czego prowadził, zostało usunięte.",
+    "home": "Przejdź do pulpitu"
+  },
+  "field": {
+    "showPassword": "Pokaż hasło"
   }
 }

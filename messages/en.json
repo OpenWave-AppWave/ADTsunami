@@ -16,7 +16,9 @@
     "you": "You",
     "required": "required",
     "skipToContent": "Skip to content",
-    "loading": "Loading…"
+    "loading": "Loading…",
+    "close": "Close",
+    "copyFailed": "Could not copy. Select the text and copy it yourself."
   },
   "toast": {
     "label": "Notifications",
@@ -128,7 +130,12 @@
       },
       "alerts": "Alert emails",
       "alertsHelp": "When a rule on the Alerts page holds."
-    }
+    },
+    "menu": "Account menu",
+    "page": "Account",
+    "signOut": "Sign out",
+    "display": "Language and theme",
+    "themeHelp": "Applies to this browser only."
   },
   "nav": {
     "label": "Main navigation",
@@ -196,13 +203,12 @@
       "title": "Waiting for contact",
       "agesLabel": "Not contacted, by waiting time",
       "leads": "{count, plural, one {lead} other {leads}}",
-      "followUps": "My overdue follow-ups",
+      "followUps": "My follow-ups today",
       "meetingsToday": "Meetings today",
       "nextMeetings": "Next meetings today",
       "noMeetings": "No more meetings today.",
       "oldest": "Waiting longest",
       "noForm": "Lead without a form",
-      "none": "Nobody is waiting for contact.",
       "all": "Open the list"
     },
     "alerts": {
@@ -216,9 +222,9 @@
       "rule": "By cost per lead, ads with enough data in the period: spend of at least {multiple} × the average cost per lead or {leads} leads.",
       "top": "Best",
       "bottom": "Worst",
-      "empty": "No ad has enough data in this period yet.",
+      "empty": "No ad has enough data in this period yet. Pick a longer period or check back in a few days.",
       "cpl": "CPL {value}",
-      "figures": "{leads, plural, one {# lead} other {# leads}} · {spend}"
+      "figures": "{leads, plural, one {# lead} other {# leads}}, spend {spend}"
     },
     "sync": {
       "title": "Sync",
@@ -245,7 +251,22 @@
       "title": "Invite your team",
       "body": "Leads get answered faster when the whole team works on them here.",
       "action": "Invite your team"
-    }
+    },
+    "status": {
+      "meetings": "{count, plural, =0 {No meetings today} one {<b>#</b> meeting today} other {<b>#</b> meetings today}}",
+      "waiting": "{count, plural, =0 {Nobody is waiting for contact} one {<b>#</b> lead without contact {age}} other {<b>#</b> leads without contact {age}}}"
+    },
+    "trend": {
+      "title": "Daily spend",
+      "label": "Daily spend, {range}"
+    },
+    "funnel": {
+      "title": "From lead to won",
+      "share": "{value} of leads",
+      "none": "None in this period"
+    },
+    "title": "Home",
+    "noCompare": "The previous period has no data, so there is nothing to compare these numbers with."
   },
   "integrations": {
     "title": "Integrations",
@@ -256,7 +277,7 @@
       "title": "System mail (SMTP)",
       "intro": "The server ADTsunami sends its own mail through: password reset links and invites. Use a transactional service (Postmark, Amazon SES, Brevo, Mailgun) or a mailbox meant for it.",
       "on": "Set up",
-      "off": "Not set up: password reset and invites by email are off",
+      "off": "Password reset and invites by email are off.",
       "fields": {
         "host": "SMTP server",
         "port": "Port",
@@ -271,22 +292,26 @@
       "saved": "Signed in to the server and saved.",
       "removed": "Removed. Password reset and invites by email are off.",
       "remove": "Remove",
-      "connection": "Not saved: {reason}.",
+      "connection": "Not saved: {reason}. Check the server details and try again.",
       "invalid": "Check the field “{field}”.",
       "test": {
         "send": "Send me a test",
-        "sent": "Test sent to {email}.",
+        "sent": "Test sent to {email}. Not there after a few minutes? Check spam and the sender address.",
         "subject": "ADTsunami test message",
         "body": "This is a test from ADTsunami. System mail (password reset links, invites) goes out through this server.",
         "heading": "System mail works",
         "footer": "Sent from ADTsunami › Integrations › System mail."
       },
-      "portHelp": "465 (SSL/TLS) or 587 (STARTTLS)"
+      "portHelp": "465 (SSL/TLS) or 587 (STARTTLS)",
+      "removeTitle": "Remove the system mail server?",
+      "removeBody": "Password reset and invites by email stop until you save a server again.",
+      "removeConfirm": "Remove server"
     },
     "status": {
       "ok": "Working",
       "needs_reconnect": "Needs reconnect",
-      "off": "Not set up"
+      "off": "Not set up",
+      "on": "Set up"
     },
     "accounts": "{count, plural, one {# ad account} other {# ad accounts}} reachable",
     "refreshAccounts": "Refresh accounts",
@@ -297,7 +322,7 @@
     "meta": {
       "title": "Meta Ads (native)",
       "intro": "Connects through your team's own Meta app and a system user token. No third party sees the data.",
-      "guideTitle": "Setup",
+      "guideTitle": "How to set up your Meta app",
       "guide": {
         "app": "In Meta for Developers, create an app of the Business type. Development mode is enough.",
         "user": "In Business Settings, add a system user with the Employee role and give it access to the ad accounts you want here.",
@@ -306,9 +331,9 @@
         "leads": "For leads, also give the token leads_retrieval, pages_show_list, pages_read_engagement and pages_manage_ads, and give the system user access to the Facebook Pages that run lead ads."
       },
       "token": "Token …{last4}",
-      "expires": "expires on {date}",
-      "expiresSoon": "expires on {date}, replace it soon",
-      "noExpiry": "does not expire",
+      "expires": "Expires on {date}",
+      "expiresSoon": "Expires on {date}, replace it soon",
+      "noExpiry": "Does not expire",
       "fields": {
         "appId": "App ID",
         "appSecret": "App secret",
@@ -318,7 +343,7 @@
       "keepSecret": "Leave empty to keep the saved secret (same App ID only).",
       "keepToken": "Leave empty to keep the saved token (same App ID only).",
       "save": "Check and save",
-      "saved": "Connected: {count, plural, one {# ad account} other {# ad accounts}}",
+      "saved": "Connected to Meta: {count, plural, one {# ad account} other {# ad accounts}}. Pick the ones to track in Ad accounts.",
       "removeTitle": "Remove the Meta connection?",
       "removeBody": "ADTsunami deletes the app secret and token at once. Synced results stay, marked disconnected. Also revoke the token in Meta Business Settings › System users.",
       "removeConfirm": "Remove connection",
@@ -326,7 +351,7 @@
       "changes": {
         "title": "Changes to campaigns",
         "ok": "The token can pause and resume campaigns and change budgets, each after a member confirms it here.",
-        "readOnly": "This connection is read-only — add the ads_management permission to pause campaigns and change budgets."
+        "readOnly": "The token is read-only. To pause campaigns and change budgets, generate a token with the ads_management permission and save it here again."
       },
       "leads": {
         "title": "Leads",
@@ -334,7 +359,7 @@
         "missing": "Leads need these permissions: {scopes}. Generate a new token with them and save it here again. Ads keep working meanwhile.",
         "unknown": "Lead permissions are not checked yet. Save the connection again to check them.",
         "pagesTitle": "Facebook Pages",
-        "noPages": "The token manages no Facebook Pages, so no leads can be read natively.",
+        "noPages": "The token manages no Facebook Pages, so no leads can be read natively. Give the system user access to the Pages that run lead ads and save the connection again.",
         "readable": "Leads readable",
         "notReadable": "No access to leads"
       }
@@ -354,7 +379,7 @@
       "budgetHelp": "New generations stop once this month's cost reaches it. 0 stops them now.",
       "save": "Check and save",
       "saveBudget": "Save budget",
-      "saved": "Runware key checked and saved.",
+      "saved": "Runware key works and is saved. The ad generator is ready.",
       "budgetSaved": "Budget saved.",
       "removeKey": "Remove key",
       "removeKeyTitle": "Remove the Runware key?",
@@ -371,7 +396,7 @@
       },
       "keyHelp": "A read-write key from Zernio's API keys settings.",
       "save": "Check and save",
-      "saved": "Zernio key checked and saved.",
+      "saved": "Zernio key works and is saved. You can now connect Meta accounts through Zernio.",
       "removeKey": "Remove key",
       "removeKeyTitle": "Remove the Zernio key?",
       "removeKeyBody": "Zernio connections stop updating until you save a new key. Synced results stay.",
@@ -382,14 +407,14 @@
       "connectNeedsKey": "Save a Zernio API key to connect.",
       "refreshAll": "Refresh Zernio connections",
       "added": "{count, plural, one {# connection added} other {# connections added}}",
-      "nothingNew": "Nothing new",
+      "nothingNew": "No new connections in Zernio.",
       "callbackOk": "Connected through Zernio. Its ad accounts are in Ad accounts.",
       "removeTitle": "Remove {label}?",
       "removeBody": "ADTsunami stops using this connection. Synced results stay, marked disconnected. Also disconnect it in Zernio.",
       "removeConfirm": "Remove connection",
       "removed": "{label} removed.",
       "webhookSetUp": "Webhooks set up.",
-      "webhookFailed": "Webhooks not set up: {reason}",
+      "webhookFailed": "Webhooks not set up: {reason}. Until then, changes arrive with the hourly sync.",
       "leadsHint": "Leads through Zernio come from the Facebook Pages the tracked accounts' lead ads run on. Every 15 minutes we check that the login can reach those Pages and fetch their leads, including ones from before the connection (up to 90 days).",
       "leadPages": {
         "title": "Pages with lead forms",
@@ -420,9 +445,9 @@
         "missing": "Deleted at Zernio",
         "unknown": "Unknown state"
       },
-      "turnedOffByZernio": "Zernio turned the webhook off after failed deliveries.",
-      "elsewhere": "The webhook points to {url}.",
-      "missing": "The webhook is no longer at Zernio.",
+      "turnedOffByZernio": "Zernio turned the webhook off after failed deliveries. Repair turns it back on.",
+      "elsewhere": "The webhook points to {url}, so events do not reach this app. Repair sets the right address.",
+      "missing": "The webhook is no longer at Zernio. Repair creates it again.",
       "unknown": "Zernio did not answer. Changes still arrive with the hourly sync.",
       "lastEvent": "Last event: {time}",
       "noEvents": "No events received yet",
@@ -431,13 +456,13 @@
       "setUp": "Set up webhooks",
       "repair": "Repair",
       "test": "Send test",
-      "delivered": "Zernio delivered the test",
-      "notDelivered": "Zernio did not deliver the test",
+      "delivered": "Zernio delivered the test. Webhooks work.",
+      "notDelivered": "Zernio did not deliver the test. Send it again in a few minutes; if it fails again, remove the webhooks and set them up anew.",
       "setUpDone": "Webhooks set up.",
       "reason": "Last attempt failed: {reason}",
       "remove": "Remove webhooks",
       "removeTitle": "Remove webhooks?",
-      "removeBody": "Changes will arrive with the hourly sync.",
+      "removeBody": "Zernio stops sending changes right away. You will see them only with the hourly sync.",
       "removed": "Webhooks removed."
     },
     "openrouter": {
@@ -456,7 +481,7 @@
       "sttHelp": "Default {model} (labels speakers).",
       "llmHelp": "Default {model}.",
       "save": "Check and save",
-      "saved": "OpenRouter key checked and saved.",
+      "saved": "OpenRouter key works and is saved. You can now add call recordings on a lead's page.",
       "test": "Test key",
       "testOk": "The key works. Used {usage} of its {limit} limit.",
       "testOkNoLimit": "The key works. Used {usage}; the key has no credit limit.",
@@ -469,7 +494,9 @@
       "spent": "AI manager this month: {spent} of {budget}",
       "budgetHelp": "Covers the AI manager’s texts through OpenRouter (not recordings). 0 stops them.",
       "saveBudget": "Save budget",
-      "budgetSaved": "Budget saved."
+      "budgetSaved": "Budget saved.",
+      "modelsTitle": "Models",
+      "budgetTitle": "AI manager"
     }
   },
   "connection": {
@@ -487,14 +514,14 @@
     "title": "Team",
     "invite": {
       "title": "Invite someone",
-      "help": "The link works once and for 48 hours. Send it yourself, or set up System mail in Integrations to have ADTsunami email it.",
+      "help": "The link works once, for 48 hours. Pass it on yourself, or set up System mail in <link>Integrations</link> to have ADTsunami email it.",
       "submit": "Create link",
       "created": "Invite link for {email}",
       "shownOnce": "This link is shown only now. Valid until {date}.",
       "helpMail": "ADTsunami emails the invite through System mail. The link works once and for 48 hours and is also shown here.",
       "submitMail": "Send invite",
       "mailed": "Invite emailed to {email}.",
-      "mailFailed": "The email did not go out ({reason}). Send the link yourself.",
+      "mailFailed": "The email did not go out ({reason}). Copy the link below and send it to them yourself.",
       "mail": {
         "subject": "{name} invited you to ADTsunami",
         "preheader": "Create your account: the link works once, for 48 hours.",
@@ -517,7 +544,8 @@
       "actionsFor": "Actions for {name}",
       "deactivatedTitle": "Deactivated ({count})",
       "deactivatedRecent": "Most recently deactivated: {shown} of {count}.",
-      "showAllDeactivated": "Show all ({count})"
+      "showAllDeactivated": "Show all ({count})",
+      "never": "Never"
     },
     "temporaryPassword": {
       "action": "Set temporary password",
@@ -537,7 +565,7 @@
     },
     "invites": {
       "title": "Open invites",
-      "empty": "No open invites.",
+      "empty": "No open invites. Create one under Invite someone.",
       "email": "Email",
       "createdBy": "Invited by",
       "expires": "Expires",
@@ -593,7 +621,17 @@
         "ad_account_restored": "Ad account restored",
         "openrouter_key_saved": "OpenRouter key saved",
         "openrouter_key_removed": "OpenRouter key removed",
-        "openrouter_models_set": "OpenRouter models changed"
+        "openrouter_models_set": "OpenRouter models changed",
+        "autopilot_on": "Turned the AI manager's autopilot on",
+        "autopilot_off": "Turned the AI manager's autopilot off",
+        "autopilot_changed": "Changed the autopilot settings",
+        "build_published": "Published a campaign from the Builder",
+        "offer_audited": "Audited the offer",
+        "offer_saved": "Saved the offer",
+        "goal_set": "Changed the account goals",
+        "manager_rules_set": "Changed the AI manager's rules",
+        "openrouter_budget_set": "Changed the OpenRouter budget",
+        "ai_text_set": "Changed the AI model for copy"
       },
       "system": "System"
     }
@@ -609,7 +647,7 @@
     "budgetReached": "Monthly budget reached. Generation resumes on {date} or after raising the budget in Integrations.",
     "empty": {
       "title": "No briefs yet",
-      "body": "A brief describes the offer; from it the generator writes 10 hooks, 3 to 5 ads, images and a lead form, optionally modelled on a winning ad."
+      "body": "A brief describes the offer. From it the generator writes 10 hooks, 3 to 5 ads, images and a lead form, optionally modelled on a winning ad. Start with the New brief form."
     },
     "briefs": "Briefs",
     "table": {
@@ -671,7 +709,7 @@
     "generateCopy": "Generate copy",
     "generateImages": "Generate images",
     "estimate": "Estimated cost: {cost}",
-    "generatingCopy": "Writing the copy… this takes up to a minute. You can keep working on the page.",
+    "generatingCopy": "Writing the ad copy from the brief",
     "copyTitle": "Copy",
     "versions": {
       "label": "Versions",
@@ -795,8 +833,8 @@
       "clear": "Remove reference",
       "cleared": "Reference removed.",
       "winners": "Pick a winning ad ({count})",
-      "noWinners": "No ads with leads in the last 90 days.",
-      "metrics": "CPL {cpl} · per qualified {cpq} · {leads} leads, {qualified} qualified",
+      "noWinners": "No ads with leads in the last 90 days. Upload an image as the reference, or write from the brief alone.",
+      "metrics": "CPL {cpl}, per qualified {cpq}, {leads} leads, {qualified} qualified",
       "use": "Use",
       "useFor": "Use {name} as the reference",
       "inUse": "In use",
@@ -814,18 +852,17 @@
     "images": {
       "title": "Images",
       "model": "Model",
-      "modelOption": "{name} · {price} per image",
+      "modelOption": "{name}, {price} per image",
       "format": "Format",
       "count": "Count",
       "estimate": "Estimated cost: {cost}",
-      "queued": "{count, plural, one {# image started} other {# images started}}.",
-      "waiting": "{count, plural, one {# image is being generated…} other {# images are being generated…}}",
       "pending": "Generating…",
       "refused": "Refused by the model's safety check (not charged).",
       "failed": "Failed: {reason}",
       "alt": "Generated image: {concept}",
       "download": "Download",
-      "imageN": "image {n}"
+      "imageN": "image {n}",
+      "perImage": "{price} per image"
     },
     "handoff": {
       "intro": "The brief starts with this ad as its reference. Describe the offer and create the brief.",
@@ -833,6 +870,21 @@
       "name": "Based on: {name}",
       "refreshName": "Refresh: {name}",
       "refreshNote": "Variant of the tired winner “{name}”: keep the offer and angle, change the hook, the image and the first line, because people have seen this ad many times."
+    },
+    "progress": {
+      "stages": {
+        "copy": "Copy",
+        "images": "Images",
+        "publish": "Publishing"
+      },
+      "copyExpect": "Usually up to a minute. Keep working on this page; the new version opens by itself.",
+      "copyDone": "The copy is ready. Review the ads and generate their images.",
+      "images": "{count, plural, one {Generating # image} other {Generating # images}}",
+      "imagesExpect": "The images are made on the server, so you can close this page: they appear here. If one is not ready within 10 minutes, you will see why here.",
+      "imagesDone": "{count, plural, one {The image is ready.} other {# images are ready.}} You choose the ad's image when you publish.",
+      "imagesPartial": "{done} of {total} ready. The others show why: generate them again or pick another model.",
+      "imagesFailed": "No image was made. Each one shows why: try again or pick another model.",
+      "toPublish": "Go to publishing"
     }
   },
   "pageHeader": {
@@ -842,7 +894,7 @@
     "generic": "Something went wrong. Try again.",
     "invalid_email": "Enter a valid email address.",
     "invalid_name": "Enter a name (up to 100 characters, no links).",
-    "invalid_locale": "Unsupported language.",
+    "invalid_locale": "This language is not supported. Pick Polish or English.",
     "password_too_short": "The password needs at least 12 characters.",
     "password_too_long": "The password can have at most 128 characters.",
     "password_compromised": "This password appeared in known data breaches. Choose another one.",
@@ -852,8 +904,8 @@
     "already_member": "This person already has an account.",
     "invite_open": "There is already an open invite for this address.",
     "invite_invalid": "This invite is no longer valid.",
-    "not_found": "Not found. Reload the page.",
-    "self": "You cannot do this to your own account.",
+    "not_found": "This is no longer here; someone may have deleted it. Reload the page.",
+    "self": "You cannot do this to your own account. Ask someone on the team to do it.",
     "inactive": "This account is deactivated.",
     "unauthorized": "Your session has ended. Sign in again.",
     "signed_in": "Sign out to accept the invite.",
@@ -889,7 +941,7 @@
     "busy": "This connection is updating right now. Try again in a minute.",
     "service_unavailable": "Meta or Zernio is not answering right now. Try again in a few minutes.",
     "not_tracked": "Track this ad account first.",
-    "refresh_too_soon": "This ad account was refreshed less than 5 minutes ago. Try again later.",
+    "refresh_too_soon": "This ad account was refreshed less than 5 minutes ago. Try again in a few minutes.",
     "no_access": "No connection reaches this ad account anymore. Give access at Meta, then refresh the connection.",
     "workspace_changed": "The Zernio key now belongs to another workspace. Connect with Meta via Zernio again.",
     "zernio_key_removed": "The Zernio key was removed. Save a key and connect again.",
@@ -915,7 +967,7 @@
     "runware_invalid_response": "Runware sent an answer that could not be read. Try again.",
     "budget_reached": "The monthly Runware budget is used up. Raise it in Integrations or wait for next month.",
     "generation_invalid": "The model's answer did not match the expected format, even after a retry. Generate again.",
-    "image_too_large": "The image is larger than 10 MB.",
+    "image_too_large": "The image is larger than 10 MB. Shrink it or pick another.",
     "image_invalid": "Upload a PNG, JPEG or WEBP image.",
     "routing_empty": "Select at least one person or turn assignment in turn off.",
     "slack_url_invalid": "This is not a Slack webhook address. Copy the address that starts with https://hooks.slack.com/services/.",
@@ -927,7 +979,7 @@
     "alert_threshold_invalid": "Enter a threshold above zero. Frequency and percent can be at most 100.",
     "alert_channels_required": "Choose at least one channel.",
     "alert_scope_invalid": "This account or campaign is no longer tracked. Refresh the page.",
-    "write_not_allowed": "This connection is read-only — add the ads_management permission",
+    "write_not_allowed": "This connection is read-only. Generate a token with the ads_management permission and save it in Integrations.",
     "no_write_permission": "No permission to make changes. Ask for advertiser access to this ad account at Meta.",
     "change_in_progress": "This is being changed right now. Wait a moment and check the result.",
     "changed_meanwhile": "The value at Meta changed in the meantime. The dialog now shows the current one: check it and confirm again.",
@@ -938,21 +990,21 @@
     "budget_refused": "Meta did not accept this budget, for example below its minimum. Enter a higher amount.",
     "change_refused": "Meta did not accept the change. Check the object in Ads Manager.",
     "not_changeable": "At Meta this is archived or deleted, so it cannot be paused or resumed.",
-    "interrupted": "Interrupted before the result was known. The current value is in Meta and on the object's page.",
+    "interrupted": "Interrupted before the result was known. Check the current state on the object’s page or in Meta.",
     "change_read_failed": "The current value could not be read from Meta. Reload the page and try again.",
     "publish_busy": "This publish is running in another tab. Reload the page in a minute.",
-    "publish_waiting": "Meta is still creating the ad. Press Continue in a minute.",
+    "publish_waiting": "Meta is still creating the ad. Press Finish publishing in a minute.",
     "publish_refused": "Meta did not accept this step. Check the fields, or the ad account in Ads Manager.",
     "outcome_unknown": "Meta did not answer in time, so it is not known whether this object was created. Check Ads Manager before anything else; to avoid duplicates it is not sent again.",
     "compliance_unconfirmed": "Tick every compliance note before publishing.",
-    "start_in_past": "The start date is in the past.",
-    "page_not_found": "The token no longer manages this Facebook Page.",
+    "start_in_past": "The start date is in the past. Pick today or a later day.",
+    "page_not_found": "The token no longer manages this Facebook Page. Pick another Page or restore access in Meta's business settings.",
     "not_paused": "Something this publish created is no longer paused, so nothing was deleted. Pause it first.",
     "delete_refused": "Meta did not accept the deletion. Check the objects in Ads Manager.",
     "not_only_ours": "This campaign or ad set also holds other ads, so nothing was deleted. Delete this ad in Ads Manager.",
     "preview_expired": "The preview expired. The dialog now shows the current values: check them and confirm again.",
     "currency_unknown": "The account currency could not be confirmed, so the budget was not changed. Change it in Ads Manager.",
-    "openrouter_key_refused": "OpenRouter refused this API key.",
+    "openrouter_key_refused": "OpenRouter refused this API key. Check that it was copied in full and has not been deleted.",
     "openrouter_unavailable": "OpenRouter did not answer. Try again in a moment.",
     "openrouter_not_configured": "Save an OpenRouter API key in Integrations first.",
     "invalid_model": "Enter model ids as OpenRouter writes them, e.g. vendor/model."
@@ -968,7 +1020,7 @@
       "status": "Status",
       "currency": "Currency",
       "timeZone": "Time zone",
-      "spent": "Spent",
+      "spent": "Spent to date",
       "source": "Source",
       "track": "Track",
       "updated": "Last updated",
@@ -991,7 +1043,7 @@
       "needs_reconnect": "Needs reconnect"
     },
     "spentMeta": "Spent to date (Meta)",
-    "spent30": "30 days (synced)",
+    "spent30": "Last 30 days",
     "sourceFor": "Data source for {name}",
     "noSource": "No connection",
     "sourceChanged": "Data source of {name} changed.",
@@ -1021,17 +1073,19 @@
     "removeConfirm": "Remove account",
     "removed": "Removed {name} from ADTsunami.",
     "removedTitle": "Removed accounts ({count})",
-    "removedHelp": "These accounts are skipped when connections are listed. A restored one returns to the list, untracked, within a minute.",
-    "removedBy": "removed by {name}, {date}",
+    "removedHelp": "ADTsunami skips them when it lists your connections' accounts. A restored account returns to the list within a minute, untracked.",
+    "removedBy": "Removed {date} by {name}",
     "someone": "someone",
     "restore": "Restore",
     "restoreFor": "Restore {name}",
-    "restored": "Restored {name}. It will be back on the list within a minute."
+    "restored": "Restored {name}. It will be back on the list within a minute.",
+    "trackedCount": "Tracked: {tracked} of {count}",
+    "removedAt": "Removed {date}"
   },
   "adAccount": {
-    "description": "act_{id} · {currency} · {timeZone}",
+    "description": "<code>act_{id}</code>, currency {currency}, time zone {timeZone}",
     "refresh": "Refresh",
-    "refreshRequested": "Refresh requested.",
+    "refreshRequested": "Refresh requested. The new figures appear on the account page when the sync is done.",
     "statusTitle": "Sync status",
     "status": "Status",
     "source": "Source",
@@ -1043,7 +1097,7 @@
     "syncErrors": {
       "limit": "Last sync hit Meta's or Zernio's limits. It runs again automatically.",
       "connection": "Last sync failed: the connection needs reconnecting in Integrations.",
-      "access": "Last sync failed: the connection has no access to this ad account anymore.",
+      "access": "Last sync failed: the connection has no access to this ad account anymore. Grant access in Meta, then refresh the connection in Integrations.",
       "unavailable": "Last sync failed: Meta or Zernio did not answer in time. It tries again automatically.",
       "invalid": "Last sync failed: Meta or Zernio sent an answer ADTsunami could not use. It tries again automatically."
     },
@@ -1087,6 +1141,10 @@
       "in_process": "In progress",
       "archived": "Archived",
       "deleted": "Deleted"
+    },
+    "progress": {
+      "label": "Syncing this account's results",
+      "expect": "A sync usually starts within a minute and runs on the server. You can close this page: the new figures appear here by themselves."
     }
   },
   "palette": {
@@ -1100,9 +1158,14 @@
   "shell": {
     "banner": {
       "title": "Meta connections need attention",
-      "broken": "{label} needs reconnecting. <link>Open Integrations</link>",
+      "broken": "{label} needs reconnecting. <link>Open Integrations.</link>",
       "expiring": "The Meta access token of {label} expires on {date}. <link>Replace it in Integrations.</link>"
-    }
+    },
+    "nav": "Main navigation",
+    "menu": "Menu",
+    "skipToContent": "Skip to content",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar"
   },
   "notifications": {
     "unknownProblem": "Meta or Zernio refused the connection.",
@@ -1114,7 +1177,7 @@
       "intro": "{object} “{name}” ({account}): {field} {before} → {after}. Confirmed by {member}.",
       "button": "Open change history",
       "body": "{object} “{name}” ({account}): {field} {before} → {after}. Confirmed by {member}.\n\nChange history: {url}",
-      "slack": "*Changed in Meta Ads* · {object} “{name}” ({account}): {field} {before} → {after} · {member} · <{url}|Change history>"
+      "slack": "*Changed in Meta Ads*\n{object} “{name}” ({account}): {field} {before} → {after}. Confirmed by {member}. <{url}|Change history>"
     },
     "connectionBroken": {
       "subject": "A Meta connection needs reconnecting: {label}",
@@ -1264,7 +1327,9 @@
       "to": "To",
       "search": "Search",
       "searchHelp": "Name, email, phone or answers",
-      "clear": "Clear filters"
+      "clear": "Clear filters",
+      "chip": "{filter}: {value}",
+      "members": "Team members"
     },
     "export": "Export CSV",
     "table": {
@@ -1298,7 +1363,7 @@
     "empty": {
       "connectTitle": "No connection to Meta yet",
       "connectBody": "Connect Meta natively or through Zernio; leads from your lead forms then show up here.",
-      "connectAction": "Open integrations",
+      "connectAction": "Open Integrations",
       "noneTitle": "No leads yet",
       "noneBody": "New leads from your Meta lead forms appear here within a few minutes.",
       "noMatchTitle": "No leads match these filters",
@@ -1402,10 +1467,10 @@
         "recordingFailed": "Call recording could not be transcribed"
       },
       "delete": {
-        "button": "Delete lead",
+        "button": "Erase personal data",
         "title": "Delete this lead's personal data?",
         "body": "Name, email, phone, answers, consents, the CRM link, the texts of notes and contacts, and call recordings with their transcripts are erased at once and cannot be restored. Stage, value and source stay for the statistics.",
-        "confirm": "Delete lead",
+        "confirm": "Erase personal data",
         "done": "The lead's personal data was deleted."
       },
       "openAd": "Open the ad preview",
@@ -1416,14 +1481,15 @@
         "overdue": "Overdue",
         "label": "Date and time",
         "save": "Save time",
-        "clear": "Clear",
+        "clear": "Remove time",
         "in1h": "In 1 h",
         "tomorrow": "Tomorrow 9:00",
         "in3days": "In 3 days 9:00",
         "quickLabel": "Quick pick",
         "saved": "Next contact saved.",
-        "cleared": "Next contact cleared.",
-        "help": "The lead's owner gets a reminder by email when the time comes."
+        "cleared": "Next contact time removed.",
+        "help": "The lead's owner gets a reminder by email when the time comes.",
+        "required": "Enter the date and time of the next contact."
       },
       "meeting": {
         "title": "Meeting",
@@ -1452,19 +1518,15 @@
         "file": "Call recording (audio or video)",
         "fileHelp": "Up to 1 GB and 2 hours. It is transcribed with speakers and summarised through OpenRouter.",
         "upload": "Upload recording",
-        "uploading": "Upload progress",
-        "uploadingPercent": "Uploading… {percent}",
-        "uploaded": "Recording uploaded. The transcript follows in a few minutes.",
+        "uploaded": "Recording uploaded. The transcript and summary appear below, and you can close this page now.",
         "noKey": "To transcribe recordings, <link>save an OpenRouter API key in Integrations</link>.",
-        "empty": "No recordings yet.",
+        "empty": "No recordings yet. Add a call recording to get a transcript and a summary.",
         "addedBy": "Added by {name}, {date}",
         "formerMember": "former member",
         "player": "Play {name}",
         "captions": "Transcript",
         "status": {
-          "uploading": "The upload was not finished.",
-          "uploaded": "Waiting to be transcribed…",
-          "processing": "Transcribing…",
+          "uploading": "The upload stopped partway. Delete this recording and upload the file again.",
           "failed": "Could not transcribe: {reason}"
         },
         "summary": "Summary",
@@ -1482,10 +1544,10 @@
         "deleteBody": "The file, its transcript and summary are deleted at once and cannot be restored.",
         "deleted": "Recording deleted.",
         "errors": {
-          "too_large": "The file is larger than 1 GB.",
+          "too_large": "The file is larger than 1 GB. Pick a smaller file or trim the recording.",
           "too_long": "the recording is longer than 2 hours",
           "no_audio": "the file has no sound",
-          "not_media": "This is not an audio or video file.",
+          "not_media": "This is not an audio or video file. Pick a call recording.",
           "disk_full": "There is not enough space for this recording on the server.",
           "transcode_failed": "the audio could not be prepared",
           "audio_too_large": "the audio is too large to send",
@@ -1500,8 +1562,23 @@
           "no_speech": "no speech was recognised",
           "rate_limited": "too many requests, try again later",
           "upload_interrupted": "The connection dropped. Try the upload again.",
-          "offset_mismatch": "The upload got out of step. Try again.",
-          "not_retryable": "This recording cannot be tried again."
+          "offset_mismatch": "The upload failed. Send the file again.",
+          "not_retryable": "This recording cannot be processed again. Delete it and upload it again."
+        },
+        "choose": "Choose file",
+        "noFile": "No file chosen",
+        "progress": {
+          "stages": {
+            "upload": "Upload",
+            "transcribe": "Transcript and summary",
+            "done": "Ready"
+          },
+          "uploading": "Uploading the recording",
+          "uploadExpect": "Keep this page open while the file uploads. After that you can leave: the server makes the transcript.",
+          "queued": "The recording is waiting in line for transcription",
+          "processing": "Transcribing the call and writing the summary",
+          "workExpect": "You can close this page. The transcript and summary appear here.",
+          "uploadingFigure": "{sent} of {size}"
         }
       }
     },
@@ -1567,7 +1644,7 @@
       "a": "A ({kind})",
       "b": "B ({kind})",
       "hint": "Type to search, then pick from the list.",
-      "noMatches": "Nothing matches.",
+      "noMatches": "Nothing matches. Try another campaign or account name.",
       "placeholder": "Search by name or account",
       "period": "Period",
       "periodDefault": "Period (default for both)",
@@ -1585,7 +1662,8 @@
       "sideUntil": "{side} to",
       "rangeInvalid": "This range does not work: the start must come first, it cannot end after today and it can span at most 366 days. Showing the last 30 days.",
       "periodLine": "Both: {range}",
-      "periods": "A: {a} · B: {b}"
+      "periods": "A: {a}, B: {b}",
+      "sidePeriod": "{side}: {range}"
     },
     "empty": {
       "title": "Pick two to compare",
@@ -1656,8 +1734,8 @@
         "cpl": "CPL (leads per amount spent)"
       },
       "verdicts": {
-        "95": "Significant (95%)",
         "90": "Likely (90%)",
+        "95": "Significant (95%)",
         "none": "No clear difference",
         "low": "Too little data"
       }
@@ -1680,7 +1758,9 @@
       "dayN": "Day {n}",
       "day": "Day",
       "showTable": "Show as a table",
-      "caption": "{metric} per day of each side."
+      "caption": "{metric} per day of each side.",
+      "max": "max {value}",
+      "empty": "In this period this metric is zero or cannot be computed."
     },
     "funnel": {
       "title": "Lead funnel",
@@ -1710,7 +1790,8 @@
       "none": "No ads with results in this period.",
       "listLabel": "Best ads of {side}",
       "thumbAlt": "Preview of {name}",
-      "figures": "CPL {cpl} · {leads, plural, one {# lead} other {# leads}} · {spend} spent"
+      "figures": "{leads, plural, one {# lead} other {# leads}}, {spend} spent",
+      "cpl": "CPL {value}"
     },
     "previews": {
       "title": "The ads side by side",
@@ -1733,7 +1814,7 @@
       "adsetTitle": "Setup of their ad sets",
       "loading": "Reading the setup from Meta…",
       "live": "Read from Meta just now.",
-      "cached": "Meta could not be read for every side: what we have stored is shown.",
+      "cached": "Meta did not answer for part of the comparison, so we show the last saved settings.",
       "unavailable": "The setup could not be read from Meta. Try again in a minute.",
       "setting": "Setting",
       "compared": "Compared",
@@ -1909,7 +1990,7 @@
       },
       "empty": {
         "title": "Nothing in this period",
-        "body": "No spend or leads for this scope and period."
+        "body": "No spend or leads for this scope and period. Pick a longer period or another scope."
       }
     },
     "trend": {
@@ -1921,15 +2002,16 @@
       "showTable": "Show as table",
       "caption": "Spend and leads per day",
       "day": "Day"
-    }
+    },
+    "noCompare": "The previous period has no data, so there is nothing to compare these numbers with."
   },
   "winners": {
     "title": "Winners",
     "description": "Ads with a cost per lead well below their account average. Use them as the reference in the generator or refresh a tired creative.",
     "noAccounts": {
       "title": "No tracked accounts",
-      "body": "Winners are picked from the ads of the accounts you track.",
-      "action": "Go to accounts"
+      "body": "Winners are picked from the ads of the accounts you track. Track an ad account to see them here.",
+      "action": "Go to ad accounts"
     },
     "filters": {
       "label": "Winner filters",
@@ -1939,7 +2021,8 @@
       "days": "Last {count, plural, one {# day} other {# days}}",
       "tired": "Tired creatives",
       "tiredShow": "Show",
-      "tiredHide": "Hide"
+      "tiredHide": "Hide",
+      "hideTired": "Hide tired creatives"
     },
     "rule": "Winner: CPL at most {ratio} × the account average with at least {leads} leads, or cost per qualified lead at most {ratio} × the average with {qualified} qualified, over the last {days} days.",
     "changeRules": "Change the rules",
@@ -1964,7 +2047,7 @@
       "actions": "Actions"
     },
     "thumbAlt": "Thumbnail of the ad {name}",
-    "versus": "average {base} · {change}",
+    "versus": "{change} vs the average {base}",
     "notTired": "No",
     "use": "Use in generator",
     "refresh": "Refresh creative"
@@ -2032,11 +2115,11 @@
       "loading": "Loading Meta's preview…",
       "none": "Meta has no preview of this ad for this placement.",
       "failed": "Meta's preview could not be loaded. Try again in a few minutes.",
-      "unavailable": "Meta's preview needs a working connection to this ad account."
+      "unavailable": "Meta's preview needs a working connection to this ad account. Fix the connection in Integrations."
     },
     "gallery": {
       "title": "Ads",
-      "intro": "How each ad looks, with its results in the last 30 days.",
+      "intro": "Results in the last 30 days.",
       "filtersLabel": "Filter ads",
       "search": "Search by name",
       "campaign": "Campaign",
@@ -2072,10 +2155,10 @@
       "compareWith": "Compare with…",
       "back": "Back to the ad account {name}",
       "previewTitle": "Preview",
-      "notRead": "The preview has not been read yet. It shows up within a few minutes, or press Refresh preview.",
+      "notRead": "The preview has not been read yet. It shows up within a few minutes, or load it now with Refresh preview.",
       "readAt": "Preview read {date}",
       "refresh": "Refresh preview",
-      "refreshed": "Preview refreshed",
+      "refreshed": "Preview refreshed: this is how the ad looks in Meta now.",
       "detailsTitle": "Details",
       "status": "Status",
       "format": "Format",
@@ -2106,7 +2189,8 @@
         "revenue": "Revenue"
       },
       "leadsTitle": "Latest leads",
-      "noLeads": "No leads from this ad yet."
+      "noLeads": "No leads from this ad yet.",
+      "inCampaign": "Campaign “{campaign}”"
     },
     "score": {
       "title": "Ad score",
@@ -2173,8 +2257,8 @@
       "pause": "Pause",
       "resume": "Resume",
       "budget": "Change budget",
-      "readOnly": "This connection is read-only — add the ads_management permission",
-      "unavailable": "Changes are possible while this ad account's connection works.",
+      "readOnly": "This connection is read-only. To pause campaigns and change budgets, add the ads_management permission.",
+      "unavailable": "This ad account's connection is not working. Fix it in Integrations to make changes again.",
       "activate": "Activate"
     },
     "dialog": {
@@ -2215,7 +2299,7 @@
       "title": "{count, plural, =0 {No changes} one {# change} other {# changes}}",
       "caption": "The newest 100 changes that match the filters.",
       "readBack": "Read from Meta right after: {value}",
-      "createdId": "Meta's ID: {id}"
+      "createdIdLabel": "Meta ID:"
     },
     "columns": {
       "when": "When",
@@ -2242,7 +2326,7 @@
     "fallbackTitle": "Campaign",
     "compareWith": "Compare with…",
     "back": "Back to {name}",
-    "description": "{account} · campaign {id}",
+    "description": "Campaign <code>{id}</code>",
     "statusTitle": "Status and budget",
     "status": "Status",
     "budget": "Budget",
@@ -2272,7 +2356,7 @@
       "enabled": "Notify about changes to campaigns",
       "help": "An email to every active member after each change, and a Slack message when Slack is set up.",
       "save": "Save notifications",
-      "saved": "Saved."
+      "saved": "Change notifications saved."
     },
     "routing": {
       "title": "Lead assignment",
@@ -2298,14 +2382,14 @@
       "title": "Slack",
       "intro": "Lead alerts in a Slack channel through an Incoming Webhook.",
       "saved": "Webhook saved: …{last4}",
-      "none": "No webhook saved.",
+      "none": "No webhook saved yet, so lead alerts go out by email only.",
       "url": "Webhook address",
       "urlHelp": "Starts with https://hooks.slack.com/services/. It is stored encrypted.",
       "urlHelpSaved": "Paste a new address to replace the saved one.",
       "save": "Save webhook",
       "savedToast": "Slack webhook saved.",
       "test": "Send a test message",
-      "testSent": "Test message sent to Slack.",
+      "testSent": "Test message sent to Slack. Not in the channel? Check that the webhook points to the right channel.",
       "remove": "Remove webhook",
       "removeTitle": "Remove the Slack webhook?",
       "removeBody": "Lead alerts will stop going to Slack. Emails stay.",
@@ -2415,7 +2499,7 @@
     "rules": {
       "title": "Rules",
       "intro": "Checked after every results sync and at least once an hour.",
-      "empty": "No rules yet. Add the first one below.",
+      "empty": "No rules yet. Add the first one in the New rule form.",
       "kind": "Rule",
       "scope": "Scope",
       "threshold": "Threshold",
@@ -2459,7 +2543,7 @@
       "window": "Period",
       "windowBudget": "Budget rules check the current budget, so the period does not matter.",
       "channels": "Send by",
-      "slackHelp": "Slack needs a webhook in Lead handling settings.",
+      "slackHelp": "To send to Slack, save a webhook on the Lead handling page.",
       "active": "Rule is on",
       "create": "Add rule",
       "save": "Save rule",
@@ -2488,7 +2572,7 @@
     "noAccounts": {
       "title": "No ad account to publish to",
       "body": "Track an ad account whose connection may make changes: a native token with ads_management, or Zernio.",
-      "action": "Ad accounts"
+      "action": "Go to ad accounts"
     },
     "sections": {
       "account": "Ad account and Page",
@@ -2536,12 +2620,14 @@
       "questions": "Custom questions (up to {max})",
       "prefill": "Prefilled by Meta: {fields}",
       "intro": "Intro: {headline}",
-      "thankYou": "Thank-you screen: {headline}"
+      "thankYou": "Thank-you screen: {headline}",
+      "existingCampaigns": "Existing lead campaigns",
+      "existingForms": "Forms of this Page"
     },
     "loading": "Reading Pages, forms and campaigns from Meta…",
-    "noPages": "This ad account's connection reaches no Facebook Page.",
-    "noCampaigns": "This account has no lead campaign with the budget on its ad sets.",
-    "noForms": "This Page has no lead forms.",
+    "noPages": "This ad account's connection reaches no Facebook Page. Give it access to a Page in Meta, then reload this page.",
+    "noCampaigns": "This account has no lead campaign with the budget on its ad sets. Choose New campaign.",
+    "noForms": "This Page has no lead forms. Choose New form from the proposal.",
     "compliance": {
       "intro": "Tick each note once you have checked it or changed the ad.",
       "none": "No notes for this ad.",
@@ -2566,7 +2652,7 @@
     },
     "result": {
       "title": "Publish: {name}",
-      "description": "{account} · {member}, {date}",
+      "description": "{account}, {member}, {date}",
       "states": {
         "running": "In progress",
         "created": "Created, paused",
@@ -2574,7 +2660,7 @@
         "deleted": "Deleted"
       },
       "intro": {
-        "running": "Meta is still being asked to create the ad.",
+        "running": "This publish stopped partway. What already exists in Meta is listed below. You can create the ad again from the brief.",
         "created": "Everything was created paused. Check it in Ads Manager, then activate it here.",
         "failed": "It stopped before the end. What exists is listed below: continue from there, or delete it.",
         "deleted": "What this publish created in Meta was deleted."
@@ -2595,14 +2681,14 @@
         "applied": "Created",
         "notYet": "Not yet"
       },
-      "id": "ID {id}",
+      "id": "ID <code>{id}</code>",
       "openAdsManager": "Open in Ads Manager",
       "opensNewTab": "(opens in a new tab)",
-      "continue": "Continue",
-      "continued": "Created, paused.",
+      "continue": "Finish publishing",
+      "continued": "Publish finished. Everything is paused: check it in Ads Manager, then activate it below.",
       "delete": "Delete what was created",
       "deleteTitle": "Delete what this publish created?",
-      "deleteBody": "Deletes the paused campaign, ad set and ad in Meta (the image and the form stay; they spend nothing). Only while all of them are still paused.",
+      "deleteBody": "Deletes the paused campaign, ad set and ad in Meta. The image and the form stay, as they spend nothing. Works only while all of them are still paused.",
       "deleteConfirm": "Delete in Meta",
       "deleted": "Deleted in Meta.",
       "activateTitle": "Activate",
@@ -2611,6 +2697,11 @@
       "back": "Back to the brief",
       "listTitle": "Published to Meta",
       "listEmpty": "Nothing published from this brief yet."
+    },
+    "progress": {
+      "label": "Creating the ad in Meta",
+      "expectDialog": "Everything is created paused and spends nothing. After the last step the result page opens.",
+      "expectPage": "You can close this page: the publish runs on the server. The result shows here and on the brief."
     }
   },
   "manager": {
@@ -2619,7 +2710,7 @@
     "noAccounts": {
       "title": "No tracked accounts",
       "body": "The manager works on the ad accounts you track. Track an account to see its plan.",
-      "action": "Go to accounts"
+      "action": "Go to ad accounts"
     },
     "tabs": {
       "label": "Manager sections",
@@ -2653,7 +2744,13 @@
       "cplValue": "{cpl} / {target}",
       "week": "Week spend / caps",
       "weekValue": "{spend} of {cap} (daily {daily})",
-      "autopilot": "Autopilot"
+      "autopilot": "Autopilot",
+      "cpl7": "7-day CPL",
+      "target": "Target {target}",
+      "weekSpend": "Spend this week",
+      "ofCap": "of the {cap} cap",
+      "noCap": "No weekly cap",
+      "dailyCap": "Daily cap {daily}"
     },
     "autopilot": {
       "teamOff": "Autopilot off for the whole team",
@@ -2754,7 +2851,7 @@
       "ai_not_configured": "Save a Runware or OpenRouter key in Integrations first.",
       "ai_invalid": "The AI answered in the wrong format. The plan shows template texts.",
       "invalid_model": "Enter the model id in the chosen provider’s format.",
-      "autopilot_needs_goals": "Autopilot needs a target CPL and both daily and weekly spend caps.",
+      "autopilot_needs_goals": "Autopilot needs a target CPL and both daily and weekly spend caps. Set them in the Settings tab.",
       "cooldown": "The object was changed recently (cooldown).",
       "daily_cap": "The change would go over the daily spend cap.",
       "weekly_cap": "The weekly spend cap is reached.",
@@ -2769,7 +2866,7 @@
       "moveOn": "4 tests without a winner on one variable: time to move on to the next – {variable}.",
       "empty": {
         "title": "No tests",
-        "body": "One test a week: change one thing and compare two ads."
+        "body": "One test a week: change one thing and compare two ads. Start with New test."
       },
       "statuses": {
         "running": "Running",
@@ -2797,15 +2894,15 @@
       },
       "significance": "Significance – CPL: {cpl}; CTR: {ctr}.",
       "verdict": {
-        "95": "{side} better (95%)",
         "90": "{side} likely better (90%)",
+        "95": "{side} better (95%)",
         "none": "no clear difference",
         "low": "too little data"
       },
-      "ads": "A: {a} · B: {b}",
+      "ads": "A: {a}, B: {b}",
       "needTwoAds": "A test needs two ads of this account.",
       "new": "New test",
-      "created": "Test started.",
+      "created": "Test started. When both ads have results, pick the winner in the test list.",
       "fields": {
         "variable": "Variable (constraint)",
         "adA": "Ad A",
@@ -2842,7 +2939,9 @@
         "modelHelp": "Default {model}. Suggestions: {suggestions}.",
         "noKey": "Save a Runware or OpenRouter key in Integrations so the AI can write explanations.",
         "save": "Save model",
-        "saved": "AI model saved."
+        "saved": "AI model saved.",
+        "modelDefault": "Default: {model}.",
+        "suggestions": "Suggestions"
       },
       "goal": {
         "title": "Goals and economics",
@@ -2896,7 +2995,8 @@
         "confirmPerDay": "At most {count} changes a day",
         "confirmCaps": "Target CPL {target}, daily cap {daily}, weekly cap {weekly}",
         "confirmNever": "It never resumes, creates or deletes anything.",
-        "confirm": "Turn autopilot on"
+        "confirm": "Turn autopilot on",
+        "offHint": "The actions and caps are saved when you switch it on."
       },
       "team": {
         "title": "Team kill switch",
@@ -2955,8 +3055,8 @@
         "title": "Offer audit",
         "intro": "The AI scores the offer on Hormozi's value equation (1–10) and suggests one concrete improvement for each part. It sees only the offer text.",
         "run": "Evaluate the offer",
-        "running": "The AI is evaluating the offer…",
-        "done": "Audit ready.",
+        "running": "The AI is evaluating the offer",
+        "done": "Audit ready. Start with the fix next to the lowest score.",
         "needsSave": "Save the offer first.",
         "empty": {
           "title": "No audit yet",
@@ -2977,7 +3077,7 @@
         },
         "magic": "Suggested name (MAGIC)",
         "callouts": "Three better callouts",
-        "meta": "Model {model} · cost {cost} · {date}"
+        "meta": "Audited {date} with {model}, cost {cost}."
       },
       "errors": {
         "budget_reached": "The monthly AI budget is used up. Raise it in Integrations or wait for the new month.",
@@ -2999,7 +3099,7 @@
         "fromGoals": "From the account's goals; you can change it.",
         "formLater": "You choose the form (existing or new) when publishing.",
         "submit": "Propose concepts",
-        "running": "The AI is writing concepts…"
+        "running": "The AI is writing campaign concepts"
       },
       "budget": {
         "daily": "Daily budget: {amount}",
@@ -3014,14 +3114,14 @@
           "body": "A draft saves itself once the AI proposes concepts."
         },
         "item": "{account}: {count} concepts",
-        "draft": "draft",
-        "published": "published"
+        "draft": "Draft",
+        "published": "Published"
       },
       "draft": {
         "title": "Campaign draft: {account}",
         "back": "All drafts",
         "name": "Builder",
-        "inputs": "Countries: {countries} · age {min}–{max}"
+        "inputs": "Countries: {countries}, age {min}–{max}"
       },
       "concepts": {
         "title": "Concepts ({count})",
@@ -3063,8 +3163,63 @@
         "ai_not_configured": "Save a Runware or OpenRouter key in Integrations first.",
         "ai_invalid": "The AI did not return 3–5 different concepts in the right format. Try again.",
         "build_published": "This draft is already published.",
-        "publish_incomplete": "One ad's publish did not finish. Open it and click “Continue”."
+        "publish_incomplete": "One ad's publish did not finish. Open it and press “Finish publishing”."
       }
+    },
+    "progress": {
+      "auditExpect": "Usually up to a minute. The audit is saved and appears here even if you go elsewhere.",
+      "buildExpect": "Usually up to a minute. Then the draft opens: you check the budget and copy before anything is created in Meta.",
+      "publishBuild": "{count, plural, one {Creating # ad in Meta} other {Creating # ads in Meta}}",
+      "publishBuildExpect": "Everything is created paused and spends nothing. When it is done, the result shows on this page.",
+      "recomputing": "Recomputing"
     }
+  },
+  "filters": {
+    "applied": "Applied filters",
+    "remove": "Remove filter: {filter}",
+    "clear": "Clear filters",
+    "more": "Filters",
+    "moreCount": "Filters ({count})"
+  },
+  "error": {
+    "title": "This page did not load",
+    "description": "It may be a brief connection problem. Try again in a moment.",
+    "code": "Error code:",
+    "retry": "Try again"
+  },
+  "date": {
+    "pick": "Open calendar",
+    "pickTime": "Pick a time",
+    "clear": "Clear date",
+    "time": "Time",
+    "presets": "Quick picks",
+    "placeholder": {
+      "date": "e.g. 12/20/2026",
+      "datetime": "e.g. tomorrow 9:00",
+      "time": "e.g. 9:30"
+    },
+    "unreadable": {
+      "date": "Can’t read this date. Try 12/20/2026 or “tomorrow”.",
+      "datetime": "Can’t read this date. Try 12/20/2026 9:00 or “tomorrow 9”.",
+      "time": "Can’t read this time. Try 9:30 or 14."
+    }
+  },
+  "chart": {
+    "today": "today",
+    "partial": "Today is not over yet: the last segment is dashed."
+  },
+  "select": {
+    "placeholder": "Choose…",
+    "search": "Search",
+    "empty": "Nothing matches “{query}”.",
+    "none": "Nothing to choose from."
+  },
+  "notFound": {
+    "title": "This page does not exist",
+    "description": "The link may be incomplete, or what it pointed to has been deleted.",
+    "home": "Go to Home"
+  },
+  "field": {
+    "showPassword": "Show password"
   }
 }
