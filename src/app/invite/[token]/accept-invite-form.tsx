@@ -36,12 +36,12 @@ export function AcceptInviteForm({ token, email }: { token: string; email: strin
 
   return (
     <form onSubmit={onSubmit} className="grid gap-4">
-      <Field id="email" type="email" value={email} readOnly label={t("common.email")} />
-      <Field id="name" name="name" autoComplete="name" required maxLength={100} label={t("common.name")} />
-      <Field
+      <Field fieldSize="lg" id="email" type="email" value={email} readOnly label={t("common.email")} />
+      <Field fieldSize="lg" id="name" name="name" autoComplete="name" required maxLength={100} label={t("common.name")} />
+      <Field fieldSize="lg"
         id="password"
         name="password"
-        type="password"
+        type="password" reveal
         autoComplete="new-password"
         required
         minLength={12}
@@ -50,8 +50,8 @@ export function AcceptInviteForm({ token, email }: { token: string; email: strin
         help={t("invite.passwordHelp")}
       />
       {error && <FormMessage error={error} />}
-      <Button pending={pending} type="submit">
-        {pending ? t("invite.submitting") : t("invite.submit")}
+      <Button size="lg" pending={pending} pendingLabel={t("invite.submitting")} type="submit">
+        {t("invite.submit")}
       </Button>
     </form>
   );

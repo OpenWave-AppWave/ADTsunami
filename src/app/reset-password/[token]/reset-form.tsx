@@ -36,11 +36,11 @@ export function ResetForm({ token, email }: { token: string; email: string }) {
 
   return (
     <form onSubmit={onSubmit} className="grid gap-4">
-      <Field id="email" type="email" value={email} readOnly autoComplete="username" label={t("common.email")} />
-      <Field
+      <Field fieldSize="lg" id="email" type="email" value={email} readOnly autoComplete="username" label={t("common.email")} />
+      <Field fieldSize="lg"
         id="password"
         name="password"
-        type="password"
+        type="password" reveal
         autoComplete="new-password"
         required
         minLength={12}
@@ -48,10 +48,10 @@ export function ResetForm({ token, email }: { token: string; email: string }) {
         label={t("passwordReset.newPassword")}
         help={t("invite.passwordHelp")}
       />
-      <Field id="repeat" name="repeat" type="password" autoComplete="new-password" required minLength={12} maxLength={128} label={t("passwordReset.repeat")} />
+      <Field fieldSize="lg" id="repeat" name="repeat" type="password" reveal autoComplete="new-password" required minLength={12} maxLength={128} label={t("passwordReset.repeat")} />
       {error && <FormMessage error={error} />}
-      <Button pending={pending} type="submit">
-        {pending ? t("passwordReset.saving") : t("passwordReset.save")}
+      <Button size="lg" pending={pending} pendingLabel={t("passwordReset.saving")} type="submit">
+        {t("passwordReset.save")}
       </Button>
     </form>
   );

@@ -29,8 +29,8 @@ export function ForgotForm() {
   if (sent) {
     return (
       <div className="grid gap-4">
-        <FormMessage success={t("passwordReset.sent")} />
-        <Link href="/sign-in" className="text-sm underline underline-offset-2">
+        <FormMessage success={t("passwordReset.sent")} className="text-foreground" />
+        <Link href="/sign-in" className="justify-self-start text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline">
           {t("passwordReset.toSignIn")}
         </Link>
       </div>
@@ -38,12 +38,12 @@ export function ForgotForm() {
   }
   return (
     <form onSubmit={onSubmit} className="grid gap-4">
-      <Field id="email" name="email" type="email" autoComplete="username" required maxLength={254} label={t("common.email")} />
+      <Field fieldSize="lg" id="email" name="email" type="email" autoComplete="username" required maxLength={254} label={t("common.email")} />
       {error && <FormMessage error={error} />}
-      <Button pending={pending} type="submit">
-        {pending ? t("passwordReset.sending") : t("passwordReset.send")}
+      <Button size="lg" pending={pending} pendingLabel={t("passwordReset.sending")} type="submit">
+        {t("passwordReset.send")}
       </Button>
-      <Link href="/sign-in" className="justify-self-center text-sm text-text-secondary underline-offset-2 hover:underline">
+      <Link href="/sign-in" className="justify-self-start text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline">
         {t("passwordReset.toSignIn")}
       </Link>
     </form>
