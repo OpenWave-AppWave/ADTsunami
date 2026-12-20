@@ -39,8 +39,10 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `rate-limit.ts`; system mail: `system-mail.ts`, `system-mail-html.ts`, `mail-connection.ts`, `net-guard.ts`;
   secrets: `secrets.ts`. Meta Ads: `ads-http.ts` (the only outgoing door to Meta and Zernio), `meta-graph.ts`,
   `zernio.ts`, `meta-insights.ts` (one parser for both), `connections.ts`, `ad-accounts.ts`, `ads-sync.ts`; ad analysis
-  (feature 020): `ad-backfill.ts` ("Fetch older data", month by month in the worker) and `ad-breakdowns.ts` (placement,
-  age, gender on demand, cached 6 h, `/api/breakdowns`); changes to
+  (feature 020): `ad-backfill.ts` ("Fetch older data", month by month in the worker), `ad-breakdowns.ts` (placement,
+  age, gender on demand, cached 6 h, `/api/breakdowns`), `ad-analysis.ts` (the account page's analysis: filters in the
+  URL, rows per level), `ad-verdict.ts` (pure: Scale / Watch / Stop lanes from the "Ad scoring" rules against the target
+  CPL or the period's average) and `analysis-views.ts` (views saved for the team); changes to
   campaigns, ad sets and ads (feature 014): `ad-changes.ts`; publishing a generated ad (feature 015): `ad-publish.ts`
   (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body).
 - `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in

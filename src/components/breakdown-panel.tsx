@@ -13,13 +13,13 @@ import { DIMENSIONS, type Dimension } from "@/lib/meta-insights";
 
 type State = { status: "loading" } | { status: "ready"; segments: BreakdownSegment[]; resultType: string | null; fetchedAt: string } | { status: "failed"; error: string };
 
-type Props = { account: string; level: BreakdownLevel; object: string | null; since: string; until: string; currency: string };
+type Props = { account: string; level: BreakdownLevel; object: string | null; since: string; until: string; currency: string; /** What is split over which days (the ad page's own text by default). */ intro?: string };
 
 /**
  * Meta's figures of one object split by placement, age or gender (feature 020). Nothing is read until the member asks;
  * each dimension is read once per visit (the server keeps answers 6 hours). Leads from the CRM cannot be split.
  */
-export function BreakdownPanel({ account, level, object, since, until, currency }: Props) {
+export function BreakdownPanel({ account, level, object, since, until, currency, intro }: Props) {
   const t = useTranslations("ads.breakdown");
   const all = useTranslations();
   const errorText = useErrorText("ads.breakdown");
@@ -45,7 +45,7 @@ export function BreakdownPanel({ account, level, object, since, until, currency 
   if (!dimension) {
     return (
       <div className="grid justify-items-start gap-2">
-        <p className="max-w-prose text-sm text-text-secondary">{t("intro")}</p>
+        <p className="max-w-prose text-sm text-text-secondary">{intro ?? t("intro")}</p>
         <Button type="button" variant="outline" onClick={() => void load("placement")}>
           <ChartPie aria-hidden />
           {t("show")}

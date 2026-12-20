@@ -24,7 +24,9 @@ function pages() {
     "/leads?view=meetings",
     ...detail("/leads/:id", lead),
     "/accounts",
+    // The ad analysis (feature 020): lanes, quadrant and the table by default; the same ads as cards.
     ...detail("/accounts/:id", account),
+    ...detail("/accounts/:id?view=cards", account),
     ...detail("/ads/:id", ad),
     ...detail("/campaigns/:id", campaign),
     "/stats",

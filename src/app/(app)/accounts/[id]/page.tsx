@@ -20,7 +20,7 @@ import { BackfillButton, RefreshButton, TrackButton } from "../account-controls"
 import { AccessBadge, AccountStatusBadge, CampaignStatusBadge, ZernioSyncBadge } from "../badges";
 import { ChangeControls, ChangeNotice } from "../../campaigns/change-controls";
 import { actionLabelsFrom, stickyActionCell, stickyActionHead } from "../../campaigns/sticky-actions";
-import { AdGallery } from "./ad-gallery";
+import { Analysis } from "./analysis";
 import { problemKey, syncErrorKey } from "../problems";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -243,7 +243,7 @@ export default async function AccountPage({ params, searchParams }: Props) {
         </>
       )}
 
-      {(account.tracked || campaigns.length > 0) && <AdGallery account={account} params={await searchParams} />}
+      {account.tracked && <Analysis account={account} params={await searchParams} access={access} fetchedSince={backfill?.fetchedSince ?? null} />}
     </div>
   );
 }

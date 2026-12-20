@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { removeAdAccount, requestSync, restoreAdAccount, setSource, setTracked } from "@/lib/ad-accounts";
 import { requestBackfill } from "@/lib/ad-backfill";
+import { applyBulkPause, bulkPauseRequest, previewBulkPause } from "@/lib/ad-changes";
+import { createView, deleteView, renameView } from "@/lib/analysis-views";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
@@ -46,6 +48,48 @@ export async function requestBackfillAction(id: string) {
   if (!parsed.success) return { ok: false, error: "not_found" } as const;
   const result = await withoutQueryValues(requestBackfill(parsed.data, user.id));
   revalidatePath(`/accounts/${parsed.data}`);
+  return result;
+}
+
+/** "Pause selected" (feature 020): every selected ad of the account read live now (5 dialogs a minute per member; `runLong`). */
+export async function previewBulkPauseAction(id: string, adIds: string[]) {
+  const { user } = await requireMember();
+  const parsed = z.object({ id: accountId, adIds: z.array(accountId).min(1).max(100) }).safeParse({ id, adIds });
+  if (!parsed.success) return { ok: false, error: "invalid" } as const;
+  if (!allow(`ad-bulk-preview:${user.id}`, 5, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  return withoutQueryValues(previewBulkPause(user.id, parsed.data.id, parsed.data.adIds));
+}
+
+/** Confirms a bulk pause: one 014 change per previewed ad, each with its own history row and outcome. */
+export async function applyBulkPauseAction(items: unknown) {
+  const { user } = await requireMember();
+  const parsed = bulkPauseRequest.safeParse(items);
+  if (!parsed.success) return { ok: false, error: "invalid" } as const;
+  const results = await withoutQueryValues(applyBulkPause(user.id, parsed.data));
+  if (results.some((r) => r.outcome.ok)) revalidatePath("/", "layout");
+  return { ok: true, results } as const;
+}
+
+/** Saves the analysis filters under a name for the whole team (feature 020). */
+export async function createViewAction(name: string, query: string) {
+  const { user } = await requireMember();
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date());
+  const result = await withoutQueryValues(createView(user.id, { name, query }, today));
+  if (result.ok) revalidatePath("/accounts", "layout");
+  return result;
+}
+
+export async function renameViewAction(id: string, name: string) {
+  await requireMember();
+  const result = await withoutQueryValues(renameView({ id, name }));
+  if (result.ok) revalidatePath("/accounts", "layout");
+  return result;
+}
+
+export async function deleteViewAction(id: string) {
+  await requireMember();
+  const result = await withoutQueryValues(deleteView(id));
+  if (result.ok) revalidatePath("/accounts", "layout");
   return result;
 }
 

@@ -1,0 +1,370 @@
+import { eq, sql, type SQL } from "drizzle-orm";
+import { z } from "zod";
+import { adset, campaign } from "@/db/schema";
+import { backfillLimit } from "@/lib/ad-backfill";
+import type { ScoreRules } from "@/lib/ad-score-rules";
+import { type Basis, LANES, type Lane, verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
+import { db } from "@/lib/db";
+import { type Period, presetPeriod } from "@/lib/stats";
+
+/**
+ * The ad account's analysis (feature 020, phase B): every filter lives in the URL and is validated here (SR-101); rows
+ * are Meta's figures from `ad_day` and the CRM's leads (cohort: created in the period, the account's time zone) per
+ * campaign, ad set or ad, with the new figures' ratios over the days that carry them (FR-003).
+ */
+
+export const PERIODS = ["today", "7d", "30d", "90d", "this_month", "last_month", "custom"] as const;
+export const ANALYSIS_LEVELS = ["ad", "adset", "campaign"] as const;
+export const AD_STATUSES = ["active", "paused", "other"] as const;
+export const FORMATS = ["image", "video", "carousel", "other"] as const;
+export const SORT_KEYS = [
+  "name",
+  "spend",
+  "impressions",
+  "cpm",
+  "linkClicks",
+  "linkCtr",
+  "ctr",
+  "costPerLinkClick",
+  "landingPageViews",
+  "costPerLandingPageView",
+  "hookRate",
+  "holdRate",
+  "results",
+  "leads",
+  "cpl",
+  "qualified",
+  "costPerQualified",
+  "won",
+  "cac",
+] as const;
+export type AnalysisLevel = (typeof ANALYSIS_LEVELS)[number];
+export type SortKey = (typeof SORT_KEYS)[number];
+/** The table shows the first rows of the sorted list; the rest are counted. */
+export const ROW_LIMIT = 200;
+export const CARDS_PER_PAGE = 24;
+
+export type AnalysisFilters = {
+  preset: (typeof PERIODS)[number];
+  period: Period;
+  /** A custom range was asked for but is not one the analysis can show (the default period applies). */
+  rangeInvalid: boolean;
+  level: AnalysisLevel;
+  campaign: string | null;
+  adset: string | null;
+  status: (typeof AD_STATUSES)[number] | null;
+  format: (typeof FORMATS)[number] | null;
+  leads: "yes" | "no" | null;
+  minSpend: number | null;
+  maxCpl: number | null;
+  lane: Lane | null;
+  tired: boolean;
+  q: string | null;
+  sort: SortKey;
+  dir: "asc" | "desc";
+  view: "table" | "cards";
+  page: number;
+};
+
+type Params = Record<string, string | string[] | undefined>;
+/** The account's campaigns and ad sets (ad set → its campaign); null accepts any id of the right shape (saved views). */
+export type Owned = { campaigns: Set<string>; adsets: Map<string, string> } | null;
+
+const isoDay = z.iso.date();
+const pick = <T extends string>(list: readonly T[], value: string) => ((list as readonly string[]).includes(value) ? (value as T) : null);
+const idOf = (value: string) => (/^\d{1,32}$/.test(value) ? value : null);
+function amount(value: string) {
+  if (!value) return null;
+  const n = Number(value.replace(",", "."));
+  return Number.isFinite(n) && n >= 0 && n <= 1e9 ? n : null;
+}
+
+/** The URL's filters, validated; invalid values fall back to the defaults and ids of other accounts are dropped. */
+export function parseAnalysisFilters(params: Params, today: string, owned: Owned): AnalysisFilters {
+  const one = (key: string) => (typeof params[key] === "string" ? (params[key] as string).trim() : "");
+  const preset = pick(PERIODS, one("period")) ?? "30d";
+  let period = presetPeriod(preset === "custom" ? "30d" : preset, today);
+  let rangeInvalid = false;
+  if (preset === "custom") {
+    const since = one("since");
+    const until = one("until");
+    // Stored days reach back at most Meta's 37 months ("Fetch older data"), and none lie after the account's today.
+    if (isoDay.safeParse(since).success && isoDay.safeParse(until).success && backfillLimit(today) <= since && since <= until && until <= today) period = { since, until };
+    else rangeInvalid = true;
+  }
+  let campaignId = idOf(one("campaign"));
+  if (campaignId && owned && !owned.campaigns.has(campaignId)) campaignId = null;
+  let adsetId = idOf(one("adset"));
+  if (adsetId && owned && (!owned.adsets.has(adsetId) || (campaignId !== null && owned.adsets.get(adsetId) !== campaignId))) adsetId = null;
+  const level = pick(ANALYSIS_LEVELS, one("level")) ?? "ad";
+  const q = one("q").slice(0, 200);
+  return {
+    preset,
+    period,
+    rangeInvalid,
+    level,
+    campaign: campaignId,
+    adset: adsetId,
+    status: pick(AD_STATUSES, one("status")),
+    format: pick(FORMATS, one("format")),
+    leads: one("leads") === "yes" || one("leads") === "no" ? (one("leads") as "yes" | "no") : null,
+    minSpend: amount(one("minSpend")),
+    maxCpl: amount(one("maxCpl")),
+    lane: pick(LANES, one("lane")),
+    tired: one("tired") === "1",
+    q: q || null,
+    sort: pick(SORT_KEYS, one("sort")) ?? "spend",
+    dir: one("dir") === "asc" ? "asc" : "desc",
+    // Cards show ads; campaigns and ad sets have no picture.
+    view: level === "ad" && one("view") === "cards" ? "cards" : "table",
+    page: Math.min(Math.max(1, Math.floor(Number(one("page"))) || 1), 10_000),
+  };
+}
+
+/** The filters as a URL query: only what differs from the defaults, in a fixed order (the page number never). */
+export function analysisQuery(f: AnalysisFilters): URLSearchParams {
+  const query = new URLSearchParams();
+  if (f.preset !== "30d") query.set("period", f.preset);
+  if (f.preset === "custom") {
+    query.set("since", f.period.since);
+    query.set("until", f.period.until);
+  }
+  if (f.level !== "ad") query.set("level", f.level);
+  const optional: [string, string | number | null][] = [
+    ["campaign", f.campaign],
+    ["adset", f.adset],
+    ["status", f.status],
+    ["format", f.format],
+    ["leads", f.leads],
+    ["minSpend", f.minSpend],
+    ["maxCpl", f.maxCpl],
+    ["lane", f.lane],
+    ["tired", f.tired ? "1" : null],
+    ["q", f.q],
+    ["sort", f.sort === "spend" ? null : f.sort],
+    ["dir", f.dir === "asc" ? "asc" : null],
+    ["view", f.view === "cards" ? "cards" : null],
+  ];
+  for (const [key, value] of optional) if (value !== null) query.set(key, String(value));
+  return query;
+}
+
+/** A saved view's query (SR-102): only known keys with values of the right shape; ids are checked when applied. */
+export function viewQuery(raw: string, today: string) {
+  return analysisQuery(parseAnalysisFilters(Object.fromEntries(new URLSearchParams(raw.slice(0, 2000))), today, null)).toString();
+}
+
+/** The account's campaigns and ad sets the filters can name. */
+export async function analysisChoices(accountId: string) {
+  const [campaigns, adsets] = await Promise.all([
+    db.select({ id: campaign.id, name: campaign.name }).from(campaign).where(eq(campaign.adAccountId, accountId)).orderBy(campaign.name, campaign.id),
+    db.select({ id: adset.id, name: adset.name, campaignId: adset.campaignId }).from(adset).where(eq(adset.adAccountId, accountId)).orderBy(adset.name, adset.id),
+  ]);
+  const owned: NonNullable<Owned> = { campaigns: new Set(campaigns.map((c) => c.id)), adsets: new Map(adsets.map((a) => [a.id, a.campaignId])) };
+  return { campaigns, adsets, owned };
+}
+
+type Account = { id: string; timeZone: string };
+
+/** One row's stored sums; null for figures no day reported (FR-003). */
+export type RawRow = {
+  key: string;
+  name: string;
+  parent: string | null;
+  status: string | null;
+  format: string | null;
+  image: "media" | "thumbnail" | null;
+  spend: number;
+  impressions: number;
+  clicks: number;
+  results: number | null;
+  resultType: string | null;
+  linkClicks: number | null;
+  linkImpressions: number | null;
+  linkSpend: number | null;
+  landingPageViews: number | null;
+  landingSpend: number | null;
+  videoPlays: number | null;
+  videoImpressions: number | null;
+  thruplays: number | null;
+  holdPlays: number | null;
+  leads: number;
+  qualified: number;
+  won: number;
+};
+
+const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
+const orNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+
+const FORMAT_SQL: Record<(typeof FORMATS)[number], SQL> = {
+  image: sql`x.creative->>'format' = 'image'`,
+  video: sql`x.creative->>'format' = 'video'`,
+  carousel: sql`x.creative->>'format' = 'carousel'`,
+  other: sql`(x.creative is null or coalesce(x.creative->>'format', '') not in ('image', 'video', 'carousel'))`,
+};
+const STATUS_SQL: Record<(typeof AD_STATUSES)[number], SQL> = {
+  active: sql`x.status = 'active'`,
+  paused: sql`x.status = 'paused'`,
+  other: sql`(x.status is null or x.status not in ('active', 'paused'))`,
+};
+
+/**
+ * Rows of one level over the period: every object with days or leads in it. Status, format and "tired" pick ads; a
+ * campaign or an ad set then adds up only those ads. Hook and hold rate count video ads only.
+ */
+export async function analysisRows(account: Account, f: Pick<AnalysisFilters, "period" | "level" | "campaign" | "adset" | "status" | "format" | "tired">): Promise<RawRow[]> {
+  const { since, until } = f.period;
+  const adFilters = [f.status && STATUS_SQL[f.status], f.format && FORMAT_SQL[f.format], f.tired && sql`exists (select 1 from ad_score s where s.ad_id = x.id and s.tired)`].filter((p): p is SQL => Boolean(p));
+  const picked = adFilters.length ? sql`(select x.id from ad x where x.ad_account_id = ${account.id} and ${sql.join(adFilters, sql` and `)})` : null;
+  const column = { ad: "ad_id", adset: "adset_id", campaign: "campaign_id" }[f.level];
+  const where = (alias: "d" | "l") =>
+    sql.join(
+      [
+        f.campaign ? sql`${sql.raw(alias)}.campaign_id = ${f.campaign}` : null,
+        f.adset ? sql`${sql.raw(alias)}.adset_id = ${f.adset}` : null,
+        picked ? sql`${sql.raw(alias)}.ad_id in ${picked}` : null,
+      ]
+        .filter((p) => p !== null)
+        .map((p) => sql` and ${p}`),
+      sql``,
+    );
+  const names = {
+    ad: sql`coalesce(o.name, k.k) name, coalesce(c.name, o.campaign_name) parent, o.status, o.creative->>'format' format, o.thumbnail is not null has_thumbnail,
+      exists (select 1 from ad_media m where m.ad_id = k.k and m.position = 0) has_media
+      from k left join ad o on o.id = k.k left join campaign c on c.id = o.campaign_id`,
+    adset: sql`coalesce(o.name, k.k) name, c.name parent, null status, null format, false has_thumbnail, false has_media
+      from k left join adset o on o.id = k.k left join campaign c on c.id = o.campaign_id`,
+    campaign: sql`coalesce(c.name, k.k) name, null parent, c.status, null format, false has_thumbnail, false has_media
+      from k left join campaign c on c.id = k.k`,
+  }[f.level];
+  const { rows } = await db.execute<Record<string, string | boolean | null>>(sql`
+    with d as (
+      select d.${sql.raw(column)} k, sum(d.spend) spend, sum(d.impressions) impressions, sum(d.clicks) clicks, sum(d.results) results, max(d.result_type) result_type,
+        sum(d.link_clicks) link_clicks, sum(d.impressions) filter (where d.link_clicks is not null) link_impressions, sum(d.spend) filter (where d.link_clicks is not null) link_spend,
+        sum(d.landing_page_views) landing_page_views, sum(d.spend) filter (where d.landing_page_views is not null) landing_spend,
+        sum(d.video_plays) filter (where x.creative->>'format' = 'video') video_plays,
+        sum(d.impressions) filter (where x.creative->>'format' = 'video' and d.video_plays is not null) video_impressions,
+        sum(d.thruplays) filter (where x.creative->>'format' = 'video') thruplays,
+        sum(d.video_plays) filter (where x.creative->>'format' = 'video' and d.thruplays is not null) hold_plays
+      from ad_day d left join ad x on x.id = d.ad_id
+      where d.ad_account_id = ${account.id} and d.day between ${since} and ${until}${where("d")}
+      group by 1
+    ), l as (
+      select l.${sql.raw(column)} k, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won
+      from lead l
+      where l.ad_account_id = ${account.id} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${since} and ${until}${where("l")}
+      group by 1
+    ), k as (select k from d union select k from l)
+    select k.k key, d.spend, d.impressions, d.clicks, d.results, d.result_type, d.link_clicks, d.link_impressions, d.link_spend, d.landing_page_views, d.landing_spend,
+      d.video_plays, d.video_impressions, d.thruplays, d.hold_plays, l.leads, l.qualified, l.won, ${names}
+      left join d on d.k = k.k left join l on l.k = k.k
+    where k.k is not null`);
+  return rows.map((r) => ({
+    key: r.key as string,
+    name: r.name as string,
+    parent: r.parent as string | null,
+    status: r.status as string | null,
+    format: r.format as string | null,
+    image: r.has_media ? "media" : r.has_thumbnail ? "thumbnail" : null,
+    spend: num(r.spend),
+    impressions: num(r.impressions),
+    clicks: num(r.clicks),
+    results: orNull(r.results),
+    resultType: r.result_type as string | null,
+    linkClicks: orNull(r.link_clicks),
+    linkImpressions: orNull(r.link_impressions),
+    linkSpend: orNull(r.link_spend),
+    landingPageViews: orNull(r.landing_page_views),
+    landingSpend: orNull(r.landing_spend),
+    videoPlays: orNull(r.video_plays),
+    videoImpressions: orNull(r.video_impressions),
+    thruplays: orNull(r.thruplays),
+    holdPlays: orNull(r.hold_plays),
+    leads: num(r.leads),
+    qualified: num(r.qualified),
+    won: num(r.won),
+  }));
+}
+
+/** The whole account over the period (the average basis and cost per qualified lead) and its target CPL, if set. */
+export async function accountTotals(account: Account, period: Period) {
+  const { rows } = await db.execute<Record<string, string | null>>(sql`
+    select (select coalesce(sum(spend), 0) from ad_day where ad_account_id = ${account.id} and day between ${period.since} and ${period.until}) spend,
+      (select target_cpl from ad_account_goal where ad_account_id = ${account.id}) target,
+      count(*) leads, count(*) filter (where l.qualified_at is not null) qualified
+    from lead l where l.ad_account_id = ${account.id} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${period.since} and ${period.until}`);
+  return { spend: num(rows[0].spend), leads: num(rows[0].leads), qualified: num(rows[0].qualified), target: orNull(rows[0].target) };
+}
+
+const div = (a: number | null, b: number | null) => (a === null || b === null || b <= 0 ? null : a / b);
+
+/** A row with its ratios (null: "—") and its verdict. */
+export type AnalysisRow = RawRow & {
+  cpm: number | null;
+  linkCtr: number | null;
+  ctr: number | null;
+  costPerLinkClick: number | null;
+  costPerLandingPageView: number | null;
+  hookRate: number | null;
+  holdRate: number | null;
+  cpl: number | null;
+  costPerQualified: number | null;
+  cac: number | null;
+  verdict: Verdict;
+};
+
+export function rateRow(r: RawRow, basis: Basis, accountCpq: number | null, rules: ScoreRules): AnalysisRow {
+  return {
+    ...r,
+    cpm: div(r.spend * 1000, r.impressions),
+    linkCtr: div(r.linkClicks, r.linkImpressions),
+    ctr: div(r.clicks, r.impressions),
+    costPerLinkClick: div(r.linkSpend, r.linkClicks),
+    costPerLandingPageView: div(r.landingSpend, r.landingPageViews),
+    hookRate: div(r.videoPlays, r.videoImpressions),
+    holdRate: div(r.thruplays, r.holdPlays),
+    cpl: div(r.spend, r.leads),
+    costPerQualified: div(r.spend, r.qualified),
+    cac: div(r.spend, r.won),
+    verdict: verdict(r, basis, accountCpq, rules),
+  };
+}
+
+/** The row filters that need the sums: has leads, min spend, max CPL (rows without a CPL do not pass) and the name. */
+export function matchesRow(r: AnalysisRow, f: Pick<AnalysisFilters, "leads" | "minSpend" | "maxCpl" | "q">) {
+  if (f.leads === "yes" && r.leads === 0) return false;
+  if (f.leads === "no" && r.leads > 0) return false;
+  if (f.minSpend !== null && r.spend < f.minSpend) return false;
+  if (f.maxCpl !== null && (r.cpl === null || r.cpl > f.maxCpl)) return false;
+  return !f.q || r.name.toLocaleLowerCase().includes(f.q.toLocaleLowerCase());
+}
+
+/** Sorted by `sort`; rows without the figure ("—") stay last either way, then by spend and key so the order is stable. */
+export function sortRows(rows: AnalysisRow[], sort: SortKey, dir: "asc" | "desc") {
+  const sign = dir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const x = a[sort];
+    const y = b[sort];
+    if (x === null || y === null) {
+      if (x !== y) return x === null ? 1 : -1;
+    } else if (x !== y) return sign * (typeof x === "string" ? x.localeCompare(y as string) : x - (y as number));
+    return b.spend - a.spend || a.key.localeCompare(b.key);
+  });
+}
+
+/**
+ * The analysis of one account for its filters: the basis, the four lanes (counts and their top rows by spend, over every
+ * row the other filters let through), the quadrant's rows and the listed rows (the lane filter applied), sorted.
+ */
+export async function adAnalysis(account: Account, f: AnalysisFilters, rules: ScoreRules) {
+  const [raw, totals] = await Promise.all([analysisRows(account, f), accountTotals(account, f.period)]);
+  const basis = verdictBasis(totals.target, totals);
+  const accountCpq = div(totals.spend, totals.qualified);
+  const rated = raw.map((r) => rateRow(r, basis, accountCpq, rules)).filter((r) => matchesRow(r, f));
+  const lanes = LANES.map((lane) => {
+    const rows = rated.filter((r) => r.verdict.lane === lane);
+    return { lane, count: rows.length, top: sortRows(rows, "spend", "desc").slice(0, 3) };
+  });
+  const listed = sortRows(f.lane ? rated.filter((r) => r.verdict.lane === f.lane) : rated, f.sort, f.dir);
+  return { basis, accountCpq, lanes, judged: rated, rows: listed };
+}

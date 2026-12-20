@@ -44,6 +44,7 @@ export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b
 export function presetPeriod(preset: string, today: string): Period {
   const n = { "7d": 7, "14d": 14, "30d": 30, "90d": 90 }[preset];
   if (n) return { since: addDays(today, -(n - 1)), until: today };
+  if (preset === "today") return { since: today, until: today };
   if (preset === "this_month") return { since: `${today.slice(0, 7)}-01`, until: today };
   if (preset === "last_month") {
     const first = `${today.slice(0, 7)}-01`;

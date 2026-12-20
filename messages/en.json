@@ -1107,6 +1107,232 @@
         "unavailable": "Meta or Zernio did not answer in time. Try again later.",
         "invalid": "Meta or Zernio sent an answer ADTsunami could not use."
       }
+    },
+    "analysis": {
+      "title": "Ad analysis",
+      "intro": "What worked and what did not in {range}: Meta's figures with the leads in the CRM.",
+      "levelWord": "{level, select, ad {{count, plural, one {# ad} other {# ads}}} adset {{count, plural, one {# ad set} other {# ad sets}}} other {{count, plural, one {# campaign} other {# campaigns}}}}",
+      "filters": {
+        "label": "Analysis filters",
+        "period": "Period",
+        "presets": {
+          "today": "Today",
+          "7d": "Last 7 days",
+          "30d": "Last 30 days",
+          "90d": "Last 90 days",
+          "this_month": "This month",
+          "last_month": "Last month",
+          "custom": "Custom range"
+        },
+        "since": "From",
+        "until": "To",
+        "rangeHelp": "Any stored days, at most 37 months back and not after today.",
+        "rangeInvalid": "This range cannot be shown: the last 30 days are shown instead.",
+        "level": "Rows",
+        "levels": {
+          "ad": "Ads",
+          "adset": "Ad sets",
+          "campaign": "Campaigns"
+        },
+        "campaign": "Campaign",
+        "anyCampaign": "All campaigns",
+        "adset": "Ad set",
+        "anyAdset": "All ad sets",
+        "more": "More filters",
+        "status": "Ad status",
+        "anyStatus": "Any status",
+        "statuses": {
+          "active": "Active",
+          "paused": "Paused",
+          "other": "Other"
+        },
+        "format": "Format",
+        "anyFormat": "Any format",
+        "formats": {
+          "image": "Image",
+          "video": "Video",
+          "carousel": "Carousel",
+          "other": "Other"
+        },
+        "lane": "Verdict",
+        "anyLane": "Any verdict",
+        "leads": "Leads",
+        "anyLeads": "With or without leads",
+        "withLeads": "With leads",
+        "withoutLeads": "Without leads",
+        "minSpend": "Spend at least ({currency})",
+        "maxCpl": "CPL at most ({currency})",
+        "q": "Search by name"
+      },
+      "chips": {
+        "label": "Active filters",
+        "remove": "Remove filter: {filter}",
+        "campaign": "Campaign: {name}",
+        "adset": "Ad set: {name}",
+        "status": "Status: {value}",
+        "format": "Format: {value}",
+        "lane": "Verdict: {value}",
+        "minSpend": "Spend ≥ {value}",
+        "maxCpl": "CPL ≤ {value}",
+        "tired": "Tired creatives",
+        "q": "Name: {value}",
+        "clear": "Clear filters"
+      },
+      "shortcuts": {
+        "label": "Shortcuts",
+        "toScale": "To scale",
+        "toStop": "To stop",
+        "tired": "Tired",
+        "video": "Video only",
+        "noLeads": "No leads"
+      },
+      "views": {
+        "label": "Saved views",
+        "none": "None yet: set the filters and save them for the team.",
+        "save": "Save view",
+        "name": "View name",
+        "renameLabel": "New name for {name}",
+        "saveConfirm": "Save view",
+        "renameConfirm": "Rename view",
+        "saved": "View saved: {name}.",
+        "renamed": "View renamed: {name}.",
+        "options": "Options for the view {name}",
+        "rename": "Rename",
+        "delete": "Delete",
+        "deleteTitle": "Delete the view “{name}”?",
+        "deleteBody": "It disappears for the whole team. Ads and their figures stay as they are.",
+        "deleteConfirm": "Delete view",
+        "deleted": "View deleted: {name}.",
+        "errors": {
+          "invalid": "Name the view: up to 60 characters.",
+          "view_name_taken": "A view with this name exists already.",
+          "too_many_views": "The team has 100 views: delete one first.",
+          "not_found": "This view was deleted meanwhile."
+        }
+      },
+      "window": "Meta no longer refreshes days before {date}: their figures are final.",
+      "notStored": "Days before {date} are not stored yet: use Fetch older data above.",
+      "lanes": {
+        "scale": "Scale",
+        "watch": "Watch",
+        "stop": "Stop",
+        "unknown": "Not enough data"
+      },
+      "laneHelp": {
+        "scale": "Cheaper than the basis: give them more budget.",
+        "watch": "Close to the basis: keep them running and look again later.",
+        "stop": "Too expensive, or no leads after enough spend: pause them.",
+        "unknown": "Too little spend and too few leads to judge yet."
+      },
+      "decision": {
+        "title": "What worked and what did not",
+        "basisTarget": "Judged against the target CPL {value} from the AI manager.",
+        "basisAverage": "Judged against the account's average CPL {value} over this period.",
+        "basisNone": "No leads in this period, so there is nothing to judge against yet.",
+        "floor": "A verdict needs {spend} spend or {leads, plural, one {# lead} other {# leads}} (Ad scoring rules).",
+        "empty": "None in this period.",
+        "cpl": "CPL {value}",
+        "vsBasis": "{change} vs basis",
+        "spend": "spent {value}",
+        "showAll": "Show all {count} in {lane}"
+      },
+      "reasons": {
+        "cpl": "CPL {value} vs {base} ({change})",
+        "cpq": "Per qualified lead {value} vs the account's {base} ({change})",
+        "noLeads": "No lead after {spend}",
+        "noLeadsYet": "No lead yet after {spend}",
+        "learning": "{spend} and {leads, plural, one {# lead} other {# leads}} so far; needs {minSpend} or {minLeads} leads",
+        "noBasis": "No basis: the account has no leads in this period"
+      },
+      "quadrant": {
+        "title": "Spend and cost per lead",
+        "description": "{rows} with a verdict: spend grows to the right, cost per lead upwards.",
+        "empty": "Nothing has enough data for the chart yet.",
+        "spend": "Spend",
+        "noLeads": "No leads",
+        "basis": "Basis {value}",
+        "basisLegend": "Basis CPL",
+        "list": "Show the chart as a list",
+        "item": "{name}: {lane}, spend {spend}, CPL {cpl}"
+      },
+      "results": {
+        "titles": {
+          "ad": "Ads",
+          "adset": "Ad sets",
+          "campaign": "Campaign results"
+        },
+        "hidden": "The first {shown} of {count} are shown: narrow the filters to see the rest.",
+        "view": "Show as",
+        "table": "Table",
+        "cards": "Cards",
+        "noChanges": "This connection cannot change ads, so pausing from here is not available.",
+        "empty": {
+          "title": "Nothing matches",
+          "body": "No spend or leads match these filters in this period. Change the period or clear the filters."
+        },
+        "tableLabel": "{level, select, ad {Ads} adset {Ad sets} other {Campaigns}} in the analysis",
+        "columns": {
+          "name": "Name",
+          "verdict": "Verdict",
+          "status": "Status",
+          "actions": "Actions",
+          "spend": "Spend",
+          "impressions": "Impressions",
+          "cpm": "CPM",
+          "linkClicks": "Link clicks",
+          "linkCtr": "Link CTR",
+          "ctr": "CTR (all clicks)",
+          "costPerLinkClick": "Cost per link click",
+          "landingPageViews": "Landing page views",
+          "costPerLandingPageView": "Cost per landing page view",
+          "hookRate": "Hook rate",
+          "holdRate": "Hold rate",
+          "results": "Results",
+          "leads": "CRM leads",
+          "cpl": "CPL",
+          "qualified": "Qualified",
+          "costPerQualified": "Cost per qualified lead",
+          "won": "Won",
+          "cac": "CAC"
+        },
+        "underFloor": "not enough data",
+        "selectAll": "Select all shown ads",
+        "select": "Select {name}",
+        "selectionLabel": "Selected ads",
+        "selected": "{count, plural, one {# ad selected} other {# ads selected}}",
+        "tooMany": "Select at most {max} ads at a time.",
+        "clearSelection": "Clear selection",
+        "pauseSelected": "Pause selected"
+      },
+      "bulk": {
+        "title": "Pause {count, plural, one {# ad} other {# ads}}?",
+        "reading": "Reading the selected ads from Meta…",
+        "description": "Each ad is paused on its own, checked against Meta again right before, and gets its own line in the change history.",
+        "resultsIntro": "What happened to each ad:",
+        "results": "Results per ad",
+        "toPause": "Will be paused",
+        "now": "{status} → Paused",
+        "alreadyPaused": "Already paused, left out",
+        "notChangeable": "Archived or deleted, left out",
+        "unreadable": "Could not be read, left out",
+        "nothing": "Nothing to pause: every selected ad is already paused or could not be read.",
+        "confirm": "Pause {count, plural, one {# ad} other {# ads}}",
+        "paused": "Paused",
+        "done": "Paused {count, plural, one {# ad} other {# ads}}.",
+        "partial": "Paused {paused} of {count}: the dialog says what stopped the rest.",
+        "close": "Close",
+        "errors": {
+          "too_many_ads": "Select at most 20 ads at a time."
+        }
+      },
+      "breakdown": {
+        "title": "Breakdown",
+        "intro": "Meta's figures for {object} in {range}, split by placement, age or gender. Read from Meta when you ask.",
+        "account": "the whole account",
+        "campaign": "the campaign {name}",
+        "adset": "the ad set {name}",
+        "ad": "the ad {name}"
+      }
     }
   },
   "palette": {
@@ -2055,26 +2281,6 @@
       "unavailable": "Meta's preview needs a working connection to this ad account."
     },
     "gallery": {
-      "title": "Ads",
-      "intro": "How each ad looks, with its results in the last 30 days.",
-      "filtersLabel": "Filter ads",
-      "search": "Search by name",
-      "campaign": "Campaign",
-      "anyCampaign": "All campaigns",
-      "status": "Status",
-      "anyStatus": "Any status",
-      "statusActive": "Active",
-      "statusPaused": "Paused",
-      "statusOther": "Other",
-      "clear": "Clear filters",
-      "empty": {
-        "title": "No ads with results yet",
-        "body": "Ads show here once they spend or bring leads in the last 30 days."
-      },
-      "noMatch": {
-        "title": "No ads match",
-        "body": "Change or clear the filters."
-      },
       "spend": "Spend",
       "leads": "Leads",
       "cpl": "Cost per lead",
@@ -2083,8 +2289,7 @@
         "label": "Ad pages",
         "previous": "Previous page",
         "next": "Next page",
-        "status": "Page {page} of {pages}",
-        "total": "{count, plural, one {# ad} other {# ads}}"
+        "status": "Page {page} of {pages}"
       }
     },
     "page": {

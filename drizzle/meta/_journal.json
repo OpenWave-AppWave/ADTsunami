@@ -162,6 +162,13 @@
       "when": 1797794918897,
       "tag": "0022_ad_analysis_data",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797796528180,
+      "tag": "0023_analysis_view",
+      "breakpoints": true
     }
   ]
 }

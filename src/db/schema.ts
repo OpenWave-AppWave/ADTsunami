@@ -697,6 +697,20 @@ export const breakdownCache = pgTable(
   (table) => [index("breakdown_cache_account_idx").on(table.adAccountId, table.fetchedAt)],
 );
 
+/** A named analysis view saved for the whole team (phase B): only the filter query, applied on any ad account. */
+export const analysisView = pgTable(
+  "analysis_view",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    query: text("query").notNull(),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("analysis_view_name_idx").on(sql`lower(${table.name})`), check("analysis_view_name_check", sql`char_length(${table.name}) between 1 and 60`)],
+);
+
 // ---- Alerts and reports (feature 010)
 
 export const ALERT_KINDS = ["cpl_above", "spend_no_leads", "frequency_above", "budget_ending", "cost_per_qualified_above", "cost_per_meeting_above"] as const;

@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_SCORE_RULES as rules } from "./ad-score-rules";
+import { niceCeil, quadrantScale, verdict, verdictBasis } from "./ad-verdict";
+
+// Default rules: floor 2 × basis or 5 leads; Scale at CPL ≤ 0.8 × basis with 3 leads, or cost per qualified ≤ 0.8 × the
+// account's with 2 qualified; Stop at CPL ≥ 1.5 × basis or no lead after 3 × basis.
+const target = verdictBasis(20, { spend: 1000, leads: 10 });
+const lane = (spend: number, leads: number, qualified = 0, accountCpq: number | null = null, basis = target) => verdict({ spend, leads, qualified }, basis, accountCpq, rules).lane;
+
+describe("verdictBasis", () => {
+  it("is the AI manager's target CPL when set, else the account's CPL over the period, else nothing", () => {
+    expect(target).toEqual({ kind: "target", cpl: 20 });
+    expect(verdictBasis(null, { spend: 314, leads: 10 })).toEqual({ kind: "average", cpl: 31.4 });
+    expect(verdictBasis(0, { spend: 314, leads: 10 })).toEqual({ kind: "average", cpl: 31.4 });
+    expect(verdictBasis(null, { spend: 314, leads: 0 })).toEqual({ kind: "average", cpl: null });
+  });
+});
+
+describe("verdict", () => {
+  it("leaves rows under the floor without a verdict, with what they still need", () => {
+    expect(lane(39.99, 4)).toBe("unknown");
+    expect(verdict({ spend: 30, leads: 1, qualified: 0 }, target, null, rules).reasons).toEqual([{ kind: "learning", spend: 30, leads: 1, minSpend: 40, minLeads: 5 }]);
+    // Either half of the floor is enough evidence.
+    expect(lane(40, 0)).toBe("watch");
+    expect(lane(5, 5)).toBe("scale");
+  });
+
+  it("scales at the winner ratio of the basis, stops at the loser ratio, watches in between (thresholds included)", () => {
+    expect(lane(80, 5)).toBe("scale");
+    expect(lane(80.01, 5)).toBe("watch");
+    expect(lane(149.99, 5)).toBe("watch");
+    expect(lane(150, 5)).toBe("stop");
+  });
+
+  it("stops a row without a lead only after the no-lead spend", () => {
+    expect(lane(59.99, 0)).toBe("watch");
+    expect(verdict({ spend: 60, leads: 0, qualified: 0 }, target, null, rules)).toEqual({ lane: "stop", reasons: [{ kind: "noLeads", spend: 60, base: 20 }] });
+  });
+
+  it("scales by cost per qualified lead even when CPL alone would stop it, with enough qualified leads", () => {
+    expect(lane(200, 5, 2, 150)).toBe("scale");
+    expect(lane(200, 5, 1, 150)).toBe("stop");
+    expect(lane(200, 5, 2, null)).toBe("stop");
+  });
+
+  it("without a basis judges only rows with enough leads, and never by CPL", () => {
+    const none = verdictBasis(null, { spend: 100, leads: 0 });
+    expect(verdict({ spend: 500, leads: 4, qualified: 0 }, none, null, rules).reasons).toEqual([{ kind: "learning", spend: 500, leads: 4, minSpend: null, minLeads: 5 }]);
+    expect(lane(500, 5, 0, null, none)).toBe("watch");
+  });
+});
+
+describe("quadrantScale", () => {
+  it("rounds axis ends up to 1, 2, 2.5 or 5 × 10^n", () => {
+    expect([0, 0.7, 1, 1.01, 2.4, 3, 7, 10, 2400].map(niceCeil)).toEqual([1, 1, 1, 2, 2.5, 5, 10, 10, 2500]);
+  });
+
+  it("places judged rows as fractions, keeps room above the basis and puts rows without leads above the plot", () => {
+    const scale = quadrantScale(
+      [
+        { key: "a", spend: 80, cpl: 16, lane: "scale" },
+        { key: "b", spend: 200, cpl: null, lane: "stop" },
+        { key: "c", spend: 900, cpl: 2, lane: "unknown" },
+      ],
+      20,
+    );
+    expect(scale).toMatchObject({ maxSpend: 200, maxCpl: 50, target: 0.4 });
+    expect(scale.points).toEqual([
+      { key: "a", spend: 80, cpl: 16, lane: "scale", x: 0.4, y: 0.32 },
+      { key: "b", spend: 200, cpl: null, lane: "stop", x: 1, y: null },
+    ]);
+    expect(quadrantScale([], null)).toMatchObject({ maxSpend: 1, maxCpl: 1, target: null, points: [] });
+  });
+});

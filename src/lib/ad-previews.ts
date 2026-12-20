@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { ad, adAccount, adMedia, campaign, lead, metaConnection } from "@/db/schema";
-import { type AdStatus, type CreativeRead, type PreviewFormat, storedCreative } from "@/lib/ad-preview";
+import { type CreativeRead, type PreviewFormat, storedCreative } from "@/lib/ad-preview";
 import { fetchThumbnail, isThumbnailType, MAX_MEDIA_IMAGE, MEMBER_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "@/lib/ads-http";
 import type { Outcome } from "@/lib/ads-types";
 import { backoffMs, syncWindow } from "@/lib/ads-sync";
@@ -18,7 +18,6 @@ import * as zernio from "@/lib/zernio";
 
 const CREATIVES_PER_TICK = 20;
 const STALE_MS = 24 * 60 * 60_000;
-export const GALLERY_PAGE_SIZE = 24;
 
 /** How one ad account's ads are read: its connection, native or through Zernio (that login's account id). */
 type Source = { kind: "native"; credentials: graph.NativeCredentials } | { kind: "zernio"; key: string; accountId: string };
@@ -211,86 +210,8 @@ export async function metaPreviewFor(adId: string, format: PreviewFormat): Promi
   return result.ok ? { ok: true, src: result.value } : { ok: false, error: "unavailable" };
 }
 
-export type GalleryFilters = { campaign?: string; status?: "active" | "paused" | "other"; q?: string };
-
-/** Gallery filters from the URL, validated. */
-export function parseGalleryFilters(params: Record<string, string | string[] | undefined>): GalleryFilters & { page: number } {
-  const one = (k: string) => (typeof params[k] === "string" ? (params[k] as string) : "");
-  const status = one("status");
-  return {
-    campaign: /^\d{1,32}$/.test(one("campaign")) ? one("campaign") : undefined,
-    status: status === "active" || status === "paused" || status === "other" ? status : undefined,
-    q: one("q").trim().slice(0, 200) || undefined,
-    page: Math.min(Math.max(1, Math.floor(Number(one("page"))) || 1), 10_000),
-  };
-}
-
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 const orNull = (v: string | null) => (v === null ? null : Number(v));
-
-/**
- * The ads of one ad account with results in its 30-day window or with leads, newest activity first, 24 per page:
- * spend and leads (cohort: created in the window, the account's time zone) per ad.
- */
-export async function adGallery(account: { id: string; timeZone: string }, filters: GalleryFilters, page: number) {
-  const { since, until } = syncWindow(account.timeZone);
-  const like = filters.q ? `%${filters.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
-  const where = sql.join(
-    [
-      sql`ad.ad_account_id = ${account.id}`,
-      filters.campaign ? sql`ad.campaign_id = ${filters.campaign}` : null,
-      filters.status === "active" ? sql`ad.status = 'active'` : filters.status === "paused" ? sql`ad.status = 'paused'` : filters.status === "other" ? sql`(ad.status is null or ad.status not in ('active', 'paused'))` : null,
-      like ? sql`ad.name ilike ${like}` : null,
-      sql`(s.ad_id is not null or le.ad_id is not null)`,
-    ].filter((p) => p !== null),
-    sql` and `,
-  );
-  const { rows } = await db.execute<Record<string, string | boolean | null>>(sql`
-    with s as (
-      select ad_id, sum(spend) spend, max(day) last_day from ad_day where ad_account_id = ${account.id} and day between ${since} and ${until} group by 1
-    ), le as (
-      select l.ad_id, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified, max(l.created_time) last_lead
-      from lead l join ad_account a on a.id = l.ad_account_id
-      where l.ad_account_id = ${account.id} and l.ad_id is not null
-        and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${since} and ${until}
-      group by 1
-    )
-    select ad.id, ad.name, ad.status, coalesce(c.name, ad.campaign_name) campaign_name, ad.thumbnail is not null has_thumbnail,
-      exists (select 1 from ad_media m where m.ad_id = ad.id and m.position = 0) has_media,
-      s.spend, le.leads, le.qualified, count(*) over () total
-    from ad left join s on s.ad_id = ad.id left join le on le.ad_id = ad.id left join campaign c on c.id = ad.campaign_id
-    where ${where}
-    order by greatest(s.last_day::timestamp, le.last_lead) desc nulls last, ad.id desc
-    limit ${GALLERY_PAGE_SIZE} offset ${(page - 1) * GALLERY_PAGE_SIZE}`);
-  return {
-    total: rows.length ? num(rows[0].total) : 0,
-    ads: rows.map((r) => {
-      const spend = num(r.spend);
-      const leads = num(r.leads);
-      return {
-        id: r.id as string,
-        name: (r.name as string | null) ?? (r.id as string),
-        status: (r.status as AdStatus | null) ?? null,
-        campaignName: r.campaign_name as string | null,
-        image: r.has_media ? ("media" as const) : r.has_thumbnail ? ("thumbnail" as const) : null,
-        spend,
-        leads,
-        qualified: num(r.qualified),
-        cpl: leads > 0 ? spend / leads : null,
-      };
-    }),
-  };
-}
-
-/** Campaigns the gallery can filter by: those of the account's ads. */
-export async function galleryCampaigns(accountId: string) {
-  return db
-    .selectDistinct({ id: ad.campaignId, name: sql<string>`coalesce(${campaign.name}, ${ad.campaignName}, ${ad.campaignId})` })
-    .from(ad)
-    .leftJoin(campaign, eq(campaign.id, ad.campaignId))
-    .where(and(eq(ad.adAccountId, accountId), sql`${ad.campaignId} is not null`))
-    .orderBy(sql`2`);
-}
 
 /** The ad page's 30-day results (FR: spend … revenue), its daily trend and its last 10 leads. */
 export async function adResults(found: { id: string; adAccountId: string; timeZone: string; currency: string }) {

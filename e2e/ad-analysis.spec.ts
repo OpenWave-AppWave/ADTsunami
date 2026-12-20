@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, signIn, test, type FakeRequest } from "./fixtures";
+import { adWrites, createMember, expect, signIn, test, type FakeRequest } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Ad analysis, phase A (feature 020) against the fake Meta (e2e/fake-ads/server.mjs). Sklep Online (act_1001, native) is
@@ -26,6 +26,7 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, " ");
 
 let page: Page;
+let memberEmail: string;
 
 async function audit() {
   await page.waitForLoadState("networkidle");
@@ -50,7 +51,9 @@ test.beforeAll(async ({ browser }) => {
   await fake("/__reset", {});
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.220.0.1" } });
   page = await context.newPage();
-  await signIn(page, createMember("analysis"));
+  const member = createMember("analysis");
+  memberEmail = member.email;
+  await signIn(page, member);
 
   await page.goto("/integrations");
   const meta = page.getByRole("region", { name: "Meta Ads (native)" });
@@ -159,4 +162,160 @@ test("Fetch older data fills older months on the account page without touching t
   await expect(section.getByText(tb.done.replace("{date}", date))).toBeVisible();
   await expect(section.getByRole("button", { name: tb.again })).toBeVisible();
   await audit();
+});
+
+// Phase B: the analysis on the account page. The AI manager's target CPL is PLN 20.00 (floor PLN 40.00 or 5 leads):
+// with these leads 7103 (PLN 34.50, 5 leads, CPL 6.90) scales, 7101 (PLN 110.00, 4 leads, CPL 27.50) is watched,
+// 7102 (PLN 55.50, 1 lead) stops and 7104 (PLN 30.00, no lead) has too little data.
+const ta = en.adAccount.analysis;
+const LEADS: [string, string, string, number][] = [
+  ["7101", "8101", "9001", 4],
+  ["7102", "8101", "9001", 1],
+  ["7103", "8102", "9001", 5],
+];
+const analysis = () => page.getByRole("region", { name: ta.title, exact: true });
+const results = () => analysis().getByRole("region", { name: ta.results.titles.ad, exact: true });
+const lane = (name: string) => analysis().getByRole("listitem").filter({ has: page.getByRole("link", { name: new RegExp(`^${escape(name)}\\s*\\d`) }) });
+const listed = () => results().getByRole("table").locator("tbody tr a[href^='/ads/']").allTextContents();
+
+test.describe("phase B", () => {
+  test.beforeAll(() => {
+    sql(
+      `delete from analysis_view; delete from lead where ad_account_id = '1001'; insert into ad_account_goal (ad_account_id, target_cpl) values ('1001', 20) on conflict (ad_account_id) do update set target_cpl = 20; insert into lead (meta_lead_id, source, ad_id, adset_id, campaign_id, ad_account_id, created_time) select 'e2e-analysis-' || x.ad || '-' || g, 'native', x.ad, x.adset, x.campaign, '1001', now() from (values ${LEADS.map(([ad, adset, campaign, n]) => `('${ad}', '${adset}', '${campaign}', ${n})`).join(", ")}) x(ad, adset, campaign, n), generate_series(1, x.n) g;`,
+    );
+  });
+
+  test("the analysis answers what worked: the basis, four lanes, filters in the URL and a sortable table", async () => {
+    // The format filter needs the ads' creatives: read Marka - film's now (the worker would within minutes).
+    await page.goto("/ads/7104");
+    await page.getByRole("button", { name: en.ads.page.refresh }).click();
+    await expect(page.getByText(en.ads.page.refreshed).first()).toBeVisible();
+    await page.goto("/accounts/1001");
+    await expect(analysis().getByText("Judged against the target CPL PLN 20.00 from the AI manager.")).toBeVisible();
+    await expect(lane(ta.lanes.scale)).toContainText("Zima - remarketing");
+    await expect(lane(ta.lanes.watch)).toContainText("Zima - karuzela");
+    await expect(lane(ta.lanes.stop)).toContainText("Zima - wideo");
+    await expect(lane(ta.lanes.unknown)).toContainText("Marka - film");
+    await expect(lane(ta.lanes.stop)).toContainText("+178% vs basis");
+    await expect(lane(ta.lanes.unknown)).toContainText("PLN 30.00 and 0 leads so far; needs PLN 40.00 or 5 leads");
+    await expect(analysis().getByRole("img", { name: ta.quadrant.title })).toBeVisible();
+    await audit();
+
+    // A lane is a filter link; its chip removes it again.
+    await analysis().getByRole("link", { name: /^Stop\s*1 ad$/ }).click();
+    await expect(page).toHaveURL(/[?&]lane=stop/);
+    await expect.poll(listed).toEqual(["Zima - wideo"]);
+    await analysis().getByRole("link", { name: `Remove filter: Verdict: ${ta.lanes.stop}` }).click();
+    await expect(page).not.toHaveURL(/lane=/);
+    await expect.poll(listed).toEqual(["Zima - karuzela", "Zima - wideo", "Zima - remarketing", "Marka - film"]);
+
+    // Sorting is done on the server; the sorted header says so.
+    const table = results().getByRole("table");
+    await table.getByRole("button", { name: ta.results.columns.cpl, exact: true }).click();
+    await expect(page).toHaveURL(/sort=cpl/);
+    const cplHead = table.locator("th", { has: page.getByRole("button", { name: ta.results.columns.cpl, exact: true }) });
+    await expect(cplHead).toHaveAttribute("aria-sort", "descending");
+    await expect.poll(listed).toEqual(["Zima - wideo", "Zima - karuzela", "Zima - remarketing", "Marka - film"]);
+    await table.getByRole("button", { name: ta.results.columns.cpl, exact: true }).click();
+    await expect(cplHead).toHaveAttribute("aria-sort", "ascending");
+    await expect.poll(listed).toEqual(["Zima - remarketing", "Zima - karuzela", "Zima - wideo", "Marka - film"]);
+
+    // Filters apply live and land in the URL; a shortcut keeps the period and sort.
+    await page.getByText(ta.filters.more).click();
+    await page.getByLabel(ta.filters.format).selectOption("video");
+    await expect(page).toHaveURL(/format=video/);
+    await expect.poll(listed).toEqual(["Zima - wideo", "Marka - film"]);
+    await analysis().getByRole("link", { name: ta.shortcuts.toScale }).click();
+    await expect(page).toHaveURL(/lane=scale/);
+    await expect(page).not.toHaveURL(/format=/);
+    await expect.poll(listed).toEqual(["Zima - remarketing"]);
+    await expect(analysis().getByRole("link", { name: ta.shortcuts.toScale })).toHaveAttribute("aria-current", "true");
+  });
+
+  test("a saved view applies its filters for the whole team, and can be renamed and deleted", async () => {
+    await page.goto("/accounts/1001?format=video&lane=stop");
+    const views = analysis().getByRole("group", { name: ta.views.label });
+    await views.getByRole("button", { name: ta.views.save }).click();
+    await analysis().getByLabel(ta.views.name).fill("Wideo do wyłączenia");
+    await analysis().getByRole("button", { name: ta.views.saveConfirm }).click();
+    await expect(page.getByText("View saved: Wideo do wyłączenia.").first()).toBeVisible();
+    expect(value("select query from analysis_view;")).toBe("format=video&lane=stop");
+
+    await page.goto("/accounts/1001");
+    await views.getByRole("link", { name: "Wideo do wyłączenia" }).click();
+    await expect(page).toHaveURL(/\/accounts\/1001\?format=video&lane=stop$/);
+    await expect.poll(listed).toEqual(["Zima - wideo"]);
+    await expect(views.getByRole("link", { name: "Wideo do wyłączenia" })).toHaveAttribute("aria-current", "true");
+
+    await views.getByRole("button", { name: "Options for the view Wideo do wyłączenia" }).click();
+    await page.getByRole("menuitem", { name: ta.views.rename }).click();
+    await analysis().getByLabel("New name for Wideo do wyłączenia").fill("Wideo: stop");
+    await analysis().getByRole("button", { name: ta.views.renameConfirm }).click();
+    await expect(views.getByRole("link", { name: "Wideo: stop" })).toBeVisible();
+    await views.getByRole("button", { name: "Options for the view Wideo: stop" }).click();
+    await page.getByRole("menuitem", { name: ta.views.delete }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: ta.views.deleteConfirm }).click();
+    await expect(views.getByRole("link", { name: "Wideo: stop" })).toHaveCount(0);
+    expect(value("select count(*) from analysis_view;")).toBe("0");
+  });
+
+  test("Pause selected previews every ad live in one confirmation and writes one history row per paused ad", async () => {
+    const memberId = value(`select id from "user" where email = '${memberEmail}';`);
+    const writesBefore = adWrites(await fake("/__log")).length;
+    await page.goto("/accounts/1001");
+    for (const name of ["Zima - karuzela", "Zima - wideo", "Zima - remarketing"]) await results().getByRole("checkbox", { name: `Select ${name}` }).check();
+    const bar = analysis().getByRole("region", { name: ta.results.selectionLabel });
+    await expect(bar).toContainText("3 ads selected");
+    await bar.getByRole("button", { name: ta.results.pauseSelected }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByRole("heading", { name: "Pause 3 ads?" })).toBeVisible();
+    // Read live from the fake Meta: 7103 is paused there already.
+    await expect(dialog.getByRole("heading", { name: ta.bulk.alreadyPaused })).toBeVisible();
+    await expect(dialog.getByText("Zima - remarketing")).toBeVisible();
+    expect(adWrites(await fake("/__log"))).toHaveLength(writesBefore);
+    await dialog.getByRole("button", { name: "Pause 2 ads" }).click();
+    await expect(page.getByText("Paused 2 ads.").first()).toBeVisible();
+    await expect(dialog.getByRole("list", { name: ta.bulk.results }).getByText(ta.bulk.paused)).toHaveCount(2);
+    await dialog.getByRole("button", { name: ta.bulk.close }).click();
+
+    const writes = adWrites(await fake("/__log")).slice(writesBefore);
+    expect(writes.map((w) => [w.path, w.body?.status])).toEqual([
+      ["/meta/7101", "PAUSED"],
+      ["/meta/7102", "PAUSED"],
+    ]);
+    expect(value(`select string_agg(object_type || ':' || object_id || ':' || before || '>' || after || ':' || state, ',' order by object_id) from ad_change where requested_by = '${memberId}';`)).toBe(
+      "ad:7101:active>paused:applied,ad:7102:active>paused:applied",
+    );
+    await expect(results().getByRole("row", { name: /Zima - wideo/ })).toContainText(en.ads.status.paused);
+  });
+
+  test("the breakdown in the analysis splits what the filters name over the analysis period", async () => {
+    const reads = async () => ((await fake("/__log")) as FakeRequest[]).filter((r) => r.path === "/meta/act_1001/insights" && r.query.includes("breakdowns")).length;
+    const before = await reads();
+    await page.goto("/accounts/1001?campaign=9001");
+    const panel = analysis().getByRole("region", { name: ta.breakdown.title });
+    await expect(panel.getByText(/Meta's figures for the campaign Zimowa wyprzedaż in /)).toBeVisible();
+    await panel.getByRole("button", { name: tp.show }).click();
+    await expect(panel.getByRole("table", { name: "Breakdown by Placement" }).locator("tbody tr")).toHaveCount(3);
+    expect(await reads()).toBe(before + 1);
+    await audit();
+  });
+
+  test("the analysis reads well on a phone and a wide screen", async () => {
+    await page.goto("/accounts/1001");
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.reload();
+      await page.waitForLoadState("networkidle");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width}`).toBe(true);
+      // The whole analysis in page coordinates, so the sticky top bar does not cover its heading.
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const box = await analysis().boundingBox();
+      if (!box) throw new Error("analysis not shown");
+      await page.screenshot({ path: `e2e/results/screenshots/020-analysis-${width}.png`, fullPage: true, clip: { x: 0, y: box.y - 8, width, height: box.height + 16 } });
+    }
+    await page.emulateMedia({ colorScheme: "dark" });
+    await audit();
+    await page.emulateMedia({ colorScheme: "light" });
+  });
 });
