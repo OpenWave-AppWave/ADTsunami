@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
+import { Panel } from "@/components/panel";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox, Radio, Switch } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import type { AiProvider } from "@/db/schema";
 import { useErrorText } from "@/lib/error-text";
@@ -30,11 +32,14 @@ function useSave(okText: string) {
   const router = useRouter();
   const [message, setMessage] = useState<Message>({});
   const [pending, start] = useLongTask();
-  const save = (run: () => Promise<{ ok: boolean; error?: string }>) =>
+  const save = (run: () => Promise<{ ok: boolean; error?: string }>, failed?: () => void) =>
     start(async () => {
       setMessage({});
       const result = await run();
-      if (!result.ok) return setMessage({ error: errorText(result.error ?? "generic") });
+      if (!result.ok) {
+        failed?.();
+        return setMessage({ error: errorText(result.error ?? "generic") });
+      }
       setMessage({ success: okText });
       router.refresh();
     });
@@ -60,28 +65,21 @@ function AiCard({ ai }: { ai: Ai }) {
   const [model, setModel] = useState(ai.setting.model);
   const { message, pending, save } = useSave(t("saved"));
   return (
-    <section aria-labelledby="manager-ai" className="glass-dense grid gap-4 rounded-lg p-5">
-      <div className="grid gap-1">
-        <h2 id="manager-ai" className="text-base font-semibold">
-          {t("title")}
-        </h2>
-        <p className="text-sm text-text-secondary">{t("body")}</p>
-      </div>
+    <Panel variant="plain" aria-labelledby="manager-ai" title={<span id="manager-ai">{t("title")}</span>} description={t("body")}>
       <form
-        className="grid gap-4"
+        className="grid gap-5"
         onSubmit={(e) => {
           e.preventDefault();
           save(() => saveAiTextAction(provider, model));
         }}
       >
         <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-medium">{t("provider")}</legend>
+          <legend className="mb-2 text-sm font-medium">{t("provider")}</legend>
           {PROVIDERS.map((p) => {
             const enabled = ai.available.includes(p);
             return (
-              <div key={p} className="flex flex-wrap items-center gap-2 text-sm">
-                <input
-                  type="radio"
+              <div key={p} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                <Radio
                   id={`ai-${p}`}
                   name="provider"
                   value={p}
@@ -91,11 +89,10 @@ function AiCard({ ai }: { ai: Ai }) {
                     setProvider(p);
                     setModel(ai.setting.provider === p ? ai.setting.model : ai.defaults[p]);
                   }}
-                  className="size-4 accent-brand-ink"
                 />
                 <Label htmlFor={`ai-${p}`}>{t(`providers.${p}`)}</Label>
                 {!enabled && (
-                  <Link href="/integrations" className="text-xs underline underline-offset-2">
+                  <Link href="/integrations" className="ml-2 text-xs text-text-secondary underline underline-offset-4 hover:text-foreground">
                     {t("addKey")}
                   </Link>
                 )}
@@ -103,46 +100,69 @@ function AiCard({ ai }: { ai: Ai }) {
             );
           })}
         </fieldset>
-        <Field
-          id="ai-model"
-          label={t("model")}
-          help={t("modelHelp", { model: ai.defaults[provider], suggestions: ai.suggestions[provider].join(", ") })}
-          list="ai-model-suggestions"
-          required
-          maxLength={100}
-          pattern={MODEL_PATTERN[provider]}
-          spellCheck={false}
-          autoCapitalize="none"
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
-        />
-        <datalist id="ai-model-suggestions">
-          {ai.suggestions[provider].map((m) => (
-            <option key={m} value={m} />
-          ))}
-        </datalist>
+        <div className="grid max-w-md gap-2">
+          <Field
+            id="ai-model"
+            label={t("model")}
+            help={t("modelDefault", { model: ai.defaults[provider] })}
+            required
+            maxLength={100}
+            pattern={MODEL_PATTERN[provider]}
+            spellCheck={false}
+            autoCapitalize="none"
+            autoComplete="off"
+            className="font-mono"
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+          />
+          {/* The known models as one-click fills; the field still takes any model id. */}
+          <div role="group" aria-labelledby="ai-model-suggestions" className="flex flex-wrap items-center gap-1">
+            <span id="ai-model-suggestions" className="mr-1 text-xs text-muted-foreground">
+              {t("suggestions")}
+            </span>
+            {ai.suggestions[provider].map((m) => (
+              <Button
+                key={m}
+                type="button"
+                variant="ghost"
+                size="xs"
+                aria-pressed={model === m}
+                onClick={() => setModel(m)}
+                className="font-mono font-normal aria-pressed:bg-foreground aria-pressed:text-background"
+              >
+                {m}
+              </Button>
+            ))}
+          </div>
+        </div>
         {!ai.available.length && <p className="text-sm text-warning">{t("noKey")}</p>}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button type="submit" pending={pending} disabled={!ai.available.includes(provider)}>
             {t("save")}
           </Button>
           <FormMessage error={message.error} success={message.success} />
         </div>
       </form>
-    </section>
+    </Panel>
   );
 }
 
 function AccountCard({ account: a }: { account: ManagerAccount }) {
   const t = useTranslations("manager.settings");
   return (
-    <section aria-labelledby={`settings-${a.id}`} className="glass-dense grid gap-6 rounded-lg p-5">
-      <h2 id={`settings-${a.id}`} className="text-base font-semibold break-words">
-        {t("accountTitle", { name: a.name })}
-      </h2>
+    <Panel
+      variant="plain"
+      aria-labelledby={`settings-${a.id}`}
+      title={
+        <span id={`settings-${a.id}`} className="break-words">
+          {t("accountTitle", { name: a.name })}
+        </span>
+      }
+      bodyClassName="grid gap-10"
+    >
       <GoalForm account={a} />
       <AutopilotForm account={a} />
-    </section>
+    </Panel>
   );
 }
 
@@ -178,7 +198,7 @@ function GoalForm({ account: a }: { account: ManagerAccount }) {
     <form
       id={`goal-${a.id}`}
       aria-labelledby={`goal-${a.id}-title`}
-      className="grid gap-4"
+      className="grid scroll-mt-20 gap-5"
       onSubmit={(e) => {
         e.preventDefault();
         save(() =>
@@ -193,10 +213,10 @@ function GoalForm({ account: a }: { account: ManagerAccount }) {
         );
       }}
     >
-      <h3 id={`goal-${a.id}-title`} className="text-sm font-semibold">
+      <h3 id={`goal-${a.id}-title`} className="text-sm font-medium">
         {t("title")}
       </h3>
-      <div className="grid gap-4 @xl/main:grid-cols-3 *:min-w-0">
+      <div className="grid items-start gap-5 @xl/main:grid-cols-3 *:min-w-0">
         {field("targetCpl", a.cpl30 === null ? t("targetHelpNoData") : t("targetHelp", { cpl: money(a.cpl30) }))}
         {field("profit30d", t("profitHelp"))}
         {field("closeRate", a.closeRate90 === null ? t("closeRateHelp") : t("closeRateHelp90", { rate: format.number(a.closeRate90 / 100, { style: "percent", maximumFractionDigits: 1 }) }))}
@@ -204,24 +224,23 @@ function GoalForm({ account: a }: { account: ManagerAccount }) {
         {field("dailySpendCap", t("capHelp"))}
         {field("weeklySpendCap", t("capHelp"))}
       </div>
-      <div className="grid gap-2 rounded-md bg-brand/6 p-3 text-sm" aria-live="polite">
-        <p className="font-medium">{t("hormozi.title")}</p>
+      {/* The formula follows the typed numbers; the result is read out when it changes. */}
+      <div className="grid max-w-prose justify-items-start gap-2 text-sm" aria-live="polite">
+        <p className="text-xs text-muted-foreground">{t("hormozi.title")}</p>
         {helper ? (
           <>
             <p className="tabular-nums">{helper.maxCpl === null ? t("hormozi.cacOnly", { cac: money(helper.maxCac) }) : t("hormozi.result", { cac: money(helper.maxCac), cpl: money(helper.maxCpl) })}</p>
             {helper.maxCpl !== null && (
-              <div>
-                <Button type="button" variant="secondary" size="sm" onClick={() => setValues((v) => ({ ...v, targetCpl: String(helper.maxCpl) }))}>
-                  {t("hormozi.use")}
-                </Button>
-              </div>
+              <Button type="button" variant="secondary" size="sm" onClick={() => setValues((v) => ({ ...v, targetCpl: String(helper.maxCpl) }))}>
+                {t("hormozi.use")}
+              </Button>
             )}
           </>
         ) : (
           <p className="text-text-secondary">{t("hormozi.empty")}</p>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button type="submit" pending={pending}>
           {t("save")}
         </Button>
@@ -243,10 +262,22 @@ function AutopilotForm({ account: a }: { account: ManagerAccount }) {
   const [actions, setActions] = useState<string[]>(p?.actions ?? ["pause_ad"]);
   const [caps, setCaps] = useState({ maxStepPct: String(p?.maxStepPct ?? 20), cooldownDays: String(p?.cooldownDays ?? 3), maxChangesPerDay: String(p?.maxChangesPerDay ?? 5) });
   const [confirming, setConfirming] = useState(false);
+  // The switch follows the member's hand at once (on waits in the confirmation); a failed save, a cancel or a new state
+  // from the server hands it back to the saved state.
+  const [want, setWant] = useState<boolean | null>(null);
+  const [seen, setSeen] = useState(enabled);
+  if (seen !== enabled) {
+    setSeen(enabled);
+    setWant(null);
+  }
   const { message, pending, save } = useSave(t("saved"));
   const input = (on: boolean) => ({ enabled: on, actions, maxStepPct: Number(caps.maxStepPct), cooldownDays: Number(caps.cooldownDays), maxChangesPerDay: Number(caps.maxChangesPerDay) });
   const money = (v: string | null | undefined) => (v ? format.number(Number(v), { style: "currency", currency: a.currency }) : "—");
   const ready = a.access === "ok" && a.goal?.targetCpl && a.goal.dailySpendCap && a.goal.weeklySpendCap;
+  const turnOn = () => {
+    setWant(true);
+    setConfirming(true);
+  };
   const cap = (name: keyof typeof caps, min: number, max: number) => (
     <Field
       id={`autopilot-${a.id}-${name}`}
@@ -264,54 +295,76 @@ function AutopilotForm({ account: a }: { account: ManagerAccount }) {
   return (
     <form
       aria-labelledby={`autopilot-${a.id}-title`}
-      className="grid gap-4"
+      className="grid gap-5"
       onSubmit={(e) => {
         e.preventDefault();
         if (enabled) save(() => saveAutopilotAction(a.id, input(true)));
-        else setConfirming(true);
+        else if (ready && actions.length) turnOn();
       }}
     >
-      <div className="grid gap-1">
-        <h3 id={`autopilot-${a.id}-title`} className="text-sm font-semibold">
-          {t("title")}
-        </h3>
-        <p className="text-sm text-text-secondary">{t("body")}</p>
-        <p className={enabled ? "text-sm font-medium" : "text-sm font-medium text-warning"}>{enabled ? t("stateOn") : t("stateOff")}</p>
+      <div className="grid gap-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h3 id={`autopilot-${a.id}-title`} className="text-sm font-medium">
+            {t("title")}
+          </h3>
+          <label className="inline-flex cursor-pointer items-center gap-2 text-sm has-[:disabled]:cursor-not-allowed">
+            <Switch
+              aria-labelledby={`autopilot-${a.id}-title`}
+              aria-describedby={`autopilot-${a.id}-state`}
+              checked={want ?? enabled}
+              disabled={pending || (!enabled && (!ready || !actions.length))}
+              onChange={(e) => {
+                // On: the caps are checked first, as the old submit button did; an invalid cap keeps the switch off.
+                if (e.target.checked) return e.target.form?.reportValidity() && turnOn();
+                setWant(false);
+                save(
+                  () => saveAutopilotAction(a.id, input(false)),
+                  () => setWant(null),
+                );
+              }}
+            />
+            <span id={`autopilot-${a.id}-state`} className={enabled ? "font-medium" : "text-text-secondary"}>
+              {enabled ? t("stateOn") : t("stateOff")}
+            </span>
+          </label>
+        </div>
+        <p className="max-w-prose text-sm text-text-secondary">{t("body")}</p>
       </div>
       {a.access !== "ok" && <p className="text-sm text-warning">{t("readOnly")}</p>}
       {a.access === "ok" && !ready && <p className="text-sm text-warning">{t("needsGoals")}</p>}
       <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium">{t("actions")}</legend>
+        <legend className="mb-2 text-sm font-medium">{t("actions")}</legend>
         {ACTIONS.map((k) => (
           <div key={k} className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              id={`autopilot-${a.id}-${k}`}
-              checked={actions.includes(k)}
-              onChange={(e) => setActions((list) => (e.target.checked ? [...list, k] : list.filter((x) => x !== k)))}
-              className="size-4 accent-brand-ink"
-            />
+            <Checkbox id={`autopilot-${a.id}-${k}`} checked={actions.includes(k)} onChange={(e) => setActions((list) => (e.target.checked ? [...list, k] : list.filter((x) => x !== k)))} />
             <Label htmlFor={`autopilot-${a.id}-${k}`}>{tk(`${k}.title`)}</Label>
           </div>
         ))}
       </fieldset>
-      <div className="grid gap-4 @xl/main:grid-cols-3 *:min-w-0">
+      <div className="grid items-start gap-5 @xl/main:grid-cols-3 *:min-w-0">
         {cap("maxStepPct", 5, 30)}
         {cap("cooldownDays", 1, 14)}
         {cap("maxChangesPerDay", 1, 20)}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" pending={pending} disabled={!actions.length || (!enabled && !ready)}>
-          {enabled ? t("save") : t("turnOn")}
-        </Button>
-        {enabled && (
-          <Button type="button" variant="outline" disabled={pending} onClick={() => save(() => saveAutopilotAction(a.id, input(false)))}>
-            {t("turnOff")}
+      <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
+        {/* On, changes to the actions and caps are saved here; off, they are saved with the switch's confirmation. */}
+        {enabled ? (
+          <Button type="submit" variant="secondary" pending={pending} disabled={!actions.length}>
+            {t("save")}
           </Button>
+        ) : (
+          <p className="text-sm text-text-secondary">{t("offHint")}</p>
         )}
         <FormMessage error={message.error} success={message.success} />
       </div>
-      <AlertDialog open={confirming} onOpenChange={(next) => !pending && setConfirming(next)}>
+      <AlertDialog
+        open={confirming}
+        onOpenChange={(next) => {
+          if (pending) return;
+          setConfirming(next);
+          if (!next) setWant(null);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("confirmTitle", { name: a.name })}</AlertDialogTitle>
@@ -333,7 +386,10 @@ function AutopilotForm({ account: a }: { account: ManagerAccount }) {
               type="button"
               pending={pending}
               onClick={() => {
-                save(() => saveAutopilotAction(a.id, input(true)));
+                save(
+                  () => saveAutopilotAction(a.id, input(true)),
+                  () => setWant(null),
+                );
                 setConfirming(false);
               }}
             >
@@ -350,19 +406,15 @@ function TeamSwitch({ allowed }: { allowed: boolean }) {
   const t = useTranslations("manager.settings.team");
   const { message, pending, save } = useSave(t("saved"));
   return (
-    <section aria-labelledby="manager-team" className="glass-dense grid gap-3 rounded-lg p-5">
-      <h2 id="manager-team" className="text-base font-semibold">
-        {t("title")}
-      </h2>
-      <p className="text-sm text-text-secondary">{t("body")}</p>
-      <p className={allowed ? "text-sm font-medium" : "text-sm font-medium text-warning"}>{allowed ? t("on") : t("off")}</p>
-      <div className="flex flex-wrap items-center gap-3">
+    <Panel variant="plain" aria-labelledby="manager-team" title={<span id="manager-team">{t("title")}</span>} description={t("body")} bodyClassName="grid gap-3">
+      <p className={allowed ? "text-sm" : "text-sm font-medium text-warning"}>{allowed ? t("on") : t("off")}</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button type="button" variant={allowed ? "destructive" : "secondary"} pending={pending} onClick={() => save(() => setAutopilotAllowedAction(!allowed))}>
           {allowed ? t("stopAll") : t("allow")}
         </Button>
         <FormMessage error={message.error} success={message.success} />
       </div>
-    </section>
+    </Panel>
   );
 }
 
@@ -391,32 +443,26 @@ function RulesCard({ rules }: { rules: ManagerRules }) {
   const [values, setValues] = useState<Record<string, string>>(Object.fromEntries(RULE_KEYS.map((k) => [k, String(rules[k])])));
   const { message, pending, save } = useSave(t("saved"));
   return (
-    <section aria-labelledby="manager-rules" className="glass-dense grid gap-4 rounded-lg p-5">
-      <div className="grid gap-1">
-        <h2 id="manager-rules" className="text-base font-semibold">
-          {t("title")}
-        </h2>
-        <p className="text-sm text-text-secondary">{t("body")}</p>
-      </div>
+    <Panel variant="plain" aria-labelledby="manager-rules" title={<span id="manager-rules">{t("title")}</span>} description={t("body")}>
       <form
-        className="grid gap-4"
+        className="grid gap-5"
         onSubmit={(e) => {
           e.preventDefault();
           save(() => saveRulesAction(Object.fromEntries(RULE_KEYS.map((k) => [k, amount(values[k]) ?? Number.NaN]))));
         }}
       >
-        <div className="grid gap-4 @xl/main:grid-cols-3 *:min-w-0">
+        <div className="grid items-start gap-5 @xl/main:grid-cols-3 *:min-w-0">
           {RULE_KEYS.map((k) => (
             <Field key={k} id={`rule-${k}`} label={t(`fields.${k}`)} inputMode="decimal" autoComplete="off" maxLength={10} required value={values[k]} onChange={(e) => setValues((v) => ({ ...v, [k]: e.target.value }))} />
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button type="submit" pending={pending}>
             {t("save")}
           </Button>
           <FormMessage error={message.error} success={message.success} />
         </div>
       </form>
-    </section>
+    </Panel>
   );
 }

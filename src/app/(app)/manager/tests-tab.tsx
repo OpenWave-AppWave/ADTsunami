@@ -1,5 +1,6 @@
 import { getFormatter, getTranslations } from "next-intl/server";
 import { EmptyState } from "@/components/empty-state";
+import { Panel } from "@/components/panel";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { Test } from "@/lib/compare-view";
@@ -17,11 +18,20 @@ export async function TestsTab({ accounts, variable, preselect }: { accounts: Ma
     const tests = log.tests.filter((x) => x.adAccountId === a.id);
     const ads = log.ads.filter((x) => x.accountId === a.id);
     const suggestion = log.suggestions[a.id];
+    // Plan days ("2026-03-02") as dates in the member's language; noon UTC keeps the day in every time zone.
+    const day = (iso: string) => format.dateTime(new Date(`${iso}T12:00:00Z`), { day: "numeric", month: "short" });
     return (
-      <section key={a.id} aria-labelledby={`tests-${a.id}`} className="glass-dense grid gap-4 rounded-lg p-5">
-        <h2 id={`tests-${a.id}`} className="text-base font-semibold break-words">
-          {t("title", { name: a.name })}
-        </h2>
+      <Panel
+        key={a.id}
+        variant="plain"
+        aria-labelledby={`tests-${a.id}`}
+        title={
+          <span id={`tests-${a.id}`} className="break-words">
+            {t("title", { name: a.name })}
+          </span>
+        }
+        bodyClassName="grid gap-8"
+      >
         {suggestion && <p className="text-sm text-warning">{t("moveOn", { variable: t(`variables.${suggestion}`) })}</p>}
         <NewTestForm
           accountId={a.id}
@@ -29,21 +39,21 @@ export async function TestsTab({ accounts, variable, preselect }: { accounts: Ma
           defaultVariable={(VARIABLE_ORDER as readonly string[]).includes(variable) && preselect === a.id ? variable : (suggestion ?? "hook")}
         />
         {tests.length === 0 ? (
-          <EmptyState compact headingLevel={3} title={t("empty.title")} description={t("empty.body")} />
+          <EmptyState compact headingLevel={3} className="px-0" title={t("empty.title")} description={t("empty.body")} />
         ) : (
-          <ul className="grid gap-3">
+          <ul className="grid [&>li+li]:shadow-[inset_0_1px_0_var(--border)]">
             {tests.map((x) => {
               const cpl = (s: typeof x.a) => (s.leads ? s.spend / s.leads : null);
               const ctr = (s: typeof x.a) => (s.impressions ? s.clicks / s.impressions : null);
               const zSide = (test: Test | null | undefined) => (test?.z ? (test.z > 0 ? "b" : "a") : null);
               return (
-                <li key={x.id} className="grid gap-2 rounded-md border border-border p-4">
-                  <div className="flex flex-wrap items-center gap-2">
+                <li key={x.id} className="grid gap-3 py-5 first:pt-0">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <h3 className="text-sm font-medium">{t(`variables.${x.variable}`)}</h3>
                     <Badge variant={x.status === "running" ? "info" : x.status === "won_a" || x.status === "won_b" ? "success" : "neutral"}>{t(`statuses.${x.status}`)}</Badge>
-                    <h3 className="text-sm font-semibold">{t(`variables.${x.variable}`)}</h3>
-                    <span className="text-xs text-text-secondary">{t("dates", { from: x.startedOn, to: x.endsOn })}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">{t("dates", { from: day(x.startedOn), to: day(x.endsOn) })}</span>
                   </div>
-                  <p className="text-sm break-words">{x.hypothesis}</p>
+                  <p className="max-w-prose text-sm break-words">{x.hypothesis}</p>
                   {x.status === "running" ? (
                     <>
                       <Table>
@@ -76,17 +86,17 @@ export async function TestsTab({ accounts, variable, preselect }: { accounts: Ma
                       <DecideTest id={x.id} a={x.a.name} b={x.b.name} />
                     </>
                   ) : (
-                    <p className="text-sm text-text-secondary">
-                      {t("ads", { a: x.a.name, b: x.b.name })}
-                      {x.note && ` · ${x.note}`}
-                    </p>
+                    <div className="grid gap-1 text-sm text-text-secondary">
+                      <p className="break-words">{t("ads", { a: x.a.name, b: x.b.name })}</p>
+                      {x.note && <p className="break-words">{x.note}</p>}
+                    </div>
                   )}
                 </li>
               );
             })}
           </ul>
         )}
-      </section>
+      </Panel>
     );
   });
 }

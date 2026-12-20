@@ -4,11 +4,12 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormMessage } from "@/components/form-message";
-import { NativeSelect } from "@/components/native-select";
 import { Textarea } from "@/components/textarea";
 import { useToast } from "@/components/toast";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Combobox } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { useErrorText } from "@/lib/error-text";
 import { useLongTask } from "@/lib/use-long-task";
 import { createTestAction, decideTestAction } from "./actions";
@@ -29,10 +30,11 @@ export function NewTestForm({ accountId, ads, defaultVariable }: { accountId: st
   if (ads.length < 2) return <p className="text-sm text-text-secondary">{t("needTwoAds")}</p>;
   const id = (name: string) => `test-${accountId}-${name}`;
   return (
-    <details className="rounded-md border border-border p-4" open={defaultVariable !== "hook" || undefined}>
-      <summary className="cursor-pointer text-sm font-medium">{t("new")}</summary>
+    <details className="grid" open={defaultVariable !== "hook" || undefined}>
+      {/* The summary reads as a secondary button; open, the form follows under it. */}
+      <summary className={buttonVariants({ variant: "secondary", className: "w-fit list-none [&::-webkit-details-marker]:hidden" })}>{t("new")}</summary>
       <form
-        className="mt-3 grid gap-3 @xl/main:grid-cols-2"
+        className="grid gap-5 pt-5 @xl/main:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault();
           start(async () => {
@@ -47,15 +49,9 @@ export function NewTestForm({ accountId, ads, defaultVariable }: { accountId: st
       >
         <div className="grid gap-1.5">
           <Label htmlFor={id("variable")}>{t("fields.variable")}</Label>
-          <NativeSelect id={id("variable")} value={variable} onChange={(e) => setVariable(e.target.value)}>
-            {VARIABLES.map((v) => (
-              <option key={v} value={v}>
-                {t(`variables.${v}`)}
-              </option>
-            ))}
-          </NativeSelect>
+          <Select id={id("variable")} value={variable} onValueChange={setVariable} options={VARIABLES.map((v) => ({ value: v, label: t(`variables.${v}`) }))} />
         </div>
-        <div className="grid gap-3 @md/main:grid-cols-2">
+        <div className="grid gap-5 @md/main:grid-cols-2">
           {(
             [
               ["adA", adA, setAdA],
@@ -64,20 +60,15 @@ export function NewTestForm({ accountId, ads, defaultVariable }: { accountId: st
           ).map(([name, value, set]) => (
             <div key={name} className="grid min-w-0 gap-1.5">
               <Label htmlFor={id(name)}>{t(`fields.${name}`)}</Label>
-              <NativeSelect id={id(name)} value={value} onChange={(e) => set(e.target.value)}>
-                {ads.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </NativeSelect>
+              {/* An account can have many ads: the list is searchable. */}
+              <Combobox id={id(name)} value={value} onValueChange={set} options={ads.map((a) => ({ value: a.id, label: a.name }))} />
             </div>
           ))}
         </div>
         <div className="@xl/main:col-span-2">
           <Textarea id={id("hypothesis")} label={t("fields.hypothesis")} help={t("hypothesisHelp")} required maxLength={500} rows={2} value={hypothesis} onChange={(e) => setHypothesis(e.target.value)} />
         </div>
-        <div className="flex flex-wrap items-center gap-3 @xl/main:col-span-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 @xl/main:col-span-2">
           <Button type="submit" pending={pending} disabled={adA === adB || !hypothesis.trim()}>
             {t("start")}
           </Button>
@@ -96,30 +87,32 @@ export function DecideTest({ id, a, b }: { id: string; a: string; b: string }) {
   const toast = useToast();
   const router = useRouter();
   const [pending, start] = useLongTask();
-  const decide = (status: "won_a" | "won_b" | "no_winner" | "stopped") =>
+  // The clicked button carries the progress; the others wait.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const decide = (status: "won_a" | "won_b" | "no_winner" | "stopped") => {
+    setChosen(status);
     start(async () => {
       const result = await decideTestAction({ id, status });
       if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
       toast({ title: t(`decided.${status}`) });
       router.refresh();
     });
+  };
+  const button = (status: "won_a" | "won_b" | "no_winner" | "stopped", variant: "secondary" | "ghost", label: string, object?: string) => (
+    <Button type="button" size="sm" variant={variant} pending={pending && chosen === status} disabled={pending && chosen !== status} onClick={() => decide(status)}>
+      {label}
+      {object && <span className="sr-only">: {object}</span>}
+    </Button>
+  );
   return (
-    <div role="group" aria-label={t("pickWinner")} className="flex flex-wrap items-center gap-1.5">
-      <span className="text-sm font-medium">{t("pickWinner")}</span>
-      <Button type="button" size="sm" variant="secondary" disabled={pending} onClick={() => decide("won_a")}>
-        {t("winA")}
-        <span className="sr-only">: {a}</span>
-      </Button>
-      <Button type="button" size="sm" variant="secondary" disabled={pending} onClick={() => decide("won_b")}>
-        {t("winB")}
-        <span className="sr-only">: {b}</span>
-      </Button>
-      <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => decide("no_winner")}>
-        {t("noWinner")}
-      </Button>
-      <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => decide("stopped")}>
-        {t("stop")}
-      </Button>
+    <div role="group" aria-labelledby={`decide-${id}`} className="flex flex-wrap items-center gap-2">
+      <span id={`decide-${id}`} className="mr-2 text-sm font-medium">
+        {t("pickWinner")}
+      </span>
+      {button("won_a", "secondary", t("winA"), a)}
+      {button("won_b", "secondary", t("winB"), b)}
+      {button("no_winner", "secondary", t("noWinner"))}
+      {button("stopped", "ghost", t("stop"))}
     </div>
   );
 }

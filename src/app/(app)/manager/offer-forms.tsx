@@ -5,11 +5,12 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
-import { NativeSelect } from "@/components/native-select";
 import { Textarea } from "@/components/textarea";
+import { TideProgress } from "@/components/tide-progress";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { useErrorText } from "@/lib/error-text";
 import { OFFER_FIELDS, type OfferInput } from "@/lib/manager/offer-rules";
 import { runLong } from "@/lib/run-long";
@@ -31,7 +32,7 @@ export function OfferForm({ accountId, initial }: { accountId: string | null; in
   return (
     <form
       aria-label={t("formLabel")}
-      className="@container grid gap-4"
+      className="@container grid gap-5"
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
@@ -43,14 +44,19 @@ export function OfferForm({ accountId, initial }: { accountId: string | null; in
         });
       }}
     >
-      <div className="grid max-w-xs gap-1.5">
+      <div className="grid w-full max-w-44 gap-1.5">
         <Label htmlFor="offer-language">{tg("fields.language")}</Label>
-        <NativeSelect id="offer-language" value={values.language} onChange={set("language")}>
-          <option value="pl">{tg("languages.pl")}</option>
-          <option value="en">{tg("languages.en")}</option>
-        </NativeSelect>
+        <Select
+          id="offer-language"
+          value={values.language}
+          onValueChange={(language) => setValues({ ...values, language: language as OfferInput["language"] })}
+          options={[
+            { value: "pl", label: tg("languages.pl") },
+            { value: "en", label: tg("languages.en") },
+          ]}
+        />
       </div>
-      <div className="grid gap-4 @2xl:grid-cols-2">
+      <div className="grid items-start gap-5 @2xl:grid-cols-2">
         {OFFER_FIELDS.map((f) => {
           const props = {
             id: `offer-${f.key}`,
@@ -78,34 +84,35 @@ export function OfferForm({ accountId, initial }: { accountId: string | null; in
 /** "Oceń ofertę": the AI's scorecard of the saved offer (up to a minute, through `runLong`). */
 export function AuditButton({ offerId, label }: { offerId: string; label: string }) {
   const t = useTranslations("manager.offer.audit");
+  const tm = useTranslations("manager.progress");
   const errorText = useErrorText("manager.offer");
   const toast = useToast();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useLongTask();
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <Button
-        type="button"
-        pending={pending}
-        onClick={() =>
-          start(async () => {
-            setError(null);
-            const result = await runLong("auditOffer", offerId);
-            if (!result.ok) return setError(errorText(result.error));
-            toast({ title: t("done") });
-            router.refresh();
-          })
-        }
-      >
-        {label}
-      </Button>
-      {pending && (
-        <p role="status" className="text-sm text-text-secondary">
-          {t("running")}
-        </p>
-      )}
-      {error && <FormMessage error={error} />}
+    <div className="grid gap-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button
+          type="button"
+          variant="secondary"
+          pending={pending}
+          onClick={() =>
+            start(async () => {
+              setError(null);
+              const result = await runLong("auditOffer", offerId);
+              if (!result.ok) return setError(errorText(result.error));
+              toast({ title: t("done") });
+              router.refresh();
+            })
+          }
+        >
+          {label}
+        </Button>
+      </div>
+      {/* Up to a minute, one request: the water swells (no denominator) and says what to expect. */}
+      <TideProgress active={pending} label={t("running")} expect={tm("auditExpect")} />
+      <FormMessage error={error} />
     </div>
   );
 }

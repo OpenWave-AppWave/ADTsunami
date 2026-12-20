@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import Link from "next/link";
-import { cn } from "cn";
 import { EmptyState } from "@/components/empty-state";
 import { LiveFilterForm } from "@/components/live-filter-form";
-import { NativeSelect } from "@/components/native-select";
 import { PageHeader } from "@/components/page-header";
 import { SectionTabs } from "@/components/section-tabs";
 import { buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { aiTextStatus, DEFAULT_MODELS, MODEL_SUGGESTIONS } from "@/lib/ai-text";
 import { withoutQueryValues } from "@/lib/db";
 import { managerAccounts } from "@/lib/manager/view";
@@ -37,7 +36,7 @@ export default async function ManagerPage({ searchParams }: { searchParams: Prom
   const header = <PageHeader title={t("title")} description={t("description")} />;
   if (!all.length) {
     return (
-      <div className="grid gap-6">
+      <div className="grid gap-10">
         {header}
         <EmptyState
           title={t("noAccounts.title")}
@@ -56,25 +55,24 @@ export default async function ManagerPage({ searchParams }: { searchParams: Prom
   const href = (name: string) => `/manager?${new URLSearchParams({ ...(name !== "plan" && { tab: name }), ...(accountId && { account: accountId }) })}`;
 
   return (
-    <div className="group/live grid gap-6">
-      {header}
-      <SectionTabs label={t("tabs.label")} current={href(tab)} tabs={TABS.map((name) => ({ href: href(name), label: t(`tabs.${name}`) }))} />
-      {all.length > 1 && (
-        <section aria-label={t("filters.label")} className="glass-dense rounded-lg p-4">
-          <LiveFilterForm aria-label={t("filters.label")} keep={["tab"]} className="grid max-w-md gap-1.5">
+    <div className="group/live grid gap-10">
+      <div className="grid gap-5">
+        {header}
+        {all.length > 1 && (
+          <LiveFilterForm aria-label={t("filters.label")} keep={["tab"]} className="grid w-full max-w-xs min-w-0 gap-1.5 sm:w-72">
             <Label htmlFor="manager-account">{t("filters.account")}</Label>
-            <NativeSelect id="manager-account" name="account" defaultValue={accountId ?? ""} className={cn(accountId && "border-brand-ink")}>
-              <option value="">{t("filters.allAccounts")}</option>
-              {all.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select
+              id="manager-account"
+              name="account"
+              defaultValue={accountId ?? ""}
+              markActive
+              options={[{ value: "", label: t("filters.allAccounts") }, ...all.map((a) => ({ value: a.id, label: a.name }))]}
+            />
           </LiveFilterForm>
-        </section>
-      )}
-      <div className="grid gap-6 transition-opacity group-has-[[data-pending]]/live:opacity-60">
+        )}
+        <SectionTabs label={t("tabs.label")} current={href(tab)} tabs={TABS.map((name) => ({ href: href(name), label: t(`tabs.${name}`) }))} />
+      </div>
+      <div className="grid gap-10 transition-opacity group-has-[[data-pending]]/live:opacity-60">
         {tab === "plan" && <PlanTab accounts={accounts} allowed={await autopilotAllowed()} />}
         {tab === "tests" && <TestsTab accounts={accounts} variable={one("variable")} preselect={accountId ?? one("account")} />}
         {tab === "offer" && <OfferTab accounts={accounts} scope={one("scope") || accountId} />}

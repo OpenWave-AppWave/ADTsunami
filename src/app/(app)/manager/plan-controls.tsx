@@ -1,6 +1,5 @@
 "use client";
 
-import { RefreshCw, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -27,6 +26,7 @@ export function RecomputeButton({ accountId, name }: { accountId: string; name: 
       variant="secondary"
       size="sm"
       pending={pending}
+      pendingLabel={t("progress.recomputing")}
       onClick={() =>
         start(async () => {
           const result = await runLong("recomputePlan", accountId);
@@ -37,7 +37,6 @@ export function RecomputeButton({ accountId, name }: { accountId: string; name: 
         })
       }
     >
-      <RefreshCw aria-hidden />
       {t("recompute")}
       <span className="sr-only">: {name}</span>
     </Button>
@@ -58,7 +57,6 @@ export function DismissButton({ id, title }: { id: string; title: string }) {
     <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
       <AlertDialogTrigger asChild>
         <Button type="button" variant="ghost" size="sm">
-          <X aria-hidden />
           {t("dismiss")}
           <span className="sr-only">: {title}</span>
         </Button>
@@ -82,7 +80,7 @@ export function DismissButton({ id, title }: { id: string; title: string }) {
             <AlertDialogDescription>{title}</AlertDialogDescription>
           </AlertDialogHeader>
           <Textarea id={`dismiss-${id}`} label={t("dismissReason")} maxLength={300} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
-          {error && <FormMessage error={error} />}
+          <FormMessage error={error} />
           <AlertDialogFooter>
             <AlertDialogCancel type="button" disabled={pending}>
               {common("cancel")}

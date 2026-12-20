@@ -4,15 +4,18 @@ import { useFormatter, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { DateField } from "@/components/date-field";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
-import { NativeSelect } from "@/components/native-select";
+import { Panel } from "@/components/panel";
 import { Textarea } from "@/components/textarea";
+import { TideProgress } from "@/components/tide-progress";
 import { useToast } from "@/components/toast";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select } from "@/components/ui/select";
 import { useErrorText } from "@/lib/error-text";
 import { cut } from "@/lib/ad-generator/enforce";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
@@ -24,10 +27,8 @@ import { adsetBudget, builderBudget, daysInMonth } from "@/lib/manager/offer-rul
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { ImagesPanel } from "../generator/[id]/copy-view";
+import { ComplianceTick, Control, ImageChoice, Reading } from "../generator/[id]/publish/publish-wizard";
 import { saveBuildCopyAction } from "./actions";
-
-const CHECKBOX = "size-4 shrink-0 accent-[var(--brand-ink)]";
-const SEVERITY = { info: "info", warning: "warning", block: "danger" } as const;
 
 export type BuilderAccount = {
   id: string;
@@ -44,8 +45,8 @@ function BudgetFormula({ monthlyLeads, targetCpl, days, dailyCap, currency, conc
   const money = (v: number) => format.number(v, { style: "currency", currency });
   const b = builderBudget({ monthlyLeads, targetCpl, days, dailyCap });
   return (
-    <div role="status" className="grid gap-1 rounded-md border border-border p-4 text-sm">
-      <p className="font-semibold tabular-nums">{t("daily", { amount: money(b.daily) })}</p>
+    <div role="status" className="grid gap-1 text-sm">
+      <p className="font-medium tabular-nums">{t("daily", { amount: money(b.daily) })}</p>
       <p className="text-text-secondary tabular-nums">{t("formula", { leads: monthlyLeads, cpl: money(targetCpl), days, amount: money(b.uncapped) })}</p>
       {b.capped && <p className="text-warning tabular-nums">{t("capped", { cap: money(dailyCap as number) })}</p>}
       {concepts !== undefined && <p className="text-text-secondary tabular-nums">{t("perAdset", { count: concepts, amount: money(adsetBudget(b.daily, concepts)) })}</p>}
@@ -57,6 +58,7 @@ function BudgetFormula({ monthlyLeads, targetCpl, days, dailyCap, currency, conc
 export function NewBuildForm({ accounts, preselect }: { accounts: BuilderAccount[]; preselect: string | null }) {
   const t = useTranslations("manager.builder");
   const tp = useTranslations("publish.fields");
+  const tm = useTranslations("manager.progress");
   const errorText = useErrorText("manager.builder");
   const router = useRouter();
   const first = accounts.find((a) => a.id === preselect) ?? accounts[0];
@@ -88,7 +90,7 @@ export function NewBuildForm({ accounts, preselect }: { accounts: BuilderAccount
   return (
     <form
       aria-label={t("new.title")}
-      className="@container grid gap-4"
+      className="@container grid gap-5"
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
@@ -99,30 +101,25 @@ export function NewBuildForm({ accounts, preselect }: { accounts: BuilderAccount
         });
       }}
     >
-      <div className="grid items-start gap-4 @xl:grid-cols-2">
-        <div className="grid gap-1.5">
-          <Label htmlFor="build-account">{tp("account")}</Label>
-          <NativeSelect id="build-account" value={accountId} onChange={(e) => choose(e.target.value)}>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name} ({a.currency})
-              </option>
-            ))}
-          </NativeSelect>
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="build-offer">{t("new.offer")}</Label>
-          <NativeSelect id="build-offer" value={offerId} onChange={(e) => setOfferId(e.target.value)} aria-describedby={account.offers.length ? undefined : "build-no-offer"}>
-            {account.offers.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
-          </NativeSelect>
+      <div className="grid items-start gap-5 @xl:grid-cols-2">
+        <Control id="build-account" label={tp("account")}>
+          <Select id="build-account" value={accountId} onValueChange={choose} options={accounts.map((a) => ({ value: a.id, label: a.name, hint: a.currency, text: `${a.name} (${a.currency})` }))} />
+        </Control>
+        <div className="grid min-w-0 content-start gap-1.5">
+          <Control id="build-offer" label={t("new.offer")}>
+            <Select
+              id="build-offer"
+              value={offerId}
+              onValueChange={setOfferId}
+              invalid={account.offers.length === 0}
+              aria-describedby={account.offers.length ? undefined : "build-no-offer"}
+              options={account.offers.map((o) => ({ value: o.id, label: o.label }))}
+            />
+          </Control>
           {account.offers.length === 0 && (
             <p id="build-no-offer" className="text-sm text-warning">
               {t("new.noOffer")}{" "}
-              <Link href={`/manager?tab=offer&scope=${account.id}`} className="font-medium underline underline-offset-2">
+              <Link href={`/manager?tab=offer&scope=${account.id}`} className="font-medium text-foreground underline underline-offset-4">
                 {t("new.writeOffer")}
               </Link>
             </p>
@@ -131,23 +128,22 @@ export function NewBuildForm({ accounts, preselect }: { accounts: BuilderAccount
         <Field id="build-leads" type="number" inputMode="numeric" min={1} label={t("new.leads")} help={t("new.fromGoals")} required value={leads} onChange={(e) => setLeads(e.target.value)} />
         <Field id="build-cpl" inputMode="decimal" label={t("new.cpl", { currency: account.currency })} help={t("new.fromGoals")} required maxLength={20} value={cpl} onChange={(e) => setCpl(e.target.value)} />
         <Field id="build-countries" label={tp("countries")} help={tp("countriesHelp")} autoComplete="off" maxLength={100} value={countries} onChange={(e) => setCountries(e.target.value)} />
-        <div className="grid grid-cols-2 items-start gap-4">
+        <div className="grid grid-cols-2 items-start gap-5">
           <Field id="build-age-min" type="number" inputMode="numeric" min={18} max={65} label={tp("ageMin")} value={ageMin} onChange={(e) => setAgeMin(e.target.value)} />
           <Field id="build-age-max" type="number" inputMode="numeric" min={18} max={65} label={tp("ageMax")} value={ageMax} onChange={(e) => setAgeMax(e.target.value)} />
         </div>
       </div>
       {numbersOk && <BudgetFormula monthlyLeads={monthlyLeads} targetCpl={targetCpl} days={days} dailyCap={account.goal.dailyCap} currency={account.currency} />}
       <p className="text-sm text-text-secondary">{t("new.formLater")}</p>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" pending={pending} disabled={!offerId || !numbersOk}>
-          {t("new.submit")}
-        </Button>
-        {pending && (
-          <p role="status" className="text-sm text-text-secondary">
-            {t("new.running")}
-          </p>
-        )}
-        {error && <FormMessage error={error} />}
+      <div className="grid gap-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button type="submit" pending={pending} disabled={!offerId || !numbersOk}>
+            {t("new.submit")}
+          </Button>
+        </div>
+        {/* Up to a minute, one request: the water swells (no denominator); the draft opens when it is written. */}
+        <TideProgress active={pending} label={t("new.running")} expect={tm("buildExpect")} />
+        <FormMessage error={error} />
       </div>
     </form>
   );
@@ -163,6 +159,7 @@ type Texts = { primaryText: string; headline: string; description: string };
 export function BuildView({ build, blocked, defaultName }: { build: BuildDetail; blocked: string | null; defaultName: string }) {
   const t = useTranslations("manager.builder");
   const tp = useTranslations("publish");
+  const tm = useTranslations("manager.progress");
   const tg = useTranslations("generator");
   const tcta = useTranslations("ads.preview.cta");
   const common = useTranslations("common");
@@ -285,175 +282,156 @@ export function BuildView({ build, blocked, defaultName }: { build: BuildDetail;
     });
 
   const chosenForm = page?.forms.find((f) => f.id === formId);
+  const day = (iso: string) => format.dateTime(new Date(`${iso}T00:00:00Z`), { dateStyle: "medium", timeZone: "UTC" });
 
   return (
-    <div className="grid gap-6">
-      <section aria-labelledby="build-budget" className="glass-dense grid gap-3 rounded-lg p-5">
-        <h2 id="build-budget" className="text-base font-semibold break-words">
-          {t("draft.title", { account: account.name })}
-        </h2>
-        <p className="text-sm text-text-secondary">
-          {t("draft.inputs", { countries: inputs.countries.join(", "), min: inputs.ageMin, max: inputs.ageMax })}
-        </p>
+    <div className="grid gap-10">
+      <Panel
+        variant="plain"
+        aria-labelledby="build-budget"
+        title={
+          <span id="build-budget" className="break-words">
+            {t("draft.title", { account: account.name })}
+          </span>
+        }
+        description={t("draft.inputs", { countries: inputs.countries.join(", "), min: inputs.ageMin, max: inputs.ageMax })}
+      >
         <BudgetFormula monthlyLeads={inputs.monthlyLeads} targetCpl={inputs.targetCpl} days={inputs.budget.days} dailyCap={inputs.budget.dailyCap} currency={account.currency} concepts={pkg.ads.length} />
-      </section>
+      </Panel>
 
-      <section aria-labelledby="build-concepts" className="grid gap-4">
-        <div className="grid gap-1">
-          <h2 id="build-concepts" className="text-base font-semibold">
-            {t("concepts.title", { count: pkg.ads.length })}
-          </h2>
-          <p className="text-sm text-text-secondary">{t("concepts.intro")}</p>
-        </div>
-        {pkg.ads.map((ad, i) => {
-          const concept = build.concepts[i];
-          const id = (name: string) => `concept-${i}-${name}`;
-          const own = build.images.filter((img) => img.adIndex === i);
-          const ownDone = own.filter((img) => img.status === "done");
-          return (
-            <article key={i} aria-labelledby={id("title")} className="glass-dense grid gap-4 rounded-lg p-5">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 id={id("title")} className="text-sm font-semibold break-words">
-                  {t("concepts.n", { n: i + 1, headline: cut(texts[i].headline, 60) })}
-                </h3>
-                {concept && <Badge variant="outline">{t("concepts.callout", { type: tg(`hookTypes.${concept.callout}`) })}</Badge>}
-              </div>
-              {concept && <p className="text-sm break-words text-text-secondary">{t("concepts.angle", { angle: concept.angle })}</p>}
-              <div className="grid items-start gap-4 @2xl/main:grid-cols-2">
-                <Field id={id("headline")} label={tp("fields.headline")} maxLength={255} disabled={published} value={texts[i].headline} onChange={(e) => setTexts(texts.map((x, n) => (n === i ? { ...x, headline: e.target.value } : x)))} />
-                <Field id={id("description")} label={tp("fields.description")} maxLength={255} disabled={published} value={texts[i].description} onChange={(e) => setTexts(texts.map((x, n) => (n === i ? { ...x, description: e.target.value } : x)))} />
-              </div>
-              <Textarea id={id("primary")} label={tp("fields.primaryText")} rows={5} maxLength={3000} disabled={published} value={texts[i].primaryText} onChange={(e) => setTexts(texts.map((x, n) => (n === i ? { ...x, primaryText: e.target.value } : x)))} />
-              {ad.compliance.length > 0 && (
-                <fieldset className="grid gap-2">
-                  <legend className="mb-1 text-sm font-medium">{tp("sections.compliance")}</legend>
-                  {ad.compliance.map((note, n) => (
-                    <label key={n} className="flex cursor-pointer items-start gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        className={`${CHECKBOX} mt-0.5`}
+      <Panel variant="plain" aria-labelledby="build-concepts" title={<span id="build-concepts">{t("concepts.title", { count: pkg.ads.length })}</span>} description={t("concepts.intro")} bodyClassName="grid gap-6">
+        {/* One concept per ad, set apart by a hairline like rows of a table. */}
+        <div className="grid [&>article+article]:shadow-[inset_0_1px_0_var(--border)]">
+          {pkg.ads.map((ad, i) => {
+            const concept = build.concepts[i];
+            const id = (name: string) => `concept-${i}-${name}`;
+            const own = build.images.filter((img) => img.adIndex === i);
+            const ownDone = own.filter((img) => img.status === "done");
+            return (
+              <article key={i} aria-labelledby={id("title")} className="grid gap-5 py-8 first:pt-2">
+                <div className="grid gap-1">
+                  <h3 id={id("title")} className="text-base font-medium break-words">
+                    {t("concepts.n", { n: i + 1, headline: cut(texts[i].headline, 60) })}
+                  </h3>
+                  {concept && (
+                    <p className="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-text-secondary">
+                      <span>{t("concepts.callout", { type: tg(`hookTypes.${concept.callout}`) })}</span>
+                      <span className="break-words">{t("concepts.angle", { angle: concept.angle })}</span>
+                    </p>
+                  )}
+                </div>
+                <div className="grid items-start gap-5 @2xl/main:grid-cols-2">
+                  <Field id={id("headline")} label={tp("fields.headline")} maxLength={255} disabled={published} value={texts[i].headline} onChange={(e) => setTexts(texts.map((x, n) => (n === i ? { ...x, headline: e.target.value } : x)))} />
+                  <Field id={id("description")} label={tp("fields.description")} maxLength={255} disabled={published} value={texts[i].description} onChange={(e) => setTexts(texts.map((x, n) => (n === i ? { ...x, description: e.target.value } : x)))} />
+                </div>
+                <Textarea id={id("primary")} label={tp("fields.primaryText")} rows={5} maxLength={3000} disabled={published} value={texts[i].primaryText} onChange={(e) => setTexts(texts.map((x, n) => (n === i ? { ...x, primaryText: e.target.value } : x)))} />
+                {ad.compliance.length > 0 && (
+                  <fieldset className="grid gap-4">
+                    <legend className="mb-3 text-sm font-medium">{tp("sections.compliance")}</legend>
+                    {ad.compliance.map((note, n) => (
+                      <ComplianceTick
+                        key={n}
+                        note={note}
                         disabled={published}
                         checked={acknowledged[i].includes(n)}
-                        onChange={(e) => setAcknowledged(acknowledged.map((list, c) => (c !== i ? list : e.target.checked ? [...list, n] : list.filter((x) => x !== n))))}
+                        onChange={(on) => setAcknowledged(acknowledged.map((list, c) => (c !== i ? list : on ? [...list, n] : list.filter((x) => x !== n))))}
                       />
-                      <span className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1">
-                        <Badge variant={SEVERITY[note.severity]}>{tg(`severity.${note.severity}`)}</Badge>
-                        <span className="break-words">{note.issue}</span>
-                        {note.fix && <span className="col-start-2 text-xs break-words text-text-secondary">{tp("compliance.fix", { fix: note.fix })}</span>}
-                      </span>
-                    </label>
-                  ))}
-                </fieldset>
-              )}
-              {!published && <ImagesPanel versionId={inputs.versionId} adIndex={i} ad={ad} images={own} blocked={dirty ? t("concepts.saveBeforeImages") : blocked} />}
-              {ownDone.length > 0 && !published && (
-                <fieldset className="grid gap-2">
-                  <legend className="mb-2 text-sm font-medium">{t("concepts.pickImage")}</legend>
-                  <div className="flex flex-wrap gap-3">
-                    {ownDone.map((img, n) => (
-                      <label key={img.id} className="grid cursor-pointer justify-items-center gap-1.5 rounded-md border border-border p-2 text-xs has-[:checked]:border-brand-ink has-[:checked]:bg-accent">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={`/api/generator/images/${img.id}`} alt="" className="size-20 rounded-sm bg-muted object-cover" />
-                        <span className="inline-flex items-center gap-1.5">
-                          <input type="radio" name={id("image")} className={CHECKBOX} checked={images[i] === img.id} onChange={() => setPicked(images.map((x, c) => (c === i ? img.id : x)))} />
-                          {tp("fields.imageOption", { n: n + 1 })}
-                        </span>
-                      </label>
                     ))}
-                  </div>
-                </fieldset>
-              )}
-            </article>
-          );
-        })}
+                  </fieldset>
+                )}
+                {!published && <ImagesPanel versionId={inputs.versionId} adIndex={i} ad={ad} images={own} blocked={dirty ? t("concepts.saveBeforeImages") : blocked} />}
+                {ownDone.length > 0 && !published && (
+                  <ImageChoice
+                    name={id("image")}
+                    legend={t("concepts.pickImage")}
+                    images={ownDone}
+                    value={images[i]}
+                    onChange={(imageId) => setPicked(images.map((x, c) => (c === i ? imageId : x)))}
+                    optionLabel={(n) => tp("fields.imageOption", { n })}
+                  />
+                )}
+              </article>
+            );
+          })}
+        </div>
         {!published && (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="button" variant="secondary" pending={saving} disabled={!dirty} onClick={save}>
-              {t("concepts.save")}
-            </Button>
-            <span className="text-sm text-text-secondary">{t("concepts.saveHint")}</span>
-            {saveError && <FormMessage error={saveError} />}
+          <div className="grid gap-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Button type="button" variant="secondary" pending={saving} disabled={!dirty} onClick={save}>
+                {t("concepts.save")}
+              </Button>
+              <span className="text-sm text-text-secondary">{t("concepts.saveHint")}</span>
+            </div>
+            <FormMessage error={saveError} />
           </div>
         )}
-      </section>
+      </Panel>
 
       {published ? (
-        <section aria-labelledby="build-published" className="glass-dense grid gap-3 rounded-lg p-5">
-          <h2 id="build-published" className="text-base font-semibold">
-            {t("published.title")}
-          </h2>
-          <p className="text-sm text-text-secondary">{t("published.intro")}</p>
-          <ul className="grid gap-2">
+        <Panel variant="plain" aria-labelledby="build-published" title={<span id="build-published">{t("published.title")}</span>} description={t("published.intro")}>
+          <ul className="grid gap-3">
             {build.publishes.map((p) => (
-              <li key={p.id} className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge variant={p.state === "created" ? "success" : p.state === "failed" ? "danger" : "outline"}>{t(`published.states.${p.state}`)}</Badge>
-                <Link href={`/generator/publish/${p.id}`} className="font-medium break-words underline underline-offset-2">
-                  {p.headline}
-                </Link>
-                {p.errorCode && <span className="text-warning">{errorText(p.errorCode)}</span>}
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+                <span className="grid min-w-0 gap-0.5">
+                  <Link href={`/generator/publish/${p.id}`} className="font-medium break-words underline-offset-4 hover:underline">
+                    {p.headline}
+                  </Link>
+                  {p.errorCode && <span className="text-xs text-warning">{errorText(p.errorCode)}</span>}
+                </span>
+                <Badge variant={p.state === "created" ? "success" : p.state === "failed" ? "danger" : "neutral"}>{t(`published.states.${p.state}`)}</Badge>
               </li>
             ))}
           </ul>
-        </section>
+        </Panel>
       ) : (
-        <section aria-labelledby="build-publish" className="glass-dense @container grid gap-4 rounded-lg p-5">
-          <div className="grid gap-1">
-            <h2 id="build-publish" className="text-base font-semibold">
-              {t("publish.title")}
-            </h2>
-            <p className="text-sm text-text-secondary">{t("publish.intro", { count: pkg.ads.length, amount: money(build.perAdset) })}</p>
-          </div>
-          {!loaded && (
-            <p role="status" className="text-sm text-text-secondary">
-              {tp("loading")}
-            </p>
-          )}
+        <Panel
+          variant="plain"
+          aria-labelledby="build-publish"
+          title={<span id="build-publish">{t("publish.title")}</span>}
+          description={t("publish.intro", { count: pkg.ads.length, amount: money(build.perAdset) })}
+          className="@container"
+          bodyClassName="grid gap-5"
+        >
+          {!loaded && <Reading>{tp("loading")}</Reading>}
           {loaded && !loaded.ok && <FormMessage error={errorText(loaded.error)} />}
           {loaded?.ok && loaded.pages.length === 0 && <p className="text-sm text-warning">{tp("noPages")}</p>}
-          <div className="grid items-start gap-4 @xl:grid-cols-2">
+          <div className="grid items-start gap-5 @xl:grid-cols-2">
             {loaded?.ok && loaded.pages.length > 0 && (
-              <div className="grid gap-1.5">
-                <Label htmlFor="build-page">{tp("fields.page")}</Label>
-                <NativeSelect
+              <Control id="build-page" label={tp("fields.page")}>
+                <Select
                   id="build-page"
+                  name="build-page"
                   value={pageId}
-                  onChange={(e) => {
-                    setPageId(e.target.value);
+                  onValueChange={(next) => {
+                    setPageId(next);
                     setFormId("");
                   }}
-                >
-                  {loaded.pages.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </div>
+                  options={loaded.pages.map((p) => ({ value: p.id, label: p.name }))}
+                />
+              </Control>
             )}
             <Field id="build-campaign-name" label={tp("fields.campaignName")} maxLength={255} value={campaignName} onChange={(e) => setCampaignName(e.target.value)} />
-            <Field id="build-start" type="date" label={tp("fields.start")} help={tp("fields.startHelp")} min={account.today} value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-            <div className="grid gap-1.5">
-              <Label htmlFor="build-cta">{tp("fields.cta")}</Label>
-              <NativeSelect id="build-cta" value={cta} onChange={(e) => setCta(e.target.value as LeadCta)}>
-                {LEAD_CTAS.map((c) => (
-                  <option key={c} value={c}>
-                    {tcta(c)}
-                  </option>
-                ))}
-              </NativeSelect>
+            <div className="grid min-w-0 content-start gap-1.5">
+              <DateField id="build-start" name="build-start" label={tp("fields.start")} value={startDate} onValueChange={setStartDate} min={account.today} describedBy="build-start-help" />
+              <p id="build-start-help" className="text-xs text-muted-foreground">
+                {tp("fields.startHelp")}
+              </p>
             </div>
+            <Control id="build-cta" label={tp("fields.cta")}>
+              <Select id="build-cta" value={cta} onValueChange={(v) => setCta(v as LeadCta)} options={LEAD_CTAS.map((c) => ({ value: c, label: tcta(c) }))} />
+            </Control>
             <Field id="build-website" type="url" label={tp("fields.website")} help={tp("fields.websiteHelp")} autoComplete="url" maxLength={2000} value={website} onChange={(e) => setWebsite(e.target.value)} />
-            <div className="grid gap-1.5">
-              <Label htmlFor="build-form">{tp("fields.form")}</Label>
-              <NativeSelect id="build-form" value={formId} onChange={(e) => setFormId(e.target.value)}>
-                <option value="">{tp("fields.newForm")}</option>
-                {page?.forms.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {tp("fields.existingForm")}: {f.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
+            <Control id="build-form" label={tp("fields.form")}>
+              <Select
+                id="build-form"
+                value={formId}
+                onValueChange={setFormId}
+                groups={[
+                  { options: [{ value: "", label: tp("fields.newForm") }] },
+                  ...(page?.forms.length ? [{ label: tp("fields.existingForms"), options: page.forms.map((f) => ({ value: f.id, label: f.name })) }] : []),
+                ]}
+              />
+            </Control>
             {!formId && (
               <>
                 <Field id="build-form-name" label={tp("fields.formName")} maxLength={200} value={formName} onChange={(e) => setFormName(e.target.value)} />
@@ -463,20 +441,19 @@ export function BuildView({ build, blocked, defaultName }: { build: BuildDetail;
           </div>
           {page?.instagram && (
             <label className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm">
-              <input type="checkbox" className={CHECKBOX} checked={instagram} onChange={(e) => setInstagram(e.target.checked)} />
+              <Checkbox checked={instagram} onChange={(e) => setInstagram(e.target.checked)} />
               {tp("fields.instagram", { username: page.instagram.username })}
             </label>
           )}
           {!formId && pkg.form.questions.length > 0 && (
-            <fieldset className="grid gap-2">
+            <fieldset className="grid gap-3">
               <legend className="mb-2 text-sm font-medium">{tp("fields.questions", { max: MAX_CUSTOM_QUESTIONS })}</legend>
               {pkg.form.questions.map((q, i) => {
                 const checked = questions.includes(i);
                 return (
-                  <label key={i} className="flex w-fit cursor-pointer items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      className={`${CHECKBOX} mt-0.5`}
+                  <label key={i} className="flex w-fit cursor-pointer items-start gap-3 text-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:text-disabled">
+                    <Checkbox
+                      className="mt-0.5"
                       checked={checked}
                       disabled={!checked && questions.length >= MAX_CUSTOM_QUESTIONS}
                       onChange={(e) => setQuestions(e.target.checked ? [...questions, i] : questions.filter((x) => x !== i))}
@@ -488,13 +465,13 @@ export function BuildView({ build, blocked, defaultName }: { build: BuildDetail;
             </fieldset>
           )}
           <p className="text-sm text-text-secondary">{tp("fields.placements")}</p>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="grid justify-items-start gap-2">
             <Button type="button" onClick={check} disabled={!loaded?.ok} pending={checking}>
               {t("publish.create")}
             </Button>
-            {problem && <FormMessage error={problem} />}
+            <FormMessage error={problem} />
           </div>
-        </section>
+        </Panel>
       )}
 
       <AlertDialog
@@ -515,14 +492,14 @@ export function BuildView({ build, blocked, defaultName }: { build: BuildDetail;
               <AlertDialogTitle>{t("confirm.title", { account: account.name, count: pkg.ads.length })}</AlertDialogTitle>
               <AlertDialogDescription>{tp("confirm.intro")}</AlertDialogDescription>
             </AlertDialogHeader>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-              <dt className="text-muted-foreground">{tp("confirm.campaign")}</dt>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
+              <dt className="text-text-secondary">{tp("confirm.campaign")}</dt>
               <dd className="min-w-0 break-words">{tp("confirm.newCampaign", { name: campaignName.trim() })}</dd>
-              <dt className="text-muted-foreground">{t("confirm.adsets")}</dt>
+              <dt className="text-text-secondary">{t("confirm.adsets")}</dt>
               <dd className="min-w-0 break-words tabular-nums">
-                {t("confirm.adsetsValue", { count: pkg.ads.length, budget: money(build.perAdset), date: startDate, countries: inputs.countries.join(", "), min: inputs.ageMin, max: inputs.ageMax })}
+                {t("confirm.adsetsValue", { count: pkg.ads.length, budget: money(build.perAdset), date: day(startDate), countries: inputs.countries.join(", "), min: inputs.ageMin, max: inputs.ageMax })}
               </dd>
-              <dt className="text-muted-foreground">{t("confirm.ads")}</dt>
+              <dt className="text-text-secondary">{t("confirm.ads")}</dt>
               <dd className="min-w-0 break-words">
                 <ol className="grid list-decimal gap-0.5 pl-4">
                   {texts.map((x, i) => (
@@ -530,10 +507,11 @@ export function BuildView({ build, blocked, defaultName }: { build: BuildDetail;
                   ))}
                 </ol>
               </dd>
-              <dt className="text-muted-foreground">{tp("confirm.form")}</dt>
+              <dt className="text-text-secondary">{tp("confirm.form")}</dt>
               <dd className="min-w-0 break-words">{chosenForm ? chosenForm.name : tp("confirm.newForm", { name: formName.trim() })}</dd>
             </dl>
-            {error && <FormMessage error={error} />}
+            <TideProgress active={pending} label={tm("publishBuild", { count: pkg.ads.length })} expect={tm("publishBuildExpect")} />
+            <FormMessage error={error} />
             <AlertDialogFooter>
               <AlertDialogCancel type="button" disabled={pending}>
                 {common("cancel")}

@@ -1,6 +1,8 @@
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { EmptyState } from "@/components/empty-state";
+import { Panel } from "@/components/panel";
+import { Badge } from "@/components/ui/badge";
 import { runwareStatus } from "@/lib/ad-generator/service";
 import { builderGoal, getBuild, listBuilds } from "@/lib/manager/builder";
 import { latestOffers } from "@/lib/manager/offer";
@@ -26,12 +28,13 @@ export async function BuilderTab({ accounts, buildId, preselect }: { accounts: M
       blocked = tg("budgetReached", { date: format.dateTime(resets, { dateStyle: "medium" }) });
     }
     return (
-      <>
-        <Link href="/manager?tab=builder" className="w-fit text-sm font-medium underline underline-offset-2">
+      // The back link belongs to the draft under it, so it sits closer to it than the tab's 40 px section gap.
+      <div className="grid gap-5">
+        <Link href="/manager?tab=builder" className="w-fit text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline">
           {t("draft.back")}
         </Link>
         <BuildView key={build.inputs.versionId} build={build} blocked={blocked} defaultName={`ADTsunami · ${t("draft.name")} · ${build.account.today}`} />
-      </>
+      </div>
     );
   }
 
@@ -47,36 +50,30 @@ export async function BuilderTab({ accounts, buildId, preselect }: { accounts: M
   const names = new Map(accounts.map((a) => [a.id, a.name]));
   return (
     <>
-      <section aria-labelledby="builder-new" className="glass-dense grid gap-4 rounded-lg p-5">
-        <div className="grid gap-1">
-          <h2 id="builder-new" className="text-base font-semibold">
-            {t("new.title")}
-          </h2>
-          <p className="text-sm text-text-secondary">{t("new.intro")}</p>
-        </div>
+      <Panel variant="plain" aria-labelledby="builder-new" title={<span id="builder-new">{t("new.title")}</span>} description={t("new.intro")}>
         <NewBuildForm accounts={builderAccounts} preselect={preselect} />
-      </section>
-      <section aria-labelledby="builder-drafts" className="glass-dense grid gap-3 rounded-lg p-5">
-        <h2 id="builder-drafts" className="text-base font-semibold">
-          {t("drafts.title")}
-        </h2>
+      </Panel>
+      <Panel variant="plain" aria-labelledby="builder-drafts" title={<span id="builder-drafts">{t("drafts.title")}</span>}>
         {drafts.length === 0 ? (
-          <EmptyState compact headingLevel={3} title={t("drafts.empty.title")} description={t("drafts.empty.body")} />
+          <EmptyState compact headingLevel={3} className="px-0" title={t("drafts.empty.title")} description={t("drafts.empty.body")} />
         ) : (
-          <ul className="grid gap-2">
+          <ul className="grid gap-3">
             {drafts.map((d) => (
-              <li key={d.id} className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                <Link href={`/manager?tab=builder&build=${d.id}`} className="font-medium break-words underline underline-offset-2">
-                  {t("drafts.item", { account: names.get(d.adAccountId ?? "") ?? "—", count: d.concepts.length })}
-                </Link>
-                <span className="text-text-secondary">
-                  {format.dateTime(d.updatedAt, { dateStyle: "medium", timeStyle: "short" })} · {d.publishIds.length ? t("drafts.published") : t("drafts.draft")}
+              <li key={d.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+                <span className="grid min-w-0 gap-0.5">
+                  <Link href={`/manager?tab=builder&build=${d.id}`} className="font-medium break-words underline-offset-4 hover:underline">
+                    {t("drafts.item", { account: names.get(d.adAccountId ?? "") ?? "—", count: d.concepts.length })}
+                  </Link>
+                  <time dateTime={d.updatedAt.toISOString()} className="text-xs text-muted-foreground tabular-nums">
+                    {format.dateTime(d.updatedAt, { dateStyle: "medium", timeStyle: "short" })}
+                  </time>
                 </span>
+                <Badge variant={d.publishIds.length ? "success" : "neutral"}>{d.publishIds.length ? t("drafts.published") : t("drafts.draft")}</Badge>
               </li>
             ))}
           </ul>
         )}
-      </section>
+      </Panel>
     </>
   );
 }
