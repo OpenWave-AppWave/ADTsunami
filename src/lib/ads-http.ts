@@ -66,14 +66,24 @@ export const ADSET_ADS_FIELDS = "id,account_id,ads.limit(200){id}";
 export const CAMPAIGN_SETUP_FIELDS = "id,account_id,objective,buying_type,bid_strategy,daily_budget,lifetime_budget,start_time,stop_time";
 export const ADSET_SETUP_FIELDS = "id,account_id,campaign_id,optimization_goal,billing_event,bid_strategy,daily_budget,lifetime_budget,start_time,end_time,targeting";
 
+/** Breakdowns of insights (feature 020): placement, age, gender; never the opt-in ones (impression_device, frequency_value). */
+export const BREAKDOWN_VALUES = ["publisher_platform,platform_position", "age", "gender"] as const;
+
 /**
  * Every call ADTsunami may make (specs 002 contracts/provider.md, 003 contracts/zernio-webhooks.md, 004 plan). Anything
- * else is refused before it is sent. `fixed`: query parameters that must be present with one of the listed exact values.
+ * else is refused before it is sent. `fixed`: query parameters that must be present with one of the listed exact values;
+ * `limited`: query parameters that may be left out, and otherwise must have one of the listed values.
  */
-const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly string[]; fixed?: Record<string, readonly string[]> }[] = [
+const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly string[]; fixed?: Record<string, readonly string[]>; limited?: Record<string, readonly string[]> }[] = [
   { service: "meta", method: "GET", path: /^\/debug_token$/, query: ["input_token"] },
   { service: "meta", method: "GET", path: /^\/me\/adaccounts$/, query: ["fields", "limit", "after", "appsecret_proof"] },
-  { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/insights$/, query: ["fields", "level", "time_increment", "time_range", "filtering", "limit", "after", "appsecret_proof"] },
+  {
+    service: "meta",
+    method: "GET",
+    path: /^\/act_\d{1,32}\/insights$/,
+    query: ["fields", "level", "time_increment", "time_range", "filtering", "breakdowns", "limit", "after", "appsecret_proof"],
+    limited: { breakdowns: BREAKDOWN_VALUES },
+  },
   { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/campaigns$/, query: ["fields", "effective_status", "limit", "after", "appsecret_proof"] },
   // Leads (feature 004): Pages with their tokens, their lead forms, the forms' leads, and one ad.
   { service: "meta", method: "GET", path: /^\/me\/accounts$/, query: ["fields", "limit", "after", "appsecret_proof"] },
@@ -140,6 +150,7 @@ export function assertAllowed(service: Service, method: Method, path: string, qu
   if (!route) throw new ForbiddenCall(`${method} ${service} ${path} is not an allowed call`);
   for (const key of Object.keys(query)) if (!route.query.includes(key)) throw new ForbiddenCall(`query parameter ${key} is not allowed on ${path}`);
   for (const [key, values] of Object.entries(route.fixed ?? {})) if (!values.includes(query[key])) throw new ForbiddenCall(`query parameter ${key} must be fixed on ${path}`);
+  for (const [key, values] of Object.entries(route.limited ?? {})) if (key in query && !values.includes(query[key])) throw new ForbiddenCall(`query parameter ${key} must be fixed on ${path}`);
 }
 
 /** The body as text, read chunk by chunk and stopped past `max` bytes (false), or null when the read fails. */

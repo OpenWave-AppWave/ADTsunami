@@ -175,7 +175,8 @@ test("wider periods: 30 days and a custom range match the statistics, a broken r
 
   // The end after the start: the last 7 days are shown and the range is marked.
   await page.goto(`${HOME}&period=custom&since=${today}&until=${since}`);
-  await expect(page.getByText(t.filters.rangeInvalid)).toBeVisible();
+  // Scoped to the region: right after a load React can still hold the streamed page in a hidden copy.
+  await expect(page.getByRole("region", { name: t.filters.label }).getByText(t.filters.rangeInvalid)).toBeVisible();
   await expect(page.getByLabel(ts.filters.since, { exact: true })).toHaveAttribute("aria-invalid", "true");
   await expect(tile(ts.tiles.spend)).toContainText("PLN 230.00");
 });

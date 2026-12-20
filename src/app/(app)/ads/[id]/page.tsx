@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { AdStatusBadge } from "@/components/ad-parts";
 import { AdPreview } from "@/components/ad-preview";
+import { BreakdownPanel } from "@/components/breakdown-panel";
 import { AdScoreBadges, AdScoreReasons } from "@/components/ad-score-badges";
 import { AnimatedNumber } from "@/components/animated-number";
 import { Figure, FigureRow } from "@/components/figure";
@@ -65,13 +66,20 @@ export default async function AdPage({ params }: Props) {
 
   const moneyOptions: NumberFormatOptions = { style: "currency", currency: found.currency };
   const countOptions: NumberFormatOptions = { maximumFractionDigits: 2 };
+  const percentOptions: NumberFormatOptions = { style: "percent", maximumFractionDigits: 2 };
   const figure = (key: string, value: number | null, options: NumberFormatOptions) => ({ key, value: value === null ? null : <AnimatedNumber value={value} options={options} /> });
+  const share = (a: number | null, b: number | null) => (a === null || !b ? null : a / b);
   // The three figures an ad is judged by, then the rest of the funnel.
   const primary = [figure("spend", totals.spend, moneyOptions), figure("leads", totals.leads, countOptions), figure("cpl", r.cpl, moneyOptions)];
   const secondary = [
     figure("impressions", totals.impressions, countOptions),
     figure("clicks", totals.clicks, countOptions),
-    figure("ctr", r.ctr, { style: "percent", maximumFractionDigits: 2 }),
+    figure("ctr", r.ctr, percentOptions),
+    figure("cpm", totals.impressions > 0 ? (totals.spend / totals.impressions) * 1000 : null, moneyOptions),
+    figure("linkClicks", totals.linkClicks, countOptions),
+    figure("linkCtr", share(totals.linkClicks, totals.linkImpressions), percentOptions),
+    figure("landingPageViews", totals.landingPageViews, countOptions),
+    ...(creative?.format === "video" ? [figure("hookRate", share(totals.videoPlays, totals.videoImpressions), percentOptions), figure("holdRate", share(totals.thruplays, totals.holdPlays), percentOptions)] : []),
     figure("results", totals.results, countOptions),
     figure("qualified", totals.qualified, countOptions),
     figure("costPerQualified", r.costPerQualified, moneyOptions),
@@ -156,6 +164,12 @@ export default async function AdPage({ params }: Props) {
 
         <div className="grid min-w-0 gap-10">
           <TrendChart days={results.trend} currency={found.currency} />
+
+          {found.tracked && (
+            <Section id="ad-breakdown" title={t("breakdown.title")}>
+              <BreakdownPanel account={found.adAccountId} level="ad" object={found.id} since={results.since} until={results.until} currency={found.currency} />
+            </Section>
+          )}
 
           <Section id="ad-score" title={t("score.title")} description={score ? t("score.computed", { days: score.windowDays, date: when(score.computedAt) }) : undefined}>
             {score ? (

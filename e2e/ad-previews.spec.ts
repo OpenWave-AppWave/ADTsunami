@@ -85,14 +85,21 @@ async function openWithPreview(adId: string, name: string) {
 }
 
 test("the account page lists its ads as cards that open the ad page", async () => {
-  await page.goto("/accounts/1001");
-  const gallery = page.getByRole("region", { name: t.gallery.title });
-  await expect(gallery.getByRole("link")).toHaveCount(4);
+  await page.goto("/accounts/1001?view=cards");
+  const gallery = page.getByRole("region", { name: en.adAccount.analysis.results.titles.ad, exact: true });
+  // The Table / Cards switch in the region's header is a list of two links too (Ocean SegmentedControl): count the cards' list.
+  const cards = gallery
+    .getByRole("list")
+    .filter({ hasNot: page.getByRole("link", { name: en.adAccount.analysis.results.table, exact: true }) })
+    .getByRole("link");
+  await expect(cards).toHaveCount(4);
   await expect(gallery.getByText("4 ads")).toBeVisible();
-  await gallery.getByLabel(t.gallery.search).fill("wideo");
-  await expect(gallery.getByRole("link")).toHaveCount(1);
-  await gallery.getByLabel(t.gallery.search).fill("");
-  await expect(gallery.getByRole("link")).toHaveCount(4);
+  // The analysis filters drive the cards too: the name search sits under "More filters".
+  await page.getByText(en.adAccount.analysis.filters.more).click();
+  await page.getByLabel(en.adAccount.analysis.filters.q).fill("wideo");
+  await expect(cards).toHaveCount(1);
+  await page.getByLabel(en.adAccount.analysis.filters.q).fill("");
+  await expect(cards).toHaveCount(4);
   await gallery.getByRole("link", { name: /Zima - karuzela/ }).click();
   await expect(page).toHaveURL(/\/ads\/7101$/);
   await expect(page.getByRole("heading", { name: "Zima - karuzela", level: 1 })).toBeVisible();
@@ -114,8 +121,8 @@ test("a carousel shows its cards, texts and call to action after Refresh preview
   expect(media.headers()).toMatchObject({ "content-type": "image/png", "x-content-type-options": "nosniff", "cache-control": "private, max-age=86400" });
   await expect(page.getByText(t.status.active, { exact: true })).toBeVisible();
   // The gallery now shows the stored preview image and the status.
-  await page.goto("/accounts/1001");
-  const card = page.getByRole("region", { name: t.gallery.title }).getByRole("link", { name: /Zima - karuzela/ });
+  await page.goto("/accounts/1001?view=cards");
+  const card = page.getByRole("region", { name: en.adAccount.analysis.results.titles.ad, exact: true }).getByRole("link", { name: /Zima - karuzela/ });
   await expect(card.locator('img[src="/api/ads/7101/media/0"]')).toBeVisible();
 });
 

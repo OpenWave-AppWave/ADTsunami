@@ -235,7 +235,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                         </h3>
                         <ol aria-labelledby={`home-ads-${side}`} className="grid gap-4">
                           {figures[side].map((r) => (
-                            <li key={r.key} className="flex items-start gap-3">
+                            <li key={r.key} className="flex min-w-0 items-start gap-3">
                               <AdImage adId={r.key} image={r.hasThumbnail ? "thumbnail" : null} alt={ts("breakdown.thumbAlt", { name: r.name })} className="size-10 shrink-0 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
                               <div className="grid min-w-0 flex-1 gap-0.5">
                                 {figures.statuses.has(r.key) ? (

@@ -348,7 +348,10 @@
   animation: unroll-out var(--duration-menu-out) var(--ease-out) forwards;
 }
 :root[data-input="keyboard"] .unroll {
-  animation: none !important;
+  /* Instant, not none: a key pressed while the list fades out must not cancel the fade. Radix waits for its
+     animationend to unmount, and a cancel arrives under a name it no longer matches, so the list stayed mounted
+     with the page aria-hidden behind it. A 1 ms run ends and unmounts it. */
+  animation-duration: 1ms !important;
 }
 @media (prefers-reduced-motion: reduce) {
   .unroll[data-state="open"],

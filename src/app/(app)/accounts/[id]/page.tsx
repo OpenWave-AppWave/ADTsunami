@@ -18,13 +18,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { accountDetail, campaignResults } from "@/lib/ad-accounts";
 import { heldBudget } from "@/lib/ad-change-text";
 import { accessFor } from "@/lib/ad-changes";
+import { backfillState } from "@/lib/ad-backfill";
 import { syncWindow } from "@/lib/ads-sync";
 import { requireMember } from "@/lib/session";
-import { RefreshButton, TrackButton } from "../account-controls";
+import { BackfillButton, RefreshButton, TrackButton } from "../account-controls";
 import { AccessBadge, AccountStatusBadge, CampaignStatusBadge, ZernioSyncBadge } from "../badges";
 import { ActionHint, ChangeControls, ChangeNotice } from "../../campaigns/change-controls";
 import { actionLabelsFrom, stickyActionCell, stickyActionHead } from "../../campaigns/sticky-actions";
-import { AdGallery } from "./ad-gallery";
+import { Analysis } from "./analysis";
 import { problemKey, syncErrorKey } from "../problems";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -45,7 +46,7 @@ export default async function AccountPage({ params, searchParams }: Props) {
   const account = await load(params);
   if (!account) notFound();
   const { since, until } = syncWindow(account.timeZone);
-  const [rows, access, t, format] = await Promise.all([campaignResults(account.id, since, until), accessFor(account.id), getTranslations(), getFormatter()]);
+  const [rows, access, backfill, t, format] = await Promise.all([campaignResults(account.id, since, until), accessFor(account.id), backfillState(account.id), getTranslations(), getFormatter()]);
   const now = new Date();
 
   const money = (value: number) => format.number(value, { style: "currency", currency: account.currency });
@@ -85,6 +86,7 @@ export default async function AccountPage({ params, searchParams }: Props) {
   const when = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
   // The status badge already says "needs reconnect" unless it is busy saying the account itself is out of reach.
   const reconnectNote = account.connectionStatus === "needs_reconnect" && (account.access === "no_access" || account.access === "disconnected");
+  const dayText = (day: string) => format.dateTime(new Date(`${day}T12:00:00Z`), { dateStyle: "long", timeZone: "UTC" });
 
   return (
     <div className="grid gap-10">
@@ -142,6 +144,35 @@ export default async function AccountPage({ params, searchParams }: Props) {
           {syncing && <AutoRefresh everyMs={5000} />}
         </section>
       </div>
+
+      {account.tracked && (
+        <Panel
+          variant="plain"
+          aria-labelledby="backfill-title"
+          title={<span id="backfill-title">{t("adAccount.backfill.title")}</span>}
+          action={backfill?.status !== "running" && <BackfillButton id={account.id} again={backfill !== null} />}
+          bodyClassName="grid max-w-prose gap-1 text-sm"
+        >
+          {!backfill && <p className="text-text-secondary">{t("adAccount.backfill.intro")}</p>}
+          {/* The worker reads older data in rounds: the swell, no denominator; the page looks again every 5 s. */}
+          {backfill?.status === "running" && (
+            <>
+              <TideProgress label={backfill.fetchedSince ? t("adAccount.backfill.running", { date: dayText(backfill.fetchedSince) }) : t("adAccount.backfill.starting")} className="max-w-md" />
+              <AutoRefresh everyMs={5000} />
+            </>
+          )}
+          {backfill?.status === "running" && backfill.waitUntil && backfill.waitUntil > now && <p className="text-warning">{t("adAccount.waitUntil", { time: when(backfill.waitUntil) })}</p>}
+          {backfill?.status === "done" && <p>{backfill.fetchedSince ? t("adAccount.backfill.done", { date: dayText(backfill.fetchedSince) }) : t("adAccount.backfill.noOlder")}</p>}
+          {backfill?.status === "failed" && (
+            <>
+              <p className="text-destructive">{t("adAccount.backfill.failed")}</p>
+              {/* The sync's error texts by kind, worded for the backfill (Zernio's own reasons are whole sentences already). */}
+              {backfill.error && <p className="text-text-secondary">{t(syncErrorKey(backfill.error).replace("adAccount.syncErrors.", "adAccount.backfill.errors."))}</p>}
+              {backfill.fetchedSince && <p className="text-text-secondary">{t("adAccount.backfill.kept", { date: dayText(backfill.fetchedSince) })}</p>}
+            </>
+          )}
+        </Panel>
+      )}
 
       {campaigns.length === 0 ? (
         !account.tracked ? (
@@ -231,7 +262,7 @@ export default async function AccountPage({ params, searchParams }: Props) {
         </>
       )}
 
-      {(account.tracked || campaigns.length > 0) && <AdGallery account={account} params={await searchParams} />}
+      {account.tracked && <Analysis account={account} params={await searchParams} access={access} fetchedSince={backfill?.fetchedSince ?? null} />}
     </div>
   );
 }

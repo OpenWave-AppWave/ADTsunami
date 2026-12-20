@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { useErrorText } from "@/lib/error-text";
 import { ConfirmRemove } from "../integrations/meta-form";
-import { removeAdAccountAction, requestRefreshAction, restoreAdAccountAction, setSourceAction, setTrackedAction } from "./actions";
+import { removeAdAccountAction, requestBackfillAction, requestRefreshAction, restoreAdAccountAction, setSourceAction, setTrackedAction } from "./actions";
 
 function useRun() {
   const errorText = useErrorText();
@@ -80,6 +80,17 @@ export function RefreshButton({ id }: { id: string }) {
   return (
     <Button type="button" variant="secondary" pending={pending} onClick={() => run(() => requestRefreshAction(id), t("refreshRequested"))}>
       {t("refresh")}
+    </Button>
+  );
+}
+
+/** Asks the worker to fetch older data of one account (feature 020). */
+export function BackfillButton({ id, again }: { id: string; again: boolean }) {
+  const t = useTranslations("adAccount.backfill");
+  const [pending, run] = useRun();
+  return (
+    <Button type="button" variant="secondary" pending={pending} onClick={() => run(() => requestBackfillAction(id), t("requested"))}>
+      {again ? t("again") : t("request")}
     </Button>
   );
 }

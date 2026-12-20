@@ -62,7 +62,8 @@ test("ad accounts are listed untracked; tracking one syncs its 30-day campaign r
 
   await page.goto("/accounts/1001");
   await expect(page.getByRole("heading", { name: "Sklep Online", level: 1 })).toBeVisible();
-  const campaigns = page.getByRole("table");
+  // The account page also shows the ad analysis (feature 020); campaigns have their own section.
+  const campaigns = page.getByRole("region", { name: en.adAccount.campaignsTitle, exact: true }).getByRole("table");
   await expect(campaigns.getByRole("row", { name: /Zimowa wyprzedaż/ })).toContainText("PLN 200.00");
   await expect(campaigns.getByRole("row", { name: /Zimowa wyprzedaż/ })).toContainText("20");
   await expect(campaigns.getByRole("row", { name: /Brand awareness/ })).toContainText("PLN 30.00");

@@ -18,9 +18,9 @@ import {
 } from "@/lib/ads-http";
 import { type CreativeRead, graphPreviewHtml, parseGraphCreative, type PreviewFormat, previewSrc } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import type { AdAccountInfo, AdInfo, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, AdInfo, Breakdown, BreakdownLevel, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
 import { metaAmountToMajor } from "@/lib/meta-currency";
-import { INSIGHTS_FIELDS, parseInsightRows } from "@/lib/meta-insights";
+import { BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows } from "@/lib/meta-insights";
 import { toStorable } from "@/lib/storable";
 
 export type NativeCredentials = { appId: string; appSecret: string; token: string };
@@ -517,6 +517,52 @@ export async function insightsReach(credentials: NativeCredentials, accountId: s
     if (!after) return { ok: true, value: found };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+/**
+ * One object's (or the whole account's) figures over a period split by placement, age or gender (feature 020). Deleted
+ * and archived ads count, as in the sync. `invalid` when Meta refuses the breakdown.
+ */
+export async function insightsBreakdown(
+  credentials: NativeCredentials,
+  accountId: string,
+  level: BreakdownLevel,
+  objectId: string | null,
+  dimension: Dimension,
+  since: string,
+  until: string,
+  options: Options = {},
+): Promise<Outcome<Breakdown & Pick<Window, "pressure">>> {
+  const rows: unknown[] = [];
+  const filtering = [...JSON.parse(ALL_CAMPAIGN_STATUSES), ...(objectId ? [{ field: `${level}.id`, operator: "EQUAL", value: objectId }] : [])];
+  let after: string | undefined;
+  let pressure: Window["pressure"] = null;
+  for (let n = 0; n < MAX_PAGES; n++) {
+    const result = await adsRequest("meta", "GET", `/act_${accountId}/insights`, {
+      bearer: credentials.token,
+      query: {
+        level,
+        fields: BREAKDOWN_FIELDS.join(","),
+        breakdowns: BREAKDOWNS[dimension],
+        time_range: JSON.stringify({ since, until }),
+        filtering: JSON.stringify(filtering),
+        limit: "500",
+        appsecret_proof: appsecretProof(credentials.token, credentials.appSecret),
+        ...(after && { after }),
+      },
+      timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+    });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
+    const parsed = page(z.unknown()).safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    rows.push(...parsed.data.data);
+    pressure = pressure === "connection" ? pressure : (usagePressure(result.headers) ?? pressure);
+    after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
+    if (!after) break;
+  }
+  if (after) return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+  const breakdown = parseBreakdownRows(rows, dimension);
+  return breakdown ? { ok: true, value: { ...breakdown, pressure } } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
 /** Reach of an ad account over a whole period (people, not additive over days); null when Meta reports none. */

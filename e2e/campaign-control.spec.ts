@@ -56,6 +56,8 @@ test.afterAll(async () => {
 });
 
 const meta = () => page.getByRole("region", { name: "Meta Ads (native)" });
+// The account page's campaigns (its ad analysis lists ads of the same campaigns below).
+const campaignRows = () => page.getByRole("region", { name: en.adAccount.campaignsTitle, exact: true }).getByRole("table");
 const dialog = () => page.getByRole("alertdialog");
 
 async function saveNative(token: string) {
@@ -93,7 +95,7 @@ test("natively, pausing a campaign shows its live state and effect, then writes 
   await saveNative(GOOD_TOKEN);
   await expect(meta().getByText(en.integrations.meta.changes.ok)).toBeVisible();
   await page.goto("/accounts/1001");
-  const row = page.getByRole("table").getByRole("row", { name: /Zimowa wyprzedaż/ });
+  const row = campaignRows().getByRole("row", { name: /Zimowa wyprzedaż/ });
   await row.getByRole("button", { name: control("Pause", "Zimowa wyprzedaż") }).click();
 
   await expect(dialog().getByRole("heading", { name: "Pause “Zimowa wyprzedaż”?" })).toBeVisible();
@@ -178,7 +180,7 @@ test("through Zernio, a refused change is recorded as failed; a paused campaign 
 
   await fake("/__scenario", { scenario: "write_forbidden" });
   await page.goto("/accounts/2001");
-  const row = page.getByRole("table").getByRole("row", { name: /Brand awareness/ });
+  const row = campaignRows().getByRole("row", { name: /Brand awareness/ });
   await row.getByRole("button", { name: control("Pause", "Brand awareness") }).click();
   await expect.poll(async () => plain(await dialog().innerText())).toContain("The campaign stops showing ads. Spent today so far: €30.00.");
   await dialog().getByRole("button", { name: "Pause campaign" }).click();
