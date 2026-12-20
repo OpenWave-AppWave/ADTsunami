@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Download } from "lucide-react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
@@ -8,11 +8,16 @@ import { AdScoreBadges } from "@/components/ad-score-badges";
 import { DeltaChange, type DeltaWords } from "@/components/delta-change";
 import { EmptyState } from "@/components/empty-state";
 import { LiveFilterForm } from "@/components/live-filter-form";
-import { NativeSelect } from "@/components/native-select";
+import { DateField } from "@/components/date-field";
+import { Figure, FigureRow } from "@/components/figure";
+import { Gauge } from "@/components/gauge";
 import { PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
+import { SectionTabs } from "@/components/section-tabs";
 import { buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { accountReach } from "@/lib/ads-sync";
 import { allow } from "@/lib/rate-limit";
@@ -101,6 +106,8 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   const now = ratios(current);
   const then = ratios(before);
   const words: DeltaWords = (key, values) => t(`delta.${key}`, values);
+  // A previous period with no data: one sentence under the figures instead of "no data" under each of them.
+  const compared = before.spend > 0 || before.impressions > 0 || before.leads > 0;
   const tiles: { key: string; value: string; change: ReactNode; note?: string }[] = [
     { key: "spend", value: money(current.spend), change: <DeltaChange d={delta(current.spend, before.spend)} better={null} words={words} format={format} /> },
     { key: "impressions", value: count(current.impressions), change: <DeltaChange d={delta(current.impressions, before.impressions)} better="up" words={words} format={format} /> },
@@ -176,63 +183,43 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   const ticks = level !== "creative" && sorted.length > 1 ? level : null;
 
   return (
-    <div className="group/live grid gap-6">
+    <div className="group/live grid gap-10">
       <PageHeader
         title={t("title")}
         description={t("description")}
         actions={
           <a href={`/api/stats/export?${query}`} download className={buttonVariants({ variant: "secondary" })}>
-            <Download aria-hidden />
             {t("export")}
           </a>
         }
       />
 
-      <section aria-label={t("filters.label")} className="glass-dense grid gap-2 rounded-lg p-4">
+      <section aria-label={t("filters.label")} className="grid gap-2">
         <LiveFilterForm keep={["level", "sort", "dir"]} aria-label={t("filters.label")} className="grid items-end gap-3 @xl/main:grid-cols-2 @4xl/main:flex @4xl/main:flex-wrap">
-          <div className="grid min-w-0 gap-1.5 @4xl/main:min-w-64">
+          <div className="grid min-w-0 gap-1.5 @4xl/main:w-72">
             <Label htmlFor="stats-scope">{t("filters.scope")}</Label>
-            <NativeSelect id="stats-scope" name="scope" defaultValue={query.get("scope") ?? ""}>
-              <optgroup label={t("filters.currencies")}>
-                {scopes.currencies.map((c) => (
-                  <option key={c.currency} value={`currency:${c.currency}`}>
-                    {t("filters.allIn", { currency: c.currency })}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label={t("filters.accounts")}>
-                {scopes.accounts.map((a) => (
-                  <option key={a.id} value={`account:${a.id}`}>
-                    {t("filters.account", { name: a.name, currency: a.currency })}
-                  </option>
-                ))}
-              </optgroup>
-            </NativeSelect>
+            <Select
+              id="stats-scope"
+              name="scope"
+              defaultValue={query.get("scope") ?? ""}
+              groups={[
+                { label: t("filters.currencies"), options: scopes.currencies.map((c) => ({ value: `currency:${c.currency}`, label: t("filters.allIn", { currency: c.currency }) })) },
+                { label: t("filters.accounts"), options: scopes.accounts.map((a) => ({ value: `account:${a.id}`, label: t("filters.account", { name: a.name, currency: a.currency }) })) },
+              ]}
+            />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5 @4xl/main:w-48">
             <Label htmlFor="stats-period">{t("filters.period")}</Label>
-            <NativeSelect id="stats-period" name="period" defaultValue={preset}>
-              {PRESETS.map((p) => (
-                <option key={p} value={p}>
-                  {t(`filters.presets.${p}`)}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select id="stats-period" name="period" defaultValue={preset} options={PRESETS.map((p) => ({ value: p, label: t(`filters.presets.${p}`) }))} />
           </div>
           {preset === "custom" && (
             <>
-              <div className="grid gap-1.5">
-                <Label htmlFor="stats-since">{t("filters.since")}</Label>
-                <Input id="stats-since" type="date" name="since" defaultValue={one("since") || period.since} max={today} aria-invalid={rangeInvalid || undefined} aria-describedby="stats-range-help" />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="stats-until">{t("filters.until")}</Label>
-                <Input id="stats-until" type="date" name="until" defaultValue={one("until") || period.until} max={today} aria-invalid={rangeInvalid || undefined} aria-describedby="stats-range-help" />
-              </div>
+              <DateField id="stats-since" name="since" label={t("filters.since")} defaultValue={one("since") || period.since} max={today} invalid={rangeInvalid} describedBy="stats-range-help" className="@4xl/main:w-44" />
+              <DateField id="stats-until" name="until" label={t("filters.until")} defaultValue={one("until") || period.until} max={today} invalid={rangeInvalid} describedBy="stats-range-help" className="@4xl/main:w-44" />
             </>
           )}
-          <label className="inline-flex h-9 w-fit cursor-pointer items-center gap-2 text-sm font-medium">
-            <input type="checkbox" name="organic" value="1" defaultChecked={includeOrganic} className="size-4 accent-[var(--brand-ink)]" />
+          <label className="inline-flex h-8 w-fit cursor-pointer items-center gap-2 text-sm">
+            <Checkbox name="organic" value="1" defaultChecked={includeOrganic} />
             {t("filters.organic")}
           </label>
         </LiveFilterForm>
@@ -244,14 +231,11 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
         <p className="text-xs text-text-secondary">{t("periodLabel", { range: range(period), previous: range(previous) })}</p>
       </section>
 
-      <div className="grid gap-6 transition-opacity group-has-[[data-pending]]/live:opacity-60">
-        <section aria-labelledby="stats-tiles-title" className="grid gap-3">
-          <h2 id="stats-tiles-title" className="text-base font-semibold">
-            {t("tiles.title")}
-          </h2>
-          <div className="grid grid-cols-2 gap-3 @2xl/main:grid-cols-3 @5xl/main:grid-cols-6">
+      <div className="grid gap-10 transition-opacity group-has-[[data-pending]]/live:opacity-60">
+        <section aria-label={t("tiles.title")}>
+          <FigureRow>
             {tiles.slice(0, 2).map((tile) => (
-              <Tile key={tile.key} id={`stats-tile-${tile.key}`} label={t(`tiles.${tile.key}`)} value={tile.value} change={tile.change} note={tile.note} />
+              <Tile key={tile.key} id={`stats-tile-${tile.key}`} label={t(`tiles.${tile.key}`)} value={tile.value} change={tile.change} note={tile.note} compared={compared} />
             ))}
             {scope.kind === "account" ? (
               <Suspense fallback={<Tile id="stats-tile-reach" label={t("tiles.reach")} value="—" note={t("reach.loading")} />}>
@@ -261,80 +245,53 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
               <Tile id="stats-tile-reach" label={t("tiles.reach")} value="—" note={t("reach.accountOnly")} />
             )}
             {tiles.slice(2).map((tile) => (
-              <Tile key={tile.key} id={`stats-tile-${tile.key}`} label={t(`tiles.${tile.key}`)} value={tile.value} change={tile.change} note={tile.note} />
+              <Tile key={tile.key} id={`stats-tile-${tile.key}`} label={t(`tiles.${tile.key}`)} value={tile.value} change={tile.change} note={tile.note} compared={compared} />
             ))}
-          </div>
+          </FigureRow>
+          {!compared && <p className="mt-1 text-xs text-muted-foreground">{t("noCompare")}</p>}
         </section>
 
-        <div className="grid items-start gap-6 @4xl/main:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <section aria-labelledby="stats-funnel-title" className="glass-dense grid content-start gap-4 rounded-lg p-5">
-            <h2 id="stats-funnel-title" className="text-base font-semibold">
-              {t("funnel.title")}
-            </h2>
-            <ol aria-label={t("funnel.listLabel")} className="grid gap-3">
+        <div className="grid gap-x-8 gap-y-10 @5xl/main:grid-cols-6">
+          <Panel variant="plain" aria-labelledby="stats-funnel-title" title={<span id="stats-funnel-title">{t("funnel.title")}</span>} className="@5xl/main:col-span-2" bodyClassName="grid gap-6">
+            <ol aria-label={t("funnel.listLabel")} className="grid">
               {steps.map(([key, n], i) => (
-                <li key={key} className="grid gap-1">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-                    <span className="font-medium">{t(`funnel.steps.${key}`)}</span>
-                    <span className="tabular-nums">
-                      <span className="font-semibold">{count(n)}</span>
-                      {i > 0 && (
-                        <span className="text-xs text-text-secondary">
-                          {" "}
-                          <span className="whitespace-nowrap">{`· ${t("funnel.step", { value: share(n, steps[i - 1][1]) })}`}</span>{" "}
-                          <span className="whitespace-nowrap">{`· ${t("funnel.overall", { value: share(n, current.leads) })}`}</span>
-                        </span>
-                      )}
+                <li key={key} className="grid gap-1.5 py-2 text-sm">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-text-secondary">{t(`funnel.steps.${key}`)}</span>
+                    <span className="tabular-nums">{count(n)}</span>
+                  </div>
+                  {/* The bar is the share of leads, the same base as "% leadów" under it. */}
+                  <Gauge value={n} of={current.leads} />
+                  {i > 0 && (
+                    <span className="flex flex-wrap gap-x-4 text-xs text-muted-foreground tabular-nums">
+                      <span>{t("funnel.overall", { value: share(n, current.leads) })}</span>
+                      <span>{t("funnel.step", { value: share(n, steps[i - 1][1]) })}</span>
                     </span>
-                  </div>
-                  <div aria-hidden className="h-2 overflow-hidden rounded-full bg-muted">
-                    <div className="h-full rounded-full bg-chart-1" style={{ width: `${current.leads > 0 ? (n / current.leads) * 100 : 0}%` }} />
-                  </div>
+                  )}
                 </li>
               ))}
             </ol>
-            <div className="grid gap-2 border-t border-border pt-3">
-              <h3 className="text-sm font-medium text-text-secondary">{t("funnel.exits")}</h3>
-              <dl className="grid grid-cols-3 gap-3 text-sm">
+            <div className="grid gap-2">
+              <h3 className="text-xs text-muted-foreground">{t("funnel.exits")}</h3>
+              <div className="grid grid-cols-3 gap-3">
                 {(["unreachable", "disqualified", "lost"] as const).map((key) => (
-                  <div key={key} className="grid gap-0.5">
-                    <dt className="text-xs text-muted-foreground">{t(`funnel.${key}`)}</dt>
-                    <dd className="tabular-nums">
-                      <span className="font-semibold">{count(current[key])}</span>
-                      <span className="text-xs text-text-secondary">{` · ${share(current[key], current.leads)}`}</span>
-                    </dd>
-                  </div>
+                  <Figure key={key} label={t(`funnel.${key}`)} value={count(current[key])} note={share(current[key], current.leads)} className="[&>p:nth-child(2)]:text-xl" />
                 ))}
-              </dl>
+              </div>
             </div>
-          </section>
+          </Panel>
 
-          <TrendChart days={days} currency={currency} />
+          <div className="min-w-0 @5xl/main:col-span-4">
+            <TrendChart days={days} currency={currency} />
+          </div>
         </div>
 
-        <section aria-labelledby="stats-breakdown-title" className="glass-dense grid gap-3 rounded-lg p-5">
-          <h2 id="stats-breakdown-title" className="text-base font-semibold">
-            {t("breakdown.title")}
-          </h2>
-          <nav aria-label={t("breakdown.levelsLabel")}>
-            <ul className="flex flex-wrap gap-1 border-b border-border">
-              {LEVELS.map((l) => (
-                <li key={l}>
-                  <Link
-                    href={href({ level: l === "campaign" ? null : l })}
-                    scroll={false}
-                    aria-current={l === level ? "page" : undefined}
-                    className={cn(
-                      "-mb-px inline-flex h-9 items-center border-b-2 border-transparent px-3 text-sm font-medium text-text-secondary hover:text-foreground",
-                      l === level && "border-brand-ink text-foreground",
-                    )}
-                  >
-                    {t(`breakdown.levels.${l}`)}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
+        <Panel variant="plain" aria-labelledby="stats-breakdown-title" title={<span id="stats-breakdown-title">{t("breakdown.title")}</span>} bodyClassName="grid gap-3">
+          <SectionTabs
+            label={t("breakdown.levelsLabel")}
+            current={href({ level: level === "campaign" ? null : level })}
+            tabs={LEVELS.map((l) => ({ href: href({ level: l === "campaign" ? null : l }), label: t(`breakdown.levels.${l}`) }))}
+          />
           {ticks && <CompareTicks kind={ticks} since={period.since} until={period.until} />}
           {sorted.length === 0 ? (
             <EmptyState compact headingLevel={3} title={t("breakdown.empty.title")} description={t("breakdown.empty.body")} />
@@ -364,13 +321,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
                   <TableRow key={r.key}>
                     {ticks && (
                       <TableCell>
-                        <input
-                          type="checkbox"
-                          form="stats-compare"
-                          value={r.key}
-                          aria-label={t("breakdown.compare.tick", { name: r.name })}
-                          className="size-4 cursor-pointer accent-[var(--brand-ink)]"
-                        />
+                        <Checkbox form="stats-compare" value={r.key} aria-label={t("breakdown.compare.tick", { name: r.name })} />
                       </TableCell>
                     )}
                     {thumbs && (
@@ -384,10 +335,10 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
                             width={32}
                             height={32}
                             loading="lazy"
-                            className="size-8 rounded-md border border-border bg-muted object-cover"
+                            className="size-8 rounded-xs bg-muted object-cover shadow-[inset_0_0_0_1px_var(--border)]"
                           />
                         ) : (
-                          <span aria-hidden className="block size-8 rounded-md border border-border bg-muted" />
+                          <span aria-hidden className="block size-8 rounded-xs bg-muted shadow-[inset_0_0_0_1px_var(--border)]" />
                         )}
                       </TableCell>
                     )}
@@ -402,7 +353,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
                         )}
                       >
                       {level === "campaign" ? (
-                        <Link href={`/leads?campaign=${encodeURIComponent(r.key)}`} className="block truncate font-medium hover:underline">
+                        <Link href={`/leads?campaign=${encodeURIComponent(r.key)}`} className="block truncate font-medium underline-offset-4 hover:underline">
                           {r.name}
                         </Link>
                       ) : r.adId && previewable.has(r.adId) ? (
@@ -427,22 +378,25 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
               </TableBody>
             </Table>
           )}
-        </section>
+        </Panel>
       </div>
     </div>
   );
 }
 
-function Tile({ id, label, value, change, note }: { id: string; label: string; value: string; change?: ReactNode; note?: string }) {
+/** One figure of the statistics: Figure with the change against the previous period and, rarely, a note. */
+function Tile({ label, value, change, note, compared = true }: { id?: string; label: string; value: string; change?: ReactNode; note?: string; compared?: boolean }) {
   return (
-    <div role="group" aria-labelledby={id} className="glass-panel grid min-w-0 content-start gap-1 rounded-lg p-4">
-      <p id={id} className="text-xs font-medium break-words text-text-secondary">
-        {label}
-      </p>
-      <p className="text-xl font-semibold tracking-tight break-words tabular-nums">{value}</p>
-      {change}
-      {note && <p className="text-xs text-muted-foreground">{note}</p>}
-    </div>
+    <Figure
+      label={label}
+      value={value === "—" ? null : value}
+      note={(change || note) && (
+        <>
+          {compared && change}
+          {note && <p className="text-muted-foreground">{note}</p>}
+        </>
+      )}
+    />
   );
 }
 

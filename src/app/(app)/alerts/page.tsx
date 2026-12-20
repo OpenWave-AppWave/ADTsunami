@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -57,12 +58,12 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
   const accountNames = new Map(scopes.accounts.map((a) => [a.id, a.name]));
 
   return (
-    <div className="grid gap-6">
-      <PageHeader title={t("title")} description={t("description")} />
+    <div className="grid gap-10">
+      <PageHeader title={t("title")} />
 
       <Section id="open" title={t("open.title")}>
         {overview.open.length === 0 ? (
-          <EmptyState compact headingLevel={3} title={t("open.emptyTitle")} description={t("open.emptyBody")} />
+          <EmptyState headingLevel={3} title={t("open.emptyTitle")} description={t("open.emptyBody")} />
         ) : (
           <Table>
             <TableHeader>
@@ -90,7 +91,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
                       </div>
                     </TableCell>
                     <TableCell className="hidden @md:table-cell">{subject(a)}</TableCell>
-                    <TableCell className="text-right font-semibold tabular-nums">{f.value}</TableCell>
+                    <TableCell className="text-right text-destructive tabular-nums">{f.value}</TableCell>
                     <TableCell className="hidden text-right tabular-nums text-text-secondary @xl:table-cell">{f.threshold}</TableCell>
                     <TableCell className="hidden whitespace-nowrap @2xl:table-cell">{when(a.openedAt)}</TableCell>
                     <TableCell className="text-right">
@@ -108,9 +109,9 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
         )}
       </Section>
 
-      <Section id="rules" title={t("rules.title")} intro={t("rules.intro")}>
+      <Section id="rules" title={t("rules.title")} intro={t("rules.intro")} bodyClassName="grid items-start gap-x-10 gap-y-8 @5xl/main:grid-cols-[minmax(0,1fr)_22rem]">
         {rules.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("rules.empty")}</p>
+          <p className="text-sm text-text-secondary">{t("rules.empty")}</p>
         ) : (
           <Table>
             <TableHeader>
@@ -128,7 +129,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
             </TableHeader>
             <TableBody>
               {rules.map((r) => (
-                <TableRow key={r.id} aria-current={r.id === editing?.id ? "true" : undefined}>
+                <TableRow key={r.id} aria-current={r.id === editing?.id ? "true" : undefined} data-state={r.id === editing?.id ? "selected" : undefined}>
                   <TableCell className="font-medium">
                     <span className="block max-w-[min(16rem,100cqw_-_12rem)] min-w-16 truncate">{ruleName(r)}</span>
                   </TableCell>
@@ -137,34 +138,34 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
                   <TableCell className="hidden whitespace-nowrap @2xl:table-cell">{r.kind === "budget_ending" ? t("rules.currentBudget") : t("windowValue", { days: r.windowDays })}</TableCell>
                   <TableCell className="hidden @3xl:table-cell">{r.channels.map((c) => t(`channels.${c}`)).join(", ")}</TableCell>
                   <TableCell className="hidden @sm:table-cell">{r.active ? <Badge variant="success">{t("rules.on")}</Badge> : <Badge variant="neutral">{t("rules.off")}</Badge>}</TableCell>
-                  <TableCell className="text-right whitespace-nowrap">
-                    <Link href={`/alerts?edit=${r.id}#rule-form`} aria-label={t("rules.editLabel", { rule: ruleName(r) })} className={buttonVariants({ variant: "ghost", size: "sm" })}>
-                      {t("rules.edit")}
-                    </Link>
-                    <DeleteRuleButton id={r.id} label={t("rules.deleteLabel", { rule: ruleName(r) })} />
+                  <TableCell>
+                    <span className="flex justify-end gap-1">
+                      <Link href={`/alerts?edit=${r.id}#rule-form`} aria-label={t("rules.editLabel", { rule: ruleName(r) })} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+                        {t("rules.edit")}
+                      </Link>
+                      <DeleteRuleButton id={r.id} label={t("rules.deleteLabel", { rule: ruleName(r) })} />
+                    </span>
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         )}
-        <div className="border-t border-border pt-4">
-          <RuleForm
-            key={edited?.id ?? "new"}
-            rule={edited}
-            kinds={ALERT_KINDS}
-            windows={ALERT_WINDOWS}
-            channels={ALERT_CHANNELS}
-            defaults={DEFAULT_THRESHOLDS}
-            accounts={scopes.accounts}
-            campaigns={scopes.campaigns.map((c) => ({ ...c, accountName: accountNames.get(c.accountId) ?? c.accountId }))}
-          />
-        </div>
+        <RuleForm
+          key={edited?.id ?? "new"}
+          rule={edited}
+          kinds={ALERT_KINDS}
+          windows={ALERT_WINDOWS}
+          channels={ALERT_CHANNELS}
+          defaults={DEFAULT_THRESHOLDS}
+          accounts={scopes.accounts}
+          campaigns={scopes.campaigns.map((c) => ({ ...c, accountName: accountNames.get(c.accountId) ?? c.accountId }))}
+        />
       </Section>
 
       <Section id="resolved" title={t("resolved.title")}>
         {overview.resolved.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("resolved.empty")}</p>
+          <p className="text-sm text-text-secondary">{t("resolved.empty")}</p>
         ) : (
           <Table containerClassName={overview.resolved.length > 12 ? "max-h-[60dvh]" : undefined}>
             <TableHeader>
@@ -203,7 +204,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
 
       <Section id="history" title={t("history.title")}>
         {overview.history.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("history.empty")}</p>
+          <p className="text-sm text-text-secondary">{t("history.empty")}</p>
         ) : (
           <Table containerClassName={overview.history.length > 12 ? "max-h-[50dvh]" : undefined}>
             <TableHeader>
@@ -237,16 +238,10 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
   );
 }
 
-function Section({ id, title, intro, children }: { id: string; title: string; intro?: string; children: ReactNode }) {
+function Section({ id, title, intro, bodyClassName, children }: { id: string; title: string; intro?: string; bodyClassName?: string; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="glass-dense grid scroll-mt-6 gap-4 rounded-lg p-5">
-      <div className="grid gap-1">
-        <h2 id={`${id}-title`} className="text-base font-semibold">
-          {title}
-        </h2>
-        {intro && <p className="text-sm text-text-secondary">{intro}</p>}
-      </div>
+    <Panel variant="plain" id={id} aria-labelledby={`${id}-title`} title={<span id={`${id}-title`}>{title}</span>} description={intro} className="scroll-mt-6" bodyClassName={bodyClassName}>
       {children}
-    </section>
+    </Panel>
   );
 }

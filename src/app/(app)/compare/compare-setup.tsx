@@ -1,4 +1,5 @@
 import { getFormatter, getTranslations } from "next-intl/server";
+import { Panel } from "@/components/panel";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ObjectSetup } from "@/lib/ad-object";
@@ -106,12 +107,9 @@ export async function CompareSetup({ a, b, memberId }: { a: CompareObject; b: Co
     </Table>
   );
 
+  const title = t(a.kind === "ad" ? "adsetTitle" : "title");
   return (
-    <section aria-labelledby="compare-setup-title" className="glass-dense grid gap-3 rounded-lg p-5">
-      <h2 id="compare-setup-title" className="text-base font-semibold">
-        {t(a.kind === "ad" ? "adsetTitle" : "title")}
-      </h2>
-      <p className="text-xs text-muted-foreground">{t(sa.live && sb.live ? "live" : "cached")}</p>
+    <Panel variant="plain" aria-label={title} title={title} description={t(sa.live && sb.live ? "live" : "cached")} bodyClassName="grid gap-3">
       {!sa.setup && !sb.setup ? (
         <p className="text-sm text-text-secondary">{t("unavailable")}</p>
       ) : (
@@ -119,12 +117,12 @@ export async function CompareSetup({ a, b, memberId }: { a: CompareObject; b: Co
           {differing.length ? table(differing, t("differingCaption")) : <p className="text-sm text-text-secondary">{t("allSame")}</p>}
           {alike.length > 0 && (
             <details>
-              <summary className="w-fit cursor-pointer rounded-md text-sm font-medium text-text-secondary hover:text-foreground">{t("showAll", { count: alike.length })}</summary>
+              <summary className="w-fit cursor-pointer text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline">{t("showAll", { count: alike.length })}</summary>
               <div className="mt-2">{table(alike, t("sameCaption"))}</div>
             </details>
           )}
         </>
       )}
-    </section>
+    </Panel>
   );
 }

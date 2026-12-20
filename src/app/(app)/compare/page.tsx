@@ -1,21 +1,24 @@
-import { Download, Trophy } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { cn } from "cn";
+import { AdImage } from "@/components/ad-parts";
 import { AdPreview } from "@/components/ad-preview";
 import { AdScoreBadges } from "@/components/ad-score-badges";
+import { DateField } from "@/components/date-field";
 import { DeltaChange, type DeltaWords } from "@/components/delta-change";
 import { EmptyState } from "@/components/empty-state";
 import { LiveFilterForm } from "@/components/live-filter-form";
-import { NativeSelect } from "@/components/native-select";
 import { PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
+import { SegmentedControl } from "@/components/segmented-control";
+import { SkeletonTable } from "@/components/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { AdCreative } from "@/lib/ad-preview";
 import { CTA_TYPES, humaniseCta } from "@/lib/ad-preview";
@@ -94,13 +97,14 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
   const option = (o: CompareObject & { spend30?: number }): PickerOption => ({
     id: o.id,
     name: o.name,
-    detail: [o.campaignName, o.accountName, status(o), o.spend30 === undefined ? null : t("spend30", { value: format.number(o.spend30, { style: "currency", currency: o.currency }) })].filter(Boolean).join(" · "),
+    meta: [o.campaignName, o.accountName, status(o)].filter((x): x is string => Boolean(x)),
+    figure: o.spend30 === undefined ? undefined : t("spend30", { value: format.number(o.spend30, { style: "currency", currency: o.currency }) }),
   });
   const pickerOptions = options.map(option);
   const both = a && b;
 
   return (
-    <div className="group/live grid grid-cols-[minmax(0,1fr)] gap-6">
+    <div className="group/live grid grid-cols-[minmax(0,1fr)] gap-10">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -109,7 +113,6 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
             <>
               <CopyLink path={`/compare?${query}`} label={t("copyLink")} copied={t("linkCopied")} failed={t("copyFailed")} />
               <a href={`/api/compare/export?${query}`} download className={buttonVariants({ variant: "secondary" })}>
-                <Download aria-hidden />
                 {t("export")}
               </a>
             </>
@@ -117,82 +120,75 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
         }
       />
 
-      <nav aria-label={t("kinds.label")}>
-        <ul className="flex flex-wrap gap-1 border-b border-border">
-          {COMPARE_KINDS.map((k) => (
-            <li key={k}>
-              <Link
-                href={href({ kind: k, a: null, b: null })}
-                scroll={false}
-                aria-current={k === view.kind ? "page" : undefined}
-                className={cn(
-                  "-mb-px inline-flex h-9 items-center border-b-2 border-transparent px-3 text-sm font-medium text-text-secondary hover:text-foreground",
-                  k === view.kind && "border-brand-ink text-foreground",
-                )}
-              >
-                {t(`kinds.${k}`)}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
-
-      <section aria-label={t("filters.label")} className="glass-dense relative z-20 grid min-w-0 gap-3 rounded-lg p-4">
-        <LiveFilterForm keep={["metric"]} aria-label={t("filters.label")} className="grid min-w-0 gap-3">
-          <input type="hidden" name="kind" value={view.kind} />
-          <div className="grid gap-3 @2xl/main:grid-cols-2 *:min-w-0">
-            {(["a", "b"] as const).map((side) => {
-              const picked = side === "a" ? a : b;
-              return (
-                <ObjectPicker
-                  key={`${view.kind}-${side}-${picked?.id ?? ""}`}
-                  name={side}
-                  label={t(`filters.${side}`, { kind: t(`kinds.one.${view.kind}`) })}
-                  options={pickerOptions}
-                  value={picked ? option(options.find((o) => o.id === picked.id) ?? picked) : null}
-                  hint={t("filters.hint")}
-                  noMatches={t("filters.noMatches")}
-                  placeholder={t("filters.placeholder")}
-                />
-              );
-            })}
-          </div>
-          <div className="grid items-end gap-3 @xl/main:grid-cols-2 @4xl/main:flex @4xl/main:flex-wrap">
-            <div className="grid min-w-0 gap-1.5">
-              <Label htmlFor="compare-period">{t(view.split ? "filters.periodDefault" : "filters.period")}</Label>
-              <NativeSelect id="compare-period" name="period" defaultValue={view.preset}>
-                {COMPARE_PRESETS.map((p) => (
-                  <option key={p} value={p}>
-                    {t(`filters.presets.${p}`)}
-                  </option>
-                ))}
-              </NativeSelect>
+      <section aria-label={t("filters.label")} className="grid min-w-0 gap-5">
+        <SegmentedControl label={t("kinds.label")} value={view.kind} items={COMPARE_KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`), href: href({ kind: k, a: null, b: null }) }))} />
+        <div className="grid min-w-0 gap-2">
+          <LiveFilterForm keep={["metric"]} aria-label={t("filters.label")} className="grid min-w-0 gap-4">
+            <input type="hidden" name="kind" value={view.kind} />
+            <div className="grid gap-x-8 gap-y-4 @2xl/main:grid-cols-2 *:min-w-0">
+              {(["a", "b"] as const).map((side) => {
+                const picked = side === "a" ? a : b;
+                return (
+                  <ObjectPicker
+                    key={`${view.kind}-${side}-${picked?.id ?? ""}`}
+                    name={side}
+                    label={t(`filters.${side}`, { kind: t(`kinds.one.${view.kind}`) })}
+                    options={pickerOptions}
+                    value={picked ? option(options.find((o) => o.id === picked.id) ?? picked) : null}
+                    placeholder={t("filters.placeholder")}
+                  />
+                );
+              })}
             </div>
-            {view.preset === "custom" && (
-              <>
-                <DateField id="compare-from" name="from" label={t("filters.since")} value={view.period.since} max={today} />
-                <DateField id="compare-to" name="to" label={t("filters.until")} value={view.period.until} max={today} />
-              </>
+            <div className="grid items-end gap-3 @xl/main:grid-cols-2 @4xl/main:flex @4xl/main:flex-wrap @4xl/main:gap-x-4">
+              <div className="grid min-w-0 gap-1.5 @4xl/main:w-56">
+                <Label htmlFor="compare-period">{t(view.split ? "filters.periodDefault" : "filters.period")}</Label>
+                <Select id="compare-period" name="period" defaultValue={view.preset} options={COMPARE_PRESETS.map((p) => ({ value: p, label: t(`filters.presets.${p}`) }))} />
+              </div>
+              {view.preset === "custom" && (
+                <>
+                  <DateField id="compare-from" name="from" label={t("filters.since")} defaultValue={view.period.since} max={today} invalid={view.rangeInvalid} describedBy="compare-range-help" className="@4xl/main:w-44" />
+                  <DateField id="compare-to" name="to" label={t("filters.until")} defaultValue={view.period.until} max={today} invalid={view.rangeInvalid} describedBy="compare-range-help" className="@4xl/main:w-44" />
+                </>
+              )}
+              <Check name="split" checked={view.split} label={t("filters.split")} />
+              <Check name="per" value="day" checked={view.perDay} label={t("filters.perDay")} />
+            </div>
+            {view.split && (
+              // Each side's pair stays together; the pairs sit apart, so A's end never reads as B's start.
+              <div className="grid gap-x-8 gap-y-3 @2xl/main:grid-cols-2 @4xl/main:flex @4xl/main:flex-wrap">
+                {(["a", "b"] as const).map((side) => {
+                  const p = side === "a" ? view.aPeriod : view.bPeriod;
+                  const S = side.toUpperCase();
+                  return (
+                    <div key={side} className="grid grid-cols-2 items-end gap-x-4 @4xl/main:flex">
+                      <DateField id={`compare-${side}-from`} name={`${side}From`} label={t("filters.sideSince", { side: S })} defaultValue={p.since} max={today} className="@4xl/main:w-44" />
+                      <DateField id={`compare-${side}-to`} name={`${side}To`} label={t("filters.sideUntil", { side: S })} defaultValue={p.until} max={today} className="@4xl/main:w-44" />
+                    </div>
+                  );
+                })}
+              </div>
             )}
-            <Check name="split" checked={view.split} label={t("filters.split")} />
-            <Check name="per" value="day" checked={view.perDay} label={t("filters.perDay")} />
-          </div>
-          {view.split && (
-            <div className="grid items-end gap-3 @xl/main:grid-cols-2 @4xl/main:grid-cols-4">
-              <DateField id="compare-a-from" name="aFrom" label={t("filters.sideSince", { side: "A" })} value={view.aPeriod.since} max={today} />
-              <DateField id="compare-a-to" name="aTo" label={t("filters.sideUntil", { side: "A" })} value={view.aPeriod.until} max={today} />
-              <DateField id="compare-b-from" name="bFrom" label={t("filters.sideSince", { side: "B" })} value={view.bPeriod.since} max={today} />
-              <DateField id="compare-b-to" name="bTo" label={t("filters.sideUntil", { side: "B" })} value={view.bPeriod.until} max={today} />
-            </div>
+          </LiveFilterForm>
+          {view.rangeInvalid ? (
+            <p id="compare-range-help" className="max-w-prose text-xs text-destructive">
+              {t("filters.rangeInvalid")}
+            </p>
+          ) : view.split ? (
+            <p id="compare-range-help" className="flex flex-wrap gap-x-4 text-xs text-text-secondary">
+              <span>{t("filters.sidePeriod", { side: "A", range: range(view.aPeriod) })}</span>
+              <span>{t("filters.sidePeriod", { side: "B", range: range(view.bPeriod) })}</span>
+            </p>
+          ) : (
+            <p id="compare-range-help" className="text-xs text-text-secondary">
+              {t("filters.periodLine", { range: range(view.period) })}
+            </p>
           )}
-        </LiveFilterForm>
-        <p className={cn("text-xs", view.rangeInvalid ? "text-destructive" : "text-text-secondary")}>
-          {view.rangeInvalid ? t("filters.rangeInvalid") : view.split ? t("filters.periods", { a: range(view.aPeriod), b: range(view.bPeriod) }) : t("filters.periodLine", { range: range(view.period) })}
-        </p>
+        </div>
       </section>
 
       {(view.a && !a) || (view.b && !b) ? (
-        <p role="alert" className="glass-dense rounded-lg p-4 text-sm text-destructive">
+        <p role="alert" className="max-w-prose text-sm text-destructive">
           {[view.a && !a ? t("unavailable", { side: "A" }) : null, view.b && !b ? t("unavailable", { side: "B" }) : null].filter(Boolean).join(" ")}
         </p>
       ) : null}
@@ -218,19 +214,11 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
   );
 }
 
-function DateField({ id, name, label, value, max }: { id: string; name: string; label: string; value: string; max: string }) {
-  return (
-    <div className="grid min-w-0 gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input id={id} type="date" name={name} defaultValue={value} max={max} />
-    </div>
-  );
-}
-
+/** A view switch of the filter form: a DS checkbox in a 32 px row, so it lines up with the fields beside it. */
 function Check({ name, value = "1", checked, label }: { name: string; value?: string; checked: boolean; label: string }) {
   return (
-    <label className="inline-flex min-h-9 w-fit cursor-pointer items-center gap-2 text-sm font-medium">
-      <input type="checkbox" name={name} value={value} defaultChecked={checked} className="size-4 accent-[var(--brand-ink)]" />
+    <label className="inline-flex h-8 w-fit cursor-pointer items-center gap-2 text-sm">
+      <Checkbox name={name} value={value} defaultChecked={checked} />
       {label}
     </label>
   );
@@ -257,16 +245,13 @@ async function Comparison({ view, a, b, memberId, t, format, range }: { view: Co
   const sameDays = samePeriod(view.aPeriod, view.bPeriod);
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 transition-opacity group-has-[[data-pending]]/live:opacity-60">
-      <div className="grid gap-3 @2xl/main:grid-cols-2 *:min-w-0">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-10 transition-opacity group-has-[[data-pending]]/live:opacity-60">
+      <div className="grid gap-x-8 gap-y-5 @2xl/main:grid-cols-2 *:min-w-0">
         <SideCard side="A" o={a} period={view.aPeriod} figures={fa} ctx={ctx} />
         <SideCard side="B" o={b} period={view.bPeriod} figures={fb} ctx={ctx} />
       </div>
 
-      <section aria-labelledby="compare-kpi-title" className="glass-dense grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg p-5">
-        <h2 id="compare-kpi-title" className="text-base font-semibold">
-          {t("kpi.title")}
-        </h2>
+      <Panel variant="plain" aria-label={t("kpi.title")} title={t("kpi.title")} bodyClassName="grid gap-3">
         {!same && <p className="text-sm text-text-secondary">{t("kpi.currencies", { a: a.currency, b: b.currency })}</p>}
         <Table>
           <TableCaption className="caption-bottom text-xs">{t(view.perDay ? "kpi.captionPerDay" : "kpi.caption")}</TableCaption>
@@ -295,7 +280,7 @@ async function Comparison({ view, a, b, memberId, t, format, range }: { view: Co
             ctx={ctx}
           />
         </Table>
-      </section>
+      </Panel>
 
       <Significance a={{ ...fa.totals, reach: null }} b={{ ...fb.totals, reach: null }} ca={a.currency} cb={b.currency} ctx={ctx} />
 
@@ -304,38 +289,27 @@ async function Comparison({ view, a, b, memberId, t, format, range }: { view: Co
       <Funnel fa={fa} fb={fb} ctx={ctx} />
 
       {ads ? (
-        <section aria-labelledby="compare-previews-title" className="glass-dense grid grid-cols-[minmax(0,1fr)] gap-4 rounded-lg p-5">
-          <h2 id="compare-previews-title" className="text-base font-semibold">
-            {t("previews.title")}
-          </h2>
-          <div className="grid gap-6 @2xl/main:grid-cols-2 *:min-w-0">
+        <Panel variant="plain" aria-label={t("previews.title")} title={t("previews.title")} bodyClassName="grid gap-8">
+          <div className="grid gap-x-8 gap-y-6 @2xl/main:grid-cols-2 *:min-w-0">
             <PreviewSide side="A" o={a} ad={adA} media={mediaA} t={t} />
             <PreviewSide side="B" o={b} ad={adB} media={mediaB} t={t} />
           </div>
           <Texts a={adA?.creative ?? null} b={adB?.creative ?? null} ctx={ctx} />
-        </section>
+        </Panel>
       ) : (
-        <section aria-labelledby="compare-ads-title" className="glass-dense grid grid-cols-[minmax(0,1fr)] gap-4 rounded-lg p-5">
-          <h2 id="compare-ads-title" className="text-base font-semibold">
-            {t("ads.title")}
-          </h2>
-          <div className="grid gap-6 @2xl/main:grid-cols-2 *:min-w-0">
-            <BestList side="A" o={a} rows={bestA} scores={scores} ctx={ctx} />
-            <BestList side="B" o={b} rows={bestB} scores={scores} ctx={ctx} />
-          </div>
-        </section>
+        <Panel variant="plain" aria-label={t("ads.title")} title={t("ads.title")} bodyClassName="grid gap-x-8 gap-y-8 @2xl/main:grid-cols-2 *:min-w-0">
+          <BestList side="A" o={a} rows={bestA} scores={scores} ctx={ctx} />
+          <BestList side="B" o={b} rows={bestB} scores={scores} ctx={ctx} />
+        </Panel>
       )}
 
       <Suspense
         fallback={
-          <section aria-labelledby="compare-setup-title" className="glass-dense grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg p-5">
-            <h2 id="compare-setup-title" className="text-base font-semibold">
-              {t(ads ? "setup.adsetTitle" : "setup.title")}
-            </h2>
-            <p role="status" className="text-sm text-text-secondary">
-              {t("setup.loading")}
-            </p>
-          </section>
+          <Panel variant="plain" aria-label={t(ads ? "setup.adsetTitle" : "setup.title")} title={t(ads ? "setup.adsetTitle" : "setup.title")} description={<span role="status">{t("setup.loading")}</span>}>
+            <div className="skeleton-delay">
+              <SkeletonTable cols={4} rows={4} className="px-0" />
+            </div>
+          </Panel>
         }
       >
         <CompareSetup a={a} b={b} memberId={memberId} />
@@ -348,20 +322,26 @@ function SideCard({ side, o, period, figures, ctx: { t, range } }: { side: "A" |
   const page = o.kind === "campaign" ? `/campaigns/${o.id}` : o.kind === "ad" ? `/ads/${o.id}` : null;
   const empty = figures.totals.spend === 0 && figures.totals.impressions === 0 && figures.totals.leads === 0;
   return (
-    <section aria-label={t("sideLabel", { side, name: o.name })} className="glass-dense grid min-w-0 content-start gap-1 rounded-lg p-4">
-      <p className="text-xs font-semibold text-text-secondary">{side}</p>
-      <p className="truncate text-base font-semibold">
+    <section aria-label={t("sideLabel", { side, name: o.name })} className="grid min-w-0 content-start gap-1">
+      <p className="flex min-w-0 items-baseline gap-2.5">
+        <span className="text-sm text-muted-foreground">{side}</span>
         {page ? (
-          <Link href={page} className="hover:underline">
+          <Link href={page} className="truncate text-base font-medium underline-offset-4 hover:underline">
             {o.name}
           </Link>
         ) : (
-          o.name
+          <span className="truncate text-base font-medium">{o.name}</span>
         )}
       </p>
-      <p className="truncate text-xs text-text-secondary">{[o.campaignName, o.accountName, o.currency].filter(Boolean).join(" · ")}</p>
-      <p className="text-xs text-text-secondary tabular-nums">{range(period)}</p>
-      {empty && <p className="text-xs font-medium text-warning">{t("noData")}</p>}
+      <p className="flex min-w-0 flex-wrap gap-x-3 text-xs text-text-secondary">
+        {[o.campaignName, o.accountName, o.currency].filter(Boolean).map((part, i) => (
+          <span key={i} className="max-w-full truncate">
+            {part}
+          </span>
+        ))}
+        <span className="figure whitespace-nowrap">{range(period)}</span>
+      </p>
+      {empty && <p className="text-xs text-warning">{t("noData")}</p>}
     </section>
   );
 }
@@ -421,10 +401,7 @@ function MetricRows({
             </TableCell>
             <TableCell className="hidden @md:table-cell">
               {winner === "a" || winner === "b" ? (
-                <span className="inline-flex items-center gap-1 text-sm font-semibold">
-                  <Trophy aria-hidden className="size-3.5 text-brand-ink" />
-                  {winner.toUpperCase()}
-                </span>
+                <span className="text-sm font-medium">{winner.toUpperCase()}</span>
               ) : (
                 <span className="text-sm text-text-secondary">{winner === "tie" ? t("kpi.tie") : "—"}</span>
               )}
@@ -450,11 +427,8 @@ function Significance({ a, b, ca, cb, ctx }: { a: SideTotals; b: SideTotals; ca:
   const va = metricValues(a);
   const vb = metricValues(b);
   return (
-    <section aria-labelledby="compare-significance-title" className="glass-dense grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg p-5">
-      <h2 id="compare-significance-title" className="text-base font-semibold">
-        {t("significance.title")}
-      </h2>
-      <p className="text-sm text-text-secondary">{t("significance.intro")}</p>
+    <Panel variant="plain" aria-label={t("significance.title")} title={t("significance.title")} bodyClassName="grid gap-3">
+      <p className="max-w-prose text-sm text-text-secondary">{t("significance.intro")}</p>
       <Table>
         <TableHeader>
           <TableRow>
@@ -492,7 +466,7 @@ function Significance({ a, b, ca, cb, ctx }: { a: SideTotals; b: SideTotals; ca:
           })}
         </TableBody>
       </Table>
-    </section>
+    </Panel>
   );
 }
 
@@ -514,11 +488,8 @@ function Funnel({ fa, fb, ctx }: { fa: SideFigures; fb: SideFigures; ctx: Ctx })
     ["within24h", (f) => within(f, f.funnel.within24h)],
   ];
   return (
-    <section aria-labelledby="compare-funnel-title" className="glass-dense grid grid-cols-[minmax(0,1fr)] gap-4 rounded-lg p-5">
-      <h2 id="compare-funnel-title" className="text-base font-semibold">
-        {t("funnel.title")}
-      </h2>
-      <div className="grid gap-6 @5xl/main:grid-cols-2 *:min-w-0">
+    <Panel variant="plain" aria-label={t("funnel.title")} title={t("funnel.title")}>
+      <div className="grid gap-x-8 gap-y-8 @5xl/main:grid-cols-2 *:min-w-0">
         <Table>
           <TableCaption className="caption-top mt-0 mb-2 text-left text-xs">{t("funnel.caption")}</TableCaption>
           <TableHeader>
@@ -562,48 +533,36 @@ function Funnel({ fa, fb, ctx }: { fa: SideFigures; fb: SideFigures; ctx: Ctx })
           </TableBody>
         </Table>
       </div>
-    </section>
+    </Panel>
   );
 }
 
 function BestList({ side, o, rows, scores, ctx: { t, format } }: { side: "A" | "B"; o: CompareObject; rows: BestAd[]; scores: Map<string, AdScoreView>; ctx: Ctx }) {
   const money = (v: number) => format.number(v, { style: "currency", currency: o.currency });
   return (
-    <div className="grid min-w-0 content-start gap-2">
-      <h3 className="truncate text-sm font-semibold">{`${side}: ${o.name}`}</h3>
+    <div className="grid min-w-0 content-start gap-3">
+      <h3 className="truncate text-xs text-muted-foreground">
+        {t("sideLabel", { side, name: o.name })}
+      </h3>
       {rows.length === 0 ? (
         <p className="text-sm text-text-secondary">{t("ads.none")}</p>
       ) : (
-        <ol aria-label={t("ads.listLabel", { side })} className="grid gap-2">
+        <ol aria-label={t("ads.listLabel", { side })} className="grid gap-4">
           {rows.map((r) => (
             <li key={r.id} className="flex min-w-0 items-start gap-3">
-              {r.hasThumbnail ? (
-                // The thumbnail route needs the member's session cookie and serves fixed image bytes; next/image adds nothing.
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={`/api/ads/${encodeURIComponent(r.id)}/thumbnail`}
-                  alt={t("ads.thumbAlt", { name: r.name })}
-                  width={40}
-                  height={40}
-                  loading="lazy"
-                  className="size-10 shrink-0 rounded-md border border-border bg-muted object-cover"
-                />
-              ) : (
-                <span aria-hidden className="block size-10 shrink-0 rounded-md border border-border bg-muted" />
-              )}
-              <div className="grid min-w-0 gap-0.5">
+              <AdImage adId={r.id} image={r.hasThumbnail ? "thumbnail" : null} alt={t("ads.thumbAlt", { name: r.name })} className="size-10 shrink-0 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
+              <div className="grid min-w-0 flex-1 gap-0.5">
                 {r.known ? (
-                  <Link href={`/ads/${encodeURIComponent(r.id)}`} className="truncate text-sm font-medium hover:underline">
+                  <Link href={`/ads/${encodeURIComponent(r.id)}`} className="truncate text-sm font-medium underline-offset-4 hover:underline">
                     {r.name}
                   </Link>
                 ) : (
                   <span className="truncate text-sm font-medium">{r.name}</span>
                 )}
-                <span className="text-xs text-text-secondary tabular-nums">
-                  {t("ads.figures", { cpl: r.cpl === null ? "—" : money(r.cpl), leads: r.leads, spend: money(r.spend) })}
-                </span>
-                <AdScoreBadges score={scores.get(r.id)} />
+                <span className="text-xs text-text-secondary tabular-nums">{t("ads.figures", { leads: r.leads, spend: money(r.spend) })}</span>
+                <AdScoreBadges score={scores.get(r.id)} className="mt-1" />
               </div>
+              <span className="figure shrink-0 text-sm whitespace-nowrap">{t("ads.cpl", { value: r.cpl === null ? "—" : money(r.cpl) })}</span>
             </li>
           ))}
         </ol>
@@ -614,8 +573,8 @@ function BestList({ side, o, rows, scores, ctx: { t, format } }: { side: "A" | "
 
 function PreviewSide({ side, o, ad, media, t }: { side: "A" | "B"; o: CompareObject; ad: TeamAd | null; media: number[]; t: T }) {
   return (
-    <div role="group" aria-label={t("previews.side", { side, name: o.name })} className="grid min-w-0 content-start gap-2">
-      <p className="truncate text-sm font-semibold">{`${side}: ${o.name}`}</p>
+    <div role="group" aria-label={t("previews.side", { side, name: o.name })} className="grid min-w-0 content-start gap-3">
+      <p className="truncate text-xs text-muted-foreground">{t("previews.side", { side, name: o.name })}</p>
       {ad?.creative ? (
         <AdPreview adId={ad.id} name={o.name} advertiser={ad.adAccountName} creative={ad.creative} media={media} hasThumbnail={ad.hasThumbnail} version={ad.creativeFetchedAt} />
       ) : (

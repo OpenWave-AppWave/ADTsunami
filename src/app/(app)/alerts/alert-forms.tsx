@@ -8,15 +8,18 @@ import { ConfirmRemove } from "@/app/(app)/integrations/meta-form";
 import { useErrorText } from "@/lib/error-text";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
-import { NativeSelect } from "@/components/native-select";
 import { useToast } from "@/components/toast";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Combobox } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 // Types only: the schema module (drizzle) stays out of the browser bundle; the page passes the values.
 import type { AlertChannel, AlertKind } from "@/db/schema";
 import { deleteRuleAction, saveRuleAction, snoozeAlertAction } from "./actions";
 
-const CHECKBOX = "size-4 accent-[var(--brand-ink)]";
+// A checkbox row: the label around the box is the hit area (40 px on a fine pointer, 44 px on touch).
+const CHECK_ROW = "flex min-h-10 w-fit cursor-pointer items-center gap-2 text-sm pointer-coarse:min-h-11";
 
 export type RuleValues = { id: string; kind: AlertKind; scope: string; threshold: number; windowDays: number; channels: AlertChannel[]; active: boolean };
 type Option = { id: string; name: string; currency: string };
@@ -65,7 +68,7 @@ export function RuleForm({
     <form
       id="rule-form"
       aria-labelledby="rule-form-title"
-      className="grid max-w-xl scroll-mt-6 gap-4"
+      className="grid max-w-xl scroll-mt-6 content-start gap-5"
       onSubmit={(e) => {
         e.preventDefault();
         startTransition(async () => {
@@ -79,98 +82,72 @@ export function RuleForm({
         });
       }}
     >
-      <h3 id="rule-form-title" className="text-sm font-semibold">
+      <h3 id="rule-form-title" className="text-sm font-medium">
         {rule ? t("form.editTitle") : t("form.newTitle")}
       </h3>
       <div className="grid gap-1.5">
         <Label htmlFor="rule-kind">{t("form.kind")}</Label>
-        <NativeSelect
+        <Select
           id="rule-kind"
           value={kind}
           aria-describedby="rule-kind-help"
-          onChange={(e) => {
-            const next = e.target.value as AlertKind;
+          options={kinds.map((k) => ({ value: k, label: t(`kinds.${k}.name`) }))}
+          onValueChange={(value) => {
+            const next = value as AlertKind;
             // A default threshold follows the kind until the member types their own.
             if (threshold === "" || Number(threshold) === defaults[kind]) setThreshold(String(defaults[next] ?? ""));
             setKind(next);
           }}
-        >
-          {kinds.map((k) => (
-            <option key={k} value={k}>
-              {t(`kinds.${k}.name`)}
-            </option>
-          ))}
-        </NativeSelect>
+        />
         <p id="rule-kind-help" className="text-xs text-muted-foreground">
           {t(`kinds.${kind}.help`)}
         </p>
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="rule-scope">{t("form.scope")}</Label>
-        <NativeSelect id="rule-scope" value={scope} onChange={(e) => setScope(e.target.value)}>
-          <option value="all">{t("scope.all")}</option>
-          {accounts.length > 0 && (
-            <optgroup label={t("scope.accounts")}>
-              {accounts.map((a) => (
-                <option key={a.id} value={`account:${a.id}`}>
-                  {a.name}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {campaigns.length > 0 && (
-            <optgroup label={t("scope.campaigns")}>
-              {campaigns.map((c) => (
-                <option key={c.id} value={`campaign:${c.id}`}>
-                  {`${c.name} · ${c.accountName}`}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </NativeSelect>
+        {/* Every tracked campaign can be a scope, so the list is searched by name; a campaign also matches its account. */}
+        <Combobox
+          id="rule-scope"
+          value={scope}
+          onValueChange={setScope}
+          options={[
+            { value: "all", label: t("scope.all") },
+            ...accounts.map((a) => ({ value: `account:${a.id}`, label: t("scope.account", { name: a.name }) })),
+            ...campaigns.map((c) => ({ value: `campaign:${c.id}`, label: t("scope.campaign", { name: c.name }), hint: c.accountName, keywords: [c.accountName] })),
+          ]}
+        />
       </div>
       <Field
         id="rule-threshold"
         label={unit}
-        type="number"
         inputMode="decimal"
-        min={0}
-        step="any"
+        autoComplete="off"
         required
         value={threshold}
         onChange={(e) => setThreshold(e.target.value)}
+        className="tabular-nums"
       />
       <div className="grid gap-1.5">
         <Label htmlFor="rule-window">{t("form.window")}</Label>
-        <NativeSelect
+        <Select
           id="rule-window"
-          value={windowDays}
+          value={String(windowDays)}
           disabled={budget}
           aria-describedby={budget ? "rule-window-help" : undefined}
-          onChange={(e) => setWindowDays(Number(e.target.value))}
-        >
-          {windows.map((w) => (
-            <option key={w} value={w}>
-              {t("windowValue", { days: w })}
-            </option>
-          ))}
-        </NativeSelect>
+          options={windows.map((w) => ({ value: String(w), label: t("windowValue", { days: w }) }))}
+          onValueChange={(value) => setWindowDays(Number(value))}
+        />
         {budget && (
           <p id="rule-window-help" className="text-xs text-muted-foreground">
             {t("form.windowBudget")}
           </p>
         )}
       </div>
-      <fieldset className="grid gap-2" aria-describedby="rule-channels-help">
-        <legend className="mb-2 text-sm font-medium">{t("form.channels")}</legend>
+      <fieldset className="grid" aria-describedby="rule-channels-help">
+        <legend className="mb-1 text-sm font-medium">{t("form.channels")}</legend>
         {channels.map((c) => (
-          <label key={c} className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className={CHECKBOX}
-              checked={sendBy.includes(c)}
-              onChange={(e) => setSendBy((current) => (e.target.checked ? [...current, c] : current.filter((x) => x !== c)))}
-            />
+          <label key={c} className={CHECK_ROW}>
+            <Checkbox checked={sendBy.includes(c)} onChange={(e) => setSendBy((current) => (e.target.checked ? [...current, c] : current.filter((x) => x !== c)))} />
             {t(`channels.${c}`)}
           </label>
         ))}
@@ -178,16 +155,16 @@ export function RuleForm({
           {t("form.slackHelp")}
         </p>
       </fieldset>
-      <label className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
-        <input type="checkbox" className={CHECKBOX} checked={active} onChange={(e) => setActive(e.target.checked)} />
+      <label className={CHECK_ROW}>
+        <Checkbox checked={active} onChange={(e) => setActive(e.target.checked)} />
         {t("form.active")}
       </label>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 pt-1">
         <Button type="submit" pending={pending}>
           {rule ? t("form.save") : t("form.create")}
         </Button>
         {rule && (
-          <Link href="/alerts" className={buttonVariants({ variant: "ghost" })}>
+          <Link href="/alerts" className={buttonVariants({ variant: "secondary" })}>
             {t("form.cancel")}
           </Link>
         )}
@@ -234,6 +211,7 @@ export function DeleteRuleButton({ id, label }: { id: string; label: string }) {
     <ConfirmRemove
       label={t("delete")}
       ariaLabel={label}
+      size="sm"
       title={t("deleteTitle")}
       body={t("deleteBody")}
       confirm={t("delete")}
