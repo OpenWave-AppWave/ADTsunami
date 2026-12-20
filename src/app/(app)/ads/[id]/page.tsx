@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { AdStatusBadge } from "@/components/ad-parts";
+import { BreakdownPanel } from "@/components/breakdown-panel";
 import { AdPreview } from "@/components/ad-preview";
 import { AdScoreBadges, AdScoreReasons } from "@/components/ad-score-badges";
 import { MetaPreview } from "@/components/meta-preview";
@@ -57,6 +58,7 @@ export default async function AdPage({ params }: Props) {
   const when = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
   const totals = results.totals;
   const r = ratios({ ...totals, wonValued: totals.won, revenue: totals.revenue ?? 0 });
+  const percent = (a: number | null, b: number | null) => (a === null || !b ? "—" : format.number(a / b, { style: "percent", maximumFractionDigits: 2 }));
   const creative = found.creative;
   const cta = creative?.cta ? ((CTA_TYPES as readonly string[]).includes(creative.cta) ? t(`preview.cta.${creative.cta}`) : humaniseCta(creative.cta)) : null;
 
@@ -149,6 +151,16 @@ export default async function AdPage({ params }: Props) {
               <Tile label={t("page.metrics.impressions")} value={count(totals.impressions)} />
               <Tile label={t("page.metrics.clicks")} value={count(totals.clicks)} />
               <Tile label={t("page.metrics.ctr")} value={r.ctr === null ? "—" : format.number(r.ctr, { style: "percent", maximumFractionDigits: 2 })} />
+              <Tile label={t("page.metrics.cpm")} value={money(totals.impressions > 0 ? (totals.spend / totals.impressions) * 1000 : null)} />
+              <Tile label={t("page.metrics.linkClicks")} value={count(totals.linkClicks)} />
+              <Tile label={t("page.metrics.linkCtr")} value={percent(totals.linkClicks, totals.linkImpressions)} />
+              <Tile label={t("page.metrics.landingPageViews")} value={count(totals.landingPageViews)} />
+              {creative?.format === "video" && (
+                <>
+                  <Tile label={t("page.metrics.hookRate")} value={percent(totals.videoPlays, totals.videoImpressions)} />
+                  <Tile label={t("page.metrics.holdRate")} value={percent(totals.thruplays, totals.holdPlays)} />
+                </>
+              )}
               <Tile label={t("page.metrics.results")} value={count(totals.results)} />
               <Tile label={t("page.metrics.leads")} value={count(totals.leads)} />
               <Tile label={t("page.metrics.cpl")} value={money(r.cpl)} />
@@ -160,6 +172,12 @@ export default async function AdPage({ params }: Props) {
           </section>
 
           <TrendChart days={results.trend} currency={found.currency} />
+
+          {found.tracked && (
+            <Section id="ad-breakdown" title={t("breakdown.title")}>
+              <BreakdownPanel account={found.adAccountId} level="ad" object={found.id} since={results.since} until={results.until} currency={found.currency} />
+            </Section>
+          )}
 
           <RecentChanges rows={history} id="ad-changes" />
 

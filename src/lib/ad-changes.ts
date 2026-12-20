@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gt, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   accountEvent,
@@ -320,6 +320,53 @@ export async function applyChange(memberId: string, request: ChangeRequest): Pro
   }
   if (!changeId) return { ok: false, error: "rate_limited" };
   return send(changeId, source, { found, request, before, name, memberId });
+}
+
+// ---- Pausing several ads at once (feature 020, FR-111): one live preview per ad, then one `applyChange` per ad.
+
+/** At most this many ads in one confirmation: the member's change window (20 per 10 minutes). */
+export const BULK_PAUSE_MAX = CHANGES_PER_WINDOW;
+
+/** One selected ad as Meta has it now, under its own preview key; `error` when it could not be read. */
+export type BulkPreviewAd = { id: string; name: string; status: LiveObject["status"] | null; key: string | null; error: string | null };
+
+/**
+ * What the bulk pause dialog lists: every selected ad of the ad account read live, each recorded under its own key as a
+ * single change's dialog would. Refused whole when an ad is not one of the account's or more than 20 are asked, and
+ * while the account or its connection waits for Meta's or Zernio's limits (20 live reads would only add to them).
+ */
+export async function previewBulkPause(memberId: string, adAccountId: string, adIds: string[]): Promise<Result<{ ads: BulkPreviewAd[] }>> {
+  const ids = [...new Set(adIds)];
+  if (!ids.length) return { ok: false, error: "invalid" };
+  if (ids.length > BULK_PAUSE_MAX) return { ok: false, error: "too_many_ads" };
+  const known = await db.select({ id: ad.id, name: ad.name }).from(ad).where(and(eq(ad.adAccountId, adAccountId), inArray(ad.id, ids)));
+  if (known.length !== ids.length) return { ok: false, error: "not_found" };
+  const [waits] = await db
+    .select({ account: adAccount.waitUntil, connection: metaConnection.waitUntil })
+    .from(adAccount)
+    .leftJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId))
+    .where(eq(adAccount.id, adAccountId));
+  if ([waits?.account, waits?.connection].some((d) => d && d > new Date())) return { ok: false, error: "rate_limited" };
+  const names = new Map(known.map((a) => [a.id, a.name ?? a.id]));
+  const ads = await Promise.all(
+    ids.map(async (id): Promise<BulkPreviewAd> => {
+      const read = await previewChange(memberId, { type: "ad", id });
+      return read.ok ? { id, name: read.preview.name, status: read.preview.status, key: read.preview.key, error: null } : { id, name: names.get(id) as string, status: null, key: null, error: read.error };
+    }),
+  );
+  return { ok: true, ads };
+}
+
+export const bulkPauseRequest = z
+  .array(z.object({ key: z.uuid(), id: z.string().regex(/^\d{1,32}$/) }))
+  .min(1)
+  .max(BULK_PAUSE_MAX);
+
+/** Confirms a bulk pause: each previewed active ad through `applyChange`, one after another, each with its own outcome. */
+export async function applyBulkPause(memberId: string, items: z.infer<typeof bulkPauseRequest>): Promise<{ id: string; outcome: ChangeOutcome }[]> {
+  const results: { id: string; outcome: ChangeOutcome }[] = [];
+  for (const { key, id } of items) results.push({ id, outcome: await applyChange(memberId, { key, type: "ad", id, field: "status", before: "active", after: "paused" }) });
+  return results;
 }
 
 /**

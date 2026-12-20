@@ -432,11 +432,46 @@ const adDays = (accountId) =>
   : (AD_DAYS[accountId] ?? []);
 const OBJECTIVES = Object.fromEntries(CAMPAIGNS.map((c) => [c.id, c.objective]));
 const objectiveOf = (campaignId) => OBJECTIVES[campaignId] ?? campaignOf(campaignId)?.objective;
+/**
+ * Feature 020, "Fetch older data": a range ending more than 20 days ago is a backfill month. Sklep Online has older data
+ * back to `olderSince()` (the first day of the month two months before this one, UTC): 7101 on the month's first day
+ * (PLN 12.00, 1,000 impressions, 20 clicks, 1 lead) and 7102 on its last (PLN 8.00, 800, 16); older months are empty.
+ */
+const olderSince = () => {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1)).toISOString().slice(0, 10);
+};
+const isOlder = (until) => until < day(new Date().toISOString().slice(0, 10), -20);
+function olderRows(accountId, since, until) {
+  if (accountId !== "1001" || since < olderSince()) return [];
+  return [
+    ["7101", since, "12.00", 1000, 20, 1],
+    ["7102", until, "8.00", 800, 16, null],
+  ];
+}
+/**
+ * Feature 020: link clicks (60 % of clicks), landing page views (40 %), and for video ads 3-second plays (30 % of
+ * impressions) and ThruPlays (10 %). Zero counts are left out, as Meta does.
+ */
+function newFields(adId, impressions, clicks) {
+  const video = CREATIVES[adId]?.format === "video";
+  const actions = [
+    ["link_click", Math.round(clicks * 0.6)],
+    ["landing_page_view", Math.round(clicks * 0.4)],
+    ["video_view", video ? Math.round(impressions * 0.3) : 0],
+  ].filter(([, v]) => v > 0);
+  const thruplays = video ? Math.round(impressions * 0.1) : 0;
+  return {
+    inline_link_clicks: String(Math.round(clicks * 0.6)),
+    ...(actions.length && { actions: actions.map(([action_type, value]) => ({ action_type, value: String(value) })) }),
+    ...(thruplays && { video_thruplay_watched_actions: [{ action_type: "video_view", value: String(thruplays) }] }),
+  };
+}
 /** Meta insights rows (level=ad, time_increment=1) of an ad account for the last two days of a range (14 in `winners`). */
-function insightRows(accountId, until) {
-  return adDays(accountId).map(([adId, offset, spend, impressions, clicks, results]) => {
+function insightRows(accountId, since, until) {
+  const days = isOlder(until) ? olderRows(accountId, since, until) : adDays(accountId).map(([adId, offset, ...figures]) => [adId, day(until, offset), ...figures]);
+  return days.map(([adId, date, spend, impressions, clicks, results]) => {
     const a = adOf(adId);
-    const date = day(until, offset);
     return {
       campaign_id: a.campaignId,
       campaign_name: a.campaignName,
@@ -451,9 +486,36 @@ function insightRows(accountId, until) {
       date_start: date,
       date_stop: date,
       ...(results !== null && { results: [{ indicator: "actions:lead", values: [{ value: String(results) }] }] }),
+      ...newFields(adId, impressions, clicks),
     };
   });
 }
+/** Feature 020: the same three segments per dimension for any object and period. */
+const SEGMENTS = {
+  "publisher_platform,platform_position": [
+    [{ publisher_platform: "facebook", platform_position: "feed" }, "60.00", 5000, 90, 4],
+    [{ publisher_platform: "instagram", platform_position: "instagram_stories" }, "30.00", 2500, 40, 2],
+    [{ publisher_platform: "instagram", platform_position: "instagram_reels" }, "20.00", 1000, 12, null],
+  ],
+  age: [
+    [{ age: "25-34" }, "55.00", 4000, 70, 4],
+    [{ age: "35-44" }, "40.00", 3000, 50, 2],
+    [{ age: "18-24" }, "15.00", 1500, 22, null],
+  ],
+  gender: [
+    [{ gender: "female" }, "70.00", 5000, 85, 5],
+    [{ gender: "male" }, "38.00", 3200, 55, 1],
+    [{ gender: "unknown" }, "2.00", 300, 2, null],
+  ],
+};
+const breakdownRows = (breakdowns) =>
+  SEGMENTS[breakdowns]?.map(([segment, spend, impressions, links, results]) => ({
+    ...segment,
+    spend,
+    impressions: String(impressions),
+    inline_link_clicks: String(links),
+    ...(results !== null && { results: [{ indicator: "actions:lead", values: [{ value: String(results) }] }] }),
+  }));
 // Reach of any ad account over any period (a whole-period figure Meta does not split by day).
 const REACH = 12345;
 // Reach per campaign over any period (feature 010, frequency): its impressions in AD_DAYS shown 2.5 times per person.
@@ -625,12 +687,16 @@ async function meta(req, res, url) {
     if (level === "ad" && url.searchParams.get("fields") === "ad_id,reach,impressions" && !url.searchParams.has("time_increment")) {
       return send(res, 200, { data: adReach(insights[1]).map((a) => ({ ...a, reach: String(a.reach), impressions: String(a.impressions) })), paging: { cursors: { before: "b", after: "a" } } });
     }
-    if (level !== "ad" || url.searchParams.get("time_increment") !== "1") return graphError(res, 100);
     // Without the ad status filter Meta leaves deleted and archived ads out; the app always asks for them.
     const filtering = JSON.parse(url.searchParams.get("filtering") ?? "[]");
+    if (url.searchParams.has("breakdowns")) {
+      const rows = breakdownRows(url.searchParams.get("breakdowns"));
+      return rows ? send(res, 200, { data: rows, paging: { cursors: { before: "b", after: "a" } } }) : graphError(res, 100);
+    }
+    if (level !== "ad" || url.searchParams.get("time_increment") !== "1") return graphError(res, 100);
     if (!filtering.some((f) => f.field === "ad.effective_status")) return graphError(res, 100);
-    const { until } = JSON.parse(url.searchParams.get("time_range"));
-    return send(res, 200, { data: insightRows(insights[1], until), paging: { cursors: { before: "b", after: "a" } } });
+    const { since, until } = JSON.parse(url.searchParams.get("time_range"));
+    return send(res, 200, { data: insightRows(insights[1], since, until), paging: { cursors: { before: "b", after: "a" } } });
   }
   const previews = path.match(/^\/(\d+)\/previews$/)?.[1];
   if (previews) {
@@ -840,8 +906,12 @@ async function zernio(req, res, url) {
     if (input.level === "campaign" && input.fields?.join() === "campaign_id,reach,impressions") return send(res, 200, { data: campaignReach(accountId), meta, pagination });
     if (input.level === "adset" && input.fields?.join() === "adset_id,reach,impressions") return send(res, 200, { data: adsetReach(accountId), meta, pagination });
     if (input.level === "ad" && input.fields?.join() === "ad_id,reach,impressions" && input.timeIncrement === undefined) return send(res, 200, { data: adReach(accountId), meta, pagination });
+    if (input.breakdowns) {
+      const rows = breakdownRows(input.breakdowns.join(","));
+      return rows ? send(res, 200, { data: rows, meta, pagination }) : zernioError(res, 400, "invalid_field_value");
+    }
     if (input.level !== "ad" || input.timeIncrement !== 1) return zernioError(res, 400, "invalid_field_value");
-    return send(res, 200, { data: insightRows(accountId, input.toDate), meta, pagination });
+    return send(res, 200, { data: insightRows(accountId, input.fromDate, input.toDate), meta, pagination });
   }
   return zernioError(res, 404, "not_found");
 }

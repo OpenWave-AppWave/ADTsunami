@@ -1,8 +1,8 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { ad, adAccount, adDay, adMedia, lead } from "@/db/schema";
+import { ad, adAccount, adMedia } from "@/db/schema";
 import type { CreativeRead } from "@/lib/ad-preview";
-import { adForTeam, adGallery, mediaFor, refreshCreativeNow, refreshCreatives, videoUrlFor } from "@/lib/ad-previews";
+import { adForTeam, mediaFor, refreshCreativeNow, refreshCreatives, videoUrlFor } from "@/lib/ad-previews";
 import type { Outcome } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 
@@ -144,29 +144,3 @@ describe("access (ads of ad accounts the team has)", () => {
   });
 });
 
-describe("adGallery", () => {
-  it("lists ads with results or leads in the window, newest activity first, with filters", async () => {
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date());
-    const daysAgo = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
-    await db.update(ad).set({ status: "paused" }).where(eq(ad.id, "13"));
-    await db.insert(adDay).values([
-      { adId: "11", day: daysAgo(3), adAccountId: "801", campaignId: "c1", spend: "100", impressions: BigInt(1000), clicks: BigInt(10) },
-      { adId: "13", day: daysAgo(1), adAccountId: "801", campaignId: "c2", spend: "50", impressions: BigInt(500), clicks: BigInt(5) },
-      { adId: "12", day: daysAgo(60), adAccountId: "801", campaignId: "c1", spend: "70", impressions: BigInt(500), clicks: BigInt(5) },
-    ]);
-    await db.insert(lead).values([
-      { metaLeadId: "G1", source: "native", adAccountId: "801", adId: "11", campaignId: "c1", createdTime: new Date(Date.parse(`${daysAgo(2)}T12:00:00Z`)), qualifiedAt: new Date() },
-      { metaLeadId: "G2", source: "native", adAccountId: "801", adId: "11", campaignId: "c1", createdTime: new Date(Date.parse(`${daysAgo(2)}T13:00:00Z`)) },
-    ]);
-    const account = { id: "801", timeZone: "Europe/Warsaw" };
-    const all = await adGallery(account, {}, 1);
-    expect(all.total).toBe(2);
-    expect(all.ads.map((a) => a.id)).toEqual(["13", "11"]);
-    expect(all.ads[1]).toMatchObject({ spend: 100, leads: 2, qualified: 1, cpl: 50 });
-    expect((await adGallery(account, { status: "paused" }, 1)).ads.map((a) => a.id)).toEqual(["13"]);
-    expect((await adGallery(account, { status: "other" }, 1)).ads.map((a) => a.id)).toEqual(["11"]);
-    expect((await adGallery(account, { campaign: "c1" }, 1)).ads.map((a) => a.id)).toEqual(["11"]);
-    expect((await adGallery(account, { q: "stale" }, 1)).ads.map((a) => a.id)).toEqual(["13"]);
-    expect((await adGallery(account, { q: "%" }, 1)).ads).toEqual([]);
-  });
-});

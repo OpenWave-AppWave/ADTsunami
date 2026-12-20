@@ -19,6 +19,8 @@ const SHARED_ADS_STATE = [
   "publish.spec.ts",
   "compare.spec.ts",
   "meetings.spec.ts",
+  // Ad analysis (feature 020): new metrics, breakdowns and older data; resets the ad accounts (not leads) and the fake.
+  "ad-analysis.spec.ts",
   // The AI manager (feature 019): its own fake scenario, a campaign whose ids change every run.
   "manager.spec.ts",
   // Phase B: the offer audit and the builder, publishing a paused campaign to the fake Meta through 015.

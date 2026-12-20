@@ -91,8 +91,8 @@ test("after a sync the worker scores the ads: a winner, a tired winner, a loser 
 });
 
 test("gallery cards show the badges, with their reasons on keyboard focus", async () => {
-  await page.goto("/accounts/1001");
-  const gallery = page.getByRole("region", { name: en.ads.gallery.title });
+  await page.goto("/accounts/1001?view=cards");
+  const gallery = page.getByRole("region", { name: en.adAccount.analysis.results.titles.ad, exact: true });
   const card = (name: string) => gallery.getByRole("listitem").filter({ has: page.getByRole("link", { name }) });
   const winner = card("Zima - remarketing").getByRole("button", { name: badges.winner });
   // A winner by both CPL and cost per qualified lead (2 qualified: PLN 70.00 vs 640 / 2).
@@ -101,7 +101,9 @@ test("gallery cards show the badges, with their reasons on keyboard focus", asyn
     "Cost per qualified lead PLN 70.00 vs account average PLN 320.00 (-78%)",
   ]);
   await expect(card("Zima - wideo").getByRole("button", { name: badges.loser })).toBeVisible();
-  await expect(card("Marka - film").getByRole("button", { name: badges.learning })).toBeVisible();
+  // Cards carry the analysis verdict too; its "not enough data" replaces the same words from the score.
+  await expect(card("Marka - film")).toContainText(en.adAccount.analysis.lanes.unknown);
+  await expect(card("Marka - film").getByRole("button", { name: badges.learning })).toHaveCount(0);
   const tired = card("Zima - karuzela").getByRole("button", { name: badges.tired });
   await expect(card("Zima - karuzela").getByRole("button", { name: badges.winner })).toBeVisible();
   const why = await reasonsOnFocus(tired);
@@ -188,7 +190,7 @@ test("the team sets the scoring rules on the lead settings page", async () => {
 
 test("the new pages have no WCAG 2.1 AA violations and fit a phone screen", async () => {
   test.setTimeout(150_000);
-  const pages = { winners: "/winners", gallery: "/accounts/1001#ads-title", ad: "/ads/7101", settings: "/settings/leads#ad-scoring", handoff: "/generator/new?winner=7101&refresh=1" };
+  const pages = { winners: "/winners", gallery: "/accounts/1001?view=cards", ad: "/ads/7101", settings: "/settings/leads#ad-scoring", handoff: "/generator/new?winner=7101&refresh=1" };
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const path of Object.values(pages)) {

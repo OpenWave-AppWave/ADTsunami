@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { PgBoss } from "pg-boss";
 import { pollPendingImages } from "@/lib/ad-generator/service";
+import { runBackfills } from "@/lib/ad-backfill";
 import { refreshCreatives } from "@/lib/ad-previews";
 import { scoreDueAccounts } from "@/lib/ad-scores";
 import { runAdsSync } from "@/lib/ads-sync";
@@ -34,7 +35,8 @@ await boss.work("alerts", beating(async (signal) => {
   if (s.opened || s.resolved) console.log(`alerts: ${s.opened} opened, ${s.resolved} resolved (${s.rules} rules)`);
 }));
 // Every minute: stale connections are re-listed and up to 5 due accounts synced (each at most 8 minutes), then the ads
-// of accounts synced since their last scoring get their winner, loser and fatigue badges (feature 012).
+// of accounts synced since their last scoring get their winner, loser and fatigue badges (feature 012), then up to 2
+// requested backfills read up to 3 older months each (feature 020).
 // Created first: the sync below queues manager runs.
 await boss.createQueue("manager", { expireInSeconds: 1800 });
 await boss.createQueue("ads-sync", { expireInSeconds: 900 });
@@ -46,6 +48,8 @@ await boss.work("ads-sync", beating(async (signal) => {
   const scored = await withoutQueryValues(scoreDueAccounts(undefined, signal));
   if (scored) console.log(`ads-sync: scored the ads of ${scored} accounts`);
   if (s.synced) await boss.send("manager", { daily: false });
+  const backfilled = await withoutQueryValues(runBackfills(undefined, signal));
+  if (backfilled) console.log(`ads-sync: read older data of ${backfilled} accounts`);
 }));
 // The AI manager (feature 019), one run at a time: every tracked account with a target CPL at 07:30 Europe/Warsaw (with
 // the AI's texts), and after syncs those without a run for 6 hours (no AI); autopilot follows each account's run.

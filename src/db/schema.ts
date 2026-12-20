@@ -617,6 +617,12 @@ export const adDay = pgTable(
     clicks: bigint("clicks", { mode: "bigint" }).notNull(),
     results: numeric("results", { precision: 20, scale: 4 }),
     resultType: text("result_type"),
+    // Feature 020: null on days stored before these were read, or when Meta sent them in an unknown shape.
+    linkClicks: bigint("link_clicks", { mode: "bigint" }),
+    landingPageViews: bigint("landing_page_views", { mode: "bigint" }),
+    // 3-second video plays (actions → video_view) and ThruPlays.
+    videoPlays: bigint("video_plays", { mode: "bigint" }),
+    thruplays: bigint("thruplays", { mode: "bigint" }),
     fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
   },
   (table) => [
@@ -640,6 +646,70 @@ export const reachCache = pgTable("reach_cache", {
   reach: bigint("reach", { mode: "number" }),
   fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
 });
+
+// ---- Ad analysis (feature 020)
+
+export const BACKFILL_STATUSES = ["running", "done", "failed"] as const;
+export type BackfillStatus = (typeof BACKFILL_STATUSES)[number];
+
+/**
+ * "Fetch older data" of one ad account: the worker reads calendar months older than the sync window, newest first.
+ * `next_until`: last day of the next month to read (null once finished); `fetched_since`: the oldest day read so far.
+ */
+export const adBackfill = pgTable(
+  "ad_backfill",
+  {
+    adAccountId: text("ad_account_id")
+      .primaryKey()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    status: text("status", { enum: BACKFILL_STATUSES }).notNull(),
+    nextUntil: date("next_until"),
+    fetchedSince: date("fetched_since"),
+    error: text("error"),
+    failures: integer("failures").notNull().default(0),
+    waitUntil: timestamp("wait_until"),
+    lockedUntil: timestamp("locked_until"),
+    // Fence token of the current claim, as ad_account.sync_lease.
+    lease: uuid("lease"),
+    requestedById: text("requested_by_id").references(() => user.id, { onDelete: "set null" }),
+    requestedAt: timestamp("requested_at").notNull(),
+    finishedAt: timestamp("finished_at"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [check("ad_backfill_status_check", sql`${table.status} in (${inList(BACKFILL_STATUSES)})`)],
+);
+
+/** One segment of a breakdown: Meta's figures only (CRM leads cannot be split). */
+export type BreakdownSegment = { key: string; spend: number; impressions: number; linkClicks: number | null; results: number | null };
+
+/** A breakdown read live from Meta (placement, age or gender of one object and period), kept 6 hours. */
+export const breakdownCache = pgTable(
+  "breakdown_cache",
+  {
+    key: text("key").primaryKey(),
+    adAccountId: text("ad_account_id")
+      .notNull()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    segments: jsonb("segments").$type<BreakdownSegment[]>().notNull(),
+    resultType: text("result_type"),
+    fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
+  },
+  (table) => [index("breakdown_cache_account_idx").on(table.adAccountId, table.fetchedAt)],
+);
+
+/** A named analysis view saved for the whole team (phase B): only the filter query, applied on any ad account. */
+export const analysisView = pgTable(
+  "analysis_view",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    query: text("query").notNull(),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("analysis_view_name_idx").on(sql`lower(${table.name})`), check("analysis_view_name_check", sql`char_length(${table.name}) between 1 and 60`)],
+);
 
 // ---- Alerts and reports (feature 010)
 

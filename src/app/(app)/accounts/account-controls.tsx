@@ -1,6 +1,6 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
+import { History, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useOptimistic, useTransition } from "react";
 import { NativeSelect } from "@/components/native-select";
@@ -8,7 +8,7 @@ import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { useErrorText } from "@/lib/error-text";
 import { ConfirmRemove } from "../integrations/meta-form";
-import { removeAdAccountAction, requestRefreshAction, restoreAdAccountAction, setSourceAction, setTrackedAction } from "./actions";
+import { removeAdAccountAction, requestBackfillAction, requestRefreshAction, restoreAdAccountAction, setSourceAction, setTrackedAction } from "./actions";
 
 function useRun() {
   const errorText = useErrorText();
@@ -91,6 +91,18 @@ export function RefreshButton({ id }: { id: string }) {
     <Button type="button" variant="secondary" pending={pending} onClick={() => run(() => requestRefreshAction(id), t("refreshRequested"))}>
       {!pending && <RefreshCw aria-hidden />}
       {t("refresh")}
+    </Button>
+  );
+}
+
+/** Asks the worker to fetch older data of one account (feature 020). */
+export function BackfillButton({ id, again }: { id: string; again: boolean }) {
+  const t = useTranslations("adAccount.backfill");
+  const [pending, run] = useRun();
+  return (
+    <Button type="button" variant="secondary" size="sm" pending={pending} onClick={() => run(() => requestBackfillAction(id), t("requested"))}>
+      {!pending && <History aria-hidden />}
+      {again ? t("again") : t("request")}
     </Button>
   );
 }

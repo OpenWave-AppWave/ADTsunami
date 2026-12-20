@@ -1087,6 +1087,254 @@
       "in_process": "W trakcie",
       "archived": "Zarchiwizowana",
       "deleted": "Usunięta"
+    },
+    "backfill": {
+      "title": "Starsze dane",
+      "intro": "Na bieżąco odświeżamy tylko ostatnie 30 dni. Pobierz starsze miesiące z Meta, do 37 miesięcy wstecz. Pobieranie idzie w tle i trzyma się limitów Meta.",
+      "request": "Pobierz starsze dane",
+      "again": "Pobierz starsze dane ponownie",
+      "requested": "Pobieranie starszych danych ruszyło.",
+      "starting": "Pobieranie starszych danych…",
+      "running": "Pobieranie starszych danych… Na razie pobrane od {date}.",
+      "done": "Pobrane od {date}. Dni starszych niż ostatnie 30 Meta już nie odświeża.",
+      "noOlder": "Meta nie ma danych starszych niż ostatnie 30 dni dla tego konta reklamowego.",
+      "failed": "Pobieranie starszych danych zatrzymało się.",
+      "kept": "Dane pobrane od {date} zostają.",
+      "errors": {
+        "limit": "Pobieranie trafiło na limity Meta albo Zernio. Spróbuj później.",
+        "connection": "Połączenie trzeba odnowić w Integracjach.",
+        "access": "Połączenie nie ma już dostępu do tego konta reklamowego.",
+        "unavailable": "Meta albo Zernio nie odpowiedziały na czas. Spróbuj później.",
+        "invalid": "Meta albo Zernio zwróciły odpowiedź, której ADTsunami nie umie odczytać."
+      }
+    },
+    "analysis": {
+      "title": "Analiza reklam",
+      "intro": "Co zadziałało, a co nie w okresie {range}: dane Meta razem z leadami z CRM.",
+      "levelWord": "{level, select, ad {{count, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}} adset {{count, plural, one {# zestaw reklam} few {# zestawy reklam} many {# zestawów reklam} other {# zestawu reklam}}} other {{count, plural, one {# kampania} few {# kampanie} many {# kampanii} other {# kampanii}}}}",
+      "filters": {
+        "label": "Filtry analizy",
+        "period": "Okres",
+        "presets": {
+          "today": "Dziś",
+          "7d": "Ostatnie 7 dni",
+          "30d": "Ostatnie 30 dni",
+          "90d": "Ostatnie 90 dni",
+          "this_month": "Ten miesiąc",
+          "last_month": "Poprzedni miesiąc",
+          "custom": "Własny zakres"
+        },
+        "since": "Od",
+        "until": "Do",
+        "rangeHelp": "Dowolne zapisane dni, najwyżej 37 miesięcy wstecz i nie później niż dziś.",
+        "rangeInvalid": "Tego zakresu nie da się pokazać: zamiast niego widać ostatnie 30 dni.",
+        "level": "Wiersze",
+        "levels": {
+          "ad": "Reklamy",
+          "adset": "Zestawy reklam",
+          "campaign": "Kampanie"
+        },
+        "campaign": "Kampania",
+        "anyCampaign": "Wszystkie kampanie",
+        "adset": "Zestaw reklam",
+        "anyAdset": "Wszystkie zestawy",
+        "more": "Więcej filtrów",
+        "status": "Stan reklamy",
+        "anyStatus": "Dowolny stan",
+        "statuses": {
+          "active": "Aktywne",
+          "paused": "Wstrzymane",
+          "other": "Inne"
+        },
+        "format": "Format",
+        "anyFormat": "Dowolny format",
+        "formats": {
+          "image": "Obraz",
+          "video": "Wideo",
+          "carousel": "Karuzela",
+          "other": "Inny"
+        },
+        "lane": "Werdykt",
+        "anyLane": "Dowolny werdykt",
+        "leads": "Leady",
+        "anyLeads": "Z leadami i bez",
+        "withLeads": "Z leadami",
+        "withoutLeads": "Bez leadów",
+        "minSpend": "Wydatek co najmniej ({currency})",
+        "maxCpl": "CPL najwyżej ({currency})",
+        "q": "Szukaj po nazwie"
+      },
+      "chips": {
+        "label": "Włączone filtry",
+        "remove": "Usuń filtr: {filter}",
+        "campaign": "Kampania: {name}",
+        "adset": "Zestaw: {name}",
+        "status": "Stan: {value}",
+        "format": "Format: {value}",
+        "lane": "Werdykt: {value}",
+        "minSpend": "Wydatek ≥ {value}",
+        "maxCpl": "CPL ≤ {value}",
+        "tired": "Zmęczone kreacje",
+        "q": "Nazwa: {value}",
+        "clear": "Wyczyść filtry"
+      },
+      "shortcuts": {
+        "label": "Skróty",
+        "toScale": "Do skalowania",
+        "toStop": "Do wyłączenia",
+        "tired": "Zmęczone",
+        "video": "Tylko wideo",
+        "noLeads": "Bez leadów"
+      },
+      "views": {
+        "label": "Zapisane widoki",
+        "none": "Jeszcze żadnego: ustaw filtry i zapisz je dla zespołu.",
+        "save": "Zapisz widok",
+        "name": "Nazwa widoku",
+        "renameLabel": "Nowa nazwa widoku {name}",
+        "saveConfirm": "Zapisz widok",
+        "renameConfirm": "Zmień nazwę",
+        "saved": "Zapisano widok: {name}.",
+        "renamed": "Zmieniono nazwę widoku: {name}.",
+        "options": "Opcje widoku {name}",
+        "rename": "Zmień nazwę",
+        "delete": "Usuń",
+        "deleteTitle": "Usunąć widok „{name}”?",
+        "deleteBody": "Zniknie dla całego zespołu. Reklamy i ich dane zostają bez zmian.",
+        "deleteConfirm": "Usuń widok",
+        "deleted": "Usunięto widok: {name}.",
+        "errors": {
+          "invalid": "Nazwij widok: do 60 znaków.",
+          "view_name_taken": "Widok o tej nazwie już istnieje.",
+          "too_many_views": "Zespół ma 100 widoków: najpierw usuń któryś.",
+          "not_found": "Ten widok został w międzyczasie usunięty."
+        }
+      },
+      "window": "Meta nie odświeża już dni sprzed {date}: ich dane są ostateczne.",
+      "notStored": "Dni sprzed {date} nie są jeszcze zapisane: użyj „Pobierz starsze dane” wyżej.",
+      "lanes": {
+        "scale": "Skaluj",
+        "watch": "Obserwuj",
+        "stop": "Wyłącz",
+        "unknown": "Za mało danych"
+      },
+      "laneHelp": {
+        "scale": "Taniej niż punkt odniesienia: daj im większy budżet.",
+        "watch": "Blisko punktu odniesienia: niech działają, sprawdź je później.",
+        "stop": "Za drogo albo brak leadów mimo wydatku: wstrzymaj je.",
+        "unknown": "Za mały wydatek i za mało leadów, żeby ocenić."
+      },
+      "decision": {
+        "title": "Co zadziałało, a co nie",
+        "basisTarget": "Oceniane względem docelowego CPL {value} z menedżera AI.",
+        "basisAverage": "Oceniane względem średniego CPL konta {value} w tym okresie.",
+        "basisNone": "W tym okresie nie ma leadów, więc nie ma jeszcze względem czego oceniać.",
+        "floor": "Werdykt wymaga wydatku {spend} albo {leads, plural, one {# leada} few {# leadów} many {# leadów} other {# leada}} (zasady oceny reklam).",
+        "empty": "Brak w tym okresie.",
+        "cpl": "CPL {value}",
+        "vsBasis": "{change} wobec odniesienia",
+        "spend": "wydano {value}",
+        "showAll": "Pokaż wszystkie ({count}) w „{lane}”"
+      },
+      "reasons": {
+        "cpl": "CPL {value} wobec {base} ({change})",
+        "cpq": "Koszt kwalifikowanego leada {value} wobec {base} konta ({change})",
+        "noLeads": "Brak leada po wydaniu {spend}",
+        "noLeadsYet": "Jeszcze brak leada po wydaniu {spend}",
+        "learning": "Na razie {spend} i {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}; potrzeba {minSpend} albo {minLeads} leadów",
+        "noBasis": "Brak odniesienia: konto nie ma leadów w tym okresie",
+        "noSpend": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, ale brak zapisanego wydatku w tym okresie"
+      },
+      "quadrant": {
+        "title": "Wydatek a koszt leada",
+        "description": "{rows} z werdyktem: wydatek rośnie w prawo, koszt leada w górę.",
+        "empty": "Nic nie ma jeszcze dość danych do wykresu.",
+        "spend": "Wydatek",
+        "noLeads": "Bez leadów",
+        "basis": "Odniesienie {value}",
+        "basisLegend": "CPL odniesienia",
+        "list": "Pokaż wykres jako listę",
+        "item": "{name}: {lane}, wydatek {spend}, CPL {cpl}",
+        "capped": "Narysowano tylko {shown} z największym wydatkiem, z {count}."
+      },
+      "results": {
+        "titles": {
+          "ad": "Reklamy",
+          "adset": "Zestawy reklam",
+          "campaign": "Wyniki kampanii"
+        },
+        "hidden": "Widać pierwsze {shown} z {count}: zawęź filtry, żeby zobaczyć resztę.",
+        "view": "Pokaż jako",
+        "table": "Tabela",
+        "cards": "Karty",
+        "noChanges": "To połączenie nie może zmieniać reklam, więc wstrzymywanie stąd jest niedostępne.",
+        "empty": {
+          "title": "Nic nie pasuje",
+          "body": "W tym okresie żaden wydatek ani lead nie pasuje do filtrów. Zmień okres albo wyczyść filtry."
+        },
+        "tableLabel": "{level, select, ad {Reklamy} adset {Zestawy reklam} other {Kampanie}} w analizie",
+        "columns": {
+          "name": "Nazwa",
+          "verdict": "Werdykt",
+          "status": "Stan",
+          "actions": "Działania",
+          "spend": "Wydatek",
+          "impressions": "Wyświetlenia",
+          "cpm": "CPM",
+          "linkClicks": "Kliknięcia linku",
+          "linkCtr": "CTR linku",
+          "ctr": "CTR (wszystkie kliknięcia)",
+          "costPerLinkClick": "Koszt kliknięcia linku",
+          "landingPageViews": "Wyświetlenia strony docelowej",
+          "costPerLandingPageView": "Koszt wyświetlenia strony docelowej",
+          "hookRate": "Hook rate",
+          "holdRate": "Hold rate",
+          "results": "Wyniki",
+          "leads": "Leady w CRM",
+          "cpl": "CPL",
+          "qualified": "Kwalifikowane",
+          "costPerQualified": "Koszt kwalifikowanego leada",
+          "won": "Wygrane",
+          "cac": "CAC"
+        },
+        "underFloor": "za mało danych",
+        "selectAll": "Zaznacz wszystkie widoczne reklamy",
+        "select": "Zaznacz {name}",
+        "selectionLabel": "Zaznaczone reklamy",
+        "selected": "{count, plural, one {Zaznaczono # reklamę} few {Zaznaczono # reklamy} many {Zaznaczono # reklam} other {Zaznaczono # reklamy}}",
+        "tooMany": "Zaznacz najwyżej {max} reklam naraz.",
+        "clearSelection": "Odznacz wszystko",
+        "pauseSelected": "Wstrzymaj zaznaczone"
+      },
+      "bulk": {
+        "title": "Wstrzymać {count, plural, one {# reklamę} few {# reklamy} many {# reklam} other {# reklamy}}?",
+        "reading": "Odczytuję zaznaczone reklamy z Meta…",
+        "description": "Każda reklama jest wstrzymywana osobno, tuż przedtem sprawdzana w Meta i dostaje własny wpis w historii zmian.",
+        "resultsIntro": "Co się stało z każdą reklamą:",
+        "results": "Wynik dla każdej reklamy",
+        "toPause": "Zostaną wstrzymane",
+        "now": "{status} → Wstrzymana",
+        "alreadyPaused": "Już wstrzymane, pominięte",
+        "notChangeable": "Zarchiwizowane albo usunięte, pominięte",
+        "unreadable": "Nie dało się odczytać, pominięte",
+        "nothing": "Nie ma czego wstrzymać: każda zaznaczona reklama jest już wstrzymana albo nie dała się odczytać.",
+        "confirm": "Wstrzymaj {count, plural, one {# reklamę} few {# reklamy} many {# reklam} other {# reklamy}}",
+        "paused": "Wstrzymana",
+        "done": "Wstrzymano {count, plural, one {# reklamę} few {# reklamy} many {# reklam} other {# reklamy}}.",
+        "partial": "Wstrzymano {paused} z {count}: w oknie widać, co zatrzymało resztę.",
+        "close": "Zamknij",
+        "errors": {
+          "too_many_ads": "Zaznacz najwyżej 20 reklam naraz."
+        }
+      },
+      "breakdown": {
+        "title": "Podział",
+        "intro": "Dane Meta dla: {object}, okres {range}, w podziale na miejsce wyświetlania, wiek albo płeć. Czytane z Meta, gdy o nie poprosisz.",
+        "account": "całe konto",
+        "campaign": "kampania {name}",
+        "adset": "zestaw reklam {name}",
+        "ad": "reklama {name}"
+      }
     }
   },
   "palette": {
@@ -2035,26 +2283,6 @@
       "unavailable": "Podgląd Meta wymaga działającego połączenia z tym kontem reklamowym."
     },
     "gallery": {
-      "title": "Reklamy",
-      "intro": "Jak wygląda każda reklama i jakie ma wyniki z ostatnich 30 dni.",
-      "filtersLabel": "Filtruj reklamy",
-      "search": "Szukaj po nazwie",
-      "campaign": "Kampania",
-      "anyCampaign": "Wszystkie kampanie",
-      "status": "Status",
-      "anyStatus": "Każdy status",
-      "statusActive": "Aktywne",
-      "statusPaused": "Wstrzymane",
-      "statusOther": "Inne",
-      "clear": "Wyczyść filtry",
-      "empty": {
-        "title": "Nie ma jeszcze reklam z wynikami",
-        "body": "Reklamy pojawią się tutaj, gdy w ostatnich 30 dniach wydadzą budżet albo przyniosą leady."
-      },
-      "noMatch": {
-        "title": "Żadna reklama nie pasuje",
-        "body": "Zmień albo wyczyść filtry."
-      },
       "spend": "Wydatki",
       "leads": "Leady",
       "cpl": "Koszt leada",
@@ -2063,8 +2291,7 @@
         "label": "Strony reklam",
         "previous": "Poprzednia strona",
         "next": "Następna strona",
-        "status": "Strona {page} z {pages}",
-        "total": "{count, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}"
+        "status": "Strona {page} z {pages}"
       }
     },
     "page": {
@@ -2103,7 +2330,13 @@
         "qualified": "Zakwalifikowane",
         "costPerQualified": "Koszt zakwalifikowanego leada",
         "won": "Wygrane",
-        "revenue": "Przychód"
+        "revenue": "Przychód",
+        "cpm": "CPM",
+        "linkClicks": "Kliknięcia linku",
+        "linkCtr": "CTR linku",
+        "landingPageViews": "Wyświetlenia strony docelowej",
+        "hookRate": "Hook rate (odtworzenia 3 s)",
+        "holdRate": "Hold rate (ThruPlay)"
       },
       "leadsTitle": "Ostatnie leady",
       "noLeads": "Ta reklama nie przyniosła jeszcze leadów."
@@ -2113,6 +2346,83 @@
       "neutral": "Wyniki blisko średniej konta.",
       "computed": "Z ostatnich {days} dni, policzono {date}.",
       "none": "Brak oceny: reklama nie ma wydatków ani leadów w ocenianym okresie albo jej konto nie jest śledzone."
+    },
+    "breakdown": {
+      "title": "Podział",
+      "intro": "Dane Meta tej reklamy z ostatnich 30 dni w podziale na miejsce wyświetlania, wiek albo płeć. Czytane z Meta, gdy o nie poprosisz.",
+      "show": "Pokaż podział",
+      "dimension": "Podziel według",
+      "dimensions": {
+        "placement": "Miejsce",
+        "age": "Wiek",
+        "gender": "Płeć"
+      },
+      "tableLabel": "Podział według: {dimension}",
+      "columns": {
+        "segment": "Grupa",
+        "spend": "Wydatki",
+        "impressions": "Wyświetlenia",
+        "linkClicks": "Kliknięcia linku",
+        "linkCtr": "CTR linku",
+        "results": "Wyniki",
+        "costPerResult": "Koszt wyniku"
+      },
+      "loading": "Czytamy podział z Meta…",
+      "empty": "Meta nie podała nic dla tego okresu.",
+      "retry": "Spróbuj ponownie",
+      "crmNote": "Leadów z CRM nie da się podzielić według miejsca, wieku ani płci: Meta nie podaje, z której grupy przyszedł lead, więc dzielimy tylko dane Meta.",
+      "resultType": "Wyniki: {type}.",
+      "fetchedAt": "Odczytane z Meta {time}.",
+      "platforms": {
+        "facebook": "Facebook",
+        "instagram": "Instagram",
+        "audience_network": "Audience Network",
+        "messenger": "Messenger",
+        "threads": "Threads",
+        "unknown": "Nieznane"
+      },
+      "positions": {
+        "feed": "Aktualności",
+        "story": "Relacje",
+        "facebook_stories": "Relacje",
+        "facebook_reels": "Rolki",
+        "facebook_reels_overlay": "Nakładki w rolkach",
+        "instream_video": "Wideo in-stream",
+        "marketplace": "Marketplace",
+        "video_feeds": "Kanały wideo",
+        "right_hand_column": "Prawa kolumna",
+        "search": "Wyszukiwanie",
+        "profile_feed": "Kanał profilu",
+        "notification": "Powiadomienia",
+        "instagram_stories": "Relacje",
+        "instagram_reels": "Rolki",
+        "instagram_explore": "Eksploruj",
+        "instagram_explore_grid_home": "Eksploruj, strona główna",
+        "instagram_profile_feed": "Kanał profilu",
+        "instagram_search": "Wyszukiwanie",
+        "an_classic": "Natywne, banery i pełnoekranowe",
+        "rewarded_video": "Wideo z nagrodą",
+        "messenger_inbox": "Skrzynka",
+        "messenger_stories": "Relacje",
+        "threads_feed": "Aktualności",
+        "unknown": "Nieznane"
+      },
+      "ages": {
+        "Unknown": "Nieznany"
+      },
+      "genders": {
+        "female": "Kobiety",
+        "male": "Mężczyźni",
+        "unknown": "Nieznana"
+      },
+      "errors": {
+        "not_found": "To konto reklamowe nie jest śledzone albo reklamy na nim nie ma.",
+        "invalid": "Tego okresu nie da się podzielić.",
+        "rate_limited": "Za dużo podziałów w krótkim czasie albo Meta poprosiła o zwolnienie tempa. Spróbuj za minutę.",
+        "not_available": "Ten podział nie jest dostępny dla tego konta reklamowego.",
+        "meta_unavailable": "Meta albo Zernio nie odpowiadają. Spróbuj za kilka minut.",
+        "network": "Nie udało się wczytać podziału. Sprawdź połączenie i spróbuj ponownie."
+      }
     }
   },
   "scores": {

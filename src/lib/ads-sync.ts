@@ -1,11 +1,13 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { ad, adAccount, adDay, adset, adWindow, campaign, campaignDay, campaignReach as campaignReachTable, metaConnection, reachCache, zernioConnect } from "@/db/schema";
 import { applyListing } from "@/lib/ad-accounts";
 import { MEMBER_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "@/lib/ads-http";
-import type { AdAccountInfo, CampaignInfo, ReachById, ReachLevel, Outcome, ProviderError, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, Breakdown, BreakdownLevel, CampaignDayRow, CampaignInfo, ReachById, ReachLevel, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { markBroken, nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db, withoutQueryValues } from "@/lib/db";
 import * as graph from "@/lib/meta-graph";
+import type { Dimension } from "@/lib/meta-insights";
 import { addDays } from "@/lib/report-period";
 import * as zernio from "@/lib/zernio";
 
@@ -17,10 +19,13 @@ const SYNC_EVERY_MS = 60 * 60_000;
 const ACCOUNTS_PER_TICK = 5;
 const MAX_BACKOFF_MS = 6 * 60 * 60_000;
 // Usage close to Meta's limits (headers ≥ 75 %): pause after the sync instead of running into a block.
-const PRESSURE_PAUSE_MS = 15 * 60_000;
+export const PRESSURE_PAUSE_MS = 15 * 60_000;
 
-type Connection = typeof metaConnection.$inferSelect;
-type Provider = {
+/** A wait column moved to `until` unless it already waits longer (timestamps are stored as UTC). */
+export const later = (column: AnyPgColumn, until: Date) => sql`greatest(${column}, ${until.toISOString()}::timestamp)`;
+
+export type Connection = typeof metaConnection.$inferSelect;
+export type Provider = {
   list: () => Promise<Outcome<AdAccountInfo[]>>;
   days: (accountId: string, since: string, until: string, deadline: number) => Promise<Outcome<Window>>;
   campaigns: (accountId: string, currency: string, deadline: number) => Promise<Outcome<CampaignInfo[]>>;
@@ -28,13 +33,15 @@ type Provider = {
   campaignReach: (accountId: string, since: string, until: string) => Promise<Outcome<ReachById>>;
   adsetReach: (accountId: string, since: string, until: string) => Promise<Outcome<ReachById>>;
   adReach: (accountId: string, since: string, until: string) => Promise<Outcome<ReachById>>;
+  /** `pressure`: Meta's usage headers asked to slow down (Zernio passes none). */
+  breakdown: (accountId: string, level: BreakdownLevel, objectId: string | null, dimension: Dimension, since: string, until: string) => Promise<Outcome<Breakdown & { pressure?: Window["pressure"] }>>;
 };
 
 /** A stand-in for the calls of a connection (tests). */
 export type ProviderDeps = { provider?: (c: Connection) => Promise<Provider | null> };
 
 /** The calls for one connection, with its credentials; null when a Zernio connection has no team key any more. */
-async function providerFor(connection: Connection, timeoutMs = WORKER_TIMEOUT_MS): Promise<Provider | null> {
+export async function providerFor(connection: Connection, timeoutMs = WORKER_TIMEOUT_MS): Promise<Provider | null> {
   const options = (deadline?: number) => ({ timeoutMs, deadline });
   if (connection.kind === "native") {
     const credentials = nativeCredentials(connection);
@@ -46,6 +53,7 @@ async function providerFor(connection: Connection, timeoutMs = WORKER_TIMEOUT_MS
       campaignReach: (id, since, until) => graph.insightsReach(credentials, id, "campaign", since, until, options()),
       adsetReach: (id, since, until) => graph.insightsReach(credentials, id, "adset", since, until, options()),
       adReach: (id, since, until) => graph.insightsReach(credentials, id, "ad", since, until, options()),
+      breakdown: (id, level, objectId, dimension, since, until) => graph.insightsBreakdown(credentials, id, level, objectId, dimension, since, until, options()),
     };
   }
   const setting = await zernioSetting();
@@ -59,6 +67,7 @@ async function providerFor(connection: Connection, timeoutMs = WORKER_TIMEOUT_MS
     campaignReach: (id, since, until) => zernio.insightsReach(setting.key, accountId, id, "campaign", since, until, options()),
     adsetReach: (id, since, until) => zernio.insightsReach(setting.key, accountId, id, "adset", since, until, options()),
     adReach: (id, since, until) => zernio.insightsReach(setting.key, accountId, id, "ad", since, until, options()),
+    breakdown: (id, level, objectId, dimension, since, until) => zernio.insightsBreakdown(setting.key, accountId, id, level, objectId, dimension, since, until, options()),
   };
 }
 
@@ -156,83 +165,103 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
       .returning({ id: adAccount.id });
     // The lease expired and another worker took over: leave the window to it.
     if (!still) return false;
-    // Campaigns from the results and from the status read, one row each; an older status source never wins.
-    const campaigns = new Map<string, typeof campaign.$inferInsert>();
-    for (const r of rows) campaigns.set(r.campaignId, { id: r.campaignId, adAccountId: account.id, name: r.campaignName, objective: r.objective, updatedAt: now });
-    for (const c of statuses) {
-      const known = campaigns.get(c.id);
-      campaigns.set(c.id, { id: c.id, adAccountId: account.id, name: known?.name ?? c.name, objective: known?.objective ?? c.objective, status: c.status, statusAt: c.status ? claim.claimedAt : null, updatedAt: now });
-    }
-    if (campaigns.size) {
-      await tx
-        .insert(campaign)
-        .values([...campaigns.values()])
-        .onConflictDoUpdate({
-          target: campaign.id,
-          set: {
-            name: sql`excluded.name`,
-            objective: sql`coalesce(excluded.objective, ${campaign.objective})`,
-            status: sql`case when excluded.status is not null and (${campaign.statusAt} is null or excluded.status_at >= ${campaign.statusAt}) then excluded.status else ${campaign.status} end`,
-            statusAt: sql`case when excluded.status is not null and (${campaign.statusAt} is null or excluded.status_at >= ${campaign.statusAt}) then excluded.status_at else ${campaign.statusAt} end`,
-            updatedAt: now,
-          },
-        });
-      // Budgets come only with the status read: a campaign seen only in the results keeps what it had.
-      if (statuses.length) {
-        await tx.execute(sql`
-          update campaign c set daily_budget = v.daily::numeric, lifetime_budget = v.lifetime::numeric, budget_remaining = v.remaining::numeric
-          from jsonb_to_recordset(${JSON.stringify(statuses.map((s) => ({ id: s.id, daily: s.dailyBudget, lifetime: s.lifetimeBudget, remaining: s.budgetRemaining })))}::jsonb)
-            as v(id text, daily text, lifetime text, remaining text)
-          where c.id = v.id and c.ad_account_id = ${account.id}`);
-      }
-    }
-    // Ad sets and ads by name (the worker reads an ad's creative and thumbnail later, see ad-creatives.ts).
-    const adsets = new Map(rows.filter((r) => r.adsetId).map((r) => [r.adsetId as string, { id: r.adsetId as string, campaignId: r.campaignId, adAccountId: account.id, name: r.adsetName ?? (r.adsetId as string), updatedAt: now }]));
-    if (adsets.size) {
-      await tx
-        .insert(adset)
-        .values([...adsets.values()])
-        .onConflictDoUpdate({ target: adset.id, set: { name: sql`excluded.name`, campaignId: sql`excluded.campaign_id`, updatedAt: now } });
-    }
-    const ads = new Map(rows.map((r) => [r.adId, { id: r.adId, adAccountId: account.id, campaignId: r.campaignId, adsetId: r.adsetId, name: r.adName, adsetName: r.adsetName, campaignName: r.campaignName, updatedAt: now }]));
-    for (const chunk of chunks([...ads.values()], 1000)) {
-      await tx
-        .insert(ad)
-        .values(chunk)
-        .onConflictDoUpdate({
-          target: ad.id,
-          set: { adAccountId: sql`excluded.ad_account_id`, campaignId: sql`excluded.campaign_id`, adsetId: sql`excluded.adset_id`, name: sql`excluded.name`, adsetName: sql`excluded.adset_name`, campaignName: sql`excluded.campaign_name`, updatedAt: now },
-        });
-    }
-    const inWindow = (table: typeof adDay | typeof campaignDay) => and(eq(table.adAccountId, account.id), sql`${table.day} between ${since} and ${until}`);
-    await tx.delete(adDay).where(inWindow(adDay));
-    for (const chunk of chunks(rows, 1000)) {
-      await tx.insert(adDay).values(
-        chunk.map((r) => ({
-          adId: r.adId,
-          day: r.day,
-          adAccountId: account.id,
-          campaignId: r.campaignId,
-          adsetId: r.adsetId,
-          spend: r.spend,
-          impressions: r.impressions,
-          clicks: r.clicks,
-          results: r.results,
-          resultType: r.resultType,
-          fetchedAt: now,
-        })),
-      );
-    }
-    // Campaign days are the sums of their ads' days (the account page reads them).
-    await tx.delete(campaignDay).where(inWindow(campaignDay));
-    await tx.execute(sql`
-      insert into campaign_day (campaign_id, day, ad_account_id, spend, impressions, clicks, results, result_type, fetched_at)
-      select campaign_id, day, ad_account_id, sum(spend), sum(impressions), sum(clicks), sum(results), max(result_type), ${now}
-      from ad_day where ad_account_id = ${account.id} and day between ${since} and ${until}
-      group by campaign_id, day, ad_account_id`);
+    await storeObjects(tx, account.id, rows, statuses, claim.claimedAt, now);
+    await rewriteDays(tx, account.id, since, until, rows, now);
     return true;
   });
   return written ? "synced" : "failed";
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Campaigns, ad sets and ads named in synced rows (and campaigns' statuses and budgets from the status read, taken at
+ * `readAt`), shared by the sync and the backfill (feature 020).
+ */
+export async function storeObjects(tx: Tx, accountId: string, rows: CampaignDayRow[], statuses: CampaignInfo[], readAt: Date, now: Date) {
+  // Campaigns from the results and from the status read, one row each; an older status source never wins.
+  const campaigns = new Map<string, typeof campaign.$inferInsert>();
+  for (const r of rows) campaigns.set(r.campaignId, { id: r.campaignId, adAccountId: accountId, name: r.campaignName, objective: r.objective, updatedAt: now });
+  for (const c of statuses) {
+    const known = campaigns.get(c.id);
+    campaigns.set(c.id, { id: c.id, adAccountId: accountId, name: known?.name ?? c.name, objective: known?.objective ?? c.objective, status: c.status, statusAt: c.status ? readAt : null, updatedAt: now });
+  }
+  if (campaigns.size) {
+    await tx
+      .insert(campaign)
+      .values([...campaigns.values()])
+      .onConflictDoUpdate({
+        target: campaign.id,
+        set: {
+          name: sql`excluded.name`,
+          objective: sql`coalesce(excluded.objective, ${campaign.objective})`,
+          status: sql`case when excluded.status is not null and (${campaign.statusAt} is null or excluded.status_at >= ${campaign.statusAt}) then excluded.status else ${campaign.status} end`,
+          statusAt: sql`case when excluded.status is not null and (${campaign.statusAt} is null or excluded.status_at >= ${campaign.statusAt}) then excluded.status_at else ${campaign.statusAt} end`,
+          updatedAt: now,
+        },
+      });
+    // Budgets come only with the status read: a campaign seen only in the results keeps what it had.
+    if (statuses.length) {
+      await tx.execute(sql`
+        update campaign c set daily_budget = v.daily::numeric, lifetime_budget = v.lifetime::numeric, budget_remaining = v.remaining::numeric
+        from jsonb_to_recordset(${JSON.stringify(statuses.map((s) => ({ id: s.id, daily: s.dailyBudget, lifetime: s.lifetimeBudget, remaining: s.budgetRemaining })))}::jsonb)
+          as v(id text, daily text, lifetime text, remaining text)
+        where c.id = v.id and c.ad_account_id = ${accountId}`);
+    }
+  }
+  // Ad sets and ads by name (the worker reads an ad's creative and thumbnail later, see ad-creatives.ts).
+  const adsets = new Map(rows.filter((r) => r.adsetId).map((r) => [r.adsetId as string, { id: r.adsetId as string, campaignId: r.campaignId, adAccountId: accountId, name: r.adsetName ?? (r.adsetId as string), updatedAt: now }]));
+  if (adsets.size) {
+    await tx
+      .insert(adset)
+      .values([...adsets.values()])
+      .onConflictDoUpdate({ target: adset.id, set: { name: sql`excluded.name`, campaignId: sql`excluded.campaign_id`, updatedAt: now } });
+  }
+  const ads = new Map(rows.map((r) => [r.adId, { id: r.adId, adAccountId: accountId, campaignId: r.campaignId, adsetId: r.adsetId, name: r.adName, adsetName: r.adsetName, campaignName: r.campaignName, updatedAt: now }]));
+  for (const chunk of chunks([...ads.values()], 1000)) {
+    await tx
+      .insert(ad)
+      .values(chunk)
+      .onConflictDoUpdate({
+        target: ad.id,
+        set: { adAccountId: sql`excluded.ad_account_id`, campaignId: sql`excluded.campaign_id`, adsetId: sql`excluded.adset_id`, name: sql`excluded.name`, adsetName: sql`excluded.adset_name`, campaignName: sql`excluded.campaign_name`, updatedAt: now },
+      });
+  }
+}
+
+/** Replaces an account's ad days and campaign days in `since`..`until` with `rows` (the sync's window, a backfill's month). */
+export async function rewriteDays(tx: Tx, accountId: string, since: string, until: string, rows: CampaignDayRow[], now: Date) {
+  const inWindow = (table: typeof adDay | typeof campaignDay) => and(eq(table.adAccountId, accountId), sql`${table.day} between ${since} and ${until}`);
+  await tx.delete(adDay).where(inWindow(adDay));
+  // A row outside the range would stay next to a later rewrite of its own day: only the range is written.
+  for (const chunk of chunks(rows.filter((r) => r.day >= since && r.day <= until), 1000)) {
+    await tx.insert(adDay).values(
+      chunk.map((r) => ({
+        adId: r.adId,
+        day: r.day,
+        adAccountId: accountId,
+        campaignId: r.campaignId,
+        adsetId: r.adsetId,
+        spend: r.spend,
+        impressions: r.impressions,
+        clicks: r.clicks,
+        results: r.results,
+        resultType: r.resultType,
+        linkClicks: r.linkClicks,
+        landingPageViews: r.landingPageViews,
+        videoPlays: r.videoPlays,
+        thruplays: r.thruplays,
+        fetchedAt: now,
+      })),
+    );
+  }
+  // Campaign days are the sums of their ads' days (the account page reads them).
+  await tx.delete(campaignDay).where(inWindow(campaignDay));
+  await tx.execute(sql`
+    insert into campaign_day (campaign_id, day, ad_account_id, spend, impressions, clicks, results, result_type, fetched_at)
+    select campaign_id, day, ad_account_id, sum(spend), sum(impressions), sum(clicks), sum(results), max(result_type), ${now}
+    from ad_day where ad_account_id = ${accountId} and day between ${since} and ${until}
+    group by campaign_id, day, ad_account_id`);
 }
 
 /** Lists one claimed connection's ad accounts and stores them; auth failures mark it, limits pause it. */
