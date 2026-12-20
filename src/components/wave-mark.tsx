@@ -1,3 +1,4 @@
+// Synced from design-system/ by design-system/sync.mjs. Do not edit here: change the design system and sync.
 import { cn } from "cn";
 
 // One period of the AppWave wave: the logo and the progress glyph drift by exactly this much, so the loop is seamless.
@@ -12,38 +13,65 @@ export function WaveMark({ className }: { className?: string }) {
   );
 }
 
-/** The wave as a progress glyph (sending, saving, checking); static with reduced motion. */
-export function ProgressWave({ className }: { className?: string }) {
+/**
+ * The wave as a progress glyph (sending, saving, checking); static with reduced motion. `still` stops the drift: a glyph
+ * mounted ahead of time but not shown must not loop (an invisible infinite animation still costs frames).
+ */
+export function ProgressWave({ className, still = false }: { className?: string; still?: boolean }) {
   return (
     <svg viewBox="0 0 16 8" fill="none" aria-hidden="true" className={cn("h-2 w-4 overflow-hidden", className)}>
-      <path d={`M-8 4${WAVE.repeat(4)}`} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" className="animate-wave-drift" />
+      <path d={`M-8 4${WAVE.repeat(4)}`} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" className={still ? undefined : "animate-wave-drift"} />
     </svg>
   );
 }
 
+/** The glyph each product draws above the shared wave (white on the ink tile). Brand assets: drawn by the apps' own
+ * icon.svg, copied here so the mark in the UI and the favicon are one drawing. */
+export const GLYPHS = {
+  mailocean: "M8.5 10.5 16 16l7.5-5.5",
+  adtsunami: "M8.5 15 13 10.5l3 3L23.5 6M18.5 6h5v5",
+  hydrophone: "M16 5a2.5 2.5 0 0 1 2.5 2.5V10a2.5 2.5 0 0 1-5 0V7.5A2.5 2.5 0 0 1 16 5ZM10.5 10.5a5.5 5.5 0 0 0 11 0",
+} as const;
+
 /**
- * The ADTsunami mark: a rising trend arrow (ad results) over a mint wave on an ink tile. The wave drifts while the
- * surrounding `group` is hovered. Mirrored as static files in src/app/icon.svg, favicon.ico and apple-icon.png.
+ * The product mark: a glyph over the mint wave on an ink tile. The wave drifts while the surrounding `group` is
+ * hovered. The tile keeps its own radius: it is the brand's drawing, not a UI surface, so the square-corner rule does
+ * not apply to it. Mirrored as static files in each app's src/app/icon.svg.
  */
-export function LogoMark({ className }: { className?: string }) {
+export function LogoMark({ className, glyph }: { className?: string; glyph: string }) {
   return (
     <svg viewBox="0 0 32 32" fill="none" aria-hidden="true" className={cn("size-7 shrink-0", className)}>
       <rect x="1" y="1" width="30" height="30" rx="9" className="fill-logo-tile stroke-logo-edge" strokeWidth="1" />
-      <path d="M8.5 15 13 10.5l3 3L23.5 6M18.5 6h5v5" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={glyph} className="stroke-background" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
       {/* A nested svg clips the wave to a window without ids (several marks can share a page). */}
       <svg x="8" y="17" width="16" height="11" viewBox="0 0 16 11">
-        <path d={`M-8 5.5${WAVE.repeat(5)}`} stroke="#6ee7b7" strokeWidth="2.2" strokeLinecap="round" className="group-hover:animate-wave-drift" />
+        <path d={`M-8 5.5${WAVE.repeat(5)}`} strokeWidth="2.2" strokeLinecap="round" className="stroke-brand group-hover:animate-wave-drift" />
       </svg>
     </svg>
   );
 }
 
-/** Mark and lowercase name; `large` on the standalone pages (sign-in, invite, unsubscribe); `nameClassName` hides the name where room runs out. */
-export function Wordmark({ className, nameClassName, large = false }: { className?: string; nameClassName?: string; large?: boolean }) {
+/**
+ * Mark + product name. Almanach sets the name in the sans at 500, lowercase like the products already write it, with
+ * tracking pulled in a hair (−0.01 em) so it holds together as a word-shape beside the tile. `large` on standalone
+ * pages (sign-in, invite, unsubscribe).
+ */
+export function Wordmark({
+  className,
+  large = false,
+  name,
+  glyph,
+}: {
+  className?: string;
+  large?: boolean;
+  /** Required: a default once put the Mailocean name on ADTsunami's public pages (Hydrophone report, C). */
+  name: string;
+  glyph: string;
+}) {
   return (
-    <span className={cn("group inline-flex items-center leading-none font-semibold tracking-tight", large ? "gap-3 text-2xl" : "gap-2.5 text-lg", className)}>
-      <LogoMark className={large ? "size-10" : undefined} />
-      <span className={nameClassName}>adtsunami</span>
+    <span className={cn("group inline-flex items-center leading-none font-medium tracking-[-0.01em]", large ? "gap-3 text-2xl" : "gap-2 text-base", className)}>
+      <LogoMark glyph={glyph} className={large ? "size-9" : "size-6"} />
+      {name}
     </span>
   );
 }

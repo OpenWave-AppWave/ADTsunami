@@ -1,4 +1,3 @@
-import { ImageOff } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "cn";
 import type { AdStatus } from "@/lib/ad-preview";
@@ -14,14 +13,17 @@ export function AdStatusBadge({ status }: { status: AdStatus | null }) {
 
 /**
  * An ad's main image as the app stores it (served by the app, never hotlinked): the preview image, the 400 px
- * thumbnail, or a neutral placeholder.
+ * thumbnail, or a tile of the same size that says there is no image once it is wide enough to hold the words (a 40 px
+ * thumbnail stays blank, so a list keeps its rhythm).
  */
 export function AdImage({ adId, image, alt, className }: { adId: string; image: "media" | "thumbnail" | null; alt: string; className?: string }) {
   const t = useTranslations("ads.preview");
   if (!image) {
     return (
-      <span role="img" aria-label={t("noMedia")} className={cn("grid place-items-center bg-muted text-muted-foreground", className)}>
-        <ImageOff aria-hidden className="size-6" />
+      <span role="img" aria-label={t("noMedia")} className={cn("@container grid place-items-center bg-muted", className)}>
+        <span aria-hidden className="hidden text-xs text-text-secondary @[7rem]:block">
+          {t("noMedia")}
+        </span>
       </span>
     );
   }

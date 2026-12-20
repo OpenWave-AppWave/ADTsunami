@@ -1,4 +1,5 @@
 "use client"
+// Synced from design-system/ by design-system/sync.mjs. Do not edit here: change the design system and sync.
 
 import * as React from "react"
 import { cn } from "cn"
@@ -36,7 +37,7 @@ function AlertDialogOverlay({
     <AlertDialogPrimitive.Overlay
       data-slot="alert-dialog-overlay"
       className={cn(
-        "fixed inset-0 z-50 bg-(--scrim) data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
+        "fixed inset-0 z-(--z-overlay) bg-(--scrim) data-[state=open]:duration-(--duration-modal-in) data-[state=closed]:duration-(--duration-modal-out) ease-out data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
         className
       )}
       {...props}
@@ -58,7 +59,7 @@ function AlertDialogContent({
         data-slot="alert-dialog-content"
         data-size={size}
         className={cn(
-          "group/alert-dialog-content fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 glass-float rounded-xl p-6 duration-200 data-[size=sm]:max-w-xs data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[size=default]:sm:max-w-lg",
+          "group/alert-dialog-content fixed top-[50%] left-[50%] z-(--z-modal) grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 surface-float p-6 ease-out data-[state=open]:duration-(--duration-modal-in) data-[state=closed]:duration-(--duration-modal-out) data-[size=sm]:max-w-xs data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-bottom-2 data-[size=default]:sm:max-w-lg",
           className
         )}
         {...props}
@@ -75,7 +76,9 @@ function AlertDialogHeader({
     <div
       data-slot="alert-dialog-header"
       className={cn(
-        "grid grid-rows-[auto_1fr] place-items-center gap-1.5 text-center has-data-[slot=alert-dialog-media]:grid-rows-[auto_auto_1fr] has-data-[slot=alert-dialog-media]:gap-x-6 sm:group-data-[size=default]/alert-dialog-content:place-items-start sm:group-data-[size=default]/alert-dialog-content:text-left sm:group-data-[size=default]/alert-dialog-content:has-data-[slot=alert-dialog-media]:grid-rows-[auto_1fr]",
+        // Almanach: the question is left-aligned on every width (a slip laid on the page, not a centred modal card);
+        // the media slot, when used, sits to its left.
+        "grid place-items-start gap-1.5 text-left has-data-[slot=alert-dialog-media]:grid-cols-[auto_1fr] has-data-[slot=alert-dialog-media]:gap-x-4",
         className
       )}
       {...props}
@@ -91,7 +94,7 @@ function AlertDialogFooter({
     <div
       data-slot="alert-dialog-footer"
       className={cn(
-        "flex flex-col-reverse gap-2 group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-2 sm:flex-row sm:justify-end",
+        "flex flex-col-reverse gap-2 pt-4 shadow-[inset_0_1px_0_var(--border)] group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-2 sm:flex-row sm:justify-end",
         className
       )}
       {...props}
@@ -107,7 +110,7 @@ function AlertDialogTitle({
     <AlertDialogPrimitive.Title
       data-slot="alert-dialog-title"
       className={cn(
-        "text-lg font-semibold sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2",
+        "text-base font-medium group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2",
         className
       )}
       {...props}
@@ -136,7 +139,7 @@ function AlertDialogMedia({
     <div
       data-slot="alert-dialog-media"
       className={cn(
-        "mb-2 inline-flex size-16 items-center justify-center rounded-md bg-muted sm:group-data-[size=default]/alert-dialog-content:row-span-2 *:[svg:not([class*='size-'])]:size-8",
+        "mb-1 inline-flex items-center justify-center text-muted-foreground sm:group-data-[size=default]/alert-dialog-content:row-span-2 *:[svg:not([class*='size-'])]:size-5",
         className
       )}
       {...props}
@@ -144,13 +147,36 @@ function AlertDialogMedia({
   )
 }
 
+/**
+ * The confirming action. Without `pending` it closes the dialog when pressed (Radix Action). With `pending` (a long
+ * confirm: delete on the server, publish) it is a plain Button that stays in the dialog and shows the pending wave; the
+ * caller closes the dialog when the work is done, so the member sees it finish.
+ */
 function AlertDialogAction({
   className,
   variant = "default",
   size = "default",
+  pending,
+  pendingLabel,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Action> &
-  Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
+  Pick<React.ComponentProps<typeof Button>, "variant" | "size" | "pending" | "pendingLabel">) {
+  if (pending !== undefined || pendingLabel !== undefined) {
+    // A pending action stays open (the caller closes the dialog when the work ends), so it is a plain Button; asChild
+    // is set last so a caller's asChild can never turn it back into the closing Radix Action.
+    return (
+      <Button
+        data-slot="alert-dialog-action"
+        variant={variant}
+        size={size}
+        pending={pending}
+        pendingLabel={pendingLabel}
+        className={cn(className)}
+        {...(props as React.ComponentProps<typeof Button>)}
+        asChild={false}
+      />
+    )
+  }
   return (
     <Button variant={variant} size={size} asChild>
       <AlertDialogPrimitive.Action

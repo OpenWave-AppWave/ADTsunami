@@ -1,13 +1,15 @@
 "use client";
+// Synced from design-system/ by design-system/sync.mjs. Do not edit here: change the design system and sync.
 
-import { NativeSelect } from "@/components/native-select";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useId, useTransition } from "react";
 import { setLocaleAction } from "@/app/actions";
 import { LOCALES } from "@/lib/locale";
+import { Select } from "@/components/ui/select";
 
-export function LocaleSwitcher({ withLabel = false }: { withLabel?: boolean }) {
+/** `quiet` on the door screens: language is chosen once, so it should not weigh as much as a form field. */
+export function LocaleSwitcher({ withLabel = false, quiet = false }: { withLabel?: boolean; quiet?: boolean }) {
   const t = useTranslations("language");
   const locale = useLocale();
   const router = useRouter();
@@ -18,24 +20,20 @@ export function LocaleSwitcher({ withLabel = false }: { withLabel?: boolean }) {
       <label htmlFor={id} className={withLabel ? "text-sm font-medium" : "sr-only"}>
         {t("label")}
       </label>
-      <NativeSelect
+      <Select
         id={id}
         value={locale}
         disabled={pending}
-        onChange={(event) => {
-          const next = event.target.value;
+        variant={quiet ? "quiet" : "field"}
+        className={quiet ? undefined : "w-auto min-w-28"}
+        onValueChange={(next) => {
           startTransition(async () => {
             await setLocaleAction(next);
             router.refresh();
           });
         }}
-      >
-        {LOCALES.map((value) => (
-          <option key={value} value={value}>
-            {t(value)}
-          </option>
-        ))}
-      </NativeSelect>
+        options={LOCALES.map((value) => ({ value, label: t(value) }))}
+      />
     </div>
   );
 }

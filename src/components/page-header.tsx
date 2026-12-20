@@ -1,14 +1,19 @@
+// Synced from design-system/ by design-system/sync.mjs. Do not edit here: change the design system and sync.
 import type { ReactNode } from "react";
 
-/** Top of a top-level page: the one h1, a line on what the page is for, and its primary actions on the right. */
+/**
+ * Top of a top-level page: the one h1 (what the page shows, never a greeting), an optional line only when it adds a
+ * fact the title cannot (a period, a count), and the page's actions on the right, centred on the title's line.
+ */
 export function PageHeader({ title, description, actions }: { title: ReactNode; description?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+    <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div className="grid min-w-0 gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-2xl font-medium">{title}</h1>
         {description && <p className="max-w-2xl text-sm text-text-secondary">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {/* Centred on the title's line (32 px), so the actions align with the title, not between two baselines. */}
+      {actions && <div className="flex min-h-8 flex-wrap items-center gap-2">{actions}</div>}
     </header>
   );
 }

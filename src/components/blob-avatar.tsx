@@ -1,3 +1,4 @@
+// Synced from design-system/ by design-system/sync.mjs. Do not edit here: change the design system and sync.
 import { cn } from "cn";
 
 const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--chart-6)"];
@@ -33,20 +34,27 @@ export function blobPath(seed: string, points = 7) {
 }
 
 /**
- * The person's own shape and color with their initial: decorative, so the name next to it is what screen readers
- * hear. `seed` is a stable id (contact or member), `label` the name or address the initial comes from.
+ * The person's own colour with their initial: decorative, so the name next to it is what screen readers hear. `seed`
+ * is a stable id (contact or member), `label` the name or address the initial comes from. Almanach: a square plate,
+ * a quiet tint of one series colour inside a rule of the same colour (nothing is round but the radio and the live dot).
+ * The colour is the recognition cue; the v1 blob shape is kept as `blobPath` for callers that draw it.
  */
 export function BlobAvatar({ seed, label, size = 32, className }: { seed: string; label: string; size?: number; className?: string }) {
   const color = COLORS[Math.floor(random(`${seed}:color`)() * COLORS.length)];
   const initial = Array.from(label.trim())[0]?.toLocaleUpperCase() ?? "?";
   return (
-    <span aria-hidden="true" className={cn("group/avatar relative inline-grid shrink-0 place-items-center", className)} style={{ width: size, height: size }}>
-      <svg viewBox="0 0 40 40" className="absolute inset-0 size-full transition-transform duration-700 ease-out group-hover/avatar:rotate-[18deg] motion-reduce:transition-none">
-        <path d={blobPath(seed)} fill={color} fillOpacity={0.22} stroke={color} strokeOpacity={0.55} strokeWidth={1.2} />
-      </svg>
-      <span className="relative font-semibold text-foreground" style={{ fontSize: Math.round(size * 0.4) }}>
-        {initial}
-      </span>
+    <span
+      aria-hidden="true"
+      className={cn("inline-grid shrink-0 place-items-center rounded-sm font-medium text-foreground", className)}
+      style={{
+        width: size,
+        height: size,
+        fontSize: Math.max(11, Math.round(size * 0.42)),
+        backgroundColor: `color-mix(in oklch, ${color} 16%, transparent)`,
+        boxShadow: `inset 0 0 0 1px color-mix(in oklch, ${color} 55%, transparent)`,
+      }}
+    >
+      {initial}
     </span>
   );
 }

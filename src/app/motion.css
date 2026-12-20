@@ -1,39 +1,77 @@
-/* Motion: micro-interactions, view transitions, skeletons (owned by the interactions work). */
+/* Synced from design-system/ by design-system/sync.mjs. Do not edit here: change the design system and sync. */
+/* Ocean v2 motion. Recipes from charles-ux-animation, timing from charles-polish; frequencies in
+   _overhaul/INTERACTIONS.md decide what moves at all (all-day actions: nothing). Two curves only, no ease-in, no
+   overshoot, never `transition: all`. Values tuned at /tune in the playground, then written here. */
+
+@theme {
+  /* Entering, leaving, responding: fast start reads as instant. */
+  --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Already on screen and moving or resizing. */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  /* There is no ease-in in product UI: the token points at ease-out so a stray `ease-in` class cannot lag. */
+  --ease-in: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Per-digit roll. */
+  --ease-roll: cubic-bezier(0.33, 1, 0.68, 1);
+
+  --duration-press: 150ms;
+  --duration-hover: 150ms;
+  --duration-tooltip-in: 125ms;
+  --duration-tooltip-out: 90ms;
+  --duration-menu-in: 160ms;
+  --duration-menu-out: 120ms;
+  --duration-modal-in: 220ms;
+  --duration-modal-out: 160ms;
+  --duration-sheet-in: 280ms;
+  --duration-sheet-out: 200ms;
+  --duration-toast-in: 240ms;
+  --duration-toast-out: 170ms;
+  --duration-expand-in: 250ms;
+  --duration-expand-out: 190ms;
+  --duration-roll: 340ms;
+  --duration-morph: 350ms;
+  --duration-swap: 200ms;
+  --duration-shake: 300ms;
+
+  --animate-shake: shake var(--duration-shake) var(--ease-out);
+  /* Progress (constant motion: linear). One wave period per second; kept under reduced motion, it means "working". */
+  --animate-wave-drift: wave-drift 1s linear infinite;
+}
 
 :root {
-  --dur-micro: 120ms;
-  --dur-short: 240ms;
-  --dur-long: 360ms;
-  /* A small overshoot: presses give and spring back. */
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* Thresholds for async work (read by components): show progress after 300 ms, keep it at least 500 ms. */
+  --async-show: 300ms;
+  --async-hold: 500ms;
+  /* Skeletons wait 1 s: most loads finish first and never flash one. */
+  --skeleton-delay: 1000ms;
+  /* Tuned on /tune (1×, 0.5×, 0.25×), then fixed here. */
+  --press-scale: 0.97;
+  --roll-distance: 0.6em;
+  --shake-distance: 6px;
+  --swap-scale: 0.3;
 }
 
 @layer components {
-  /* Press feedback for buttons and toggles. Colour always eases; the scale only with motion allowed. */
+  /* Press: colour on `ease` 150 ms; the 0.97 scale only with motion allowed (below). `data-dense` opts out. */
+  /* Owner #41.4: only transform, opacity, clip-path and colour animate. Rules drawn as inset shadows change at once. */
   .press {
     transition-property: color, background-color, border-color, opacity;
-    transition-duration: var(--dur-micro);
-    transition-timing-function: ease-out;
+    transition-duration: var(--duration-press);
+    transition-timing-function: ease;
   }
 
-  /* Skeleton blocks at real sizes; the shimmer is a translated highlight, never a background-position animation. */
+  /* Skeleton: a static block at the real size (no shimmer: it is waiting, not working). */
   .skeleton {
-    position: relative;
-    overflow: hidden;
-    background-color: var(--muted);
+    /* Ink at 9 %: the same contrast step on paper and at night (muted alone vanished in dark). */
+    background-color: oklch(from var(--foreground) l c h / 0.09);
+    border-radius: var(--radius-sm);
   }
-
-  /* Fast loads never flash a skeleton: the region fades in only after 150 ms. */
   .skeleton-delay {
-    animation: skeleton-in var(--dur-short) ease-out 150ms both;
+    animation: skeleton-in 150ms ease var(--skeleton-delay) both;
   }
 
-  /* A value that just changed (a moved card, a saved field): one soft mint wash. */
-  .flash {
-    animation: flash 1.2s ease-out both;
-  }
-
-  /* Panels that open in place: `data-open` toggles the row between 0 and its content height. */
+  /* Expander: the rows open at once (owner #41.4: no layout animation), and the content is revealed from its top
+     edge with clip-path and opacity, so the eye follows the opening without the page reflowing over 250 ms. Closed
+     content is `inert` (set by the component). */
   .expand {
     display: grid;
     grid-template-rows: 0fr;
@@ -44,6 +82,37 @@
   .expand > * {
     min-height: 0;
     overflow: hidden;
+    clip-path: inset(0 0 100% 0);
+    opacity: 0;
+  }
+  .expand[data-open] > * {
+    clip-path: inset(0);
+    opacity: 1;
+  }
+
+  /* Icon swap: both icons share one cell; the leaving one shrinks and fades out, the arriving one grows in. */
+  .swap {
+    display: inline-grid;
+  }
+  .swap > * {
+    grid-area: 1 / 1;
+    transition-property: opacity, transform;
+    transition-duration: var(--duration-swap);
+    transition-timing-function: var(--ease-out);
+  }
+  .swap > [data-shown="false"] {
+    opacity: 0;
+    transform: scale(var(--swap-scale));
+  }
+
+  /* Results that are being replaced: dim only if the wait passes 300 ms (no flicker on fast responses). */
+  [data-pending] > .pending-dim,
+  .pending-dim[data-pending] {
+    opacity: 0.55;
+    transition: opacity 150ms ease var(--async-show);
+  }
+  .pending-dim {
+    transition: opacity 150ms ease;
   }
 }
 
@@ -53,79 +122,101 @@
   }
 }
 
-@keyframes flash {
-  from {
-    background-color: color-mix(in oklab, var(--brand) 28%, transparent);
+@keyframes wave-drift {
+  to {
+    transform: translateX(8px);
   }
 }
 
-@keyframes shimmer {
+/* TideProgress without a denominator: the water level breathes between 40 % and 60 % full (transform only). */
+@keyframes tide-swell {
+  0%,
+  100% {
+    transform: translateY(60%);
+  }
+  50% {
+    transform: translateY(40%);
+  }
+}
+
+/* TideProgress: the surface wave drifts one period of its double-width path. */
+@keyframes tide-drift {
   to {
-    transform: translateX(100%);
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(calc(var(--shake-distance) * -1));
+  }
+  40% {
+    transform: translateX(calc(var(--shake-distance) * 0.83));
+  }
+  60% {
+    transform: translateX(calc(var(--shake-distance) * -0.5));
+  }
+  80% {
+    transform: translateX(calc(var(--shake-distance) * 0.33));
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :root {
-    interpolate-size: allow-keywords;
-  }
-
   @layer components {
     .press {
       transition-property: color, background-color, border-color, opacity, transform;
-      transition-timing-function: var(--ease-spring);
     }
-    .press:active:not(:disabled, [aria-disabled="true"]) {
-      transform: scale(0.98);
+    .press:active:not(:disabled, [aria-disabled="true"], [data-dense]) {
+      transform: scale(var(--press-scale));
+      transition-timing-function: var(--ease-out);
     }
-
-    /* Native toggles spring too. */
-    input:is([type="checkbox"], [type="radio"]),
-    [role="switch"] {
-      transition: transform var(--dur-micro) var(--ease-spring);
+    .expand > * {
+      transition: clip-path var(--duration-expand-out) var(--ease-in-out), opacity var(--duration-expand-out) var(--ease-in-out);
     }
-    input:is([type="checkbox"], [type="radio"]):active:not(:disabled),
-    [role="switch"]:active:not(:disabled) {
-      transform: scale(0.88);
-    }
-
-    .skeleton::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      transform: translateX(-100%);
-      background-image: linear-gradient(90deg, transparent, color-mix(in oklab, var(--foreground) 7%, transparent), transparent);
-      animation: shimmer 1.6s linear infinite;
-    }
-
-    .expand {
-      transition: grid-template-rows var(--dur-short) var(--ease-glide);
-    }
-
-    details::details-content {
-      height: 0;
-      overflow: clip;
-      transition:
-        height var(--dur-short) var(--ease-glide),
-        content-visibility var(--dur-short) allow-discrete;
-    }
-    details[open]::details-content {
-      height: auto;
+    .expand[data-open] > * {
+      transition-duration: var(--duration-expand-in);
     }
   }
 }
 
-/* View transitions (React <ViewTransition>): the page stays clickable, shared names morph, the rest crossfades fast. */
+/* Reduced motion: movement goes, fades and colour stay. Never a blanket 0.01 ms on everything. */
+@media (prefers-reduced-motion: reduce) {
+  @layer components {
+    .swap > [data-shown="false"] {
+      transform: none;
+      filter: none;
+    }
+  }
+  .animate-shake {
+    animation: none;
+  }
+  /* tw-animate's enter/exit keep their fade but lose the slide and zoom. */
+  [data-state] {
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 0;
+    --tw-enter-scale: 1;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 0;
+    --tw-exit-scale: 1;
+  }
+}
+
+/* View transitions: shared names morph (list row → detail title), everything else crossfades fast. */
 ::view-transition {
   pointer-events: none;
 }
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation-duration: var(--dur-micro);
+  animation-duration: 150ms;
+  animation-timing-function: ease;
 }
 ::view-transition-group(.morph) {
-  animation-duration: var(--dur-long);
-  animation-timing-function: var(--ease-glide);
+  animation-duration: var(--duration-morph);
+  animation-timing-function: var(--ease-in-out);
 }
 ::view-transition-old(.morph),
 ::view-transition-new(.morph) {
@@ -134,11 +225,134 @@
   object-fit: none;
   object-position: left center;
 }
-
 @media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
+  /* The morph becomes the root crossfade; the crossfade itself stays. */
+  ::view-transition-group(.morph) {
+    animation: none;
+  }
+}
+
+/* Number roll (AnimatedNumber): only the digits that changed move, 0.6em with a fade, direction from the value. */
+@keyframes roll-in-up {
+  from {
+    transform: translateY(var(--roll-distance));
+    opacity: 0;
+  }
+}
+@keyframes roll-out-up {
+  to {
+    transform: translateY(calc(var(--roll-distance) * -1));
+    opacity: 0;
+  }
+}
+@keyframes roll-in-down {
+  from {
+    transform: translateY(calc(var(--roll-distance) * -1));
+    opacity: 0;
+  }
+}
+@keyframes roll-out-down {
+  to {
+    transform: translateY(var(--roll-distance));
+    opacity: 0;
+  }
+}
+.roll-digit {
+  display: inline-grid;
+  overflow: clip;
+  overflow-clip-margin: 0.1em;
+}
+.roll-digit > * {
+  grid-area: 1 / 1;
+}
+.roll-digit[data-dir] > [data-new] {
+  animation: roll-in-up var(--duration-roll) var(--ease-roll) both;
+}
+.roll-digit[data-dir] > [data-old] {
+  animation: roll-out-up var(--duration-roll) var(--ease-roll) both;
+}
+.roll-digit[data-dir="down"] > [data-new] {
+  animation-name: roll-in-down;
+}
+.roll-digit[data-dir="down"] > [data-old] {
+  animation-name: roll-out-down;
+}
+/* A slot that appears or disappears (99 ↔ 100) takes or gives its width at once (owner #41.4: widths never
+   animate); the digit in a new slot still rolls in with the others, and a leaving slot is gone on the first frame. */
+.roll-digit[data-shrink] {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Same information, no travel: the new digit fades in, the old one is gone at once. */
+  .roll-digit[data-dir] > [data-new] {
+    animation: skeleton-in 150ms ease both;
+  }
+  .roll-digit[data-dir] > [data-old],
+  .roll-digit[data-shrink] {
+    display: none;
+  }
+  .roll-digit[data-grow] {
+    animation: none;
+  }
+}
+
+/* Unroll: the Almanach list motion. A list (menu, select, combobox, date picker) is drawn out of its trigger like a
+   blind, edge first, never scaled: the type inside stays at its final size, so it reads from the first frame.
+   Open: clip from the trigger edge + 4 px travel, menu-in on ease-out. Close: fade only, menu-out (leaving should not
+   compete with what you chose). Opened from the keyboard: no motion at all (root[data-input=keyboard], set by
+   <InputModality>); reduced motion: fade only. Radix gives data-side, so the edge follows the real placement. */
+@keyframes unroll-down {
+  from {
+    clip-path: inset(0 0 100% 0);
+    translate: 0 -4px;
+  }
+}
+@keyframes unroll-up {
+  from {
+    clip-path: inset(100% 0 0 0);
+    translate: 0 4px;
+  }
+}
+@keyframes unroll-right {
+  from {
+    clip-path: inset(0 100% 0 0);
+    translate: -4px 0;
+  }
+}
+@keyframes unroll-left {
+  from {
+    clip-path: inset(0 0 0 100%);
+    translate: 4px 0;
+  }
+}
+@keyframes unroll-out {
+  to {
+    opacity: 0;
+  }
+}
+.unroll[data-state="open"],
+.unroll[data-open] {
+  animation: unroll-down var(--duration-menu-in) var(--ease-out);
+}
+.unroll[data-side="top"][data-state="open"],
+.unroll[data-side="top"][data-open] {
+  animation-name: unroll-up;
+}
+.unroll[data-side="right"][data-state="open"] {
+  animation-name: unroll-right;
+}
+.unroll[data-side="left"][data-state="open"] {
+  animation-name: unroll-left;
+}
+.unroll[data-state="closed"] {
+  animation: unroll-out var(--duration-menu-out) var(--ease-out) forwards;
+}
+:root[data-input="keyboard"] .unroll {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .unroll[data-state="open"],
+  .unroll[data-open] {
+    animation: unroll-out var(--duration-menu-in) var(--ease-out) reverse;
   }
 }

@@ -1,7 +1,9 @@
 "use client";
+// Synced from design-system/ by design-system/sync.mjs. Do not edit here: change the design system and sync.
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ComponentProps, useEffect, useRef, useTransition } from "react";
+import { FIELD_EVENT, SYNC_EVENT } from "@/components/ui/named-field";
 
 /**
  * A filter form that applies itself: selects and checkboxes at once, typing after a short pause. The URL holds the
@@ -38,6 +40,16 @@ export function LiveFilterForm({ keep = [], children, ...props }: Omit<Component
     const href = query.size ? `${pathname}?${query}` : pathname;
     startTransition(() => router.replace(href, { scroll: false }));
   };
+
+  // Custom controls (Select, Combobox, DateField) keep their value in a hidden named input and announce changes with
+  // FIELD_EVENT instead of a native change.
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    const onField = () => apply(form);
+    form.addEventListener(FIELD_EVENT, onField);
+    return () => form.removeEventListener(FIELD_EVENT, onField);
+  });
 
   // "/" jumps to the search box, as in mail clients, unless the member is already typing somewhere.
   useEffect(() => {
@@ -85,6 +97,9 @@ export function LiveFilterForm({ keep = [], children, ...props }: Omit<Component
       onChange={(e) => {
         const form = e.currentTarget;
         const target = e.target;
+        // Unnamed inputs (a DateField's visible text, a Combobox search box whose events bubble out of the portal)
+        // post nothing: typing in them must not re-run the view.
+        if (target instanceof HTMLInputElement && !target.name) return;
         if (target instanceof HTMLInputElement && (target.type === "search" || target.type === "text")) {
           clearTimeout(timer.current);
           timer.current = setTimeout(() => apply(form), 300);
@@ -99,16 +114,21 @@ export function LiveFilterForm({ keep = [], children, ...props }: Omit<Component
 function syncFields(form: HTMLFormElement, params: URLSearchParams) {
   for (const element of form.elements) {
     if (!(element instanceof HTMLInputElement || element instanceof HTMLSelectElement) || !element.name || element === document.activeElement) continue;
-    const value = params.get(element.name) ?? "";
+    // An absent parameter means the control's "all" option, which is not always "" (a Select's `allValue`).
+    const value = params.get(element.name) ?? element.dataset.allValue ?? "";
     // A select without that option (a default left out of the URL) keeps what the server rendered.
     if (element instanceof HTMLSelectElement && ![...element.options].some((o) => o.value === value)) continue;
     if (element instanceof HTMLInputElement && element.type === "checkbox") element.checked = value.split(",").includes(element.value);
-    else element.value = value;
+    else if (element instanceof HTMLInputElement && element.type === "hidden") {
+      if (element.value === value) continue;
+      element.value = value;
+      element.dispatchEvent(new Event(SYNC_EVENT));
+    } else element.value = value;
   }
 }
 
 function changedFromDefault(element: Element) {
   if (element instanceof HTMLSelectElement) return [...element.options].some((o) => o.selected !== o.defaultSelected);
-  if (!(element instanceof HTMLInputElement) || !element.name) return false;
+  if (!(element instanceof HTMLInputElement) || !element.name || element.type === "hidden") return false;
   return element.type === "checkbox" ? element.checked !== element.defaultChecked : element.value !== element.defaultValue;
 }

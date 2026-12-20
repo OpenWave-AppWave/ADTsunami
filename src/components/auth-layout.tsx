@@ -1,60 +1,53 @@
-import { Check } from "lucide-react";
+// Synced from design-system/ by design-system/sync.mjs. Do not edit here: change the design system and sync.
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Wordmark } from "@/components/wave-mark";
+import { DoorField } from "@/components/door-field";
 
-/** Three swells of the AppWave wave across the foot of the brand panel. Decorative. */
-function Tide() {
-  return (
-    <svg viewBox="0 0 400 120" preserveAspectRatio="none" fill="none" aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-32 w-full">
-      <path d="M0 60c33-22 67-22 100 0s67 22 100 0 67-22 100 0 67 22 100 0v60H0Z" className="fill-brand/10" />
-      <path d="M0 60c33-22 67-22 100 0s67 22 100 0 67-22 100 0 67 22 100 0" className="stroke-brand-ink/60" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-      <path d="M0 86c33-16 67-16 100 0s67 16 100 0 67-16 100 0 67 16 100 0v34H0Z" className="fill-brand/10" />
-      <path d="M0 86c33-16 67-16 100 0s67 16 100 0 67-16 100 0 67 16 100 0" className="stroke-text-decor/60" strokeWidth="1.25" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
-}
-
-/** The public pages (sign-in, password reset, invite, new password): brand panel beside the form from `lg`, the form alone below. */
-export async function AuthLayout({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
+/**
+ * The door screens (sign-in, password reset, invite, new password). A door is passed in seconds, so it may carry the
+ * suite's field (DECISIONS #39): the form stands on plain paper above the waterline, and the sea (DoorField → TideField) fills the
+ * rest of the screen below it, running to both edges and the bottom. Nothing is drawn under the form. The product's
+ * one sentence sits beside the wordmark; language and theme on the right. One column on every width.
+ */
+export async function AuthLayout({
+  title,
+  description,
+  brand,
+  children,
+}: {
+  title: string;
+  description?: ReactNode;
+  /** The app's wordmark (`<Wordmark name glyph />`). Required, so no app can show another app's name. */
+  brand: ReactNode;
+  children?: ReactNode;
+}) {
   const t = await getTranslations("authBrand");
   return (
-    <main className="grid min-h-dvh place-items-center p-4 lg:p-8">
-      {/* The form column is exactly as wide as the form, so the pair sits centred with one even gap between them. */}
-      <div className="grid w-full max-w-sm gap-6 lg:max-w-4xl lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-stretch lg:gap-8">
-        <div className="glass-panel relative hidden min-h-[30rem] overflow-hidden rounded-xl p-10 pb-40 lg:grid lg:content-start lg:gap-8">
-          <Wordmark large />
-          {/* Not a heading: the form's title is the page's h1 and comes later in the document. */}
-          <p className="max-w-sm text-3xl leading-tight font-semibold tracking-tight text-balance">{t("title")}</p>
-          <ul className="grid gap-3 text-sm text-text-secondary">
-            {Object.keys(t.raw("points") as Record<string, string>).map((key) => (
-              <li key={key} className="flex items-center gap-3">
-                <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-brand/20 text-brand-ink">
-                  <Check className="size-3.5" strokeWidth={2.25} />
-                </span>
-                {t(`points.${key}`)}
-              </li>
-            ))}
-          </ul>
-          <Tide />
+    <div data-door="" className="grid min-h-dvh grid-rows-[auto_auto_minmax(32vh,1fr)]">
+      <header className="flex h-16 items-center justify-between gap-6 px-4 sm:px-8">
+        <div className="flex min-w-0 items-center gap-4">
+          {brand}
+          <p className="hidden truncate text-sm text-text-secondary md:block">{t("title")}</p>
         </div>
-        <div className="grid content-center gap-6 lg:py-10">
-          <Wordmark large className="justify-self-center lg:hidden" />
-          <section className="glass-dense grid w-full animate-enter gap-5 justify-self-center rounded-xl p-6 sm:p-8">
-            <div className="grid gap-1.5">
-              <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-              {description && <p className="text-sm text-text-secondary">{description}</p>}
-            </div>
-            {children}
-          </section>
-          <div className="flex items-center justify-center gap-2">
-            <LocaleSwitcher />
-            <ThemeToggle />
+        <div className="flex items-center gap-2">
+          <LocaleSwitcher quiet />
+          <ThemeToggle side="bottom" />
+        </div>
+      </header>
+      <main id="main" className="grid justify-items-center px-4 pt-[6vh] pb-12 sm:px-8 sm:pt-[9vh]">
+        <div className="grid w-full max-w-sm content-start gap-8">
+          <div className="grid gap-1">
+            <h1 className="text-2xl font-medium text-balance">{title}</h1>
+            {description && <p className="text-sm text-pretty text-text-secondary">{description}</p>}
           </div>
+          {children}
         </div>
+      </main>
+      <div className="relative min-h-0">
+        <DoorField />
       </div>
-    </main>
+    </div>
   );
 }
