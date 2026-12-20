@@ -36,11 +36,11 @@ const TONE: Record<Exclude<WebhookState, "not_public">, "success" | "warning" | 
 function Heading() {
   const t = useTranslations("integrations.webhooks");
   return (
-    <div className="grid gap-1">
-      <h3 id="webhooks-title" className="text-sm font-semibold">
+    <div className="grid gap-1.5">
+      <h3 id="webhooks-title" className="text-xs text-muted-foreground">
         {t("title")}
       </h3>
-      <p className="text-sm text-text-secondary">{t("intro")}</p>
+      <p className="max-w-prose text-sm text-text-secondary">{t("intro")}</p>
     </div>
   );
 }
@@ -51,10 +51,12 @@ export function WebhookSectionSkeleton() {
   return (
     <section aria-labelledby="webhooks-title" className="grid gap-3">
       <Heading />
-      <div role="status" className="skeleton-delay grid gap-2">
+      {/* The state's shape at its real sizes: the badge line, a fact, then the button row. */}
+      <div role="status" className="skeleton-delay grid gap-1.5">
         <span className="sr-only">{t("loading")}</span>
-        <Skeleton className="h-5 w-40" />
-        <Skeleton className="h-9 w-56" />
+        <Skeleton className="h-5 w-24" />
+        <Skeleton className="h-5 w-56" />
+        <Skeleton className="mt-1.5 h-8 w-40" />
       </div>
     </section>
   );
@@ -78,7 +80,7 @@ export function WebhookSection({ panel }: { panel: WebhookPanelView }) {
     return (
       <section aria-labelledby="webhooks-title" className="grid gap-3">
         <Heading />
-        <p className="text-sm text-text-secondary">{t("webhooks.notPublic", { url: new URL(panel.address).origin })}</p>
+        <p className="max-w-prose text-sm text-text-secondary [overflow-wrap:anywhere]">{t("webhooks.notPublic", { url: new URL(panel.address).origin })}</p>
       </section>
     );
   }
@@ -100,26 +102,22 @@ export function WebhookSection({ panel }: { panel: WebhookPanelView }) {
   return (
     <section aria-labelledby="webhooks-title" className="grid gap-3">
       <Heading />
-      <div className="grid gap-1.5 rounded-md border border-border p-4 text-sm">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Badge variant={TONE[state]}>{t(`webhooks.state.${state}`)}</Badge>
-        </div>
-        {state === "turned_off_by_zernio" && <p className="text-text-secondary">{t("webhooks.turnedOffByZernio")}</p>}
+      <div className="grid gap-1.5 text-sm">
+        <Badge variant={TONE[state]}>{t(`webhooks.state.${state}`)}</Badge>
+        {state === "turned_off_by_zernio" && <p className="max-w-prose text-text-secondary">{t("webhooks.turnedOffByZernio")}</p>}
         {state === "elsewhere" && panel.elsewhere && <p className="text-text-secondary [overflow-wrap:anywhere]">{t("webhooks.elsewhere", { url: panel.elsewhere })}</p>}
         {state === "missing" && <p className="text-text-secondary">{t("webhooks.missing")}</p>}
-        {state === "unknown" && <p className="text-text-secondary">{t("webhooks.unknown")}</p>}
-        {reason && state !== "active" && <p className="text-destructive">{t("webhooks.reason", { reason: errorText(reason) })}</p>}
+        {state === "unknown" && <p className="max-w-prose text-text-secondary">{t("webhooks.unknown")}</p>}
+        {reason && state !== "active" && <p className="max-w-prose text-destructive">{t("webhooks.reason", { reason: errorText(reason) })}</p>}
         {known && (
-          <p className="text-text-secondary">
-            {panel.lastEventAt ? t("webhooks.lastEvent", { time: when(panel.lastEventAt) }) : t("webhooks.noEvents")}
-          </p>
-        )}
-        {known && (
-          <p className={panel.failed && panel.failed.count > 0 ? "font-medium text-warning" : "text-text-secondary"}>
-            {t("webhooks.failed", {
-              count: panel.failed ? `${format.number(panel.failed.count)}${panel.failed.more ? "+" : ""}` : t("webhooks.failedUnknown"),
-            })}
-          </p>
+          <ul className="flex flex-wrap gap-x-6 gap-y-1 text-text-secondary">
+            <li>{panel.lastEventAt ? t("webhooks.lastEvent", { time: when(panel.lastEventAt) }) : t("webhooks.noEvents")}</li>
+            <li className={panel.failed && panel.failed.count > 0 ? "font-medium text-warning" : undefined}>
+              {t("webhooks.failed", {
+                count: panel.failed ? `${format.number(panel.failed.count)}${panel.failed.more ? "+" : ""}` : t("webhooks.failedUnknown"),
+              })}
+            </li>
+          </ul>
         )}
         {panel.updatedAt && (
           <p className="text-xs text-muted-foreground">{t("changed", { name: panel.updatedBy ?? t("system"), date: when(panel.updatedAt) })}</p>

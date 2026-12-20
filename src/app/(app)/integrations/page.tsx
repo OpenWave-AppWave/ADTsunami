@@ -1,8 +1,9 @@
-import { AudioLines, Mail, Megaphone, Sparkles, Waves } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
-import { Suspense } from "react";
+import { type ReactNode, Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
+import { Badge } from "@/components/ui/badge";
 import { DEFAULT_BUDGET_USD } from "@/lib/ad-generator/constants";
 import { runwareStatus } from "@/lib/ad-generator/service";
 import { connectionStatus, LEAD_SCOPES, zernioStatus } from "@/lib/connections";
@@ -22,6 +23,19 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("integrations"))("title") };
 }
 
+/**
+ * One service per section, in the same order every time: what the service does, its state (a status badge and the
+ * facts that go with it), then its one form. The `id`s are anchors other pages link to (`/integrations#openrouter`).
+ */
+function Section({ id, title, intro, children }: { id: string; title: string; intro: ReactNode; children: ReactNode }) {
+  return (
+    <Panel variant="plain" id={id} aria-labelledby={`${id}-title`} title={<span id={`${id}-title`}>{title}</span>} className="scroll-mt-6" bodyClassName="grid gap-5">
+      <p className="max-w-prose text-sm text-text-secondary">{intro}</p>
+      {children}
+    </Panel>
+  );
+}
+
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<{ zernio?: string | string[] }> }) {
   await requireMember();
   const [smtp, connections, zernioKey, runware, openRouter, query, t, format] = await Promise.all([
@@ -38,31 +52,14 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const callback = typeof query.zernio === "string" ? query.zernio : null;
 
   return (
-    <div className="grid max-w-3xl gap-6">
-      <PageHeader title={t("title")} description={t("intro")} />
-      <section id="meta" aria-labelledby="meta-title" className="glass-dense grid scroll-mt-6 gap-4 rounded-lg p-5">
-        <div className="grid gap-1.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Megaphone aria-hidden className="size-6 text-text-secondary" />
-            <h2 id="meta-title" className="text-base font-semibold">
-              {t("meta.title")}
-            </h2>
-          </div>
-          <p className="text-sm text-text-secondary">{t("meta.intro")}</p>
-        </div>
-        <MetaForm saved={native} expiresSoon={native?.status === "ok" && native.expiresSoon} leadScopes={LEAD_SCOPES} />
-      </section>
+    <div className="grid max-w-3xl gap-10">
+      <PageHeader title={t("title")} />
 
-      <section id="zernio" aria-labelledby="zernio-title" className="glass-dense grid scroll-mt-6 gap-4 rounded-lg p-5">
-        <div className="grid gap-1.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Waves aria-hidden className="size-6 text-text-secondary" />
-            <h2 id="zernio-title" className="text-base font-semibold">
-              {t("zernio.title")}
-            </h2>
-          </div>
-          <p className="text-sm text-text-secondary">{t("zernio.intro")}</p>
-        </div>
+      <Section id="meta" title={t("meta.title")} intro={t("meta.intro")}>
+        <MetaForm saved={native} expiresSoon={native?.status === "ok" && native.expiresSoon} leadScopes={LEAD_SCOPES} />
+      </Section>
+
+      <Section id="zernio" title={t("zernio.title")} intro={t("zernio.intro")}>
         <ZernioSection
           zernioKey={zernioKey}
           connections={connections.filter((c) => c.kind === "zernio")}
@@ -75,55 +72,30 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
             )
           }
         />
-      </section>
+      </Section>
 
-      <section id="runware" aria-labelledby="runware-title" className="glass-dense grid scroll-mt-6 gap-4 rounded-lg p-5">
-        <div className="grid gap-1.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Sparkles aria-hidden className="size-6 text-text-secondary" />
-            <h2 id="runware-title" className="text-base font-semibold">
-              {t("runware.title")}
-            </h2>
-          </div>
-          <p className="text-sm text-text-secondary">{t("runware.intro")}</p>
-        </div>
+      <Section id="runware" title={t("runware.title")} intro={t("runware.intro")}>
         <RunwareSection saved={runware} defaultBudget={DEFAULT_BUDGET_USD} />
-      </section>
+      </Section>
 
-      <section id="openrouter" aria-labelledby="openrouter-title" className="glass-dense grid scroll-mt-6 gap-4 rounded-lg p-5">
-        <div className="grid gap-1.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <AudioLines aria-hidden className="size-6 text-text-secondary" />
-            <h2 id="openrouter-title" className="text-base font-semibold">
-              {t("openrouter.title")}
-            </h2>
-          </div>
-          <p className="text-sm text-text-secondary">{t("openrouter.intro")}</p>
-        </div>
+      <Section id="openrouter" title={t("openrouter.title")} intro={t("openrouter.intro")}>
         <OpenRouterSection saved={openRouter} defaults={{ sttModel: DEFAULT_STT_MODEL, llmModel: DEFAULT_LLM_MODEL }} />
-      </section>
+      </Section>
 
-      <section id="mail" aria-labelledby="mail-title" className="glass-dense grid scroll-mt-6 gap-4 rounded-lg p-5">
-        <div className="grid gap-1.5">
+      <Section id="mail" title={t("smtp.title")} intro={t("smtp.intro")}>
+        <div className="grid gap-1.5 text-sm">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Mail aria-hidden className="size-6 text-text-secondary" />
-            <h2 id="mail-title" className="text-base font-semibold">
-              {t("smtp.title")}
-            </h2>
-            <span className={smtp ? "inline-flex items-center gap-1.5 text-xs font-medium text-success" : "text-xs text-text-secondary"}>
-              {smtp && <span aria-hidden className="size-1.5 rounded-full bg-current" />}
-              {smtp ? t("smtp.on") : t("smtp.off")}
-            </span>
+            {smtp ? <Badge variant="success">{t("status.on")}</Badge> : <Badge variant="neutral">{t("status.off")}</Badge>}
+            {smtp ? <span className="font-medium">{smtp.host}</span> : <span className="text-text-secondary">{t("smtp.off")}</span>}
           </div>
-          <p className="text-sm text-text-secondary">{t("smtp.intro")}</p>
+          {smtp?.updatedAt && (
+            <p className="text-xs text-muted-foreground">
+              {t("changed", { name: smtp.updatedBy ?? t("system"), date: format.dateTime(smtp.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}
+            </p>
+          )}
         </div>
-        {smtp?.updatedAt && (
-          <p className="text-xs text-muted-foreground">
-            {t("changed", { name: smtp.updatedBy ?? t("system"), date: format.dateTime(smtp.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}
-          </p>
-        )}
         <SmtpForm saved={smtp && { host: smtp.host, port: smtp.port, username: smtp.username, fromEmail: smtp.fromEmail, fromName: smtp.fromName }} />
-      </section>
+      </Section>
     </div>
   );
 }

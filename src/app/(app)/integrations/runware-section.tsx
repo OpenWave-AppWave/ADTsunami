@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
+import { Gauge } from "@/components/gauge";
 import { useToast } from "@/components/toast";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
@@ -29,12 +31,19 @@ export function RunwareSection({ saved, defaultBudget }: { saved: RunwareView; d
   const usd = (value: number) => format.number(value, { style: "currency", currency: "USD" });
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-6">
       <div className="grid gap-1.5 text-sm">
-        <span className="font-medium">{saved ? t("runware.keyLast4", { last4: saved.last4 }) : t("runware.noKey")}</span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {saved ? <Badge variant="success">{t("status.on")}</Badge> : <Badge variant="neutral">{t("status.off")}</Badge>}
+          {saved && <span className="font-medium">{t("runware.keyLast4", { last4: saved.last4 })}</span>}
+        </div>
         {saved && (
           <>
-            <p className="text-text-secondary tabular-nums">{t("runware.spent", { spent: usd(saved.monthSpentUsd), budget: usd(saved.budgetUsd) })}</p>
+            {/* Spend against the budget that stops generations: a real denominator, so the gauge draws it. */}
+            <div className="mt-1 grid max-w-sm gap-1.5">
+              <p className="text-text-secondary tabular-nums">{t("runware.spent", { spent: usd(saved.monthSpentUsd), budget: usd(saved.budgetUsd) })}</p>
+              <Gauge value={saved.monthSpentUsd} of={saved.budgetUsd} />
+            </div>
             <p className="text-xs text-muted-foreground">
               {t("changed", { name: saved.updatedBy ?? t("system"), date: format.dateTime(saved.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}
             </p>

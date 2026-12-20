@@ -10,6 +10,7 @@ import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { Button } from "@/components/ui/button";
 import { clearSmtpAction, type SmtpInput } from "./actions";
+import { ConfirmRemove } from "./meta-form";
 
 type Saved = { host: string; port: number; username: string; fromEmail: string; fromName: string } | null;
 
@@ -27,10 +28,13 @@ export function SmtpForm({ saved }: { saved: Saved }) {
     fromName: saved?.fromName ?? "ADTsunami",
   });
   const [message, setMessage] = useState<{ error?: string; success?: string }>({});
-  const [pending, startTransition] = useLongTask();
+  // Saving and the test mail are separate tasks, so only the pressed button shows progress.
+  const [saving, startSave] = useLongTask();
+  const [testing, startTest] = useLongTask();
+  const busy = saving || testing;
   const set = (key: keyof SmtpInput) => (e: { target: { value: string } }) => setValues({ ...values, [key]: e.target.value });
-  const run = (work: () => Promise<{ error?: string; success?: string }>) =>
-    startTransition(async () => {
+  const run = (start: (task: () => unknown) => void, work: () => Promise<{ error?: string; success?: string }>) =>
+    start(async () => {
       setMessage({});
       setMessage(await work());
     });
@@ -40,7 +44,7 @@ export function SmtpForm({ saved }: { saved: Saved }) {
       className="grid gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        run(async () => {
+        run(startSave, async () => {
           const result = await runLong("saveSmtp", values);
           if (result.ok) {
             setValues({ ...values, password: "" });
@@ -74,7 +78,7 @@ export function SmtpForm({ saved }: { saved: Saved }) {
         <Field id="smtp-from-name" label={t("integrations.smtp.fields.fromName")} required maxLength={100} value={values.fromName} onChange={set("fromName")} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" pending={pending}>
+        <Button type="submit" pending={saving} disabled={busy && !saving}>
           {t("integrations.smtp.save")}
         </Button>
         {saved && (
@@ -82,9 +86,10 @@ export function SmtpForm({ saved }: { saved: Saved }) {
             <Button
               type="button"
               variant="secondary"
-              disabled={pending}
+              pending={testing}
+              disabled={busy && !testing}
               onClick={() =>
-                run(async () => {
+                run(startTest, async () => {
                   const result = await runLong("sendSmtpTest");
                   if (result.ok) return { success: t("integrations.smtp.test.sent", { email: result.to }) };
                   return { error: result.error === "rate_limited" ? t("errors.rate_limited") : t("integrations.smtp.connection", { reason: t(`connection.${result.error}`) }) };
@@ -93,21 +98,19 @@ export function SmtpForm({ saved }: { saved: Saved }) {
             >
               {t("integrations.smtp.test.send")}
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              className="text-destructive"
-              disabled={pending}
-              onClick={() =>
-                run(async () => {
-                  const result = await clearSmtpAction();
-                  router.refresh();
-                  return result.ok ? { success: t("integrations.smtp.removed") } : { error: errorText(result.error) };
-                })
-              }
-            >
-              {t("integrations.smtp.remove")}
-            </Button>
+            <ConfirmRemove
+              label={t("integrations.smtp.remove")}
+              title={t("integrations.smtp.removeTitle")}
+              body={t("integrations.smtp.removeBody")}
+              confirm={t("integrations.smtp.removeConfirm")}
+              disabled={busy}
+              onConfirm={async () => {
+                setMessage({});
+                const result = await clearSmtpAction();
+                router.refresh();
+                setMessage(result.ok ? { success: t("integrations.smtp.removed") } : { error: errorText(result.error) });
+              }}
+            />
           </>
         )}
       </div>

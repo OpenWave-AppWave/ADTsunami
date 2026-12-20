@@ -9,7 +9,6 @@ import { FormMessage } from "@/components/form-message";
 import { useToast } from "@/components/toast";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -50,29 +49,26 @@ function LeadAccess({ connection, leadScopes }: { connection: ConnectionView; le
   const t = useTranslations("integrations.meta.leads");
   const pages = connection.leadPages ?? [];
   return (
-    <div className="grid gap-2 border-t border-border pt-3">
-      <h4 className="font-medium">{t("title")}</h4>
+    <div className="grid gap-1.5 text-sm">
+      <h3 className="text-xs text-muted-foreground">{t("title")}</h3>
       {connection.leadScopesOk === null ? (
-        <p className="text-text-secondary">{t("unknown")}</p>
+        <p className="max-w-prose text-text-secondary">{t("unknown")}</p>
       ) : !connection.leadScopesOk ? (
-        <p className="text-warning">{t("missing", { scopes: leadScopes.join(", ") })}</p>
+        <p className="max-w-prose text-warning">{t("missing", { scopes: leadScopes.join(", ") })}</p>
       ) : (
         <>
           <p className="text-text-secondary">{t("ok")}</p>
           {pages.length === 0 ? (
-            <p className="text-warning">{t("noPages")}</p>
+            <p className="max-w-prose text-warning">{t("noPages")}</p>
           ) : (
-            <div className="grid gap-1.5">
-              <h5 className="text-xs font-medium text-muted-foreground">{t("pagesTitle")}</h5>
-              <ul className="grid gap-1.5">
-                {pages.map((p) => (
-                  <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span>{p.name}</span>
-                    <Badge variant={p.readable ? "success" : "warning"}>{p.readable ? t("readable") : t("notReadable")}</Badge>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <ul aria-label={t("pagesTitle")} className="mt-1 grid gap-1.5">
+              {pages.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="min-w-0">{p.name}</span>
+                  <Badge variant={p.readable ? "success" : "warning"}>{p.readable ? t("readable") : t("notReadable")}</Badge>
+                </li>
+              ))}
+            </ul>
           )}
         </>
       )}
@@ -80,16 +76,17 @@ function LeadAccess({ connection, leadScopes }: { connection: ConnectionView; le
   );
 }
 
-/** Working / Needs reconnect (with the translated reason) for one connection. */
-export function ConnectionStatus({ connection }: { connection: Pick<ConnectionView, "status" | "problem"> }) {
+/** Working / Needs reconnect for one connection; the reason, when there is one, is `ConnectionProblem`. */
+export function ConnectionStatus({ connection }: { connection: Pick<ConnectionView, "status"> }) {
+  const t = useTranslations("integrations.status");
+  return connection.status === "ok" ? <Badge variant="success">{t("ok")}</Badge> : <Badge variant="danger">{t("needs_reconnect")}</Badge>;
+}
+
+/** Why a connection needs reconnecting, in the words of the provider error it last hit. */
+export function ConnectionProblem({ connection }: { connection: Pick<ConnectionView, "status" | "problem"> }) {
   const t = useTranslations();
-  if (connection.status === "ok") return <Badge variant="success">{t("integrations.status.ok")}</Badge>;
-  return (
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <Badge variant="danger">{t("integrations.status.needs_reconnect")}</Badge>
-      <span className="text-sm text-text-secondary">{t(problemKey(connection.problem, t.has))}</span>
-    </span>
-  );
+  if (connection.status === "ok") return null;
+  return <p className="max-w-prose text-sm text-text-secondary">{t(problemKey(connection.problem, t.has))}</p>;
 }
 
 /** A destructive action behind a confirmation dialog. */
@@ -100,6 +97,7 @@ export function ConfirmRemove({
   body,
   confirm,
   disabled,
+  size,
   onConfirm,
 }: {
   label: string;
@@ -108,6 +106,8 @@ export function ConfirmRemove({
   body: ReactNode;
   confirm: string;
   disabled?: boolean;
+  /** `sm` in a list row, beside the row's other small actions. */
+  size?: "default" | "sm";
   onConfirm: () => Promise<void>;
 }) {
   const t = useTranslations("common");
@@ -116,7 +116,7 @@ export function ConfirmRemove({
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
       <AlertDialogTrigger asChild>
-        <Button type="button" variant="ghost" className="text-destructive" disabled={disabled} aria-label={ariaLabel}>
+        <Button type="button" variant="destructive-ghost" size={size} disabled={disabled} aria-label={ariaLabel}>
           {label}
         </Button>
       </AlertDialogTrigger>
@@ -127,19 +127,19 @@ export function ConfirmRemove({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>{t("cancel")}</AlertDialogCancel>
-          <AlertDialogAction
+          <Button
+            type="button"
             variant="destructive"
-            disabled={pending}
-            onClick={(event) => {
-              event.preventDefault();
+            pending={pending}
+            onClick={() =>
               startTransition(async () => {
                 await onConfirm();
                 setOpen(false);
-              });
-            }}
+              })
+            }
           >
             {confirm}
-          </AlertDialogAction>
+          </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -147,7 +147,7 @@ export function ConfirmRemove({
 }
 
 /** "Refresh accounts" for one connection: lists its ad accounts now. */
-export function RefreshAccountsButton({ connectionId, label, disabled }: { connectionId: string; label?: string; disabled?: boolean }) {
+export function RefreshAccountsButton({ connectionId, label, disabled, size }: { connectionId: string; label?: string; disabled?: boolean; size?: "default" | "sm" }) {
   const t = useTranslations("integrations");
   const errorText = useErrorText();
   const toast = useToast();
@@ -157,6 +157,7 @@ export function RefreshAccountsButton({ connectionId, label, disabled }: { conne
     <Button
       type="button"
       variant="secondary"
+      size={size}
       pending={pending}
       disabled={disabled}
       aria-label={label ? t("refreshAccountsFor", { label }) : undefined}
@@ -174,7 +175,7 @@ export function RefreshAccountsButton({ connectionId, label, disabled }: { conne
   );
 }
 
-/** The team's native Meta connection: setup guide, status, and the app ID / secret / token form. */
+/** The team's native Meta connection: status and what the token can do, the setup guide, and the app ID / secret / token form. */
 export function MetaForm({ saved, expiresSoon, leadScopes }: { saved: ConnectionView | null; expiresSoon: boolean; leadScopes: readonly string[] }) {
   const t = useTranslations("integrations");
   const errorText = useErrorText();
@@ -189,49 +190,48 @@ export function MetaForm({ saved, expiresSoon, leadScopes }: { saved: Connection
   const keep = Boolean(saved) && values.appId.trim() === saved?.appId;
 
   return (
-    <div className="grid gap-5">
-      <div className="grid gap-2">
-        <h3 className="text-sm font-semibold">{t("meta.guideTitle")}</h3>
-        <ol className="grid list-decimal gap-1 pl-5 text-sm text-text-secondary">
+    <div className="grid gap-6">
+      {saved ? (
+        <>
+          <div className="grid gap-1.5 text-sm">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <ConnectionStatus connection={saved} />
+              <span className="min-w-0 font-medium">{saved.label}</span>
+            </div>
+            <ConnectionProblem connection={saved} />
+            {/* Separate facts, spaced apart (no middot chain): the token, when it expires, what it reaches. */}
+            <ul className="flex flex-wrap gap-x-6 gap-y-1 text-text-secondary">
+              <li>{t("meta.token", { last4: saved.secretLast4 ?? "" })}</li>
+              <li className={expiresSoon ? "font-medium text-warning" : undefined}>
+                {saved.tokenExpiresAt ? t(expiresSoon ? "meta.expiresSoon" : "meta.expires", { date: date(saved.tokenExpiresAt) }) : t("meta.noExpiry")}
+              </li>
+              <li>{t("accounts", { count: saved.accounts })}</li>
+            </ul>
+            <p className="text-xs text-muted-foreground">
+              {t("changed", { name: saved.updatedBy ?? t("system"), date: format.dateTime(saved.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}
+            </p>
+          </div>
+          <div className="grid gap-1.5 text-sm">
+            <h3 className="text-xs text-muted-foreground">{t("meta.changes.title")}</h3>
+            <p className={saved.canWrite ? "max-w-prose text-text-secondary" : "max-w-prose text-warning"}>{t(saved.canWrite ? "meta.changes.ok" : "meta.changes.readOnly")}</p>
+          </div>
+          <LeadAccess connection={saved} leadScopes={leadScopes} />
+        </>
+      ) : (
+        <Badge variant="neutral">{t("status.off")}</Badge>
+      )}
+
+      {/* Open until a connection exists; afterwards one click away, for the day the token is replaced. */}
+      <details open={!saved || undefined}>
+        <summary className="w-fit cursor-pointer text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline">{t("meta.guideTitle")}</summary>
+        <ol className="mt-2 grid max-w-prose list-decimal gap-1.5 pl-5 text-sm text-text-secondary marker:text-muted-foreground">
           <li>{t("meta.guide.app")}</li>
           <li>{t("meta.guide.user")}</li>
           <li>{t("meta.guide.token")}</li>
           <li>{t("meta.guide.secret")}</li>
           <li>{t("meta.guide.leads")}</li>
         </ol>
-      </div>
-
-      {saved ? (
-        <div className="grid gap-1.5 rounded-md border border-border p-4 text-sm">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="font-medium">{saved.label}</span>
-            <ConnectionStatus connection={saved} />
-          </div>
-          <p className="text-text-secondary">
-            {t("meta.token", { last4: saved.secretLast4 ?? "" })}
-            {" · "}
-            {saved.tokenExpiresAt ? (
-              <span className={expiresSoon ? "font-medium text-warning" : undefined}>
-                {t(expiresSoon ? "meta.expiresSoon" : "meta.expires", { date: date(saved.tokenExpiresAt) })}
-              </span>
-            ) : (
-              t("meta.noExpiry")
-            )}
-            {" · "}
-            {t("accounts", { count: saved.accounts })}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {t("changed", { name: saved.updatedBy ?? t("system"), date: format.dateTime(saved.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}
-          </p>
-          <div className="grid gap-2 border-t border-border pt-3">
-            <h4 className="font-medium">{t("meta.changes.title")}</h4>
-            <p className={saved.canWrite ? "text-text-secondary" : "text-warning"}>{t(saved.canWrite ? "meta.changes.ok" : "meta.changes.readOnly")}</p>
-          </div>
-          <LeadAccess connection={saved} leadScopes={leadScopes} />
-        </div>
-      ) : (
-        <p className="text-sm text-text-secondary">{t("status.off")}</p>
-      )}
+      </details>
 
       <form
         className="grid gap-4"

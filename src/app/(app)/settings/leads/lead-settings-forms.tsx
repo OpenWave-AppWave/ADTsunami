@@ -7,17 +7,20 @@ import { ConfirmRemove } from "@/app/(app)/integrations/meta-form";
 import { useErrorText } from "@/lib/error-text";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
-import { NativeSelect } from "@/components/native-select";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Combobox } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { SCORE_WINDOWS, type ScoreRules, scoreRulesSchema } from "@/lib/ad-score-rules";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { removeSlackAction, saveAlertSettingsAction, saveChangeNotificationsAction, saveReportSettingsAction, saveRoutingAction, saveScoreRulesAction, saveSlackAction } from "./actions";
 
 type Message = { error?: string; success?: string };
-const CHECKBOX = "size-4 accent-[var(--brand-ink)]";
+// A checkbox and its words as one 32 px target; the words step to the disabled tier with the box.
+const CHECK_ROW = "flex min-h-8 w-fit cursor-pointer items-center gap-2 text-sm has-disabled:cursor-not-allowed has-disabled:text-disabled";
 
 /** Round-robin on/off and one checkbox per active member. */
 export function RoutingForm({ enabled, members, selected }: { enabled: boolean; members: { id: string; name: string }[]; selected: string[] }) {
@@ -39,30 +42,29 @@ export function RoutingForm({ enabled, members, selected }: { enabled: boolean; 
         });
       }}
     >
-      <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">
-        <input type="checkbox" className={CHECKBOX} checked={on} onChange={(e) => setOn(e.target.checked)} />
+      <label className={`${CHECK_ROW} font-medium`}>
+        <Checkbox checked={on} onChange={(e) => setOn(e.target.checked)} />
         {t("enabled")}
       </label>
       <fieldset className="grid min-w-0 gap-2">
-        <legend className="mb-2 text-sm font-medium">{t("members")}</legend>
+        <legend className="mb-1.5 text-sm font-medium">{t("members")}</legend>
         {/*
          * Focusable like a table's scroll box: with routing off the checkboxes are disabled, yet the list still scrolls
          * (WCAG 2.1.1). They are disabled one by one, since a disabled fieldset would take the box out of the tab order too.
          */}
-        <div tabIndex={0} className="@container max-h-80 overflow-y-auto rounded-md border border-border px-3 py-1">
-          <div className="grid gap-x-4 @md:grid-cols-2 @2xl:grid-cols-3">
+        <div tabIndex={0} className="@container max-h-80 overflow-y-auto px-3 py-1 shadow-[inset_0_0_0_1px_var(--border)] focus-visible:outline-offset-0">
+          <div className="grid gap-x-6 @md:grid-cols-2 @2xl:grid-cols-3">
             {members.map((m) => (
-              <label key={m.id} className="flex min-h-9 min-w-0 cursor-pointer items-center gap-2 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-50">
-                <input
-                  type="checkbox"
-                  className={CHECKBOX}
-                  disabled={!on}
-                  checked={ids.includes(m.id)}
-                  onChange={(e) => setIds((current) => (e.target.checked ? [...current, m.id] : current.filter((id) => id !== m.id)))}
-                />
-                <span className="truncate" title={m.name}>
-                  {m.name}
+              <label key={m.id} className="flex min-h-8 min-w-0 cursor-pointer items-start gap-2 py-1.5 text-sm has-disabled:cursor-not-allowed has-disabled:text-disabled">
+                {/* The box sits on the first line of a name that wraps (the whole name shows; no tooltip needed). */}
+                <span className="flex h-5 shrink-0 items-center">
+                  <Checkbox
+                    disabled={!on}
+                    checked={ids.includes(m.id)}
+                    onChange={(e) => setIds((current) => (e.target.checked ? [...current, m.id] : current.filter((id) => id !== m.id)))}
+                  />
                 </span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{m.name}</span>
               </label>
             ))}
           </div>
@@ -128,8 +130,8 @@ export function AlertsForm({ slaMinutes, includeContact, meetingReminderMinutes 
         className="max-w-32"
       />
       <div className="grid gap-1">
-        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">
-          <input type="checkbox" className={CHECKBOX} checked={contact} aria-describedby="lead-contact-help" onChange={(e) => setContact(e.target.checked)} />
+        <label className={`${CHECK_ROW} font-medium`}>
+          <Checkbox checked={contact} aria-describedby="lead-contact-help" onChange={(e) => setContact(e.target.checked)} />
           {t("includeContact")}
         </label>
         <p id="lead-contact-help" className="text-xs text-muted-foreground">
@@ -255,8 +257,8 @@ export function ChangeNotificationsForm({ enabled }: { enabled: boolean }) {
       }}
     >
       <div className="grid gap-1">
-        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">
-          <input type="checkbox" className={CHECKBOX} checked={on} aria-describedby="change-notifications-help" onChange={(e) => setOn(e.target.checked)} />
+        <label className={`${CHECK_ROW} font-medium`}>
+          <Checkbox checked={on} aria-describedby="change-notifications-help" onChange={(e) => setOn(e.target.checked)} />
           {t("enabled")}
         </label>
         <p id="change-notifications-help" className="text-xs text-muted-foreground">
@@ -295,20 +297,23 @@ export function ReportsForm({ timeZone, slackWeekly, timeZones }: { timeZone: st
     >
       <div className="grid gap-1.5">
         <Label htmlFor="team-time-zone">{t("timeZone")}</Label>
-        <NativeSelect id="team-time-zone" value={zone} onChange={(e) => setZone(e.target.value)} aria-describedby="team-time-zone-help" className="max-w-xs">
-          {(timeZones.includes(zone) ? timeZones : [zone, ...timeZones]).map((z) => (
-            <option key={z} value={z}>
-              {z.replaceAll("_", " ")}
-            </option>
-          ))}
-        </NativeSelect>
+        {/* Some 400 zones: found by typing a city ("warsaw", "new york") instead of scrolling. */}
+        <Combobox
+          id="team-time-zone"
+          name="timeZone"
+          value={zone}
+          onValueChange={setZone}
+          aria-describedby="team-time-zone-help"
+          className="max-w-xs"
+          options={(timeZones.includes(zone) ? timeZones : [zone, ...timeZones]).map((z) => ({ value: z, label: z.replaceAll("_", " ") }))}
+        />
         <p id="team-time-zone-help" className="text-xs text-muted-foreground">
           {t("timeZoneHelp")}
         </p>
       </div>
       <div className="grid gap-1">
-        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">
-          <input type="checkbox" className={CHECKBOX} checked={slack} aria-describedby="slack-weekly-help" onChange={(e) => setSlack(e.target.checked)} />
+        <label className={`${CHECK_ROW} font-medium`}>
+          <Checkbox checked={slack} aria-describedby="slack-weekly-help" onChange={(e) => setSlack(e.target.checked)} />
           {t("slackWeekly")}
         </label>
         <p id="slack-weekly-help" className="text-xs text-muted-foreground">
@@ -343,7 +348,7 @@ export function ScoringForm({ rules }: { rules: ScoreRules }) {
   const set = (key: keyof ScoreRules) => (e: { target: { value: string } }) => setValues({ ...values, [key]: e.target.value });
   return (
     <form
-      className="grid gap-5"
+      className="grid gap-8"
       onSubmit={(e) => {
         e.preventDefault();
         startTransition(async () => {
@@ -355,21 +360,27 @@ export function ScoringForm({ rules }: { rules: ScoreRules }) {
     >
       <div className="grid gap-1.5">
         <Label htmlFor="scoring-windowDays">{t("windowDays")}</Label>
-        <NativeSelect id="scoring-windowDays" value={values.windowDays} onChange={set("windowDays")} aria-describedby="scoring-windowDays-help" className="max-w-40">
-          {SCORE_WINDOWS.map((n) => (
-            <option key={n} value={n}>
-              {t("days", { count: n })}
-            </option>
-          ))}
-        </NativeSelect>
+        <Select
+          id="scoring-windowDays"
+          name="windowDays"
+          value={values.windowDays}
+          onValueChange={(next) => setValues({ ...values, windowDays: next })}
+          aria-describedby="scoring-windowDays-help"
+          className="max-w-40"
+          options={SCORE_WINDOWS.map((n) => ({ value: String(n), label: t("days", { count: n }) }))}
+        />
         <p id="scoring-windowDays-help" className="text-xs text-muted-foreground">
           {t("windowDaysHelp")}
         </p>
       </div>
       {SCORE_GROUPS.map((group) => (
-        <fieldset key={group.key} className="grid gap-3 border-t border-border pt-4">
-          <legend className="float-left mb-1 text-sm font-semibold">{t(`groups.${group.key}`)}</legend>
-          <div className="clear-left grid items-start gap-4 @lg/main:grid-cols-3">
+        <fieldset key={group.key} className="grid gap-3">
+          <legend className="float-left text-xs text-muted-foreground">{t(`groups.${group.key}`)}</legend>
+          {/*
+           * From three columns up each field spans three subgrid rows (label, input, help), so a label that wraps keeps
+           * every input in the row on one line; a one-line label sits on its input, not at the top of the row.
+           */}
+          <div className="clear-left grid items-start gap-4 @lg/main:grid-cols-3 @lg/main:gap-y-1.5 @lg/main:*:row-span-3 @lg/main:*:grid-rows-subgrid @lg/main:[&>*>label]:self-end">
             {group.fields.map((key) => (
               <Field
                 key={key}
@@ -390,12 +401,14 @@ export function ScoringForm({ rules }: { rules: ScoreRules }) {
           </div>
         </fieldset>
       ))}
-      <div>
-        <Button type="submit" pending={pending}>
-          {t("save")}
-        </Button>
+      <div className="grid gap-3">
+        <div>
+          <Button type="submit" pending={pending}>
+            {t("save")}
+          </Button>
+        </div>
+        <FormMessage error={message.error} success={message.success} />
       </div>
-      <FormMessage error={message.error} success={message.success} />
     </form>
   );
 }

@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { LocaleSwitcher } from "@/components/locale-switcher";
+import { PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
 import { DIGEST_PREFERENCES, LEAD_ALERT_PREFERENCES } from "@/db/schema";
 import { notificationPreferences } from "@/lib/lead-alerts";
 import { requireMember } from "@/lib/session";
-import { NotificationsForm, PasswordForm, ProfileForm } from "./account-forms";
+import { NotificationsForm, PasswordForm, ProfileForm, ThemeChoice } from "./account-forms";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("account"))("title") };
@@ -14,33 +16,31 @@ export default async function AccountPage() {
   const [{ user }, t] = await Promise.all([requireMember(), getTranslations()]);
   const preferences = await notificationPreferences(user.id);
   return (
-    <div className="grid max-w-3xl gap-6">
-      <h1 className="text-xl font-semibold tracking-tight">{t("account.title")}</h1>
-      <section aria-labelledby="profile-title" className="glass-dense grid gap-4 rounded-lg p-5">
-        <h2 id="profile-title" className="text-base font-semibold">
-          {t("account.profile")}
-        </h2>
+    <div className="grid max-w-3xl gap-10">
+      <PageHeader title={t("account.title")} />
+      <Panel variant="plain" aria-labelledby="profile-title" title={<span id="profile-title">{t("account.profile")}</span>}>
         <ProfileForm name={user.name} email={user.email} />
-      </section>
-      <section aria-labelledby="password-title" className="glass-dense grid gap-4 rounded-lg p-5">
-        <h2 id="password-title" className="text-base font-semibold">
-          {t("account.passwordTitle")}
-        </h2>
+      </Panel>
+      <Panel variant="plain" aria-labelledby="password-title" title={<span id="password-title">{t("account.passwordTitle")}</span>}>
         <PasswordForm />
-      </section>
-      <section aria-labelledby="notifications-title" className="glass-dense grid gap-4 rounded-lg p-5">
-        <h2 id="notifications-title" className="text-base font-semibold">
-          {t("account.notifications.title")}
-        </h2>
+      </Panel>
+      <Panel variant="plain" aria-labelledby="notifications-title" title={<span id="notifications-title">{t("account.notifications.title")}</span>}>
         <NotificationsForm preferences={preferences} leadAlertOptions={LEAD_ALERT_PREFERENCES} digestOptions={DIGEST_PREFERENCES} />
-      </section>
-      <section aria-labelledby="language-title" className="glass-dense grid gap-3 rounded-lg p-5">
-        <h2 id="language-title" className="text-base font-semibold">
-          {t("language.label")}
-        </h2>
-        <p className="text-sm text-text-secondary">{t("account.languageHelp")}</p>
-        <LocaleSwitcher withLabel />
-      </section>
+      </Panel>
+      <Panel variant="plain" aria-labelledby="display-title" title={<span id="display-title">{t("account.display")}</span>} bodyClassName="grid gap-6">
+        {/* Each setting takes effect at once, so neither has a save button. Each is one field, so its name is set like
+            the field labels above (14/500), not like a group subheading. */}
+        <div className="grid justify-items-start gap-1.5">
+          <h3 className="text-sm leading-5 font-medium">{t("language.label")}</h3>
+          <LocaleSwitcher />
+          <p className="text-xs text-muted-foreground">{t("account.languageHelp")}</p>
+        </div>
+        <div className="grid justify-items-start gap-1.5">
+          <h3 className="text-sm leading-5 font-medium">{t("theme.label")}</h3>
+          <ThemeChoice />
+          <p className="text-xs text-muted-foreground">{t("account.themeHelp")}</p>
+        </div>
+      </Panel>
     </div>
   );
 }

@@ -14,18 +14,17 @@ export function InviteForm({ canEmail }: { canEmail: boolean }) {
   const format = useFormatter();
   const [state, action, pending] = useActionState(createInviteAction, {});
   return (
-    <div className="grid gap-4">
-      <form action={action} className="flex flex-col gap-3 @xl/main:flex-row @xl/main:items-end">
-        <div className="flex-1">
-          <Field id="invite-email" name="email" type="email" required maxLength={254} label={t("common.email")} error={state.error && errorText(state.error)} />
-        </div>
-        <Button pending={pending} type="submit">
-          {pending ? t("common.saving") : canEmail ? t("team.invite.submitMail") : t("team.invite.submit")}
+    <div className="grid gap-5">
+      {/* The button sits on the field's line (label 20 px + 6 px gap above it), so an error under the field never moves it. */}
+      <form action={action} className="grid max-w-xl gap-3 @xl/main:grid-cols-[minmax(0,1fr)_auto] @xl/main:items-start">
+        <Field id="invite-email" name="email" type="email" required maxLength={254} label={t("common.email")} error={state.error && errorText(state.error)} />
+        <Button pending={pending} type="submit" className="justify-self-start @xl/main:mt-6.5">
+          {canEmail ? t("team.invite.submitMail") : t("team.invite.submit")}
         </Button>
         {canEmail && <input type="hidden" name="send" value="on" />}
       </form>
       {state.link && state.expiresAt && (
-        <div className="grid gap-2 rounded-lg bg-muted p-4" role="status">
+        <div className="grid max-w-xl gap-2" role="status">
           <p className="text-sm font-medium">{t("team.invite.created", { email: state.email ?? "" })}</p>
           {state.mailed && <p className="text-sm text-success">{t("team.invite.mailed", { email: state.email ?? "" })}</p>}
           {state.mailError && (
