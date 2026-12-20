@@ -25,6 +25,12 @@ describe("verdict", () => {
     expect(lane(5, 5)).toBe("scale");
   });
 
+  it("never judges a row without spend, however many leads it has (days not stored are no evidence)", () => {
+    expect(verdict({ spend: 0, leads: 12, qualified: 4 }, target, 10, rules)).toEqual({ lane: "unknown", reasons: [{ kind: "noSpend", leads: 12 }] });
+    expect(lane(0, 0)).toBe("unknown");
+    expect(lane(0.01, 5)).toBe("scale");
+  });
+
   it("scales at the winner ratio of the basis, stops at the loser ratio, watches in between (thresholds included)", () => {
     expect(lane(80, 5)).toBe("scale");
     expect(lane(80.01, 5)).toBe("watch");

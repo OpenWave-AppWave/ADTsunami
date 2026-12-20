@@ -255,6 +255,18 @@ describe("bulk pause", () => {
     const many = Array.from({ length: BULK_PAUSE_MAX + 1 }, (_, i) => String(70_000 + i));
     expect(await previewBulkPause(memberId, ACCOUNT, many)).toEqual({ ok: false, error: "too_many_ads" });
     expect(bulkPauseRequest.safeParse(many.map((id) => ({ key: randomUUID(), id }))).success).toBe(false);
+    // While Meta asked the account (or its connection) to wait, nothing is read live.
+    const reads = vi.fn(fetch);
+    vi.stubGlobal("fetch", reads);
+    const soon = new Date(Date.now() + 10 * 60_000);
+    await db.update(adAccount).set({ waitUntil: soon }).where(eq(adAccount.id, ACCOUNT));
+    expect(await previewBulkPause(memberId, ACCOUNT, ["7981"])).toEqual({ ok: false, error: "rate_limited" });
+    await db.update(adAccount).set({ waitUntil: null }).where(eq(adAccount.id, ACCOUNT));
+    const [{ connectionId }] = await db.select({ connectionId: adAccount.connectionId }).from(adAccount).where(eq(adAccount.id, ACCOUNT));
+    await db.update(metaConnection).set({ waitUntil: soon }).where(eq(metaConnection.id, connectionId as string));
+    expect(await previewBulkPause(memberId, ACCOUNT, ["7981"])).toEqual({ ok: false, error: "rate_limited" });
+    await db.update(metaConnection).set({ waitUntil: null }).where(eq(metaConnection.id, connectionId as string));
+    expect(reads).not.toHaveBeenCalled();
     expect(await db.select().from(adChange).where(inArray(adChange.objectId, ["7985", ...many]))).toEqual([]);
   });
 });

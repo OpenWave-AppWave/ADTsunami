@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { adAccount, adBackfill, adDay, campaign, campaignDay, metaConnection } from "@/db/schema";
 import { claimBackfills, requestBackfill, runBackfill } from "@/lib/ad-backfill";
 import type { CampaignDayRow, Outcome, ProviderError, Window } from "@/lib/ads-types";
-import type { Provider } from "@/lib/ads-sync";
+import { PRESSURE_PAUSE_MS, type Provider } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
 import { createMember } from "@/lib/team";
 
@@ -183,6 +183,18 @@ describe("the worker's backfill", () => {
     expect(await state()).toMatchObject({ status: "done", fetchedSince: "2023-12-01" });
   });
 
+  it("usage close to the account's limit pauses the backfill and the account's sync 15 minutes, keeping the month read", async () => {
+    const claim = await startAndClaim();
+    const busy = source([], (since) => ({ ok: true, value: { rows: [row(since)], pressure: "account" } }));
+    const before = Date.now();
+    expect(await runBackfill(claim, { provider: busy.provider, now: NOW })).toBe("running");
+    expect(busy.calls).toHaveLength(1);
+    const [account] = await db.select({ waitUntil: adAccount.waitUntil }).from(adAccount).where(eq(adAccount.id, ACCOUNT));
+    expect(account.waitUntil?.getTime()).toBeGreaterThanOrEqual(before + PRESSURE_PAUSE_MS - 1000);
+    expect((await state()).waitUntil?.getTime()).toBeGreaterThanOrEqual(before + PRESSURE_PAUSE_MS - 1000);
+    expect(await days()).toHaveLength(1);
+  });
+
   it("waits as long as Meta asks, backs off on failures and stops after 5 in a row, stops at once on auth errors", async () => {
     const until = new Date(NOW.getTime() + 30 * 60_000);
     const failWith = (error: ProviderError) => source([], () => ({ ok: false, error })).provider;
@@ -190,6 +202,9 @@ describe("the worker's backfill", () => {
     expect(await runBackfill(claim, { provider: failWith({ kind: "rate_limited", until }), now: NOW })).toBe("running");
     expect(await state()).toMatchObject({ status: "running", waitUntil: until, lease: null, nextUntil: "2026-11-20" });
     expect(await claimBackfills(2, NOW)).toEqual([]);
+    // Meta's wait holds the account's sync too.
+    expect((await db.select({ waitUntil: adAccount.waitUntil }).from(adAccount).where(eq(adAccount.id, ACCOUNT)))[0].waitUntil).toEqual(until);
+    await db.update(adAccount).set({ waitUntil: null }).where(eq(adAccount.id, ACCOUNT));
 
     // The account's own wait (the sync's back-off) is kept too.
     await db.update(adBackfill).set({ waitUntil: null }).where(eq(adBackfill.adAccountId, ACCOUNT));

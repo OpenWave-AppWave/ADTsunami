@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { adAccount, adBackfill, metaConnection } from "@/db/schema";
 import type { ProviderError } from "@/lib/ads-types";
-import { backoffMs, type Connection, PRESSURE_PAUSE_MS, type Provider, providerFor, rewriteDays, storeObjects, syncWindow } from "@/lib/ads-sync";
+import { backoffMs, type Connection, later, PRESSURE_PAUSE_MS, type Provider, providerFor, rewriteDays, storeObjects, syncWindow } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { addDays } from "@/lib/report-period";
@@ -104,7 +104,11 @@ export async function runBackfill(claim: Claim, deps: { provider?: (c: Connectio
   }
   const fail = async (error: ProviderError) => {
     if (error.kind === "auth") return release({ status: "failed", error: error.code, finishedAt: new Date() });
-    if (error.kind === "rate_limited") return release({ waitUntil: error.until });
+    if (error.kind === "rate_limited") {
+      // Meta's or Zernio's own wait holds the account's sync too, as the sync does; this process's counter does not.
+      if (!error.local) await db.update(adAccount).set({ waitUntil: later(adAccount.waitUntil, error.until) }).where(eq(adAccount.id, account.id));
+      return release({ waitUntil: error.until });
+    }
     const failures = row.backfill.failures + 1;
     if (failures >= MAX_FAILURES) return release({ status: "failed", error: error.code, failures, finishedAt: new Date() });
     return release({ error: error.code, failures, waitUntil: new Date(Date.now() + backoffMs(failures)) });
@@ -154,6 +158,7 @@ export async function runBackfill(claim: Claim, deps: { provider?: (c: Connectio
     });
     if (!written) return "failed";
     if (pressure === "connection") await db.update(metaConnection).set({ waitUntil: new Date(Date.now() + PRESSURE_PAUSE_MS) }).where(eq(metaConnection.id, connection.id));
+    if (pressure === "account") await db.update(adAccount).set({ waitUntil: later(adAccount.waitUntil, new Date(Date.now() + PRESSURE_PAUSE_MS)) }).where(eq(adAccount.id, account.id));
     if (stop) break;
     nextUntil = addDays(chunk.since, -1);
     if (pressure) break;

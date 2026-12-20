@@ -123,9 +123,26 @@ describe("breakdownFor", () => {
     expect(calls).toEqual([]);
     await db.update(metaConnection).set({ waitUntil: null }).where(eq(metaConnection.id, connectionId));
 
+    const waitOf = async () => (await db.select({ waitUntil: adAccount.waitUntil }).from(adAccount).where(eq(adAccount.id, "971")))[0].waitUntil;
+    // This process's own query counter is not Meta or Zernio asking: the account keeps syncing.
+    const counted = source({ ok: false, error: { kind: "rate_limited", until, local: true } });
+    expect(await breakdownFor(randomUUID(), request(), { provider: counted.provider, now: NOW })).toEqual({ ok: false, error: "rate_limited" });
+    expect(await waitOf()).toBeNull();
     const limited = source({ ok: false, error: { kind: "rate_limited", until } });
     expect(await breakdownFor(randomUUID(), request(), { provider: limited.provider, now: NOW })).toEqual({ ok: false, error: "rate_limited" });
-    expect((await db.select({ waitUntil: adAccount.waitUntil }).from(adAccount).where(eq(adAccount.id, "971")))[0].waitUntil).toEqual(until);
+    expect(await waitOf()).toEqual(until);
+    await db.update(adAccount).set({ waitUntil: null }).where(eq(adAccount.id, "971"));
+
+    // Meta's usage headers close to the limit: the answer is kept and the account (or connection) pauses 15 minutes.
+    const busy = source({ ok: true, value: { ...PLACEMENT, pressure: "account" } } as Outcome<Breakdown>);
+    expect(await breakdownFor(randomUUID(), request({ dimension: "age" }), { provider: busy.provider, now: NOW })).toMatchObject({ ok: true, breakdown: PLACEMENT });
+    expect(await waitOf()).toEqual(until);
+    await db.update(adAccount).set({ waitUntil: null }).where(eq(adAccount.id, "971"));
+    const crowded = source({ ok: true, value: { ...PLACEMENT, pressure: "connection" } } as Outcome<Breakdown>);
+    await breakdownFor(randomUUID(), request({ dimension: "gender" }), { provider: crowded.provider, now: NOW });
+    expect((await db.select({ waitUntil: metaConnection.waitUntil }).from(metaConnection).where(eq(metaConnection.id, connectionId)))[0].waitUntil).toEqual(until);
+    expect(await waitOf()).toBeNull();
+    await db.update(metaConnection).set({ waitUntil: null }).where(eq(metaConnection.id, connectionId));
   });
 
   it("a refused breakdown is not available, a failed read is unavailable, and neither replaces the cache", async () => {

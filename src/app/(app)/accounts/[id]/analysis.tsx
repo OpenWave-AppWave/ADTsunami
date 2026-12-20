@@ -27,6 +27,7 @@ import {
   ROW_LIMIT,
   SORT_KEYS,
   type SortKey,
+  sortRows,
 } from "@/lib/ad-analysis";
 import type { AdStatus } from "@/lib/ad-preview";
 import { BULK_PAUSE_MAX, type ChangeAccess } from "@/lib/ad-changes";
@@ -387,6 +388,8 @@ function reasonText(t: Translate, r: AnalysisRow, money: Money, change: (v: numb
       return t(`reasons.${first.kind}`, { value: money(first.value), base: money(first.base), change: change(first.value, first.base) });
     case "noLeads":
       return t("reasons.noLeads", { spend: money(first.spend) });
+    case "noSpend":
+      return t("reasons.noSpend", { leads: first.leads });
     case "learning":
       return first.minSpend === null ? t("reasons.noBasis") : t("reasons.learning", { spend: money(first.spend), leads: first.leads, minSpend: money(first.minSpend), minLeads: first.minLeads });
     default:
@@ -496,8 +499,14 @@ const MARK: Record<Exclude<Lane, "unknown">, { shape: ReactNode; fill: string }>
 
 /** FR-106: spend against CPL for every judged row, the basis as a dashed line, and the same data as a list. */
 async function Quadrant({ t, rows, basis, money, levelWord }: { t: Translate; rows: AnalysisRow[]; basis: Basis; money: Money; levelWord: (n: number) => string }) {
+  // At most the 200 judged rows with the most spend: a chart (and its list) of thousands of marks reads as noise.
+  const judged = sortRows(
+    rows.filter((r) => r.verdict.lane !== "unknown"),
+    "spend",
+    "desc",
+  );
   const scale = quadrantScale(
-    rows.map((r) => ({ key: r.key, spend: r.spend, cpl: r.cpl, lane: r.verdict.lane })),
+    judged.slice(0, ROW_LIMIT).map((r) => ({ key: r.key, spend: r.spend, cpl: r.cpl, lane: r.verdict.lane })),
     basis.cpl,
   );
   const name = new Map(rows.map((r) => [r.key, r.name]));
@@ -509,7 +518,10 @@ async function Quadrant({ t, rows, basis, money, levelWord }: { t: Translate; ro
         <h3 id="analysis-quadrant-title" className="text-base font-semibold">
           {t("quadrant.title")}
         </h3>
-        <p className="text-xs text-text-secondary">{t("quadrant.description", { count: scale.points.length, rows: levelWord(scale.points.length) })}</p>
+        <p className="text-xs text-text-secondary">
+          {t("quadrant.description", { count: scale.points.length, rows: levelWord(scale.points.length) })}
+          {judged.length > ROW_LIMIT && ` ${t("quadrant.capped", { shown: ROW_LIMIT, count: judged.length })}`}
+        </p>
       </div>
       {scale.points.length === 0 ? (
         <p className="text-sm text-text-secondary">{t("quadrant.empty")}</p>

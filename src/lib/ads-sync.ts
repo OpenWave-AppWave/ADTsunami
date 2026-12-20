@@ -1,4 +1,5 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { ad, adAccount, adDay, adset, adWindow, campaign, campaignDay, campaignReach as campaignReachTable, metaConnection, reachCache, zernioConnect } from "@/db/schema";
 import { applyListing } from "@/lib/ad-accounts";
 import { MEMBER_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "@/lib/ads-http";
@@ -20,6 +21,9 @@ const MAX_BACKOFF_MS = 6 * 60 * 60_000;
 // Usage close to Meta's limits (headers ≥ 75 %): pause after the sync instead of running into a block.
 export const PRESSURE_PAUSE_MS = 15 * 60_000;
 
+/** A wait column moved to `until` unless it already waits longer (timestamps are stored as UTC). */
+export const later = (column: AnyPgColumn, until: Date) => sql`greatest(${column}, ${until.toISOString()}::timestamp)`;
+
 export type Connection = typeof metaConnection.$inferSelect;
 export type Provider = {
   list: () => Promise<Outcome<AdAccountInfo[]>>;
@@ -29,7 +33,8 @@ export type Provider = {
   campaignReach: (accountId: string, since: string, until: string) => Promise<Outcome<ReachById>>;
   adsetReach: (accountId: string, since: string, until: string) => Promise<Outcome<ReachById>>;
   adReach: (accountId: string, since: string, until: string) => Promise<Outcome<ReachById>>;
-  breakdown: (accountId: string, level: BreakdownLevel, objectId: string | null, dimension: Dimension, since: string, until: string) => Promise<Outcome<Breakdown>>;
+  /** `pressure`: Meta's usage headers asked to slow down (Zernio passes none). */
+  breakdown: (accountId: string, level: BreakdownLevel, objectId: string | null, dimension: Dimension, since: string, until: string) => Promise<Outcome<Breakdown & { pressure?: Window["pressure"] }>>;
 };
 
 /** A stand-in for the calls of a connection (tests). */

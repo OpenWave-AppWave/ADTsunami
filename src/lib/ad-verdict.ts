@@ -17,15 +17,18 @@ export function verdictBasis(targetCpl: number | null, account: { spend: number;
 
 const LANE: Record<AdBadge, Lane> = { winner: "scale", neutral: "watch", loser: "stop", learning: "unknown" };
 
-export type Verdict = { lane: Lane; reasons: ScoreReason[] };
+/** `noSpend`: leads in the period but no stored spend (days older than "Fetch older data" reached, or none). */
+export type Verdict = { lane: Lane; reasons: (ScoreReason | { kind: "noSpend"; leads: number })[] };
 
 /**
  * One row's lane: under the floor (spend under `minSpendMultiple` × basis and fewer than `minLeads` leads) "not enough
  * data"; else Scale (CPL ≤ `winnerRatio` × basis with `winnerMinLeads` leads, or cost per qualified lead ≤
  * `winnerRatio` × the account's with `winnerMinQualified` qualified), Stop (CPL ≥ `loserRatio` × basis, or no lead
- * after `loserNoLeadsMultiple` × basis), otherwise Watch. Scale wins over Stop.
+ * after `loserNoLeadsMultiple` × basis), otherwise Watch. Scale wins over Stop. A row without spend is never judged:
+ * its leads alone (say, over days whose figures are not stored) would make it look free.
  */
 export function verdict(f: { spend: number; leads: number; qualified: number }, basis: Basis, accountCpq: number | null, rules: ScoreRules): Verdict {
+  if (!(f.spend > 0)) return { lane: "unknown", reasons: [{ kind: "noSpend", leads: f.leads }] };
   const score = classifyAd({ ...f, frequency: null, ctrRecent: null, ctrBefore: null, cplRecent: null, cplBefore: null }, { cpl: basis.cpl, cpq: accountCpq }, rules);
   return { lane: LANE[score.badge], reasons: score.reasons };
 }

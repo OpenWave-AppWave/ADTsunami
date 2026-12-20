@@ -1242,7 +1242,8 @@
         "noLeads": "No lead after {spend}",
         "noLeadsYet": "No lead yet after {spend}",
         "learning": "{spend} and {leads, plural, one {# lead} other {# leads}} so far; needs {minSpend} or {minLeads} leads",
-        "noBasis": "No basis: the account has no leads in this period"
+        "noBasis": "No basis: the account has no leads in this period",
+        "noSpend": "{leads, plural, one {# lead} other {# leads}} but no spend stored for this period"
       },
       "quadrant": {
         "title": "Spend and cost per lead",
@@ -1253,7 +1254,8 @@
         "basis": "Basis {value}",
         "basisLegend": "Basis CPL",
         "list": "Show the chart as a list",
-        "item": "{name}: {lane}, spend {spend}, CPL {cpl}"
+        "item": "{name}: {lane}, spend {spend}, CPL {cpl}",
+        "capped": "Only the {shown} with the most spend are drawn, out of {count}."
       },
       "results": {
         "titles": {

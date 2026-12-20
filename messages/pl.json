@@ -1242,7 +1242,8 @@
         "noLeads": "Brak leada po wydaniu {spend}",
         "noLeadsYet": "Jeszcze brak leada po wydaniu {spend}",
         "learning": "Na razie {spend} i {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}; potrzeba {minSpend} albo {minLeads} leadów",
-        "noBasis": "Brak odniesienia: konto nie ma leadów w tym okresie"
+        "noBasis": "Brak odniesienia: konto nie ma leadów w tym okresie",
+        "noSpend": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, ale brak zapisanego wydatku w tym okresie"
       },
       "quadrant": {
         "title": "Wydatek a koszt leada",
@@ -1253,7 +1254,8 @@
         "basis": "Odniesienie {value}",
         "basisLegend": "CPL odniesienia",
         "list": "Pokaż wykres jako listę",
-        "item": "{name}: {lane}, wydatek {spend}, CPL {cpl}"
+        "item": "{name}: {lane}, wydatek {spend}, CPL {cpl}",
+        "capped": "Narysowano tylko {shown} z największym wydatkiem, z {count}."
       },
       "results": {
         "titles": {

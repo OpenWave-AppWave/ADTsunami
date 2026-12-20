@@ -68,7 +68,8 @@ export type ReachLevel = "campaign" | "adset" | "ad";
 export type ProviderError =
   /** connection: the token or key no longer works (needs reconnect); account: no access to one ad account. Never retried. */
   | { kind: "auth"; scope: "connection" | "account"; code: string }
-  | { kind: "rate_limited"; until: Date }
+  /** `local`: this process's own query counter refused before asking (Zernio's hourly quota), not the provider. */
+  | { kind: "rate_limited"; until: Date; local?: true }
   /** Outage, timeout, server error: try again later. */
   | { kind: "transient"; code: string }
   /** A refused request or a response that does not parse. */

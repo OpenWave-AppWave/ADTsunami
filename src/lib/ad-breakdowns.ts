@@ -3,7 +3,7 @@ import { ad, adAccount, adset, breakdownCache, campaign, metaConnection } from "
 import { MEMBER_TIMEOUT_MS } from "@/lib/ads-http";
 import type { Breakdown, BreakdownLevel } from "@/lib/ads-types";
 import { backfillLimit } from "@/lib/ad-backfill";
-import { type Connection, type Provider, providerFor, syncWindow } from "@/lib/ads-sync";
+import { type Connection, later, PRESSURE_PAUSE_MS, type Provider, providerFor, syncWindow } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
 import type { Dimension } from "@/lib/meta-insights";
 import { allow } from "@/lib/rate-limit";
@@ -58,17 +58,22 @@ export async function breakdownFor(memberId: string, request: BreakdownRequest, 
   const result = await provider.breakdown(adAccountId, level, objectId, dimension, since, until);
   if (!result.ok) {
     const { error } = result;
-    // The insights throttle is the sync's too: the whole account waits as Meta or Zernio asked.
     if (error.kind === "rate_limited") {
-      await db.update(adAccount).set({ waitUntil: error.until }).where(eq(adAccount.id, adAccountId));
+      // The insights throttle is the sync's too: the whole account waits when Meta or Zernio asked, never for a counter
+      // of this process (it says nothing about the provider and would hold the worker's sync for an hour).
+      if (!error.local) await db.update(adAccount).set({ waitUntil: later(adAccount.waitUntil, error.until) }).where(eq(adAccount.id, adAccountId));
       return { ok: false, error: "rate_limited" };
     }
     return { ok: false, error: error.kind === "invalid" ? "not_available" : "meta_unavailable" };
   }
+  // Usage close to Meta's limits pauses the account (or the whole connection) as the sync does.
+  const pause = new Date(now.getTime() + PRESSURE_PAUSE_MS);
+  if (result.value.pressure === "account") await db.update(adAccount).set({ waitUntil: later(adAccount.waitUntil, pause) }).where(eq(adAccount.id, adAccountId));
+  if (result.value.pressure === "connection") await db.update(metaConnection).set({ waitUntil: later(metaConnection.waitUntil, pause) }).where(eq(metaConnection.id, row.connection.id));
   const values = { segments: result.value.segments, resultType: result.value.resultType, fetchedAt: now };
   await db.transaction(async (tx) => {
     await tx.delete(breakdownCache).where(and(eq(breakdownCache.adAccountId, adAccountId), lt(breakdownCache.fetchedAt, new Date(now.getTime() - TTL_MS))));
     await tx.insert(breakdownCache).values({ key, adAccountId, ...values }).onConflictDoUpdate({ target: breakdownCache.key, set: values });
   });
-  return { ok: true, breakdown: result.value, fetchedAt: now };
+  return { ok: true, breakdown: { segments: values.segments, resultType: values.resultType }, fetchedAt: now };
 }

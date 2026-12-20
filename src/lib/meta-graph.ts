@@ -532,10 +532,11 @@ export async function insightsBreakdown(
   since: string,
   until: string,
   options: Options = {},
-): Promise<Outcome<Breakdown>> {
+): Promise<Outcome<Breakdown & Pick<Window, "pressure">>> {
   const rows: unknown[] = [];
   const filtering = [...JSON.parse(ALL_CAMPAIGN_STATUSES), ...(objectId ? [{ field: `${level}.id`, operator: "EQUAL", value: objectId }] : [])];
   let after: string | undefined;
+  let pressure: Window["pressure"] = null;
   for (let n = 0; n < MAX_PAGES; n++) {
     const result = await adsRequest("meta", "GET", `/act_${accountId}/insights`, {
       bearer: credentials.token,
@@ -555,12 +556,13 @@ export async function insightsBreakdown(
     const parsed = page(z.unknown()).safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     rows.push(...parsed.data.data);
+    pressure = pressure === "connection" ? pressure : (usagePressure(result.headers) ?? pressure);
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
     if (!after) break;
   }
   if (after) return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
   const breakdown = parseBreakdownRows(rows, dimension);
-  return breakdown ? { ok: true, value: breakdown } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  return breakdown ? { ok: true, value: { ...breakdown, pressure } } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
 /** Reach of an ad account over a whole period (people, not additive over days); null when Meta reports none. */
