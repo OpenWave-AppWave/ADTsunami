@@ -1,9 +1,7 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
@@ -31,7 +29,6 @@ export function RefreshPreview({ adId }: { adId: string }) {
         })
       }
     >
-      {!pending && <RefreshCw aria-hidden />}
       {t("refresh")}
     </Button>
   );

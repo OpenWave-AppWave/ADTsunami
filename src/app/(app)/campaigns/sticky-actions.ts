@@ -1,15 +1,17 @@
-// Row actions stay pinned to the right edge of a scrolling table. The cell needs an opaque
-// background, so the row's translucent hover/open/selected tints are layered on as gradients.
-const pinned = "sticky right-0 bg-dense-solid shadow-[inset_1px_0_0_var(--border)]";
+// Row actions stay pinned to the right edge of a scrolling table. The cell needs an opaque fill, so it repeats the
+// row's own states (hover and keyboard focus = accent, an open menu or a selected row = muted); the hairline at its
+// leading edge separates it from the columns that scroll under it.
+const pinned = "sticky right-0 bg-card shadow-[inset_1px_0_0_var(--border)]";
 
 export const stickyActionHead = pinned;
 
-export const stickyActionCell = `${pinned} [tr:hover>&]:bg-linear-to-r [tr:hover>&]:from-accent/70 [tr:hover>&]:to-accent/70 [tr:has([aria-expanded=true])>&]:bg-linear-to-r [tr:has([aria-expanded=true])>&]:from-accent/70 [tr:has([aria-expanded=true])>&]:to-accent/70 [tr[data-state=selected]>&]:bg-linear-to-r [tr[data-state=selected]>&]:from-brand/8 [tr[data-state=selected]>&]:to-brand/8`;
+export const stickyActionCell = `${pinned} [tr:hover>&]:bg-accent [tr:has(:focus-visible)>&]:bg-accent [tr:has([aria-expanded=true])>&]:bg-muted [tr[data-state=selected]>&]:bg-muted`;
 
-// Inside a table the action buttons show only their icons until the table (its @container) has room for the
-// labels; the label text then stays in the accessible name (sr-only), so names do not change.
+// Inside a table the action buttons show only their icons until the table (its @container) has room for the labels;
+// the label text then stays in the accessible name (sr-only), so names do not change. An icon shows only while its
+// label is hidden: beside the word it would be decoration (DESIGN.md §8). Icons carry `data-icon` and start hidden.
 export const actionLabelsFrom = {
-  xl: "[&_[data-label]]:sr-only @xl:[&_[data-label]]:not-sr-only",
-  "3xl": "[&_[data-label]]:sr-only @3xl:[&_[data-label]]:not-sr-only",
-  never: "[&_[data-label]]:sr-only",
+  xl: "[&_[data-label]]:sr-only [&_[data-icon]]:block @xl:[&_[data-label]]:not-sr-only @xl:[&_[data-icon]]:hidden",
+  "3xl": "[&_[data-label]]:sr-only [&_[data-icon]]:block @3xl:[&_[data-label]]:not-sr-only @3xl:[&_[data-icon]]:hidden",
+  never: "[&_[data-label]]:sr-only [&_[data-icon]]:block",
 } as const;

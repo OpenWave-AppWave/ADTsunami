@@ -1,9 +1,10 @@
 import { useFormatter, useTranslations } from "next-intl";
-import { errorText } from "@/lib/error-text";
 import Link from "next/link";
+import { Panel } from "@/components/panel";
 import { Badge } from "@/components/ui/badge";
 import { changeValue } from "@/lib/ad-change-text";
 import type { HistoryRow } from "@/lib/ad-changes";
+import { errorText } from "@/lib/error-text";
 
 const STATE_TONE = { applied: "success", failed: "danger", pending: "neutral" } as const;
 
@@ -26,7 +27,7 @@ export function ChangeObject({ row }: { row: HistoryRow }) {
     <span className="grid min-w-0">
       <span className="text-xs text-text-secondary">{t(`objects.${row.objectType}`)}</span>
       {href ? (
-        <Link href={href} className="truncate font-medium hover:underline">
+        <Link href={href} className="truncate font-medium underline-offset-4 hover:underline">
           {row.objectName}
         </Link>
       ) : (
@@ -44,7 +45,7 @@ export function ChangeSummary({ row }: { row: HistoryRow }) {
     return (
       <span className="grid">
         <span>{t(`fields.${row.field}`)}</span>
-        {row.field === "create" && row.readBack && <span className="text-xs break-all text-text-secondary tabular-nums">{t("list.createdId", { id: row.readBack })}</span>}
+        {row.field === "create" && row.readBack && <span className="text-xs text-text-secondary">{t("list.createdIdLabel")} <code className="font-mono break-all">{row.readBack}</code></span>}
       </span>
     );
   }
@@ -75,23 +76,33 @@ export function RecentChanges({ rows, id }: { rows: HistoryRow[]; id: string }) 
   const t = useTranslations("changes");
   const format = useFormatter();
   return (
-    <section aria-labelledby={`${id}-title`} className="glass-dense grid content-start gap-3 rounded-lg p-5">
-      <h2 id={`${id}-title`} className="text-base font-semibold">
-        {t("recent.title")}
-      </h2>
+    <Panel
+      variant="plain"
+      aria-labelledby={`${id}-title`}
+      title={<span id={`${id}-title`}>{t("recent.title")}</span>}
+      action={
+        <Link href="/changes" className="text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline">
+          {t("recent.all")}
+        </Link>
+      }
+    >
       {rows.length === 0 ? (
         <p className="text-sm text-text-secondary">{t("recent.none")}</p>
       ) : (
-        <ul className="grid divide-y divide-border text-sm">
+        <ul className="grid gap-5 text-sm">
           {rows.map((row) => (
-            <li key={row.id} className="grid gap-1 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-x-4">
+            <li key={row.id} className="grid gap-1.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-x-6">
               <span className="grid min-w-0 gap-0.5">
-                <span className="truncate font-medium">
-                  {t(`objects.${row.objectType}`)} · {row.objectName}
+                <span className="flex min-w-0 items-baseline gap-2">
+                  <span className="shrink-0 text-xs text-text-secondary">{t(`objects.${row.objectType}`)}</span>
+                  <span className="truncate font-medium">{row.objectName}</span>
                 </span>
                 <ChangeSummary row={row} />
-                <span className="text-xs text-muted-foreground">
-                  <time dateTime={row.requestedAt.toISOString()}>{format.dateTime(row.requestedAt, { dateStyle: "medium", timeStyle: "short" })}</time> · {row.memberName ?? t("autopilot")}
+                <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                  <time dateTime={row.requestedAt.toISOString()} className="tabular-nums">
+                    {format.dateTime(row.requestedAt, { dateStyle: "medium", timeStyle: "short" })}
+                  </time>
+                  <span>{row.memberName ?? t("autopilot")}</span>
                 </span>
               </span>
               <ChangeResult row={row} />
@@ -99,9 +110,6 @@ export function RecentChanges({ rows, id }: { rows: HistoryRow[]; id: string }) 
           ))}
         </ul>
       )}
-      <Link href="/changes" className="w-fit text-sm font-medium underline underline-offset-2">
-        {t("recent.all")}
-      </Link>
-    </section>
+    </Panel>
   );
 }

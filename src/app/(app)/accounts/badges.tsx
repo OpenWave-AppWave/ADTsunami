@@ -34,14 +34,15 @@ export function CampaignStatusBadge({ status }: { status: CampaignStatus | null 
   return <Badge variant={CAMPAIGN_TONE[status]}>{t(status)}</Badge>;
 }
 
-/** Zernio reported that it cannot sync this ad account (its error category as the title). Nothing when fine. */
+/** Zernio reported that it cannot sync this ad account, with its error category underneath. Nothing when fine. */
 export function ZernioSyncBadge({ problem }: { problem: string | null }) {
   const t = useTranslations("accounts");
   if (!problem) return null;
   return (
-    <Badge variant="warning" title={t("zernioSyncTitle", { problem })}>
-      {t("zernioSync")}
-    </Badge>
+    <span className="inline-grid justify-items-start gap-0.5">
+      <Badge variant="warning">{t("zernioSync")}</Badge>
+      <span className="text-xs text-muted-foreground">{t("zernioSyncTitle", { problem })}</span>
+    </span>
   );
 }
 

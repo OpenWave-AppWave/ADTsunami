@@ -4,9 +4,14 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
+import { AnimatedNumber } from "@/components/animated-number";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { TideProgress } from "@/components/tide-progress";
 import { EmptyState } from "@/components/empty-state";
+import { Figure, FigureRow } from "@/components/figure";
 import { PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
+import { StatusLine } from "@/components/status-line";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -17,7 +22,7 @@ import { syncWindow } from "@/lib/ads-sync";
 import { requireMember } from "@/lib/session";
 import { RefreshButton, TrackButton } from "../account-controls";
 import { AccessBadge, AccountStatusBadge, CampaignStatusBadge, ZernioSyncBadge } from "../badges";
-import { ChangeControls, ChangeNotice } from "../../campaigns/change-controls";
+import { ActionHint, ChangeControls, ChangeNotice } from "../../campaigns/change-controls";
 import { actionLabelsFrom, stickyActionCell, stickyActionHead } from "../../campaigns/sticky-actions";
 import { AdGallery } from "./ad-gallery";
 import { problemKey, syncErrorKey } from "../problems";
@@ -64,60 +69,79 @@ export default async function AccountPage({ params, searchParams }: Props) {
     }),
     { spend: 0, impressions: 0, clicks: 0, results: null as number | null },
   );
+  const moneyOptions = { style: "currency", currency: account.currency } as const;
+  const countOptions = { maximumFractionDigits: 2 };
+  const figures: { key: string; value: ReactNode }[] = [
+    { key: "spend", value: <AnimatedNumber value={totals.spend} options={moneyOptions} /> },
+    { key: "impressions", value: <AnimatedNumber value={totals.impressions} options={countOptions} /> },
+    { key: "clicks", value: <AnimatedNumber value={totals.clicks} options={countOptions} /> },
+    { key: "ctr", value: totals.impressions > 0 ? <AnimatedNumber value={totals.clicks / totals.impressions} options={{ style: "percent", maximumFractionDigits: 2 }} /> : null },
+    { key: "cpc", value: totals.clicks > 0 ? <AnimatedNumber value={totals.spend / totals.clicks} options={moneyOptions} /> : null },
+    { key: "results", value: totals.results === null ? null : <AnimatedNumber value={totals.results} options={countOptions} /> },
+  ];
 
   const waitUntil = [account.waitUntil, account.connectionWaitUntil].filter((d): d is Date => d !== null && d > now).sort((a, b) => b.getTime() - a.getTime())[0];
   const syncing = account.tracked && account.syncRequestedAt !== null && account.access === "ok" && account.connectionStatus === "ok";
   const when = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
+  // The status badge already says "needs reconnect" unless it is busy saying the account itself is out of reach.
+  const reconnectNote = account.connectionStatus === "needs_reconnect" && (account.access === "no_access" || account.access === "disconnected");
 
   return (
-    <div className="grid gap-6">
-      <PageHeader
-        title={account.name}
-        description={t("adAccount.description", { id: account.id, currency: account.currency, timeZone: account.timeZone })}
-        actions={account.tracked ? <RefreshButton id={account.id} /> : campaigns.length > 0 && <TrackButton id={account.id} name={account.name} />}
-      />
+    <div className="grid gap-10">
+      <div className="grid gap-6">
+        <PageHeader
+          title={account.name}
+          description={t.rich("adAccount.description", {
+            id: account.id,
+            currency: account.currency,
+            timeZone: account.timeZone,
+            code: (chunks) => <span className="font-mono">{chunks}</span>,
+          })}
+          actions={account.tracked ? <RefreshButton id={account.id} /> : campaigns.length > 0 && <TrackButton id={account.id} name={account.name} />}
+        />
 
-      <section aria-labelledby="account-status-title" className="glass-dense grid gap-3 rounded-lg p-5">
-        <h2 id="account-status-title" className="sr-only">
-          {t("adAccount.statusTitle")}
-        </h2>
-        <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          <Item label={t("adAccount.status")}>
-            <div className="flex flex-wrap gap-1.5">
-              <AccountStatusBadge status={account.status} disableReason={account.disableReason} />
-              <AccessBadge access={account.access} connectionStatus={account.connectionStatus} />
-              <ZernioSyncBadge problem={account.zernioSyncProblem} />
-              {!account.tracked && <Badge variant="neutral">{t("adAccount.notTracked")}</Badge>}
-            </div>
-          </Item>
-          <Item label={t("adAccount.source")}>
-            {account.connectionLabel ?? t("accounts.noSource")}
-            {account.connectionStatus === "needs_reconnect" && <div className="text-xs text-muted-foreground">{t("integrations.status.needs_reconnect")}</div>}
-          </Item>
-          <Item label={t("adAccount.lastUpdated")}>
-            {account.lastSyncedAt ? <time dateTime={account.lastSyncedAt.toISOString()}>{when(account.lastSyncedAt)}</time> : t("accounts.notSynced")}
-          </Item>
-          <Item label={t("adAccount.window")}>
-            {format.dateTimeRange(new Date(`${since}T12:00:00Z`), new Date(`${until}T12:00:00Z`), { dateStyle: "medium", timeZone: "UTC" })}
-          </Item>
-        </dl>
-        {(account.lastSyncError || waitUntil || syncing) && (
-          <div className="grid gap-1 border-t border-border pt-3 text-sm">
-            {account.lastSyncError && (
-              <p className="text-destructive">
-                {account.connectionStatus === "needs_reconnect" ? t(problemKey(account.lastSyncError, t.has)) : t(syncErrorKey(account.lastSyncError))}
-              </p>
-            )}
-            {waitUntil && <p className="text-warning">{t("adAccount.waitUntil", { time: when(waitUntil) })}</p>}
-            {syncing && (
-              <p role="status" className="text-text-secondary">
-                {t("adAccount.refreshing")}
-                <AutoRefresh everyMs={5000} />
-              </p>
-            )}
-          </div>
-        )}
-      </section>
+        <section aria-labelledby="account-status-title" className="grid gap-4">
+          <h2 id="account-status-title" className="sr-only">
+            {t("adAccount.statusTitle")}
+          </h2>
+          <dl className="grid grid-cols-2 gap-x-8 gap-y-4 text-sm @3xl/main:flex @3xl/main:flex-wrap @3xl/main:gap-x-12">
+            <Item label={t("adAccount.status")}>
+              <div className="flex flex-wrap items-start gap-1.5">
+                <AccountStatusBadge status={account.status} disableReason={account.disableReason} />
+                <AccessBadge access={account.access} connectionStatus={account.connectionStatus} />
+                <ZernioSyncBadge problem={account.zernioSyncProblem} />
+                {!account.tracked && <Badge variant="neutral">{t("adAccount.notTracked")}</Badge>}
+              </div>
+            </Item>
+            <Item label={t("adAccount.source")}>
+              {account.connectionLabel ?? t("accounts.noSource")}
+              {reconnectNote && <div className="text-xs text-muted-foreground">{t("integrations.status.needs_reconnect")}</div>}
+            </Item>
+            <Item label={t("adAccount.lastUpdated")}>
+              {account.lastSyncedAt ? <time dateTime={account.lastSyncedAt.toISOString()}>{when(account.lastSyncedAt)}</time> : t("accounts.notSynced")}
+            </Item>
+            <Item label={t("adAccount.window")}>
+              {format.dateTimeRange(new Date(`${since}T12:00:00Z`), new Date(`${until}T12:00:00Z`), { dateStyle: "medium", timeZone: "UTC" })}
+            </Item>
+          </dl>
+          {(account.lastSyncError || waitUntil) && (
+            <StatusLine
+              tone={account.lastSyncError ? "error" : waitUntil ? "stale" : "ok"}
+              className="max-w-3xl"
+              items={[
+                account.lastSyncError && (
+                  <span className="text-destructive">{account.connectionStatus === "needs_reconnect" ? t(problemKey(account.lastSyncError, t.has)) : t(syncErrorKey(account.lastSyncError))}</span>
+                ),
+                waitUntil && t("adAccount.waitUntil", { time: when(waitUntil) }),
+                syncing && waitUntil && <span role="status">{t("adAccount.refreshing")}</span>,
+              ]}
+            />
+          )}
+          {/* A requested sync runs in the worker (it picks requests up every minute): the swell, no denominator. */}
+          {syncing && !waitUntil && <TideProgress label={t("adAccount.progress.label")} expect={t("adAccount.progress.expect")} className="max-w-md" />}
+          {syncing && <AutoRefresh everyMs={5000} />}
+        </section>
+      </div>
 
       {campaigns.length === 0 ? (
         !account.tracked ? (
@@ -129,24 +153,15 @@ export default async function AccountPage({ params, searchParams }: Props) {
         )
       ) : (
         <>
-          <section aria-labelledby="totals-title" className="grid gap-3">
-            <h2 id="totals-title" className="text-base font-semibold">
-              {t("adAccount.totalsTitle")}
-            </h2>
-            <dl className="grid grid-cols-2 gap-3 @lg/main:grid-cols-3 @5xl/main:grid-cols-6">
-              <Tile label={t("adAccount.metrics.spend")} value={money(totals.spend)} />
-              <Tile label={t("adAccount.metrics.impressions")} value={count(totals.impressions)} />
-              <Tile label={t("adAccount.metrics.clicks")} value={count(totals.clicks)} />
-              <Tile label={t("adAccount.metrics.ctr")} value={ctr(totals.clicks, totals.impressions)} />
-              <Tile label={t("adAccount.metrics.cpc")} value={cpc(totals.spend, totals.clicks)} />
-              <Tile label={t("adAccount.metrics.results")} value={totals.results === null ? "—" : count(totals.results)} />
-            </dl>
-          </section>
+          <Panel variant="plain" aria-labelledby="totals-title" title={<span id="totals-title">{t("adAccount.totalsTitle")}</span>}>
+            <FigureRow>
+              {figures.map((f) => (
+                <Figure key={f.key} label={t(`adAccount.metrics.${f.key}`)} value={f.value} />
+              ))}
+            </FigureRow>
+          </Panel>
 
-          <section aria-labelledby="campaigns-title" className="glass-dense grid gap-3 rounded-lg p-5">
-            <h2 id="campaigns-title" className="text-base font-semibold">
-              {t("adAccount.campaignsTitle")}
-            </h2>
+          <Panel variant="plain" aria-labelledby="campaigns-title" title={<span id="campaigns-title">{t("adAccount.campaignsTitle")}</span>} bodyClassName="grid gap-3">
             {access !== "ok" && <ChangeNotice access={access} />}
             <Table>
               <TableHeader>
@@ -168,7 +183,10 @@ export default async function AccountPage({ params, searchParams }: Props) {
                 {campaigns.map((c) => (
                   <TableRow key={c.id}>
                     <TableCell>
-                      <Link href={`/campaigns/${c.id}`} className="block truncate font-medium hover:underline max-w-[min(16rem,100cqw_-_11rem)] @md:max-w-[min(16rem,100cqw_-_18rem)] @xl:max-w-[min(16rem,100cqw_-_26rem)] @2xl:max-w-[min(16rem,100cqw_-_33rem)] @3xl:max-w-[min(16rem,100cqw_-_39rem)] @4xl:max-w-[min(16rem,100cqw_-_47rem)] @5xl:max-w-[min(16rem,100cqw_-_57rem)]">
+                      <Link
+                        href={`/campaigns/${c.id}`}
+                        className="block max-w-[min(16rem,100cqw_-_11rem)] truncate font-medium underline-offset-4 hover:underline @md:max-w-[min(16rem,100cqw_-_18rem)] @xl:max-w-[min(16rem,100cqw_-_26rem)] @2xl:max-w-[min(16rem,100cqw_-_33rem)] @3xl:max-w-[min(16rem,100cqw_-_39rem)] @4xl:max-w-[min(16rem,100cqw_-_47rem)] @5xl:max-w-[min(16rem,100cqw_-_57rem)]"
+                      >
                         {c.name}
                       </Link>
                     </TableCell>
@@ -186,11 +204,13 @@ export default async function AccountPage({ params, searchParams }: Props) {
                     </TableCell>
                     <TableCell className={stickyActionCell}>
                       <span className={`flex justify-end gap-1.5 *:flex-nowrap ${actionLabelsFrom.never}`}>
-                        <Link href={`/compare?kind=campaign&a=${c.id}`} title={t("campaignPage.compareWith")} className={buttonVariants({ variant: "outline", size: "sm" })}>
-                          <GitCompare aria-hidden />
-                          <span data-label>{t("campaignPage.compareWith")}</span>
-                          <span className="sr-only">: {c.name}</span>
-                        </Link>
+                        <ActionHint label={t("campaignPage.compareWith")}>
+                          <Link href={`/compare?kind=campaign&a=${c.id}`} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+                            <GitCompare aria-hidden data-icon className="hidden" />
+                            <span data-label>{t("campaignPage.compareWith")}</span>
+                            <span className="sr-only">: {c.name}</span>
+                          </Link>
+                        </ActionHint>
                         {access === "ok" && (
                           <ChangeControls
                             type="campaign"
@@ -207,7 +227,7 @@ export default async function AccountPage({ params, searchParams }: Props) {
                 ))}
               </TableBody>
             </Table>
-          </section>
+          </Panel>
         </>
       )}
 
@@ -221,15 +241,6 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
     <div className="grid content-start gap-1">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd>{children}</dd>
-    </div>
-  );
-}
-
-function Tile({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="glass-panel grid grid-rows-[1fr_auto] gap-1 rounded-lg p-4">
-      <dt className="text-xs font-medium text-text-secondary">{label}</dt>
-      <dd className="text-xl font-semibold tabular-nums">{value}</dd>
     </div>
   );
 }

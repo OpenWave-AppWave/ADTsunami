@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
-import { cn } from "cn";
 import { EmptyState } from "@/components/empty-state";
 import { LiveFilterForm } from "@/components/live-filter-form";
-import { NativeSelect } from "@/components/native-select";
 import { PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
 import { buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AD_CHANGE_OBJECTS, type AdChangeObject } from "@/db/schema";
 import { changeHistory, historyChoices } from "@/lib/ad-changes";
@@ -36,7 +36,7 @@ export default async function ChangesPage({ searchParams }: { searchParams: Prom
 
   if (!filtered && rows.length === 0) {
     return (
-      <div className="grid gap-6">
+      <div className="grid gap-10">
         {header}
         <EmptyState
           title={t("empty.title")}
@@ -52,58 +52,53 @@ export default async function ChangesPage({ searchParams }: { searchParams: Prom
   }
 
   return (
-    <div className="group/live grid gap-6">
+    <div className="group/live grid gap-10">
       {header}
 
-      <section aria-label={t("filters.label")} className="glass-dense grid gap-3 rounded-lg p-4">
-        <LiveFilterForm aria-label={t("filters.label")} className="grid items-end gap-3 @2xl/main:grid-cols-3">
-          <div className="grid gap-1.5">
+      <section aria-label={t("filters.label")}>
+        <LiveFilterForm aria-label={t("filters.label")} className="grid items-end gap-3 @xl/main:grid-cols-2 @4xl/main:flex @4xl/main:flex-wrap @4xl/main:gap-x-4">
+          <div className="grid min-w-0 gap-1.5 @4xl/main:w-72">
             <Label htmlFor="changes-account">{t("filters.account")}</Label>
-            <NativeSelect id="changes-account" name="account" defaultValue={accountId ?? ""} className={cn(accountId && "border-brand-ink")}>
-              <option value="">{t("filters.allAccounts")}</option>
-              {choices.accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select
+              id="changes-account"
+              name="account"
+              defaultValue={accountId ?? ""}
+              markActive
+              options={[{ value: "", label: t("filters.allAccounts") }, ...choices.accounts.map((a) => ({ value: a.id, label: a.name }))]}
+            />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5 @4xl/main:w-56">
             <Label htmlFor="changes-member">{t("filters.member")}</Label>
-            <NativeSelect id="changes-member" name="member" defaultValue={memberId ?? ""} className={cn(memberId && "border-brand-ink")}>
-              <option value="">{t("filters.allMembers")}</option>
-              {choices.members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select
+              id="changes-member"
+              name="member"
+              defaultValue={memberId ?? ""}
+              markActive
+              options={[{ value: "", label: t("filters.allMembers") }, ...choices.members.map((m) => ({ value: m.id, label: m.name }))]}
+            />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5 @4xl/main:w-56">
             <Label htmlFor="changes-object">{t("filters.object")}</Label>
-            <NativeSelect id="changes-object" name="object" defaultValue={objectType ?? ""} className={cn(objectType && "border-brand-ink")}>
-              <option value="">{t("filters.allObjects")}</option>
-              {AD_CHANGE_OBJECTS.map((o) => (
-                <option key={o} value={o}>
-                  {t(`objects.${o}`)}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select
+              id="changes-object"
+              name="object"
+              defaultValue={objectType ?? ""}
+              markActive
+              options={[{ value: "", label: t("filters.allObjects") }, ...AD_CHANGE_OBJECTS.map((o) => ({ value: o, label: t(`objects.${o}`) }))]}
+            />
           </div>
         </LiveFilterForm>
       </section>
 
-      <section aria-labelledby="changes-list-title" className="glass-dense grid gap-3 rounded-lg p-5 transition-opacity group-has-[[data-pending]]/live:opacity-60">
-        <h2 id="changes-list-title" className="text-base font-semibold">
-          {t("list.title", { count: rows.length })}
-        </h2>
+      <Panel variant="plain" aria-label={t("list.title", { count: rows.length })} title={t("list.title", { count: rows.length })} className="transition-opacity group-has-[[data-pending]]/live:opacity-60">
         {rows.length === 0 ? (
           <EmptyState
             compact
             headingLevel={3}
             title={t("empty.filtered")}
+            className="px-0"
             action={
-              <Link href="/changes" className={buttonVariants({ variant: "outline", size: "sm" })}>
+              <Link href="/changes" className={buttonVariants({ variant: "secondary" })}>
                 {t("empty.clear")}
               </Link>
             }
@@ -154,7 +149,7 @@ export default async function ChangesPage({ searchParams }: { searchParams: Prom
             </TableBody>
           </Table>
         )}
-      </section>
+      </Panel>
     </div>
   );
 }

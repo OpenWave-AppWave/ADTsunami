@@ -1,4 +1,3 @@
-import { ArrowLeft, GitCompare } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
@@ -6,6 +5,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { AdStatusBadge } from "@/components/ad-parts";
 import { PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { LiveObject } from "@/lib/ad-object";
@@ -21,6 +21,8 @@ import { ChangeControls, ChangeNotice } from "../change-controls";
 import { actionLabelsFrom, stickyActionCell, stickyActionHead } from "../sticky-actions";
 
 type Props = { params: Promise<{ id: string }> };
+
+const backLink = "w-fit text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline";
 
 async function load(params: Props["params"]) {
   const { id } = await params;
@@ -60,97 +62,101 @@ export default async function CampaignPage({ params }: Props) {
   const controls = found.access === "ok";
 
   return (
-    <div className="grid gap-6">
-      <Link href={`/accounts/${found.adAccountId}`} className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-text-secondary hover:text-foreground">
-        <ArrowLeft aria-hidden className="size-4" />
-        {t("back", { name: found.accountName })}
-      </Link>
-      <PageHeader
-        title={name}
-        description={t("description", { account: found.accountName, id: found.id })}
-        actions={
-          <>
-            <Link href={`/compare?kind=campaign&a=${found.id}`} className={buttonVariants({ variant: "secondary" })}>
-              <GitCompare aria-hidden />
-              {t("compareWith")}
-            </Link>
-            {controls && (
-              <ChangeControls
-                type="campaign"
-                id={found.id}
-                name={name}
-                currency={found.currency}
-                status={live ? liveSwitch(live) : found.status === "active" || found.status === "paused" ? found.status : null}
-                budget={budget}
-              />
-            )}
-          </>
-        }
-      />
+    <div className="grid gap-10">
+      <div className="grid gap-3">
+        <Link href={`/accounts/${found.adAccountId}`} className={backLink}>
+          {t("back", { name: found.accountName })}
+        </Link>
+        <PageHeader
+          title={name}
+          description={t.rich("description", { id: found.id, code: (chunks) => <span className="font-mono">{chunks}</span> })}
+          actions={
+            <>
+              <Link href={`/compare?kind=campaign&a=${found.id}`} className={buttonVariants({ variant: "secondary" })}>
+                {t("compareWith")}
+              </Link>
+              {controls && (
+                <ChangeControls
+                  type="campaign"
+                  id={found.id}
+                  name={name}
+                  currency={found.currency}
+                  status={live ? liveSwitch(live) : found.status === "active" || found.status === "paused" ? found.status : null}
+                  budget={budget}
+                  size="default"
+                />
+              )}
+            </>
+          }
+        />
+      </div>
 
-      <Section id="campaign-status" title={t("statusTitle")}>
-        <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
-          <Item label={t("status")}>
-            <CampaignStatusBadge status={status} />
-          </Item>
-          <Item label={t("budget")}>
-            <span className="tabular-nums">{shownBudget(budget)}</span>
-          </Item>
-        </dl>
-        <p className="text-xs text-muted-foreground">{t(live ? "live" : "cached")}</p>
-        {found.access !== "ok" && <ChangeNotice access={found.access} />}
+      <Section id="campaign-status" title={t("statusTitle")} description={t(live ? "live" : "cached")}>
+        <div className="grid gap-4">
+          <dl className="flex flex-wrap gap-x-12 gap-y-4 text-sm">
+            <Item label={t("status")}>
+              <CampaignStatusBadge status={status} />
+            </Item>
+            <Item label={t("budget")}>
+              <span className="tabular-nums">{shownBudget(budget)}</span>
+            </Item>
+          </dl>
+          {found.access !== "ok" && <ChangeNotice access={found.access} />}
+        </div>
       </Section>
 
       <Section id="campaign-adsets" title={t("adsetsTitle")}>
-        {!live && <p className="text-sm text-warning">{t("adsetsLive")}</p>}
-        {(live ? live.adsets.length : found.adsets.length) === 0 ? (
-          <p className="text-sm text-text-secondary">{t("noAdsets")}</p>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("columns.name")}</TableHead>
-                <TableHead className="hidden @md:table-cell">{t("columns.status")}</TableHead>
-                <TableHead className="hidden @lg:table-cell">{t("columns.budget")}</TableHead>
-                {controls && live && (
-                  <TableHead className={stickyActionHead}>
-                    <span className="sr-only">{t("columns.actions")}</span>
-                  </TableHead>
-                )}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {live
-                ? live.adsets.map((a) => (
-                    <TableRow key={a.id}>
-                      <TableCell className="font-medium">
-                        <span className="block truncate max-w-[min(16rem,100cqw_-_8rem)] @md:max-w-[min(16rem,100cqw_-_16rem)] @lg:max-w-[min(16rem,100cqw_-_26rem)] @3xl:max-w-[min(16rem,100cqw_-_37rem)]">{a.name ?? a.id}</span>
-                      </TableCell>
-                      <TableCell className="hidden @md:table-cell">
-                        <AdStatusBadge status={adStatus(a.delivery)} />
-                      </TableCell>
-                      <TableCell className="hidden tabular-nums @lg:table-cell">{liveBudget(a) ? shownBudget(liveBudget(a)) : "—"}</TableCell>
-                      {controls && (
-                        <TableCell className={stickyActionCell}>
-                          <div className={`flex gap-1.5 *:flex-nowrap ${actionLabelsFrom["3xl"]}`}>
-                            <ChangeControls type="adset" id={a.id} name={a.name ?? a.id} currency={found.currency} status={liveSwitch(a)} budget={liveBudget(a)} />
-                          </div>
+        <div className="grid gap-3">
+          {!live && <p className="max-w-prose text-sm text-warning">{t("adsetsLive")}</p>}
+          {(live ? live.adsets.length : found.adsets.length) === 0 ? (
+            <p className="text-sm text-text-secondary">{t("noAdsets")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("columns.name")}</TableHead>
+                  <TableHead className="hidden @md:table-cell">{t("columns.status")}</TableHead>
+                  <TableHead className="hidden @lg:table-cell">{t("columns.budget")}</TableHead>
+                  {controls && live && (
+                    <TableHead className={stickyActionHead}>
+                      <span className="sr-only">{t("columns.actions")}</span>
+                    </TableHead>
+                  )}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {live
+                  ? live.adsets.map((a) => (
+                      <TableRow key={a.id}>
+                        <TableCell className="font-medium">
+                          <span className="block max-w-[min(16rem,100cqw_-_8rem)] truncate @md:max-w-[min(16rem,100cqw_-_16rem)] @lg:max-w-[min(16rem,100cqw_-_26rem)] @3xl:max-w-[min(16rem,100cqw_-_37rem)]">{a.name ?? a.id}</span>
                         </TableCell>
-                      )}
-                    </TableRow>
-                  ))
-                : found.adsets.map((a) => (
-                    <TableRow key={a.id}>
-                      <TableCell className="font-medium">
-                        <span className="block truncate max-w-[min(16rem,100cqw_-_8rem)] @md:max-w-[min(16rem,100cqw_-_16rem)] @lg:max-w-[min(16rem,100cqw_-_26rem)] @3xl:max-w-[min(16rem,100cqw_-_37rem)]">{a.name}</span>
-                      </TableCell>
-                      <TableCell className="hidden @md:table-cell">—</TableCell>
-                      <TableCell className="hidden @lg:table-cell">—</TableCell>
-                    </TableRow>
-                  ))}
-            </TableBody>
-          </Table>
-        )}
+                        <TableCell className="hidden @md:table-cell">
+                          <AdStatusBadge status={adStatus(a.delivery)} />
+                        </TableCell>
+                        <TableCell className="hidden tabular-nums @lg:table-cell">{liveBudget(a) ? shownBudget(liveBudget(a)) : <span className="text-muted-foreground">—</span>}</TableCell>
+                        {controls && (
+                          <TableCell className={stickyActionCell}>
+                            <div className={`flex justify-end gap-1.5 *:flex-nowrap ${actionLabelsFrom["3xl"]}`}>
+                              <ChangeControls type="adset" id={a.id} name={a.name ?? a.id} currency={found.currency} status={liveSwitch(a)} budget={liveBudget(a)} />
+                            </div>
+                          </TableCell>
+                        )}
+                      </TableRow>
+                    ))
+                  : found.adsets.map((a) => (
+                      <TableRow key={a.id}>
+                        <TableCell className="font-medium">
+                          <span className="block max-w-[min(16rem,100cqw_-_8rem)] truncate @md:max-w-[min(16rem,100cqw_-_16rem)] @lg:max-w-[min(16rem,100cqw_-_26rem)] @3xl:max-w-[min(16rem,100cqw_-_37rem)]">{a.name}</span>
+                        </TableCell>
+                        <TableCell className="hidden text-muted-foreground @md:table-cell">—</TableCell>
+                        <TableCell className="hidden text-muted-foreground @lg:table-cell">—</TableCell>
+                      </TableRow>
+                    ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
       </Section>
 
       <Section id="campaign-ads" title={t("adsTitle")}>
@@ -173,7 +179,10 @@ export default async function CampaignPage({ params }: Props) {
               {found.ads.map((a) => (
                 <TableRow key={a.id}>
                   <TableCell>
-                    <Link href={`/ads/${a.id}`} className="block truncate font-medium hover:underline max-w-[min(16rem,100cqw_-_6rem)] @md:max-w-[min(16rem,100cqw_-_14rem)] @xl:max-w-[min(16rem,100cqw_-_20rem)]">
+                    <Link
+                      href={`/ads/${a.id}`}
+                      className="block max-w-[min(16rem,100cqw_-_6rem)] truncate font-medium underline-offset-4 hover:underline @md:max-w-[min(16rem,100cqw_-_14rem)] @xl:max-w-[min(16rem,100cqw_-_20rem)]"
+                    >
                       {a.name ?? a.id}
                     </Link>
                   </TableCell>
@@ -182,7 +191,7 @@ export default async function CampaignPage({ params }: Props) {
                   </TableCell>
                   {controls && (
                     <TableCell className={stickyActionCell}>
-                      <div className={`flex gap-1.5 *:flex-nowrap ${actionLabelsFrom.xl}`}>
+                      <div className={`flex justify-end gap-1.5 *:flex-nowrap ${actionLabelsFrom.xl}`}>
                         <ChangeControls type="ad" id={a.id} name={a.name ?? a.id} currency={found.currency} status={a.status === "active" || a.status === "paused" ? a.status : null} budget={null} />
                       </div>
                     </TableCell>
@@ -199,14 +208,11 @@ export default async function CampaignPage({ params }: Props) {
   );
 }
 
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={`${id}-title`} className="glass-dense grid content-start gap-3 rounded-lg p-5">
-      <h2 id={`${id}-title`} className="text-base font-semibold">
-        {title}
-      </h2>
+    <Panel variant="plain" aria-labelledby={`${id}-title`} title={<span id={`${id}-title`}>{title}</span>} description={description}>
       {children}
-    </section>
+    </Panel>
   );
 }
 
