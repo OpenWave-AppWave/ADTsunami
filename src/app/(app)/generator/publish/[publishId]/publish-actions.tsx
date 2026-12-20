@@ -1,6 +1,5 @@
 "use client";
 
-import { RotateCw, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -39,18 +38,16 @@ export function PublishActions({ id, canContinue, canDelete }: { id: string; can
       <div className="flex flex-wrap gap-2">
         {canContinue && (
           <Button type="button" pending={pending && !deleting} disabled={pending} onClick={() => run("continuePublish")}>
-            <RotateCw aria-hidden />
             {t("continue")}
           </Button>
         )}
         {canDelete && (
-          <Button type="button" variant="outline" disabled={pending} onClick={() => setDeleting(true)}>
-            <Trash2 aria-hidden />
+          <Button type="button" variant="destructive-ghost" disabled={pending} onClick={() => setDeleting(true)}>
             {t("delete")}
           </Button>
         )}
       </div>
-      {error && !deleting && <FormMessage error={error} />}
+      {!deleting && <FormMessage error={error} />}
       <AlertDialog
         open={deleting}
         onOpenChange={(next) => {
@@ -62,7 +59,7 @@ export function PublishActions({ id, canContinue, canDelete }: { id: string; can
             <AlertDialogTitle>{t("deleteTitle")}</AlertDialogTitle>
             <AlertDialogDescription>{t("deleteBody")}</AlertDialogDescription>
           </AlertDialogHeader>
-          {error && <FormMessage error={error} />}
+          <FormMessage error={error} />
           <AlertDialogFooter>
             <AlertDialogCancel type="button" disabled={pending}>
               {common("cancel")}

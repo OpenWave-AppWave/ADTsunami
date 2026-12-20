@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
-import { NativeSelect } from "@/components/native-select";
 import { Textarea } from "@/components/textarea";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { useErrorText } from "@/lib/error-text";
 import type { Brief } from "@/lib/ad-generator/schema";
 import { type BriefInput, createBriefAction, updateBriefAction } from "./actions";
@@ -34,7 +34,8 @@ const EMPTY: BriefInput = { name: "", language: "pl", ...Object.fromEntries(FIEL
 
 /**
  * The brief (name, Value Equation fields, language): creates a brief without `id` (with `referenceAdId` as its winner
- * reference when given), otherwise saves it.
+ * reference when given), otherwise saves it. Creating is the page's one action; saving sits beside the copy actions,
+ * so it is ruled, not filled.
  */
 export function BriefForm({ id, initial, referenceAdId }: { id?: string; initial?: Partial<BriefInput>; referenceAdId?: string }) {
   const t = useTranslations("generator");
@@ -47,7 +48,7 @@ export function BriefForm({ id, initial, referenceAdId }: { id?: string; initial
 
   return (
     <form
-      className="@container grid gap-4"
+      className="@container grid gap-5"
       onSubmit={(e) => {
         e.preventDefault();
         startTransition(async () => {
@@ -62,14 +63,19 @@ export function BriefForm({ id, initial, referenceAdId }: { id?: string; initial
         });
       }}
     >
-      <div className="grid gap-4 @md:grid-cols-[minmax(0,1fr)_10rem]">
+      <div className="grid items-start gap-5 @md:grid-cols-[minmax(0,1fr)_11rem]">
         <Field id="brief-name" label={t("fields.name")} required maxLength={200} value={values.name} onChange={set("name")} />
-        <div className="grid content-start gap-1.5">
+        <div className="grid min-w-0 gap-1.5">
           <Label htmlFor="brief-language">{t("fields.language")}</Label>
-          <NativeSelect id="brief-language" value={values.language} onChange={set("language")}>
-            <option value="pl">{t("languages.pl")}</option>
-            <option value="en">{t("languages.en")}</option>
-          </NativeSelect>
+          <Select
+            id="brief-language"
+            value={values.language}
+            onValueChange={(language) => setValues({ ...values, language: language as BriefInput["language"] })}
+            options={[
+              { value: "pl", label: t("languages.pl") },
+              { value: "en", label: t("languages.en") },
+            ]}
+          />
         </div>
       </div>
       {FIELDS.map((f) => {
@@ -85,12 +91,12 @@ export function BriefForm({ id, initial, referenceAdId }: { id?: string; initial
         };
         return "long" in f ? <Textarea key={f.key} rows={3} {...props} /> : <Field key={f.key} {...props} />;
       })}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" pending={pending}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button type="submit" variant={id ? "secondary" : "default"} pending={pending}>
           {id ? t("saveBrief") : t("createBrief")}
         </Button>
+        <FormMessage error={message.error} success={message.success} />
       </div>
-      <FormMessage error={message.error} success={message.success} />
     </form>
   );
 }

@@ -1,4 +1,3 @@
-import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import Link from "next/link";
@@ -17,6 +16,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("publish"))("title") };
 }
 
+const linkClass = "w-fit text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline";
+
 /** The publish wizard (feature 015): one generated ad of a version, created in Meta paused after a confirmed preview. */
 export default async function PublishPage({ params, searchParams }: Props) {
   await requireMember();
@@ -26,19 +27,18 @@ export default async function PublishPage({ params, searchParams }: Props) {
   const version = detail.versions.find((v) => v.id === query.v) ?? detail.versions[0];
   const back = `/generator/${detail.id}${version ? `?v=${version.id}` : ""}`;
   const header = (
-    <>
-      <Link href={back} className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-text-secondary hover:text-foreground">
-        <ArrowLeft aria-hidden className="size-4" />
+    <div className="grid gap-3">
+      <Link href={back} className={linkClass}>
         {t("back")}
       </Link>
-      <PageHeader title={t("title")} description={t("description")} />
-    </>
+      <PageHeader title={t("title")} description={version ? t("version", { brief: detail.name, n: version.n }) : undefined} />
+    </div>
   );
 
   if (!version || accounts.length === 0) {
     const empty = version ? "noAccounts" : "noVersion";
     return (
-      <div className="grid gap-6">
+      <div className="grid gap-10">
         {header}
         <EmptyState
           title={t(`${empty}.title`)}
@@ -55,9 +55,11 @@ export default async function PublishPage({ params, searchParams }: Props) {
 
   const images = detail.images.filter((i) => i.versionId === version.id && i.status === "done").map((i) => ({ id: i.id, adIndex: i.adIndex }));
   return (
-    <div className="grid gap-6">
-      {header}
-      <p className="text-sm text-text-secondary">{t("version", { brief: detail.name, n: version.n })}</p>
+    <div className="grid gap-10">
+      <div className="grid gap-5">
+        {header}
+        <p className="max-w-2xl text-sm text-text-secondary">{t("description")}</p>
+      </div>
       <PublishWizard briefName={detail.name} versionId={version.id} pkg={version.pkg} images={images} accounts={accounts} />
     </div>
   );
