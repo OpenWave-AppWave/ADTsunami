@@ -1,4 +1,3 @@
-import { ArrowRight, CircleCheck } from "lucide-react";
 import type { NumberFormatOptions } from "next-intl";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
@@ -8,15 +7,20 @@ import { AdImage, AdStatusBadge } from "@/components/ad-parts";
 import { AdScoreBadges } from "@/components/ad-score-badges";
 import { AnimatedNumber } from "@/components/animated-number";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { DateField } from "@/components/date-field";
 import { DeltaChange, type DeltaWords } from "@/components/delta-change";
 import { EmptyState } from "@/components/empty-state";
+import { Figure, FigureRow } from "@/components/figure";
 import { LiveFilterForm } from "@/components/live-filter-form";
-import { NativeSelect } from "@/components/native-select";
 import { PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
+import { Road } from "@/components/road";
+import { StatusLine } from "@/components/status-line";
+import { TrendChart } from "@/components/trend-chart";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { alertFigures } from "@/lib/alert-messages";
 import { openAlerts } from "@/lib/alerts";
 import { DASHBOARD_PERIODS, dashboardView, parseDashboardPeriod, syncOverview, teamIsAlone } from "@/lib/dashboard";
@@ -24,10 +28,13 @@ import { LEAD_AGES, waitingForContact } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
 import { daysBetween, delta, ratios, scopeParam } from "@/lib/stats";
 import { WaitingTime } from "./leads/lead-parts";
-import { TrendChart } from "./stats/trend-chart";
 import { warsawToday } from "./stats/view";
 
 type SearchParams = Record<string, string | string[] | undefined>;
+
+const linkClass = "text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline";
+// A ledger row (#53): the label in the support tier, the number in ink; the whole row is the link.
+const rowLink = "-mx-2 flex min-h-9 items-baseline justify-between gap-3 px-2 py-1.5 text-sm text-text-secondary hover:bg-accent hover:text-foreground";
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const { user } = await requireMember();
@@ -49,19 +56,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     getFormatter(),
   ]);
   const { scopes, scope, figures } = view;
-  const header = (actions?: ReactNode) => <PageHeader title={t("greeting", { name: user.name })} description={t("description")} actions={actions} />;
   const invite = alone && (
-    <section aria-labelledby="home-invite-title" className="glass-dense grid gap-2 rounded-lg p-5 sm:flex sm:items-center sm:justify-between sm:gap-6">
-      <div className="grid gap-1">
-        <h2 id="home-invite-title" className="text-base font-semibold">
-          {t("invite.title")}
-        </h2>
-        <p className="text-sm text-text-secondary">{t("invite.body")}</p>
-      </div>
-      <Link href="/team" className={cn(buttonVariants({ variant: "secondary" }), "w-fit shrink-0")}>
-        {t("invite.action")}
-      </Link>
-    </section>
+    <Panel variant="plain" aria-label={t("invite.title")} title={t("invite.title")} action={<Link href="/team" className={buttonVariants({ variant: "secondary" })}>{t("invite.action")}</Link>}>
+      <p className="max-w-prose text-sm text-text-secondary">{t("invite.body")}</p>
+    </Panel>
   );
 
   // Not set up yet: what is missing and the one step that fixes it.
@@ -69,8 +67,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   if (!scope || !figures || !synced) {
     const [key, href] = connections.length === 0 ? (["connect", "/integrations"] as const) : !scope ? (["track", "/accounts"] as const) : (["sync", null] as const);
     return (
-      <div className="grid gap-6">
-        {header()}
+      <div className="grid gap-10">
+        <PageHeader title={t("title")} />
         <EmptyState
           title={t(`empty.${key}Title`)}
           description={t(`empty.${key}Body`)}
@@ -109,141 +107,214 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
   const rate = ratios(current);
   const rateBefore = ratios(before);
-  const tile = (key: string, value: number | null, previous: number | null, better: "up" | "down" | null, options?: NumberFormatOptions, dot?: string) => ({ key, value, change: delta(value, previous), better, options, dot });
-  const tiles = [
-    tile("spend", current.spend, before.spend, null, moneyOptions, "bg-chart-2"),
-    tile("leads", current.leads, before.leads, "up", undefined, "bg-chart-1"),
-    tile("cpl", rate.cpl, rateBefore.cpl, "down", moneyOptions),
-    tile("meetings", current.meetings, before.meetings, "up"),
-    tile("costPerMeeting", rate.costPerMeeting, rateBefore.costPerMeeting, "down", moneyOptions),
-    tile("qualified", current.qualified, before.qualified, "up"),
-    tile("costPerQualified", rate.costPerQualified, rateBefore.costPerQualified, "down", moneyOptions),
-    tile("won", current.won, before.won, "up"),
-    tile("cac", rate.cac, rateBefore.cac, "down", moneyOptions),
-    // Revenue and ROAS only mean something once won leads carry values.
-    ...(current.revenue > 0 || before.revenue > 0 ? [tile("revenue", current.revenue, before.revenue, "up", moneyOptions), tile("roas", rate.roas, rateBefore.roas, "up")] : []),
+  const figure = (key: string, value: number | null, previous: number | null, better: "up" | "down" | null, options?: NumberFormatOptions) => ({ key, value, change: delta(value, previous), better, options });
+  const primary = [figure("spend", current.spend, before.spend, null, moneyOptions), figure("leads", current.leads, before.leads, "up"), figure("cpl", rate.cpl, rateBefore.cpl, "down", moneyOptions)];
+  // The road after the leads: each stage's count and what one of it cost.
+  const road = [
+    { count: figure("meetings", current.meetings, before.meetings, "up"), cost: figure("costPerMeeting", rate.costPerMeeting, rateBefore.costPerMeeting, "down", moneyOptions) },
+    { count: figure("qualified", current.qualified, before.qualified, "up"), cost: figure("costPerQualified", rate.costPerQualified, rateBefore.costPerQualified, "down", moneyOptions) },
+    { count: figure("won", current.won, before.won, "up"), cost: figure("cac", rate.cac, rateBefore.cac, "down", moneyOptions) },
+  ];
+  // Revenue and ROAS only mean something once won leads carry values.
+  const returns = current.revenue > 0 || before.revenue > 0 ? [figure("revenue", current.revenue, before.revenue, "up", moneyOptions), figure("roas", rate.roas, rateBefore.roas, "up")] : [];
+  const secondary = [...road.flatMap((s) => [s.count, s.cost]), ...returns];
+  // With nothing to compare against, one sentence under the figures instead of the same note under each.
+  const compared = [...primary, ...secondary].some((x) => typeof x.change === "number");
+  const show = (x: ReturnType<typeof figure>, size: "md" | "lg", lead?: ReactNode) => (
+    <Figure
+      key={x.key}
+      size={size}
+      label={ts(`tiles.${x.key}`)}
+      value={x.value === null ? null : x.key === "roas" ? ts("roasValue", { value: format.number(x.value, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }) : <AnimatedNumber value={x.value} options={x.options} />}
+      note={
+        (lead || compared) && (
+          <>
+            {lead && <p>{lead}</p>}
+            {compared && <DeltaChange d={x.change} better={x.better} words={words} format={format} />}
+          </>
+        )
+      }
+    />
+  );
+  const share = (value: number) => (current.leads > 0 ? value / current.leads : 0);
+
+  const lastSync = connections.reduce<Date | null>((latest, c) => (c.lastSyncedAt && (!latest || c.lastSyncedAt > latest) ? c.lastSyncedAt : latest), null);
+  const broken = connections.some((c) => c.status === "needs_reconnect");
+  const firstAge = LEAD_AGES[0];
+  const lastDay = figures.days.length - 1;
+  const scopeGroups = [
+    { label: ts("filters.currencies"), options: scopes.currencies.map((c) => ({ value: `currency:${c.currency}`, label: ts("filters.allIn", { currency: c.currency }) })) },
+    { label: ts("filters.accounts"), options: scopes.accounts.map((a) => ({ value: `account:${a.id}`, label: ts("filters.account", { name: a.name, currency: a.currency }) })) },
   ];
 
   return (
-    <div className="group/live grid gap-6">
-      {header(
-        <Link href={`/stats?${statsQuery}`} className={buttonVariants({ variant: "secondary" })}>
-          {t("statsLink")}
-        </Link>,
-      )}
-
-      <section aria-label={t("filters.label")} className="glass-dense grid gap-3 rounded-lg p-4">
+    <div className="group/live grid gap-10">
+      <section aria-label={t("filters.label")} className="grid gap-5">
+        <PageHeader
+          title={t(`filters.periods.${period}`)}
+          description={t("periodLine", { range, compare: base })}
+          actions={
+            <Link href={`/stats?${statsQuery}`} className={buttonVariants({ variant: "secondary" })}>
+              {t("statsLink")}
+            </Link>
+          }
+        />
         <LiveFilterForm aria-label={t("filters.label")} className="flex flex-wrap items-end gap-3">
-          <div className="grid max-w-sm min-w-0 flex-[1_1_14rem] gap-1.5">
+          <div className="grid w-full max-w-xs min-w-0 gap-1.5 sm:w-72">
             <Label htmlFor="home-scope">{t("filters.scope")}</Label>
-            <NativeSelect id="home-scope" name="scope" defaultValue={scopeParam(scope)}>
-              <optgroup label={ts("filters.currencies")}>
-                {scopes.currencies.map((c) => (
-                  <option key={c.currency} value={`currency:${c.currency}`}>
-                    {ts("filters.allIn", { currency: c.currency })}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label={ts("filters.accounts")}>
-                {scopes.accounts.map((a) => (
-                  <option key={a.id} value={`account:${a.id}`}>
-                    {ts("filters.account", { name: a.name, currency: a.currency })}
-                  </option>
-                ))}
-              </optgroup>
-            </NativeSelect>
+            <Select id="home-scope" name="scope" defaultValue={scopeParam(scope)} groups={scopeGroups} />
           </div>
-          <div className="grid min-w-0 flex-[0_1_12rem] gap-1.5">
+          <div className="grid w-44 min-w-0 gap-1.5">
             <Label htmlFor="home-period">{t("filters.periodsLabel")}</Label>
-            <NativeSelect id="home-period" name="period" defaultValue={period}>
-              {DASHBOARD_PERIODS.map((p) => (
-                <option key={p} value={p}>
-                  {t(`filters.periods.${p}`)}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select id="home-period" name="period" defaultValue={period} options={DASHBOARD_PERIODS.map((p) => ({ value: p, label: t(`filters.periods.${p}`) }))} />
           </div>
           {period === "custom" && (
             <>
-              <div className="grid gap-1.5">
-                <Label htmlFor="home-since">{ts("filters.since")}</Label>
-                <Input id="home-since" type="date" name="since" defaultValue={one("since") || dates.since} max={today} aria-invalid={rangeInvalid || undefined} aria-describedby="home-range-help" />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="home-until">{ts("filters.until")}</Label>
-                <Input id="home-until" type="date" name="until" defaultValue={one("until") || dates.until} max={today} aria-invalid={rangeInvalid || undefined} aria-describedby="home-range-help" />
-              </div>
+              <DateField id="home-since" name="since" label={ts("filters.since")} defaultValue={one("since") || dates.since} max={today} invalid={rangeInvalid} describedBy="home-range-help" className="w-44" />
+              <DateField id="home-until" name="until" label={ts("filters.until")} defaultValue={one("until") || dates.until} max={today} invalid={rangeInvalid} describedBy="home-range-help" className="w-44" />
             </>
           )}
         </LiveFilterForm>
         {period === "custom" && (
-          <p id="home-range-help" className={cn("text-xs", rangeInvalid ? "text-destructive" : "text-muted-foreground")}>
+          <p id="home-range-help" className={cn("max-w-prose text-xs", rangeInvalid ? "text-destructive" : "text-muted-foreground")}>
             {rangeInvalid ? t("filters.rangeInvalid") : ts("filters.rangeHelp")}
           </p>
         )}
-        <p className="text-xs text-text-secondary">{t("periodLine", { range, compare: base })}</p>
+        <StatusLine
+          tone={broken ? "error" : "ok"}
+          items={[
+            broken ? t("sync.needsReconnect") : lastSync && t("sync.last", { time: format.relativeTime(lastSync, now) }),
+            t.rich("status.meetings", { count: waiting.meetingsToday, b: (chunks) => <b>{chunks}</b> }),
+            t.rich("status.waiting", { count: waiting.ages[firstAge], age: tl(`ages.${firstAge}`), b: (chunks) => <b>{chunks}</b> }),
+          ]}
+        />
       </section>
 
-      <div className="grid gap-6 transition-opacity group-has-[[data-pending]]/live:opacity-60">
-        <section aria-labelledby="home-tiles-title" className="grid gap-3">
-          <h2 id="home-tiles-title" className="text-base font-semibold">
-            {t("tiles.title")}
-          </h2>
-          <div className="grid grid-cols-2 gap-3 @2xl/main:grid-cols-3 @4xl/main:grid-cols-4">
-            {tiles.map((x) => (
-              <div key={x.key} role="group" aria-labelledby={`home-tile-${x.key}`} className="glass-panel grid content-start gap-1 rounded-lg p-4">
-                <p id={`home-tile-${x.key}`} className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary">
-                  {x.dot && <span aria-hidden className={cn("size-2 rounded-full", x.dot)} />}
-                  {ts(`tiles.${x.key}`)}
-                </p>
-                <p className="text-xl font-semibold tracking-tight @2xl/main:text-3xl">
-                  {x.value === null ? "—" : x.key === "roas" ? ts("roasValue", { value: format.number(x.value, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }) : <AnimatedNumber value={x.value} options={x.options} />}
-                </p>
-                <DeltaChange d={x.change} better={x.better} words={words} format={format} />
-              </div>
-            ))}
+      <div className="grid gap-10 transition-opacity group-has-[[data-pending]]/live:opacity-60">
+        <section aria-label={t("tiles.title")} className="grid gap-10">
+          <div className="grid">
+            <FigureRow primary>{primary.map((x) => show(x, "lg"))}</FigureRow>
+            {!compared && <p className="text-xs text-muted-foreground">{t("noCompare")}</p>}
           </div>
+          <div className="grid gap-4">
+            <h2 className="text-base font-medium">{t("funnel.title")}</h2>
+            <Road
+              label={t("funnel.title")}
+              stages={road.map((s) => ({
+                key: s.count.key,
+                share: share(s.count.value ?? 0),
+                count: show(s.count, "md", current.leads > 0 && t("funnel.share", { value: format.number(share(s.count.value ?? 0), { style: "percent", maximumFractionDigits: 0 }) })),
+                cost: show(s.cost, "md", s.cost.value === null && t("funnel.none")),
+              }))}
+            />
+          </div>
+          {returns.length > 0 && <FigureRow>{returns.map((x) => show(x, "md"))}</FigureRow>}
         </section>
 
-        <div className="grid items-start gap-6 @4xl/main:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <TrendChart days={figures.days} currency={currency} />
-          <Card id="home-waiting" title={t("waiting.title")} footer={<FooterLink href="/leads?view=uncontacted">{t("waiting.all")}</FooterLink>}>
-            <ul aria-label={t("waiting.agesLabel")} className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2">
-              {LEAD_AGES.map((age) => (
-                <li key={age}>
-                  <Link href={`/leads?view=uncontacted&age=${age}`} className="grid gap-0.5 rounded-md border border-border p-3 hover:bg-accent">
-                    <span className={cn("text-xl font-semibold tabular-nums", age === "24h" && waiting.ages[age] > 0 && "text-destructive")}>
-                      {format.number(waiting.ages[age])}
-                      <span className="sr-only"> {t("waiting.leads", { count: waiting.ages[age] })}</span>
-                    </span>
-                    <span className="text-xs whitespace-nowrap text-text-secondary">{tl(`ages.${age}`)}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            <Link href="/leads?view=today&owner=mine" className="flex items-center justify-between gap-3 rounded-md text-sm hover:underline">
-              <span>{t("waiting.followUps")}</span>
-              <span className={cn("font-semibold tabular-nums", waiting.overdueFollowUps > 0 && "text-destructive")}>{format.number(waiting.overdueFollowUps)}</span>
-            </Link>
-            <div className="grid gap-2 border-t border-border pt-3">
-              <Link href="/leads?view=meetings&when=upcoming" className="flex items-center justify-between gap-3 rounded-md text-sm hover:underline">
-                <span>{t("waiting.meetingsToday")}</span>
-                <span className="font-semibold tabular-nums">{format.number(waiting.meetingsToday)}</span>
-              </Link>
+        <div className="grid gap-x-8 gap-y-10 @5xl/main:grid-cols-6">
+          <div className="grid min-w-0 content-start gap-10 @5xl/main:col-span-4">
+            <Panel variant="plain" aria-label={t("trend.title")} title={t("trend.title")}>
+              <TrendChart
+                points={figures.days.map((d) => ({ label: format.dateTime(date(d.day), { day: "numeric", month: "short", timeZone: "UTC" }), value: d.spend }))}
+                label={t("trend.label", { range })}
+                currency={currency}
+                todayIndex={figures.days[lastDay]?.day === today ? lastDay : undefined}
+              />
+            </Panel>
+
+            <Panel variant="plain" aria-label={t("ads.title")} title={t("ads.title")} description={t("ads.rule", { multiple: format.number(figures.rules.minSpendMultiple), leads: figures.rules.minLeads })}>
+              {figures.top.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t("ads.empty")}</p>
+              ) : (
+                <div className="grid gap-8 @3xl/main:grid-cols-2">
+                  {(["top", "bottom"] as const).map((side) =>
+                    figures[side].length === 0 ? null : (
+                      <div key={side} className="grid content-start gap-2">
+                        <h3 id={`home-ads-${side}`} className="text-xs text-muted-foreground">
+                          {t(`ads.${side}`)}
+                        </h3>
+                        <ol aria-labelledby={`home-ads-${side}`} className="grid gap-4">
+                          {figures[side].map((r) => (
+                            <li key={r.key} className="flex items-start gap-3">
+                              <AdImage adId={r.key} image={r.hasThumbnail ? "thumbnail" : null} alt={ts("breakdown.thumbAlt", { name: r.name })} className="size-10 shrink-0 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
+                              <div className="grid min-w-0 flex-1 gap-0.5">
+                                {figures.statuses.has(r.key) ? (
+                                  <Link href={`/ads/${encodeURIComponent(r.key)}`} className="truncate text-sm font-medium underline-offset-4 hover:underline">
+                                    {r.name}
+                                  </Link>
+                                ) : (
+                                  <span className="truncate text-sm font-medium">{r.name}</span>
+                                )}
+                                {r.campaignName && <span className="truncate text-xs text-muted-foreground">{r.campaignName}</span>}
+                                <span className="text-xs text-text-secondary tabular-nums">{t("ads.figures", { leads: r.leads, spend: money(r.spend) })}</span>
+                                {(figures.statuses.has(r.key) || figures.scores.has(r.key)) && (
+                                  <span className="mt-1 flex flex-wrap gap-1.5">
+                                    {figures.statuses.has(r.key) && <AdStatusBadge status={figures.statuses.get(r.key) ?? null} />}
+                                    <AdScoreBadges score={figures.scores.get(r.key)} className="contents" />
+                                  </span>
+                                )}
+                              </div>
+                              <span className="figure shrink-0 text-sm whitespace-nowrap">{t("ads.cpl", { value: money(r.cpl) })}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    ),
+                  )}
+                </div>
+              )}
+            </Panel>
+          </div>
+
+          <div className="grid min-w-0 content-start gap-10 @5xl/main:col-span-2">
+            <Panel
+              variant="plain"
+              aria-label={t("waiting.title")}
+              title={t("waiting.title")}
+              action={
+                <Link href="/leads?view=uncontacted" className={linkClass}>
+                  {t("waiting.all")}
+                </Link>
+              }
+              bodyClassName="grid gap-6"
+            >
+              <ul aria-label={t("waiting.agesLabel")} className="grid grid-cols-3 gap-2">
+                {LEAD_AGES.map((age) => (
+                  <li key={age}>
+                    <Link href={`/leads?view=uncontacted&age=${age}`} className="-mx-2 grid gap-0.5 px-2 py-1.5 hover:bg-accent">
+                      <span className={cn("figure text-2xl", age === "24h" && waiting.ages[age] > 0 && "text-destructive")}>
+                        {format.number(waiting.ages[age])}
+                        <span className="sr-only"> {t("waiting.leads", { count: waiting.ages[age] })}</span>
+                      </span>
+                      <span className="text-xs whitespace-nowrap text-text-secondary">{tl(`ages.${age}`)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              <div className="grid">
+                <Link href="/leads?view=today&owner=mine" className={rowLink}>
+                  <span>{t("waiting.followUps")}</span>
+                  <span className={cn("figure text-base text-foreground", waiting.overdueFollowUps > 0 && "text-destructive")}>{format.number(waiting.overdueFollowUps)}</span>
+                </Link>
+                <Link href="/leads?view=meetings&when=upcoming" className={rowLink}>
+                  <span>{t("waiting.meetingsToday")}</span>
+                  <span className="figure text-base text-foreground">{format.number(waiting.meetingsToday)}</span>
+                </Link>
+              </div>
               {waiting.meetingsToday > 0 && (
-                <>
-                  <h3 className="text-sm font-medium text-text-secondary">{t("waiting.nextMeetings")}</h3>
+                <div className="grid gap-2">
+                  <h3 className="text-xs text-muted-foreground">{t("waiting.nextMeetings")}</h3>
                   {waiting.nextMeetings.length === 0 ? (
                     <p className="text-sm text-muted-foreground">{t("waiting.noMeetings")}</p>
                   ) : (
                     <ol className="grid gap-1.5">
                       {waiting.nextMeetings.map((m) => (
                         <li key={m.id} className="flex items-baseline justify-between gap-3 text-sm">
-                          <Link href={`/leads/${m.id}`} className="min-w-0 truncate font-medium hover:underline">
+                          <Link href={`/leads/${m.id}`} className="min-w-0 truncate underline-offset-4 hover:underline">
                             {m.formName ?? t("waiting.noForm")}
                           </Link>
                           {m.meetingAt && (
-                            <time dateTime={m.meetingAt.toISOString()} className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                            <time dateTime={m.meetingAt.toISOString()} className="shrink-0 text-xs text-text-secondary tabular-nums">
                               {format.dateTime(m.meetingAt, { timeStyle: "short" })}
                             </time>
                           )}
@@ -251,160 +322,104 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                       ))}
                     </ol>
                   )}
-                </>
+                </div>
               )}
-            </div>
-            <div className="grid gap-2 border-t border-border pt-3">
-              <h3 className="text-sm font-medium text-text-secondary">{t("waiting.oldest")}</h3>
-              {waiting.oldest.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{t("waiting.none")}</p>
-              ) : (
-                <ol className="grid gap-1.5">
-                  {waiting.oldest.map((l) => (
-                    <li key={l.id} className="flex items-baseline justify-between gap-3 text-sm">
-                      <Link href={`/leads/${l.id}`} className="min-w-0 truncate font-medium hover:underline">
-                        {l.formName ?? t("waiting.noForm")}
-                      </Link>
-                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                        <WaitingTime since={l.createdTime} now={now} />
-                      </span>
-                    </li>
-                  ))}
-                </ol>
+              {/* Nobody waiting: the counts above already say so (0, 0, 0); no second empty sentence (#53). */}
+              {waiting.oldest.length > 0 && (
+                <div className="grid gap-2">
+                  <h3 className="text-xs text-muted-foreground">{t("waiting.oldest")}</h3>
+                  <ol className="grid gap-1.5">
+                    {waiting.oldest.map((l) => (
+                      <li key={l.id} className="flex items-baseline justify-between gap-3 text-sm">
+                        <Link href={`/leads/${l.id}`} className="min-w-0 truncate underline-offset-4 hover:underline">
+                          {l.formName ?? t("waiting.noForm")}
+                        </Link>
+                        <span className="shrink-0 text-xs text-text-secondary tabular-nums">
+                          <WaitingTime since={l.createdTime} now={now} />
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
               )}
-            </div>
-          </Card>
-        </div>
+            </Panel>
 
-        <Card id="home-ads" title={t("ads.title")} intro={t("ads.rule", { multiple: format.number(figures.rules.minSpendMultiple), leads: figures.rules.minLeads })}>
-          {figures.top.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("ads.empty")}</p>
-          ) : (
-            <div className="grid gap-6 md:grid-cols-2">
-              {(["top", "bottom"] as const).map((side) =>
-                figures[side].length === 0 ? null : (
-                  <div key={side} className="grid content-start gap-3">
-                    <h3 id={`home-ads-${side}`} className="text-sm font-medium text-text-secondary">
-                      {t(`ads.${side}`)}
-                    </h3>
-                    <ol aria-labelledby={`home-ads-${side}`} className="grid gap-3">
-                      {figures[side].map((r) => (
-                        <li key={r.key} className="flex items-start gap-3">
-                          <AdImage adId={r.key} image={r.hasThumbnail ? "thumbnail" : null} alt={ts("breakdown.thumbAlt", { name: r.name })} className="size-12 shrink-0 rounded-md border border-border" />
-                          <div className="grid min-w-0 flex-1 gap-0.5">
-                            {figures.statuses.has(r.key) ? (
-                              <Link href={`/ads/${encodeURIComponent(r.key)}`} className="truncate text-sm font-medium hover:underline">
-                                {r.name}
-                              </Link>
-                            ) : (
-                              <span className="truncate text-sm font-medium">{r.name}</span>
-                            )}
-                            {r.campaignName && <span className="truncate text-xs text-muted-foreground">{r.campaignName}</span>}
-                            <span className="text-xs text-text-secondary tabular-nums">{t("ads.figures", { leads: r.leads, spend: money(r.spend) })}</span>
-                            {(figures.statuses.has(r.key) || figures.scores.has(r.key)) && (
-                              <span className="mt-0.5 flex flex-wrap gap-1.5">
-                                {figures.statuses.has(r.key) && <AdStatusBadge status={figures.statuses.get(r.key) ?? null} />}
-                                <AdScoreBadges score={figures.scores.get(r.key)} className="contents" />
-                              </span>
-                            )}
-                          </div>
-                          <span className="shrink-0 text-sm font-semibold whitespace-nowrap tabular-nums">{t("ads.cpl", { value: money(r.cpl) })}</span>
-                        </li>
-                      ))}
-                    </ol>
-                  </div>
-                ),
-              )}
-            </div>
-          )}
-        </Card>
-
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Card id="home-alerts" title={t("alerts.title")} footer={<FooterLink href="/alerts">{t("alerts.all", { count: alerts.count })}</FooterLink>}>
-            {alerts.rows.length === 0 ? (
-              <p className="flex items-start gap-2 text-sm">
-                <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
-                <span>
+            <Panel
+              variant="plain"
+              aria-label={t("alerts.title")}
+              title={t("alerts.title")}
+              action={
+                <Link href="/alerts" className={linkClass}>
+                  {t("alerts.all", { count: alerts.count })}
+                </Link>
+              }
+            >
+              {alerts.rows.length === 0 ? (
+                <p className="text-sm">
                   <span className="font-medium">{t("alerts.ok")}</span> <span className="text-text-secondary">{t("alerts.okBody")}</span>
-                </span>
-              </p>
-            ) : (
-              <ul className="grid gap-2">
-                {alerts.rows.map((a) => {
-                  const f = alertFigures(a, format, (value) => tAlerts("times", { value }));
-                  const subject = tAlerts(a.subjectType === "account" ? "scope.account" : "scope.campaign", { name: a.subjectName });
-                  return (
-                    <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm">
-                      <span className="min-w-0">
-                        <span className="font-medium">{tAlerts(`kinds.${a.kind}.name`)}</span>
-                        {" · "}
-                        {a.accountId ? (
-                          <Link href={`/accounts/${a.accountId}`} className="underline underline-offset-2">
-                            {subject}
-                          </Link>
-                        ) : (
-                          subject
-                        )}
-                      </span>
-                      <span className="tabular-nums">
-                        <span className="font-semibold">{f.value}</span> <span className="text-xs text-text-secondary">/ {f.threshold}</span>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Card>
+                </p>
+              ) : (
+                <ul className="grid gap-3">
+                  {alerts.rows.map((a) => {
+                    const f = alertFigures(a, format, (value) => tAlerts("times", { value }));
+                    const subject = tAlerts(a.subjectType === "account" ? "scope.account" : "scope.campaign", { name: a.subjectName });
+                    return (
+                      <li key={a.id} className="flex items-baseline justify-between gap-3 text-sm">
+                        <span className="grid min-w-0">
+                          <span className="font-medium">{tAlerts(`kinds.${a.kind}.name`)}</span>
+                          {a.accountId ? (
+                            <Link href={`/accounts/${a.accountId}`} className="truncate text-xs text-text-secondary underline underline-offset-2 hover:text-foreground">
+                              {subject}
+                            </Link>
+                          ) : (
+                            <span className="truncate text-xs text-text-secondary">{subject}</span>
+                          )}
+                        </span>
+                        <span className="shrink-0 whitespace-nowrap tabular-nums">
+                          <span className="font-medium text-destructive">{f.value}</span> <span className="text-xs text-text-secondary">/ {f.threshold}</span>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </Panel>
 
-          <Card id="home-sync" title={t("sync.title")} footer={<FooterLink href="/accounts">{ts("empty.action")}</FooterLink>}>
-            <ul className="grid gap-2">
-              {connections.map((c) => (
-                <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
-                  <span className="min-w-0">
-                    <span className="font-medium">{c.label}</span> <span className="text-xs text-muted-foreground">{t(`sync.kinds.${c.kind}`)}</span>
-                  </span>
-                  {c.status === "needs_reconnect" ? (
-                    <span className="inline-flex flex-wrap items-center gap-2">
-                      <Badge variant="danger">{t("sync.needsReconnect")}</Badge>
-                      <Link href="/integrations" className="text-sm font-medium underline underline-offset-2">
-                        {t("sync.reconnect")}
-                      </Link>
+            <Panel
+              variant="plain"
+              aria-label={t("sync.title")}
+              title={t("sync.title")}
+              action={
+                <Link href="/accounts" className={linkClass}>
+                  {ts("empty.action")}
+                </Link>
+              }
+            >
+              <ul className="grid gap-3">
+                {connections.map((c) => (
+                  <li key={c.id} className="grid gap-0.5 text-sm">
+                    <span className="flex min-w-0 items-baseline justify-between gap-3">
+                      <span className="truncate font-medium">{c.label}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{t(`sync.kinds.${c.kind}`)}</span>
                     </span>
-                  ) : (
-                    <span className="text-xs text-text-secondary">{c.lastSyncedAt ? t("sync.last", { time: format.relativeTime(c.lastSyncedAt, now) }) : t("sync.never")}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </Card>
+                    {c.status === "needs_reconnect" ? (
+                      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <Badge variant="danger">{t("sync.needsReconnect")}</Badge>
+                        <Link href="/integrations" className="text-sm font-medium underline underline-offset-2">
+                          {t("sync.reconnect")}
+                        </Link>
+                      </span>
+                    ) : (
+                      <span className="text-xs text-text-secondary">{c.lastSyncedAt ? t("sync.last", { time: format.relativeTime(c.lastSyncedAt, now) }) : t("sync.never")}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          </div>
         </div>
       </div>
       {invite}
     </div>
-  );
-}
-
-/** One dashboard card on a dense panel: a heading, an optional line on what it shows, its content and a link onwards. */
-function Card({ id, title, intro, footer, children }: { id: string; title: string; intro?: string; footer?: ReactNode; children: ReactNode }) {
-  return (
-    <section aria-labelledby={`${id}-title`} className="glass-dense grid content-start gap-3 rounded-lg p-5">
-      <div className="grid gap-0.5">
-        <h2 id={`${id}-title`} className="text-base font-semibold">
-          {title}
-        </h2>
-        {intro && <p className="text-xs text-text-secondary">{intro}</p>}
-      </div>
-      {children}
-      {footer}
-    </section>
-  );
-}
-
-function FooterLink({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <Link href={href} className="inline-flex w-fit items-center gap-1 rounded-md text-sm font-medium text-text-secondary hover:text-foreground">
-      {children}
-      <ArrowRight aria-hidden className="size-3.5" />
-    </Link>
   );
 }
