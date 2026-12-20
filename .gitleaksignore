@@ -19,3 +19,4 @@ e3b92cde24ba6d6bda9d72ff51fbb658a4e818b5:e2e/compare.spec.ts:generic-api-key:25
 257308cd921a7ccde55afabc05b840f32f24a8fd:e2e/manager-builder.spec.ts:generic-api-key:16
 0d09fd368f37d569d54218537a741a36c9dc2e55:e2e/manager.spec.ts:generic-api-key:16
 0d09fd368f37d569d54218537a741a36c9dc2e55:src/lib/manager/manager.db.test.ts:generic-api-key:28
+86ab9654363f211d585fca1a41f42b458cb623d0:src/lib/ad-analysis.db.test.ts:generic-api-key:20
