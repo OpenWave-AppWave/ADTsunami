@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, signIn, test } from "./fixtures";
+import { choose, createMember, expect, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // The ad generator (feature 006) against the fake Runware (compose.dev.yaml, service fake-ads: POST /runware). Every
@@ -86,8 +86,10 @@ test("editing a headline saves a new version", async () => {
 
 test("two 4:5 images appear and download as JPEG; the Markdown export has the edited headline", async () => {
   test.setTimeout(120_000);
-  await ad(1).getByLabel(t.images.format).selectOption({ label: "4:5" });
-  await ad(1).getByLabel(t.images.count).selectOption("2");
+  await choose(ad(1), t.images.format, "portrait");
+  await expect(ad(1).getByLabel(t.images.format, { exact: true })).toHaveText("4:5");
+  await choose(ad(1), t.images.count, "2");
+  await expect(ad(1).getByLabel(t.images.count, { exact: true })).toHaveText("2");
   await ad(1).getByRole("button", { name: t.generateImages }).click();
   const downloads = ad(1).getByRole("link", { name: t.images.download });
   await expect(downloads).toHaveCount(2, { timeout: 90_000 });

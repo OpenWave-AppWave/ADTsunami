@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, signIn, test } from "./fixtures";
+import { choose, createMember, expect, posted, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // The comparison panel (feature 016) against the fake Meta and Zernio (e2e/fake-ads/server.mjs). Sklep Online (act_1001,
@@ -63,7 +63,7 @@ test.beforeAll(async ({ browser }) => {
   await meta.getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
   await meta.getByRole("button", { name: "Check and save" }).click();
-  await expect(meta.getByText("Connected: 2 ad accounts")).toBeVisible();
+  await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
   await page.goto("/accounts");
   await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
   await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
@@ -117,7 +117,7 @@ const region = (name: string) => page.getByRole("region", { name, exact: true })
 const kpi = () => region(t.kpi.title);
 /** One row of a table by its row header. */
 const row = (scope: ReturnType<Page["getByRole"]>, header: string) => scope.getByRole("row").filter({ has: page.getByRole("rowheader", { name: header, exact: true }) });
-// A change cell reads its shown value, then the words a screen reader hears ("85% Down 85% on A").
+// A change cell reads its shown value, then the words a screen reader hears ("Down 85% on A").
 const cells = async (scope: ReturnType<Page["getByRole"]>, header: string) => (await row(scope, header).getByRole("cell").allInnerTexts()).map(plain);
 
 async function audit() {
@@ -137,16 +137,19 @@ test("two campaigns picked in the pickers: key numbers with the difference and t
   await pickerB.fill("brand");
   await pickerB.press("Enter");
   await expect(page).toHaveURL(/[?&]b=9002(&|$)/);
-  await page.getByLabel(t.filters.period, { exact: true }).selectOption({ label: t.filters.presets.custom });
+  await choose(page, t.filters.period, "custom");
+  // Typed dates are read on Enter (DateField, owner #28), as a native date input committed its value.
   await page.getByLabel(t.filters.since, { exact: true }).fill(since);
+  await page.getByLabel(t.filters.since, { exact: true }).press("Enter");
   await page.getByLabel(t.filters.until, { exact: true }).fill(until);
+  await page.getByLabel(t.filters.until, { exact: true }).press("Enter");
   await expect(page).toHaveURL(new RegExp(`from=${since}&to=${until}`));
 
-  await expect.poll(() => cells(kpi(), "Spend")).toEqual(["PLN 200.00", "PLN 30.00", "85% Down 85% on A", "—"]);
-  expect(await cells(kpi(), "CPL")).toEqual(["PLN 66.67", "PLN 30.00", "55% Down 55% on A, better", "B"]);
-  expect(await cells(kpi(), "CTR")).toEqual(["2.67%", "0.5%", "81.3% Down 81.3% on A, worse", "A"]);
-  await expect.poll(() => cells(kpi(), "Reach")).toEqual(["6,000", "8,000", "33.3% Up 33.3% on A, better", "B"]);
-  expect(await cells(kpi(), "Leads")).toEqual(["3", "1", "66.7% Down 66.7% on A, worse", "A"]);
+  await expect.poll(() => cells(kpi(), "Spend")).toEqual(["PLN 200.00", "PLN 30.00", "Down 85% on A", "—"]);
+  expect(await cells(kpi(), "CPL")).toEqual(["PLN 66.67", "PLN 30.00", "Down 55% on A, better", "B"]);
+  expect(await cells(kpi(), "CTR")).toEqual(["2.67%", "0.5%", "Down 81.3% on A, worse", "A"]);
+  await expect.poll(() => cells(kpi(), "Reach")).toEqual(["6,000", "8,000", "Up 33.3% on A, better", "B"]);
+  expect(await cells(kpi(), "Leads")).toEqual(["3", "1", "Down 66.7% on A, worse", "A"]);
 
   const significance = region(t.significance.title);
   expect(await cells(significance, t.significance.rows.ctr)).toEqual(["2.67%", "0.5%", `${t.significance.verdicts["95"]} A is better`]);
@@ -173,7 +176,7 @@ test("two campaigns picked in the pickers: key numbers with the difference and t
 test("the trend shows both sides for the chosen metric, with the data as a table", async () => {
   await page.goto(campaigns);
   const trend = region(t.trend.title);
-  await trend.getByLabel(t.trend.metric).selectOption({ label: t.trend.metrics.spend });
+  await choose(trend, t.trend.metric, "spend");
   await expect(page).toHaveURL(/metric=spend/);
   await expect(page).toHaveURL(/a=9001/);
   await trend.getByText(t.trend.showTable).click();
@@ -205,7 +208,7 @@ test("ticking two campaigns in Statistics opens their comparison over the same p
   await page.getByRole("checkbox", { name: "Select Brand awareness for comparison" }).check();
   await button.click();
   await expect(page).toHaveURL(`/compare?kind=campaign&a=9001&b=9002&from=${since}&to=${until}`);
-  await expect.poll(() => cells(kpi(), "Spend")).toEqual(["PLN 200.00", "PLN 30.00", "85% Down 85% on A", "—"]);
+  await expect.poll(() => cells(kpi(), "Spend")).toEqual(["PLN 200.00", "PLN 30.00", "Down 85% on A", "—"]);
 });
 
 test("the same campaign in two periods, each with its own range", async () => {
@@ -213,10 +216,12 @@ test("the same campaign in two periods, each with its own range", async () => {
   await page.getByRole("checkbox", { name: t.filters.split }).check();
   await expect(page).toHaveURL(/split=1/);
   await page.getByLabel("A to", { exact: true }).fill(since);
+  await page.getByLabel("A to", { exact: true }).press("Enter");
   await expect(page).toHaveURL(new RegExp(`aTo=${since}`));
   await page.getByLabel("B from", { exact: true }).fill(until);
+  await page.getByLabel("B from", { exact: true }).press("Enter");
   await expect(page).toHaveURL(new RegExp(`bFrom=${until}`));
-  await expect.poll(() => cells(kpi(), "Spend")).toEqual(["PLN 120.50", "PLN 79.50", "34% Down 34% on A", "—"]);
+  await expect.poll(() => cells(kpi(), "Spend")).toEqual(["PLN 120.50", "PLN 79.50", "Down 34% on A", "—"]);
   // Different days: the chart counts days instead of dates.
   await expect(region(t.trend.title).getByText("Day 1", { exact: true })).toBeVisible();
   await page.getByRole("checkbox", { name: t.filters.perDay }).check();
@@ -266,8 +271,9 @@ test("Copy link gives an address that reopens the same view", async () => {
   expect(Object.fromEntries(new URL(link).searchParams)).toEqual({ kind: "campaign", a: "9001", b: "9002", from: since, to: until, metric: "ctr" });
   await page.goto("/");
   await page.goto(link);
-  await expect.poll(() => cells(kpi(), "Spend")).toEqual(["PLN 200.00", "PLN 30.00", "85% Down 85% on A", "—"]);
-  await expect(region(t.trend.title).getByLabel(t.trend.metric)).toHaveValue("ctr");
+  await expect.poll(() => cells(kpi(), "Spend")).toEqual(["PLN 200.00", "PLN 30.00", "Down 85% on A", "—"]);
+  await expect(posted(region(t.trend.title), "metric")).toHaveValue("ctr");
+  await expect(region(t.trend.title).getByLabel(t.trend.metric, { exact: true })).toHaveText(t.trend.metrics.ctr);
 });
 
 test("Export CSV downloads one row per metric with A, B, the difference and the significance", async () => {

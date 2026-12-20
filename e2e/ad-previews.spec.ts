@@ -46,7 +46,7 @@ test.beforeAll(async ({ browser }) => {
   await meta.getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
   await meta.getByRole("button", { name: "Check and save" }).click();
-  await expect(meta.getByText("Connected: 2 ad accounts")).toBeVisible();
+  await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
   // Zernio: the key, the hosted login, Zernio Shop tracked and synced.
   const zernio = page.getByRole("region", { name: "Zernio" });
   await zernio.getByLabel("Zernio API key").fill(GOOD_KEY);

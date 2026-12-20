@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, createMember, expect, type FakeRequest, type Member, signIn, test } from "./fixtures";
+import { adWrites, choose, createMember, expect, type FakeRequest, type Member, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Campaign control (feature 014) against the fake Meta and Zernio (e2e/fake-ads/server.mjs): a read-only token shows
@@ -74,7 +74,7 @@ async function audit() {
 
 test("a token without ads_management connects read-only: pages show the notice instead of the controls", async () => {
   await saveNative(READ_ONLY_TOKEN);
-  await expect(meta().getByText("Connected: 2 ad accounts")).toBeVisible();
+  await expect(meta().getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
   await expect(meta().getByText(en.integrations.meta.changes.readOnly)).toBeVisible();
   await page.goto("/accounts");
   await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
@@ -144,13 +144,13 @@ test("natively, a large budget change needs the campaign's name; the history lis
 
   await page.getByRole("navigation", { name: en.nav.label }).getByRole("link", { name: en.nav.changes }).click();
   await expect(page.getByRole("heading", { name: t.title, level: 1 })).toBeVisible();
-  await page.getByLabel(t.filters.member).selectOption({ label: member.name });
+  await choose(page, t.filters.member, memberId);
   const history = page.getByRole("table");
   await expect(history.getByRole("row")).toHaveCount(3);
   await expect.poll(async () => plain(await history.innerText())).toContain("Daily budget: PLN 150.00 → PLN 300.00");
   await expect(history.getByRole("row", { name: /Status: Active → Paused/ })).toContainText(t.states.applied);
   await expect(history.getByRole("row").nth(1)).toContainText(member.name);
-  await page.getByLabel(t.filters.object).selectOption({ label: t.objects.adset });
+  await choose(page, t.filters.object, "adset");
   await expect(page.getByText(t.empty.filtered)).toBeVisible();
   expect(Number(value(`select count(*) from account_event where actor_id = '${memberId}' and type = 'ad_change_applied';`))).toBe(2);
   expect(Number(value(`select count(*) from notification n join ad_change c on c.id::text = n.subject_id where c.requested_by = '${memberId}' and n.kind = 'ad_change' and n.channel = 'email';`))).toBe(2);
@@ -200,7 +200,7 @@ test("through Zernio, a refused change is recorded as failed; a paused campaign 
   expect(zernioWrites).toEqual(keys.map((key) => ({ method: "PATCH", path: "/zernio/campaigns/9002", query: [], body: { status: "paused" }, idempotencyKey: key })));
 
   await page.goto("/changes");
-  await page.getByLabel(t.filters.member).selectOption({ label: member.name });
+  await choose(page, t.filters.member, memberId);
   const rows = page.getByRole("table").getByRole("row", { name: /Brand awareness/ });
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText(t.states.applied);

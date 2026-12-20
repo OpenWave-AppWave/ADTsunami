@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, createMember, expect, signIn, test } from "./fixtures";
+import { adWrites, createMember, expect, posted, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // The AI manager's phase B (feature 019) against the fake AI (OpenRouter), the fake Runware and the fake Meta
@@ -171,7 +171,7 @@ test("Builder: the budget from the goal, three distinct concepts, an image each,
   }
 
   const publish = page.getByRole("region", { name: t.builder.publish.title });
-  await expect(publish.getByLabel(tp.fields.page)).toHaveValue("5001");
+  await expect(posted(publish, "build-page")).toHaveValue("5001");
   await publish.getByLabel(tp.fields.website).fill(WEBSITE);
   await publish.getByLabel(tp.fields.privacy).fill(PRIVACY);
   await expect(concepts.nth(2).getByLabel(tp.fields.description)).toHaveValue("Montaż w jeden dzień");
@@ -184,7 +184,7 @@ test("Builder: the budget from the goal, three distinct concepts, an image each,
   expect(adWrites(await fake("/__log"))).toEqual([]);
   await publish.getByRole("button", { name: t.builder.publish.create }).click();
   await expect(dialog().getByRole("heading", { name: "Create a campaign with 3 ads in Sklep Online?" })).toBeVisible();
-  await expect.poll(async () => plain(await dialog().innerText())).toMatch(/3 × PLN 30\.00 a day from \d{4}-\d{2}-\d{2}, PL, age 18–65/);
+  await expect.poll(async () => plain(await dialog().innerText())).toMatch(/3 × PLN 30\.00 a day from [A-Z][a-z]{2} \d{1,2}, \d{4}, PL, age 18–65/);
   await dialog().evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
   await audit();
   await dialog().getByRole("button", { name: tp.confirm.submit }).click();
@@ -216,5 +216,5 @@ test("Builder: the budget from the goal, three distinct concepts, an image each,
   await expect(published.getByText(t.builder.published.states.created)).toHaveCount(3);
   await page.goto("/manager?tab=builder&account=1001");
   await expect(page.getByRole("link", { name: "Sklep Online: 3 concepts" })).toBeVisible();
-  await expect(page.getByText(/· published$/)).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Sklep Online: 3 concepts" }) })).toContainText(t.builder.drafts.published);
 });

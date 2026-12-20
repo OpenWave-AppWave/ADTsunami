@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, createMember, expect, type FakeRequest, type Member, signIn, test } from "./fixtures";
+import { adWrites, choose, createMember, expect, type FakeRequest, type Member, posted, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Publishing from the generator (feature 015) against the fake Runware, Meta and Zernio (e2e/fake-ads/server.mjs): a
@@ -57,7 +57,7 @@ async function audit(label: string) {
 
 /** The wizard filled for the first ad of the package, ready to create. */
 async function fillWizard(currency: string, budget: string) {
-  await expect(page.getByLabel(t.fields.page)).toHaveValue("5001");
+  await expect(posted(page, "publish-page")).toHaveValue("5001");
   await expect(page.getByLabel(t.fields.instagram.replace("{username}", "sklep_online"))).toBeChecked();
   await page.getByLabel(t.fields.budget.replace("{currency}", currency)).fill(budget);
   await expect(page.getByRole("radio", { name: t.fields.imageOption.replace("{n}", "1") })).toBeChecked();
@@ -142,7 +142,7 @@ test("natively: the wizard previews the ad, waits for the compliance ticks and c
   await page.getByRole("button", { name: t.create }).click();
   await expect(dialog().getByRole("heading", { name: t.confirm.title.replace("{account}", "Sklep Online") })).toBeVisible();
   await expect(dialog()).toContainText(`${campaignName} (new)`);
-  await expect(dialog()).toContainText(/PLN\s50\.00 a day from \d{4}-\d{2}-\d{2}, PL, age 18–65/);
+  await expect(dialog()).toContainText(/PLN\s50\.00 a day from [A-Z][a-z]{2} \d{1,2}, \d{4}, PL, age 18–65/);
   // The dialog's entrance animation fades its colours: check them once it has settled.
   await dialog().evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
   await audit("confirmation");
@@ -234,8 +234,9 @@ test("through Zernio: one image, one form and one paused ad job, each with its s
 
   await page.goto(briefPath);
   await page.getByRole("link", { name: t.open }).click();
-  await page.getByLabel(t.fields.account, { exact: true }).selectOption({ label: "Zernio Shop (EUR)" });
-  await expect(page.getByLabel(t.fields.page)).toHaveValue("5001");
+  await choose(page, t.fields.account, "2001");
+  await expect(page.getByLabel(t.fields.account, { exact: true })).toHaveText("Zernio Shop");
+  await expect(posted(page, "publish-page")).toHaveValue("5001");
   // Remembered for the Page from the native publish.
   await expect(page.getByLabel(t.fields.privacy)).toHaveValue(PRIVACY);
   await expect(page.getByLabel(t.fields.website)).toHaveValue(WEBSITE);
@@ -288,7 +289,7 @@ test("every write that reached Meta or Zernio is a change a member confirmed (SR
   expect(writes.filter((w) => w.method === "POST" && /\/(campaigns|adsets|ads)$/.test(w.path)).every((w) => w.body?.status === "PAUSED")).toBe(true);
 
   await page.goto("/changes");
-  await page.getByLabel(en.changes.filters.member).selectOption({ label: member.name });
+  await choose(page, en.changes.filters.member, memberId);
   await expect(page.getByRole("table").getByRole("row").filter({ hasText: en.changes.fields.create })).toHaveCount(9);
   await page.getByRole("table").getByRole("row").filter({ hasText: en.changes.fields.create }).first().getByRole("link").click();
   await expect(page).toHaveURL(/\/generator\/publish\/[0-9a-f-]{36}$/);

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, type Member, signIn, test } from "./fixtures";
+import { choose, createMember, expect, type Member, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Leads (feature 004) against the fake Zernio and Meta (compose.dev.yaml, service fake-ads on 127.0.0.1:3002): a
@@ -71,7 +71,7 @@ test.beforeAll(async ({ browser }) => {
   await meta.getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
   await meta.getByRole("button", { name: "Check and save" }).click();
-  await expect(meta.getByText("Connected: 2 ad accounts")).toBeVisible();
+  await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
 });
 
 const leadRow = (text: string) => page.getByRole("main").getByRole("row").filter({ hasText: text });
@@ -171,14 +171,14 @@ test("a member works the lead: answers, a call, Qualified with In CRM, owner, Wo
 
   // The first logged contact sets the first contact time and moves a New lead to Contacted.
   await expect(page.getByText(t.detail.notContacted)).toBeVisible();
-  await page.getByLabel(t.detail.contact.kind).selectOption({ label: t.detail.contact.kinds.call });
+  await choose(page, t.detail.contact.kind, "call");
   await page.getByRole("button", { name: t.detail.contact.save }).click();
-  await expect(stage.locator("option:checked")).toHaveText(t.stages.contacted);
+  await expect(stage).toHaveText(t.stages.contacted);
   await expect(page.getByText(t.detail.notContacted)).toHaveCount(0);
   await expect(history).toContainText(entry(t.detail.history.contact, { kind: t.detail.contact.kinds.call }));
   await expect(history).toContainText(entry(t.detail.history.stage, { from: t.stages.new, to: t.stages.contacted }));
 
-  await stage.selectOption({ label: t.stages.qualified });
+  await choose(page, t.detail.stage, "qualified");
   await expect(history).toContainText(entry(t.detail.history.stage, { from: t.stages.contacted, to: t.stages.qualified }));
 
   await page.getByLabel(t.detail.crm.label, { exact: true }).check();
@@ -191,18 +191,18 @@ test("a member works the lead: answers, a call, Qualified with In CRM, owner, Wo
   await expect(history).toContainText(entry(t.detail.history.ownerSet, { to: member.name }));
 
   // Won asks for the value; the currency defaults to the ad account's.
-  await stage.selectOption({ label: t.stages.won });
+  await choose(page, t.detail.stage, "won");
   const won = page.getByRole("alertdialog", { name: t.detail.won.title });
   await won.getByLabel(t.detail.won.value).fill("15000");
   await won.getByRole("button", { name: t.detail.won.save }).click();
-  await expect(stage.locator("option:checked")).toHaveText(t.stages.won);
+  await expect(stage).toHaveText(t.stages.won);
   await expect(history).toContainText(entry(t.detail.history.stage, { from: t.stages.qualified, to: t.stages.won }));
   await expect(history).toContainText(entry(t.detail.history.valueSet, {}));
   await expect(history).toContainText("15,000");
 
   // Mine: the owner's list holds it.
   await page.goto("/leads");
-  await page.getByLabel(t.filters.owner).selectOption({ label: t.filters.mine });
+  await choose(page, t.filters.owner, "mine");
   await expect(page).toHaveURL(/owner=mine/);
   await expect(leadRow(ZERNIO_LEAD.email)).toBeVisible();
 });

@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, type Member, signIn, test } from "./fixtures";
+import { choose, createMember, expect, type Member, signIn, test } from "./fixtures";
 import { compose, inbox, sql } from "./mail";
 
 // Meeting booked and No-show (feature 017) against the fake Meta (e2e/fake-ads/server.mjs): Sklep Online (act_1001,
@@ -92,7 +92,7 @@ test.beforeAll(async ({ browser }) => {
   await meta.getByLabel("App secret", { exact: true }).fill("0123456789abcdef0123456789abcdef");
   await meta.getByLabel("Access token", { exact: true }).fill("EAABfakeGoodToken0000000000000001");
   await meta.getByRole("button", { name: "Check and save" }).click();
-  await expect(meta.getByText("Connected: 2 ad accounts")).toBeVisible();
+  await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
   await page.goto("/accounts");
   await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
   await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
@@ -118,7 +118,7 @@ test("a meeting is booked from the lead page: the time is required, then shown, 
   const stage = page.getByLabel(l.detail.stage, { exact: true });
   await expect(section(m.title)).toHaveCount(0);
 
-  await stage.selectOption({ label: l.stages.meeting_booked });
+  await choose(page, l.detail.stage, "meeting_booked");
   const dialog = page.getByRole("alertdialog", { name: m.dialogTitle });
   const time = dialog.getByLabel(m.dialogLabel);
   await expect(time).toHaveAttribute("required", "");
@@ -126,12 +126,12 @@ test("a meeting is booked from the lead page: the time is required, then shown, 
   // Without a time nothing is sent: the dialog stays and the stage does not move.
   await expect(dialog).toBeVisible();
   expect(await time.evaluate((input: HTMLInputElement) => input.validity.valueMissing)).toBe(true);
-  await expect(stage.locator("option:checked")).toHaveText(l.stages.contacted);
+  await expect(stage).toHaveText(l.stages.contacted);
 
   await time.fill(await localTime(2));
   await dialog.getByRole("button", { name: m.save }).click();
   await expect(dialog).toBeHidden();
-  await expect(stage.locator("option:checked")).toHaveText(l.stages.meeting_booked);
+  await expect(stage).toHaveText(l.stages.meeting_booked);
   const meeting = section(m.title);
   await expect(meeting).toContainText(m.current.split("{")[0].trim());
   const history = section(l.detail.history.title);
@@ -172,7 +172,7 @@ test("after the meeting time the lead asks whether it took place; No-show moves 
   await audit();
   await prompt.getByRole("button", { name: m.noShow }).click();
   const stage = page.getByLabel(l.detail.stage, { exact: true });
-  await expect(stage.locator("option:checked")).toHaveText(l.stages.no_show);
+  await expect(stage).toHaveText(l.stages.no_show);
   await expect(prompt).toHaveCount(0);
   await expect(section(l.detail.history.title)).toContainText(l.stages.no_show);
   expect(value(`select stage || ' ' || (no_show_at is not null) from lead where full_name = '${LEADS.mia}';`)).toBe("no_show true");
@@ -188,14 +188,14 @@ test("the Meetings view lists upcoming meetings first, then past ones, and filte
   await expect(leadRow(LEADS.ola)).toContainText(l.meetingAt.split("{")[0].trim());
   await expect(leadRow(LEADS.mia).getByText(l.stages.no_show)).toBeVisible();
 
-  const times = page.getByRole("list", { name: l.meetingTimes.label });
+  const times = page.getByRole("navigation", { name: l.meetingTimes.label });
   await times.getByRole("link", { name: l.meetingTimes.upcoming }).click();
   await expect(page).toHaveURL(/when=upcoming/);
   await expect(names()).toHaveText([LEADS.ola]);
   await times.getByRole("link", { name: l.meetingTimes.past }).click();
   await expect(names()).toHaveText([LEADS.mia, LEADS.ewa]);
   await audit();
-  await page.getByLabel(l.filters.owner).selectOption({ label: l.filters.mine });
+  await choose(page, l.filters.owner, "mine");
   await expect(page).toHaveURL(/owner=mine/);
   await expect(page).toHaveURL(/when=past/);
   await expect(names()).toHaveText([LEADS.mia, LEADS.ewa]);
@@ -259,7 +259,7 @@ test("screens at 390 and 1440 px", async () => {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(miaPath);
-  await page.getByLabel(l.detail.stage, { exact: true }).selectOption({ label: l.stages.meeting_booked });
+  await choose(page, l.detail.stage, "meeting_booked");
   await expect(page.getByRole("alertdialog", { name: m.dialogTitle })).toBeVisible();
   await audit();
   await page.screenshot({ path: `${SHOTS}/017-meetings-dialog-1440.png` });

@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, signIn, test } from "./fixtures";
+import { choose, createMember, expect, posted, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Winners and creative fatigue (feature 012) against the fake Meta in its `winners` scenario (e2e/fake-ads/server.mjs,
@@ -70,7 +70,7 @@ test("after a sync the worker scores the ads: a winner, a tired winner, a loser 
   await meta.getByLabel("App secret", { exact: true }).fill("0123456789abcdef0123456789abcdef");
   await meta.getByLabel("Access token", { exact: true }).fill("EAABfakeGoodToken0000000000000001");
   await meta.getByRole("button", { name: "Check and save" }).click();
-  await expect(meta.getByText("Connected: 2 ad accounts")).toBeVisible();
+  await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
 
   const utc = "(now() at time zone 'utc')";
   sql(
@@ -138,11 +138,11 @@ test("the winners page lists winners most improved first, with filters", async (
   await expect(rows.nth(1).getByRole("link", { name: link(t.refresh, "Zima - karuzela") })).toBeVisible();
   await expect(rows.first().getByRole("link", { name: new RegExp(t.refresh) })).toHaveCount(0);
 
-  await page.getByLabel(t.filters.tired, { exact: true }).selectOption("hide");
+  await page.getByRole("checkbox", { name: t.filters.hideTired, exact: true }).check();
   await expect(page).toHaveURL(/tired=hide/);
   await expect(rows).toHaveCount(1);
   // Over the last 7 days the account's CPL is 325 / 18 = PLN 18.06: only 7103 (PLN 10) is a winner.
-  await page.getByLabel(t.filters.window, { exact: true }).selectOption("7");
+  await choose(page, t.filters.window, "7");
   await expect(page).toHaveURL(/window=7/);
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("PLN 10.00");
@@ -173,7 +173,7 @@ test("“Refresh creative” on a tired winner adds the variant note to the brie
 test("the team sets the scoring rules on the lead settings page", async () => {
   await page.goto("/settings/leads");
   const section = page.getByRole("region", { name: en.leadSettings.scoring.title });
-  await expect(section.getByLabel(en.leadSettings.scoring.windowDays)).toHaveValue("14");
+  await expect(posted(section, "windowDays")).toHaveValue("14");
   await section.getByLabel(en.leadSettings.scoring.fields.tiredFrequency, { exact: true }).fill("4");
   await section.getByRole("button", { name: en.leadSettings.scoring.save }).click();
   await expect(section.getByText(en.leadSettings.scoring.saved)).toBeVisible();

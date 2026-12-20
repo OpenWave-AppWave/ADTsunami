@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, type Member, signIn, test } from "./fixtures";
+import { choose, createMember, expect, type Member, posted, signIn, test } from "./fixtures";
 import { compose, decodedBody, inbox, sql } from "./mail";
 
 // Speed to lead (feature 009) against the fake Zernio and Slack (compose.dev.yaml, service fake-ads; SLACK_TEST_URL
@@ -187,7 +187,7 @@ test("quick views count the member's, uncontacted and due leads, and filter by w
   await views.getByRole("link", { name: new RegExp(`^${l.views.uncontacted}`) }).click();
   await expect(page).toHaveURL(/view=uncontacted/);
   await expect(row).toBeVisible();
-  await page.getByRole("list", { name: l.agesLabel }).getByRole("link", { name: l.ages["24h"] }).click();
+  await page.getByRole("navigation", { name: l.agesLabel }).getByRole("link", { name: l.ages["24h"] }).click();
   await expect(page).toHaveURL(/age=24h/);
   await expect(page.getByText(l.empty.noMatchTitle)).toBeVisible();
   await audit("/leads?view=uncontacted");
@@ -195,7 +195,7 @@ test("quick views count the member's, uncontacted and due leads, and filter by w
   // A logged contact takes the lead out of "Not contacted".
   await page.goto(leadPath);
   await page.getByRole("button", { name: l.detail.contact.save }).click();
-  await expect(page.getByLabel(l.detail.stage, { exact: true }).locator("option:checked")).toHaveText(l.stages.contacted);
+  await expect(page.getByLabel(l.detail.stage, { exact: true })).toHaveText(l.stages.contacted);
   await page.goto("/leads?view=uncontacted");
   await expect(page.getByRole("navigation", { name: l.viewsLabel }).getByRole("link", { name: new RegExp(`^${l.views.uncontacted}\\s*0 leads$`) })).toBeVisible();
   await audit(leadPath);
@@ -204,10 +204,10 @@ test("quick views count the member's, uncontacted and due leads, and filter by w
 test("a member chooses which lead emails they get on the Account page", async () => {
   await page.goto("/account");
   const card = page.getByRole("region", { name: en.account.notifications.title });
-  await expect(card.getByLabel(en.account.notifications.leadAlerts)).toHaveValue("mine");
-  await card.getByLabel(en.account.notifications.leadAlerts).selectOption({ label: en.account.notifications.options.all });
+  await expect(posted(card, "leadAlerts")).toHaveValue("mine");
+  await choose(card, en.account.notifications.leadAlerts, "all");
   await card.getByRole("button", { name: en.common.save }).click();
   await expect(card.getByRole("status")).toHaveText(en.account.notifications.saved);
   await page.reload();
-  await expect(page.getByRole("region", { name: en.account.notifications.title }).getByLabel(en.account.notifications.leadAlerts)).toHaveValue("all");
+  await expect(posted(page.getByRole("region", { name: en.account.notifications.title }), "leadAlerts")).toHaveValue("all");
 });

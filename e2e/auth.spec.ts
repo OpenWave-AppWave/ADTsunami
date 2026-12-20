@@ -21,7 +21,7 @@ test("unknown email and wrong password get the same message", async ({ page }) =
 test("email is case-insensitive and surrounding spaces are ignored", async ({ page }) => {
   const member = createMember("case");
   await signIn(page, { email: `  ${member.email.toUpperCase()} `, password: member.password });
-  await expect(page.getByRole("heading", { name: `Hi, ${member.name}` })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Account menu: ${member.name}` })).toBeVisible();
 });
 
 for (const next of ["https%3A%2F%2Fevil.example%2F", "%2F.%2F%2Fevil.example%2F"]) {

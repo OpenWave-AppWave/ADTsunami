@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, type Member, signIn, test } from "./fixtures";
+import { choose, createMember, expect, type Member, posted, signIn, test } from "./fixtures";
 import { compose, decodedBody, inbox, sql } from "./mail";
 
 // Alerts and reports (feature 010) against the fake Meta (compose.dev.yaml, service fake-ads). Sklep Online (act_1001,
@@ -69,7 +69,7 @@ test.beforeAll(async ({ browser }) => {
   await meta.getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
   await meta.getByRole("button", { name: "Check and save" }).click();
-  await expect(meta.getByText("Connected: 2 ad accounts")).toBeVisible();
+  await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
   await page.goto("/accounts");
   await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
   await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
@@ -97,15 +97,19 @@ test("a cost-per-lead rule opens an alert shown on the Alerts page and emailed t
   await expect(page.getByText(t.open.emptyTitle).first()).toBeVisible();
 
   const form = page.getByRole("form", { name: t.form.newTitle });
-  await form.getByLabel(t.form.kind).selectOption({ label: t.kinds.cpl_above.name });
+  // Ocean Select and Combobox (owner #28) instead of native selects: picked by value, or by the option's name.
+  await choose(form, t.form.kind, "cpl_above");
   await expect(form.getByText(t.kinds.cpl_above.help)).toBeVisible();
-  await form.getByLabel(t.form.scope).selectOption({ label: "Sklep Online" });
+  await form.getByLabel(t.form.scope, { exact: true }).click();
+  await page.getByRole("option", { name: t.scope.account.replace("{name}", "Sklep Online"), exact: true }).click();
+  await expect(form.getByLabel(t.form.scope, { exact: true })).toHaveText(t.scope.account.replace("{name}", "Sklep Online"));
   const threshold = form.getByLabel(t.form.unitCurrency.replace("{currency}", "PLN"));
   await threshold.fill("0");
   await form.getByRole("button", { name: t.form.create }).click();
   await expect(form.getByRole("alert")).toHaveText(en.errors.alert_threshold_invalid);
   await threshold.fill("50");
-  await form.getByLabel(t.form.window).selectOption({ label: "Last 3 days" });
+  await choose(form, t.form.window, "3");
+  await expect(form.getByLabel(t.form.window, { exact: true })).toHaveText("Last 3 days");
   await expect(form.getByLabel(t.channels.email)).toBeChecked();
   await form.getByRole("button", { name: t.form.create }).click();
   await expect(page.getByText(t.form.created).first()).toBeVisible();
@@ -171,20 +175,20 @@ test("a rule is edited and turned off, which resolves its alert", async () => {
 test("team report settings and a member's digest choice are saved", async () => {
   await page.goto("/settings/leads");
   const reports = page.getByRole("region", { name: en.leadSettings.reports.title });
-  await expect(reports.getByLabel(en.leadSettings.reports.timeZone)).toHaveValue("Europe/Warsaw");
+  await expect(posted(reports, "timeZone")).toHaveValue("Europe/Warsaw");
   await reports.getByLabel(en.leadSettings.reports.slackWeekly).check();
   await reports.getByRole("button", { name: en.leadSettings.reports.save }).click();
   await expect(reports.getByRole("status")).toHaveText(en.leadSettings.reports.saved);
 
   await page.goto("/account");
   const card = page.getByRole("region", { name: en.account.notifications.title });
-  await expect(card.getByLabel(en.account.notifications.digest)).toHaveValue("weekly");
+  await expect(posted(card, "digest")).toHaveValue("weekly");
   await expect(card.getByLabel(en.account.notifications.alerts)).toBeChecked();
-  await card.getByLabel(en.account.notifications.digest).selectOption({ label: en.account.notifications.digestOptions.daily });
+  await choose(card, en.account.notifications.digest, "daily");
   await card.getByRole("button", { name: en.common.save }).click();
   await expect(card.getByRole("status")).toHaveText(en.account.notifications.saved);
   await page.reload();
-  await expect(page.getByRole("region", { name: en.account.notifications.title }).getByLabel(en.account.notifications.digest)).toHaveValue("daily");
+  await expect(posted(page.getByRole("region", { name: en.account.notifications.title }), "digest")).toHaveValue("daily");
 });
 
 test("the daily digest sent by the worker command arrives with the numbers and the best ad's thumbnail, without lead details", async () => {

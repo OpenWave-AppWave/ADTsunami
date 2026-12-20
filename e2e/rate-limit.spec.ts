@@ -6,7 +6,7 @@ test("a fourth sign-in attempt within 10 seconds is refused", async ({ browser }
   await page.goto("/sign-in");
   for (let attempt = 1; attempt <= 4; attempt++) {
     await page.getByLabel("Email").fill("nobody@example.com");
-    await page.getByLabel("Password").fill(`wrong-password-${attempt}`);
+    await page.getByLabel("Password", { exact: true }).fill(`wrong-password-${attempt}`);
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("form").getByRole("alert")).toHaveText(attempt < 4 ? "Invalid email or password." : /^Too many attempts\. Try again in \d+ s\.$/);
   }

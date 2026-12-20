@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, signIn, test } from "./fixtures";
+import { choose, createMember, expect, posted, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // The statistics panel (feature 005) against the fake Meta (compose.dev.yaml, service fake-ads on 127.0.0.1:3002).
@@ -67,7 +67,7 @@ test.beforeAll(async ({ browser }) => {
   await meta.getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
   await meta.getByRole("button", { name: "Check and save" }).click();
-  await expect(meta.getByText("Connected: 2 ad accounts")).toBeVisible();
+  await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
   await page.goto("/accounts");
   await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
   await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
@@ -109,16 +109,16 @@ test("the first lead is worked to Won with a value through the lead page", async
   await page.getByRole("main").getByRole("row").filter({ hasText: first.email }).getByRole("link", { name: first.name }).click();
   await expect(page.getByRole("heading", { name: first.name, level: 1 })).toBeVisible();
   const stage = page.getByLabel(tl.detail.stage, { exact: true });
-  await page.getByLabel(tl.detail.contact.kind).selectOption({ label: tl.detail.contact.kinds.call });
+  await choose(page, tl.detail.contact.kind, "call");
   await page.getByRole("button", { name: tl.detail.contact.save }).click();
-  await expect(stage.locator("option:checked")).toHaveText(tl.stages.contacted);
-  await stage.selectOption({ label: tl.stages.qualified });
-  await expect(stage.locator("option:checked")).toHaveText(tl.stages.qualified);
-  await stage.selectOption({ label: tl.stages.won });
+  await expect(stage).toHaveText(tl.stages.contacted);
+  await choose(page, tl.detail.stage, "qualified");
+  await expect(stage).toHaveText(tl.stages.qualified);
+  await choose(page, tl.detail.stage, "won");
   const won = page.getByRole("alertdialog", { name: tl.detail.won.title });
   await won.getByLabel(tl.detail.won.value).fill(WON_VALUE);
   await won.getByRole("button", { name: tl.detail.won.save }).click();
-  await expect(stage.locator("option:checked")).toHaveText(tl.stages.won);
+  await expect(stage).toHaveText(tl.stages.won);
 });
 
 test("the key numbers of the account and period match the fake's data", async () => {
@@ -207,9 +207,13 @@ test("the scope and period survive a reload", async () => {
   await page.goto(statsPath);
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`since=${since}.*until=${until}`));
-  await expect(page.getByLabel("Scope", { exact: true })).toHaveValue("account:1001");
-  await expect(page.getByLabel("Period", { exact: true })).toHaveValue("custom");
-  await expect(page.getByLabel("From", { exact: true })).toHaveValue(since);
-  await expect(page.getByLabel("To", { exact: true })).toHaveValue(until);
+  // Ocean Select and DateField (owner #28) post through named hidden inputs: those carry what the native fields held.
+  const filters = page.getByRole("search", { name: t.filters.label });
+  await expect(posted(filters, "scope")).toHaveValue("account:1001");
+  await expect(posted(filters, "period")).toHaveValue("custom");
+  await expect(page.getByLabel("Period", { exact: true })).toHaveText(t.filters.presets.custom);
+  await expect(posted(filters, "since")).toHaveValue(since);
+  await expect(posted(filters, "until")).toHaveValue(until);
+  await expect(page.getByLabel("From", { exact: true })).not.toHaveValue("");
   await expect(tile(t.tiles.spend)).toContainText("PLN 230.00");
 });

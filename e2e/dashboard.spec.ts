@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, type Member, signIn, test } from "./fixtures";
+import { choose, createMember, expect, type Member, posted, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // The home dashboard (feature 011) against the fake Meta (compose.dev.yaml, service fake-ads). Sklep Online (act_1001,
@@ -67,7 +67,7 @@ test.afterAll(() => {
 test("the empty states lead from connecting Meta to tracking an account and its first sync", async () => {
   test.setTimeout(180_000);
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(member.name);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(t.title);
   await expect(page.getByRole("heading", { name: t.empty.connectTitle })).toBeVisible();
   await page.getByRole("link", { name: t.empty.connectAction }).click();
   await expect(page).toHaveURL(/\/integrations$/);
@@ -77,7 +77,7 @@ test("the empty states lead from connecting Meta to tracking an account and its 
   await meta.getByLabel("App secret", { exact: true }).fill("0123456789abcdef0123456789abcdef");
   await meta.getByLabel("Access token", { exact: true }).fill("EAABfakeGoodToken0000000000000001");
   await meta.getByRole("button", { name: "Check and save" }).click();
-  await expect(meta.getByText("Connected: 2 ad accounts")).toBeVisible();
+  await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: t.empty.trackTitle })).toBeVisible();
@@ -109,9 +109,10 @@ test("the empty states lead from connecting Meta to tracking an account and its 
 
 test("the last 7 days: the key numbers match the statistics for the same window", async () => {
   await page.goto("/");
-  await page.getByLabel(t.filters.scope, { exact: true }).selectOption("account:1001");
+  await choose(page, t.filters.scope, "account:1001");
   await expect(page).toHaveURL(/scope=account%3A1001/);
-  await expect(page.getByLabel(t.filters.periodsLabel, { exact: true })).toHaveValue("7d");
+  await expect(posted(page, "period")).toHaveValue("7d");
+  await expect(page.getByLabel(t.filters.periodsLabel, { exact: true })).toHaveText(t.filters.periods["7d"]);
   await expect(page.getByRole("region", { name: t.filters.label }).getByText("vs the previous 7 days")).toBeVisible();
   await expect(tile(ts.tiles.spend)).toContainText("PLN 230.00");
   await expect(tile(ts.tiles.leads)).toContainText("4");
@@ -123,12 +124,12 @@ test("the last 7 days: the key numbers match the statistics for the same window"
   expect(stats.spend).toBe("PLN 230.00");
   await page.goto(HOME);
   await expectTiles(stats);
-  await expect(page.getByRole("region", { name: ts.trend.title })).toBeVisible();
+  await expect(page.getByRole("region", { name: t.trend.title })).toBeVisible();
 });
 
 test("today: compared with yesterday at this time, numbers as the statistics show for today", async () => {
   await page.goto(HOME);
-  await page.getByLabel(t.filters.periodsLabel, { exact: true }).selectOption("today");
+  await choose(page, t.filters.periodsLabel, "today");
   await expect(page).toHaveURL(/period=today/);
   await expect(page.getByRole("region", { name: t.filters.label }).getByText(t.compare.today)).toBeVisible();
   await expect(tile(ts.tiles.spend)).toContainText("PLN 109.50");
@@ -145,7 +146,7 @@ test("today: compared with yesterday at this time, numbers as the statistics sho
 
 test("wider periods: 30 days and a custom range match the statistics, a broken range falls back to 7 days", async () => {
   await page.goto(HOME);
-  await page.getByLabel(t.filters.periodsLabel, { exact: true }).selectOption("30d");
+  await choose(page, t.filters.periodsLabel, "30d");
   await expect(page).toHaveURL(/period=30d/);
   await expect(page.getByRole("region", { name: t.filters.label }).getByText("vs the previous 30 days")).toBeVisible();
   await page.getByRole("link", { name: t.statsLink }).click();
@@ -157,9 +158,13 @@ test("wider periods: 30 days and a custom range match the statistics, a broken r
   // A custom range: the dates appear, the numbers match the statistics for the same days.
   const today = value("select to_char(now() at time zone 'Europe/Warsaw', 'YYYY-MM-DD');");
   const since = value("select to_char((now() at time zone 'Europe/Warsaw')::date - 2, 'YYYY-MM-DD');");
-  await page.getByLabel(t.filters.periodsLabel, { exact: true }).selectOption("custom");
+  await choose(page, t.filters.periodsLabel, "custom");
+  // Typed dates are read on Enter (DateField, owner #28), as a native date input committed its value.
   await page.getByLabel(ts.filters.since, { exact: true }).fill(since);
+  await page.getByLabel(ts.filters.since, { exact: true }).press("Enter");
+  await expect(posted(page, "since")).toHaveValue(since);
   await page.getByLabel(ts.filters.until, { exact: true }).fill(today);
+  await page.getByLabel(ts.filters.until, { exact: true }).press("Enter");
   await expect(page).toHaveURL(new RegExp(`period=custom&since=${since}&until=${today}`));
   await expect(page.getByRole("region", { name: t.filters.label }).getByText("vs the previous 3 days")).toBeVisible();
   await page.getByRole("link", { name: t.statsLink }).click();

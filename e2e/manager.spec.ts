@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, createMember, expect, signIn, test } from "./fixtures";
+import { adWrites, choose, createMember, expect, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // The AI campaign manager (feature 019) against the fake Meta and the fake AI (e2e/fake-ads/server.mjs, scenario
@@ -172,7 +172,7 @@ test("autopilot: turned on with its caps, held by the team's switch, then cuts t
   const pilot = page.getByRole("form", { name: t.settings.autopilot.title });
   await pilot.getByLabel(t.kinds.pause_ad.title).uncheck();
   await pilot.getByLabel(t.kinds.cut_budget.title).check();
-  await pilot.getByRole("button", { name: t.settings.autopilot.turnOn }).click();
+  await pilot.getByRole("switch", { name: t.settings.autopilot.title }).check();
   await expect(dialog()).toContainText("Budget step at most 20%");
   await expect.poll(async () => plain(await dialog().innerText())).toContain("Target CPL PLN 20.00, daily cap PLN 500.00, weekly cap PLN 5,000.00");
   await dialog().getByRole("button", { name: t.settings.autopilot.confirm }).click();
@@ -207,10 +207,18 @@ test("autopilot: turned on with its caps, held by the team's switch, then cuts t
 test("a test of two ads: started, compared live, and decided", async () => {
   await page.goto("/manager?tab=tests&account=1001");
   const tests = page.getByRole("region", { name: "Tests: Sklep Online" });
-  await tests.getByText(t.tests.new).click();
-  await tests.getByLabel(t.tests.fields.variable).selectOption({ label: t.tests.variables.hook });
-  await tests.getByLabel(t.tests.fields.adA).selectOption({ label: "Test - haczyk A" });
-  await tests.getByLabel(t.tests.fields.adB).selectOption({ label: "Test - haczyk B" });
+  await tests.getByText(t.tests.new, { exact: true }).click();
+  await choose(tests, t.tests.fields.variable, "hook");
+  await expect(tests.getByLabel(t.tests.fields.variable, { exact: true })).toHaveText(t.tests.variables.hook);
+  // The ad pickers are searchable lists (Combobox): open, pick the ad by its name, the trigger shows it.
+  for (const [label, name] of [
+    [t.tests.fields.adA, "Test - haczyk A"],
+    [t.tests.fields.adB, "Test - haczyk B"],
+  ] as const) {
+    await tests.getByLabel(label, { exact: true }).click();
+    await page.getByRole("option", { name, exact: true }).click();
+    await expect(tests.getByLabel(label, { exact: true })).toHaveText(name);
+  }
   await tests.getByLabel(t.tests.fields.hypothesis).fill("Pytanie w haczyku obniży CPL o 20%.");
   await tests.getByRole("button", { name: t.tests.start }).click();
   await expect(tests.getByText(t.tests.created)).toBeVisible();

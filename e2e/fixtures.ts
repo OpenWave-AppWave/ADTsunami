@@ -1,10 +1,26 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
-import { type Browser, type BrowserContextOptions, test as base, expect, type Page } from "@playwright/test";
+import { type Browser, type BrowserContextOptions, test as base, expect, type Locator, type Page } from "@playwright/test";
 
 export { expect };
 
 export type Member = { email: string; name: string; password: string };
+
+/**
+ * Picks an option of an Ocean Select by the value it posts, as `selectOption` did on the native select it replaced
+ * (owner #28), and waits until the form field holds it. `scope` narrows the label search to a region or form.
+ */
+export async function choose(scope: Page | Locator, label: string, value: string) {
+  const page = "page" in scope ? scope.page() : scope;
+  const trigger = scope.getByLabel(label, { exact: true });
+  await trigger.click();
+  // Select items carry the posted value in data-value; Combobox (cmdk) items in data-option-value.
+  await page.getByRole("option").and(page.locator(`[data-value="${value}"], [data-option-value="${value}"]`)).click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+}
+
+/** The value an Ocean Select or DateField posts: its named hidden input. */
+export const posted = (scope: Page | Locator, name: string) => scope.locator(`input[name="${name}"]`);
 
 // Locally there is no proxy, so each browser context gets its own client address for the sign-in rate limiter.
 const clientIp = () => `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;

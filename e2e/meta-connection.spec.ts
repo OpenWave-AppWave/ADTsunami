@@ -44,7 +44,7 @@ test("native connection: wrong secret, wrong app and a token without ads_read ar
   await saveNative(APP_SECRET, "EAABfakeNoAdsToken000000000000004");
   await expect(meta().getByText(en.errors.permission_missing)).toBeVisible();
   await saveNative(APP_SECRET, GOOD_TOKEN);
-  await expect(meta().getByText("Connected: 2 ad accounts")).toBeVisible();
+  await expect(meta().getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
   await expect(meta().getByText(/…0001/)).toBeVisible();
   // The secret and the token never come back to the browser.
   expect(await page.content()).not.toContain(APP_SECRET);
@@ -123,7 +123,7 @@ test("a revoked token shows needs reconnect and keeps the old figures; a new sav
   await fake("/__scenario", { scenario: "ok" });
   await page.goto("/integrations");
   await saveNative("", "");
-  await expect(meta().getByText("Connected: 2 ad accounts")).toBeVisible();
+  await expect(meta().getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
   await expect(meta().getByText("Working")).toBeVisible();
 });
 
