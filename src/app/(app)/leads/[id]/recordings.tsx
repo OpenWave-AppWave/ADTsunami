@@ -1,7 +1,8 @@
-import { LoaderCircle } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { TideProgress } from "@/components/tide-progress";
 import type { RecordingSegment } from "@/db/schema";
 import { errorText } from "@/lib/error-text";
 import { FINAL_ERRORS, type RecordingView } from "@/lib/recordings";
@@ -28,54 +29,55 @@ const clock = (ms: number) => {
 
 /**
  * The lead's call recordings (feature 018): upload, then per recording the player, its state, the summary with
- * agreements and next steps, and the transcript by speaker. Refreshes while one is being transcribed.
+ * agreements and next steps, and the transcript by speaker. Refreshes while one is being transcribed. Recordings are
+ * set apart by space, not boxed: each starts with its file name.
  */
 export async function Recordings({ leadId, recordings, configured, erased }: { leadId: string; recordings: RecordingView[]; configured: boolean; erased: boolean }) {
   const [t, root, format] = await Promise.all([getTranslations(NS), getTranslations(), getFormatter()]);
   const reason = (code: string) => errorText(root, code, NS);
+  const stages = (["upload", "transcribe", "done"] as const).map((key) => ({ key, label: t(`progress.stages.${key}`) }));
   const working = recordings.some((r) => r.status === "uploaded" || r.status === "processing");
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-8">
       {working && <AutoRefresh everyMs={5000} />}
       {erased ? null : configured ? (
         <RecordingUpload leadId={leadId} />
       ) : (
-        <p className="text-sm text-text-secondary">
-          {t.rich("noKey", { link: (chunks) => <Link href="/integrations#openrouter" className="font-medium text-foreground underline underline-offset-2">{chunks}</Link> })}
+        <p className="max-w-prose text-sm text-text-secondary">
+          {t.rich("noKey", { link: (chunks) => <Link href="/integrations#openrouter" className="text-foreground underline decoration-text-decor underline-offset-4 hover:decoration-current">{chunks}</Link> })}
         </p>
       )}
       {recordings.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("empty")}</p>
+        <p className="text-sm text-text-secondary">{t("empty")}</p>
       ) : (
-        <ul className="grid gap-4">
+        <ul className="grid gap-8">
           {recordings.map((r) => {
             const final = r.error !== null && (FINAL_ERRORS as readonly string[]).includes(r.error);
             const playable = r.status !== "uploading" && r.error !== "not_media";
             const video = r.mime.startsWith("video/");
             const speakers = r.segments?.some((s) => s.speaker !== null) ? speakerBlocks(r.segments) : null;
             const retry = r.status === "failed" && !final ? "transcribe" : r.status === "done" && !r.summary && r.error ? "summarize" : null;
+            const size =
+              r.sizeBytes < 1024 ** 2
+                ? format.number(Math.max(1, Math.round(r.sizeBytes / 1024)), { style: "unit", unit: "kilobyte" })
+                : format.number(r.sizeBytes / 1024 ** 2, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
             return (
-              <li key={r.id} className="grid min-w-0 gap-3 rounded-lg border border-border p-4" aria-labelledby={`recording-${r.id}`}>
-                <div className="grid min-w-0 gap-0.5">
-                  <h3 id={`recording-${r.id}`} className="truncate text-sm font-semibold" title={r.fileName}>
+              <li key={r.id} className="grid min-w-0 gap-4" aria-labelledby={`recording-${r.id}`}>
+                <div className="grid min-w-0 gap-1">
+                  {/* The whole name, wrapped: a truncated file name would need a tooltip to be read. */}
+                  <h3 id={`recording-${r.id}`} className="text-sm font-medium [overflow-wrap:anywhere]">
                     {r.fileName}
                   </h3>
-                  <p className="text-xs text-muted-foreground tabular-nums">
-                    {[
-                      t("addedBy", { name: r.createdBy ?? t("formerMember"), date: format.dateTime(r.createdAt, { dateStyle: "medium", timeStyle: "short" }) }),
-                      r.durationMs !== null && clock(r.durationMs),
-                      r.sizeBytes < 1024 ** 2
-                        ? format.number(Math.max(1, Math.round(r.sizeBytes / 1024)), { style: "unit", unit: "kilobyte" })
-                        : format.number(r.sizeBytes / 1024 ** 2, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 }),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                  <p className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
+                    <span>{t("addedBy", { name: r.createdBy ?? t("formerMember"), date: format.dateTime(r.createdAt, { dateStyle: "medium", timeStyle: "short" }) })}</span>
+                    {r.durationMs !== null && <span>{clock(r.durationMs)}</span>}
+                    <span>{size}</span>
                   </p>
                 </div>
 
                 {playable &&
                   (video ? (
-                    <video controls preload="metadata" className="max-h-80 w-full rounded-md bg-black" src={`/api/recordings/${r.id}/media`}>
+                    <video controls preload="metadata" className="max-h-80 w-full bg-black" src={`/api/recordings/${r.id}/media`}>
                       {speakers && <track kind="captions" src={`/api/recordings/${r.id}/captions`} label={t("captions")} default />}
                     </video>
                   ) : (
@@ -83,27 +85,28 @@ export async function Recordings({ leadId, recordings, configured, erased }: { l
                     <audio controls preload="metadata" className="w-full" src={`/api/recordings/${r.id}/media`} aria-label={t("player", { name: r.fileName })} />
                   ))}
 
+                {/* Server-side work with no denominator: the swell and the stage in words; the page refreshes itself. */}
                 {(r.status === "uploaded" || r.status === "processing") && (
-                  <p role="status" className="flex items-center gap-2 text-sm text-text-secondary">
-                    <LoaderCircle aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
-                    {t(r.status === "uploaded" ? "status.uploaded" : "status.processing")}
-                  </p>
+                  <TideProgress label={t(r.status === "uploaded" ? "progress.queued" : "progress.processing")} stages={stages} current="transcribe" expect={t("progress.workExpect")} className="max-w-md" />
                 )}
                 {r.status === "uploading" && <p className="text-sm text-text-secondary">{t("status.uploading")}</p>}
                 {r.status === "failed" && r.error && <p className="text-sm text-destructive">{t("status.failed", { reason: reason(r.error) })}</p>}
 
                 {r.summary && (
-                  <div className="grid gap-3 rounded-md bg-muted/50 p-3 text-sm">
-                    <h4 className="font-semibold">{t("summary")}</h4>
-                    <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{r.summary.summary}</p>
+                  <div className="grid gap-4 text-sm">
+                    <div className="grid gap-1.5">
+                      <h4 className="text-xs text-muted-foreground">{t("summary")}</h4>
+                      <p className="max-w-prose whitespace-pre-wrap [overflow-wrap:anywhere]">{r.summary.summary}</p>
+                    </div>
                     {([
                       ["agreements", r.summary.agreements],
                       ["nextSteps", r.summary.nextSteps],
                     ] as const).map(([key, items]) =>
                       items.length ? (
-                        <div key={key} className="grid gap-1">
-                          <h5 className="font-medium">{t(key)}</h5>
-                          <ul className="grid list-disc gap-1 pl-5 [overflow-wrap:anywhere]">
+                        <div key={key} className="grid gap-1.5">
+                          <h5 className="text-xs text-muted-foreground">{t(key)}</h5>
+                          {/* Square bullets: the system's legend mark, not a round dot. */}
+                          <ul className="grid max-w-prose list-[square] gap-1 pl-4 marker:text-muted-foreground [overflow-wrap:anywhere]">
                             {items.map((item, i) => (
                               <li key={i}>{item}</li>
                             ))}
@@ -116,33 +119,38 @@ export async function Recordings({ leadId, recordings, configured, erased }: { l
                 {r.status === "done" && !r.summary && r.error && <p className="text-sm text-text-secondary">{t("noSummary", { reason: reason(r.error) })}</p>}
 
                 {r.transcript !== null && (
-                  <details className="group grid gap-2 text-sm">
-                    <summary className="w-fit cursor-pointer font-medium underline-offset-2 hover:underline">{t("transcript")}</summary>
-                    <div className="mt-2 grid gap-3">
+                  <details className="group/transcript text-sm">
+                    <summary className="flex w-fit cursor-pointer list-none items-center gap-1 font-medium underline-offset-4 hover:underline [&::-webkit-details-marker]:hidden">
+                      {t("transcript")}
+                      <ChevronDown aria-hidden className="size-4 text-muted-foreground group-open/transcript:rotate-180" />
+                    </summary>
+                    <div className="mt-3 grid gap-4">
                       {r.transcript.trim() ? (
                         <>
                           <div className="w-fit">
                             <CopyTranscript text={speakers ? speakers.map((b) => `${b.speaker ? t("speaker", { n: b.speaker }) : "—"}: ${b.text}`).join("\n\n") : r.transcript} />
                           </div>
                           {speakers ? (
-                            <dl className="grid gap-3">
+                            <dl className="grid max-w-prose gap-4">
                               {speakers.map((b, i) => (
                                 <div key={i} className="grid gap-0.5">
-                                  <dt className="text-xs font-semibold text-text-secondary">{b.speaker ? t("speaker", { n: b.speaker }) : "—"}</dt>
+                                  <dt className="text-xs font-medium text-text-secondary">{b.speaker ? t("speaker", { n: b.speaker }) : "—"}</dt>
                                   <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{b.text}</dd>
                                 </div>
                               ))}
                             </dl>
                           ) : (
-                            (r.segments?.map((s) => s.text) ?? r.transcript.split(/\n\s*\n/)).map((p, i) => (
-                              <p key={i} className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                                {p}
-                              </p>
-                            ))
+                            <div className="grid max-w-prose gap-3">
+                              {(r.segments?.map((s) => s.text) ?? r.transcript.split(/\n\s*\n/)).map((p, i) => (
+                                <p key={i} className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                                  {p}
+                                </p>
+                              ))}
+                            </div>
                           )}
                         </>
                       ) : (
-                        <p className="text-muted-foreground">{t("noSpeech")}</p>
+                        <p className="text-text-secondary">{t("noSpeech")}</p>
                       )}
                     </div>
                   </details>

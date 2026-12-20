@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { useOptimistic, useState, useTransition } from "react";
 import { ConfirmRemove } from "@/app/(app)/integrations/meta-form";
 import { useErrorText } from "@/lib/error-text";
+import { DateField } from "@/components/date-field";
 import { Field } from "@/components/field";
+import { Figure } from "@/components/figure";
 import { FormMessage } from "@/components/form-message";
-import { NativeSelect } from "@/components/native-select";
 import { Textarea } from "@/components/textarea";
 import { useToast } from "@/components/toast";
 import {
@@ -20,7 +21,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 // Types only: the schema module (drizzle) stays out of the browser bundle; the page passes the enum values.
 import type { ContactKind, LeadStage } from "@/db/schema";
 import { addNoteAction, eraseLeadAction, type LeadChangeInput, logContactAction, setFollowUpAction, updateLeadAction } from "../actions";
@@ -55,6 +58,9 @@ function useLeadMutation() {
   return [pending, run] as const;
 }
 
+/** Moves focus to a field that needs an answer, so its error (in the field's description) is read out. */
+const focusField = (id: string) => document.getElementById(id)?.focus();
+
 const CRM_STAGES: readonly LeadStage[] = ["qualified", "won"];
 
 /** Only http(s) CRM links become links (SR-004); anything else is an id shown as text. */
@@ -85,7 +91,11 @@ export type LeadControlsProps = {
   erased: boolean;
 };
 
-/** Stage (Won asks for the value), owner and In CRM; every change carries the version the member saw. */
+/**
+ * Stage (Won asks for the value, Meeting booked for the time), owner and In CRM; every change carries the version the
+ * member saw. While one change is on its way the controls ignore the next instead of greying out: a change takes a
+ * moment, and a control that flashes disabled for it would flicker on every pick.
+ */
 export function LeadControls(props: LeadControlsProps) {
   const { id, version, stage, ownerId, ownerName, owners, memberId, value, currency } = props;
   const t = useTranslations("leads");
@@ -93,11 +103,13 @@ export function LeadControls(props: LeadControlsProps) {
   const [pending, run] = useLeadMutation();
   const [shownStage, setShownStage] = useOptimistic(stage);
   const [shownOwner, setShownOwner] = useOptimistic(ownerId ?? "");
+  const [taking, setTaking] = useState(false);
   const [wonDialog, setWonDialog] = useState<"won" | "value" | null>(null);
   const [meetingDialog, setMeetingDialog] = useState(false);
   const update = (change: LeadChangeInput) => updateLeadAction(id, version, change);
 
   const changeStage = (next: LeadStage) => {
+    if (pending) return;
     if (next === "won") return setWonDialog("won");
     if (next === "meeting_booked") return setMeetingDialog(true);
     run(async () => {
@@ -105,33 +117,27 @@ export function LeadControls(props: LeadControlsProps) {
       return update({ stage: next });
     }, t("detail.stageChanged", { stage: t(`stages.${next}`) }));
   };
-  const changeOwner = (next: string) =>
+  const changeOwner = (next: string, take = false) => {
+    if (pending) return;
+    setTaking(take);
     run(async () => {
       setShownOwner(next);
       return update({ ownerId: next || null });
     }, t("detail.ownerChanged"));
+  };
   const ownerKnown = !ownerId || owners.some((o) => o.id === ownerId);
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-6">
       <div className="grid gap-1.5">
         <Label htmlFor="lead-stage">{t("detail.stage")}</Label>
-        <NativeSelect id="lead-stage" value={shownStage} disabled={pending} onChange={(e) => changeStage(e.target.value as LeadStage)}>
-          {props.stages.map((s) => (
-            <option key={s} value={s}>
-              {t(`stages.${s}`)}
-            </option>
-          ))}
-        </NativeSelect>
+        <Select id="lead-stage" value={shownStage} onValueChange={(next) => changeStage(next as LeadStage)} options={props.stages.map((s) => ({ value: s, label: t(`stages.${s}`) }))} />
       </div>
 
       {value !== null && currency && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <div className="grid gap-0.5">
-            <span className="text-xs text-muted-foreground">{t("detail.value")}</span>
-            <span className="font-medium tabular-nums">{format.number(Number(value), { style: "currency", currency })}</span>
-          </div>
-          <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setWonDialog("value")}>
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+          <Figure label={t("detail.value")} value={format.number(Number(value), { style: "currency", currency })} />
+          <Button type="button" variant="secondary" size="sm" onClick={() => !pending && setWonDialog("value")}>
             {t("detail.won.edit")}
           </Button>
         </div>
@@ -140,17 +146,19 @@ export function LeadControls(props: LeadControlsProps) {
       <div className="grid gap-1.5">
         <Label htmlFor="lead-owner">{t("detail.owner")}</Label>
         <div className="flex flex-wrap gap-2">
-          <NativeSelect id="lead-owner" className="min-w-0 flex-[1_1_12rem]" value={shownOwner} disabled={pending} onChange={(e) => changeOwner(e.target.value)}>
-            <option value="">{t("nobody")}</option>
-            {!ownerKnown && ownerId && <option value={ownerId}>{ownerName ?? t("detail.history.formerMember")}</option>}
-            {owners.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
-          </NativeSelect>
+          <Select
+            id="lead-owner"
+            className="min-w-0 flex-[1_1_12rem]"
+            value={shownOwner}
+            onValueChange={(next) => changeOwner(next)}
+            options={[
+              { value: "", label: t("nobody") },
+              ...(!ownerKnown && ownerId ? [{ value: ownerId, label: ownerName ?? t("detail.history.formerMember") }] : []),
+              ...owners.map((o) => ({ value: o.id, label: o.name })),
+            ]}
+          />
           {ownerId !== memberId && owners.some((o) => o.id === memberId) && (
-            <Button type="button" variant="secondary" disabled={pending} onClick={() => changeOwner(memberId)}>
+            <Button type="button" variant="secondary" pending={pending && taking} onClick={() => changeOwner(memberId, true)}>
               {t("detail.takeIt")}
             </Button>
           )}
@@ -186,24 +194,34 @@ function MeetingDialog({ open, onClose, onSave, pending }: { open: boolean; onCl
   const common = useTranslations("common");
   const errorText = useErrorText();
   const [value, setValue] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string>();
   return (
     <AlertDialog
       open={open}
       onOpenChange={(next) => {
         if (next || pending) return;
-        setError(null);
+        setError(undefined);
         onClose();
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent
+        onOpenAutoFocus={(e) => {
+          // The dialog asks for one thing: start in its field.
+          e.preventDefault();
+          focusField("lead-meeting-at");
+        }}
+      >
         <form
-          className="grid gap-4"
+          noValidate
+          className="grid gap-5"
           onSubmit={(e) => {
             e.preventDefault();
             const at = new Date(value);
-            if (!value || Number.isNaN(at.getTime())) return setError(errorText("meeting_required"));
-            setError(null);
+            if (!value || Number.isNaN(at.getTime())) {
+              setError(errorText("meeting_required"));
+              return focusField("lead-meeting-at");
+            }
+            setError(undefined);
             onSave(at.toISOString(), setError);
           }}
         >
@@ -211,8 +229,19 @@ function MeetingDialog({ open, onClose, onSave, pending }: { open: boolean; onCl
             <AlertDialogTitle>{t("dialogTitle")}</AlertDialogTitle>
             <AlertDialogDescription>{t("dialogBody")}</AlertDialogDescription>
           </AlertDialogHeader>
-          <Field id="lead-meeting-at" type="datetime-local" label={t("dialogLabel")} required value={value} onChange={(e) => setValue(e.target.value)} />
-          {error && <FormMessage error={error} />}
+          <DateField
+            id="lead-meeting-at"
+            name="meetingAt"
+            mode="datetime"
+            label={t("dialogLabel")}
+            required
+            value={value}
+            onValueChange={(next) => {
+              setValue(next);
+              setError(undefined);
+            }}
+            error={error}
+          />
           <AlertDialogFooter>
             <AlertDialogCancel type="button" disabled={pending}>
               {common("cancel")}
@@ -233,24 +262,53 @@ function MeetingDialog({ open, onClose, onSave, pending }: { open: boolean; onCl
  */
 export function MeetingForm({ id, version, booked }: { id: string; version: number; booked: boolean }) {
   const t = useTranslations("leads.detail.meeting");
+  const errorText = useErrorText();
   const [pending, run] = useLeadMutation();
   const [value, setValue] = useState("");
-  const save = (at: Date | null) => run(() => updateLeadAction(id, version, { meetingAt: at ? at.toISOString() : null }), t(at ? "rescheduled" : "cleared"), () => setValue(""));
+  const [error, setError] = useState<string>();
+  const [clearing, setClearing] = useState(false);
+  const save = (at: Date | null) => {
+    if (pending) return;
+    setClearing(at === null);
+    run(() => updateLeadAction(id, version, { meetingAt: at ? at.toISOString() : null }), t(at ? "rescheduled" : "cleared"), () => setValue(""));
+  };
   return (
     <form
+      noValidate
       className="grid gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (value) save(new Date(value));
+        if (!value) {
+          setError(errorText("meeting_required"));
+          return focusField("lead-meeting-new");
+        }
+        save(new Date(value));
       }}
     >
-      <Field id="lead-meeting-new" type="datetime-local" label={t("label")} help={t("help")} value={value} onChange={(e) => setValue(e.target.value)} />
+      <div className="grid gap-1.5">
+        <DateField
+          id="lead-meeting-new"
+          name="meetingAt"
+          mode="datetime"
+          label={t("label")}
+          value={value}
+          onValueChange={(next) => {
+            setValue(next);
+            setError(undefined);
+          }}
+          error={error}
+          describedBy="lead-meeting-new-help"
+        />
+        <p id="lead-meeting-new-help" className="text-xs text-muted-foreground">
+          {t("help")}
+        </p>
+      </div>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="secondary" pending={pending && Boolean(value)} disabled={!value}>
+        <Button type="submit" variant="secondary" pending={pending && !clearing}>
           {t("reschedule")}
         </Button>
         {booked && (
-          <Button type="button" variant="ghost" disabled={pending} onClick={() => save(null)}>
+          <Button type="button" variant="ghost" pending={pending && clearing} onClick={() => save(null)}>
             {t("clear")}
           </Button>
         )}
@@ -263,20 +321,29 @@ export function MeetingForm({ id, version, booked }: { id: string; version: numb
 export function MeetingOutcome({ id, version }: { id: string; version: number }) {
   const t = useTranslations("leads");
   const [pending, run] = useLeadMutation();
-  const move = (stage: LeadStage) => run(() => updateLeadAction(id, version, { stage }), t("detail.stageChanged", { stage: t(`stages.${stage}`) }));
+  const [target, setTarget] = useState<LeadStage | null>(null);
+  const move = (stage: LeadStage) => {
+    if (pending) return;
+    setTarget(stage);
+    run(() => updateLeadAction(id, version, { stage }), t("detail.stageChanged", { stage: t(`stages.${stage}`) }));
+  };
   return (
-    <section aria-labelledby="lead-meeting-outcome-title" className="grid gap-3 rounded-lg border border-warning/30 bg-warning/10 p-4 sm:flex sm:items-center sm:justify-between">
-      <div className="grid gap-0.5">
-        <h2 id="lead-meeting-outcome-title" className="text-sm font-semibold">
+    <section aria-labelledby="lead-meeting-outcome-title" className="grid gap-4 @2xl/main:flex @2xl/main:items-center @2xl/main:justify-between @2xl/main:gap-8">
+      {/* The warning's legend mark on the question's first line, as in a status line; the words say it too. */}
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1">
+        <span aria-hidden="true" className="flex h-lh items-center text-sm">
+          <span className="size-1.5 bg-warning" />
+        </span>
+        <h2 id="lead-meeting-outcome-title" className="text-sm font-medium">
           {t("detail.meeting.outcomeTitle")}
         </h2>
-        <p className="text-sm text-text-secondary">{t("detail.meeting.outcomeBody")}</p>
+        <p className="col-start-2 text-sm text-text-secondary">{t("detail.meeting.outcomeBody")}</p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={pending} onClick={() => move("qualified")}>
+      <div className="flex flex-wrap gap-2 pl-3.5 @2xl/main:pl-0">
+        <Button type="button" pending={pending && target === "qualified"} onClick={() => move("qualified")}>
           {t("detail.meeting.happened")}
         </Button>
-        <Button type="button" variant="secondary" disabled={pending} onClick={() => move("no_show")}>
+        <Button type="button" variant="secondary" pending={pending && target === "no_show"} onClick={() => move("no_show")}>
           {t("detail.meeting.noShow")}
         </Button>
       </div>
@@ -301,22 +368,16 @@ function CrmControl({
   const href = crmHref(crmRef);
   return (
     <form
-      className="grid gap-3 border-t border-border pt-4"
+      className="grid gap-3"
       onSubmit={(e) => {
         e.preventDefault();
+        if (pending) return;
         run(() => update(on && !erased ? { inCrm: on, crmRef: ref.trim() || null } : { inCrm: on }), t("saved"));
       }}
     >
-      <div className="grid gap-1">
-        <label className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm font-medium has-disabled:cursor-not-allowed has-disabled:opacity-50">
-          <input
-            type="checkbox"
-            className="size-4 accent-[var(--brand-ink)]"
-            checked={on}
-            disabled={pending || !allowed}
-            aria-describedby="lead-crm-help"
-            onChange={(e) => setOn(e.target.checked)}
-          />
+      <div className="grid gap-0.5">
+        <label className="inline-flex min-h-8 w-fit cursor-pointer items-center gap-2 text-sm font-medium has-disabled:cursor-not-allowed has-disabled:text-disabled">
+          <Checkbox checked={on} disabled={!allowed} aria-describedby="lead-crm-help" onChange={(e) => setOn(e.target.checked)} />
           {t("label")}
         </label>
         <p id="lead-crm-help" className="text-xs text-muted-foreground">
@@ -325,9 +386,9 @@ function CrmControl({
       </div>
       {on && !erased && <Field id="lead-crm-ref" label={t("ref")} help={t("refHelp")} maxLength={500} value={ref} onChange={(e) => setRef(e.target.value)} autoComplete="off" />}
       {inCrm && crmRef && (
-        <p className="text-sm break-all">
+        <p className="text-sm [overflow-wrap:anywhere]">
           {href ? (
-            <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-2">
+            <a href={href} target="_blank" rel="noopener noreferrer" className="underline decoration-text-decor underline-offset-4 hover:decoration-current">
               {t("open")}
             </a>
           ) : (
@@ -375,9 +436,15 @@ function WonDialog({
         onClose();
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent
+        onOpenAutoFocus={(e) => {
+          // The amount is what the dialog is for: start there.
+          e.preventDefault();
+          focusField("lead-won-value");
+        }}
+      >
         <form
-          className="grid gap-4"
+          className="grid gap-5"
           onSubmit={(e) => {
             e.preventDefault();
             const normalized = { value: amount.replace(/\s/g, "").replace(",", "."), currency: code.trim().toUpperCase() };
@@ -391,7 +458,7 @@ function WonDialog({
             <AlertDialogDescription>{t("body")}</AlertDialogDescription>
           </AlertDialogHeader>
           <div className="grid items-start gap-4 sm:grid-cols-[1fr_8rem]">
-            <Field id="lead-won-value" label={t("value")} help={t("valueHelp")} required inputMode="decimal" maxLength={20} value={amount} onChange={(e) => setAmount(e.target.value)} autoComplete="off" />
+            <Field id="lead-won-value" label={t("value")} help={t("valueHelp")} required inputMode="decimal" maxLength={20} value={amount} onChange={(e) => setAmount(e.target.value)} autoComplete="off" className="tabular-nums" />
             <Field
               id="lead-won-currency"
               label={t("currency")}
@@ -404,7 +471,7 @@ function WonDialog({
               autoComplete="off"
             />
           </div>
-          {error && <FormMessage error={error} />}
+          <FormMessage error={error} />
           <AlertDialogFooter>
             <AlertDialogCancel type="button" disabled={pending}>
               {common("cancel")}
@@ -427,50 +494,82 @@ function nineAm(days: number) {
   return date;
 }
 
+/** Quick picks of the next contact, each read when pressed: in an hour, or 9:00 tomorrow or in three days. */
+const QUICK = [
+  { key: "in1h", at: () => new Date(Date.now() + 3_600_000) },
+  { key: "tomorrow", at: () => nineAm(1) },
+  { key: "in3days", at: () => nineAm(3) },
+] as const;
+
 /**
- * The next contact time: a date and time picker read in the browser's time zone, quick picks and Clear. The page shows
- * the saved time (formatted on the server), so this form starts empty.
+ * The next contact time: quick picks that save at once, or a date and time typed or picked (read in the browser's time
+ * zone), and Clear. The page shows the saved time (formatted on the server), so this form starts empty.
  */
 export function FollowUpForm({ id, version, planned }: { id: string; version: number; planned: boolean }) {
   const t = useTranslations("leads.detail.followUp");
   const [pending, run] = useLeadMutation();
   const [value, setValue] = useState("");
-  const save = (at: Date | null) => run(() => setFollowUpAction(id, version, at ? at.toISOString() : null), t(at ? "saved" : "cleared"), () => setValue(""));
-  const quick = [
-    { label: t("in1h"), at: () => new Date(Date.now() + 3_600_000) },
-    { label: t("tomorrow"), at: () => nineAm(1) },
-    { label: t("in3days"), at: () => nineAm(3) },
-  ];
+  const [error, setError] = useState<string>();
+  const [target, setTarget] = useState<string | null>(null);
+  const save = (at: Date | null, key: string) => {
+    if (pending) return;
+    setTarget(key);
+    run(() => setFollowUpAction(id, version, at ? at.toISOString() : null), t(at ? "saved" : "cleared"), () => setValue(""));
+  };
   return (
     <form
-      className="grid gap-3"
+      noValidate
+      className="grid gap-5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (value) save(new Date(value));
+        if (!value) {
+          setError(t("required"));
+          return focusField("lead-follow-up");
+        }
+        save(new Date(value), "save");
       }}
     >
-      <div className="grid gap-1.5" role="group" aria-labelledby="lead-follow-up-quick">
+      <div className="grid gap-2" role="group" aria-labelledby="lead-follow-up-quick">
         <span id="lead-follow-up-quick" className="text-xs text-muted-foreground">
           {t("quickLabel")}
         </span>
         <div className="flex flex-wrap gap-2">
-          {quick.map((q) => (
-            <Button key={q.label} type="button" variant="outline" size="sm" disabled={pending} onClick={() => save(q.at())}>
-              {q.label}
+          {QUICK.map((q) => (
+            <Button key={q.key} type="button" variant="secondary" size="sm" pending={pending && target === q.key} onClick={() => save(q.at(), q.key)}>
+              {t(q.key)}
             </Button>
           ))}
         </div>
       </div>
-      <Field id="lead-follow-up" type="datetime-local" label={t("label")} help={t("help")} value={value} onChange={(e) => setValue(e.target.value)} />
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="secondary" pending={pending && Boolean(value)} disabled={!value}>
-          {t("save")}
-        </Button>
-        {planned && (
-          <Button type="button" variant="ghost" disabled={pending} onClick={() => save(null)}>
-            {t("clear")}
+      <div className="grid gap-3">
+        <div className="grid gap-1.5">
+          <DateField
+            id="lead-follow-up"
+            name="followUpAt"
+            mode="datetime"
+            label={t("label")}
+            value={value}
+            onValueChange={(next) => {
+              setValue(next);
+              setError(undefined);
+            }}
+            error={error}
+            describedBy="lead-follow-up-help"
+          />
+          <p id="lead-follow-up-help" className="text-xs text-muted-foreground">
+            {t("help")}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variant="secondary" pending={pending && target === "save"}>
+            {t("save")}
           </Button>
-        )}
+          {planned && (
+            <Button type="button" variant="ghost" pending={pending && target === "clear"} onClick={() => save(null, "clear")}>
+              {t("clear")}
+            </Button>
+          )}
+        </div>
       </div>
     </form>
   );
@@ -487,18 +586,13 @@ export function LogContactForm({ id, erased, kinds }: { id: string; erased: bool
       className="grid gap-3"
       onSubmit={(e) => {
         e.preventDefault();
+        if (pending) return;
         run(() => logContactAction(id, kind, erased ? "" : note), t("saved"), () => setNote(""));
       }}
     >
       <div className="grid gap-1.5">
         <Label htmlFor="lead-contact-kind">{t("kind")}</Label>
-        <NativeSelect id="lead-contact-kind" value={kind} onChange={(e) => setKind(e.target.value as ContactKind)}>
-          {kinds.map((k) => (
-            <option key={k} value={k}>
-              {t(`kinds.${k}`)}
-            </option>
-          ))}
-        </NativeSelect>
+        <Select id="lead-contact-kind" value={kind} onValueChange={(next) => setKind(next as ContactKind)} options={kinds.map((k) => ({ value: k, label: t(`kinds.${k}`) }))} />
       </div>
       {!erased && <Textarea id="lead-contact-note" label={t("note")} rows={2} maxLength={5000} value={note} onChange={(e) => setNote(e.target.value)} />}
       <div>
@@ -519,6 +613,7 @@ export function NoteForm({ id }: { id: string }) {
       className="grid gap-3"
       onSubmit={(e) => {
         e.preventDefault();
+        if (pending) return;
         run(() => addNoteAction(id, body), t("saved"), () => setBody(""));
       }}
     >

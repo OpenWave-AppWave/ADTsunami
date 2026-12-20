@@ -1,11 +1,11 @@
 "use client";
 
-import { Check, Copy } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { ConfirmRemove } from "@/app/(app)/integrations/meta-form";
 import { FormMessage } from "@/components/form-message";
+import { type TideStage, TideProgress } from "@/components/tide-progress";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -16,6 +16,16 @@ import { deleteRecordingAction, retryRecordingAction } from "../actions";
 const NS = "leads.detail.recordings";
 const MAX_BYTES = 1024 ** 3;
 type Answer = { ok: true; id?: string; chunkBytes?: number; received?: number; done?: boolean } | { ok: false; error: string };
+
+/** A recording's way: sent from this browser, then transcribed and summarised on the server, then ready. */
+export function useRecordingStages(): TideStage[] {
+  const t = useTranslations(`${NS}.progress.stages`);
+  return [
+    { key: "upload", label: t("upload") },
+    { key: "transcribe", label: t("transcribe") },
+    { key: "done", label: t("done") },
+  ];
+}
 
 /** One request with upload progress (fetch has none); resolves to the JSON answer or a network/status code. */
 function send(method: "POST" | "PUT", url: string, body: Blob | string, onProgress: (loaded: number) => void): Promise<Answer> {
@@ -39,6 +49,8 @@ function send(method: "POST" | "PUT", url: string, body: Blob | string, onProgre
 /**
  * Uploads an audio or video file to the lead in parts (each a short request, so a 1 GB file passes proxies and
  * timeouts; a dropped part is sent again once), with progress. The worker then transcribes it.
+ * The file input itself stays the labelled, focusable control (keyboard, screen readers, tests); what shows is a
+ * Button and the chosen file's name, in the product's words instead of the browser's "Choose file / No file chosen".
  */
 export function RecordingUpload({ leadId }: { leadId: string }) {
   const t = useTranslations(NS);
@@ -86,6 +98,8 @@ export function RecordingUpload({ leadId }: { leadId: string }) {
   }
 
   const busy = progress !== null;
+  const stages = useRecordingStages();
+  const megabytes = (bytes: number) => format.number(bytes / 1024 ** 2, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
   return (
     <form
       className="grid gap-3"
@@ -96,29 +110,55 @@ export function RecordingUpload({ leadId }: { leadId: string }) {
     >
       <div className="grid min-w-0 gap-1.5">
         <Label htmlFor="recording-file">{t("file")}</Label>
-        <input
-          ref={input}
-          id="recording-file"
-          type="file"
-          accept="audio/*,video/*"
-          required
-          disabled={busy}
-          aria-describedby="recording-file-help"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          className="w-full min-w-0 text-sm file:mr-3 file:rounded-md file:border file:border-border file:bg-secondary file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-secondary-foreground"
-        />
+        <div className="flex min-w-0 items-center gap-3">
+          <input
+            ref={input}
+            id="recording-file"
+            type="file"
+            accept="audio/*,video/*"
+            required
+            disabled={busy}
+            aria-describedby="recording-file-help"
+            onChange={(e) => {
+              setFile(e.target.files?.[0] ?? null);
+              setError(undefined);
+            }}
+            className="peer sr-only"
+          />
+          {/* Pointer only: the input above takes the keyboard focus, and its ring is drawn here. */}
+          <Button
+            type="button"
+            variant="secondary"
+            tabIndex={-1}
+            aria-hidden="true"
+            disabled={busy}
+            onClick={() => input.current?.click()}
+            className="peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-focus-visible:outline-solid"
+          >
+            {t("choose")}
+          </Button>
+          <span className={file ? "min-w-0 truncate text-sm" : "min-w-0 truncate text-sm text-muted-foreground"}>{file ? file.name : t("noFile")}</span>
+        </div>
         <p id="recording-file-help" className="text-xs text-muted-foreground">
           {t("fileHelp")}
         </p>
       </div>
-      {busy && (
-        <div className="grid gap-1.5" role="status">
-          <progress className="h-2 w-full accent-primary" value={progress} max={1} aria-label={t("uploading")} />
-          <span className="text-xs text-text-secondary tabular-nums">{t("uploadingPercent", { percent: format.number(progress, { style: "percent" }) })}</span>
-        </div>
+      {/* Bytes sent of the file's size: a real denominator, so the water rises to it (in hundredths). */}
+      {file && (
+        <TideProgress
+          active={progress !== null}
+          label={t("progress.uploading")}
+          figure={t("progress.uploadingFigure", { sent: megabytes((progress ?? 0) * file.size), size: megabytes(file.size) })}
+          value={Math.round((progress ?? 0) * 100)}
+          of={100}
+          stages={stages}
+          current="upload"
+          expect={t("progress.uploadExpect")}
+          className="max-w-md"
+        />
       )}
       <div>
-        <Button type="submit" variant="secondary" pending={busy} disabled={!file}>
+        <Button type="submit" pending={busy} disabled={!file}>
           {t("upload")}
         </Button>
       </div>
@@ -127,21 +167,25 @@ export function RecordingUpload({ leadId }: { leadId: string }) {
   );
 }
 
-/** Copies a recording's transcript to the clipboard. */
+/** Copies a recording's transcript to the clipboard; the label says when it is done, or that it failed. */
 export function CopyTranscript({ text }: { text: string }) {
   const t = useTranslations("common");
+  const toast = useToast();
   const [copied, setCopied] = useState(false);
   return (
     <Button
       type="button"
-      variant="ghost"
+      variant="secondary"
       size="sm"
       onClick={async () => {
-        await navigator.clipboard.writeText(text);
-        setCopied(true);
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+        } catch {
+          toast({ title: t("copyFailed"), variant: "error" });
+        }
       }}
     >
-      {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
       {copied ? t("copied") : t("copy")}
     </Button>
   );

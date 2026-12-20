@@ -1,17 +1,22 @@
 import { withoutQueryValues } from "@/lib/db";
-import { Download } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { cn } from "cn";
+import { DateField } from "@/components/date-field";
 import { EmptyState } from "@/components/empty-state";
+import { FilterBar } from "@/components/filter-bar";
+import { FilterMore } from "@/components/filter-more";
 import { LiveFilterForm } from "@/components/live-filter-form";
-import { NativeSelect } from "@/components/native-select";
 import { PageHeader } from "@/components/page-header";
+import { SectionTabs } from "@/components/section-tabs";
+import { SegmentedControl } from "@/components/segmented-control";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LEAD_STAGES } from "@/db/schema";
 import { connectionStatus } from "@/lib/connections";
@@ -28,6 +33,8 @@ export async function generateMetadata(): Promise<Metadata> {
 const FILTER_KEYS = ["view", "age", "when", "stage", "owner", "adAccount", "campaign", "from", "to", "q"] as const;
 // Kept when the filter form changes or is cleared: the quick view, its age or meeting time filter and the stage tab.
 const KEPT = ["view", "age", "when", "stage"];
+/** The filters the form sets, in the form's order: each applied one becomes a chip under it. */
+const FORM_KEYS = ["q", "owner", "adAccount", "campaign", "from", "to"] as const;
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -68,13 +75,14 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   };
   const exportQuery = new URLSearchParams(query);
   const filtered = FILTER_KEYS.some((key) => !KEPT.includes(key) && query.has(key));
+  const clearHref = href(Object.fromEntries(FILTER_KEYS.filter((k) => !KEPT.includes(k)).map((k) => [k, null])));
   const view = filters.view ?? "all";
   const all = Object.values(counts).reduce((a, b) => a + b, 0);
   const pages = Math.max(1, Math.ceil(total / LEADS_PAGE_SIZE));
 
   if (views.all === 0 && !filtered) {
     return (
-      <div className="grid gap-6">
+      <div className="grid gap-5">
         <PageHeader title={t("title")} description={t("description")} />
         {connections.length === 0 ? (
           <EmptyState
@@ -93,304 +101,291 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     );
   }
 
-  const tabs = [{ stage: null, label: t("all"), count: all }, ...LEAD_STAGES.map((s) => ({ stage: s, label: t(`stages.${s}`), count: counts[s] }))];
   const owner = one("owner");
+  const ownerName = (id: string) => (id === "mine" ? t("filters.mine") : id === "nobody" ? t("filters.nobody") : (owners.find((o) => o.id === id)?.name ?? id));
+  const day = (iso: string) => {
+    const date = new Date(`${iso}T00:00:00Z`);
+    return Number.isNaN(date.getTime()) ? iso : format.dateTime(date, { dateStyle: "medium", timeZone: "UTC" });
+  };
+  const chipValue: Record<(typeof FORM_KEYS)[number], (v: string) => string> = {
+    q: (v) => v,
+    owner: ownerName,
+    adAccount: (v) => options.accounts.find((a) => a.id === v)?.name ?? v,
+    campaign: (v) => options.campaigns.find((c) => c.id === v)?.name ?? v,
+    from: day,
+    to: day,
+  };
+  const chipLabel = { q: "search", owner: "owner", adAccount: "adAccount", campaign: "campaign", from: "from", to: "to" } as const;
+  const chips = FORM_KEYS.filter((key) => query.has(key)).map((key) => ({
+    key,
+    // Campaign names and searches can run long: the chip stays one line; the control above shows the whole value.
+    label: <span className="max-w-64 truncate">{t("filters.chip", { filter: t(`filters.${chipLabel[key]}`), value: chipValue[key](query.get(key) ?? "") })}</span>,
+    removeHref: href({ [key]: null, page: null }),
+    removeLabel: t(`filters.${chipLabel[key]}`),
+  }));
+  const ageValue = !one("age") ? "any" : filters.waitingBefore ? one("age") : "";
 
   return (
-    <div className="grid grid-cols-1 gap-6">
+    <div className="group/live grid grid-cols-1 gap-5">
       <PageHeader
         title={t("title")}
         description={t("description")}
         actions={
           <a href={exportQuery.size ? `/api/leads/export?${exportQuery}` : "/api/leads/export"} download className={buttonVariants({ variant: "secondary" })}>
-            <Download aria-hidden />
             {t("export")}
           </a>
         }
       />
 
-      <nav aria-label={t("viewsLabel")} className="grid grid-cols-1 gap-3">
-        {/* Inline-size containment would collapse a fit-content box, so the scroll box wraps the pill row. */}
-        <div className="overflow-x-auto contain-inline-size">
-        <ul className="flex w-fit flex-nowrap gap-1 rounded-lg bg-muted p-1">
-          {LEAD_VIEWS.map((v) => (
-            <li key={v} className="shrink-0">
-              <Link
-                href={href({ view: v === "all" ? null : v, age: null, when: null, page: null })}
-                aria-current={view === v ? "page" : undefined}
-                className={cn(
-                  "relative inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset font-medium text-text-secondary hover:text-foreground",
-                  view === v && "bg-background text-foreground shadow-sm",
-                )}
-              >
-                {t(`views.${v}`)}
-                <span className="rounded-full bg-background/60 px-1.5 text-xs tabular-nums">
-                  {format.number(views[v])}
-                  <span className="sr-only"> {t("tabCountUnit", { count: views[v] })}</span>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-        </div>
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+        {/* The counts stay in each view's accessible name, with their unit for screen readers (WCAG 2.5.3). */}
+        <SegmentedControl
+          label={t("viewsLabel")}
+          value={view}
+          items={LEAD_VIEWS.map((v) => ({
+            value: v,
+            label: t(`views.${v}`),
+            href: href({ view: v === "all" ? null : v, age: null, when: null, page: null }),
+            count: views[v],
+            unit: t("tabCountUnit", { count: views[v] }),
+          }))}
+        />
         {view === "uncontacted" && (
-          <ul aria-label={t("agesLabel")} className="flex flex-wrap items-center gap-1">
-            {([null, ...LEAD_AGES] as const).map((age) => {
-              const active = (one("age") || null) === age && (age === null || Boolean(filters.waitingBefore));
-              return (
-                <li key={age ?? "any"}>
-                  <Link
-                    href={href({ age, page: null })}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(buttonVariants({ variant: active ? "secondary" : "ghost", size: "sm" }), active && "text-foreground")}
-                  >
-                    {t(`ages.${age ?? "any"}`)}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="flex max-w-full min-w-0 items-center gap-2">
+            <span aria-hidden className="shrink-0 text-xs text-muted-foreground">
+              {t("agesLabel")}
+            </span>
+            <SegmentedControl
+              label={t("agesLabel")}
+              value={ageValue}
+              items={(["any", ...LEAD_AGES] as const).map((age) => ({ value: age, label: t(`ages.${age}`), href: href({ age: age === "any" ? null : age, page: null }) }))}
+            />
+          </div>
         )}
         {view === "meetings" && (
-          <ul aria-label={t("meetingTimes.label")} className="flex flex-wrap items-center gap-1">
-            {([null, ...MEETING_TIMES] as const).map((when) => {
-              const active = (filters.meetingTime ?? null) === when;
-              return (
-                <li key={when ?? "any"}>
-                  <Link
-                    href={href({ when, page: null })}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(buttonVariants({ variant: active ? "secondary" : "ghost", size: "sm" }), active && "text-foreground")}
-                  >
-                    {t(`meetingTimes.${when ?? "any"}`)}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          <SegmentedControl
+            label={t("meetingTimes.label")}
+            value={filters.meetingTime ?? "any"}
+            items={(["any", ...MEETING_TIMES] as const).map((when) => ({ value: when, label: t(`meetingTimes.${when}`), href: href({ when: when === "any" ? null : when, page: null }) }))}
+          />
         )}
-      </nav>
+      </div>
 
-      <nav aria-label={t("stagesLabel")}>
-        <ul className="flex flex-nowrap gap-1 overflow-x-auto border-b border-border contain-inline-size">
-          {tabs.map((tab) => {
-            const active = (filters.stage ?? null) === tab.stage;
-            return (
-              <li key={tab.stage ?? "all"} className="shrink-0">
-                <Link
-                  href={href({ stage: tab.stage, page: null })}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "relative -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-sm font-medium whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset text-text-secondary hover:text-foreground",
-                    active && "border-brand-ink text-foreground",
-                  )}
-                >
-                  {tab.label}
-                  {/* The visible label and count stay in the accessible name (WCAG 2.5.3); the unit is for screen readers. */}
-                  <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums text-text-secondary">
-                    {format.number(tab.count)}
-                    <span className="sr-only"> {t("tabCountUnit", { count: tab.count })}</span>
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
+      <SectionTabs
+        label={t("stagesLabel")}
+        current={href({ stage: filters.stage ?? null, page: null })}
+        tabs={[{ stage: null, label: t("all"), count: all }, ...LEAD_STAGES.map((s) => ({ stage: s, label: t(`stages.${s}`), count: counts[s] }))].map((tab) => ({
+          href: href({ stage: tab.stage, page: null }),
+          label: tab.label,
+          count: tab.count,
+        }))}
+      />
 
-      <section aria-labelledby="leads-title" className="group/live glass-dense grid grid-cols-1 gap-4 rounded-lg p-5">
-        <h2 id="leads-title" className="sr-only">
-          {t("table.label")}
-        </h2>
-        <LiveFilterForm keep={KEPT} aria-label={t("filters.label")} className="grid items-end gap-3 @md/main:grid-cols-2 @3xl/main:grid-cols-3 @5xl/main:grid-cols-[minmax(12rem,1.5fr)_repeat(3,minmax(0,1fr))_minmax(9rem,auto)_minmax(9rem,auto)] *:min-w-0">
-          <div className="grid gap-1.5">
+      <FilterBar chips={chips} clearHref={clearHref}>
+        <LiveFilterForm keep={KEPT} aria-label={t("filters.label")} className="flex flex-wrap items-end gap-3">
+          <div className="grid min-w-0 flex-1 basis-40 gap-1.5 @md/main:w-64 @md/main:flex-none">
             <Label htmlFor="leads-q">{t("filters.search")}</Label>
             <Input id="leads-q" type="search" name="q" defaultValue={one("q")} maxLength={200} aria-describedby="leads-q-help" />
             <span id="leads-q-help" className="sr-only">
               {t("filters.searchHelp")}
             </span>
           </div>
-          <div className="grid gap-1.5">
+          {/* On a phone the rest folds behind "Filtry (n)", so the list starts on the first screen. */}
+          <FilterMore active={[owner, one("adAccount"), one("campaign"), one("from"), one("to")].filter(Boolean).length}>
+          <div className="grid w-full min-w-0 gap-1.5 @md/main:w-48">
             <Label htmlFor="leads-owner">{t("filters.owner")}</Label>
-            <NativeSelect id="leads-owner" name="owner" defaultValue={owner} className={cn(owner && "border-brand-ink")}>
-              <option value="">{t("filters.anyOwner")}</option>
-              <option value="mine">{t("filters.mine")}</option>
-              <option value="nobody">{t("filters.nobody")}</option>
-              {owners.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select
+              id="leads-owner"
+              name="owner"
+              defaultValue={owner}
+              markActive
+              groups={[
+                {
+                  options: [
+                    { value: "", label: t("filters.anyOwner") },
+                    { value: "mine", label: t("filters.mine") },
+                    { value: "nobody", label: t("filters.nobody") },
+                  ],
+                },
+                ...(owners.length ? [{ label: t("filters.members"), options: owners.map((o) => ({ value: o.id, label: o.name })) }] : []),
+              ]}
+            />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid w-full min-w-0 gap-1.5 @md/main:w-60">
             <Label htmlFor="leads-account">{t("filters.adAccount")}</Label>
-            <NativeSelect id="leads-account" name="adAccount" defaultValue={one("adAccount")} className={cn(one("adAccount") && "border-brand-ink")}>
-              <option value="">{t("filters.anyAdAccount")}</option>
-              {options.accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </NativeSelect>
+            <Combobox
+              id="leads-account"
+              name="adAccount"
+              defaultValue={one("adAccount")}
+              markActive
+              options={[{ value: "", label: t("filters.anyAdAccount") }, ...options.accounts.map((a) => ({ value: a.id, label: a.name }))]}
+            />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid w-full min-w-0 gap-1.5 @md/main:w-60">
             <Label htmlFor="leads-campaign">{t("filters.campaign")}</Label>
-            <NativeSelect id="leads-campaign" name="campaign" defaultValue={one("campaign")} className={cn(one("campaign") && "border-brand-ink")}>
-              <option value="">{t("filters.anyCampaign")}</option>
-              {options.campaigns.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name ?? c.id}
-                </option>
-              ))}
-            </NativeSelect>
+            <Combobox
+              id="leads-campaign"
+              name="campaign"
+              defaultValue={one("campaign")}
+              markActive
+              options={[{ value: "", label: t("filters.anyCampaign") }, ...options.campaigns.map((c) => ({ value: c.id, label: c.name ?? c.id }))]}
+            />
           </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="leads-from">{t("filters.from")}</Label>
-            <Input id="leads-from" type="date" name="from" defaultValue={one("from")} className={cn(one("from") && "border-brand-ink")} />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="leads-to">{t("filters.to")}</Label>
-            <Input id="leads-to" type="date" name="to" defaultValue={one("to")} className={cn(one("to") && "border-brand-ink")} />
-          </div>
+          <DateField id="leads-from" name="from" label={t("filters.from")} defaultValue={one("from")} className="w-full @md/main:w-56" />
+          <DateField id="leads-to" name="to" label={t("filters.to")} defaultValue={one("to")} className="w-full @md/main:w-56" />
+          </FilterMore>
         </LiveFilterForm>
-        {filtered && (
-          <div>
-            <Link href={href(Object.fromEntries(FILTER_KEYS.filter((k) => !KEPT.includes(k)).map((k) => [k, null])))} className={buttonVariants({ variant: "ghost", size: "sm" })}>
-              {t("filters.clear")}
-            </Link>
-          </div>
-        )}
+      </FilterBar>
 
-        <div className="min-w-0 transition-opacity group-has-[[data-pending]]/live:opacity-60">
-          {rows.length === 0 ? (
-            <EmptyState compact headingLevel={3} title={t("empty.noMatchTitle")} description={t("empty.noMatchBody")} />
-          ) : (
-            <Table containerClassName="max-h-[75dvh]" aria-label={t("table.label")}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="hidden w-14 @md:table-cell">
-                    <span className="sr-only">{t("table.thumbnail")}</span>
-                  </TableHead>
-                  <TableHead>{t("table.name")}</TableHead>
-                  <TableHead className="hidden @xl:table-cell">{t("table.contact")}</TableHead>
-                  <TableHead className="hidden @4xl:table-cell">{t("table.source")}</TableHead>
-                  <TableHead>{t("table.stage")}</TableHead>
-                  <TableHead className="hidden @5xl:table-cell">{t("table.crm")}</TableHead>
-                  <TableHead className="hidden @3xl:table-cell">{t("table.owner")}</TableHead>
-                  <TableHead className="hidden @2xl:table-cell">{t("table.created")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((row) => (
-                  <TableRow key={row.id} className="relative">
-                    <TableCell className="hidden w-14 min-w-14 @md:table-cell">
-                      <LeadThumb adId={row.adId} adName={row.adName} hasThumbnail={row.hasThumbnail} organic={row.organic} size={40} />
-                    </TableCell>
-                    <TableCell>
-                      {/* The link covers the whole row; the row's other cells hold no controls. */}
-                      <Link
-                        href={`/leads/${row.id}`}
-                        className={cn("block max-w-[min(9rem,100cqw_-_12rem)] truncate font-medium after:absolute after:inset-0 hover:underline", (row.erased || (!row.fullName && row.contentMissing)) && "text-text-secondary italic")}
-                      >
-                        <LeadName lead={row} />
-                      </Link>
-                      {/* Width caps sit inside the cell (a <td>'s max-width is undefined in CSS); cqw: on a phone the name gets what the stage column leaves. */}
-                      {row.formName && <div className="max-w-[min(9rem,100cqw_-_12rem)] truncate text-xs text-muted-foreground">{row.formName}</div>}
-                    </TableCell>
-                    <TableCell className="hidden text-text-secondary @xl:table-cell">
-                      {row.email || row.phone ? (
-                        <>
-                          {row.email && <div className="max-w-36 truncate">{row.email}</div>}
-                          {row.phone && <div className="max-w-36 truncate text-xs text-muted-foreground">{row.phone}</div>}
-                        </>
-                      ) : (
-                        "—"
+      <section aria-labelledby="leads-title" className="grid min-w-0 gap-3 transition-opacity group-has-[[data-pending]]/live:opacity-60">
+        <h2 id="leads-title" className="sr-only">
+          {t("table.label")}
+        </h2>
+        {rows.length === 0 ? (
+          <EmptyState
+            compact
+            headingLevel={3}
+            className="px-0"
+            title={t("empty.noMatchTitle")}
+            description={t("empty.noMatchBody")}
+            action={
+              filtered && (
+                <Link href={clearHref} scroll={false} className={buttonVariants({ variant: "secondary" })}>
+                  {t("filters.clear")}
+                </Link>
+              )
+            }
+          />
+        ) : (
+          <Table containerClassName="max-h-[75dvh]" aria-label={t("table.label")}>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="hidden w-14 @md:table-cell">
+                  <span className="sr-only">{t("table.thumbnail")}</span>
+                </TableHead>
+                <TableHead>{t("table.name")}</TableHead>
+                <TableHead className="hidden @xl:table-cell">{t("table.contact")}</TableHead>
+                <TableHead className="hidden @4xl:table-cell">{t("table.source")}</TableHead>
+                <TableHead>{t("table.stage")}</TableHead>
+                <TableHead className="hidden @5xl:table-cell">{t("table.crm")}</TableHead>
+                <TableHead className="hidden @3xl:table-cell">{t("table.owner")}</TableHead>
+                <TableHead className="hidden @2xl:table-cell">{t("table.created")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.id} className="relative">
+                  <TableCell className="hidden w-14 min-w-14 @md:table-cell">
+                    <LeadThumb adId={row.adId} adName={row.adName} hasThumbnail={row.hasThumbnail} organic={row.organic} size={40} />
+                  </TableCell>
+                  <TableCell>
+                    {/* The link covers the whole row; the row's other cells hold no controls. */}
+                    <Link
+                      href={`/leads/${row.id}`}
+                      className={cn(
+                        "block max-w-[min(9rem,100cqw_-_12rem)] truncate font-medium underline-offset-4 after:absolute after:inset-0 hover:underline",
+                        (row.erased || (!row.fullName && row.contentMissing)) && "font-normal text-text-secondary",
                       )}
-                    </TableCell>
-                    <TableCell className="hidden @4xl:table-cell">
-                      {row.organic ? (
-                        <span className="text-text-secondary">{t("organic")}</span>
-                      ) : (
-                        <>
-                          <div className="max-w-36 truncate">{row.campaignName ?? row.campaignId ?? "—"}</div>
-                          <div className="max-w-36 truncate text-xs text-muted-foreground">{row.adName ?? row.adId}</div>
-                        </>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="grid justify-items-start gap-0.5">
-                        <StageBadge stage={row.stage} />
-                        {row.stage === "new" && !row.firstContactAt && !row.erased && <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"><WaitingTime since={row.createdTime} now={now} /></span>}
-                        {row.meetingAt && (view === "meetings" || row.stage === "meeting_booked") && (
-                          <time dateTime={row.meetingAt.toISOString()} className="text-xs whitespace-nowrap text-text-secondary">
-                            {t("meetingAt", { time: format.dateTime(row.meetingAt, { dateStyle: "medium", timeStyle: "short" }) })}
-                          </time>
-                        )}
-                        {meetingOutcomeDue(row, now) && <Badge variant="warning">{t("meetingOutcome")}</Badge>}
-                        {row.followUpAt &&
-                          (row.followUpAt <= now ? (
-                            <Badge variant="warning">{t("followUpOverdue")}</Badge>
-                          ) : (
-                            filters.followUpBefore &&
-                            row.followUpAt < filters.followUpBefore && (
-                              <span className="text-xs whitespace-nowrap text-muted-foreground">{t("followUpToday", { time: format.dateTime(row.followUpAt, { timeStyle: "short" }) })}</span>
-                            )
-                          ))}
-                        {row.value !== null && row.currency && (
-                          <span className="text-xs text-muted-foreground tabular-nums">{format.number(Number(row.value), { style: "currency", currency: row.currency })}</span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="hidden @5xl:table-cell">
-                      {row.inCrm ? (
-                        <Badge variant="success">{t("inCrm")}</Badge>
-                      ) : (
-                        <span className="text-muted-foreground">
-                          <span aria-hidden>—</span>
-                          <span className="sr-only">{t("notInCrm")}</span>
+                    >
+                      <LeadName lead={row} />
+                    </Link>
+                    {/* Width caps sit inside the cell (a <td>'s max-width is undefined in CSS); cqw: on a phone the name gets what the stage column leaves. */}
+                    {row.formName && <div className="max-w-[min(9rem,100cqw_-_12rem)] truncate text-xs text-muted-foreground">{row.formName}</div>}
+                  </TableCell>
+                  <TableCell className="hidden text-text-secondary @xl:table-cell">
+                    {row.email || row.phone ? (
+                      <>
+                        {row.email && <div className="max-w-36 truncate">{row.email}</div>}
+                        {row.phone && <div className="max-w-36 truncate text-xs text-muted-foreground">{row.phone}</div>}
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="hidden @4xl:table-cell">
+                    {row.organic ? (
+                      <span className="text-text-secondary">{t("organic")}</span>
+                    ) : (
+                      <>
+                        <div className="max-w-36 truncate">{row.campaignName ?? row.campaignId ?? "—"}</div>
+                        <div className="max-w-36 truncate text-xs text-muted-foreground">{row.adName ?? row.adId}</div>
+                      </>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <div className="grid justify-items-start gap-1">
+                      <StageBadge stage={row.stage} />
+                      {row.stage === "new" && !row.firstContactAt && !row.erased && (
+                        <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                          <WaitingTime since={row.createdTime} now={now} />
                         </span>
                       )}
-                    </TableCell>
-                    <TableCell className="hidden @3xl:table-cell">
-                      <div className="max-w-36 truncate">{row.ownerName ?? <span className="text-muted-foreground">{t("nobody")}</span>}</div>
-                    </TableCell>
-                    <TableCell className="hidden whitespace-nowrap text-text-secondary @2xl:table-cell">
-                      <time dateTime={row.createdTime.toISOString()} title={format.dateTime(row.createdTime, { dateStyle: "medium", timeStyle: "short" })}>
-                        {format.relativeTime(row.createdTime, now)}
-                      </time>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </div>
+                      {row.meetingAt && (view === "meetings" || row.stage === "meeting_booked") && (
+                        <time dateTime={row.meetingAt.toISOString()} className="text-xs whitespace-nowrap text-text-secondary tabular-nums">
+                          {t("meetingAt", { time: format.dateTime(row.meetingAt, { dateStyle: "medium", timeStyle: "short" }) })}
+                        </time>
+                      )}
+                      {meetingOutcomeDue(row, now) && <Badge variant="warning">{t("meetingOutcome")}</Badge>}
+                      {row.followUpAt &&
+                        (row.followUpAt <= now ? (
+                          <Badge variant="warning">{t("followUpOverdue")}</Badge>
+                        ) : (
+                          filters.followUpBefore &&
+                          row.followUpAt < filters.followUpBefore && (
+                            <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">{t("followUpToday", { time: format.dateTime(row.followUpAt, { timeStyle: "short" }) })}</span>
+                          )
+                        ))}
+                      {row.value !== null && row.currency && (
+                        <span className="text-xs whitespace-nowrap text-text-secondary tabular-nums">{format.number(Number(row.value), { style: "currency", currency: row.currency })}</span>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell className="hidden @5xl:table-cell">
+                    {row.inCrm ? (
+                      <Badge variant="success">{t("inCrm")}</Badge>
+                    ) : (
+                      <span className="text-muted-foreground">
+                        <span aria-hidden>—</span>
+                        <span className="sr-only">{t("notInCrm")}</span>
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell className="hidden @3xl:table-cell">
+                    <div className="max-w-36 truncate">{row.ownerName ?? <span className="text-muted-foreground">{t("nobody")}</span>}</div>
+                  </TableCell>
+                  <TableCell className="hidden whitespace-nowrap text-text-secondary @2xl:table-cell">
+                    <time dateTime={row.createdTime.toISOString()}>{format.relativeTime(row.createdTime, now)}</time>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
 
-        <nav aria-label={t("pagination.label")} className="flex flex-wrap items-center justify-between gap-3 text-sm text-text-secondary">
-          <span>
-            {t("pagination.total", { count: total })}
-            {pages > 1 && ` · ${t("pagination.status", { page: Math.min(page, pages), pages })}`}
-          </span>
+        <nav aria-label={t("pagination.label")} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-sm text-text-secondary">
+          <p className="flex flex-wrap gap-x-4 tabular-nums">
+            <span>{t("pagination.total", { count: total })}</span>
+            {pages > 1 && <span>{t("pagination.status", { page: Math.min(page, pages), pages })}</span>}
+          </p>
           {pages > 1 && (
             <div className="flex gap-2">
               {page > 1 ? (
-                <Link href={href({ page: Math.min(page - 1, pages) === 1 ? null : String(Math.min(page - 1, pages)) })} rel="prev" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <Link href={href({ page: Math.min(page - 1, pages) === 1 ? null : String(Math.min(page - 1, pages)) })} rel="prev" className={buttonVariants({ variant: "secondary", size: "sm" })}>
                   {t("pagination.previous")}
                 </Link>
               ) : (
-                <span aria-disabled="true" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "pointer-events-none opacity-50")}>
+                <Button type="button" variant="secondary" size="sm" disabled>
                   {t("pagination.previous")}
-                </span>
+                </Button>
               )}
               {page < pages ? (
-                <Link href={href({ page: String(page + 1) })} rel="next" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <Link href={href({ page: String(page + 1) })} rel="next" className={buttonVariants({ variant: "secondary", size: "sm" })}>
                   {t("pagination.next")}
                 </Link>
               ) : (
-                <span aria-disabled="true" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "pointer-events-none opacity-50")}>
+                <Button type="button" variant="secondary" size="sm" disabled>
                   {t("pagination.next")}
-                </span>
+                </Button>
               )}
             </div>
           )}

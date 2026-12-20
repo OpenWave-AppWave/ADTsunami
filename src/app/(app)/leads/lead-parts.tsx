@@ -1,4 +1,4 @@
-import { CalendarCheck, CalendarX, ImageOff, Sprout } from "lucide-react";
+import { ImageOff, Sprout } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "cn";
 import type { LeadStage } from "@/db/schema";
@@ -16,17 +16,10 @@ const STAGE_TONE: Record<LeadStage, "success" | "danger" | "warning" | "info" | 
   lost: "danger",
 };
 
-// The meeting stages carry an icon, so they never rely on their tint alone (feature 017).
-const STAGE_ICON: Partial<Record<LeadStage, typeof CalendarCheck>> = { meeting_booked: CalendarCheck, no_show: CalendarX };
-
+/** The stage as a status badge: the square legend mark and the stage's name, so the tint is never the only cue. */
 export function StageBadge({ stage }: { stage: LeadStage }) {
   const t = useTranslations("leads.stages");
-  const Icon = STAGE_ICON[stage];
-  return (
-    <Badge variant={STAGE_TONE[stage]} icon={Icon && <Icon aria-hidden />}>
-      {t(stage)}
-    </Badge>
-  );
+  return <Badge variant={STAGE_TONE[stage]}>{t(stage)}</Badge>;
 }
 
 /** The name shown for a lead: "Deleted lead" once erased, "No content" when Zernio kept none. Rendered as text only. */
@@ -45,12 +38,13 @@ export function WaitingTime({ since, now }: { since: Date; now: Date }) {
 }
 
 /**
- * The ad's stored creative (served by the app, never hotlinked), a neutral placeholder when there is none, or
- * "Organic" for leads without an ad.
+ * The ad's stored creative (served by the app, never hotlinked), or a blank tile when there is none. The tile's one mark
+ * says which blank it is (an organic lead has no ad; an ad without a stored creative has no preview), since the source
+ * column that says it in words steps aside on narrow tables.
  */
 export function LeadThumb({ adId, adName, hasThumbnail, organic, size }: { adId: string | null; adName: string | null; hasThumbnail: boolean; organic: boolean; size: 40 | 160 }) {
   const t = useTranslations("leads");
-  const box = cn("max-w-none shrink-0 overflow-hidden rounded-md border border-border bg-muted", size === 40 ? "size-10" : "size-40");
+  const box = cn("max-w-none shrink-0 overflow-hidden rounded-xs bg-muted shadow-[inset_0_0_0_1px_var(--border)]", size === 40 ? "size-10" : "size-40");
   if (adId && hasThumbnail) {
     return (
       // The thumbnail route needs the member's session cookie and serves fixed image bytes; next/image adds nothing.
@@ -65,23 +59,10 @@ export function LeadThumb({ adId, adName, hasThumbnail, organic, size }: { adId:
       />
     );
   }
-  if (organic) {
-    return size === 40 ? (
-      <span role="img" aria-label={t("organic")} className={cn(box, "grid place-items-center text-text-secondary")}>
-        <Sprout aria-hidden className="size-4" />
-      </span>
-    ) : (
-      <span className={cn(box, "grid place-items-center gap-1 text-sm font-medium text-text-secondary")}>
-        <span className="grid justify-items-center gap-1">
-          <Sprout aria-hidden className="size-6" />
-          {t("organic")}
-        </span>
-      </span>
-    );
-  }
+  const Mark = organic ? Sprout : ImageOff;
   return (
-    <span role="img" aria-label={t("noPreview")} className={cn(box, "grid place-items-center text-muted-foreground")}>
-      <ImageOff aria-hidden className={size === 40 ? "size-4" : "size-6"} />
+    <span role="img" aria-label={organic ? t("organic") : t("noPreview")} className={cn(box, "grid place-items-center text-muted-foreground")}>
+      <Mark aria-hidden className={size === 40 ? "size-4" : "size-6"} />
     </span>
   );
 }
