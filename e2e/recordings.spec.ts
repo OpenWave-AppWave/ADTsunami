@@ -139,9 +139,9 @@ test("an uploaded recording is transcribed with two speakers and summarised, pla
   await expect.poll(() => player.evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThan(1.5);
   await item.getByRole("button", { name: pl.seekTo.replace("{time}", "0 s") }).first().click();
   await expect.poll(() => player.evaluate((a: HTMLAudioElement) => !a.paused && a.currentTime < 1.5)).toBe(true);
-  await item.getByRole("button", { name: new RegExp(`^${pl.pause.split("{name}")[0]}`) }).click();
+  await item.getByRole("button", { name: pl.pause.replace("{name}", "rozmowa-z-klientem.ogg") }).click();
   await expect.poll(() => player.evaluate((a: HTMLAudioElement) => a.paused)).toBe(true);
-  await item.getByRole("button", { name: new RegExp(`^${pl.play.split("{name}")[0]}`) }).click();
+  await item.getByRole("button", { name: pl.play.replace("{name}", "rozmowa-z-klientem.ogg") }).click();
   await expect.poll(() => player.evaluate((a: HTMLAudioElement) => !a.paused || a.ended)).toBe(true);
   expect(recordingFiles()).toEqual(expect.arrayContaining([id, `${id}.ogg`]));
 
