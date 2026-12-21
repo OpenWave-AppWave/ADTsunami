@@ -147,7 +147,7 @@ test("the funnel runs from leads in the stage colours, and the spend bars read o
   await expect(trend).toContainText("Total in the period: PLN 230.00");
   await bars.focus();
   await page.keyboard.press("Home");
-  await expect(trend.locator("[aria-live=polite]")).toHaveText(/^.+: PLN \d/);
+  await expect(trend.locator("[aria-live=polite]")).toHaveText(/^.+: PLN\s\d/);
   await page.keyboard.press("ArrowRight");
   await expect(trend.locator("[aria-live=polite]")).not.toContainText("Total in the period");
 

@@ -262,6 +262,7 @@
     },
     "funnel": {
       "title": "From lead to won",
+      "costs": "Cost per step",
       "none": "None in this period",
       "empty": "There are no leads in this period yet, so the funnel is empty. It fills in once someone submits an ad form."
     },
