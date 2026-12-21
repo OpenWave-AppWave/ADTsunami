@@ -128,6 +128,11 @@ test("a meeting is booked from the lead page: the time is required, then shown, 
   expect(await time.evaluate((input: HTMLInputElement) => input.validity.valueMissing)).toBe(true);
   await expect(stage).toHaveText(l.stages.contacted);
 
+  // The picker opens above the dialog: Playwright refuses a click on a day or a time that the dialog covers.
+  await dialog.getByRole("button", { name: en.date.pick }).click();
+  await page.getByRole("grid").getByRole("button", { disabled: false }).last().click();
+  await page.getByRole("list", { name: en.date.time }).getByRole("button", { name: "10:00" }).click();
+  await expect(time).not.toHaveValue("");
   await time.fill(await localTime(2));
   await dialog.getByRole("button", { name: m.save }).click();
   await expect(dialog).toBeHidden();

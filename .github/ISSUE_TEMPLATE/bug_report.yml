@@ -1,0 +1,44 @@
+name: Bug report
+description: Something works differently from what the README describes.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remove secrets, tokens, access keys and personal data (leads, emails, phone numbers) from everything you paste.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release tag or commit SHA you are running.
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: How do you run it
+      options:
+        - Docker Compose, local stack (compose.dev.yaml)
+        - Docker Compose on a server (e.g. Coolify)
+        - On the host (pnpm dev)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Remove secrets, tokens and personal data before pasting logs.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true

@@ -2,6 +2,8 @@
 
 English | [Polski](README.pl.md)
 
+[![CI](https://github.com/OpenWave-AppWave/ADTsunami/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenWave-AppWave/ADTsunami/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/OpenWave-AppWave/ADTsunami)](LICENSE)
+
 ADTsunami is an open-source, self-hosted panel for analysing and running Meta Ads (Facebook and Instagram) for a
 small team. You connect your ad accounts once. ADTsunami then keeps campaign results up to date, collects the leads
 from Meta lead forms, and shows in one place what each lead and each won client really cost. Changes to campaigns
@@ -39,7 +41,7 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 - Pause and resume campaigns, ad sets and ads, and change budgets. Every change shows a live preview from Meta first,
   needs a member's confirmation and is recorded in the change history.
 
-**AI manager (after Hormozi)**
+**AI manager**
 - A daily plan for every account: what to pause, which budgets to raise or cut, which creative to refresh, what to
   test this week, and when the problem is lead handling rather than the ads. Code computes the numbers and thresholds
   against your target cost per lead; the AI (Runware or OpenRouter, model of your choice) only explains them and sets
@@ -51,7 +53,7 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   a lead goal and drafts 3–5 distinct concepts, published paused.
 
 **Ad generator**
-- Builds lead ads from an offer using Hormozi's Value Equation, or from one of your winning ads: hooks, ad copy,
+- Builds lead ads from an offer scored on the value equation, or from one of your winning ads: hooks, ad copy,
   images and an Instant Form proposal. Copy and images come from [Runware](https://runware.ai), within a monthly
   budget you set.
 - A finished ad can be published to Meta as paused. It spends nothing until you turn it on.
@@ -263,11 +265,27 @@ The reference deployment runs on [Coolify](https://coolify.io):
 `RUNWARE_API_URL`, `SLACK_TEST_URL`, `INSECURE_MAIL_TEST_HOSTS`). They point the app at the fake server and are never
 set in production.
 
-## Releases
+## Project status
+
+ADTsunami is under active development by the OpenWave-AppWave team. Versions follow Semantic Versioning; before 1.0.0 a
+minor version may change behaviour. Releases are listed on the [Releases](https://github.com/OpenWave-AppWave/ADTsunami/releases) page and, from the first
+release on, in `CHANGELOG.md`.
 
 Releases are made by [release-please](https://github.com/googleapis/release-please) from the Conventional
 Commit titles of merged pull requests. A release pull request collects the changes since the last version; merging it
 tags the new version and writes `CHANGELOG.md`.
+
+## Contributing
+
+ADTsunami is open source, not open contribution: you may use, modify and fork it under the MIT license, but it is
+developed by the OpenWave-AppWave team only, and pull requests from outside the team are closed without review. Report
+bugs and suggest features with the [issue forms](https://github.com/OpenWave-AppWave/ADTsunami/issues/new/choose), and ask questions in
+[Discussions](https://github.com/OpenWave-AppWave/ADTsunami/discussions). Details: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Security
+
+Report vulnerabilities privately through [private vulnerability reporting](https://github.com/OpenWave-AppWave/ADTsunami/security/advisories/new), never in a
+public issue or discussion. We confirm receipt within 5 working days. Details: [SECURITY.md](.github/SECURITY.md).
 
 ## License
 
