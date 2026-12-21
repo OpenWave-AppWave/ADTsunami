@@ -34,12 +34,10 @@ async function audit() {
   expect(violations, `${page.url()}: ${violations.map((v) => `${v.id} (${v.nodes.length})`).join(", ")}`).toEqual([]);
 }
 
-/** The value of a result tile on the ad page. */
+/** The value of a result figure on the ad page, as a screen reader hears it: a Figure is a group named by its label, and
+ * its AnimatedNumber keeps the digits it rolls aria-hidden beside one sr-only copy of the formatted value. */
 const tile = (label: string) =>
-  page
-    .getByRole("region", { name: en.ads.page.resultsTitle })
-    .locator("dt", { hasText: new RegExp(`^${escape(label)}$`) })
-    .locator("xpath=following-sibling::dd");
+  page.getByRole("region", { name: en.ads.page.resultsTitle }).getByRole("group", { name: label, exact: true }).locator("[data-numeric] .sr-only");
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);

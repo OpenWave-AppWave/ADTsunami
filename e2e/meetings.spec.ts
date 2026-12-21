@@ -258,6 +258,9 @@ test("screens at 390 and 1440 px", async () => {
     }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
+  // Booking a meeting is a change of stage: re-picking the stage a lead already has changes nothing (a native select
+  // fires no change either; only selectOption forced one), so the lead steps back to Contacted first.
+  sql(`update lead set stage = 'contacted', meeting_at = null where full_name = '${LEADS.mia}';`);
   await page.goto(miaPath);
   await choose(page, l.detail.stage, "meeting_booked");
   await expect(page.getByRole("alertdialog", { name: m.dialogTitle })).toBeVisible();
