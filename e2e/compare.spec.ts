@@ -117,8 +117,21 @@ const region = (name: string) => page.getByRole("region", { name, exact: true })
 const kpi = () => region(t.kpi.title);
 /** One row of a table by its row header. */
 const row = (scope: ReturnType<Page["getByRole"]>, header: string) => scope.getByRole("row").filter({ has: page.getByRole("rowheader", { name: header, exact: true }) });
-// A change cell reads its shown value, then the words a screen reader hears ("Down 85% on A").
-const cells = async (scope: ReturnType<Page["getByRole"]>, header: string) => (await row(scope, header).getByRole("cell").allInnerTexts()).map(plain);
+// A cell as a screen reader hears it: a change chip's shown "−85%" is aria-hidden, its words ("Down 85% on A") are not.
+const cells = async (scope: ReturnType<Page["getByRole"]>, header: string) =>
+  (
+    await row(scope, header)
+      .getByRole("cell")
+      .evaluateAll((cs) =>
+        cs.map((c) => {
+          const hidden = [...c.querySelectorAll<HTMLElement>("[aria-hidden=true]")];
+          hidden.forEach((h) => (h.style.display = "none"));
+          const text = (c as HTMLElement).innerText;
+          hidden.forEach((h) => (h.style.display = ""));
+          return text;
+        }),
+      )
+  ).map(plain);
 
 async function audit() {
   await page.waitForLoadState("networkidle");
