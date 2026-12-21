@@ -12,7 +12,7 @@ import { planDay } from "@/lib/manager/settings";
 import { type ManagerAccount, type PlanRow, planRows } from "@/lib/manager/view";
 import { majorToMetaAmount } from "@/lib/meta-currency";
 import { ChangeControls } from "../campaigns/change-controls";
-import { DismissButton, RecomputeButton } from "./plan-controls";
+import { DismissButton, RecomputeButton, TargetForm } from "./plan-controls";
 
 const PHASE_BADGE = { track: "neutral", lose: "warning", print: "success" } as const;
 const subhead = "text-xs text-muted-foreground";
@@ -60,7 +60,7 @@ export async function PlanTab({ accounts, allowed }: { accounts: ManagerAccount[
     return (
       <Panel
         key={a.id}
-        variant="plain"
+        variant="surface"
         aria-labelledby={`plan-${a.id}`}
         title={
           <span id={`plan-${a.id}`} className="break-words">
@@ -93,23 +93,24 @@ export async function PlanTab({ accounts, allowed }: { accounts: ManagerAccount[
           />
           <div role="group" aria-label={t("header.autopilot")} className="row-span-3 grid min-w-0 grid-rows-subgrid gap-y-1">
             <p className="self-end text-sm text-text-secondary">{t("header.autopilot")}</p>
-            <p className={pilotOn ? "self-center text-sm" : "self-center text-sm text-warning"}>{pilotState}</p>
+            {/* Off is a choice, not a problem: neutral, with the way to turn it on. Only a stop today is a warning. */}
+            <p className={pilot?.enabled && pilot.stoppedOn === today && allowed ? "self-center text-sm text-warning" : pilotOn ? "self-center text-sm" : "self-center text-sm text-text-secondary"}>
+              {pilotState}
+              {allowed && !pilot?.enabled && (
+                <>
+                  {" "}
+                  <Link href={`/manager?tab=settings&account=${a.id}#autopilot-${a.id}`} className="text-foreground underline decoration-text-decor underline-offset-4 hover:decoration-current">
+                    {t("autopilot.turnOn")}
+                    <span className="sr-only">: {a.name}</span>
+                  </Link>
+                </>
+              )}
+            </p>
           </div>
         </FigureRow>
 
         {a.target === null ? (
-          <EmptyState
-            compact
-            headingLevel={3}
-            className="px-0"
-            title={t("setTarget.title")}
-            description={a.cpl30 === null ? t("setTarget.noData") : t("setTarget.body", { cpl: money(a.cpl30) })}
-            action={
-              <Link href={`/manager?tab=settings&account=${a.id}#goal-${a.id}`} className={buttonVariants()}>
-                {t("setTarget.action")}
-              </Link>
-            }
-          />
+          <TargetForm account={a} title={t("setTarget.title")} body={a.cpl30 === null ? t("setTarget.noData") : t("setTarget.body", { cpl: money(a.cpl30) })} />
         ) : (
           <>
             <div className="grid max-w-prose gap-1">

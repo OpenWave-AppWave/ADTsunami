@@ -26,10 +26,12 @@ type Option = { id: string; name: string; currency: string };
 
 /**
  * Adds a rule, or changes `rule`: kind with its explanation, scope (all tracked accounts, one account or one campaign),
- * threshold with its unit, period, channels and on/off. Validated again on the server.
+ * threshold with its unit, period, channels and on/off. Validated again on the server. A new rule starts on
+ * `initialKind` (picked on the page's teaching list) with that kind's default threshold.
  */
 export function RuleForm({
   rule,
+  initialKind,
   kinds,
   windows,
   channels,
@@ -38,6 +40,7 @@ export function RuleForm({
   campaigns,
 }: {
   rule?: RuleValues;
+  initialKind?: AlertKind;
   kinds: readonly AlertKind[];
   windows: readonly number[];
   channels: readonly AlertChannel[];
@@ -49,9 +52,10 @@ export function RuleForm({
   const errorText = useErrorText();
   const toast = useToast();
   const router = useRouter();
-  const [kind, setKind] = useState<AlertKind>(rule?.kind ?? kinds[0]);
+  const startKind = rule?.kind ?? initialKind ?? kinds[0];
+  const [kind, setKind] = useState<AlertKind>(startKind);
   const [scope, setScope] = useState(rule?.scope ?? "all");
-  const [threshold, setThreshold] = useState(rule ? String(rule.threshold) : String(defaults[kinds[0]] ?? ""));
+  const [threshold, setThreshold] = useState(rule ? String(rule.threshold) : String(defaults[startKind] ?? ""));
   const [windowDays, setWindowDays] = useState(rule?.windowDays ?? 7);
   const [sendBy, setSendBy] = useState<AlertChannel[]>(rule?.channels ?? ["email"]);
   const [active, setActive] = useState(rule?.active ?? true);

@@ -2812,13 +2812,11 @@
     },
     "resolved": {
       "title": "Rozwiązane w ostatnich 30 dniach",
-      "empty": "W ostatnich 30 dniach żaden alert nie został rozwiązany.",
       "resolvedAt": "Rozwiązany"
     },
     "rules": {
       "title": "Reguły",
       "intro": "Sprawdzamy je po każdej synchronizacji wyników i co najmniej raz na godzinę.",
-      "empty": "Nie ma jeszcze reguł. Pierwszą dodasz w formularzu „Nowa reguła”.",
       "kind": "Reguła",
       "scope": "Zakres",
       "threshold": "Próg",
@@ -2872,10 +2870,17 @@
     },
     "history": {
       "title": "Historia zmian reguł",
-      "empty": "Nie ma jeszcze zmian.",
       "when": "Kiedy",
       "who": "Kto",
       "change": "Zmiana"
+    },
+    "teach": {
+      "title": "Ustaw pierwszą regułę",
+      "body": "Wybierz, czego mamy pilnować. Gdy reguła się spełni, alert pojawi się tutaj i przyjdzie e‑mailem albo na Slacka."
+    },
+    "status": {
+      "open": "{count, plural, =0 {Brak otwartych alertów} one {<b>#</b> otwarty alert} few {<b>#</b> otwarte alerty} other {<b>#</b> otwartych alertów}}",
+      "rules": "{count, plural, one {<b>{on}</b> z <b>#</b> reguły włączona} other {<b>{on}</b> z <b>#</b> reguł włączonych}}"
     }
   },
   "publish": {
@@ -3076,13 +3081,14 @@
       "off": "Autopilot wyłączony",
       "stopped": "Autopilot zatrzymany do jutra: {reason}",
       "on": "Włączony: {actions}",
-      "rowError": "Autopilot tego nie zrobił: {error}"
+      "rowError": "Autopilot tego nie zrobił: {error}",
+      "turnOn": "Włącz"
     },
     "setTarget": {
       "title": "Ustaw docelowy koszt leada",
       "body": "Bez niego nie ma planu. Podpowiedź: CPL z ostatnich 30 dni to {cpl}.",
       "noData": "Bez niego nie ma planu. W ostatnich 30 dniach nie było leadów do podpowiedzi.",
-      "action": "Ustaw cel"
+      "save": "Zapisz cel"
     },
     "focus": {
       "title": "Fokus dnia",

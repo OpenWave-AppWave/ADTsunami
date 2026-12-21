@@ -94,16 +94,21 @@ test("set up: the native connection, Sklep Online tracked and synced, OpenRouter
   sql(`update ad set status = 'active' where id in ('${adA}', '${adB}');`);
 });
 
-test("the plan asks for a target CPL first; goals take Hormozi's formula; the AI model is chosen", async () => {
+test("the plan asks for a target CPL first; goals take Hormozi's formula; the AI model is chosen @screen:manager", async () => {
   await page.goto("/");
   await page.getByRole("navigation", { name: en.nav.label }).getByRole("link", { name: en.nav.manager }).click();
   await expect(page.getByRole("heading", { name: t.title, level: 1 })).toBeVisible();
   await expect(plan().getByRole("heading", { name: t.setTarget.title })).toBeVisible();
   await audit();
-  await plan().getByRole("link", { name: t.setTarget.action }).click();
-  await expect(page).toHaveURL(/tab=settings/);
+  // The target is set right in the plan; the account's other goal settings stay as they were.
+  const target = plan().getByRole("form", { name: t.setTarget.title }).first();
+  await target.getByLabel("Target CPL (PLN)").fill("25");
+  await target.getByRole("button", { name: t.setTarget.save }).click();
+  await expect(plan().getByRole("form", { name: t.setTarget.title })).toHaveCount(0);
+  await page.goto("/manager?tab=settings");
 
   const goal = page.getByRole("form", { name: t.settings.goal.title }).first();
+  await expect(goal.getByLabel("Target CPL (PLN)")).toHaveValue("25");
   await goal.getByLabel("Gross profit per customer in 30 days (PLN)").fill("400");
   await goal.getByLabel("Lead → customer rate (%)").fill("10");
   await expect.poll(async () => plain(await goal.innerText())).toContain("Max cost per customer PLN 200.00 (30-day profit ≥ 2 × CAC), so max CPL PLN 20.00.");

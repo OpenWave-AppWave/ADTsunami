@@ -89,7 +89,11 @@ test("an uploaded recording is transcribed with two speakers and summarised, pla
   const audio = execFileSync("docker", ["compose", "exec", "-T", "web", "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-ac", "1", "-c:a", "libopus", "-b:a", "16k", "-f", "ogg", "-"]);
   expect(audio.length).toBeLessThan(20_000);
   await page.goto(`/leads/${leadId}`);
-  await conversations().getByLabel(r.file).setInputFiles({ name: "rozmowa-z-klientem.ogg", mimeType: "audio/ogg", buffer: audio });
+  // A file set before hydration reaches no change handler: set it again until the form takes it.
+  await expect(async () => {
+    await conversations().getByLabel(r.file).setInputFiles({ name: "rozmowa-z-klientem.ogg", mimeType: "audio/ogg", buffer: audio });
+    await expect(conversations().getByRole("button", { name: r.upload })).toBeEnabled({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await conversations().getByRole("button", { name: r.upload }).click();
   await expect(toasts(page).getByText(r.uploaded)).toBeVisible();
 
