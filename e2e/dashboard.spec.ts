@@ -198,7 +198,7 @@ test("waiting for contact: counts by waiting time, overdue follow-ups and the ol
   await expect(page.getByRole("main").locator("tbody tr")).toHaveCount(2);
 });
 
-test("best and worst ads by cost per lead, among ads with enough data by the team's rules, link to the ad page", async () => {
+test("best and worst ads by cost per lead, among ads with enough data by the team's rules, link to the ad page @screen:home @component:thumb", async () => {
   await page.goto(HOME);
   const ads = card(t.ads.title);
   // Default rules: enough data from 2 × PLN 57.50 spend or 5 leads, which no ad has yet (7101 spent PLN 110.00).
@@ -217,6 +217,12 @@ test("best and worst ads by cost per lead, among ads with enough data by the tea
   await expect(bottom).toHaveCount(1);
   await expect(bottom).toContainText("Zima - wideo");
   await expect(ads).not.toContainText("Marka - film");
+  // Every ad shows its picture or a named tile, never an empty box: a broken image falls through to the next source.
+  for (const item of await ads.getByRole("listitem").all()) {
+    const pic = item.getByRole("img").first();
+    await expect(pic).toHaveAccessibleName(/\S/);
+    await expect.poll(() => pic.evaluate((el) => !(el instanceof HTMLImageElement) || (el.complete && el.naturalWidth > 0))).toBe(true);
+  }
   await best.getByRole("link", { name: "Zima - remarketing" }).click();
   await expect(page).toHaveURL(/\/ads\/7103$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Zima - remarketing");
