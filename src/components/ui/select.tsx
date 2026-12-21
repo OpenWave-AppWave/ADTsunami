@@ -104,7 +104,7 @@ function Select({
             controlClass,
             hitClass,
             "group/select flex h-8 items-center justify-between gap-2 pr-2 pl-2.5 text-left whitespace-nowrap",
-            "data-[placeholder]:text-muted-foreground data-[state=open]:shadow-[inset_0_0_0_1px_var(--foreground)]",
+            "data-[placeholder]:text-placeholder data-[state=open]:shadow-[inset_0_0_0_1px_var(--foreground)]",
             "data-[active]:font-medium data-[active]:shadow-[inset_0_0_0_1px_var(--foreground)]",
             variant === "quiet" &&
               "w-auto bg-transparent text-sm text-text-secondary shadow-none hover:bg-accent hover:text-foreground hover:shadow-none data-[state=open]:bg-accent data-[state=open]:shadow-none",
@@ -132,7 +132,7 @@ function Select({
             )}
           >
             <SelectPrimitive.Viewport className="py-1">
-              {count === 0 && <p className="px-2 py-1.5 text-sm text-muted-foreground">{t("none")}</p>}
+              {count === 0 && <p className="px-2 py-1.5 text-sm text-text-secondary">{t("none")}</p>}
               {all.map((g, gi) => (
                 <SelectPrimitive.Group key={gi} className={cn(gi > 0 && "mt-1 pt-1 shadow-[inset_0_1px_0_var(--border)]")}>
                   {g.label && <SelectPrimitive.Label className="px-2 pt-1 pb-0.5 text-xs text-muted-foreground">{g.label}</SelectPrimitive.Label>}

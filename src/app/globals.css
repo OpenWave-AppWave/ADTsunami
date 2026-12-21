@@ -7,11 +7,11 @@
 /* Every target keeps this file in src/app: scan all of src/ (the turbopack loader starts from the CSS file's folder). */
 @source "..";
 
-/* Ocean v2 tokens, direction "Almanach" (_overhaul/DIRECTION.md round 2, DECISIONS #31). Source of truth:
+/* Ocean v3 tokens, direction "Almanach v3, living chart" (DESIGN.md v3; v2 was DECISIONS #31). Source of truth:
    design-system/css/globals.css, copied into each app by design-system/sync.mjs; never edit the copy in an app.
-   The screen is set like a printed tide table: paper and ink, figures in a monospace, structure carried by rules
-   instead of boxes, corners square. Colour is information only (the live series, status). Every reason is in
-   design-system/DESIGN.md; every text/surface pair is measured (APCA). */
+   Paper and ink, figures in tabular lining figures, corners square. v3: work units sit on one card level, the lead
+   journey has its own stage ramp, text tiers are spread so hierarchy reads in both themes, and data never uses hatch.
+   Every reason is in design-system/DESIGN.md; every text/surface pair is measured (APCA). */
 
 @custom-variant dark (&:is(.dark *));
 /* Hover only where a fine pointer can hover: no sticky hover after a tap. */
@@ -83,6 +83,18 @@
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
   --color-chart-6: var(--chart-6);
+  --color-stage-1: var(--stage-1);
+  --color-stage-1-bg: var(--stage-1-bg);
+  --color-stage-2: var(--stage-2);
+  --color-stage-2-bg: var(--stage-2-bg);
+  --color-stage-3: var(--stage-3);
+  --color-stage-3-bg: var(--stage-3-bg);
+  --color-stage-4: var(--stage-4);
+  --color-stage-4-bg: var(--stage-4-bg);
+  --color-stage-5: var(--stage-5);
+  --color-stage-5-bg: var(--stage-5-bg);
+  --color-stage-6: var(--stage-6);
+  --color-stage-6-bg: var(--stage-6-bg);
   --color-cls-interested-bg: var(--cls-interested-bg);
   --color-cls-interested-fg: var(--cls-interested-fg);
   --color-cls-not-interested-bg: var(--cls-not-interested-bg);
@@ -126,14 +138,17 @@
   --z-overlay: 50;
   --z-modal: 60;
   --z-toast: 70;
+
+  /* Readable width for pages of forms, lists and plans (sparse-page rule); dense tables keep the shell width. */
+  --container-work: 72rem;
 }
 
 :root {
-  /* Light: paper and ink. Paper is warm (H 90) so white floats read as a separate sheet; ink is cool (H 250) so text
-     never looks brown. Surfaces are one plane: no cards, rules separate. */
+  /* Light: paper and ink. Paper is warm (H 90); ink is cool (H 250) so text never looks brown. v3: a work unit (form,
+     comment, recording, plan, rule) sits on a white card with the hairline, one level only, never nested. */
   --sidebar: oklch(0.962 0.004 90);
   --background: oklch(0.985 0.003 90);
-  --card: oklch(0.985 0.003 90);
+  --card: oklch(1 0 0);
   --popover: oklch(1 0 0);
   --muted: oklch(0.955 0.004 90);
   --secondary: oklch(0.955 0.004 90);
@@ -142,7 +157,7 @@
 
   --foreground: oklch(0.2 0.01 250); /* ink */
   --text-secondary: oklch(0.42 0.01 250);
-  --muted-foreground: oklch(0.5 0.01 250);
+  --muted-foreground: oklch(0.525 0.01 250); /* a step below secondary, 4.6:1 even on the muted and accent fills */
   --text-decor: oklch(0.72 0.006 90);
   --disabled: oklch(0.57 0.006 250); /* ≈4:1 on the muted fill, the same step as dark */
   --placeholder: oklch(0.56 0.01 250); /* 4.6:1 on the field: readable, plainly not a value */
@@ -175,6 +190,22 @@
   --chart-5: oklch(0.55 0.01 250);
   --chart-6: oklch(0.52 0.09 205);
 
+  /* The lead journey, deep water to shore (new, contacted, meeting, qualified, in CRM, won): equal lightness and
+     chroma, hues apart, ending on the success hue. Marks and fills only (≈4.3:1 on paper); stage text stays ink.
+     Exits use the status colours. Colour is never the only cue: every stage also has its label and order. */
+  --stage-1: oklch(0.56 0.11 255);
+  --stage-2: oklch(0.56 0.11 232);
+  --stage-3: oklch(0.56 0.11 210);
+  --stage-4: oklch(0.56 0.11 188);
+  --stage-5: oklch(0.56 0.11 168);
+  --stage-6: oklch(0.56 0.11 150);
+  --stage-1-bg: oklch(0.955 0.03 255);
+  --stage-2-bg: oklch(0.955 0.03 232);
+  --stage-3-bg: oklch(0.955 0.03 210);
+  --stage-4-bg: oklch(0.955 0.03 188);
+  --stage-5-bg: oklch(0.955 0.03 168);
+  --stage-6-bg: oklch(0.955 0.03 150);
+
   --cls-interested-bg: var(--success-bg);
   --cls-interested-fg: var(--success);
   --cls-not-interested-bg: var(--muted);
@@ -202,24 +233,26 @@
 
 .dark {
   /* Dark: the same table at night, under a warm lamp: graphite tinted toward the paper (H 75), not a cool near-black.
-     Depth by one lightness step per layer: sidebar 0.185 < page 0.205 < float 0.245 < hover 0.275. */
+     Depth by one lightness step per layer: sidebar 0.185 < page 0.205 < card 0.235 < float 0.27 < hover 0.30. */
   --sidebar: oklch(0.185 0.007 75);
   --background: oklch(0.205 0.007 75);
-  --card: oklch(0.205 0.007 75);
-  --popover: oklch(0.245 0.008 75);
-  --muted: oklch(0.245 0.008 75);
-  --secondary: oklch(0.245 0.008 75);
-  --accent: oklch(0.275 0.008 75);
+  --card: oklch(0.235 0.008 75);
+  --popover: oklch(0.27 0.008 75);
+  --muted: oklch(0.27 0.008 75);
+  --secondary: oklch(0.27 0.008 75);
+  --accent: oklch(0.3 0.008 75);
   --field: oklch(0.185 0.007 75); /* a step below the plane: you type into it */
 
   --foreground: oklch(0.94 0.004 90);
-  --text-secondary: oklch(0.85 0.005 90);
-  --muted-foreground: oklch(0.78 0.006 90);
+  /* v3 spreads the tiers (v2 0.94/0.85/0.78 read as one white): ink Lc −94, secondary Lc −66, muted Lc ≈ −52.
+     Muted is for 12 px labels and meta only, never body text; 14 px quiet text uses secondary. */
+  --text-secondary: oklch(0.8 0.005 88);
+  --muted-foreground: oklch(0.72 0.006 82);
   --text-decor: oklch(0.45 0.006 75);
   --disabled: oklch(0.6 0.006 75);
   --placeholder: oklch(0.62 0.006 75); /* 5:1 on the field, the same step as light */
 
-  --border: oklch(0.32 0.008 75);
+  --border: oklch(0.34 0.008 75); /* the edge carries the card: card vs page alone is only 1.07:1 */
   --input: oklch(0.6 0.008 75); /* strong rule: Lc 30 on the float layer (APCA, _overhaul/APCA-almanach.md) */
   --ring: oklch(0.94 0.004 90);
 
@@ -246,6 +279,20 @@
   --chart-4: oklch(0.8 0.1 80);
   --chart-5: oklch(0.7 0.01 75);
   --chart-6: oklch(0.78 0.08 205);
+
+  /* Stage ramp at night: 77 % of the light chroma, same hues (≈8:1 on the page). */
+  --stage-1: oklch(0.74 0.085 255);
+  --stage-2: oklch(0.74 0.085 232);
+  --stage-3: oklch(0.74 0.085 210);
+  --stage-4: oklch(0.74 0.085 188);
+  --stage-5: oklch(0.74 0.085 168);
+  --stage-6: oklch(0.74 0.085 150);
+  --stage-1-bg: oklch(0.27 0.035 255);
+  --stage-2-bg: oklch(0.27 0.035 232);
+  --stage-3-bg: oklch(0.27 0.035 210);
+  --stage-4-bg: oklch(0.27 0.035 188);
+  --stage-5-bg: oklch(0.27 0.035 168);
+  --stage-6-bg: oklch(0.27 0.035 150);
 
   --cls-unsubscribe-bg: oklch(0.25 0.025 300);
   --cls-unsubscribe-fg: oklch(0.8 0.08 300);
@@ -296,8 +343,8 @@
 
 /* Figures: the interface face with tabular lining figures, so columns of amounts align digit by digit (owner #34:
    a monospace for stats is a template sign; the mono is kept for codes, identifiers and keys). */
-/* Engraved rows: the suite's one fill for a quantity's volume (the door screens' sea, the Road's level, the area under
-   a money line). 1 px rows every 3 px in the current colour, the way the Almanach prints a tone; never a flat tint. */
+/* Engraved rows: 1 px rows every 3 px in the current colour. v3: door screens (the sea) and the legacy Road/TrendChart
+   only; data displays never use hatch (it turns to moiré at 1x): volume is a solid fill in the series colour. */
 @utility engraved {
   background-image: repeating-linear-gradient(to bottom, color-mix(in oklab, currentColor 55%, transparent) 0 1px, transparent 1px 3px);
 }

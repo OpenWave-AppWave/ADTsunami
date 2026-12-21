@@ -85,7 +85,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
 
 function TableCaption({ className, children, ...props }: React.ComponentProps<"caption">) {
   return (
-    <caption data-slot="table-caption" className={cn("mt-4 text-left text-sm text-muted-foreground", className)} {...props}>
+    <caption data-slot="table-caption" className={cn("mt-4 text-left text-sm text-text-secondary", className)} {...props}>
       {/* Pinned to the visible box: on a table wider than its panel the caption wraps there instead of scrolling away. */}
       <span className="sticky left-0 block w-[100cqw] whitespace-normal">{children}</span>
     </caption>
