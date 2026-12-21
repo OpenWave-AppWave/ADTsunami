@@ -2256,6 +2256,8 @@
       "title": "Trend dzienny",
       "spend": "Wydatki",
       "leads": "Leady",
+      "spendChart": "Wydatki dziennie",
+      "leadsChart": "Leady dziennie",
       "leadsCount": "{count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}"
     },
     "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania."

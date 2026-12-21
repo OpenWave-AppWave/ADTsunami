@@ -2256,6 +2256,8 @@
       "title": "Daily trend",
       "spend": "Spend",
       "leads": "Leads",
+      "spendChart": "Daily spend",
+      "leadsChart": "Daily leads",
       "leadsCount": "{count, plural, one {# lead} other {# leads}}"
     },
     "noCompare": "The previous period has no data, so there is nothing to compare these numbers with."
