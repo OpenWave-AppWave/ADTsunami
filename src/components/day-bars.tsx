@@ -83,15 +83,20 @@ export function DayBars({
     setActive(Math.min(last, Math.max(0, to)));
   };
   return (
-    <figure className="grid gap-5">
+    <figure className="@container/day-bars grid gap-5">
       <p id={`${id}-readout`} aria-live="polite" className="text-sm text-text-secondary tabular-nums">
         {active === null ? t("total", { value: money(total) }) : t("readout", { day: name(active), value: money(points[active].value) })}
       </p>
-      <div className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-2">
-        {/* Y gutter: labels outside the plot, so bars get the full width. */}
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
+        {/* Y gutter: labels outside the plot, so bars get the full width; as wide as its longest label. */}
         <div aria-hidden className="relative h-48 text-xs text-muted-foreground tabular-nums">
           {ticks.map((v) => (
-            <span key={v} className="absolute right-0 -translate-y-1/2" style={{ bottom: `${(v / top) * 100}%` }}>
+            <span key={`w${v}`} className="invisible block h-0 overflow-hidden whitespace-nowrap">
+              {short(v)}
+            </span>
+          ))}
+          {ticks.map((v) => (
+            <span key={v} className="absolute right-0 -translate-y-1/2 whitespace-nowrap" style={{ bottom: `${(v / top) * 100}%` }}>
               {short(v)}
             </span>
           ))}
@@ -131,14 +136,20 @@ export function DayBars({
             </div>
           )}
         </div>
-        <div aria-hidden className="col-start-2 flex justify-center gap-[clamp(1px,0.4%,4px)] pt-1 text-xs text-muted-foreground tabular-nums">
-          {points.map((p, i) => (
-            // Flex, not text-align: a label wider than its slot overflows inwards (the last one to the left), never past the plot.
-            <span key={i} className={cn("flex max-w-32 min-w-0 flex-1 whitespace-nowrap", i === last ? "justify-end" : i === 0 ? "justify-start" : "justify-center")}>
-              {i === last ? (i === todayIndex ? t("todayRunning") : p.label) : i % labelEvery === 0 && last - i >= labelEvery ? p.label : ""}
-            </span>
-          ))}
-        </div>
+        {/* Two axis rows, switched by the plot's own width: a narrow plot names the first day, the middle and the last. */}
+        {[
+          { key: "narrow", show: "@md/day-bars:hidden", tick: (i: number) => i === 0 || (last >= 4 && i === Math.floor(last / 2)) },
+          { key: "wide", show: "hidden @md/day-bars:flex", tick: (i: number) => i % labelEvery === 0 && last - i >= Math.max(labelEvery, 2) },
+        ].map((row) => (
+          <div key={row.key} aria-hidden className={cn("col-start-2 flex justify-center gap-[clamp(1px,0.4%,4px)] pt-1 text-xs text-muted-foreground tabular-nums", row.show)}>
+            {points.map((p, i) => (
+              // Flex, not text-align: a label wider than its slot overflows inwards (the last one to the left), never past the plot.
+              <span key={i} className={cn("flex max-w-32 min-w-0 flex-1 whitespace-nowrap", i === last ? "justify-end" : i === 0 ? "justify-start" : "justify-center")}>
+                {i === last ? (i === todayIndex ? t("todayRunning") : p.label) : row.tick(i) ? p.label : ""}
+              </span>
+            ))}
+          </div>
+        ))}
       </div>
       <p id={`${id}-keys`} className="sr-only">
         {t("keys")}

@@ -107,9 +107,13 @@ export function Funnel({ stages, label, emptyNote }: { stages: FunnelStage[]; la
                       style={{ clipPath: `polygon(${50 - r.width * 50}% 0, ${50 + r.width * 50}% 0, ${50 + next.width * 50}% 100%, ${50 - next.width * 50}% 100%)` }}
                     />
                     {next.dropped > 0 && (
-                      <span className="absolute inset-y-0 left-[calc(50%+0.5rem+var(--w)*50%)] flex items-center text-xs text-muted-foreground tabular-nums" style={{ "--w": r.width } as CSSProperties}>
-                        {t("funnelDropped", { count: format.number(next.dropped) })}
-                      </span>
+                      // Right of the wider edge; a spacer that shrinks keeps the number inside the row when a band is full width.
+                      <div className="absolute inset-0 flex items-center">
+                        <span className="shrink basis-[calc(50%+0.25rem+var(--w)*50%)]" style={{ "--w": r.width } as CSSProperties} />
+                        <span className="shrink-0 bg-background px-1 text-xs text-muted-foreground tabular-nums">
+                          {t("funnelDropped", { count: format.number(next.dropped) })}
+                        </span>
+                      </div>
                     )}
                   </div>
                 </div>
