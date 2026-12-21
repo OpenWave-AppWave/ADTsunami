@@ -55,9 +55,20 @@ export const goalInput = z.object({
   weeklySpendCap: money,
 });
 const decimal = (v: number | null) => (v === null ? null : String(v));
+// The plan's inline form changes the target alone, so a colleague's newer caps are never written back stale.
+const targetOnly = z.object({ targetCpl: money.unwrap() }).strict();
 
 export async function saveGoal(memberId: string, accountId: unknown, input: unknown): Promise<Result> {
   const account = await trackedAccount(accountId);
+  const only = targetOnly.safeParse(input);
+  if (account && only.success)
+    return db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${account.id}`}))`);
+      const values = { targetCpl: decimal(only.data.targetCpl), updatedById: memberId, updatedAt: new Date() };
+      await tx.insert(adAccountGoal).values({ adAccountId: account.id, ...values }).onConflictDoUpdate({ target: adAccountGoal.adAccountId, set: values });
+      await tx.insert(accountEvent).values({ type: "goal_set", actorId: memberId, detail: `${account.name.slice(0, 80)} · CPL ${only.data.targetCpl}` });
+      return { ok: true };
+    });
   const parsed = goalInput.safeParse(input);
   if (!account || !parsed.success) return invalid;
   const g = parsed.data;

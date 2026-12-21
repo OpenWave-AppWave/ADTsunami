@@ -15,20 +15,17 @@ import { useLongTask } from "@/lib/use-long-task";
 import type { ManagerAccount } from "@/lib/manager/view";
 import { dismissRecommendationAction, saveGoalAction } from "./actions";
 
-const num = (v: string | number | null | undefined) => (v === null || v === undefined ? null : Number(v));
-
 /**
- * The plan's first step: the target CPL right here, prefilled with the last 30 days' CPL when there is one. Saves the
- * account's other goal settings as they are, so only the target changes.
+ * The plan's first step: the target CPL right here, prefilled with the last 30 days' CPL when there is one. Sends the
+ * target alone; the account's other goal settings are not touched.
  */
-export function TargetForm({ account: a, title, body }: { account: Pick<ManagerAccount, "id" | "currency" | "cpl30" | "goal">; title: string; body: string }) {
+export function TargetForm({ account: a, title, body }: { account: Pick<ManagerAccount, "id" | "currency" | "cpl30">; title: string; body: string }) {
   const t = useTranslations("manager");
   const errorText = useErrorText("manager");
   const router = useRouter();
   const [value, setValue] = useState(a.cpl30 === null ? "" : String(Math.round(a.cpl30 * 100) / 100));
   const [error, setError] = useState<string>();
   const [pending, start] = useLongTask();
-  const g = a.goal;
   return (
     <form
       aria-labelledby={`target-${a.id}-title`}
@@ -37,14 +34,7 @@ export function TargetForm({ account: a, title, body }: { account: Pick<ManagerA
         e.preventDefault();
         start(async () => {
           setError(undefined);
-          const result = await saveGoalAction(a.id, {
-            targetCpl: Number(value.replace(/[\s\u00a0]/g, "").replace(",", ".")),
-            profit30d: num(g?.profit30d),
-            closeRate: num(g?.closeRate),
-            monthlyLeadGoal: num(g?.monthlyLeadGoal),
-            dailySpendCap: num(g?.dailySpendCap),
-            weeklySpendCap: num(g?.weeklySpendCap),
-          });
+          const result = await saveGoalAction(a.id, { targetCpl: Number(value.replace(/[\s\u00a0]/g, "").replace(",", ".")) });
           if (!result.ok) return setError(errorText(result.error));
           router.refresh();
         });
