@@ -561,7 +561,8 @@ export function FollowUpForm({ id, version, planned }: { id: string; version: nu
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="secondary" pending={pending && target === "save"}>
+          {/* The next contact is the lead page's one primary action: it keeps the lead moving. */}
+          <Button type="submit" pending={pending && target === "save"}>
             {t("save")}
           </Button>
           {planned && (
