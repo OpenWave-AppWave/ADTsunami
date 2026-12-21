@@ -131,13 +131,14 @@
   --radius-lg: 0px;
   --radius-xl: 0px;
 
-  /* Layers. Header and pickers never share a level. */
+  /* Layers. Header and pickers never share a level. Pickers (popovers, selects, menus, tooltips) open from inside
+     dialogs and sheets, so they sit above the modal; toasts stay on top. sync.mjs checks this order. */
   --z-sticky: 10;
   --z-header: 20;
-  --z-popover: 40;
   --z-overlay: 50;
   --z-modal: 60;
-  --z-toast: 70;
+  --z-popover: 70;
+  --z-toast: 80;
 
   /* Readable width for pages of forms, lists and plans (sparse-page rule); dense tables keep the shell width. */
   --container-work: 72rem;
