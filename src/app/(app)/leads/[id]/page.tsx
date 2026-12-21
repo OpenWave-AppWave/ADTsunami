@@ -126,7 +126,7 @@ export default async function LeadPage({ params }: Props) {
               {lead.answers.length === 0 ? (
                 <p className="text-sm text-text-secondary">{t("detail.noAnswers")}</p>
               ) : (
-                <Facts items={lead.answers.map((a, i) => ({ key: `${a.key}-${i}`, label: a.question || a.key, value: <span className="whitespace-pre-wrap">{humaniseAnswer(a.answer)}</span>, wide: a.answer.length > 60 }))} />
+                <Facts items={lead.answers.map((a, i) => ({ key: `${a.key}-${i}`, label: a.question || a.key, value: <span className="whitespace-pre-wrap" title={humaniseAnswer(a.answer) === a.answer ? undefined : a.answer}>{humaniseAnswer(a.answer)}</span>, wide: a.answer.length > 60 }))} />
               )}
             </Section>
           )}

@@ -253,7 +253,7 @@ export async function uncontactedCount(): Promise<number> {
  * person is recognised on the home page without it listing personal details.
  */
 export async function waitingForContact(memberId: string, now = new Date()) {
-  const firstName = sql<string | null>`nullif(split_part(trim(${lead.fullName}), ' ', 1), '')`;
+  const firstName = sql<string | null>`substring(${lead.fullName} from '^[[:space:]\u00a0]*([^[:space:]\u00a0]+)')`;
   const older = (age: keyof typeof AGES) => sql<number>`(count(*) filter (where ${lt(lead.createdTime, new Date(now.getTime() - AGES[age]))}))::int`;
   const tomorrow = endOfToday(now);
   // Days are 23 to 25 hours long: 30 hours before the end of today is always yesterday.

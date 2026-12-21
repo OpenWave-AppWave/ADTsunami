@@ -109,7 +109,7 @@ describe("waiting for contact", () => {
     await db.insert(lead).values([
       // 00:30 on 10 December in Warsaw, already past: counted, not listed.
       meeting("M1", "2026-12-09T23:30:00Z"),
-      meeting("M2", "2026-12-10T15:00:00Z", { fullName: "Anna Maria Kowalska" }),
+      meeting("M2", "2026-12-10T15:00:00Z", { fullName: "Anna\u00a0Maria\tKowalska" }),
       meeting("M3", "2026-12-10T12:00:00Z", { fullName: "  Jan  " }),
       meeting("M4", "2026-12-10T22:00:00Z"),
       meeting("M5", "2026-12-10T20:00:00Z"),

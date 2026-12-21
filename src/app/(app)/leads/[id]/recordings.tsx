@@ -42,7 +42,9 @@ export async function Recordings({ leadId, recordings, configured, erased }: { l
     <div className="grid gap-8">
       {working && <AutoRefresh everyMs={5000} />}
       {erased ? null : configured ? (
-        <RecordingUpload leadId={leadId} />
+        <div className="surface-panel p-4">
+          <RecordingUpload leadId={leadId} />
+        </div>
       ) : (
         <p className="max-w-prose text-sm text-text-secondary">
           {t.rich("noKey", { link: (chunks) => <Link href="/integrations#openrouter" className="text-foreground underline decoration-text-decor underline-offset-4 hover:decoration-current">{chunks}</Link> })}

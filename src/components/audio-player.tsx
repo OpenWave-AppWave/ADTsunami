@@ -155,17 +155,16 @@ export function AudioPlayer({ id, src, label, durationS, segments }: { id: strin
         >
           {muted ? <VolumeX aria-hidden /> : <Volume2 aria-hidden />}
         </Button>
-        {failed && (
-          <p role="status" className="text-sm text-destructive">
-            {t("error")}
-          </p>
-        )}
+        {/* Always mounted, so screen readers announce the text when it appears. */}
+        <p role="status" className="text-sm text-destructive empty:hidden">
+          {failed ? t("error") : ""}
+        </p>
       </div>
     </div>
   );
 }
 
-/** A transcript line's start: plays the player `target` from `at` seconds. Its name says the time. */
+/** A transcript line's start: plays the player `target` from `at` seconds. Its name starts with the visible text (label in name). */
 export function SeekButton({ target, at, children }: { target: string; at: number; children?: ReactNode }) {
   const t = useTranslations("player");
   return (
@@ -174,7 +173,6 @@ export function SeekButton({ target, at, children }: { target: string; at: numbe
       variant="ghost"
       size="xs"
       className="tabular-nums text-text-secondary"
-      aria-label={t("seekTo", { time: spoken(at) })}
       onClick={() => {
         const a = document.getElementById(target);
         if (!(a instanceof HTMLAudioElement)) return;
@@ -183,6 +181,7 @@ export function SeekButton({ target, at, children }: { target: string; at: numbe
       }}
     >
       {children ?? clock(at)}
+      <span className="sr-only">, {t("seekTo", { time: spoken(at) })}</span>
     </Button>
   );
 }

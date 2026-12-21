@@ -262,7 +262,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
               stages={steps.map(([key, n]) => ({ key, label: t(`funnel.steps.${key}`), count: n, tone: FUNNEL_TONE[key] }))}
             />
             <div className="grid gap-2">
-              <h3 className="text-xs text-muted-foreground">{t("funnel.exits")}</h3>
+              <h3 className="text-xs font-medium text-text-secondary">{t("funnel.exits")}</h3>
               <div className="grid grid-cols-3 gap-3">
                 {(["unreachable", "disqualified", "lost"] as const).map((key) => (
                   <Figure key={key} label={t(`funnel.${key}`)} value={count(current[key])} note={share(current[key], current.leads)} className="[&>p:nth-child(2)]:text-xl" />

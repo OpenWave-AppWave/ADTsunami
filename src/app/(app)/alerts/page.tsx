@@ -145,7 +145,9 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
       <div className="grid max-w-work gap-10">
         <PageHeader title={t("title")} description={t("description")} />
         {newKind ? (
-          form
+          <Section id="rules" title={t("rules.title")}>
+            {form}
+          </Section>
         ) : (
           <EmptyState
             title={t("teach.title")}
@@ -284,9 +286,10 @@ function Folded({ id, title, count, children }: { id: string; title: string; cou
   if (count === 0) return null;
   return (
     <details id={id} className="group/fold scroll-mt-6">
-      <summary className="flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 text-base font-medium [&::-webkit-details-marker]:hidden">
-        {title}
-        <span className="text-sm font-normal text-muted-foreground tabular-nums">{count}</span>
+      <summary className="flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+        {/* A heading inside the summary keeps the folded record in the page's heading outline. */}
+        <h2 className="text-base font-medium">{title}</h2>
+        <span className="text-sm text-text-secondary tabular-nums">{count}</span>
         <ChevronDown aria-hidden className="size-4 text-muted-foreground group-open/fold:rotate-180" />
       </summary>
       <section aria-label={title} className="mt-4">

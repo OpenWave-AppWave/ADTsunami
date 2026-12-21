@@ -320,7 +320,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                         // Time first: the list is read by when, then who.
                         <li key={m.id} className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-baseline gap-3 text-sm">
                           {m.meetingAt && (
-                            <time dateTime={m.meetingAt.toISOString()} className="font-medium tabular-nums">
+                            <time dateTime={m.meetingAt.toISOString()} className="tabular-nums">
                               {format.dateTime(m.meetingAt, { timeStyle: "short" })}
                             </time>
                           )}

@@ -144,7 +144,7 @@ export function DayBars({
       </p>
       {allZero && emptyNote && <figcaption className="text-xs text-muted-foreground">{emptyNote}</figcaption>}
       <div>
-        <button type="button" aria-expanded={table} aria-controls={`${id}-table`} onClick={() => setTable((v) => !v)} className="text-xs text-text-secondary underline underline-offset-4 hover:text-foreground">
+        <button type="button" aria-expanded={table} aria-controls={`${id}-table`} onClick={() => setTable((v) => !v)} className="relative text-xs text-text-secondary underline underline-offset-4 after:absolute after:inset-x-0 after:top-1/2 after:h-10 after:-translate-y-1/2 after:content-[''] hover:text-foreground pointer-coarse:after:h-11">
           {t(table ? "hideTable" : "showTable")}
         </button>
       </div>
