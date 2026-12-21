@@ -271,6 +271,10 @@ ADTsunami is under active development by the OpenWave-AppWave team. Versions fol
 minor version may change behaviour. Releases are listed on the [Releases](https://github.com/OpenWave-AppWave/ADTsunami/releases) page and, from the first
 release on, in `CHANGELOG.md`.
 
+Releases are made by [release-please](https://github.com/googleapis/release-please) from the Conventional
+Commit titles of merged pull requests. A release pull request collects the changes since the last version; merging it
+tags the new version and writes `CHANGELOG.md`.
+
 ## Contributing
 
 ADTsunami is open source, not open contribution: you may use, modify and fork it under the MIT license, but it is
