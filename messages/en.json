@@ -262,8 +262,8 @@
     },
     "funnel": {
       "title": "From lead to won",
-      "share": "{value} of leads",
-      "none": "None in this period"
+      "none": "None in this period",
+      "empty": "There are no leads in this period yet, so the funnel is empty. It fills in once someone submits an ad form."
     },
     "title": "Home",
     "noCompare": "The previous period has no data, so there is nothing to compare these numbers with."
@@ -1840,7 +1840,8 @@
           "workExpect": "You can close this page. The transcript and summary appear here.",
           "uploadingFigure": "{sent} of {size}"
         }
-      }
+      },
+      "stagePath": "Lead journey"
     },
     "tabCountUnit": "{count, plural, one {lead} other {leads}}",
     "viewsLabel": "Quick views",
@@ -2201,12 +2202,11 @@
         "inCrm": "In CRM",
         "won": "Won"
       },
-      "step": "{value} of previous step",
-      "overall": "{value} of leads",
       "exits": "Exits",
       "unreachable": "Unreachable",
       "disqualified": "Disqualified",
-      "lost": "Lost"
+      "lost": "Lost",
+      "empty": "There are no leads in this period, so the funnel is empty."
     },
     "breakdown": {
       "title": "Breakdown",
@@ -2257,11 +2257,7 @@
       "title": "Daily trend",
       "spend": "Spend",
       "leads": "Leads",
-      "max": "max {value}",
-      "leadsCount": "{count, plural, one {# lead} other {# leads}}",
-      "showTable": "Show as table",
-      "caption": "Spend and leads per day",
-      "day": "Day"
+      "leadsCount": "{count, plural, one {# lead} other {# leads}}"
     },
     "noCompare": "The previous period has no data, so there is nothing to compare these numbers with."
   },
@@ -3530,7 +3526,20 @@
   },
   "chart": {
     "today": "today",
-    "partial": "Today is not over yet: the last segment is dashed."
+    "partial": "Today is still running: the last bar is lighter.",
+    "todayRunning": "today (running)",
+    "running": "{day} (running)",
+    "week": "week of {day}",
+    "average": "average {value}",
+    "total": "Total in the period: {value}",
+    "readout": "{day}: {value}",
+    "keys": "Left and right arrows move between days, Home and End go to the first and last.",
+    "showTable": "Show table",
+    "hideTable": "Hide table",
+    "funnelShare": "{value} of leads",
+    "funnelStep": "{value} of the previous step",
+    "funnelDropped": "−{count}",
+    "funnelDroppedLabel": "{count, plural, one {# dropped} other {# dropped}} on the way"
   },
   "select": {
     "placeholder": "Choose…",

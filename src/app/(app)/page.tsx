@@ -8,15 +8,15 @@ import { AdScoreBadges } from "@/components/ad-score-badges";
 import { AnimatedNumber } from "@/components/animated-number";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { DateField } from "@/components/date-field";
+import { DayBars } from "@/components/day-bars";
 import { DeltaChange, type DeltaWords } from "@/components/delta-change";
 import { EmptyState } from "@/components/empty-state";
 import { Figure, FigureRow } from "@/components/figure";
+import { Funnel } from "@/components/funnel";
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
-import { Road } from "@/components/road";
 import { StatusLine } from "@/components/status-line";
-import { TrendChart } from "@/components/trend-chart";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -27,7 +27,7 @@ import { DASHBOARD_PERIODS, dashboardView, parseDashboardPeriod, syncOverview, t
 import { LEAD_AGES, waitingForContact } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
 import { daysBetween, delta, ratios, scopeParam } from "@/lib/stats";
-import { WaitingTime } from "./leads/lead-parts";
+import { STAGE_TONE, WaitingTime } from "./leads/lead-parts";
 import { warsawToday } from "./stats/view";
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -136,7 +136,6 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       }
     />
   );
-  const share = (value: number) => (current.leads > 0 ? value / current.leads : 0);
 
   const lastSync = connections.reduce<Date | null>((latest, c) => (c.lastSyncedAt && (!latest || c.lastSyncedAt > latest) ? c.lastSyncedAt : latest), null);
   const broken = connections.some((c) => c.status === "needs_reconnect");
@@ -198,14 +197,21 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           </div>
           <div className="grid gap-4">
             <h2 className="text-base font-medium">{t("funnel.title")}</h2>
-            <Road
+            {/* The lead journey as a funnel in the stage colours; what one step cost stands beside it. */}
+            <Funnel
               label={t("funnel.title")}
-              stages={road.map((s) => ({
-                key: s.count.key,
-                share: share(s.count.value ?? 0),
-                count: show(s.count, "md", current.leads > 0 && t("funnel.share", { value: format.number(share(s.count.value ?? 0), { style: "percent", maximumFractionDigits: 0 }) })),
-                cost: show(s.cost, "md", s.cost.value === null && t("funnel.none")),
-              }))}
+              emptyNote={t("funnel.empty")}
+              stages={[
+                { key: "leads", label: ts("tiles.leads"), count: current.leads, tone: STAGE_TONE.new },
+                ...road.map((s, i) => ({
+                  key: s.count.key,
+                  label: ts(`tiles.${s.count.key}`),
+                  count: s.count.value ?? 0,
+                  tone: [STAGE_TONE.meeting_booked, STAGE_TONE.qualified, STAGE_TONE.won][i],
+                  note: compared && <DeltaChange d={s.count.change} better={s.count.better} words={words} format={format} />,
+                  aside: show(s.cost, "md", s.cost.value === null && t("funnel.none")),
+                })),
+              ]}
             />
           </div>
           {returns.length > 0 && <FigureRow>{returns.map((x) => show(x, "md"))}</FigureRow>}
@@ -214,7 +220,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <div className="grid gap-x-8 gap-y-10 @5xl/main:grid-cols-6">
           <div className="grid min-w-0 content-start gap-10 @5xl/main:col-span-4">
             <Panel variant="plain" aria-label={t("trend.title")} title={t("trend.title")}>
-              <TrendChart
+              <DayBars
                 points={figures.days.map((d) => ({ label: format.dateTime(date(d.day), { day: "numeric", month: "short", timeZone: "UTC" }), value: d.spend }))}
                 label={t("trend.label", { range })}
                 currency={currency}

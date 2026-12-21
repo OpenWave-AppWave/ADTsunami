@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { LinkChip } from "@/components/link-chip";
 
 const URL_START = /\bhttps?:\/\/[^\s<>"]+/gi;
 const TRAILING = /[.,;:!?'"\]}>]$/;
@@ -14,8 +15,8 @@ function trim(candidate: string) {
 }
 
 /**
- * Plain text with its http(s) addresses as links that open in a new tab (notes, contact notes). Built as React nodes,
- * never as HTML, so the text cannot inject markup; `newTab` is the visually hidden hint for screen readers.
+ * Plain text with its http(s) addresses as link chips that open in a new tab (notes, contact notes). Built as React
+ * nodes, never as HTML, so the text cannot inject markup; `newTab` is the visually hidden hint for screen readers.
  */
 export function linkify(text: string, newTab: string): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -30,10 +31,9 @@ export function linkify(text: string, newTab: string): ReactNode[] {
     }
     if (match.index > last) nodes.push(text.slice(last, match.index));
     nodes.push(
-      <a key={match.index} href={href} target="_blank" rel="noopener noreferrer nofollow" className="font-medium underline underline-offset-2">
+      <LinkChip key={match.index} href={href} newTab={newTab}>
         {url}
-        <span className="sr-only"> ({newTab})</span>
-      </a>,
+      </LinkChip>,
     );
     last = match.index + url.length;
   }

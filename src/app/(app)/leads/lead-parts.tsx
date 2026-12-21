@@ -3,6 +3,7 @@ import { useTranslations } from "next-intl";
 import { cn } from "cn";
 import type { LeadStage } from "@/db/schema";
 import { Badge } from "@/components/ui/badge";
+import { StagePath } from "@/components/stage-path";
 import { Thumb } from "@/components/thumb";
 
 /** One map for the lead journey: badge, funnel, timeline and stage path all take their colour from here (DESIGN.md v3).
@@ -18,6 +19,34 @@ export const STAGE_TONE = {
   disqualified: "neutral",
   lost: "danger",
 } as const satisfies Record<LeadStage, "stage1" | "stage2" | "stage3" | "stage4" | "stage6" | "warning" | "neutral" | "danger">;
+
+const JOURNEY = ["new", "contacted", "meeting_booked", "qualified", "won"] as const;
+const EXIT_TONE = { no_show: "warning", unreachable: "warning", disqualified: "neutral", lost: "danger" } as const;
+
+/**
+ * Where a lead stands on its journey, for StagePath: the last journey step it reached, and its exit if it left. A lead
+ * that left is placed by what happened before (a meeting, else a first contact, else new); a no-show had a meeting.
+ */
+export function stagePath(lead: { stage: LeadStage; firstContactAt: Date | null; meetingAt: Date | null }) {
+  const at = JOURNEY.indexOf(lead.stage as (typeof JOURNEY)[number]);
+  if (at >= 0) return { current: at, exit: null };
+  const reached = lead.stage === "no_show" || lead.meetingAt ? 2 : lead.firstContactAt ? 1 : 0;
+  return { current: reached, exit: lead.stage as keyof typeof EXIT_TONE };
+}
+
+/** The journey's steps and the exit, labelled, for StagePath. */
+export function StagePathFor({ lead }: { lead: { stage: LeadStage; firstContactAt: Date | null; meetingAt: Date | null } }) {
+  const t = useTranslations("leads");
+  const { current, exit } = stagePath(lead);
+  return (
+    <StagePath
+      label={t("detail.stagePath")}
+      steps={JOURNEY.map((s) => ({ key: s, label: t(`stages.${s}`), tone: STAGE_TONE[s] }))}
+      current={current}
+      exit={exit ? { label: t(`stages.${exit}`), tone: EXIT_TONE[exit] } : undefined}
+    />
+  );
+}
 
 /** The stage as a badge: the square legend mark and the stage's name, so the tint is never the only cue. */
 export function StageBadge({ stage }: { stage: LeadStage }) {

@@ -262,8 +262,8 @@
     },
     "funnel": {
       "title": "Od leada do wygranej",
-      "share": "{value} leadów",
-      "none": "Brak w tym okresie"
+      "none": "Brak w tym okresie",
+      "empty": "Nie ma jeszcze leadów w tym okresie, więc lejek jest pusty. Pojawi się, gdy ktoś wypełni formularz z reklamy."
     },
     "title": "Pulpit",
     "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania."
@@ -1840,7 +1840,8 @@
           "workExpect": "Możesz zamknąć tę stronę. Transkrypcja i podsumowanie pojawią się tutaj.",
           "uploadingFigure": "{sent} z {size}"
         }
-      }
+      },
+      "stagePath": "Droga leada"
     },
     "tabCountUnit": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}",
     "viewsLabel": "Szybkie widoki",
@@ -2201,12 +2202,11 @@
         "inCrm": "W CRM",
         "won": "Wygrane"
       },
-      "step": "{value} poprzedniego kroku",
-      "overall": "{value} leadów",
       "exits": "Wyjścia",
       "unreachable": "Nieosiągalne",
       "disqualified": "Odrzucone",
-      "lost": "Przegrane"
+      "lost": "Przegrane",
+      "empty": "W tym okresie nie ma leadów, więc lejek jest pusty."
     },
     "breakdown": {
       "title": "Podział",
@@ -2257,11 +2257,7 @@
       "title": "Trend dzienny",
       "spend": "Wydatki",
       "leads": "Leady",
-      "max": "maks. {value}",
-      "leadsCount": "{count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}",
-      "showTable": "Pokaż jako tabelę",
-      "caption": "Wydatki i leady dziennie",
-      "day": "Dzień"
+      "leadsCount": "{count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}"
     },
     "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania."
   },
@@ -3530,7 +3526,20 @@
   },
   "chart": {
     "today": "dziś",
-    "partial": "Dziś jeszcze trwa: ostatni odcinek jest przerywany."
+    "partial": "Dziś jeszcze trwa: ostatni słupek jest jaśniejszy.",
+    "todayRunning": "dziś (trwa)",
+    "running": "{day} (trwa)",
+    "week": "tydzień od {day}",
+    "average": "średnio {value}",
+    "total": "Razem w okresie: {value}",
+    "readout": "{day}: {value}",
+    "keys": "Strzałki w lewo i w prawo przechodzą między dniami, Home i End do pierwszego i ostatniego.",
+    "showTable": "Pokaż tabelę",
+    "hideTable": "Ukryj tabelę",
+    "funnelShare": "{value} leadów",
+    "funnelStep": "{value} z poprzedniego kroku",
+    "funnelDropped": "−{count}",
+    "funnelDroppedLabel": "{count, plural, one {# odpadł} few {# odpadły} other {# odpadło}} po drodze"
   },
   "select": {
     "placeholder": "Wybierz…",

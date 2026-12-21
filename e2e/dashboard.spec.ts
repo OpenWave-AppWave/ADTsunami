@@ -42,8 +42,16 @@ async function statsValues(): Promise<Record<string, string>> {
   return out;
 }
 
+/** The dashboard shows meetings, qualified and won as funnel steps, the rest as figures. */
+const FUNNEL_STEPS = new Set<string>(["meetings", "qualified", "won"]);
+const funnelStep = (label: string) => page.getByRole("list", { name: t.funnel.title }).getByRole("listitem").filter({ hasText: new RegExp(`^\\s*${label}`) });
+
 async function expectTiles(values: Record<string, string>) {
   for (const key of TILES) {
+    if (FUNNEL_STEPS.has(key)) {
+      await expect(funnelStep(ts.tiles[key]).getByText(values[key], { exact: true }).first(), ts.tiles[key]).toBeVisible();
+      continue;
+    }
     const shown: Locator = tile(ts.tiles[key]).locator("p").nth(1);
     await expect.poll(async () => plain(await shown.innerText()), ts.tiles[key]).toContain(values[key]);
   }
@@ -125,6 +133,27 @@ test("the last 7 days: the key numbers match the statistics for the same window"
   await page.goto(HOME);
   await expectTiles(stats);
   await expect(page.getByRole("region", { name: t.trend.title })).toBeVisible();
+});
+
+test("the funnel runs from leads in the stage colours, and the spend bars read out a day by keyboard and as a table @screen:home @component:funnel @component:day-bars", async () => {
+  await page.goto(HOME);
+  const steps = page.getByRole("list", { name: t.funnel.title }).getByRole("listitem");
+  await expect(steps.first()).toContainText(ts.tiles.leads);
+  await expect(steps.first()).toContainText("100% of leads");
+  await expect(steps.nth(1)).toContainText(ts.tiles.meetings);
+
+  const trend = page.getByRole("region", { name: t.trend.title });
+  const bars = trend.getByRole("group", { name: /^Daily spend, / });
+  await expect(trend).toContainText("Total in the period: PLN 230.00");
+  await bars.focus();
+  await page.keyboard.press("Home");
+  await expect(trend.locator("[aria-live=polite]")).toHaveText(/^.+: PLN \d/);
+  await page.keyboard.press("ArrowRight");
+  await expect(trend.locator("[aria-live=polite]")).not.toContainText("Total in the period");
+
+  await trend.getByRole("button", { name: en.chart.showTable }).click();
+  await expect(trend.getByRole("table")).toBeVisible();
+  await expect(trend.getByRole("table").getByRole("row").first()).toContainText("PLN");
 });
 
 test("today: compared with yesterday at this time, numbers as the statistics show for today", async () => {

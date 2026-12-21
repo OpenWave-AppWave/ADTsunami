@@ -1,10 +1,11 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { linkify } from "./linkify";
 
-type Link = ReactElement<{ href: string; target: string; rel: string; children: ReactNode[] }>;
+type Link = ReactElement<{ href: string; children: string }>;
 /** Text parts as strings, links as [href, visible text]. */
-const shape = (text: string) => linkify(text, "new tab").map((n) => (typeof n === "string" ? n : [(n as Link).props.href, (n as Link).props.children[0]]));
+const shape = (text: string) => linkify(text, "new tab").map((n) => (typeof n === "string" ? n : [(n as Link).props.href, (n as Link).props.children]));
 
 describe("linkify", () => {
   it("turns http(s) addresses into links and leaves the sentence's punctuation outside", () => {
@@ -14,9 +15,9 @@ describe("linkify", () => {
   });
 
   it("opens links in a new tab without the opener or referrer, and says so to screen readers", () => {
-    const [link] = linkify("https://example.com", "opens in a new tab") as Link[];
-    expect(link.props).toMatchObject({ target: "_blank", rel: "noopener noreferrer nofollow" });
-    expect((link.props.children[1] as ReactElement<{ className: string; children: string[] }>).props).toMatchObject({ className: "sr-only", children: [" (", "opens in a new tab", ")"] });
+    const html = renderToStaticMarkup(linkify("https://example.com/a", "opens in a new tab"));
+    expect(html).toContain('href="https://example.com/a" target="_blank" rel="noopener noreferrer nofollow"');
+    expect(html).toContain('<span class="sr-only">https://example.com/a (opens in a new tab)</span>');
   });
 
   it("leaves other schemes and markup as plain text", () => {

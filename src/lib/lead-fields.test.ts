@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapConsents, mapLeadFields } from "./lead-fields";
+import { humaniseAnswer, mapConsents, mapLeadFields } from "./lead-fields";
 
 describe("mapLeadFields", () => {
   it("takes contact data from Meta's standard names and keeps every other field as an answer", () => {
@@ -54,5 +54,15 @@ describe("mapConsents", () => {
     ]);
     expect(mapConsents(null)).toBeNull();
     expect(mapConsents([])).toBeNull();
+  });
+});
+
+describe("humaniseAnswer", () => {
+  it("turns option codes into words, part by part, and leaves free text as typed", () => {
+    expect(humaniseAnswer("zbieranie_dokumentow_od_klientow")).toBe("zbieranie dokumentow od klientow");
+    expect(humaniseAnswer("opcja_a, opcja_b")).toBe("opcja a, opcja b");
+    expect(humaniseAnswer("Mam pytanie o cenę_netto i termin")).toBe("Mam pytanie o cenę_netto i termin");
+    expect(humaniseAnswer("snake_case_user@example.com")).toBe("snake_case_user@example.com");
+    expect(humaniseAnswer("_leading")).toBe("_leading");
   });
 });

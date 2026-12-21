@@ -5,17 +5,20 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { CONTACT_KINDS, LEAD_STAGES } from "@/db/schema";
 import { PageHeader } from "@/components/page-header";
+import { Facts } from "@/components/facts";
 import { Panel } from "@/components/panel";
+import { TimelineList } from "@/components/timeline-list";
 import { AdPreview } from "@/components/ad-preview";
 import { AdScoreBadges } from "@/components/ad-score-badges";
 import { adForTeam, mediaPositions } from "@/lib/ad-previews";
 import { scoresFor } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
 import { leadDetail, type LeadHistoryEntry, leadOwners, meetingOutcomeDue } from "@/lib/leads";
+import { humaniseAnswer } from "@/lib/lead-fields";
 import { linkify } from "@/lib/linkify";
 import { listRecordings, openRouterStatus } from "@/lib/recordings";
 import { requireMember } from "@/lib/session";
-import { LeadName, LeadThumb, StageBadge } from "../lead-parts";
+import { LeadName, LeadThumb, STAGE_TONE, StagePathFor } from "../lead-parts";
 import { Badge } from "@/components/ui/badge";
 import { DeleteLead, FollowUpForm, LeadControls, LogContactForm, MeetingForm, MeetingOutcome, NoteForm } from "./lead-controls";
 import { Recordings } from "./recordings";
@@ -64,19 +67,13 @@ export default async function LeadPage({ params }: Props) {
         <PageHeader
           title={<LeadName lead={{ fullName: lead.fullName, email: lead.email, erased, contentMissing: lead.contentMissing }} />}
           description={
-            <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <StageBadge stage={lead.stage} />
-              <time dateTime={lead.createdTime.toISOString()}>{t("detail.received", { date: when(lead.createdTime) })}</time>
-              {lead.formName && <span>{t("detail.form", { name: lead.formName })}</span>}
+            <span className="grid gap-3">
+              <StagePathFor lead={lead} />
+              <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <time dateTime={lead.createdTime.toISOString()}>{t("detail.received", { date: when(lead.createdTime) })}</time>
+                {lead.formName && <span>{t("detail.form", { name: lead.formName })}</span>}
+              </span>
             </span>
-          }
-          actions={
-            !erased && (
-              // The ghost button's own padding would indent its text; this lines the word up with the page edge whether it sits beside or under the title.
-              <div className="-mx-3">
-                <DeleteLead id={lead.id} />
-              </div>
-            )
           }
         />
         {(erased || lead.contentMissing) && (
@@ -88,58 +85,55 @@ export default async function LeadPage({ params }: Props) {
 
       <div className="grid items-start gap-x-12 gap-y-10 @4xl/main:grid-cols-[minmax(0,1fr)_20rem] @5xl/main:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid min-w-0 gap-10 @container">
-          <Section id="lead-contact" title={t("detail.contactTitle")}>
-            <dl className="grid gap-x-8 gap-y-4 text-sm @2xl:grid-cols-2 *:min-w-0">
-              <Item label={t("detail.name")}>{lead.fullName ?? <Missing />}</Item>
-              <Item label={t("detail.email")}>
-                {mailto ? (
-                  <a href={mailto} className={`[overflow-wrap:anywhere] ${valueLink}`}>
-                    {lead.email}
-                  </a>
-                ) : (
-                  (lead.email ?? <Missing />)
-                )}
-              </Item>
-              <Item label={t("detail.phone")}>
-                {lead.phone && tel ? (
-                  <a href={`tel:${tel}`} className={`tabular-nums ${valueLink}`}>
-                    {lead.phone}
-                  </a>
-                ) : (
-                  (lead.phone ?? <Missing />)
-                )}
-              </Item>
-              <Item label={t("detail.firstContact")}>
-                {lead.firstContactAt ? <time dateTime={lead.firstContactAt.toISOString()}>{when(lead.firstContactAt)}</time> : <span className="text-text-secondary">{t("detail.notContacted")}</span>}
-              </Item>
-            </dl>
+          <Section surface id="lead-contact" title={t("detail.contactTitle")}>
+            <Facts
+              items={[
+                { key: "name", label: t("detail.name"), value: lead.fullName ?? <Missing /> },
+                {
+                  key: "email",
+                  label: t("detail.email"),
+                  value: mailto ? (
+                    <a href={mailto} className={valueLink}>
+                      {lead.email}
+                    </a>
+                  ) : (
+                    (lead.email ?? <Missing />)
+                  ),
+                },
+                {
+                  key: "phone",
+                  label: t("detail.phone"),
+                  value:
+                    lead.phone && tel ? (
+                      <a href={`tel:${tel}`} className={`tabular-nums ${valueLink}`}>
+                        {lead.phone}
+                      </a>
+                    ) : (
+                      (lead.phone ?? <Missing />)
+                    ),
+                },
+                {
+                  key: "firstContact",
+                  label: t("detail.firstContact"),
+                  value: lead.firstContactAt ? <time dateTime={lead.firstContactAt.toISOString()}>{when(lead.firstContactAt)}</time> : <span className="text-text-secondary">{t("detail.notContacted")}</span>,
+                },
+              ]}
+            />
           </Section>
 
           {!erased && !lead.contentMissing && (
-            <Section id="lead-answers" title={t("detail.answersTitle")}>
+            <Section surface id="lead-answers" title={t("detail.answersTitle")}>
               {lead.answers.length === 0 ? (
                 <p className="text-sm text-text-secondary">{t("detail.noAnswers")}</p>
               ) : (
-                <dl className="grid gap-4 text-sm">
-                  {lead.answers.map((a, i) => (
-                    <Item key={`${a.key}-${i}`} label={a.question || a.key}>
-                      <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{a.answer}</span>
-                    </Item>
-                  ))}
-                </dl>
+                <Facts items={lead.answers.map((a, i) => ({ key: `${a.key}-${i}`, label: a.question || a.key, value: <span className="whitespace-pre-wrap">{humaniseAnswer(a.answer)}</span>, wide: a.answer.length > 60 }))} />
               )}
             </Section>
           )}
 
           {lead.consents && lead.consents.length > 0 && (
-            <Section id="lead-consents" title={t("detail.consentsTitle")}>
-              <dl className="grid gap-4 text-sm">
-                {lead.consents.map((c, i) => (
-                  <Item key={`${c.key}-${i}`} label={c.key}>
-                    {c.checked ? t("detail.consentGiven") : t("detail.consentNotGiven")}
-                  </Item>
-                ))}
-              </dl>
+            <Section surface id="lead-consents" title={t("detail.consentsTitle")}>
+              <Facts items={lead.consents.map((c, i) => ({ key: `${c.key}-${i}`, label: c.key, value: c.checked ? t("detail.consentGiven") : t("detail.consentNotGiven"), wide: true }))} />
             </Section>
           )}
 
@@ -158,18 +152,23 @@ export default async function LeadPage({ params }: Props) {
                   <LeadThumb adId={lead.adId} adName={ad?.name ?? null} hasThumbnail={ad?.hasThumbnail ?? false} organic={false} size={160} />
                 )}
                 <div className="grid min-w-0 flex-[1_1_14rem] content-start gap-5 text-sm">
-                  <dl className="grid gap-4">
-                    <Item label={t("detail.ad")}>
-                      <span className="[overflow-wrap:anywhere]">{ad?.name ?? lead.adId ?? <Missing />}</span>
-                      <AdScoreBadges score={score} className="mt-1.5" />
-                    </Item>
-                    <Item label={t("detail.adset")}>
-                      <span className="[overflow-wrap:anywhere]">{ad?.adsetName ?? lead.adsetId ?? <Missing />}</span>
-                    </Item>
-                    <Item label={t("detail.campaign")}>
-                      <span className="[overflow-wrap:anywhere]">{ad?.campaignName ?? lead.campaignId ?? <Missing />}</span>
-                    </Item>
-                  </dl>
+                  <Facts
+                    className="[&_dl]:grid-cols-1!"
+                    items={[
+                      {
+                        key: "ad",
+                        label: t("detail.ad"),
+                        value: (
+                          <>
+                            {ad?.name ?? lead.adId ?? <Missing />}
+                            <AdScoreBadges score={score} className="mt-1.5" />
+                          </>
+                        ),
+                      },
+                      { key: "adset", label: t("detail.adset"), value: ad?.adsetName ?? lead.adsetId ?? <Missing /> },
+                      { key: "campaign", label: t("detail.campaign"), value: ad?.campaignName ?? lead.campaignId ?? <Missing /> },
+                    ]}
+                  />
                   {!ad?.fetched && <p className="text-xs text-muted-foreground">{t("detail.adPending")}</p>}
                   {(preview || adAccount) && (
                     <div className="grid gap-1.5">
@@ -193,10 +192,16 @@ export default async function LeadPage({ params }: Props) {
           <Section id="lead-history" title={t("detail.history.title")}>
             <History entries={history} />
           </Section>
+          {!erased && (
+            // Erasing personal data is rare and final: it sits at the end, away from the daily work.
+            <div className="-mx-3 w-fit">
+              <DeleteLead id={lead.id} />
+            </div>
+          )}
         </div>
 
         <div className="grid min-w-0 gap-10">
-          <Section id="lead-work" title={t("detail.workTitle")}>
+          <Section surface id="lead-work" title={t("detail.workTitle")}>
             <LeadControls
               key={lead.version}
               id={lead.id}
@@ -216,7 +221,7 @@ export default async function LeadPage({ params }: Props) {
             />
           </Section>
           {(lead.stage === "meeting_booked" || lead.meetingAt) && (
-            <Section id="lead-meeting" title={t("detail.meeting.title")}>
+            <Section surface id="lead-meeting" title={t("detail.meeting.title")}>
               <div className="grid gap-5">
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                   {lead.meetingAt ? (
@@ -232,7 +237,7 @@ export default async function LeadPage({ params }: Props) {
               </div>
             </Section>
           )}
-          <Section id="lead-follow-up" title={t("detail.followUp.title")}>
+          <Section surface id="lead-follow-up" title={t("detail.followUp.title")}>
             <div className="grid gap-5">
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 {lead.followUpAt ? (
@@ -247,11 +252,11 @@ export default async function LeadPage({ params }: Props) {
               <FollowUpForm key={lead.version} id={lead.id} version={lead.version} planned={lead.followUpAt !== null} />
             </div>
           </Section>
-          <Section id="lead-log-contact" title={t("detail.contact.title")}>
+          <Section surface id="lead-log-contact" title={t("detail.contact.title")}>
             <LogContactForm id={lead.id} erased={erased} kinds={CONTACT_KINDS} />
           </Section>
           {!erased && (
-            <Section id="lead-note" title={t("detail.note.title")}>
+            <Section surface id="lead-note" title={t("detail.note.title")}>
               <NoteForm id={lead.id} />
             </Section>
           )}
@@ -296,39 +301,34 @@ async function History({ entries }: { entries: LeadHistoryEntry[] }) {
         return e.toValue === "uploaded" ? t("detail.history.recordingUploaded", { actor }) : e.toValue === "transcribed" ? t("detail.history.recordingTranscribed") : t("detail.history.recordingFailed");
     }
   };
-  // Newest first, as a ledger read from the top: the time in its own column, the event, then what was written.
+  const marker = (e: LeadHistoryEntry) => {
+    if (e.type === "stage" && e.toValue && e.toValue in STAGE_TONE) return STAGE_TONE[e.toValue as keyof typeof STAGE_TONE];
+    if (e.type === "contact") return "contact" as const;
+    if (e.type === "note") return "note" as const;
+    return "system" as const;
+  };
+  // Newest first, read from the top: what happened and when, and what a person wrote framed as their words.
   return (
-    <ol className="grid gap-5 text-sm">
-      {[...entries].reverse().map((e) => (
-        <li key={e.id} className="grid gap-x-6 gap-y-1 @lg:grid-cols-[10rem_minmax(0,1fr)]">
-          <time dateTime={e.createdAt.toISOString()} className="text-xs leading-5 text-muted-foreground tabular-nums @lg:text-sm">
-            {format.dateTime(e.createdAt, { dateStyle: "medium", timeStyle: "short" })}
-          </time>
-          <div className="grid min-w-0 gap-1">
-            <p>{sentence(e)}</p>
-            {e.body && <p className="max-w-prose whitespace-pre-wrap text-text-secondary [overflow-wrap:anywhere]">{linkify(e.body, t("detail.newTab"))}</p>}
-          </div>
-        </li>
-      ))}
-    </ol>
+    <TimelineList
+      label={t("detail.history.title")}
+      items={[...entries].reverse().map((e) => ({
+        id: e.id,
+        at: e.createdAt.toISOString(),
+        time: format.dateTime(e.createdAt, { dateStyle: "medium", timeStyle: "short" }),
+        marker: marker(e),
+        title: sentence(e),
+        comment: e.body ? linkify(e.body, t("detail.newTab")) : undefined,
+      }))}
+    />
   );
 }
 
-/** One region of the lead page: a plain Panel (no box), its heading the region's name. */
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+/** One region of the lead page, its heading the region's name: a work unit on the card (`surface`), else plain. */
+function Section({ id, title, surface, children }: { id: string; title: string; surface?: boolean; children: ReactNode }) {
   return (
-    <Panel variant="plain" aria-labelledby={`${id}-title`} title={<span id={`${id}-title`}>{title}</span>}>
+    <Panel variant={surface ? "surface" : "plain"} aria-labelledby={`${id}-title`} title={<span id={`${id}-title`}>{title}</span>}>
       {children}
     </Panel>
-  );
-}
-
-function Item({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid content-start gap-1">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd>{children}</dd>
-    </div>
   );
 }
 
