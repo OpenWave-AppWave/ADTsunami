@@ -94,7 +94,7 @@ describe("waiting for contact", () => {
     expect([waiting.meetingsToday, waiting.nextMeetings]).toEqual([0, []]);
   });
 
-  it("counts today's booked meetings (Warsaw day) and lists the next three with their time (feature 017)", async () => {
+  it("counts today's booked meetings (Warsaw day) and lists the next three with their time and first name only (feature 017)", async () => {
     await db.execute(sql`delete from lead`);
     const meeting = (metaLeadId: string, meetingAt: string, extra: Partial<typeof lead.$inferInsert> = {}) => ({
       metaLeadId,
@@ -109,8 +109,8 @@ describe("waiting for contact", () => {
     await db.insert(lead).values([
       // 00:30 on 10 December in Warsaw, already past: counted, not listed.
       meeting("M1", "2026-12-09T23:30:00Z"),
-      meeting("M2", "2026-12-10T15:00:00Z"),
-      meeting("M3", "2026-12-10T12:00:00Z"),
+      meeting("M2", "2026-12-10T15:00:00Z", { fullName: "Anna Maria Kowalska" }),
+      meeting("M3", "2026-12-10T12:00:00Z", { fullName: "  Jan  " }),
       meeting("M4", "2026-12-10T22:00:00Z"),
       meeting("M5", "2026-12-10T20:00:00Z"),
       // 00:30 on 11 December in Warsaw: tomorrow.
@@ -125,5 +125,6 @@ describe("waiting for contact", () => {
       ["M2", "2026-12-10T15:00:00.000Z"],
       ["M5", "2026-12-10T20:00:00.000Z"],
     ]);
+    expect(waiting.nextMeetings.map((m) => m.firstName)).toEqual(["Jan", "Anna", null]);
   });
 });

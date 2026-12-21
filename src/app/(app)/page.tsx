@@ -35,6 +35,8 @@ type SearchParams = Record<string, string | string[] | undefined>;
 const linkClass = "text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline";
 // A ledger row (#53): the label in the support tier, the number in ink; the whole row is the link.
 const rowLink = "-mx-2 flex min-h-9 items-baseline justify-between gap-3 px-2 py-1.5 text-sm text-text-secondary hover:bg-accent hover:text-foreground";
+// Group overline (DESIGN.md v3 roles): 12/16·500 secondary, so a group heading never reads like the item under it.
+const overline = "text-xs font-medium text-text-secondary";
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const { user } = await requireMember();
@@ -309,21 +311,23 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               </div>
               {waiting.meetingsToday > 0 && (
                 <div className="grid gap-2">
-                  <h3 className="text-xs text-muted-foreground">{t("waiting.nextMeetings")}</h3>
+                  <h3 className={overline}>{t("waiting.nextMeetings")}</h3>
                   {waiting.nextMeetings.length === 0 ? (
                     <p className="text-sm text-muted-foreground">{t("waiting.noMeetings")}</p>
                   ) : (
                     <ol className="grid gap-1.5">
                       {waiting.nextMeetings.map((m) => (
-                        <li key={m.id} className="flex items-baseline justify-between gap-3 text-sm">
-                          <Link href={`/leads/${m.id}`} className="min-w-0 truncate underline-offset-4 hover:underline">
-                            {m.formName ?? t("waiting.noForm")}
-                          </Link>
+                        // Time first: the list is read by when, then who.
+                        <li key={m.id} className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-baseline gap-3 text-sm">
                           {m.meetingAt && (
-                            <time dateTime={m.meetingAt.toISOString()} className="shrink-0 text-xs text-text-secondary tabular-nums">
+                            <time dateTime={m.meetingAt.toISOString()} className="font-medium tabular-nums">
                               {format.dateTime(m.meetingAt, { timeStyle: "short" })}
                             </time>
                           )}
+                          <Link href={`/leads/${m.id}`} className="col-start-2 grid min-w-0 underline-offset-4 hover:underline">
+                            <span className="truncate">{m.firstName ?? m.formName ?? t("waiting.noForm")}</span>
+                            {m.firstName && <span className="truncate text-xs text-text-secondary">{m.formName ?? t("waiting.noForm")}</span>}
+                          </Link>
                         </li>
                       ))}
                     </ol>
@@ -333,16 +337,18 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               {/* Nobody waiting: the counts above already say so (0, 0, 0); no second empty sentence (#53). */}
               {waiting.oldest.length > 0 && (
                 <div className="grid gap-2">
-                  <h3 className="text-xs text-muted-foreground">{t("waiting.oldest")}</h3>
+                  <h3 className={overline}>{t("waiting.oldest")}</h3>
                   <ol className="grid gap-1.5">
                     {waiting.oldest.map((l) => (
-                      <li key={l.id} className="flex items-baseline justify-between gap-3 text-sm">
-                        <Link href={`/leads/${l.id}`} className="min-w-0 truncate underline-offset-4 hover:underline">
-                          {l.formName ?? t("waiting.noForm")}
+                      <li key={l.id} className="flex items-center justify-between gap-3 text-sm">
+                        <Link href={`/leads/${l.id}`} className="grid min-w-0 underline-offset-4 hover:underline">
+                          <span className="truncate">{l.firstName ?? l.formName ?? t("waiting.noForm")}</span>
+                          {l.firstName && <span className="truncate text-xs text-text-secondary">{l.formName ?? t("waiting.noForm")}</span>}
                         </Link>
-                        <span className="shrink-0 text-xs text-text-secondary tabular-nums">
+                        {/* How long the person waits, as a badge: past a day it is a warning. */}
+                        <Badge variant={now.getTime() - l.createdTime.getTime() > 86_400_000 ? "warning" : "neutral"} className="shrink-0 tabular-nums">
                           <WaitingTime since={l.createdTime} now={now} />
-                        </span>
+                        </Badge>
                       </li>
                     ))}
                   </ol>

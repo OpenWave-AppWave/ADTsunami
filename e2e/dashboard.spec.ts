@@ -210,7 +210,7 @@ test("wider periods: 30 days and a custom range match the statistics, a broken r
   await expect(tile(ts.tiles.spend)).toContainText("PLN 230.00");
 });
 
-test("waiting for contact: counts by waiting time, overdue follow-ups and the oldest leads without names", async () => {
+test("waiting for contact: counts by waiting time, overdue follow-ups and the oldest leads by first name only @screen:home", async () => {
   await page.goto(HOME);
   const waiting = card(t.waiting.title);
   const ages = waiting.getByRole("list", { name: t.waiting.agesLabel });
@@ -220,7 +220,10 @@ test("waiting for contact: counts by waiting time, overdue follow-ups and the ol
   await expect(waiting.getByRole("link", { name: `${t.waiting.followUps} 1` })).toHaveAttribute("href", "/leads?view=today&owner=mine");
   const oldest = waiting.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Formularz zimowy" }) });
   await expect(oldest.first()).toContainText(/waiting 2 d \d+ h/);
+  // A person is recognised by first name; the surname and contact data stay on the lead page.
+  await expect(oldest.first()).toContainText("Ala");
   await expect(waiting).not.toContainText("Pulpitow");
+  await expect(waiting).not.toContainText("@example.com");
 
   await ages.getByRole("link", { name: /over 1 h$/ }).click();
   await expect(page).toHaveURL(/\/leads\?view=uncontacted&age=1h$/);
