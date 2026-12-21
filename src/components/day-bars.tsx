@@ -133,7 +133,8 @@ export function DayBars({
         </div>
         <div aria-hidden className="col-start-2 flex justify-center gap-[clamp(1px,0.4%,4px)] pt-1 text-xs text-muted-foreground tabular-nums">
           {points.map((p, i) => (
-            <span key={i} className={cn("max-w-32 min-w-0 flex-1 overflow-visible whitespace-nowrap", i === last ? "text-right" : i === 0 ? "text-left" : "text-center")}>
+            // Flex, not text-align: a label wider than its slot overflows inwards (the last one to the left), never past the plot.
+            <span key={i} className={cn("flex max-w-32 min-w-0 flex-1 whitespace-nowrap", i === last ? "justify-end" : i === 0 ? "justify-start" : "justify-center")}>
               {i === last ? (i === todayIndex ? t("todayRunning") : p.label) : i % labelEvery === 0 && last - i >= labelEvery ? p.label : ""}
             </span>
           ))}
