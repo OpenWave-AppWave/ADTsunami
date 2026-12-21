@@ -2,6 +2,8 @@
 
 English | [Polski](README.pl.md)
 
+[![CI](https://github.com/OpenWave-AppWave/ADTsunami/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenWave-AppWave/ADTsunami/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/OpenWave-AppWave/ADTsunami)](LICENSE)
+
 ADTsunami is an open-source, self-hosted panel for analysing and running Meta Ads (Facebook and Instagram) for a
 small team. You connect your ad accounts once. ADTsunami then keeps campaign results up to date, collects the leads
 from Meta lead forms, and shows in one place what each lead and each won client really cost. Changes to campaigns
@@ -262,6 +264,24 @@ The reference deployment runs on [Coolify](https://coolify.io):
 `compose.dev.yaml` also sets test-only variables (`ADS_TEST_HOST`, `META_GRAPH_URL`, `ZERNIO_API_URL`,
 `RUNWARE_API_URL`, `SLACK_TEST_URL`, `INSECURE_MAIL_TEST_HOSTS`). They point the app at the fake server and are never
 set in production.
+
+## Project status
+
+ADTsunami is under active development by the OpenWave-AppWave team. Versions follow Semantic Versioning; before 1.0.0 a
+minor version may change behaviour. Releases are listed on the [Releases](https://github.com/OpenWave-AppWave/ADTsunami/releases) page and, from the first
+release on, in `CHANGELOG.md`.
+
+## Contributing
+
+ADTsunami is open source, not open contribution: you may use, modify and fork it under the MIT license, but it is
+developed by the OpenWave-AppWave team only, and pull requests from outside the team are closed without review. Report
+bugs and suggest features with the [issue forms](https://github.com/OpenWave-AppWave/ADTsunami/issues/new/choose), and ask questions in
+[Discussions](https://github.com/OpenWave-AppWave/ADTsunami/discussions). Details: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Security
+
+Report vulnerabilities privately through [private vulnerability reporting](https://github.com/OpenWave-AppWave/ADTsunami/security/advisories/new), never in a
+public issue or discussion. We confirm receipt within 5 working days. Details: [SECURITY.md](.github/SECURITY.md).
 
 ## License
 

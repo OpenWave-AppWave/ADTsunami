@@ -2,6 +2,8 @@
 
 [English](README.md) | Polski
 
+[![CI](https://github.com/OpenWave-AppWave/ADTsunami/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenWave-AppWave/ADTsunami/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/OpenWave-AppWave/ADTsunami)](LICENSE)
+
 ADTsunami to otwartoźródłowy panel do analizy i prowadzenia reklam Meta Ads (Facebook i Instagram) dla małego
 zespołu, uruchamiany na własnym serwerze. Konta reklamowe podłączasz raz. Potem ADTsunami aktualizuje wyniki
 kampanii, zbiera leady z formularzy Meta i w jednym miejscu pokazuje, ile naprawdę kosztował każdy lead i każdy
@@ -268,6 +270,25 @@ Wzorcowe wdrożenie działa na [Coolify](https://coolify.io):
 `compose.dev.yaml` ustawia też zmienne tylko do testów (`ADS_TEST_HOST`, `META_GRAPH_URL`, `ZERNIO_API_URL`,
 `RUNWARE_API_URL`, `SLACK_TEST_URL`, `INSECURE_MAIL_TEST_HOSTS`). Kierują aplikację do udawanego serwera i nigdy nie
 są ustawiane na produkcji.
+
+## Stan projektu
+
+ADTsunami jest aktywnie rozwijany przez zespół OpenWave-AppWave. Wersje są numerowane według Semantic Versioning; przed
+wersją 1.0.0 wersja minor może zmieniać działanie. Wydania są opisane na stronie [Releases](https://github.com/OpenWave-AppWave/ADTsunami/releases), a od
+pierwszego wydania także w `CHANGELOG.md`.
+
+## Współtworzenie
+
+ADTsunami to projekt open source, ale nie open contribution: możesz go używać, zmieniać i forkować na licencji MIT, ale
+rozwija go wyłącznie zespół OpenWave-AppWave, a pull requesty spoza zespołu zamykamy bez przeglądu. Błędy zgłaszaj
+i funkcje proponuj przez [formularze zgłoszeń](https://github.com/OpenWave-AppWave/ADTsunami/issues/new/choose), a pytania zadawaj w
+[Discussions](https://github.com/OpenWave-AppWave/ADTsunami/discussions). Szczegóły (po angielsku): [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Bezpieczeństwo
+
+Podatności zgłaszaj prywatnie przez [prywatne zgłaszanie podatności](https://github.com/OpenWave-AppWave/ADTsunami/security/advisories/new), nigdy
+w publicznym zgłoszeniu ani dyskusji. Potwierdzamy otrzymanie zgłoszenia w ciągu 5 dni roboczych. Szczegóły (po
+angielsku): [SECURITY.md](.github/SECURITY.md).
 
 ## Licencja
 

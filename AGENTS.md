@@ -129,6 +129,20 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   mirrors `../design-system/css/globals.css`. Dense data sits on `glass-dense`. No hard-coded strings. Top-level pages
   use `PageHeader` and `EmptyState`; action feedback goes through toasts or `FormMessage`.
 
+## Git workflow
+
+- Never push to `main`. Every change goes through a pull request from a branch started at an up-to-date `main`.
+- Branch name: `<type>/<short-description>`, lowercase with hyphens. Types: feat, fix, docs, test, ci, build, chore,
+  refactor, perf.
+- PR title follows Conventional Commits: `<type>(<scope>): <description>` with the same types, scope optional;
+  `pr-title.yml` checks it. Pull requests are squash-merged, so the title becomes the commit message on `main`; commit
+  messages inside a branch are not checked.
+- Mark a breaking change with `!` in the PR title: `feat(sync)!: ...`. A change is breaking when an operator must act on
+  upgrade: a new required environment variable, a renamed variable, a manual migration.
+- One logical change per PR. Update `README.md`, `README.pl.md` and `.env.example` in the same PR.
+- Never edit `CHANGELOG.md` or the `version` in `package.json` by hand: release automation owns them.
+- Never commit secrets, real customer data, or files listed in `.gitignore`.
+
 ## Testing
 
 - After every change: `pnpm lint && pnpm typecheck && pnpm test`, plus `pnpm test:db` when `src/lib/team.ts`,
