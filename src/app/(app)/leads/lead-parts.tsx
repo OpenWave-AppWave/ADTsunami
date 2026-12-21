@@ -3,20 +3,52 @@ import { useTranslations } from "next-intl";
 import { cn } from "cn";
 import type { LeadStage } from "@/db/schema";
 import { Badge } from "@/components/ui/badge";
+import { StagePath } from "@/components/stage-path";
+import { Thumb } from "@/components/thumb";
 
-const STAGE_TONE: Record<LeadStage, "success" | "danger" | "warning" | "info" | "neutral" | "violet"> = {
-  new: "info",
-  contacted: "neutral",
-  meeting_booked: "violet",
-  qualified: "neutral",
-  won: "success",
+/** One map for the lead journey: badge, funnel, timeline and stage path all take their colour from here (DESIGN.md v3).
+ * The journey runs on the stage ramp (stage5 is "in CRM", a funnel step, not a stage); exits use status colours. */
+export const STAGE_TONE = {
+  new: "stage1",
+  contacted: "stage2",
+  meeting_booked: "stage3",
+  qualified: "stage4",
+  won: "stage6",
   no_show: "warning",
   unreachable: "warning",
   disqualified: "neutral",
   lost: "danger",
-};
+} as const satisfies Record<LeadStage, "stage1" | "stage2" | "stage3" | "stage4" | "stage6" | "warning" | "neutral" | "danger">;
 
-/** The stage as a status badge: the square legend mark and the stage's name, so the tint is never the only cue. */
+const JOURNEY = ["new", "contacted", "meeting_booked", "qualified", "won"] as const;
+const EXIT_TONE = { no_show: "warning", unreachable: "warning", disqualified: "neutral", lost: "danger" } as const;
+
+/**
+ * Where a lead stands on its journey, for StagePath: the last journey step it reached, and its exit if it left. A lead
+ * that left is placed by what happened before (a meeting, else a first contact, else new); a no-show had a meeting.
+ */
+export function stagePath(lead: { stage: LeadStage; firstContactAt: Date | null; meetingAt: Date | null }) {
+  const at = JOURNEY.indexOf(lead.stage as (typeof JOURNEY)[number]);
+  if (at >= 0) return { current: at, exit: null };
+  const reached = lead.stage === "no_show" || lead.meetingAt ? 2 : lead.firstContactAt ? 1 : 0;
+  return { current: reached, exit: lead.stage as keyof typeof EXIT_TONE };
+}
+
+/** The journey's steps and the exit, labelled, for StagePath. */
+export function StagePathFor({ lead }: { lead: { stage: LeadStage; firstContactAt: Date | null; meetingAt: Date | null } }) {
+  const t = useTranslations("leads");
+  const { current, exit } = stagePath(lead);
+  return (
+    <StagePath
+      label={t("detail.stagePath")}
+      steps={JOURNEY.map((s) => ({ key: s, label: t(`stages.${s}`), tone: STAGE_TONE[s] }))}
+      current={current}
+      exit={exit ? { label: t(`stages.${exit}`), tone: EXIT_TONE[exit] } : undefined}
+    />
+  );
+}
+
+/** The stage as a badge: the square legend mark and the stage's name, so the tint is never the only cue. */
 export function StageBadge({ stage }: { stage: LeadStage }) {
   const t = useTranslations("leads.stages");
   return <Badge variant={STAGE_TONE[stage]}>{t(stage)}</Badge>;
@@ -38,27 +70,23 @@ export function WaitingTime({ since, now }: { since: Date; now: Date }) {
 }
 
 /**
- * The ad's stored creative (served by the app, never hotlinked), or a blank tile when there is none. The tile's one mark
- * says which blank it is (an organic lead has no ad; an ad without a stored creative has no preview), since the source
- * column that says it in words steps aside on narrow tables.
+ * The ad's stored creative (served by the app, never hotlinked): the preview, then the thumbnail, then a tile whose
+ * mark says which blank it is (DS Thumb). An organic lead has no ad, so it gets the sprout tile without a request.
  */
 export function LeadThumb({ adId, adName, hasThumbnail, organic, size }: { adId: string | null; adName: string | null; hasThumbnail: boolean; organic: boolean; size: 40 | 160 }) {
   const t = useTranslations("leads");
-  const box = cn("max-w-none shrink-0 overflow-hidden rounded-xs bg-muted shadow-[inset_0_0_0_1px_var(--border)]", size === 40 ? "size-10" : "size-40");
-  if (adId && hasThumbnail) {
+  if (adId && !organic) {
+    const base = `/api/ads/${encodeURIComponent(adId)}`;
     return (
-      // The thumbnail route needs the member's session cookie and serves fixed image bytes; next/image adds nothing.
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={`/api/ads/${adId}/thumbnail`}
+      <Thumb
+        size={size}
+        sources={hasThumbnail ? [`${base}/media/0`, `${base}/thumbnail`] : [`${base}/media/0`]}
         alt={adName ? t("thumbAlt", { name: adName }) : t("thumbAltUnnamed")}
-        width={size}
-        height={size}
-        loading="lazy"
-        className={cn(box, "object-cover")}
+        emptyLabel={t("noPreview")}
       />
     );
   }
+  const box = cn("max-w-none shrink-0 overflow-hidden rounded-xs bg-muted shadow-[inset_0_0_0_1px_var(--border)]", size === 40 ? "size-10" : "size-40");
   const Mark = organic ? Sprout : ImageOff;
   return (
     <span role="img" aria-label={organic ? t("organic") : t("noPreview")} className={cn(box, "grid place-items-center text-muted-foreground")}>

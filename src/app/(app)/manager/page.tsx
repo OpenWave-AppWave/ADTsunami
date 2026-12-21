@@ -55,7 +55,7 @@ export default async function ManagerPage({ searchParams }: { searchParams: Prom
   const href = (name: string) => `/manager?${new URLSearchParams({ ...(name !== "plan" && { tab: name }), ...(accountId && { account: accountId }) })}`;
 
   return (
-    <div className="group/live grid gap-10">
+    <div className="group/live grid max-w-work gap-10">
       <div className="grid gap-5">
         {header}
         {all.length > 1 && (

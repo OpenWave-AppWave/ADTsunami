@@ -89,16 +89,23 @@ test.afterAll(() => {
   sql(`delete from alert_rule; delete from app_setting where name in (${SETTINGS});`);
 });
 
-test("a cost-per-lead rule opens an alert shown on the Alerts page and emailed to the team", async () => {
+test("a cost-per-lead rule opens an alert shown on the Alerts page and emailed to the team @screen:alerts", async () => {
   test.setTimeout(180_000);
   await page.goto("/");
   await page.getByRole("navigation", { name: en.nav.label }).getByRole("link", { name: en.nav.alerts }).click();
   await expect(page.getByRole("heading", { name: t.title, level: 1 })).toBeVisible();
-  await expect(page.getByText(t.open.emptyTitle).first()).toBeVisible();
+  // No rules yet: one teaching list of the rule kinds instead of empty sections; an unknown kind in the URL is ignored.
+  await expect(page.getByRole("heading", { name: t.teach.title })).toBeVisible();
+  await expect(page.getByRole("form", { name: t.form.newTitle })).toHaveCount(0);
+  await page.goto("/alerts?new=bogus");
+  await expect(page.getByRole("heading", { name: t.teach.title })).toBeVisible();
+  await expect(page.getByRole("form", { name: t.form.newTitle })).toHaveCount(0);
+  await page.getByRole("link", { name: t.kinds.cpl_above.name }).click();
+  await expect(page).toHaveURL(/\/alerts\?new=cpl_above#rule-form$/);
 
   const form = page.getByRole("form", { name: t.form.newTitle });
-  // Ocean Select and Combobox (owner #28) instead of native selects: picked by value, or by the option's name.
-  await choose(form, t.form.kind, "cpl_above");
+  // The picked kind is preselected with its explanation.
+  await expect(form.getByLabel(t.form.kind, { exact: true })).toHaveText(t.kinds.cpl_above.name);
   await expect(form.getByText(t.kinds.cpl_above.help)).toBeVisible();
   await form.getByLabel(t.form.scope, { exact: true }).click();
   await page.getByRole("option", { name: t.scope.account.replace("{name}", "Sklep Online"), exact: true }).click();
@@ -132,6 +139,8 @@ test("a cost-per-lead rule opens an alert shown on the Alerts page and emailed t
   await page.reload();
   await expect(open.getByRole("row").filter({ hasText: t.kinds.cpl_above.name })).toHaveCount(1);
 
+  // The change history is folded under its title.
+  await page.locator("#history summary").click();
   const history = page.getByRole("region", { name: t.history.title });
   // The audit log is shared with other runs: this member's change only.
   await expect(history.getByRole("row").filter({ hasText: member.name }).first()).toContainText(en.team.events.types.alert_rule_created);
@@ -169,6 +178,7 @@ test("a rule is edited and turned off, which resolves its alert", async () => {
   cli("evaluate-alerts");
   await page.reload();
   await expect(page.getByText(t.open.emptyTitle).first()).toBeVisible();
+  await page.locator("#resolved summary").click();
   await expect(page.getByRole("region", { name: t.resolved.title }).getByRole("row").filter({ hasText: t.kinds.cpl_above.name })).toContainText("PLN 115.00");
 });
 

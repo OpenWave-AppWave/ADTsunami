@@ -31,6 +31,8 @@ export const GLYPHS = {
   mailocean: "M8.5 10.5 16 16l7.5-5.5",
   adtsunami: "M8.5 15 13 10.5l3 3L23.5 6M18.5 6h5v5",
   hydrophone: "M16 5a2.5 2.5 0 0 1 2.5 2.5V10a2.5 2.5 0 0 1-5 0V7.5A2.5 2.5 0 0 1 16 5ZM10.5 10.5a5.5 5.5 0 0 0 11 0",
+  // Echolot: one ping going down and its echo rings (the echo sounder reading the depth under the keel).
+  echolot: "M16 5v2.5M12.5 9.5a5 5 0 0 0 7 0M9.5 12.5a9 9 0 0 0 13 0",
 } as const;
 
 /**

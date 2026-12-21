@@ -92,7 +92,7 @@ function Combobox({
               controlClass,
               hitClass,
               "group/select flex h-8 items-center justify-between gap-2 pr-2 pl-2.5 text-left whitespace-nowrap",
-              !chosen && "text-muted-foreground",
+              !chosen && "text-placeholder",
               "aria-expanded:shadow-[inset_0_0_0_1px_var(--foreground)]",
               "data-[active]:font-medium data-[active]:shadow-[inset_0_0_0_1px_var(--foreground)]",
               className
@@ -126,7 +126,7 @@ function Combobox({
               />
             </div>
             <Command.List id={listId} className="max-h-72 overflow-y-auto py-1">
-              <Command.Empty className="px-2 py-1.5 text-sm text-muted-foreground">
+              <Command.Empty className="px-2 py-1.5 text-sm text-text-secondary">
                 {options.length === 0 ? t("none") : t("empty", { query })}
               </Command.Empty>
               {options.map((o) => (

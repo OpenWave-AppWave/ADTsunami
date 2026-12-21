@@ -262,8 +262,8 @@
     },
     "funnel": {
       "title": "Od leada do wygranej",
-      "share": "{value} leadów",
-      "none": "Brak w tym okresie"
+      "none": "Brak w tym okresie",
+      "empty": "Nie ma jeszcze leadów w tym okresie, więc lejek jest pusty. Pojawi się, gdy ktoś wypełni formularz z reklamy."
     },
     "title": "Pulpit",
     "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania."
@@ -1783,7 +1783,6 @@
         "empty": "Brak nagrań. Dodaj nagranie rozmowy, a dostaniesz transkrypcję i podsumowanie.",
         "addedBy": "Dodane przez {name}, {date}",
         "formerMember": "byłego członka zespołu",
-        "player": "Odtwórz {name}",
         "captions": "Transkrypcja",
         "status": {
           "uploading": "Wysyłanie przerwało się. Usuń to nagranie i wyślij plik jeszcze raz.",
@@ -1840,7 +1839,8 @@
           "workExpect": "Możesz zamknąć tę stronę. Transkrypcja i podsumowanie pojawią się tutaj.",
           "uploadingFigure": "{sent} z {size}"
         }
-      }
+      },
+      "stagePath": "Droga leada"
     },
     "tabCountUnit": "{count, plural, one {lead} few {leady} many {leadów} other {leada}}",
     "viewsLabel": "Szybkie widoki",
@@ -2201,12 +2201,11 @@
         "inCrm": "W CRM",
         "won": "Wygrane"
       },
-      "step": "{value} poprzedniego kroku",
-      "overall": "{value} leadów",
       "exits": "Wyjścia",
       "unreachable": "Nieosiągalne",
       "disqualified": "Odrzucone",
-      "lost": "Przegrane"
+      "lost": "Przegrane",
+      "empty": "W tym okresie nie ma leadów, więc lejek jest pusty."
     },
     "breakdown": {
       "title": "Podział",
@@ -2257,11 +2256,9 @@
       "title": "Trend dzienny",
       "spend": "Wydatki",
       "leads": "Leady",
-      "max": "maks. {value}",
-      "leadsCount": "{count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}",
-      "showTable": "Pokaż jako tabelę",
-      "caption": "Wydatki i leady dziennie",
-      "day": "Dzień"
+      "spendChart": "Wydatki dziennie",
+      "leadsChart": "Leady dziennie",
+      "leadsCount": "{count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}"
     },
     "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania."
   },
@@ -2817,13 +2814,11 @@
     },
     "resolved": {
       "title": "Rozwiązane w ostatnich 30 dniach",
-      "empty": "W ostatnich 30 dniach żaden alert nie został rozwiązany.",
       "resolvedAt": "Rozwiązany"
     },
     "rules": {
       "title": "Reguły",
       "intro": "Sprawdzamy je po każdej synchronizacji wyników i co najmniej raz na godzinę.",
-      "empty": "Nie ma jeszcze reguł. Pierwszą dodasz w formularzu „Nowa reguła”.",
       "kind": "Reguła",
       "scope": "Zakres",
       "threshold": "Próg",
@@ -2877,10 +2872,17 @@
     },
     "history": {
       "title": "Historia zmian reguł",
-      "empty": "Nie ma jeszcze zmian.",
       "when": "Kiedy",
       "who": "Kto",
       "change": "Zmiana"
+    },
+    "teach": {
+      "title": "Ustaw pierwszą regułę",
+      "body": "Wybierz, czego mamy pilnować. Gdy reguła się spełni, alert pojawi się tutaj i przyjdzie e‑mailem albo na Slacka."
+    },
+    "status": {
+      "open": "{count, plural, =0 {Brak otwartych alertów} one {<b>#</b> otwarty alert} few {<b>#</b> otwarte alerty} other {<b>#</b> otwartych alertów}}",
+      "rules": "{count, plural, one {<b>{on}</b> z <b>#</b> reguły włączona} other {<b>{on}</b> z <b>#</b> reguł włączonych}}"
     }
   },
   "publish": {
@@ -3081,13 +3083,14 @@
       "off": "Autopilot wyłączony",
       "stopped": "Autopilot zatrzymany do jutra: {reason}",
       "on": "Włączony: {actions}",
-      "rowError": "Autopilot tego nie zrobił: {error}"
+      "rowError": "Autopilot tego nie zrobił: {error}",
+      "turnOn": "Włącz"
     },
     "setTarget": {
       "title": "Ustaw docelowy koszt leada",
       "body": "Bez niego nie ma planu. Podpowiedź: CPL z ostatnich 30 dni to {cpl}.",
       "noData": "Bez niego nie ma planu. W ostatnich 30 dniach nie było leadów do podpowiedzi.",
-      "action": "Ustaw cel"
+      "save": "Zapisz cel"
     },
     "focus": {
       "title": "Fokus dnia",
@@ -3530,7 +3533,20 @@
   },
   "chart": {
     "today": "dziś",
-    "partial": "Dziś jeszcze trwa: ostatni odcinek jest przerywany."
+    "partial": "Dziś jeszcze trwa: ostatni słupek jest jaśniejszy.",
+    "todayRunning": "dziś (trwa)",
+    "running": "{day} (trwa)",
+    "week": "tydzień od {day}",
+    "average": "średnio {value}",
+    "total": "Razem w okresie: {value}",
+    "readout": "{day}: {value}",
+    "keys": "Strzałki w lewo i w prawo przechodzą między dniami, Home i End do pierwszego i ostatniego.",
+    "showTable": "Pokaż tabelę",
+    "hideTable": "Ukryj tabelę",
+    "funnelShare": "{value} leadów",
+    "funnelStep": "{value} z poprzedniego kroku",
+    "funnelDropped": "−{count}",
+    "funnelDroppedLabel": "{count, plural, one {# odpadł} few {# odpadły} other {# odpadło}} po drodze"
   },
   "select": {
     "placeholder": "Wybierz…",
@@ -3545,5 +3561,15 @@
   },
   "field": {
     "showPassword": "Pokaż hasło"
+  },
+  "player": {
+    "play": "Odtwórz: {name}",
+    "pause": "Wstrzymaj: {name}",
+    "position": "Pozycja w nagraniu: {name}",
+    "valueText": "{at} z {total}",
+    "rate": "Prędkość odtwarzania: {rate}×",
+    "mute": "Wycisz",
+    "error": "Nie udało się odtworzyć nagrania. Odśwież stronę albo pobierz plik.",
+    "seekTo": "Odtwórz od {time}"
   }
 }

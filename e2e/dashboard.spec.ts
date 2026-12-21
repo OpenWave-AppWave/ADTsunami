@@ -42,8 +42,16 @@ async function statsValues(): Promise<Record<string, string>> {
   return out;
 }
 
+/** The dashboard shows meetings, qualified and won as funnel steps, the rest as figures. */
+const FUNNEL_STEPS = new Set<string>(["meetings", "qualified", "won"]);
+const funnelStep = (label: string) => page.getByRole("list", { name: t.funnel.title }).getByRole("listitem").filter({ hasText: new RegExp(`^\\s*${label}`) });
+
 async function expectTiles(values: Record<string, string>) {
   for (const key of TILES) {
+    if (FUNNEL_STEPS.has(key)) {
+      await expect(funnelStep(ts.tiles[key]).getByText(values[key], { exact: true }).first(), ts.tiles[key]).toBeVisible();
+      continue;
+    }
     const shown: Locator = tile(ts.tiles[key]).locator("p").nth(1);
     await expect.poll(async () => plain(await shown.innerText()), ts.tiles[key]).toContain(values[key]);
   }
@@ -127,6 +135,27 @@ test("the last 7 days: the key numbers match the statistics for the same window"
   await expect(page.getByRole("region", { name: t.trend.title })).toBeVisible();
 });
 
+test("the funnel runs from leads in the stage colours, and the spend bars read out a day by keyboard and as a table @screen:home @component:funnel @component:day-bars", async () => {
+  await page.goto(HOME);
+  const steps = page.getByRole("list", { name: t.funnel.title }).getByRole("listitem");
+  await expect(steps.first()).toContainText(ts.tiles.leads);
+  await expect(steps.first()).toContainText("100% of leads");
+  await expect(steps.nth(1)).toContainText(ts.tiles.meetings);
+
+  const trend = page.getByRole("region", { name: t.trend.title });
+  const bars = trend.getByRole("group", { name: /^Daily spend, / });
+  await expect(trend).toContainText("Total in the period: PLN 230.00");
+  await bars.focus();
+  await page.keyboard.press("Home");
+  await expect(trend.locator("[aria-live=polite]")).toHaveText(/^.+: PLN \d/);
+  await page.keyboard.press("ArrowRight");
+  await expect(trend.locator("[aria-live=polite]")).not.toContainText("Total in the period");
+
+  await trend.getByRole("button", { name: en.chart.showTable }).click();
+  await expect(trend.getByRole("table")).toBeVisible();
+  await expect(trend.getByRole("table").getByRole("row").first()).toContainText("PLN");
+});
+
 test("today: compared with yesterday at this time, numbers as the statistics show for today", async () => {
   await page.goto(HOME);
   await choose(page, t.filters.periodsLabel, "today");
@@ -181,7 +210,7 @@ test("wider periods: 30 days and a custom range match the statistics, a broken r
   await expect(tile(ts.tiles.spend)).toContainText("PLN 230.00");
 });
 
-test("waiting for contact: counts by waiting time, overdue follow-ups and the oldest leads without names", async () => {
+test("waiting for contact: counts by waiting time, overdue follow-ups and the oldest leads by first name only @screen:home", async () => {
   await page.goto(HOME);
   const waiting = card(t.waiting.title);
   const ages = waiting.getByRole("list", { name: t.waiting.agesLabel });
@@ -191,14 +220,17 @@ test("waiting for contact: counts by waiting time, overdue follow-ups and the ol
   await expect(waiting.getByRole("link", { name: `${t.waiting.followUps} 1` })).toHaveAttribute("href", "/leads?view=today&owner=mine");
   const oldest = waiting.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Formularz zimowy" }) });
   await expect(oldest.first()).toContainText(/waiting 2 d \d+ h/);
+  // A person is recognised by first name; the surname and contact data stay on the lead page.
+  await expect(oldest.first()).toContainText("Ala");
   await expect(waiting).not.toContainText("Pulpitow");
+  await expect(waiting).not.toContainText("@example.com");
 
   await ages.getByRole("link", { name: /over 1 h$/ }).click();
   await expect(page).toHaveURL(/\/leads\?view=uncontacted&age=1h$/);
   await expect(page.getByRole("main").locator("tbody tr")).toHaveCount(2);
 });
 
-test("best and worst ads by cost per lead, among ads with enough data by the team's rules, link to the ad page", async () => {
+test("best and worst ads by cost per lead, among ads with enough data by the team's rules, link to the ad page @screen:home @component:thumb", async () => {
   await page.goto(HOME);
   const ads = card(t.ads.title);
   // Default rules: enough data from 2 × PLN 57.50 spend or 5 leads, which no ad has yet (7101 spent PLN 110.00).
@@ -217,6 +249,12 @@ test("best and worst ads by cost per lead, among ads with enough data by the tea
   await expect(bottom).toHaveCount(1);
   await expect(bottom).toContainText("Zima - wideo");
   await expect(ads).not.toContainText("Marka - film");
+  // Every ad shows its picture or a named tile, never an empty box: a broken image falls through to the next source.
+  for (const item of await ads.getByRole("listitem").all()) {
+    const pic = item.getByRole("img").first();
+    await expect(pic).toHaveAccessibleName(/\S/);
+    await expect.poll(() => pic.evaluate((el) => !(el instanceof HTMLImageElement) || (el.complete && el.naturalWidth > 0))).toBe(true);
+  }
   await best.getByRole("link", { name: "Zima - remarketing" }).click();
   await expect(page).toHaveURL(/\/ads\/7103$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Zima - remarketing");

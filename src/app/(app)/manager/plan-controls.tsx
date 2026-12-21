@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { Textarea } from "@/components/textarea";
 import { useToast } from "@/components/toast";
@@ -11,7 +12,52 @@ import { Button } from "@/components/ui/button";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
-import { dismissRecommendationAction } from "./actions";
+import type { ManagerAccount } from "@/lib/manager/view";
+import { dismissRecommendationAction, saveGoalAction } from "./actions";
+
+/**
+ * The plan's first step: the target CPL right here, prefilled with the last 30 days' CPL when there is one. Sends the
+ * target alone; the account's other goal settings are not touched.
+ */
+export function TargetForm({ account: a, title, body }: { account: Pick<ManagerAccount, "id" | "currency" | "cpl30">; title: string; body: string }) {
+  const t = useTranslations("manager");
+  const errorText = useErrorText("manager");
+  const router = useRouter();
+  const [value, setValue] = useState(a.cpl30 === null ? "" : String(Math.round(a.cpl30 * 100) / 100));
+  const [error, setError] = useState<string>();
+  const [pending, start] = useLongTask();
+  return (
+    <form
+      aria-labelledby={`target-${a.id}-title`}
+      className="grid max-w-prose gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          setError(undefined);
+          const result = await saveGoalAction(a.id, { targetCpl: Number(value.replace(/[\s\u00a0]/g, "").replace(",", ".")) });
+          if (!result.ok) return setError(errorText(result.error));
+          router.refresh();
+        });
+      }}
+    >
+      <div className="grid gap-1">
+        <h3 id={`target-${a.id}-title`} className="text-base font-medium">
+          {title}
+        </h3>
+        <p className="text-sm text-text-secondary">{body}</p>
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="w-48">
+          <Field id={`target-${a.id}-cpl`} label={t("settings.goal.fields.targetCpl", { currency: a.currency })} inputMode="decimal" autoComplete="off" maxLength={20} required value={value} onChange={(e) => setValue(e.target.value)} />
+        </div>
+        <Button type="submit" pending={pending}>
+          {t("setTarget.save")}
+        </Button>
+      </div>
+      <FormMessage error={error} />
+    </form>
+  );
+}
 
 /** "Przelicz plan": the account's plan now (the AI writes its texts at most once an hour). */
 export function RecomputeButton({ accountId, name }: { accountId: string; name: string }) {

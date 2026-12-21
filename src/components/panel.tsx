@@ -3,9 +3,9 @@ import { cn } from "cn";
 import type { ReactNode } from "react";
 
 /**
- * A region of a page with its own heading. `surface` (default) sits on the card step with the panel elevation; `plain`
- * is the default for working screens: no box; the heading stands on the datum rule (ink with ticks, the system's
- * signature), as a section in a printed table. One level only: a panel never holds another panel.
+ * A region of a page with its own heading. `surface` (default) is a work unit (a form, a comment, a recording, a plan, a
+ * rule): the card step with the hairline, so the group reads as one thing to act on (v3, DESIGN.md §3). `plain` is for
+ * figure rows and charts: no box; the heading stands on the datum rule. One level only: a panel never holds another.
  * The title is the "structure" tier (#53): 16/500 in ink, so a section reads apart from its labels (14, secondary) and
  * its notes (12, muted).
  */

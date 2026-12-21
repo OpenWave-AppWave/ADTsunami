@@ -8,15 +8,15 @@ import { AdScoreBadges } from "@/components/ad-score-badges";
 import { AnimatedNumber } from "@/components/animated-number";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { DateField } from "@/components/date-field";
+import { DayBars } from "@/components/day-bars";
 import { DeltaChange, type DeltaWords } from "@/components/delta-change";
 import { EmptyState } from "@/components/empty-state";
 import { Figure, FigureRow } from "@/components/figure";
+import { Funnel } from "@/components/funnel";
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
-import { Road } from "@/components/road";
 import { StatusLine } from "@/components/status-line";
-import { TrendChart } from "@/components/trend-chart";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -27,7 +27,7 @@ import { DASHBOARD_PERIODS, dashboardView, parseDashboardPeriod, syncOverview, t
 import { LEAD_AGES, waitingForContact } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
 import { daysBetween, delta, ratios, scopeParam } from "@/lib/stats";
-import { WaitingTime } from "./leads/lead-parts";
+import { STAGE_TONE, WaitingTime } from "./leads/lead-parts";
 import { warsawToday } from "./stats/view";
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -35,6 +35,8 @@ type SearchParams = Record<string, string | string[] | undefined>;
 const linkClass = "text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline";
 // A ledger row (#53): the label in the support tier, the number in ink; the whole row is the link.
 const rowLink = "-mx-2 flex min-h-9 items-baseline justify-between gap-3 px-2 py-1.5 text-sm text-text-secondary hover:bg-accent hover:text-foreground";
+// Group overline (DESIGN.md v3 roles): 12/16·500 secondary, so a group heading never reads like the item under it.
+const overline = "text-xs font-medium text-text-secondary";
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const { user } = await requireMember();
@@ -136,7 +138,6 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       }
     />
   );
-  const share = (value: number) => (current.leads > 0 ? value / current.leads : 0);
 
   const lastSync = connections.reduce<Date | null>((latest, c) => (c.lastSyncedAt && (!latest || c.lastSyncedAt > latest) ? c.lastSyncedAt : latest), null);
   const broken = connections.some((c) => c.status === "needs_reconnect");
@@ -198,14 +199,21 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           </div>
           <div className="grid gap-4">
             <h2 className="text-base font-medium">{t("funnel.title")}</h2>
-            <Road
+            {/* The lead journey as a funnel in the stage colours; what one step cost stands beside it. */}
+            <Funnel
               label={t("funnel.title")}
-              stages={road.map((s) => ({
-                key: s.count.key,
-                share: share(s.count.value ?? 0),
-                count: show(s.count, "md", current.leads > 0 && t("funnel.share", { value: format.number(share(s.count.value ?? 0), { style: "percent", maximumFractionDigits: 0 }) })),
-                cost: show(s.cost, "md", s.cost.value === null && t("funnel.none")),
-              }))}
+              emptyNote={t("funnel.empty")}
+              stages={[
+                { key: "leads", label: ts("tiles.leads"), count: current.leads, tone: STAGE_TONE.new },
+                ...road.map((s, i) => ({
+                  key: s.count.key,
+                  label: ts(`tiles.${s.count.key}`),
+                  count: s.count.value ?? 0,
+                  tone: [STAGE_TONE.meeting_booked, STAGE_TONE.qualified, STAGE_TONE.won][i],
+                  note: compared && <DeltaChange d={s.count.change} better={s.count.better} words={words} format={format} />,
+                  aside: show(s.cost, "md", s.cost.value === null && t("funnel.none")),
+                })),
+              ]}
             />
           </div>
           {returns.length > 0 && <FigureRow>{returns.map((x) => show(x, "md"))}</FigureRow>}
@@ -214,7 +222,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <div className="grid gap-x-8 gap-y-10 @5xl/main:grid-cols-6">
           <div className="grid min-w-0 content-start gap-10 @5xl/main:col-span-4">
             <Panel variant="plain" aria-label={t("trend.title")} title={t("trend.title")}>
-              <TrendChart
+              <DayBars
                 points={figures.days.map((d) => ({ label: format.dateTime(date(d.day), { day: "numeric", month: "short", timeZone: "UTC" }), value: d.spend }))}
                 label={t("trend.label", { range })}
                 currency={currency}
@@ -303,21 +311,23 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               </div>
               {waiting.meetingsToday > 0 && (
                 <div className="grid gap-2">
-                  <h3 className="text-xs text-muted-foreground">{t("waiting.nextMeetings")}</h3>
+                  <h3 className={overline}>{t("waiting.nextMeetings")}</h3>
                   {waiting.nextMeetings.length === 0 ? (
                     <p className="text-sm text-muted-foreground">{t("waiting.noMeetings")}</p>
                   ) : (
                     <ol className="grid gap-1.5">
                       {waiting.nextMeetings.map((m) => (
-                        <li key={m.id} className="flex items-baseline justify-between gap-3 text-sm">
-                          <Link href={`/leads/${m.id}`} className="min-w-0 truncate underline-offset-4 hover:underline">
-                            {m.formName ?? t("waiting.noForm")}
-                          </Link>
+                        // Time first: the list is read by when, then who.
+                        <li key={m.id} className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-baseline gap-3 text-sm">
                           {m.meetingAt && (
-                            <time dateTime={m.meetingAt.toISOString()} className="shrink-0 text-xs text-text-secondary tabular-nums">
+                            <time dateTime={m.meetingAt.toISOString()} className="tabular-nums">
                               {format.dateTime(m.meetingAt, { timeStyle: "short" })}
                             </time>
                           )}
+                          <Link href={`/leads/${m.id}`} className="col-start-2 grid min-w-0 underline-offset-4 hover:underline">
+                            <span className="truncate">{m.firstName ?? m.formName ?? t("waiting.noForm")}</span>
+                            {m.firstName && <span className="truncate text-xs text-text-secondary">{m.formName ?? t("waiting.noForm")}</span>}
+                          </Link>
                         </li>
                       ))}
                     </ol>
@@ -327,16 +337,18 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               {/* Nobody waiting: the counts above already say so (0, 0, 0); no second empty sentence (#53). */}
               {waiting.oldest.length > 0 && (
                 <div className="grid gap-2">
-                  <h3 className="text-xs text-muted-foreground">{t("waiting.oldest")}</h3>
+                  <h3 className={overline}>{t("waiting.oldest")}</h3>
                   <ol className="grid gap-1.5">
                     {waiting.oldest.map((l) => (
-                      <li key={l.id} className="flex items-baseline justify-between gap-3 text-sm">
-                        <Link href={`/leads/${l.id}`} className="min-w-0 truncate underline-offset-4 hover:underline">
-                          {l.formName ?? t("waiting.noForm")}
+                      <li key={l.id} className="flex items-center justify-between gap-3 text-sm">
+                        <Link href={`/leads/${l.id}`} className="grid min-w-0 underline-offset-4 hover:underline">
+                          <span className="truncate">{l.firstName ?? l.formName ?? t("waiting.noForm")}</span>
+                          {l.firstName && <span className="truncate text-xs text-text-secondary">{l.formName ?? t("waiting.noForm")}</span>}
                         </Link>
-                        <span className="shrink-0 text-xs text-text-secondary tabular-nums">
+                        {/* How long the person waits, as a badge: past a day it is a warning. */}
+                        <Badge variant={now.getTime() - l.createdTime.getTime() > 86_400_000 ? "warning" : "neutral"} className="shrink-0 tabular-nums">
                           <WaitingTime since={l.createdTime} now={now} />
-                        </span>
+                        </Badge>
                       </li>
                     ))}
                   </ol>

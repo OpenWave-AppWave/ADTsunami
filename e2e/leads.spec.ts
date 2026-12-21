@@ -89,14 +89,17 @@ async function exportShown(): Promise<string> {
   return readFileSync(await download.path(), "utf8");
 }
 
-/** The image loads from the app: the thumbnail route answers 200 with an image and the browser decoded it. */
+/**
+ * The image loads from the app: the browser decoded it, and the source it settled on (the stored preview, else the
+ * thumbnail) answers 200 with an image.
+ */
 async function expectImageLoads(image: Locator) {
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
   const src = await image.getAttribute("src");
-  expect(src).toBeTruthy();
+  expect(src).toMatch(/^\/api\/ads\/[^/]+\/(media\/0|thumbnail)$/);
   const response = await page.request.get(new URL(src ?? "", page.url()).href);
   expect(response.status()).toBe(200);
   expect(response.headers()["content-type"]).toMatch(/^image\//);
-  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
 }
 
 test("a Zernio lead for an ad of a tracked ad account appears with its contact data, ad and thumbnail", async () => {
@@ -119,10 +122,16 @@ test("a Zernio lead for an ad of a tracked ad account appears with its contact d
   // Stored at once; the ad's name and thumbnail follow on the worker's next tick, within a minute.
   await page.goto("/leads");
   await expect(leadRow(ZERNIO_LEAD.email)).toBeVisible();
+  // Counted only once a real image has loaded: before hydration the box is a named tile, and a missing preview falls
+  // through to the thumbnail.
+  const loaded = () =>
+    leadRow(ZERNIO_LEAD.email)
+      .locator(`img[alt="${THUMB_ALT}"]`)
+      .evaluateAll((els) => els.filter((e) => (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0).length);
   await expect
     .poll(async () => {
       await page.reload();
-      return leadRow(ZERNIO_LEAD.email).getByRole("img", { name: THUMB_ALT }).count();
+      return expect.poll(loaded, { timeout: 3_000 }).toBe(1).then(() => 1, () => 0);
     }, WORKER_TICK)
     .toBe(1);
   const row = leadRow(ZERNIO_LEAD.email);

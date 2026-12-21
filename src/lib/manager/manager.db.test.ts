@@ -363,6 +363,17 @@ describe("autopilot", () => {
     await turnOn(["pause_ad"]);
     expect(await saveGoal(memberId, ACCOUNT, { targetCpl: 50, profit30d: null, closeRate: null, monthlyLeadGoal: null, dailySpendCap: null, weeklySpendCap: 1000 })).toEqual({ ok: false, error: "autopilot_needs_goals" });
   });
+
+  it("the plan's target-only save changes the target and keeps the caps a colleague set", async () => {
+    const [before] = await db.select().from(adAccountGoal).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+    expect(await saveGoal(memberId, ACCOUNT, { targetCpl: 42 })).toEqual({ ok: true });
+    const [after] = await db.select().from(adAccountGoal).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+    expect(Number(after.targetCpl)).toBe(42);
+    expect([after.dailySpendCap, after.weeklySpendCap, after.profit30d]).toEqual([before.dailySpendCap, before.weeklySpendCap, before.profit30d]);
+    // A target alone must be a positive number.
+    expect(await saveGoal(memberId, ACCOUNT, { targetCpl: null })).toEqual({ ok: false, error: "invalid" });
+    expect(await saveGoal(memberId, ACCOUNT, { targetCpl: -1 })).toMatchObject({ ok: false });
+  });
 });
 
 describe("ad_change stays append-only with its actor", () => {

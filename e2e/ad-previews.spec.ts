@@ -214,7 +214,8 @@ test("the generator previews the winner ad picked as the reference", async () =>
   await expect(page).toHaveURL(/\/generator\/[0-9a-f-]{36}$/);
   await page.getByText(/Pick a winning ad/).click();
   await page.getByRole("button", { name: "Use Zima - karuzela as the reference" }).click();
-  await expect(page.getByText(en.generator.reference.set)).toBeVisible();
+  // exact: the toaster also announces the text, prefixed with its region name, for screen readers.
+  await expect(page.getByText(en.generator.reference.set, { exact: true })).toBeVisible();
   await expect(page.getByRole("article", { name: "Preview of the ad Zima - karuzela" })).toBeVisible();
   await page.getByRole("link", { name: en.generator.reference.openAd }).click();
   await expect(page).toHaveURL(/\/ads\/7101$/);

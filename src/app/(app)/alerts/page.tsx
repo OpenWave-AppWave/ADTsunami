@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
@@ -5,6 +6,7 @@ import type { ReactNode } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
+import { StatusLine } from "@/components/status-line";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -56,10 +58,129 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
     active: editing.active,
   };
   const accountNames = new Map(scopes.accounts.map((a) => [a.id, a.name]));
+  // `?new=<kind>` comes from the teaching list; anything else is ignored.
+  const newKind = typeof params.new === "string" ? ALERT_KINDS.find((k) => k === params.new) : undefined;
+  const form = (
+    <div className="surface-panel max-w-xl p-5">
+      <RuleForm
+        key={edited?.id ?? newKind ?? "new"}
+        rule={edited}
+        initialKind={newKind}
+        kinds={ALERT_KINDS}
+        windows={ALERT_WINDOWS}
+        channels={ALERT_CHANNELS}
+        defaults={DEFAULT_THRESHOLDS}
+        accounts={scopes.accounts}
+        campaigns={scopes.campaigns.map((c) => ({ ...c, accountName: accountNames.get(c.accountId) ?? c.accountId }))}
+      />
+    </div>
+  );
+  const on = rules.filter((r) => r.active).length;
+  const resolvedTable = (
+          <Table containerClassName={overview.resolved.length > 12 ? "max-h-[60dvh]" : undefined}>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("open.rule")}</TableHead>
+                <TableHead className="hidden @md:table-cell">{t("open.subject")}</TableHead>
+                <TableHead className="text-right">{t("open.value")}</TableHead>
+                <TableHead className="hidden text-right @xl:table-cell">{t("open.threshold")}</TableHead>
+                <TableHead className="hidden @2xl:table-cell">{t("open.since")}</TableHead>
+                <TableHead className="hidden @sm:table-cell">{t("resolved.resolvedAt")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {overview.resolved.map((a) => {
+                const f = figures(a);
+                return (
+                  <TableRow key={a.id}>
+                    <TableCell className="font-medium">
+                      <div className="max-w-[min(16rem,100cqw_-_7rem)] min-w-16 *:block *:truncate">
+                        <span>{t(`kinds.${a.kind}.name`)}</span>
+                        <span className="text-xs font-normal @md:hidden">{subject(a)}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden @md:table-cell">{subject(a)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{f.value}</TableCell>
+                    <TableCell className="hidden text-right tabular-nums text-text-secondary @xl:table-cell">{f.threshold}</TableCell>
+                    <TableCell className="hidden whitespace-nowrap @2xl:table-cell">{when(a.openedAt)}</TableCell>
+                    <TableCell className="hidden whitespace-nowrap @sm:table-cell">{a.resolvedAt && when(a.resolvedAt)}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+  );
+  const historyTable = (
+          <Table containerClassName={overview.history.length > 12 ? "max-h-[50dvh]" : undefined}>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("history.change")}</TableHead>
+                <TableHead className="hidden @md:table-cell">{t("history.who")}</TableHead>
+                <TableHead className="hidden @sm:table-cell">{t("history.when")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {overview.history.map((e) => {
+                const kind = e.detail?.split(" · ")[0];
+                return (
+                  <TableRow key={e.id}>
+                    <TableCell>
+                      <div className="max-w-[min(16rem,100cqw_-_1.5rem)] min-w-16 *:truncate @sm:max-w-[min(16rem,100cqw_-_12rem)]">
+                        <div className="font-medium">{tt(`team.events.types.${e.type}`)}</div>
+                        {kind && (ALERT_KINDS as readonly string[]).includes(kind) && <div className="text-xs text-muted-foreground">{t(`kinds.${kind as (typeof ALERT_KINDS)[number]}.name`)}</div>}
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden @md:table-cell">{e.actor ?? "—"}</TableCell>
+                    <TableCell className="hidden whitespace-nowrap @sm:table-cell">{when(e.createdAt)}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+  );
+
+  if (rules.length === 0)
+    // Every section would be empty: one teaching state, the six kinds as the first step (sparse-page rule).
+    return (
+      <div className="grid max-w-work gap-10">
+        <PageHeader title={t("title")} description={t("description")} />
+        {newKind ? (
+          <Section id="rules" title={t("rules.title")}>
+            {form}
+          </Section>
+        ) : (
+          <EmptyState
+            title={t("teach.title")}
+            description={t("teach.body")}
+            options={ALERT_KINDS.map((k) => ({ key: k, title: t(`kinds.${k}.name`), description: t(`kinds.${k}.help`), href: `/alerts?new=${k}#rule-form` }))}
+          />
+        )}
+        <Folded id="resolved" title={t("resolved.title")} count={overview.resolved.length}>
+          {resolvedTable}
+        </Folded>
+        <Folded id="history" title={t("history.title")} count={overview.history.length}>
+          {historyTable}
+        </Folded>
+      </div>
+    );
 
   return (
-    <div className="grid gap-10">
-      <PageHeader title={t("title")} />
+    <div className="grid max-w-work gap-10">
+      <div className="grid gap-4">
+        <PageHeader
+          title={t("title")}
+          description={t("description")}
+          actions={
+            <Link href="/alerts#rule-form" className={buttonVariants({ variant: "secondary" })}>
+              {t("form.newTitle")}
+            </Link>
+          }
+        />
+        <StatusLine
+          tone={overview.open.length ? "stale" : "ok"}
+          items={[t.rich("status.open", { count: overview.open.length, b: (c) => <b>{c}</b> }), t.rich("status.rules", { on, count: rules.length, b: (c) => <b>{c}</b> })]}
+        />
+      </div>
 
       <Section id="open" title={t("open.title")}>
         {overview.open.length === 0 ? (
@@ -109,11 +230,8 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
         )}
       </Section>
 
-      <Section id="rules" title={t("rules.title")} intro={t("rules.intro")} bodyClassName="grid items-start gap-x-10 gap-y-8 @5xl/main:grid-cols-[minmax(0,1fr)_22rem]">
-        {rules.length === 0 ? (
-          <p className="text-sm text-text-secondary">{t("rules.empty")}</p>
-        ) : (
-          <Table>
+      <Section id="rules" title={t("rules.title")} intro={t("rules.intro")} bodyClassName="grid gap-8">
+        <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>{t("rules.kind")}</TableHead>
@@ -150,91 +268,34 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
               ))}
             </TableBody>
           </Table>
-        )}
-        <RuleForm
-          key={edited?.id ?? "new"}
-          rule={edited}
-          kinds={ALERT_KINDS}
-          windows={ALERT_WINDOWS}
-          channels={ALERT_CHANNELS}
-          defaults={DEFAULT_THRESHOLDS}
-          accounts={scopes.accounts}
-          campaigns={scopes.campaigns.map((c) => ({ ...c, accountName: accountNames.get(c.accountId) ?? c.accountId }))}
-        />
+        {form}
       </Section>
 
-      <Section id="resolved" title={t("resolved.title")}>
-        {overview.resolved.length === 0 ? (
-          <p className="text-sm text-text-secondary">{t("resolved.empty")}</p>
-        ) : (
-          <Table containerClassName={overview.resolved.length > 12 ? "max-h-[60dvh]" : undefined}>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("open.rule")}</TableHead>
-                <TableHead className="hidden @md:table-cell">{t("open.subject")}</TableHead>
-                <TableHead className="text-right">{t("open.value")}</TableHead>
-                <TableHead className="hidden text-right @xl:table-cell">{t("open.threshold")}</TableHead>
-                <TableHead className="hidden @2xl:table-cell">{t("open.since")}</TableHead>
-                <TableHead className="hidden @sm:table-cell">{t("resolved.resolvedAt")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {overview.resolved.map((a) => {
-                const f = figures(a);
-                return (
-                  <TableRow key={a.id}>
-                    <TableCell className="font-medium">
-                      <div className="max-w-[min(16rem,100cqw_-_7rem)] min-w-16 *:block *:truncate">
-                        <span>{t(`kinds.${a.kind}.name`)}</span>
-                        <span className="text-xs font-normal @md:hidden">{subject(a)}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="hidden @md:table-cell">{subject(a)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{f.value}</TableCell>
-                    <TableCell className="hidden text-right tabular-nums text-text-secondary @xl:table-cell">{f.threshold}</TableCell>
-                    <TableCell className="hidden whitespace-nowrap @2xl:table-cell">{when(a.openedAt)}</TableCell>
-                    <TableCell className="hidden whitespace-nowrap @sm:table-cell">{a.resolvedAt && when(a.resolvedAt)}</TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        )}
-      </Section>
-
-      <Section id="history" title={t("history.title")}>
-        {overview.history.length === 0 ? (
-          <p className="text-sm text-text-secondary">{t("history.empty")}</p>
-        ) : (
-          <Table containerClassName={overview.history.length > 12 ? "max-h-[50dvh]" : undefined}>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("history.change")}</TableHead>
-                <TableHead className="hidden @md:table-cell">{t("history.who")}</TableHead>
-                <TableHead className="hidden @sm:table-cell">{t("history.when")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {overview.history.map((e) => {
-                const kind = e.detail?.split(" · ")[0];
-                return (
-                  <TableRow key={e.id}>
-                    <TableCell>
-                      <div className="max-w-[min(16rem,100cqw_-_1.5rem)] min-w-16 *:truncate @sm:max-w-[min(16rem,100cqw_-_12rem)]">
-                        <div className="font-medium">{tt(`team.events.types.${e.type}`)}</div>
-                        {kind && (ALERT_KINDS as readonly string[]).includes(kind) && <div className="text-xs text-muted-foreground">{t(`kinds.${kind as (typeof ALERT_KINDS)[number]}.name`)}</div>}
-                      </div>
-                    </TableCell>
-                    <TableCell className="hidden @md:table-cell">{e.actor ?? "—"}</TableCell>
-                    <TableCell className="hidden whitespace-nowrap @sm:table-cell">{when(e.createdAt)}</TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        )}
-      </Section>
+      <Folded id="resolved" title={t("resolved.title")} count={overview.resolved.length}>
+        {resolvedTable}
+      </Folded>
+      <Folded id="history" title={t("history.title")} count={overview.history.length}>
+        {historyTable}
+      </Folded>
     </div>
+  );
+}
+
+/** A record that is rarely read (resolved alerts, the change history): folded under its title with a count, absent when empty. */
+function Folded({ id, title, count, children }: { id: string; title: string; count: number; children: ReactNode }) {
+  if (count === 0) return null;
+  return (
+    <details id={id} className="group/fold scroll-mt-6">
+      <summary className="flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+        {/* A heading inside the summary keeps the folded record in the page's heading outline. */}
+        <h2 className="text-base font-medium">{title}</h2>
+        <span className="text-sm text-text-secondary tabular-nums">{count}</span>
+        <ChevronDown aria-hidden className="size-4 text-muted-foreground group-open/fold:rotate-180" />
+      </summary>
+      <section aria-label={title} className="mt-4">
+        {children}
+      </section>
+    </details>
   );
 }
 

@@ -248,10 +248,12 @@ export async function uncontactedCount(): Promise<number> {
 
 /**
  * The home page's "Waiting for contact" card (feature 011): uncontacted leads by how long they wait (the leads list's
- * age filters), the member's follow-ups already due, and the 5 leads waiting longest (no personal fields); feature 017:
- * today's booked meetings and the next 3 of them (form and time only).
+ * age filters), the member's follow-ups already due, and the 5 leads waiting longest; feature 017: today's booked
+ * meetings and the next 3 of them. A row carries the lead's first name only (never the surname or contact data), so a
+ * person is recognised on the home page without it listing personal details.
  */
 export async function waitingForContact(memberId: string, now = new Date()) {
+  const firstName = sql<string | null>`substring(${lead.fullName} from '^[[:space:]\u00a0]*([^[:space:]\u00a0]+)')`;
   const older = (age: keyof typeof AGES) => sql<number>`(count(*) filter (where ${lt(lead.createdTime, new Date(now.getTime() - AGES[age]))}))::int`;
   const tomorrow = endOfToday(now);
   // Days are 23 to 25 hours long: 30 hours before the end of today is always yesterday.
@@ -260,14 +262,14 @@ export async function waitingForContact(memberId: string, now = new Date()) {
     db.select({ "5m": older("5m"), "1h": older("1h"), "24h": older("24h") }).from(lead).where(and(resolved, uncontacted)),
     db.select({ n: count() }).from(lead).where(and(eq(lead.ownerId, memberId), lt(lead.followUpAt, now))),
     db
-      .select({ id: lead.id, formName: lead.formName, createdTime: lead.createdTime })
+      .select({ id: lead.id, firstName, formName: lead.formName, createdTime: lead.createdTime })
       .from(lead)
       .where(and(resolved, uncontacted))
       .orderBy(asc(lead.createdTime), asc(lead.id))
       .limit(5),
     db.select({ n: count() }).from(lead).where(today),
     db
-      .select({ id: lead.id, formName: lead.formName, meetingAt: lead.meetingAt })
+      .select({ id: lead.id, firstName, formName: lead.formName, meetingAt: lead.meetingAt })
       .from(lead)
       .where(and(today, gte(lead.meetingAt, now)))
       .orderBy(asc(lead.meetingAt), asc(lead.id))

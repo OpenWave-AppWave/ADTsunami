@@ -109,11 +109,14 @@ test("the first lead is worked to Won with a value through the lead page", async
   await page.getByRole("main").getByRole("row").filter({ hasText: first.email }).getByRole("link", { name: first.name }).click();
   await expect(page.getByRole("heading", { name: first.name, level: 1 })).toBeVisible();
   const stage = page.getByLabel(tl.detail.stage, { exact: true });
+  // The stage shows a change at once; the next change waits for the server's history entry, as a change in flight ignores another.
+  const history = page.getByRole("region", { name: tl.detail.history.title });
+  const moved = (from: string, to: string) => tl.detail.history.stage.split("{actor}")[1].replace("{from}", from).replace("{to}", to).trim();
   await choose(page, tl.detail.contact.kind, "call");
   await page.getByRole("button", { name: tl.detail.contact.save }).click();
-  await expect(stage).toHaveText(tl.stages.contacted);
+  await expect(history).toContainText(moved(tl.stages.new, tl.stages.contacted));
   await choose(page, tl.detail.stage, "qualified");
-  await expect(stage).toHaveText(tl.stages.qualified);
+  await expect(history).toContainText(moved(tl.stages.contacted, tl.stages.qualified));
   await choose(page, tl.detail.stage, "won");
   const won = page.getByRole("alertdialog", { name: tl.detail.won.title });
   await won.getByLabel(tl.detail.won.value).fill(WON_VALUE);

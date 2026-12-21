@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/empty-state";
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { DateField } from "@/components/date-field";
 import { Figure, FigureRow } from "@/components/figure";
-import { Gauge } from "@/components/gauge";
+import { Funnel } from "@/components/funnel";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { SectionTabs } from "@/components/section-tabs";
@@ -25,6 +25,7 @@ import { requireMember } from "@/lib/session";
 import { adsWithPreview } from "@/lib/ad-previews";
 import { type AdScoreView, scoresFor } from "@/lib/ad-scores";
 import { breakdown, delta, LEVELS, parseStatsParams, type Period, periodTotals, previousPeriod, ratios, scopeParam, showRate, trend } from "@/lib/stats";
+import { STAGE_TONE } from "../leads/lead-parts";
 import { CompareTicks } from "./compare-ticks";
 import { TrendChart } from "./trend-chart";
 import { duration, PRESETS, type RatedRow, type SortKey, sortBreakdown, warsawToday } from "./view";
@@ -136,6 +137,8 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
     { key: "medianToWon", value: duration(current.medianToWonS, format), change: <DeltaChange d={delta(current.medianToWonS, before.medianToWonS)} better="down" words={words} format={format} /> },
   ];
 
+  // The journey in the stage colours (one map with badges and the timeline); "in CRM" is the funnel's own step.
+  const FUNNEL_TONE = { leads: STAGE_TONE.new, contacted: STAGE_TONE.contacted, meetings: STAGE_TONE.meeting_booked, qualified: STAGE_TONE.qualified, inCrm: "stage5", won: STAGE_TONE.won } as const;
   const steps = [
     ["leads", current.leads],
     ["contacted", current.contacted],
@@ -253,26 +256,13 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
 
         <div className="grid gap-x-8 gap-y-10 @5xl/main:grid-cols-6">
           <Panel variant="plain" aria-labelledby="stats-funnel-title" title={<span id="stats-funnel-title">{t("funnel.title")}</span>} className="@5xl/main:col-span-2" bodyClassName="grid gap-6">
-            <ol aria-label={t("funnel.listLabel")} className="grid">
-              {steps.map(([key, n], i) => (
-                <li key={key} className="grid gap-1.5 py-2 text-sm">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="text-text-secondary">{t(`funnel.steps.${key}`)}</span>
-                    <span className="tabular-nums">{count(n)}</span>
-                  </div>
-                  {/* The bar is the share of leads, the same base as "% leadów" under it. */}
-                  <Gauge value={n} of={current.leads} />
-                  {i > 0 && (
-                    <span className="flex flex-wrap gap-x-4 text-xs text-muted-foreground tabular-nums">
-                      <span>{t("funnel.overall", { value: share(n, current.leads) })}</span>
-                      <span>{t("funnel.step", { value: share(n, steps[i - 1][1]) })}</span>
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ol>
+            <Funnel
+              label={t("funnel.listLabel")}
+              emptyNote={t("funnel.empty")}
+              stages={steps.map(([key, n]) => ({ key, label: t(`funnel.steps.${key}`), count: n, tone: FUNNEL_TONE[key] }))}
+            />
             <div className="grid gap-2">
-              <h3 className="text-xs text-muted-foreground">{t("funnel.exits")}</h3>
+              <h3 className="text-xs font-medium text-text-secondary">{t("funnel.exits")}</h3>
               <div className="grid grid-cols-3 gap-3">
                 {(["unreachable", "disqualified", "lost"] as const).map((key) => (
                   <Figure key={key} label={t(`funnel.${key}`)} value={count(current[key])} note={share(current[key], current.leads)} className="[&>p:nth-child(2)]:text-xl" />

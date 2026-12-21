@@ -262,8 +262,8 @@
     },
     "funnel": {
       "title": "From lead to won",
-      "share": "{value} of leads",
-      "none": "None in this period"
+      "none": "None in this period",
+      "empty": "There are no leads in this period yet, so the funnel is empty. It fills in once someone submits an ad form."
     },
     "title": "Home",
     "noCompare": "The previous period has no data, so there is nothing to compare these numbers with."
@@ -1783,7 +1783,6 @@
         "empty": "No recordings yet. Add a call recording to get a transcript and a summary.",
         "addedBy": "Added by {name}, {date}",
         "formerMember": "former member",
-        "player": "Play {name}",
         "captions": "Transcript",
         "status": {
           "uploading": "The upload stopped partway. Delete this recording and upload the file again.",
@@ -1840,7 +1839,8 @@
           "workExpect": "You can close this page. The transcript and summary appear here.",
           "uploadingFigure": "{sent} of {size}"
         }
-      }
+      },
+      "stagePath": "Lead journey"
     },
     "tabCountUnit": "{count, plural, one {lead} other {leads}}",
     "viewsLabel": "Quick views",
@@ -2201,12 +2201,11 @@
         "inCrm": "In CRM",
         "won": "Won"
       },
-      "step": "{value} of previous step",
-      "overall": "{value} of leads",
       "exits": "Exits",
       "unreachable": "Unreachable",
       "disqualified": "Disqualified",
-      "lost": "Lost"
+      "lost": "Lost",
+      "empty": "There are no leads in this period, so the funnel is empty."
     },
     "breakdown": {
       "title": "Breakdown",
@@ -2257,11 +2256,9 @@
       "title": "Daily trend",
       "spend": "Spend",
       "leads": "Leads",
-      "max": "max {value}",
-      "leadsCount": "{count, plural, one {# lead} other {# leads}}",
-      "showTable": "Show as table",
-      "caption": "Spend and leads per day",
-      "day": "Day"
+      "spendChart": "Daily spend",
+      "leadsChart": "Daily leads",
+      "leadsCount": "{count, plural, one {# lead} other {# leads}}"
     },
     "noCompare": "The previous period has no data, so there is nothing to compare these numbers with."
   },
@@ -2817,13 +2814,11 @@
     },
     "resolved": {
       "title": "Resolved in the last 30 days",
-      "empty": "No alert was resolved in the last 30 days.",
       "resolvedAt": "Resolved"
     },
     "rules": {
       "title": "Rules",
       "intro": "Checked after every results sync and at least once an hour.",
-      "empty": "No rules yet. Add the first one in the New rule form.",
       "kind": "Rule",
       "scope": "Scope",
       "threshold": "Threshold",
@@ -2877,10 +2872,17 @@
     },
     "history": {
       "title": "Rule changes",
-      "empty": "No changes yet.",
       "when": "When",
       "who": "Who",
       "change": "Change"
+    },
+    "teach": {
+      "title": "Set up your first rule",
+      "body": "Pick what to watch. When a rule is met, the alert shows here and arrives by email or on Slack."
+    },
+    "status": {
+      "open": "{count, plural, =0 {No open alerts} one {<b>#</b> open alert} other {<b>#</b> open alerts}}",
+      "rules": "{count, plural, one {<b>{on}</b> of <b>#</b> rule on} other {<b>{on}</b> of <b>#</b> rules on}}"
     }
   },
   "publish": {
@@ -3081,13 +3083,14 @@
       "off": "Autopilot off",
       "stopped": "Autopilot stopped until tomorrow: {reason}",
       "on": "On: {actions}",
-      "rowError": "Autopilot did not do this: {error}"
+      "rowError": "Autopilot did not do this: {error}",
+      "turnOn": "Turn on"
     },
     "setTarget": {
       "title": "Set a target cost per lead",
       "body": "There is no plan without it. Hint: the last 30 days CPL is {cpl}.",
       "noData": "There is no plan without it. There were no leads in the last 30 days to suggest one.",
-      "action": "Set the target"
+      "save": "Save target"
     },
     "focus": {
       "title": "Focus of the day",
@@ -3530,7 +3533,20 @@
   },
   "chart": {
     "today": "today",
-    "partial": "Today is not over yet: the last segment is dashed."
+    "partial": "Today is still running: the last bar is lighter.",
+    "todayRunning": "today (running)",
+    "running": "{day} (running)",
+    "week": "week of {day}",
+    "average": "average {value}",
+    "total": "Total in the period: {value}",
+    "readout": "{day}: {value}",
+    "keys": "Left and right arrows move between days, Home and End go to the first and last.",
+    "showTable": "Show table",
+    "hideTable": "Hide table",
+    "funnelShare": "{value} of leads",
+    "funnelStep": "{value} of the previous step",
+    "funnelDropped": "−{count}",
+    "funnelDroppedLabel": "{count, plural, one {# dropped} other {# dropped}} on the way"
   },
   "select": {
     "placeholder": "Choose…",
@@ -3545,5 +3561,15 @@
   },
   "field": {
     "showPassword": "Show password"
+  },
+  "player": {
+    "play": "Play {name}",
+    "pause": "Pause {name}",
+    "position": "Position in {name}",
+    "valueText": "{at} of {total}",
+    "rate": "Playback speed: {rate}×",
+    "mute": "Mute",
+    "error": "The recording could not be played. Reload the page or download the file.",
+    "seekTo": "Play from {time}"
   }
 }

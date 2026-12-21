@@ -60,3 +60,17 @@ export function mapConsents(input: unknown): LeadConsent[] | null {
   });
   return consents.length ? consents.slice(0, MAX_ANSWERS) : null;
 }
+
+const CODE = /^[\p{L}\d]+(?:_[\p{L}\d]+)+$/u;
+
+/**
+ * A stored answer as people read it: an option code ("zbieranie_dokumentow_od_klientow") becomes words, each part of a
+ * multi-value answer on its own. Free text is left as typed. Polish letters come back only once forms store their
+ * option labels.
+ */
+export function humaniseAnswer(answer: string) {
+  return answer
+    .split(", ")
+    .map((part) => (CODE.test(part) ? part.replace(/_/g, " ") : part))
+    .join(", ");
+}

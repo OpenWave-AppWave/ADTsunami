@@ -39,7 +39,7 @@ export function PaletteTrigger({
         <Button
           variant="outline"
           aria-keyshortcuts={keyshortcuts}
-          className={cn("w-full justify-start gap-2 px-2.5 font-normal text-muted-foreground", className)}
+          className={cn("w-full justify-start gap-2 px-2.5 font-normal text-placeholder", className)}
         >
           <Search aria-hidden="true" />
           <span className="truncate">{label}</span>

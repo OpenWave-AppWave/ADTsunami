@@ -294,8 +294,9 @@ function AutopilotForm({ account: a }: { account: ManagerAccount }) {
   );
   return (
     <form
+      id={`autopilot-${a.id}`}
       aria-labelledby={`autopilot-${a.id}-title`}
-      className="grid gap-5"
+      className="grid scroll-mt-20 gap-5"
       onSubmit={(e) => {
         e.preventDefault();
         if (enabled) save(() => saveAutopilotAction(a.id, input(true)));
