@@ -43,7 +43,7 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 - Wstrzymujesz i wznawiasz kampanie, zestawy reklam i reklamy oraz zmieniasz budżety. Przed każdą zmianą widać
   aktualny podgląd z Meta. Zmiana wymaga potwierdzenia członka zespołu i trafia do historii zmian.
 
-**Menedżer AI (według Hormoziego)**
+**Menedżer AI**
 - Codzienny plan dla każdego konta: co wstrzymać, gdzie zwiększyć albo zmniejszyć budżet, którą kreację odświeżyć,
   co przetestować w tym tygodniu i kiedy problemem jest obsługa leadów, a nie reklamy. Liczby i progi liczy kod
   względem docelowego kosztu leada; AI (Runware albo OpenRouter, model do wyboru) tylko wyjaśnia i ustala fokus dnia.
@@ -54,7 +54,7 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   liczony wstecz z celu leadów i 3–5 różnych koncepcji, publikowanych jako wstrzymane.
 
 **Generator reklam**
-- Tworzy reklamy leadowe z oferty według Value Equation Hormoziego albo na wzór Twojej zwycięskiej reklamy: hooki,
+- Tworzy reklamy leadowe z oferty ocenionej według równania wartości albo na wzór Twojej zwycięskiej reklamy: hooki,
   teksty, grafiki i propozycję formularza błyskawicznego. Teksty i grafiki pochodzą z [Runware](https://runware.ai),
   w ramach ustawionego przez Ciebie miesięcznego budżetu.
 - Gotową reklamę możesz opublikować w Meta jako wstrzymaną. Nie wydaje pieniędzy, dopóki jej nie włączysz.

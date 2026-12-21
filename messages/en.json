@@ -638,7 +638,7 @@
   },
   "generator": {
     "title": "Ad generator",
-    "description": "Briefs built on Hormozi's Value Equation become hooks, complete lead ads, images and an Instant Form proposal. A finished ad is published to Meta paused, and spends only once you activate it.",
+    "description": "Briefs scored on the value equation become hooks, complete lead ads, images and an Instant Form proposal. A finished ad is published to Meta paused, and spends only once you activate it.",
     "spent": "Runware this month: {spent} of {budget}",
     "newBrief": "New brief",
     "newBriefIntro": "Describe the offer. Only the offer is required; every other field makes the copy sharper.",
@@ -3284,7 +3284,7 @@
         "closeRateHelp90": "Empty: 90 days give {rate}.",
         "capHelp": "Required for autopilot.",
         "hormozi": {
-          "title": "Hormozi’s formula",
+          "title": "Limit from profit",
           "result": "Max cost per customer {cac} (30-day profit ≥ 2 × CAC), so max CPL {cpl}.",
           "cacOnly": "Max cost per customer {cac}. Add the close rate to work out the CPL.",
           "use": "Use as target CPL",
@@ -3377,7 +3377,7 @@
       "useInGenerator": "Use in generator",
       "audit": {
         "title": "Offer audit",
-        "intro": "The AI scores the offer on Hormozi's value equation (1–10) and suggests one concrete improvement for each part. It sees only the offer text.",
+        "intro": "The AI scores the offer on the value equation (1–10) and suggests one concrete improvement for each part. It sees only the offer text.",
         "run": "Evaluate the offer",
         "running": "The AI is evaluating the offer",
         "done": "Audit ready. Start with the fix next to the lowest score.",
