@@ -199,22 +199,27 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           </div>
           <div className="grid gap-4">
             <h2 className="text-base font-medium">{t("funnel.title")}</h2>
-            {/* The lead journey as a funnel in the stage colours; what one step cost stands beside it. */}
-            <Funnel
-              label={t("funnel.title")}
-              emptyNote={t("funnel.empty")}
-              stages={[
-                { key: "leads", label: ts("tiles.leads"), count: current.leads, tone: STAGE_TONE.new },
-                ...road.map((s, i) => ({
-                  key: s.count.key,
-                  label: ts(`tiles.${s.count.key}`),
-                  count: s.count.value ?? 0,
-                  tone: [STAGE_TONE.meeting_booked, STAGE_TONE.qualified, STAGE_TONE.won][i],
-                  note: compared && <DeltaChange d={s.count.change} better={s.count.better} words={words} format={format} />,
-                  aside: show(s.cost, "md", s.cost.value === null && t("funnel.none")),
-                })),
-              ]}
-            />
+            {/* The lead journey as a funnel in the stage colours; what one step cost stands beside it, not inside it. */}
+            <div className="grid gap-x-10 gap-y-8 @4xl/main:grid-cols-[minmax(0,1fr)_16rem]">
+              <Funnel
+                label={t("funnel.title")}
+                emptyNote={t("funnel.empty")}
+                stages={[
+                  { key: "leads", label: ts("tiles.leads"), count: current.leads, tone: STAGE_TONE.new },
+                  ...road.map((s, i) => ({
+                    key: s.count.key,
+                    label: ts(`tiles.${s.count.key}`),
+                    count: s.count.value ?? 0,
+                    tone: [STAGE_TONE.meeting_booked, STAGE_TONE.qualified, STAGE_TONE.won][i],
+                    note: compared && <DeltaChange d={s.count.change} better={s.count.better} words={words} format={format} />,
+                  })),
+                ]}
+              />
+              <section aria-label={t("funnel.costs")} className="grid content-start gap-3">
+                <h3 className="text-xs font-medium text-text-secondary">{t("funnel.costs")}</h3>
+                <div className="grid gap-6 @lg/main:grid-cols-3 @4xl/main:grid-cols-1">{road.map((s) => show(s.cost, "md", s.cost.value === null && t("funnel.none")))}</div>
+              </section>
+            </div>
           </div>
           {returns.length > 0 && <FigureRow>{returns.map((x) => show(x, "md"))}</FigureRow>}
         </section>

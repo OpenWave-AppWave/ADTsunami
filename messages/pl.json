@@ -262,6 +262,7 @@
     },
     "funnel": {
       "title": "Od leada do wygranej",
+      "costs": "Koszt kroku",
       "none": "Brak w tym okresie",
       "empty": "Nie ma jeszcze leadów w tym okresie, więc lejek jest pusty. Pojawi się, gdy ktoś wypełni formularz z reklamy."
     },
