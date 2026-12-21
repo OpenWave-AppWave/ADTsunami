@@ -3,7 +3,7 @@
 
 import { Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 
@@ -54,6 +54,13 @@ export function AudioPlayer({ id, src, label, durationS, segments }: { id: strin
   const read = (a: HTMLAudioElement) => {
     if (Number.isFinite(a.duration) && a.duration > 0) setKnown(a.duration);
   };
+  // Metadata or an error can arrive before hydration, when no handler listens yet: read the element once mounted.
+  useEffect(() => {
+    const a = audio.current;
+    if (!a) return;
+    if (a.error) setFailed(true);
+    else if (Number.isFinite(a.duration) && a.duration > 0) setKnown(a.duration);
+  }, []);
   const toggle = () => {
     const a = audio.current;
     if (!a) return;
