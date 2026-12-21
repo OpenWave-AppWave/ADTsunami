@@ -99,7 +99,7 @@ export function LiveFilterForm({ keep = [], children, ...props }: Omit<Component
         const target = e.target;
         // Unnamed inputs (a DateField's visible text, a Combobox search box whose events bubble out of the portal)
         // post nothing: typing in them must not re-run the view.
-        if (target instanceof HTMLInputElement && !target.name) return;
+        if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement) && !target.name) return;
         if (target instanceof HTMLInputElement && (target.type === "search" || target.type === "text")) {
           clearTimeout(timer.current);
           timer.current = setTimeout(() => apply(form), 300);
@@ -128,7 +128,10 @@ function syncFields(form: HTMLFormElement, params: URLSearchParams) {
 }
 
 function changedFromDefault(element: Element) {
-  if (element instanceof HTMLSelectElement) return [...element.options].some((o) => o.selected !== o.defaultSelected);
+  // Only fields the form sends count. Radix Select renders its own unnamed, aria-hidden <select> whose value React sets
+  // without `defaultSelected`; read as "changed", it made every page with a Select replace its URL on load, and a
+  // filter section that mounts again after that replace did it again, without end (DECISIONS #74).
+  if (element instanceof HTMLSelectElement) return element.name !== "" && [...element.options].some((o) => o.selected !== o.defaultSelected);
   if (!(element instanceof HTMLInputElement) || !element.name || element.type === "hidden") return false;
   return element.type === "checkbox" ? element.checked !== element.defaultChecked : element.value !== element.defaultValue;
 }

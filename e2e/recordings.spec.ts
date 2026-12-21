@@ -5,6 +5,10 @@ import en from "../messages/en.json" with { type: "json" };
 import { createMember, expect, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
+// The toasts' own region (Radix names it "{label} (F8)"). Radix also announces each toast once in a separate live
+// region for screen readers, so the same words are on the page twice for a moment: read them where they are shown.
+const toasts = (page: Page) => page.getByRole("region", { name: `${en.toast.label} (F8)`, exact: true });
+
 // Call recordings (feature 018) against the fake OpenRouter (compose.dev.yaml: OPENROUTER_API_URL on fake-ads): the key in
 // Integrations, a 2-second audio file uploaded to a lead, transcribed by the worker with two speakers and summarised,
 // played back with byte ranges, deleted with its files. Runs after leads.spec.ts (it wipes the leads table first).
@@ -87,7 +91,7 @@ test("an uploaded recording is transcribed with two speakers and summarised, pla
   await page.goto(`/leads/${leadId}`);
   await conversations().getByLabel(r.file).setInputFiles({ name: "rozmowa-z-klientem.ogg", mimeType: "audio/ogg", buffer: audio });
   await conversations().getByRole("button", { name: r.upload }).click();
-  await expect(page.getByText(r.uploaded)).toBeVisible();
+  await expect(toasts(page).getByText(r.uploaded)).toBeVisible();
 
   const item = conversations().getByRole("listitem").filter({ hasText: "rozmowa-z-klientem.ogg" });
   await expect(item.getByRole("heading", { name: r.summary })).toBeVisible({ timeout: 90_000 });
@@ -133,7 +137,7 @@ test("an uploaded recording is transcribed with two speakers and summarised, pla
 
   await item.getByRole("button", { name: r.delete }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: r.delete }).click();
-  await expect(page.getByText(r.deleted)).toBeVisible();
+  await expect(toasts(page).getByText(r.deleted)).toBeVisible();
   await expect(conversations().getByText(r.empty)).toBeVisible();
   expect(recordingFiles().filter((f) => f.startsWith(id))).toEqual([]);
   expect((await page.request.get(src)).status()).toBe(404);

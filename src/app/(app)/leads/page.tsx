@@ -107,18 +107,19 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     const date = new Date(`${iso}T00:00:00Z`);
     return Number.isNaN(date.getTime()) ? iso : format.dateTime(date, { dateStyle: "medium", timeZone: "UTC" });
   };
-  const chipValue: Record<(typeof FORM_KEYS)[number], (v: string) => string> = {
-    q: (v) => v,
+  // The search stays visible in its own field, so only the filters folded behind "Filters" repeat as chips.
+  const CHIP_KEYS = FORM_KEYS.filter((key) => key !== "q");
+  const chipValue: Record<(typeof CHIP_KEYS)[number], (v: string) => string> = {
     owner: ownerName,
     adAccount: (v) => options.accounts.find((a) => a.id === v)?.name ?? v,
     campaign: (v) => options.campaigns.find((c) => c.id === v)?.name ?? v,
     from: day,
     to: day,
   };
-  const chipLabel = { q: "search", owner: "owner", adAccount: "adAccount", campaign: "campaign", from: "from", to: "to" } as const;
-  const chips = FORM_KEYS.filter((key) => query.has(key)).map((key) => ({
+  const chipLabel = { owner: "owner", adAccount: "adAccount", campaign: "campaign", from: "from", to: "to" } as const;
+  const chips = CHIP_KEYS.filter((key) => query.has(key)).map((key) => ({
     key,
-    // Campaign names and searches can run long: the chip stays one line; the control above shows the whole value.
+    // Campaign names can run long: the chip stays one line; the control above shows the whole value.
     label: <span className="max-w-64 truncate">{t("filters.chip", { filter: t(`filters.${chipLabel[key]}`), value: chipValue[key](query.get(key) ?? "") })}</span>,
     removeHref: href({ [key]: null, page: null }),
     removeLabel: t(`filters.${chipLabel[key]}`),

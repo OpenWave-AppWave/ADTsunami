@@ -84,7 +84,10 @@ function Select({
   return (
     <>
       <SelectPrimitive.Root
-        value={known ? toControl(value) : undefined}
+        // Always controlled: a value outside the options is "" (Radix's "nothing chosen", the placeholder shows), never
+        // undefined. Switching Radix between controlled and uncontrolled when the options change (a refresh, a filter that
+        // narrows the list) made its hidden native select and our state re-render each other without end (DECISIONS #71).
+        value={known ? toControl(value) : ""}
         onValueChange={(v) => setValue(fromControl(v))}
         disabled={disabled}
         required={required}
