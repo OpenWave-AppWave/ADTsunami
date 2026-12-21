@@ -263,6 +263,12 @@ The reference deployment runs on [Coolify](https://coolify.io):
 `RUNWARE_API_URL`, `SLACK_TEST_URL`, `INSECURE_MAIL_TEST_HOSTS`). They point the app at the fake server and are never
 set in production.
 
+## Releases
+
+Releases are made by [release-please](https://github.com/googleapis/release-please) from the Conventional
+Commit titles of merged pull requests. A release pull request collects the changes since the last version; merging it
+tags the new version and writes `CHANGELOG.md`.
+
 ## License
 
 [MIT](LICENSE)

@@ -269,6 +269,12 @@ Wzorcowe wdrożenie działa na [Coolify](https://coolify.io):
 `RUNWARE_API_URL`, `SLACK_TEST_URL`, `INSECURE_MAIL_TEST_HOSTS`). Kierują aplikację do udawanego serwera i nigdy nie
 są ustawiane na produkcji.
 
+## Wydania
+
+Wydania przygotowuje [release-please](https://github.com/googleapis/release-please) na podstawie tytułów
+scalonych pull requestów, pisanych według Conventional Commits. Zmiany od ostatniej wersji trafiają do jednego pull
+requesta z wydaniem. Po jego scaleniu powstaje tag nowej wersji i wpis w `CHANGELOG.md`.
+
 ## Licencja
 
 [MIT](LICENSE)
