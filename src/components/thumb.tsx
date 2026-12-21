@@ -2,11 +2,12 @@
 // Synced from design-system/ by design-system/sync.mjs. Do not edit here: change the design system and sync.
 
 import { ImageOff, LayoutGrid, Video } from "lucide-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { cn } from "cn";
 
 const SIZE = { 40: "size-10", 48: "size-12", 64: "size-16", 96: "size-24", 160: "size-40", fill: "size-full" } as const;
 const ICON = { image: ImageOff, video: Video, carousel: LayoutGrid } as const;
+const noop = () => () => {};
 
 /**
  * A stored image that is never a blank box (DESIGN.md v3): it tries each source in order (an ad's preview, then its
@@ -33,7 +34,9 @@ export function Thumb({
   // New sources start over (render-time reset, no effect).
   const current = state.key === key ? state : { key, at: 0, loaded: false };
   if (current !== state) setState(current);
-  // Both the error event and the mount check may report one failure: move on from this source only once.
+  // The image is created only after hydration, so its load and error events always reach React: a server-rendered
+  // image can settle before hydration, and a deferred lazy image reports complete with naturalWidth 0 like a broken one.
+  const hydrated = useSyncExternalStore(noop, () => true, () => false);
   const next = () => setState((s) => (s.key === key && s.at === current.at ? { key, at: s.at + 1, loaded: false } : s));
   const box = cn(
     "relative max-w-none shrink-0 overflow-hidden rounded-xs bg-muted outline-1 -outline-offset-1 outline-foreground/10",
@@ -49,6 +52,7 @@ export function Thumb({
       </span>
     );
   }
+  if (!hydrated) return alt ? <span role="img" aria-label={alt} className={box} /> : <span aria-hidden className={box} />;
   const px = size === "fill" ? undefined : size;
   return (
     // App image routes need the session cookie and serve fixed bytes; next/image adds nothing.
@@ -61,12 +65,6 @@ export function Thumb({
       height={px}
       loading="lazy"
       decoding="async"
-      // An image that settled before hydration fires neither load nor error: read its state once it is in the page.
-      ref={(img) => {
-        if (!img?.complete || current.loaded) return;
-        if (img.naturalWidth === 0) queueMicrotask(next);
-        else queueMicrotask(() => setState((s) => (s.loaded ? s : { ...s, loaded: true })));
-      }}
       onError={next}
       onLoad={() => setState((s) => ({ ...s, loaded: true }))}
       data-loaded={current.loaded || undefined}
