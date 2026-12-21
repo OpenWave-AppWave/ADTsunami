@@ -638,7 +638,7 @@
   },
   "generator": {
     "title": "Generator reklam",
-    "description": "Briefy oparte na równaniu wartości Hormoziego zamieniają się w hooki, gotowe reklamy kontaktowe, obrazy i propozycję formularza błyskawicznego. Gotową reklamę publikujesz w Meta jako wstrzymaną; wydaje dopiero po aktywacji.",
+    "description": "Briefy ocenione według równania wartości zamieniają się w hooki, gotowe reklamy kontaktowe, obrazy i propozycję formularza błyskawicznego. Gotową reklamę publikujesz w Meta jako wstrzymaną; wydaje dopiero po aktywacji.",
     "spent": "Runware w tym miesiącu: {spent} z {budget}",
     "newBrief": "Nowy brief",
     "newBriefIntro": "Opisz ofertę. Wymagana jest tylko oferta; każde kolejne pole wyostrza teksty.",
@@ -3287,7 +3287,7 @@
         "closeRateHelp90": "Puste: z 90 dni wychodzi {rate}.",
         "capHelp": "Wymagany do autopilota.",
         "hormozi": {
-          "title": "Wzór Hormoziego",
+          "title": "Limit z marży",
           "result": "Maks. koszt klienta {cac} (zysk z 30 dni ≥ 2 × CAC), więc maks. CPL {cpl}.",
           "cacOnly": "Maks. koszt klienta {cac}. Podaj konwersję, aby wyliczyć CPL.",
           "use": "Użyj jako docelowy CPL",
@@ -3380,7 +3380,7 @@
       "useInGenerator": "Użyj w generatorze",
       "audit": {
         "title": "Ocena oferty",
-        "intro": "AI ocenia ofertę według równania wartości Hormoziego (1–10) i dla każdego elementu proponuje jedną konkretną poprawkę. Widzi tylko tekst oferty.",
+        "intro": "AI ocenia ofertę według równania wartości (1–10) i dla każdego elementu proponuje jedną konkretną poprawkę. Widzi tylko tekst oferty.",
         "run": "Oceń ofertę",
         "running": "AI ocenia ofertę",
         "done": "Ocena gotowa. Zacznij od poprawki przy najniższej ocenie.",
