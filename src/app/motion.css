@@ -18,7 +18,6 @@
   --duration-tooltip-in: 125ms;
   --duration-tooltip-out: 90ms;
   --duration-menu-in: 160ms;
-  --duration-menu-out: 120ms;
   --duration-modal-in: 220ms;
   --duration-modal-out: 160ms;
   --duration-sheet-in: 280ms;
@@ -298,8 +297,8 @@
 
 /* Unroll: the Almanach list motion. A list (menu, select, combobox, date picker) is drawn out of its trigger like a
    blind, edge first, never scaled: the type inside stays at its final size, so it reads from the first frame.
-   Open: clip from the trigger edge + 4 px travel, menu-in on ease-out. Close: fade only, menu-out (leaving should not
-   compete with what you chose). Opened from the keyboard: no motion at all (root[data-input=keyboard], set by
+   Open: clip from the trigger edge + 4 px travel, menu-in on ease-out. Close: instant (leaving should not compete with
+   what you chose). Opened from the keyboard: no motion at all (root[data-input=keyboard], set by
    <InputModality>); reduced motion: fade only. Radix gives data-side, so the edge follows the real placement. */
 @keyframes unroll-down {
   from {
@@ -344,9 +343,9 @@
 .unroll[data-side="left"][data-state="open"] {
   animation-name: unroll-left;
 }
-.unroll[data-state="closed"] {
-  animation: unroll-out var(--duration-menu-out) var(--ease-out) forwards;
-}
+/* Closing is instant: no exit animation. Radix keeps a closing list mounted (page aria-hidden, outside pointer events
+   off) until its animationend, and a fade that is interrupted or retimed mid-way never sends one (DECISIONS #64, #66).
+   What you chose is the news; the list just goes. */
 :root[data-input="keyboard"] .unroll {
   /* Instant, not none: a key pressed while the list fades out must not cancel the fade. Radix waits for its
      animationend to unmount, and a cancel arrives under a name it no longer matches, so the list stayed mounted
