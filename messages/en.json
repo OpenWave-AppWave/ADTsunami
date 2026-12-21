@@ -1783,7 +1783,6 @@
         "empty": "No recordings yet. Add a call recording to get a transcript and a summary.",
         "addedBy": "Added by {name}, {date}",
         "formerMember": "former member",
-        "player": "Play {name}",
         "captions": "Transcript",
         "status": {
           "uploading": "The upload stopped partway. Delete this recording and upload the file again.",
@@ -3554,5 +3553,15 @@
   },
   "field": {
     "showPassword": "Show password"
+  },
+  "player": {
+    "play": "Play {name}",
+    "pause": "Pause {name}",
+    "position": "Position in {name}",
+    "valueText": "{at} of {total}",
+    "rate": "Playback speed: {rate}×",
+    "mute": "Mute",
+    "error": "The recording could not be played. Reload the page or download the file.",
+    "seekTo": "Play from {time}"
   }
 }

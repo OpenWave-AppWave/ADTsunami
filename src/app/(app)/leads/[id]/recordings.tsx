@@ -1,6 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
+import { AudioPlayer, SeekButton } from "@/components/audio-player";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { TideProgress } from "@/components/tide-progress";
 import type { RecordingSegment } from "@/db/schema";
@@ -12,11 +13,11 @@ const NS = "leads.detail.recordings";
 
 /** Consecutive segments of one speaker as one block. */
 function speakerBlocks(segments: RecordingSegment[]) {
-  const blocks: { speaker: number | null; text: string }[] = [];
+  const blocks: { speaker: number | null; start: number; text: string }[] = [];
   for (const s of segments) {
     const last = blocks.at(-1);
     if (last && last.speaker === s.speaker) last.text += ` ${s.text}`;
-    else blocks.push({ speaker: s.speaker, text: s.text });
+    else blocks.push({ speaker: s.speaker, start: s.start, text: s.text });
   }
   return blocks;
 }
@@ -29,8 +30,8 @@ const clock = (ms: number) => {
 
 /**
  * The lead's call recordings (feature 018): upload, then per recording the player, its state, the summary with
- * agreements and next steps, and the transcript by speaker. Refreshes while one is being transcribed. Recordings are
- * set apart by space, not boxed: each starts with its file name.
+ * agreements and next steps, and the transcript by speaker, each line able to start the player there. Refreshes while
+ * one is being transcribed. Each recording is a work unit on the card level, starting with its file name.
  */
 export async function Recordings({ leadId, recordings, configured, erased }: { leadId: string; recordings: RecordingView[]; configured: boolean; erased: boolean }) {
   const [t, root, format] = await Promise.all([getTranslations(NS), getTranslations(), getFormatter()]);
@@ -62,7 +63,7 @@ export async function Recordings({ leadId, recordings, configured, erased }: { l
                 ? format.number(Math.max(1, Math.round(r.sizeBytes / 1024)), { style: "unit", unit: "kilobyte" })
                 : format.number(r.sizeBytes / 1024 ** 2, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
             return (
-              <li key={r.id} className="grid min-w-0 gap-4" aria-labelledby={`recording-${r.id}`}>
+              <li key={r.id} className="surface-panel grid min-w-0 gap-4 p-4 @2xl/main:p-5" aria-labelledby={`recording-${r.id}`}>
                 <div className="grid min-w-0 gap-1">
                   {/* The whole name, wrapped: a truncated file name would need a tooltip to be read. */}
                   <h3 id={`recording-${r.id}`} className="text-sm font-medium [overflow-wrap:anywhere]">
@@ -82,7 +83,7 @@ export async function Recordings({ leadId, recordings, configured, erased }: { l
                     </video>
                   ) : (
                     // The transcript below is the text alternative.
-                    <audio controls preload="metadata" className="w-full" src={`/api/recordings/${r.id}/media`} aria-label={t("player", { name: r.fileName })} />
+                    <AudioPlayer id={`recording-audio-${r.id}`} src={`/api/recordings/${r.id}/media`} label={r.fileName} durationS={r.durationMs === null ? null : r.durationMs / 1000} segments={r.segments} />
                   ))}
 
                 {/* Server-side work with no denominator: the swell and the stage in words; the page refreshes itself. */}
@@ -134,7 +135,10 @@ export async function Recordings({ leadId, recordings, configured, erased }: { l
                             <dl className="grid max-w-prose gap-4">
                               {speakers.map((b, i) => (
                                 <div key={i} className="grid gap-0.5">
-                                  <dt className="text-xs font-medium text-text-secondary">{b.speaker ? t("speaker", { n: b.speaker }) : "—"}</dt>
+                                  <dt className="flex items-center gap-2 text-xs font-medium text-text-secondary">
+                                    <span>{b.speaker ? t("speaker", { n: b.speaker }) : "—"}</span>
+                                    {playable && !video && <SeekButton target={`recording-audio-${r.id}`} at={b.start} />}
+                                  </dt>
                                   <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{b.text}</dd>
                                 </div>
                               ))}

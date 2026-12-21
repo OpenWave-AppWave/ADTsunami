@@ -1783,7 +1783,6 @@
         "empty": "Brak nagrań. Dodaj nagranie rozmowy, a dostaniesz transkrypcję i podsumowanie.",
         "addedBy": "Dodane przez {name}, {date}",
         "formerMember": "byłego członka zespołu",
-        "player": "Odtwórz {name}",
         "captions": "Transkrypcja",
         "status": {
           "uploading": "Wysyłanie przerwało się. Usuń to nagranie i wyślij plik jeszcze raz.",
@@ -3554,5 +3553,15 @@
   },
   "field": {
     "showPassword": "Pokaż hasło"
+  },
+  "player": {
+    "play": "Odtwórz: {name}",
+    "pause": "Wstrzymaj: {name}",
+    "position": "Pozycja w nagraniu: {name}",
+    "valueText": "{at} z {total}",
+    "rate": "Prędkość odtwarzania: {rate}×",
+    "mute": "Wycisz",
+    "error": "Nie udało się odtworzyć nagrania. Odśwież stronę albo pobierz plik.",
+    "seekTo": "Odtwórz od {time}"
   }
 }

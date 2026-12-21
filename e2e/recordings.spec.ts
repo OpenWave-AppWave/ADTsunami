@@ -83,7 +83,7 @@ test("a link in a note opens in a new tab", async () => {
   await expect(link).toHaveAttribute("rel", "noopener noreferrer nofollow");
 });
 
-test("an uploaded recording is transcribed with two speakers and summarised, plays with ranges, and is deleted with its files", async () => {
+test("an uploaded recording is transcribed with two speakers and summarised, plays with ranges, and is deleted with its files @critical @component:audio-player", async () => {
   test.setTimeout(150_000);
   // 2 s of a tone as Ogg/Opus (a few kB), made by the image's own ffmpeg.
   const audio = execFileSync("docker", ["compose", "exec", "-T", "web", "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-ac", "1", "-c:a", "libopus", "-b:a", "16k", "-f", "ogg", "-"]);
@@ -120,6 +120,25 @@ test("an uploaded recording is transcribed with two speakers and summarised, pla
   expect(ranged.headers()["content-type"]).toBe("audio/ogg");
   expect((await ranged.body()).toString("latin1")).toBe("OggS");
   await expect.poll(() => player.evaluate((a: HTMLAudioElement) => a.readyState >= 1 && a.duration > 1.5)).toBe(true);
+
+  // The Ocean player: the position in words, play and pause, speed, mute, the rail by keyboard, a transcript line seeks.
+  const pl = en.player;
+  const rail = item.getByRole("slider");
+  await expect(rail).toHaveAttribute("aria-valuetext", pl.valueText.replace("{at}", "0 s").replace("{total}", "2 s"));
+  await item.getByRole("button", { name: pl.rate.replace("{rate}", "1") }).click();
+  await expect.poll(() => player.evaluate((a: HTMLAudioElement) => a.playbackRate)).toBe(1.25);
+  const mute = item.getByRole("button", { name: pl.mute });
+  await mute.click();
+  await expect(mute).toHaveAttribute("aria-pressed", "true");
+  await rail.focus();
+  await page.keyboard.press("End");
+  await expect.poll(() => player.evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThan(1.5);
+  await item.getByRole("button", { name: pl.seekTo.replace("{time}", "0 s") }).first().click();
+  await expect.poll(() => player.evaluate((a: HTMLAudioElement) => !a.paused && a.currentTime < 1.5)).toBe(true);
+  await item.getByRole("button", { name: new RegExp(`^${pl.pause.split("{name}")[0]}`) }).click();
+  await expect.poll(() => player.evaluate((a: HTMLAudioElement) => a.paused)).toBe(true);
+  await item.getByRole("button", { name: new RegExp(`^${pl.play.split("{name}")[0]}`) }).click();
+  await expect.poll(() => player.evaluate((a: HTMLAudioElement) => !a.paused || a.ended)).toBe(true);
   expect(recordingFiles()).toEqual(expect.arrayContaining([id, `${id}.ogg`]));
 
   await audit();
