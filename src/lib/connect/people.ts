@@ -20,7 +20,7 @@ const QUESTIONS: [Kind, RegExp, (answer: string) => boolean][] = [
 const PLAIN_WORDS = /^(?:tak|nie|brak|nie mam|nie wiem|nie podaj[eę]|yes|no|none)$/iu;
 /** Without what stands before the first letter or digit and after the last one: a stranger's 2,000 "!" must not cost time. */
 const plain = (answer: string) => {
-  const [words = ""] = /[\p{L}\p{N}](?:.*[\p{L}\p{N}])?/su.exec(answer) ?? [];
+  const [words = ""] = /[\p{L}\p{N}](?:[^]*[\p{L}\p{N}])?/u.exec(answer) ?? [];
   return !words || PLAIN_WORDS.test(words);
 };
 // Taken out before looking for a person's name: "company name" is none.
