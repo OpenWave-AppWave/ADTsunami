@@ -1,59 +1,38 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gt, inArray, isNotNull, or, sql } from "drizzle-orm";
-import { appConnection, erasureRequest, externalRef, lead, oceanOutbox, PEER_APPS } from "@/db/schema";
+import { sql } from "drizzle-orm";
+import { oceanOutbox, type PeerApp } from "@/db/schema";
+import { db } from "@/lib/db";
 import type { Ref } from "@/lib/ocean/contract";
 import type { Tx } from "@/lib/team";
 
-/** The record of each connected app that a sending told us stands for the person. */
-const PERSON = { hydrophone: { type: "person", key: "personId" }, mailocean: { type: "contact", key: "contactId" } } as const;
+const PERSON = { hydrophone: "person", mailocean: "contact" } as const satisfies Record<PeerApp, Ref["type"]>;
 
 /**
- * Tells every connected app that got this lead that its person was erased here; a member decides there. In the
- * transaction of the erasure. Not to an app that told us first.
+ * Tells every connected app that got a lead erased here; a member decides there. For one lead in the transaction of its
+ * erasure, and for all of them in the worker: an app may have been disconnected at that moment. "Got" includes a sending
+ * that is only waiting, because it may be on its way right now. Not told: an app that told us first, or knows already;
+ * the same app at another address is another one (K8).
  */
-export async function queueErasure(tx: Tx, leadId: string, actorId: string | null) {
-  for (const app of PEER_APPS) {
-    const [connection] = await tx.select({ id: appConnection.id, baseUrl: appConnection.baseUrl }).from(appConnection).where(and(eq(appConnection.app, app), eq(appConnection.state, "active")));
-    if (!connection) continue;
-    // Also what went over an earlier connection with the same address; an attempt whose answer got lost may have arrived.
-    const [sent] = await tx
-      .select({ id: sql<string | null>`max(${oceanOutbox.result}->>${PERSON[app].key})`, count: sql<number>`count(*)::int` })
-      .from(oceanOutbox)
-      .innerJoin(appConnection, and(eq(appConnection.id, oceanOutbox.connectionId), eq(appConnection.app, app), eq(appConnection.baseUrl, connection.baseUrl)))
-      .where(and(eq(oceanOutbox.subjectId, leadId), gt(oceanOutbox.attempts, 0), inArray(oceanOutbox.type, ["record.send", "campaign.enroll"])));
-    const [linked] = await tx.select({ id: externalRef.remoteId }).from(externalRef).where(and(eq(externalRef.connectionId, connection.id), eq(externalRef.localId, leadId))).limit(1);
-    if (!sent.count && !linked) continue;
-    const [told] = await tx.select({ id: erasureRequest.id }).from(erasureRequest).where(and(eq(erasureRequest.app, app), eq(erasureRequest.leadId, leadId)));
-    if (told) continue;
-    const now = new Date();
-    const peer: Ref | null = sent.id ? { type: PERSON[app].type, id: sent.id } : null;
-    await tx.insert(oceanOutbox).values({ id: randomUUID(), connectionId: connection.id, type: "record.erased", subjectType: "lead", subjectId: leadId, params: { peer }, actorId, occurredAt: now, nextAttemptAt: now });
-  }
-}
-
-/** After connecting again: the erasures the app at the same address was not told about. */
-export async function queueMissedErasures(tx: Tx, connectionId: string, actorId: string | null) {
-  const erased = await tx
-    .selectDistinct({ id: lead.id })
-    .from(lead)
-    .innerJoin(oceanOutbox, eq(oceanOutbox.subjectId, lead.id))
-    .innerJoin(appConnection, eq(appConnection.id, oceanOutbox.connectionId))
-    .where(
-      and(
-        isNotNull(lead.erasedAt),
-        sql`(${appConnection.app}, ${appConnection.baseUrl}) = (select app, base_url from app_connection where id = ${connectionId})`,
-        sql`not exists (select 1 from ocean_outbox told where told.subject_id = ${lead.id} and told.type = 'record.erased' and (told.state = 'delivered' or told.connection_id = ${connectionId}))`,
-      ),
-    );
-  for (const { id } of erased) await queueErasure(tx, id, actorId);
-}
-
-/** Tries again to tell the apps that could not be reached about an erasure. */
-export async function requeueErasure(tx: Tx, leadId: string): Promise<number> {
-  const rows = await tx
-    .update(oceanOutbox)
-    .set({ state: "pending", attempts: 0, nextAttemptAt: new Date(), errorCode: null, finishedAt: null })
-    .where(and(eq(oceanOutbox.type, "record.erased"), eq(oceanOutbox.subjectId, leadId), or(eq(oceanOutbox.state, "dead"), eq(oceanOutbox.state, "rejected")), inArray(oceanOutbox.connectionId, tx.select({ id: appConnection.id }).from(appConnection).where(eq(appConnection.state, "active")))))
-    .returning({ id: oceanOutbox.id });
+export async function queueErasures(conn: Tx | typeof db = db, leadId?: string): Promise<number> {
+  const { rows } = await conn.execute<{ connection_id: string; app: PeerApp; lead_id: string; peer: string | null; actor_id: string | null }>(sql`
+    select c.id as connection_id, c.app, l.id as lead_id, max(coalesce(o.result->>'personId', o.result->>'contactId')) as peer,
+      (select e.actor_id from lead_event e where e.lead_id = l.id and e.type = 'erased' order by e.created_at desc limit 1) as actor_id
+    from ocean_outbox o
+    join lead l on l.id = o.subject_id and l.erased_at is not null
+    join app_connection s on s.id = o.connection_id
+    join app_connection c on c.app = s.app and c.base_url = s.base_url and c.state = 'active'
+    where o.type in ('record.send', 'campaign.enroll') and (o.attempts > 0 or o.state = 'pending') ${leadId ? sql`and l.id = ${leadId}` : sql``}
+      and not exists (
+        select 1 from ocean_outbox told join app_connection t on t.id = told.connection_id
+        where told.subject_id = l.id and told.type = 'record.erased' and t.app = c.app and t.base_url = c.base_url
+          and (told.state in ('pending', 'delivered') or told.connection_id = c.id)
+      )
+      and not exists (select 1 from erasure_request r where r.lead_id = l.id and r.app = c.app and r.base_url = c.base_url)
+    group by c.id, c.app, l.id limit 200`);
+  if (!rows.length) return 0;
+  const now = new Date();
+  await conn.insert(oceanOutbox).values(
+    rows.map((r) => ({ id: randomUUID(), connectionId: r.connection_id, type: "record.erased", subjectType: "lead" as const, subjectId: r.lead_id, params: { peer: r.peer && ({ type: PERSON[r.app], id: r.peer } satisfies Ref) }, actorId: r.actor_id, occurredAt: now, nextAttemptAt: now })),
+  );
   return rows.length;
 }

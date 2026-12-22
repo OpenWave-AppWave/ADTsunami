@@ -11,7 +11,6 @@ import { newSecret } from "@/lib/ocean/signature";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { actorIsActive, isUniqueViolation, type Result, type Tx } from "@/lib/team";
 import { stillSignedIn } from "./keys";
-import { queueMissedErasures } from "./erasure-out";
 import { client, OWN_URL } from "./peer";
 
 // Connections with the other Ocean apps (contract §3). App A makes a code, app B pastes it with A's address; A calls B
@@ -66,12 +65,11 @@ export async function createCode(memberId: string, sessionId: string, app: strin
  * A new connection with the same app at the same address goes on where the last one ended: the links to its records and
  * the traces of erased ones move over, with the choices made for it (contract K8). Another address is another database.
  */
-async function takeOver(tx: Tx, id: string, app: PeerApp, baseUrl: string, actorId: string) {
+async function takeOver(tx: Tx, id: string, app: PeerApp, baseUrl: string) {
   const before = await tx.select({ id: appConnection.id, settings: appConnection.settings }).from(appConnection).where(and(eq(appConnection.app, app), eq(appConnection.baseUrl, baseUrl), eq(appConnection.state, "closed"))).orderBy(desc(appConnection.closedAt));
   if (!before.length) return;
   await tx.update(externalRef).set({ connectionId: id }).where(inArray(externalRef.connectionId, before.map((c) => c.id)));
   await tx.update(appConnection).set({ settings: before[0].settings }).where(eq(appConnection.id, id));
-  await queueMissedErasures(tx, id, actorId);
 }
 
 const activeId = async (tx: Tx, app: PeerApp) => (await tx.select({ id: appConnection.id }).from(appConnection).where(and(eq(appConnection.app, app), eq(appConnection.state, "active"))))[0]?.id;
@@ -115,7 +113,7 @@ export async function acceptPairing(input: unknown): Promise<{ status: number; b
       // We are pasting a code of that app at this moment: two pairings would end with a different one on each side.
       if ((await tx.select({ id: appConnection.id }).from(appConnection).where(underWay(used.app))).length) return refusal(409, "busy");
       await tx.insert(appConnection).values({ id, app: used.app, baseUrl, state: "active", secretOut: encryptSecret(secret, aad(id, "secret_out")), secretIn: encryptSecret(ours, aad(id, "secret_in")), createdById: used.memberId, activatedAt: new Date(), lastSuccessAt: new Date() });
-      await takeOver(tx, id, used.app, baseUrl, used.memberId);
+      await takeOver(tx, id, used.app, baseUrl);
       await record(tx, "app_connected", used.app, baseUrl, used.memberId);
       return { status: 200, body: { app: "adtsunami", secret: ours, contractVersion: CONTRACT_VERSION } satisfies z.infer<typeof pairReply> };
     });
@@ -182,7 +180,7 @@ export async function connect(memberId: string, sessionId: string, app: string, 
       if (!row) return { ok: false, error: "interrupted" };
       // A code made here meanwhile would let a second one in after a disconnect.
       await tx.delete(connectionCode).where(eq(connectionCode.app, parsed.data.app));
-      await takeOver(tx, id, parsed.data.app, baseUrl, memberId);
+      await takeOver(tx, id, parsed.data.app, baseUrl);
       await record(tx, "app_connected", parsed.data.app, baseUrl, memberId);
       return { ok: true };
     });

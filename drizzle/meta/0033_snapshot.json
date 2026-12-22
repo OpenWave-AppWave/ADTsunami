@@ -1,5 +1,5 @@
 {
-  "id": "718e4654-944e-417c-895f-9043670667df",
+  "id": "3b902fc8-0283-4857-9a4c-597dcb2c57d6",
   "prevId": "4aa29233-4718-48c4-803f-a52ce975aef7",
   "version": "7",
   "dialect": "postgresql",
@@ -3625,6 +3625,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "base_url": {
+          "name": "base_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "lead_id": {
           "name": "lead_id",
           "type": "uuid",
@@ -3669,6 +3675,12 @@
             },
             {
               "expression": "app",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "base_url",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

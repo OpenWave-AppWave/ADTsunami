@@ -9,6 +9,7 @@ import { evaluateAlerts } from "@/lib/alerts";
 import { db, withoutQueryValues } from "@/lib/db";
 import { sendDueDigests } from "@/lib/digest";
 import { queueLeadReminders } from "@/lib/lead-alerts";
+import { queueErasures } from "@/lib/connect/erasure-out";
 import { runOutbox } from "@/lib/connect/outbox";
 import { OCEAN_QUEUE, RECORDINGS_QUEUE } from "@/lib/jobs";
 import { runLeadsSync } from "@/lib/leads-import";
@@ -105,6 +106,8 @@ await boss.work("ad-previews", beating(async (signal) => {
 await boss.createQueue(OCEAN_QUEUE, { policy: "stately", expireInSeconds: 600 });
 await boss.schedule(OCEAN_QUEUE, "* * * * *", null, { tz: "UTC" });
 await boss.work(OCEAN_QUEUE, { pollingIntervalSeconds: 1 }, beating(async (signal) => {
+  // Erasures an app could not be told about at the time, because it was disconnected.
+  await withoutQueryValues(queueErasures());
   const s = await withoutQueryValues(runOutbox(signal));
   if (s.sent) console.log(`ocean-events: ${s.delivered} of ${s.sent} delivered`);
 }));

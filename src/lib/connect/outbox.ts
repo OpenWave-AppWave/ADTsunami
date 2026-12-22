@@ -66,14 +66,15 @@ const HANDLERS: { [T in SentType]: Handler<T> } = {
 async function sent(tx: Tx, row: Row, baseUrl: string, result: EventResult<"record.send">): Promise<boolean> {
   const [current] = await tx.select({ version: lead.version, erasedAt: lead.erasedAt }).from(lead).where(eq(lead.id, row.subjectId)).for("update");
   const here = current && !current.erasedAt;
-  const link = { url: here ? linkFrom(result.deal.url, baseUrl) : null, erasedAt: null };
+  const link = { url: here ? linkFrom(result.deal.url, baseUrl) : null };
   const [kept] = await tx
     .insert(externalRef)
     .values({ connectionId: row.connectionId, remoteType: "deal", remoteId: result.deal.id, localType: "lead", localId: row.subjectId, ...link })
-    .onConflictDoUpdate({ target: [externalRef.connectionId, externalRef.remoteType, externalRef.remoteId], set: link, setWhere: eq(externalRef.localId, row.subjectId) })
-    .returning({ id: externalRef.localId });
+    .onConflictDoUpdate({ target: [externalRef.connectionId, externalRef.remoteType, externalRef.remoteId], set: { ...link, erasedAt: sql`case when ${externalRef.erasedAt} > ${row.occurredAt.toISOString()}::timestamp then ${externalRef.erasedAt} end` }, setWhere: eq(externalRef.localId, row.subjectId) })
+    .returning({ erasedAt: externalRef.erasedAt });
   if (!kept) return false;
-  if (here) {
+  // Deleted there since this was sent: the answer came late, or again, and the lead stays ours.
+  if (here && !kept.erasedAt) {
     const who: Origin = { kind: "connection", id: row.connectionId, name: "Hydrophone" };
     const changed = await updateLead(row.subjectId, who, current.version, { inCrm: true, crmRef: link.url }, tx);
     if (!changed.ok) throw new Error(`cannot mark a sent lead: ${changed.error}`);

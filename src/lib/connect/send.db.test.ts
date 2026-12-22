@@ -14,7 +14,7 @@ const { appConnection, erasureRequest, externalRef, lead, leadEvent, oceanInbox,
 const { disconnect } = await import("@/lib/connect/connections");
 const { eventRoute } = await import("@/lib/connect/events");
 const { erasureNotices, listErasures, resendErasure, waitingErasures } = await import("@/lib/connect/erasure");
-const { queueMissedErasures } = await import("@/lib/connect/erasure-out");
+const { queueErasures } = await import("@/lib/connect/erasure-out");
 const { enrolLead, leadEnrolments, previewEnrolment } = await import("@/lib/connect/enroll");
 const { runOutbox } = await import("@/lib/connect/outbox");
 const { composeLeads, printsOf, sendStates } = await import("@/lib/connect/records");
@@ -35,7 +35,7 @@ let secretIn = "";
 type Event = { id: string; type: string; actor: { name: string } | null; data: Record<string, never> & { ref: { id: string }; person: object; deal: object; target: object } };
 const got: Event[] = [];
 let answer: (event: Event) => { status: number; body: unknown } | Promise<{ status: number; body: unknown }>;
-const accepted = (event: Event) => ({ status: 200, body: { status: "applied", result: { person: { id: "p1", url: `${peerUrl}/people/p1` }, deal: { id: `d-${event.data.ref.id}`, url: `${peerUrl}/deals/1` }, created: { person: true, deal: true } } } });
+const accepted = (event: Event) => ({ status: 200, body: { status: "applied", result: event.type !== "record.send" ? ({} as never) : { person: { id: "p1", url: `${peerUrl}/people/p1` }, deal: { id: `d-${event.data.ref.id}`, url: `${peerUrl}/deals/1` }, created: { person: true, deal: true } } } });
 const target = { pipelineId: "pl", stageId: "st", ownerId: null };
 
 const addLead = async (extra: Partial<typeof lead.$inferInsert> = {}) => {
@@ -191,10 +191,10 @@ describe("when Hydrophone does not take it", () => {
     await send(before.id);
     await eraseLead(before.id, memberId);
     await runOutbox();
-    expect(got).toEqual([]);
+    expect(got.map((e) => e.type)).toEqual(["record.erased"]);
     const during = await addLead();
     await send(during.id);
-    answer = async (event) => (await eraseLead(during.id, memberId), accepted(event));
+    answer = async (event) => (event.type === "record.send" && (await eraseLead(during.id, memberId)), accepted(event));
     await runOutbox();
     expect(await row(during.id)).toMatchObject({ fullName: null, crmRef: null });
     expect((await db.select().from(externalRef))[0]).toMatchObject({ localId: during.id, remoteType: "deal", url: null });
@@ -506,7 +506,7 @@ describe("adding a lead to a campaign in MailOcean", () => {
     expect([...(await leadEnrolments(one.id)), ...(await leadEnrolments(two.id))].map((e) => [e.state, e.url])).toEqual([["enrolled", `${peerUrl}/contacts/k1`], ["enrolled", `${peerUrl}/contacts/k1`]]);
     expect(got.filter((e) => e.type === "campaign.enroll")).toHaveLength(2);
     expect(await leadEnrolments(gone.id)).toEqual([]);
-    expect(await outbox(gone.id)).toMatchObject({ state: "rejected", errorCode: "erased" });
+    expect(await db.select({ type: oceanOutbox.type, code: oceanOutbox.errorCode }).from(oceanOutbox).where(eq(oceanOutbox.subjectId, gone.id)).orderBy(oceanOutbox.type)).toMatchObject([{ type: "campaign.enroll", code: "erased" }, { type: "record.erased" }]);
   });
 });
 
@@ -581,10 +581,71 @@ describe("a person erased in one of the apps", () => {
     got.length = 0;
     answer = both;
     await pairUp();
-    await db.transaction((tx) => queueMissedErasures(tx, connectionId, memberId));
-    await db.transaction((tx) => queueMissedErasures(tx, connectionId, memberId));
+    // The worker looks every minute.
+    expect([await queueErasures(), await queueErasures()]).toEqual([1, 0]);
     await runOutbox();
     expect(told()).toEqual([{ scope: "person", ref: { type: "lead", id: l.id }, peer: { type: "person", id: "p1" } }]);
+  });
+
+  it("here, with one of two apps disconnected: only that one is told later; the same app elsewhere is another one", async () => {
+    const l = await addLead();
+    await send(l.id);
+    await runOutbox();
+    const hydro = connectionId;
+    await pairUp("mailocean");
+    await enrol(l.id);
+    await runOutbox();
+    await disconnect(memberId, hydro);
+    await eraseLead(l.id, memberId);
+    await runOutbox();
+    expect(told().map((t) => t.peer?.type)).toEqual(["contact"]);
+    await pairUp();
+    await db.update(appConnection).set({ baseUrl: "http://localhost:2" }).where(eq(appConnection.id, connectionId));
+    expect(await queueErasures()).toBe(0);
+    await db.update(appConnection).set({ baseUrl: peerUrl }).where(eq(appConnection.id, connectionId));
+    expect(await queueErasures()).toBe(1);
+    await runOutbox();
+    expect(told().map((t) => t.peer?.type)).toEqual(["contact", "person"]);
+  });
+
+  it("here, at the moment of the first attempt: the app is told although no attempt was counted yet", async () => {
+    const l = await addLead();
+    await send(l.id);
+    await eraseLead(l.id, memberId);
+    expect((await erasureNotices(l.id)).map((n) => n.state)).toEqual(["sending"]);
+  });
+
+  it("there: two members answering at once agree on one answer", async () => {
+    const l = await addLead();
+    await send(l.id);
+    await runOutbox();
+    await tellErased({ scope: "person", ref: { type: "person", id: "p1" }, peer: null });
+    const [{ id }] = await listErasures();
+    const answers = await Promise.all([decideErasure(memberId, id, true), decideErasure(memberId, id, false), decideErasure(memberId, id, true)]);
+    expect(answers.filter((a) => a.ok)).toHaveLength(1);
+    const [request] = await requests();
+    expect((await row(l.id)).fullName === null).toBe(request.decision === "erased");
+  });
+
+  it("a deal deleted there before our answer came back stays deleted when the answer does", async () => {
+    const l = await addLead();
+    await send(l.id);
+    answer = () => ({ status: 503, body: {} });
+    await runOutbox();
+    answer = both;
+    expect(await tellErased({ scope: "deal", ref: { type: "deal", id: `d-${l.id}` }, peer: { type: "lead", id: l.id } })).toEqual(ok);
+    await db.update(oceanOutbox).set({ nextAttemptAt: new Date(0) });
+    await runOutbox();
+    expect(await state(l.id)).toEqual({ state: "deal_deleted" });
+    expect(await row(l.id)).toMatchObject({ inCrm: false, crmRef: null });
+    // A new sending may bring the same deal back.
+    await send(l.id);
+    await runOutbox();
+    expect((await state(l.id))?.state).toBe("sent");
+    // The old news again, under a new id, about a deal that is gone already.
+    await db.update(externalRef).set({ remoteId: "newer" });
+    await tellErased({ scope: "deal", ref: { type: "deal", id: `d-${l.id}` }, peer: { type: "lead", id: l.id } });
+    expect((await state(l.id))?.state).toBe("sent");
   });
 
   it("there: a member decides once, and the app that told us is not told back", async () => {
