@@ -2102,7 +2102,12 @@
         "no_space": "Hydrophone has no room for the file. Free some space there, then try again.",
         "checksum_mismatch": "The file arrived damaged. Try again.",
         "already_sending": "This recording is on its way to Hydrophone, there already, or cannot be sent.",
-        "deleted_there": "The recording was deleted in Hydrophone. You can send it again."
+        "deleted_there": "The recording was deleted in Hydrophone. You can send it again.",
+        "unsupported_type": "Hydrophone does not take this type of file.",
+        "too_large": "The file is larger than Hydrophone takes.",
+        "daily_limit": "Hydrophone has taken as many recordings as it may today. Try again tomorrow.",
+        "source_missing": "Hydrophone could not find the file in ADTsunami any more.",
+        "person_erased": "This person was deleted in Hydrophone, so it does not keep their recordings."
       },
       "dealStage": "Stage in Hydrophone: {stage}",
       "wonWithoutValue": "The deal was won without a value, so the lead cannot be marked as won. Add the value to the deal in Hydrophone.",
