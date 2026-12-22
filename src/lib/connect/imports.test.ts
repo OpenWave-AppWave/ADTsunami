@@ -10,7 +10,7 @@ const ALLOWED: Record<string, string[]> = {
   // Keys for fingerprints; the rest is for tokens.ts alone (below).
   "@/lib/secrets": ["derivedKeys"],
   // The assistants members signed in: only whose token it is, never ending or making one.
-  "@/lib/oauth-grants": ["authenticateGrant", "origin"],
+  "@/lib/oauth-grants": ["authenticateGrant", "oauthPossible", "origin"],
   "@/lib/jobs": ["queueOceanEvents"],
   "@/lib/recordings": ["FINAL_ERRORS", "readRange", "recordingFile", "recordingHash"],
   "@/lib/rate-limit": ["allow", "clientIp", "secondsLeft"],

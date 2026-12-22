@@ -25,6 +25,11 @@ const USED_EVERY_MS = 60_000;
 /** As the library keeps codes and tokens. */
 const sha = (value: string) => createHash("sha256").update(value).digest("base64url");
 export const origin = () => new URL(process.env.BETTER_AUTH_URL ?? "http://localhost").origin;
+/** Signing in with OAuth needs https (or this computer); an app at a plain http address in a local network has keys only. */
+export function oauthPossible() {
+  const { protocol, hostname } = new URL(origin());
+  return protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+}
 /** The one thing a token is for. */
 export const mcpResource = () => `${origin()}/api/mcp`;
 

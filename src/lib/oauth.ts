@@ -3,7 +3,7 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
-import { ASKED_SESSION, clientName, endByToken, endDeadGrants, endReused, mcpResource, origin, recordGrant, TOKEN_PREFIX } from "@/lib/oauth-grants";
+import { ASKED_SESSION, clientName, endByToken, endDeadGrants, endReused, mcpResource, oauthPossible, origin, recordGrant, TOKEN_PREFIX } from "@/lib/oauth-grants";
 import { readBody } from "@/lib/ocean/signature";
 
 // Signing in to `/api/mcp` with OAuth: the library's settings and what of it is open to the network.
@@ -73,7 +73,8 @@ const grants = {
  * is made, so it is left out there.
  */
 export function oauthPlugins(): BetterAuthPlugin[] {
-  if (process.env.NEXT_PHASE === "phase-production-build") return [];
+  // It also refuses to start at an address where OAuth cannot work, and the whole app with it.
+  if (process.env.NEXT_PHASE === "phase-production-build" || !oauthPossible()) return [];
   return [
     mcp({
       resource: mcpResource(),
