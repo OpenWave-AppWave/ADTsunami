@@ -301,7 +301,7 @@ describe("import", () => {
   it("polls the native Pages' forms, records lead permissions and readable Pages", async () => {
     await db.delete(metaConnection);
     const debug = async () => ({ ok: true as const, value: { appId: "1234567890", valid: true, scopes: ["ads_read", "ads_management", "leads_retrieval", "pages_show_list"], expiresAt: null } });
-    const saved = await saveNativeConnection({ appId: "1234567890", appSecret: "0123456789abcdef0123456789abcdef", token: `EAAB${randomBytes(16).toString("hex")}` }, await signedIn(memberId), {
+    const saved = await saveNativeConnection({ appId: "1234567890", appSecret: randomBytes(16).toString("hex"), token: `EAAB${randomBytes(16).toString("hex")}` }, await signedIn(memberId), {
       debug,
       list: async () => ({ ok: true, value: [account(OURS)] }),
     });
