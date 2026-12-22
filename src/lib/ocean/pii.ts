@@ -27,7 +27,7 @@ export type PiiStore = {
   reveal: (tokens: string[]) => Promise<Map<string, string>>;
 };
 /** A person whose data may appear in a text; `id` is the record (e.g. the lead). */
-export type Subject = { id: string; name?: string | null; email?: string | null; phone?: string | null; address?: string | null };
+export type Subject = { id: string; name?: string | null; email?: string | null; phone?: string | null; address?: string | null; /** Hidden unless surely a legal entity. */ company?: string | null };
 
 const MAX_STRING = 20_000;
 
@@ -180,6 +180,7 @@ function known(source: string, subject: Subject): Hit[] {
     for (const m of source.matchAll(spelled)) hits.push({ start: m.index, end: m.index + m[0].length, kind: "TELEFON", value: subject.phone });
   } else literal("TELEFON", subject.phone);
   literal("ADRES", subject.address);
+  if (subject.company && !isLegalEntity(subject.company)) literal("FIRMA", subject.company);
   // A name too short or too odd for the matcher ("Li", "X Æ") is still replaced where it stands as written.
   if (!matcher) literal("OSOBA", subject.name);
   return hits;
@@ -200,6 +201,22 @@ function normalised(kind: Kind, value: string) {
 /** The lookup key of a value: apps use it to delete a person's tokens too. */
 export const piiHmac = (hmacKey: Buffer, kind: Kind, value: string) => createHmac("sha256", hmacKey).update(`${kind}\0${normalised(kind, value)}`).digest("hex");
 
+/** A text cut into what may be shown and what must be hidden, up to `max` characters. */
+function split(source: string, subject: Subject | null, max = Infinity): (string | Hit)[] {
+  const hits = [...patterns(source), ...(subject ? known(source, subject) : [])].sort((a, b) => a.start - b.start || b.end - a.end);
+  const out: (string | Hit)[] = [];
+  let at = 0;
+  for (const hit of hits) {
+    if (hit.start >= max) break;
+    if (hit.end <= at) continue;
+    // An overlap keeps the earlier hit and still hides the rest of the later one.
+    if (hit.start > at) out.push(source.slice(at, hit.start));
+    if (hit.start >= at) out.push(hit);
+    at = hit.end;
+  }
+  return at < Math.min(source.length, max) ? [...out, cut(source.slice(at), max - at)] : out;
+}
+
 type Piece = string | PiiValue;
 type Deps = { store: PiiStore; hmacKey: Buffer };
 
@@ -217,21 +234,8 @@ export async function mask(tree: unknown, { store, hmacKey }: Deps): Promise<unk
     return entry;
   };
   // The whole text is searched and only then cut to `max`: cut first, half an email or phone would match nothing.
-  const pieces = (raw: string, subject: Subject | null, max: number): Piece[] => {
-    const source = readable(raw).replace(LOOKALIKE, "(");
-    const hits = [...patterns(source), ...(subject ? known(source, subject) : [])].sort((a, b) => a.start - b.start || b.end - a.end);
-    const out: Piece[] = [];
-    let at = 0;
-    for (const hit of hits) {
-      if (hit.start >= max) break;
-      if (hit.end <= at) continue;
-      // An overlap keeps the earlier token and still hides the rest of the later one.
-      if (hit.start > at) out.push(source.slice(at, hit.start));
-      if (hit.start >= at) out.push(valueOf(hit.kind, hit.value, subject?.id ?? null));
-      at = hit.end;
-    }
-    return at < Math.min(source.length, max) ? [...out, cut(source.slice(at), max - at)] : out;
-  };
+  const pieces = (raw: string, subject: Subject | null, max: number): Piece[] =>
+    split(readable(raw).replace(LOOKALIKE, "("), subject, max).map((piece) => (typeof piece === "string" ? piece : valueOf(piece.kind, piece.value, subject?.id ?? null)));
   // First pass: every string becomes pieces; second pass: the pieces become text with tokens.
   type Node = { pieces: Piece[] } | { list: Node[] } | { entries: [{ pieces: Piece[] }, Node][] } | { plain: unknown };
   const walk = (node: unknown): Node => {
@@ -266,15 +270,59 @@ export async function mask(tree: unknown, { store, hmacKey }: Deps): Promise<unk
   return build(walked);
 }
 
+function each(node: unknown, change: (value: string) => string): unknown {
+  if (typeof node === "string") return change(node);
+  if (Array.isArray(node)) return node.map((item) => each(item, change));
+  if (node && typeof node === "object") return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, each(v, change)]));
+  return node;
+}
+
+/** Whether a value put into `written` in place of its token would still be readable after masking for `subject`. */
+function shows(written: string, values: Map<string, string>, subject: Subject): boolean {
+  // Everything recognisable of a value: its words of 3 letters or more and its digits; all of it when it has neither.
+  const traces = findTokens(written).flatMap((found) => {
+    const value = fold(readable(values.get(found) as string)).toLowerCase();
+    const digits = digitsOf(value);
+    const parts = [...(value.match(/\p{L}{3,}/gu) ?? []).map(escaped), ...(digits.length >= 5 ? [[...digits].join("[^\\p{L}\\d]{0,3}")] : [])];
+    return parts.length ? parts : [escaped(value)];
+  });
+  const count = (plain: string, trace: string) => fold(plain).toLowerCase().match(new RegExp(trace, "gu"))?.length ?? 0;
+  const visible = (written: string) =>
+    split(readable(written), subject)
+      .map((piece) => (typeof piece === "string" ? piece : "\0"))
+      .join("");
+  const before = visible(written.replace(token(), "\0"));
+  const after = visible(written.replace(token(), (t) => values.get(t) as string));
+  // Words the author wrote themselves are there before and after; only a value that was put in adds to them.
+  return traces.some((trace) => count(after, trace) > count(before, trace));
+}
+
+/**
+ * Text an AI client wrote with tokens, to be kept with the record of `subject`, with the values put back. `foreign_token`:
+ * a value that masking for this subject would not hide again, such as another person's name. Kept there, it would come
+ * back to the client in the clear. `unknown_token`: the person was erased; a proposal that says so has expired.
+ * Store the text with its tokens and call this for the preview and again when it is applied: the person may have changed.
+ */
+export async function unmaskFor<T>(tree: T, subject: Subject, store: PiiStore): Promise<{ ok: true; value: T } | { ok: false; error: "unknown_token" | "foreign_token" }> {
+  const found = new Set<string>();
+  each(tree, (value) => {
+    for (const t of findTokens(value)) found.add(t);
+    return value;
+  });
+  if (!found.size) return { ok: true, value: tree };
+  const values = await store.reveal([...found]);
+  if ([...found].some((t) => !values.has(t))) return { ok: false, error: "unknown_token" };
+  let foreign = false;
+  const value = each(tree, (written) => {
+    foreign ||= shows(written, values, subject);
+    return written.replace(token(), (t) => values.get(t) as string);
+  }) as T;
+  return foreign ? { ok: false, error: "foreign_token" } : { ok: true, value };
+}
+
 /** Tool arguments with their tokens turned back into values, for the server only: never return the result to the client. */
 export async function unmask<T>(tree: T, store: PiiStore): Promise<{ ok: true; value: T } | { ok: false; error: "unknown_token" }> {
   const found = new Set<string>();
-  const each = (node: unknown, change: (value: string) => string): unknown => {
-    if (typeof node === "string") return change(node);
-    if (Array.isArray(node)) return node.map((item) => each(item, change));
-    if (node && typeof node === "object") return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, each(v, change)]));
-    return node;
-  };
   each(tree, (value) => {
     for (const t of findTokens(value)) found.add(t);
     return value;

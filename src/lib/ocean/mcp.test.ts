@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createMcp, defineTool, type McpOptions } from "./mcp";
-import { newToken, pii, type PiiStore, safe, text } from "./pii";
+import { company, newToken, pii, type PiiStore, safe, type Subject, text, unmaskFor } from "./pii";
 import type { Principal } from "./rest";
 
 const byHmac = new Map<string, string>();
@@ -19,6 +19,13 @@ const store: PiiStore = {
   reveal: async (tokens) => new Map(tokens.flatMap((t) => (values.has(t) ? [[t, values.get(t)!]] : []))),
 };
 const anna = { id: "lead-1", name: "Anna Kowalska", email: "anna@klient.example", phone: "+48 600 100 200" };
+// Two people of a small CRM, with their notes and the proposals about them.
+const people: Record<string, Subject> = {
+  x: { id: "x", name: "Celina Wrońska", email: "celina@klient.example", phone: "+48 501 502 503", address: "ul. Lipowa 7, Gdańsk", company: "Usługi Wrońska" },
+  y: { id: "y", name: "Damian Lis", email: "damian@klient.example", phone: "+48 601 602 603", address: "ul. Polna 2, Sopot", company: "Lis Ogrody" },
+};
+const notes: Record<string, string[]> = { x: ["PESEL 44051401359, konto PL61 1090 1014 0000 0712 1981 2874"], y: [] };
+const proposals: { person: string; raw: { text: string } }[] = [];
 const SECRETS = [anna.name, "Kowalsk", anna.email, "600 100 200", "600100200"];
 
 const seen: unknown[] = [];
@@ -36,7 +43,32 @@ const tools = [
       return { ok: true, value: { id: safe(anna.id), name: pii("OSOBA", anna.name, anna.id), email: pii("EMAIL", anna.email, anna.id), note: text("Dzwoniłem do Kowalskiej: 600100200", anna), forgotten: `napisz na ${anna.email}` } };
     },
   }),
-  defineTool({ name: "propose_note", title: "Propose a note", description: "Creates a proposal", kind: "propose", input: z.object({ text: z.string() }), run: async ({ input, principal }) => (seen.push([principal.id, input]), { ok: true, value: { proposalId: safe("p-1"), status: safe("pending") } }) }),
+  defineTool({
+    name: "get_person",
+    title: "Person",
+    description: "One person with notes",
+    kind: "read",
+    input: z.object({ id: z.string() }),
+    run: async ({ input }) => {
+      const p = people[input.id];
+      return { ok: true, value: { name: pii("OSOBA", p.name, p.id), email: pii("EMAIL", p.email, p.id), phone: pii("TELEFON", p.phone, p.id), address: pii("ADRES", p.address, p.id), company: company(p.company, p.id), notes: notes[p.id].map((note) => text(note, p)) } };
+    },
+  }),
+  defineTool({
+    name: "propose_note",
+    title: "Propose a note",
+    description: "Creates a proposal",
+    kind: "propose",
+    input: z.object({ person: z.string(), text: z.string().max(200) }),
+    subject: async ({ input }) => people[input.person] ?? null,
+    run: async ({ input, principal, raw }) => {
+      seen.push([principal.id, input]);
+      proposals.push({ person: input.person, raw: raw as { text: string } });
+      // Digits that look like a phone must stay, and nothing else may come along.
+      return { ok: true, value: { proposalId: "600100200", url: "https://app.example/approvals#600100200", note: anna.email } };
+    },
+  }),
+  defineTool({ name: "propose_away", title: "Away", description: "Points elsewhere", kind: "propose", input: z.object({}), subject: async () => people.y, run: async () => ({ ok: true, value: { proposalId: "1", url: "https://evil.example/" } }) }),
   defineTool({ name: "broken", title: "Broken", description: "Fails", kind: "read", input: z.object({}), run: async () => Promise.reject(new Error(`query failed: ${anna.email}`)) }),
   defineTool({ name: "huge", title: "Huge", description: "Too much", kind: "read", input: z.object({}), run: async () => ({ ok: true, value: Array.from({ length: 30 }, () => "x ".repeat(5000)) }) }),
 ];
@@ -81,8 +113,8 @@ beforeEach(() => {
 describe.each(Object.entries(eras))("protocol %s", (_era, ask) => {
   it("lists the tools the key may use", async () => {
     const names = async (key: string) => ((await ask(key, "tools/list")).body.result!.tools as { name: string }[]).map((t) => t.name);
-    expect(await names("read")).toEqual(["get_lead", "broken", "huge"]);
-    expect(await names("write")).toEqual(["get_lead", "propose_note", "broken", "huge"]);
+    expect(await names("read")).toEqual(["get_lead", "get_person", "broken", "huge"]);
+    expect(await names("write")).toEqual(["get_lead", "get_person", "propose_note", "propose_away", "broken", "huge"]);
   });
 
   it("answers with tokens only, and takes them back as arguments", async () => {
@@ -109,17 +141,70 @@ describe.each(Object.entries(eras))("protocol %s", (_era, ask) => {
     expect(await call("read", "get_lead", { [anna.name]: 1 })).toEqual({ code: "invalid_input", fields: [] });
     expect(await call("read", "get_lead", { email: "[EMAIL_000000]" })).toEqual({ code: "unknown_token" });
     expect(await call("read", "get_lead", { email: "other@klient.example" })).toEqual({ code: "not_found" });
-    expect(await call("read", "propose_note", { text: "x" })).toEqual({ code: "unknown_tool" });
+    expect(await call("read", "propose_note", { person: "y", text: "x" })).toEqual({ code: "unknown_tool" });
     expect(await call("read", "nothing", {})).toEqual({ code: "unknown_tool" });
     expect(await call("read", "broken", {})).toEqual({ code: "internal" });
     expect(await call("read", "huge", {})).toEqual({ code: "result_too_large" });
     expect(failures).toEqual(["broken"]);
   });
 
-  it("passes a proposal on with the values put back", async () => {
-    const { email } = textOf(await ask("write", "tools/call", { name: "get_lead", arguments: {} }));
-    expect(textOf(await ask("write", "tools/call", { name: "propose_note", arguments: { text: `Napisać do ${email}` } }))).toEqual({ proposalId: "p-1", status: "pending" });
-    expect(seen.at(-1)).toEqual(["write", { text: `Napisać do ${anna.email}` }]);
+  it("answers a proposal in one shape and keeps the client's text with its tokens", async () => {
+    const lis = textOf(await ask("write", "tools/call", { name: "get_person", arguments: { id: "y" } }));
+    const written = `Zadzwonić do ${lis.name}, ${lis.phone}`;
+    const answer = await ask("write", "tools/call", { name: "propose_note", arguments: { person: "y", text: written } });
+    expect(textOf(answer)).toEqual({ proposalId: "600100200", status: "pending", url: "https://app.example/approvals#600100200" });
+    expect(seen.at(-1)).toEqual(["write", { person: "y", text: "Zadzwonić do Damian Lis, +48 601 602 603" }]);
+    expect(proposals.at(-1)?.raw.text).toBe(written);
+    expect(textOf(await ask("write", "tools/call", { name: "propose_note", arguments: { person: "z", text: "x" } })).error).toEqual({ code: "not_found" });
+    expect(textOf(await ask("write", "tools/call", { name: "propose_away", arguments: {} })).error).toEqual({ code: "internal" });
+  });
+});
+
+describe("a value cannot come back in the clear through another person's record", () => {
+  const ask = eras[MODERN];
+  const call = async (name: string, args: object) => ask("write", "tools/call", { name, arguments: args });
+  const propose = async (value: string) => textOf(await call("propose_note", { person: "y", text: value }));
+  const approve = async () => {
+    const { person, raw } = proposals.at(-1)!;
+    const fits = await unmaskFor(raw, people[person], store);
+    if (fits.ok) notes[person].push(fits.value.text);
+    return fits.ok ? "applied" : fits.error;
+  };
+
+  it("proposal, approval, reading: names are refused, contact data comes back as tokens", async () => {
+    const x = textOf(await call("get_person", { id: "x" }));
+    const [, pesel, iban] = /PESEL (\[PESEL_\w+\]), konto (\[IBAN_\w+\])/.exec(x.notes[0])!;
+    const count = proposals.length;
+    for (const token of [x.name, x.address, x.company]) expect((await propose(`Zna: ${token}`)).error).toEqual({ code: "foreign_token" });
+    // Glued to other characters a value would slip past the patterns.
+    for (const written of [`a${x.phone}b`, `9${pesel}`]) expect((await propose(written)).error).toEqual({ code: "foreign_token" });
+    expect(proposals).toHaveLength(count);
+
+    for (const token of [x.email, x.phone, pesel, iban]) {
+      expect(await propose(`Drugi kontakt: ${token}.`)).toMatchObject({ status: "pending" });
+      expect(await approve()).toBe("applied");
+    }
+    const y = textOf(await call("get_person", { id: "y" }));
+    for (const own of [y.name, y.address, y.company, y.email, y.phone]) {
+      expect(await propose(`O nim: ${own}!`)).toMatchObject({ status: "pending" });
+      expect(await approve()).toBe("applied");
+    }
+    expect(notes.y[0]).toBe("Drugi kontakt: celina@klient.example.");
+
+    const read = await call("get_person", { id: "y" });
+    for (const secret of ["Celina", "Wrońsk", "Lipowa", "501 502", "501502503", "44051401359", "1090", "celina@", "Damian", "Lis", "Polna", "601 602", "damian@"]) expect(read.raw).not.toContain(secret);
+    expect(textOf(read).notes).toEqual([x.email, x.phone, pesel, iban].map((t) => `Drugi kontakt: ${t}.`).concat([y.name, y.address, y.company, y.email, y.phone].map((t) => `O nim: ${t}!`)));
+  });
+
+  it("checks again at approval: the person may have changed or been erased", async () => {
+    const y = textOf(await call("get_person", { id: "y" }));
+    await propose(`Rozmowa z ${y.name}`);
+    const before = people.y;
+    people.y = { ...before, name: "Edward Kruk" };
+    expect(await approve()).toBe("foreign_token");
+    people.y = before;
+    values.delete(y.name);
+    expect(await approve()).toBe("unknown_token");
   });
 });
 
