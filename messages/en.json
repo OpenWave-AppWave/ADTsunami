@@ -2096,7 +2096,13 @@
         "unauthorized": "Hydrophone does not recognise the connection. Disconnect and connect the apps again.",
         "bad_reply": "Hydrophone sent an unexpected answer.",
         "closed_there": "Hydrophone has disconnected. Connect the apps again.",
-        "changed_since": "The lead changed after you looked at it, so nothing was sent. Look again and confirm."
+        "changed_since": "The lead changed after you looked at it, so nothing was sent. Look again and confirm.",
+        "unsupported_type": "Hydrophone does not take this type of file.",
+        "too_large": "The file is larger than Hydrophone takes.",
+        "daily_limit": "Hydrophone has taken as many recordings as it may today. Try again tomorrow.",
+        "source_missing": "Hydrophone could not find the file in ADTsunami any more.",
+        "person_erased": "This person was deleted in Hydrophone, so it does not keep their recordings.",
+        "no_space": "Hydrophone has no room for the file. Free some space there, then try again."
       },
       "dealStage": "Stage in Hydrophone: {stage}",
       "wonWithoutValue": "The deal was won without a value, so the lead cannot be marked as won. Add the value to the deal in Hydrophone.",
