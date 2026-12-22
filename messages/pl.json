@@ -399,12 +399,15 @@
       "revoked": "Klucz odwołany.",
       "mcp": {
         "title": "Asystenci AI (MCP)",
-        "body": "Asystent, na przykład Claude, może czytać wyniki, oceny reklam, alerty i leady. Imiona i nazwiska, e-maile, telefony, adresy, PESEL i numery kont dostaje jako tokeny, na przykład [OSOBA_7F3K2Q]. Podaj mu adres poniżej: otworzy tę aplikację, a Ty zalogujesz się i wyrazisz zgodę. Klucz nie jest potrzebny.",
+        "body": "Asystent, na przykład Claude, może czytać wyniki, oceny reklam, alerty i leady. Imiona i nazwiska, e-maile, telefony, adresy, PESEL i numery kont dostaje jako tokeny, na przykład [OSOBA_7F3K2Q].",
         "warning": "Część danych może się przedostać: nazwisko innej osoby wpisane w notatkę albo nick lub adres strony z kawałkiem nazwiska leada. Tokeny obejmują dane samego leada oraz wszystko, co wygląda jak e-mail, telefon, adres, PESEL albo numer konta.",
         "address": "Adres serwera",
         "command": "Polecenie dla Claude Code",
         "keyPlaceholder": "TWOJ_KLUCZ",
-        "commandKey": "To samo z kluczem, bez logowania"
+        "commandKey": "To samo z kluczem, bez logowania",
+        "signIn": "Podaj mu adres poniżej: otworzy tę aplikację, a Ty zalogujesz się i wyrazisz zgodę. Klucz nie jest potrzebny.",
+        "noSignIn": "Logowanie z poziomu asystenta wymaga adresu https, a ta aplikacja go nie ma. Połącz go kluczem: utwórz powyżej klucz dla asystenta AI (MCP).",
+        "commandOnlyKey": "Polecenie dla Claude Code (wstaw swój klucz)"
       },
       "decode": {
         "title": "Odkoduj tokeny",

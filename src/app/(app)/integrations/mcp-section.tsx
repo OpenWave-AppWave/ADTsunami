@@ -14,7 +14,7 @@ import { decodeTokensAction, disconnectAssistantAction } from "./actions";
 import { ConfirmRemove } from "./meta-form";
 
 /** How to connect an AI assistant, what it sees of people, and what the tokens in its texts stand for. */
-export function McpSection({ address, assistants }: { address: string; assistants: GrantRow[] }) {
+export function McpSection({ address, assistants, signIn }: { address: string; assistants: GrantRow[]; /** False at a plain http address: keys only. */ signIn: boolean }) {
   const t = useTranslations("integrations.api");
   const errorText = useErrorText();
   const [text, setText] = useState("");
@@ -31,62 +31,68 @@ export function McpSection({ address, assistants }: { address: string; assistant
           {t("mcp.title")}
         </h3>
         <div className="grid max-w-prose gap-2 text-sm text-text-secondary">
-          <p>{t("mcp.body")}</p>
+          <p>
+            {t("mcp.body")} {t(signIn ? "mcp.signIn" : "mcp.noSignIn")}
+          </p>
           <p>{t("mcp.warning")}</p>
         </div>
         <div className="grid gap-1.5">
           <p className="text-sm font-medium">{t("mcp.address")}</p>
           <CopyField value={address} label={t("mcp.address")} />
         </div>
+        {signIn && (
+          <div className="grid gap-1.5">
+            <p className="text-sm font-medium">{t("mcp.command")}</p>
+            <CopyField value={`claude mcp add --transport http adtsunami ${address}`} label={t("mcp.command")} />
+          </div>
+        )}
         <div className="grid gap-1.5">
-          <p className="text-sm font-medium">{t("mcp.command")}</p>
-          <CopyField value={`claude mcp add --transport http adtsunami ${address}`} label={t("mcp.command")} />
-        </div>
-        <div className="grid gap-1.5">
-          <p className="text-sm font-medium">{t("mcp.commandKey")}</p>
-          <CopyField value={`claude mcp add --transport http adtsunami ${address} --header "Authorization: Bearer ${t("mcp.keyPlaceholder")}"`} label={t("mcp.commandKey")} />
+          <p className="text-sm font-medium">{t(signIn ? "mcp.commandKey" : "mcp.commandOnlyKey")}</p>
+          <CopyField value={`claude mcp add --transport http adtsunami ${address} --header "Authorization: Bearer ${t("mcp.keyPlaceholder")}"`} label={t(signIn ? "mcp.commandKey" : "mcp.commandOnlyKey")} />
         </div>
       </section>
 
-      <section aria-labelledby="assistants-title" className="grid gap-4 border-t border-border pt-5">
-        <h3 id="assistants-title" className="text-sm font-medium">
-          {t("assistants.title")}
-        </h3>
-        {assistants.length === 0 ? (
-          <p className="text-sm text-text-secondary">{t("assistants.empty")}</p>
-        ) : (
-          <ul aria-labelledby="assistants-title" className="grid divide-y divide-border">
-            {assistants.map((a) => {
-              const who = { client: a.name, name: a.member };
-              return (
-                <li key={a.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 first:pt-0">
-                  <div className="grid min-w-0 gap-1 text-sm">
-                    <span className="font-medium break-words">{t("assistants.named", who)}</span>
-                    <p className="text-text-secondary">{[t("scopes.read"), ...(a.write ? [t("scopes.propose")] : [])].join(" · ")}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {t("assistants.since", { date: format.dateTime(a.createdAt, { dateStyle: "medium" }) })}
-                      {" · "}
-                      {a.lastUsedAt ? t("lastUsed", { date: format.dateTime(a.lastUsedAt, { dateStyle: "medium", timeStyle: "short" }) }) : t("neverUsed")}
-                    </p>
-                  </div>
-                  <ConfirmRemove
-                    size="sm"
-                    label={t("assistants.disconnect")}
-                    ariaLabel={t("assistants.disconnectNamed", who)}
-                    title={t("assistants.disconnectTitle", who)}
-                    body={t("assistants.disconnectBody")}
-                    confirm={t("assistants.disconnect")}
-                    onConfirm={async () => {
-                      const result = await disconnectAssistantAction(a.id);
-                      toast(result.ok ? { title: t("assistants.disconnected") } : { title: errorText(result.error), variant: "error" });
-                    }}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+      {signIn && (
+        <section aria-labelledby="assistants-title" className="grid gap-4 border-t border-border pt-5">
+          <h3 id="assistants-title" className="text-sm font-medium">
+            {t("assistants.title")}
+          </h3>
+          {assistants.length === 0 ? (
+            <p className="text-sm text-text-secondary">{t("assistants.empty")}</p>
+          ) : (
+            <ul aria-labelledby="assistants-title" className="grid divide-y divide-border">
+              {assistants.map((a) => {
+                const who = { client: a.name, name: a.member };
+                return (
+                  <li key={a.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 first:pt-0">
+                    <div className="grid min-w-0 gap-1 text-sm">
+                      <span className="font-medium break-words">{t("assistants.named", who)}</span>
+                      <p className="text-text-secondary">{[t("scopes.read"), ...(a.write ? [t("scopes.propose")] : [])].join(" · ")}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {t("assistants.since", { date: format.dateTime(a.createdAt, { dateStyle: "medium" }) })}
+                        {" · "}
+                        {a.lastUsedAt ? t("lastUsed", { date: format.dateTime(a.lastUsedAt, { dateStyle: "medium", timeStyle: "short" }) }) : t("neverUsed")}
+                      </p>
+                    </div>
+                    <ConfirmRemove
+                      size="sm"
+                      label={t("assistants.disconnect")}
+                      ariaLabel={t("assistants.disconnectNamed", who)}
+                      title={t("assistants.disconnectTitle", who)}
+                      body={t("assistants.disconnectBody")}
+                      confirm={t("assistants.disconnect")}
+                      onConfirm={async () => {
+                        const result = await disconnectAssistantAction(a.id);
+                        toast(result.ok ? { title: t("assistants.disconnected") } : { title: errorText(result.error), variant: "error" });
+                      }}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
 
       <form
         aria-labelledby="decode-title"

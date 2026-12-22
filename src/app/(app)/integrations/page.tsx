@@ -10,7 +10,7 @@ import { PEER_APPS } from "@/db/schema";
 import { FOLLOWED_STAGES } from "@/lib/connect/status";
 import { listConnections } from "@/lib/connect/connections";
 import { listKeys } from "@/lib/connect/keys";
-import { listGrants } from "@/lib/oauth-grants";
+import { listGrants, oauthPossible } from "@/lib/oauth-grants";
 import { connectionStatus, LEAD_SCOPES, zernioStatus } from "@/lib/connections";
 import { DEFAULT_LLM_MODEL, DEFAULT_STT_MODEL } from "@/lib/openrouter";
 import { openRouterStatus } from "@/lib/recordings";
@@ -124,7 +124,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
         })}
       >
         <ApiSection keys={keys} />
-        <McpSection assistants={assistants} address={new URL("/api/mcp", process.env.BETTER_AUTH_URL).href} />
+        <McpSection signIn={oauthPossible()} assistants={assistants} address={new URL("/api/mcp", process.env.BETTER_AUTH_URL).href} />
       </Section>
     </div>
   );

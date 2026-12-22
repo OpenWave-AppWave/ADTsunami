@@ -1,11 +1,12 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountEvent, lead, oauthAccessToken, oauthConsent, oauthGrant, oauthRefreshToken, oceanProposal, user } from "@/db/schema";
+import { accountEvent, apiKey, lead, oauthAccessToken, oauthConsent, oauthGrant, oauthRefreshToken, oceanProposal, user } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { mcp } from "@/lib/connect/mcp";
 import { approveProposal, propose } from "@/lib/connect/proposals";
 import { db } from "@/lib/db";
+import { eraseLead } from "@/lib/leads";
 import { authRoute, OAUTH_ROUTES, SIGN_IN_ROUTES, wellKnown } from "@/lib/oauth";
 import { authenticateGrant, cleanUpOauth, mcpResource, origin, revokeGrant } from "@/lib/oauth-grants";
 import { createMember, deactivateMember, reactivateMember, requestPasswordReset, resetPassword, setTemporaryPassword } from "@/lib/team";
@@ -499,6 +500,25 @@ describe("at the same moment", () => {
     const reset = await setPassword();
     const done = await together(sql`select 1 from ocean_proposal where id = ${made.id} for update`, () => approveProposal(memberId, made.id, row.version), reset);
     expect(done).toMatchObject([{ ok: true }, { ok: true }]);
+    await db.delete(lead).where(eq(lead.id, row.id));
+  });
+
+  it("a reset link and erasing the lead an assistant and a key made proposals about both work", async () => {
+    const assistant = await who(await connect());
+    if (!assistant) throw new Error("no principal");
+    const [key] = await db.insert(apiKey).values({ name: "Klucz", scopes: ["mcp", "write"], hash: randomBytes(16).toString("hex"), last4: "abcd", createdById: memberId }).returning();
+    const [row] = await db.insert(lead).values({ metaLeadId: String(Math.floor(1e15 + Math.random() * 8e15)), createdTime: new Date(), source: "native", adAccountId: "1234567890", fullName: "Łucja Wrońska", answers: [] }).returning();
+    // A reset ends assistants before keys, so the key's proposal gets the lower id: the two orders differ.
+    const [low, high] = [randomUUID(), randomUUID()].sort();
+    for (const [principal, id] of [[{ id: key.id, name: "Klucz", scopes: ["mcp", "write"] }, low], [assistant, high]] as const) {
+      const made = await propose(principal, row.id, null, { kind: "note", params: { text: "Oddzwonić" } });
+      if (!made.ok) throw new Error(made.code);
+      await db.update(oceanProposal).set({ id }).where(eq(oceanProposal.id, made.id));
+    }
+    const reset = await setPassword();
+    const done = await together(sql`select 1 from ocean_proposal where id = ${low} for update`, () => eraseLead(row.id, adminId), reset);
+    expect(done).toMatchObject([{ ok: true }, { ok: true }]);
+    expect(await db.$count(oceanProposal, eq(oceanProposal.subjectId, row.id))).toBe(0);
     await db.delete(lead).where(eq(lead.id, row.id));
   });
 });

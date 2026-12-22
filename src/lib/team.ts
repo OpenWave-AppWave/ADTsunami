@@ -214,6 +214,11 @@ export async function closeProposalsOf(tx: Tx, keyIds: string[]) {
  */
 async function revokeKeysOf(tx: Tx, memberId: string, actorId: string) {
   await tx.delete(connectionCode).where(eq(connectionCode.createdById, memberId));
+  // The proposals of all their keys and assistants in one pass, in the order an erasure locks them: two passes could
+  // each wait for it. The keys first, as when one is revoked.
+  const held = await tx.select({ id: apiKey.id }).from(apiKey).where(and(eq(apiKey.createdById, memberId), isNull(apiKey.revokedAt))).orderBy(apiKey.id).for("update");
+  const grants = await tx.select({ id: oauthGrant.id }).from(oauthGrant).where(and(eq(oauthGrant.userId, memberId), isNull(oauthGrant.revokedAt)));
+  await closeProposalsOf(tx, [...held, ...grants].map((s) => s.id));
   await revokeGrantsOf(tx, memberId, actorId);
   const keys = await tx
     .update(apiKey)
@@ -221,7 +226,6 @@ async function revokeKeysOf(tx: Tx, memberId: string, actorId: string) {
     .where(and(eq(apiKey.createdById, memberId), isNull(apiKey.revokedAt)))
     .returning({ id: apiKey.id, name: apiKey.name, last4: apiKey.last4 });
   if (!keys.length) return;
-  await closeProposalsOf(tx, keys.map((k) => k.id));
   await tx.insert(accountEvent).values(keys.map((k) => ({ type: "api_key_revoked" as const, actorId, detail: `${k.name} …${k.last4}` })));
 }
 

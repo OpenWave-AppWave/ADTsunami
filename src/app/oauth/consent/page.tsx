@@ -28,7 +28,7 @@ export default async function ConsentPage({ searchParams }: PageProps<"/oauth/co
   if (!client || !back || !scopes.includes("mcp")) redirect("/oauth/error?error=invalid_request");
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(back.hostname);
   return (
-    <AuthLayout brand={brand} title={t("title", { client })} description={t("signedInAs", { name: user.name, email: user.email })}>
+    <AuthLayout brand={brand} title={t("title", { client })} description={<span className="[overflow-wrap:anywhere]">{t("signedInAs", { name: user.name, email: user.email })}</span>}>
       <dl className="grid gap-3 text-sm">
         {[
           [t("from"), new URL(one("client_id")).hostname],
