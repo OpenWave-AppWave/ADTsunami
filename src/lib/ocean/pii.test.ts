@@ -139,6 +139,8 @@ describe("masking text", () => {
 
   it("stays fast on hostile text", async () => {
     const started = performance.now();
+    const marks = "a" + "\u0301\u0316".repeat(100_000);
+    await mask({ a: marks, b: text(marks, { id: "1", name: marks, email: marks }, 200_000) }, { store: memoryStore().store, hmacKey });
     for (const input of ["a".repeat(20_000), "1 ".repeat(10_000), "a.".repeat(10_000), "@a.".repeat(6_000), "PL00 ".repeat(4_000), "Kowalsk ".repeat(2_500), "+4".repeat(10_000), "kowalski".repeat(2_500), "ul. a ".repeat(3_300), "ul. " + "a1 ".repeat(6_600), "12-345 ".repeat(2_800), "12 ".repeat(6_600), "x.com/a ".repeat(240), "facebook.com/".repeat(1_500), "12-345 a".repeat(240), `${"a".repeat(40)} `.repeat(480)]) await mask({ a: input, b: text(input, subject, 20_000) }, { store: memoryStore().store, hmacKey });
     // What a form's answer may put into the lead itself.
     const long = "a".repeat(2_000);

@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { cut } from "./contract";
+import { normalized } from "./normalized";
 
 // People's data for AI clients: every name, email, phone, address, PESEL and IBAN becomes a token like [OSOBA_7F3K2Q].
 // The same value always gets the same token; only the server and a signed-in member can turn it back.
@@ -75,8 +76,7 @@ const digitsOf = (value: string) => value.replace(/\D/g, "");
 
 /** One kind of space and no invisible characters: a phone copied from a web page must still look like a phone. */
 const readable = (value: string) =>
-  value
-    .normalize("NFC")
+  normalized(value)
     .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, "")
     .replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, " ");
 
@@ -213,7 +213,7 @@ const foldedOf = (source: string): Folded => {
 };
 
 function nameMatcher(name: string): Look | null {
-  const parts = fold(name.normalize("NFC"))
+  const parts = fold(normalized(name))
     .toLowerCase()
     .split(/[^\p{L}\p{M}']+/u)
     .filter((part) => part.length >= 3 && /^\p{L}+$/u.test(part.replaceAll("'", "")));
@@ -347,7 +347,7 @@ function normalised(kind: Kind, value: string) {
   }
   if (kind === "PESEL") return digitsOf(value);
   if (kind === "IBAN") return value.replace(/[ -]/g, "").toUpperCase().replace(/^(?=\d{26}$)/, "PL");
-  return value.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+  return normalized(value).trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 /** The lookup key of a value: apps use it to delete a person's tokens too. */
