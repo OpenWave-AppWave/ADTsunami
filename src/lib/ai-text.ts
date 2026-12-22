@@ -87,7 +87,7 @@ const usd = (value: number) => value.toFixed(6);
 /** The JSON object in a model's text (a ```json fence tolerated), validated; null when it is not one. */
 export function parseJson<T>(text: string, schema: z.ZodType<T>): T | null {
   try {
-    const parsed = schema.safeParse(JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")));
+    const parsed = schema.safeParse(JSON.parse(text.trim().replace(/^```(?:json)?|```$/g, "")));
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
