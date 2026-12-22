@@ -25,6 +25,8 @@ export type PiiStore = {
   issue: (values: PiiValue[]) => Promise<Map<string, string>>;
   /** Values of tokens; an unknown or deleted token is missing from the map. */
   reveal: (tokens: string[]) => Promise<Map<string, string>>;
+  /** Which of these tokens stand for something of one of these records (`pii_token_ref`). Asked before any proposal. */
+  linked: (tokens: string[], subjects: string[]) => Promise<Set<string>>;
 };
 /** A person whose data may appear in a text; `id` is the record (e.g. the lead). */
 export type Subject = { id: string; name?: string | null; email?: string | null; phone?: string | null; address?: string | null; /** Hidden unless surely a legal entity. */ company?: string | null; /** Birth date, tax or document numbers, as written. */ ids?: readonly string[] };
