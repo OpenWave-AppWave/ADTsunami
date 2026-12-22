@@ -11,12 +11,13 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import type { SendableRecording } from "@/lib/connect/recordings";
 import type { SendPreview } from "@/lib/connect/send";
 import { useErrorText } from "@/lib/error-text";
 import { fromMinor } from "@/lib/ocean/contract";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
-import { resendErasureAction, resendLeadAction, sendLeadsAction } from "./actions";
+import { resendErasureAction, resendLeadAction, sendLeadsAction, sendRecordingAction } from "./actions";
 
 type Shown = SendPreview["leads"][number];
 
@@ -71,6 +72,38 @@ function SendDialog({ preview, onDone }: { preview: SendPreview; onDone: (sent: 
   // The stage of another pipeline, or one that is gone, is not a choice: the first one stands in.
   const stage = stages.find((s) => s.id === stageId)?.id ?? stages[0]?.id ?? "";
   const [ownerId, setOwnerId] = useState(() => members.find((m) => m.id === target?.ownerId)?.id ?? "");
+  // Nothing is ticked beforehand: a recording of a call leaves only when someone means it to.
+  const [recordings, setRecordings] = useState<ReadonlySet<string>>(new Set());
+  const facts = (l: Shown) => (
+    <div className="grid gap-5">
+      <LeadFacts lead={l} />
+      {l.recordings.length > 0 && (
+        <fieldset className="grid gap-1 text-sm">
+          <legend className="mb-1 font-medium">{t("recordings")}</legend>
+          {l.recordings.map((r) => (
+            <label key={r.id} className="flex min-h-8 cursor-pointer items-start gap-3 py-1 pointer-coarse:min-h-11">
+              <Checkbox
+                className="mt-0.5"
+                checked={recordings.has(r.id)}
+                onChange={(e) =>
+                  setRecordings((now) => {
+                    const next = new Set(now);
+                    if (e.target.checked) next.add(r.id);
+                    else next.delete(r.id);
+                    return next;
+                  })
+                }
+              />
+              <span className="grid min-w-0 gap-0.5">
+                <span className="[overflow-wrap:anywhere]">{r.fileName}</span>
+                <RecordingFacts recording={r} />
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+    </div>
+  );
   const [pending, start] = useLongTask();
   const [error, setError] = useState<string>();
   const ready = leads.length > 0 && pipelineId !== "" && stage !== "";
@@ -100,7 +133,7 @@ function SendDialog({ preview, onDone }: { preview: SendPreview; onDone: (sent: 
           </div>
         )}
         {leads.length === 1 ? (
-          <LeadFacts lead={leads[0]} />
+          facts(leads[0])
         ) : (
           leads.length > 1 && (
             <ul className="grid divide-y divide-border border-y border-border">
@@ -112,8 +145,7 @@ function SendDialog({ preview, onDone }: { preview: SendPreview; onDone: (sent: 
                       <ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground group-open/lead:rotate-180" />
                     </summary>
                     <div className="pt-2 pb-3">
-                      <LeadFacts lead={l} />
-                    </div>
+                      {facts(l)}</div>
                   </details>
                 </li>
               ))}
@@ -145,7 +177,7 @@ function SendDialog({ preview, onDone }: { preview: SendPreview; onDone: (sent: 
               onClick={() =>
                 start(async () => {
                   setError(undefined);
-                  const result = await sendLeadsAction({ connectionId: preview.connectionId, leads: leads.map((l) => ({ id: l.ref.id, print: l.print })), target: { pipelineId, stageId: stage, ownerId: ownerId || null } });
+                  const result = await sendLeadsAction({ connectionId: preview.connectionId, leads: leads.map((l) => ({ id: l.ref.id, print: l.print, recordings: l.recordings.filter((r) => recordings.has(r.id)).map((r) => r.id) })), target: { pipelineId, stageId: stage, ownerId: ownerId || null } });
                   if (result.ok) onDone(result.sent);
                   else setError(errorText(result.error));
                 })
@@ -157,6 +189,64 @@ function SendDialog({ preview, onDone }: { preview: SendPreview; onDone: (sent: 
         </AlertDialogFooter>
       </div>
     </AlertDialogContent>
+  );
+}
+
+/** Length, size and whether the transcript and the summary go along. */
+function RecordingFacts({ recording: r }: { recording: Pick<SendableRecording, "sizeBytes" | "durationMs" | "transcript" | "summary"> }) {
+  const t = useTranslations("leads.send");
+  const format = useFormatter();
+  const minutes = r.durationMs === null ? null : Math.max(1, Math.round(r.durationMs / 60_000));
+  return (
+    <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums">
+      {minutes !== null && <span>{format.number(minutes, { style: "unit", unit: "minute" })}</span>}
+      <span>{format.number(Math.max(0.1, r.sizeBytes / 1024 ** 2), { style: "unit", unit: "megabyte", maximumFractionDigits: 1 })}</span>
+      <span>{t(r.transcript ? (r.summary ? "withBoth" : "withTranscript") : "fileOnly")}</span>
+    </span>
+  );
+}
+
+/** One recording of a lead that is in Hydrophone already: says what leaves, then sends it. */
+export function SendRecording({ recording, label }: { recording: Pick<SendableRecording, "id" | "fileName" | "sizeBytes" | "durationMs" | "transcript" | "summary">; label: string }) {
+  const t = useTranslations("leads.send");
+  const errorText = useErrorText("leads.send");
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [pending, start] = useLongTask();
+  return (
+    <>
+      <Button type="button" variant="secondary" size="sm" aria-label={`${label}: ${recording.fileName}`} onClick={() => setOpen(true)}>
+        {label}
+      </Button>
+      <AlertDialog open={open} onOpenChange={setOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("recordingTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("recordingBody")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="grid gap-0.5 text-sm">
+            <span className="font-medium [overflow-wrap:anywhere]">{recording.fileName}</span>
+            <RecordingFacts recording={recording} />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={pending}>{t("cancel")}</AlertDialogCancel>
+            <Button
+              type="button"
+              pending={pending}
+              onClick={() =>
+                start(async () => {
+                  const result = await sendRecordingAction(recording.id);
+                  setOpen(false);
+                  toast(result.ok ? { title: t("recordingQueued") } : { title: errorText(result.error), variant: "error" });
+                })
+              }
+            >
+              {t("recordingConfirm")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 

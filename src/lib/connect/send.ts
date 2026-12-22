@@ -8,13 +8,14 @@ import { DATA, type EventData, type EventResult } from "@/lib/ocean/contract";
 import { actorIsActive, type Result, type Tx } from "@/lib/team";
 import { activeConnection, ask, noteOutcome, peerOf } from "./connections";
 import { type Composed, composeLeads, printsOf, refusedForGood, type SendState, sendStates } from "./records";
+import { type SendableRecording, sendableRecordings } from "./recordings";
 
 // Sending leads to Hydrophone: a member picks them, sees exactly what leaves and where it goes, and confirms once.
 
 export const MAX_SENT_AT_ONCE = 50;
 const ids = z.array(z.uuid()).min(1).max(MAX_SENT_AT_ONCE).transform((list) => [...new Set(list)].sort());
 /** What a member confirmed: the connection and each lead as the preview showed them, by fingerprint. */
-const confirmation = z.object({ connectionId: z.uuid(), leads: z.array(z.object({ id: z.uuid(), print: z.string().max(100) })).min(1).max(MAX_SENT_AT_ONCE), target: DATA["record.send"].shape.target });
+const confirmation = z.object({ connectionId: z.uuid(), leads: z.array(z.object({ id: z.uuid(), print: z.string().max(100), recordings: z.array(z.uuid()).max(50).default([]) })).min(1).max(MAX_SENT_AT_ONCE), target: DATA["record.send"].shape.target });
 export type Confirmation = z.input<typeof confirmation>;
 const target = DATA["record.send"].shape.target;
 export type Target = EventData<"record.send">["target"];
@@ -31,7 +32,7 @@ export type Skipped = "erased" | "sent" | "sending" | "empty" | "deleted";
 const skipped = (composed: Composed | undefined, state: SendState | undefined): Skipped | null =>
   !composed ? "erased" : state?.state === "sent" ? "sent" : state?.state === "sending" ? "sending" : refusedForGood(state) ? "deleted" : composed.person.name || composed.person.email || composed.person.phone ? null : "empty";
 
-export type SendPreview = { connectionId: string; leads: (Composed & { print: string })[]; left: { id: string; name: string | null; reason: Skipped }[]; pipelines: Deals["pipelines"]; members: Deals["members"]; target: Target | null };
+export type SendPreview = { connectionId: string; leads: (Composed & { print: string; /** To choose from; none goes by itself. */ recordings: SendableRecording[] })[]; left: { id: string; name: string | null; reason: Skipped }[]; pipelines: Deals["pipelines"]; members: Deals["members"]; target: Target | null };
 
 /** What sending these leads would do, with Hydrophone's pipelines and members read now. */
 export async function previewSend(input: unknown): Promise<Result<SendPreview>> {
@@ -43,13 +44,13 @@ export async function previewSend(input: unknown): Promise<Result<SendPreview>> 
   const answer = await ask(peer, "options.get", { kind: "deals" });
   const error = await noteOutcome(connection.id, answer);
   if (answer.kind !== "delivered" || answer.result.kind !== "deals") return { ok: false, error: error ?? "bad_reply" };
-  const [composed, states] = await Promise.all([composeLeads(parsed.data), sendStates(parsed.data)]);
+  const [composed, states, recordings] = await Promise.all([composeLeads(parsed.data), sendStates(parsed.data), sendableRecordings(parsed.data)]);
   const leads: SendPreview["leads"] = [];
   const left: SendPreview["left"] = [];
   for (const id of parsed.data) {
     const one = composed.get(id);
     const reason = skipped(one, states.get(id));
-    if (one && !reason) leads.push({ ...one, print: printsOf(one)[0] });
+    if (one && !reason) leads.push({ ...one, print: printsOf(one)[0], recordings: recordings.filter((r) => r.leadId === id) });
     else left.push({ id, name: one?.person.name ?? one?.person.email ?? null, reason: reason ?? "erased" });
   }
   return { ok: true, connectionId: connection.id, leads, left, pipelines: answer.result.pipelines, members: answer.result.members, target: connection.target };
@@ -59,7 +60,7 @@ export async function previewSend(input: unknown): Promise<Result<SendPreview>> 
 export async function sendLeads(memberId: string, input: unknown): Promise<Result<{ sent: number }>> {
   const parsed = confirmation.safeParse(input);
   if (!parsed.success) return { ok: false, error: "invalid" };
-  const seen = new Map(parsed.data.leads.map((l) => [l.id, l.print]));
+  const seen = new Map(parsed.data.leads.map((l) => [l.id, l]));
   const leadIds = [...seen.keys()].sort();
   const result = await db.transaction(async (tx): Promise<Result<{ sent: number }>> => {
     if (!(await actorIsActive(tx, memberId))) return { ok: false, error: "unauthorized" };
@@ -73,9 +74,9 @@ export async function sendLeads(memberId: string, input: unknown): Promise<Resul
     const [composed, states] = await Promise.all([composeLeads(leadIds, tx), sendStates(leadIds, tx)]);
     const going = leadIds.filter((id) => !skipped(composed.get(id), states.get(id)));
     if (!going.length) return { ok: false, error: "nothing_to_send" };
-    if (going.some((id) => !printsOf(composed.get(id) as Composed).includes(seen.get(id) as string))) return { ok: false, error: "changed_since" };
+    if (going.some((id) => !printsOf(composed.get(id) as Composed).includes(seen.get(id)?.print as string))) return { ok: false, error: "changed_since" };
     const now = new Date();
-    await tx.insert(oceanOutbox).values(going.map((id) => ({ id: randomUUID(), connectionId: connection.id, type: "record.send", subjectType: "lead" as const, subjectId: id, params: { target: parsed.data.target }, actorId: memberId, occurredAt: now, nextAttemptAt: now })));
+    await tx.insert(oceanOutbox).values(going.map((id) => ({ id: randomUUID(), connectionId: connection.id, type: "record.send", subjectType: "lead" as const, subjectId: id, params: { target: parsed.data.target, recordings: seen.get(id)?.recordings }, actorId: memberId, occurredAt: now, nextAttemptAt: now })));
     await tx.insert(leadEvent).values(going.map((id) => ({ leadId: id, type: "sent" as const, actorId: memberId, toValue: "hydrophone", createdAt: now })));
     await tx.update(appConnection).set({ settings: sql`${appConnection.settings} || ${JSON.stringify({ target: parsed.data.target })}::jsonb` }).where(eq(appConnection.id, connection.id));
     return { ok: true, sent: going.length };

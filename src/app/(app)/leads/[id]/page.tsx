@@ -28,6 +28,7 @@ import { refusedForGood, sendStates } from "@/lib/connect/records";
 import { activeConnection } from "@/lib/connect/connections";
 import { erasureNotices } from "@/lib/connect/erasure";
 import { leadEnrolments } from "@/lib/connect/enroll";
+import { recordingStates } from "@/lib/connect/recordings";
 import { hydrophone } from "@/lib/connect/send";
 import { EnrolLead } from "./enroll-lead";
 import { ResendErasure, ResendLead, SendToHydrophone } from "../send-leads";
@@ -76,6 +77,7 @@ export default async function LeadPage({ params }: Props) {
   const send = sends.get(lead.id);
   const texts = await getTranslations();
   const managed = send?.state === "sent";
+  const remote = managed ? await recordingStates(recordings.map((r) => r.id)) : null;
 
   return (
     <div className="grid gap-10">
@@ -157,7 +159,7 @@ export default async function LeadPage({ params }: Props) {
           )}
 
           <Section id="lead-recordings" title={t("detail.recordings.title")}>
-            <Recordings leadId={lead.id} recordings={recordings} configured={openRouter !== null} erased={erased} />
+            <Recordings leadId={lead.id} recordings={recordings} configured={openRouter !== null} erased={erased} remote={remote} />
           </Section>
 
           <Section id="lead-source" title={t("detail.sourceTitle")}>
