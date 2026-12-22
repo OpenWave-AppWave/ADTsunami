@@ -6,6 +6,7 @@ import { type Answer, answerFacts } from "@/lib/ocean/answers";
 import { pii, safe, text } from "@/lib/ocean/pii";
 import type { Principal } from "@/lib/ocean/rest";
 import { leadDetail } from "@/lib/leads";
+import { authenticateGrant } from "@/lib/oauth-grants";
 import { allow, secondsLeft } from "@/lib/rate-limit";
 import { leadList, leadQuery, routes, toMinorUnits } from "./api";
 import { authenticateKey } from "./keys";
@@ -192,7 +193,7 @@ export const mcp = createMcp({
   instructions: "ADTsunami runs Meta lead ads and the first line of lead handling: ad results, verdicts on ads, alerts and leads. Changes to leads are proposals: tell the user to confirm them under To confirm.",
   // Database errors carry the query's values: they stop here.
   tools: tools.map((tool) => ({ ...tool, run: (context: never) => withoutQueryValues((tool.run as (c: never) => Promise<Result>)(context)) }) as Tool),
-  authenticate: (request) => withoutQueryValues(authenticateKey(request)),
+  authenticate: (request) => withoutQueryValues((async () => (await authenticateKey(request)) ?? (await authenticateGrant(request)))()),
   limit: ({ id }) => (allow(`mcp:${id}`, PER_MINUTE, 60_000) ? { ok: true } : { ok: false, retryAfterS: secondsLeft(`mcp:${id}`) }),
   pii: tokens,
   onError: (tool, error) => console.error(`mcp: ${tool} failed (${error instanceof Error ? error.name : "unknown"})`),

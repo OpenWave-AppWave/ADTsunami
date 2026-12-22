@@ -776,7 +776,9 @@
         "goal_set": "Zmieniono cele konta",
         "manager_rules_set": "Zmieniono zasady Menedżera AI",
         "openrouter_budget_set": "Zmieniono budżet OpenRouter",
-        "ai_text_set": "Zmieniono model AI do tekstów"
+        "ai_text_set": "Zmieniono model AI do tekstów",
+        "assistant_connected": "Połączono asystenta AI",
+        "assistant_disconnected": "Odłączono asystenta AI"
       },
       "system": "System"
     }
