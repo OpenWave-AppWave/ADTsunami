@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { Facts } from "@/components/facts";
@@ -105,8 +106,11 @@ function SendDialog({ preview, onDone }: { preview: SendPreview; onDone: (sent: 
             <ul className="grid divide-y divide-border border-y border-border">
               {leads.map((l) => (
                 <li key={l.ref.id}>
-                  <details className="group py-2">
-                    <summary className="flex min-h-8 cursor-pointer items-center text-sm font-medium [overflow-wrap:anywhere] pointer-coarse:min-h-11">{l.person.name ?? l.person.email ?? l.person.phone}</summary>
+                  <details className="group/lead py-1">
+                    <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+                      {l.person.name ?? l.person.email ?? l.person.phone}
+                      <ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground group-open/lead:rotate-180" />
+                    </summary>
                     <div className="pt-2 pb-3">
                       <LeadFacts lead={l} />
                     </div>

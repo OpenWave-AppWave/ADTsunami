@@ -345,7 +345,9 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                           {t("meetingAt", { time: format.dateTime(row.meetingAt, { dateStyle: "medium", timeStyle: "short" }) })}
                         </time>
                       )}
-                      {meetingOutcomeDue(row, now) && <Badge variant="warning">{t("meetingOutcome")}</Badge>}
+                      {sends.get(row.id)?.state === "sending" && <Badge variant="neutral">{t("send.sending")}</Badge>}
+                      {sends.get(row.id)?.state === "failed" && <Badge variant="warning">{t("send.failed")}</Badge>}
+                      {sends.get(row.id)?.state !== "sent" && meetingOutcomeDue(row, now) && <Badge variant="warning">{t("meetingOutcome")}</Badge>}
                       {row.followUpAt &&
                         (row.followUpAt <= now ? (
                           <Badge variant="warning">{t("followUpOverdue")}</Badge>
@@ -361,11 +363,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                     </div>
                   </TableCell>
                   <TableCell className="hidden @5xl:table-cell">
-                    {sends.get(row.id)?.state === "sending" ? (
-                      <Badge variant="neutral">{t("send.sending")}</Badge>
-                    ) : sends.get(row.id)?.state === "failed" ? (
-                      <Badge variant="warning">{t("send.failed")}</Badge>
-                    ) : row.inCrm ? (
+                    {row.inCrm ? (
                       <Badge variant="success">{t("inCrm")}</Badge>
                     ) : (
                       <span className="text-muted-foreground">
