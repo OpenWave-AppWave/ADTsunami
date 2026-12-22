@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { deriveKey } from "@/lib/ocean/signature";
 
 // Stored form: v1.<keyId>.<iv>.<ciphertext>.<tag>, base64url. The AAD binds a value to its row and field.
 const FORMAT = "v1";
@@ -25,6 +26,12 @@ function keys(): Key[] {
   cache = { raw, keys: parseKeys(raw) };
   return cache.keys;
 }
+
+/**
+ * Keys for fingerprints of one purpose (`fingerprint`, `piiHmac`), derived from every ENCRYPTION_KEYS entry, the current
+ * one first: write with the first, look up with all, and a rotated key still finds what was stored before.
+ */
+export const derivedKeys = (purpose: string): Buffer[] => keys().map(({ key }) => deriveKey(key, purpose));
 
 export function encryptSecret(plaintext: string, aad: string): string {
   const { id, key } = keys()[0];

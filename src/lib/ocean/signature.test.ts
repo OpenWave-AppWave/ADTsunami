@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import example from "./fixtures/signature.json";
-import { type Delivery, deliveryFrom, newSecret, readBody, signedHeaders, verify } from "./signature";
+import { type Delivery, deliveryFrom, deriveKey, fingerprint, newSecret, readBody, signedHeaders, verify } from "./signature";
 
 const bytes = (value: string) => new TextEncoder().encode(value);
 const vector: Delivery = { id: example.id, timestamp: example.timestamp, signature: example.signature, body: bytes(example.body) };
@@ -44,6 +44,15 @@ describe("signedHeaders", () => {
     const headers = new Headers(signedHeaders(secret, "id-1", body));
     expect(verify(deliveryFrom(headers, bytes(body)), secret)).toBe(true);
   });
+});
+
+it("fingerprints are the same in every app and differ by key, purpose and value", () => {
+  const master = Buffer.alloc(32, 1);
+  const print = fingerprint(deriveKey(master, "ocean_inbox"), ["source", "id"]);
+  // Fixed: a change here would make stored rows unrecognisable.
+  expect(print).toBe("3e66ea230a91d9d0894d7904b88325d5278a07af65c1f5befe9d24c82d54b9b0");
+  const others = [fingerprint(deriveKey(Buffer.alloc(32, 2), "ocean_inbox"), ["source", "id"]), fingerprint(deriveKey(master, "pii_token"), ["source", "id"]), fingerprint(deriveKey(master, "ocean_inbox"), ["source", "i", "d"])];
+  expect(new Set([print, ...others]).size).toBe(4);
 });
 
 describe("readBody", () => {

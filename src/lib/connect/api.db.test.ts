@@ -1,13 +1,13 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { eq, like, sql } from "drizzle-orm";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { eq, inArray, like, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ad, adAccount, adChange, adDay, apiKey, campaign, lead, leadEvent, oceanInbox, user } from "@/db/schema";
+import { ad, adAccount, adChange, adDay, apiKey, campaign, lead, leadEvent, oceanInbox, session, user } from "@/db/schema";
 import { api } from "@/lib/connect/api";
 import { createKey, listKeys, revokeKey, workingKeys } from "@/lib/connect/keys";
 import { db } from "@/lib/db";
 import { eraseLead } from "@/lib/leads";
 import { encodeCursor } from "@/lib/ocean/rest";
-import { createMember, deactivateMember } from "@/lib/team";
+import { createMember, deactivateMember, requestPasswordReset, resetPassword } from "@/lib/team";
 
 // These tests own the ads and leads tables of the local database (stop the compose worker first).
 const tag = randomBytes(4).toString("hex");
@@ -27,8 +27,13 @@ const call = async (key: string | null, path: string, init: { method?: string; b
   );
   return { status: response.status, body: await response.json() };
 };
+const signIn = async (member: string) => {
+  const id = randomUUID();
+  await db.insert(session).values({ id, token: randomUUID(), userId: member, expiresAt: new Date(Date.now() + 3_600_000), updatedAt: new Date() });
+  return id;
+};
 const make = async (scopes: string[], member = memberId) => {
-  const made = await createKey(member, { name: `Key ${tag}`, scopes, days: 90 });
+  const made = await createKey(member, await signIn(member), { name: `Key ${tag}`, scopes, days: 90 });
   if (!made.ok) throw new Error(made.error);
   return made.key;
 };
@@ -121,10 +126,42 @@ describe("keys", () => {
     expect(row.lastUsedAt).not.toBeNull();
   });
 
+  it("cannot be made by a session a password reset is ending", async () => {
+    const [{ email }] = await db.select({ email: user.email }).from(user).where(eq(user.id, memberId));
+    const input = { name: `Race ${tag}`, scopes: ["read"], days: null };
+    const before = await workingKeys(memberId);
+    const kept = await db.select({ id: apiKey.id }).from(apiKey).where(eq(apiKey.createdById, memberId));
+    // The reset holds the member's row; the key waits for it and then finds no session.
+    const stolen = await signIn(memberId);
+    let late: ReturnType<typeof createKey> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.select().from(user).where(eq(user.id, memberId)).for("update");
+      late = createKey(memberId, stolen, input);
+      await new Promise((done) => setTimeout(done, 100));
+      await tx.delete(session).where(eq(session.userId, memberId));
+    });
+    expect(await late).toEqual({ ok: false, error: "unauthorized" });
+    expect(await workingKeys(memberId)).toBe(before);
+
+    // Whichever comes first, no key of the old session works afterwards.
+    for (let i = 0; i < 8; i++) {
+      const link = await requestPasswordReset(email);
+      const old = await signIn(memberId);
+      await Promise.all([resetPassword(link!.token, `pass-${randomBytes(12).toString("hex")}`), createKey(memberId, old, input)]);
+      expect(await workingKeys(memberId)).toBe(0);
+      await db.delete(apiKey).where(eq(apiKey.name, input.name));
+    }
+    // The other tests go on with their keys.
+    await db.update(apiKey).set({ revokedAt: null }).where(inArray(apiKey.id, kept.map((k) => k.id)));
+    expect(await createKey(memberId, await signIn(leaverId), input)).toEqual({ ok: false, error: "unauthorized" });
+    expect(await createKey(memberId, "none", input)).toEqual({ ok: false, error: "unauthorized" });
+  });
+
   it("need a name, read access and a known scope", async () => {
-    expect(await createKey(memberId, { name: " ", scopes: ["read"], days: 90 })).toEqual({ ok: false, error: "key_name_invalid" });
-    for (const scopes of [[], ["write"], ["read", "mcp"], ["read", "admin"]]) expect(await createKey(memberId, { name: `x ${tag}`, scopes, days: 90 })).toEqual({ ok: false, error: "invalid" });
-    expect(await createKey(memberId, { name: `x ${tag}`, scopes: ["read"], days: 9999 })).toEqual({ ok: false, error: "invalid" });
+    const current = await signIn(memberId);
+    expect(await createKey(memberId, current, { name: " ", scopes: ["read"], days: 90 })).toEqual({ ok: false, error: "key_name_invalid" });
+    for (const scopes of [[], ["write"], ["read", "mcp"], ["read", "admin"]]) expect(await createKey(memberId, current, { name: `x ${tag}`, scopes, days: 90 })).toEqual({ ok: false, error: "invalid" });
+    expect(await createKey(memberId, current, { name: `x ${tag}`, scopes: ["read"], days: 9999 })).toEqual({ ok: false, error: "invalid" });
   });
 });
 
@@ -228,7 +265,13 @@ describe("writing", () => {
     expect(all.map((r) => r.status)).toEqual([201, 201, 201]);
     expect((await db.select().from(leadEvent).where(eq(leadEvent.leadId, row.id))).filter((e) => e.type === "note")).toHaveLength(1);
     expect(await post("notes", { text: "other" }, id)).toMatchObject({ status: 422, body: { error: { code: "idempotency_key_reused" } } });
-    expect(JSON.stringify(await db.select().from(oceanInbox).where(eq(oceanInbox.eventId, id)))).not.toContain("secret note");
+    // Neither the text nor the client's id is stored, nor a hash of them anyone could compute.
+    const stored = JSON.stringify(await db.select().from(oceanInbox).where(sql`${oceanInbox.result}->>'leadId' = ${row.id}`));
+    expect(stored).toContain("lead.note");
+    for (const value of ["secret note", id]) {
+      expect(stored).not.toContain(value);
+      expect(stored).not.toContain(createHash("sha256").update(value).digest("hex"));
+    }
 
     const contact = randomUUID();
     const first = await post("contacts", { kind: "call", note: "talked" }, contact);
@@ -236,6 +279,29 @@ describe("writing", () => {
     expect(await post("contacts", { kind: "call", note: "talked" }, contact)).toEqual(first);
     expect((await db.select().from(lead).where(eq(lead.id, row.id)))[0]).toMatchObject({ stage: "contacted", version: row.version + 1 });
   });
+
+  it("recognises a repeated request after the encryption key was rotated", async () => {
+    const row = await addLead();
+    const id = randomUUID();
+    const post = (body: object) => call(keys.write, `/leads/${row.id}/contacts`, { method: "POST", body, idempotency: id });
+    const first = await post({ kind: "call" });
+    const original = process.env.ENCRYPTION_KEYS;
+    process.env.ENCRYPTION_KEYS = `rotated:${randomBytes(32).toString("base64")},${original}`;
+    try {
+      expect(await post({ kind: "call" })).toEqual(first);
+      expect((await post({ kind: "email" })).status).toBe(422);
+    } finally {
+      process.env.ENCRYPTION_KEYS = original;
+    }
+    expect((await db.select().from(leadEvent).where(eq(leadEvent.leadId, row.id))).filter((e) => e.type === "contact")).toHaveLength(1);
+  });
+
+  it("does not run out of database connections under many writes at once", async () => {
+    // The pool has 10: a write that asked for a second connection inside its transaction would stop here.
+    const rows = await Promise.all(Array.from({ length: 30 }, () => addLead()));
+    const all = await Promise.all(rows.map((row, i) => (i % 2 ? call(keys.write, `/leads/${row.id}/notes`, { method: "POST", body: { text: "x" }, idempotency: randomUUID() }) : call(keys.write, `/leads/${row.id}`, { method: "PATCH", body: { version: row.version, stage: "contacted", followUpAt: new Date(Date.now() + 3_600_000).toISOString() } }))));
+    expect(new Set(all.map((r) => r.status))).toEqual(new Set([200, 201]));
+  }, 15_000);
 
   it("keeps amounts right in currencies with other decimals", async () => {
     const row = await addLead();
@@ -262,7 +328,7 @@ describe("writing", () => {
     const id = randomUUID();
     expect((await call(keys.write, `/leads/${row.id}/notes`, { method: "POST", body: { text: "600100200" }, idempotency: id })).status).toBe(201);
     expect(await eraseLead(row.id, memberId)).toEqual({ ok: true });
-    expect(await db.select().from(oceanInbox).where(eq(oceanInbox.eventId, id))).toEqual([]);
+    expect(await db.select().from(oceanInbox).where(sql`${oceanInbox.result}->>'leadId' = ${row.id}`)).toEqual([]);
   });
 
   it("does not remember a refused request, so it can be sent again", async () => {

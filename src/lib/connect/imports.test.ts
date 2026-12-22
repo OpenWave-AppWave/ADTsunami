@@ -4,9 +4,11 @@ import { expect, it } from "vitest";
 // Constitution IV: no way from the API, MCP or a connected app to ad account writes, goals, rules, autopilot, erasure,
 // settings, members or secrets. Everything these folders take from the app is listed here by name.
 const ALLOWED: Record<string, string[]> = {
-  "@/db/schema": ["accountEvent", "apiKey", "oceanInbox", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS"],
+  "@/db/schema": ["accountEvent", "apiKey", "oceanInbox", "session", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS"],
   "@/lib/db": ["db", "withoutQueryValues"],
   "@/lib/team": ["actorIsActive"],
+  // Only keys for fingerprints, never a stored secret.
+  "@/lib/secrets": ["derivedKeys"],
   "@/lib/rate-limit": ["allow", "secondsLeft"],
   "@/lib/report-period": ["DEFAULT_TEAM_TIME_ZONE", "localTime"],
   "@/lib/ad-accounts": ["accountDetail", "listAccounts"],

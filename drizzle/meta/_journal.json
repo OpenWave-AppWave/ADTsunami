@@ -183,6 +183,13 @@
       "when": 1797925934637,
       "tag": "0025_api_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797928556102,
+      "tag": "0026_inbox_fingerprints",
+      "breakpoints": true
     }
   ]
 }
