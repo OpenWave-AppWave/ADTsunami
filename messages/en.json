@@ -296,7 +296,7 @@
       "scopeHelp": {
         "pii:read": "Names, emails, phone numbers, form answers, notes and team members' names. Without it they are left out.",
         "write": "Stage, value, meeting, next contact, notes and contacts. Never campaigns, budgets or settings.",
-        "mcp": "For Claude and other assistants. They always see tokens instead of personal data, also with the permission above."
+        "mcp": "For Claude and other assistants. The key opens only their server, where tokens always stand for personal data."
       },
       "name": "Name",
       "nameHelp": "Where the key will be used. Lead history shows it as the author of changes.",
@@ -317,7 +317,7 @@
       "mcp": {
         "title": "AI assistants (MCP)",
         "body": "An assistant such as Claude can read results, ad verdicts, alerts and leads. Names, emails, phones, addresses, PESEL and account numbers reach it as tokens, for example [OSOBA_7F3K2Q].",
-        "warning": "A name of someone else written into a note or an answer may get through: tokens cover the lead's own data and anything that looks like an email, a phone, a PESEL or an account number.",
+        "warning": "Some data may get through: the name of someone else written into a note, or a nickname or web address that shows only a part of the lead's name. Tokens cover the lead's own data and anything that looks like an email, a phone, an address, a PESEL or an account number.",
         "address": "Server address",
         "command": "Command for Claude Code (put your key in)",
         "keyPlaceholder": "YOUR_KEY"

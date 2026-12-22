@@ -8,6 +8,7 @@ import { LANES } from "@/lib/ad-verdict";
 import { openAlerts } from "@/lib/alerts";
 import { withoutQueryValues } from "@/lib/db";
 import { addNote, type ExportLeadRow, leadDetail, type LeadFilters, leadsAfter, logContact, type Origin, setFollowUp, updateLead } from "@/lib/leads";
+import { hasScope } from "@/lib/ocean/api-key";
 import { fromMinor, minorDigits } from "@/lib/ocean/contract";
 import { createApi, decodeCursor, defineRoute, encodeCursor, piiField, type Principal } from "@/lib/ocean/rest";
 import { allow, secondsLeft } from "@/lib/rate-limit";
@@ -524,7 +525,11 @@ export const api = createApi({
   baseUrl: process.env.BETTER_AUTH_URL ?? "",
   // Database errors carry the query's values (names, notes): they stop here.
   routes: routes.map((route) => ({ ...route, run: (context) => withoutQueryValues(route.run(context)) })),
-  authenticate: (request) => withoutQueryValues(authenticateKey(request)),
+  // An assistant holds its key: with it, it must not get past the tokens and proposals of /api/mcp.
+  authenticate: async (request) => {
+    const key = await withoutQueryValues(authenticateKey(request));
+    return key && hasScope(key.scopes, "mcp") ? { ...key, scopes: [] } : key;
+  },
   limit: ({ id }) => (allow(`api:${id}`, PER_MINUTE, 60_000) ? { ok: true } : { ok: false, retryAfterS: secondsLeft(`api:${id}`) }),
   onError: (route, error) => console.error(`api: ${route} failed (${error instanceof Error ? error.name : "unknown"})`),
 });

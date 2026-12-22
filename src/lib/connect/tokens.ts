@@ -32,6 +32,7 @@ async function issue(values: PiiValue[]): Promise<Map<string, string>> {
       for (const row of found) tokens.set(row.hmac, row.token);
     }
     const refs = values.flatMap((v) => (v.subject ? [{ token: tokens.get(v.hmac) as string, subject: v.subject }] : []));
+    refs.sort((a, b) => a.token.localeCompare(b.token) || a.subject.localeCompare(b.subject));
     if (refs.length) await tx.insert(piiTokenRef).values(refs).onConflictDoNothing();
     return tokens;
   });

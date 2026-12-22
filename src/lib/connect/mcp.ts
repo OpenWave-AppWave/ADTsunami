@@ -1,13 +1,13 @@
 import { z } from "zod";
-import type { LeadAnswer } from "@/db/schema";
 import { scoreRules, winners } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
-import { createMcp, defineTool, type Tool } from "@/lib/ocean/mcp";
-import { company, pii, safe, type Subject, text } from "@/lib/ocean/pii";
+import { createMcp, defineTool, personal, type Tool } from "@/lib/ocean/mcp";
+import { pii, safe, text } from "@/lib/ocean/pii";
 import type { Principal } from "@/lib/ocean/rest";
 import { allow, secondsLeft } from "@/lib/rate-limit";
 import { leadList, leadQuery, routes, toMinorUnits } from "./api";
 import { authenticateKey } from "./keys";
+import { type Answer, answerFacts, leadSubjects } from "./people";
 import { tokens } from "./tokens";
 
 // `/api/mcp`: the API's reads as tools for AI clients. Each takes its data from the API route of the same thing, through
@@ -30,22 +30,6 @@ function facts(value: unknown, key = ""): unknown {
 
 const member = (name: string | null, id: string | null) => pii("OSOBA", name, id && `member:${id}`);
 
-// Form fields that hold a person's data by their own name (Meta's standard keys and the usual Polish ones).
-const ADDRESS = /(^|[_ ])(adres|address|ulica|street)/i;
-const COMPANY = /(^|[_ ])(company|firma|firmy)([_ ]|$)/i;
-const IDENTITY = /(^|[_ ])(birth|national|passport|pesel|nip|dowod|urodzenia)|^id_/i;
-const answerOf = (answers: Pick<LeadAnswer, "question" | "answer">[], field: RegExp) => answers.find((a) => field.test(a.question))?.answer ?? null;
-
-/** Whose data may stand in a lead's texts. The proposals must use exactly this one (`unmaskFor`). */
-export const leadSubject = (l: { id: string; name: string | null; email: string | null; phone: string | null; answers: Pick<LeadAnswer, "question" | "answer">[] }): Subject => ({
-  id: l.id,
-  name: l.name,
-  email: l.email,
-  phone: l.phone,
-  address: answerOf(l.answers, ADDRESS),
-  company: answerOf(l.answers, COMPANY),
-});
-
 type LeadValue = { id: string; name: string | null; email: string | null; phone: string | null; crmRef: string | null; owner: { id: string; name: string | null } | null };
 /** A lead's fields. The CRM link is left out: it often carries the person's name. */
 function leadFacts<T extends LeadValue>({ name, email, phone, crmRef, owner, ...rest }: T) {
@@ -57,14 +41,6 @@ function leadFacts<T extends LeadValue>({ name, email, phone, crmRef, owner, ...
     owner: owner && { id: safe(owner.id), name: member(owner.name, owner.id) },
     hasCrmLink: crmRef !== null,
   };
-}
-
-function answerFacts(answer: { question: string; answer: string }, subject: Subject) {
-  const { question } = answer;
-  if (ADDRESS.test(question)) return { question, answer: pii("ADRES", answer.answer, subject.id) };
-  if (COMPANY.test(question)) return { question, answer: company(answer.answer, subject.id) };
-  if (IDENTITY.test(question)) return { question, answer: pii("ID", answer.answer, subject.id) };
-  return { question: text(question, subject, 500), answer: text(answer.answer, subject) };
 }
 
 // ---- Tools
@@ -142,7 +118,7 @@ const tools: Tool[] = [
     title: "Find leads",
     description: `Leads, newest first, by stage, ad account, campaign or date. To find a person give their whole name, email or phone, or its token: parts of them find nothing. Continue with cursor = nextCursor. ${MONEY}`,
     kind: "read",
-    input: z.object({ ...leadQuery.shape, limit: z.number().int().min(1).max(50).default(25), name: z.string().max(500).optional(), email: z.string().max(500).optional(), phone: z.string().max(100).optional() }),
+    input: z.object({ ...leadQuery.shape, limit: z.number().int().min(1).max(50).default(25), name: personal(z.string().max(500)).optional(), email: personal(z.string().max(500)).optional(), phone: personal(z.string().max(500)).optional() }),
     run: async ({ input: { name, email, phone, ...query } }) => {
       const result = await leadList(query, { name, email, phone });
       return result.ok ? { ok: true, value: { items: result.value.items.map(leadFacts), nextCursor: result.value.nextCursor && safe(result.value.nextCursor) } } : { ok: false, code: result.code };
@@ -158,18 +134,18 @@ const tools: Tool[] = [
       const result = await read(principal, "/leads/{id}", { id: input.id }, {});
       if (!result.ok) return result;
       const { answers, history, ...lead } = result.value as LeadValue & {
-        answers: { question: string; answer: string }[];
+        answers: Answer[];
         history: { text: string | null; author: { id: string | null; memberName: string | null } | null }[];
       };
-      const subject = leadSubject({ ...lead, answers });
+      const subjects = leadSubjects({ ...lead, answers });
       return {
         ok: true,
         value: {
           ...leadFacts(lead),
-          answers: answers.map((a) => answerFacts(a, subject)),
+          answers: answers.map((a) => answerFacts(a, lead.id, subjects)),
           history: history.map(({ text: written, author, ...event }) => {
             const { memberName, ...by } = author ?? { memberName: null, id: null };
-            return { ...(facts(event) as object), author: author && { ...(facts(by) as object), memberName: member(memberName, by.id) }, text: text(written, subject) };
+            return { ...(facts(event) as object), author: author && { ...(facts(by) as object), memberName: member(memberName, by.id) }, text: text(written, subjects) };
           }),
         },
       };

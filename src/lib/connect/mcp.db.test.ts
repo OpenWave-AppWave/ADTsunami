@@ -107,6 +107,26 @@ describe("tools", () => {
     }
   });
 
+  it("recognises a person's answers by the question, however the form words it", async () => {
+    const answers = [answer("imię i nazwisko", "Celina Zawadzka"), answer("adres e-mail", "celina@klient.example"), answer("Numer telefonu do kontaktu", "501-502-503"), answer("ulica i numer", "Lipowa 7"), answer("nazwa firmy", "Zawadzka Ogrody Sp. z o.o."), answer("dowód osobisty", "ABC123456"), answer("gdzie ma powstać ogród?", "ul. Długa 5/7, Poznań"), answer("czy możemy zadzwonić na telefon?", "tak"), answer("budżet", "5000")];
+    const row = await addLead({ fullName: null, email: null, phone: null, answers });
+    await db.insert(leadEvent).values({ leadId: row.id, type: "note", actorId: memberId, body: "Pani Zawadzka, spotkanie na Lipowej 7, tel. 501 502 503" });
+    const { raw, value } = await call("get_lead", { id: row.id });
+    for (const secret of ["Celina", "Zawadzk", "celina@", "501", "Lipow", "ABC123456", "Długa"]) expect([secret, raw.includes(secret)]).toEqual([secret, false]);
+    const said = Object.fromEntries(value.answers.map((a: { question: string; answer: string }) => [a.question, a.answer.replace(/_\w{6}\]/g, "]")]));
+    expect(said).toEqual({ "imię i nazwisko": "[OSOBA]", "adres e-mail": "[EMAIL]", "Numer telefonu do kontaktu": "[TELEFON]", "ulica i numer": "[ADRES]", "nazwa firmy": "[OSOBA] Ogrody Sp. z o.o.", "dowód osobisty": "[ID]", "gdzie ma powstać ogród?": "[ADRES], Poznań", "czy możemy zadzwonić na telefon?": "tak", budżet: "5000" });
+    expect(await eraseLead(row.id, memberId)).toEqual({ ok: true });
+    expect((await db.select().from(piiToken)).map((t) => t.kind)).toEqual(["OSOBA"]);
+  });
+
+  it("does not say a token's value back through a field that is not about a person", async () => {
+    const row = await addLead({ answers: [answer("date of birth", "2001-05-17")] });
+    const birth = (await call("get_lead", { id: row.id })).value.answers[0].answer;
+    expect(birth).toMatch(/^\[ID_/);
+    expect((await call("get_stats", { currency: "PLN", since: birth, until: birth })).value).toEqual({ error: { code: "invalid_input", fields: ["since", "until"] } });
+    expect((await call("find_leads", { createdFrom: birth })).value).toEqual({ error: { code: "invalid_input", fields: ["createdFrom"] } });
+  });
+
   it("keeps the facts: ids, dates, amounts and who did what", async () => {
     const row = await addLead({ stage: "won", value: "1900.00", currency: "PLN" });
     const { value } = await call("get_lead", { id: row.id });
@@ -128,7 +148,7 @@ describe("tools", () => {
     const { value } = await call("get_lead", { id: row.id });
     const found = async (args: object) => (await call("find_leads", args)).value.items?.map((l: { id: string }) => l.id);
     for (const args of [{ email: value.email }, { name: value.name }, { phone: value.phone }, { email: "LUCJA@klient.example" }, { phone: "0048600100200" }, { phone: "600-100-200" }, { name: " łucja  wrońska " }]) expect([args, await found(args)]).toEqual([args, [row.id]]);
-    for (const args of [{ email: "lucja" }, { email: "%" }, { name: "Łucja" }, { phone: "600" }, { phone: "100200" }]) expect([args, await found(args)]).toEqual([args, []]);
+    for (const args of [{ email: "lucja" }, { email: "%" }, { name: "Łucja" }, { phone: "600" }, { phone: "100200" }, { phone: "x" }]) expect([args, await found(args)]).toEqual([args, []]);
     expect((await call("find_leads", { q: "lucja" })).value).toEqual({ error: { code: "invalid_input", fields: [] } });
   });
 

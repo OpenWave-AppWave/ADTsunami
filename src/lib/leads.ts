@@ -136,6 +136,7 @@ function leadWhere(f: LeadFilters, withStage = true, withView = true): SQL | und
     f.updatedSince ? gte(lead.updatedAt, f.updatedSince) : undefined,
     f.exact?.name ? sql`lower(regexp_replace(trim(${lead.fullName}), '\\s+', ' ', 'g')) = ${f.exact.name.trim().replace(/\s+/g, " ").toLowerCase()}` : undefined,
     f.exact?.email ? sql`lower(trim(${lead.email})) = ${f.exact.email.trim().toLowerCase()}` : undefined,
+    f.exact?.phone && !/\d{6}/.test(f.exact.phone.replace(/\D/g, "")) ? sql`false` : undefined,
     f.exact?.phone ? sql`regexp_replace(regexp_replace(${lead.phone}, '\\D', '', 'g'), '^(00)?(48(?=\\d{9}$))?', '') = ${f.exact.phone.replace(/\D/g, "").replace(/^(00)?(48(?=\d{9}$))?/, "")}` : undefined,
     like ? or(ilike(lead.fullName, like), ilike(lead.email, like), ilike(lead.phone, like), sql`${lead.answers}::text ilike ${like}`) : undefined,
   );

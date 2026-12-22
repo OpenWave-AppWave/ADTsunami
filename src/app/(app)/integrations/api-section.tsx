@@ -108,7 +108,13 @@ export function ApiSection({ keys }: { keys: KeyRow[] }) {
           {EXTRA.map((s) => (
             <div key={s} className="grid">
               <label className="flex min-h-8 items-center gap-2 text-sm pointer-coarse:min-h-11">
-                <Checkbox checked={extra.includes(s)} aria-describedby={`api-scope-${s}`} onChange={(e) => setExtra((now) => (e.target.checked ? [...now, s] : now.filter((x) => x !== s)))} />
+                <Checkbox
+                  checked={extra.includes(s)}
+                  // Assistants see tokens, never the data itself.
+                  disabled={s === "pii:read" && extra.includes("mcp")}
+                  aria-describedby={`api-scope-${s}`}
+                  onChange={(e) => setExtra((now) => (e.target.checked ? [...now.filter((x) => !(s === "mcp" && x === "pii:read")), s] : now.filter((x) => x !== s)))}
+                />
                 {t(`scopes.${s}`)}
               </label>
               <p id={`api-scope-${s}`} className="pl-6 text-xs text-muted-foreground">

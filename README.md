@@ -240,8 +240,10 @@ claude mcp add --transport http adtsunami https://ads.example.com/api/mcp --head
 
 - Names, emails, phones, addresses, PESEL and account numbers are replaced with tokens such as `[OSOBA_7F3K2Q]`, also
   inside notes and form answers. **Decode tokens** on the same page turns them back.
-- Another person's name written into a note may get through: tokens cover the lead's own data and anything that looks
-  like an email, a phone, a PESEL or an account number.
+- Some data may get through: another person's name written into a note, or a nickname or web address with only a part of
+  the lead's name. Tokens cover the lead's own data and anything that looks like an email, a phone, an address, a PESEL
+  or an account number.
+- A key for assistants opens only `/api/mcp`, not the REST API.
 - To find a person the assistant must give a whole name, email or phone, or a token.
 - Deleting a lead's personal data deletes its tokens.
 

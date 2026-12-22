@@ -160,9 +160,16 @@ describe("keys", () => {
   it("need a name, read access and a known scope", async () => {
     const current = await signIn(memberId);
     expect(await createKey(memberId, current, { name: " ", scopes: ["read"], days: 90 })).toEqual({ ok: false, error: "key_name_invalid" });
-    for (const scopes of [[], ["write"], ["mcp"], ["read", "admin"]]) expect(await createKey(memberId, current, { name: `x ${tag}`, scopes, days: 90 })).toEqual({ ok: false, error: "invalid" });
+    for (const scopes of [[], ["write"], ["mcp"], ["read", "pii:read", "mcp"], ["read", "admin"]]) expect(await createKey(memberId, current, { name: `x ${tag}`, scopes, days: 90 })).toEqual({ ok: false, error: "invalid" });
     expect(await createKey(memberId, current, { name: `x ${tag}`, scopes: ["read"], days: 9999 })).toEqual({ ok: false, error: "invalid" });
   });
+});
+
+it("a key for AI assistants does not open the API, or it would get past the tokens", async () => {
+  const assistant = await make(["read", "write", "mcp"]);
+  const row = await addLead();
+  expect((await call(assistant, "/leads")).status).toBe(403);
+  expect((await call(assistant, `/leads/${row.id}`, { method: "PATCH", body: { version: row.version, stage: "contacted" } })).status).toBe(403);
 });
 
 describe("reading", () => {

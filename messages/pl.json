@@ -296,7 +296,7 @@
       "scopeHelp": {
         "pii:read": "Imiona i nazwiska, e-maile, telefony, odpowiedzi z formularzy, notatki oraz nazwiska członków zespołu. Bez tej zgody są pomijane.",
         "write": "Etap, wartość, spotkanie, następny kontakt, notatki i kontakty. Nigdy kampanie, budżety ani ustawienia.",
-        "mcp": "Dla Claude i innych asystentów. Zawsze widzą tokeny zamiast danych osobowych, także przy zgodzie powyżej."
+        "mcp": "Dla Claude i innych asystentów. Klucz otwiera tylko ich serwer, na którym dane osobowe zawsze zastępują tokeny."
       },
       "name": "Nazwa",
       "nameHelp": "Gdzie klucz będzie używany. W historii leada widać ją jako autora zmian.",
@@ -317,7 +317,7 @@
       "mcp": {
         "title": "Asystenci AI (MCP)",
         "body": "Asystent, na przykład Claude, może czytać wyniki, oceny reklam, alerty i leady. Imiona i nazwiska, e-maile, telefony, adresy, PESEL i numery kont dostaje jako tokeny, na przykład [OSOBA_7F3K2Q].",
-        "warning": "Nazwisko innej osoby wpisane w notatkę albo odpowiedź może się przedostać: tokeny obejmują dane samego leada oraz wszystko, co wygląda jak e-mail, telefon, PESEL albo numer konta.",
+        "warning": "Część danych może się przedostać: nazwisko innej osoby wpisane w notatkę albo nick lub adres strony z kawałkiem nazwiska leada. Tokeny obejmują dane samego leada oraz wszystko, co wygląda jak e-mail, telefon, adres, PESEL albo numer konta.",
         "address": "Adres serwera",
         "command": "Polecenie dla Claude Code (wstaw swój klucz)",
         "keyPlaceholder": "TWOJ_KLUCZ"

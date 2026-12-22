@@ -246,8 +246,10 @@ claude mcp add --transport http adtsunami https://ads.example.com/api/mcp --head
 
 - Imiona i nazwiska, e-maile, telefony, adresy, PESEL i numery kont zamieniają się w tokeny, np. `[OSOBA_7F3K2Q]`,
   także w notatkach i odpowiedziach z formularzy. **Odkoduj tokeny** na tej samej stronie zamienia je z powrotem.
-- Nazwisko innej osoby wpisane w notatkę może się przedostać: tokeny obejmują dane samego leada oraz wszystko, co
-  wygląda jak e-mail, telefon, PESEL albo numer konta.
+- Część danych może się przedostać: nazwisko innej osoby wpisane w notatkę albo nick lub adres strony z kawałkiem
+  nazwiska leada. Tokeny obejmują dane samego leada oraz wszystko, co wygląda jak e-mail, telefon, adres, PESEL albo
+  numer konta.
+- Klucz dla asystentów otwiera tylko `/api/mcp`, nie REST API.
 - Żeby znaleźć osobę, asystent musi podać całe imię i nazwisko, e-mail lub telefon albo token.
 - Usunięcie danych osobowych leada kasuje jego tokeny.
 

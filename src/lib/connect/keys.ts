@@ -12,7 +12,8 @@ const USED_EVERY_MS = 60_000;
 const keyInput = z.object({
   name: z.string().trim().min(1).max(60).regex(/^[^\p{Cc}]+$/u),
   // Every key reads; the rest is added on top.
-  scopes: z.array(z.enum(SCOPES)).refine((list) => list.includes("read") && new Set(list).size === list.length),
+  // A key for assistants never gives personal data: it opens /api/mcp only, where people are tokens.
+  scopes: z.array(z.enum(SCOPES)).refine((list) => list.includes("read") && new Set(list).size === list.length && !(list.includes("mcp") && list.includes("pii:read"))),
   /** Null: never expires. */
   days: z.union(KEY_DAYS.map((d) => z.literal(d))).nullable(),
 });
