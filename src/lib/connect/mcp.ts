@@ -2,13 +2,14 @@ import { z } from "zod";
 import { scoreRules, winners } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
 import { createMcp, defineTool, personal, type Tool } from "@/lib/ocean/mcp";
+import { type Answer, answerFacts } from "@/lib/ocean/answers";
 import { pii, safe, text } from "@/lib/ocean/pii";
 import type { Principal } from "@/lib/ocean/rest";
 import { leadDetail } from "@/lib/leads";
 import { allow, secondsLeft } from "@/lib/rate-limit";
 import { leadList, leadQuery, routes, toMinorUnits } from "./api";
 import { authenticateKey } from "./keys";
-import { type Answer, answerFacts, leadSubjects, teamSubjects } from "./people";
+import { leadSubjects, teamSubjects } from "./people";
 import { propose, proposalParams, type Proposed } from "./proposals";
 import { tokens } from "./tokens";
 

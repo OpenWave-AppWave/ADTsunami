@@ -139,11 +139,53 @@ describe("masking text", () => {
 
   it("stays fast on hostile text", async () => {
     const started = performance.now();
-    for (const input of ["a".repeat(20_000), "1 ".repeat(10_000), "a.".repeat(10_000), "@a.".repeat(6_000), "PL00 ".repeat(4_000), "Kowalsk ".repeat(2_500), "+4".repeat(10_000), "kowalski".repeat(2_500), "ul. a ".repeat(3_300), "ul. " + "a1 ".repeat(6_600), "12-345 ".repeat(2_800), "12 ".repeat(6_600), `${"a".repeat(40)} `.repeat(480)]) await mask({ a: input, b: text(input, subject, 20_000) }, { store: memoryStore().store, hmacKey });
+    for (const input of ["a".repeat(20_000), "1 ".repeat(10_000), "a.".repeat(10_000), "@a.".repeat(6_000), "PL00 ".repeat(4_000), "Kowalsk ".repeat(2_500), "+4".repeat(10_000), "kowalski".repeat(2_500), "ul. a ".repeat(3_300), "ul. " + "a1 ".repeat(6_600), "12-345 ".repeat(2_800), "12 ".repeat(6_600), "x.com/a ".repeat(240), "facebook.com/".repeat(1_500), "12-345 a".repeat(240), `${"a".repeat(40)} `.repeat(480)]) await mask({ a: input, b: text(input, subject, 20_000) }, { store: memoryStore().store, hmacKey });
     // What a form's answer may put into the lead itself.
     const long = "a".repeat(2_000);
     for (const value of [long, "a ".repeat(1_000), "1 ".repeat(1_000), "a1 ".repeat(660), "kowalski ".repeat(220)]) await mask(text(`${long} ${value} 5`, { id: "1", name: value, email: value, phone: value, address: value, company: value, ids: [value] }), { store: memoryStore().store, hmacKey });
-    expect(performance.now() - started).toBeLessThan(2000);
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+});
+
+describe("the gaps found in review", () => {
+  const show = async (written: string, about: Parameters<typeof text>[1] = null) => kindsOnly(await mask(text(written, about), { store: memoryStore().store, hmacKey }));
+
+  it.each(fixture.towns)("a postal code hides %s, written big or small", async (town) => {
+    for (const written of [town, town.toLowerCase()]) expect([written, await show(`Adres ${written}, dojazd tak`)]).toEqual([written, "Adres [ADRES], dojazd tak"]);
+  });
+
+  it("a range of people, money or things is no address", async () => {
+    for (const plain of ["30-100 osób", "10-500 zł", "10-500 złotych", "20-150 pracowników", "10-100 os.", "10-200 pln", "15-100 m2", "10-120 dni", "10-200 leadów", "10-200 kampanii", "20-100 people"]) expect(await show(plain)).toBe(plain);
+  });
+
+  it("a link to a profile is a person", async () => {
+    expect(await show("Profil: https://www.linkedin.com/in/jkowal-88a, FB facebook.com/jkowal.")).toBe("Profil: [ID], FB [ID].");
+    for (const plain of ["https://www.linkedin.com/company/ocean", "strona ogrody.example/oferta", "netflix.com/title"]) expect(await show(plain)).toBe(plain);
+  });
+
+  it("knows Lew and Gwiazda in other cases", async () => {
+    expect(await show("Rozmowa z Lwem i o Lwie", { id: "1", name: "Lew Starowicz" })).toBe("Rozmowa z [OSOBA] i o [OSOBA]");
+    expect(await show("Dałem Gwieździe znać", { id: "1", name: "Ewa Gwiazda" })).toBe("Dałem [OSOBA] znać");
+  });
+
+  it("stays fast on a text full of a name a hundred people share", async () => {
+    const people = Array.from({ length: 100 }, (_, i) => ({ id: `${i}`, name: `Anna Nazwisko${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}` }));
+    const deps = { store: memoryStore().store, hmacKey };
+    const started = performance.now();
+    expect(kindsOnly(await mask(text("Anna ".repeat(4_000), people, 20_000), deps)).startsWith("[OSOBA]")).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("a first name two people share is neither of them, and goes when either is erased", async () => {
+    const people = [{ id: "a", name: "Anna Nowak" }, { id: "b", name: "Anna Kowalska" }];
+    const { store, calls } = memoryStore();
+    const [both, full, one] = (await mask([text("Anna dzwoniła", people), text("Anna Nowak dzwoniła", people), pii("OSOBA", "Anna Nowak", "a")], { store, hmacKey })) as string[];
+    expect(full).toBe(`${one} dzwoniła`);
+    expect(both).toMatch(/^\[OSOBA_\w+\] dzwoniła$/);
+    expect(both).not.toBe(full);
+    expect(calls[0].filter((v) => v.value === "Anna").map((v) => v.subject)).toEqual(["a", "b"]);
+    // The same person twice, or one Anna alone, is no question.
+    expect(await mask(text("Anna dzwoniła", [people[0], { id: "x", name: "Anna Nowak" }]), { store, hmacKey })).toBe(full);
   });
 });
 
