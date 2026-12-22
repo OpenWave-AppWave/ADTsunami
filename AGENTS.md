@@ -96,10 +96,13 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - An action that waits on the network before it saves a secret passes `SignedIn` (member and session) and asks
   `stillSignedIn` again inside the transaction that saves.
 - Sign-in goes through better-auth's HTTP endpoint (`authClient.signIn.email`): server-side `auth.api` calls skip the
-  rate limiter. The `signInGuard` plugin (`src/lib/auth.ts`) counts failed sign-ins per address (10 per visitor /64,
-  300 in total, 15 min) and hides `/callback/*` and `/reset-password/*`. Other better-auth endpoints are disabled
-  (`disabledPaths`). There is no public sign-up: the first member comes from the CLI, the rest by invite. Own password
+  rate limiter. The `signInGuard` plugin (`src/lib/sign-in-guard.ts`) counts failed sign-ins per address (10 per visitor
+  /64, 30 per IPv6 /48, 300 in total, 15 min); a browser that signed in before has a cookie (`src/lib/known-device.ts`)
+  and 10 tries of its own, so strangers cannot lock its member out. The guard also hides `/callback/*` and
+  `/reset-password/*`. Other better-auth endpoints are disabled (`disabledPaths`). There is no public sign-up: the first member comes from the CLI, the rest by invite. Own password
   changes are limited to 5 per 15 min and write `password_changed`.
+- A new rate-limit key that a stranger can choose (an address, an IP) goes into `PUBLIC_KINDS` (`src/lib/rate-limit.ts`),
+  so that its flood cannot push out other counts.
 - Uploaded images are stored and sent on only after `withoutMetadata` (`src/lib/image-metadata.ts`: PNG, JPEG, WEBP),
   and uploads are rate-limited per member.
 - Password reset by email goes only through `team.ts` (`requestPasswordReset`, `resetPassword`); the public action

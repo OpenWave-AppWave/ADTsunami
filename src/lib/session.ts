@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { auth } from "@/lib/auth";
+import { deviceCookie, newDevice } from "@/lib/known-device";
 import { safeNext } from "@/lib/redirects";
 
 /** One session lookup per request, shared by layouts, pages, actions and the i18n config. */
@@ -23,7 +24,10 @@ export async function requireMember({ allowMustChangePassword = false } = {}) {
  * The sign-in page when that is refused (too many wrong passwords for the address); the change itself is saved by then.
  */
 export async function signInAgain(email: string, password: string) {
-  const done = await auth.api.signInEmail({ body: { email, password }, headers: await headers() }).then(
+  // Known from the start: the old cookie ended with the old password, and strangers may have used up the address's tries.
+  const [given, device] = [new Headers(await headers()), await newDevice(email)];
+  if (device) given.set("cookie", `${deviceCookie().name}=${device}`);
+  const done = await auth.api.signInEmail({ body: { email, password }, headers: given }).then(
     () => true,
     () => false,
   );

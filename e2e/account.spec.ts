@@ -28,6 +28,8 @@ test("changing the password requires the current one and ends other sessions", a
   // This browser goes on with a session of its own; a copy of its old cookie ended with the old password.
   await page.reload();
   await expect(page.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
+  // Known by a new cookie, so strangers who guess at this address do not lock this browser out.
+  expect((await page.context().cookies()).find((c) => c.name === "known_device")?.httpOnly).toBe(true);
   const copy = await newUserPage(browser);
   await copy.context().addCookies(before);
   await copy.goto("/account");
