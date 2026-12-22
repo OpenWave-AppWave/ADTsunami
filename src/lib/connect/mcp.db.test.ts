@@ -8,6 +8,7 @@ import { decodeTokens, tokens, tokensOf } from "@/lib/connect/tokens";
 import { db } from "@/lib/db";
 import { eraseLead } from "@/lib/leads";
 import { piiHmac } from "@/lib/ocean/pii";
+import { decryptSecret } from "@/lib/secrets";
 import { createMember } from "@/lib/team";
 
 // These tests own the ads, leads and token tables of the local database (stop the compose worker first).
@@ -165,6 +166,22 @@ describe("tools", () => {
     const row = await addLead({ fullName: null, email: null, phone: null, answers: [answer("nazwa firmy", "Usługi Wrońska"), answer("Jaki produkt?", "Ogród Zimowy")] });
     await db.insert(leadEvent).values({ leadId: row.id, type: "note", actorId: memberId, body: "Pani Wrońska" });
     expect((await call("get_lead", { id: row.id })).raw).not.toContain("Wrońska");
+  });
+
+  it("hides members in notes and company names, and deletes a lead's tokens also from texts about others", async () => {
+    const row = await addLead({ answers: [answer("nazwa firmy", "Opiekunka Ogrody Sp. z o.o.")] });
+    const other = await addLead({ fullName: "Damian Lis", email: "damian@klient.example", phone: "+48 601 602 603" });
+    await db.insert(leadEvent).values([
+      { leadId: row.id, type: "note", actorId: memberId, body: "Bogna Opiekunka dzwoniła" },
+      { leadId: other.id, type: "note", actorId: memberId, body: "Wspólny adres: lucja@klient.example" },
+    ]);
+    const { raw, value } = await call("get_lead", { id: row.id });
+    expect(raw).not.toContain("Opiekunk");
+    const member = value.history.find((e: { text: string | null }) => e.text?.endsWith("dzwoniła"));
+    expect(member.text).toBe(`${member.author.memberName} dzwoniła`);
+    await call("get_lead", { id: other.id });
+    expect(await eraseLead(row.id, memberId)).toEqual({ ok: true });
+    expect((await db.select().from(piiToken).where(eq(piiToken.kind, "EMAIL"))).map((t) => decryptSecret(t.valueEnc, `pii_token:${t.token}:value`))).toEqual(["damian@klient.example"]);
   });
 
   it("does not say a token's value back through a field that is not about a person", async () => {

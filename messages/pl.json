@@ -162,7 +162,9 @@
     "alerts": "Alerty",
     "changes": "Historia zmian",
     "compare": "Porównanie",
-    "manager": "Menedżer AI"
+    "manager": "Menedżer AI",
+    "approvals": "Do potwierdzenia",
+    "approvalsWaiting": "{count, plural, one {# zmiana do potwierdzenia} few {# zmiany do potwierdzenia} many {# zmian do potwierdzenia} other {# zmiany do potwierdzenia}}"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -3649,5 +3651,57 @@
     "mute": "Wycisz",
     "error": "Nie udało się odtworzyć nagrania. Odśwież stronę albo pobierz plik.",
     "seekTo": "Odtwórz od {time}"
+  },
+  "approvals": {
+    "title": "Do potwierdzenia",
+    "description": "Zmiany leadów zaproponowane przez asystentów AI. Nic się nie zmieni, dopóki ktoś z zespołu tego nie zatwierdzi.",
+    "empty": {
+      "title": "Nic do potwierdzenia",
+      "body": "Gdy asystent AI zaproponuje zmianę leada, poczeka ona tutaj na Twoją decyzję przez 14 dni.",
+      "action": "Podłącz asystenta"
+    },
+    "more": "Widać {shown} najdłużej czekających z {total}. Zdecyduj o nich, aby zobaczyć resztę.",
+    "from": "{name}, {date}",
+    "until": "czeka do {date}",
+    "lead": "Lead: {name}",
+    "noName": "bez nazwy",
+    "kinds": {
+      "note": "Dodaj notatkę",
+      "contact": "Zapisz kontakt",
+      "follow_up": "Zaplanuj następny kontakt",
+      "stage": "Zmień etap"
+    },
+    "facts": {
+      "note": "Notatka",
+      "contact": "Kontakt",
+      "next": "Następny kontakt",
+      "stage": "Etap",
+      "value": "Wartość transakcji",
+      "meeting": "Spotkanie"
+    },
+    "change": "{before} → {after}",
+    "none": "brak",
+    "blocked": {
+      "changed": "Lead zmienił się od czasu tej propozycji, więc nie da się jej już zastosować. Poproś asystenta, żeby spojrzał na leada jeszcze raz.",
+      "gone": "Usunięto leada albo dane tej osoby, więc propozycji nie da się już zastosować.",
+      "invalid": "Tej propozycji nie da się już zastosować, na przykład dlatego, że minął termin."
+    },
+    "approve": "Zatwierdź",
+    "reject": "Odrzuć",
+    "dismiss": "Usuń z listy",
+    "approveNamed": "Zatwierdź: {what}, {lead}",
+    "rejectNamed": "Odrzuć: {what}, {lead}",
+    "dismissNamed": "Usuń z listy: {what}, {lead}",
+    "approved": "Zmiana zapisana.",
+    "rejected": "Propozycja odrzucona.",
+    "dismissed": "Propozycja usunięta z listy.",
+    "errors": {
+      "proposal_decided": "Ktoś już zdecydował o tej propozycji albo wygasła.",
+      "proposal_changed": "Lead zmienił się od czasu tej propozycji. Nic nie zapisano, a propozycja jest zamknięta.",
+      "proposal_gone": "Usunięto leada albo dane tej osoby. Nic nie zapisano, a propozycja jest zamknięta.",
+      "proposal_outdated": "Lead zmienił się, gdy patrzysz na propozycję. Sprawdź zmianę jeszcze raz i zdecyduj.",
+      "proposal_invalid": "Tej propozycji nie da się już zastosować, na przykład dlatego, że minął termin. Nic nie zapisano, a propozycja jest zamknięta."
+    },
+    "nothing": "Lead już tak wygląda."
   }
 }

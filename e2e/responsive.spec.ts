@@ -39,6 +39,7 @@ function pages() {
     "/winners",
     "/alerts",
     "/changes",
+    "/approvals",
     "/generator",
     "/generator/new",
     ...detail("/generator/:id", brief),

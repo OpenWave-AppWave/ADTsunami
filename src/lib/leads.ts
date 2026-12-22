@@ -1,10 +1,12 @@
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { ad, adAccount, campaign, CONTACT_KINDS, type ContactKind, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, oceanInbox, type LeadStage, type ORIGIN_KINDS, piiToken, piiTokenRef, user } from "@/db/schema";
+import { ad, adAccount, campaign, CONTACT_KINDS, type ContactKind, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, oceanInbox, oceanProposal, type LeadStage, type ORIGIN_KINDS, piiToken, piiTokenRef, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { removeRecordingFiles } from "@/lib/recordings";
 import { toStorable } from "@/lib/storable";
+import { hmacsOf } from "@/lib/connect/people";
+import { derivedKeys } from "@/lib/secrets";
 import type { Result, Tx } from "@/lib/team";
 
 export const LEADS_PAGE_SIZE = 50;
@@ -588,7 +590,7 @@ export async function setFollowUp(id: string, who: Actor, version: number, at: D
 export async function eraseLead(id: string, memberId: string): Promise<Result> {
   if (!z.uuid().safeParse(id).success) return { ok: false, error: "invalid" };
   const erased = await db.transaction(async (tx) => {
-    const [current] = await tx.select({ erasedAt: lead.erasedAt, version: lead.version }).from(lead).where(eq(lead.id, id)).for("update");
+    const [current] = await tx.select({ id: lead.id, erasedAt: lead.erasedAt, version: lead.version, name: lead.fullName, email: lead.email, phone: lead.phone, answers: lead.answers }).from(lead).where(eq(lead.id, id)).for("update");
     if (!current) return { ok: false as const, error: "not_found" };
     if (current.erasedAt) return { ok: true as const, recordings: [] };
     await tx
@@ -599,7 +601,10 @@ export async function eraseLead(id: string, memberId: string): Promise<Result> {
     await tx.insert(leadEvent).values({ leadId: id, type: "erased", actorId: memberId });
     // Fingerprints of API requests about this lead: a short note could be guessed from one.
     await tx.delete(oceanInbox).where(sql`${oceanInbox.result}->>'leadId' = ${id}`);
+    await tx.delete(oceanProposal).where(eq(oceanProposal.subjectId, id));
     await tx.delete(piiToken).where(inArray(piiToken.token, tx.select({ token: piiTokenRef.token }).from(piiTokenRef).where(eq(piiTokenRef.subject, id))));
+    // The same data in a text about someone else had a token of its own.
+    await tx.delete(piiToken).where(inArray(piiToken.valueHmac, derivedKeys("pii_token").flatMap((key) => hmacsOf(current, key))));
     const recordings = await tx.delete(leadRecording).where(eq(leadRecording.leadId, id)).returning({ id: leadRecording.id });
     return { ok: true as const, recordings: recordings.map((r) => r.id) };
   });

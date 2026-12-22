@@ -1,4 +1,6 @@
-import { isLegalEntity, type Kind, pii, type Subject, text } from "@/lib/ocean/pii";
+import { user } from "@/db/schema";
+import { db } from "@/lib/db";
+import { isLegalEntity, type Kind, pii, piiHmac, type Subject, text } from "@/lib/ocean/pii";
 
 // Whose data may stand in a lead's texts. Forms ask for names, phones and addresses in their own words, so an answer is
 // judged by its question.
@@ -82,6 +84,15 @@ export function leadSubjects(l: { id: string; name: string | null; email: string
   });
   return [{ id: l.id, name: l.name, email: l.email, phone: l.phone }, ...answered];
 }
+
+/** The team: members' names stand in notes and in the names of companies too. After the lead, whose own Jan is meant first. */
+export const teamSubjects = async (): Promise<Subject[]> => (await db.select({ id: user.id, name: user.name }).from(user)).map((m) => ({ id: `member:${m.id}`, name: m.name }));
+
+/** The lookup keys of everything personal a lead gave, to delete its tokens also where they were made for another text. */
+export const hmacsOf = (l: Parameters<typeof leadSubjects>[0], key: Buffer): string[] =>
+  leadSubjects(l).flatMap(({ name, email, phone, address, company, ids }) =>
+    ([["OSOBA", name], ["EMAIL", email], ["TELEFON", phone], ["ADRES", address], ["FIRMA", company], ...(ids ?? []).flatMap((id) => [["ID", id] as const, ["PESEL", id] as const])] as const).flatMap(([kind, value]) => (value ? [piiHmac(key, kind, value)] : [])),
+  );
 
 /** One answer, marked for an AI client. */
 export function answerFacts(a: Answer, id: string, subjects: Subject[]) {

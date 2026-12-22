@@ -70,7 +70,7 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   datę ważności; bez osobnej zgody klucz nie dostaje danych osobowych. Przez API można pracować na leadach, nigdy na
   kampaniach, budżetach ani ustawieniach.
 - Serwer MCP dla Claude i innych asystentów. Czytają wyniki i leady, ale nazwiska i dane kontaktowe dostają tylko jako
-  tokeny; Twój zespół odkodowuje je w panelu.
+  tokeny; Twój zespół odkodowuje je w panelu. Mogą proponować zmiany leadów, które zespół zatwierdza albo odrzuca.
 
 ## Jak to działa
 
@@ -252,7 +252,10 @@ claude mcp add --transport http adtsunami https://ads.example.com/api/mcp --head
 - Klucz dla asystenta otwiera tylko `/api/mcp`, a klucz API go nie otwiera. Nie dawaj asystentowi klucza API: z nim
   zobaczy prawdziwe dane osób.
 - Żeby znaleźć osobę, asystent musi podać całe imię i nazwisko, e-mail lub telefon albo token.
-- Usunięcie danych osobowych leada kasuje jego tokeny.
+- Z uprawnieniem **Proponowanie zmian leadów** asystent może zaproponować notatkę, kontakt, następny kontakt albo etap.
+  Każda propozycja czeka 14 dni w **Do potwierdzenia**. Zmiana wchodzi dopiero po zatwierdzeniu przez kogoś z zespołu,
+  a etap i następny kontakt tylko wtedy, gdy lead się od tego czasu nie zmienił. Asystenci nigdy nie ruszają kampanii, budżetów ani ustawień.
+- Usunięcie danych osobowych leada kasuje jego tokeny i propozycje.
 
 ### Slack i powiadomienia
 

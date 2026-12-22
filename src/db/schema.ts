@@ -1357,6 +1357,36 @@ export const piiTokenRef = pgTable(
   (table) => [primaryKey({ columns: [table.token, table.subject] }), index("pii_token_ref_subject_idx").on(table.subject)],
 );
 
+export const PROPOSAL_KINDS = ["note", "contact", "follow_up", "stage"] as const;
+
+/**
+ * "To confirm": what an AI assistant proposed about a lead and a member decides on. `params` keeps the assistant's text
+ * with its tokens, never the values. A pending row past `expiresAt` is over; erasing the lead deletes its rows.
+ */
+export const oceanProposal = pgTable(
+  "ocean_proposal",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    source: text("source", { enum: ["mcp", "connection"] }).notNull(),
+    sourceId: uuid("source_id").notNull(),
+    sourceName: text("source_name").notNull(),
+    kind: text("kind", { enum: PROPOSAL_KINDS }).notNull(),
+    subjectType: text("subject_type", { enum: ["lead"] }).notNull(),
+    subjectId: uuid("subject_id").notNull(),
+    subjectVersion: integer("subject_version").notNull(),
+    params: jsonb("params").$type<Record<string, unknown>>().notNull(),
+    state: text("state", { enum: ["pending", "approved", "rejected", "expired"] })
+      .notNull()
+      .default("pending"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    decidedById: text("decided_by_id").references(() => user.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at"),
+    errorCode: text("error_code"),
+  },
+  (table) => [index("ocean_proposal_state_idx").on(table.state, table.createdAt), index("ocean_proposal_subject_idx").on(table.subjectId)],
+);
+
 /** Phase B: a campaign builder draft (inputs, concepts, the ids its publishes made) a member can come back to. */
 export const managerBuild = pgTable(
   "manager_build",

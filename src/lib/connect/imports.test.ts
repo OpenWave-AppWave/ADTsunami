@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 // Constitution IV: no way from the API, MCP or a connected app to ad account writes, goals, rules, autopilot, erasure,
 // settings, members or secrets. Everything these folders take from the app is listed here by name.
 const ALLOWED: Record<string, string[]> = {
-  "@/db/schema": ["accountEvent", "apiKey", "lead", "oceanInbox", "piiToken", "piiTokenRef", "session", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS"],
+  "@/db/schema": ["accountEvent", "apiKey", "lead", "oceanInbox", "oceanProposal", "piiToken", "piiTokenRef", "session", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS", "PROPOSAL_KINDS"],
   "@/lib/db": ["db", "withoutQueryValues"],
   "@/lib/team": ["actorIsActive"],
   // Keys for fingerprints; the rest is for tokens.ts alone (below).

@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, or } from "drizzle-orm";
 import { z } from "zod";
 import { lead, piiToken, piiTokenRef } from "@/db/schema";
 import { db, withoutQueryValues } from "@/lib/db";
@@ -50,6 +50,19 @@ export const tokens: { store: PiiStore; readonly hmacKey: Buffer } = {
     return derivedKeys("pii_token")[0];
   },
 };
+
+/**
+ * Whether texts for a lead hold the name, company, address or document number of someone who is neither this lead nor a member. Contact data and account
+ * numbers may pass: any reading hides them by their look (contract K18).
+ */
+export async function foreignTokens(texts: unknown, subject: string): Promise<boolean> {
+  const found = findTokens(JSON.stringify(texts)).filter((token) => /^\[(?:OSOBA|FIRMA|ADRES|ID)_/.test(token));
+  if (!found.length) return false;
+  // A member's name may stand anywhere. Their other links say nothing: contact data found in a text is linked to all it is about.
+  const names = found.filter((token) => token.startsWith("[OSOBA_"));
+  const own = await db.select({ token: piiTokenRef.token }).from(piiTokenRef).where(or(and(eq(piiTokenRef.subject, subject), inArray(piiTokenRef.token, found)), and(like(piiTokenRef.subject, "member:%"), inArray(piiTokenRef.token, names))));
+  return new Set(own.map((r) => r.token)).size < new Set(found).size;
+}
 
 /** For a signed-in member only: the text with the values back, and how many tokens stand for nobody any more. */
 export async function decodeTokens(text: string): Promise<{ text: string; unknown: number }> {

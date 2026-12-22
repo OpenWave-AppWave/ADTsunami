@@ -67,7 +67,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   expiry date; without a separate permission a key gets no personal data. The API can work on leads, never on
   campaigns, budgets or settings.
 - An MCP server for Claude and other assistants. They read results and leads, but people's names and contact details
-  reach them only as tokens; your team turns the tokens back in the panel.
+  reach them only as tokens; your team turns the tokens back in the panel. They can propose changes to leads, which
+  your team approves or rejects.
 
 ## How it works
 
@@ -246,7 +247,10 @@ claude mcp add --transport http adtsunami https://ads.example.com/api/mcp --head
 - A key for assistants opens only `/api/mcp`, and an API key does not open it. Do not give an API key to an assistant:
   with it, the assistant can see people's real data.
 - To find a person the assistant must give a whole name, email or phone, or a token.
-- Deleting a lead's personal data deletes its tokens.
+- With **Propose changes to leads**, an assistant can propose a note, a contact, the next contact or a stage. Each one
+  waits under **To confirm** for 14 days; it is applied only when a member approves it, and a stage or a next
+  contact only if the lead has not changed since. Assistants never touch campaigns, budgets or settings.
+- Deleting a lead's personal data deletes its tokens and proposals.
 
 ### Slack and notifications
 

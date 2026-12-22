@@ -19,12 +19,15 @@ export function AppFrameShell({
   collapsed,
   user,
   newLeads,
+  proposals,
   banner,
   children,
 }: {
   collapsed: boolean;
   user: { name: string; email: string };
   newLeads: number;
+  /** Changes AI assistants proposed that wait for a member. */
+  proposals: number;
   banner?: ReactNode;
   children: ReactNode;
 }) {
@@ -44,6 +47,7 @@ export function AppFrameShell({
       icon,
       exact: href === "/",
       ...(key === "leads" && newLeads > 0 ? { count: newLeads > 999 ? 999 : newLeads, countLabel: t("leadsNew", { count: newLeads }) } : {}),
+      ...(key === "approvals" && proposals > 0 ? { count: Math.min(proposals, 999), countLabel: t("approvalsWaiting", { count: proposals }) } : {}),
     })),
   });
   const main = NAV_GROUPS.filter((g) => g.key !== "settings").map(group);
