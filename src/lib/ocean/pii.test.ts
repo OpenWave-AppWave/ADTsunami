@@ -51,6 +51,30 @@ describe("masking text", () => {
     expect(await mask(text("January report", { id: "1", name: "Jan Li" }), { store: memoryStore().store, hmacKey })).toBe("January report");
   });
 
+  it.each([
+    ["EMAIL", "jan.kowalski@gmail.example"],
+    ["TELEFON", "+48 600 100 200"],
+    ["PESEL", "44051401359"],
+    ["IBAN", "PL61 1090 1014 0000 0712 1981 2874"],
+    ["OSOBA", "Łukasz Kowalski"],
+    ["ADRES", "ul. Długa 5/7, Poznań"],
+  ])("never lets the length limit show a part of %s", async (kind, value) => {
+    const { store } = memoryStore();
+    for (let shown = 0; shown <= value.length + 1; shown += 1) {
+      const out = await mask(text(`tel. ${value} koniec`, subject, 5 + shown), { store, hmacKey });
+      expect(kindsOnly(out)).toBe(shown === 0 ? "tel. " : shown <= value.length ? `tel. [${kind}]` : `tel. [${kind}] `);
+    }
+    // An unmarked string has its own limit.
+    if (kind === "OSOBA" || kind === "ADRES") return;
+    const unmarked = `${"x ".repeat(9_998)}${value} koniec`;
+    expect(kindsOnly(await mask(unmarked, { store, hmacKey }))).toBe(`${"x ".repeat(9_998)}[${kind}]`);
+  });
+
+  it("knows an email its sender cut off", async () => {
+    expect(kindsOnly(await mask("Pisz: jan.kowalski@gm", { store: memoryStore().store, hmacKey }))).toBe("Pisz: [EMAIL]");
+    expect(kindsOnly(await mask("Pisz: jan.kowalski@", { store: memoryStore().store, hmacKey }))).toBe("Pisz: [EMAIL]");
+  });
+
   it("stays fast on hostile text", async () => {
     const started = performance.now();
     for (const input of ["a".repeat(20_000), "1 ".repeat(10_000), "a.".repeat(10_000), "@a.".repeat(6_000), "PL00 ".repeat(4_000), "Kowalsk ".repeat(2_500), "+4".repeat(10_000)]) await mask({ a: input, b: text(input, subject, 20_000) }, { store: memoryStore().store, hmacKey });
