@@ -1,0 +1,19 @@
+import { describe, expect, it } from "vitest";
+import { companyIn, leadSubjects } from "./people";
+
+const about = (question: string, answer: string) => leadSubjects({ id: "1", name: null, email: null, phone: null, answers: [{ question, answer }] }).slice(1);
+
+describe("a lead's answers", () => {
+  it("a plain yes or no is nobody's data, whatever stands around it", () => {
+    for (const answer of ["tak", " Tak! ", "(nie)", "NIE MAM...", "-", "!!!", "", "nie podaję"]) expect([answer, about("Czy mamy Twój telefon i adres?", answer)]).toEqual([answer, []]);
+    expect(about("Adres", "tak, Lipowa 7")).toEqual([{ id: "1", address: "tak, Lipowa 7" }]);
+    expect(companyIn([{ question: "Nazwa firmy", answer: "tak" }, { question: "Nazwa firmy", answer: "Ogrody" }])).toBe("Ogrody");
+  });
+
+  it("takes no longer for an answer made to keep the server busy", () => {
+    const started = performance.now();
+    for (const hostile of ["!".repeat(60_000), `${"!".repeat(60_000)}ab`, `tak${"! ".repeat(30_000)}ab`, " ".repeat(60_000), "a!".repeat(30_000), "Aa ".repeat(20_000), "1.1.".repeat(15_000)])
+      for (const question of ["Co dalej?", "Imię i telefon", "Data urodzenia", "Adres firmy"]) about(question, hostile);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+});

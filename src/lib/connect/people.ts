@@ -17,7 +17,12 @@ const QUESTIONS: [Kind, RegExp, (answer: string) => boolean][] = [
   ["FIRMA", word("firm|company|business|działalno|dzialalno"), () => true],
 ];
 // "Can we call your phone?": "tak" is an answer, not a person's data.
-const PLAIN = /^[^\p{L}\p{N}]*(?:tak|nie|brak|nie mam|nie wiem|nie podaj[eę]|yes|no|none)?[^\p{L}\p{N}]*$/iu;
+const PLAIN_WORDS = /^(?:tak|nie|brak|nie mam|nie wiem|nie podaj[eę]|yes|no|none)$/iu;
+/** Without what stands before the first letter or digit and after the last one: a stranger's 2,000 "!" must not cost time. */
+const plain = (answer: string) => {
+  const [words = ""] = /[\p{L}\p{N}](?:[^]*[\p{L}\p{N}])?/u.exec(answer) ?? [];
+  return !words || PLAIN_WORDS.test(words);
+};
 // Taken out before looking for a person's name: "company name" is none.
 const COMPANY_NAME = /(?:nazw\p{L}{1,2}|name of)(?:[ _](?:your|the|twojej|swojej|pani|pana))?[ _](?:firm\p{L}*|company|business|działalno\p{L}*)|(?:company|business)(?:'s)?[ _]name/giu;
 // No list has every wording, so an answer to any other question is judged by its look: two words with capital letters
@@ -28,7 +33,7 @@ const LOOKS: [Kind, RegExp][] = [
 ];
 
 function asked({ question, answer }: Answer): Kind[] {
-  if (PLAIN.test(answer)) return [];
+  if (plain(answer)) return [];
   const person = question.replace(COMPANY_NAME, " ");
   return QUESTIONS.filter(([kind, asks, fits]) => asks.test(kind === "OSOBA" ? person : question) && fits(answer)).map(([kind]) => kind);
 }
@@ -36,7 +41,7 @@ function asked({ question, answer }: Answer): Kind[] {
 /** Every kind of personal data in an answer ("Imię i numer telefonu" asks for two); the first names the token. */
 function kindsOf(a: Answer): Kind[] {
   const kinds = asked(a);
-  if (kinds.length || PLAIN.test(a.answer)) return kinds;
+  if (kinds.length || plain(a.answer)) return kinds;
   const looks = LOOKS.find(([, look]) => look.test(a.answer));
   return looks ? [looks[0]] : [];
 }
