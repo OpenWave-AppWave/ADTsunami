@@ -1,7 +1,7 @@
 import { createMcpHandler, Server } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { hasScope } from "./api-key";
-import { mask, type PiiStore, safe, type Subject, unmask, unmaskFor } from "./pii";
+import { mask, type PiiStore, safe, type Subjects, unmask, unmaskFor } from "./pii";
 import type { Limit, Principal } from "./rest";
 import { readBody } from "./signature";
 
@@ -30,10 +30,11 @@ type Reading<I> = Shared<I> & {
 type Proposing<I> = Shared<I> & {
   kind: "propose";
   /**
-   * The person the proposal is about, exactly as the read tools give it to `text()` for this record; null when there is
-   * no such record. Tokens whose values would not be hidden again in this person's texts are refused (`foreign_token`).
+   * The person or people the proposal is about, exactly as the read tools will give them to `text()` for this text; null
+   * when there is no such record. For a new person or company, build it from `input`: that is who the later reading will
+   * know. Tokens whose values would not be hidden again in these people's texts are refused (`foreign_token`).
    */
-  subject: (context: { principal: Principal; input: I }) => Promise<Subject | null>;
+  subject: (context: { principal: Principal; input: I }) => Promise<Subjects>;
   /**
    * `input` has the values put back and is for checking only. `raw` is what the client sent, with its tokens: store that
    * in the proposal, and use `unmaskFor` for the preview and when it is approved.
