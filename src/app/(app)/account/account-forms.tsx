@@ -36,7 +36,7 @@ export function ProfileForm({ name, email }: { name: string; email: string }) {
 }
 
 /** `keys`: the member's working API keys, which a password change does not stop. */
-export function PasswordForm({ keys, assistants }: { keys: number; assistants: number }) {
+export function PasswordForm({ keys, assistants, mailWaits }: { keys: number; assistants: number; /** The mail server this member answered for stopped with the old password. */ mailWaits: boolean }) {
   const t = useTranslations();
   const errorText = useErrorText();
   const [state, action, pending] = useActionState(changePasswordAction, {});
@@ -65,6 +65,17 @@ export function PasswordForm({ keys, assistants }: { keys: number; assistants: n
         </Button>
         <FormMessage success={state.ok ? t("account.passwordChanged") : null} />
       </div>
+      {mailWaits && (
+        <p role="status" className="text-sm">
+          {t.rich("account.mailWaits", {
+            link: (chunks) => (
+              <Link href="/integrations#mail" className="text-foreground underline decoration-text-decor underline-offset-4 hover:decoration-current">
+                {chunks}
+              </Link>
+            ),
+          })}
+        </p>
+      )}
     </form>
   );
 }

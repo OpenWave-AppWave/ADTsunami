@@ -137,7 +137,8 @@
     "page": "Konto",
     "signOut": "Wyloguj",
     "display": "Język i motyw",
-    "themeHelp": "Dotyczy tylko tej przeglądarki."
+    "themeHelp": "Dotyczy tylko tej przeglądarki.",
+    "mailWaits": "Poczta systemowa (linki do zmiany hasła, zaproszenia, alerty) czeka na Twoje potwierdzenie: odpowiadasz za jej serwer, więc zatrzymała się razem ze starym hasłem. <link>Potwierdź go w Integracjach</link>."
   },
   "nav": {
     "label": "Nawigacja główna",
@@ -271,7 +272,11 @@
       "empty": "Nie ma jeszcze leadów w tym okresie, więc lejek jest pusty. Pojawi się, gdy ktoś wypełni formularz z reklamy."
     },
     "title": "Pulpit",
-    "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania."
+    "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania.",
+    "mail": {
+      "unconfirmed": "Poczta systemowa stoi: potwierdź serwer",
+      "changed": "Poczta systemowa idzie przez {host}, ustawia: {name}"
+    }
   },
   "integrations": {
     "title": "Integracje",
@@ -461,8 +466,23 @@
       },
       "portHelp": "465 (SSL/TLS) albo 587 (STARTTLS)",
       "removeTitle": "Usunąć serwer poczty systemowej?",
-      "removeBody": "Reset hasła i zaproszenia przez e-mail przestaną działać, dopóki nie zapiszesz serwera ponownie.",
-      "removeConfirm": "Usuń serwer"
+      "removeBody": "Reset hasła i zaproszenia e-mailem nie będą działać, dopóki znowu nie zapiszesz serwera. Otwarte zaproszenia i linki do zmiany hasła, które powstały od jego zapisania, wygasną.",
+      "removeConfirm": "Usuń serwer",
+      "ownPassword": "Twoje hasło do ADTsunami",
+      "ownPasswordHelp": "Przez ten serwer idą wszystkie linki do zmiany hasła, dlatego sprawdzamy, że to Ty.",
+      "confirm": {
+        "badge": "Do potwierdzenia",
+        "why": "Przez {host} nic teraz nie wychodzi, a alerty i raporty czekają najwyżej dobę. Osoba, która zapisała lub potwierdziła ten serwer, straciła dostęp albo zmieniła hasło. Czy to nadal serwer Twojego zespołu? Potwierdź go swoim hasłem. Jeśli go nie znasz, zapisz poniżej inny.",
+        "submit": "Potwierdź serwer"
+      },
+      "notice": {
+        "subject": "ADTsunami: zmienił się serwer poczty systemowej",
+        "changed": "{name}, {when}: ustawiono inny serwer poczty systemowej, {host}.",
+        "removed": "{name}, {when}: usunięto serwer poczty systemowej.",
+        "check": "Przez ten serwer idą linki do zmiany hasła i zaproszenia. Jeśli zespół nie planował tej zmiany, sprawdź ją teraz i zmień hasła osób, których dotyczy.",
+        "button": "Otwórz Integracje",
+        "footer": "Wysłane do wszystkich aktywnych osób w zespole przez poprzedni serwer poczty."
+      }
     },
     "status": {
       "ok": "Działa",
@@ -665,7 +685,8 @@
     "address_not_allowed": "ten adres serwera jest niedozwolony",
     "port_not_allowed": "niedozwolony port",
     "connection_failed": "nie udało się połączyć",
-    "not_configured": "poczta systemowa nie jest skonfigurowana"
+    "not_configured": "poczta systemowa nie jest skonfigurowana",
+    "unconfirmed": "poczta systemowa czeka: ktoś z zespołu musi potwierdzić serwer w Integracjach"
   },
   "team": {
     "title": "Zespół",
@@ -702,14 +723,15 @@
       "deactivatedTitle": "Dezaktywowani ({count})",
       "deactivatedRecent": "Ostatnio dezaktywowani: {shown} z {count}.",
       "showAllDeactivated": "Pokaż wszystkich ({count})",
-      "never": "Nigdy"
+      "never": "Nigdy",
+      "needsPassword": "Hasło tymczasowe już nie działa: nadaj nowe"
     },
     "temporaryPassword": {
       "action": "Ustaw hasło tymczasowe",
       "title": "Hasło tymczasowe dla {name}",
-      "body": "Wszystkie sesje tej osoby zostaną zakończone, a jej klucze API, otwarte zaproszenia i asystenci AI przestaną działać. Przy logowaniu będzie musiała ustawić nowe hasło.",
+      "body": "Wszystkie sesje tej osoby zostaną zakończone, a jej klucze API, otwarte zaproszenia i asystenci AI przestaną działać. W ciągu {hours} godzin musi się zalogować i ustawić nowe hasło.",
       "confirm": "Ustaw hasło",
-      "result": "Przekaż to hasło osobie {name}. Widać je tylko teraz."
+      "result": "Przekaż to hasło: {name}. Widać je tylko teraz, działa przez {hours} godziny."
     },
     "deactivate": {
       "action": "Dezaktywuj",
@@ -718,7 +740,9 @@
       "confirm": "Dezaktywuj"
     },
     "reactivate": {
-      "action": "Przywróć"
+      "action": "Przywróć",
+      "title": "Przywrócić konto: {name}?",
+      "body": "Ta osoba znowu zaloguje się dawnym hasłem. Jeśli może je znać ktoś jeszcze, zaraz potem nadaj jej hasło tymczasowe."
     },
     "invites": {
       "title": "Otwarte zaproszenia",
@@ -795,10 +819,15 @@
         "ai_text_set": "Zmieniono model AI do tekstów",
         "assistant_connected": "Połączono asystenta AI",
         "assistant_disconnected": "Odłączono asystenta AI",
-        "integrations_to_check": "Zapisane przez tę osobę integracje: sprawdź je"
+        "integrations_to_check": "Zapisane przez tę osobę integracje: sprawdź je",
+        "smtp_unconfirmed": "Serwer poczty czeka na potwierdzenie",
+        "smtp_confirmed": "Potwierdzono serwer poczty",
+        "temporary_password_ended": "Hasło tymczasowe przestało działać",
+        "accounts_to_check": "Konta, do których ta osoba dawała dostęp: sprawdź je"
       },
       "system": "System"
-    }
+    },
+    "ownPassword": "Twoje hasło do ADTsunami"
   },
   "generator": {
     "title": "Generator reklam",
@@ -1174,7 +1203,9 @@
     "openrouter_unavailable": "OpenRouter nie odpowiedział. Spróbuj ponownie za chwilę.",
     "openrouter_not_configured": "Najpierw zapisz klucz API OpenRouter w Integracjach.",
     "invalid_model": "Wpisz identyfikatory modeli tak, jak zapisuje je OpenRouter, np. dostawca/model.",
-    "managed_elsewhere": "Etap, wartość i link do CRM tego leada prowadzi Hydrophone. Zmień je tam."
+    "managed_elsewhere": "Etap, wartość i link do CRM tego leada prowadzi Hydrophone. Zmień je tam.",
+    "smtp_changed": "Ktoś w międzyczasie zmienił serwer. Sprawdź, co jest teraz zapisane, i potwierdź jeszcze raz.",
+    "temporary_expired": "To hasło tymczasowe wygasło. Poproś kogoś z zespołu o nowe."
   },
   "accounts": {
     "title": "Konta reklamowe",

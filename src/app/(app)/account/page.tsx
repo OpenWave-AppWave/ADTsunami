@@ -8,6 +8,7 @@ import { workingKeys } from "@/lib/connect/keys";
 import { notificationPreferences } from "@/lib/lead-alerts";
 import { workingGrants } from "@/lib/oauth-grants";
 import { requireMember } from "@/lib/session";
+import { smtpStatus } from "@/lib/system-mail";
 import { NotificationsForm, PasswordForm, ProfileForm, ThemeChoice } from "./account-forms";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -16,7 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function AccountPage() {
   const [{ user }, t] = await Promise.all([requireMember(), getTranslations()]);
-  const [preferences, keys, assistants] = await Promise.all([notificationPreferences(user.id), workingKeys(user.id), workingGrants(user.id)]);
+  const [mail, preferences, keys, assistants] = await Promise.all([smtpStatus(), notificationPreferences(user.id), workingKeys(user.id), workingGrants(user.id)]);
   return (
     <div className="grid max-w-3xl gap-10">
       <PageHeader title={t("account.title")} />
@@ -24,7 +25,7 @@ export default async function AccountPage() {
         <ProfileForm name={user.name} email={user.email} />
       </Panel>
       <Panel variant="plain" aria-labelledby="password-title" title={<span id="password-title">{t("account.passwordTitle")}</span>}>
-        <PasswordForm keys={keys} assistants={assistants} />
+        <PasswordForm keys={keys} assistants={assistants} mailWaits={mail !== null && !mail.trusted && mail.updatedById === user.id} />
       </Panel>
       <Panel variant="plain" aria-labelledby="notifications-title" title={<span id="notifications-title">{t("account.notifications.title")}</span>}>
         <NotificationsForm preferences={preferences} leadAlertOptions={LEAD_ALERT_PREFERENCES} digestOptions={DIGEST_PREFERENCES} />

@@ -57,7 +57,8 @@ test.beforeAll(async ({ browser }) => {
   await smtp.getByLabel("SMTP server").fill("greenmail");
   await smtp.getByLabel("Port").fill("3465");
   await smtp.getByLabel("Login").fill("jan");
-  await smtp.getByLabel("Password").fill("greenmail-pass-123");
+  await smtp.getByLabel("Password", { exact: true }).fill("greenmail-pass-123");
+  await smtp.getByLabel("Your ADTsunami password").fill(member.password);
   await smtp.getByLabel("Sender address").fill("no-reply@adtsunami.test");
   await smtp.getByRole("button", { name: "Test and save" }).click();
   await expect(smtp.getByText("Signed in to the server and saved.")).toBeVisible();

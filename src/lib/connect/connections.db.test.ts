@@ -57,6 +57,8 @@ const rows = () => db.select().from(appConnection);
 
 beforeAll(async () => {
   server = createServer((req, res) => {
+    // Other programs on this machine try ports at random; the app only ever posts.
+    if (req.method !== "POST") return void res.writeHead(404).end();
     let body = "";
     req.on("data", (chunk) => (body += chunk));
     req.on("end", async () => {

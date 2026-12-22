@@ -149,6 +149,11 @@ account.
 There is no public sign-up. Further members are invited from **Team**. To send invites and password reset links by
 email, set up **Integrations → System mail (SMTP)**.
 
+Every password reset link goes through that server, so saving it asks for your ADTsunami password, and the team gets a
+mail about each change through the previous server. When the person who saved or confirmed the server loses access or
+changes their password, system mail stops until an active member confirms the server in Integrations. If nobody can sign
+in, create a member with `create-member` (see below), sign in as that member, and confirm or replace the server.
+
 > [!IMPORTANT]
 > With `compose.dev.yaml`, every call to Meta, Zernio, Runware and Slack goes to the fake server. Real accounts do
 > not work in this stack. Never use `compose.dev.yaml` on a server.

@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireMember } from "@/lib/session";
 import { smtpConfigured } from "@/lib/system-mail";
-import { getTeam } from "@/lib/team";
+import { getTeam, TEMPORARY_HOURS } from "@/lib/team";
 import { revokeInviteAction } from "./actions";
 import { InviteForm } from "./invite-form";
 import { MemberActions, RevokeInviteButton } from "./member-actions";
@@ -61,6 +61,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                     {member.id === user.id && <span className="shrink-0 text-xs text-muted-foreground">({t("common.you")})</span>}
                   </span>
                   <span className="truncate text-xs text-muted-foreground">{member.email}</span>
+                  {member.needsPassword && !member.deactivatedAt && <span className="text-xs text-warning">{t("team.members.needsPassword")}</span>}
                 </div>
               </div>
             </TableCell>
@@ -68,7 +69,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
               {member.deactivatedAt ? <Badge variant="neutral">{t("team.members.deactivated")}</Badge> : <Badge variant="success">{t("team.members.active")}</Badge>}
             </TableCell>
             <TableCell className="hidden text-text-secondary @xl:table-cell">{member.lastSignInAt ? when(member.lastSignInAt) : t("team.members.never")}</TableCell>
-            <TableCell className="text-right">{member.id !== user.id && <MemberActions id={member.id} name={member.name} deactivated={Boolean(member.deactivatedAt)} />}</TableCell>
+            <TableCell className="text-right">{member.id !== user.id && <MemberActions id={member.id} name={member.name} deactivated={Boolean(member.deactivatedAt)} hours={TEMPORARY_HOURS} />}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -178,7 +179,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                   <TableCell className="text-text-secondary">
                     {event.target ?? event.email ?? event.detail}
                     {event.targetEmail && <div className="text-xs text-muted-foreground">{event.targetEmail}</div>}
-                    {event.type === "integrations_to_check" && <div className="[overflow-wrap:anywhere]">{event.detail}</div>}
+                    {(event.type === "integrations_to_check" || event.type === "accounts_to_check") && <div className="[overflow-wrap:anywhere]">{event.detail}</div>}
                   </TableCell>
                   <TableCell className="text-text-secondary">{when(event.createdAt)}</TableCell>
                 </TableRow>

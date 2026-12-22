@@ -27,6 +27,7 @@ import { DASHBOARD_PERIODS, dashboardView, parseDashboardPeriod, syncOverview, t
 import { LEAD_AGES, waitingForContact } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
 import { daysBetween, delta, ratios, scopeParam } from "@/lib/stats";
+import { smtpStatus } from "@/lib/system-mail";
 import { STAGE_TONE, WaitingTime } from "./leads/lead-parts";
 import { warsawToday } from "./stats/view";
 
@@ -45,10 +46,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const now = new Date();
   const today = warsawToday();
   const { key: period, period: dates, rangeInvalid } = parseDashboardPeriod({ period: one("period"), since: one("since"), until: one("until") }, today);
-  const [view, connections, alone, waiting, alerts, t, ts, tl, tAlerts, format] = await Promise.all([
+  const [view, connections, alone, mail, waiting, alerts, t, ts, tl, tAlerts, format] = await Promise.all([
     dashboardView(one("scope"), period, dates, today, now),
     syncOverview(),
     teamIsAlone(),
+    smtpStatus(),
     waitingForContact(user.id, now),
     openAlerts(5),
     getTranslations("dashboard"),
@@ -58,6 +60,14 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     getFormatter(),
   ]);
   const { scopes, scope, figures } = view;
+  // Every reset link goes through this server, so the team sees when it stops and, for a week, when it was changed.
+  const mailStopped = mail?.trusted === false;
+  const mailIsNew = mail && now.getTime() - mail.updatedAt.getTime() < 7 * 86_400_000;
+  const mailLink = (text: string) => (
+    <Link href="/integrations#mail" className={linkClass}>
+      {text}
+    </Link>
+  );
   const invite = alone && (
     <Panel variant="plain" aria-label={t("invite.title")} title={t("invite.title")} action={<Link href="/team" className={buttonVariants({ variant: "secondary" })}>{t("invite.action")}</Link>}>
       <p className="max-w-prose text-sm text-text-secondary">{t("invite.body")}</p>
@@ -182,8 +192,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           </p>
         )}
         <StatusLine
-          tone={broken ? "error" : "ok"}
+          tone={broken || mailStopped ? "error" : "ok"}
           items={[
+            mailStopped ? mailLink(t("mail.unconfirmed")) : mailIsNew && mailLink(t("mail.changed", { host: mail.host, name: mail.updatedBy ?? "—" })),
             broken ? t("sync.needsReconnect") : lastSync && t("sync.last", { time: format.relativeTime(lastSync, now) }),
             t.rich("status.meetings", { count: waiting.meetingsToday, b: (chunks) => <b>{chunks}</b> }),
             t.rich("status.waiting", { count: waiting.ages[firstAge], age: tl(`ages.${firstAge}`), b: (chunks) => <b>{chunks}</b> }),

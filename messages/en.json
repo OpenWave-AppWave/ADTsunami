@@ -137,7 +137,8 @@
     "page": "Account",
     "signOut": "Sign out",
     "display": "Language and theme",
-    "themeHelp": "Applies to this browser only."
+    "themeHelp": "Applies to this browser only.",
+    "mailWaits": "System mail (reset links, invites, alerts) waits for you: you set its server, so it stopped with your old password. <link>Confirm it in Integrations</link>."
   },
   "nav": {
     "label": "Main navigation",
@@ -271,7 +272,11 @@
       "empty": "There are no leads in this period yet, so the funnel is empty. It fills in once someone submits an ad form."
     },
     "title": "Home",
-    "noCompare": "The previous period has no data, so there is nothing to compare these numbers with."
+    "noCompare": "The previous period has no data, so there is nothing to compare these numbers with.",
+    "mail": {
+      "unconfirmed": "System mail is stopped: confirm the server",
+      "changed": "System mail goes through {host}, set by {name}"
+    }
   },
   "integrations": {
     "title": "Integrations",
@@ -461,8 +466,23 @@
       },
       "portHelp": "465 (SSL/TLS) or 587 (STARTTLS)",
       "removeTitle": "Remove the system mail server?",
-      "removeBody": "Password reset and invites by email stop until you save a server again.",
-      "removeConfirm": "Remove server"
+      "removeBody": "Password reset and invites by email stop until you save a server again. Open invites and reset links made since it was saved end.",
+      "removeConfirm": "Remove server",
+      "ownPassword": "Your ADTsunami password",
+      "ownPasswordHelp": "Every password reset link goes through this server, so we check that it is you.",
+      "confirm": {
+        "badge": "To confirm",
+        "why": "Nothing is sent through {host} now; alerts and reports wait up to a day. The person who saved or confirmed it lost access or changed their password. Is it still your team's server? Confirm it with your password. If you do not know it, save another one below.",
+        "submit": "Confirm the server"
+      },
+      "notice": {
+        "subject": "ADTsunami: the system mail server changed",
+        "changed": "{name} set another system mail server on {when}: {host}.",
+        "removed": "{name} removed the system mail server on {when}.",
+        "check": "Password reset links and invites go through this server. If your team did not plan this change, check it now and change the passwords of the people involved.",
+        "button": "Open Integrations",
+        "footer": "Sent to every active member of your team through the previous mail server."
+      }
     },
     "status": {
       "ok": "Working",
@@ -665,7 +685,8 @@
     "address_not_allowed": "this server address is not allowed",
     "port_not_allowed": "port not allowed",
     "connection_failed": "could not connect",
-    "not_configured": "system mail is not set up"
+    "not_configured": "system mail is not set up",
+    "unconfirmed": "system mail waits: a member must confirm the server in Integrations"
   },
   "team": {
     "title": "Team",
@@ -702,14 +723,15 @@
       "deactivatedTitle": "Deactivated ({count})",
       "deactivatedRecent": "Most recently deactivated: {shown} of {count}.",
       "showAllDeactivated": "Show all ({count})",
-      "never": "Never"
+      "never": "Never",
+      "needsPassword": "Temporary password no longer works: set a new one"
     },
     "temporaryPassword": {
       "action": "Set temporary password",
       "title": "Temporary password for {name}",
-      "body": "All of their sessions end. Their API keys, open invites and AI assistants stop working. They must set a new password when they sign in.",
+      "body": "All of their sessions end. Their API keys, open invites and AI assistants stop working. They must set a new password when they sign in, within {hours} hours.",
       "confirm": "Set password",
-      "result": "Give this password to {name}. It is shown only now."
+      "result": "Give this password to {name}. It is shown only now and works for {hours} hours."
     },
     "deactivate": {
       "action": "Deactivate",
@@ -718,7 +740,9 @@
       "confirm": "Deactivate"
     },
     "reactivate": {
-      "action": "Reactivate"
+      "action": "Reactivate",
+      "title": "Reactivate {name}?",
+      "body": "They can sign in again with their old password. If somebody else may know it, set a temporary password right after this."
     },
     "invites": {
       "title": "Open invites",
@@ -795,10 +819,15 @@
         "ai_text_set": "Changed the AI model for copy",
         "assistant_connected": "AI assistant connected",
         "assistant_disconnected": "AI assistant disconnected",
-        "integrations_to_check": "Integrations they saved: check them"
+        "integrations_to_check": "Integrations they saved: check them",
+        "smtp_unconfirmed": "Mail server waits to be confirmed",
+        "smtp_confirmed": "Mail server confirmed",
+        "temporary_password_ended": "Temporary password ended",
+        "accounts_to_check": "Accounts they let people into: check them"
       },
       "system": "System"
-    }
+    },
+    "ownPassword": "Your ADTsunami password"
   },
   "generator": {
     "title": "Ad generator",
@@ -1174,7 +1203,9 @@
     "openrouter_unavailable": "OpenRouter did not answer. Try again in a moment.",
     "openrouter_not_configured": "Save an OpenRouter API key in Integrations first.",
     "invalid_model": "Enter model ids as OpenRouter writes them, e.g. vendor/model.",
-    "managed_elsewhere": "Hydrophone keeps this lead's stage, value and CRM link. Change them there."
+    "managed_elsewhere": "Hydrophone keeps this lead's stage, value and CRM link. Change them there.",
+    "smtp_changed": "Somebody changed the server meanwhile. Check what is saved now and confirm again.",
+    "temporary_expired": "This temporary password has expired. Ask a teammate to set a new one."
   },
   "accounts": {
     "title": "Ad accounts",

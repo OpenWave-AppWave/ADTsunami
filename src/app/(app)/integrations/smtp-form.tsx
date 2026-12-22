@@ -5,17 +5,49 @@ import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { type FormEvent, useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { Button } from "@/components/ui/button";
-import { clearSmtpAction, type SmtpInput } from "./actions";
+import { confirmSmtpAction, type SmtpInput } from "./actions";
 import { ConfirmRemove } from "./meta-form";
 
 type Saved = { host: string; port: number; username: string; fromEmail: string; fromName: string } | null;
 
+/** Shown while nobody answers for the server: the one who did lost access or changed their password. */
+export function SmtpConfirm({ host, seen }: { host: string; seen: string }) {
+  const t = useTranslations("integrations.smtp");
+  const errorText = useErrorText();
+  const router = useRouter();
+  const [own, setOwn] = useState("");
+  const [error, setError] = useState<string>();
+  const [pending, start] = useLongTask();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    start(async () => {
+      setError(undefined);
+      const result = await confirmSmtpAction(own, seen);
+      setOwn("");
+      router.refresh();
+      if (!result.ok) setError(errorText(result.error));
+    });
+  };
+  return (
+    <form onSubmit={submit} className="grid gap-4">
+      <p className="max-w-prose text-sm">{t("confirm.why", { host })}</p>
+      <div className="grid items-end gap-4 @2xl/main:grid-cols-2">
+        <Field id="smtp-confirm-password" type="password" label={t("ownPassword")} required maxLength={1024} value={own} onChange={(e) => setOwn(e.target.value)} autoComplete="current-password" />
+        <Button type="submit" pending={pending} className="justify-self-start">
+          {t("confirm.submit")}
+        </Button>
+      </div>
+      <FormMessage error={error} />
+    </form>
+  );
+}
+
 /** The SMTP server ADTsunami sends its own mail through (password reset links, invites). */
-export function SmtpForm({ saved }: { saved: Saved }) {
+export function SmtpForm({ saved, trusted }: { saved: Saved; trusted: boolean }) {
   const t = useTranslations();
   const errorText = useErrorText();
   const router = useRouter();
@@ -27,6 +59,7 @@ export function SmtpForm({ saved }: { saved: Saved }) {
     fromEmail: saved?.fromEmail ?? "",
     fromName: saved?.fromName ?? "ADTsunami",
   });
+  const [own, setOwn] = useState("");
   const [message, setMessage] = useState<{ error?: string; success?: string }>({});
   // Saving and the test mail are separate tasks, so only the pressed button shows progress.
   const [saving, startSave] = useLongTask();
@@ -45,7 +78,8 @@ export function SmtpForm({ saved }: { saved: Saved }) {
       onSubmit={(e) => {
         e.preventDefault();
         run(startSave, async () => {
-          const result = await runLong("saveSmtp", values);
+          const result = await runLong("saveSmtp", values, own);
+          setOwn("");
           if (result.ok) {
             setValues({ ...values, password: "" });
             router.refresh();
@@ -76,6 +110,7 @@ export function SmtpForm({ saved }: { saved: Saved }) {
         />
         <Field id="smtp-from-email" type="email" label={t("integrations.smtp.fields.fromEmail")} help={t("integrations.smtp.fromHelp")} required maxLength={254} value={values.fromEmail} onChange={set("fromEmail")} />
         <Field id="smtp-from-name" label={t("integrations.smtp.fields.fromName")} required maxLength={100} value={values.fromName} onChange={set("fromName")} />
+        <Field id="smtp-own-password" type="password" label={t("integrations.smtp.ownPassword")} help={t("integrations.smtp.ownPasswordHelp")} required maxLength={1024} value={own} onChange={(e) => setOwn(e.target.value)} autoComplete="current-password" />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" pending={saving} disabled={busy && !saving}>
@@ -83,6 +118,7 @@ export function SmtpForm({ saved }: { saved: Saved }) {
         </Button>
         {saved && (
           <>
+            {trusted && (
             <Button
               type="button"
               variant="secondary"
@@ -98,6 +134,7 @@ export function SmtpForm({ saved }: { saved: Saved }) {
             >
               {t("integrations.smtp.test.send")}
             </Button>
+            )}
             <ConfirmRemove
               label={t("integrations.smtp.remove")}
               title={t("integrations.smtp.removeTitle")}
@@ -106,7 +143,7 @@ export function SmtpForm({ saved }: { saved: Saved }) {
               disabled={busy}
               onConfirm={async () => {
                 setMessage({});
-                const result = await clearSmtpAction();
+                const result = await runLong("clearSmtp");
                 router.refresh();
                 setMessage(result.ok ? { success: t("integrations.smtp.removed") } : { error: errorText(result.error) });
               }}

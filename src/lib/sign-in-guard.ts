@@ -43,7 +43,7 @@ const byDevice = new WeakSet<object>();
 export const signInGuard = {
   id: "sign-in-guard",
   onRequest: async (request: Request) => {
-    const path = new URL(request.url).pathname.replace(/\/+$/, "").replace(/^\/api\/auth(?=\/)/, "");
+    const path = new URL(request.url).pathname.replace(/(?<!\/)\/+$/, "").replace(/^\/api\/auth(?=\/)/, "");
     if (path.startsWith("/callback/") || path.startsWith("/reset-password/")) return { response: new Response("Not Found", { status: 404 }) };
   },
   hooks: {

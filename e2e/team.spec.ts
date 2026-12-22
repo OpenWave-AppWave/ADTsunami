@@ -17,7 +17,12 @@ test("a temporary password ends sessions and forces a new password", async ({ pa
   await expect(targetPage.getByRole("button", { name: `Account menu: ${target.name}` })).toBeVisible();
 
   await memberAction(page, target.name, "Set temporary password");
+  await page.getByLabel("Your ADTsunami password").fill("not-the-right-one");
   await page.getByRole("button", { name: "Set password" }).click();
+  await expect(page.getByText("The current password is wrong.")).toBeVisible();
+  await page.getByLabel("Your ADTsunami password").fill(owner.password);
+  await page.getByRole("button", { name: "Set password" }).click();
+  await expect(page.getByText("works for 72 hours")).toBeVisible();
   const temporary = await page.getByRole("textbox", { name: `Temporary password for ${target.name}` }).inputValue();
   expect(temporary).toHaveLength(16);
 
@@ -65,6 +70,8 @@ test("deactivation signs the member out everywhere and reactivation restores acc
   await expect(formAlert(targetPage)).toHaveText("Invalid email or password.");
 
   await memberAction(page, target.name, "Reactivate");
+  await page.getByLabel("Your ADTsunami password").fill(owner.password);
+  await page.getByRole("button", { name: "Reactivate" }).click();
   await expect(page.getByRole("row", { name: new RegExp(target.name) }).getByText("Active", { exact: true })).toBeVisible();
   const again = await newUserPage(browser);
   await signIn(again, target);
