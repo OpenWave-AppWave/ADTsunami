@@ -1,0 +1,262 @@
+import { createHmac, randomBytes } from "node:crypto";
+import { cut } from "./contract";
+
+// People's data for AI clients: every name, email, phone, address, PESEL and IBAN becomes a token like [OSOBA_7F3K2Q].
+// The same value always gets the same token; only the server and a signed-in member can turn it back.
+
+export const KINDS = ["OSOBA", "FIRMA", "EMAIL", "TELEFON", "ADRES", "PESEL", "IBAN", "ID"] as const;
+export type Kind = (typeof KINDS)[number];
+
+const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const token = () => new RegExp(`\\[(?:${KINDS.join("|")})_[${ALPHABET}]{6}\\]`, "g");
+// Anything a reader could take for a token, in text that comes from outside.
+const LOOKALIKE = new RegExp(`\\[(?=(?:${KINDS.join("|")})_)`, "gi");
+
+/** A random token; the store keeps them unique (try again on a conflict). */
+export const newToken = (kind: Kind) => `[${kind}_${Array.from(randomBytes(6), (b) => ALPHABET[b & 31]).join("")}]`;
+
+/** The tokens in a text, each once. */
+export const findTokens = (text: string) => [...new Set(text.match(token()) ?? [])];
+
+/** One value to tokenise. `hmac` finds its token; `subject` is the record whose erasure must delete it. */
+export type PiiValue = { kind: Kind; value: string; hmac: string; subject: string | null };
+export type PiiStore = {
+  /** The token of each value by its `hmac`: the existing one or a new one, linked to `subject`. */
+  issue: (values: PiiValue[]) => Promise<Map<string, string>>;
+  /** Values of tokens; an unknown or deleted token is missing from the map. */
+  reveal: (tokens: string[]) => Promise<Map<string, string>>;
+};
+/** A person whose data may appear in a text; `id` is the record (e.g. the lead). */
+export type Subject = { id: string; name?: string | null; email?: string | null; phone?: string | null; address?: string | null };
+
+class Marked {
+  constructor(
+    readonly mode: "pii" | "text" | "safe",
+    readonly value: string,
+    readonly kind: Kind = "ID",
+    readonly subject: Subject | null = null,
+  ) {}
+}
+export type { Marked };
+
+/** A field that is personal as a whole. */
+export const pii = (kind: Kind, value: string | null | undefined, subject: string | null) => (value?.trim() ? new Marked("pii", value.trim(), kind, subject ? { id: subject } : null) : null);
+/** Free text (a note, an answer, an email): the subject's own data and anything that looks like contact data is replaced. */
+export const text = (value: string | null | undefined, subject: Subject | null = null, max = 4000) => (value ? new Marked("text", cut(value, max), "ID", subject) : null);
+/** An id, a code or a date: passed on as it is. Never for anything a person typed. */
+export const safe = (value: string) => new Marked("safe", value);
+
+// Forms with legal personality. Not s.c., sp. j. or sp. k.: those carry the partners' surnames.
+const LEGAL_FORM =
+  /(?<![\p{L}\p{N}])(?:sp(?:\.|ółka)?\s*z\s*(?:o\.?\s*o\.?|ograniczoną\s+odpowiedzialnością)|(?:prosta\s+)?spółka\s+akcyjna|p\.?\s?s\.\s?a\.|s\.\s?a\.|fundacja|stowarzyszenie|spółdzielnia|gmbh|ltd\.?|llc|inc\.|plc|s\.\s?r\.\s?o\.)(?![\p{L}\p{N}])/iu;
+
+/** Whether a company is surely not a person: it has a KRS number or a legal form in its name. A sole trader's firm is their surname. */
+export const isLegalEntity = (name: string, krs?: string | null) => Boolean(krs?.trim()) || LEGAL_FORM.test(name) || /\sS\.?A\.?$/.test(name.trim());
+
+/** A company's name: a token unless it is surely a legal entity. */
+export const company = (name: string | null | undefined, subject: string | null, krs?: string | null) => (name && isLegalEntity(name, krs) ? text(name) : pii("FIRMA", name, subject));
+
+// ---- Finding values
+
+/** Single letters without diacritics, one for one, so positions in the folded text are positions in the original. */
+const fold = (value: string) => value.replace(/[^\x00-\x7f]/g, (c) => (c === "ł" ? "l" : c === "Ł" ? "L" : (c.normalize("NFD")[0] ?? c)));
+
+const digitsOf = (value: string) => value.replace(/\D/g, "");
+
+function pesel(digits: string) {
+  const sum = [1, 3, 7, 9, 1, 3, 7, 9, 1, 3].reduce((all, weight, i) => all + weight * Number(digits[i]), 0);
+  const month = Number(digits.slice(2, 4)) % 20;
+  return month >= 1 && month <= 12 && (10 - (sum % 10)) % 10 === Number(digits[10]);
+}
+
+function iban(value: string) {
+  if (value.length < 15 || value.length > 34) return false;
+  let rest = 0;
+  for (const c of value.slice(4) + value.slice(0, 4)) for (const d of String(parseInt(c, 36))) rest = (rest * 10 + Number(d)) % 97;
+  return rest === 1;
+}
+
+type Hit = { start: number; end: number; kind: Kind; value: string };
+
+const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8}/gu;
+const IBAN = /(?<![A-Z0-9])[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}/gi;
+// A Polish account number without its country code.
+const NRB = /(?<!\d)\d{2}(?:[ -]?\d{4}){6}(?!\d)/g;
+const PESEL = /(?<!\d)\d{11}(?!\d)/g;
+// With a country code any grouping; without one only Polish shapes (9 digits), so ids, dates and amounts stay.
+const PHONES = [
+  /(?<![\p{L}\p{N}])(?:\+|00)\d{1,3}(?:[ ().-]{0,2}\d){6,12}(?!\d)/gu,
+  /(?<![\p{L}\p{N}.,:/_+-])(?:48[ -]?)?(?:\d{3}[ -]?\d{3}[ -]?\d{3}|\(?\d{2}\)?[ -]?\d{3}[ -]?\d{2}[ -]?\d{2})(?![\p{L}\p{N}_/-]|[.,:]\d)/gu,
+];
+
+function patterns(source: string): Hit[] {
+  const hits: Hit[] = [];
+  const add = (kind: Kind, start: number, value: string) => hits.push({ start, end: start + value.length, kind, value });
+  for (const m of source.matchAll(EMAIL)) add("EMAIL", m.index, m[0]);
+  for (const m of source.matchAll(IBAN)) {
+    // The match may run into the next word: the longest valid beginning is the number.
+    for (let end = m[0].length; end >= 15; end -= 1) {
+      const value = m[0].slice(0, end);
+      if (/[A-Z0-9]$/i.test(value) && iban(value.replace(/[ -]/g, "").toUpperCase())) {
+        add("IBAN", m.index, value);
+        break;
+      }
+    }
+  }
+  for (const m of source.matchAll(NRB)) if (iban(`PL${digitsOf(m[0])}`)) add("IBAN", m.index, m[0]);
+  for (const m of source.matchAll(PESEL)) if (pesel(m[0])) add("PESEL", m.index, m[0]);
+  for (const pattern of PHONES) for (const m of source.matchAll(pattern)) add("TELEFON", m.index, m[0]);
+  return hits;
+}
+
+// How a Polish name changes its last letters before a case ending: Marek → Mark(a), Monika → Monic(e), Kinga → Kindz(e).
+const SHIFTS: [RegExp, string][] = [
+  [/e([kclr])$/, "$1"],
+  [/ka$/, "ce"],
+  [/ga$/, "dze"],
+  [/cha$/, "sze"],
+  [/ra$/, "rze"],
+  [/ta$/, "cie"],
+  [/da$/, "dzie"],
+  [/la$/, "le"],
+  [/t$/, "cie"],
+  [/([sc])ki$/, "$1c"],
+];
+
+/** A pattern for one part of a name in any case form; masking a word too many is fine, a name too few is not. */
+function inflected(part: string): string {
+  const stems = new Set([part.replace(/[aeiouy]$/, "")]);
+  for (const [from, to] of SHIFTS) if (from.test(part)) stems.add(part.replace(from, to));
+  // A short stem takes only real endings, or "Jan" would swallow "January".
+  const ending = part.length > 4 ? "\\p{L}{0,4}" : "(?:a|e|i|o|u|y|em|ie|iem|om|ow|owi|ami|ach|ego|emu|im|ej)?";
+  return `(?:${[...stems].map((stem) => stem + ending).join("|")})`;
+}
+
+function nameMatcher(name: string): RegExp | null {
+  const parts = fold(name.normalize("NFC"))
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}']+/u)
+    .filter((part) => part.length >= 3 && /^\p{L}+$/u.test(part.replaceAll("'", "")));
+  if (!parts.length) return null;
+  const any = `(?:${[...new Set(parts)].map(inflected).join("|")})`;
+  // Neighbouring parts are one mention: "Janem Kowalskim" is one token, not two.
+  return new RegExp(`(?<![\\p{L}\\p{N}])${any}(?:[ .-]{1,3}${any}){0,3}(?![\\p{L}\\p{N}])`, "giu");
+}
+
+const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function known(source: string, subject: Subject): Hit[] {
+  const folded = fold(source);
+  const hits: Hit[] = [];
+  const matcher = subject.name ? nameMatcher(subject.name) : null;
+  if (matcher && subject.name) for (const m of folded.matchAll(matcher)) hits.push({ start: m.index, end: m.index + m[0].length, kind: "OSOBA", value: subject.name });
+  const literal = (kind: Kind, value: string | null | undefined) => {
+    if (!value?.trim()) return;
+    for (const m of folded.matchAll(new RegExp(escaped(fold(value.trim().normalize("NFC"))), "gi"))) hits.push({ start: m.index, end: m.index + m[0].length, kind, value: value.trim() });
+  };
+  literal("EMAIL", subject.email);
+  literal("TELEFON", subject.phone);
+  literal("ADRES", subject.address);
+  // A name too short or too odd for the matcher ("Li", "X Æ") is still replaced where it stands as written.
+  if (!matcher) literal("OSOBA", subject.name);
+  return hits;
+}
+
+// ---- Replacing
+
+function normalised(kind: Kind, value: string) {
+  if (kind === "TELEFON") {
+    const digits = digitsOf(value).replace(/^00/, "");
+    return digits.length === 11 && digits.startsWith("48") ? digits.slice(2) : digits;
+  }
+  if (kind === "PESEL") return digitsOf(value);
+  if (kind === "IBAN") return value.replace(/[ -]/g, "").toUpperCase().replace(/^(?=\d{26}$)/, "PL");
+  return value.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** The lookup key of a value: apps use it to delete a person's tokens too. */
+export const piiHmac = (hmacKey: Buffer, kind: Kind, value: string) => createHmac("sha256", hmacKey).update(`${kind}\0${normalised(kind, value)}`).digest("hex");
+
+type Piece = string | PiiValue;
+type Deps = { store: PiiStore; hmacKey: Buffer };
+const MAX_STRING = 20_000;
+
+/**
+ * A copy of `tree` that may be shown to an AI client, with one call to the store. Strings nobody marked, and object keys,
+ * are searched for contact data as well: a forgotten field must not give a person away.
+ */
+export async function mask(tree: unknown, { store, hmacKey }: Deps): Promise<unknown> {
+  const values = new Map<string, PiiValue>();
+  const valueOf = (kind: Kind, value: string, subject: string | null): PiiValue => {
+    const hmac = piiHmac(hmacKey, kind, value);
+    const seen = values.get(`${hmac}:${subject}`);
+    const entry = seen ?? { kind, value, hmac, subject };
+    values.set(`${hmac}:${subject}`, entry);
+    return entry;
+  };
+  const pieces = (raw: string, subject: Subject | null): Piece[] => {
+    const source = raw.normalize("NFC").replace(LOOKALIKE, "(");
+    const hits = [...patterns(source), ...(subject ? known(source, subject) : [])].sort((a, b) => a.start - b.start || b.end - a.end);
+    const out: Piece[] = [];
+    let at = 0;
+    for (const hit of hits) {
+      if (hit.end <= at) continue;
+      // An overlap keeps the earlier token and still hides the rest of the later one.
+      if (hit.start > at) out.push(source.slice(at, hit.start));
+      if (hit.start >= at) out.push(valueOf(hit.kind, hit.value, subject?.id ?? null));
+      at = hit.end;
+    }
+    return at < source.length ? [...out, source.slice(at)] : out;
+  };
+  // First pass: every string becomes pieces; second pass: the pieces become text with tokens.
+  type Node = { pieces: Piece[] } | { list: Node[] } | { entries: [{ pieces: Piece[] }, Node][] } | { plain: unknown };
+  const walk = (node: unknown): Node => {
+    if (node instanceof Marked) {
+      if (node.mode === "safe") return { plain: node.value };
+      return { pieces: node.mode === "pii" ? [valueOf(node.kind, node.value, node.subject?.id ?? null)] : pieces(node.value, node.subject) };
+    }
+    if (typeof node === "string") return { pieces: pieces(cut(node, MAX_STRING), null) };
+    if (typeof node === "bigint") return { plain: node.toString() };
+    if (node instanceof Date) return { plain: node.toISOString() };
+    if (Array.isArray(node)) return { list: node.map(walk) };
+    if (node && typeof node === "object") return { entries: Object.entries(node).filter(([, v]) => v !== undefined).map(([k, v]) => [{ pieces: pieces(k, null) }, walk(v)]) };
+    return { plain: node ?? null };
+  };
+  const walked = walk(tree);
+  const tokens = values.size ? await store.issue([...values.values()]) : new Map<string, string>();
+  const join = (list: Piece[]) =>
+    list
+      .map((piece) => {
+        if (typeof piece === "string") return piece;
+        const issued = tokens.get(piece.hmac);
+        if (!issued) throw new Error("a value has no token");
+        return issued;
+      })
+      .join("");
+  const build = (node: Node): unknown => {
+    if ("pieces" in node) return join(node.pieces);
+    if ("list" in node) return node.list.map(build);
+    if ("entries" in node) return Object.fromEntries(node.entries.map(([k, v]) => [join(k.pieces), build(v)]));
+    return node.plain;
+  };
+  return build(walked);
+}
+
+/** Tool arguments with their tokens turned back into values, for the server only: never return the result to the client. */
+export async function unmask<T>(tree: T, store: PiiStore): Promise<{ ok: true; value: T } | { ok: false; error: "unknown_token" }> {
+  const found = new Set<string>();
+  const each = (node: unknown, change: (value: string) => string): unknown => {
+    if (typeof node === "string") return change(node);
+    if (Array.isArray(node)) return node.map((item) => each(item, change));
+    if (node && typeof node === "object") return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, each(v, change)]));
+    return node;
+  };
+  each(tree, (value) => {
+    for (const t of findTokens(value)) found.add(t);
+    return value;
+  });
+  if (!found.size) return { ok: true, value: tree };
+  const values = await store.reveal([...found]);
+  if ([...found].some((t) => !values.has(t))) return { ok: false, error: "unknown_token" };
+  return { ok: true, value: each(tree, (value) => value.replace(token(), (t) => values.get(t) as string)) as T };
+}

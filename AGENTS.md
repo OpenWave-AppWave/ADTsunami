@@ -45,6 +45,10 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   CPL or the period's average) and `analysis-views.ts` (views saved for the team); changes to
   campaigns, ad sets and ads (feature 014): `ad-changes.ts`; publishing a generated ad (feature 015): `ad-publish.ts`
   (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body).
+- `src/lib/ocean`: Ocean Connect, code shared by the three Ocean apps (events and their schemas, signatures, the client
+  for another app's address, retries, API keys, REST and OpenAPI, tokens for personal data). The same files live in
+  every app: change them here first, keep imports relative (`node:*` and `zod` only), read no environment and no
+  database there. Zernio webhooks use its `signature.ts`.
 - `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
   `notifications` tick).

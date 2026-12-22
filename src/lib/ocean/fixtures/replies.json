@@ -1,0 +1,225 @@
+[
+  {
+    "name": "record.send applied",
+    "type": "record.send",
+    "status": 200,
+    "body": {
+      "status": "applied",
+      "result": {
+        "person": {
+          "id": "p",
+          "url": "https://hydrophone.example/people/p"
+        },
+        "deal": {
+          "id": "3f9f1d9c-1111-4222-8333-444455556666",
+          "url": "https://hydrophone.example/deals/3f9f1d9c-1111-4222-8333-444455556666"
+        },
+        "created": {
+          "person": true,
+          "deal": true
+        }
+      }
+    },
+    "outcome": "delivered"
+  },
+  {
+    "name": "record.send repeated",
+    "type": "record.send",
+    "status": 200,
+    "body": {
+      "status": "duplicate",
+      "result": {
+        "person": {
+          "id": "p",
+          "url": "https://hydrophone.example/people/p"
+        },
+        "deal": {
+          "id": "3f9f1d9c-1111-4222-8333-444455556666",
+          "url": "https://hydrophone.example/deals/3f9f1d9c-1111-4222-8333-444455556666"
+        },
+        "created": {
+          "person": true,
+          "deal": true
+        }
+      }
+    },
+    "outcome": "delivered"
+  },
+  {
+    "name": "options.get deals",
+    "type": "options.get",
+    "status": 200,
+    "body": {
+      "status": "applied",
+      "result": {
+        "kind": "deals",
+        "pipelines": [
+          {
+            "id": "p1",
+            "name": "Sprzedaż",
+            "stages": [
+              {
+                "id": "s1",
+                "name": "Nowe"
+              }
+            ]
+          }
+        ],
+        "members": [
+          {
+            "id": "m1",
+            "name": "Anna Testowa",
+            "email": "anna@firma.example"
+          }
+        ]
+      }
+    },
+    "outcome": "delivered"
+  },
+  {
+    "name": "options.get campaigns",
+    "type": "options.get",
+    "status": 200,
+    "body": {
+      "status": "applied",
+      "result": {
+        "kind": "campaigns",
+        "accepts": false,
+        "campaigns": []
+      }
+    },
+    "outcome": "delivered"
+  },
+  {
+    "name": "connection.verify",
+    "type": "connection.verify",
+    "status": 200,
+    "body": {
+      "status": "applied",
+      "result": {
+        "app": "hydrophone",
+        "contractVersion": 1
+      }
+    },
+    "outcome": "delivered"
+  },
+  {
+    "name": "campaign.enroll applied",
+    "type": "campaign.enroll",
+    "status": 200,
+    "body": {
+      "status": "applied",
+      "result": {
+        "contact": {
+          "id": "c",
+          "url": "https://mailocean.example/contacts/c"
+        },
+        "outcome": "enrolled",
+        "campaignState": "active"
+      }
+    },
+    "outcome": "delivered"
+  },
+  {
+    "name": "an older app ignores the type",
+    "type": "recording.send",
+    "status": 200,
+    "body": {
+      "status": "ignored",
+      "result": null
+    },
+    "outcome": "rejected",
+    "code": "unsupported"
+  },
+  {
+    "name": "erased in the other app",
+    "type": "record.send",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "erased_here",
+        "message": "Deleted here"
+      }
+    },
+    "outcome": "rejected",
+    "code": "erased_here"
+  },
+  {
+    "name": "the campaign needs an AI line",
+    "type": "campaign.enroll",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "needs_ai_line",
+        "message": "No line"
+      }
+    },
+    "outcome": "rejected",
+    "code": "needs_ai_line"
+  },
+  {
+    "name": "bad signature is tried again",
+    "type": "record.send",
+    "status": 401,
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "x"
+      }
+    },
+    "outcome": "retry",
+    "code": "unauthorized"
+  },
+  {
+    "name": "not deployed yet",
+    "type": "record.send",
+    "status": 404,
+    "body": null,
+    "outcome": "retry",
+    "code": "http_404"
+  },
+  {
+    "name": "proxy error page",
+    "type": "record.send",
+    "status": 502,
+    "body": null,
+    "outcome": "retry",
+    "code": "http_502"
+  },
+  {
+    "name": "a rejection code on a server error is not final",
+    "type": "record.send",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "x"
+      }
+    },
+    "outcome": "retry",
+    "code": "not_found"
+  },
+  {
+    "name": "result in another shape",
+    "type": "record.send",
+    "status": 200,
+    "body": {
+      "status": "applied",
+      "result": {}
+    },
+    "outcome": "retry",
+    "code": "bad_reply"
+  },
+  {
+    "name": "disconnected there",
+    "type": "record.send",
+    "status": 410,
+    "body": {
+      "error": {
+        "code": "connection_closed",
+        "message": "x"
+      }
+    },
+    "outcome": "closed"
+  }
+]

@@ -4,10 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { appSetting, metaConnection, zernioDelivery } from "@/db/schema";
 import { db } from "@/lib/db";
 import { encryptSecret } from "@/lib/secrets";
-import { newWebhookSecret } from "@/lib/webhook-signature";
+import { newSecret } from "@/lib/ocean/signature";
 import { POST } from "./route";
 
-const secret = newWebhookSecret();
+const secret = newSecret();
 const connectionId = randomUUID();
 
 function signed(body: string, { id = `msg_${randomUUID()}`, at = Math.floor(Date.now() / 1000), key = secret } = {}) {
@@ -39,7 +39,7 @@ afterAll(async () => {
 describe("POST /api/webhooks/zernio", () => {
   it("refuses unsigned, wrongly signed, stale and oversize deliveries without changing anything", async () => {
     expect((await POST(new Request("http://localhost/api/webhooks/zernio", { method: "POST", body: disconnect }))).status).toBe(401);
-    expect((await POST(signed(disconnect, { key: newWebhookSecret() }))).status).toBe(401);
+    expect((await POST(signed(disconnect, { key: newSecret() }))).status).toBe(401);
     expect((await POST(signed(disconnect, { at: Math.floor(Date.now() / 1000) - 600 }))).status).toBe(401);
     expect((await POST(signed("x".repeat(300 * 1024)))).status).toBe(413);
     expect(await status()).toBe("ok");

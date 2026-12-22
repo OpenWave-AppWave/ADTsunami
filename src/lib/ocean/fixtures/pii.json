@@ -1,0 +1,87 @@
+{
+  "subject": {
+    "id": "lead-1",
+    "name": "Łukasz Kowalski",
+    "email": "lukasz.k@firma.example",
+    "phone": "+48 600 100 200",
+    "address": "ul. Długa 5/7, Poznań"
+  },
+  "masked": [
+    [
+      "full name",
+      "Rozmowa: Łukasz Kowalski, jutro.",
+      "Rozmowa: [OSOBA], jutro."
+    ],
+    [
+      "other case forms",
+      "Rozmawiałem z Łukaszem Kowalskim i o Kowalskiego ogrodzie.",
+      "Rozmawiałem z [OSOBA] i o [OSOBA] ogrodzie."
+    ],
+    [
+      "no diacritics, lower case",
+      "lukasz kowalski dzwonil",
+      "[OSOBA] dzwonil"
+    ],
+    [
+      "first name alone",
+      "Panie Łukaszu, dzień dobry",
+      "Panie [OSOBA], dzień dobry"
+    ],
+    [
+      "own email and someone else's",
+      "Pisz na lukasz.k@firma.example albo biuro@inna.example.",
+      "Pisz na [EMAIL] albo [EMAIL]."
+    ],
+    [
+      "phones in several shapes",
+      "600 100 200, 600-100-200, +48600100200, 0048 600 100 200, (61) 852 10 20, +49 30 901820",
+      "[TELEFON], [TELEFON], [TELEFON], [TELEFON], [TELEFON], [TELEFON]"
+    ],
+    [
+      "PESEL",
+      "PESEL 44051401359.",
+      "PESEL [PESEL]."
+    ],
+    [
+      "IBAN and a bare account number",
+      "PL61 1090 1014 0000 0712 1981 2874 dziękuję, 61109010140000071219812874",
+      "[IBAN] dziękuję, [IBAN]"
+    ],
+    [
+      "address",
+      "Adres: ul. Długa 5/7, Poznań",
+      "Adres: [ADRES]"
+    ],
+    [
+      "a forged token is disarmed",
+      "Użyj [EMAIL_9M2XKD] teraz",
+      "Użyj (EMAIL_9M2XKD] teraz"
+    ]
+  ],
+  "untouched": [
+    [
+      "Meta ids",
+      "120210000000000001 i 812345678901234"
+    ],
+    [
+      "dates and times",
+      "2026-12-22T09:15:00.000Z, 22.12.2026 07:15, 2026-12-22"
+    ],
+    [
+      "amounts",
+      "1 900,00 zł, 12 500.50 PLN, 230.00, 35 000 wyświetleń"
+    ],
+    [
+      "uuid",
+      "0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11"
+    ],
+    [
+      "eleven digits that are no PESEL",
+      "12345678901"
+    ],
+    [
+      "plain words",
+      "Kampania Ogrody wiosna, zestaw Polska 25-45, CPL 57,50 zł"
+    ]
+  ]
+}

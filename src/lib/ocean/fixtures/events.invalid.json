@@ -1,0 +1,599 @@
+[
+  {
+    "name": "not an object",
+    "body": "text"
+  },
+  {
+    "name": "id is not a uuid",
+    "body": {
+      "id": "1",
+      "type": "connection.closed",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "adtsunami",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {}
+    }
+  },
+  {
+    "name": "another contract version",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000018",
+      "type": "connection.closed",
+      "version": 2,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "adtsunami",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {}
+    }
+  },
+  {
+    "name": "time without a zone",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000019",
+      "type": "connection.closed",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00",
+      "origin": "adtsunami",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {}
+    }
+  },
+  {
+    "name": "unknown origin",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000020",
+      "type": "connection.closed",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "echolot",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {}
+    }
+  },
+  {
+    "name": "record.send with a script link",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000021",
+      "type": "record.send",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "adtsunami",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {
+        "ref": {
+          "type": "lead",
+          "id": "0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11"
+        },
+        "url": "javascript:alert(1)",
+        "person": {
+          "name": "Łucja Żółć",
+          "email": "lucja.zolc@klient.example",
+          "phone": "+48 600 100 200",
+          "company": "Ogrody Żółć",
+          "title": null
+        },
+        "target": {
+          "pipelineId": "9a0f1c1e-5b1c-4f43-8a52-7b0c1f0d1e2f",
+          "stageId": "1c6f2a77-6e0d-4d3b-9c1f-3e5a7b9d0c11",
+          "ownerId": null
+        },
+        "deal": {
+          "title": "Ogrody wiosna: Łucja Żółć",
+          "amountMinor": null,
+          "currency": null
+        },
+        "attribution": {
+          "createdAt": "2026-12-22T09:15:00.000Z",
+          "platform": "instagram",
+          "organic": false,
+          "form": {
+            "id": "812345678901234",
+            "name": "Formularz ogrody"
+          },
+          "campaign": {
+            "id": "120210000000000001",
+            "name": "Ogrody wiosna"
+          },
+          "adset": {
+            "id": "120210000000000002",
+            "name": "Polska 25-45"
+          },
+          "ad": {
+            "id": "120210000000000003",
+            "name": "Zima - karuzela"
+          }
+        },
+        "answers": [
+          {
+            "question": "jaki budzet",
+            "answer": "5000 zł"
+          }
+        ],
+        "email": null
+      }
+    }
+  },
+  {
+    "name": "record.send with a decimal amount",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000022",
+      "type": "record.send",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "adtsunami",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {
+        "ref": {
+          "type": "lead",
+          "id": "0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11"
+        },
+        "url": "https://adtsunami.example/leads/0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11",
+        "person": {
+          "name": "Łucja Żółć",
+          "email": "lucja.zolc@klient.example",
+          "phone": "+48 600 100 200",
+          "company": "Ogrody Żółć",
+          "title": null
+        },
+        "target": {
+          "pipelineId": "9a0f1c1e-5b1c-4f43-8a52-7b0c1f0d1e2f",
+          "stageId": "1c6f2a77-6e0d-4d3b-9c1f-3e5a7b9d0c11",
+          "ownerId": null
+        },
+        "deal": {
+          "title": "x",
+          "amountMinor": 19.5,
+          "currency": "PLN"
+        },
+        "attribution": {
+          "createdAt": "2026-12-22T09:15:00.000Z",
+          "platform": "instagram",
+          "organic": false,
+          "form": {
+            "id": "812345678901234",
+            "name": "Formularz ogrody"
+          },
+          "campaign": {
+            "id": "120210000000000001",
+            "name": "Ogrody wiosna"
+          },
+          "adset": {
+            "id": "120210000000000002",
+            "name": "Polska 25-45"
+          },
+          "ad": {
+            "id": "120210000000000003",
+            "name": "Zima - karuzela"
+          }
+        },
+        "answers": [
+          {
+            "question": "jaki budzet",
+            "answer": "5000 zł"
+          }
+        ],
+        "email": null
+      }
+    }
+  },
+  {
+    "name": "record.send with an empty title",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000023",
+      "type": "record.send",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "adtsunami",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {
+        "ref": {
+          "type": "lead",
+          "id": "0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11"
+        },
+        "url": "https://adtsunami.example/leads/0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11",
+        "person": {
+          "name": "Łucja Żółć",
+          "email": "lucja.zolc@klient.example",
+          "phone": "+48 600 100 200",
+          "company": "Ogrody Żółć",
+          "title": null
+        },
+        "target": {
+          "pipelineId": "9a0f1c1e-5b1c-4f43-8a52-7b0c1f0d1e2f",
+          "stageId": "1c6f2a77-6e0d-4d3b-9c1f-3e5a7b9d0c11",
+          "ownerId": null
+        },
+        "deal": {
+          "title": "  ",
+          "amountMinor": null,
+          "currency": null
+        },
+        "attribution": {
+          "createdAt": "2026-12-22T09:15:00.000Z",
+          "platform": "instagram",
+          "organic": false,
+          "form": {
+            "id": "812345678901234",
+            "name": "Formularz ogrody"
+          },
+          "campaign": {
+            "id": "120210000000000001",
+            "name": "Ogrody wiosna"
+          },
+          "adset": {
+            "id": "120210000000000002",
+            "name": "Polska 25-45"
+          },
+          "ad": {
+            "id": "120210000000000003",
+            "name": "Zima - karuzela"
+          }
+        },
+        "answers": [
+          {
+            "question": "jaki budzet",
+            "answer": "5000 zł"
+          }
+        ],
+        "email": null
+      }
+    }
+  },
+  {
+    "name": "record.send with a too long answer",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000024",
+      "type": "record.send",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "adtsunami",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {
+        "ref": {
+          "type": "lead",
+          "id": "0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11"
+        },
+        "url": "https://adtsunami.example/leads/0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11",
+        "person": {
+          "name": "Łucja Żółć",
+          "email": "lucja.zolc@klient.example",
+          "phone": "+48 600 100 200",
+          "company": "Ogrody Żółć",
+          "title": null
+        },
+        "target": {
+          "pipelineId": "9a0f1c1e-5b1c-4f43-8a52-7b0c1f0d1e2f",
+          "stageId": "1c6f2a77-6e0d-4d3b-9c1f-3e5a7b9d0c11",
+          "ownerId": null
+        },
+        "deal": {
+          "title": "Ogrody wiosna: Łucja Żółć",
+          "amountMinor": null,
+          "currency": null
+        },
+        "attribution": {
+          "createdAt": "2026-12-22T09:15:00.000Z",
+          "platform": "instagram",
+          "organic": false,
+          "form": {
+            "id": "812345678901234",
+            "name": "Formularz ogrody"
+          },
+          "campaign": {
+            "id": "120210000000000001",
+            "name": "Ogrody wiosna"
+          },
+          "adset": {
+            "id": "120210000000000002",
+            "name": "Polska 25-45"
+          },
+          "ad": {
+            "id": "120210000000000003",
+            "name": "Zima - karuzela"
+          }
+        },
+        "answers": [
+          {
+            "question": "q",
+            "answer": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        ],
+        "email": null
+      }
+    }
+  },
+  {
+    "name": "record.status with an unknown state",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000025",
+      "type": "record.status",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "hydrophone",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {
+        "ref": {
+          "type": "lead",
+          "id": "0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11"
+        },
+        "deal": {
+          "id": "3f9f1d9c-1111-4222-8333-444455556666",
+          "url": "https://hydrophone.example/deals/3f9f1d9c-1111-4222-8333-444455556666"
+        },
+        "stage": {
+          "id": "s",
+          "name": "x"
+        },
+        "state": "maybe",
+        "amountMinor": null,
+        "currency": null,
+        "changedAt": "2026-12-22T09:15:00.000Z"
+      }
+    }
+  },
+  {
+    "name": "recording.send over 1 GB",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000026",
+      "type": "recording.send",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "adtsunami",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {
+        "ref": {
+          "type": "lead",
+          "id": "0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11"
+        },
+        "recording": {
+          "id": "7e1f5c0a-2d4b-4c6e-8f90-a1b2c3d4e5f6",
+          "fileName": "rozmowa z klientem.ogg",
+          "mime": "audio/ogg",
+          "sizeBytes": 1073741825,
+          "durationMs": 61000,
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "occurredAt": "2026-12-22T09:15:00.000Z"
+        },
+        "transcript": null,
+        "transcriptFile": null,
+        "summary": null
+      }
+    }
+  },
+  {
+    "name": "recording.send with a bad checksum",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000027",
+      "type": "recording.send",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "adtsunami",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {
+        "ref": {
+          "type": "lead",
+          "id": "0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11"
+        },
+        "recording": {
+          "id": "7e1f5c0a-2d4b-4c6e-8f90-a1b2c3d4e5f6",
+          "fileName": "rozmowa z klientem.ogg",
+          "mime": "audio/ogg",
+          "sizeBytes": 4096,
+          "durationMs": 61000,
+          "sha256": "xyz",
+          "occurredAt": "2026-12-22T09:15:00.000Z"
+        },
+        "transcript": null,
+        "transcriptFile": null,
+        "summary": null
+      }
+    }
+  },
+  {
+    "name": "recording.send with the transcript twice",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000028",
+      "type": "recording.send",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "adtsunami",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {
+        "ref": {
+          "type": "lead",
+          "id": "0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11"
+        },
+        "recording": {
+          "id": "7e1f5c0a-2d4b-4c6e-8f90-a1b2c3d4e5f6",
+          "fileName": "rozmowa z klientem.ogg",
+          "mime": "audio/ogg",
+          "sizeBytes": 4096,
+          "durationMs": 61000,
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "occurredAt": "2026-12-22T09:15:00.000Z"
+        },
+        "transcript": {
+          "text": "a",
+          "segments": null
+        },
+        "transcriptFile": {
+          "sizeBytes": 1,
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "summary": null
+      }
+    }
+  },
+  {
+    "name": "campaign.enroll without a confirmed basis",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000029",
+      "type": "campaign.enroll",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "adtsunami",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {
+        "ref": {
+          "type": "lead",
+          "id": "0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11"
+        },
+        "url": "https://adtsunami.example/leads/0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11",
+        "person": {
+          "name": "Łucja Żółć",
+          "email": "lucja.zolc@klient.example",
+          "phone": null,
+          "company": null
+        },
+        "campaignId": "c0a80101-0000-4000-8000-00000000abcd",
+        "expectedState": "active",
+        "consents": [
+          {
+            "key": "zgoda_marketing",
+            "checked": true
+          }
+        ],
+        "basis": {
+          "confirmed": false,
+          "confirmedAt": "2026-12-22T09:15:00.000Z"
+        }
+      }
+    }
+  },
+  {
+    "name": "campaign.enroll without a member",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000030",
+      "type": "campaign.enroll",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "adtsunami",
+      "actor": null,
+      "data": {
+        "ref": {
+          "type": "lead",
+          "id": "0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11"
+        },
+        "url": "https://adtsunami.example/leads/0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11",
+        "person": {
+          "name": "Łucja Żółć",
+          "email": "lucja.zolc@klient.example",
+          "phone": null,
+          "company": null
+        },
+        "campaignId": "c0a80101-0000-4000-8000-00000000abcd",
+        "expectedState": "active",
+        "consents": [
+          {
+            "key": "zgoda_marketing",
+            "checked": true
+          }
+        ],
+        "basis": {
+          "confirmed": true,
+          "confirmedAt": "2026-12-22T09:15:00.000Z"
+        }
+      }
+    }
+  },
+  {
+    "name": "campaign.enroll without an email",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000031",
+      "type": "campaign.enroll",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "adtsunami",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {
+        "ref": {
+          "type": "lead",
+          "id": "0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11"
+        },
+        "url": "https://adtsunami.example/leads/0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11",
+        "person": {
+          "name": "Łucja Żółć",
+          "email": null,
+          "phone": null,
+          "company": null
+        },
+        "campaignId": "c0a80101-0000-4000-8000-00000000abcd",
+        "expectedState": "active",
+        "consents": [
+          {
+            "key": "zgoda_marketing",
+            "checked": true
+          }
+        ],
+        "basis": {
+          "confirmed": true,
+          "confirmedAt": "2026-12-22T09:15:00.000Z"
+        }
+      }
+    }
+  },
+  {
+    "name": "record.erased without a scope",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000098",
+      "type": "record.erased",
+      "version": 1,
+      "occurredAt": "2026-12-22T09:15:00.000Z",
+      "origin": "adtsunami",
+      "actor": {
+        "name": "Anna Testowa",
+        "email": "anna@firma.example"
+      },
+      "data": {
+        "ref": {
+          "type": "lead",
+          "id": "x"
+        },
+        "peer": null
+      }
+    }
+  }
+]
