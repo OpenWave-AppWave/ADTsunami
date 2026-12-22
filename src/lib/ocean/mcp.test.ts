@@ -75,7 +75,7 @@ const tools = [
     title: "Propose a person",
     description: "Creates a proposal",
     kind: "propose",
-    input: z.object({ name: identity(z.string().max(100)), email: identity(z.email()).optional(), note: personal(z.string()).optional() }),
+    input: z.object({ name: identity(z.string().max(100), "OSOBA"), company: identity(z.string(), "FIRMA").optional(), email: identity(z.email(), "EMAIL").optional(), note: personal(z.string()).optional() }),
     subject: async () => "new",
     run: async ({ input }) => {
       seen.push(input);
@@ -237,6 +237,16 @@ describe("a proposal", () => {
     expect(await propose("👩\u200d💻 ❤️ Zadzwonić\njutro")).toMatchObject({ status: "pending" });
   });
 
+  it("answers at once whatever the number of tokens", async () => {
+    const flood = Array.from({ length: 16_000 }, (_, i) => `[ID_${i.toString().padStart(6, "0")}]`).join(" ");
+    const names = Object.fromEntries(Array.from({ length: 12_000 }, (_, i) => [`[ID_${i.toString().padStart(6, "0")}]`, 1]));
+    const loose = make({ tools: [defineTool({ name: "propose_long", title: "Long", description: "Long", kind: "propose", input: z.object({ text: personal(z.unknown()) }), subject: async () => ["y"], run: async () => ({ ok: true, value: { proposalId: "3", url: "https://app.example/3" } }) }), tools[0]] });
+    const started = performance.now();
+    for (const text of [flood, names]) expect(textOf(await ask("write", "tools/call", { name: "propose_long", arguments: { text } }, loose))).toEqual({ error: { code: "too_many_tokens" } });
+    for (const args of [{ id: flood }, { [flood]: "x" }, names]) expect(textOf(await ask("write", "tools/call", { name: "get_person", arguments: args }))).toMatchObject({ error: { code: "invalid_input" } });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it("about a new person takes a token only as a whole name, email or phone", async () => {
     const x = await read("x");
     expect(textOf(await call("propose_person", { name: x.name, email: x.email }))).toMatchObject({ status: "pending" });
@@ -244,6 +254,9 @@ describe("a proposal", () => {
     expect(textOf(await call("propose_person", { name: `Pani ${x.name}` }))).toEqual({ error: { code: "invalid_input", fields: ["name"] } });
     expect(textOf(await call("propose_person", { name: "Ewa", note: `Zna ${x.name}` }))).toEqual({ error: { code: "invalid_input", fields: ["note"] } });
     expect(textOf(await call("propose_person", { name: "Ewa", email: "ewa" }))).toEqual({ error: { code: "invalid_input", fields: ["email"] } });
+    // A person's name in a company's field would later be shown as a company's.
+    expect(textOf(await call("propose_person", { name: "Ewa", company: x.name, email: x.phone }))).toEqual({ error: { code: "invalid_input", fields: ["company", "email"] } });
+    expect(textOf(await call("propose_person", { name: "Ewa", company: x.company }))).toMatchObject({ status: "pending" });
     expect(textOf(await call("propose_person", { name: "[OSOBA_000000]" }))).toEqual({ error: { code: "foreign_token" } });
   });
 

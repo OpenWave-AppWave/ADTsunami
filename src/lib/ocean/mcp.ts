@@ -1,7 +1,7 @@
 import { createMcpHandler, Server } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { hasScope, isKeyFor } from "./api-key";
-import { findTokens, mask, type PiiStore, safe, TooManyValues, unmask } from "./pii";
+import { findTokens, type Kind, mask, type PiiStore, safe, token, TooManyValues, unmask } from "./pii";
 import type { Limit, Principal } from "./rest";
 import { readBody } from "./signature";
 
@@ -9,18 +9,22 @@ import { readBody } from "./signature";
 // a tool that would change something only makes a proposal a member approves in the panel.
 
 const PERSONAL = "x-ocean-personal";
-type Personal = "text" | "identity";
+/** A text that may hold tokens, or the one kind of token a whole field takes. */
+type Personal = "text" | Kind;
 /**
  * An input field that may hold tokens: a person's name, email or phone to look for, or a text for a proposal. A token in
  * any other field is refused, or a tool could be made to say its value back (a birth date given as the start of a period).
  */
 export const personal = <T extends z.ZodType>(schema: T) => schema.meta({ [PERSONAL]: "text" satisfies Personal }) as T;
-/** A field of a proposal that is a person's or company's name, email or phone as a whole: one token, or none in it. */
-export const identity = <T extends z.ZodType>(schema: T) => schema.meta({ [PERSONAL]: "identity" satisfies Personal }) as T;
+/**
+ * A field of a proposal that is a person's or company's name, email or phone as a whole: one token of this kind, or none
+ * in it. A person's name accepted as a company's could later be shown as it is ("Kowalska sp. z o.o." is not hidden).
+ */
+export const identity = <T extends z.ZodType>(schema: T, kind: Extract<Kind, "OSOBA" | "FIRMA" | "EMAIL" | "TELEFON">) => schema.meta({ [PERSONAL]: kind satisfies Personal }) as T;
 function personalKind(schema: z.core.$ZodType | undefined): Personal | null {
   if (!schema) return null;
   const marked = z.globalRegistry.get(schema)?.[PERSONAL];
-  if (marked === "text" || marked === "identity") return marked;
+  if (marked) return marked as Personal;
   return schema instanceof z.ZodOptional || schema instanceof z.ZodNullable ? personalKind(schema.unwrap()) : null;
 }
 
@@ -34,7 +38,7 @@ const MAX_TOKENS = 20;
 const HIDDEN = /(?![\n\t\r\u200d\ufe0f])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
 /** Tokens as \0: against a letter, a digit, an @ or each other, or between digits, a value could hide as part of something else. */
 const CROWDED = /[\p{L}\p{N}\p{M}@_\0]\0|\0[\p{L}\p{N}\p{M}@_\0]|\d[^\p{L}\p{N}\n\0]{0,3}\0[^\p{L}\p{N}\n\0]{0,3}\d/u;
-const crowded = (text: string) => CROWDED.test(findTokens(text).reduce((all, token) => all.replaceAll(token, "\0"), text));
+const crowded = (text: string) => CROWDED.test(text.replace(token(), "\0"));
 
 type Shared<I> = {
   /** snake_case; fixed text like the title and description, never built from data. */
@@ -130,7 +134,7 @@ export function createMcp(options: McpOptions): { handle: (request: Request) => 
         if (!findTokens(JSON.stringify(value) ?? "").length) return false;
         const kind = Object.hasOwn(tool.input.shape, field) ? personalKind(tool.input.shape[field]) : null;
         // To look for a person, and to name one: a whole token, so that its value cannot be measured by adding letters.
-        return !kind || ((tool.kind === "read" || kind === "identity") && !isToken(value));
+        return !kind || ((tool.kind === "read" || kind !== "text") && !isToken(value)) || (kind !== "text" && !String(value).startsWith(`[${kind}_`));
       });
       // Only names from the schema: a wrong key is the client's own text, but it could be a person's name.
       if (misplaced.length) return failed("invalid_input", named(misplaced.map(([field]) => field)));
@@ -143,12 +147,13 @@ export function createMcp(options: McpOptions): { handle: (request: Request) => 
         result = await tool.run({ principal, input: input.data });
       } else {
         // Every refusal up to the last one follows from what the client wrote, and the last one from links alone.
+        // Counted before anything goes through them one by one.
+        const texts = strings(raw).join("\n");
+        if ((texts.match(token())?.length ?? 0) > MAX_TOKENS) return failed("too_many_tokens");
         const unclear = Object.entries(raw).filter(([, value]) => strings(value).some((text) => HIDDEN.test(text) || crowded(text)));
         if (unclear.length) return failed("invalid_input", named(unclear.map(([field]) => field)));
-        const texts = strings(raw).join("\n");
         const used = findTokens(texts);
-        if (used.reduce((sum, token) => sum + texts.split(token).length - 1, 0) > MAX_TOKENS) return failed("too_many_tokens");
-        const whole = Object.keys(raw).filter((field) => isToken(raw[field]) && personalKind(tool.input.shape[field]) === "identity");
+        const whole = Object.keys(raw).filter((field) => isToken(raw[field]) && personalKind(tool.input.shape[field]) !== "text");
         const input = tool.input.extend(Object.fromEntries(whole.map((field) => [field, z.string()]))).safeParse(raw);
         if (!input.success) return failed("invalid_input", issues(input.error));
         const subject = await tool.subject({ principal, input: input.data });
@@ -157,7 +162,7 @@ export function createMcp(options: McpOptions): { handle: (request: Request) => 
           const loose = subject === "new" ? Object.keys(raw).filter((field) => !whole.includes(field) && findTokens(JSON.stringify(raw[field]) ?? "").length) : [];
           if (loose.length) return failed("invalid_input", named(loose));
           const known = subject === "new" ? await options.pii.store.reveal(used) : await options.pii.store.linked(used, [...subject]);
-          if (used.some((token) => !known.has(token))) return failed("foreign_token");
+          if (used.some((one) => !known.has(one))) return failed("foreign_token");
         }
         const proposed = await tool.run({ principal, input: input.data });
         result = proposed.ok ? { ok: true, value: proposal(proposed.value) } : proposed;
