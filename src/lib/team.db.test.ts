@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { accountEvent, invite, passwordReset, session, user } from "@/db/schema";
+import { accountEvent, apiKey, invite, passwordReset, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import {
   acceptInvite,
@@ -204,6 +204,24 @@ describe("password reset by email", () => {
     const stale = await requestPasswordReset(c.email);
     await setTemporaryPassword(admin, changed);
     expect(await findOpenReset(stale!.token)).toBeNull();
+  });
+
+  it("stops the member's API keys when their access is restored, not when they change their own password", async () => {
+    const admin = await member("keys-admin");
+    const target = await member("keys-target");
+    const [t] = await db.select({ email: user.email }).from(user).where(eq(user.id, target));
+    const add = async (label: string) => (await db.insert(apiKey).values({ name: label, scopes: ["read"], hash: `${label}-${target}`, last4: "0000", createdById: target }).returning({ id: apiKey.id }))[0].id;
+    const revoked = async (id: string) => (await db.select().from(apiKey).where(eq(apiKey.id, id)))[0].revokedAt !== null;
+    const first = await add("first");
+    const others = (await db.insert(apiKey).values({ name: "admin", scopes: ["read"], hash: `admin-${admin}`, last4: "0000", createdById: admin }).returning({ id: apiKey.id }))[0].id;
+    await setTemporaryPassword(admin, target);
+    expect(await revoked(first)).toBe(true);
+    const second = await add("second");
+    const link = await requestPasswordReset(t.email);
+    await resetPassword(link!.token, password());
+    expect(await revoked(second)).toBe(true);
+    expect(await revoked(others)).toBe(false);
+    await db.delete(apiKey).where(eq(apiKey.id, others));
   });
 });
 

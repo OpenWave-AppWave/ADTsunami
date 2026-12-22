@@ -274,6 +274,44 @@
     "intro": "Services ADTsunami connects to.",
     "changed": "Changed by {name}, {date}",
     "system": "system",
+    "api": {
+      "title": "API",
+      "intro": "Lets your other tools read results and leads, and work on leads, without anyone signing in. <link>API description (OpenAPI)</link>",
+      "empty": "No API keys yet.",
+      "list": "API keys",
+      "expired": "Expired",
+      "created": "Created by {name}, {date}",
+      "expiresOn": "expires {date}",
+      "expiredOn": "expired {date}",
+      "noExpiry": "never expires",
+      "lastUsed": "last used {date}",
+      "neverUsed": "never used",
+      "scopes": {
+        "read": "Read results and leads",
+        "pii:read": "Personal data of leads",
+        "write": "Change leads"
+      },
+      "scopeHelp": {
+        "pii:read": "Names, emails, phone numbers, form answers, notes and team members' names. Without it they are left out.",
+        "write": "Stage, value, meeting, next contact, notes and contacts. Never campaigns, budgets or settings."
+      },
+      "name": "Name",
+      "nameHelp": "Where the key will be used. Lead history shows it as the author of changes.",
+      "access": "What the key may do",
+      "expiry": "Valid for",
+      "days": "{days} days",
+      "never": "No end date",
+      "create": "Create key",
+      "madeTitle": "Key {name} is ready",
+      "madeLabel": "New API key",
+      "madeOnce": "Copy it now: it will not be shown again. Anyone who has it can use it.",
+      "revoke": "Revoke",
+      "revokeNamed": "Revoke key {name}",
+      "revokeTitle": "Revoke key {name}?",
+      "revokeBody": "Tools that use it stop working at once. This cannot be undone.",
+      "revokeConfirm": "Revoke key",
+      "revoked": "Key revoked."
+    },
     "smtp": {
       "title": "System mail (SMTP)",
       "intro": "The server ADTsunami sends its own mail through: password reset links and invites. Use a transactional service (Postmark, Amazon SES, Brevo, Mailgun) or a mailbox meant for it.",
@@ -551,14 +589,14 @@
     "temporaryPassword": {
       "action": "Set temporary password",
       "title": "Temporary password for {name}",
-      "body": "All of their sessions end. They must set a new password when they sign in.",
+      "body": "All of their sessions end and their API keys stop working. They must set a new password when they sign in.",
       "confirm": "Set password",
       "result": "Give this password to {name}. It is shown only now."
     },
     "deactivate": {
       "action": "Deactivate",
       "title": "Deactivate {name}?",
-      "body": "They are signed out immediately and cannot sign in until someone reactivates them. Their open invites are revoked. Their data stays.",
+      "body": "They are signed out immediately and cannot sign in until someone reactivates them. Their open invites and API keys are revoked. Their data stays.",
       "confirm": "Deactivate"
     },
     "reactivate": {
@@ -588,6 +626,8 @@
         "invite_revoked": "Invite revoked",
         "temporary_password_set": "Temporary password set",
         "member_deactivated": "Member deactivated",
+        "api_key_created": "API key created",
+        "api_key_revoked": "API key revoked",
         "member_reactivated": "Member reactivated",
         "password_reset_requested": "Password reset requested",
         "password_reset": "Password reset by email",
@@ -927,6 +967,7 @@
     "invalid_app_id": "Enter the App ID: digits only, from the app's dashboard in Meta for Developers.",
     "invalid_app_secret": "Enter the app secret: 32 characters from the app's Basic settings.",
     "invalid_token": "Enter the access token of the system user, without spaces.",
+    "key_name_invalid": "Enter a name for the key (up to 60 characters).",
     "zernio_key_refused": "Zernio refused the API key. Check that it was copied whole and not deleted.",
     "zernio_key_read_only": "This key is read-only. Create a read-write key in Zernio.",
     "zernio_key_scope": "This key cannot use accounts and ads. Create a key with access to them in Zernio.",

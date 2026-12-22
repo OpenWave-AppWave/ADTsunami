@@ -1,0 +1,37 @@
+import { globSync, readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+
+// Constitution IV: no way from the API, MCP or a connected app to ad account writes, goals, rules, autopilot, erasure,
+// settings, members or secrets. Everything these folders take from the app is listed here by name.
+const ALLOWED: Record<string, string[]> = {
+  "@/db/schema": ["accountEvent", "apiKey", "oceanInbox", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS"],
+  "@/lib/db": ["db", "withoutQueryValues"],
+  "@/lib/team": ["actorIsActive"],
+  "@/lib/rate-limit": ["allow", "secondsLeft"],
+  "@/lib/report-period": ["DEFAULT_TEAM_TIME_ZONE", "localTime"],
+  "@/lib/ad-accounts": ["accountDetail", "listAccounts"],
+  "@/lib/ad-analysis": ["adAnalysis", "ANALYSIS_LEVELS", "parseAnalysisFilters", "ROW_LIMIT"],
+  "@/lib/ad-changes": ["changeHistory"],
+  "@/lib/ad-scores": ["scoreRules"],
+  "@/lib/ad-verdict": ["LANES"],
+  "@/lib/alerts": ["openAlerts"],
+  "@/lib/leads": ["addNote", "leadDetail", "leadsAfter", "logContact", "setFollowUp", "updateLead"],
+  "@/lib/stats": ["breakdown", "daysBetween", "LEVELS", "periodTotals", "presetPeriod", "ratios", "showRate", "statsScopes", "trend"],
+};
+const OWN = /^(\.\.?\/|@\/lib\/ocean\/|@\/lib\/connect\/|zod$|drizzle-orm|node:crypto$)/;
+
+it("the API reaches only the listed functions", () => {
+  const files = globSync(["src/lib/connect/**/*.ts", "src/app/api/v1/**/*.ts"]).filter((f) => !f.endsWith(".test.ts"));
+  expect(files.length).toBeGreaterThan(3);
+  const unexpected: string[] = [];
+  for (const file of files) {
+    const source = readFileSync(file, "utf8");
+    if (/\bimport\s*\(|\brequire\s*\(|\bexport\b[^;]*?\bfrom\s*"/.test(source)) unexpected.push(`${file}: use a plain import`);
+    for (const [, typeOnly, names, from] of source.matchAll(/^import\s+(type\s+)?([^;]*?)\s+from\s+"([^"]+)";/gm)) {
+      if (typeOnly || OWN.test(from)) continue;
+      const taken = /^\{([^}]*)\}$/.exec(names)?.[1].split(",").map((n) => n.trim()).filter((n) => n && !n.startsWith("type ")) ?? [names];
+      for (const name of taken) if (!ALLOWED[from]?.includes(name.split(" as ")[0])) unexpected.push(`${file}: ${name} from ${from}`);
+    }
+  }
+  expect(unexpected).toEqual([]);
+});

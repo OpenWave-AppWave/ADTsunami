@@ -89,6 +89,15 @@ export function createApi(options: ApiOptions) {
   let document: string | undefined;
 
   async function handle(request: Request): Promise<Response> {
+    try {
+      return await respond(request);
+    } catch (error) {
+      options.onError?.("request", error);
+      return refuse(500, "internal", "Something went wrong");
+    }
+  }
+
+  async function respond(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname.startsWith(`${BASE}/`) ? url.pathname.slice(BASE.length) : "";
     if (path === "/openapi.json" && request.method === "GET") {
@@ -127,6 +136,8 @@ export function createApi(options: ApiOptions) {
     if (route.body) {
       const bytes = await readBody(request, MAX_BODY);
       if (!bytes) return refuse(413, "too_large", "The body is too large");
+      // A body can be sent slowly: the key may have been revoked meanwhile.
+      if (!(await options.authenticate(request))) return refuse(401, "unauthorized", "A valid API key is required", { "WWW-Authenticate": "Bearer" });
       let given: unknown;
       try {
         given = JSON.parse(Buffer.from(bytes).toString("utf8"));

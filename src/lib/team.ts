@@ -3,7 +3,7 @@ import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { and, desc, eq, gt, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { account, accountEvent, invite, passwordReset, session, user } from "@/db/schema";
+import { account, accountEvent, apiKey, invite, passwordReset, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { createInviteToken, createTemporaryPassword, hashInviteToken } from "@/lib/tokens";
@@ -196,7 +196,20 @@ export async function findOpenReset(token: string) {
   return found ?? null;
 }
 
-/** Consumes the link and sets the password; every session of the member ends (a stolen one included). */
+/**
+ * Revokes every API key a member made. Also when someone else had to restore their access: whoever got into the account
+ * could have made a key that outlives the sessions.
+ */
+async function revokeKeysOf(tx: Tx, memberId: string, actorId: string) {
+  const keys = await tx
+    .update(apiKey)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(apiKey.createdById, memberId), isNull(apiKey.revokedAt)))
+    .returning({ name: apiKey.name, last4: apiKey.last4 });
+  if (keys.length) await tx.insert(accountEvent).values(keys.map((k) => ({ type: "api_key_revoked" as const, actorId, detail: `${k.name} …${k.last4}` })));
+}
+
+/** Consumes the link and sets the password; every session of the member ends (a stolen one included) and their API keys stop. */
 export async function resetPassword(token: string, password: string, ip = "cli"): Promise<Result<{ email: string }>> {
   return db.transaction(async (tx) => {
     const [link] = await tx
@@ -210,11 +223,12 @@ export async function resetPassword(token: string, password: string, ip = "cli")
     await tx.update(user).set({ mustChangePassword: false }).where(eq(user.id, link.userId));
     await tx.delete(session).where(eq(session.userId, link.userId));
     await tx.insert(accountEvent).values({ type: "password_reset", actorId: link.userId, targetUserId: link.userId, detail: ip });
+    await revokeKeysOf(tx, link.userId, link.userId);
     return { ok: true, email: member.email };
   });
 }
 
-/** Generates a temporary password, ends every session of the target and forces a change at next sign-in. */
+/** Generates a temporary password, ends every session of the target, revokes their API keys and forces a change at next sign-in. */
 export async function setTemporaryPassword(actorId: string, targetId: string): Promise<Result<{ password: string }>> {
   if (actorId === targetId) return { ok: false, error: "self" };
   const password = createTemporaryPassword();
@@ -229,6 +243,7 @@ export async function setTemporaryPassword(actorId: string, targetId: string): P
     await tx.update(user).set({ mustChangePassword: true }).where(eq(user.id, targetId));
     await tx.delete(session).where(eq(session.userId, targetId));
     await tx.insert(accountEvent).values({ type: "temporary_password_set", actorId, targetUserId: targetId });
+    await revokeKeysOf(tx, targetId, actorId);
     return { ok: true, password };
   });
 }
@@ -257,6 +272,7 @@ export async function deactivateMember(actorId: string, targetId: string): Promi
       { type: "member_deactivated", actorId, targetUserId: targetId },
       ...revoked.map((r) => ({ type: "invite_revoked" as const, actorId, inviteId: r.id, email: r.email })),
     ]);
+    await revokeKeysOf(tx, targetId, actorId);
     return { ok: true };
   });
 }

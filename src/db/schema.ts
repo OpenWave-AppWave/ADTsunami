@@ -37,6 +37,8 @@ export const ACCOUNT_EVENT_TYPES = [
   "invite_revoked",
   "temporary_password_set",
   "member_deactivated",
+  "api_key_created",
+  "api_key_revoked",
   "member_reactivated",
   "password_reset_requested",
   "password_reset",
@@ -1288,6 +1290,38 @@ export const managerOfferAudit = pgTable(
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [index("manager_offer_audit_account_idx").on(table.adAccountId, table.createdAt)],
+);
+
+/** A key for `/api/v1`: only its SHA-256 is stored. A key whose creator is gone or deactivated does not work. */
+export const apiKey = pgTable("api_key", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  scopes: text("scopes").array().notNull(),
+  hash: text("hash").notNull().unique(),
+  last4: text("last4").notNull(),
+  createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at"),
+  lastUsedAt: timestamp("last_used_at"),
+  revokedAt: timestamp("revoked_at"),
+});
+
+/**
+ * What already arrived, so that it applies once: a request with an Idempotency-Key (`sourceId` the API key) and, from
+ * wave 3, an event of a connected app. Holds the answer, never personal data; kept 90 days.
+ */
+export const oceanInbox = pgTable(
+  "ocean_inbox",
+  {
+    sourceId: uuid("source_id").notNull(),
+    eventId: text("event_id").notNull(),
+    type: text("type").notNull(),
+    requestHash: text("request_hash").notNull(),
+    status: integer("status").notNull(),
+    result: jsonb("result"),
+    receivedAt: timestamp("received_at").defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.sourceId, table.eventId] }), index("ocean_inbox_received_idx").on(table.receivedAt)],
 );
 
 /** Phase B: a campaign builder draft (inputs, concepts, the ids its publishes made) a member can come back to. */

@@ -77,6 +77,29 @@ describe("refusals", () => {
     expect((await call("w", "/leads", post(JSON.stringify({ name: "x".repeat(70_000) })))).status).toBe(413);
   });
 
+  it("cover a key revoked while the body was on its way", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        delete keys.w;
+        controller.enqueue(new TextEncoder().encode('{"name":"Jan"}'));
+        controller.close();
+      },
+    }, { highWaterMark: 0 });
+    const kept = keys.w;
+    seen.length = 0;
+    const late = await api.handle(new Request("https://app.example/api/v1/leads", { method: "POST", body, duplex: "half", headers: { authorization: "Bearer w", "idempotency-key": "k" } } as RequestInit));
+    keys.w = kept;
+    expect(late.status).toBe(401);
+    expect(seen).toEqual([]);
+  });
+
+  it("stay in shape when the key cannot be checked", async () => {
+    const down = createApi({ title: "T", version: "1", baseUrl: "https://app.example", routes, authenticate: async () => Promise.reject(new Error("database down")), limit: () => ({ ok: true }), onError: (route) => failures.push(route) });
+    const response = await down.handle(new Request("https://app.example/api/v1/leads"));
+    expect([response.status, await response.json()]).toEqual([500, { error: { code: "internal", message: "Something went wrong" } }]);
+    expect(failures.pop()).toBe("request");
+  });
+
   it("hide what went wrong inside", async () => {
     const broken = await call("w", "/leads/0b6f0c52-6a7e-4b43-9d0e-2f8f4b0f3a11", { method: "PATCH", body: "{}" });
     expect(broken.status).toBe(500);

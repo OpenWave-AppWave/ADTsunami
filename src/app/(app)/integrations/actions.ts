@@ -19,6 +19,7 @@ import {
   startZernioConnect,
   ZERNIO_KEY,
 } from "@/lib/connections";
+import { createKey, type KeyInput, revokeKey } from "@/lib/connect/keys";
 import { withoutQueryValues } from "@/lib/db";
 import { HOSTNAME } from "@/lib/net-guard";
 import { allow } from "@/lib/rate-limit";
@@ -39,6 +40,22 @@ const smtpInput = z.object({
   fromName: line(100),
 });
 export type SmtpInput = z.input<typeof smtpInput>;
+
+/** Makes an API key; the answer is the only place the key itself appears. */
+export async function createApiKeyAction(input: KeyInput) {
+  const { user } = await requireMember();
+  if (!allow(`api-key:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const result = await withoutQueryValues(createKey(user.id, input));
+  revalidatePath("/integrations");
+  return result;
+}
+
+export async function revokeApiKeyAction(id: string) {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(revokeKey(user.id, id));
+  revalidatePath("/integrations");
+  return result;
+}
 
 /** Logs in to the SMTP server for system mail (password reset links, invites) before saving it. */
 export async function saveSmtpAction(input: SmtpInput) {

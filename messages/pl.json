@@ -274,6 +274,44 @@
     "intro": "Usługi, z którymi łączy się ADTsunami.",
     "changed": "Ostatnia zmiana: {name}, {date}",
     "system": "system",
+    "api": {
+      "title": "API",
+      "intro": "Pozwala innym narzędziom czytać wyniki i leady oraz pracować na leadach bez logowania. <link>Opis API (OpenAPI)</link>",
+      "empty": "Nie ma jeszcze kluczy API.",
+      "list": "Klucze API",
+      "expired": "Wygasł",
+      "created": "Utworzył(a): {name}, {date}",
+      "expiresOn": "wygasa {date}",
+      "expiredOn": "wygasł {date}",
+      "noExpiry": "bez daty końca",
+      "lastUsed": "ostatnio użyty {date}",
+      "neverUsed": "nieużywany",
+      "scopes": {
+        "read": "Odczyt wyników i leadów",
+        "pii:read": "Dane osobowe leadów",
+        "write": "Zmiany leadów"
+      },
+      "scopeHelp": {
+        "pii:read": "Imiona i nazwiska, e-maile, telefony, odpowiedzi z formularzy, notatki oraz nazwiska członków zespołu. Bez tej zgody są pomijane.",
+        "write": "Etap, wartość, spotkanie, następny kontakt, notatki i kontakty. Nigdy kampanie, budżety ani ustawienia."
+      },
+      "name": "Nazwa",
+      "nameHelp": "Gdzie klucz będzie używany. W historii leada widać ją jako autora zmian.",
+      "access": "Co klucz może robić",
+      "expiry": "Ważny przez",
+      "days": "{days} dni",
+      "never": "Bez daty końca",
+      "create": "Utwórz klucz",
+      "madeTitle": "Klucz „{name}” jest gotowy",
+      "madeLabel": "Nowy klucz API",
+      "madeOnce": "Skopiuj go teraz: nie pokażemy go ponownie. Kto go ma, może go użyć.",
+      "revoke": "Odwołaj",
+      "revokeNamed": "Odwołaj klucz „{name}”",
+      "revokeTitle": "Odwołać klucz „{name}”?",
+      "revokeBody": "Narzędzia, które go używają, od razu przestaną działać. Tego nie można cofnąć.",
+      "revokeConfirm": "Odwołaj klucz",
+      "revoked": "Klucz odwołany."
+    },
     "smtp": {
       "title": "Poczta systemowa (SMTP)",
       "intro": "Serwer, przez który ADTsunami wysyła własne wiadomości: linki do resetu hasła i zaproszenia. Użyj usługi transakcyjnej (Postmark, Amazon SES, Brevo, Mailgun) albo skrzynki przeznaczonej do tego.",
@@ -551,14 +589,14 @@
     "temporaryPassword": {
       "action": "Ustaw hasło tymczasowe",
       "title": "Hasło tymczasowe dla {name}",
-      "body": "Wszystkie sesje tej osoby zostaną zakończone. Przy logowaniu będzie musiała ustawić nowe hasło.",
+      "body": "Wszystkie sesje tej osoby zostaną zakończone, a jej klucze API przestaną działać. Przy logowaniu będzie musiała ustawić nowe hasło.",
       "confirm": "Ustaw hasło",
       "result": "Przekaż to hasło osobie {name}. Widać je tylko teraz."
     },
     "deactivate": {
       "action": "Dezaktywuj",
       "title": "Dezaktywować {name}?",
-      "body": "Ta osoba zostanie natychmiast wylogowana i nie zaloguje się, dopóki ktoś jej nie przywróci. Jej otwarte zaproszenia zostaną anulowane. Dane zostają.",
+      "body": "Ta osoba zostanie natychmiast wylogowana i nie zaloguje się, dopóki ktoś jej nie przywróci. Jej otwarte zaproszenia i klucze API zostaną odwołane. Dane zostają.",
       "confirm": "Dezaktywuj"
     },
     "reactivate": {
@@ -588,6 +626,8 @@
         "invite_revoked": "Zaproszenie anulowane",
         "temporary_password_set": "Hasło tymczasowe ustawione",
         "member_deactivated": "Członek dezaktywowany",
+        "api_key_created": "Utworzono klucz API",
+        "api_key_revoked": "Odwołano klucz API",
         "member_reactivated": "Członek przywrócony",
         "password_reset_requested": "Prośba o reset hasła",
         "password_reset": "Reset hasła przez e-mail",
@@ -927,6 +967,7 @@
     "invalid_app_id": "Podaj App ID: same cyfry, z panelu aplikacji w Meta for Developers.",
     "invalid_app_secret": "Podaj klucz tajny aplikacji: 32 znaki z jej ustawień podstawowych.",
     "invalid_token": "Podaj token dostępu użytkownika systemowego, bez spacji.",
+    "key_name_invalid": "Podaj nazwę klucza (do 60 znaków).",
     "zernio_key_refused": "Zernio odrzuciło klucz API. Sprawdź, czy skopiowano go w całości i czy nie został usunięty.",
     "zernio_key_read_only": "Ten klucz pozwala tylko na odczyt. Utwórz w Zernio klucz do odczytu i zapisu.",
     "zernio_key_scope": "Ten klucz nie ma dostępu do kont i reklam. Utwórz w Zernio klucz z takim dostępem.",

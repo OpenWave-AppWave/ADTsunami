@@ -66,6 +66,13 @@ const fold = (value: string) => value.replace(/[^\x00-\x7f]/g, (c) => (c === "ł
 
 const digitsOf = (value: string) => value.replace(/\D/g, "");
 
+/** One kind of space and no invisible characters: a phone copied from a web page must still look like a phone. */
+const readable = (value: string) =>
+  value
+    .normalize("NFC")
+    .replace(/[\u00ad\u200b\u2060\ufeff]/g, "")
+    .replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, " ");
+
 function pesel(digits: string) {
   const sum = [1, 3, 7, 9, 1, 3, 7, 9, 1, 3].reduce((all, weight, i) => all + weight * Number(digits[i]), 0);
   const month = Number(digits.slice(2, 4)) % 20;
@@ -87,10 +94,17 @@ const IBAN = /(?<![A-Z0-9])[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}/gi;
 // A Polish account number without its country code.
 const NRB = /(?<!\d)\d{2}(?:[ -]?\d{4}){6}(?!\d)/g;
 const PESEL = /(?<!\d)\d{11}(?!\d)/g;
-// With a country code any grouping; without one only Polish shapes (9 digits), so ids, dates and amounts stay.
+const DASH = "\\u2010-\\u2015-";
+const GAP = `[ .${DASH}]?`;
+// With a country code any grouping; without one only Polish shapes (9 digits), so ids, dates and amounts stay. A
+// separator between digits means a longer number (an amount, a date), unless a whole phone stands on its other side.
 const PHONES = [
-  /(?<![\p{L}\p{N}])(?:\+|00)\d{1,3}(?:[ ().-]{0,2}\d){6,12}(?!\d)/gu,
-  /(?<![\p{L}\p{N}.,:/_+-])(?:48[ -]?)?(?:\d{3}[ -]?\d{3}[ -]?\d{3}|\(?\d{2}\)?[ -]?\d{3}[ -]?\d{2}[ -]?\d{2})(?![\p{L}\p{N}_/-]|[.,:]\d)/gu,
+  new RegExp(`(?<![\\p{L}\\p{N}])(?:\\+|00)\\d{1,3}(?:[ ()./${DASH}]{0,2}\\d){6,12}(?!\\d)`, "gu"),
+  new RegExp(
+    `(?:(?<=(?<!\\d)\\d{9}[.,:${DASH}])|(?<![\\p{L}\\p{N}_+]|\\d[.,:${DASH}]))(?:48${GAP})?` +
+      `(?:\\d{3}${GAP}\\d{3}${GAP}\\d{3}|\\(?\\d{2}\\)?${GAP}\\d{3}${GAP}\\d{2}${GAP}\\d{2})(?![\\p{L}\\p{N}_]|[.,:${DASH}]\\d(?!\\d{8}(?!\\d)))`,
+    "gu",
+  ),
 ];
 
 function patterns(source: string): Hit[] {
@@ -156,10 +170,15 @@ function known(source: string, subject: Subject): Hit[] {
   if (matcher && subject.name) for (const m of folded.matchAll(matcher)) hits.push({ start: m.index, end: m.index + m[0].length, kind: "OSOBA", value: subject.name });
   const literal = (kind: Kind, value: string | null | undefined) => {
     if (!value?.trim()) return;
-    for (const m of folded.matchAll(new RegExp(escaped(fold(value.trim().normalize("NFC"))), "gi"))) hits.push({ start: m.index, end: m.index + m[0].length, kind, value: value.trim() });
+    for (const m of folded.matchAll(new RegExp(escaped(fold(readable(value.trim()))), "gi"))) hits.push({ start: m.index, end: m.index + m[0].length, kind, value: value.trim() });
   };
   literal("EMAIL", subject.email);
-  literal("TELEFON", subject.phone);
+  // Their phone in any grouping, with or without the country code.
+  const digits = subject.phone ? normalised("TELEFON", subject.phone) : "";
+  if (subject.phone && digits.length >= 6) {
+    const spelled = new RegExp(`(?<!\\d)(?:(?:\\+|00)?48[^\\p{L}\\d]{0,2})?${[...digits].join("[^\\p{L}\\d]{0,2}")}(?!\\d)`, "gu");
+    for (const m of source.matchAll(spelled)) hits.push({ start: m.index, end: m.index + m[0].length, kind: "TELEFON", value: subject.phone });
+  } else literal("TELEFON", subject.phone);
   literal("ADRES", subject.address);
   // A name too short or too odd for the matcher ("Li", "X Æ") is still replaced where it stands as written.
   if (!matcher) literal("OSOBA", subject.name);
@@ -199,7 +218,7 @@ export async function mask(tree: unknown, { store, hmacKey }: Deps): Promise<unk
   };
   // The whole text is searched and only then cut to `max`: cut first, half an email or phone would match nothing.
   const pieces = (raw: string, subject: Subject | null, max: number): Piece[] => {
-    const source = raw.normalize("NFC").replace(LOOKALIKE, "(");
+    const source = readable(raw).replace(LOOKALIKE, "(");
     const hits = [...patterns(source), ...(subject ? known(source, subject) : [])].sort((a, b) => a.start - b.start || b.end - a.end);
     const out: Piece[] = [];
     let at = 0;
