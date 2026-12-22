@@ -1144,7 +1144,8 @@
     "openrouter_key_refused": "OpenRouter odrzucił ten klucz API. Sprawdź, czy skopiowano go w całości i czy nie został usunięty.",
     "openrouter_unavailable": "OpenRouter nie odpowiedział. Spróbuj ponownie za chwilę.",
     "openrouter_not_configured": "Najpierw zapisz klucz API OpenRouter w Integracjach.",
-    "invalid_model": "Wpisz identyfikatory modeli tak, jak zapisuje je OpenRouter, np. dostawca/model."
+    "invalid_model": "Wpisz identyfikatory modeli tak, jak zapisuje je OpenRouter, np. dostawca/model.",
+    "managed_elsewhere": "Etap, wartość i link do CRM tego leada prowadzi Hydrophone. Zmień je tam."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -1866,7 +1867,8 @@
         "meetingCleared": "{actor} usunął(-ęła) termin spotkania",
         "recordingUploaded": "{actor} dodał(a) nagranie rozmowy",
         "recordingTranscribed": "Nagranie rozmowy przetranskrybowane",
-        "recordingFailed": "Nie udało się przetranskrybować nagrania rozmowy"
+        "recordingFailed": "Nie udało się przetranskrybować nagrania rozmowy",
+        "sent": "{actor} wysłał(a) leada do Hydrophone"
       },
       "delete": {
         "button": "Usuń dane osobowe",
@@ -2014,6 +2016,77 @@
       "any": "Wszystkie",
       "upcoming": "Nadchodzące",
       "past": "Minione (30 dni)"
+    },
+    "send": {
+      "title1": "Hydrophone",
+      "notSent": "Hydrophone nie zna jeszcze tego leada. Przed wysłaniem zobaczysz dokładnie, co wychodzi.",
+      "open": "Wyślij do Hydrophone",
+      "sending": "Wysyłanie",
+      "sendingBody": "W drodze do Hydrophone. Jeśli Hydrophone nie odpowie, ADTsunami ponawia próby przez około 3 dni.",
+      "failed": "Nie wysłano",
+      "sent": "W Hydrophone",
+      "sentBody": "Etap i wartość szansy prowadzi Hydrophone.",
+      "openDeal": "Otwórz szansę w Hydrophone",
+      "again": "Spróbuj ponownie",
+      "managed": "Prowadzi to Hydrophone: etap i wartość zmienisz tam.",
+      "title": "{count, plural, =0 {Nic do wysłania} one {Wysłać tego leada do Hydrophone?} few {Wysłać # leady do Hydrophone?} many {Wysłać # leadów do Hydrophone?} other {Wysłać # leada do Hydrophone?}}",
+      "body": "To wszystko, co wychodzi z ADTsunami, razem z Twoim nazwiskiem i e-mailem oraz identyfikatorami leada, formularza i reklamy. Hydrophone od razu dodaje osobę i szansę, a etap szansy prowadzi się odtąd tam.",
+      "nothing": "Żadnego z wybranych leadów nie da się teraz wysłać.",
+      "what": "Co wychodzi",
+      "pipeline": "Lejek",
+      "stage": "Etap",
+      "owner": "Opiekun szansy",
+      "nobody": "Nikt",
+      "noPipelines": "W Hydrophone nie ma lejka, do którego trafi szansa. Najpierw utwórz go tam.",
+      "left": "{count, plural, one {Pominięty # lead:} few {Pominięte # leady:} many {Pominięte # leadów:} other {Pominięte # leada:}}",
+      "reasons": {
+        "erased": "{name}: usunięto dane osobowe",
+        "sent": "{name}: jest już w Hydrophone",
+        "sending": "{name}: właśnie się wysyła",
+        "empty": "{name}: brak nazwiska, e-maila i telefonu"
+      },
+      "noName": "lead bez nazwy",
+      "cancel": "Anuluj",
+      "close": "Zamknij",
+      "confirm": "{count, plural, one {Wyślij do Hydrophone} few {Wyślij # leady} many {Wyślij # leadów} other {Wyślij # leada}}",
+      "queued": "{count, plural, one {Lead jest w drodze do Hydrophone.} few {# leady są w drodze do Hydrophone.} many {# leadów jest w drodze do Hydrophone.} other {# leada jest w drodze do Hydrophone.}}",
+      "facts": {
+        "name": "Imię i nazwisko",
+        "email": "E-mail",
+        "phone": "Telefon",
+        "company": "Firma",
+        "deal": "Szansa",
+        "value": "Wartość transakcji",
+        "received": "Otrzymano",
+        "form": "Formularz",
+        "campaign": "Kampania",
+        "adset": "Zestaw reklam",
+        "ad": "Reklama",
+        "platform": "Platforma",
+        "url": "Link do leada"
+      },
+      "selectColumn": "Wybór",
+      "select": "Wybierz: {name}",
+      "selection": "Wybrane leady",
+      "selected": "{count, plural, one {Wybrano # leada} few {Wybrano # leady} many {Wybrano # leadów} other {Wybrano # leada}}",
+      "tooMany": "Wybierz najwyżej {max} naraz.",
+      "clear": "Wyczyść",
+      "errors": {
+        "not_connected": "Hydrophone nie jest połączony. Połącz go w Integracjach.",
+        "nothing_to_send": "Żadnego z tych leadów nie da się już wysłać. Być może ktoś właśnie je wysłał.",
+        "erased_here": "Tę osobę usunięto w Hydrophone, więc nie da się wysłać tam leada ponownie.",
+        "target_missing": "Wybranego lejka, etapu albo opiekuna nie ma już w Hydrophone. Wybierz ponownie.",
+        "unsupported": "Ta wersja Hydrophone nie przyjmuje jeszcze leadów. Zaktualizuj ją.",
+        "invalid": "Hydrophone nie umie odczytać tego leada.",
+        "erased": "Dane osobowe leada usunięto, zanim został wysłany.",
+        "disconnected": "Aplikacje rozłączono, zanim lead został wysłany.",
+        "connection_failed": "Hydrophone nie odpowiada.",
+        "timeout": "Hydrophone odpowiada zbyt długo.",
+        "unauthorized": "Hydrophone nie rozpoznaje połączenia. Rozłącz aplikacje i połącz je od nowa.",
+        "bad_reply": "Hydrophone przysłał nieoczekiwaną odpowiedź.",
+        "closed_there": "Hydrophone się rozłączył. Połącz aplikacje ponownie.",
+        "changed_since": "Lead zmienił się po tym, jak go obejrzano, więc nic nie wysłano. Obejrzyj go jeszcze raz i potwierdź."
+      }
     }
   },
   "compare": {
@@ -3746,7 +3819,8 @@
     "blocked": {
       "changed": "Lead zmienił się od czasu tej propozycji, więc nie da się jej już zastosować. Poproś asystenta, żeby spojrzał na leada jeszcze raz.",
       "gone": "Usunięto leada albo dane tej osoby, więc propozycji nie da się już zastosować.",
-      "invalid": "Tej propozycji nie da się już zastosować, na przykład dlatego, że minął termin."
+      "invalid": "Tej propozycji nie da się już zastosować, na przykład dlatego, że minął termin.",
+      "managed": "Etap tego leada prowadzi teraz Hydrophone, więc propozycji nie da się już zastosować. Zmień go w Hydrophone."
     },
     "approve": "Zatwierdź",
     "reject": "Odrzuć",
@@ -3762,7 +3836,8 @@
       "proposal_changed": "Lead zmienił się od czasu tej propozycji. Nic nie zapisano, a propozycja jest zamknięta.",
       "proposal_gone": "Usunięto leada albo dane tej osoby. Nic nie zapisano, a propozycja jest zamknięta.",
       "proposal_outdated": "Lead zmienił się, gdy patrzysz na propozycję. Sprawdź zmianę jeszcze raz i zdecyduj.",
-      "proposal_invalid": "Tej propozycji nie da się już zastosować, na przykład dlatego, że minął termin. Nic nie zapisano, a propozycja jest zamknięta."
+      "proposal_invalid": "Tej propozycji nie da się już zastosować, na przykład dlatego, że minął termin. Nic nie zapisano, a propozycja jest zamknięta.",
+      "proposal_managed": "Etap tego leada prowadzi teraz Hydrophone. Nic nie zapisano, a propozycja jest zamknięta."
     },
     "nothing": "Lead już tak wygląda."
   }

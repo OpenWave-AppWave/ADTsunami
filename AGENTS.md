@@ -59,6 +59,11 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   per direction), `events.ts` (their signed events: `/api/v1/connections/{pair,events}`), `peer.ts` (`OWN_URL` and the
   only client to a member-supplied app address). It reads our database and changes leads only: what it may import is listed by name in
   `imports.test.ts` (constitution IV). A field with personal data is marked `piiField`.
+  Sending a lead to Hydrophone: `send.ts` (preview, one confirmation by a member), `records.ts` (`composeLeads`: the only
+  place that says what leaves; the confirmation carries its fingerprint, and a lead that changed meanwhile goes back to
+  the member), `outbox.ts` (the worker's `ocean-events` queue: `ocean_outbox` keeps references, never personal data; the same
+  id on every attempt, given up after about 3 days). A lead that is there (`external_ref`) keeps its stage, value and
+  CRM link in Hydrophone: `updateLead` refuses them (`managed_elsewhere`) to everyone but the connection.
 - `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
   `notifications` tick).
@@ -175,8 +180,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   Zernio webhook event, `GET /fake/slack` lists the Slack messages received.
   `/fake/ocean/*` plays another Ocean app (`OCEAN_TEST_HOSTS`, `OCEAN_TEST_BASE_URL`; refused on a public https address).
   Specs that reset the fake or the ads tables are chained in `SHARED_ADS_STATE` (`e2e/playwright.config.ts`) and run
-  one after another. Never run `pnpm test:db` while e2e runs (both own the same tables), and stop the worker
-  (`docker compose stop worker`) during `pnpm test:db`: it claims accounts, leads, images and notifications too.
+  one after another. `pnpm test:db` makes a database for each run (`src/test/own-database.ts`), so the
+  running stack and e2e do not get in its way.
 - Mail e2e runs against GreenMail from `compose.dev.yaml` (login `jan` / `greenmail-pass-123`, host `greenmail`,
   SMTPS 3465; IMAPS on host port 3994, account = recipient address, password = address).
   `INSECURE_MAIL_TEST_HOSTS=greenmail` lets only that host skip address, port and certificate checks.

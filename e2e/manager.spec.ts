@@ -233,6 +233,6 @@ test("a test of two ads: started, compared live, and decided", async () => {
   await audit();
   await shots("tests");
   await running.getByRole("button", { name: control(t.tests.winA, "Test - haczyk A") }).click();
-  await expect(page.getByText(t.tests.decided.won_a)).toBeVisible();
+  await expect(page.getByText(t.tests.decided.won_a, { exact: true })).toBeVisible();
   await expect(running).toContainText(t.tests.statuses.won_a);
 });

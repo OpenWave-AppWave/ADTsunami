@@ -19,11 +19,15 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LEAD_STAGES } from "@/db/schema";
+import { sendStates } from "@/lib/connect/records";
+import { hydrophone, MAX_SENT_AT_ONCE } from "@/lib/connect/send";
 import { connectionStatus } from "@/lib/connections";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { LEAD_AGES, LEAD_VIEWS, leadOwners, LEADS_PAGE_SIZE, listLeads, MEETING_TIMES, meetingOutcomeDue, parseLeadFilters } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
 import { leadFilterOptions } from "./filter-options";
 import { LeadName, LeadThumb, StageBadge, WaitingTime } from "./lead-parts";
+import { LeadSelection, SelectLead } from "./send-leads";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("leads"))("title") };
@@ -49,14 +53,17 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const filters = parseLeadFilters(params, user.id, now);
   // A safe page number: anything else would fail the query and log its parameters (search text).
   const page = Math.min(Math.max(1, Math.floor(Number(one("page"))) || 1), 100_000);
-  const [{ rows, total, counts, views }, owners, options, connections, t, format] = await Promise.all([
+  const [{ rows, total, counts, views }, owners, options, connections, crm, t, format] = await Promise.all([
     withoutQueryValues(listLeads(filters, page)),
     leadOwners(),
     withoutQueryValues(leadFilterOptions()),
     connectionStatus(),
+    hydrophone(),
     getTranslations("leads"),
     getFormatter(),
   ]);
+
+  const sends: Awaited<ReturnType<typeof sendStates>> = crm ? await sendStates(rows.map((r) => r.id)) : new Map();
 
   // Only valid filters travel on: tabs, pages and the export link keep what the list actually applied.
   const query = new URLSearchParams();
@@ -258,9 +265,16 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             }
           />
         ) : (
+          <LeadSelection key={query.toString() + page} max={MAX_SENT_AT_ONCE}>
+          {[...sends.values()].some((s) => s.state === "sending") && <AutoRefresh everyMs={3000} />}
           <Table containerClassName="max-h-[75dvh]" aria-label={t("table.label")}>
             <TableHeader>
               <TableRow>
+                {crm && (
+                  <TableHead className="w-10">
+                    <span className="sr-only">{t("send.selectColumn")}</span>
+                  </TableHead>
+                )}
                 <TableHead className="hidden w-14 @md:table-cell">
                   <span className="sr-only">{t("table.thumbnail")}</span>
                 </TableHead>
@@ -276,6 +290,11 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             <TableBody>
               {rows.map((row) => (
                 <TableRow key={row.id} className="relative">
+                  {crm && (
+                    <TableCell className="w-10">
+                      {!row.erased && sends.get(row.id)?.state !== "sent" && sends.get(row.id)?.state !== "sending" && <SelectLead id={row.id} name={row.fullName ?? row.email ?? t("send.noName")} />}
+                    </TableCell>
+                  )}
                   <TableCell className="hidden w-14 min-w-14 @md:table-cell">
                     <LeadThumb adId={row.adId} adName={row.adName} hasThumbnail={row.hasThumbnail} organic={row.organic} size={40} />
                   </TableCell>
@@ -326,7 +345,9 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                           {t("meetingAt", { time: format.dateTime(row.meetingAt, { dateStyle: "medium", timeStyle: "short" }) })}
                         </time>
                       )}
-                      {meetingOutcomeDue(row, now) && <Badge variant="warning">{t("meetingOutcome")}</Badge>}
+                      {sends.get(row.id)?.state === "sending" && <Badge variant="neutral">{t("send.sending")}</Badge>}
+                      {sends.get(row.id)?.state === "failed" && <Badge variant="warning">{t("send.failed")}</Badge>}
+                      {sends.get(row.id)?.state !== "sent" && meetingOutcomeDue(row, now) && <Badge variant="warning">{t("meetingOutcome")}</Badge>}
                       {row.followUpAt &&
                         (row.followUpAt <= now ? (
                           <Badge variant="warning">{t("followUpOverdue")}</Badge>
@@ -361,6 +382,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
               ))}
             </TableBody>
           </Table>
+          </LeadSelection>
         )}
 
         <nav aria-label={t("pagination.label")} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-sm text-text-secondary">

@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, signIn, test } from "./fixtures";
-import { sql } from "./mail";
+import { choose, createMember, expect, signIn, test } from "./fixtures";
+import { compose, sql } from "./mail";
 
 const t = en.integrations.ocean;
 const named = (text: string, name = "Hydrophone") => text.replaceAll("{name}", name);
@@ -59,4 +59,63 @@ test("two Ocean apps connect with a code from either side, talk and disconnect",
 
   await page.goto("/team");
   await expect(page.getByRole("row").filter({ hasText: "Ocean app connected" }).first()).toBeVisible();
+});
+
+test("leads go to Hydrophone after a preview and one confirmation; it keeps the stage from then on", async ({ page }) => {
+  test.setTimeout(120_000);
+  const s = en.leads.send;
+  const member = createMember("send");
+  const tag = `${Date.now()}`;
+  const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-tAc", statement).trim();
+  sql("delete from app_connection; delete from connection_code; delete from lead");
+  sql(`insert into ad_account (id, name, status, currency, time_zone, tracked) values ('992${tag}', 'Send', 1, 'PLN', 'Europe/Warsaw', true)`);
+  const add = (n: number, name: string) => {
+    sql(`insert into lead (meta_lead_id, created_time, source, ad_account_id, full_name, email, form_id, form_name, answers) values ('79${n}${tag}', now(), 'native', '992${tag}', '${name}', 'lead${n}@klient.example', '6001', 'Winter form', '[{"key":"b","question":"Budget","answer":"5000 PLN"}]')`);
+    return value(`select id from lead where meta_lead_id = '79${n}${tag}'`);
+  };
+  const [first, second, third] = [add(1, "Celina Zawadzka"), add(2, "Damian Lis"), add(3, "Ewa Kruk")];
+  await signIn(page, member);
+
+  // Nothing about Hydrophone until it is connected.
+  await page.goto(`/leads/${first}`);
+  await expect(page.getByRole("button", { name: s.open })).toHaveCount(0);
+  await page.goto("/integrations#ocean");
+  const app = page.getByRole("region", { name: "Hydrophone", exact: true });
+  await app.getByRole("button", { name: `${t.make}: Hydrophone` }).click();
+  expect(await fake("join", { app: "hydrophone", code: await app.getByRole("textbox", { name: named(t.codeNamed) }).inputValue() })).toEqual({ status: 200, error: null });
+
+  await page.goto(`/leads/${first}`);
+  await page.getByRole("button", { name: s.open }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog.getByRole("heading", { name: "Send this lead to Hydrophone?" })).toBeVisible();
+  for (const text of ["Celina Zawadzka", "lead1@klient.example", "Winter form", "5000 PLN"]) await expect(dialog.getByText(text, { exact: true }).first()).toBeVisible();
+  await choose(dialog, s.stage, "s-talks");
+  await choose(dialog, s.owner, "m-1");
+  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  const { violations } = await new AxeBuilder({ page }).include("[role=alertdialog]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await dialog.getByRole("button", { name: "Send to Hydrophone" }).click();
+  const card = page.getByRole("region", { name: s.title1 });
+  await expect(card.getByText(s.sent, { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(card.getByRole("link", { name: s.openDeal })).toHaveAttribute("href", `http://fake-ads:3002/deals/${first}`);
+  await expect(page.getByLabel(en.leads.detail.stage, { exact: true })).toBeDisabled();
+  await expect(page.getByText(`${member.name} sent it to Hydrophone`)).toBeVisible();
+  const sent = (await fake("events")).filter((e: { type: string; data: { ref?: { id: string } } }) => e.type === "record.send" && e.data.ref?.id === first);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ actor: { name: member.name }, data: { ref: { type: "lead", id: first }, person: { name: "Celina Zawadzka" }, target: { pipelineId: "sales", stageId: "s-talks", ownerId: "m-1" } } });
+
+  // Two from the list, one of them refused.
+  await fake("refuse", { status: 409, code: "erased_here" });
+  await page.goto("/leads");
+  await expect(page.getByRole("checkbox", { name: "Choose Celina Zawadzka" })).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Choose Damian Lis" }).check();
+  await page.getByRole("checkbox", { name: "Choose Ewa Kruk" }).check();
+  await page.getByRole("region", { name: s.selection }).getByRole("button", { name: s.open }).click();
+  await expect(dialog.getByRole("heading", { name: "Send 2 leads to Hydrophone?" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Send 2 leads" }).click();
+  await expect.poll(() => value(`select string_agg(state, ',' order by state) from ocean_outbox where subject_id in ('${second}', '${third}')`), { timeout: 20_000 }).toBe("delivered,rejected");
+  const refused = value(`select subject_id from ocean_outbox where state = 'rejected'`);
+  await page.goto(`/leads/${refused}`);
+  await expect(page.getByRole("region", { name: s.title1 }).getByText(s.errors.erased_here)).toBeVisible();
+  sql("delete from app_connection");
 });

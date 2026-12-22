@@ -268,6 +268,9 @@ adresem pierwszej. Kod działa raz, przez 15 minut.
 - Każda wiadomość jest podpisana sekretem tego połączenia. Sekrety są zapisane w postaci zaszyfrowanej i znikają po
   rozłączeniu.
 - Nic nie wychodzi samo: lead trafia do innej aplikacji dopiero, gdy ktoś go wyśle.
+- **Wyślij do Hydrophone** (przy leadzie albo dla najwyżej 50 leadów zaznaczonych na liście) pokazuje dokładnie, co
+  wychodzi, i pyta o lejek, etap i opiekuna. Hydrophone dodaje osobę i szansę. Odtąd etap i wartość prowadzi się tam, a
+  lead ma link do szansy. Jeśli Hydrophone nie odpowiada, ADTsunami ponawia próby przez około 3 dni.
 
 ### Slack i powiadomienia
 
@@ -288,7 +291,7 @@ Każdy członek zespołu sam wybiera na stronie **Konto**, jakie e-maile chce do
 | Build | `pnpm build && pnpm build:server` |
 | Lint / typy | `pnpm lint`, `pnpm typecheck` |
 | Testy jednostkowe | `pnpm test` |
-| Testy bazy (przy działającym lokalnym stosie) | `docker compose stop worker && pnpm test:db; docker compose start worker` |
+| Testy bazy (przy działającym lokalnym stosie) | `pnpm test:db` |
 | Testy smoke / end-to-end (przy działającym lokalnym stosie) | `pnpm test:smoke`, `pnpm test:e2e` |
 | Nowa migracja po zmianie `src/db/schema.ts` | `pnpm db:generate` |
 | Utworzenie członka zespołu | `docker compose exec web node cli.mjs create-member --email <email> --name <imię>` |

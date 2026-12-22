@@ -89,6 +89,8 @@ export type LeadControlsProps = {
   currency: string | null;
   defaultCurrency: string | null;
   erased: boolean;
+  /** Hydrophone keeps the stage, the value and the CRM link: shown, not changed here. */
+  managed: boolean;
 };
 
 /**
@@ -131,15 +133,22 @@ export function LeadControls(props: LeadControlsProps) {
     <div className="grid gap-6">
       <div className="grid gap-1.5">
         <Label htmlFor="lead-stage">{t("detail.stage")}</Label>
-        <Select id="lead-stage" value={shownStage} onValueChange={(next) => changeStage(next as LeadStage)} options={props.stages.map((s) => ({ value: s, label: t(`stages.${s}`) }))} />
+        <Select id="lead-stage" disabled={props.managed} aria-describedby={props.managed ? "lead-managed" : undefined} value={shownStage} onValueChange={(next) => changeStage(next as LeadStage)} options={props.stages.map((s) => ({ value: s, label: t(`stages.${s}`) }))} />
+        {props.managed && (
+          <p id="lead-managed" className="text-xs text-muted-foreground">
+            {t("send.managed")}
+          </p>
+        )}
       </div>
 
       {value !== null && currency && (
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
           <Figure label={t("detail.value")} value={format.number(Number(value), { style: "currency", currency })} />
-          <Button type="button" variant="secondary" size="sm" onClick={() => !pending && setWonDialog("value")}>
-            {t("detail.won.edit")}
-          </Button>
+          {!props.managed && (
+            <Button type="button" variant="secondary" size="sm" onClick={() => !pending && setWonDialog("value")}>
+              {t("detail.won.edit")}
+            </Button>
+          )}
         </div>
       )}
 
@@ -165,7 +174,7 @@ export function LeadControls(props: LeadControlsProps) {
         </div>
       </div>
 
-      <CrmControl {...props} stage={shownStage} pending={pending} run={run} update={update} />
+      {!props.managed && <CrmControl {...props} stage={shownStage} pending={pending} run={run} update={update} />}
 
       <WonDialog
         mode={wonDialog}

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { z } from "zod";
 import type { ReactNode } from "react";
 import { CONTACT_KINDS, LEAD_STAGES } from "@/db/schema";
 import { PageHeader } from "@/components/page-header";
@@ -17,9 +18,14 @@ import { leadDetail, type LeadHistoryEntry, leadOwners, meetingOutcomeDue } from
 import { humaniseAnswer } from "@/lib/lead-fields";
 import { linkify } from "@/lib/linkify";
 import { listRecordings, openRouterStatus } from "@/lib/recordings";
+import { errorText } from "@/lib/error-text";
 import { requireMember } from "@/lib/session";
 import { LeadName, LeadThumb, STAGE_TONE, StagePathFor } from "../lead-parts";
 import { Badge } from "@/components/ui/badge";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { sendStates } from "@/lib/connect/records";
+import { hydrophone } from "@/lib/connect/send";
+import { ResendLead, SendToHydrophone } from "../send-leads";
 import { DeleteLead, FollowUpForm, LeadControls, LogContactForm, MeetingForm, MeetingOutcome, NoteForm } from "./lead-controls";
 import { Recordings } from "./recordings";
 
@@ -37,11 +43,13 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function LeadPage({ params }: Props) {
   const { user } = await requireMember();
   const { id } = await params;
-  const [detail, owners, recordings, openRouter, t, format] = await Promise.all([
+  const [detail, owners, recordings, openRouter, crm, sends, t, format] = await Promise.all([
     leadDetail(id),
     leadOwners(),
     withoutQueryValues(listRecordings(id)),
     openRouterStatus(),
+    hydrophone(),
+    sendStates(z.uuid().safeParse(id).success ? [id] : []),
     getTranslations("leads"),
     getFormatter(),
   ]);
@@ -57,6 +65,8 @@ export default async function LeadPage({ params }: Props) {
   const mailto = lead.email && /^[^\s@<>"?&%]+@[^\s@<>"?&%]+$/.test(lead.email) ? `mailto:${lead.email}` : null;
   const tel = lead.phone?.replace(/[^\d+]/g, "") || null;
   const now = new Date();
+  const send = sends.get(lead.id);
+  const managed = send?.state === "sent";
 
   return (
     <div className="grid gap-10">
@@ -81,7 +91,7 @@ export default async function LeadPage({ params }: Props) {
         )}
       </div>
 
-      {meetingOutcomeDue(lead, now) && <MeetingOutcome key={lead.version} id={lead.id} version={lead.version} />}
+      {!managed && meetingOutcomeDue(lead, now) && <MeetingOutcome key={lead.version} id={lead.id} version={lead.version} />}
 
       <div className="grid items-start gap-x-12 gap-y-10 @4xl/main:grid-cols-[minmax(0,1fr)_20rem] @5xl/main:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid min-w-0 gap-10 @container">
@@ -201,6 +211,43 @@ export default async function LeadPage({ params }: Props) {
         </div>
 
         <div className="grid min-w-0 gap-10">
+          {crm && !erased && (
+            <Section surface id="lead-hydrophone" title={t("send.title1")}>
+              <div className="grid justify-items-start gap-3 text-sm" aria-live="polite">
+                {!send && (
+                  <>
+                    <p className="text-text-secondary">{t("send.notSent")}</p>
+                    <SendToHydrophone ids={[lead.id]} label={t("send.open")} />
+                  </>
+                )}
+                {send?.state === "sending" && (
+                  <>
+                    <Badge variant="neutral">{t("send.sending")}</Badge>
+                    <p className="text-text-secondary">{t("send.sendingBody")}</p>
+                    <AutoRefresh everyMs={3000} />
+                  </>
+                )}
+                {send?.state === "failed" && (
+                  <>
+                    <Badge variant="warning">{t("send.failed")}</Badge>
+                    <p className="text-text-secondary">{errorText(await getTranslations(), send.error, "leads.send")}</p>
+                    {send.again ? <ResendLead id={lead.id} /> : <SendToHydrophone ids={[lead.id]} label={t("send.open")} />}
+                  </>
+                )}
+                {send?.state === "sent" && (
+                  <>
+                    <Badge variant="success">{t("send.sent")}</Badge>
+                    <p className="text-text-secondary">{t("send.sentBody")}</p>
+                    {send.url && (
+                      <a href={send.url} target="_blank" rel="noopener noreferrer" className={linkClass}>
+                        {t("send.openDeal")}
+                      </a>
+                    )}
+                  </>
+                )}
+              </div>
+            </Section>
+          )}
           <Section surface id="lead-work" title={t("detail.workTitle")}>
             <LeadControls
               key={lead.version}
@@ -218,6 +265,7 @@ export default async function LeadPage({ params }: Props) {
               currency={lead.currency}
               defaultCurrency={adAccount?.currency ?? null}
               erased={erased}
+              managed={managed}
             />
           </Section>
           {(lead.stage === "meeting_booked" || lead.meetingAt) && (
@@ -297,6 +345,8 @@ async function History({ entries }: { entries: LeadHistoryEntry[] }) {
         return e.toValue ? t("detail.history.followUpSet", { actor, date: format.dateTime(new Date(e.toValue), { dateStyle: "medium", timeStyle: "short" }) }) : t("detail.history.followUpCleared", { actor });
       case "meeting":
         return e.toValue ? t("detail.history.meetingSet", { actor, date: format.dateTime(new Date(e.toValue), { dateStyle: "medium", timeStyle: "short" }) }) : t("detail.history.meetingCleared", { actor });
+      case "sent":
+        return t("detail.history.sent", { actor });
       case "recording":
         return e.toValue === "uploaded" ? t("detail.history.recordingUploaded", { actor }) : e.toValue === "transcribed" ? t("detail.history.recordingTranscribed") : t("detail.history.recordingFailed");
     }

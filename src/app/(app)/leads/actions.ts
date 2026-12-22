@@ -3,9 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { CONTACT_KINDS, LEAD_STAGES } from "@/db/schema";
+import { type Confirmation, previewSend, resendLead, sendLeads } from "@/lib/connect/send";
 import { withoutQueryValues } from "@/lib/db";
 import { addNote, eraseLead, logContact, setFollowUp, updateLead } from "@/lib/leads";
 import { deleteRecording, retryRecording } from "@/lib/recordings";
+import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
 
 const leadId = z.uuid();
@@ -94,6 +96,30 @@ export async function eraseLeadAction(id: string) {
   const parsed = leadId.safeParse(id);
   if (!parsed.success) return invalid;
   const result = await withoutQueryValues(eraseLead(parsed.data, user.id));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** What would go to Hydrophone and where it can go there; reads Hydrophone's pipelines, so it may take a while. */
+export async function previewSendAction(ids: string[]) {
+  const { user } = await requireMember();
+  if (!allow(`ocean-send:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  return withoutQueryValues(previewSend(ids));
+}
+
+/** Sends the confirmed leads to Hydrophone; the worker delivers them. */
+export async function sendLeadsAction(input: Confirmation) {
+  const { user } = await requireMember();
+  if (!allow(`ocean-send:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const result = await withoutQueryValues(sendLeads(user.id, input));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Tries once more to deliver a lead Hydrophone could not be reached for. */
+export async function resendLeadAction(id: string) {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(resendLead(user.id, id));
   if (result.ok) refresh();
   return result;
 }

@@ -119,8 +119,8 @@ export async function waitingProposals(): Promise<number> {
 
 type Row = typeof oceanProposal.$inferSelect;
 /** Why a proposal can no longer be applied. */
-export type Blocked = "changed" | "gone" | "invalid";
-const blockedBy = (error: string): Blocked => (["gone", "erased", "not_found"].includes(error) ? "gone" : error === "changed" ? "changed" : "invalid");
+export type Blocked = "changed" | "gone" | "managed" | "invalid";
+const blockedBy = (error: string): Blocked => (["gone", "erased", "not_found"].includes(error) ? "gone" : error === "changed" ? "changed" : error === "managed_elsewhere" ? "managed" : "invalid");
 const author = (row: Row): Origin => ({ kind: "mcp", id: row.sourceId, name: row.sourceName });
 
 /** The proposal with its values for the lead as it is now, or why it cannot be applied any more. */
