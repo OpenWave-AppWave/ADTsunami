@@ -58,17 +58,17 @@ export const dealStatus = z.object({ stage: z.string(), state: z.enum(["open", "
 export type DealStatus = z.infer<typeof dealStatus>;
 
 /** Where a lead stands with Hydrophone; missing when it was never sent over the connection that is active now. */
-export type SendState = { state: "sending" } | { state: "failed"; error: string; /** Every attempt failed: the same event can go again. Otherwise it was refused. */ again: boolean } | { state: "sent"; url: string | null; /** The deal as Hydrophone last told; null until its first change. */ deal: DealStatus | null };
+export type SendState = { state: "sending" } | { state: "failed"; error: string; /** Every attempt failed: the same event can go again. Otherwise it was refused. */ again: boolean } | { state: "sent"; url: string | null; /** The deal as Hydrophone last told; null until its first change. */ deal: DealStatus | null } | { /** The deal was deleted there; the lead keeps its own stage again and can be sent again. */ state: "deal_deleted" };
 
 export async function sendStates(leadIds: string[], conn: Tx | typeof db = db): Promise<Map<string, SendState>> {
   if (!leadIds.length) return new Map();
   const active = sql`${appConnection.state} = 'active' and ${appConnection.app} = 'hydrophone'`;
   const [refs, sends] = await Promise.all([
     conn
-      .select({ id: externalRef.localId, url: externalRef.url, status: externalRef.status })
+      .select({ id: externalRef.localId, url: externalRef.url, status: externalRef.status, erasedAt: externalRef.erasedAt })
       .from(externalRef)
       .innerJoin(appConnection, eq(appConnection.id, externalRef.connectionId))
-      .where(sql`${active} and ${externalRef.remoteType} = 'deal' and ${externalRef.erasedAt} is null and ${inArray(externalRef.localId, leadIds)}`),
+      .where(sql`${active} and ${externalRef.remoteType} = 'deal' and ${inArray(externalRef.localId, leadIds)}`),
     conn
       .selectDistinctOn([oceanOutbox.subjectId], { id: oceanOutbox.subjectId, state: oceanOutbox.state, error: oceanOutbox.errorCode })
       .from(oceanOutbox)
@@ -77,8 +77,9 @@ export async function sendStates(leadIds: string[], conn: Tx | typeof db = db): 
       .orderBy(oceanOutbox.subjectId, sql`${oceanOutbox.occurredAt} desc`),
   ]);
   const states = new Map<string, SendState>();
+  for (const r of refs) if (r.erasedAt) states.set(r.id, { state: "deal_deleted" });
   for (const s of sends) if (s.state !== "delivered") states.set(s.id, s.state === "pending" ? { state: "sending" } : { state: "failed", error: s.error ?? "generic", again: s.state === "dead" });
-  for (const r of refs) states.set(r.id, { state: "sent", url: r.url, deal: dealStatus.safeParse(r.status).data ?? null });
+  for (const r of refs) if (!r.erasedAt) states.set(r.id, { state: "sent", url: r.url, deal: dealStatus.safeParse(r.status).data ?? null });
   return states;
 }
 

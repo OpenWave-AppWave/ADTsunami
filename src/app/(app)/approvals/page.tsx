@@ -8,7 +8,10 @@ import { buttonVariants } from "@/components/ui/button";
 import { listProposals, type ProposalView } from "@/lib/connect/proposals";
 import { withoutQueryValues } from "@/lib/db";
 import { requireMember } from "@/lib/session";
+import { APP_NAMES } from "@/lib/ocean-apps";
+import { listErasures } from "@/lib/connect/erasure";
 import { Decision } from "./decision";
+import { ErasureDecision } from "./erasure";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("approvals"))("title") };
@@ -17,8 +20,9 @@ export async function generateMetadata(): Promise<Metadata> {
 /** What AI assistants proposed: the exact change to a lead, with the values behind the tokens, for a member to decide. */
 export default async function ApprovalsPage() {
   await requireMember();
-  const [{ items, total }, t, stages, contacts, format] = await Promise.all([
+  const [{ items, total }, erasures, t, stages, contacts, format] = await Promise.all([
     withoutQueryValues(listProposals()),
+    withoutQueryValues(listErasures()),
     getTranslations("approvals"),
     getTranslations("leads.stages"),
     getTranslations("leads.detail.contact.kinds"),
@@ -46,7 +50,7 @@ export default async function ApprovalsPage() {
   }
 
   const header = <PageHeader title={t("title")} description={t("description")} />;
-  if (!items.length) {
+  if (!items.length && !erasures.length) {
     return (
       <div className="grid gap-10">
         {header}
@@ -66,6 +70,23 @@ export default async function ApprovalsPage() {
     <div className="grid gap-10">
       {header}
       <ul className="grid max-w-3xl gap-4">
+        {erasures.map((e) => {
+          const name = e.leadName ?? t("noName");
+          const app = APP_NAMES[e.app];
+          return (
+            <li key={e.id} id={e.id} className="scroll-mt-20">
+              <Panel title={t("erasure.title", { app })} description={when(e.receivedAt)} bodyClassName="grid gap-4">
+                <p className="text-sm">
+                  <Link href={`/leads/${e.leadId}`} className="font-medium break-words underline decoration-1 underline-offset-2">
+                    {t("lead", { name })}
+                  </Link>
+                </p>
+                <p className="text-sm text-text-secondary">{t("erasure.body", { app })}</p>
+                <ErasureDecision id={e.id} name={name} />
+              </Panel>
+            </li>
+          );
+        })}
         {items.map((p) => {
           const what = t(`kinds.${p.kind}`);
           const name = p.leadName ?? t("noName");

@@ -13,13 +13,12 @@ import type { PeerApp } from "@/db/schema";
 import type { ConnectionRow } from "@/lib/connect/connections";
 import type { FollowedStage } from "@/lib/connect/status";
 import { useErrorText } from "@/lib/error-text";
+import { APP_NAMES } from "@/lib/ocean-apps";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { createConnectionCodeAction } from "./actions";
 import { ConfirmRemove } from "./meta-form";
 import { StageMatch } from "./stage-match";
-
-const NAMES: Record<PeerApp, string> = { hydrophone: "Hydrophone", mailocean: "MailOcean" };
 
 /** The other Ocean apps: each connected, with its state, or with the two ways to connect it. */
 export function OceanSection({ apps, connections, stages }: { apps: readonly PeerApp[]; connections: ConnectionRow[]; stages: readonly FollowedStage[] }) {
@@ -34,13 +33,13 @@ export function OceanSection({ apps, connections, stages }: { apps: readonly Pee
               <div className="grid gap-1">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <h3 id={`ocean-${app}`} className="text-sm font-medium">
-                    {NAMES[app]}
+                    {APP_NAMES[app]}
                   </h3>
                   {connection ? <Badge variant={connection.lastError ? "warning" : "success"}>{t(connection.lastError ? "trouble" : "connected")}</Badge> : <Badge variant="neutral">{t("off")}</Badge>}
                 </div>
                 <p className="max-w-prose text-sm text-text-secondary">{t(`about.${app}`)}</p>
               </div>
-              {connection ? <Connected name={NAMES[app]} connection={connection} stages={stages} /> : <Connect app={app} name={NAMES[app]} />}
+              {connection ? <Connected name={APP_NAMES[app]} connection={connection} stages={stages} /> : <Connect app={app} name={APP_NAMES[app]} />}
             </section>
           </li>
         );

@@ -67,7 +67,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   applies `record.status`: won and lost with the value, open stages as matched on the connection's card; an event counts
   once per id whatever it says, and an older one changes nothing. `enroll.ts` adds one lead to a campaign in MailOcean,
   only with a member's own statement that the team may email the person, and with the campaign's state they saw. A new
-  type of event is a handler in `outbox.ts`: how it is composed at each attempt and what its answer changes.
+  type of event is a handler in `outbox.ts`: how it is composed at each attempt and what its answer changes. Erasing a lead
+  tells every app that got it, by ids (`erasure-out.ts`, inside `eraseLead`); a person erased there becomes a question
+  under "To confirm" (`erasure.ts`, `erasure_request`), never an erasure by itself.
 - `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
   `notifications` tick).

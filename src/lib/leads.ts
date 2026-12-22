@@ -1,13 +1,15 @@
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { ad, adAccount, appConnection, campaign, CONTACT_KINDS, type ContactKind, externalRef, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, oceanInbox, oceanProposal, type LeadStage, type ORIGIN_KINDS, piiToken, piiTokenRef, user } from "@/db/schema";
+import { ad, adAccount, appConnection, campaign, CONTACT_KINDS, type ContactKind, erasureRequest, externalRef, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, oceanInbox, oceanProposal, type LeadStage, type ORIGIN_KINDS, piiToken, piiTokenRef, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { removeRecordingFiles } from "@/lib/recordings";
 import { toStorable } from "@/lib/storable";
+import { queueErasure } from "@/lib/connect/erasure-out";
 import { hmacsOf } from "@/lib/connect/people";
+import { queueOceanEvents } from "@/lib/jobs";
 import { derivedKeys } from "@/lib/secrets";
-import type { Result, Tx } from "@/lib/team";
+import { actorIsActive, type Result, type Tx } from "@/lib/team";
 
 export const LEADS_PAGE_SIZE = 50;
 export const EXPORT_MAX_ROWS = 50_000;
@@ -618,12 +620,29 @@ export async function eraseLead(id: string, memberId: string): Promise<Result> {
     await tx.delete(piiToken).where(inArray(piiToken.token, tx.select({ token: piiTokenRef.token }).from(piiTokenRef).where(eq(piiTokenRef.subject, id))));
     // The same data in a text about someone else had a token of its own.
     await tx.delete(piiToken).where(inArray(piiToken.valueHmac, derivedKeys("pii_token").flatMap((key) => hmacsOf(current, key))));
+    await queueErasure(tx, id, memberId);
     const recordings = await tx.delete(leadRecording).where(eq(leadRecording.leadId, id)).returning({ id: leadRecording.id });
     return { ok: true as const, recordings: recordings.map((r) => r.id) };
   });
   if (!erased.ok) return erased;
   // After the commit: a failed erasure keeps its files. A file left behind here is removed by the daily sweep.
   await removeRecordingFiles(erased.recordings);
+  await queueOceanEvents();
+  return { ok: true };
+}
+
+/** A member's answer to "erased in another app": erase the lead's data here too, or keep it. */
+export async function decideErasure(memberId: string, requestId: string, erase: boolean): Promise<Result> {
+  if (!z.uuid().safeParse(requestId).success) return { ok: false, error: "invalid" };
+  if (!(await db.transaction((tx) => actorIsActive(tx, memberId)))) return { ok: false, error: "unauthorized" };
+  const waiting = and(eq(erasureRequest.id, requestId), isNull(erasureRequest.decidedAt));
+  const [request] = await db.select({ leadId: erasureRequest.leadId }).from(erasureRequest).where(waiting);
+  if (!request) return { ok: false, error: "not_found" };
+  if (erase) {
+    const erased = await eraseLead(request.leadId, memberId);
+    if (!erased.ok) return erased;
+  }
+  await db.update(erasureRequest).set({ decision: erase ? "erased" : "kept", decidedAt: new Date(), decidedById: memberId }).where(waiting);
   return { ok: true };
 }
 

@@ -34,7 +34,7 @@ export const applyStatus = (from: From, eventId: string, data: EventData<"record
     if (!current) return missing;
     const deal = and(eq(externalRef.connectionId, from.id), eq(externalRef.remoteType, "deal"), eq(externalRef.remoteId, data.deal.id));
     const url = current.erasedAt ? null : linkFrom(data.deal.url, from.baseUrl);
-    let [known] = await tx.select({ localId: externalRef.localId, statusAt: externalRef.statusAt }).from(externalRef).where(deal).for("update");
+    let [known] = await tx.select({ localId: externalRef.localId, statusAt: externalRef.statusAt, erasedAt: externalRef.erasedAt }).from(externalRef).where(deal).for("update");
     if (!known) {
       // The answer to our sending got lost: only a lead we did send there, and that has no deal yet, gets its link this way.
       const [sent] = await tx
@@ -45,9 +45,9 @@ export const applyStatus = (from: From, eventId: string, data: EventData<"record
         .limit(1);
       const [other] = await tx.select({ id: externalRef.remoteId }).from(externalRef).where(and(eq(externalRef.connectionId, from.id), eq(externalRef.remoteType, "deal"), eq(externalRef.localId, leadId), isNull(externalRef.erasedAt)));
       if (!sent || other) return missing;
-      [known] = await tx.insert(externalRef).values({ connectionId: from.id, remoteType: "deal", remoteId: data.deal.id, localType: "lead", localId: leadId, url }).returning({ localId: externalRef.localId, statusAt: externalRef.statusAt });
+      [known] = await tx.insert(externalRef).values({ connectionId: from.id, remoteType: "deal", remoteId: data.deal.id, localType: "lead", localId: leadId, url }).returning({ localId: externalRef.localId, statusAt: externalRef.statusAt, erasedAt: externalRef.erasedAt });
     }
-    if (known.localId !== leadId) return missing;
+    if (known.localId !== leadId || known.erasedAt) return missing;
     const changedAt = new Date(data.changedAt);
     // The same time is no older: after connecting again the lead may have been changed here meanwhile (K14).
     if (known.statusAt && known.statusAt > changedAt) return { ok: true, value: {} };

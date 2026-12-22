@@ -4,7 +4,7 @@ import { externalRef, lead, oceanOutbox } from "@/db/schema";
 import { db } from "@/lib/db";
 import { type Origin, updateLead } from "@/lib/leads";
 import { postEvent } from "@/lib/ocean/client";
-import { buildEvent, type EventData, type EventResult } from "@/lib/ocean/contract";
+import { buildEvent, type EventData, type EventResult, type Ref } from "@/lib/ocean/contract";
 import { classify, LEASE_MS, nextAttemptAt, type Outcome } from "@/lib/ocean/delivery";
 import type { Tx } from "@/lib/team";
 import { knownCode, noteOutcome, peerOf } from "./connections";
@@ -18,7 +18,10 @@ import { actorOf, composeLeads, linkFrom } from "./records";
 type Row = typeof oceanOutbox.$inferSelect;
 const PER_RUN = 100;
 
-/** The next event due, one at a time per record: an earlier one that is not through yet holds the later ones back. */
+/**
+ * The next event due, one at a time per record: an earlier one that is not through yet holds the later ones back. An
+ * erasure waits only for one that is on its way at this moment: the others have nothing to send any more.
+ */
 async function claim(now: Date): Promise<Row | null> {
   const token = randomUUID();
   const { rows } = await db.execute<{ id: string }>(sql`
@@ -28,7 +31,8 @@ async function claim(now: Date): Promise<Row | null> {
       where o.state = 'pending' and o.next_attempt_at <= ${now.toISOString()}::timestamp
         and (o.not_before is null or o.not_before <= ${now.toISOString()}::timestamp)
         and (o.lease_until is null or o.lease_until < ${now.toISOString()}::timestamp)
-        and not exists (select 1 from ocean_outbox p where p.connection_id = o.connection_id and p.subject_id = o.subject_id and p.state = 'pending' and (p.occurred_at, p.id) < (o.occurred_at, o.id))
+        and not exists (select 1 from ocean_outbox p where p.connection_id = o.connection_id and p.subject_id = o.subject_id and p.state = 'pending' and (p.occurred_at, p.id) < (o.occurred_at, o.id)
+          and (o.type <> 'record.erased' or p.lease_until > ${now.toISOString()}::timestamp))
       order by o.next_attempt_at limit 1 for update skip locked
     ) returning id`);
   if (!rows[0]) return null;
@@ -42,7 +46,7 @@ type Handler<T extends SentType> = {
   /** What to keep of the answer; null when it cannot be true. */
   store: (tx: Tx, row: Row, baseUrl: string, result: EventResult<T>) => Promise<Record<string, unknown> | null>;
 };
-type SentType = "record.send" | "campaign.enroll";
+type SentType = "record.send" | "campaign.enroll" | "record.erased";
 const HANDLERS: { [T in SentType]: Handler<T> } = {
   "record.send": {
     compose: async (row) => {
@@ -52,6 +56,7 @@ const HANDLERS: { [T in SentType]: Handler<T> } = {
     store: async (tx, row, baseUrl, result) => ((await sent(tx, row, baseUrl, result)) ? { personId: result.person.id, dealId: result.deal.id, created: result.created } : null),
   },
   "campaign.enroll": { compose: composeEnrolment, store: storeEnrolment },
+  "record.erased": { compose: async (row) => ({ scope: "person", ref: { type: "lead", id: row.subjectId }, peer: (row.params.peer ?? null) as Ref | null }), store: async () => ({}) },
 };
 
 /**

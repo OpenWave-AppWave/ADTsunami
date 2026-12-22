@@ -1884,7 +1884,7 @@
       "delete": {
         "button": "Erase personal data",
         "title": "Delete this lead's personal data?",
-        "body": "Name, email, phone, answers, consents, the CRM link, the texts of notes and contacts, and call recordings with their transcripts are erased at once and cannot be restored. Stage, value and source stay for the statistics.",
+        "body": "Name, email, phone, answers, consents, the CRM link, the texts of notes and contacts, and call recordings with their transcripts are erased at once and cannot be restored. Stage, value and source stay for the statistics. Connected Ocean apps that got this lead are told, and someone decides there.",
         "confirm": "Erase personal data",
         "done": "The lead's personal data was deleted."
       },
@@ -2099,7 +2099,9 @@
         "changed_since": "The lead changed after you looked at it, so nothing was sent. Look again and confirm."
       },
       "dealStage": "Stage in Hydrophone: {stage}",
-      "wonWithoutValue": "The deal was won without a value, so the lead cannot be marked as won. Add the value to the deal in Hydrophone."
+      "wonWithoutValue": "The deal was won without a value, so the lead cannot be marked as won. Add the value to the deal in Hydrophone.",
+      "dealDeleted": "The deal was deleted in Hydrophone, so the stage is yours to change again. You can send the lead once more.",
+      "againQueued": "Telling the other apps again."
     },
     "enroll": {
       "open": "Add to a campaign",
@@ -2168,6 +2170,12 @@
         "bad_reply": "MailOcean sent an unexpected answer.",
         "closed_there": "MailOcean has disconnected. Connect the apps again."
       }
+    },
+    "erasedElsewhere": {
+      "title": "Other apps",
+      "sending": "{app} is being told that this person's data was erased.",
+      "told": "{app} knows that this person's data was erased here. Someone decides there whether to erase it too.",
+      "failed": "{app} could not be told. The person's data may still be there."
     }
   },
   "compare": {
@@ -3870,7 +3878,7 @@
   },
   "approvals": {
     "title": "To confirm",
-    "description": "Changes to leads that AI assistants proposed. Nothing changes until someone from the team approves it.",
+    "description": "Changes to leads that AI assistants proposed, and people erased in another Ocean app. Nothing changes until someone from the team decides.",
     "empty": {
       "title": "Nothing to confirm",
       "body": "When an AI assistant proposes a change to a lead, it waits here for your decision for 14 days.",
@@ -3920,6 +3928,18 @@
       "proposal_invalid": "This can no longer be applied, for example because the date has passed. Nothing was saved and the proposal is closed.",
       "proposal_managed": "Hydrophone keeps this lead's stage now. Nothing was saved and the proposal is closed."
     },
-    "nothing": "The lead already is like this."
+    "nothing": "The lead already is like this.",
+    "erasure": {
+      "title": "Erased in {app}",
+      "body": "Someone erased this person's data in {app}. Their lead is still here. If the person asked to be forgotten, erase it here too.",
+      "erase": "Erase here too",
+      "eraseNamed": "Erase here too: {name}",
+      "keep": "Keep",
+      "keepNamed": "Keep: {name}",
+      "confirmTitle": "Erase the data of {name} here too?",
+      "confirmBody": "Name, email, phone, answers, consents, notes and call recordings are erased at once and cannot be restored. Stage, value and source stay for the statistics.",
+      "erased": "The lead's personal data was deleted.",
+      "kept": "The lead stays here."
+    }
   }
 }

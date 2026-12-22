@@ -1341,6 +1341,7 @@ async function ocean(req, res, url) {
     if (refusal) return refuse(refusal.status, refusal.code);
     return send(res, 200, { status: "applied", result: { contact: { id: "contact-1", url: `${ASSET_URL}/contacts/contact-1` }, outcome: "enrolled", campaignState: event.data.expectedState } });
   }
+  if (event.type === "record.erased") return send(res, 200, { status: "applied", result: {} });
   if (event.type === "record.send") {
     const { refusal } = state.ocean;
     state.ocean.refusal = null;

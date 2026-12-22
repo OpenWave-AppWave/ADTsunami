@@ -191,5 +191,18 @@ test("a member adds a lead to a campaign in MailOcean, only after confirming the
   const sent = (await fake("events")).filter((e: { type: string; data: { ref?: { id: string } } }) => e.type === "campaign.enroll" && e.data.ref?.id === id);
   expect(sent).toHaveLength(2);
   expect(sent[1]).toMatchObject({ actor: { name: member.name }, data: { campaignId: "spring", expectedState: "active", consents: [{ key: "Marketing emails", checked: true }], basis: { confirmed: true } } });
+
+  // Erased in MailOcean: a member decides here.
+  const a = en.approvals.erasure;
+  expect(await fake("emit", { type: "record.erased", data: { scope: "person", ref: { type: "contact", id: "contact-1" }, peer: { type: "lead", id } } })).toEqual({ status: 200, body: { status: "applied", result: {} } });
+  await page.goto("/approvals");
+  const question = page.getByRole("listitem").filter({ hasText: "Erased in MailOcean" });
+  await expect(question.getByRole("link", { name: "Lead: Celina Zawadzka" })).toBeVisible();
+  const axe = await new AxeBuilder({ page }).include("main").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(axe.violations.map((v) => v.id)).toEqual([]);
+  await question.getByRole("button", { name: "Erase here too: Celina Zawadzka" }).click();
+  await dialog.getByRole("button", { name: a.erase }).click();
+  await expect(question).toHaveCount(0);
+  expect(value(`select full_name is null and erased_at is not null from lead where id = '${id}'`)).toBe("t");
   sql("delete from app_connection");
 });

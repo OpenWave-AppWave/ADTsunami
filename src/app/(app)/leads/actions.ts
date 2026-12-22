@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { CONTACT_KINDS, LEAD_STAGES } from "@/db/schema";
+import { resendErasure } from "@/lib/connect/erasure";
 import { type EnrolConfirmation, enrolLead, previewEnrolment } from "@/lib/connect/enroll";
 import { type Confirmation, previewSend, resendLead, sendLeads } from "@/lib/connect/send";
 import { withoutQueryValues } from "@/lib/db";
@@ -137,6 +138,14 @@ export async function enrolLeadAction(input: EnrolConfirmation) {
   const { user } = await requireMember();
   if (!allow(`ocean-send:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
   const result = await withoutQueryValues(enrolLead(user.id, input));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Tells the other apps once more that this lead's data was erased. */
+export async function resendErasureAction(id: string) {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(resendErasure(user.id, id));
   if (result.ok) refresh();
   return result;
 }

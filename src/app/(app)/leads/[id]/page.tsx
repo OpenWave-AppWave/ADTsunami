@@ -18,6 +18,7 @@ import { leadDetail, type LeadHistoryEntry, leadOwners, meetingOutcomeDue } from
 import { humaniseAnswer } from "@/lib/lead-fields";
 import { linkify } from "@/lib/linkify";
 import { listRecordings, openRouterStatus } from "@/lib/recordings";
+import { APP_NAMES } from "@/lib/ocean-apps";
 import { errorText } from "@/lib/error-text";
 import { requireMember } from "@/lib/session";
 import { LeadName, LeadThumb, STAGE_TONE, StagePathFor } from "../lead-parts";
@@ -25,10 +26,11 @@ import { Badge } from "@/components/ui/badge";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { sendStates } from "@/lib/connect/records";
 import { activeConnection } from "@/lib/connect/connections";
+import { erasureNotices } from "@/lib/connect/erasure";
 import { leadEnrolments } from "@/lib/connect/enroll";
 import { hydrophone } from "@/lib/connect/send";
 import { EnrolLead } from "./enroll-lead";
-import { ResendLead, SendToHydrophone } from "../send-leads";
+import { ResendErasure, ResendLead, SendToHydrophone } from "../send-leads";
 import { DeleteLead, FollowUpForm, LeadControls, LogContactForm, MeetingForm, MeetingOutcome, NoteForm } from "./lead-controls";
 import { Recordings } from "./recordings";
 
@@ -46,7 +48,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function LeadPage({ params }: Props) {
   const { user } = await requireMember();
   const { id } = await params;
-  const [detail, owners, recordings, openRouter, crm, sends, mail, enrolments, t, format] = await Promise.all([
+  const [detail, owners, recordings, openRouter, crm, sends, mail, enrolments, notices, t, format] = await Promise.all([
     leadDetail(id),
     leadOwners(),
     withoutQueryValues(listRecordings(id)),
@@ -55,6 +57,7 @@ export default async function LeadPage({ params }: Props) {
     sendStates(z.uuid().safeParse(id).success ? [id] : []),
     activeConnection("mailocean"),
     z.uuid().safeParse(id).success ? withoutQueryValues(leadEnrolments(id)) : [],
+    z.uuid().safeParse(id).success ? erasureNotices(id) : [],
     getTranslations("leads"),
     getFormatter(),
   ]);
@@ -220,9 +223,9 @@ export default async function LeadPage({ params }: Props) {
           {crm && !erased && (
             <Section surface id="lead-hydrophone" title={t("send.title1")}>
               <div className="grid justify-items-start gap-3 text-sm" aria-live="polite">
-                {!send && (
+                {(!send || send.state === "deal_deleted") && (
                   <>
-                    <p className="text-text-secondary">{t("send.notSent")}</p>
+                    <p className="text-text-secondary">{t(send ? "send.dealDeleted" : "send.notSent")}</p>
                     <SendToHydrophone ids={[lead.id]} label={t("send.open")} />
                   </>
                 )}
@@ -289,6 +292,19 @@ export default async function LeadPage({ params }: Props) {
                 ) : (
                   <p className="text-text-secondary">{t("enroll.errors.no_email")}</p>
                 )}
+              </div>
+            </Section>
+          )}
+          {erased && notices.length > 0 && (
+            <Section surface id="lead-erased-elsewhere" title={t("erasedElsewhere.title")}>
+              <div className="grid justify-items-start gap-3 text-sm" aria-live="polite">
+                {notices.some((n) => n.state === "sending") && <AutoRefresh everyMs={3000} />}
+                <ul className="grid gap-1.5">
+                  {notices.map((n) => (
+                    <li key={n.app}>{t(`erasedElsewhere.${n.state}`, { app: APP_NAMES[n.app] })}</li>
+                  ))}
+                </ul>
+                {notices.some((n) => n.state === "failed") && <ResendErasure id={lead.id} />}
               </div>
             </Section>
           )}
