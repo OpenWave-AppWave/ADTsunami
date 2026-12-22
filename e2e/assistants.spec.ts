@@ -64,7 +64,7 @@ test("a member signs in from Claude Code, allows reading, and disconnects it", a
   await expect(row).toContainText("last used");
   await row.getByRole("button", { name: /^Disconnect/ }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Disconnect" }).click();
-  await expect(page.getByText("Assistant disconnected.")).toBeVisible();
+  await expect(page.getByText("Assistant disconnected.", { exact: true }).first()).toBeVisible();
   await expect(row).toHaveCount(0);
   expect((await call("tools/list")).status()).toBe(401);
   expect((await outside.post(token, { form: { grant_type: "refresh_token", client_id: CODE, refresh_token: tokens.refresh_token, resource } })).status()).toBe(400);
