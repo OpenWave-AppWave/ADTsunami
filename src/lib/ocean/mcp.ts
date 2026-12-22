@@ -1,7 +1,7 @@
 import { createMcpHandler, Server } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { hasScope, isKeyFor } from "./api-key";
-import { findTokens, mask, type PiiStore, safe, unmask } from "./pii";
+import { findTokens, mask, type PiiStore, safe, TooManyValues, unmask } from "./pii";
 import type { Limit, Principal } from "./rest";
 import { readBody } from "./signature";
 
@@ -165,6 +165,7 @@ export function createMcp(options: McpOptions): { handle: (request: Request) => 
       const text = JSON.stringify(await mask(result.ok ? result.value : { error: { code: result.code } }, options.pii));
       return text.length > MAX_RESULT ? failed("result_too_large") : { failed: !result.ok, text };
     } catch (error) {
+      if (error instanceof TooManyValues) return failed("result_too_large");
       options.onError?.(tool.name, error);
       return failed("internal");
     }
