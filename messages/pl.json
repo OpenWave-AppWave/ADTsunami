@@ -299,14 +299,14 @@
       "disconnectBody": "Aplikacje od razu przestaną się ze sobą komunikować. To, co już wysłano, zostaje. Do ponownego połączenia potrzebny jest nowy kod.",
       "disconnected": "{name}: rozłączono.",
       "disconnectedAlone": "{name}: rozłączono tutaj, ale nie udało się powiadomić drugiej aplikacji. Rozłącz ADTsunami także tam.",
-      "give": "Zacznij tutaj: utwórz kod i wklej go w {name}, w Integracje → Aplikacje Ocean.",
+      "give": "Zacznij tutaj: utwórz kod i wklej go w {name}, w Integracje → Aplikacje Ocean. Działa tylko dla adresu podanego wyżej.",
       "make": "Utwórz kod połączenia",
       "makeAgain": "Utwórz nowy kod",
       "address": "Adres ADTsunami",
       "addressNamed": "Adres ADTsunami dla {name}",
       "code": "Kod połączenia",
       "codeNamed": "Kod połączenia dla {name}",
-      "codeUntil": "Działa raz, do {time}. Po połączeniu odśwież stronę, żeby zobaczyć tu {name}.",
+      "codeUntil": "Działa raz, dla {address}, do {time}. Po połączeniu odśwież stronę, żeby zobaczyć tu {name}.",
       "haveCode": "Mam kod z {name}",
       "theirAddress": "Adres {name}",
       "theirCode": "Kod połączenia",
@@ -334,7 +334,7 @@
         "interrupted": "Ktoś inny łączył tę aplikację w tej samej chwili. Odśwież stronę.",
         "closed_there": "Druga aplikacja rozłączyła się, więc połączenie jest zamknięte także tutaj.",
         "busy": "Te aplikacje właśnie się łączą, może z drugiej strony. Poczekaj minutę, a potem użyj kodu tylko po jednej stronie.",
-        "wrong_address": "Kod wklejono pod innym adresem niż ten, który należy do drugiej aplikacji. Sprawdź adres: ktoś może się pod nią podszywać. Ten kod już nie działa."
+        "wrong_address": "Adresy się nie zgadzają: kod utworzono dla innego adresu niż adres tej aplikacji albo wklejono go z innym adresem niż adres drugiej. Sprawdź oba, bo ktoś może się podszywać pod jedną z aplikacji. Ten kod już nie działa, więc utwórz nowy."
       }
     },
     "api": {

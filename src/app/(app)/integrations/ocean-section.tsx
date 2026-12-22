@@ -105,7 +105,7 @@ function Connect({ app, name }: { app: PeerApp; name: string }) {
   const errorText = useErrorText("integrations.ocean");
   const toast = useToast();
   const router = useRouter();
-  const [made, setMade] = useState<{ code: string; address: string; expiresAt: Date } | null>(null);
+  const [made, setMade] = useState<{ code: string; address: string; for: string; expiresAt: Date } | null>(null);
   const [making, startMaking] = useLongTask();
   const [codeError, setCodeError] = useState<string>();
   const [address, setAddress] = useState("");
@@ -114,6 +114,8 @@ function Connect({ app, name }: { app: PeerApp; name: string }) {
   const [error, setError] = useState<string>();
   return (
     <div className="grid gap-5">
+      {/* Both ways need it: a code works only for the app at this address. */}
+      <Field id={`ocean-${app}-address`} label={t("theirAddress", { name })} type="url" inputMode="url" placeholder="https://" autoComplete="off" value={address} onChange={(e) => setAddress(e.target.value)} />
       <div className="grid gap-3">
         <p className="max-w-prose text-sm text-text-secondary">{t("give", { name })}</p>
         <div>
@@ -125,7 +127,7 @@ function Connect({ app, name }: { app: PeerApp; name: string }) {
             onClick={() =>
               startMaking(async () => {
                 setCodeError(undefined);
-                const result = await createConnectionCodeAction(app);
+                const result = await createConnectionCodeAction(app, address);
                 if (result.ok) setMade(result);
                 else setCodeError(errorText(result.error));
               })
@@ -144,7 +146,7 @@ function Connect({ app, name }: { app: PeerApp; name: string }) {
               <span className="text-sm">{t("code")}</span>
               <CopyField value={made.code} label={t("codeNamed", { name })} />
             </div>
-            <p className="text-xs text-muted-foreground">{t("codeUntil", { name, time: format.dateTime(made.expiresAt, { timeStyle: "short" }) })}</p>
+            <p className="text-xs text-muted-foreground">{t("codeUntil", { name, address: made.for, time: format.dateTime(made.expiresAt, { timeStyle: "short" }) })}</p>
           </div>
         )}
         <FormMessage error={codeError} />
@@ -165,7 +167,6 @@ function Connect({ app, name }: { app: PeerApp; name: string }) {
         }}
       >
         <p className="text-sm font-medium">{t("haveCode", { name })}</p>
-        <Field id={`ocean-${app}-address`} label={t("theirAddress", { name })} type="url" inputMode="url" placeholder="https://" autoComplete="off" value={address} onChange={(e) => setAddress(e.target.value)} />
         <Field id={`ocean-${app}-code`} label={t("theirCode")} autoComplete="off" spellCheck={false} value={code} onChange={(e) => setCode(e.target.value)} />
         <div>
           <Button type="submit" pending={connecting} aria-label={t("connectNamed", { name })}>

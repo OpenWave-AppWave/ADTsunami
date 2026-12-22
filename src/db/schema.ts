@@ -1367,6 +1367,8 @@ export type PeerApp = (typeof PEER_APPS)[number];
 export const connectionCode = pgTable("connection_code", {
   hash: text("hash").primaryKey(),
   app: text("app", { enum: PEER_APPS }).notNull(),
+  // The only address the code works for: a page that got it by mistake cannot use it for itself.
+  baseUrl: text("base_url").notNull(),
   createdById: text("created_by_id")
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),

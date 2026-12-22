@@ -299,14 +299,14 @@
       "disconnectBody": "The two apps stop talking to each other at once. Nothing already sent is deleted. To connect again you need a new code.",
       "disconnected": "{name} disconnected.",
       "disconnectedAlone": "{name} disconnected here, but it could not be told. Disconnect ADTsunami there too.",
-      "give": "Start here: make a code and paste it in {name}, under Integrations → Ocean apps.",
+      "give": "Start here: make a code and paste it in {name}, under Integrations → Ocean apps. It works only for the address above.",
       "make": "Create connection code",
       "makeAgain": "Create a new code",
       "address": "ADTsunami's address",
       "addressNamed": "ADTsunami's address for {name}",
       "code": "Connection code",
       "codeNamed": "Connection code for {name}",
-      "codeUntil": "Works once, until {time}. After connecting, refresh this page to see {name} here.",
+      "codeUntil": "Works once, for {address}, until {time}. After connecting, refresh this page to see {name} here.",
       "haveCode": "I have a code from {name}",
       "theirAddress": "Address of {name}",
       "theirCode": "Connection code",
@@ -334,7 +334,7 @@
         "interrupted": "Someone else connected this app at the same moment. Refresh the page.",
         "closed_there": "The other app has disconnected, so the connection is closed here too.",
         "busy": "These apps are being connected at this moment, perhaps from the other side. Wait a minute, then use a code on one side only.",
-        "wrong_address": "The code was pasted with an address that is not the other app's own. Check it: someone may be pretending to be that app. This code no longer works."
+        "wrong_address": "The addresses do not match: the code was made for another address than this app's, or you pasted it with another address than the other app's own. Check both, because someone may be pretending to be one of the apps. This code no longer works, so make a new one."
       }
     },
     "api": {

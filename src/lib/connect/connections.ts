@@ -38,12 +38,17 @@ export async function ask<T extends EventType>(peer: Peer, type: T, data: EventD
   return classify(type, await postEvent(client, peer, id, event.body));
 }
 
-/** Makes a code for one app and the address to paste with it; earlier unused codes for that app stop working. */
-export async function createCode(memberId: string, sessionId: string, app: string): Promise<Result<{ code: string; address: string; expiresAt: Date }>> {
+/**
+ * Makes a code for one app at one address, and gives our address to paste with it; earlier unused codes for that app stop
+ * working.
+ */
+export async function createCode(memberId: string, sessionId: string, app: string, theirAddress: string): Promise<Result<{ code: string; address: string; for: string; expiresAt: Date }>> {
   const parsed = peerApp.safeParse(app);
+  const baseUrl = parseBaseUrl(theirAddress, client.testHosts);
   if (!parsed.success) return { ok: false, error: "invalid" };
   const ownUrl = OWN_URL;
   if (!ownUrl) return { ok: false, error: "own_address" };
+  if (!baseUrl || baseUrl === ownUrl) return { ok: false, error: "invalid_address" };
   const { code, hash } = createPairingCode();
   const expiresAt = new Date(Date.now() + CODE_MS);
   return db.transaction(async (tx) => {
@@ -51,8 +56,8 @@ export async function createCode(memberId: string, sessionId: string, app: strin
     if (!(await stillSignedIn(tx, memberId, sessionId))) return { ok: false, error: "unauthorized" };
     if (await activeId(tx, parsed.data)) return { ok: false, error: "already_connected" };
     await tx.delete(connectionCode).where(eq(connectionCode.app, parsed.data));
-    await tx.insert(connectionCode).values({ hash, app: parsed.data, createdById: memberId, expiresAt });
-    return { ok: true, code, address: ownUrl, expiresAt };
+    await tx.insert(connectionCode).values({ hash, app: parsed.data, baseUrl, createdById: memberId, expiresAt });
+    return { ok: true, code, address: ownUrl, for: baseUrl, expiresAt };
   });
 }
 
@@ -84,12 +89,14 @@ export async function acceptPairing(input: unknown): Promise<{ status: number; b
     .update(connectionCode)
     .set({ usedAt: new Date() })
     .where(and(eq(connectionCode.hash, hash), isNull(connectionCode.usedAt), gt(connectionCode.expiresAt, new Date())))
-    .returning({ app: connectionCode.app, memberId: connectionCode.createdById });
+    .returning({ app: connectionCode.app, baseUrl: connectionCode.baseUrl, memberId: connectionCode.createdById });
   if (!used) return refusal(403, "code_invalid");
   if (used.app !== app) return refusal(403, "wrong_app");
   if (contractVersion !== CONTRACT_VERSION) return refusal(409, "version_mismatch");
   const baseUrl = parseBaseUrl(address, client.testHosts);
   if (!baseUrl) return refusal(400, "invalid_address");
+  // Another site than the member meant has the code: it is spent, and we do not even answer it.
+  if (baseUrl !== used.baseUrl) return refusal(403, "wrong_address");
   const answer = await ask({ id, baseUrl, secret }, "connection.verify", {});
   if (answer.kind !== "delivered" || answer.result.app !== app) return refusal(502, "verify_failed");
   // Pasted with another address: a site in between passed the request on and would get our secret.
@@ -154,9 +161,8 @@ export async function connect(memberId: string, sessionId: string, app: string, 
   const { secret } = reply.data;
   // The other app counts us as connected from its answer on: tell it when we end up not being.
   const undo = async (error: string): Promise<Result> => {
-    const given = await give(error);
     await ask({ id, baseUrl, secret }, "connection.closed", {});
-    return given;
+    return give(error);
   };
   if (reply.data.app !== parsed.data.app) return undo("wrong_app");
   if (reply.data.contractVersion !== CONTRACT_VERSION) return undo("version_mismatch");
@@ -178,7 +184,8 @@ export async function connect(memberId: string, sessionId: string, app: string, 
     });
     return active.ok ? active : undo(active.error);
   } catch (error) {
-    if (isUniqueViolation(error)) return undo("already_connected");
+    const given = await undo("already_connected");
+    if (isUniqueViolation(error)) return given;
     throw error;
   }
 }

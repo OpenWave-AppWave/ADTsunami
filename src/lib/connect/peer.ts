@@ -14,7 +14,16 @@ export function peerSettings(env: Record<string, string | undefined> = process.e
   return { testHosts, own };
 }
 
-const settings = peerSettings();
+/** Next.js goes on serving after a module throws; a public server with test settings must not run at all. */
+function settingsOrExit() {
+  try {
+    return peerSettings();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "wrong settings");
+    process.exit(1);
+  }
+}
+const settings = settingsOrExit();
 if (settings.testHosts.length) console.warn("OCEAN_TEST_HOSTS is set: never use this in production");
 
 export const OWN_URL = settings.own;
