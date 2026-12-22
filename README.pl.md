@@ -260,8 +260,8 @@ claude mcp add --transport http adtsunami https://ads.example.com/api/mcp --head
 ### Inne aplikacje Ocean
 
 ADTsunami może rozmawiać z Hydrophone (CRM) i MailOcean (kampanie mailowe), jeśli Twój zespół ich używa. Każdą
-łączysz raz, w **Integracje → Aplikacje Ocean**: w jednej aplikacji tworzysz kod, a w drugiej wklejasz go razem z
-adresem pierwszej. Kod działa raz, przez 15 minut.
+łączysz raz, w **Integracje → Aplikacje Ocean**: w jednej aplikacji podajesz adres drugiej i tworzysz kod, a
+w drugiej wklejasz go razem z adresem pierwszej. Kod działa raz, tylko dla tego adresu, przez 15 minut.
 
 - Obie aplikacje muszą mieć publiczny adres https. ADTsunami sprawdza, czy adres jest publiczny, i dopytuje drugą
   aplikację, zanim jej zaufa.

@@ -49,7 +49,7 @@ const pair = async (body: object, ip = randomUUID()) => {
 const verified = { status: 200, body: { status: "applied", result: { app: "hydrophone", contractVersion: 1, baseUrl: "http://localhost:1" } } };
 const request = (code: string, extra: object = {}) => ({ code, connectionId: randomUUID(), app: "hydrophone", baseUrl: peerUrl, secret: secretOf(), contractVersion: 1, ...extra });
 const code = async () => {
-  const made = await createCode(memberId, sessionId, "hydrophone");
+  const made = await createCode(memberId, sessionId, "hydrophone", peerUrl);
   if (!made.ok) throw new Error(made.error);
   return made.code;
 };
@@ -104,7 +104,7 @@ describe("another app connecting with our code", () => {
     expect(JSON.stringify(row)).not.toContain(answer.body.secret.slice(6));
     expect((await send(signed(answer.body.secret, input.connectionId, event("connection.verify")))).body).toEqual({ status: "applied", result: { app: "adtsunami", contractVersion: 1, baseUrl: peerUrl } });
     expect(await pair(request(input.code))).toEqual({ status: 403, body: { error: { code: "code_invalid", message: "code_invalid" } } });
-    expect(await createCode(memberId, sessionId, "hydrophone")).toEqual({ ok: false, error: "already_connected" });
+    expect(await createCode(memberId, sessionId, "hydrophone", peerUrl)).toEqual({ ok: false, error: "already_connected" });
   });
 
   it("is refused with a wrong, old or other app's code, a bad address or no answer, and leaves nothing", async () => {
@@ -139,6 +139,16 @@ describe("another app connecting with our code", () => {
     expect(await rows()).toEqual([]);
   });
 
+  it("works only for the address the member gave: another site with the code is not even asked back", async () => {
+    const input = request(await code(), { baseUrl: "https://hydrophone.evil.example" });
+    asked.length = 0;
+    expect((await pair(input)).body).toEqual({ error: { code: "wrong_address", message: "wrong_address" } });
+    expect(asked).toEqual([]);
+    onRequest = () => verified;
+    expect((await pair(request(input.code))).body.error.code).toBe("code_invalid");
+    for (const address of ["http://hydrophone.example.com", "http://localhost:1", "", "https://crm.example.com/x"]) expect(await createCode(memberId, sessionId, "hydrophone", address)).toEqual({ ok: false, error: "invalid_address" });
+  });
+
   it("cannot use a code of someone who has since left", async () => {
     const made = await code();
     expect(await deactivateMember(adminId, memberId)).toEqual({ ok: true });
@@ -165,7 +175,7 @@ describe("another app connecting with our code", () => {
     expect(await connect(memberId, sessionId, "hydrophone", peerUrl, "ocp_x")).toEqual({ ok: false, error: "unauthorized" });
     // The other app thought we were connected.
     expect(told).toEqual(["connection.closed"]);
-    expect(await createCode(memberId, sessionId, "hydrophone")).toEqual({ ok: false, error: "unauthorized" });
+    expect(await createCode(memberId, sessionId, "hydrophone", peerUrl)).toEqual({ ok: false, error: "unauthorized" });
     expect(await rows()).toEqual([]);
     await signIn();
   });
@@ -251,6 +261,22 @@ describe("connecting with another app's code", () => {
   });
 });
 
+it("tells the other app it is not connected whatever goes wrong after its answer", async () => {
+  onRequest = async (path) => {
+    if (path !== "/api/v1/connections/pair") return { status: 200, body: { status: "applied", result: {} } };
+    await db.execute(sql`alter table app_connection add constraint broken check (state <> 'active') not valid`);
+    return { status: 200, body: { app: "hydrophone", secret: secretOf(), contractVersion: 1 } };
+  };
+  asked.length = 0;
+  try {
+    await expect(connect(memberId, sessionId, "hydrophone", peerUrl, "ocp_theirs")).rejects.toThrow();
+  } finally {
+    await db.execute(sql`alter table app_connection drop constraint if exists broken`);
+  }
+  expect(asked.map((a) => a.body.type)).toEqual([undefined, "connection.closed"]);
+  expect(await rows()).toEqual([]);
+});
+
 describe("an event", () => {
   const paired = async () => {
     const input = request(await code());
@@ -277,7 +303,7 @@ describe("an event", () => {
     expect((await rows())[0]).toMatchObject({ state: "closed", secretIn: null, secretOut: null });
     expect((await send(signed(secret, id, event("connection.verify")))).status).toBe(410);
     expect(await testConnection(id)).toEqual({ ok: false, error: "not_found" });
-    expect((await createCode(memberId, sessionId, "hydrophone")).ok).toBe(true);
+    expect((await createCode(memberId, sessionId, "hydrophone", peerUrl)).ok).toBe(true);
   });
 
   it("a pending connection answers nothing but the question", async () => {

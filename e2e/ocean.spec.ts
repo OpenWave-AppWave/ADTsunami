@@ -4,6 +4,8 @@ import { choose, createMember, expect, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
 
 const t = en.integrations.ocean;
+/** The fake Hydrophone, as the app in its container reaches it. */
+const FAKE = "http://fake-ads:3002";
 const named = (text: string, name = "Hydrophone") => text.replaceAll("{name}", name);
 const fake = async (path: string, body?: object) => (await fetch(`http://127.0.0.1:3002/fake/ocean/${path}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined)).json();
 
@@ -16,6 +18,7 @@ test("two Ocean apps connect with a code from either side, talk and disconnect",
   await expect(app.getByText(t.off)).toBeVisible();
 
   // The code made here, pasted in the other app.
+  await app.getByLabel(named(t.theirAddress)).fill(FAKE);
   await app.getByRole("button", { name: `${t.make}: Hydrophone` }).click();
   await expect(app.getByRole("textbox", { name: named(t.addressNamed) })).toHaveValue("http://web:3000");
   const code = await app.getByRole("textbox", { name: named(t.codeNamed) }).inputValue();
@@ -81,6 +84,7 @@ test("leads go to Hydrophone after a preview and one confirmation; it keeps the 
   await expect(page.getByRole("button", { name: s.open })).toHaveCount(0);
   await page.goto("/integrations#ocean");
   const app = page.getByRole("region", { name: "Hydrophone", exact: true });
+  await app.getByLabel(named(t.theirAddress)).fill(FAKE);
   await app.getByRole("button", { name: `${t.make}: Hydrophone` }).click();
   expect(await fake("join", { app: "hydrophone", code: await app.getByRole("textbox", { name: named(t.codeNamed) }).inputValue() })).toEqual({ status: 200, error: null });
 

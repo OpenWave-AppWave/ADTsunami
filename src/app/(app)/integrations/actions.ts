@@ -60,10 +60,10 @@ export async function revokeApiKeyAction(id: string) {
 }
 
 /** A one-time code for another Ocean app; the answer is the only place the code itself appears. */
-export async function createConnectionCodeAction(app: string) {
+export async function createConnectionCodeAction(app: string, address: string) {
   const { user, session } = await requireMember();
   if (!allow(`ocean-code:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
-  return withoutQueryValues(createCode(user.id, session.id, app));
+  return withoutQueryValues(createCode(user.id, session.id, app, z.string().max(300).catch("").parse(address)));
 }
 
 /** Connects with the address and code another Ocean app gave; waits for it. */
