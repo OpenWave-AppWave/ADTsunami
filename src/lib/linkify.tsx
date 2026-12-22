@@ -2,16 +2,19 @@ import type { ReactNode } from "react";
 import { LinkChip } from "@/components/link-chip";
 
 const URL_START = /\bhttps?:\/\/[^\s<>"]+/gi;
-const TRAILING = /[.,;:!?'"\]}>]$/;
+const TRAILING = ".,;:!?'\"]}>";
 
 /** The address without punctuation that ends the sentence around it; a closing bracket stays when the address opened it. */
 function trim(candidate: string) {
-  let url = candidate;
-  for (;;) {
-    if (TRAILING.test(url)) url = url.slice(0, -1);
-    else if (url.endsWith(")") && url.split("(").length < url.split(")").length) url = url.slice(0, -1);
-    else return url;
+  let end = candidate.length;
+  // Counted once: a long run of brackets must not be read again for each of them.
+  let unopened = candidate.split(")").length - candidate.split("(").length;
+  for (; end > 0; end--) {
+    const last = candidate[end - 1];
+    if (last === ")" && unopened > 0) unopened--;
+    else if (!TRAILING.includes(last)) break;
   }
+  return candidate.slice(0, end);
 }
 
 /**

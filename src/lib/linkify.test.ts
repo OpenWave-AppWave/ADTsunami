@@ -12,6 +12,7 @@ describe("linkify", () => {
     expect(shape("See https://example.com/x, then call.")).toEqual(["See ", ["https://example.com/x", "https://example.com/x"], ", then call."]);
     expect(shape("(http://a.example/b?c=1&d=2).")).toEqual(["(", ["http://a.example/b?c=1&d=2", "http://a.example/b?c=1&d=2"], ")."]);
     expect(shape("https://en.wikipedia.org/wiki/Foo_(bar)")).toEqual([["https://en.wikipedia.org/wiki/Foo_(bar)", "https://en.wikipedia.org/wiki/Foo_(bar)"]]);
+    expect(shape("(https://a.example/Foo_(bar)).)")).toEqual(["(", ["https://a.example/Foo_(bar)", "https://a.example/Foo_(bar)"], ").)"]);
   });
 
   it("opens links in a new tab without the opener or referrer, and says so to screen readers", () => {

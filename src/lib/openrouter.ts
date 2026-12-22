@@ -123,7 +123,7 @@ export function parseTranscription(answer: unknown): { text: string; segments: R
       } else grouped.push({ speaker: who, start: w.start ?? last?.end ?? 0, end: w.end ?? w.start ?? 0, text: w.word.trim() });
     }
     // Words come with their punctuation as separate tokens on some providers: no space before it.
-    for (const g of grouped) g.text = g.text.replace(/\s+([,.!?;:…])/g, "$1");
+    for (const g of grouped) g.text = g.text.replace(/ ([,.!?;:…])/g, "$1");
     return { text, segments: grouped };
   }
   return { text, segments: fromSegments.length ? fromSegments : null };
@@ -182,7 +182,7 @@ export function parseSummary(answer: unknown): RecordingSummary | null {
   const content = chat.success ? chat.data.choices[0].message.content : null;
   if (!content) return null;
   try {
-    const parsed = summarySchema.safeParse(JSON.parse(content.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")));
+    const parsed = summarySchema.safeParse(JSON.parse(content.trim().replace(/^```(?:json)?|```$/g, "")));
     return parsed.success && parsed.data.summary ? parsed.data : null;
   } catch {
     return null;
