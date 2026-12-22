@@ -61,7 +61,9 @@ export const eventRoute = guarded("ocean-events", 600, async (request) => {
   if (parsed.type === "record.status") {
     const from = { id: (id.data as string).toLowerCase(), baseUrl: connection.baseUrl };
     const outcome = await applyStatus(from, parsed.event.id, parsed.event.data);
-    return outcome.ok ? reply(outcome.replayed ? "duplicate" : "applied", outcome.value) : refuse(outcome.status, outcome.code);
+    if (outcome.ok) return reply(outcome.replayed ? "duplicate" : "applied", outcome.value);
+    // Disconnected since we checked the signature: the same answer as when it had been closed before.
+    return refuse(outcome.code === "closed" ? 410 : outcome.status, outcome.code);
   }
   return reply("ignored", null);
 });

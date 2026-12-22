@@ -42,8 +42,8 @@ export function StageMatch({ connectionId, stages, disabled }: { connectionId: s
       >
         {t("open")}
       </Button>
-      {read && (
-        <AlertDialog open={open} onOpenChange={setOpen}>
+      {read && open && (
+        <AlertDialog open onOpenChange={setOpen}>
           <StageDialog
             connectionId={connectionId}
             read={read}

@@ -16,7 +16,7 @@ const { eventRoute } = await import("@/lib/connect/events");
 const { runOutbox } = await import("@/lib/connect/outbox");
 const { composeLeads, printsOf, sendStates } = await import("@/lib/connect/records");
 const { previewSend, resendLead, sendLeads } = await import("@/lib/connect/send");
-const { saveStages } = await import("@/lib/connect/status");
+const { applyStatus, saveStages } = await import("@/lib/connect/status");
 const { db } = await import("@/lib/db");
 const { eraseLead, logContact, updateLead } = await import("@/lib/leads");
 const { newSecret, signedHeaders } = await import("@/lib/ocean/signature");
@@ -276,8 +276,9 @@ describe("a deal's stage and value from Hydrophone", () => {
     expect(await tell(id, { amountMinor: 1050000, currency: "PLN" })).toEqual(applied);
     expect(await row(id)).toMatchObject({ stage: "contacted", value: "10500.00", currency: "PLN", crmRef: `${peerUrl}/deals/2` });
     expect((await db.select().from(leadEvent).where(eq(leadEvent.leadId, id))).filter((e) => e.type === "stage")).toMatchObject([{ actorId: null, originName: "Hydrophone", fromValue: "new", toValue: "contacted" }]);
-    expect(await tell(id, { stage: { id: "s-new", name: "Something new" }, ...at(1) })).toEqual(applied);
-    expect(await row(id)).toMatchObject({ stage: "contacted", value: "10500.00" });
+    expect(await tell(id, { stage: { id: "constructor", name: "Something\u202e\nnew" }, ...at(1) })).toEqual(applied);
+    // The deal has no value any more, and neither has the lead.
+    expect(await row(id)).toMatchObject({ stage: "contacted", value: null, currency: null });
     expect(await state(id)).toMatchObject({ deal: { stage: "Something new", state: "open", problem: null } });
     await tell(id, { stage: { id: "s-met", name: "Met" }, ...at(2) });
     expect(await row(id)).toMatchObject({ stage: "meeting_booked", meetingAt: null, meetingBookedAt: expect.any(Date) });
@@ -306,6 +307,11 @@ describe("a deal's stage and value from Hydrophone", () => {
     expect((await row(id)).stage).toBe("new");
     await tell(id, { state: "won", amountMinor: 0, currency: "PLN", ...at(2) });
     expect(await row(id)).toMatchObject({ stage: "won", value: "0.00" });
+    // A value the lead had before is not what the client paid.
+    const worth = await sentLead({ value: "5000.00", currency: "PLN" });
+    await tell(worth, { state: "won" });
+    expect(await row(worth)).toMatchObject({ stage: "new", value: "5000.00" });
+    expect(await state(worth)).toMatchObject({ deal: { problem: "value" } });
   });
 
   it("applies each event once whatever it says, and never goes back to an older state", async () => {
@@ -325,8 +331,16 @@ describe("a deal's stage and value from Hydrophone", () => {
     expect(await tell(never.id, { ref: { type: "deal", id: never.id } })).toEqual(missing);
     const [one, two] = [await sentLead(), await sentLead()];
     expect(await tell(two, { deal: { id: `d-${one}`, url: `${peerUrl}/deals/1` } })).toEqual(missing);
+    // A second deal of the same lead would pull it both ways.
+    expect(await tell(one, { deal: { id: "another", url: `${peerUrl}/deals/9` } })).toEqual(missing);
     const lost = await addLead();
     await send(lost.id);
+    expect(await tell(lost.id)).toEqual(missing);
+    const good = answer;
+    answer = () => ({ status: 503, body: {} });
+    await runOutbox();
+    answer = good;
+    await db.update(oceanOutbox).set({ nextAttemptAt: new Date(0) }).where(eq(oceanOutbox.subjectId, lost.id));
     expect(await tell(lost.id, { state: "won", amountMinor: 100, currency: "PLN" })).toEqual(applied);
     expect([(await row(lost.id)).stage, (await state(lost.id))?.state]).toEqual(["won", "sent"]);
     await runOutbox();
@@ -339,7 +353,28 @@ describe("a deal's stage and value from Hydrophone", () => {
     await eraseLead(id, memberId);
     expect(await tell(id, { state: "won", amountMinor: 100, currency: "PLN" })).toEqual(applied);
     expect(await row(id)).toMatchObject({ stage: "won", crmRef: null, fullName: null });
-    expect((await db.select().from(externalRef))[0]).toMatchObject({ url: null });
+    expect((await db.select().from(externalRef))[0]).toMatchObject({ url: null, status: null });
+  });
+
+  it("nothing arrives after a disconnect, and connecting again brings the present state over what was changed here", async () => {
+    const id = await sentLead();
+    await tell(id, { state: "won", amountMinor: 100, currency: "PLN" });
+    // Its signature was checked before the apps were disconnected.
+    const from = { id: connectionId, baseUrl: peerUrl };
+    const good = answer;
+    answer = () => ({ status: 200, body: { status: "applied", result: {} } });
+    await disconnect(memberId, connectionId);
+    answer = good;
+    const late = { ref: { type: "lead", id }, deal: { id: `d-${id}`, url: `${peerUrl}/deals/2` }, stage: { id: "x", name: "X" }, state: "lost", amountMinor: null, currency: null, ...at(3) } as const;
+    expect(await applyStatus(from, randomUUID(), late)).toMatchObject({ ok: false, status: 409, code: "closed" });
+    const now = await row(id);
+    expect(now.stage).toBe("won");
+    expect(await updateLead(id, memberId, now.version, { stage: "lost" })).toMatchObject({ ok: true });
+    const before = connectionId;
+    await pairUp();
+    await db.update(externalRef).set({ connectionId }).where(eq(externalRef.connectionId, before));
+    expect(await tell(id, { state: "won", amountMinor: 100, currency: "PLN" })).toEqual(applied);
+    expect((await row(id)).stage).toBe("won");
   });
 
   it("two events at once end in the newer state", async () => {

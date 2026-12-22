@@ -13,7 +13,7 @@ import { client } from "./peer";
 // What a lead looks like to Hydrophone. The dialog shows exactly this and the worker sends exactly this.
 
 /** One line anyone can read: no control or invisible characters, at most `max` long (contract K15). */
-const line = (text: string | null | undefined, max = 200) => cut((text ?? "").replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim(), max).trim() || null;
+export const line = (text: string | null | undefined, max = 200) => cut((text ?? "").replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim(), max).trim() || null;
 
 export type Composed = Omit<EventData<"record.send">, "target">;
 
