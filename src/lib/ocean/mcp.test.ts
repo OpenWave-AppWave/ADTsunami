@@ -145,6 +145,7 @@ describe.each(Object.entries(eras))("protocol %s", (_era, ask) => {
     expect(await call("read", "get_lead", { since: [token] })).toEqual({ code: "invalid_input", fields: ["since"] });
     expect(await call("read", "get_lead", { email: `${token}aaa` })).toEqual({ code: "invalid_input", fields: ["email"] });
     expect(await call("write", "propose_note", { person: token, text: "x" })).toEqual({ code: "invalid_input", fields: ["person"] });
+    expect(await call("read", "get_lead", { constructor: token })).toEqual({ code: "invalid_input", fields: [] });
     expect(await call("read", "get_lead", { email: "[EMAIL_000000]" })).toEqual({ code: "unknown_token" });
     expect(await call("read", "get_lead", { email: "other@klient.example" })).toEqual({ code: "not_found" });
     expect(await call("read", "propose_note", { person: "y", text: "x" })).toEqual({ code: "unknown_tool" });
