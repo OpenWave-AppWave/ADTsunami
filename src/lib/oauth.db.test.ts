@@ -324,13 +324,40 @@ describe("the doors", () => {
       const to = await authorize("mcp", client, back, extra);
       expect(`${to.origin}${to.pathname}`).toBe(`${origin()}/oauth/error`);
     }
-    // What the library refuses is a page of ours too, not its JSON.
-    for (const [back, extra] of [["https://evil.example/callback", {}], [LOOPBACK, { code_challenge: "" }], [LOOPBACK, { code_challenge_method: "plain" }]] as const) {
-      const to = await authorize("mcp", CODE, back, extra);
-      expect([origin(), "http://localhost:53187"], back).toContain(to.origin);
-      expect(["/oauth/error", "/callback"]).toContain(to.pathname);
-      expect(to.searchParams.has("code")).toBe(false);
+  });
+
+  it.each([
+    [CODE, "https://evil.example/callback"],
+    [CODE, "http://evil.example:53187/callback"],
+    [CODE, "http://localhost:53187/other"],
+    [CODE, "https://localhost:53187/callback"],
+    [WEB, "https://evil.example/api/mcp/auth_callback"],
+    [WEB, "https://claude.ai/other"],
+    [WEB, "http://claude.ai/api/mcp/auth_callback"],
+    [WEB, "https://claude.ai.evil.example/api/mcp/auth_callback"],
+    [WEB, `${WEB_BACK}?next=https://evil.example`],
+  ])("%s may not send members back to %s", async (client, back) => {
+    const to = await authorize("mcp", client, back);
+    expect(`${to.origin}${to.pathname}`).toBe(`${origin()}/oauth/error`);
+  });
+
+  it.each([["none", { code_challenge: "", code_challenge_method: "" }], ["no method", { code_challenge_method: "" }], ["plain", { code_challenge: verifier, code_challenge_method: "plain" }]])("a sign-in without S256 is refused: %s", async (_name, extra) => {
+    const query = new URLSearchParams({ response_type: "code", client_id: CODE, redirect_uri: LOOPBACK, scope: "mcp", state: "s", resource: mcpResource() });
+    for (const [name, value] of Object.entries({ code_challenge: sha(verifier), ...extra })) if (value) query.set(name, value);
+    const to = new URL((await route(new Request(`${base}/oauth2/authorize?${query}`, { headers: { cookie } }))).headers.get("location") ?? "", origin());
+    expect(to.pathname).not.toBe("/oauth/consent");
+    expect(to.searchParams.has("code")).toBe(false);
+    expect(to.searchParams.get("error")).toBe("invalid_request");
+  });
+
+  it("a code is worth nothing without the verifier it was asked for with", async () => {
+    const code = async () => new URL((await consent("mcp offline_access", "mcp offline_access")).url).searchParams.get("code") as string;
+    for (const code_verifier of ["w".repeat(50), sha(verifier), ""]) {
+      const answer = await token({ grant_type: "authorization_code", client_id: CODE, redirect_uri: LOOPBACK, code: await code(), ...(code_verifier ? { code_verifier } : {}) });
+      expect(answer.status).toBeGreaterThanOrEqual(400);
+      expect(answer.access_token).toBeUndefined();
     }
+    expect(await db.select().from(oauthGrant)).toEqual([]);
   });
 
   it.each([["POST", "/oauth2/register"], ["POST", "/oauth2//register"], ["POST", "/oauth2/%72egister"], ["POST", "/oauth2/token/"], ["POST", "/oauth2/authorize"], ["GET", "/oauth2/get-clients"], ["POST", "/oauth2/introspect"], ["POST", "/sign-up/email"], ["POST", "/x/%2e%2e/oauth2/create-client"], ["GET", "/ok"]])("%s %s is not there", async (method, path) => {
