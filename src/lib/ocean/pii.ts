@@ -94,7 +94,7 @@ function iban(value: string) {
 }
 
 /** `of`: the subject it was recognised by; undefined for a pattern, which may be anyone's. */
-type Hit = { start: number; end: number; kind: Kind; value: string; of?: string };
+type Hit = { start: number; end: number; kind: Kind; value: string; of?: string; /** Several people it may mean. */ any?: string[] };
 
 // Whatever follows the @: mistyped addresses ("jan@wp,pl", "jan@ gmail.com"), ones cut off by a limit
 // and "jan (at) wp.pl" count too.
@@ -105,7 +105,14 @@ const NRB = /(?<!\d)\d{2}(?:[ -]?\d{4}){6}(?!\d)/g;
 const PESEL = /(?<!\d)\d{6}[ -]?\d{5}(?!\d)/g;
 // A street with a number, and a postal code with its town. A street name has up to 4 words ("ul. gen. Józefa Bema 5").
 const STREET = /(?<!\p{L})(?:(?:ul|al|os|pl)\.|ul(?!\p{L})|ulic\p{L}{1,2}|alej\p{L}{1,2}|osiedl\p{L}{1,2}|plac(?:u|em)?(?!\p{L}))\s{0,2}(?:[\p{L}\d][\p{L}\d.'-]{0,40}\s{1,2}){1,4}?\d{1,4}\s?[a-z]?(?![\p{L}\d])(?:\s?(?:\/|m\.?|lok\.?)\s?\d{1,4}[a-z]?(?![\p{L}\d]))?/giu;
+// A code with a town. Written small, a town looks like the rest of "30-100 osób": there only whole words that follow a
+// range of numbers are left out, so that Sztum and Złotów, or "sztum", are still towns.
 const POSTAL = /(?<![\d-])\d{2}-\d{3}\s{1,2}\p{Lu}\p{L}{1,40}/gu;
+const COUNTED =
+  "os[oó]b(?:y|om|ami|ach)?|os|pracownik(?:[oó]w|om|ami)|klient(?:[oó]w|om|ami)|ludzi|z[lł]|z[lł]otych|pln|eur|euro|usd|tys|tysi[eę]cy|mln|szt|sztuk|dni|dniach|tygodni|miesi[eę]cy|lat|godz|godzin|min|minut|metr[oó]w|km|kg|mb|gb|proc|procent|razy|lead[oó]w|leads|kampanii|reklam|kontakt[oó]w|rozm[oó]w|spotka[nń]|maili|u[zż]ytkownik[oó]w|zam[oó]wie[nń]|people|persons|employees|clients|customers|days|weeks|months|years|hours|minutes|units|users|orders";
+const POSTAL_SMALL = new RegExp(`(?<![\\d-])\\d{2}-\\d{3}\\s{1,2}(?!(?:${COUNTED})(?!\\p{L}))\\p{Ll}\\p{L}{1,40}`, "gu");
+// A profile is a person, also when its name is only a piece of theirs.
+const PROFILE = /(?<![\p{L}\p{N}@-])(?:https?:\/\/)?(?:[a-z]{1,3}\.)?(?:linkedin\.com\/(?:in|pub)|(?:facebook|fb|instagram|twitter|x|tiktok)\.com)\/[^\s<>"'()\[\]]{1,200}/giu;
 const DASH = "\\u2010-\\u2015-";
 const GAP = `(?: ?[./${DASH}]? ?)`;
 // With a country code any grouping; without one only Polish shapes (9 digits), so ids, dates and amounts stay. A
@@ -138,7 +145,8 @@ function patterns(source: string): Hit[] {
   }
   for (const m of source.matchAll(NRB)) if (iban(`PL${digitsOf(m[0])}`)) add("IBAN", m.index, m[0]);
   for (const m of source.matchAll(PESEL)) if (pesel(digitsOf(m[0]))) add("PESEL", m.index, m[0]);
-  for (const pattern of [STREET, POSTAL]) for (const m of source.matchAll(pattern)) add("ADRES", m.index, m[0]);
+  for (const pattern of [STREET, POSTAL, POSTAL_SMALL]) for (const m of source.matchAll(pattern)) add("ADRES", m.index, m[0]);
+  for (const m of source.matchAll(PROFILE)) add("ID", m.index, m[0].replace(/[.,;:!?]+$/, ""));
   for (const pattern of PHONES) for (const m of source.matchAll(pattern)) add("TELEFON", m.index, m[0]);
   return hits;
 }
@@ -157,6 +165,9 @@ const SHIFTS: [RegExp, string][] = [
   [/iel$/, "l"],
   [/rzel$/, "rl"],
   [/iek$/, "k"],
+  // Lew → Lw(a), Gwiazda → Gwieździ(e).
+  [/ew$/, "w"],
+  [/iazda$/, "iezdzi"],
   [/ab$/, "eb"],
   [/ja$/, "i"],
   [/ka$/, "ce"],
@@ -254,27 +265,19 @@ function hiddenNames(name: string): (folded: Folded) => { start: number; end: nu
   };
 }
 
-/** The street of an address with its number, also inflected and without the rest: "Lipowa 7" as in "na Lipowej 7". */
-function streetMatcher(address: string): Look | null {
+/** The streets of an address with their numbers, also inflected and without the rest: "Lipowa 7" as in "na Lipowej 7". */
+function streetMatchers(address: string): Look[] {
   const written = fold(readable(address)).toLowerCase();
-  // "Jana Pawła II 12": a short word may stand between the name and the number.
-  const [, street, number] = /(?<!\p{L})(\p{L}{3,60})(?:\s{1,3}\p{L}{1,3})?\s{1,3}(\d{1,4})(?!\d)/u.exec(written) ?? [];
-  // "12 Oak Street, London": the number first.
-  const [, before, word, next] = /(?<![\p{L}\d])(\d{1,4})[a-z]?\s{1,3}(\p{L}{3,60})(?:\s{1,3}(\p{L}{2,60}))?/u.exec(written) ?? [];
-  if (!street && !word) return null;
-  const words = [...(street ? stemsOf(street) : []), ...(word ? [word] : [])];
-  return {
-    might: ({ lower }) => words.some((part) => lower.includes(part)),
-    pattern: () =>
-      wholeWords(`${street ?? ""}${word ?? ""}${next ?? ""}`, (letter) =>
-        [
-          street && `${inflected(street, letter)}(?:\\s{1,3}${letter}{1,3})?\\s{1,3}${number}(?:\\s?[a-z])?(?:\\s?/\\s?\\d{1,4})?`,
-          word && `${before}[a-z]?\\s{1,3}${word}${next ? `(?:\\s{1,3}${next})?` : ""}`,
-        ]
-          .filter(Boolean)
-          .join("|"),
-      ),
-  };
+  const look = (words: string[], pattern: () => RegExp): Look => ({ might: ({ lower }) => words.some((part) => lower.includes(part)), pattern });
+  // Every word with a number after it, "Gdańsk 80-180, Lipowa 7" has two. "Jana Pawła II 12": a short word may stand between.
+  const named = [...written.matchAll(/(?<!\p{L})(\p{L}{3,60})(?:\s{1,3}\p{L}{1,3})?\s{1,3}(\d{1,4})(?!\d)/gu)].slice(0, 4).map(([, street, number]) =>
+    look(stemsOf(street), () => wholeWords(street, (letter) => `${inflected(street, letter)}(?:\\s{1,3}${letter}{1,3})?\\s{1,3}${number}(?:\\s?[a-z])?(?:\\s?/\\s?\\d{1,4})?`)),
+  );
+  // "12 Oak Street, London": the number first. A short word needs the next one: "12 St John's Road".
+  const [, before, word, next] = /(?<![\p{L}\d])(\d{1,4})[a-z]?\s{1,3}(\p{L}{2,60})(?:\s{1,3}(\p{L}{2,60}))?/u.exec(written) ?? [];
+  if (!word || (word.length < 3 && !next)) return named;
+  const rest = next ? `\\s{1,3}${next}` : "";
+  return [...named, look([word], () => wholeWords(`${word}${next ?? ""}`, () => `${before}[a-z]?\\s{1,3}${word}${word.length < 3 ? rest : rest && `(?:${rest})?`}`))];
 }
 
 // Between the digits of a number. Not `\p{L}`: on a text with Polish letters such a pattern takes most of a second to
@@ -302,14 +305,13 @@ function finderOf(subject: Subject): Finder {
     all.push({ look: { might: (text) => text.digits.includes(last), pattern: () => new RegExp(`(?<!\\d)(?:(?:\\+|00)?\\d{1,3}${APART})?0?${[...last].join(APART)}(?!\\d)`, "gi") }, kind: "TELEFON", value: phone });
   } else literal("TELEFON", phone);
   literal("ADRES", address);
-  const street = address ? streetMatcher(address) : null;
-  if (street && address) all.push({ look: street, kind: "ADRES", value: address });
+  if (address) for (const look of streetMatchers(address)) all.push({ look, kind: "ADRES", value: address });
   for (const id of subject.ids ?? []) {
     const characters = [...fold(readable(id)).toLowerCase()].filter((c) => /[\p{L}\p{N}]/u.test(c));
     // "nie" to "Do you have an ID?" is no number.
     if (characters.length < 5 || !/\d/.test(id)) continue;
     const bare = characters.join("");
-    all.push({ look: { might: (text) => text.bare.includes(bare), pattern: () => wholeWords(bare, () => characters.join("[ ./-]{0,2}")) }, kind: "ID", value: id });
+    all.push({ look: { might: (text) => text.bare.includes(bare), pattern: () => wholeWords(bare, () => characters.join("[ .,/-]{0,2}")) }, kind: "ID", value: id });
   }
   if (subject.company && !isLegalEntity(subject.company)) literal("FIRMA", subject.company);
   const hidden = name ? hiddenNames(name) : null;
@@ -351,19 +353,33 @@ function normalised(kind: Kind, value: string) {
 /** The lookup key of a value: apps use it to delete a person's tokens too. */
 export const piiHmac = (hmacKey: Buffer, kind: Kind, value: string) => createHmac("sha256", hmacKey).update(`${kind}\0${normalised(kind, value)}`).digest("hex");
 
+// How many people a contact found in a text is linked to: a text about hundreds would otherwise make a link for each.
+const MAX_OWNERS = 30;
+
 /** A text cut into what may be shown and what must be hidden, up to `max` characters. */
 function split(source: string, subjects: readonly Subject[], finder: (subject: Subject) => Finder, max = Infinity): (string | Hit)[] {
   // The longest hit wins: "Anna Kowalska" is one person even beside another Anna.
   const folded = foldedOf(source);
   const hits = [...patterns(source), ...subjects.flatMap((subject) => finder(subject)(folded).map((hit) => ({ ...hit, of: subject.id })))].sort((a, b) => a.start - b.start || b.end - a.end);
+  const names = new Map<string, string>();
+  const nameOf = (value: string) => names.get(value) ?? names.set(value, normalised("OSOBA", value)).get(value);
   const out: (string | Hit)[] = [];
   let at = 0;
-  for (const hit of hits) {
+  for (let i = 0; i < hits.length; ) {
+    const hit = hits[i];
     if (hit.start >= max) break;
+    // Hits on the same place stand together.
+    const first = i;
+    while (i < hits.length && hits[i].start === hit.start && hits[i].end === hit.end) i += 1;
     if (hit.end <= at) continue;
     // An overlap keeps the earlier hit and still hides the rest of the later one.
     if (hit.start > at) out.push(source.slice(at, hit.start));
-    if (hit.start >= at) out.push(hit);
+    if (hit.start >= at) {
+      // "Anna" beside two Annas is neither of them for sure: it gets a token of its own.
+      const people = hit.kind === "OSOBA" ? hits.slice(first, i).filter((h) => h.kind === "OSOBA") : [];
+      const shared = people.some((h) => nameOf(h.value) !== nameOf(hit.value));
+      out.push(shared ? { ...hit, value: source.slice(hit.start, hit.end), any: [...new Set(people.flatMap((h) => h.of ?? []))].slice(0, MAX_OWNERS) } : hit);
+    }
     at = hit.end;
   }
   return at < Math.min(source.length, max) ? [...out, cut(source.slice(at), max - at)] : out;
@@ -375,8 +391,6 @@ type Deps = { store: PiiStore; hmacKey: Buffer };
 /** One answer holds more personal values than any real one: a text made to keep the server busy. */
 export class TooManyValues extends Error {}
 const MAX_VALUES = 2_000;
-// How many people a contact found in a text is linked to: a text about hundreds would otherwise make a link for each.
-const MAX_OWNERS = 30;
 
 /**
  * A copy of `tree` that may be shown to an AI client, with one call to the store. Strings nobody marked, and object keys,
@@ -402,7 +416,7 @@ export async function mask(tree: unknown, { store, hmacKey }: Deps): Promise<unk
     return split(readable(raw).replace(LOOKALIKE, "("), people, finder, max).map((piece) => {
       if (typeof piece === "string") return piece;
       // Contact data nobody is known for is linked to the first of them: erasing any of these deletes its token.
-      const owners = piece.of !== undefined ? [piece.of] : people.length ? people.slice(0, MAX_OWNERS).map((p) => p.id) : [null];
+      const owners = piece.any ?? (piece.of !== undefined ? [piece.of] : people.length ? people.slice(0, MAX_OWNERS).map((p) => p.id) : [null]);
       return owners.map((owner) => valueOf(piece.kind, piece.value, owner))[0];
     });
   };

@@ -8,6 +8,8 @@ export type LeadContent = { fullName: string | null; email: string | null; phone
 const MAX_ANSWER = 2000;
 const MAX_ANSWERS = 50;
 const MAX_CONTACT = 200;
+// Read at all; Meta's forms have far fewer.
+const MAX_FIELDS = 200;
 const MAX_KEY = 200;
 const STANDARD = ["email", "phone_number", "full_name", "first_name", "last_name"];
 
@@ -15,7 +17,7 @@ const scalar = z.union([z.string(), z.number(), z.boolean()]).transform(String);
 const answerValues = z
   .unknown()
   .transform((value) => (Array.isArray(value) ? value : [value]).flatMap((v) => (scalar.safeParse(v).success ? [String(v)] : [])).filter((v) => v.trim() !== ""));
-const fieldData = z.array(z.unknown()).transform((items) => items.flatMap((item) => {
+const fieldData = z.array(z.unknown()).transform((items) => items.slice(0, MAX_FIELDS).flatMap((item) => {
   const parsed = z.object({ name: z.string(), values: answerValues.optional() }).safeParse(item);
   return parsed.success ? [[parsed.data.name, parsed.data.values ?? []] as const] : [];
 }));

@@ -85,7 +85,7 @@
     [
       "the surname inside a nickname or a web address",
       "instagram.com/lukaszkowalski85, www.ogrodykowalski.pl.",
-      "instagram.com/[OSOBA], [OSOBA]."
+      "[ID], [OSOBA]."
     ],
     [
       "phones in rarer groupings",
@@ -165,5 +165,22 @@
       "handles without an address",
       "@ogrody i cena @ 5 zł"
     ]
+  ],
+  "towns": [
+    "82-400 Sztum",
+    "77-400 Złotów",
+    "59-500 Złotoryja",
+    "07-400 Ostrołęka",
+    "63-400 Ostrów",
+    "59-230 Prochowice",
+    "21-075 Ludwin",
+    "23-302 Godziszów",
+    "82-110 Sztutowo",
+    "86-031 Osielsko",
+    "61-001 Poznań",
+    "99-300 Kutno",
+    "62-600 Koło",
+    "78-100 Kołobrzeg",
+    "96-100 Skierniewice"
   ]
 }

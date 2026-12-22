@@ -52,7 +52,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - `src/lib/connect`: what the app adds to it. `keys.ts` (keys for the API or for an assistant, never both: `isKeyFor`), `api.ts` (every route of
   `/api/v1`, served by `src/app/api/v1/[...path]`, outside the proxy), `inbox.ts` (`once`: a request with an
   Idempotency-Key applies once), `mcp.ts` (the tools of `/api/mcp`: the API's reads with personal fields marked),
-  `people.ts` (which form answers are personal, by their question; `leadSubjects`: whose data a lead's texts must hide),
+  `people.ts` (`leadSubjects`: whose data a lead's texts must hide; which answers are personal: `ocean/answers.ts`),
   `tokens.ts` (`pii_token`: values encrypted, deleted with the lead), `proposals.ts` ("To confirm", `/approvals`: an
   assistant never writes, it proposes; `ocean_proposal.params` keeps tokens, a member approves at the version the
   assistant read), `connections.ts` (pairing with Hydrophone and MailOcean: a one-time code, a question back, a secret

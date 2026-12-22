@@ -78,6 +78,8 @@ describe("postJson", () => {
     expect(await postJson(local, base, "/x", "{}", { timeoutMs: 50 })).toEqual({ ok: false, error: "timeout" });
     answer = (_q, r) => void r.write("x", () => setTimeout(() => r.write("y"), 30));
     expect(await postJson(local, base, "/x", "{}", { timeoutMs: 100 })).toEqual({ ok: false, error: "timeout" });
+    // A name server that never answers counts too.
+    expect(await postJson({ resolvePublicHost: () => new Promise(() => {}) }, "https://app.example", "/x", "{}", { timeoutMs: 100 })).toEqual({ ok: false, error: "timeout" });
     answer = (q) => void q.socket.destroy();
     expect(await postJson(local, base, "/x", "{}")).toEqual({ ok: false, error: "connection_failed" });
   });

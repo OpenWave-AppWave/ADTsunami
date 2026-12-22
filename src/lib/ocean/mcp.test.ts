@@ -304,6 +304,45 @@ describe("the door", () => {
     expect([slow.status, slow.headers.get("retry-after")]).toEqual([429, "9"]);
   });
 
+  describe("with signing in", () => {
+    const metadataUrl = "https://app.example/.well-known/oauth-protected-resource/api/mcp";
+    const where = `scope="mcp write", resource_metadata="${metadataUrl}"`;
+    const signed = make({
+      oauth: { metadataUrl, origins: ["https://claude.ai"] },
+      authenticate: async (request) => {
+        const key = request.headers.get("authorization")?.slice(7) ?? "";
+        return key === "reader" ? { id: "r", name: "Claude", scopes: ["mcp"], signedIn: true } : key === "writer" ? { id: "w", name: "Claude", scopes: ["mcp", "write"], signedIn: true } : (keys[key] ?? null);
+      },
+    });
+    const propose = (key: string, server = signed) => eras[MODERN](key, "tools/call", { name: "propose_away", arguments: {} }, server);
+
+    it("says where to start, and that a token is no longer good", async () => {
+      const [none, wrong, rest] = [await send(null, list, {}, signed), await send("expired", list, {}, signed), await send("rest", list, {}, signed)];
+      expect([none.status, none.headers.get("www-authenticate")]).toEqual([401, `Bearer ${where}`]);
+      for (const answer of [wrong, rest]) expect([answer.status, answer.headers.get("www-authenticate")]).toEqual([401, `Bearer error="invalid_token", ${where}`]);
+      expect((await send("reader", list, {}, signed)).status).toBe(200);
+      expect((await send("read", list, {}, signed)).status).toBe(200);
+    });
+
+    it("asks a signed in client for the scope it lacks; a key only gets no such tool", async () => {
+      const answer = await propose("reader");
+      expect([answer.status, answer.headers.get("www-authenticate")]).toEqual([403, `Bearer error="insufficient_scope", ${where}`]);
+      expect(answer.raw).not.toContain("propose_away");
+      expect((await propose("writer")).status).toBe(200);
+      expect(textOf(await propose("read"))).toEqual({ error: { code: "unknown_tool" } });
+      // Listing and reading need no more, and an unknown tool is just that.
+      expect(((await eras[MODERN]("reader", "tools/list", {}, signed)).body.result?.tools as { name: string }[]).map((t) => t.name)).not.toContain("propose_away");
+      expect(textOf(await eras[MODERN]("reader", "tools/call", { name: "nothing", arguments: {} }, signed))).toEqual({ error: { code: "unknown_tool" } });
+    });
+
+    it("lets only the named web clients bring their origin, and gives no page a way to read", async () => {
+      const answer = await send("reader", list, { origin: "https://claude.ai" }, signed);
+      expect([answer.status, answer.headers.get("access-control-allow-origin")]).toEqual([200, null]);
+      for (const origin of ["https://claude.ai.evil.example", "http://claude.ai", "null"]) expect((await send("reader", list, { origin }, signed)).status).toBe(403);
+      expect((await send("read", list, { origin: "https://claude.ai" })).status).toBe(403);
+    });
+  });
+
   it("refuses pages of other origins, other methods, batches and large or broken bodies", async () => {
     expect((await send("read", list, { origin: "https://evil.example" })).status).toBe(403);
     expect((await send("read", list, { origin: "null" })).status).toBe(403);

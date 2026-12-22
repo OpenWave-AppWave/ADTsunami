@@ -79,6 +79,9 @@ export type ToolInput<I> = Reading<I> | Proposing<I>;
 export type Tool = ToolInput<unknown>;
 export const defineTool = <I>(tool: ToolInput<I>) => tool as unknown as Tool;
 
+/** `signedIn`: by OAuth, so that a missing scope can be asked for; a key only ever has the ones it was made with. */
+export type McpPrincipal = Principal & { signedIn?: true };
+
 export type McpOptions = {
   name: string;
   version: string;
@@ -87,7 +90,14 @@ export type McpOptions = {
   /** Said to the AI after the rules about tokens. Fixed text. */
   instructions?: string;
   tools: Tool[];
-  authenticate: (request: Request) => Promise<Principal | null>;
+  authenticate: (request: Request) => Promise<McpPrincipal | null>;
+  /** Clients may sign in instead of using a key. Without it nothing changes for them. */
+  oauth?: {
+    /** Where a client learns how: this server's protected resource metadata (RFC 9728), an address of the app itself. */
+    metadataUrl: string;
+    /** Web clients whose requests may carry their own origin, e.g. `https://claude.ai`. They get no CORS headers. */
+    origins?: readonly string[];
+  };
   limit: (principal: Principal) => Limit;
   pii: { store: PiiStore; hmacKey: Buffer };
   /** Clients of the 2025 protocols: served without sessions, or refused. */
@@ -202,18 +212,33 @@ export function createMcp(options: McpOptions): { handle: (request: Request) => 
   const refuse = (status: number, message: string, headers: Record<string, string> = {}) =>
     Response.json({ jsonrpc: "2.0", id: null, error: { code: -32_000, message } }, { status, headers: { "Cache-Control": "no-store", ...headers } });
 
+  // Clients ask for what stands here, and a member can only allow what was asked for: `write` too, unticked at first.
+  const SCOPES = "mcp write";
+  /** Tells a client why it is refused and, when it can sign in, where to start (RFC 6750, RFC 9728). */
+  const challenge = (error: "invalid_token" | "insufficient_scope" | null) => {
+    const facts = [error && `error="${error}"`, options.oauth && `scope="${SCOPES}"`, options.oauth && `resource_metadata="${new URL(options.oauth.metadataUrl).href}"`].filter(Boolean);
+    return { "WWW-Authenticate": ["Bearer", facts.join(", ")].filter(Boolean).join(" ") };
+  };
+  const signIn = (request: Request) => refuse(401, options.oauth ? "Sign in, or use a key for AI assistants" : "A valid key for AI assistants is required", challenge(options.oauth && request.headers.has("authorization") ? "invalid_token" : null));
+  /** A call of a tool that proposes, by someone who signed in without allowing that. */
+  const needsWrite = (principal: McpPrincipal, body: object) => {
+    const { method, params } = body as { method?: unknown; params?: { name?: unknown } | null };
+    const tool = method === "tools/call" && typeof params?.name === "string" ? tools.get(params.name) : undefined;
+    return principal.signedIn === true && tool !== undefined && !allowed(principal, tool.kind);
+  };
+
   async function respond(request: Request): Promise<Response> {
     const origin = request.headers.get("origin");
-    if (origin !== null && origin !== options.origin) return refuse(403, "This origin is not allowed");
+    if (origin !== null && origin !== options.origin && !options.oauth?.origins?.includes(origin)) return refuse(403, "This origin is not allowed");
     if (request.method !== "POST") return refuse(405, "Method not allowed", { Allow: "POST" });
     const principal = await options.authenticate(request);
-    if (!principal || !isKeyFor("mcp", principal.scopes)) return refuse(401, "A valid key for AI assistants is required", { "WWW-Authenticate": "Bearer" });
+    if (!principal || !isKeyFor("mcp", principal.scopes)) return signIn(request);
     const limited = options.limit(principal);
     if (!limited.ok) return refuse(429, "Too many requests", { "Retry-After": String(limited.retryAfterS) });
     const bytes = await readBody(request, MAX_BODY);
     if (!bytes) return refuse(413, "The body is too large");
     // A body can be sent slowly: the key may have been revoked meanwhile.
-    if (!(await options.authenticate(request))) return refuse(401, "A valid API key is required", { "WWW-Authenticate": "Bearer" });
+    if (!(await options.authenticate(request))) return signIn(request);
     let parsedBody: unknown;
     try {
       parsedBody = JSON.parse(Buffer.from(bytes).toString("utf8"));
@@ -222,6 +247,7 @@ export function createMcp(options: McpOptions): { handle: (request: Request) => 
     }
     // A batch would be many calls counted as one; the current protocol has none.
     if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) return refuse(400, "Send one request at a time");
+    if (options.oauth && needsWrite(principal, parsedBody)) return refuse(403, "Proposing changes was not allowed when this client signed in", challenge("insufficient_scope"));
     const response = await handler.fetch(request, { parsedBody, authInfo: { token: "", clientId: principal.id, scopes: [...principal.scopes], extra: { principal } } });
     const headers = new Headers(response.headers);
     headers.set("Cache-Control", "no-store");
