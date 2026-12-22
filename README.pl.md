@@ -283,6 +283,8 @@ w drugiej wklejasz go razem z adresem pierwszej. Kod działa raz, tylko dla tego
 - **Dodaj do kampanii** (przy leadzie z adresem e-mail) dodaje osobę do kampanii w MailOcean. Okno pokazuje stan
   kampanii, zgody z formularza i to, co wychodzi, a wysyłający musi potwierdzić, że zespół ma podstawę do pisania do tej
   osoby. MailOcean przyjmuje osoby tylko, gdy ktoś to tam włączy, i odrzuca zablokowane adresy.
+- Nagrania rozmów trafiają do Hydrophone tylko po wybraniu: w oknie wysyłki albo pojedynczo przy nagraniu, razem z
+  transkrypcją i podsumowaniem. Hydrophone pobiera plik i zachowuje własną kopię.
 - **Usuń dane osobowe** przy leadzie zawiadamia też aplikacje, które go dostały, i ktoś decyduje tam o usunięciu. Osoba
   usunięta w Hydrophone albo MailOcean pojawia się w **Do potwierdzenia**: usuwasz ją też tutaj albo zostawiasz.
 

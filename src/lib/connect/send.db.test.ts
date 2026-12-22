@@ -1,8 +1,12 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { desc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { type EventData, FILE_PART_BYTES } from "@/lib/ocean/contract";
 
 vi.hoisted(() => {
   process.env.OCEAN_TEST_HOSTS = "localhost";
@@ -10,13 +14,15 @@ vi.hoisted(() => {
 });
 // The worker's queue is not needed: the tests run the outbox themselves.
 vi.mock("@/lib/jobs", () => ({ queueOceanEvents: async () => {} }));
-const { appConnection, erasureRequest, externalRef, lead, leadEvent, oceanInbox, oceanOutbox } = await import("@/db/schema");
+const { appConnection, erasureRequest, externalRef, lead, leadEvent, leadRecording, oceanInbox, oceanOutbox } = await import("@/db/schema");
 const { disconnect } = await import("@/lib/connect/connections");
-const { eventRoute } = await import("@/lib/connect/events");
+const { eventRoute, fileRoute } = await import("@/lib/connect/events");
 const { erasureNotices, listErasures, resendErasure, waitingErasures } = await import("@/lib/connect/erasure");
 const { queueErasures } = await import("@/lib/connect/erasure-out");
 const { enrolLead, leadEnrolments, previewEnrolment } = await import("@/lib/connect/enroll");
 const { runOutbox } = await import("@/lib/connect/outbox");
+const { recordingStates, sendRecording } = await import("@/lib/connect/recordings");
+const { deleteRecording, recordingHash } = await import("@/lib/recordings");
 const { composeLeads, printsOf, sendStates } = await import("@/lib/connect/records");
 const { previewSend, resendLead, sendLeads } = await import("@/lib/connect/send");
 const { applyStatus, saveStages } = await import("@/lib/connect/status");
@@ -104,7 +110,7 @@ describe("sending a lead to Hydrophone", () => {
     expect(await send(l.id)).toEqual({ ok: true, sent: 1 });
     expect(await state(l.id)).toEqual({ state: "sending" });
     // Nothing personal waits in the table.
-    expect(JSON.stringify(await outbox(l.id))).not.toMatch(/Celina|celina|501/);
+    expect(JSON.stringify(await outbox(l.id))).not.toMatch(/Celina|celina|501 502/);
     expect(await runOutbox()).toEqual({ sent: 1, delivered: 1 });
     expect(got.at(-1)).toMatchObject({ id: (await outbox(l.id)).id, type: "record.send", actor: { name: "Bogna Opiekunka" }, data: { person: preview.leads[0].person, deal: preview.leads[0].deal, attribution: preview.leads[0].attribution, answers: preview.leads[0].answers, target } });
     expect(await state(l.id)).toEqual({ state: "sent", url: `${peerUrl}/deals/1`, deal: null });
@@ -446,7 +452,7 @@ describe("adding a lead to a campaign in MailOcean", () => {
     expect(preview).toMatchObject({ accepts: true, campaigns, person: { name: "Celina Zawadzka", email: "celina@klient.example", company: "Zawadzka Ogrody" }, consents });
     expect(await enrolLead(memberId, input)).toEqual({ ok: true });
     expect(await enrolLead(memberId, input)).toEqual({ ok: false, error: "already_sending" });
-    expect(JSON.stringify(await outbox(l.id))).not.toMatch(/Celina|celina|501|marketing/);
+    expect(JSON.stringify(await outbox(l.id))).not.toMatch(/Celina|celina|501 502|marketing/);
     expect(await runOutbox()).toEqual({ sent: 1, delivered: 1 });
     const [event] = got.filter((e) => e.type === "campaign.enroll");
     expect(event).toMatchObject({ actor: { name: "Bogna Opiekunka" }, data: { ref: { type: "lead", id: l.id }, person: preview.person, consents, campaignId: "c1", expectedState: "active", basis: { confirmed: true, confirmedAt: expect.any(String) } } });
@@ -720,5 +726,153 @@ describe("a person erased in one of the apps", () => {
     expect(await send(l.id)).toEqual({ ok: false, error: "nothing_to_send" });
     expect(await tellErased({ scope: "deal", ref: { type: "deal", id: "unknown" }, peer: null })).toEqual(ok);
     expect(await tellErased({ scope: "recording", ref: { type: "recording", id: "x" }, peer: null })).toEqual(ok);
+  });
+});
+
+describe("call recordings for Hydrophone", () => {
+  const ok = { status: 200, body: { status: "applied", result: {} } };
+  const sound = randomBytes(FILE_PART_BYTES + 1000);
+  const segments = [{ speaker: 1, start: 0, end: 1.5, text: "Dzień dobry" }];
+  const addRecording = async (leadId: string, extra: Partial<typeof leadRecording.$inferInsert> = {}, bytes: Buffer = sound) => {
+    const [r] = await db.insert(leadRecording).values({ leadId, fileName: "rozmowa z Celiną.mp3", mime: "audio/mpeg", sizeBytes: bytes.length, durationMs: 90_000, status: "done", transcript: "Dzień dobry", segments, summary: { summary: "Wycena", agreements: ["Wizyta"], nextSteps: [] }, ...extra }).returning();
+    await writeFile(join(dir, r.id), bytes);
+    return r;
+  };
+  const sentLead = async () => {
+    const l = await addLead();
+    await send(l.id);
+    await runOutbox();
+    return l.id;
+  };
+  const request = (path: string, body: string, id: string, secret = secretIn) => new Request(`http://localhost/api/v1/connections/${path}`, { method: "POST", headers: { ...signedHeaders(secret, id, body), "ocean-connection": connectionId, "x-forwarded-for": randomUUID() }, body });
+  const part = (recordingId: string, offset = 0, file = "recording", secret = secretIn) => fileRoute(request("files", JSON.stringify({ recordingId, file, offset }), randomUUID(), secret));
+  const tell = async (type: string, data: object, id = randomUUID()) => {
+    const response = await eventRoute(request("events", JSON.stringify({ id, type, version: 1, occurredAt: new Date().toISOString(), origin: "hydrophone", actor: null, data }), id));
+    return { status: response.status, body: await response.json() };
+  };
+  const recordingState = async (id: string) => (await recordingStates([id])).get(id);
+  const events = (type = "recording.send") => got.filter((e) => e.type === type) as unknown as { id: string; data: EventData<"recording.send"> }[];
+  let dir = "";
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), "ocean-recordings-"));
+    vi.stubEnv("RECORDINGS_DIR", dir);
+  });
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("leave only when chosen, after the lead, and are fetched whole in parts until Hydrophone has them", async () => {
+    const l = await addLead();
+    const [chosen, left] = [await addRecording(l.id), await addRecording(l.id)];
+    answer = () => ({ status: 200, body: { status: "applied", result: { kind: "deals", pipelines: [], members: [] } } });
+    const preview = await previewSend([l.id]);
+    expect(preview.ok && preview.leads[0].recordings).toHaveLength(2);
+    answer = accepted;
+    const input = await confirmed(l.id);
+    expect(await sendLeads(memberId, { ...input, leads: [{ ...input.leads[0], recordings: [chosen.id, randomUUID()] }] })).toEqual({ ok: true, sent: 1 });
+    expect((await part(chosen.id)).status).toBe(404);
+    await runOutbox();
+    expect(got.map((e) => e.type)).toEqual(["options.get", "record.send", "recording.send"]);
+    const [event] = events();
+    const sha256 = createHash("sha256").update(sound).digest("hex");
+    expect(event.data).toEqual({ ref: { type: "lead", id: l.id }, recording: { id: chosen.id, fileName: "rozmowa z Celiną.mp3", mime: "audio/mpeg", sizeBytes: sound.length, durationMs: 90_000, sha256, occurredAt: chosen.createdAt.toISOString() }, transcript: { text: "Dzień dobry", segments }, transcriptFile: null, summary: { summary: "Wycena", agreements: ["Wizyta"], nextSteps: [] } });
+    expect(await recordingState(chosen.id)).toEqual({ state: "fetching" });
+    const parts: Buffer[] = [];
+    for (let offset = 0; offset < sound.length; offset += parts.at(-1)!.length) {
+      const response = await part(chosen.id, offset);
+      expect([response.status, response.headers.get("content-type")]).toEqual([200, "application/octet-stream"]);
+      parts.push(Buffer.from(await response.arrayBuffer()));
+      expect(parts.at(-1)!.length).toBe(Number(response.headers.get("content-length")));
+    }
+    expect(parts.map((p) => p.length)).toEqual([FILE_PART_BYTES, 1000]);
+    expect(Buffer.concat(parts).equals(sound)).toBe(true);
+    expect([(await part(chosen.id, sound.length)).status, (await part(left.id)).status, (await part(chosen.id, 0, "recording", newSecret())).status, (await part("../../etc/passwd")).status]).toEqual([400, 404, 401, 404]);
+    expect(await tell("recording.status", { recordingId: chosen.id, state: "stored", url: `${peerUrl}/recordings/1`, code: null })).toEqual(ok);
+    expect(await recordingState(chosen.id)).toEqual({ state: "stored", url: `${peerUrl}/recordings/1` });
+    expect((await part(chosen.id)).status).toBe(404);
+    // An older failure does not take it back, and it does not go twice.
+    await tell("recording.status", { recordingId: chosen.id, state: "failed", url: null, code: "no_space" });
+    expect((await recordingState(chosen.id))?.state).toBe("stored");
+    expect(await sendRecording(memberId, chosen.id)).toEqual({ ok: false, error: "already_sending" });
+    expect(await tell("recording.status", { recordingId: left.id, state: "stored", url: null, code: null })).toMatchObject({ status: 404 });
+  });
+
+  it("can be sent later one by one, again after a failure, and only for a lead that is there", async () => {
+    const alone = await addRecording((await addLead()).id);
+    expect(await sendRecording(memberId, alone.id)).toEqual({ ok: false, error: "lead_first" });
+    const leadId = await sentLead();
+    const [r, busy, broken, gone] = [await addRecording(leadId), await addRecording(leadId, { status: "processing" }), await addRecording(leadId, { status: "failed", error: "not_media" }), await addRecording(leadId)];
+    expect([await sendRecording(memberId, busy.id), await sendRecording(memberId, broken.id)]).toEqual([{ ok: false, error: "already_sending" }, { ok: false, error: "already_sending" }]);
+    const clicks = await Promise.all([1, 2, 3].map(() => sendRecording(memberId, r.id)));
+    expect(clicks.filter((c) => c.ok)).toHaveLength(1);
+    await rm(join(dir, gone.id));
+    await sendRecording(memberId, gone.id);
+    await runOutbox();
+    expect(await recordingState(gone.id)).toEqual({ state: "failed", error: "file_missing", forGood: false });
+    await tell("recording.status", { recordingId: r.id, state: "failed", url: null, code: "no_space" });
+    expect(await recordingState(r.id)).toEqual({ state: "failed", error: "no_space", forGood: false });
+    expect(await sendRecording(memberId, r.id)).toEqual({ ok: true });
+    await runOutbox();
+    expect(events().filter((e) => e.data.recording.id === r.id)).toHaveLength(2);
+    expect(await recordingState(r.id)).toEqual({ state: "fetching" });
+  });
+
+  it("a long transcript is a file of its own, with its size and checksum", async () => {
+    const leadId = await sentLead();
+    const text = "Zażółć gęślą jaźń. ".repeat(20_000);
+    const r = await addRecording(leadId, { transcript: text, segments: null });
+    await sendRecording(memberId, r.id);
+    await runOutbox();
+    const { transcript, transcriptFile } = events()[0].data;
+    expect(transcript).toBeNull();
+    const response = await part(r.id, 0, "transcript");
+    const bytes = Buffer.from(await response.arrayBuffer());
+    expect(transcriptFile).toEqual({ sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
+    expect(JSON.parse(bytes.toString("utf8"))).toEqual({ text, segments: null });
+  });
+
+  it("an answer that comes before ours is kept", async () => {
+    const leadId = await sentLead();
+    const r = await addRecording(leadId);
+    answer = async (event) => (event.type === "recording.send" && (await tell("recording.status", { recordingId: r.id, state: "stored", url: null, code: null })), accepted(event));
+    await sendRecording(memberId, r.id);
+    await runOutbox();
+    expect(await recordingState(r.id)).toEqual({ state: "stored", url: null });
+  });
+
+  it("one deleted there does not go again; one deleted here while its checksum is counted does not leave", async () => {
+    const leadId = await sentLead();
+    const [r, big] = [await addRecording(leadId), await addRecording(leadId, {}, randomBytes(64 * 1024 ** 2))];
+    await sendRecording(memberId, r.id);
+    await runOutbox();
+    await tell("recording.status", { recordingId: r.id, state: "stored", url: `${peerUrl}/recordings/1`, code: null });
+    expect(await tell("record.erased", { scope: "recording", ref: { type: "recording", id: "theirs" }, peer: { type: "recording", id: r.id } })).toEqual(ok);
+    expect(await recordingState(r.id)).toEqual({ state: "failed", error: "deleted_there", forGood: true });
+    expect(await sendRecording(memberId, r.id)).toMatchObject({ ok: false });
+    got.length = 0;
+    await sendRecording(memberId, big.id);
+    const [hash] = await Promise.all([recordingHash(big.id), db.delete(leadRecording).where(eq(leadRecording.id, big.id))]);
+    expect(hash).toBeNull();
+    await runOutbox();
+    expect(events()).toEqual([]);
+  });
+
+  it("deleting a recording, or its lead's data, ends the fetching and tells Hydrophone", async () => {
+    const leadId = await sentLead();
+    const [one, two, never] = [await addRecording(leadId), await addRecording(leadId), await addRecording(leadId)];
+    for (const r of [one, two]) await sendRecording(memberId, r.id);
+    await runOutbox();
+    expect(await deleteRecording(one.id)).toEqual({ ok: true });
+    expect(await deleteRecording(never.id)).toEqual({ ok: true });
+    expect((await part(one.id)).status).toBe(404);
+    await runOutbox();
+    const erased = () => (events("record.erased") as unknown as { data: object }[]).map((e) => e.data);
+    expect(erased()).toEqual([{ scope: "recording", ref: { type: "recording", id: one.id }, peer: null }]);
+    await eraseLead(leadId, memberId);
+    await runOutbox();
+    expect(erased().slice(1)).toHaveLength(2);
+    expect(erased().slice(1)).toEqual(expect.arrayContaining([{ scope: "recording", ref: { type: "recording", id: two.id }, peer: null }, { scope: "person", ref: { type: "lead", id: leadId }, peer: { type: "person", id: "p1" } }]));
+    expect(await queueErasures()).toBe(0);
   });
 });

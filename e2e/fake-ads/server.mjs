@@ -1293,13 +1293,18 @@ const oceanSecret = () => `whsec_${randomBytes(32).toString("base64")}`;
 const oceanMac = (secret, id, at, text) => `v1,${createHmac("sha256", Buffer.from(secret.slice(6), "base64")).update(`${id}.${at}.${text}`).digest("base64")}`;
 
 /** Sends one signed event to ADTsunami; answers its status and body. */
-async function oceanSend({ id: connection, app, address, secretOut }, type, data) {
-  const id = randomUUID();
+function oceanHeaders({ id: connection, secretOut }, id, body) {
   const at = String(Math.floor(Date.now() / 1000));
+  return { "Content-Type": "application/json", "ocean-connection": connection, "webhook-id": id, "webhook-timestamp": at, "webhook-signature": oceanMac(secretOut, id, at, body) };
+}
+
+async function oceanSend(connection, type, data) {
+  const { app, address } = connection;
+  const id = randomUUID();
   const text = JSON.stringify({ id, type, version: 1, occurredAt: new Date().toISOString(), origin: app, actor: null, data });
   const answer = await fetch(new URL("/api/v1/connections/events", address), {
     method: "POST",
-    headers: { "Content-Type": "application/json", "ocean-connection": connection, "webhook-id": id, "webhook-timestamp": at, "webhook-signature": oceanMac(secretOut, id, at, text) },
+    headers: oceanHeaders(connection, id, text),
     body: text,
     signal: AbortSignal.timeout(10_000),
   });
@@ -1340,6 +1345,22 @@ async function ocean(req, res, url) {
     state.ocean.refusal = null;
     if (refusal) return refuse(refusal.status, refusal.code);
     return send(res, 200, { status: "applied", result: { contact: { id: "contact-1", url: `${ASSET_URL}/contacts/contact-1` }, outcome: "enrolled", campaignState: event.data.expectedState } });
+  }
+  if (event.type === "recording.send") {
+    // Accepted; then fetched in parts and checked, like Hydrophone does.
+    send(res, 200, { status: "applied", result: {} });
+    const { id: recordingId, sizeBytes, sha256 } = event.data.recording;
+    const chunks = [];
+    for (let offset = 0; offset < sizeBytes; ) {
+      const body = JSON.stringify({ recordingId, file: "recording", offset });
+      const answer = await fetch(new URL("/api/v1/connections/files", connection.address), { method: "POST", headers: oceanHeaders(connection, randomUUID(), body), body });
+      if (!answer.ok) break;
+      chunks.push(Buffer.from(await answer.arrayBuffer()));
+      offset += chunks.at(-1).length;
+    }
+    const whole = createHash("sha256").update(Buffer.concat(chunks)).digest("hex") === sha256;
+    await oceanSend(connection, "recording.status", { recordingId, state: whole ? "stored" : "failed", url: whole ? `${ASSET_URL}/recordings/${recordingId}` : null, code: whole ? null : "checksum_mismatch" });
+    return;
   }
   if (event.type === "record.erased") return send(res, 200, { status: "applied", result: {} });
   if (event.type === "record.send") {

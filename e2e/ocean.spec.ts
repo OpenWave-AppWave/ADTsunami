@@ -77,6 +77,12 @@ test("leads go to Hydrophone after a preview and one confirmation; it keeps the 
     return value(`select id from lead where meta_lead_id = '79${n}${tag}'`);
   };
   const [first, second, third] = [add(1, "Celina Zawadzka"), add(2, "Damian Lis"), add(3, "Ewa Kruk")];
+  // Two recordings of the call, a little longer than one 16 MB part.
+  const [picked, later] = ["call.mp3", "second call.mp3"].map((name) => {
+    const id = value(`insert into lead_recording (lead_id, file_name, mime, size_bytes, duration_ms, status, transcript) values ('${first}', '${name}', 'audio/mpeg', 17000000, 90000, 'done', 'Dzień dobry') returning id`).split("\n")[0];
+    compose("exec", "-T", "web", "sh", "-c", `head -c 17000000 /dev/urandom > /data/recordings/${id}`);
+    return id;
+  });
   await signIn(page, member);
 
   // Nothing about Hydrophone until it is connected.
@@ -98,6 +104,8 @@ test("leads go to Hydrophone after a preview and one confirmation; it keeps the 
   await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
   const { violations } = await new AxeBuilder({ page }).include("[role=alertdialog]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await dialog.getByRole("checkbox", { name: /^call\.mp3/ }).check();
   await dialog.getByRole("button", { name: "Send to Hydrophone" }).click();
   const card = page.getByRole("region", { name: s.title1 });
   await expect(card.getByText(s.sent, { exact: true })).toBeVisible({ timeout: 20_000 });
@@ -107,6 +115,14 @@ test("leads go to Hydrophone after a preview and one confirmation; it keeps the 
   const sent = (await fake("events")).filter((e: { type: string; data: { ref?: { id: string } } }) => e.type === "record.send" && e.data.ref?.id === first);
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({ actor: { name: member.name }, data: { ref: { type: "lead", id: first }, person: { name: "Celina Zawadzka" }, target: { pipelineId: "sales", stageId: "s-talks", ownerId: "m-1" } } });
+
+  // The picked recording followed its lead and arrived whole; the other one goes when somebody sends it.
+  const calls = page.getByRole("region", { name: en.leads.detail.recordings.title });
+  const call = (name: string) => calls.getByRole("listitem").filter({ has: page.getByRole("heading", { name, exact: true }) });
+  await expect(call("call.mp3").getByRole("link", { name: s.openRecording })).toHaveAttribute("href", `${FAKE}/recordings/${picked}`, { timeout: 20_000 });
+  await call("second call.mp3").getByRole("button", { name: `${s.recordingOpen}: second call.mp3` }).click();
+  await dialog.getByRole("button", { name: s.recordingConfirm }).click();
+  await expect(call("second call.mp3").getByRole("link", { name: s.openRecording })).toHaveAttribute("href", `${FAKE}/recordings/${later}`, { timeout: 20_000 });
 
   // The deal moves there: matched stages move the lead, winning it brings the value.
   await page.goto("/integrations#ocean");

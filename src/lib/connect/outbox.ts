@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
+import { z } from "zod";
 import { externalRef, lead, oceanOutbox } from "@/db/schema";
 import { db } from "@/lib/db";
 import { type Origin, updateLead } from "@/lib/leads";
@@ -10,6 +11,7 @@ import type { Tx } from "@/lib/team";
 import { knownCode, noteOutcome, peerOf } from "./connections";
 import { composeEnrolment, storeEnrolment } from "./enroll";
 import { client } from "./peer";
+import { composeRecording, queueRecordings } from "./recordings";
 import { actorOf, composeLeads, linkFrom } from "./records";
 
 // Sends the events waiting in `ocean_outbox` (contract §4). A row is claimed with a lease and its attempt counted before
@@ -46,17 +48,27 @@ type Handler<T extends SentType> = {
   /** What to keep of the answer; null when it cannot be true. */
   store: (tx: Tx, row: Row, baseUrl: string, result: EventResult<T>) => Promise<Record<string, unknown> | null>;
 };
-type SentType = "record.send" | "campaign.enroll" | "record.erased";
+type SentType = "record.send" | "campaign.enroll" | "recording.send" | "record.erased";
 const HANDLERS: { [T in SentType]: Handler<T> } = {
   "record.send": {
     compose: async (row) => {
       const composed = (await composeLeads([row.subjectId])).get(row.subjectId);
       return composed ? { ...composed, target: row.params.target as EventData<"record.send">["target"] } : "erased";
     },
-    store: async (tx, row, baseUrl, result) => ((await sent(tx, row, baseUrl, result)) ? { personId: result.person.id, dealId: result.deal.id, created: result.created } : null),
+    store: async (tx, row, baseUrl, result) => {
+      if (!(await sent(tx, row, baseUrl, result))) return null;
+      // The recordings chosen with the lead: Hydrophone needs the person and the deal first.
+      await queueRecordings(tx, row.connectionId, row.subjectId, z.array(z.string()).catch([]).parse(row.params.recordings), row.actorId);
+      return { personId: result.person.id, dealId: result.deal.id, created: result.created };
+    },
   },
   "campaign.enroll": { compose: composeEnrolment, store: storeEnrolment },
-  "record.erased": { compose: async (row) => ({ scope: "person", ref: { type: "lead", id: row.subjectId }, peer: (row.params.peer ?? null) as Ref | null }), store: async () => ({}) },
+  "recording.send": {
+    compose: (row) => composeRecording(row.subjectId),
+    // `recording.status` may have come before this answer; what it said stays.
+    store: async (tx, row) => (await tx.select({ result: oceanOutbox.result }).from(oceanOutbox).where(eq(oceanOutbox.id, row.id)))[0]?.result ?? {},
+  },
+  "record.erased": { compose: async (row) => ({ scope: row.subjectType === "recording" ? "recording" : "person", ref: { type: row.subjectType, id: row.subjectId }, peer: (row.params.peer ?? null) as Ref | null }), store: async () => ({}) },
 };
 
 /**
@@ -115,6 +127,8 @@ async function deliver<T extends SentType>(type: T, row: Row): Promise<boolean> 
   if (typeof data === "string") return (await end(data), false);
   const event = buildEvent({ id: row.id, type, origin: "adtsunami", actor: await actorOf(row.actorId), occurredAt: row.occurredAt, data });
   if (!event.ok) return (await end("invalid"), false);
+  // Composing a big recording takes a while: disconnected, or taken by another worker, it is not ours to send any more.
+  if (!(await db.select({ id: oceanOutbox.id }).from(oceanOutbox).where(held(row))).length) return false;
   const outcome = classify(type, await postEvent(client, peer, row.id, event.body));
   await finish(type, row, peer.baseUrl, outcome, new Date());
   return outcome.kind === "delivered";

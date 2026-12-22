@@ -7,6 +7,7 @@ import { updateLead } from "@/lib/leads";
 import type { EventData } from "@/lib/ocean/contract";
 import { actorIsActive, type Result, type Tx } from "@/lib/team";
 import { type Outcome, once } from "./inbox";
+import { recordingGone } from "./recordings";
 
 // Erasures between the apps: only ids travel, and nothing is erased here before a member says so.
 
@@ -55,6 +56,8 @@ export const applyErased = (from: From, eventId: string, data: EventData<"record
       }
       return { ok: true, value: {} };
     }
+
+    if (data.scope === "recording" && data.peer?.type === "recording") await recordingGone(from, data.peer.id, tx);
 
     if (data.scope === "person" && (data.ref.type === "person" || data.ref.type === "contact")) {
       // Every lead we sent there as this person; their word about others counts for nothing.

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, open, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -10,7 +11,8 @@ import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle
 import { z } from "zod";
 import { accountEvent, appSetting, lead, leadEvent, leadRecording, user } from "@/db/schema";
 import { db } from "@/lib/db";
-import { queueRecording } from "@/lib/jobs";
+import { queueErasures } from "@/lib/connect/erasure-out";
+import { queueOceanEvents, queueRecording } from "@/lib/jobs";
 import { monthSpent } from "@/lib/ad-generator/service";
 import * as openrouter from "@/lib/openrouter";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
@@ -341,6 +343,21 @@ export async function recordingFile(id: string) {
   return size === undefined ? null : { path: filePath(id), mime: row.mime, fileName: row.fileName, size };
 }
 
+/** SHA-256 of the original, read once; null without the file, or when the recording was deleted meanwhile. */
+export async function recordingHash(id: string): Promise<string | null> {
+  const [row] = await db.select({ sha256: leadRecording.sha256 }).from(leadRecording).where(eq(leadRecording.id, id));
+  if (!row || row.sha256) return row?.sha256 ?? null;
+  const hash = createHash("sha256");
+  try {
+    for await (const chunk of createReadStream(filePath(id), { highWaterMark: 1024 ** 2 })) hash.update(chunk as Buffer);
+  } catch {
+    return null;
+  }
+  const sha256 = hash.digest("hex");
+  const [kept] = await db.update(leadRecording).set({ sha256 }).where(eq(leadRecording.id, id)).returning({ id: leadRecording.id });
+  return kept ? sha256 : null;
+}
+
 const vttTime = (seconds: number) => new Date(Math.max(0, seconds) * 1000).toISOString().slice(11, 23);
 
 /** Captions (WebVTT) for a video's player, from the transcript's segments; null without segments. */
@@ -355,8 +372,13 @@ export async function recordingCaptions(id: string, speakerLabel: (n: number) =>
 /** Deletes the recording's row and its files. */
 export async function deleteRecording(id: string): Promise<Result> {
   if (!isId(id)) return { ok: false, error: "not_found" };
-  const [removed] = await db.delete(leadRecording).where(eq(leadRecording.id, id)).returning({ id: leadRecording.id });
+  const removed = await db.transaction(async (tx) => {
+    const [row] = await tx.delete(leadRecording).where(eq(leadRecording.id, id)).returning({ id: leadRecording.id });
+    if (row) await queueErasures(tx, { recordingId: id });
+    return row;
+  });
   await removeRecordingFiles([id]);
+  if (removed) await queueOceanEvents();
   return removed ? { ok: true } : { ok: false, error: "not_found" };
 }
 

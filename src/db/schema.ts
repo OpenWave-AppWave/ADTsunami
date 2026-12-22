@@ -587,6 +587,9 @@ export const leadRecording = pgTable(
     createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     transcribedAt: timestamp("transcribed_at"),
+    // Of the original, computed once when it is first sent to Hydrophone; and the link to its copy there.
+    sha256: text("sha256"),
+    remoteUrl: text("remote_url"),
   },
   (table) => [check("lead_recording_status_check", sql`${table.status} in (${inList(RECORDING_STATUSES)})`), index("lead_recording_lead_idx").on(table.leadId, table.createdAt)],
 );

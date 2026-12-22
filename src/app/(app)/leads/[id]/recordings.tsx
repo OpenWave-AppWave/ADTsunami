@@ -4,9 +4,12 @@ import Link from "next/link";
 import { AudioPlayer, SeekButton } from "@/components/audio-player";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { TideProgress } from "@/components/tide-progress";
+import { Badge } from "@/components/ui/badge";
+import type { RecordingState } from "@/lib/connect/recordings";
 import type { RecordingSegment } from "@/db/schema";
 import { errorText } from "@/lib/error-text";
 import { FINAL_ERRORS, type RecordingView } from "@/lib/recordings";
+import { SendRecording } from "../send-leads";
 import { CopyTranscript, RecordingActions, RecordingUpload } from "./recording-controls";
 
 const NS = "leads.detail.recordings";
@@ -33,14 +36,15 @@ const clock = (ms: number) => {
  * agreements and next steps, and the transcript by speaker, each line able to start the player there. Refreshes while
  * one is being transcribed. Each recording is a work unit on the card level, starting with its file name.
  */
-export async function Recordings({ leadId, recordings, configured, erased }: { leadId: string; recordings: RecordingView[]; configured: boolean; erased: boolean }) {
+export async function Recordings({ leadId, recordings, configured, erased, remote }: { leadId: string; recordings: RecordingView[]; configured: boolean; erased: boolean; /** Where each stands with Hydrophone; null when the lead is not there. */ remote: Map<string, RecordingState> | null }) {
   const [t, root, format] = await Promise.all([getTranslations(NS), getTranslations(), getFormatter()]);
   const reason = (code: string) => errorText(root, code, NS);
   const stages = (["upload", "transcribe", "done"] as const).map((key) => ({ key, label: t(`progress.stages.${key}`) }));
   const working = recordings.some((r) => r.status === "uploaded" || r.status === "processing");
+  const going = [...(remote?.values() ?? [])].some((s) => s.state === "sending" || s.state === "fetching");
   return (
     <div className="grid gap-8">
-      {working && <AutoRefresh everyMs={5000} />}
+      {(working || going) && <AutoRefresh everyMs={5000} />}
       {erased ? null : configured ? (
         <div className="surface-panel p-4">
           <RecordingUpload leadId={leadId} />
@@ -64,6 +68,7 @@ export async function Recordings({ leadId, recordings, configured, erased }: { l
               r.sizeBytes < 1024 ** 2
                 ? format.number(Math.max(1, Math.round(r.sizeBytes / 1024)), { style: "unit", unit: "kilobyte" })
                 : format.number(r.sizeBytes / 1024 ** 2, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
+            const there = remote?.get(r.id);
             return (
               <li key={r.id} className="surface-panel grid min-w-0 gap-4 p-4 @2xl/main:p-5" aria-labelledby={`recording-${r.id}`}>
                 <div className="grid min-w-0 gap-1">
@@ -162,6 +167,34 @@ export async function Recordings({ leadId, recordings, configured, erased }: { l
                   </details>
                 )}
 
+                {remote && (r.status === "done" || r.status === "failed") && !final && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm" aria-live="polite">
+                    {there?.state === "stored" ? (
+                      <>
+                        <Badge variant="success">{root("leads.send.sent")}</Badge>
+                        {there.url && (
+                          <a href={there.url} target="_blank" rel="noopener noreferrer" className="text-text-secondary underline-offset-4 hover:text-foreground hover:underline">
+                            {root("leads.send.openRecording")}
+                          </a>
+                        )}
+                      </>
+                    ) : there?.state === "sending" || there?.state === "fetching" ? (
+                      <Badge variant="neutral">{root(there.state === "sending" ? "leads.send.sending" : "leads.send.fetching")}</Badge>
+                    ) : (
+                      <>
+                        {there?.state === "failed" && (
+                          <>
+                            <Badge variant="warning">{root("leads.send.failed")}</Badge>
+                            <span className="text-text-secondary">{errorText(root, there.error, "leads.send")}</span>
+                          </>
+                        )}
+                        {!(there?.state === "failed" && there.forGood) && (
+                          <SendRecording recording={{ id: r.id, fileName: r.fileName, sizeBytes: r.sizeBytes, durationMs: r.durationMs, transcript: r.transcript !== null, summary: r.summary !== null }} label={root(there ? "leads.send.again" : "leads.send.recordingOpen")} />
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
                 <RecordingActions id={r.id} retry={erased ? null : retry} />
               </li>
             );

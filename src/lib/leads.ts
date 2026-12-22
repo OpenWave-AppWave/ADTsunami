@@ -622,8 +622,8 @@ export async function eraseLead(id: string, memberId: string, requestId?: string
     await tx.delete(piiToken).where(inArray(piiToken.token, tx.select({ token: piiTokenRef.token }).from(piiTokenRef).where(eq(piiTokenRef.subject, id))));
     // The same data in a text about someone else had a token of its own.
     await tx.delete(piiToken).where(inArray(piiToken.valueHmac, derivedKeys("pii_token").flatMap((key) => hmacsOf(current, key))));
-    await queueErasures(tx, id);
     const recordings = await tx.delete(leadRecording).where(eq(leadRecording.leadId, id)).returning({ id: leadRecording.id });
+    await queueErasures(tx, { leadId: id });
     return { ok: true as const, recordings: recordings.map((r) => r.id) };
   });
   if (!erased.ok) return erased;
