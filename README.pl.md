@@ -224,11 +224,14 @@ curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v
 ```
 
 - `GET /api/v1/openapi.json` opisuje wszystkie ścieżki (bez klucza).
-- Kwoty to liczby całkowite w najmniejszej jednostce waluty (`spendMinor`), daty są w ISO i w UTC, a listy
-  kontynuuje `nextCursor`.
+- Kwoty to liczby całkowite w najmniejszej jednostce waluty według ISO 4217 (`spendMinor`; 1900,00 HUF to 190000),
+  daty są w ISO i w UTC, a listy kontynuuje `nextCursor`.
 - `POST` wymaga nagłówka `Idempotency-Key`: to samo zapytanie wysłane drugi raz zadziała raz. `PATCH /leads/{id}`
   wymaga odczytanej wcześniej `version`; `409` oznacza, że lead zmienił się w międzyczasie.
-- Klucz może wysłać 120 zapytań na minutę. Dezaktywacja członka odwołuje jego klucze.
+- Żeby śledzić zmiany, pytaj `GET /leads` z `updatedSince` ustawionym na minutę przed początkiem poprzedniej rundy i
+  pomijaj `id` z `updatedAt`, które już masz.
+- Klucz może wysłać 120 zapytań na minutę. Dezaktywacja członka, reset jego hasła e-mailem i nadanie hasła
+  tymczasowego odwołują jego klucze.
 
 ### Slack i powiadomienia
 

@@ -33,6 +33,21 @@
       "Pisz na [EMAIL] albo [EMAIL]."
     ],
     [
+      "phones right after a mark",
+      "tel:600100200 Tel.:600 100 200 a,600100200, 600.100.200",
+      "tel:[TELEFON] Tel.:[TELEFON] a,[TELEFON], [TELEFON]"
+    ],
+    [
+      "two phones side by side",
+      "600100200/600100201, 600100200,600100201 i 600100200-600100201",
+      "[TELEFON]/[TELEFON], [TELEFON],[TELEFON] i [TELEFON]-[TELEFON]"
+    ],
+    [
+      "phones and accounts copied from a web page",
+      "+48 600 100 200, 501–100–200, PL61 1090 1014 0000 0712 1981 2874",
+      "[TELEFON], [TELEFON], [IBAN]"
+    ],
+    [
       "phones in several shapes",
       "600 100 200, 600-100-200, +48600100200, 0048 600 100 200, (61) 852 10 20, +49 30 901820",
       "[TELEFON], [TELEFON], [TELEFON], [TELEFON], [TELEFON], [TELEFON]"
@@ -82,6 +97,10 @@
     [
       "plain words",
       "Kampania Ogrody wiosna, zestaw Polska 25-45, CPL 57,50 zł"
+    ],
+    [
+      "addresses of machines and versions",
+      "192.168.100.200, 10.0.100.200, v1.234.567.8"
     ]
   ]
 }

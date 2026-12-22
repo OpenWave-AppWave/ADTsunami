@@ -85,6 +85,7 @@ describe("helpers", () => {
   it("converts money by the currency's own decimals", () => {
     expect([toMinor("1900.00", "PLN"), toMinor("0.5", "EUR"), toMinor("1900.00", "JPY"), toMinor("1.234", "KWD")]).toEqual([190000, 50, 1900, 1234]);
     expect([toMinor("1900.50", "JPY"), toMinor("1.234", "PLN"), toMinor("-1", "PLN"), toMinor("1", "zł"), toMinor("999999999999999.99", "PLN")]).toEqual([null, null, null, null, null]);
+    expect([toMinor("1900.00", "HUF"), fromMinor(190000, "HUF"), fromMinor(1230, "KWD"), fromMinor(1000, "KWD")]).toEqual([190000, "1900.00", "1.23", "1.00"]);
     expect([fromMinor(190000, "PLN"), fromMinor(5, "PLN"), fromMinor(1900, "JPY"), fromMinor(1234, "KWD"), fromMinor(1.5, "PLN")]).toEqual(["1900.00", "0.05", "1900.00", "1.234", null]);
   });
 

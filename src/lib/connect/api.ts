@@ -8,7 +8,7 @@ import { LANES } from "@/lib/ad-verdict";
 import { openAlerts } from "@/lib/alerts";
 import { withoutQueryValues } from "@/lib/db";
 import { addNote, type ExportLeadRow, leadDetail, leadsAfter, logContact, type Origin, setFollowUp, updateLead } from "@/lib/leads";
-import { fromMinor } from "@/lib/ocean/contract";
+import { fromMinor, minorDigits } from "@/lib/ocean/contract";
 import { createApi, decodeCursor, defineRoute, encodeCursor, piiField, type Principal } from "@/lib/ocean/rest";
 import { allow, secondsLeft } from "@/lib/rate-limit";
 import { DEFAULT_TEAM_TIME_ZONE, localTime } from "@/lib/report-period";
@@ -25,6 +25,8 @@ const PAGE = 50;
 // ---- Shapes
 
 const at = z.iso.datetime();
+// Postgres has no year 0: dates before 2000 are refused like any other broken filter.
+const since2000 = at.refine((value) => value >= "2000");
 const minor = z.number().int().nullable();
 const named = z.object({ id: z.string(), name: z.string().nullable() }).nullable();
 const limit = z.coerce.number().int().min(1).max(100).default(PAGE);
@@ -37,11 +39,12 @@ const scopeQuery = { adAccountId: metaId.optional(), currency: z.string().regex(
 
 const iso = (date: Date) => date.toISOString();
 const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
-/** An amount in the currency's smallest unit; averages are rounded to it. */
+/** An amount in the currency's smallest unit; averages are rounded to it. Null when it is beyond what JSON can carry. */
 function toMinorUnits(value: number | string | null, currency: string | null) {
-  if (value === null || !currency) return null;
-  const places = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  return Math.round(Number(value) * 10 ** places);
+  const places = currency === null ? null : minorDigits(currency);
+  if (value === null || places === null) return null;
+  const units = Math.round(Number(value) * 10 ** places);
+  return Number.isSafeInteger(units) ? units : null;
 }
 
 const fail = (status: Failure["status"], code: string, message: string): Failure => ({ ok: false, status, code, message });
@@ -52,7 +55,7 @@ const REFUSED: Record<string, string> = {
   meeting_required: "The stage meeting_booked needs meetingAt",
   meeting_invalid: "meetingAt must be within the next year",
   won_value_required: "The stage won needs valueMinor and currency",
-  value_invalid: "Send valueMinor and currency together",
+  value_invalid: "Send valueMinor and currency together, with at most 2 decimal places",
   follow_up_invalid: "followUpAt must be in the future, within 5 years",
   erased: "This person's data was erased",
 };
@@ -388,11 +391,11 @@ const routes = [
     method: "GET",
     path: "/leads",
     scope: "read",
-    summary: "Leads, newest first. To follow changes, keep asking with updatedSince",
-    query: z.object({ stage: z.enum(LEAD_STAGES).optional(), adAccountId: metaId.optional(), campaignId: metaId.optional(), createdFrom: at.optional(), createdTo: at.optional(), updatedSince: at.optional(), cursor, limit }),
+    summary: "Leads, newest first. To follow changes, ask with updatedSince set to a minute before your previous round began, and skip an id and updatedAt you already have",
+    query: z.object({ stage: z.enum(LEAD_STAGES).optional(), adAccountId: metaId.optional(), campaignId: metaId.optional(), createdFrom: since2000.optional(), createdTo: since2000.optional(), updatedSince: since2000.optional(), cursor, limit }),
     response: z.object({ items: z.array(z.object(leadFields)), nextCursor }),
     run: async ({ query }) => {
-      const position = query.cursor ? decodeCursor(query.cursor, z.object({ createdTime: at, id: z.uuid() })) : null;
+      const position = query.cursor ? decodeCursor(query.cursor, z.object({ createdTime: since2000, id: z.uuid() })) : null;
       if (query.cursor && !position) return BAD_CURSOR;
       const date = (value?: string) => (value ? new Date(value) : undefined);
       const rows = await leadsAfter(
@@ -470,7 +473,8 @@ const routes = [
       const { version, stage, valueMinor, currency, meetingAt, followUpAt } = body;
       if ((valueMinor === undefined) !== (currency === undefined) || (valueMinor === null) !== (currency === null)) return refused("value_invalid");
       const value = valueMinor === undefined || valueMinor === null ? valueMinor : fromMinor(valueMinor, currency as string);
-      if (valueMinor !== undefined && valueMinor !== null && value === null) return refused("value_invalid");
+      // The column holds 2 decimal places: 1.234 KWD cannot be stored.
+      if (valueMinor !== undefined && valueMinor !== null && !/\.\d\d$/.test(value ?? "")) return refused("value_invalid");
       return atomically(async (tx) => {
         const changed = await updateLead(params.id, origin(principal), version, { stage, value, currency, meetingAt }, tx);
         if (!changed.ok) return refused(changed.error);

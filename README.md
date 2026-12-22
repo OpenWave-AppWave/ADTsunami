@@ -218,11 +218,14 @@ curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v
 ```
 
 - `GET /api/v1/openapi.json` describes every route (no key needed).
-- Amounts are whole numbers in the currency's smallest unit (`spendMinor`), dates are ISO in UTC, lists continue with
-  `nextCursor`.
+- Amounts are whole numbers in the currency's smallest unit by ISO 4217 (`spendMinor`; 1,900.00 HUF is 190000), dates
+  are ISO in UTC, lists continue with `nextCursor`.
 - `POST` needs an `Idempotency-Key` header: the same request sent again applies once. `PATCH /leads/{id}` needs the
   `version` you read; `409` means the lead changed meanwhile.
-- A key can make 120 requests a minute. Deactivating a member revokes their keys.
+- To follow changes, ask `GET /leads` with `updatedSince` set to a minute before your previous round began, and skip an
+  `id` and `updatedAt` you already have.
+- A key can make 120 requests a minute. Deactivating a member, resetting their password by email or giving them a
+  temporary one revokes their keys.
 
 ### Slack and notifications
 

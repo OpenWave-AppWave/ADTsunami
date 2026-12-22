@@ -5,6 +5,8 @@ import { ad, adAccount, adChange, adDay, apiKey, campaign, lead, leadEvent, ocea
 import { api } from "@/lib/connect/api";
 import { createKey, listKeys, revokeKey } from "@/lib/connect/keys";
 import { db } from "@/lib/db";
+import { eraseLead } from "@/lib/leads";
+import { encodeCursor } from "@/lib/ocean/rest";
 import { createMember, deactivateMember } from "@/lib/team";
 
 // These tests own the ads and leads tables of the local database (stop the compose worker first).
@@ -151,7 +153,7 @@ describe("reading", () => {
   });
 
   it("refuses filters it does not understand", async () => {
-    for (const path of ["/stats", "/stats?adAccountId=901&currency=PLN", "/stats?currency=PLN&since=2026-12-01", "/stats?currency=PLN&since=2026-12-02&until=2026-12-01", "/stats?currency=PLN&since=2024-01-01&until=2026-01-01", "/ad-accounts/901/analysis?since=2026-12-01", "/leads?stage=lead", "/leads?cursor=abc", "/changes?cursor=abc", "/leads?updatedSince=yesterday"]) {
+    for (const path of ["/stats", "/stats?adAccountId=901&currency=PLN", "/stats?currency=PLN&since=2026-12-01", "/stats?currency=PLN&since=2026-12-02&until=2026-12-01", "/stats?currency=PLN&since=2024-01-01&until=2026-01-01", "/ad-accounts/901/analysis?since=2026-12-01", "/leads?stage=lead", "/leads?cursor=abc", "/changes?cursor=abc", "/leads?updatedSince=yesterday", "/leads?updatedSince=0000-01-01T00:00:00Z", `/leads?cursor=${encodeCursor({ createdTime: "0000-01-01T00:00:00Z", id: randomUUID() })}`]) {
       expect([path, (await call(keys.read, path)).status]).toEqual([path, 400]);
     }
     for (const path of ["/stats?currency=EUR", "/stats?adAccountId=902", "/ad-accounts/902/analysis", `/leads/${randomUUID()}`]) expect([path, (await call(keys.read, path)).status]).toEqual([path, 404]);
@@ -230,6 +232,34 @@ describe("writing", () => {
     expect(first).toEqual({ status: 201, body: { leadId: row.id, version: row.version + 1 } });
     expect(await post("contacts", { kind: "call", note: "talked" }, contact)).toEqual(first);
     expect((await db.select().from(lead).where(eq(lead.id, row.id)))[0]).toMatchObject({ stage: "contacted", version: row.version + 1 });
+  });
+
+  it("keeps amounts right in currencies with other decimals", async () => {
+    const row = await addLead();
+    const patch = (version: number, valueMinor: number, currency: string) => call(keys.write, `/leads/${row.id}`, { method: "PATCH", body: { version, stage: "won", valueMinor, currency } });
+    const stored: string[] = [];
+    let version = row.version;
+    for (const [valueMinor, currency] of [[190000, "HUF"], [1900, "JPY"], [1230, "KWD"]] as const) {
+      const done = await patch(version, valueMinor, currency);
+      expect([currency, done.status]).toEqual([currency, 200]);
+      version = done.body.version;
+      const { body } = await call(keys.read, `/leads/${row.id}`);
+      expect([body.valueMinor, body.currency]).toEqual([valueMinor, currency]);
+      stored.push((await db.select({ value: lead.value }).from(lead).where(eq(lead.id, row.id)))[0].value!);
+    }
+    expect(stored).toEqual(["1900.00", "1900.00", "1.23"]);
+    expect(await patch(version, 1234, "KWD")).toMatchObject({ status: 422, body: { error: { code: "value_invalid" } } });
+    // An amount JSON cannot carry exactly is left out; the lead still comes.
+    await db.update(lead).set({ value: "9999999999999.99", currency: "KWD" }).where(eq(lead.id, row.id));
+    expect(await call(keys.read, `/leads/${row.id}`)).toMatchObject({ status: 200, body: { valueMinor: null, currency: "KWD" } });
+  });
+
+  it("forgets the requests about an erased lead", async () => {
+    const row = await addLead();
+    const id = randomUUID();
+    expect((await call(keys.write, `/leads/${row.id}/notes`, { method: "POST", body: { text: "600100200" }, idempotency: id })).status).toBe(201);
+    expect(await eraseLead(row.id, memberId)).toEqual({ ok: true });
+    expect(await db.select().from(oceanInbox).where(eq(oceanInbox.eventId, id))).toEqual([]);
   });
 
   it("does not remember a refused request, so it can be sent again", async () => {

@@ -6,7 +6,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { promisify } from "node:util";
-import { and, desc, eq, inArray, isNull, lt, notInArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, appSetting, lead, leadEvent, leadRecording, user } from "@/db/schema";
 import { db } from "@/lib/db";
@@ -14,7 +14,7 @@ import { queueRecording } from "@/lib/jobs";
 import { monthSpent } from "@/lib/ad-generator/service";
 import * as openrouter from "@/lib/openrouter";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
-import type { Result } from "@/lib/team";
+import type { Result, Tx } from "@/lib/team";
 
 // ---- OpenRouter key and models (Integrations)
 
@@ -130,6 +130,12 @@ export const FINAL_ERRORS = ["too_long", "no_audio", "not_media"] as const;
 
 export const recordingsDir = () => process.env.RECORDINGS_DIR ?? "/data/recordings";
 const filePath = (id: string, suffix: "" | ".ogg" | ".part" = "") => join(recordingsDir(), `${id}${suffix}`);
+
+/** An entry in the lead's history; the lead counts as changed for API clients. */
+async function recordingEvent(tx: Tx, event: Omit<typeof leadEvent.$inferInsert, "type">) {
+  await tx.insert(leadEvent).values({ ...event, type: "recording" });
+  await tx.update(lead).set({ updatedAt: sql`clock_timestamp()` }).where(eq(lead.id, event.leadId));
+}
 const isId = (id: unknown): id is string => z.uuid().safeParse(id).success;
 
 /** Deletes a recording's files (any that exist). */
@@ -284,7 +290,7 @@ export async function appendChunk(
         .set({ status: "uploaded", mime })
         .where(and(eq(leadRecording.id, id), eq(leadRecording.status, "uploading")))
         .returning({ id: leadRecording.id });
-      if (updated) await tx.insert(leadEvent).values({ leadId: row.leadId, type: "recording", actorId: memberId, toValue: "uploaded" });
+      if (updated) await recordingEvent(tx, { leadId: row.leadId, actorId: memberId, toValue: "uploaded" });
       return Boolean(updated);
     });
     if (!finished) return { ok: false, error: "not_found" };
@@ -435,7 +441,7 @@ export async function processRecording(id: string, deps: ProcessDeps = {}): Prom
   const fail = async (error: string) => {
     await db.transaction(async (tx) => {
       const [failed] = await tx.update(leadRecording).set({ status: "failed", error }).where(eq(leadRecording.id, id)).returning({ id: leadRecording.id });
-      if (failed) await tx.insert(leadEvent).values({ leadId: row.leadId, type: "recording", toValue: "failed", fromValue: error });
+      if (failed) await recordingEvent(tx, { leadId: row.leadId, toValue: "failed", fromValue: error });
     });
     return "failed" as const;
   };
@@ -472,7 +478,7 @@ export async function processRecording(id: string, deps: ProcessDeps = {}): Prom
         .set({ transcript, segments, sttModel: setting.sttModel, transcribedAt: new Date() })
         .where(eq(leadRecording.id, id))
         .returning({ id: leadRecording.id });
-      if (updated) await tx.insert(leadEvent).values({ leadId: row.leadId, type: "recording", toValue: "transcribed" });
+      if (updated) await recordingEvent(tx, { leadId: row.leadId, toValue: "transcribed" });
       return Boolean(updated);
     });
     // Deleted (or its lead erased) meanwhile: its files go too.

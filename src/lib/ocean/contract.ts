@@ -233,14 +233,20 @@ export type FileRequest = z.infer<typeof fileRequest>;
 /** Whether a link received over a connection leads to that app. */
 export const sameOrigin = (url: string, baseUrl: string) => URL.canParse(url) && new URL(url).origin === new URL(baseUrl).origin;
 
-function digits(code: string): number | null {
+// ISO 4217, written out: Intl's figures differ from it (HUF has 0 there) and change with the runtime, and an amount must
+// mean the same in every app.
+const NO_MINOR_UNIT = "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF".split(" ");
+const THREE_PLACES = "BHD IQD JOD KWD LYD OMR TND".split(" ");
+
+/** Decimal places of a currency's smallest unit; null when the code is not one. */
+export function minorDigits(code: string): number | null {
   if (!/^[A-Z]{3}$/.test(code)) return null;
-  return new Intl.NumberFormat("en", { style: "currency", currency: code }).resolvedOptions().maximumFractionDigits ?? 2;
+  return NO_MINOR_UNIT.includes(code) ? 0 : THREE_PLACES.includes(code) ? 3 : 2;
 }
 
 /** A decimal as the database stores it ("1900.00") in the currency's smallest unit; null when it cannot be expressed. */
 export function toMinor(decimal: string, code: string): number | null {
-  const places = digits(code);
+  const places = minorDigits(code);
   const match = /^(\d{1,15})(?:\.(\d+))?$/.exec(decimal);
   if (places === null || !match) return null;
   const fraction = (match[2] ?? "").replace(/0+$/, "");
@@ -251,9 +257,10 @@ export function toMinor(decimal: string, code: string): number | null {
 
 /** The smallest unit back as a decimal with 2 places at least ("1900.00"). */
 export function fromMinor(value: number, code: string): string | null {
-  const places = digits(code);
+  const places = minorDigits(code);
   if (places === null || !Number.isSafeInteger(value) || value < 0) return null;
   const all = String(value).padStart(places + 1, "0");
   const whole = places ? all.slice(0, -places) : all;
-  return `${whole}.${(places ? all.slice(-places) : "").padEnd(2, "0")}`;
+  // Two places whenever they are enough: that is how the apps store amounts.
+  return `${whole}.${(places ? all.slice(-places) : "").padEnd(2, "0").replace(/^(\d\d)0$/, "$1")}`;
 }

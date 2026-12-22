@@ -47,6 +47,15 @@ describe("masking text", () => {
     expect(missed).toEqual([]);
   });
 
+  it("knows the person's own phone in any spelling", async () => {
+    for (const stored of ["+48600100200", "600 100 200", "0048 600-100-200"]) {
+      for (const written of ["600100200", "tel:600100200", "600/100/200", "6 0 0 1 0 0 2 0 0", "(+48) 600 100 200", "48600100200", "600\u00a0100\u00a0200", "600\u200b100200"]) {
+        const out = await mask(text(`x ${written} y`, { id: "1", phone: stored }), { store: memoryStore().store, hmacKey });
+        expect([stored, written, /\d/.test(String(out).replace(/\[TELEFON_\w{6}\]/g, ""))]).toEqual([stored, written, false]);
+      }
+    }
+  });
+
   it("does not take a month for Jan", async () => {
     expect(await mask(text("January report", { id: "1", name: "Jan Li" }), { store: memoryStore().store, hmacKey })).toBe("January report");
   });

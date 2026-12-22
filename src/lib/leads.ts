@@ -1,7 +1,7 @@
 import { and, asc, count, desc, eq, gte, ilike, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { ad, adAccount, campaign, CONTACT_KINDS, type ContactKind, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, type LeadStage, type ORIGIN_KINDS, user } from "@/db/schema";
+import { ad, adAccount, campaign, CONTACT_KINDS, type ContactKind, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, oceanInbox, type LeadStage, type ORIGIN_KINDS, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { removeRecordingFiles } from "@/lib/recordings";
 import { toStorable } from "@/lib/storable";
@@ -591,6 +591,8 @@ export async function eraseLead(id: string, memberId: string): Promise<Result> {
       .where(eq(lead.id, id));
     await tx.update(leadEvent).set({ body: null }).where(eq(leadEvent.leadId, id));
     await tx.insert(leadEvent).values({ leadId: id, type: "erased", actorId: memberId });
+    // Fingerprints of API requests about this lead: a short note could be guessed from one.
+    await tx.delete(oceanInbox).where(sql`${oceanInbox.result}->>'leadId' = ${id}`);
     const recordings = await tx.delete(leadRecording).where(eq(leadRecording.leadId, id)).returning({ id: leadRecording.id });
     return { ok: true as const, recordings: recordings.map((r) => r.id) };
   });
@@ -644,7 +646,7 @@ export async function leadsAfter(filters: LeadFilters, after: LeadPosition | nul
     .leftJoin(ad, eq(ad.id, lead.adId))
     .leftJoin(campaign, eq(campaign.id, lead.campaignId))
     .leftJoin(owner, eq(owner.id, lead.ownerId))
-    .where(and(leadWhere(filters), after ? sql`(${lead.createdTime}, ${lead.id}) < (${after.createdTime}, ${after.id})` : undefined))
+    .where(and(leadWhere(filters), after ? sql`(${lead.createdTime}, ${lead.id}) < (${sql.param(after.createdTime, lead.createdTime)}, ${after.id})` : undefined))
     .orderBy(desc(lead.createdTime), desc(lead.id))
     .limit(limit);
 }

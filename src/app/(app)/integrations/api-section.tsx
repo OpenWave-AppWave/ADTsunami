@@ -66,6 +66,7 @@ export function ApiSection({ keys }: { keys: KeyRow[] }) {
                 confirm={t("revokeConfirm")}
                 onConfirm={async () => {
                   const result = await revokeApiKeyAction(k.id);
+                  if (result.ok && made?.key.endsWith(k.last4)) setMade(null);
                   toast(result.ok ? { title: t("revoked") } : { title: errorText(result.error), variant: "error" });
                 }}
               />

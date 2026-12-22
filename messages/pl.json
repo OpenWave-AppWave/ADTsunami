@@ -589,14 +589,14 @@
     "temporaryPassword": {
       "action": "Ustaw hasło tymczasowe",
       "title": "Hasło tymczasowe dla {name}",
-      "body": "Wszystkie sesje tej osoby zostaną zakończone. Przy logowaniu będzie musiała ustawić nowe hasło.",
+      "body": "Wszystkie sesje tej osoby zostaną zakończone, a jej klucze API przestaną działać. Przy logowaniu będzie musiała ustawić nowe hasło.",
       "confirm": "Ustaw hasło",
       "result": "Przekaż to hasło osobie {name}. Widać je tylko teraz."
     },
     "deactivate": {
       "action": "Dezaktywuj",
       "title": "Dezaktywować {name}?",
-      "body": "Ta osoba zostanie natychmiast wylogowana i nie zaloguje się, dopóki ktoś jej nie przywróci. Jej otwarte zaproszenia zostaną anulowane. Dane zostają.",
+      "body": "Ta osoba zostanie natychmiast wylogowana i nie zaloguje się, dopóki ktoś jej nie przywróci. Jej otwarte zaproszenia i klucze API zostaną odwołane. Dane zostają.",
       "confirm": "Dezaktywuj"
     },
     "reactivate": {

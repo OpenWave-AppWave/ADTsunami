@@ -589,14 +589,14 @@
     "temporaryPassword": {
       "action": "Set temporary password",
       "title": "Temporary password for {name}",
-      "body": "All of their sessions end. They must set a new password when they sign in.",
+      "body": "All of their sessions end and their API keys stop working. They must set a new password when they sign in.",
       "confirm": "Set password",
       "result": "Give this password to {name}. It is shown only now."
     },
     "deactivate": {
       "action": "Deactivate",
       "title": "Deactivate {name}?",
-      "body": "They are signed out immediately and cannot sign in until someone reactivates them. Their open invites are revoked. Their data stays.",
+      "body": "They are signed out immediately and cannot sign in until someone reactivates them. Their open invites and API keys are revoked. Their data stays.",
       "confirm": "Deactivate"
     },
     "reactivate": {
