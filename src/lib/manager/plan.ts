@@ -72,19 +72,20 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
   ]);
 
   // Budget holders: a campaign's own daily budget from our copy; else its ad sets', read live (only when it spent).
-  const holders: { type: "campaign" | "adset"; id: string; name: string; daily: number }[] = [];
+  // By id: Meta may repeat an ad set in its answer, and there is one open recommendation per object.
+  const holders = new Map<string, { type: "campaign" | "adset"; id: string; name: string; daily: number }>();
   let reads = 0;
   for (const c of campaigns.rows) {
-    if (c.daily_budget !== null) holders.push({ type: "campaign", id: c.id as string, name: c.name as string, daily: num(c.daily_budget) });
+    if (c.daily_budget !== null) holders.set(c.id as string, { type: "campaign", id: c.id as string, name: c.name as string, daily: num(c.daily_budget) });
     else if (num(c.spend7) > 0 && reads++ < LIVE_READS_PER_RUN) {
       const live = await livePlanCampaign(c.id as string);
       for (const s of live?.adsets ?? []) {
-        if (s.status === "active" && s.dailyBudget !== null) holders.push({ type: "adset", id: s.id, name: s.name ?? s.id, daily: Number(metaAmountToMajor(s.dailyBudget, account.currency)) });
+        if (s.status === "active" && s.dailyBudget !== null) holders.set(s.id, { type: "adset", id: s.id, name: s.name ?? s.id, daily: Number(metaAmountToMajor(s.dailyBudget, account.currency)) });
       }
     }
   }
   const budgets: BudgetFact[] = [];
-  for (const h of holders) {
+  for (const h of holders.values()) {
     const column = sql.raw(h.type === "campaign" ? "campaign_id" : "adset_id");
     const { rows } = await db.execute<Record<string, string | null>>(sql`
       select
@@ -110,7 +111,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
     leads14: num(t.leads14),
     leads30: num(t.leads30),
     weekSpend: num(t.week_spend),
-    budgetsTotal: holders.reduce((s, h) => s + h.daily, 0),
+    budgetsTotal: [...holders.values()].reduce((s, h) => s + h.daily, 0),
     ads: ads.rows.map((a) => ({
       id: a.id as string,
       name: a.name as string,

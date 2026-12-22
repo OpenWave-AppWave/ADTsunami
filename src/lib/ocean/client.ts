@@ -77,6 +77,8 @@ async function post(deps: ClientDeps, baseUrl: string, path: string, body: strin
         resolve,
       )
         .on("error", reject)
+        // Without an answer or an error: a server that switches protocols (101) ends in this alone.
+        .on("close", () => reject(new Error("closed")))
         .end(body);
     });
     const status = response.statusCode ?? 0;

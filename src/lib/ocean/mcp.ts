@@ -28,6 +28,22 @@ function personalKind(schema: z.core.$ZodType | undefined): Personal | null {
   return schema instanceof z.ZodOptional || schema instanceof z.ZodNullable ? personalKind(schema.unwrap()) : null;
 }
 
+const MAX_DEPTH = 16;
+const MAX_VALUES = 5000;
+/** More nested or in more pieces than a call to any tool: what walks through the arguments copies them level by level. */
+function tooComplex(body: unknown): boolean {
+  let level = [body];
+  let values = 0;
+  for (let depth = 0; level.length; depth++) {
+    values += level.length;
+    if (depth > MAX_DEPTH || values > MAX_VALUES) return true;
+    const next: unknown[] = [];
+    for (const value of level) if (value && typeof value === "object") for (const item of Object.values(value)) next.push(item);
+    level = next;
+  }
+  return false;
+}
+
 /** Every text in an argument, names of nested fields included. */
 const strings = (value: unknown): string[] =>
   typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(strings) : value && typeof value === "object" ? Object.entries(value).flatMap(([key, item]) => [key, ...strings(item)]) : [];
@@ -247,6 +263,7 @@ export function createMcp(options: McpOptions): { handle: (request: Request) => 
     }
     // A batch would be many calls counted as one; the current protocol has none.
     if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) return refuse(400, "Send one request at a time");
+    if (tooComplex(parsedBody)) return refuse(400, "The body is too complex");
     if (options.oauth && needsWrite(principal, parsedBody)) return refuse(403, "Proposing changes was not allowed when this client signed in", challenge("insufficient_scope"));
     const response = await handler.fetch(request, { parsedBody, authInfo: { token: "", clientId: principal.id, scopes: [...principal.scopes], extra: { principal } } });
     const headers = new Headers(response.headers);

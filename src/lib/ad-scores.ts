@@ -4,6 +4,7 @@ import { type AdBadge, type AdFigures, type Baseline, classifyAd, DEFAULT_SCORE_
 import type { ReachById } from "@/lib/ads-types";
 import { adWindowReach, type ProviderDeps, syncWindow } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
+import { eachAlone } from "@/lib/each-alone";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import { addDays } from "@/lib/report-period";
 import type { Result } from "@/lib/team";
@@ -149,10 +150,7 @@ export async function scoreDueAccounts(deps: ScoreDeps = {}, signal?: AbortSigna
     .where(and(eq(adAccount.tracked, true), eq(adAccount.access, "ok"), isNotNull(adAccount.lastSyncedAt), sql`(${adAccount.scoredAt} is null or ${adAccount.scoredAt} < ${adAccount.lastSyncedAt})`))
     .orderBy(sql`${adAccount.scoredAt} asc nulls first`)
     .limit(ACCOUNTS_PER_TICK);
-  for (const account of due) {
-    signal?.throwIfAborted();
-    await scoreAccount(account.id, deps);
-  }
+  await eachAlone("ads-sync: scoring an account", due, (account) => scoreAccount(account.id, deps), signal);
   return due.length;
 }
 

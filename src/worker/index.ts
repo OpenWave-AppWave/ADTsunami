@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { PgBoss } from "pg-boss";
 import { pollPendingImages } from "@/lib/ad-generator/service";
 import { runBackfills } from "@/lib/ad-backfill";
+import { eachAlone } from "@/lib/each-alone";
 import { refreshCreatives } from "@/lib/ad-previews";
 import { scoreDueAccounts } from "@/lib/ad-scores";
 import { runAdsSync } from "@/lib/ads-sync";
@@ -60,11 +61,11 @@ await boss.schedule("manager", "30 7 * * *", { daily: true }, { tz: "Europe/Wars
 await boss.work<{ daily?: boolean }>("manager", { localConcurrency: 1, batchSize: 1 }, async ([job]) => {
   void beat();
   const daily = job.data?.daily === true;
-  for (const id of await dueAccounts(daily ? "daily" : "sync")) {
+  await eachAlone("manager: an account", await dueAccounts(daily ? "daily" : "sync"), async (id) => {
     const run = await withoutQueryValues(runPlan(id, { ai: daily, memberId: null }));
     const pilot = run.ok ? await withoutQueryValues(runAutopilot(id)) : null;
     console.log(`manager: ${run.ok ? `${run.count} recommendations, AI ${run.ai}` : run.error}${pilot?.applied || pilot?.stopped ? `, autopilot ${pilot.applied} changes${pilot.stopped ? ` (stopped: ${pilot.stopped})` : ""}` : ""}`);
-  }
+  });
 });
 // Every minute, on its own queue: lead polls when due (each source every 5 minutes), then ads and thumbnails of new leads.
 await boss.createQueue("leads-sync", { expireInSeconds: 600 });

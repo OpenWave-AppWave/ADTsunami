@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { signedIn } from "@/test/signed-in";
 import { accountEvent, ad, adAccount, adAccountReach, adDay, appSetting, campaignDay, lead, metaConnection, removedAdAccount, zernioConnect } from "@/db/schema";
 import { applyListing, listRemovedAccounts, removeAdAccount, requestSync, restoreAdAccount, setSource, setTracked } from "@/lib/ad-accounts";
 import type { AdAccountInfo, CampaignDayRow, CampaignInfo, Outcome, Window } from "@/lib/ads-types";
-import { claimDue, syncAccount } from "@/lib/ads-sync";
+import { claimDue, syncAccount, syncWindow } from "@/lib/ads-sync";
 import {
   completeZernioConnect,
   nativeCredentials,
@@ -132,6 +132,33 @@ describe("native connection", () => {
     const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(eq(accountEvent.actorId, memberId));
     expect(events.filter((e) => e.type === "meta_connection_saved")).toHaveLength(3);
     expect(JSON.stringify(events)).not.toContain(newToken);
+  });
+});
+
+describe("one bad account", () => {
+  it("is stored once and within what the columns hold, and does not hold up the others", async () => {
+    const [bad, good] = [digits(), digits()];
+    const huge = account(bad, { status: 3_000_000_000, disableReason: -3_000_000_000, amountSpentMinor: BigInt("99999999999999999999"), spendCapMinor: BigInt("99999999999999999999") });
+    const [{ id }] = await db.select({ id: metaConnection.id }).from(metaConnection);
+    await db.transaction((tx) => applyListing(tx, id, [account(bad), huge, account(good)]));
+    const rows = await db.select().from(adAccount).where(inArray(adAccount.id, [bad, good]));
+    expect(rows.map((r) => [r.id, r.disableReason, r.amountSpentMinor]).sort()).toEqual([[bad, 0, null], [good, 0, BigInt(12345)]].sort());
+  });
+
+  it("whose figures cannot be stored waits by itself with the reason", async () => {
+    const id = digits();
+    const [{ id: connectionId }] = await db.select({ id: metaConnection.id }).from(metaConnection);
+    await db.transaction((tx) => applyListing(tx, connectionId, [account(id)]));
+    await setTracked(id, true, memberId);
+    const [claim] = await claimDue(1);
+    expect(claim.id).toBe(id);
+    const { until } = syncWindow("Europe/Warsaw");
+    const twice = { rows: [dayRow("88", until, "1"), dayRow("88", until, "1")], pressure: null };
+    await expect(syncAccount(claim, { provider: provider({ ok: true, value: twice }) })).rejects.toThrow();
+    const [after] = await db.select().from(adAccount).where(eq(adAccount.id, id));
+    expect(after).toMatchObject({ lastSyncError: "invalid_response", failures: 1, syncLockedUntil: null });
+    expect(after.waitUntil?.getTime()).toBeGreaterThan(Date.now());
+    await setTracked(id, false, memberId);
   });
 });
 
