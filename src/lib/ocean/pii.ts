@@ -101,7 +101,7 @@ const IBAN = /(?<![A-Z0-9])[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}/gi;
 const NRB = /(?<!\d)\d{2}(?:[ -]?\d{4}){6}(?!\d)/g;
 const PESEL = /(?<!\d)\d{6}[ -]?\d{5}(?!\d)/g;
 // A street with a number, and a postal code with its town. A street name has up to 4 words ("ul. gen. Józefa Bema 5").
-const STREET = /(?<!\p{L})(?:ul\.?(?!\p{L})|(?:al|os|pl)\.|ulic\p{L}{1,2}|alej\p{L}{1,2}|osiedl\p{L}{1,2}|plac(?:u|em)?(?!\p{L}))\s{0,2}(?:[\p{L}\d][\p{L}\d.'-]{0,40}\s{1,2}){1,4}?\d{1,4}\s?[a-z]?(?![\p{L}\d])(?:\s?(?:\/|m\.?|lok\.?)\s?\d{1,4}[a-z]?(?![\p{L}\d]))?/giu;
+const STREET = /(?<!\p{L})(?:(?:ul|al|os|pl)\.|ul(?!\p{L})|ulic\p{L}{1,2}|alej\p{L}{1,2}|osiedl\p{L}{1,2}|plac(?:u|em)?(?!\p{L}))\s{0,2}(?:[\p{L}\d][\p{L}\d.'-]{0,40}\s{1,2}){1,4}?\d{1,4}\s?[a-z]?(?![\p{L}\d])(?:\s?(?:\/|m\.?|lok\.?)\s?\d{1,4}[a-z]?(?![\p{L}\d]))?/giu;
 const POSTAL = /(?<![\d-])\d{2}-\d{3}\s{1,2}\p{Lu}\p{L}{1,40}/gu;
 const DASH = "\\u2010-\\u2015-";
 const GAP = `(?: ?[./${DASH}]? ?)`;
@@ -110,7 +110,7 @@ const GAP = `(?: ?[./${DASH}]? ?)`;
 const PHONES = [
   new RegExp(`(?<![\\p{L}\\p{N}])(?:\\+|00)\\d{1,3}(?:[ ()./${DASH}]{0,2}\\d){6,12}(?!\\d)`, "gu"),
   new RegExp(
-    `(?:(?<=(?<!\\d)\\d{9}[.,:${DASH}])|(?<![\\p{L}\\p{N}_+]|\\d[.,:${DASH}])|(?<=(?<!\\p{L})(?:tel|kom|nr|tel\\.|kom\\.|nr\\.)))(?:48${GAP})?` +
+    `(?:(?<=(?<!\\d)\\d{9}[.,:${DASH}])|(?<![\\p{L}\\p{N}_+]|\\d[.,:${DASH}])|(?<=(?<!\\p{L})(?:[Tt]el|TEL|[Kk]om|KOM|[Nn]r|NR)\\.?))(?:48${GAP})?` +
       `(?:\\(?\\d{3}\\)?${GAP}\\d{3}${GAP}\\d{3}|\\(?\\d{2}\\)?${GAP}\\d{3}${GAP}\\d{2}${GAP}\\d{2}|\\d{3}${GAP}\\d{2}${GAP}\\d{2}${GAP}\\d{2}|\\d{2}${GAP}\\d{2}${GAP}\\d{2}${GAP}\\d{3})(?![\\p{L}\\p{N}_]|[.,:${DASH}]\\d(?!\\d{8}(?!\\d)))`,
     "gu",
   ),
@@ -142,10 +142,11 @@ function patterns(source: string): Hit[] {
 
 // How a Polish name changes its last letters before a case ending: Marek → Mark(a), Monika → Monic(e), Kinga → Kindz(e).
 const SHIFTS: [RegExp, string][] = [
-  [/e([kclr])$/, "$1"],
+  [/e([kclrn])$/, "$1"],
   // Stępień → Stępni(em), Kwiecień → Kwietni(a), Marzec → Marc(a), Kupiec → Kupc(a), Kozioł → Kozł(a), Gołąb → Gołębi(a).
   [/ien$/, "n"],
   [/cien$/, "tn"],
+  [/dzien$/, "dn"],
   [/rzec$/, "rc"],
   [/iec$/, "c"],
   [/iol$/, "l"],
@@ -214,9 +215,13 @@ function hiddenNames(folded: string, name: string): { start: number; end: number
 
 /** The street of an address with its number, also inflected and without the rest: "Lipowa 7" as in "na Lipowej 7". */
 function streetMatcher(address: string): RegExp | null {
+  const written = fold(readable(address)).toLowerCase();
   // "Jana Pawła II 12": a short word may stand between the name and the number.
-  const [, street, number] = /(?<!\p{L})(\p{L}{3,60})(?:\s{1,3}\p{L}{1,3})?\s{1,3}(\d{1,4}\s?[a-z]?)(?![\p{L}\d])/iu.exec(fold(readable(address))) ?? [];
-  return street ? new RegExp(`(?<![\\p{L}\\p{N}])${inflected(street.toLowerCase())}(?:\\s{1,3}\\p{L}{1,3})?\\s{1,3}${number}(?:\\s?/\\s?\\d{1,4})?(?![\\p{L}\\p{N}])`, "giu") : null;
+  const [, street, number] = /(?<!\p{L})(\p{L}{3,60})(?:\s{1,3}\p{L}{1,3})?\s{1,3}(\d{1,4})(?!\d)/u.exec(written) ?? [];
+  // "12 Oak Street, London": the number first.
+  const [, before, word, next] = /(?<![\p{L}\d])(\d{1,4})[a-z]?\s{1,3}(\p{L}{3,60})(?:\s{1,3}(\p{L}{2,60}))?/u.exec(written) ?? [];
+  const forms = [street && `${inflected(street)}(?:\\s{1,3}\\p{L}{1,3})?\\s{1,3}${number}(?:\\s?[a-z])?(?:\\s?/\\s?\\d{1,4})?`, word && `${before}[a-z]?\\s{1,3}${word}${next ? `(?:\\s{1,3}${next})?` : ""}`].filter(Boolean);
+  return forms.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${forms.join("|")})(?![\\p{L}\\p{N}])`, "giu") : null;
 }
 
 function known(source: string, subject: Subject): Hit[] {

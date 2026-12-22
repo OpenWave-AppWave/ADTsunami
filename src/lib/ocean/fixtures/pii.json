@@ -121,6 +121,11 @@
       "a foreign IBAN after a contract number",
       "umowa UM12 GB82 WEST 1234 5698 7654 32",
       "umowa UM12 [IBAN]"
+    ],
+    [
+      "a street glued to its prefix, a phone glued to Tel",
+      "ul.Krótką 12a, os.Zielone 5/7, Tel601602603",
+      "[ADRES], [ADRES], Tel[TELEFON]"
     ]
   ],
   "untouched": [

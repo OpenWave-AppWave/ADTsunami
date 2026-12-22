@@ -46,6 +46,8 @@ describe("masking text", () => {
       ["Ewa Kupiec", ["Kupca", "Kupcem"]],
       ["Adam Kozioł", ["Kozła", "Kozłem", "Kozłowi"]],
       ["Ewa Gołąb", ["Gołębia", "Gołębiem"]],
+      ["Jan Styczeń", ["Stycznia"]],
+      ["Jan Grudzień", ["Grudnia"]],
       ["Jan Bąk", ["Bąkowie"]],
       ["Jan Mały", ["Małym", "Małych"]],
       ["Adam Kozieł", ["Kozła"]],
@@ -76,6 +78,8 @@ describe("masking text", () => {
     expect(await about("tel. 067 123 45 67 lub 380 67 1234567", { phone: "+380 67 123 45 67" })).toBe("tel. [TELEFON] lub [TELEFON]");
     expect(await about("Dowód abc 123456, ur. 1980-02-03, 1980", { ids: ["ABC123456", "1980-02-03", "nie"] })).toBe("Dowód [ID], ur. [ID], 1980");
     expect(await about("na Jana Pawła II 12", { address: "Jana Pawła II 12/4, Gdańsk" })).toBe("na Jana [ADRES]");
+    for (const address of ["Lipowa 7 m. 3, Gdańsk", "Lipowa 7 w Gdańsku", "Lipowa 7 - Gdańsk", "ul.Lipowa 7a"]) expect([address, await about("spotkanie na Lipowej 7", { address })]).toEqual([address, "spotkanie na [ADRES]"]);
+    expect(await about("visit at 12 Oak Street", { address: "12 Oak Street, London" })).toBe("visit at [ADRES]");
   });
 
   it("does not take a month for Jan", async () => {
