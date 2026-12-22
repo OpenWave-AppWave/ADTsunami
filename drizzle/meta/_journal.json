@@ -169,6 +169,13 @@
       "when": 1797796528180,
       "tag": "0023_analysis_view",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797925118847,
+      "tag": "0024_lead_origins",
+      "breakpoints": true
     }
   ]
 }

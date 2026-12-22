@@ -1,11 +1,11 @@
 import { and, asc, count, desc, eq, gte, ilike, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { ad, adAccount, campaign, CONTACT_KINDS, type ContactKind, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, type LeadStage, user } from "@/db/schema";
+import { ad, adAccount, campaign, CONTACT_KINDS, type ContactKind, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, type LeadStage, type ORIGIN_KINDS, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { removeRecordingFiles } from "@/lib/recordings";
 import { toStorable } from "@/lib/storable";
-import type { Result } from "@/lib/team";
+import type { Result, Tx } from "@/lib/team";
 
 export const LEADS_PAGE_SIZE = 50;
 export const EXPORT_MAX_ROWS = 50_000;
@@ -294,6 +294,9 @@ export type LeadHistoryEntry = {
   // Null for the system (automatic assignment) and for removed members.
   actorId: string | null;
   actorName: string | null;
+  // Set instead of the actor when an API key, a connected app or an AI client made the change.
+  originKind: Origin["kind"] | null;
+  originName: string | null;
   fromValue: string | null;
   toValue: string | null;
   fromName: string | null;
@@ -333,6 +336,8 @@ export async function leadDetail(id: string): Promise<LeadDetail | null> {
       type: leadEvent.type,
       actorId: leadEvent.actorId,
       actorName: actor.name,
+      originKind: leadEvent.originKind,
+      originName: leadEvent.originName,
       fromValue: leadEvent.fromValue,
       toValue: leadEvent.toValue,
       // Owner changes store member ids; their names are shown.
@@ -350,6 +355,17 @@ export async function leadDetail(id: string): Promise<LeadDetail | null> {
     .orderBy(asc(leadEvent.createdAt), asc(leadEvent.id));
   return { lead: row.lead, owner: row.lead.ownerId ? { id: row.lead.ownerId, name: row.ownerName } : null, ad: row.ad?.id ? row.ad : null, adAccount: row.adAccount?.id ? row.adAccount : null, history };
 }
+
+/** A change that comes from outside: the API key, connection or AI client, never the member who set it up. */
+export type Origin = { kind: (typeof ORIGIN_KINDS)[number]; id: string; name: string };
+/** Who changes a lead: a member's id, or an origin. */
+export type Actor = string | Origin;
+/** `db`, or the caller's transaction to make the change a part of it. */
+type Conn = Pick<Tx, "transaction">;
+
+const by = (who: Actor) => (typeof who === "string" ? { actorId: who } : { originKind: who.kind, originId: who.id, originName: who.name });
+/** The lead to change; an origin finds only leads known to be ours, as the list shows them. */
+const target = (id: string, who: Actor) => and(eq(lead.id, id), typeof who === "string" ? undefined : resolved);
 
 const CONTACTED_OR_BEYOND: readonly LeadStage[] = ["contacted", "meeting_booked", "qualified", "won", "no_show", "lost"];
 const CLOSED: readonly LeadStage[] = ["won", "lost", "disqualified", "unreachable"];
@@ -428,18 +444,18 @@ const MEETING_FUTURE_MS = 366 * 86_400_000;
  * server (SR-007, FR-005), with a history row per change (FR-008). `version` is the one the member saw: a lead changed
  * meanwhile is refused with `changed`. A new meeting time re-arms its reminder (feature 017).
  */
-export async function updateLead(id: string, memberId: string, version: number, change: LeadChange): Promise<Result<{ version: number }>> {
+export async function updateLead(id: string, who: Actor, version: number, change: LeadChange, conn: Conn = db): Promise<Result<{ version: number }>> {
   const parsed = leadChange.safeParse(change);
   if (!parsed.success || !z.uuid().safeParse(id).success) return { ok: false, error: "invalid" };
   const c = parsed.data;
-  return db.transaction(async (tx) => {
-    const [current] = await tx.select().from(lead).where(eq(lead.id, id)).for("update");
+  return conn.transaction(async (tx) => {
+    const [current] = await tx.select().from(lead).where(target(id, who)).for("update");
     if (!current) return { ok: false, error: "not_found" };
     if (current.version !== version) return { ok: false, error: "changed" };
     const now = new Date();
     const values: Values = {};
     const events: (typeof leadEvent.$inferInsert)[] = [];
-    const event = (type: (typeof leadEvent.$inferInsert)["type"], fromValue: string | null, toValue: string | null) => events.push({ leadId: id, type, actorId: memberId, fromValue, toValue, createdAt: now });
+    const event = (type: (typeof leadEvent.$inferInsert)["type"], fromValue: string | null, toValue: string | null) => events.push({ leadId: id, type, ...by(who), fromValue, toValue, createdAt: now });
 
     const stage = c.stage ?? current.stage;
     const meetingAt = c.meetingAt === undefined ? current.meetingAt : c.meetingAt;
@@ -497,25 +513,27 @@ export async function updateLead(id: string, memberId: string, version: number, 
 }
 
 /** Adds a note to a lead's history (no version: notes never conflict). */
-export async function addNote(id: string, memberId: string, body: string): Promise<Result> {
+export async function addNote(id: string, who: Actor, body: string, conn: Conn = db): Promise<Result> {
   const text = toStorable(body.trim(), MAX_NOTE);
   if (!text || !z.uuid().safeParse(id).success) return { ok: false, error: "invalid" };
   // Locked like the erasure, so a note cannot keep its text on a lead erased at the same moment.
-  return db.transaction(async (tx) => {
-    const [current] = await tx.select({ erasedAt: lead.erasedAt }).from(lead).where(eq(lead.id, id)).for("update");
+  return conn.transaction(async (tx) => {
+    const [current] = await tx.select({ erasedAt: lead.erasedAt }).from(lead).where(target(id, who)).for("update");
     if (!current) return { ok: false, error: "not_found" };
     if (current.erasedAt) return { ok: false, error: "erased" };
-    await tx.insert(leadEvent).values({ leadId: id, type: "note", actorId: memberId, body: text });
+    await tx.insert(leadEvent).values({ leadId: id, type: "note", ...by(who), body: text });
+    // Nothing on the lead itself changes, so the trigger would not notice.
+    await tx.update(lead).set({ updatedAt: sql`clock_timestamp()` }).where(eq(lead.id, id));
     return { ok: true };
   });
 }
 
 /** Logs a contact (FR-007): sets the first contact time once and moves a New lead to Contacted (FR-006). */
-export async function logContact(id: string, memberId: string, kind: ContactKind, note?: string | null): Promise<Result<{ version: number }>> {
+export async function logContact(id: string, who: Actor, kind: ContactKind, note?: string | null, conn: Conn = db): Promise<Result<{ version: number }>> {
   const text = note ? toStorable(note.trim(), MAX_NOTE) || null : null;
   if (!CONTACT_KINDS.includes(kind) || !z.uuid().safeParse(id).success) return { ok: false, error: "invalid" };
-  return db.transaction(async (tx) => {
-    const [current] = await tx.select().from(lead).where(eq(lead.id, id)).for("update");
+  return conn.transaction(async (tx) => {
+    const [current] = await tx.select().from(lead).where(target(id, who)).for("update");
     if (!current) return { ok: false, error: "not_found" };
     if (current.erasedAt && text) return { ok: false, error: "erased" };
     const now = new Date();
@@ -523,8 +541,8 @@ export async function logContact(id: string, memberId: string, kind: ContactKind
     const values: Values = moves ? stageValues(current, "contacted", now) : { firstContactAt: current.firstContactAt ?? now };
     await tx.update(lead).set({ ...values, version: current.version + 1 }).where(eq(lead.id, id));
     await tx.insert(leadEvent).values([
-      { leadId: id, type: "contact", actorId: memberId, contactKind: kind, body: text, createdAt: now },
-      ...(moves ? [{ leadId: id, type: "stage" as const, actorId: memberId, fromValue: "new", toValue: "contacted", createdAt: now }] : []),
+      { leadId: id, type: "contact", ...by(who), contactKind: kind, body: text, createdAt: now },
+      ...(moves ? [{ leadId: id, type: "stage" as const, ...by(who), fromValue: "new", toValue: "contacted", createdAt: now }] : []),
     ]);
     return { ok: true, version: current.version + 1 };
   });
@@ -538,17 +556,17 @@ const FOLLOW_UP_FUTURE_MS = 5 * 366 * 86_400_000;
  * Sets or clears the lead's next contact time (feature 009) at the version the member saw. A new time re-arms the
  * reminder; the history keeps both times (ISO).
  */
-export async function setFollowUp(id: string, memberId: string, version: number, at: Date | null): Promise<Result<{ version: number }>> {
+export async function setFollowUp(id: string, who: Actor, version: number, at: Date | null, conn: Conn = db): Promise<Result<{ version: number }>> {
   if (!z.uuid().safeParse(id).success || (at && Number.isNaN(at.getTime()))) return { ok: false, error: "invalid" };
   const now = new Date();
   if (at && (at.getTime() < now.getTime() - FOLLOW_UP_PAST_MS || at.getTime() > now.getTime() + FOLLOW_UP_FUTURE_MS)) return { ok: false, error: "follow_up_invalid" };
-  return db.transaction(async (tx) => {
-    const [current] = await tx.select({ version: lead.version, followUpAt: lead.followUpAt }).from(lead).where(eq(lead.id, id)).for("update");
+  return conn.transaction(async (tx) => {
+    const [current] = await tx.select({ version: lead.version, followUpAt: lead.followUpAt }).from(lead).where(target(id, who)).for("update");
     if (!current) return { ok: false, error: "not_found" };
     if (current.version !== version) return { ok: false, error: "changed" };
     if ((current.followUpAt?.getTime() ?? null) === (at?.getTime() ?? null)) return { ok: true, version: current.version };
     await tx.update(lead).set({ followUpAt: at, followUpNotifiedAt: null, version: current.version + 1 }).where(eq(lead.id, id));
-    await tx.insert(leadEvent).values({ leadId: id, type: "follow_up", actorId: memberId, fromValue: current.followUpAt?.toISOString() ?? null, toValue: at?.toISOString() ?? null, createdAt: now });
+    await tx.insert(leadEvent).values({ leadId: id, type: "follow_up", ...by(who), fromValue: current.followUpAt?.toISOString() ?? null, toValue: at?.toISOString() ?? null, createdAt: now });
     return { ok: true, version: current.version + 1 };
   });
 }

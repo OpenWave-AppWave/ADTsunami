@@ -1707,6 +1707,11 @@
         "title": "Historia",
         "system": "ADTsunami",
         "formerMember": "Były członek zespołu",
+        "origin": {
+          "api_key": "Klucz API „{name}”",
+          "connection": "{name}",
+          "mcp": "Asystent AI „{name}”"
+        },
         "stage": "{actor} zmienił(a) etap z „{from}” na „{to}”",
         "ownerSet": "{actor} przypisał(a) leada do: {to}",
         "ownerCleared": "{actor} usunął(-ęła) opiekuna",

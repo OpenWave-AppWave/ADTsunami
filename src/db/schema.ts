@@ -494,6 +494,9 @@ export const lead = pgTable(
     meetingBookedAt: timestamp("meeting_booked_at"),
     meetingRemindedAt: timestamp("meeting_reminded_at"),
     noShowAt: timestamp("no_show_at"),
+    // The last change of the lead or its notes, for API clients. Set by the trigger `lead_touch` (0024), which leaves out
+    // the columns that only say what the worker already did: a new column of that kind belongs on the trigger's list.
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [
     check("lead_stage_check", sql`${table.stage} in (${inList(LEAD_STAGES)})`),
@@ -511,6 +514,8 @@ export const lead = pgTable(
 
 export const LEAD_EVENT_TYPES = ["stage", "owner", "crm", "value", "note", "contact", "erased", "imported", "follow_up", "meeting", "recording"] as const;
 export type LeadEventType = (typeof LEAD_EVENT_TYPES)[number];
+/** Who changed a lead when it was not a member: an API key, a connected Ocean app or an AI client. */
+export const ORIGIN_KINDS = ["api_key", "connection", "mcp"] as const;
 export const CONTACT_KINDS = ["call", "email", "message", "meeting"] as const;
 export type ContactKind = (typeof CONTACT_KINDS)[number];
 
@@ -524,6 +529,10 @@ export const leadEvent = pgTable(
       .references(() => lead.id, { onDelete: "cascade" }),
     type: text("type", { enum: LEAD_EVENT_TYPES }).notNull(),
     actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
+    // Instead of a member; the name is kept as it was, also after the key or connection is gone.
+    originKind: text("origin_kind", { enum: ORIGIN_KINDS }),
+    originId: uuid("origin_id"),
+    originName: text("origin_name"),
     fromValue: text("from_value"),
     toValue: text("to_value"),
     contactKind: text("contact_kind", { enum: CONTACT_KINDS }),
@@ -532,6 +541,8 @@ export const leadEvent = pgTable(
   },
   (table) => [
     check("lead_event_type_check", sql`${table.type} in (${inList(LEAD_EVENT_TYPES)})`),
+    // All of the origin and no member, or nothing of it.
+    check("lead_event_origin_check", sql`num_nulls(${table.originKind}, ${table.originId}, ${table.originName}) = 3 or (num_nulls(${table.originKind}, ${table.originId}, ${table.originName}) = 0 and ${table.originKind} in (${inList(ORIGIN_KINDS)}) and ${table.actorId} is null)`),
     check("lead_event_contact_kind_check", sql`${table.contactKind} is null or ${table.contactKind} in (${inList(CONTACT_KINDS)})`),
     index("lead_event_lead_idx").on(table.leadId, table.createdAt),
   ],

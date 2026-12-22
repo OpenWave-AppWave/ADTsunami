@@ -1707,6 +1707,11 @@
         "title": "History",
         "system": "ADTsunami",
         "formerMember": "A former member",
+        "origin": {
+          "api_key": "API key {name}",
+          "connection": "{name}",
+          "mcp": "AI assistant {name}"
+        },
         "stage": "{actor} changed the stage from {from} to {to}",
         "ownerSet": "{actor} gave the lead to {to}",
         "ownerCleared": "{actor} removed the owner",
