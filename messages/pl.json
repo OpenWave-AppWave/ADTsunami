@@ -335,6 +335,16 @@
         "closed_there": "Druga aplikacja rozłączyła się, więc połączenie jest zamknięte także tutaj.",
         "busy": "Te aplikacje właśnie się łączą, może z drugiej strony. Poczekaj minutę, a potem użyj kodu tylko po jednej stronie.",
         "wrong_address": "Adresy się nie zgadzają: kod utworzono dla innego adresu niż adres tej aplikacji albo wklejono go z innym adresem niż adres drugiej. Sprawdź oba, bo ktoś może się podszywać pod jedną z aplikacji. Ten kod już nie działa, więc utwórz nowy."
+      },
+      "stages": {
+        "open": "Dopasuj etapy",
+        "title": "Dopasuj etapy z Hydrophone",
+        "body": "Gdy szansa przesuwa się w Hydrophone, jej lead przesuwa się tutaj. Wygrana i przegrana są już dopasowane, razem z wartością szansy. Etap bez dopasowania pokazuje przy leadzie tylko swoją nazwę.",
+        "none": "W Hydrophone nie ma jeszcze lejków.",
+        "nameOnly": "Pokazuj tylko nazwę",
+        "cancel": "Anuluj",
+        "save": "Zapisz",
+        "saved": "Zapisano etapy. Działają od następnej zmiany szansy."
       }
     },
     "api": {
@@ -2086,7 +2096,9 @@
         "bad_reply": "Hydrophone przysłał nieoczekiwaną odpowiedź.",
         "closed_there": "Hydrophone się rozłączył. Połącz aplikacje ponownie.",
         "changed_since": "Lead zmienił się po tym, jak go obejrzano, więc nic nie wysłano. Obejrzyj go jeszcze raz i potwierdź."
-      }
+      },
+      "dealStage": "Etap w Hydrophone: {stage}",
+      "wonWithoutValue": "Szansę wygrano bez wartości, więc nie da się oznaczyć leada jako wygranego. Dodaj wartość szansy w Hydrophone."
     }
   },
   "compare": {

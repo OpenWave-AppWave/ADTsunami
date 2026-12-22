@@ -335,6 +335,16 @@
         "closed_there": "The other app has disconnected, so the connection is closed here too.",
         "busy": "These apps are being connected at this moment, perhaps from the other side. Wait a minute, then use a code on one side only.",
         "wrong_address": "The addresses do not match: the code was made for another address than this app's, or you pasted it with another address than the other app's own. Check both, because someone may be pretending to be one of the apps. This code no longer works, so make a new one."
+      },
+      "stages": {
+        "open": "Match stages",
+        "title": "Match Hydrophone's stages",
+        "body": "When a deal moves in Hydrophone, its lead moves here. Won and lost are matched already, with the deal's value. A stage without a match only shows its name on the lead.",
+        "none": "Hydrophone has no pipelines yet.",
+        "nameOnly": "Only show the name",
+        "cancel": "Cancel",
+        "save": "Save",
+        "saved": "Stages saved. They count from the next change of a deal."
       }
     },
     "api": {
@@ -2086,7 +2096,9 @@
         "bad_reply": "Hydrophone sent an unexpected answer.",
         "closed_there": "Hydrophone has disconnected. Connect the apps again.",
         "changed_since": "The lead changed after you looked at it, so nothing was sent. Look again and confirm."
-      }
+      },
+      "dealStage": "Stage in Hydrophone: {stage}",
+      "wonWithoutValue": "The deal was won without a value, so the lead cannot be marked as won. Add the value to the deal in Hydrophone."
     }
   },
   "compare": {

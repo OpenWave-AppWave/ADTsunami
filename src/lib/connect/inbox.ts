@@ -6,7 +6,7 @@ import { derivedKeys } from "@/lib/secrets";
 import type { Tx } from "@/lib/team";
 
 export type Failure = { ok: false; status: 400 | 404 | 409 | 422; code: string; message: string };
-export type Outcome<T> = { ok: true; value: T; status?: 200 | 201 } | Failure;
+export type Outcome<T> = { ok: true; value: T; status?: 200 | 201; /** The stored answer to a request that was already applied. */ replayed?: true } | Failure;
 
 class Undo extends Error {
   constructor(readonly failure: Failure) {
@@ -50,6 +50,6 @@ export async function once<T>(source: string, id: string, type: string, request:
     }
     if (fresh) await tx.delete(oceanInbox).where(and(eq(oceanInbox.sourceId, source), eq(oceanInbox.eventId, eventId)));
     if (!prints.some((p) => p.requestHash === seen?.requestHash)) return { ok: false, status: 422, code: "idempotency_key_reused", message: "This Idempotency-Key was used for another request" };
-    return { ok: true, value: seen.result as T, status: seen.status as 200 | 201 };
+    return { ok: true, value: seen.result as T, status: seen.status as 200 | 201, replayed: true };
   });
 }

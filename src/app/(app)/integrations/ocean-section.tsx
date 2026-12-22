@@ -11,16 +11,18 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { PeerApp } from "@/db/schema";
 import type { ConnectionRow } from "@/lib/connect/connections";
+import type { FollowedStage } from "@/lib/connect/status";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { createConnectionCodeAction } from "./actions";
 import { ConfirmRemove } from "./meta-form";
+import { StageMatch } from "./stage-match";
 
 const NAMES: Record<PeerApp, string> = { hydrophone: "Hydrophone", mailocean: "MailOcean" };
 
 /** The other Ocean apps: each connected, with its state, or with the two ways to connect it. */
-export function OceanSection({ apps, connections }: { apps: readonly PeerApp[]; connections: ConnectionRow[] }) {
+export function OceanSection({ apps, connections, stages }: { apps: readonly PeerApp[]; connections: ConnectionRow[]; stages: readonly FollowedStage[] }) {
   const t = useTranslations("integrations.ocean");
   return (
     <ul className="grid divide-y divide-border">
@@ -38,7 +40,7 @@ export function OceanSection({ apps, connections }: { apps: readonly PeerApp[]; 
                 </div>
                 <p className="max-w-prose text-sm text-text-secondary">{t(`about.${app}`)}</p>
               </div>
-              {connection ? <Connected name={NAMES[app]} connection={connection} /> : <Connect app={app} name={NAMES[app]} />}
+              {connection ? <Connected name={NAMES[app]} connection={connection} stages={stages} /> : <Connect app={app} name={NAMES[app]} />}
             </section>
           </li>
         );
@@ -47,7 +49,7 @@ export function OceanSection({ apps, connections }: { apps: readonly PeerApp[]; 
   );
 }
 
-function Connected({ name, connection }: { name: string; connection: ConnectionRow }) {
+function Connected({ name, connection, stages }: { name: string; connection: ConnectionRow; stages: readonly FollowedStage[] }) {
   const t = useTranslations("integrations.ocean");
   const format = useFormatter();
   const errorText = useErrorText("integrations.ocean");
@@ -81,6 +83,7 @@ function Connected({ name, connection }: { name: string; connection: ConnectionR
         >
           {t("test")}
         </Button>
+        {connection.app === "hydrophone" && <StageMatch connectionId={connection.id} stages={stages} disabled={pending} />}
         <ConfirmRemove
           label={t("disconnect")}
           ariaLabel={t("disconnectNamed", { name })}

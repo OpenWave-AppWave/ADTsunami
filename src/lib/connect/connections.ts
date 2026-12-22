@@ -63,11 +63,13 @@ export async function createCode(memberId: string, sessionId: string, app: strin
 
 /**
  * A new connection with the same app at the same address goes on where the last one ended: the links to its records and
- * the traces of erased ones move over (contract K8). Another address is another database.
+ * the traces of erased ones move over, with the choices made for it (contract K8). Another address is another database.
  */
 async function takeOver(tx: Tx, id: string, app: PeerApp, baseUrl: string) {
-  const before = tx.select({ id: appConnection.id }).from(appConnection).where(and(eq(appConnection.app, app), eq(appConnection.baseUrl, baseUrl), eq(appConnection.state, "closed")));
-  await tx.update(externalRef).set({ connectionId: id }).where(inArray(externalRef.connectionId, before));
+  const before = await tx.select({ id: appConnection.id, settings: appConnection.settings }).from(appConnection).where(and(eq(appConnection.app, app), eq(appConnection.baseUrl, baseUrl), eq(appConnection.state, "closed"))).orderBy(desc(appConnection.closedAt));
+  if (!before.length) return;
+  await tx.update(externalRef).set({ connectionId: id }).where(inArray(externalRef.connectionId, before.map((c) => c.id)));
+  await tx.update(appConnection).set({ settings: before[0].settings }).where(eq(appConnection.id, id));
 }
 
 const activeId = async (tx: Tx, app: PeerApp) => (await tx.select({ id: appConnection.id }).from(appConnection).where(and(eq(appConnection.app, app), eq(appConnection.state, "active"))))[0]?.id;

@@ -476,7 +476,8 @@ export async function updateLead(id: string, who: Actor, version: number, change
 
     const stage = c.stage ?? current.stage;
     const meetingAt = c.meetingAt === undefined ? current.meetingAt : c.meetingAt;
-    if (stage === "meeting_booked" && stage !== current.stage && !c.meetingAt) return { ok: false, error: "meeting_required" };
+    // Hydrophone tells the stage of its deal, not when the meeting is.
+    if (stage === "meeting_booked" && stage !== current.stage && !c.meetingAt && (typeof who === "string" || who.kind !== "connection")) return { ok: false, error: "meeting_required" };
     if (c.meetingAt && (c.meetingAt.getTime() < now.getTime() - MEETING_PAST_MS || c.meetingAt.getTime() > now.getTime() + MEETING_FUTURE_MS)) return { ok: false, error: "meeting_invalid" };
 
     if (stage !== current.stage) {
