@@ -1,4 +1,4 @@
-import { BellRing, BrainCircuit, ChartColumn, ChartLine, GitCompare, History, House, Inbox, Plug, Timer, Trophy, Users, WandSparkles } from "lucide-react";
+import { BellRing, BrainCircuit, ChartColumn, ChartLine, ClipboardCheck, GitCompare, History, House, Inbox, Plug, Timer, Trophy, Users, WandSparkles } from "lucide-react";
 
 /** The navigation by work stage; settings sit at the bottom. */
 export const NAV_GROUPS = [
@@ -7,6 +7,7 @@ export const NAV_GROUPS = [
     key: "ads",
     items: [
       { href: "/leads", key: "leads", icon: Inbox },
+      { href: "/approvals", key: "approvals", icon: ClipboardCheck },
       { href: "/accounts", key: "accounts", icon: ChartColumn },
       { href: "/stats", key: "stats", icon: ChartLine },
       { href: "/manager", key: "manager", icon: BrainCircuit },

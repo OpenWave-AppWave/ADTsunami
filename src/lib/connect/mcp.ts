@@ -4,10 +4,12 @@ import { withoutQueryValues } from "@/lib/db";
 import { createMcp, defineTool, personal, type Tool } from "@/lib/ocean/mcp";
 import { pii, safe, text } from "@/lib/ocean/pii";
 import type { Principal } from "@/lib/ocean/rest";
+import { leadDetail } from "@/lib/leads";
 import { allow, secondsLeft } from "@/lib/rate-limit";
 import { leadList, leadQuery, routes, toMinorUnits } from "./api";
 import { authenticateKey } from "./keys";
-import { type Answer, answerFacts, leadSubjects } from "./people";
+import { type Answer, answerFacts, leadSubjects, teamSubjects } from "./people";
+import { propose, proposalParams, type Proposed } from "./proposals";
 import { tokens } from "./tokens";
 
 // `/api/mcp`: the API's reads as tools for AI clients. Each takes its data from the API route of the same thing, through
@@ -78,6 +80,24 @@ const MONEY = "Amounts end in Minor: whole numbers in the currency's smallest un
 const PERIOD = "Period: since and until (YYYY-MM-DD, both or neither, last 30 days by default).";
 const SCOPE = "Give adAccountId for one ad account or currency for all tracked accounts in it.";
 
+/** A tool that leaves a proposal for a member; one that replaces what the lead has also says which version it saw. */
+function proposal(kind: Proposed["kind"], tool: { name: string; title: string; description: string }, versioned = false): Tool {
+  return defineTool({
+    ...tool,
+    description: `${tool.description} A team member confirms it in ADTsunami before anything changes.${versioned ? " version is the one you read with get_lead." : ""}`,
+    kind: "propose",
+    input: z.object({ id: z.uuid(), ...(versioned && { version: z.number().int().min(1) }), ...proposalParams[kind].shape }) as z.ZodObject & z.ZodType<{ id: string; version?: number }>,
+    subject: async ({ input }) => {
+      const found = await leadDetail(input.id);
+      return found && !found.lead.erasedAt ? [input.id] : null;
+    },
+    run: async ({ principal, input: { id, version, ...params } }) => {
+      const made = await propose(principal, id, version ?? null, { kind, params } as Proposed);
+      return made.ok ? { ok: true, value: { proposalId: made.id, url: new URL(`/approvals#${made.id}`, process.env.BETTER_AUTH_URL).href } } : made;
+    },
+  });
+}
+
 const tools: Tool[] = [
   fromRoute("/ad-accounts", { name: "list_ad_accounts", title: "Ad accounts", description: "The team's Meta ad accounts with their currency and last sync. Start here to get ids." }),
   fromRoute("/stats", { name: "get_stats", title: "Results of a period", description: `Spend, leads, meetings, sales and their costs. ${SCOPE} ${PERIOD} ${MONEY}` }),
@@ -143,7 +163,7 @@ const tools: Tool[] = [
         answers: Answer[];
         history: { text: string | null; author: { id: string | null; memberName: string | null } | null }[];
       };
-      const subjects = leadSubjects({ ...lead, answers });
+      const subjects = [...leadSubjects({ ...lead, answers }), ...(await teamSubjects())];
       return {
         ok: true,
         value: {
@@ -157,13 +177,17 @@ const tools: Tool[] = [
       };
     },
   }),
+  proposal("note", { name: "propose_note", title: "Propose a note", description: "A note for the lead's history." }),
+  proposal("contact", { name: "propose_contact", title: "Propose logging a contact", description: "A call, email, message or meeting that took place; a new lead moves to contacted." }),
+  proposal("follow_up", { name: "propose_follow_up", title: "Propose the next contact", description: "When to contact the lead next (UTC, ISO 8601), or null to clear it." }, true),
+  proposal("stage", { name: "propose_stage", title: "Propose a stage", description: `A new stage; meeting_booked needs meetingAt, won may carry valueMinor with currency. ${MONEY}` }, true),
 ];
 
 export const mcp = createMcp({
   name: "ADTsunami",
   version: "1",
   origin: new URL(process.env.BETTER_AUTH_URL ?? "http://localhost").origin,
-  instructions: "ADTsunami runs Meta lead ads and the first line of lead handling: ad results, verdicts on ads, alerts and leads.",
+  instructions: "ADTsunami runs Meta lead ads and the first line of lead handling: ad results, verdicts on ads, alerts and leads. Changes to leads are proposals: tell the user to confirm them under To confirm.",
   // Database errors carry the query's values: they stop here.
   tools: tools.map((tool) => ({ ...tool, run: (context: never) => withoutQueryValues((tool.run as (c: never) => Promise<Result>)(context)) }) as Tool),
   authenticate: (request) => withoutQueryValues(authenticateKey(request)),

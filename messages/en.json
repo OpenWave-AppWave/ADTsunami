@@ -162,7 +162,9 @@
     "alerts": "Alerts",
     "changes": "Change history",
     "compare": "Comparison",
-    "manager": "AI manager"
+    "manager": "AI manager",
+    "approvals": "To confirm",
+    "approvalsWaiting": "{count, plural, one {# change to confirm} other {# changes to confirm}}"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -3649,5 +3651,57 @@
     "mute": "Mute",
     "error": "The recording could not be played. Reload the page or download the file.",
     "seekTo": "Play from {time}"
+  },
+  "approvals": {
+    "title": "To confirm",
+    "description": "Changes to leads that AI assistants proposed. Nothing changes until someone from the team approves it.",
+    "empty": {
+      "title": "Nothing to confirm",
+      "body": "When an AI assistant proposes a change to a lead, it waits here for your decision for 14 days.",
+      "action": "Connect an assistant"
+    },
+    "more": "Showing the {shown} that have waited longest, of {total}. Decide on these to see the rest.",
+    "from": "{name}, {date}",
+    "until": "waits until {date}",
+    "lead": "Lead: {name}",
+    "noName": "no name",
+    "kinds": {
+      "note": "Add a note",
+      "contact": "Log a contact",
+      "follow_up": "Plan the next contact",
+      "stage": "Change the stage"
+    },
+    "facts": {
+      "note": "Note",
+      "contact": "Contact",
+      "next": "Next contact",
+      "stage": "Stage",
+      "value": "Deal value",
+      "meeting": "Meeting"
+    },
+    "change": "{before} → {after}",
+    "none": "none",
+    "blocked": {
+      "changed": "The lead has changed since this was proposed, so it can no longer be applied. Ask the assistant to look at the lead again.",
+      "gone": "The lead or the person's data was deleted, so this can no longer be applied.",
+      "invalid": "This can no longer be applied, for example because the date has passed."
+    },
+    "approve": "Approve",
+    "reject": "Reject",
+    "dismiss": "Dismiss",
+    "approveNamed": "Approve: {what}, {lead}",
+    "rejectNamed": "Reject: {what}, {lead}",
+    "dismissNamed": "Dismiss: {what}, {lead}",
+    "approved": "Change applied.",
+    "rejected": "Proposal rejected.",
+    "dismissed": "Proposal dismissed.",
+    "errors": {
+      "proposal_decided": "Someone already decided on this proposal, or it expired.",
+      "proposal_changed": "The lead has changed since this was proposed. Nothing was applied and the proposal is closed.",
+      "proposal_gone": "The lead or the person's data was deleted. Nothing was applied and the proposal is closed.",
+      "proposal_outdated": "The lead changed while you were looking. Check the change again and decide.",
+      "proposal_invalid": "This can no longer be applied, for example because the date has passed. Nothing was saved and the proposal is closed."
+    },
+    "nothing": "The lead already is like this."
   }
 }

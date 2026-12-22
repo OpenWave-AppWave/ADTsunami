@@ -44,6 +44,7 @@ for (const variant of VARIANTS) {
     await audit(page, "/compare");
     await audit(page, "/alerts");
     await audit(page, "/changes");
+    await audit(page, "/approvals");
     await audit(page, "/generator");
     // A brief's page, when the local database has one (generator.spec.ts creates them).
     const brief = await page.locator('main a[href^="/generator/"]:not([href="/generator/new"])').first().getAttribute("href", { timeout: 2_000 }).catch(() => null);
