@@ -24,7 +24,7 @@ import { requireMember } from "@/lib/session";
 import { LeadName, LeadThumb, STAGE_TONE, StagePathFor } from "../lead-parts";
 import { Badge } from "@/components/ui/badge";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { sendStates } from "@/lib/connect/records";
+import { refusedForGood, sendStates } from "@/lib/connect/records";
 import { activeConnection } from "@/lib/connect/connections";
 import { erasureNotices } from "@/lib/connect/erasure";
 import { leadEnrolments } from "@/lib/connect/enroll";
@@ -228,7 +228,7 @@ export default async function LeadPage({ params }: Props) {
                 {(!send || send.state === "deal_deleted") && (
                   <>
                     <p className="text-text-secondary">{t(send ? "send.dealDeleted" : "send.notSent")}</p>
-                    <SendToHydrophone ids={[lead.id]} label={t("send.open")} />
+                    {!send && <SendToHydrophone ids={[lead.id]} label={t("send.open")} />}
                   </>
                 )}
                 {send?.state === "sending" && (
@@ -242,7 +242,7 @@ export default async function LeadPage({ params }: Props) {
                   <>
                     <Badge variant="warning">{t("send.failed")}</Badge>
                     <p className="text-text-secondary">{errorText(texts, send.error, "leads.send")}</p>
-                    {send.again ? <ResendLead id={lead.id} /> : <SendToHydrophone ids={[lead.id]} label={t("send.open")} />}
+                    {refusedForGood(send) ? null : send.again ? <ResendLead id={lead.id} /> : <SendToHydrophone ids={[lead.id]} label={t("send.open")} />}
                   </>
                 )}
                 {send?.state === "sent" && (

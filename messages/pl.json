@@ -2054,7 +2054,8 @@
         "erased": "{name}: usunięto dane osobowe",
         "sent": "{name}: jest już w Hydrophone",
         "sending": "{name}: właśnie się wysyła",
-        "empty": "{name}: brak nazwiska, e-maila i telefonu"
+        "empty": "{name}: brak nazwiska, e-maila i telefonu",
+        "deleted": "{name}: usunięto w Hydrophone"
       },
       "noName": "lead bez nazwy",
       "cancel": "Anuluj",
@@ -2085,7 +2086,7 @@
       "errors": {
         "not_connected": "Hydrophone nie jest połączony. Połącz go w Integracjach.",
         "nothing_to_send": "Żadnego z tych leadów nie da się już wysłać. Być może ktoś właśnie je wysłał.",
-        "erased_here": "Tę osobę usunięto w Hydrophone, więc nie da się wysłać tam leada ponownie.",
+        "erased_here": "Szansę albo osobę usunięto w Hydrophone, więc nie przyjmie on tego leada ponownie.",
         "target_missing": "Wybranego lejka, etapu albo opiekuna nie ma już w Hydrophone. Wybierz ponownie.",
         "unsupported": "Ta wersja Hydrophone nie przyjmuje jeszcze leadów. Zaktualizuj ją.",
         "invalid": "Hydrophone nie umie odczytać tego leada.",
@@ -2111,7 +2112,7 @@
       },
       "dealStage": "Etap w Hydrophone: {stage}",
       "wonWithoutValue": "Szansę wygrano bez wartości, więc nie da się oznaczyć leada jako wygranego. Dodaj wartość szansy w Hydrophone.",
-      "dealDeleted": "Szansę usunięto w Hydrophone, więc etap znów zmieniasz tutaj. Możesz wysłać leada jeszcze raz.",
+      "dealDeleted": "Szansę usunięto w Hydrophone, więc etap znów zmieniasz tutaj. Hydrophone nie przyjmie tego leada drugi raz.",
       "againQueued": "Ponowiono zawiadomienie innych aplikacji.",
       "recordings": "Nagrania rozmów do wysłania razem z leadem",
       "withBoth": "z transkrypcją i podsumowaniem",
@@ -3903,7 +3904,7 @@
     "description": "Zmiany leadów zaproponowane przez asystentów AI oraz osoby usunięte w innej aplikacji Ocean. Nic się nie zmieni, dopóki ktoś z zespołu nie zdecyduje.",
     "empty": {
       "title": "Nic do potwierdzenia",
-      "body": "Gdy asystent AI zaproponuje zmianę leada, poczeka ona tutaj na Twoją decyzję przez 14 dni.",
+      "body": "Asystenci AI z kluczem MCP mogą proponować zmiany leadów: każda czeka tutaj 14 dni. Czekają tu też osoby usunięte w Hydrophone albo MailOcean, dopóki ktoś nie zdecyduje.",
       "action": "Podłącz asystenta"
     },
     "more": "Widać {shown} najdłużej czekających z {total}. Zdecyduj o nich, aby zobaczyć resztę.",

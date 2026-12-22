@@ -7,7 +7,7 @@ import { queueOceanEvents } from "@/lib/jobs";
 import { DATA, type EventData, type EventResult } from "@/lib/ocean/contract";
 import { actorIsActive, type Result, type Tx } from "@/lib/team";
 import { activeConnection, ask, noteOutcome, peerOf } from "./connections";
-import { type Composed, composeLeads, printsOf, sendStates } from "./records";
+import { type Composed, composeLeads, printsOf, refusedForGood, type SendState, sendStates } from "./records";
 import { type SendableRecording, sendableRecordings } from "./recordings";
 
 // Sending leads to Hydrophone: a member picks them, sees exactly what leaves and where it goes, and confirms once.
@@ -27,10 +27,10 @@ export async function hydrophone(conn: Tx | typeof db = db): Promise<{ id: strin
   return row ? { id: row.id, target: target.safeParse(row.settings.target).data ?? null } : null;
 }
 
-export type Skipped = "erased" | "sent" | "sending" | "empty";
+export type Skipped = "erased" | "sent" | "sending" | "empty" | "deleted";
 /** Why a lead cannot be sent now; null when it can. */
-const skipped = (composed: Composed | undefined, state: { state: string } | undefined): Skipped | null =>
-  !composed ? "erased" : state?.state === "sent" ? "sent" : state?.state === "sending" ? "sending" : composed.person.name || composed.person.email || composed.person.phone ? null : "empty";
+const skipped = (composed: Composed | undefined, state: SendState | undefined): Skipped | null =>
+  !composed ? "erased" : state?.state === "sent" ? "sent" : state?.state === "sending" ? "sending" : refusedForGood(state) ? "deleted" : composed.person.name || composed.person.email || composed.person.phone ? null : "empty";
 
 export type SendPreview = { connectionId: string; leads: (Composed & { print: string; /** To choose from; none goes by itself. */ recordings: SendableRecording[] })[]; left: { id: string; name: string | null; reason: Skipped }[]; pipelines: Deals["pipelines"]; members: Deals["members"]; target: Target | null };
 

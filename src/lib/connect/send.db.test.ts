@@ -668,14 +668,15 @@ describe("a person erased in one of the apps", () => {
     expect(await state(l.id)).toEqual({ state: "deal_deleted" });
     expect(await row(l.id)).toMatchObject({ inCrm: false, crmRef: null });
     expect((await db.select().from(externalRef))[0].url).toBeNull();
-    // A new sending may bring the same deal back.
-    await send(l.id);
+    // The person deleted there is the same: told once, not asked again and again.
+    const other = await addLead();
+    answer = (event) => (event.type === "record.send" ? { status: 409, body: { error: { code: "erased_here", message: "" } } } : ok);
+    await send(other.id);
     await runOutbox();
-    expect((await state(l.id))?.state).toBe("sent");
-    // The old news again, under a new id, about a deal that is gone already.
-    await db.update(externalRef).set({ remoteId: "newer" });
-    await tellErased({ scope: "deal", ref: { type: "deal", id: `d-${l.id}` }, peer: { type: "lead", id: l.id } });
-    expect((await state(l.id))?.state).toBe("sent");
+    expect(await state(other.id)).toMatchObject({ state: "failed", error: "erased_here" });
+    // The connection itself is fine.
+    expect((await db.select().from(appConnection))[0]).toMatchObject({ lastError: null, lastSuccessAt: expect.any(Date) });
+    expect(await send(other.id)).toEqual({ ok: false, error: "nothing_to_send" });
   });
 
   it("there: a member decides once, and the app that told us is not told back", async () => {
@@ -712,7 +713,7 @@ describe("a person erased in one of the apps", () => {
     expect(await waitingErasures()).toBe(0);
   });
 
-  it("a deal deleted there gives the lead its stage back, without a question, and it can be sent again", async () => {
+  it("a deal deleted there gives the lead its stage back, without a question; Hydrophone does not take it again", async () => {
     const l = await addLead();
     await send(l.id);
     await runOutbox();
@@ -722,9 +723,7 @@ describe("a person erased in one of the apps", () => {
     const now = await row(l.id);
     expect(now).toMatchObject({ inCrm: false, crmRef: null });
     expect(await updateLead(l.id, memberId, now.version, { stage: "contacted" })).toMatchObject({ ok: true });
-    expect(await send(l.id)).toEqual({ ok: true, sent: 1 });
-    await runOutbox();
-    expect((await state(l.id))?.state).toBe("sent");
+    expect(await send(l.id)).toEqual({ ok: false, error: "nothing_to_send" });
     expect(await tellErased({ scope: "deal", ref: { type: "deal", id: "unknown" }, peer: null })).toEqual(ok);
     expect(await tellErased({ scope: "recording", ref: { type: "recording", id: "x" }, peer: null })).toEqual(ok);
   });

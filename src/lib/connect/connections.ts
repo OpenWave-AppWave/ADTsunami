@@ -241,7 +241,7 @@ export async function disconnect(memberId: string, id: string): Promise<Result<{
 const KNOWN = [...REJECTIONS, "address_not_allowed", "host_not_found", "connection_failed", "tls_error", "timeout", "too_large", "redirected", "bad_reply", "unauthorized", "rate_limited", "internal"] as const;
 export const knownCode = (code: string) => ((KNOWN as readonly string[]).includes(code) || /^http_\d{3}$/.test(code) ? code : "bad_reply");
 
-/** Notes how the last exchange went; the other app's "closed" closes the connection here too. */
+/** Notes how the last exchange went (a refusal of one lead is an answer too: the connection works); the other app's "closed" closes the connection here too. */
 export async function noteOutcome(id: string, outcome: Outcome<EventType>): Promise<string | null> {
   if (outcome.kind === "closed") {
     await db.transaction((tx) => closeConnection(tx, id, null));
@@ -250,7 +250,7 @@ export async function noteOutcome(id: string, outcome: Outcome<EventType>): Prom
   const code = outcome.kind === "delivered" ? null : knownCode(outcome.code);
   await db
     .update(appConnection)
-    .set(code ? { lastError: code, lastErrorAt: new Date() } : { lastSuccessAt: new Date(), lastError: null, lastErrorAt: null })
+    .set(code && outcome.kind !== "rejected" ? { lastError: code, lastErrorAt: new Date() } : { lastSuccessAt: new Date(), lastError: null, lastErrorAt: null })
     .where(and(eq(appConnection.id, id), eq(appConnection.state, "active")));
   return code;
 }
