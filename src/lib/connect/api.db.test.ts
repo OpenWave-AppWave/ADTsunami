@@ -3,7 +3,7 @@ import { eq, like, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ad, adAccount, adChange, adDay, apiKey, campaign, lead, leadEvent, oceanInbox, user } from "@/db/schema";
 import { api } from "@/lib/connect/api";
-import { createKey, listKeys, revokeKey } from "@/lib/connect/keys";
+import { createKey, listKeys, revokeKey, workingKeys } from "@/lib/connect/keys";
 import { db } from "@/lib/db";
 import { eraseLead } from "@/lib/leads";
 import { encodeCursor } from "@/lib/ocean/rest";
@@ -102,6 +102,9 @@ describe("keys", () => {
     await db.update(apiKey).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(apiKey.last4, expired.slice(-4)));
     expect((await call(expired, "/ad-accounts")).status).toBe(401);
     expect((await listKeys()).find((k) => k.last4 === expired.slice(-4))).toMatchObject({ expired: true });
+
+    // The three keys of the other tests; the revoked and the expired one do not count.
+    expect(await workingKeys(memberId)).toBe(3);
 
     const left = await make(["read"], leaverId);
     expect((await call(left, "/ad-accounts")).status).toBe(200);

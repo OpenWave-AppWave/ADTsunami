@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
+import Link from "next/link";
 import { useActionState, useState, useSyncExternalStore } from "react";
 import { useErrorText } from "@/lib/error-text";
 import { Field } from "@/components/field";
@@ -34,7 +35,8 @@ export function ProfileForm({ name, email }: { name: string; email: string }) {
   );
 }
 
-export function PasswordForm() {
+/** `keys`: the member's working API keys, which a password change does not stop. */
+export function PasswordForm({ keys }: { keys: number }) {
   const t = useTranslations();
   const errorText = useErrorText();
   const [state, action, pending] = useActionState(changePasswordAction, {});
@@ -43,6 +45,18 @@ export function PasswordForm() {
       <Field id="current-password" name="currentPassword" type="password" autoComplete="current-password" required maxLength={128} label={t("account.currentPassword")} />
       <Field id="new-password" name="newPassword" type="password" autoComplete="new-password" required minLength={12} maxLength={128} label={t("account.newPassword")} help={t("account.passwordHelp")} />
       <Field id="repeat-password" name="repeatPassword" type="password" autoComplete="new-password" required maxLength={128} label={t("account.repeatPassword")} />
+      {keys > 0 && (
+        <p className="text-sm text-text-secondary">
+          {t.rich("account.workingKeys", {
+            count: keys,
+            link: (chunks) => (
+              <Link href="/integrations#api" className="text-foreground underline decoration-text-decor underline-offset-4 hover:decoration-current">
+                {chunks}
+              </Link>
+            ),
+          })}
+        </p>
+      )}
       {state.error && <FormMessage error={errorText(state.error)} />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button pending={pending} pendingLabel={t("common.saving")} type="submit">

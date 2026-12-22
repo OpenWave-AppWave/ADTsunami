@@ -63,7 +63,7 @@
     "sent": "If this address belongs to a ADTsunami account, a link is on its way. It works once, for 1 hour. Check spam too.",
     "toSignIn": "Back to sign-in",
     "resetTitle": "Set a new password",
-    "resetSubtitle": "You will be signed in, and every other session of this account ends.",
+    "resetSubtitle": "You will be signed in, and every other session of this account ends. API keys made from this account stop working.",
     "newPassword": "New password",
     "repeat": "Repeat new password",
     "save": "Save and sign in",
@@ -110,6 +110,7 @@
     "passwordHelp": "At least 12 characters. Your other sessions end.",
     "changePassword": "Change password",
     "passwordChanged": "Password changed. Your other sessions have ended.",
+    "workingKeys": "Working API keys you made: {count}. Changing your password does not stop them. <link>Check the keys</link>",
     "languageHelp": "Applies to the whole interface on all your devices.",
     "notifications": {
       "title": "Notifications",

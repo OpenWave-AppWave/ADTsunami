@@ -33,7 +33,9 @@ test("an API key reads what it was allowed to, until it is revoked", async ({ pa
   // The key opens the API only, not the app's own routes.
   expect((await outside.get("/api/leads/export", { headers: { authorization: `Bearer ${key}` }, maxRedirects: 0 })).status()).toBe(401);
 
-  await page.reload();
+  await page.goto("/account");
+  await expect(page.getByText("Working API keys you made: 1.")).toBeVisible();
+  await page.goto("/integrations#api");
   await expect(section.getByRole("textbox", { name: "New API key" })).toHaveCount(0);
   await expect(section.getByRole("listitem").filter({ hasText: name })).toContainText("last used");
   await section.getByRole("button", { name: `Revoke key ${name}` }).click();

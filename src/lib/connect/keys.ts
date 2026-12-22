@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, apiKey, user } from "@/db/schema";
 import { db } from "@/lib/db";
@@ -61,6 +61,15 @@ export async function listKeys(now = new Date()) {
   return rows.map((r) => ({ ...r, expired: r.expiresAt !== null && r.expiresAt <= now }));
 }
 export type KeyRow = Awaited<ReturnType<typeof listKeys>>[number];
+
+/** How many keys a member made that still work. */
+export async function workingKeys(memberId: string, now = new Date()): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(apiKey)
+    .where(and(eq(apiKey.createdById, memberId), isNull(apiKey.revokedAt), or(isNull(apiKey.expiresAt), gt(apiKey.expiresAt, now))));
+  return row.n;
+}
 
 /** The key a request carries, if it works right now: not revoked, not expired, its creator still an active member. */
 export async function authenticateKey(request: Request, now = new Date()): Promise<Principal | null> {
