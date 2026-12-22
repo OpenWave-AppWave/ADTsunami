@@ -2,8 +2,8 @@ import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import type { BetterAuthPlugin } from "better-auth";
-import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
-import { clientName, endByToken, endDeadGrants, endReused, mcpResource, origin, recordGrant, TOKEN_PREFIX } from "@/lib/oauth-grants";
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
+import { ASKED_SESSION, clientName, endByToken, endDeadGrants, endReused, mcpResource, origin, recordGrant, TOKEN_PREFIX } from "@/lib/oauth-grants";
 import { readBody } from "@/lib/ocean/signature";
 
 // Signing in to `/api/mcp` with OAuth: the library's settings and what of it is open to the network.
@@ -35,6 +35,14 @@ const grants = {
           if (typeof ctx.body.oauth_query !== "string") throw new APIError("BAD_REQUEST", { error: "invalid_request" });
           const prompts = new URLSearchParams(field(ctx.body, "oauth_query")).getAll("prompt");
           if (prompts.length !== 1 || !prompts[0].split(" ").includes("consent")) throw new APIError("BAD_REQUEST", { error: "invalid_request" });
+        }),
+      },
+      {
+        // Answered by the session that was asked: the library signs its id into the question.
+        matcher: (ctx) => ctx.path === "/oauth2/consent",
+        handler: createAuthMiddleware(async (ctx) => {
+          const session = await getSessionFromCtx(ctx);
+          if (!session || new URLSearchParams(field(ctx.body, "oauth_query")).get(ASKED_SESSION) !== session.session.id) throw new APIError("BAD_REQUEST", { error: "invalid_request" });
         }),
       },
       {
@@ -142,7 +150,10 @@ export function authRoute(handler: Handler, routes: readonly string[]): Handler 
       // A member is asked every time, also when they allowed the same before.
       url.searchParams.set("prompt", (one("prompt") ?? "").split(" ").includes("login") ? "login consent" : "consent");
       for (const name of ["dpop_jkt", "max_age"]) url.searchParams.delete(name);
-      return quietly(handler(new Request(url, { headers: request.headers })));
+      const response = await quietly(handler(new Request(url, { headers: request.headers })));
+      // A person is waiting in a browser: an error is a page, never the library's JSON.
+      if (response.status < 400) return response;
+      return refuse(response.status === 429 || response.status >= 500 ? "unavailable" : "invalid_request");
     }
     // Allowing an assistant is a click on our own page, never a request another one sends.
     if (route === "/oauth2/consent" && request.headers.get("origin") !== origin()) return new Response("Forbidden", { status: 403 });
@@ -165,7 +176,7 @@ export function authRoute(handler: Handler, routes: readonly string[]): Handler 
 /** The library's `/.well-known` documents, without the DPoP it would otherwise promise. */
 export const wellKnown = (handler: Handler): Handler => async (request) => {
   const response = await quietly(handler(request));
-  if (!response.ok) return response;
+  if (!response.ok || request.method === "HEAD") return response;
   const document = (await response.json()) as Record<string, unknown>;
   delete document.dpop_signing_alg_values_supported;
   return Response.json(document, { headers: { "Cache-Control": "no-store" } });

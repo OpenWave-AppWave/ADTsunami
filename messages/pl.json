@@ -64,7 +64,7 @@
     "sent": "Jeśli ten adres należy do konta ADTsunami, link jest w drodze. Działa raz, przez 1 godzinę. Sprawdź też spam.",
     "toSignIn": "Wróć do logowania",
     "resetTitle": "Ustaw nowe hasło",
-    "resetSubtitle": "Zalogujemy Cię, a wszystkie inne sesje tego konta zostaną zakończone. Klucze API utworzone z tego konta przestaną działać.",
+    "resetSubtitle": "Zalogujemy Cię, a wszystkie inne sesje tego konta zostaną zakończone. Klucze API utworzone z tego konta i połączeni z niego asystenci AI przestaną działać.",
     "newPassword": "Nowe hasło",
     "repeat": "Powtórz nowe hasło",
     "save": "Zapisz i zaloguj",
@@ -3903,7 +3903,7 @@
     "description": "Zmiany leadów zaproponowane przez asystentów AI oraz osoby usunięte w innej aplikacji Ocean. Nic się nie zmieni, dopóki ktoś z zespołu nie zdecyduje.",
     "empty": {
       "title": "Nic do potwierdzenia",
-      "body": "Asystenci AI z kluczem MCP mogą proponować zmiany leadów: każda czeka tutaj 14 dni. Czekają tu też osoby usunięte w Hydrophone albo MailOcean, dopóki ktoś nie zdecyduje.",
+      "body": "Asystenci AI mogą proponować zmiany leadów: każda czeka tutaj 14 dni. Czekają tu też osoby usunięte w Hydrophone albo MailOcean, dopóki ktoś nie zdecyduje.",
       "action": "Podłącz asystenta"
     },
     "more": "Widać {shown} najdłużej czekających z {total}. Zdecyduj o nich, aby zobaczyć resztę.",
@@ -3971,13 +3971,13 @@
     "from": "Kto prosi",
     "returnsTo": "Dokąd wróci",
     "thisComputer": "Program na tym komputerze",
-    "localWarning": "Każdy program na tym komputerze może podać się za {client}. Zgódź się tylko wtedy, gdy łączenie zostało przed chwilą uruchomione w {client}.",
+    "localWarning": "Każdy program na tym komputerze może podać się za {client}.",
     "access": "Co może robić",
     "read": "Odczyt wyników i leadów",
     "readHelp": "Imiona i nazwiska, e-maile, telefony i numery kont dostaje jako tokeny; część może się przedostać w notatkach.",
     "propose": "Proponowanie zmian leadów",
     "proposeHelp": "Notatki, kontakty, następny kontakt i etap. Nic się nie zmieni, dopóki ktoś z zespołu tego nie potwierdzi.",
-    "until": "Działa, dopóki ktoś go nie odłączy w Integracjach. Nigdy nie rusza kampanii, budżetów ani ustawień.",
+    "until": "Działa, dopóki ktoś go nie odłączy w Integracjach, Twoje hasło nie zostanie zresetowane albo nie minie 30 dni bez użycia. Nigdy nie rusza kampanii, budżetów ani ustawień.",
     "allow": "Połącz",
     "deny": "Anuluj",
     "expired": "Ta prośba jest już nieważna. Zacznij od nowa w asystencie.",
@@ -3986,6 +3986,8 @@
     "unknownClient": "ADTsunami przyjmuje tylko Claude, Claude Code i ChatGPT. Inni asystenci mogą użyć klucza z Integracji.",
     "wrongAddress": "Asystent poprosił o inny adres. Skopiuj adres serwera z Integracji i dodaj go ponownie.",
     "startAgain": "Prośba była niepełna albo jest już nieważna. Zacznij od nowa w asystencie.",
-    "home": "Przejdź do ADTsunami"
+    "home": "Przejdź do ADTsunami",
+    "onlyYours": "Połącz tylko wtedy, gdy łączenie zostało przed chwilą rozpoczęte przez Ciebie w {client}. Jeśli ktoś przysłał Ci ten link, anuluj.",
+    "untilHour": "Działa przez około godzinę. Nigdy nie rusza kampanii, budżetów ani ustawień."
   }
 }

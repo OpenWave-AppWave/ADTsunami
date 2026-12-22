@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { redirect } from "next/navigation";
 import { AuthLayout } from "@/components/auth-layout";
 import { GLYPHS, Wordmark } from "@/components/wave-mark";
-import { clientName } from "@/lib/oauth-grants";
+import { ASKED_SESSION, clientName, resumeAuthorize } from "@/lib/oauth-grants";
 import { requireMember } from "@/lib/session";
 import { ConsentForm } from "./consent-form";
 
@@ -18,8 +18,10 @@ export async function generateMetadata(): Promise<Metadata> {
  * when the answer is sent; a made-up one shows a question whose answer is refused.
  */
 export default async function ConsentPage({ searchParams }: PageProps<"/oauth/consent">) {
-  const [{ user }, query, t] = await Promise.all([requireMember(), searchParams, getTranslations("oauth")]);
+  const [{ user, session }, query, t] = await Promise.all([requireMember(), searchParams, getTranslations("oauth")]);
   const one = (name: string) => (typeof query[name] === "string" ? query[name] : "");
+  // Asked of another session (someone's link, a changed account) or made up: the question starts again, for this member.
+  if (one(ASKED_SESSION) !== session.id) redirect(resumeAuthorize(query) ?? "/oauth/error?error=invalid_request");
   const client = clientName(one("client_id"));
   const back = URL.canParse(one("redirect_uri")) ? new URL(one("redirect_uri")) : null;
   const scopes = one("scope").split(" ");
@@ -38,12 +40,12 @@ export default async function ConsentPage({ searchParams }: PageProps<"/oauth/co
           </div>
         ))}
       </dl>
-      {local && (
-        <p className="flex gap-2 text-sm">
-          <span aria-hidden className="mt-1.5 size-1.5 shrink-0 bg-warning" />
-          {t("localWarning", { client })}
-        </p>
-      )}
+      <p className="flex gap-2 text-sm">
+        <span aria-hidden className="mt-1.5 size-1.5 shrink-0 bg-warning" />
+        <span>
+          {t("onlyYours", { client })} {local && t("localWarning", { client })}
+        </span>
+      </p>
       <ConsentForm write={scopes.includes("write")} stay={scopes.includes("offline_access")} />
     </AuthLayout>
   );

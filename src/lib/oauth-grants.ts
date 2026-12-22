@@ -42,6 +42,9 @@ export function resumeAuthorize(query: Record<string, string | string[] | undefi
   return `/api/auth/oauth2/authorize?${params}`;
 }
 
+/** The library's name for the session a consent page was made for, in that page's signed address. */
+export const ASKED_SESSION = "ba_pl";
+
 // ---- Grants
 
 /**

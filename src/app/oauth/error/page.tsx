@@ -15,7 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function OauthErrorPage({ searchParams }: PageProps<"/oauth/error">) {
   const [{ error }, t] = await Promise.all([searchParams, getTranslations("oauth")]);
   return (
-    <AuthLayout brand={brand} title={t("errorTitle")} description={t(error === "invalid_client" ? "unknownClient" : error === "invalid_target" ? "wrongAddress" : "startAgain")}>
+    <AuthLayout brand={brand} title={t("errorTitle")} description={t(error === "invalid_client" ? "unknownClient" : error === "invalid_target" ? "wrongAddress" : error === "unavailable" ? "tryAgain" : "startAgain")}>
       <Link href="/" className={buttonVariants({ variant: "secondary" })}>
         {t("home")}
       </Link>

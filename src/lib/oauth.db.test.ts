@@ -143,8 +143,9 @@ describe("what a member allows", () => {
     await new Promise((done) => setTimeout(done, 2100));
     const query = new URLSearchParams({ response_type: "code", client_id: CODE, redirect_uri: LOOPBACK, scope: "mcp", state: "x&prompt=consent&y", code_challenge: sha(verifier), code_challenge_method: "S256", resource: mcpResource(), prompt: "consent", max_age: "1" });
     const stopped = new URL((await auth.handler(new Request(`${base}/oauth2/authorize?${query}`, { headers: { cookie } }))).headers.get("location") ?? "", origin());
-    const { json: next } = await post("/oauth2/consent", { accept: true, scope: "mcp", oauth_query: stopped.search.slice(1) }, { cookie });
-    const left = new URL(next.url, origin());
+    expect((await post("/oauth2/consent", { accept: true, scope: "mcp", oauth_query: stopped.search.slice(1) }, { cookie })).json).toMatchObject({ error: "invalid_request" });
+    query.delete("prompt");
+    const left = new URL((await auth.handler(new Request(`${base}/oauth2/authorize?${query}`, { headers: { cookie } }))).headers.get("location") ?? "", origin());
     expect([left.pathname, left.searchParams.get("prompt")]).toEqual(["/sign-in", null]);
     expect(await signIn(left.search.slice(1))).toMatchObject({ error: "invalid_request" });
     // The same as a list of pairs, where a text made of it would show the word.
@@ -157,6 +158,16 @@ describe("what a member allows", () => {
     const page = await authorize("mcp");
     const { json } = await post("/oauth2/consent", { accept: false, oauth_query: page.search.slice(1) }, { cookie });
     expect(new URL(json.url).searchParams.get("error")).toBe("access_denied");
+  });
+
+  it("only the session that was asked can answer", async () => {
+    const page = await authorize("mcp");
+    const asked = cookie;
+    await signIn();
+    expect(cookie).not.toBe(asked);
+    const answer = (as: string) => post("/oauth2/consent", { accept: true, scope: "mcp", oauth_query: page.search.slice(1) }, { cookie: as });
+    expect((await answer(cookie)).json).toMatchObject({ error: "invalid_request" });
+    expect((await answer(asked)).json.url).toContain("code=");
   });
 
   it("another page cannot allow on their behalf", async () => {
@@ -313,9 +324,13 @@ describe("the doors", () => {
       const to = await authorize("mcp", client, back, extra);
       expect(`${to.origin}${to.pathname}`).toBe(`${origin()}/oauth/error`);
     }
-    const elsewhere = await authorize("mcp", CODE, "https://evil.example/callback");
-    expect(elsewhere.origin).toBe(origin());
-    expect(elsewhere.pathname).not.toBe("/oauth/consent");
+    // What the library refuses is a page of ours too, not its JSON.
+    for (const [back, extra] of [["https://evil.example/callback", {}], [LOOPBACK, { code_challenge: "" }], [LOOPBACK, { code_challenge_method: "plain" }]] as const) {
+      const to = await authorize("mcp", CODE, back, extra);
+      expect([origin(), "http://localhost:53187"], back).toContain(to.origin);
+      expect(["/oauth/error", "/callback"]).toContain(to.pathname);
+      expect(to.searchParams.has("code")).toBe(false);
+    }
   });
 
   it.each([["POST", "/oauth2/register"], ["POST", "/oauth2//register"], ["POST", "/oauth2/%72egister"], ["POST", "/oauth2/token/"], ["POST", "/oauth2/authorize"], ["GET", "/oauth2/get-clients"], ["POST", "/oauth2/introspect"], ["POST", "/sign-up/email"], ["POST", "/x/%2e%2e/oauth2/create-client"], ["GET", "/ok"]])("%s %s is not there", async (method, path) => {

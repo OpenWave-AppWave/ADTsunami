@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
-import { createMember, expect, newPassword, signIn, test } from "./fixtures";
+import { createMember, expect, newPassword, newUserPage, signIn, test } from "./fixtures";
 
 const CODE = "https://claude.ai/oauth/claude-code-client-metadata";
 const BACK = "http://localhost:53999/callback";
@@ -64,12 +64,13 @@ test("a member signs in from Claude Code, allows reading, and disconnects it", a
   await expect(row).toContainText("last used");
   await row.getByRole("button", { name: /^Disconnect/ }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Disconnect" }).click();
+  await expect(page.getByText("Assistant disconnected.")).toBeVisible();
   await expect(row).toHaveCount(0);
   expect((await call("tools/list")).status()).toBe(401);
   expect((await outside.post(token, { form: { grant_type: "refresh_token", client_id: CODE, refresh_token: tokens.refresh_token, resource } })).status()).toBe(400);
 });
 
-test("cancelling tells the assistant, a new password does not lose the way, and strangers end on our page", async ({ page, playwright, baseURL }) => {
+test("cancelling tells the assistant, a new password does not lose the way, and strangers end on our page", async ({ page, playwright, baseURL, browser }) => {
   const outside = await playwright.request.newContext({ baseURL });
   const member = createMember("assistant2");
   await signIn(page, member);
@@ -101,8 +102,14 @@ test("cancelling tells the assistant, a new password does not lose the way, and 
     expect(new URL(page.url()).origin).toBe(new URL(baseURL ?? "").origin);
   }
   expect(await violations(page)).toEqual([]);
-  // A consent page no one signed cannot allow anything.
+  // A consent page no one signed is not shown; one asked of somebody else asks again, for whoever is here.
   await page.goto(`/oauth/consent?client_id=${encodeURIComponent(CODE)}&redirect_uri=${encodeURIComponent(BACK)}&scope=mcp`);
-  await page.getByRole("button", { name: "Connect" }).click();
-  await expect(page.getByText("This request is no longer valid.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "The assistant was not connected" })).toBeVisible();
+  await page.goto(url);
+  const theirs = page.url();
+  const other = await newUserPage(browser);
+  await signIn(other, createMember("assistant3"));
+  await other.goto(theirs);
+  await expect(other.getByRole("heading", { name: "Connect Claude Code to ADTsunami?" })).toBeVisible();
+  expect(new URL(other.url()).searchParams.get("sig")).not.toBe(new URL(theirs).searchParams.get("sig"));
 });

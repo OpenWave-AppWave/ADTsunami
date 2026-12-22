@@ -54,7 +54,7 @@ test("an API key reads what it was allowed to, until it is revoked", async ({ pa
   expect((await outside.get("/api/leads/export", { headers: { authorization: `Bearer ${key}` }, maxRedirects: 0 })).status()).toBe(401);
 
   await page.goto("/account");
-  await expect(page.getByText("Working API keys you made: 2.")).toBeVisible();
+  await expect(page.getByText("You made 2 working API keys and connected 0 AI assistants.")).toBeVisible();
   await page.goto("/integrations#api");
   await expect(section.getByRole("textbox", { name: "New API key" })).toHaveCount(0);
   await expect(section.getByRole("listitem").filter({ hasText: name }).last()).toContainText("last used");

@@ -57,7 +57,7 @@ export function ConsentForm({ write, stay }: { write: boolean; stay: boolean }) 
           </div>
         )}
       </fieldset>
-      <p className="text-sm text-text-secondary">{t("until")}</p>
+      <p className="text-sm text-text-secondary">{t(stay ? "until" : "untilHour")}</p>
       <FormMessage error={error} />
       <div className="flex flex-wrap gap-3">
         <Button type="submit" size="lg" pending={sending === "allow"} disabled={sending !== null}>

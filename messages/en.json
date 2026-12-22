@@ -64,7 +64,7 @@
     "sent": "If this address belongs to a ADTsunami account, a link is on its way. It works once, for 1 hour. Check spam too.",
     "toSignIn": "Back to sign-in",
     "resetTitle": "Set a new password",
-    "resetSubtitle": "You will be signed in, and every other session of this account ends. API keys made from this account stop working.",
+    "resetSubtitle": "You will be signed in, and every other session of this account ends. API keys made from this account and AI assistants connected from it stop working.",
     "newPassword": "New password",
     "repeat": "Repeat new password",
     "save": "Save and sign in",
@@ -3903,7 +3903,7 @@
     "description": "Changes to leads that AI assistants proposed, and people erased in another Ocean app. Nothing changes until someone from the team decides.",
     "empty": {
       "title": "Nothing to confirm",
-      "body": "AI assistants with an MCP key can propose changes to leads: each waits here for 14 days. People erased in Hydrophone or MailOcean wait here too, until someone decides.",
+      "body": "AI assistants can propose changes to leads: each waits here for 14 days. People erased in Hydrophone or MailOcean wait here too, until someone decides.",
       "action": "Connect an assistant"
     },
     "more": "Showing the {shown} that have waited longest, of {total}. Decide on these to see the rest.",
@@ -3971,13 +3971,13 @@
     "from": "Who asks",
     "returnsTo": "Where it goes back to",
     "thisComputer": "A program on this computer",
-    "localWarning": "Any program on this computer can call itself {client}. Allow this only if you have just started it from {client} yourself.",
+    "localWarning": "Any program on this computer can call itself {client}.",
     "access": "What it may do",
     "read": "Read results and leads",
     "readHelp": "Names, emails, phones and account numbers reach it as tokens; some may get through inside notes.",
     "propose": "Propose changes to leads",
     "proposeHelp": "Notes, contacts, next contact and stage. Nothing changes until someone from the team confirms it.",
-    "until": "It works until someone disconnects it in Integrations. It never touches campaigns, budgets or settings.",
+    "until": "It works until someone disconnects it in Integrations, your password is reset, or it is not used for 30 days. It never touches campaigns, budgets or settings.",
     "allow": "Connect",
     "deny": "Cancel",
     "expired": "This request is no longer valid. Start again from the assistant.",
@@ -3986,6 +3986,8 @@
     "unknownClient": "ADTsunami accepts only Claude, Claude Code and ChatGPT. Other assistants can use a key from Integrations.",
     "wrongAddress": "The assistant asked for another address. Copy the server address from Integrations and add it again.",
     "startAgain": "The request was incomplete or is no longer valid. Start again from the assistant.",
-    "home": "Go to ADTsunami"
+    "home": "Go to ADTsunami",
+    "onlyYours": "Connect only if you started this yourself in {client} just now. If someone sent you this link, cancel.",
+    "untilHour": "It works for about an hour. It never touches campaigns, budgets or settings."
   }
 }
