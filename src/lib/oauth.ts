@@ -129,7 +129,7 @@ function namedClients(form: URLSearchParams): unknown[] {
   return ids;
 }
 
-const MAX_FORM = 64 * 1024;
+const MAX_BODY = 64 * 1024;
 
 /**
  * `/api/auth/*`: only the listed routes, compared with the path as it was sent, so that neither another spelling nor an
@@ -157,19 +157,23 @@ export function authRoute(handler: Handler, routes: readonly string[]): Handler 
     }
     // Allowing an assistant is a click on our own page, never a request another one sends.
     if (route === "/oauth2/consent" && request.headers.get("origin") !== origin()) return new Response("Forbidden", { status: 403 });
-    if (route === "/oauth2/token" || route === "/oauth2/revoke") {
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(request.headers.get("content-type") ?? "")) return Response.json({ error: "invalid_request" }, { status: 400 });
-      const bytes = await readBody(request, MAX_FORM);
-      if (!bytes) return Response.json({ error: "invalid_request" }, { status: 400 });
-      const body = new TextDecoder().decode(bytes);
+    if (request.method !== "POST") return quietly(handler(request));
+
+    // Read here with a limit, and only in the form each route is meant to get: the library would take any size and type.
+    const form = route === "/oauth2/token" || route === "/oauth2/revoke";
+    const bytes = await readBody(request, MAX_BODY);
+    const type = request.headers.get("content-type") ?? "";
+    if (!bytes || (bytes.length > 0 && !(form ? /^application\/x-www-form-urlencoded(;|$)/i : /^application\/json(;|$)/i).test(type))) return Response.json({ error: "invalid_request" }, { status: bytes ? 415 : 413 });
+    const body = new TextDecoder().decode(bytes);
+    const headers = new Headers(request.headers);
+    headers.delete("content-length");
+    if (form) {
       const clients = namedClients(new URLSearchParams(body));
       if (!clients.length || !clients.every((id) => typeof id === "string" && clientName(id))) return Response.json({ error: "invalid_client" }, { status: 401 });
-      const headers = new Headers(request.headers);
       // Plain bearer tokens only (`/api/mcp` checks no DPoP proof), no client has a password, and nothing depends on a cookie.
-      for (const name of ["dpop", "cookie", "authorization", "content-length"]) headers.delete(name);
-      return quietly(handler(new Request(request.url, { method: "POST", headers, body })));
+      for (const name of ["dpop", "cookie", "authorization"]) headers.delete(name);
     }
-    return quietly(handler(request));
+    return quietly(handler(new Request(request.url, { method: "POST", headers, body })));
   };
 }
 

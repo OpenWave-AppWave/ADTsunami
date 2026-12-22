@@ -371,8 +371,21 @@ describe("the doors", () => {
     for (const body of [{ client_id: strange }, {}, { client_id: CODE, client_assertion: jwt({ iss: strange, sub: CODE }) }, { client_assertion: jwt({ iss: CODE, sub: strange }) }, { client_id: CODE, client_assertion: "nonsense" }]) {
       for (const path of ["/oauth2/token", "/oauth2/revoke"]) expect((await post(path, new URLSearchParams({ grant_type: "refresh_token", refresh_token: "x", token: "x", ...body } as Record<string, string>))).json).toEqual({ error: "invalid_client" });
     }
-    expect((await post("/oauth2/token", { client_id: strange })).response.status).toBe(400);
+    expect((await post("/oauth2/token", { client_id: strange })).response.status).toBe(415);
     expect((await post("/oauth2/token", new URLSearchParams({ client_id: CODE, code: "x".repeat(70_000) }))).json).toEqual({ error: "invalid_request" });
+  });
+
+  it("no route takes a body of any size or type", async () => {
+    expect((await post("/sign-in/email", { email, password, more: "x".repeat(70_000) })).response.status).toBe(413);
+    expect((await post("/sign-in/email", new URLSearchParams({ email, password }), { origin: origin() })).response.status).toBe(415);
+    // 64 KB of the units a parser may be slow at.
+    for (const unit of ["&", "a&", "&a=", "%", "%41", "+", "client_id=x&"]) {
+      const body = unit.repeat(Math.floor(65_000 / unit.length));
+      const start = performance.now();
+      const response = await route(new Request(`${base}/oauth2/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body }));
+      expect(response.status, unit).toBe(401);
+      expect(performance.now() - start, unit).toBeLessThan(1000);
+    }
   });
 
   it("an unexpected error is logged without its values", async () => {
