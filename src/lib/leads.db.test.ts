@@ -7,7 +7,7 @@ import { applyListing } from "@/lib/ad-accounts";
 import type { AdAccountInfo, AdInfo, Outcome } from "@/lib/ads-types";
 import { saveNativeConnection } from "@/lib/connections";
 import { db } from "@/lib/db";
-import { addNote, eraseLead, exportLeadRows, leadDetail, listLeads, logContact, newLeadCount, parseLeadFilters, updateLead } from "@/lib/leads";
+import { addNote, eraseLead, exportLeadRows, leadDetail, listLeads, logContact, newLeadCount, parseLeadFilters, setFollowUp, updateLead } from "@/lib/leads";
 import { checkZernioLeadPages, importZernioLead, pollNativeLeads, pollZernioLeads, storeLead } from "@/lib/leads-import";
 import type { GraphLead, PageToken } from "@/lib/meta-graph";
 import { encryptSecret } from "@/lib/secrets";
@@ -399,6 +399,82 @@ describe("working a lead", () => {
     await logContact(row.id, memberId, "email");
     const [later] = await db.select().from(lead).where(eq(lead.id, row.id));
     expect(later).toMatchObject({ stage: "qualified", firstContactAt: after.firstContactAt });
+  });
+});
+
+describe("changes from outside", () => {
+  const key = { kind: "api_key" as const, id: randomUUID(), name: "Zapier" };
+
+  it("are recorded under the origin's name, never a member's", async () => {
+    const row = await newLead();
+    expect(await updateLead(row.id, key, row.version, { stage: "qualified", ownerId: otherId })).toMatchObject({ ok: true });
+    expect(await addNote(row.id, key, "From outside")).toEqual({ ok: true });
+    const contact = await logContact(row.id, key, "call");
+    if (!contact.ok) throw new Error(contact.error);
+    expect(await setFollowUp(row.id, key, contact.version, new Date(Date.now() + 3_600_000))).toMatchObject({ ok: true });
+    const history = (await leadDetail(row.id))!.history.filter((e) => e.type !== "imported");
+    expect(history.map((e) => e.type).sort()).toEqual(["contact", "follow_up", "note", "owner", "stage"]);
+    for (const e of history) expect(e).toMatchObject({ actorId: null, actorName: null, originKind: "api_key", originName: "Zapier" });
+  });
+
+  it("do not find a lead that is not known to be ours; a member still can", async () => {
+    const row = await newLead();
+    await db.update(lead).set({ organic: false, adAccountId: null }).where(eq(lead.id, row.id));
+    const missing = { ok: false, error: "not_found" };
+    expect(await updateLead(row.id, key, row.version, { stage: "contacted" })).toEqual(missing);
+    expect(await addNote(row.id, key, "x")).toEqual(missing);
+    expect(await logContact(row.id, key, "call")).toEqual(missing);
+    expect(await setFollowUp(row.id, key, row.version, null)).toEqual(missing);
+    expect(await updateLead(row.id, memberId, row.version, { stage: "contacted" })).toMatchObject({ ok: true });
+  });
+
+  it("are undone with the caller's transaction", async () => {
+    const row = await newLead();
+    const undone = db.transaction(async (t) => {
+      expect(await updateLead(row.id, key, row.version, { stage: "contacted" }, t)).toMatchObject({ ok: true });
+      expect(await addNote(row.id, key, "x", t)).toEqual({ ok: true });
+      throw new Error("later step failed");
+    });
+    await expect(undone).rejects.toThrow("later step failed");
+    const detail = await leadDetail(row.id);
+    expect(detail?.lead).toMatchObject({ stage: "new", version: row.version });
+    expect(detail?.history.some((e) => e.type === "note")).toBe(false);
+  });
+
+  it("cannot be stored with a member and an origin, or half an origin", async () => {
+    const row = await newLead();
+    const add = (extra: Partial<typeof leadEvent.$inferInsert>) => db.insert(leadEvent).values({ leadId: row.id, type: "note", ...extra });
+    await expect(add({ actorId: memberId, originKind: key.kind, originId: key.id, originName: key.name })).rejects.toThrow();
+    await expect(add({ originKind: key.kind })).rejects.toThrow();
+    await expect(add({ originId: key.id, originName: key.name })).rejects.toThrow();
+  });
+});
+
+describe("updated_at", () => {
+  it("moves with every change of a lead and its notes, not with a repeated import or a reminder mark", async () => {
+    const fields = [{ name: "full_name", values: ["Anna Secret"] }];
+    const raw = zLead({ isOrganic: true, accountId: "zacc_ours", fieldData: fields });
+    await tx((t) => importZernioLead(t, raw));
+    const read = async () => (await db.select().from(lead).where(eq(lead.metaLeadId, raw.leadgenId)))[0];
+    const { id } = await read();
+    let last = (await read()).updatedAt.getTime();
+    const moved = async () => {
+      const at = (await read()).updatedAt.getTime();
+      const yes = at > last;
+      last = at;
+      return yes;
+    };
+    await tx((t) => importZernioLead(t, raw));
+    await db.update(lead).set({ intakeAt: new Date(), slaAlertedAt: new Date(), followUpNotifiedAt: new Date(), meetingRemindedAt: new Date() }).where(eq(lead.id, id));
+    expect(await moved()).toBe(false);
+    await tx((t) => importZernioLead(t, { ...raw, fieldData: [...fields, { name: "email", values: ["anna.secret@example.com"] }] }));
+    expect(await moved()).toBe(true);
+    await updateLead(id, memberId, (await read()).version, { stage: "qualified" });
+    expect(await moved()).toBe(true);
+    await addNote(id, memberId, "note");
+    expect(await moved()).toBe(true);
+    await eraseLead(id, memberId);
+    expect(await moved()).toBe(true);
   });
 });
 

@@ -274,12 +274,12 @@ async function History({ entries }: { entries: LeadHistoryEntry[] }) {
   };
   const stage = (value: string | null) => (value && t.has(`stages.${value}`) ? t(`stages.${value}`) : (value ?? "—"));
   const sentence = (e: LeadHistoryEntry) => {
-    const actor = e.actorName ?? t(e.type === "imported" ? "detail.history.system" : "detail.history.formerMember");
+    const actor = e.originKind ? t(`detail.history.origin.${e.originKind}`, { name: e.originName ?? "" }) : e.actorName ?? t(e.type === "imported" ? "detail.history.system" : "detail.history.formerMember");
     switch (e.type) {
       case "stage":
         return t("detail.history.stage", { actor, from: stage(e.fromValue), to: stage(e.toValue) });
       case "owner":
-        if (!e.actorId && e.toValue) return t("detail.history.ownerAuto", { to: e.toName ?? t("detail.history.formerMember") });
+        if (!e.actorId && !e.originKind && e.toValue) return t("detail.history.ownerAuto", { to: e.toName ?? t("detail.history.formerMember") });
         return e.toValue ? t("detail.history.ownerSet", { actor, to: e.toName ?? t("detail.history.formerMember") }) : t("detail.history.ownerCleared", { actor });
       case "crm":
         return t(e.toValue === "true" ? "detail.history.crmOn" : "detail.history.crmOff", { actor });

@@ -109,6 +109,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - A change (014) applies only with a preview the member saw (`change_preview`, 10 min, same key, object and value).
   The pending row is inserted first (under a per-member lock that also counts the rate limit), then the object is
   read live; a value that moved meanwhile closes the row `changed_meanwhile`.
+- Lead changes (`updateLead`, `addNote`, `logContact`, `setFollowUp`) take a member id or an `Origin` (API key, connected
+  app, AI client) and optionally the caller's transaction; an origin never sees leads not known to be ours, and the
+  history shows its name, never the member who made the key. `lead.updated_at` is set by the trigger `lead_touch`.
 - Provider errors are `auth` (scope `connection` → needs reconnect, only if `secret_version` still matches; `account` →
   no access), `rate_limited` (wait, clamped 5 min–24 h), `transient`/`invalid` (backoff up to 6 h). Never retry auth.
 - Only the worker syncs results (`claimDue` leases with a fence token; the window is rewritten in one transaction or not
