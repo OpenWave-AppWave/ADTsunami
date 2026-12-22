@@ -260,7 +260,7 @@ describe("own password change", () => {
 
 describe("member names", () => {
   it("are one line without links, because invite mail quotes them", () => {
-    for (const ok of ["Ola Sprzedaż", "Jan K.", "Anna-Maria O'Neil"]) expect(memberName.safeParse(ok).success).toBe(true);
-    for (const bad of ["", "Ola\nBcc: x", "Verify at https://evil.example", "go to www.evil", "evil.com support"]) expect(memberName.safeParse(bad).success).toBe(false);
+    for (const ok of ["Ola Sprzedaż", "Jan K.", "Anna-Maria O'Neil", "J.Kowalski"]) expect(memberName.safeParse(ok).success).toBe(true);
+    for (const bad of ["", "Ola\nBcc: x", "Verify at https://evil.example", "go to www.evil", "evil.com support", "evil。com", "evil．com", "evil｡com", "ｅvil.ｃom", "195.1.2.3/x"]) expect(memberName.safeParse(bad).success).toBe(false);
   });
 });
