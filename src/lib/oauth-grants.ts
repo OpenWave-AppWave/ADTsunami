@@ -55,6 +55,7 @@ async function endGrants(tx: Tx, which: SQL | undefined, actorId: string | null)
   const living = and(which, isNull(oauthGrant.revokedAt));
   // Members first, in the order of ids: a password reset holds its member and then asks for the grants.
   await tx.select({ id: user.id }).from(user).where(inArray(user.id, tx.select({ id: oauthGrant.userId }).from(oauthGrant).where(living))).orderBy(user.id).for("key share");
+  await tx.select({ id: oauthGrant.id }).from(oauthGrant).where(living).orderBy(oauthGrant.id).for("update");
   const ended = await tx
     .update(oauthGrant)
     .set({ revokedAt: new Date() })
@@ -86,19 +87,20 @@ export async function revokeGrant(memberId: string, id: string) {
   });
 }
 
-/**
- * A refresh token that was exchanged before and comes again after the time for a repeated request, or one the client gave
- * back: someone else may hold it, so the whole sign-in ends. Looked up before the library answers, which would then
- * delete the tokens of every sign-in of that member and client, and could miss a pair being made at that moment.
- */
-export async function endReused(token: string, now = new Date()) {
-  const [used] = await db
-    .select({ codeId: oauthRefreshToken.authorizationCodeId })
-    .from(oauthRefreshToken)
-    .where(and(eq(oauthRefreshToken.token, sha(token)), isNotNull(oauthRefreshToken.revoked), or(isNull(oauthRefreshToken.rotationReplayExpiresAt), lte(oauthRefreshToken.rotationReplayExpiresAt, now))));
-  const codeId = used?.codeId;
-  if (codeId) await db.transaction((tx) => endGrants(tx, eq(oauthGrant.authorizationCodeId, codeId), null));
+/** Ends the sign-in a refresh token belongs to, whatever state the token is in: the client gave it back. */
+export async function endByToken(token: string, which?: SQL): Promise<boolean> {
+  const [found] = await db.select({ codeId: oauthRefreshToken.authorizationCodeId }).from(oauthRefreshToken).where(and(eq(oauthRefreshToken.token, sha(token)), which));
+  const codeId = found?.codeId;
+  return Boolean(codeId && (await db.transaction((tx) => endGrants(tx, eq(oauthGrant.authorizationCodeId, codeId), null))));
 }
+
+/**
+ * A refresh token that was exchanged before and comes again after the time for a repeated request: someone else may hold
+ * it, so the whole sign-in ends. Before the library answers: it would delete the tokens of every sign-in of that member
+ * and client, and could miss a pair being made at that moment.
+ */
+export const endReused = (token: string, now = new Date()) =>
+  endByToken(token, and(isNotNull(oauthRefreshToken.revoked), or(isNull(oauthRefreshToken.rotationReplayExpiresAt), lte(oauthRefreshToken.rotationReplayExpiresAt, now))));
 
 /** Ends grants the library has no working token for any more: all of them daily, or the one of a code that was used twice. */
 export async function endDeadGrants(now = new Date(), code?: string) {

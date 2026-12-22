@@ -141,12 +141,15 @@ describe("what a member allows", () => {
     expect(page.searchParams.has("max_age")).toBe(false);
     // Past our door, as if the library stopped for a reason we do not know: it signs a query with nothing left to ask.
     await new Promise((done) => setTimeout(done, 2100));
-    const query = new URLSearchParams({ response_type: "code", client_id: CODE, redirect_uri: LOOPBACK, scope: "mcp", state: "s", code_challenge: sha(verifier), code_challenge_method: "S256", resource: mcpResource(), prompt: "consent", max_age: "1" });
+    const query = new URLSearchParams({ response_type: "code", client_id: CODE, redirect_uri: LOOPBACK, scope: "mcp", state: "x&prompt=consent&y", code_challenge: sha(verifier), code_challenge_method: "S256", resource: mcpResource(), prompt: "consent", max_age: "1" });
     const stopped = new URL((await auth.handler(new Request(`${base}/oauth2/authorize?${query}`, { headers: { cookie } }))).headers.get("location") ?? "", origin());
     const { json: next } = await post("/oauth2/consent", { accept: true, scope: "mcp", oauth_query: stopped.search.slice(1) }, { cookie });
     const left = new URL(next.url, origin());
     expect([left.pathname, left.searchParams.get("prompt")]).toEqual(["/sign-in", null]);
     expect(await signIn(left.search.slice(1))).toMatchObject({ error: "invalid_request" });
+    // The same as a list of pairs, where a text made of it would show the word.
+    const pairs = [...left.searchParams];
+    expect((await post("/sign-in/email", { email, password, oauth_query: pairs })).json).toMatchObject({ error: "invalid_request" });
     await db.delete(oauthConsent);
   });
 
@@ -250,6 +253,13 @@ describe("a sign-in ends", () => {
     expect((await post("/oauth2/revoke", new URLSearchParams({ client_id: CODE, token: t.refresh_token }))).response.status).toBe(200);
     await dead(old);
     await dead(t);
+    // One that was exchanged already ends its own sign-in too, and only that.
+    const [older, other] = [await connect(), await connect()];
+    const newer = await refresh(older);
+    await windowOver(older);
+    expect((await post("/oauth2/revoke", new URLSearchParams({ client_id: CODE, token: older.refresh_token }))).response.status).toBe(200);
+    await dead(newer);
+    expect(await who(other)).not.toBeNull();
     expect((await db.select().from(oauthGrant))[0].revokedAt).not.toBeNull();
   });
 
@@ -320,6 +330,7 @@ describe("the doors", () => {
       for (const path of ["/oauth2/token", "/oauth2/revoke"]) expect((await post(path, new URLSearchParams({ grant_type: "refresh_token", refresh_token: "x", token: "x", ...body } as Record<string, string>))).json).toEqual({ error: "invalid_client" });
     }
     expect((await post("/oauth2/token", { client_id: strange })).response.status).toBe(400);
+    expect((await post("/oauth2/token", new URLSearchParams({ client_id: CODE, code: "x".repeat(70_000) }))).json).toEqual({ error: "invalid_request" });
   });
 
   it("an unexpected error is logged without its values", async () => {

@@ -3,7 +3,8 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
-import { clientName, endDeadGrants, endReused, mcpResource, origin, recordGrant, TOKEN_PREFIX } from "@/lib/oauth-grants";
+import { clientName, endByToken, endDeadGrants, endReused, mcpResource, origin, recordGrant, TOKEN_PREFIX } from "@/lib/oauth-grants";
+import { readBody } from "@/lib/ocean/signature";
 
 // Signing in to `/api/mcp` with OAuth: the library's settings and what of it is open to the network.
 
@@ -20,15 +21,22 @@ const grants = {
       {
         // The library signs a new query without the question when it stops on the way (an old session, a password to
         // change), and would go on from it to a code.
-        matcher: (ctx) => field(ctx.body, "oauth_query") !== "",
+        matcher: (ctx) => (ctx.body as TokenBody)?.oauth_query !== undefined,
         handler: createAuthMiddleware(async (ctx) => {
+          // Also a list of pairs would do for the library.
+          if (typeof ctx.body.oauth_query !== "string") throw new APIError("BAD_REQUEST", { error: "invalid_request" });
           const prompts = new URLSearchParams(field(ctx.body, "oauth_query")).getAll("prompt");
           if (prompts.length !== 1 || !prompts[0].split(" ").includes("consent")) throw new APIError("BAD_REQUEST", { error: "invalid_request" });
         }),
       },
       {
         matcher: (ctx) => ctx.path === "/oauth2/token" && field(ctx.body, "grant_type") === "refresh_token",
-        handler: createAuthMiddleware(async (ctx) => endReused(field(ctx.body, "refresh_token"))),
+        handler: createAuthMiddleware(async (ctx) => void (await endReused(field(ctx.body, "refresh_token")))),
+      },
+      {
+        matcher: (ctx) => ctx.path === "/oauth2/revoke",
+        // Answered here: the library calls a token that is gone an error, and the client did what it should.
+        handler: createAuthMiddleware(async (ctx) => ((await endByToken(field(ctx.body, "token"))) ? ctx.json(null) : undefined)),
       },
     ],
     after: [
@@ -39,10 +47,6 @@ const grants = {
           if (isAPIError(ctx.context.returned)) await endDeadGrants(new Date(), code);
           else if (!(await recordGrant(code))) throw new APIError("BAD_REQUEST", { error: "invalid_grant" });
         }),
-      },
-      {
-        matcher: (ctx) => ctx.path === "/oauth2/revoke",
-        handler: createAuthMiddleware(async (ctx) => endReused(field(ctx.body, "token"))),
       },
     ],
   },
@@ -135,9 +139,10 @@ export function authRoute(handler: Handler, routes: readonly string[]): Handler 
     // Allowing an assistant is a click on our own page, never a request another one sends.
     if ((route === "/oauth2/consent" || route === "/oauth2/continue") && request.headers.get("origin") !== origin()) return new Response("Forbidden", { status: 403 });
     if (route === "/oauth2/token" || route === "/oauth2/revoke") {
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(request.headers.get("content-type") ?? "") || Number(request.headers.get("content-length") ?? 0) > MAX_FORM) return Response.json({ error: "invalid_request" }, { status: 400 });
-      const body = await request.text();
-      if (body.length > MAX_FORM) return Response.json({ error: "invalid_request" }, { status: 400 });
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(request.headers.get("content-type") ?? "")) return Response.json({ error: "invalid_request" }, { status: 400 });
+      const bytes = await readBody(request, MAX_FORM);
+      if (!bytes) return Response.json({ error: "invalid_request" }, { status: 400 });
+      const body = new TextDecoder().decode(bytes);
       const clients = namedClients(new URLSearchParams(body));
       if (!clients.length || !clients.every((id) => typeof id === "string" && clientName(id))) return Response.json({ error: "invalid_client" }, { status: 401 });
       const headers = new Headers(request.headers);
