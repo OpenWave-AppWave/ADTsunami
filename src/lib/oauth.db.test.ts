@@ -521,4 +521,37 @@ describe("at the same moment", () => {
     expect(await db.$count(oceanProposal, eq(oceanProposal.subjectId, row.id))).toBe(0);
     await db.delete(lead).where(eq(lead.id, row.id));
   });
+
+  it.each(["the refresh first", "the reset first"])("a reset link and refreshing a token: %s, the reset goes through and nothing works after it", async (order) => {
+    const t = await connect();
+    const reset = await setPassword();
+    const [a, b] = order === "the refresh first" ? [() => refresh(t), reset] : [reset, () => refresh(t)];
+    const done = await together(sql`select 1 from oauth_refresh_token for update`, a, b);
+    const [refreshed, ended] = (order === "the refresh first" ? done : done.toReversed()) as [Tokens, { ok: boolean }];
+    expect(ended).toMatchObject({ ok: true });
+    for (const tokens of [t, refreshed]) if (tokens.access_token) expect(await who(tokens)).toBeNull();
+    if (refreshed.refresh_token) expect(await who(await refresh(refreshed))).toBeNull();
+  });
+
+  it("a code being given out while a reset ends the session is worth nothing", async () => {
+    await db.execute(sql.raw("create function hold_code() returns trigger language plpgsql as $$ begin perform pg_advisory_xact_lock(7340022); return new; end $$; create trigger hold_code before insert on verification for each row execute function hold_code()"));
+    try {
+      const page = await authorize("mcp");
+      const reset = await setPassword();
+      let answer: ReturnType<typeof post> | undefined;
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(7340022)`);
+        answer = post("/oauth2/consent", { accept: true, scope: "mcp", oauth_query: page.search.slice(1) }, { cookie });
+        await vi.waitFor(async () => expect((await db.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)).rows.length).toBe(1), { timeout: 10_000 });
+        expect(await reset()).toMatchObject({ ok: true });
+      });
+      const url = (await answer)?.json?.url as string | undefined;
+      const code = url && new URL(url, origin()).searchParams.get("code");
+      expect(code).toBeTruthy();
+      expect((await redeem(code as string)).status).toBe(400);
+      expect(await db.select().from(oauthGrant)).toEqual([]);
+    } finally {
+      await db.execute(sql.raw("drop trigger hold_code on verification; drop function hold_code"));
+    }
+  });
 });

@@ -112,6 +112,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   (`OAUTH_TEST_URL`).
 - `src/server/limit-requests.cjs` is loaded before the web server (Dockerfile) and shared by the Ocean apps: keep the
   copies the same. A new route that takes a long `x-www-form-urlencoded` body or very many parameters must fit it.
+- What a password check allows is written under a lock on the member's row and only if the password and the session are
+  still the ones that were checked (`confirmSignIn`, `stillTheirs` in `team.ts`). Lock order everywhere: member,
+  grants, keys, proposals; a lead before its proposals.
 - New passwords always pass `validateNewPassword` (12–128 chars, breach check that fails open).
 - Links that leave the app (invites, reset links) are built from `BETTER_AUTH_URL`, never from the Host header.
 - Stored secrets go through `encryptSecret`/`decryptSecret` with an AAD naming row and field

@@ -159,10 +159,12 @@ export async function acceptInvite(token: string, name: string, password: string
   }
 }
 
-async function setCredentialPassword(tx: Tx, userId: string, password: string) {
+async function setCredentialPassword(tx: Tx, userId: string, hash: string) {
+  // The member first, always: a sign-in that is being finished waits here, and then sees the new password.
+  await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("no key update");
   await tx
     .update(account)
-    .set({ password: await hashPassword(password), updatedAt: new Date() })
+    .set({ password: hash, updatedAt: new Date() })
     .where(and(eq(account.userId, userId), eq(account.providerId, "credential")));
   // Any password change ends reset links still in someone's mailbox.
   await tx.delete(passwordReset).where(eq(passwordReset.userId, userId));
@@ -240,15 +242,16 @@ async function endSessionsOf(tx: Tx, memberId: string) {
 
 /** Consumes the link and sets the password; every session of the member ends (a stolen one included) and their API keys stop. */
 export async function resetPassword(token: string, password: string, ip = "cli"): Promise<Result<{ email: string }>> {
+  const hashed = await hashPassword(password);
+  const open = and(eq(passwordReset.tokenHash, hashInviteToken(token)), gt(passwordReset.expiresAt, new Date()));
   return db.transaction(async (tx) => {
-    const [link] = await tx
-      .delete(passwordReset)
-      .where(and(eq(passwordReset.tokenHash, hashInviteToken(token)), gt(passwordReset.expiresAt, new Date())))
-      .returning({ userId: passwordReset.userId });
-    if (!link) return { ok: false, error: "reset_invalid" };
-    const [member] = await tx.select({ email: user.email, deactivatedAt: user.deactivatedAt }).from(user).where(eq(user.id, link.userId)).for("update");
-    if (!member || member.deactivatedAt) return { ok: false, error: "reset_invalid" };
-    await setCredentialPassword(tx, link.userId, password);
+    // The member first, like everything else that ends their links; the delete then decides who used this one.
+    const [asked] = await tx.select({ userId: passwordReset.userId }).from(passwordReset).where(open);
+    if (!asked) return { ok: false, error: "reset_invalid" };
+    const [member] = await tx.select({ email: user.email, deactivatedAt: user.deactivatedAt }).from(user).where(eq(user.id, asked.userId)).for("no key update");
+    const [link] = await tx.delete(passwordReset).where(open).returning({ userId: passwordReset.userId });
+    if (!link || !member || member.deactivatedAt) return { ok: false, error: "reset_invalid" };
+    await setCredentialPassword(tx, link.userId, hashed);
     await tx.update(user).set({ mustChangePassword: false }).where(eq(user.id, link.userId));
     await endSessionsOf(tx, link.userId);
     await tx.insert(accountEvent).values({ type: "password_reset", actorId: link.userId, targetUserId: link.userId, detail: ip });
@@ -261,6 +264,7 @@ export async function resetPassword(token: string, password: string, ip = "cli")
 export async function setTemporaryPassword(actorId: string, targetId: string): Promise<Result<{ password: string }>> {
   if (actorId === targetId) return { ok: false, error: "self" };
   const password = createTemporaryPassword();
+  const hashed = await hashPassword(password);
   return db.transaction(async (tx) => {
     // Same lock as (de)activation: two members acting on each other would otherwise deadlock on their row locks.
     await tx.execute(sql`select pg_advisory_xact_lock(${MEMBER_STATUS_LOCK})`);
@@ -268,7 +272,7 @@ export async function setTemporaryPassword(actorId: string, targetId: string): P
     const [target] = await tx.select({ deactivatedAt: user.deactivatedAt }).from(user).where(eq(user.id, targetId));
     if (!target) return { ok: false, error: "not_found" };
     if (target.deactivatedAt) return { ok: false, error: "inactive" };
-    await setCredentialPassword(tx, targetId, password);
+    await setCredentialPassword(tx, targetId, hashed);
     await tx.update(user).set({ mustChangePassword: true }).where(eq(user.id, targetId));
     await endSessionsOf(tx, targetId);
     await tx.insert(accountEvent).values({ type: "temporary_password_set", actorId, targetUserId: targetId });
@@ -321,12 +325,41 @@ export async function reactivateMember(actorId: string, targetId: string): Promi
   });
 }
 
-async function currentPasswordHash(userId: string) {
-  const [credential] = await db
+async function currentPasswordHash(userId: string, conn: Tx | typeof db = db) {
+  const [credential] = await conn
     .select({ password: account.password })
     .from(account)
     .where(and(eq(account.userId, userId), eq(account.providerId, "credential")));
   return credential?.password ?? null;
+}
+
+/**
+ * Whether a sign-in may keep the session it just made. The library checks the password first and stores the session
+ * later; a reset, a password change or a deactivation in between ended every session but this one. Asked again here with
+ * the member locked, as each of them locks it: either it is seen here, or it sees this session and ends it.
+ */
+export async function confirmSignIn(made: { id: string; userId: string }, password: unknown): Promise<boolean> {
+  const hash = await currentPasswordHash(made.userId);
+  const right = hash !== null && typeof password === "string" && (await verifyPassword({ hash, password }));
+  return db.transaction(async (tx) => {
+    const [member] = await tx.select({ deactivatedAt: user.deactivatedAt }).from(user).where(eq(user.id, made.userId)).for("no key update");
+    if (right && member && !member.deactivatedAt && (await currentPasswordHash(made.userId, tx)) === hash) {
+      await tx.update(user).set({ lastSignInAt: new Date() }).where(eq(user.id, made.userId));
+      return true;
+    }
+    await tx.delete(session).where(eq(session.id, made.id));
+    return false;
+  });
+}
+
+/**
+ * Locks a member who is changing their password and says whether what was checked before still holds: the session that
+ * asks was not ended, and the password is the one they gave. Otherwise an old password would replace the one a reset set.
+ */
+async function stillTheirs(tx: Tx, userId: string, sessionToken: string, hash: string | null) {
+  await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("no key update");
+  const [current] = await tx.select({ id: session.id }).from(session).where(and(eq(session.userId, userId), eq(session.token, sessionToken), gt(session.expiresAt, new Date())));
+  return Boolean(current) && (await currentPasswordHash(userId, tx)) === hash;
 }
 
 /** Own password change: verifies the current one and ends the member's other sessions. */
@@ -335,25 +368,29 @@ export async function changeOwnPassword(userId: string, keepSessionToken: string
   if (!allow(`password-change:${userId}`, 5, 15 * 60_000)) return { ok: false, error: "rate_limited" };
   const hash = await currentPasswordHash(userId);
   if (!hash || !(await verifyPassword({ hash, password: current }))) return { ok: false, error: "wrong_password" };
-  await db.transaction(async (tx) => {
-    await setCredentialPassword(tx, userId, next);
+  const hashed = await hashPassword(next);
+  return db.transaction(async (tx): Promise<Result> => {
+    if (!(await stillTheirs(tx, userId, keepSessionToken, hash))) return { ok: false, error: "unauthorized" };
+    await setCredentialPassword(tx, userId, hashed);
     await tx.delete(session).where(and(eq(session.userId, userId), ne(session.token, keepSessionToken)));
     await tx.insert(accountEvent).values({ type: "password_changed", actorId: userId, targetUserId: userId });
+    return { ok: true };
   });
-  return { ok: true };
 }
 
 /** Replaces a temporary password; must differ from it. */
 export async function replaceTemporaryPassword(userId: string, keepSessionToken: string, next: string): Promise<Result> {
   const hash = await currentPasswordHash(userId);
   if (hash && (await verifyPassword({ hash, password: next }))) return { ok: false, error: "same_as_temporary" };
-  await db.transaction(async (tx) => {
-    await setCredentialPassword(tx, userId, next);
+  const hashed = await hashPassword(next);
+  return db.transaction(async (tx): Promise<Result> => {
+    if (!(await stillTheirs(tx, userId, keepSessionToken, hash))) return { ok: false, error: "unauthorized" };
+    await setCredentialPassword(tx, userId, hashed);
     await tx.update(user).set({ mustChangePassword: false }).where(eq(user.id, userId));
     await tx.delete(session).where(and(eq(session.userId, userId), ne(session.token, keepSessionToken)));
     await tx.insert(accountEvent).values({ type: "password_changed", actorId: userId, targetUserId: userId, detail: "temporary_replaced" });
+    return { ok: true };
   });
-  return { ok: true };
 }
 
 export async function updateProfile(userId: string, values: { name?: string; locale?: string }) {

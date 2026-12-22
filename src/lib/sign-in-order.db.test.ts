@@ -1,0 +1,187 @@
+import { randomBytes } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { session, user } from "@/db/schema";
+import { auth } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { acceptInvite, changeOwnPassword, createInvite, createMember, deactivateMember, reactivateMember, replaceTemporaryPassword, requestPasswordReset, resetPassword, setTemporaryPassword } from "@/lib/team";
+
+// Runs once, right after a password was found to be the right one.
+const pause = vi.hoisted(() => ({ then: null as (() => Promise<unknown>) | null }));
+vi.mock("better-auth/crypto", async (original) => {
+  const real = await original<typeof import("better-auth/crypto")>();
+  return {
+    ...real,
+    verifyPassword: async (input: { hash: string; password: string }) => {
+      const right = await real.verifyPassword(input);
+      const then = pause.then;
+      pause.then = null;
+      await then?.();
+      return right;
+    },
+  };
+});
+
+// Each test holds a sign-in or a password change after its password was checked and before it writes, lets somebody else
+// take the access away in between, and then lets it go on. A trigger waits for a lock the test holds, so nothing here
+// depends on timing. The database is this run's own.
+const LOCK = 7_340_021;
+const address = `order.${randomBytes(4).toString("hex")}@db-test.example`;
+const fresh = () => `Gx7-${randomBytes(12).toString("hex")}`;
+let memberId = "";
+let adminId = "";
+let password = fresh();
+
+const signIn = (pass: string) =>
+  auth.handler(
+    new Request(new URL("/api/auth/sign-in/email", process.env.BETTER_AUTH_URL), {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: new URL(process.env.BETTER_AUTH_URL as string).origin, "x-forwarded-for": `198.51.100.${randomBytes(1)[0]}` },
+      body: JSON.stringify({ email: address, password: pass }),
+    }),
+  );
+const works = async (response: Response) => {
+  const cookie = response.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  return (await auth.api.getSession({ headers: new Headers({ cookie }) }))?.user.id === memberId;
+};
+const waiting = async () => Number((await db.execute(sql`select count(*) as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)).rows[0].n);
+
+/** Starts a sign-in, which stops at the insert of its session; runs `meanwhile`; lets it finish. */
+async function between<T>(held: () => Promise<T>, meanwhile: () => Promise<unknown>): Promise<T> {
+  await db.execute(sql.raw("create trigger hold before insert on session for each row execute function hold()"));
+  let result: Promise<T> | undefined;
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${LOCK})`);
+    result = held();
+    result.catch(() => {});
+    await vi.waitFor(async () => expect(await waiting()).toBe(1), { timeout: 10_000 });
+    await meanwhile();
+  });
+  return result as Promise<T>;
+}
+
+beforeAll(async () => {
+  await db.execute(sql.raw(`create function hold() returns trigger language plpgsql as $$ begin perform pg_advisory_xact_lock(${LOCK}); return new; end $$`));
+  for (const [name, email] of [["Olga", address], ["Admin", `admin.${address}`]]) {
+    const made = await createMember(email, name, password);
+    if (!made.ok) throw new Error(made.error);
+    if (name === "Olga") memberId = made.userId;
+    else adminId = made.userId;
+  }
+});
+beforeEach(async () => {
+  await db.delete(session).where(eq(session.userId, memberId));
+});
+afterEach(async () => {
+  await db.execute(sql.raw("drop trigger if exists hold on session"));
+  await db.update(user).set({ mustChangePassword: false }).where(eq(user.id, memberId));
+});
+const reset = async () => {
+  const link = await requestPasswordReset(address);
+  if (!link) throw new Error("no link");
+  password = fresh();
+  expect(await resetPassword(link.token, password)).toMatchObject({ ok: true });
+};
+
+describe("a sign-in whose password was checked just before", () => {
+  it.each([
+    ["a reset", reset],
+    ["a temporary password", async () => {
+      const made = await setTemporaryPassword(adminId, memberId);
+      if (!made.ok) throw new Error(made.error);
+      password = made.password;
+    }],
+    ["a deactivation", async () => void expect(await deactivateMember(adminId, memberId)).toMatchObject({ ok: true })],
+  ])("%s leaves no session", async (_name, meanwhile) => {
+    const response = await between(() => signIn(password), meanwhile);
+    await reactivateMember(adminId, memberId);
+    expect(await works(response)).toBe(false);
+    expect(await db.$count(session, eq(session.userId, memberId))).toBe(0);
+    // Nobody can tell it from a wrong password.
+    const wrong = await signIn(fresh());
+    expect([response.status, response.headers.getSetCookie(), await response.json()]).toEqual([401, [], await wrong.json()]);
+    expect(await works(await signIn(password))).toBe(true);
+  });
+});
+
+describe("a password change whose old password was checked just before", () => {
+  const token = async () => {
+    expect((await signIn(password)).status).toBe(200);
+    return (await db.select({ token: session.token }).from(session).where(eq(session.userId, memberId)))[0].token;
+  };
+
+  it("does not replace the password a reset just set", async () => {
+    const [old, stolen, theirs] = [password, await token(), fresh()];
+    pause.then = reset;
+    expect(await changeOwnPassword(memberId, stolen, old, theirs)).toEqual({ ok: false, error: "unauthorized" });
+    expect((await signIn(theirs)).status).toBe(401);
+    expect((await signIn(password)).status).toBe(200);
+  });
+
+  it("does not replace a newer temporary password", async () => {
+    const [stolen, theirs] = [await token(), fresh()];
+    pause.then = async () => {
+      const made = await setTemporaryPassword(adminId, memberId);
+      if (!made.ok) throw new Error(made.error);
+      password = made.password;
+    };
+    expect(await replaceTemporaryPassword(memberId, stolen, theirs)).toEqual({ ok: false, error: "unauthorized" });
+    expect((await signIn(theirs)).status).toBe(401);
+    expect((await signIn(password)).status).toBe(200);
+  });
+
+  it("works when nothing came in between, and ends the other sessions", async () => {
+    const [old, mine] = [password, await token()];
+    const other = await signIn(old);
+    password = fresh();
+    expect(await changeOwnPassword(memberId, mine, old, password)).toEqual({ ok: true });
+    expect(await works(other)).toBe(false);
+    expect((await db.select({ token: session.token }).from(session).where(eq(session.userId, memberId))).map((s) => s.token)).toEqual([mine]);
+  });
+});
+
+it("a sign-in and a password change at once: the old password's session does not stay", async () => {
+  const old = password;
+  expect((await signIn(old)).status).toBe(200);
+  const [{ token: mine }] = await db.select({ token: session.token }).from(session).where(eq(session.userId, memberId));
+  const response = await between(() => signIn(old), async () => {
+    password = fresh();
+    expect(await changeOwnPassword(memberId, mine, old, password)).toEqual({ ok: true });
+  });
+  expect(response.status).toBe(401);
+  expect(await works(response)).toBe(false);
+});
+
+it("a link used twice at once works once", async () => {
+  const link = await requestPasswordReset(address);
+  if (!link) throw new Error("no link");
+  const both = [fresh(), fresh()];
+  const done = await Promise.all(both.map((next) => resetPassword(link.token, next)));
+  expect(done.filter((r) => r.ok)).toHaveLength(1);
+  password = both[done.findIndex((r) => r.ok)];
+  expect((await signIn(password)).status).toBe(200);
+
+  const invite = await createInvite(adminId, `invited.${address}`);
+  if (!invite.ok) throw new Error(invite.error);
+  const accepted = await Promise.all(both.map((next, i) => acceptInvite(invite.token, `Invited ${i}`, next)));
+  expect(accepted.filter((r) => r.ok)).toHaveLength(1);
+});
+
+it("a reset link used while somebody sets a temporary password: neither waits for the other", async () => {
+  const link = await requestPasswordReset(address);
+  if (!link) throw new Error("no link");
+  const theirs = fresh();
+  let both: [ReturnType<typeof setTemporaryPassword>, ReturnType<typeof resetPassword>] | undefined;
+  await db.transaction(async (tx) => {
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, memberId)).for("update");
+    const temporary = setTemporaryPassword(adminId, memberId);
+    await vi.waitFor(async () => expect(await waiting()).toBe(1), { timeout: 10_000 });
+    both = [temporary, resetPassword(link.token, theirs)];
+    await vi.waitFor(async () => expect(await waiting()).toBe(2), { timeout: 10_000 });
+  });
+  const [temporary, used] = await Promise.all(both ?? []);
+  if (!temporary?.ok) throw new Error("the temporary password was refused");
+  expect(used).toEqual({ ok: false, error: "reset_invalid" });
+  password = temporary.password;
+  expect((await signIn(password)).status).toBe(200);
+});
