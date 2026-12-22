@@ -5,6 +5,7 @@ import { costAbove, type Firing, frequencyAbove, lifetimeBudgetEnding, parseRule
 import { campaignReach } from "@/lib/ads-sync";
 import type { ReachById } from "@/lib/ads-types";
 import { db } from "@/lib/db";
+import { eachAlone } from "@/lib/each-alone";
 import type { Result } from "@/lib/team";
 
 // Alerts (feature 010): rules members set on /alerts, and the worker's evaluation that opens and resolves alerts.
@@ -285,7 +286,8 @@ async function judge(rule: Rule, ctx: Context): Promise<Outcome> {
   const out: Outcome = { firing: new Map(), unknown: new Set() };
   const threshold = Number(rule.threshold);
   const set = (type: AlertSubjectType, id: string, firing: Firing | null | undefined) => {
-    if (firing === undefined) out.unknown.add(`${type}:${id}`);
+    // A figure past its column (almost no reach) is as good as none.
+    if (firing === undefined || (firing && !(Math.abs(firing.value) < 1e16))) out.unknown.add(`${type}:${id}`);
     else if (firing) out.firing.set(`${type}:${id}`, { ...firing, type, id });
   };
   const window = await ctx.window(rule.windowDays);
@@ -401,11 +403,10 @@ export async function evaluateAlerts(now = new Date(), deps: { reach?: typeof ca
   };
   let opened = 0;
   let resolved = resolvedOff.length;
-  for (const rule of rules) {
-    signal?.throwIfAborted();
+  await eachAlone("alerts: a rule", rules, async (rule) => {
     const result = await apply(rule, await judge(rule, ctx), Boolean(slack), now);
     opened += result.opened;
     resolved += result.resolved;
-  }
+  }, signal);
   return { rules: rules.length, opened, resolved };
 }

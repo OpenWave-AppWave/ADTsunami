@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { call, keyInfo, openRouterUrl, parseSummary, parseTranscription, summaryBody, summaryInput, transcribe, transcriptionBody } from "./openrouter";
+import { call, chatJson, keyInfo, openRouterUrl, parseSummary, parseTranscription, summaryBody, summaryInput, transcribe, transcriptionBody } from "./openrouter";
 
 afterEach(() => vi.unstubAllGlobals());
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
@@ -24,7 +24,7 @@ describe("call", () => {
   it("sends the key as a bearer token and maps statuses to codes", async () => {
     const fetch = vi.fn(async () => answer(401, { error: { message: "No auth" } }));
     vi.stubGlobal("fetch", fetch);
-    expect(await keyInfo("sk-or-secret")).toEqual({ ok: false, error: { code: "openrouter_key_refused", status: 401 } });
+    expect(await keyInfo("sk-or-secret")).toEqual({ ok: false, error: { code: "openrouter_key_refused", status: 401, free: true } });
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://openrouter.ai/api/v1/key");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer sk-or-secret");
@@ -32,6 +32,14 @@ describe("call", () => {
       vi.stubGlobal("fetch", async () => answer(status, {}));
       expect(await call("k", "/key")).toMatchObject({ ok: false, error: { code } });
     }
+  });
+
+  it("an answer without text says what it cost", async () => {
+    const ask = { model: "a/b", system: "s", user: "u", maxTokens: 10 };
+    vi.stubGlobal("fetch", async () => answer(200, { choices: [{ message: { content: null } }], usage: { cost: 0.02 } }));
+    expect(await chatJson("k", ask)).toEqual({ ok: false, error: { code: "openrouter_invalid_response", cost: 0.02 } });
+    vi.stubGlobal("fetch", async () => answer(200, { choices: [{ message: { content: "{}" } }], usage: { cost: -1 } }));
+    expect(await chatJson("k", ask)).toEqual({ ok: true, value: { text: "{}", cost: null } });
   });
 
   it("reads the key's limit and usage", async () => {
@@ -92,6 +100,9 @@ describe("speech-to-text", () => {
     ]);
     expect(parseTranscription({ text: "x", segments: [{ id: 0, start: 0, end: 1, text: "x" }] })?.segments).toEqual([{ speaker: null, start: 0, end: 1, text: "x" }]);
     expect(parseTranscription({ segments: [] })).toBeNull();
+    // As Postgres can store it.
+    expect(parseTranscription({ text: "a\0b\ud800", segments: [{ start: 0, end: 1, text: "a\0b" }] })).toEqual({ text: "ab\ufffd", segments: [{ speaker: null, start: 0, end: 1, text: "ab" }] });
+    expect(parseTranscription({ text: "x", words: [{ word: "a\0", start: 0, end: 1, speaker: 1 }] })?.segments?.[0].text).toBe("a");
   });
 });
 
@@ -114,6 +125,7 @@ describe("summary", () => {
     const long = { summary: "s".repeat(2000), agreements: Array.from({ length: 12 }, (_, i) => `a${i}`), nextSteps: [" next ", ""] };
     expect(parseSummary(reply(`\`\`\`json\n${JSON.stringify(long)}\n\`\`\``))).toEqual({ summary: "s".repeat(1200), agreements: long.agreements.slice(0, 10), nextSteps: ["next"] });
     expect(parseSummary(reply(JSON.stringify({ summary: "ok" })))).toEqual({ summary: "ok", agreements: [], nextSteps: [] });
+    expect(parseSummary(reply(JSON.stringify({ summary: "o\0k", nextSteps: ["a\0"] })))).toEqual({ summary: "ok", agreements: [], nextSteps: ["a"] });
     expect(parseSummary(reply("Sure! Here is the summary."))).toBeNull();
     expect(parseSummary(reply(JSON.stringify({ summary: "" })))).toBeNull();
     expect(parseSummary(reply(null))).toBeNull();

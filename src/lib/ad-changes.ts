@@ -40,7 +40,7 @@ import * as zernio from "@/lib/zernio";
 export const CHANGES_PER_WINDOW = 20;
 const WINDOW = "10 minutes";
 // Longer than a write and its read-back can take (two 30 s calls): an older pending change was interrupted.
-const STALE = "5 minutes";
+export const STALE = "5 minutes";
 // How long a dialog's preview may be confirmed (constitution IV: the member saw these values).
 const PREVIEW_FOR = "10 minutes";
 const BUDGET_FIELDS = ["daily_budget", "lifetime_budget"] as const;

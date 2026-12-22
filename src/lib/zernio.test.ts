@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResult } from "./ads-http";
-import { adAccountCurrency, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, keyProblem, listAdAccounts } from "./zernio";
+import { adAccountCurrency, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, keyProblem, listAdAccounts, listLeads } from "./zernio";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -121,6 +121,15 @@ describe("formLeads", () => {
     expect(result.ok && result.value.live).toBe(true);
     expect(Object.fromEntries(urls[0].searchParams)).toEqual({ accountId: "acc_1", pageId: "4001", formId: "3001", since: "100", until: "200", limit: "100" });
     expect(urls[1].searchParams.get("cursor")).toBe("c2");
+  });
+
+  it("past the page limit answers what it read and says there is more", async () => {
+    vi.stubGlobal("fetch", async () => json({ data: [lead, { ...lead, accountId: "acc\u0000" }], pagination: { hasMore: true, nextCursor: "c" } }));
+    const form = await formLeads("k", "acc_1", "4001", "3001", { since: 100 });
+    // The lead with an account id that is not one is left out.
+    expect(form.ok && [form.value.leads.length, form.value.more]).toEqual([20, true]);
+    const all = await listLeads("k", { since: 100, until: 200 });
+    expect(all.ok && [all.value.leads.length, all.value.more]).toEqual([100, true]);
   });
 
   it("names a Page the login was not granted", async () => {

@@ -3563,7 +3563,8 @@
       "autopilot_daily_limit": "Today’s autopilot change limit is used up.",
       "autopilot_off": "Autopilot is off.",
       "not_open": "This recommendation is already closed.",
-      "action_off": "Autopilot no longer has this action in its settings."
+      "action_off": "Autopilot no longer has this action in its settings.",
+      "budgets_unknown": "Not every budget on the account could be read (or one is a lifetime budget), so autopilot raises nothing. You can still apply this yourself."
     },
     "tests": {
       "title": "Tests: {name}",

@@ -81,6 +81,8 @@ export type AccountFacts = {
   weekSpend: number;
   /** Every daily budget of the account's active campaigns and ad sets. */
   budgetsTotal: number;
+  /** Whether every active budget is in it. */
+  budgetsKnown: boolean;
   ads: AdFact[];
   budgets: BudgetFact[];
   medianContactMinutes: number | null;
@@ -216,6 +218,7 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
     }
     if (ceiling || cpl === null || !atMost(cpl, rules.scaleCpl * target) || b.leads7 < rules.scaleMinLeads || b.daysNearBudget < rules.scaleDays) continue;
     if (b.changedDaysAgo !== null && b.changedDaysAgo < rules.quietDays) continue;
+    if (f.dailyCap !== null && !f.budgetsKnown) continue;
     let after = budgetStep(b.daily, rules.stepPct, 1);
     // Never above the daily cap left for this object.
     if (f.dailyCap !== null) after = Math.min(after, Math.floor(f.dailyCap - (f.budgetsTotal - b.daily) + EPSILON));

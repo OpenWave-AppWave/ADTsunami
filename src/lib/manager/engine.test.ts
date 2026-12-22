@@ -16,6 +16,7 @@ const facts = (over: Partial<AccountFacts> = {}): AccountFacts => ({
   leads30: 20,
   weekSpend: 0,
   budgetsTotal: 100,
+  budgetsKnown: true,
   ads: [],
   budgets: [],
   medianContactMinutes: 2,

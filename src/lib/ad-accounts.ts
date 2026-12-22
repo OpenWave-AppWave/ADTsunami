@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
-import { accountEvent, adAccount, adAccountReach, campaign, campaignDay, metaConnection, removedAdAccount, user } from "@/db/schema";
+import { accountEvent, adAccount, adAccountReach, campaign, campaignDay, managerAutopilot, metaConnection, removedAdAccount, user } from "@/db/schema";
 import type { AdAccountInfo } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 import { rewindLeadCursors } from "@/lib/lead-cursors";
@@ -102,7 +102,13 @@ export async function setTracked(adAccountId: string, tracked: boolean, memberId
   const [account] = await db.select({ connectionId: adAccount.connectionId, access: adAccount.access }).from(adAccount).where(eq(adAccount.id, adAccountId));
   if (!account) return { ok: false, error: "not_found" };
   if (!tracked) {
-    await db.update(adAccount).set({ tracked: false, updatedAt: new Date() }).where(eq(adAccount.id, adAccountId));
+    await db.transaction(async (tx) => {
+      // Under the lock its changes are recorded under: tracked again later, the account waits for a new confirmation.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${adAccountId}`}))`);
+      await tx.update(adAccount).set({ tracked: false, updatedAt: new Date() }).where(eq(adAccount.id, adAccountId));
+      const off = await tx.update(managerAutopilot).set({ enabled: false, updatedAt: new Date() }).where(and(eq(managerAutopilot.adAccountId, adAccountId), eq(managerAutopilot.enabled, true))).returning({ id: managerAutopilot.adAccountId });
+      if (off.length) await tx.insert(accountEvent).values({ type: "autopilot_off", actorId: memberId, detail: `act_${adAccountId} · not tracked` });
+    });
     return { ok: true };
   }
   if (account.access === "no_access") return { ok: false, error: "no_access" };

@@ -68,17 +68,20 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
     db.execute<Record<string, string | null>>(sql`
       select c.id, c.name, c.daily_budget, coalesce(sum(d.spend), 0) spend7 from campaign c
       left join ad_day d on d.campaign_id = c.id and d.ad_account_id = c.ad_account_id and d.day between ${d6} and ${today}
-      where c.ad_account_id = ${account.id} and c.status = 'active' group by 1, 2, 3`),
+      where c.ad_account_id = ${account.id} and c.status = 'active' group by 1, 2, 3 order by spend7 desc`),
   ]);
 
-  // Budget holders: a campaign's own daily budget from our copy; else its ad sets', read live (only when it spent).
+  // Budget holders: a campaign's own daily budget from our copy; else its ad sets', read live, those that spend first.
+  // One that was not read leaves the total unknown, and then no increase is proposed against a daily cap.
   // By id: Meta may repeat an ad set in its answer, and there is one open recommendation per object.
   const holders = new Map<string, { type: "campaign" | "adset"; id: string; name: string; daily: number }>();
   let reads = 0;
+  let budgetsKnown = true;
   for (const c of campaigns.rows) {
     if (c.daily_budget !== null) holders.set(c.id as string, { type: "campaign", id: c.id as string, name: c.name as string, daily: num(c.daily_budget) });
-    else if (num(c.spend7) > 0 && reads++ < LIVE_READS_PER_RUN) {
-      const live = await livePlanCampaign(c.id as string);
+    else {
+      const live = reads++ < LIVE_READS_PER_RUN ? await livePlanCampaign(c.id as string) : null;
+      budgetsKnown &&= live !== null;
       for (const s of live?.adsets ?? []) {
         if (s.status === "active" && s.dailyBudget !== null) holders.set(s.id, { type: "adset", id: s.id, name: s.name ?? s.id, daily: Number(metaAmountToMajor(s.dailyBudget, account.currency)) });
       }
@@ -112,6 +115,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
     leads30: num(t.leads30),
     weekSpend: num(t.week_spend),
     budgetsTotal: [...holders.values()].reduce((s, h) => s + h.daily, 0),
+    budgetsKnown,
     ads: ads.rows.map((a) => ({
       id: a.id as string,
       name: a.name as string,

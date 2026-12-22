@@ -3,6 +3,7 @@ import { and, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, ad, adBrief, adCopyVersion, adImage, type AiProvider, appSetting, generationCost, user } from "@/db/schema";
 import { db } from "@/lib/db";
+import { eachAlone } from "@/lib/each-alone";
 import { withoutMetadata } from "@/lib/image-metadata";
 import { allow } from "@/lib/rate-limit";
 import * as runware from "@/lib/runware";
@@ -380,12 +381,15 @@ export async function generateCopy(briefId: string, memberId: string, focus?: st
   let cost = 0;
   const done = async <T>(result: T) => (await settleCost(ledger, cost), result);
   const first = await infer(setting.key, { model: TEXT_MODEL, system: SYSTEM_PROMPT, user: message, maxTokens: MAX_TOKENS, ...(source.image && { images: [source.image] }) });
+  // Not refused by Runware: it may have run, so its estimate stays.
+  if (!first.ok) cost += first.error.free ? 0 : COPY_ESTIMATE_USD;
   if (!first.ok) return done({ ok: false as const, error: first.error.code });
   cost += first.value.cost ?? COPY_ESTIMATE_USD;
   let pkg = parseCopy(first.value.text);
   if (!pkg) {
     const user = `${message}\n\nYour previous answer (data):\n${first.value.text.slice(0, 60_000)}\n\nIt was not one valid JSON object of the required shape. Answer again with only that JSON object, nothing else.`;
     const repair = await infer(setting.key, { model: TEXT_MODEL, system: SYSTEM_PROMPT, user, maxTokens: MAX_TOKENS });
+    if (!repair.ok) cost += repair.error.free ? 0 : COPY_ESTIMATE_USD;
     if (!repair.ok) return done({ ok: false as const, error: repair.error.code });
     cost += repair.value.cost ?? COPY_ESTIMATE_USD;
     pkg = parseCopy(repair.value.text);
@@ -450,6 +454,8 @@ export type BriefDetail = NonNullable<Awaited<ReturnType<typeof getBrief>>>;
 export type BriefImage = BriefDetail["images"][number];
 export type WinnerAd = Awaited<ReturnType<typeof winnerAds>>[number];
 
+// Not asked for while its task is being sent: Runware would not know it yet, and it would be closed as failed.
+const SENDING_MS = 2 * 60_000;
 type ImageDeps = { start?: typeof runware.startImage; result?: typeof runware.imageResult; download?: typeof runware.downloadImage };
 
 /** Queues `count` images of one ad at Runware (async); each row holds its own taskUUID before the task is sent. */
@@ -477,11 +483,15 @@ export async function startImages(versionId: string, adIndex: number, modelId: s
   for (const taskUuid of taskUuids) {
     const [row] = await db
       .insert(adImage)
-      .values({ briefId: version.briefId, copyVersionId: versionId, adIndex, model: model.id, format, width, height, prompt, taskUuid, cost: usd(model.priceUsd), createdById: memberId })
+      .values({ briefId: version.briefId, copyVersionId: versionId, adIndex, model: model.id, format, width, height, prompt, taskUuid, cost: usd(model.priceUsd), createdById: memberId, checkedAt: new Date(Date.now() + SENDING_MS) })
       .returning({ id: adImage.id });
     imageIds.push(row.id);
     const started = await start(setting.key, { taskUUID: taskUuid, model: model.id, prompt, width, height, references });
-    if (started.ok) continue;
+    // Sent, or nobody knows: from now on it is asked for, and what it cost is counted either way.
+    if (started.ok || !(started.error.free || started.error.code === "runware_content_refused")) {
+      await db.update(adImage).set({ checkedAt: null }).where(eq(adImage.id, row.id));
+      continue;
+    }
     failed ??= started.error.code;
     failures += 1;
     const status = started.error.code === "runware_content_refused" ? "refused" : "failed";
@@ -511,26 +521,36 @@ export async function refreshImage(imageId: string, deps: ImageDeps = {}): Promi
   }
   const expired = now.getTime() - claimed.createdAt.getTime() >= RETRY_WINDOW_MS;
   const settle = async (values: Partial<typeof adImage.$inferInsert> & ImageState): Promise<ImageState> => {
-    await db
+    const [mine] = await db
       .update(adImage)
       .set({ ...values, ...(values.status !== "pending" && { doneAt: new Date() }) })
-      .where(and(eq(adImage.id, imageId), eq(adImage.status, "pending")));
-    if (values.cost !== undefined && values.status !== "pending") await settleCost({ taskUuid: claimed.taskUuid }, Number(values.cost));
+      .where(and(eq(adImage.id, imageId), eq(adImage.status, "pending")))
+      .returning({ id: adImage.id });
+    // Closed by another check meanwhile: that one also settled the cost.
+    if (mine && values.cost !== undefined && values.status !== "pending") await settleCost({ taskUuid: claimed.taskUuid }, Number(values.cost));
     return { status: values.status, error: values.error };
   };
-  const fail = (error: string, retryable: boolean) =>
-    error === "runware_content_refused" ? settle({ status: "refused", error, cost: "0" })
+  // Free only when Runware said so; else the estimate, or the cost already read, stays in the ledger.
+  const fail = ({ code: error, retryable, free }: runware.RunwareError, cost?: string) =>
+    (free || error === "runware_content_refused") && !retryable ? settle({ status: error === "runware_content_refused" ? "refused" : "failed", error, cost: "0" })
     : retryable && !expired ? settle({ status: "pending", error })
-    : settle({ status: "failed", error, cost: "0" });
+    : settle({ status: "failed", error, ...(cost !== undefined && { cost }) });
 
   const setting = await runwareSetting();
-  if (!setting) return fail("runware_not_configured", true);
+  if (!setting) return fail({ code: "runware_not_configured", retryable: true });
   const result = await (deps.result ?? runware.imageResult)(setting.key, claimed.taskUuid);
-  if (!result.ok) return fail(result.error.code, result.error.retryable);
-  if (!result.value) return expired ? fail("runware_timeout", false) : { status: "pending", error: null };
+  if (!result.ok) return fail(result.error);
+  if (!result.value) return expired ? fail({ code: "runware_timeout", retryable: false }) : { status: "pending", error: null };
+  const cost = usd(result.value.cost ?? Number(claimed.cost));
   const file = await (deps.download ?? runware.downloadImage)(result.value.url);
-  if (!file.ok) return fail(file.error.code, file.error.retryable);
-  return settle({ status: "done", error: null, image: file.value.bytes, imageType: file.value.type, seed: result.value.seed, cost: usd(result.value.cost ?? Number(claimed.cost)) });
+  if (!file.ok) return fail(file.error, cost);
+  try {
+    return await settle({ status: "done", error: null, image: file.value.bytes, imageType: file.value.type, seed: result.value.seed, cost });
+  } catch (error) {
+    // Something in it the table refuses: tried again until its time is up, then closed, so it is not asked for for ever.
+    console.error(`image ${imageId} not stored (${error instanceof Error ? error.name : "error"})`);
+    return fail({ code: "runware_invalid_response", retryable: true }, cost);
+  }
 }
 
 /** A finished image's bytes and type. */
@@ -544,9 +564,6 @@ export async function imageFile(imageId: string): Promise<{ bytes: Buffer; type:
 export async function pollPendingImages(deps: ImageDeps = {}, signal?: AbortSignal): Promise<number> {
   const pending = await db.select({ id: adImage.id }).from(adImage).where(eq(adImage.status, "pending")).orderBy(adImage.createdAt).limit(100);
   let finished = 0;
-  for (const { id } of pending) {
-    signal?.throwIfAborted();
-    if ((await refreshImage(id, deps))?.status !== "pending") finished += 1;
-  }
+  await eachAlone("generator: an image", pending, async ({ id }) => ((await refreshImage(id, deps))?.status !== "pending" ? finished++ : 0), signal);
   return finished;
 }

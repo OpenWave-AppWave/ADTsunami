@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedIn } from "@/test/signed-in";
 import { ad, adAccount, appSetting, campaign, lead, leadEvent, metaConnection, user } from "@/db/schema";
 import { resolveAds } from "@/lib/ad-creatives";
@@ -173,6 +173,17 @@ describe("import", () => {
     expect(await tx((t) => importZernioLead(t, zLead({ adId: theirsAd })))).toBe("dropped");
   });
 
+  it("an ad Postgres refuses waits like one that cannot be read, and does not hold up the next", async () => {
+    const [bad, nul, good] = [digits(), digits(), digits()];
+    for (const adId of [bad, nul, good]) await tx((t) => importZernioLead(t, zLead({ adId })));
+    const reader = async (id: string): Promise<Outcome<AdInfo | null>> => ({ ok: true, value: { ...adInfo(id, OURS), ...(id === nul && { thumbnailUrl: "https://x/\0a" }), ...(id === bad && { adsetId: "6\0" }) } });
+    await resolveAds(new Date(), { readers: [reader], thumbnail: async () => null });
+    const row = async (id: string) => (await db.select().from(ad).where(eq(ad.id, id)))[0];
+    expect(await row(bad)).toMatchObject({ failures: 1, fetchedAt: null });
+    expect((await row(nul)).thumbnailUrl).toBe("https://x/a");
+    expect((await row(good)).fetchedAt).not.toBeNull();
+  });
+
   it("backs off an ad no source can read", async () => {
     const adId = digits();
     await tx((t) => importZernioLead(t, zLead({ adId })));
@@ -200,9 +211,9 @@ describe("import", () => {
     const back = Math.floor(now.getTime() / 1000) - 90 * 86_400;
     const sinces: number[] = [];
     const api = {
-      listLeads: async (_key: string, since: number) => {
+      listLeads: async (_key: string, { since }: { since: number }) => {
         sinces.push(since);
-        return { ok: true as const, value: [] };
+        return { ok: true as const, value: { leads: [] } };
       },
     };
     // A cursor from before 90-day backfills (no version) counts as none: the next poll reaches 90 days back.
@@ -233,9 +244,9 @@ describe("import", () => {
     const sinces: number[] = [];
     const created = new Date(Date.now() - 120_000);
     const api = {
-      listLeads: async (_key: string, since: number) => {
+      listLeads: async (_key: string, { since }: { since: number }) => {
         sinces.push(since);
-        return { ok: true as const, value: [zLead({ isOrganic: true, accountId: "zacc_ours", createdTime: created.toISOString() })] };
+        return { ok: true as const, value: { leads: [zLead({ isOrganic: true, accountId: "zacc_ours", createdTime: created.toISOString() })] } };
       },
     };
     const now = new Date();
@@ -244,6 +255,60 @@ describe("import", () => {
     expect(await pollZernioLeads(new Date(now.getTime() + 5 * 60_000), api)).toBe(1);
     expect(sinces[1]).toBe(Math.floor(created.getTime() / 1000) - 60);
     expect(await db.select().from(lead)).toHaveLength(2);
+  });
+
+  describe("a poll", () => {
+    const now = new Date();
+    const at = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+    const ours = (createdTime: string, over = {}) => zLead({ isOrganic: true, accountId: "zacc_ours", createdTime, ...over });
+    const cursor = async () => JSON.parse((await db.select().from(appSetting).where(eq(appSetting.name, "leads_cursor_zernio")))[0].value);
+    beforeEach(async () => {
+      await db.delete(lead);
+      await db.insert(appSetting).values({ name: "zernio", value: JSON.stringify({ key: encryptSecret("zernio-key", "app_setting:zernio:key"), last4: "-key", workspaceId: "w", profileId: "p" }) });
+    });
+
+    it("stores a lead with an impossible time as created now, and is not held up by one Postgres refuses", async () => {
+      const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+      const leads = [ours("0000-01-01T00:00:00Z"), ours("-200000-01-01T00:00:00Z"), ours("1969-01-01T00:00:00Z"), ours(at(1), { accountId: "zacc\0" }), ours(at(2))];
+      expect(await pollZernioLeads(now, { listLeads: async () => ({ ok: true, value: { leads } }) })).toBe(5);
+      const rows = await db.select().from(lead);
+      expect(rows).toHaveLength(4);
+      expect(rows.filter((r) => r.createdTime.getTime() === now.getTime())).toHaveLength(3);
+      expect((await cursor()).polledAt).toBe(now.getTime());
+      quiet.mockRestore();
+    });
+
+    it("gets every lead of a window that holds more than one read gives, and moves on", async () => {
+      const quiet = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const all = Array.from({ length: 40 }, (_, i) => ours(at(i * 2)));
+      const GIVES = 12;
+      const api = {
+        listLeads: async (_key: string, { since, until = Infinity }: { since: number; until?: number }) => {
+          const leads = all.filter((l) => Date.parse(l.createdTime!) / 1000 >= since && Math.floor(Date.parse(l.createdTime!) / 1000) <= until);
+          return { ok: true as const, value: leads.length > GIVES ? { leads: leads.slice(0, GIVES), more: true } : { leads } };
+        },
+      };
+      let polls = 0;
+      let state: { since: number; until: Record<string, number> };
+      do {
+        await pollZernioLeads(new Date(now.getTime() + polls++ * 5 * 60_000), api);
+        state = await cursor();
+      } while (polls < 40 && (state.until.all || (await db.select().from(lead)).length < all.length));
+      expect(await db.select().from(lead)).toHaveLength(all.length);
+      expect(polls).toBeLessThan(20);
+      quiet.mockRestore();
+    });
+
+    it("waits as long as a rate limit says", async () => {
+      const quiet = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const until = new Date(now.getTime() + 3_600_000);
+      const listLeads = vi.fn(async () => ({ ok: false as const, error: { kind: "rate_limited" as const, until } }));
+      await pollZernioLeads(now, { listLeads });
+      expect(await pollZernioLeads(new Date(until.getTime() - 60_000), { listLeads })).toBeNull();
+      expect(await pollZernioLeads(until, { listLeads })).toBe(0);
+      expect(listLeads).toHaveBeenCalledTimes(2);
+      quiet.mockRestore();
+    });
   });
 
   it("checks the Pages a Zernio login's lead ads use and reads their forms, live before the oldest stored lead", async () => {
@@ -293,7 +358,7 @@ describe("import", () => {
     expect(await checkZernioLeadPages(new Date(now.getTime() + 15 * 60_000), api)).toBe(1);
     expect(windows).toEqual([{ since: unix(new Date(stored.createdTime!)) - 60 }]);
     // The lead poll keeps the form cursors.
-    await pollZernioLeads(new Date(now.getTime() + 20 * 60_000), { listLeads: async () => ({ ok: true, value: [] }) });
+    await pollZernioLeads(new Date(now.getTime() + 20 * 60_000), { listLeads: async () => ({ ok: true, value: { leads: [] } }) });
     const cursor = JSON.parse((await db.select().from(appSetting).where(eq(appSetting.name, "leads_cursor_zernio")))[0].value);
     expect(cursor.forms).toEqual({ "3001": unix(new Date(stored.createdTime!)) });
   });
@@ -308,7 +373,7 @@ describe("import", () => {
     expect(saved.ok).toBe(true);
     expect((await db.select().from(metaConnection))[0].leadScopesOk).toBe(false);
     // Leads stay off without the permissions; with them the Pages are read.
-    expect(await pollNativeLeads(new Date(), { listPages: async () => ({ ok: true, value: [] }), leadForms: async () => ({ ok: true, value: [] }), formLeads: async () => ({ ok: true, value: [] }) })).toBeNull();
+    expect(await pollNativeLeads(new Date(), { listPages: async () => ({ ok: true, value: [] }), leadForms: async () => ({ ok: true, value: [] }), formLeads: async () => ({ ok: true, value: { leads: [] } }) })).toBeNull();
     await db.update(metaConnection).set({ leadScopesOk: true });
     const leadId = digits();
     const pages: PageToken[] = [
@@ -319,7 +384,7 @@ describe("import", () => {
     const read = await pollNativeLeads(new Date(), {
       listPages: async () => ({ ok: true, value: pages }),
       leadForms: async () => ({ ok: true, value: [{ id: "3001", name: "Form" }] }),
-      formLeads: async () => ({ ok: true, value: [graphLead] }),
+      formLeads: async () => ({ ok: true, value: { leads: [graphLead] } }),
     });
     expect(read).toBe(1);
     const [row] = await db.select().from(lead).where(eq(lead.metaLeadId, leadId));

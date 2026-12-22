@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountEvent, ad, adAccount, adDay, alert, alertRule, appSetting, campaign, digestSent, lead, metaConnection, notification, user } from "@/db/schema";
 import { campaignReach } from "@/lib/ads-sync";
 import type { ReachById } from "@/lib/ads-types";
@@ -221,6 +221,16 @@ describe("evaluation", () => {
     expect(await evaluateAlerts(later(60), deps)).toEqual({ rules: 1, opened: 0, resolved: 0 });
     reach = { c801: { reach: 2000, impressions: 5000 } };
     expect((await evaluateAlerts(later(120), deps)).resolved).toBe(1);
+  });
+
+  it("frequency: a figure its column cannot hold is not judged, and the rules after it still are", async () => {
+    await rule({ kind: "frequency_above", threshold: 3, windowDays: 7, scope: "account:801" });
+    await rule({ kind: "budget_ending", threshold: 90 });
+    expect((await evaluateAlerts(NOW, { reach: async () => ({ c801: { reach: 1, impressions: 1e17 } }) })).opened).toBe(2);
+    await db.delete(alert);
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await evaluateAlerts(NOW, { reach: async () => Promise.reject(new Error("x")) })).opened).toBe(2);
+    quiet.mockRestore();
   });
 
   it("budget: a spend cap used past the percent, and a lifetime budget with less than a day of recent spend left", async () => {

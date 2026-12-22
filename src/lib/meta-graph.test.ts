@@ -138,13 +138,27 @@ describe("leads (feature 004)", () => {
       calls.push([url, init]);
       return json({ data: [{ id: "111", created_time: "2026-12-16T10:00:00+0000", ad_id: "5", field_data: [{ name: "email", values: ["a@b.c"] }] }, { id: "bad" }] });
     });
-    const result = await formLeads(credentials.appSecret, "PAGE-token-1234567890", "777", 1_700_000_000);
-    expect(result.ok && result.value.map((l) => l.id)).toEqual(["111"]);
+    const result = await formLeads(credentials.appSecret, "PAGE-token-1234567890", "777", { since: 1_700_000_000 });
+    expect(result.ok && result.value.leads.map((l) => l.id)).toEqual(["111"]);
     const [url, init] = calls[0];
     expect(url.pathname).toMatch(/\/777\/leads$/);
     expect(url.searchParams.get("appsecret_proof")).toBe(appsecretProof("PAGE-token-1234567890", credentials.appSecret));
     expect(JSON.parse(url.searchParams.get("filtering") ?? "")).toEqual([{ field: "time_created", operator: "GREATER_THAN", value: 1_700_000_000 }]);
     expect(init.headers).toMatchObject({ Authorization: "Bearer PAGE-token-1234567890" });
+  });
+
+  it("past the page limit answers what it read and says there is more, up to `until`", async () => {
+    const urls: URL[] = [];
+    vi.stubGlobal("fetch", async (url: URL) => {
+      urls.push(url);
+      return json({ data: [{ id: String(urls.length), created_time: "2026-12-16T10:00:00+0000" }], paging: { cursors: { after: "c" }, next: "https://x" } });
+    });
+    const result = await formLeads(credentials.appSecret, "PAGE-token-1234567890", "777", { since: 100, until: 200 });
+    expect(result.ok && [result.value.leads.length, result.value.more]).toEqual([100, true]);
+    expect(JSON.parse(urls[0].searchParams.get("filtering") ?? "")).toEqual([
+      { field: "time_created", operator: "GREATER_THAN", value: 100 },
+      { field: "time_created", operator: "LESS_THAN", value: 201 },
+    ]);
   });
 
   it("reads an ad's account, names and creative image", async () => {

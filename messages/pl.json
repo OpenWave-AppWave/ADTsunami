@@ -3563,7 +3563,8 @@
       "autopilot_daily_limit": "Dzisiejszy limit zmian autopilota jest wykorzystany.",
       "autopilot_off": "Autopilot jest wyłączony.",
       "not_open": "Ta rekomendacja jest już zamknięta.",
-      "action_off": "Autopilot nie ma już tego działania w ustawieniach."
+      "action_off": "Autopilot nie ma już tego działania w ustawieniach.",
+      "budgets_unknown": "Nie udało się odczytać wszystkich budżetów konta (albo któryś jest na cały okres), więc autopilot niczego nie podnosi. Możesz zastosować to samodzielnie."
     },
     "tests": {
       "title": "Testy: {name}",

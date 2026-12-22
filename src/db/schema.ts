@@ -212,6 +212,9 @@ export const metaConnection = pgTable(
     zernioMode: text("zernio_mode", { enum: ZERNIO_MODES }),
     accountsListedAt: timestamp("accounts_listed_at"),
     listLockedUntil: timestamp("list_locked_until"),
+    // Failed listings in a row and when the worker lists again after them.
+    listFailures: integer("list_failures").notNull().default(0),
+    listRetryAt: timestamp("list_retry_at"),
     waitUntil: timestamp("wait_until"),
     // Native only (feature 004): whether the token holds the lead permissions.
     leadScopesOk: boolean("lead_scopes_ok"),
