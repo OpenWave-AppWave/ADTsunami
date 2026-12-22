@@ -102,7 +102,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `/reset-password/*`. Other better-auth endpoints are disabled (`disabledPaths`). There is no public sign-up: the first member comes from the CLI, the rest by invite. Own password
   changes are limited to 5 per 15 min and write `password_changed`.
 - A new rate-limit key that a stranger can choose (an address, an IP) goes into `PUBLIC_KINDS` (`src/lib/rate-limit.ts`),
-  so that its flood cannot push out other counts.
+  so that its flood cannot push out other counts. Text a stranger typed is the last part of a key, after a fixed scope.
 - Uploaded images are stored and sent on only after `withoutMetadata` (`src/lib/image-metadata.ts`: PNG, JPEG, WEBP),
   and uploads are rate-limited per member.
 - Password reset by email goes only through `team.ts` (`requestPasswordReset`, `resetPassword`); the public action

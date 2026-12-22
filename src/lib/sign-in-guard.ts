@@ -25,7 +25,8 @@ function failKeys(ctx: SignIn): [key: string, limit: number][] {
   const address = addressOf(ctx);
   const visitor = ctx.headers ? clientIp(ctx.headers) : "direct";
   const network = network48(visitor);
-  return [[`signin-fail:${address}:${visitor}`, FAILS_PER_VISITOR], ...(network ? [[`signin-fail:${address}:${network}`, FAILS_PER_NETWORK] as [string, number]] : []), [`signin-fail:${address}`, FAILS_PER_ADDRESS]];
+  // Scope, then the proxy's word, and what a stranger typed always last: it may look like another count's key.
+  return [[`signin-fail:one:${visitor}:${address}`, FAILS_PER_VISITOR], ...(network ? [[`signin-fail:net:${network}:${address}`, FAILS_PER_NETWORK] as [string, number]] : []), [`signin-fail:all:${address}`, FAILS_PER_ADDRESS]];
 }
 
 /** To the byte what better-auth answers to a wrong password, the order of the fields too. */

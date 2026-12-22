@@ -26,7 +26,7 @@ async function signIn(given: { email?: string; password?: string; device?: strin
   return { status: response.status, cookie, device: cookie?.split(";")[0].split("=")[1] ?? null, body: response.ok ? null : await response.text() };
 }
 /** Strangers from everywhere have used up what an address has for browsers not known. */
-const lockOut = () => Array.from({ length: 300 }, () => allow(`signin-fail:${address}`, 300, 900_000));
+const lockOut = () => Array.from({ length: 300 }, () => allow(`signin-fail:all:${address}`, 300, 900_000));
 
 beforeAll(async () => {
   const admin = await createMember(`dev.admin.${randomBytes(4).toString("hex")}@db-test.example`, "Admin", fresh());
@@ -57,10 +57,10 @@ it("a known browser has 10 tries of its own, then the usual limits, and leaves t
   // At once: the count is taken before the password is looked at.
   const own = await Promise.all(Array.from({ length: 10 }, () => signIn({ device, ip, password: "wrong-password-1" })));
   expect(own.map((r) => r.status)).toEqual(Array(10).fill(401));
-  expect(used(`signin-fail:${address}`)).toBe(0);
+  expect(used(`signin-fail:all:${address}`)).toBe(0);
   for (let i = 0; i < 10; i++) expect((await signIn({ device, ip, password: "wrong-password-1" })).status).toBe(401);
   expect((await signIn({ device, ip })).status).toBe(429);
-  expect(used(`signin-fail:${address}`)).toBe(10);
+  expect(used(`signin-fail:all:${address}`)).toBe(10);
 });
 
 it("a cookie works only for its address, its password, its time and as it was made", async () => {
@@ -103,6 +103,12 @@ it("answers a deactivated member, an address nobody has and a wrong password the
   const forged = await signIn({ device: "a.b.c.d", email: `nobody.${address}` });
   for (const answer of [wrong, gone, nobody, forged]) expect(answer).toEqual({ status: 401, cookie: null, device: null, body: wrong.body });
   expect(await newDevice(address)).toBeNull();
+});
+
+it("an address made to look like another count does not reach it", async () => {
+  const ip = somewhere();
+  for (const email of [`${address}:${ip}`, `${ip}:${address}`, `one:${ip}:${address}`]) for (let i = 0; i < 11; i++) await signIn({ email, password: "wrong-password-1" });
+  expect((await signIn({ ip })).status).toBe(200);
 });
 
 it("one IPv6 customer cannot use up an address by itself", async () => {
