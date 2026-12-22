@@ -13,7 +13,7 @@ export async function updateProfileAction(_state: FormState, form: FormData): Pr
   const { user } = await requireMember();
   const name = memberName.safeParse(form.get("name"));
   if (!name.success) return { error: "invalid_name" };
-  await updateProfile(user.id, { name: name.data });
+  await withoutQueryValues(updateProfile(user.id, { name: name.data }));
   revalidatePath("/", "layout");
   return { ok: true };
 }

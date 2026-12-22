@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import { DEFAULT_MANAGER_RULES, type ManagerRules, managerRulesSchema } from "@/lib/manager/engine";
 import { addDays, localTime } from "@/lib/report-period";
-import type { Result } from "@/lib/team";
+import { actorIsActive, type Allowed, type Result } from "@/lib/team";
 
 // Feature 019: what members set for the AI manager (goals, thresholds, autopilot, the test log). Every change is one
 // transaction with its `account_event`.
@@ -103,7 +103,7 @@ export const autopilotInput = z.object({
   maxChangesPerDay: z.number().int().min(1).max(20),
 });
 
-export async function saveAutopilot(memberId: string, accountId: unknown, input: unknown): Promise<Result> {
+export async function saveAutopilot(memberId: string, accountId: unknown, input: unknown, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result> {
   const account = await trackedAccount(accountId);
   const parsed = autopilotInput.safeParse(input);
   if (!account || !parsed.success) return invalid;
@@ -113,6 +113,7 @@ export async function saveAutopilot(memberId: string, accountId: unknown, input:
     if ((await accessFor(account.id)) !== "ok") return { ok: false, error: "no_write_permission" };
   }
   return db.transaction(async (tx) => {
+    if (!(await allowed(tx))) return { ok: false, error: "unauthorized" };
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${account.id}`}))`);
     const [goal] = await tx.select().from(adAccountGoal).where(eq(adAccountGoal.adAccountId, account.id));
     if (p.enabled && (!goal?.targetCpl || !goal.dailySpendCap || !goal.weeklySpendCap)) return { ok: false, error: "autopilot_needs_goals" };

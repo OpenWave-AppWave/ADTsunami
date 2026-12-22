@@ -17,7 +17,7 @@ export async function createInviteAction(_state: InviteState, form: FormData): P
   const { user, session } = await requireMember();
   const email = z.email().max(254).safeParse(String(form.get("email") ?? "").trim());
   if (!email.success) return { error: "invalid_email" };
-  const result = await createInvite(user.id, email.data, (tx) => stillSignedIn(tx, user.id, session.id));
+  const result = await withoutQueryValues(createInvite(user.id, email.data, (tx) => stillSignedIn(tx, user.id, session.id)));
   if (!result.ok) return { error: result.error };
   revalidatePath("/team");
   // Built from the configured public URL, never from the Host header (no poisoned links).
@@ -44,7 +44,7 @@ export async function createInviteAction(_state: InviteState, form: FormData): P
 export async function revokeInviteAction(form: FormData) {
   const { user } = await requireMember();
   const id = z.uuid().safeParse(form.get("inviteId"));
-  if (id.success) await revokeInvite(user.id, id.data);
+  if (id.success) await withoutQueryValues(revokeInvite(user.id, id.data));
   revalidatePath("/team");
 }
 
@@ -70,7 +70,7 @@ export async function deactivateMemberAction(targetId: string) {
   const { user } = await requireMember();
   const id = memberId.safeParse(targetId);
   if (!id.success) return { ok: false, error: "not_found" } as const;
-  const result = await deactivateMember(user.id, id.data);
+  const result = await withoutQueryValues(deactivateMember(user.id, id.data));
   revalidatePath("/team");
   return result;
 }

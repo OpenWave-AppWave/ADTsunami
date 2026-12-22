@@ -4,7 +4,7 @@ import { accountEvent, apiKey, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { bearerKey, createApiKey, hashApiKey, isKeyFor, SCOPES } from "@/lib/ocean/api-key";
 import type { Principal } from "@/lib/ocean/rest";
-import { actorIsActive, closeProposalsOf, type Result, stillSignedIn } from "@/lib/team";
+import { actorIsActive, closeProposalsOf, type Result, stillSignedIn, type Tx } from "@/lib/team";
 
 export const KEY_DAYS = [30, 90, 365] as const;
 const USED_EVERY_MS = 60_000;
@@ -85,4 +85,15 @@ export async function authenticateKey(request: Request, now = new Date()): Promi
   // Once a minute is enough to tell a used key from a forgotten one.
   if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > USED_EVERY_MS) await db.update(apiKey).set({ lastUsedAt: now }).where(eq(apiKey.id, row.id));
   return { id: row.id, name: row.name, scopes: row.scopes };
+}
+
+/** Whether the key still works, held until the transaction that writes with it ends: a revoked key changes nothing more. */
+export async function keyStillWorks(tx: Tx, id: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: apiKey.id })
+    .from(apiKey)
+    .innerJoin(user, and(eq(user.id, apiKey.createdById), isNull(user.deactivatedAt)))
+    .where(and(eq(apiKey.id, id), isNull(apiKey.revokedAt), or(isNull(apiKey.expiresAt), gt(apiKey.expiresAt, new Date()))))
+    .for("share", { of: apiKey });
+  return Boolean(row);
 }

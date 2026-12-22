@@ -326,11 +326,11 @@ const connectInput = z.object({ mode: z.enum(ZERNIO_MODES), connectionId: z.uuid
  * sealed state for the return (10 minutes). A login on a new Zernio profile widens the webhook to it first.
  */
 export async function startZernioConnectAction(mode: unknown = "business", connectionId?: unknown) {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   const input = connectInput.safeParse({ mode, connectionId });
   if (!input.success) return { ok: false, error: "invalid" } as const;
   if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
-  const result = await withoutQueryValues(startZernioConnect(user.id, input.data));
+  const result = await withoutQueryValues(startZernioConnect(user.id, input.data, {}, (tx) => stillSignedIn(tx, user.id, session.id)));
   if (!result.ok) return result;
   if (result.profileCreated) {
     const widened = await withoutQueryValues(widenWebhook(user.id));
@@ -348,10 +348,10 @@ export async function startZernioConnectAction(mode: unknown = "business", conne
 
 /** Lists a connection's ad accounts now; without an id, also picks up Zernio logins finished after their return. */
 export async function refreshConnectionAction(connectionId?: string) {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
   if (connectionId === undefined) {
-    const finished = await withoutQueryValues(reconcileZernioConnects({}, user.id));
+    const finished = await withoutQueryValues(reconcileZernioConnects({}, user.id, (tx) => stillSignedIn(tx, user.id, session.id)));
     revalidatePath("/", "layout");
     return { ok: true, finished } as const;
   }

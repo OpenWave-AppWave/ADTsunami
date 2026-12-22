@@ -40,7 +40,7 @@ export async function composeLeads(ids: string[], conn: Tx | typeof db = db): Pr
         url: new URL(`/leads/${l.id}`, process.env.BETTER_AUTH_URL).href,
         person: { name, email: line(l.email, 320), phone: line(l.phone), company, title: null },
         // Never from an email or a phone, also when a form has one in the name's place: a title is read by everybody (K31).
-        deal: { title: line([[name, company].find((x) => x && !/@|\d{5}/.test(x)) ?? "Lead (ADTsunami)", line(campaignName)].filter(Boolean).join(" – ")) as string, amountMinor: amount, currency: amount === null ? null : l.currency },
+        deal: { title: line([[name, company].find((x) => x && !/@|\d{5}/.test(x.replace(/[^\p{L}\p{N}@]/gu, ""))) ?? "Lead (ADTsunami)", line(campaignName)].filter(Boolean).join(" – ")) as string, amountMinor: amount, currency: amount === null ? null : l.currency },
         attribution: { createdAt: l.createdTime.toISOString(), platform: line(l.platform, 100), organic: l.organic, form: named(l.formId, l.formName), campaign: named(l.campaignId, campaignName), adset: named(l.adsetId, adsetName), ad: named(l.adId, adName) },
         answers: l.answers.slice(0, 50).map((a) => ({ question: cut(a.question || a.key, 500), answer: cut(a.answer, 2000) })),
         email: null,

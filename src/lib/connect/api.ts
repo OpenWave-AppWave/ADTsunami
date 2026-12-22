@@ -14,7 +14,7 @@ import { allow, secondsLeft } from "@/lib/rate-limit";
 import { DEFAULT_TEAM_TIME_ZONE, localTime } from "@/lib/report-period";
 import { breakdown, daysBetween, LEVELS, periodTotals, presetPeriod, type Scope, showRate, ratios, statsScopes, trend } from "@/lib/stats";
 import { atomically, type Failure, once } from "./inbox";
-import { authenticateKey } from "./keys";
+import { keyStillWorks, authenticateKey } from "./keys";
 
 // `/api/v1`: what a member sees in the panel, for the team's own tools. Reads our database only and changes leads only
 // (constitution IV): `imports.test.ts` keeps ad account writes, settings, members and secrets out of this folder.
@@ -157,7 +157,9 @@ const leadView = (l: LeadView) => ({
 });
 
 const origin = (key: Principal): Origin => ({ kind: "api_key", id: key.id, name: key.name });
-const leadId = z.object({ id: z.uuid() });
+// Lower case, as Postgres writes it: an erasure looks for what was stored under the id.
+const leadId = z.object({ id: z.uuid().toLowerCase() });
+const revoked = { ok: false, status: 409, code: "key_revoked", message: "This API key was revoked" } as const;
 
 export const leadQuery = z.object({ stage: z.enum(LEAD_STAGES).optional(), adAccountId: metaId.optional(), campaignId: metaId.optional(), createdFrom: since2000.optional(), createdTo: since2000.optional(), updatedSince: since2000.optional(), cursor, limit });
 
@@ -482,6 +484,7 @@ export const routes = [
       // The column holds 2 decimal places: 1.234 KWD cannot be stored.
       if (valueMinor !== undefined && valueMinor !== null && !/\.\d\d$/.test(value ?? "")) return refused("value_invalid");
       return atomically(async (tx) => {
+        if (!(await keyStillWorks(tx, principal.id))) return revoked;
         const changed = await updateLead(params.id, origin(principal), version, { stage, value, currency, meetingAt }, tx);
         if (!changed.ok) return refused(changed.error);
         const planned = followUpAt === undefined ? changed : await setFollowUp(params.id, origin(principal), changed.version, followUpAt === null ? null : new Date(followUpAt), tx);
@@ -499,6 +502,7 @@ export const routes = [
     response: z.object({ leadId: z.string() }),
     run: ({ principal, params, body, idempotencyKey }) =>
       once(principal.id, idempotencyKey as string, "lead.note", [params.id, body], async (tx) => {
+        if (!(await keyStillWorks(tx, principal.id))) return revoked;
         const added = await addNote(params.id, origin(principal), body.text, tx);
         return added.ok ? { ok: true, status: 201, value: { leadId: params.id } } : refused(added.error);
       }),
@@ -513,6 +517,7 @@ export const routes = [
     response: z.object({ leadId: z.string(), version: z.number() }),
     run: ({ principal, params, body, idempotencyKey }) =>
       once(principal.id, idempotencyKey as string, "lead.contact", [params.id, body], async (tx) => {
+        if (!(await keyStillWorks(tx, principal.id))) return revoked;
         const logged = await logContact(params.id, origin(principal), body.kind, body.note, tx);
         return logged.ok ? { ok: true, status: 201, value: { leadId: params.id, version: logged.version } } : refused(logged.error);
       }),

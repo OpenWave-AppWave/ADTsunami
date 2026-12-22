@@ -134,6 +134,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   transaction that ends access, changes the mail server (alone) or makes an invite or a reset link (`making`). Lock order
   after it: member,
   grants, keys, proposals; a lead before its proposals.
+- Settings somebody could turn against the team (Slack, autopilot, Zernio logins, invites) take `allowed` and ask
+  `stillSignedIn` in the transaction that saves them; API writes ask `keyStillWorks` in theirs.
 - New passwords always pass `validateNewPassword` (12–128 chars, breach check that fails open).
 - Links that leave the app (invites, reset links) are built from `BETTER_AUTH_URL`, never from the Host header.
 - Stored secrets go through `encryptSecret`/`decryptSecret` with an AAD naming row and field

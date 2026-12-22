@@ -614,7 +614,7 @@ export async function eraseLead(id: string, memberId: string, requestId?: string
     await tx.update(leadEvent).set({ body: null }).where(eq(leadEvent.leadId, id));
     await tx.insert(leadEvent).values({ leadId: id, type: "erased", actorId: memberId });
     // Fingerprints of API requests about this lead: a short note could be guessed from one.
-    await tx.delete(oceanInbox).where(sql`${oceanInbox.result}->>'leadId' = ${id}`);
+    await tx.delete(oceanInbox).where(sql`lower(${oceanInbox.result}->>'leadId') = ${id.toLowerCase()}`);
     await tx.select({ id: oceanProposal.id }).from(oceanProposal).where(eq(oceanProposal.subjectId, id)).orderBy(oceanProposal.id).for("update");
     await tx.delete(oceanProposal).where(eq(oceanProposal.subjectId, id));
     // The link and what Hydrophone said about the deal; the ids stay as an empty trace.

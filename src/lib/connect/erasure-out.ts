@@ -26,7 +26,7 @@ const SETTLE_MS = 2 * 60_000;
 /**
  * Tells every connected app that got a lead or a recording erased here; a member decides there. For one of them in the
  * transaction of its erasure, and for all in the worker: an app may have been disconnected at that moment. Not to an app
- * that told us first, or knows already.
+ * that told us first, unless a member gave it the person again since, or knows already.
  */
 export async function queueErasures(conn: Tx | typeof db = db, only: { leadId?: string; recordingId?: string } = {}): Promise<number> {
   const people = only.recordingId
@@ -37,7 +37,8 @@ export async function queueErasures(conn: Tx | typeof db = db, only: { leadId?: 
       (select e.actor_id from lead_event e where e.lead_id = l.id and e.type = 'erased' order by e.created_at desc limit 1) as actor_id
     from ocean_outbox o join lead l on l.id = o.subject_id and l.erased_at is not null ${to}
     where o.type in ('record.send', 'campaign.enroll') and ${got} and ${untold(sql`l.id`)} ${only.leadId ? sql`and l.id = ${only.leadId}` : sql``}
-      and not exists (select 1 from erasure_request r where r.lead_id = l.id and r.app = c.app and r.base_url = c.base_url)
+      and not exists (select 1 from erasure_request r where r.lead_id = l.id and r.app = c.app and r.base_url = c.base_url
+        and r.received_at >= greatest(o.occurred_at, coalesce(o.finished_at, o.next_attempt_at, o.occurred_at)))
     group by c.id, c.app, l.id limit 200`)
       ).rows;
   const recordings = (

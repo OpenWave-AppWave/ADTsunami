@@ -10,7 +10,7 @@ export class GuardError extends Error {
 }
 
 // Everything that is not public unicast: private, loopback, link-local, CGNAT, documentation, multicast, reserved,
-// and IPv6 forms that embed or translate IPv4 (mapped, compatible, NAT64, 6to4, Teredo).
+// and IPv6 forms that embed or translate IPv4 (mapped, translated, compatible, NAT64, 6to4, Teredo).
 // Separate lists: a BlockList matches IPv4 addresses against IPv4-mapped IPv6 rules, so mixing them blocks every IPv4.
 const blockedV4 = new BlockList();
 const blockedV6 = new BlockList();
@@ -20,7 +20,7 @@ for (const [network, prefix] of [
   ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 4], ["240.0.0.0", 4],
 ] as const) blockedV4.addSubnet(network, prefix, "ipv4");
 for (const [network, prefix] of [
-  ["::", 96], ["::ffff:0:0", 96], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["fec0::", 10], ["100::", 64], ["2001::", 32], ["2001:db8::", 32],
+  ["::", 96], ["::ffff:0:0", 96], ["::ffff:0:0:0", 96], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["fec0::", 10], ["100::", 64], ["2001::", 32], ["2001:db8::", 32],
   ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
 ] as const) blockedV6.addSubnet(network, prefix, "ipv6");
 

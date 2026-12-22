@@ -7,7 +7,7 @@ const resolver = (addresses: string[]) => (async () => addresses.map((address) =
 describe("isBlockedAddress", () => {
   it.each([
     "127.0.0.1", "10.0.1.5", "172.17.0.2", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1",
-    "::1", "::", "::ffff:10.0.0.1", "::ffff:7f00:1", "fd00::1", "fe80::1", "64:ff9b::a00:1", "2002:a00:1::1", "not-an-ip",
+    "::1", "::", "::ffff:10.0.0.1", "::ffff:7f00:1", "fd00::1", "fe80::1", "64:ff9b::a00:1", "::ffff:0:10.0.0.1", "2002:a00:1::1", "not-an-ip",
   ])("blocks %s", (address) => expect(isBlockedAddress(address)).toBe(true));
 
   it.each(["142.250.74.109", "51.38.113.169", "2a00:1450:4001:82b::206d"])("allows public %s", (address) =>

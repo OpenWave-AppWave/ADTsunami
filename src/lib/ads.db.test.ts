@@ -17,7 +17,7 @@ import {
   startZernioConnect,
 } from "@/lib/connections";
 import { db } from "@/lib/db";
-import { createMember } from "@/lib/team";
+import { createMember, deactivateMember, reactivateMember, stillSignedIn } from "@/lib/team";
 
 // These tests own the Meta tables of the local database (one native connection per deployment): they start clean.
 let memberId: string;
@@ -308,6 +308,21 @@ describe("Zernio", () => {
     expect(await saveZernioKey("zernio-key-123456", await signedIn(memberId), { verify: verify("w1"), profile })).toEqual({ ok: true });
     const [row] = await db.select().from(appSetting).where(eq(appSetting.name, "zernio"));
     expect(row.value).not.toContain("zernio-key-123456");
+  });
+
+  it("a login started by somebody who lost access is recorded by nobody, and its profile is not adopted", async () => {
+    const by = await signedIn(memberId);
+    const started = await startZernioConnect(memberId, { mode: "business" }, { create }, (tx) => stillSignedIn(tx, by.id, by.sessionId));
+    if (!started.ok) throw new Error(started.error);
+    await deactivateMember(otherMemberId, memberId);
+    await reactivateMember(otherMemberId, memberId);
+    const deps = { connection: connected(), account: metaAccount, list, profileAccounts: async () => ({ ok: true as const, value: [{ id: "zacc_1", platform: "metaads", status: "connected" }] as never }) };
+    expect(await completeZernioConnect(memberId, started.state, sealState(started.state), deps)).toEqual({ ok: false, error: "zernio_connect_expired" });
+    expect(await reconcileZernioConnects(deps, otherMemberId)).toBe(0);
+    expect(await db.$count(metaConnection, eq(metaConnection.kind, "zernio"))).toBe(0);
+    // Nor can the ended session start another one.
+    expect(await startZernioConnect(memberId, { mode: "business" }, { create, profile: async () => ({ ok: true, value: "prof_x" }) }, (tx) => stillSignedIn(tx, by.id, by.sessionId))).toEqual({ ok: false, error: "unauthorized" });
+    await db.delete(zernioConnect);
   });
 
   it("finishes a hosted login once, only for the member and browser that started it", async () => {

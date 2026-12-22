@@ -11,6 +11,7 @@ import { removeSlack, saveAlertSettings, saveRouting, saveSlack, sendSlackTest }
 import { isLocale } from "@/lib/locale";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
+import { stillSignedIn } from "@/lib/team";
 
 const invalid = { ok: false, error: "invalid" } as const;
 const refresh = () => revalidatePath("/settings/leads");
@@ -35,17 +36,17 @@ export async function saveAlertSettingsAction(slaMinutes: number, includeContact
 
 /** Stores the Slack webhook (validated, encrypted); alerts to Slack use the language the member uses now. */
 export async function saveSlackAction(url: string) {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   if (typeof url !== "string" || url.length > 500) return { ok: false, error: "slack_url_invalid" } as const;
   const locale = await getLocale();
-  const result = await withoutQueryValues(saveSlack(user.id, url, isLocale(locale) ? locale : "pl"));
+  const result = await withoutQueryValues(saveSlack(user.id, url, isLocale(locale) ? locale : "pl", (tx) => stillSignedIn(tx, user.id, session.id)));
   if (result.ok) refresh();
   return result;
 }
 
 export async function removeSlackAction() {
-  const { user } = await requireMember();
-  const result = await withoutQueryValues(removeSlack(user.id));
+  const { user, session } = await requireMember();
+  const result = await withoutQueryValues(removeSlack(user.id, (tx) => stillSignedIn(tx, user.id, session.id)));
   refresh();
   return result;
 }
