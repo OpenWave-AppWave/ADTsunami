@@ -20,6 +20,7 @@ import {
   ZERNIO_KEY,
 } from "@/lib/connections";
 import { createKey, type KeyInput, revokeKey } from "@/lib/connect/keys";
+import { connect, createCode, disconnect, testConnection } from "@/lib/connect/connections";
 import { decodeTokens } from "@/lib/connect/tokens";
 import { withoutQueryValues } from "@/lib/db";
 import { HOSTNAME } from "@/lib/net-guard";
@@ -54,6 +55,39 @@ export async function createApiKeyAction(input: KeyInput) {
 export async function revokeApiKeyAction(id: string) {
   const { user } = await requireMember();
   const result = await withoutQueryValues(revokeKey(user.id, id));
+  revalidatePath("/integrations");
+  return result;
+}
+
+/** A one-time code for another Ocean app; the answer is the only place the code itself appears. */
+export async function createConnectionCodeAction(app: string) {
+  const { user, session } = await requireMember();
+  if (!allow(`ocean-code:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  return withoutQueryValues(createCode(user.id, session.id, app));
+}
+
+/** Connects with the address and code another Ocean app gave; waits for it. */
+export async function connectAppAction(app: string, address: string, code: string) {
+  const { user, session } = await requireMember();
+  if (!allow(`ocean-connect:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const parsed = z.object({ app: z.string(), address: z.string().max(300), code: z.string().max(300) }).safeParse({ app, address, code });
+  if (!parsed.success) return { ok: false, error: "invalid" } as const;
+  const result = await withoutQueryValues(connect(user.id, session.id, parsed.data.app, parsed.data.address, parsed.data.code));
+  revalidatePath("/integrations");
+  return result;
+}
+
+export async function testAppConnectionAction(id: string) {
+  const { user } = await requireMember();
+  if (!allow(`ocean-connect:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const result = await withoutQueryValues(testConnection(id));
+  revalidatePath("/integrations");
+  return result;
+}
+
+export async function disconnectAppAction(id: string) {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(disconnect(user.id, id));
   revalidatePath("/integrations");
   return result;
 }

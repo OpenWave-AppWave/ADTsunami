@@ -4,7 +4,7 @@ import { accountEvent, apiKey, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { bearerKey, createApiKey, hashApiKey, isKeyFor, SCOPES } from "@/lib/ocean/api-key";
 import type { Principal } from "@/lib/ocean/rest";
-import { actorIsActive, closeProposalsOf, type Result } from "@/lib/team";
+import { actorIsActive, closeProposalsOf, type Result, type Tx } from "@/lib/team";
 
 export const KEY_DAYS = [30, 90, 365] as const;
 const USED_EVERY_MS = 60_000;
@@ -17,6 +17,13 @@ const keyInput = z.object({
 });
 export type KeyInput = z.input<typeof keyInput>;
 
+/** Locks the member and checks their session once more: one that a password reset just ended must leave nothing behind. */
+export async function stillSignedIn(tx: Tx, memberId: string, sessionId: string): Promise<boolean> {
+  if (!(await actorIsActive(tx, memberId))) return false;
+  const [current] = await tx.select({ id: session.id }).from(session).where(and(eq(session.id, sessionId), eq(session.userId, memberId), gt(session.expiresAt, new Date())));
+  return Boolean(current);
+}
+
 /**
  * Makes a key. The key itself is in this answer only. The session is checked again under the lock on the member: one a
  * password reset just ended must not leave a key behind, and the reset revokes a key made before it.
@@ -27,9 +34,7 @@ export async function createKey(memberId: string, sessionId: string, input: unkn
   const { name, scopes, days } = parsed.data;
   const made = createApiKey("adtsunami");
   return db.transaction(async (tx) => {
-    if (!(await actorIsActive(tx, memberId))) return { ok: false, error: "unauthorized" };
-    const [current] = await tx.select({ id: session.id }).from(session).where(and(eq(session.id, sessionId), eq(session.userId, memberId), gt(session.expiresAt, new Date())));
-    if (!current) return { ok: false, error: "unauthorized" };
+    if (!(await stillSignedIn(tx, memberId, sessionId))) return { ok: false, error: "unauthorized" };
     await tx.insert(apiKey).values({ name, scopes, hash: made.hash, last4: made.last4, createdById: memberId, expiresAt: days && new Date(Date.now() + days * 86_400_000) });
     await tx.insert(accountEvent).values({ type: "api_key_created", actorId: memberId, detail: `${name} …${made.last4}` });
     return { ok: true, key: made.key };

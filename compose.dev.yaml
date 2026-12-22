@@ -54,6 +54,9 @@ services:
       OPENROUTER_API_URL: http://fake-ads:3002/openrouter/api/v1
       # Slack incoming webhooks go to the fake server (src/lib/slack.ts slackBase).
       SLACK_TEST_URL: http://fake-ads:3002/slack
+      # The other Ocean apps: played by the fake server, or real ones started with these two set.
+      OCEAN_TEST_HOSTS: ${OCEAN_TEST_HOSTS:-fake-ads}
+      OCEAN_TEST_BASE_URL: ${OCEAN_TEST_BASE_URL:-http://web:3000}
     depends_on:
       db:
         condition: service_healthy

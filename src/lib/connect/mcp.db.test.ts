@@ -184,6 +184,13 @@ describe("tools", () => {
     expect((await db.select().from(piiToken).where(eq(piiToken.kind, "EMAIL"))).map((t) => decryptSecret(t.valueEnc, `pii_token:${t.token}:value`))).toEqual(["damian@klient.example"]);
   });
 
+  it("shows a member's id as it is in the history, also one that looks like an IBAN", async () => {
+    const row = await addLead();
+    const looks = "cd613e30-d8f1-4adf-91b7-584a2265b1f5";
+    await db.insert(leadEvent).values({ leadId: row.id, type: "owner", actorId: memberId, toValue: looks });
+    expect((await call("get_lead", { id: row.id })).value.history.map((e: { to?: string }) => e.to)).toContain(looks);
+  });
+
   it("does not say a token's value back through a field that is not about a person", async () => {
     const row = await addLead({ answers: [answer("date of birth", "2001-05-17")] });
     const birth = (await call("get_lead", { id: row.id })).value.answers[0].answer;

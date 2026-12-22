@@ -55,7 +55,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `people.ts` (which form answers are personal, by their question; `leadSubjects`: whose data a lead's texts must hide),
   `tokens.ts` (`pii_token`: values encrypted, deleted with the lead), `proposals.ts` ("To confirm", `/approvals`: an
   assistant never writes, it proposes; `ocean_proposal.params` keeps tokens, a member approves at the version the
-  assistant read). It reads our database and changes leads only: what it may import is listed by name in
+  assistant read), `connections.ts` (pairing with Hydrophone and MailOcean: a one-time code, a question back, a secret
+  per direction), `events.ts` (their signed events: `/api/v1/connections/{pair,events}`), `peer.ts` (`OWN_URL` and the
+  only client to a member-supplied app address). It reads our database and changes leads only: what it may import is listed by name in
   `imports.test.ts` (constitution IV). A field with personal data is marked `piiField`.
 - `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
@@ -171,6 +173,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   answers (`ok`, `revoked`, `rate`, `write_forbidden`), `GET /__log` lists requests with the bodies of writes (SR-008
   check, `adWrites` in `e2e/fixtures.ts`), `POST /fake/zernio/emit` sends a signed
   Zernio webhook event, `GET /fake/slack` lists the Slack messages received.
+  `/fake/ocean/*` plays another Ocean app (`OCEAN_TEST_HOSTS`, `OCEAN_TEST_BASE_URL`; refused on a public https address).
   Specs that reset the fake or the ads tables are chained in `SHARED_ADS_STATE` (`e2e/playwright.config.ts`) and run
   one after another. Never run `pnpm test:db` while e2e runs (both own the same tables), and stop the worker
   (`docker compose stop worker`) during `pnpm test:db`: it claims accounts, leads, images and notifications too.
