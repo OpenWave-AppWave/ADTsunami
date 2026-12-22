@@ -1,15 +1,17 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountEvent, apiKey, lead, oauthAccessToken, oauthConsent, oauthGrant, oauthRefreshToken, oceanProposal, user } from "@/db/schema";
+import { accountEvent, apiKey, lead, oauthAccessToken, oauthConsent, oauthGrant, oauthRefreshToken, oceanProposal, session, user } from "@/db/schema";
 import { auth } from "@/lib/auth";
+import { createKey } from "@/lib/connect/keys";
 import { mcp } from "@/lib/connect/mcp";
 import { approveProposal, propose } from "@/lib/connect/proposals";
 import { db } from "@/lib/db";
 import { eraseLead } from "@/lib/leads";
 import { authRoute, OAUTH_ROUTES, SIGN_IN_ROUTES, wellKnown } from "@/lib/oauth";
 import { authenticateGrant, cleanUpOauth, mcpResource, origin, revokeGrant } from "@/lib/oauth-grants";
-import { createMember, deactivateMember, reactivateMember, requestPasswordReset, resetPassword, setTemporaryPassword } from "@/lib/team";
+import { changeOwnPassword, createMember, deactivateMember, reactivateMember, requestPasswordReset, resetPassword, setTemporaryPassword } from "@/lib/team";
+import { signedIn } from "@/test/signed-in";
 
 // The library is real; only the clients' documents are answered here, as claude.ai served them on 2026-12-23.
 const CODE = "https://claude.ai/oauth/claude-code-client-metadata";
@@ -443,6 +445,28 @@ describe("the doors", () => {
     for (const [name, address] of Object.entries(server)) if (name.endsWith("_endpoint")) expect(OAUTH_ROUTES.some((r) => r.endsWith(` ${new URL(String(address)).pathname}`)), name).toBe(true);
     expect(await read("/.well-known/oauth-protected-resource/api/mcp")).toMatchObject({ resource: mcpResource(), authorization_servers: [`${origin()}/api/auth`] });
   });
+});
+
+it("an own password change leaves assistants and keys working, also after a refresh", async () => {
+  const t = await connect();
+  const by = await signedIn(memberId);
+  const made = await createKey(by.id, by.sessionId, { name: "Own", scopes: ["mcp"], days: 90 });
+  if (!made.ok) throw new Error(made.error);
+  const change = async (from: string, to: string) => {
+    const [{ token: mine }] = await db.select({ token: session.token }).from(session).where(eq(session.userId, memberId)).limit(1);
+    expect(await changeOwnPassword(memberId, mine, from, to)).toEqual({ ok: true });
+  };
+  await change(password, `${password}-new`);
+  // The session it was allowed in is gone.
+  expect(await db.$count(session, eq(session.userId, memberId))).toBe(0);
+  expect((await tools(t)).length).toBeGreaterThan(0);
+  const next = await refresh(t);
+  expect(next.status).toBe(200);
+  expect((await tools(next)).length).toBeGreaterThan(0);
+  expect((await refresh(next)).status).toBe(200);
+  expect((await tools({ ...t, access_token: made.key })).length).toBeGreaterThan(0);
+  await signedIn(memberId);
+  await change(`${password}-new`, password);
 });
 
 it("a password reset link ends it too", async () => {

@@ -1,4 +1,4 @@
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { auth } from "@/lib/auth";
@@ -6,7 +6,12 @@ import { deviceCookie, newDevice } from "@/lib/known-device";
 import { safeNext } from "@/lib/redirects";
 
 /** One session lookup per request, shared by layouts, pages, actions and the i18n config. */
-export const getSession = cache(async () => auth.api.getSession({ headers: await headers() }));
+export const getSession = cache(async () => {
+  const now = new Headers(await headers());
+  // When an action gave the browser a new session, the page drawn after it has the new cookies only here.
+  now.set("cookie", (await cookies()).toString());
+  return auth.api.getSession({ headers: now });
+});
 
 /** The real access check (the proxy only does an optimistic cookie check). */
 export async function requireMember({ allowMustChangePassword = false } = {}) {

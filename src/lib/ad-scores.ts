@@ -150,7 +150,12 @@ export async function scoreDueAccounts(deps: ScoreDeps = {}, signal?: AbortSigna
     .where(and(eq(adAccount.tracked, true), eq(adAccount.access, "ok"), isNotNull(adAccount.lastSyncedAt), sql`(${adAccount.scoredAt} is null or ${adAccount.scoredAt} < ${adAccount.lastSyncedAt})`))
     .orderBy(sql`${adAccount.scoredAt} asc nulls first`)
     .limit(ACCOUNTS_PER_TICK);
-  await eachAlone("ads-sync: scoring an account", due, (account) => scoreAccount(account.id, deps), signal);
+  await eachAlone("ads-sync: scoring an account", due, (account) =>
+    scoreAccount(account.id, deps).catch(async (error) => {
+      // Behind the others until its next sync, or the same few accounts would be tried first at every tick.
+      await db.update(adAccount).set({ scoredAt: new Date() }).where(eq(adAccount.id, account.id));
+      throw error;
+    }), signal);
   return due.length;
 }
 
