@@ -6,12 +6,14 @@ import { Panel } from "@/components/panel";
 import { Badge } from "@/components/ui/badge";
 import { DEFAULT_BUDGET_USD } from "@/lib/ad-generator/constants";
 import { runwareStatus } from "@/lib/ad-generator/service";
+import { listKeys } from "@/lib/connect/keys";
 import { connectionStatus, LEAD_SCOPES, zernioStatus } from "@/lib/connections";
 import { DEFAULT_LLM_MODEL, DEFAULT_STT_MODEL } from "@/lib/openrouter";
 import { openRouterStatus } from "@/lib/recordings";
 import { requireMember } from "@/lib/session";
 import { smtpStatus } from "@/lib/system-mail";
 import { webhookPanel } from "@/lib/zernio-webhooks";
+import { ApiSection } from "./api-section";
 import { MetaForm } from "./meta-form";
 import { OpenRouterSection } from "./openrouter-section";
 import { RunwareSection } from "./runware-section";
@@ -38,12 +40,13 @@ function Section({ id, title, intro, children }: { id: string; title: string; in
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<{ zernio?: string | string[] }> }) {
   await requireMember();
-  const [smtp, connections, zernioKey, runware, openRouter, query, t, format] = await Promise.all([
+  const [smtp, connections, zernioKey, runware, openRouter, keys, query, t, format] = await Promise.all([
     smtpStatus(),
     connectionStatus(),
     zernioStatus(),
     runwareStatus(),
     openRouterStatus(),
+    listKeys(),
     searchParams,
     getTranslations("integrations"),
     getFormatter(),
@@ -95,6 +98,20 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           )}
         </div>
         <SmtpForm saved={smtp && { host: smtp.host, port: smtp.port, username: smtp.username, fromEmail: smtp.fromEmail, fromName: smtp.fromName }} />
+      </Section>
+
+      <Section
+        id="api"
+        title={t("api.title")}
+        intro={t.rich("api.intro", {
+          link: (chunks) => (
+            <a href="/api/v1/openapi.json" className="text-foreground underline decoration-text-decor underline-offset-4 hover:decoration-current">
+              {chunks}
+            </a>
+          ),
+        })}
+      >
+        <ApiSection keys={keys} />
       </Section>
     </div>
   );

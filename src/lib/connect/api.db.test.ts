@@ -1,0 +1,243 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { eq, like, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { ad, adAccount, adChange, adDay, apiKey, campaign, lead, leadEvent, oceanInbox, user } from "@/db/schema";
+import { api } from "@/lib/connect/api";
+import { createKey, listKeys, revokeKey } from "@/lib/connect/keys";
+import { db } from "@/lib/db";
+import { createMember, deactivateMember } from "@/lib/team";
+
+// These tests own the ads and leads tables of the local database (stop the compose worker first).
+const tag = randomBytes(4).toString("hex");
+let memberId = "";
+let leaverId = "";
+const keys = { read: "", pii: "", write: "" };
+// The change history cannot be deleted: each test looks at its own object.
+const objectId = () => String(Math.floor(1e14 + Math.random() * 8e14));
+
+const call = async (key: string | null, path: string, init: { method?: string; body?: unknown; idempotency?: string } = {}) => {
+  const response = await api.handle(
+    new Request(`http://localhost/api/v1${path}`, {
+      method: init.method ?? "GET",
+      headers: { ...(key && { authorization: `Bearer ${key}` }), ...(init.idempotency && { "idempotency-key": init.idempotency }) },
+      ...(init.body !== undefined && { body: JSON.stringify(init.body) }),
+    }),
+  );
+  return { status: response.status, body: await response.json() };
+};
+const make = async (scopes: string[], member = memberId) => {
+  const made = await createKey(member, { name: `Key ${tag}`, scopes, days: 90 });
+  if (!made.ok) throw new Error(made.error);
+  return made.key;
+};
+
+async function clean() {
+  await db.execute(sql`delete from lead_event; delete from lead; delete from ad_day; delete from adset; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account`);
+}
+
+beforeAll(async () => {
+  for (const name of ["api", "leaver"]) {
+    const made = await createMember(`${name}.${tag}@example.com`, `Api ${name}`, `pass-${randomBytes(12).toString("hex")}`);
+    if (!made.ok) throw new Error(made.error);
+    if (name === "api") memberId = made.userId;
+    else leaverId = made.userId;
+  }
+  keys.read = await make(["read"]);
+  keys.pii = await make(["read", "pii:read"]);
+  keys.write = await make(["read", "write"]);
+});
+
+beforeEach(async () => {
+  await clean();
+  await db.insert(adAccount).values({ id: "901", name: "Garden", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true });
+  await db.insert(campaign).values({ id: "71", adAccountId: "901", name: "Spring" });
+  await db.insert(ad).values({ id: "11", adAccountId: "901", campaignId: "71", adsetId: "61", name: "Carousel" });
+  await db.insert(adDay).values({ adId: "11", day: "2026-12-01", adAccountId: "901", campaignId: "71", adsetId: "61", spend: "100.50", impressions: BigInt(1000), clicks: BigInt(20) });
+});
+
+afterAll(async () => {
+  await clean();
+  await db.delete(apiKey).where(like(apiKey.name, `%${tag}`));
+  await db.$client.end();
+});
+
+const addLead = async (extra: Partial<typeof lead.$inferInsert> = {}) => {
+  const [row] = await db
+    .insert(lead)
+    .values({
+      metaLeadId: randomUUID(),
+      source: "zernio",
+      adAccountId: "901",
+      campaignId: "71",
+      adsetId: "61",
+      adId: "11",
+      createdTime: new Date("2026-12-01T10:00:00Z"),
+      fullName: "Anna Secret",
+      email: "anna.secret@example.com",
+      phone: "+48600999111",
+      crmRef: "https://crm.example/anna",
+      answers: [{ key: "budget", question: "Budget", answer: "secret answer" }],
+      ...extra,
+    })
+    .returning();
+  return row;
+};
+const SECRETS = ["Anna Secret", "anna.secret@example.com", "+48600999111", "secret answer", "crm.example", "secret note", "Api api"];
+
+describe("keys", () => {
+  it("work until revoked, expired, or their creator leaves", async () => {
+    expect((await call(keys.read, "/ad-accounts")).status).toBe(200);
+    expect((await call(null, "/ad-accounts")).status).toBe(401);
+    expect((await call(`${keys.read.slice(0, -4)}AAAA`, "/ad-accounts")).status).toBe(401);
+
+    const revoked = await make(["read"]);
+    const row = (await listKeys()).find((k) => k.last4 === revoked.slice(-4))!;
+    expect(await revokeKey(memberId, row.id)).toEqual({ ok: true });
+    expect(await revokeKey(memberId, row.id)).toEqual({ ok: false, error: "not_found" });
+    expect((await call(revoked, "/ad-accounts")).status).toBe(401);
+
+    const expired = await make(["read"]);
+    await db.update(apiKey).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(apiKey.last4, expired.slice(-4)));
+    expect((await call(expired, "/ad-accounts")).status).toBe(401);
+    expect((await listKeys()).find((k) => k.last4 === expired.slice(-4))).toMatchObject({ expired: true });
+
+    const left = await make(["read"], leaverId);
+    expect((await call(left, "/ad-accounts")).status).toBe(200);
+    expect(await deactivateMember(memberId, leaverId)).toEqual({ ok: true });
+    expect((await call(left, "/ad-accounts")).status).toBe(401);
+    // Coming back does not bring the key back.
+    await db.update(user).set({ deactivatedAt: null }).where(eq(user.id, leaverId));
+    expect((await call(left, "/ad-accounts")).status).toBe(401);
+  });
+
+  it("are stored only as a hash, and record their last use", async () => {
+    const [row] = await db.select().from(apiKey).where(eq(apiKey.last4, keys.read.slice(-4)));
+    expect(JSON.stringify(row)).not.toContain(keys.read);
+    expect(row.lastUsedAt).not.toBeNull();
+  });
+
+  it("need a name, read access and a known scope", async () => {
+    expect(await createKey(memberId, { name: " ", scopes: ["read"], days: 90 })).toEqual({ ok: false, error: "key_name_invalid" });
+    for (const scopes of [[], ["write"], ["read", "mcp"], ["read", "admin"]]) expect(await createKey(memberId, { name: `x ${tag}`, scopes, days: 90 })).toEqual({ ok: false, error: "invalid" });
+    expect(await createKey(memberId, { name: `x ${tag}`, scopes: ["read"], days: 9999 })).toEqual({ ok: false, error: "invalid" });
+  });
+});
+
+describe("reading", () => {
+  it("gives no personal data without pii:read, anywhere", async () => {
+    const row = await addLead({ ownerId: memberId });
+    const changed = objectId();
+    await db.insert(leadEvent).values({ leadId: row.id, type: "note", actorId: memberId, body: "secret note" });
+    await db.insert(adChange).values({ connectionId: randomUUID(), source: "native", adAccountId: "901", objectType: "ad", objectId: changed, objectName: "Carousel", field: "status", before: "active", after: "paused", requestedBy: memberId, idempotencyKey: randomUUID() });
+    const paths = ["/ad-accounts", "/leads", `/leads/${row.id}`, `/changes?objectId=${changed}`, "/alerts", "/stats?currency=PLN"];
+    for (const path of paths) {
+      const plain = await call(keys.read, path);
+      expect([path, plain.status]).toEqual([path, 200]);
+      for (const secret of SECRETS) expect(JSON.stringify(plain.body)).not.toContain(secret);
+    }
+    const full = JSON.stringify((await call(keys.pii, `/leads/${row.id}`)).body);
+    for (const secret of SECRETS) expect(full).toContain(secret);
+    expect((await call(keys.pii, `/changes?objectId=${changed}`)).body.items[0]).toMatchObject({ memberName: "Api api", field: "status" });
+  });
+
+  it("adds up statistics in the smallest unit of the currency", async () => {
+    await addLead();
+    await addLead({ stage: "won", wonAt: new Date(), qualifiedAt: new Date(), value: "1900.00", currency: "PLN" });
+    const range = "since=2026-12-01&until=2026-12-02";
+    expect((await call(keys.read, `/stats?adAccountId=901&${range}`)).body).toMatchObject({ currency: "PLN", spendMinor: 10050, revenueMinor: 190000, leads: 2, won: 1, costPerLeadMinor: 5025, customerCostMinor: 10050 });
+    expect((await call(keys.read, `/stats/trend?currency=PLN&${range}`)).body.items).toEqual([{ day: "2026-12-01", spendMinor: 10050, leads: 2 }, { day: "2026-12-02", spendMinor: 0, leads: 0 }]);
+    expect((await call(keys.read, `/stats/breakdown?currency=PLN&level=ad&${range}`)).body.items).toEqual([expect.objectContaining({ id: "11", name: "Carousel", campaignName: "Spring", spendMinor: 10050, leads: 2 })]);
+    expect((await call(keys.read, `/ad-accounts/901/analysis?${range}`)).body).toMatchObject({ since: "2026-12-01", currency: "PLN", basis: { kind: "average", costPerLeadMinor: 5025 }, items: [{ id: "11", lane: expect.any(String), spendMinor: 10050 }] });
+  });
+
+  it("refuses filters it does not understand", async () => {
+    for (const path of ["/stats", "/stats?adAccountId=901&currency=PLN", "/stats?currency=PLN&since=2026-12-01", "/stats?currency=PLN&since=2026-12-02&until=2026-12-01", "/stats?currency=PLN&since=2024-01-01&until=2026-01-01", "/ad-accounts/901/analysis?since=2026-12-01", "/leads?stage=lead", "/leads?cursor=abc", "/changes?cursor=abc", "/leads?updatedSince=yesterday"]) {
+      expect([path, (await call(keys.read, path)).status]).toEqual([path, 400]);
+    }
+    for (const path of ["/stats?currency=EUR", "/stats?adAccountId=902", "/ad-accounts/902/analysis", `/leads/${randomUUID()}`]) expect([path, (await call(keys.read, path)).status]).toEqual([path, 404]);
+  });
+
+  it("pages through leads and changes without gaps or repeats", async () => {
+    // Two leads share a time: the id decides.
+    const times = ["2026-12-01T10:00:00Z", "2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z", "2026-12-03T10:00:00Z", "2026-12-04T10:00:00Z"];
+    for (const t of times) await addLead({ createdTime: new Date(t) });
+    const changed = objectId();
+    // One transaction: the rows share their time to the microsecond (an object has one pending change at a time).
+    await db.transaction(async (tx) => {
+      for (let i = 0; i < 5; i++) {
+        const [row] = await tx.insert(adChange).values({ connectionId: randomUUID(), source: "native", adAccountId: "901", objectType: "ad", objectId: changed, objectName: "Carousel", field: "status", before: "active", after: "paused", requestedBy: memberId, idempotencyKey: randomUUID() }).returning({ id: adChange.id });
+        await tx.update(adChange).set({ state: "failed" }).where(eq(adChange.id, row.id));
+      }
+    });
+    for (const path of ["/leads?limit=2", `/changes?objectId=${changed}&limit=2`]) {
+      const ids: string[] = [];
+      let cursor = "";
+      let pages = 0;
+      do {
+        const { body } = await call(keys.read, `${path}${cursor && `&cursor=${cursor}`}`);
+        ids.push(...body.items.map((i: { id: string }) => i.id));
+        cursor = body.nextCursor ?? "";
+        pages += 1;
+      } while (cursor && pages < 10);
+      expect([pages, ids.length, new Set(ids).size]).toEqual([3, 5, 5]);
+    }
+  });
+
+  it("finds what changed since, and hides leads not known to be ours", async () => {
+    const old = await addLead();
+    await db.execute(sql`alter table lead disable trigger lead_touch`);
+    await db.update(lead).set({ updatedAt: new Date("2026-12-01T00:00:00Z") }).where(eq(lead.id, old.id));
+    await db.execute(sql`alter table lead enable trigger lead_touch`);
+    const fresh = await addLead();
+    const foreign = await addLead({ adAccountId: null });
+    const { body } = await call(keys.read, "/leads?updatedSince=2026-12-02T00:00:00Z");
+    expect(body.items.map((i: { id: string }) => i.id)).toEqual([fresh.id]);
+    expect((await call(keys.read, `/leads/${foreign.id}`)).status).toBe(404);
+  });
+});
+
+describe("writing", () => {
+  it("changes a lead at the version that was read, all or nothing, under the key's name", async () => {
+    const row = await addLead();
+    const patch = (body: object, key = keys.write) => call(key, `/leads/${row.id}`, { method: "PATCH", body });
+    expect((await patch({ version: row.version, stage: "qualified" }, keys.read)).status).toBe(403);
+    const later = new Date(Date.now() + 3_600_000).toISOString();
+    expect(await patch({ version: row.version, stage: "won", valueMinor: 190050, currency: "PLN", followUpAt: later })).toEqual({ status: 200, body: { id: row.id, version: row.version + 2 } });
+    const [after] = await db.select().from(lead).where(eq(lead.id, row.id));
+    expect(after).toMatchObject({ stage: "won", value: "1900.50", currency: "PLN" });
+    expect(await patch({ version: row.version, stage: "lost" })).toMatchObject({ status: 409, body: { error: { code: "version_conflict" } } });
+    // The follow-up is refused, so the stage does not change either.
+    expect(await patch({ version: after.version, stage: "lost", followUpAt: "2020-01-01T00:00:00Z" })).toMatchObject({ status: 422, body: { error: { code: "follow_up_invalid" } } });
+    expect((await db.select().from(lead).where(eq(lead.id, row.id)))[0]).toMatchObject({ stage: "won", version: after.version });
+    for (const body of [{ version: after.version, valueMinor: 5 }, { version: after.version, valueMinor: null, currency: "PLN" }]) expect((await patch(body)).status).toBe(422);
+    for (const body of [{ stage: "won" }, { version: after.version, ownerId: memberId }, { version: after.version, valueMinor: 1.5, currency: "PLN" }]) expect((await patch(body)).status).toBe(400);
+    const { history } = (await call(keys.read, `/leads/${row.id}`)).body;
+    expect(history.map((e: { author: unknown }) => e.author)).toEqual(history.map(() => ({ kind: "api_key", id: null, originName: `Key ${tag}` })));
+  });
+
+  it("applies the same request once and refuses another one under its key", async () => {
+    const row = await addLead();
+    const post = (what: string, body: object, idempotency: string) => call(keys.write, `/leads/${row.id}/${what}`, { method: "POST", body, idempotency });
+    const id = randomUUID();
+    const all = await Promise.all([1, 2, 3].map(() => post("notes", { text: "secret note" }, id)));
+    expect(all.map((r) => r.status)).toEqual([201, 201, 201]);
+    expect((await db.select().from(leadEvent).where(eq(leadEvent.leadId, row.id))).filter((e) => e.type === "note")).toHaveLength(1);
+    expect(await post("notes", { text: "other" }, id)).toMatchObject({ status: 422, body: { error: { code: "idempotency_key_reused" } } });
+    expect(JSON.stringify(await db.select().from(oceanInbox).where(eq(oceanInbox.eventId, id)))).not.toContain("secret note");
+
+    const contact = randomUUID();
+    const first = await post("contacts", { kind: "call", note: "talked" }, contact);
+    expect(first).toEqual({ status: 201, body: { leadId: row.id, version: row.version + 1 } });
+    expect(await post("contacts", { kind: "call", note: "talked" }, contact)).toEqual(first);
+    expect((await db.select().from(lead).where(eq(lead.id, row.id)))[0]).toMatchObject({ stage: "contacted", version: row.version + 1 });
+  });
+
+  it("does not remember a refused request, so it can be sent again", async () => {
+    const row = await addLead({ erasedAt: new Date() });
+    const id = randomUUID();
+    const post = () => call(keys.write, `/leads/${row.id}/notes`, { method: "POST", body: { text: "x" }, idempotency: id });
+    expect(await post()).toMatchObject({ status: 422, body: { error: { code: "erased" } } });
+    await db.update(lead).set({ erasedAt: null }).where(eq(lead.id, row.id));
+    expect((await post()).status).toBe(201);
+  });
+});

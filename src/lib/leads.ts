@@ -47,6 +47,8 @@ export type LeadFilters = {
   followUpBefore?: Date;
   now?: Date;
   meetingTime?: MeetingTime;
+  /** Changed at or after (`lead.updated_at`), for API clients. */
+  updatedSince?: Date;
 };
 
 // Years before 2000 are ignored like other invalid values (Postgres has no year 0).
@@ -129,6 +131,7 @@ function leadWhere(f: LeadFilters, withStage = true, withView = true): SQL | und
     f.campaignId ? eq(lead.campaignId, f.campaignId) : undefined,
     f.from ? gte(lead.createdTime, f.from) : undefined,
     f.to ? lt(lead.createdTime, f.to) : undefined,
+    f.updatedSince ? gte(lead.updatedAt, f.updatedSince) : undefined,
     like ? or(ilike(lead.fullName, like), ilike(lead.email, like), ilike(lead.phone, like), sql`${lead.answers}::text ilike ${like}`) : undefined,
   );
 }
@@ -601,6 +604,9 @@ export async function eraseLead(id: string, memberId: string): Promise<Result> {
 const EXPORT_BATCH = 200;
 
 export type ExportLeadRow = LeadRow & {
+  version: number;
+  updatedAt: Date;
+  adsetId: string | null;
   crmRef: string | null;
   answers: LeadAnswer[];
   firstContactAt: Date | null;
@@ -613,31 +619,41 @@ export type ExportLeadRow = LeadRow & {
   metaLeadId: string;
 };
 
+export type LeadPosition = { createdTime: Date; id: string };
+
+/** The next `limit` filtered leads after a position, newest first (the CSV export and the API). */
+export async function leadsAfter(filters: LeadFilters, after: LeadPosition | null, limit: number): Promise<ExportLeadRow[]> {
+  return db
+    .select({
+      ...listColumns,
+      version: lead.version,
+      updatedAt: lead.updatedAt,
+      adsetId: lead.adsetId,
+      crmRef: lead.crmRef,
+      answers: lead.answers,
+      firstContactAt: lead.firstContactAt,
+      meetingBookedAt: lead.meetingBookedAt,
+      noShowAt: lead.noShowAt,
+      qualifiedAt: lead.qualifiedAt,
+      wonAt: lead.wonAt,
+      closedAt: lead.closedAt,
+      formId: lead.formId,
+      metaLeadId: lead.metaLeadId,
+    })
+    .from(lead)
+    .leftJoin(ad, eq(ad.id, lead.adId))
+    .leftJoin(campaign, eq(campaign.id, lead.campaignId))
+    .leftJoin(owner, eq(owner.id, lead.ownerId))
+    .where(and(leadWhere(filters), after ? sql`(${lead.createdTime}, ${lead.id}) < (${after.createdTime}, ${after.id})` : undefined))
+    .orderBy(desc(lead.createdTime), desc(lead.id))
+    .limit(limit);
+}
+
 /** The filtered leads for the CSV export, newest first, in batches (at most 50,000 rows, FR-010). */
 export async function* exportLeadRows(filters: LeadFilters): AsyncGenerator<ExportLeadRow[]> {
-  let after: { createdTime: Date; id: string } | null = null;
+  let after: LeadPosition | null = null;
   for (let sent = 0; sent < EXPORT_MAX_ROWS; ) {
-    const batch: ExportLeadRow[] = await db
-      .select({
-        ...listColumns,
-        crmRef: lead.crmRef,
-        answers: lead.answers,
-        firstContactAt: lead.firstContactAt,
-        meetingBookedAt: lead.meetingBookedAt,
-        noShowAt: lead.noShowAt,
-        qualifiedAt: lead.qualifiedAt,
-        wonAt: lead.wonAt,
-        closedAt: lead.closedAt,
-        formId: lead.formId,
-        metaLeadId: lead.metaLeadId,
-      })
-      .from(lead)
-      .leftJoin(ad, eq(ad.id, lead.adId))
-      .leftJoin(campaign, eq(campaign.id, lead.campaignId))
-      .leftJoin(owner, eq(owner.id, lead.ownerId))
-      .where(and(leadWhere(filters), after ? sql`(${lead.createdTime}, ${lead.id}) < (${after.createdTime}, ${after.id})` : undefined))
-      .orderBy(desc(lead.createdTime), desc(lead.id))
-      .limit(Math.min(EXPORT_BATCH, EXPORT_MAX_ROWS - sent));
+    const batch: ExportLeadRow[] = await leadsAfter(filters, after, Math.min(EXPORT_BATCH, EXPORT_MAX_ROWS - sent));
     if (!batch.length) return;
     yield batch;
     sent += batch.length;

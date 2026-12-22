@@ -62,6 +62,11 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 - Sign-in with email and password, invites, password reset by email, temporary passwords, deactivation and an audit
   log. The interface is in Polish and English.
 
+**API**
+- A REST API for your other tools: results, ad analysis, alerts, change history and leads. Keys have scopes and an
+  expiry date; without a separate permission a key gets no personal data. The API can work on leads, never on
+  campaigns, budgets or settings.
+
 ## How it works
 
 ```mermaid
@@ -203,6 +208,21 @@ Open **Ad accounts** and track the accounts you want to sync. An account you no 
 
 Save a Runware API key and a monthly budget in USD in **Integrations → Runware**. Generation stops once the month's
 budget is spent.
+
+### API keys
+
+Create a key in **Integrations → API**; it is shown once. Every request carries it:
+
+```sh
+curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v1/stats?currency=PLN"
+```
+
+- `GET /api/v1/openapi.json` describes every route (no key needed).
+- Amounts are whole numbers in the currency's smallest unit (`spendMinor`), dates are ISO in UTC, lists continue with
+  `nextCursor`.
+- `POST` needs an `Idempotency-Key` header: the same request sent again applies once. `PATCH /leads/{id}` needs the
+  `version` you read; `409` means the lead changed meanwhile.
+- A key can make 120 requests a minute. Deactivating a member revokes their keys.
 
 ### Slack and notifications
 

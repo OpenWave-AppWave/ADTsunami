@@ -3,7 +3,7 @@ import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { and, desc, eq, gt, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { account, accountEvent, invite, passwordReset, session, user } from "@/db/schema";
+import { account, accountEvent, apiKey, invite, passwordReset, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { createInviteToken, createTemporaryPassword, hashInviteToken } from "@/lib/tokens";
@@ -248,6 +248,12 @@ export async function deactivateMember(actorId: string, targetId: string): Promi
     await tx.delete(session).where(eq(session.userId, targetId));
     // A link requested before the deactivation must not work again after a reactivation.
     await tx.delete(passwordReset).where(eq(passwordReset.userId, targetId));
+    // Neither do their API keys.
+    const keys = await tx
+      .update(apiKey)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(apiKey.createdById, targetId), isNull(apiKey.revokedAt)))
+      .returning({ name: apiKey.name, last4: apiKey.last4 });
     const revoked = await tx
       .update(invite)
       .set({ revokedAt: new Date(), revokedById: actorId })
@@ -255,6 +261,7 @@ export async function deactivateMember(actorId: string, targetId: string): Promi
       .returning({ id: invite.id, email: invite.email });
     await tx.insert(accountEvent).values([
       { type: "member_deactivated", actorId, targetUserId: targetId },
+      ...keys.map((k) => ({ type: "api_key_revoked" as const, actorId, detail: `${k.name} …${k.last4}` })),
       ...revoked.map((r) => ({ type: "invite_revoked" as const, actorId, inviteId: r.id, email: r.email })),
     ]);
     return { ok: true };

@@ -3,7 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { createFormatter, createTranslator } from "next-intl";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
-import { ad, adAccount, adChange, campaign, lead, type LeadAlertPreference, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, user, zernioDelivery } from "@/db/schema";
+import { ad, adAccount, adChange, campaign, lead, type LeadAlertPreference, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, oceanInbox, user, zernioDelivery } from "@/db/schema";
 import { changeValue, type ChangeT } from "@/lib/ad-change-text";
 import { db } from "@/lib/db";
 import { alertMail, alertSlack } from "@/lib/alert-messages";
@@ -354,4 +354,5 @@ export async function pruneOld(now = new Date()) {
   const before = new Date(now.getTime() - KEEP_MS);
   await db.delete(zernioDelivery).where(lt(zernioDelivery.receivedAt, before));
   await db.delete(notification).where(lt(notification.sentAt, before));
+  await db.delete(oceanInbox).where(lt(oceanInbox.receivedAt, new Date(now.getTime() - 90 * 86_400_000)));
 }

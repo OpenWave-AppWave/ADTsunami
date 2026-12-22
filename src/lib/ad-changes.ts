@@ -541,7 +541,7 @@ export async function saveChangeNotifications(memberId: string, enabled: boolean
 
 // ---- History
 
-export type HistoryFilters = { accountId?: string; memberId?: string; objectType?: AdChangeObject; campaignId?: string; objectId?: string };
+export type HistoryFilters = { accountId?: string; memberId?: string; objectType?: AdChangeObject; campaignId?: string; objectId?: string; /** Only changes listed after this one (its id). */ after?: string };
 
 /** Changes, newest first (100 at most): every one, or one account's, member's, kind of object's, campaign's or object's. */
 export async function changeHistory(filters: HistoryFilters, limit = 100) {
@@ -575,9 +575,11 @@ export async function changeHistory(filters: HistoryFilters, limit = 100) {
         filters.objectType ? eq(adChange.objectType, filters.objectType) : undefined,
         filters.campaignId ? eq(adChange.campaignId, filters.campaignId) : undefined,
         filters.objectId ? eq(adChange.objectId, filters.objectId) : undefined,
+        // The row itself is the position: a time read into JavaScript has lost its microseconds.
+        filters.after ? sql`(${adChange.requestedAt}, ${adChange.id}) < (select c.requested_at, c.id from ad_change c where c.id = ${filters.after})` : undefined,
       ),
     )
-    .orderBy(desc(adChange.requestedAt))
+    .orderBy(desc(adChange.requestedAt), desc(adChange.id))
     .limit(limit);
 }
 export type HistoryRow = Awaited<ReturnType<typeof changeHistory>>[number];
