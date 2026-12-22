@@ -58,7 +58,10 @@ export const dealStatus = z.object({ stage: z.string(), state: z.enum(["open", "
 export type DealStatus = z.infer<typeof dealStatus>;
 
 /** Where a lead stands with Hydrophone; missing when it was never sent over the connection that is active now. */
-export type SendState = { state: "sending" } | { state: "failed"; error: string; /** Every attempt failed: the same event can go again. Otherwise it was refused. */ again: boolean } | { state: "sent"; url: string | null; /** The deal as Hydrophone last told; null until its first change. */ deal: DealStatus | null } | { /** The deal was deleted there; the lead keeps its own stage again and can be sent again. */ state: "deal_deleted" };
+export type SendState = { state: "sending" } | { state: "failed"; error: string; /** Every attempt failed: the same event can go again. Otherwise it was refused. */ again: boolean } | { state: "sent"; url: string | null; /** The deal as Hydrophone last told; null until its first change. */ deal: DealStatus | null } | { /** The deal was deleted there: the lead keeps its own stage again. Hydrophone does not take it a second time. */ state: "deal_deleted" };
+
+/** Deleted in Hydrophone: sending the lead again would only be refused (`erased_here`). */
+export const refusedForGood = (state: SendState | undefined) => state?.state === "deal_deleted" || (state?.state === "failed" && state.error === "erased_here");
 
 export async function sendStates(leadIds: string[], conn: Tx | typeof db = db): Promise<Map<string, SendState>> {
   if (!leadIds.length) return new Map();
