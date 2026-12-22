@@ -130,7 +130,8 @@ export const auth = betterAuth({
     // Of the OAuth library, a second lock behind the list of open routes (`authRoute`).
     ...["register", "introspect", "userinfo", "end-session", "end-session/confirm", "create-client", "get-client", "get-clients", "public-client", "public-client-prelogin", "update-client", "delete-client", "client/rotate-secret", "client/rotate-keys", "get-consent", "get-consents", "update-consent", "delete-consent"].map((name) => `/oauth2/${name}`),
   ],
-  onAPIError: { errorURL: "/oauth/error" },
+  // Unexpected errors go to `authRoute`, which logs no values.
+  onAPIError: { throw: true, errorURL: "/oauth/error" },
   // Only the first line: a failed query's message goes on with its parameters.
   logger: { level: "error", log: (level, message) => console[level === "error" ? "error" : "warn"](`auth: ${String(message).split("\n")[0].slice(0, 200)}`) },
   advanced: {

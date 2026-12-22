@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountEvent, lead, oauthAccessToken, oauthGrant, oauthRefreshToken, oceanProposal, user } from "@/db/schema";
+import { accountEvent, lead, oauthAccessToken, oauthConsent, oauthGrant, oauthRefreshToken, oceanProposal, user } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { mcp } from "@/lib/connect/mcp";
 import { propose } from "@/lib/connect/proposals";
@@ -134,6 +134,22 @@ describe("what a member allows", () => {
     expect((await authorize("mcp write offline_access", CODE, LOOPBACK, { prompt: "none" })).pathname).toBe("/oauth/consent");
   });
 
+  it("is asked also when the library stopped on the way and dropped the question", async () => {
+    await connect();
+    expect(await db.select().from(oauthConsent)).toEqual([]);
+    const page = await authorize("mcp write offline_access", CODE, LOOPBACK, { max_age: "1" });
+    expect(page.searchParams.has("max_age")).toBe(false);
+    // Past our door, as if the library stopped for a reason we do not know: it signs a query with nothing left to ask.
+    await new Promise((done) => setTimeout(done, 2100));
+    const query = new URLSearchParams({ response_type: "code", client_id: CODE, redirect_uri: LOOPBACK, scope: "mcp", state: "s", code_challenge: sha(verifier), code_challenge_method: "S256", resource: mcpResource(), prompt: "consent", max_age: "1" });
+    const stopped = new URL((await auth.handler(new Request(`${base}/oauth2/authorize?${query}`, { headers: { cookie } }))).headers.get("location") ?? "", origin());
+    const { json: next } = await post("/oauth2/consent", { accept: true, scope: "mcp", oauth_query: stopped.search.slice(1) }, { cookie });
+    const left = new URL(next.url, origin());
+    expect([left.pathname, left.searchParams.get("prompt")]).toEqual(["/sign-in", null]);
+    expect(await signIn(left.search.slice(1))).toMatchObject({ error: "invalid_request" });
+    await db.delete(oauthConsent);
+  });
+
   it("refusing gives nothing", async () => {
     const page = await authorize("mcp");
     const { json } = await post("/oauth2/consent", { accept: false, oauth_query: page.search.slice(1) }, { cookie });
@@ -169,6 +185,16 @@ describe("a refresh token", () => {
     expect(await who(second)).toBeNull();
     expect((await refresh(second)).status).toBe(400);
     expect((await db.select().from(oauthGrant))[0].revokedAt).not.toBeNull();
+  });
+
+  it("used again later leaves the member's other computer alone", async () => {
+    const first = await connect();
+    const other = await connect();
+    await refresh(first);
+    await windowOver(first);
+    await refresh(first);
+    expect(await who(other)).not.toBeNull();
+    expect((await refresh(other)).status).toBe(200);
   });
 
   it("does nothing for another client", async () => {
@@ -219,12 +245,31 @@ describe("a sign-in ends", () => {
   });
 
   it("when the client gives its token back", async () => {
-    const t = await connect();
+    const old = await connect();
+    const t = await refresh(old);
     expect((await post("/oauth2/revoke", new URLSearchParams({ client_id: CODE, token: t.refresh_token }))).response.status).toBe(200);
-    await db.update(oauthRefreshToken).set({ rotatedAt: null });
-    await cleanUpOauth();
+    await dead(old);
     await dead(t);
     expect((await db.select().from(oauthGrant))[0].revokedAt).not.toBeNull();
+  });
+
+  it("when its code is used a second time", async () => {
+    const code = new URL((await consent("mcp offline_access", "mcp offline_access")).url).searchParams.get("code") as string;
+    const t = await redeem(code);
+    expect(await who(t)).not.toBeNull();
+    expect((await redeem(code)).status).toBe(400);
+    await dead(t);
+    expect((await db.select().from(oauthGrant))[0].revokedAt).not.toBeNull();
+  });
+
+  it("when nothing it has works any more", async () => {
+    await connect();
+    const kept = await connect();
+    const [first] = await db.select().from(oauthGrant).orderBy(oauthGrant.createdAt).limit(1);
+    for (const table of [oauthAccessToken, oauthRefreshToken]) await db.update(table).set({ expiresAt: new Date(0) }).where(eq(table.authorizationCodeId, first.authorizationCodeId));
+    await cleanUpOauth();
+    expect((await db.select().from(oauthGrant).where(eq(oauthGrant.id, first.id)))[0].revokedAt).not.toBeNull();
+    expect(await who(kept)).not.toBeNull();
   });
 
   it("not when another one does", async () => {
@@ -266,6 +311,32 @@ describe("the doors", () => {
   it.each([["POST", "/oauth2/register"], ["POST", "/oauth2//register"], ["POST", "/oauth2/%72egister"], ["POST", "/oauth2/token/"], ["POST", "/oauth2/authorize"], ["GET", "/oauth2/get-clients"], ["POST", "/oauth2/introspect"], ["POST", "/sign-up/email"], ["POST", "/x/%2e%2e/oauth2/create-client"], ["GET", "/ok"]])("%s %s is not there", async (method, path) => {
     const response = await route(new Request(base + path, { method, body: method === "POST" ? "{}" : undefined, headers: { "content-type": "application/json", origin: origin() } }));
     expect(response.status).toBe(404);
+  });
+
+  it("a token request that names an unlisted client never reaches the library", async () => {
+    const jwt = (claims: object) => `x.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.x`;
+    const strange = "https://claude.ai/x1";
+    for (const body of [{ client_id: strange }, {}, { client_id: CODE, client_assertion: jwt({ iss: strange, sub: CODE }) }, { client_assertion: jwt({ iss: CODE, sub: strange }) }, { client_id: CODE, client_assertion: "nonsense" }]) {
+      for (const path of ["/oauth2/token", "/oauth2/revoke"]) expect((await post(path, new URLSearchParams({ grant_type: "refresh_token", refresh_token: "x", token: "x", ...body } as Record<string, string>))).json).toEqual({ error: "invalid_client" });
+    }
+    expect((await post("/oauth2/token", { client_id: strange })).response.status).toBe(400);
+  });
+
+  it("an unexpected error is logged without its values", async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...parts) => void lines.push(parts.map(String).join(" ")));
+    const failing = authRoute(async () => Promise.reject(new Error(`Failed query: x\nparams: ${email}`)), SIGN_IN_ROUTES);
+    expect((await failing(new Request(`${base}/get-session`))).status).toBe(500);
+    // Also through the library itself: the broken query is one it runs.
+    await db.execute(sql`alter table account rename to account_away`);
+    try {
+      expect((await post("/sign-in/email", { email, password })).response.status).toBe(500);
+    } finally {
+      await db.execute(sql`alter table account_away rename to account`);
+      spy.mockRestore();
+    }
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.join("\n")).not.toContain(email);
   });
 
   it("the documents name only what is open", async () => {

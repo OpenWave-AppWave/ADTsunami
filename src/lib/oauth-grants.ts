@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, arrayContains, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, arrayContains, eq, gt, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { accountEvent, oauthAccessToken, oauthClient, oauthClientAssertion, oauthConsent, oauthGrant, oauthRefreshToken, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import type { McpPrincipal } from "@/lib/ocean/mcp";
@@ -30,29 +30,35 @@ export const mcpResource = () => `${origin()}/api/mcp`;
 // ---- Grants
 
 /**
- * Stores what a member just allowed, when the client gets its first tokens. Throws, and the client gets none, when the
- * member's session is gone: a password reset that ran meanwhile must leave nothing behind.
+ * Stores what a member just allowed, when the client gets its first tokens. False when the member's session is gone: a
+ * password reset that ran meanwhile must leave nothing behind, and tokens without a grant open nothing.
  */
-export async function recordGrant(code: string) {
+export async function recordGrant(code: string): Promise<boolean> {
   const codeId = sha(code);
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const [token] = await tx.select({ userId: oauthAccessToken.userId, clientId: oauthAccessToken.clientId, scopes: oauthAccessToken.scopes, sessionId: oauthAccessToken.sessionId }).from(oauthAccessToken).where(eq(oauthAccessToken.authorizationCodeId, codeId));
     const name = token && clientName(token.clientId);
-    if (!token?.userId || !token.sessionId || !name || !(await actorIsActive(tx, token.userId))) throw new Error("no member to grant for");
+    if (!token?.userId || !token.sessionId || !name || !(await actorIsActive(tx, token.userId))) return false;
     const [live] = await tx.select({ id: session.id }).from(session).where(and(eq(session.id, token.sessionId), eq(session.userId, token.userId), gt(session.expiresAt, new Date()))).for("share");
     const [member] = await tx.select({ mustChangePassword: user.mustChangePassword }).from(user).where(eq(user.id, token.userId));
-    if (!live || member?.mustChangePassword) throw new Error("the session has ended");
+    if (!live || member?.mustChangePassword) return false;
     await tx.insert(oauthGrant).values({ authorizationCodeId: codeId, userId: token.userId, clientId: token.clientId, scopes: token.scopes.filter((s) => s !== "offline_access") });
+    // Never an answer to a later question: a member is asked at every sign-in.
+    await tx.delete(oauthConsent).where(and(eq(oauthConsent.userId, token.userId), eq(oauthConsent.clientId, token.clientId)));
     await tx.insert(accountEvent).values({ type: "assistant_connected", actorId: token.userId, detail: name });
+    return true;
   });
 }
 
 /** Ends grants: their tokens open nothing from now on, and what their assistants proposed waits no longer. */
-async function endGrants(tx: Tx, which: ReturnType<typeof and>, actorId: string | null): Promise<number> {
+async function endGrants(tx: Tx, which: SQL | undefined, actorId: string | null): Promise<number> {
+  const living = and(which, isNull(oauthGrant.revokedAt));
+  // Members first, in the order of ids: a password reset holds its member and then asks for the grants.
+  await tx.select({ id: user.id }).from(user).where(inArray(user.id, tx.select({ id: oauthGrant.userId }).from(oauthGrant).where(living))).orderBy(user.id).for("key share");
   const ended = await tx
     .update(oauthGrant)
     .set({ revokedAt: new Date() })
-    .where(and(which, isNull(oauthGrant.revokedAt)))
+    .where(living)
     .returning({ id: oauthGrant.id, codeId: oauthGrant.authorizationCodeId, clientId: oauthGrant.clientId, userId: oauthGrant.userId });
   if (!ended.length) return 0;
   const codes = ended.map((g) => g.codeId);
@@ -81,14 +87,25 @@ export async function revokeGrant(memberId: string, id: string) {
 }
 
 /**
- * Ends grants the library no longer has a working token for: the client gave its own back, let them expire, or an old
- * refresh token was used again, which the library answers by deleting every token of that member and client.
+ * A refresh token that was exchanged before and comes again after the time for a repeated request, or one the client gave
+ * back: someone else may hold it, so the whole sign-in ends. Looked up before the library answers, which would then
+ * delete the tokens of every sign-in of that member and client, and could miss a pair being made at that moment.
  */
-export async function endDeadGrants(now = new Date()) {
+export async function endReused(token: string, now = new Date()) {
+  const [used] = await db
+    .select({ codeId: oauthRefreshToken.authorizationCodeId })
+    .from(oauthRefreshToken)
+    .where(and(eq(oauthRefreshToken.token, sha(token)), isNotNull(oauthRefreshToken.revoked), or(isNull(oauthRefreshToken.rotationReplayExpiresAt), lte(oauthRefreshToken.rotationReplayExpiresAt, now))));
+  const codeId = used?.codeId;
+  if (codeId) await db.transaction((tx) => endGrants(tx, eq(oauthGrant.authorizationCodeId, codeId), null));
+}
+
+/** Ends grants the library has no working token for any more: all of them daily, or the one of a code that was used twice. */
+export async function endDeadGrants(now = new Date(), code?: string) {
   // One that was just exchanged counts as well: the next one may not be stored yet.
   const alive = sql`exists (select 1 from ${oauthRefreshToken} where ${oauthRefreshToken.authorizationCodeId} = ${oauthGrant.authorizationCodeId} and ${oauthRefreshToken.expiresAt} > ${now.toISOString()}::timestamp and (${oauthRefreshToken.revoked} is null or ${oauthRefreshToken.rotatedAt} > ${new Date(now.getTime() - 60_000).toISOString()}::timestamp))
     or exists (select 1 from ${oauthAccessToken} where ${oauthAccessToken.authorizationCodeId} = ${oauthGrant.authorizationCodeId} and ${oauthAccessToken.expiresAt} > ${now.toISOString()}::timestamp and ${oauthAccessToken.revoked} is null)`;
-  await db.transaction((tx) => endGrants(tx, sql`not (${alive})`, null));
+  await db.transaction((tx) => endGrants(tx, and(code === undefined ? undefined : eq(oauthGrant.authorizationCodeId, sha(code)), sql`not (${alive})`), null));
 }
 
 /** Daily: what expired, answers kept for a repeated request, and grants without a working token. */
