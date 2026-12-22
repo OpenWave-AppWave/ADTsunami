@@ -34,6 +34,14 @@ describe("call", () => {
     }
   });
 
+  it("is free only when the call was refused, not after a time limit or a server error", async () => {
+    for (const [status, free] of [[400, true], [402, true], [429, true], [408, undefined], [502, undefined], [504, undefined]] as const) {
+      vi.stubGlobal("fetch", async () => answer(status, {}));
+      const result = await call("k", "/key");
+      expect(!result.ok && result.error.free, String(status)).toBe(free);
+    }
+  });
+
   it("an answer without text says what it cost", async () => {
     const ask = { model: "a/b", system: "s", user: "u", maxTokens: 10 };
     vi.stubGlobal("fetch", async () => answer(200, { choices: [{ message: { content: null } }], usage: { cost: 0.02 } }));

@@ -2,8 +2,8 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { adAccount, adAccountGoal, adChange, appSetting, type AutopilotAction, managerAutopilot, managerRecommendation } from "@/db/schema";
 import { accessFor, applyAutopilotChange, STALE } from "@/lib/ad-changes";
 import { db } from "@/lib/db";
-import { activeDailyBudgets } from "@/lib/manager/budgets";
-import { budgetStep } from "@/lib/manager/engine";
+import { activeDailyBudgets, weekSoFar } from "@/lib/manager/budgets";
+import { budgetStep, weekRoom } from "@/lib/manager/engine";
 import { managerRules, MANAGER_TIME_ZONE, planDay } from "@/lib/manager/settings";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import type { Tx } from "@/lib/team";
@@ -14,7 +14,7 @@ import type { Tx } from "@/lib/team";
 // account's autopilot for the rest of the day.
 
 /** Refusals by a cap: the row waits (open, with the code), autopilot goes on with the next one. */
-const CAP_CODES: Record<string, true> = { action_off: true, change_in_progress: true, cooldown: true, step_too_large: true, daily_cap: true, budgets_unknown: true, weekly_cap: true, already_set: true, not_open: true };
+const CAP_CODES: Record<string, true> = { action_off: true, change_in_progress: true, cooldown: true, step_too_large: true, daily_cap: true, budgets_unknown: true, weekly_cap: true, spend_unknown: true, already_set: true, not_open: true };
 const STOP_CODES: Record<string, true> = { autopilot_off: true, autopilot_daily_limit: true };
 
 export type AutopilotSummary = { applied: number; refused: number; stopped: string | null };
@@ -34,6 +34,12 @@ async function stillAllowed(tx: Tx | typeof db, accountId: string, today: string
   return { policy, dailyCap: Number(goal.dailyCap), weeklyCap: Number(goal.weeklyCap) };
 }
 
+/** What all daily budgets of the account may come to within its weekly cap; null when the results were not synced today. */
+async function roomThisWeek(tx: Tx | typeof db, accountId: string, cap: number, now: Date): Promise<number | null> {
+  const { week, today, daysLeft } = await weekSoFar(tx, accountId, now);
+  return today === null ? null : weekRoom(cap, week, today, daysLeft);
+}
+
 /**
  * Whether anything else on the account may spend more than `since` read: a budget changed, or an object switched on, by
  * anyone since then or on its way now. What the read did not see must not make room for an increase.
@@ -50,10 +56,11 @@ async function movedSince(tx: Tx | typeof db, accountId: string, objectId: strin
 
 export async function runAutopilot(accountId: string, now = new Date()): Promise<AutopilotSummary> {
   const summary: AutopilotSummary = { applied: 0, refused: 0, stopped: null };
-  const { date: today, monday } = planDay(now);
+  const { date: today } = planDay(now);
   // A run may cross midnight: the day's rows, count and stop are the day's it started on, so it ends with it.
   const started = Date.now();
-  const dayOver = () => planDay(new Date(now.getTime() + Date.now() - started)).date !== today;
+  const clock = () => new Date(now.getTime() + Date.now() - started);
+  const dayOver = () => planDay(clock()).date !== today;
   const start = await stillAllowed(db, accountId, today);
   if (!start || !start.policy.actions.length) return summary;
   const [account] = await db.select({ currency: adAccount.currency }).from(adAccount).where(and(eq(adAccount.id, accountId), eq(adAccount.tracked, true)));
@@ -85,13 +92,15 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
     /** What everything else on the account may spend in a day. */
     const others = up ? [...(seen?.byObject ?? [])].reduce((sum, [id, daily]) => (id === row.objectId ? sum : sum + daily), 0) : 0;
     const fresh = await stillAllowed(db, accountId, today);
+    const week = up && fresh ? await roomThisWeek(db, accountId, fresh.weeklyCap, clock()) : null;
     const decide = (live: string): string | { error: string } => {
       if (p.type === "pause") return "paused";
       if (!fresh) return { error: "autopilot_off" };
       const before = toMajor(live);
       const stepped = budgetStep(before, Math.min(rules.stepPct, fresh.policy.maxStepPct), up ? 1 : -1);
-      const after = up ? Math.min(stepped, Math.floor(fresh.dailyCap - others)) : stepped;
-      if (up ? after <= before : after >= before) return { error: up && stepped > before ? "daily_cap" : "already_set" };
+      if (up && week === null) return { error: "spend_unknown" };
+      const after = up ? Math.min(stepped, Math.floor(Math.min(fresh.dailyCap, week ?? 0) - others)) : stepped;
+      if (up ? after <= before : after >= before) return { error: up && stepped > before ? ((week ?? 0) < fresh.dailyCap ? "weekly_cap" : "daily_cap") : "already_set" };
       return majorToMetaAmount(String(after), account.currency)?.toString() ?? { error: "budget_invalid" };
     };
     /** Every cap on this change that must still hold, from the policy, the goal and the row as they are now. */
@@ -107,10 +116,8 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
       if (!up) return null;
       if (!seen || (await movedSince(tx, accountId, row.objectId, seen.at))) return "change_in_progress";
       if (others + a > caps.dailyCap + 1e-9) return "daily_cap";
-      const [{ spent }] = (
-        await tx.execute<{ spent: string }>(sql`select coalesce(sum(spend), 0) spent from ad_day where ad_account_id = ${accountId} and day >= ${monday}`)
-      ).rows;
-      return Number(spent) >= caps.weeklyCap ? "weekly_cap" : null;
+      const room = await roomThisWeek(tx, accountId, caps.weeklyCap, clock());
+      return room === null ? "spend_unknown" : others + a > room + 1e-9 ? "weekly_cap" : null;
     };
     let recorded: [before: string, after: string] | null = null;
     // Under the account's lock, before the change is recorded: also how many there were, and how recently.

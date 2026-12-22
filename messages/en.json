@@ -3558,13 +3558,14 @@
       "autopilot_needs_goals": "Autopilot needs a target CPL and both daily and weekly spend caps. Set them in the Settings tab.",
       "cooldown": "The object was changed recently (cooldown).",
       "daily_cap": "The change would go over the daily spend cap.",
-      "weekly_cap": "The weekly spend cap is reached.",
+      "weekly_cap": "The increase would go over the weekly spend cap.",
       "step_too_large": "The change is larger than the allowed step.",
       "autopilot_daily_limit": "Today’s autopilot change limit is used up.",
       "autopilot_off": "Autopilot is off.",
       "not_open": "This recommendation is already closed.",
       "action_off": "Autopilot no longer has this action in its settings.",
-      "budgets_unknown": "Not every budget on the account could be read (or one is a lifetime budget), so autopilot raises nothing. You can still apply this yourself."
+      "budgets_unknown": "Not every budget on the account could be read (or one is a lifetime budget), so autopilot raises nothing. You can still apply this yourself.",
+      "spend_unknown": "This account’s results were not synced today yet, so autopilot raises nothing."
     },
     "tests": {
       "title": "Tests: {name}",

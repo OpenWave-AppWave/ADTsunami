@@ -1,9 +1,12 @@
-import { eq } from "drizzle-orm";
-import { adAccount, metaConnection } from "@/db/schema";
+import { and, eq, gte, sql } from "drizzle-orm";
+import { adAccount, adDay, metaConnection } from "@/db/schema";
 import { livePlanCampaign } from "@/lib/ad-changes";
-import { providerFor } from "@/lib/ads-sync";
+import { providerFor, syncWindow } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
+import { planDay } from "@/lib/manager/settings";
 import { metaAmountToMajor } from "@/lib/meta-currency";
+import { addDays } from "@/lib/report-period";
+import type { Tx } from "@/lib/team";
 
 const WAIT_MS = 60_000;
 const MAX_CAMPAIGN_READS = 40;
@@ -43,4 +46,24 @@ export async function activeDailyBudgets(accountId: string): Promise<Map<string,
     }
   }
   return budgets;
+}
+
+/**
+ * What an account spent since Monday, today's part of it, and the whole days left after today until the next Monday.
+ * `today` is null until the results were synced on this day: before that nobody knows what yesterday came to.
+ */
+export async function weekSoFar(tx: Tx | typeof db, accountId: string, now: Date): Promise<{ week: number; today: number | null; daysLeft: number }> {
+  const [account] = await tx.select({ timeZone: adAccount.timeZone, syncedAt: adAccount.lastSyncedAt }).from(adAccount).where(eq(adAccount.id, accountId));
+  const day = (at: Date) => syncWindow(account?.timeZone ?? "UTC", at).until;
+  const today = day(now);
+  const { monday } = planDay(now);
+  const [spent] = await tx
+    .select({ week: sql<string>`coalesce(sum(${adDay.spend}), 0)`, today: sql<string>`coalesce(sum(${adDay.spend}) filter (where ${adDay.day} = ${today}), 0)` })
+    .from(adDay)
+    .where(and(eq(adDay.adAccountId, accountId), gte(adDay.day, monday)));
+  return {
+    week: Number(spent.week),
+    today: account?.syncedAt && day(account.syncedAt) === today ? Number(spent.today) : null,
+    daysLeft: Math.max(0, Math.round((Date.parse(addDays(monday, 6)) - Date.parse(today)) / 86_400_000)),
+  };
 }

@@ -102,6 +102,8 @@ describe("free: whether Runware said the task did not run", () => {
   it("sending refused, or the task's own error; never a failed read of it", async () => {
     expect(await free(answer(401, {}), "imageInference")).toBe(true);
     expect(await free(answer(200, { errors: [{ code: "invalidSeed" }] }), "getResponse")).toBe(true);
+    // Refused before it ran; after a server error or a time limit it may have run.
+    for (const [status, no] of [[400, true], [429, true], [408, false], [502, false], [504, false]] as const) expect(await free(answer(status, {}), "imageInference"), String(status)).toBe(no);
     for (const status of [401, 429, 503]) expect(await free(answer(status, { errors: [{ code: "x" }] }), "getResponse")).toBe(false);
     expect(await free(() => Promise.reject(new TypeError("x")), "imageInference")).toBe(false);
   });

@@ -6,6 +6,7 @@ import { syncWindow } from "@/lib/ads-sync";
 import { aiJson, type AiJsonInput, type AiJsonResult } from "@/lib/ai-text";
 import { db } from "@/lib/db";
 import { type AccountFacts, accountPhase, type BudgetFact, explanationSchema, type Explanation, type ManagerRules, recommend, type Variable } from "@/lib/manager/engine";
+import { weekSoFar } from "@/lib/manager/budgets";
 import { managerRules, planDay } from "@/lib/manager/settings";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { addDays } from "@/lib/report-period";
@@ -34,9 +35,10 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
   const changedDaysAgo = (ids: SQL) =>
     sql`(select extract(epoch from now() - max(c.applied_at)) / 86400 from ad_change c where c.state = 'applied' and c.field <> 'create' and c.object_id in (${ids}))`;
 
-  const [goal, access, ads, totals, nurture, tests, campaigns] = await Promise.all([
+  const [goal, access, week, ads, totals, nurture, tests, campaigns] = await Promise.all([
     db.select().from(adAccountGoal).where(eq(adAccountGoal.adAccountId, account.id)).then((r) => r[0] ?? null),
     accessFor(account.id),
+    weekSoFar(db, account.id, now),
     db.execute<Record<string, string | null>>(sql`
       with d as (
         select ad_id, sum(spend) spend, count(*) filter (where spend > 0) delivery from ad_day
@@ -51,7 +53,6 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
     db.execute<Record<string, string | null>>(sql`
       select
         (select coalesce(sum(spend), 0) from ad_day where ad_account_id = ${account.id} and day between ${d13} and ${today}) spend14,
-        (select coalesce(sum(spend), 0) from ad_day where ad_account_id = ${account.id} and day between ${monday} and ${today}) week_spend,
         (select sum(clicks)::float / nullif(sum(impressions), 0) from ad_day where ad_account_id = ${account.id} and day between ${d6} and ${today}) ctr7,
         (select sum(clicks)::float / nullif(sum(impressions), 0) from ad_day where ad_account_id = ${account.id} and day between ${d29} and ${today}) ctr30,
         (select count(*) from lead l where l.ad_account_id = ${account.id} and ${leadDay} between ${d13} and ${today}) leads14,
@@ -113,7 +114,9 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
     spend14: num(t.spend14),
     leads14: num(t.leads14),
     leads30: num(t.leads30),
-    weekSpend: num(t.week_spend),
+    weekSpend: week.week,
+    todaySpend: week.today,
+    daysLeft: week.daysLeft,
     budgetsTotal: [...holders.values()].reduce((s, h) => s + h.daily, 0),
     budgetsKnown,
     ads: ads.rows.map((a) => ({

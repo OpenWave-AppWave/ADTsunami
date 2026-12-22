@@ -67,7 +67,7 @@ beforeEach(async () => {
   LOSER = `71${RUN}${n}`;
   OTHER = `72${RUN}${n}`;
   NAME = `Konto menedżera ${RUN}${n}`;
-  await db.insert(adAccount).values({ id: ACCOUNT, name: NAME, status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId });
+  await db.insert(adAccount).values({ id: ACCOUNT, name: NAME, status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, lastSyncedAt: new Date() });
   await db.insert(campaign).values({ id: CAMPAIGN, adAccountId: ACCOUNT, name: "Kampania", status: "active", dailyBudget: "100.00" });
   await db.insert(ad).values([
     { id: LOSER, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: "84101", name: "Przegrywa", status: "active" },
@@ -199,11 +199,11 @@ describe("applyRecommendation", () => {
 describe("autopilot", () => {
   const turnOn = async (actions: string[], extra = {}) =>
     expect(await saveAutopilot(memberId, ACCOUNT, { enabled: true, actions, maxStepPct: 20, cooldownDays: 3, maxChangesPerDay: 5, ...extra })).toEqual({ ok: true });
-  const scaleRow = async (snapshot: Partial<Snapshot> = {}, objectId = CAMPAIGN, priority = 1) => {
+  const scaleRow = async (snapshot: Partial<Snapshot> = {}, objectId = CAMPAIGN, priority = 1, planDate = today) => {
     const proposed: Proposed = { type: "budget", objectType: "campaign", before: 100, after: 120 };
     const [row] = await db
       .insert(managerRecommendation)
-      .values({ adAccountId: ACCOUNT, planDate: today, kind: "scale_budget", level: "campaign", objectId, objectName: "Kampania", snapshot: { currency: "PLN", target: 50, budgetBefore: 100, budgetsTotal: 100, reasons: ["cpl_low"], writable: true, ...snapshot }, proposed, priority })
+      .values({ adAccountId: ACCOUNT, planDate, kind: "scale_budget", level: "campaign", objectId, objectName: "Kampania", snapshot: { currency: "PLN", target: 50, budgetBefore: 100, budgetsTotal: 100, reasons: ["cpl_low"], writable: true, ...snapshot }, proposed, priority })
       .returning();
     return row;
   };
@@ -256,6 +256,24 @@ describe("autopilot", () => {
       const row = await scaleRow({ budgetsTotal: 100 });
       expect(await runAutopilot(ACCOUNT)).toMatchObject({ applied: 0, refused: 1 });
       expect(await errorOf(row.id)).toBe("daily_cap");
+    });
+
+    it.each<[string, string, { spent: string; today: string; cap: string; synced?: string }, { budget?: string; error?: string }]>([
+      ["Wednesday with 60 % of the week spent", "2026-03-11", { spent: "550", today: "50", cap: "1000" }, { error: "weekly_cap" }],
+      ["Wednesday with room for part of the step", "2026-03-11", { spent: "430", today: "50", cap: "1000" }, { budget: "11400" }],
+      ["Sunday, when only today is left", "2026-03-15", { spent: "550", today: "50", cap: "1000" }, { budget: "12000" }],
+      ["Sunday with the week almost spent", "2026-03-15", { spent: "900", today: "50", cap: "1000" }, { error: "weekly_cap" }],
+      ["a day whose results are not synced yet", "2026-03-11", { spent: "0", today: "0", cap: "100000", synced: "2026-03-10T22:59:00Z" }, { error: "spend_unknown" }],
+    ])("the week: %s", async (_name, day, { spent, today: spentToday, cap: weeklySpendCap, synced }, expected) => {
+      await turnOn(["scale_budget"]);
+      await db.update(adAccountGoal).set({ weeklySpendCap }).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+      await db.delete(adDay);
+      await db.insert(adDay).values([["2026-03-08", "5000"], ["2026-03-09", spent], [day, spentToday]].map(([at, spend]) => ({ adId: LOSER, day: at, adAccountId: ACCOUNT, campaignId: CAMPAIGN, spend, impressions: BigInt(1), clicks: BigInt(1) })));
+      await db.update(adAccount).set({ lastSyncedAt: new Date(synced ?? `${day}T05:00:00Z`) }).where(eq(adAccount.id, ACCOUNT));
+      const row = await scaleRow({}, CAMPAIGN, 1, day);
+      await runAutopilot(ACCOUNT, new Date(`${day}T06:30:00Z`));
+      expect(writes.map((w) => w.body.get("daily_budget"))).toEqual(expected.budget ? [expected.budget] : []);
+      expect(await errorOf(row.id)).toBe(expected.error ?? null);
     });
 
     it.each<[string, () => unknown]>([

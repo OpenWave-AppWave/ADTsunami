@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { refused } from "@/lib/openrouter";
 
 /**
  * The only way ADTsunami talks to Runware (feature 006): fixed host, an allow-list of task types, the key in the
@@ -61,8 +62,8 @@ export async function runTasks(key: string, tasks: { taskType: TaskType; [k: str
       : status >= 500 ? "runware_unavailable"
       : `runware_${first?.code ?? `http_${status}`}`.slice(0, 100);
     const retryable = first?.retryable ?? (status === 429 || status >= 500);
-    // A refused read of a task (`getResponse`) says nothing about the task, unless the error is the task's own.
-    const free = !tasks.some((t) => t.taskType === "getResponse") || (first !== undefined && status <= 400);
+    // Refused before it ran, or the task's own error. A refused read of a task (`getResponse`) says nothing about the task.
+    const free = (first !== undefined && status <= 400) || (refused(status) && !tasks.some((t) => t.taskType === "getResponse"));
     return { ok: false, error: { code, retryable, ...(free && { free }), ...(first?.retryAfter !== undefined && { retryAfterMs: first.retryAfter * 1000 }) } };
   }
   if (!parsed?.data) return { ok: false, error: { code: "runware_invalid_response", retryable: false } };

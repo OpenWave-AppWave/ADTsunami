@@ -27,9 +27,12 @@ export function openRouterUrl(env: Record<string, string | undefined> = process.
   return url;
 }
 
-/** `free`: OpenRouter refused the call. `cost`: what it charged for an answer that cannot be used. With neither nobody knows. */
+/** `free`: OpenRouter refused the call, so it did not run. `cost`: what it charged for an answer that cannot be used. With neither nobody knows. */
 export type OpenRouterError = { code: string; status?: number; free?: true; cost?: number };
 export type OpenRouterOutcome<T> = { ok: true; value: T } | { ok: false; error: OpenRouterError };
+
+/** Whether an HTTP status says that nothing ran: after a time limit or a server's error (a gateway's too) it may have. */
+export const refused = (status: number) => status >= 400 && status < 500 && status !== 408;
 
 /** One call to an allowed path; JSON answers only. Errors become codes the app shows (never the provider's text). */
 export async function call(key: string, path: Path, body?: object, timeoutMs = 30_000): Promise<OpenRouterOutcome<unknown>> {
@@ -56,7 +59,7 @@ export async function call(key: string, path: Path, body?: object, timeoutMs = 3
       : status === 400 || status === 422 ? "openrouter_refused"
       : status === 408 || status >= 500 ? "openrouter_unavailable"
       : `openrouter_http_${status}`;
-    return { ok: false, error: { code, status, free: true } };
+    return { ok: false, error: { code, status, ...(refused(status) && { free: true }) } };
   }
   if (text.length > MAX_ANSWER) return { ok: false, error: { code: "openrouter_invalid_response" } };
   try {
