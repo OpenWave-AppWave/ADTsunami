@@ -98,10 +98,24 @@
       "status": "applied",
       "result": {
         "app": "hydrophone",
-        "contractVersion": 1
+        "contractVersion": 1,
+        "baseUrl": "https://ads.example.com"
       }
     },
     "outcome": "delivered"
+  },
+  {
+    "name": "connection.verify without the address the code was pasted with",
+    "type": "connection.verify",
+    "status": 200,
+    "body": {
+      "status": "applied",
+      "result": {
+        "app": "hydrophone",
+        "contractVersion": 1
+      }
+    },
+    "outcome": "retry"
   },
   {
     "name": "campaign.enroll applied",

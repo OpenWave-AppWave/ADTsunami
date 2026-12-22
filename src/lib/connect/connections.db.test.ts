@@ -46,7 +46,7 @@ const pair = async (body: object, ip = randomUUID()) => {
   const response = await pairRoute(new Request("http://localhost/api/v1/connections/pair", { method: "POST", headers: { "x-forwarded-for": ip }, body: JSON.stringify(body) }));
   return { status: response.status, body: await response.json() };
 };
-const verified = { status: 200, body: { status: "applied", result: { app: "hydrophone", contractVersion: 1 } } };
+const verified = { status: 200, body: { status: "applied", result: { app: "hydrophone", contractVersion: 1, baseUrl: "http://localhost:1" } } };
 const request = (code: string, extra: object = {}) => ({ code, connectionId: randomUUID(), app: "hydrophone", baseUrl: peerUrl, secret: secretOf(), contractVersion: 1, ...extra });
 const code = async () => {
   const made = await createCode(memberId, sessionId, "hydrophone");
@@ -102,7 +102,7 @@ describe("another app connecting with our code", () => {
     // Neither secret is stored in the clear, and the answer does not give theirs back.
     expect(JSON.stringify([row, answer])).not.toContain(input.secret.slice(6));
     expect(JSON.stringify(row)).not.toContain(answer.body.secret.slice(6));
-    expect((await send(signed(answer.body.secret, input.connectionId, event("connection.verify")))).body).toEqual({ status: "applied", result: { app: "adtsunami", contractVersion: 1 } });
+    expect((await send(signed(answer.body.secret, input.connectionId, event("connection.verify")))).body).toEqual({ status: "applied", result: { app: "adtsunami", contractVersion: 1, baseUrl: peerUrl } });
     expect(await pair(request(input.code))).toEqual({ status: 403, body: { error: { code: "code_invalid", message: "code_invalid" } } });
     expect(await createCode(memberId, sessionId, "hydrophone")).toEqual({ ok: false, error: "already_connected" });
   });
@@ -120,10 +120,22 @@ describe("another app connecting with our code", () => {
     for (const baseUrl of ["http://169.254.169.254", "http://10.0.0.1", "https://evil.example:8443", `${peerUrl}/path`, "ftp://localhost"]) expect([baseUrl, await codeOf(request(await code(), { baseUrl }))]).toEqual([baseUrl, "invalid_address"]);
     expect(await codeOf(request(await code(), { contractVersion: 2 }))).toBe("version_mismatch");
     expect(asked).toEqual([]);
-    for (const answer of [{ status: 401, body: {} }, { status: 200, body: { status: "applied", result: { app: "mailocean", contractVersion: 1 } } }]) {
+    for (const answer of [{ status: 401, body: {} }, { status: 200, body: { status: "applied", result: { app: "mailocean", contractVersion: 1, baseUrl: "http://localhost:1" } } }, { status: 200, body: { status: "applied", result: { app: "hydrophone", contractVersion: 1 } } }]) {
       onRequest = () => answer;
       expect(await codeOf(request(await code()))).toBe("verify_failed");
     }
+    expect(await rows()).toEqual([]);
+  });
+
+  it("is refused when a site in between passes the request on: no secret leaves, the code is spent", async () => {
+    const input = request(await code());
+    // The honest app answers with the address its member was given: not ours.
+    onRequest = () => ({ status: 200, body: { status: "applied", result: { app: "hydrophone", contractVersion: 1, baseUrl: "https://adtsunami.evil.example" } } });
+    const answer = await pair(input);
+    expect(answer).toEqual({ status: 403, body: { error: { code: "wrong_address", message: "wrong_address" } } });
+    expect(JSON.stringify(answer)).not.toContain("whsec_");
+    onRequest = () => verified;
+    expect((await pair(request(input.code))).body.error.code).toBe("code_invalid");
     expect(await rows()).toEqual([]);
   });
 

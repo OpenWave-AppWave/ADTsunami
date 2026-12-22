@@ -105,7 +105,9 @@ export const RESULT = {
   "recording.status": z.object({}),
   "campaign.enroll": z.object({ contact: place, outcome: z.enum(["enrolled", "already_enrolled"]), campaignState: z.enum(["draft", "active", "paused"]) }),
   "record.erased": z.object({}),
-  "connection.verify": z.object({ app: z.enum(APPS), contractVersion: z.number().int() }),
+  // `baseUrl`: the address the code was pasted with. The app that made the code requires it to be its own; otherwise a
+  // site in between could pass the pairing on and learn both secrets.
+  "connection.verify": z.object({ app: z.enum(APPS), contractVersion: z.number().int(), baseUrl: str(300) }),
   "connection.closed": z.object({}),
   "options.get": z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("deals"), pipelines: z.array(named.extend({ stages: z.array(named) })), members: z.array(named.extend({ email: str(320) })) }),

@@ -51,7 +51,7 @@ export const eventRoute = guarded("ocean-events", 600, async (request) => {
   if (!parsed.ok) return parsed.error === "unknown_type" ? reply("ignored", null) : refuse(400, "invalid");
   // The signed id is the event's own, and an app speaks only for itself.
   if (parsed.event.id !== delivery.id || parsed.event.origin !== connection.app) return refuse(400, "invalid");
-  if (parsed.type === "connection.verify") return reply("applied", { app: "adtsunami", contractVersion: CONTRACT_VERSION });
+  if (parsed.type === "connection.verify") return reply("applied", { app: "adtsunami", contractVersion: CONTRACT_VERSION, baseUrl: connection.baseUrl });
   if (connection.state !== "active") return refuse(401, "unauthorized");
   if (parsed.type === "connection.closed") {
     await db.transaction((tx) => closeConnection(tx, (id.data as string).toLowerCase(), null));

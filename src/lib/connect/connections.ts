@@ -83,6 +83,8 @@ export async function acceptPairing(input: unknown): Promise<{ status: number; b
   if (!baseUrl) return refusal(400, "invalid_address");
   const answer = await ask({ id, baseUrl, secret }, "connection.verify", {});
   if (answer.kind !== "delivered" || answer.result.app !== app) return refusal(502, "verify_failed");
+  // Pasted with another address: a site in between passed the request on and would get our secret.
+  if (!OWN_URL || parseBaseUrl(answer.result.baseUrl, client.testHosts) !== OWN_URL) return refusal(403, "wrong_address");
   const ours = newSecret();
   try {
     return await db.transaction(async (tx) => {
@@ -103,7 +105,7 @@ export async function acceptPairing(input: unknown): Promise<{ status: number; b
   }
 }
 
-const PAIR_ERRORS = ["code_invalid", "wrong_app", "version_mismatch", "invalid_address", "verify_failed", "already_connected", "busy"];
+const PAIR_ERRORS = ["code_invalid", "wrong_app", "version_mismatch", "invalid_address", "verify_failed", "already_connected", "busy", "wrong_address"];
 const pairError = (answer: JsonResult) => {
   if (!answer.ok) return answer.error;
   const code = errorReply.safeParse(answer.body).data?.error.code;
@@ -177,10 +179,10 @@ export async function peerOf(id: string): Promise<Peer | null> {
 }
 
 /** What an arriving event is checked against: a pending connection only answers the question of its pairing, while it runs. */
-export async function incoming(id: string): Promise<{ app: PeerApp; state: "pending" | "active" | "closed"; secret: string | null } | null> {
-  const [row] = await db.select({ app: appConnection.app, state: appConnection.state, secret: appConnection.secretIn, createdAt: appConnection.createdAt }).from(appConnection).where(eq(appConnection.id, id));
+export async function incoming(id: string): Promise<{ app: PeerApp; baseUrl: string; state: "pending" | "active" | "closed"; secret: string | null } | null> {
+  const [row] = await db.select({ app: appConnection.app, baseUrl: appConnection.baseUrl, state: appConnection.state, secret: appConnection.secretIn, createdAt: appConnection.createdAt }).from(appConnection).where(eq(appConnection.id, id));
   if (row?.state === "pending" && row.createdAt.getTime() < Date.now() - PENDING_MS) return null;
-  return row ? { app: row.app, state: row.state, secret: row.secret && decryptSecret(row.secret, aad(id, "secret_in")) } : null;
+  return row ? { app: row.app, baseUrl: row.baseUrl, state: row.state, secret: row.secret && decryptSecret(row.secret, aad(id, "secret_in")) } : null;
 }
 
 /** Closes a connection here and forgets its secrets. `actorId` null: the other app did it. */
