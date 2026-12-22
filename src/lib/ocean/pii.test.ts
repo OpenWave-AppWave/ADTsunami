@@ -150,9 +150,12 @@ describe("masking text", () => {
 describe("the gaps found in review", () => {
   const show = async (written: string, about: Parameters<typeof text>[1] = null) => kindsOnly(await mask(text(written, about), { store: memoryStore().store, hmacKey }));
 
-  it("a postal code with a town written small is an address, a range of people or money is not", async () => {
-    expect(await show("mieszka 61-001 poznań, dojazd tak")).toBe("mieszka [ADRES], dojazd tak");
-    for (const plain of ["30-100 osób", "10-500 zł", "20-150 pracowników", "10-100 os.", "10-200 PLN", "15-100 m2", "10-120 dni"]) expect(await show(plain)).toBe(plain);
+  it.each(fixture.towns)("a postal code hides %s, written big or small", async (town) => {
+    for (const written of [town, town.toLowerCase()]) expect([written, await show(`Adres ${written}, dojazd tak`)]).toEqual([written, "Adres [ADRES], dojazd tak"]);
+  });
+
+  it("a range of people, money or things is no address", async () => {
+    for (const plain of ["30-100 osób", "10-500 zł", "10-500 złotych", "20-150 pracowników", "10-100 os.", "10-200 pln", "15-100 m2", "10-120 dni", "10-200 leadów", "10-200 kampanii", "20-100 people"]) expect(await show(plain)).toBe(plain);
   });
 
   it("a link to a profile is a person", async () => {
@@ -163,6 +166,14 @@ describe("the gaps found in review", () => {
   it("knows Lew and Gwiazda in other cases", async () => {
     expect(await show("Rozmowa z Lwem i o Lwie", { id: "1", name: "Lew Starowicz" })).toBe("Rozmowa z [OSOBA] i o [OSOBA]");
     expect(await show("Dałem Gwieździe znać", { id: "1", name: "Ewa Gwiazda" })).toBe("Dałem [OSOBA] znać");
+  });
+
+  it("stays fast on a text full of a name a hundred people share", async () => {
+    const people = Array.from({ length: 100 }, (_, i) => ({ id: `${i}`, name: `Anna Nazwisko${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}` }));
+    const deps = { store: memoryStore().store, hmacKey };
+    const started = performance.now();
+    expect(kindsOnly(await mask(text("Anna ".repeat(4_000), people, 20_000), deps)).startsWith("[OSOBA]")).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it("a first name two people share is neither of them, and goes when either is erased", async () => {

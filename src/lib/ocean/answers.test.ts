@@ -17,6 +17,14 @@ describe("an answer", () => {
     for (const plain of ["ogród i taras", "do 5000 zł", "30-100 osób", "Tak", "Wtorek. może środa"]) expect([plain, kinds("Co dalej?", plain)]).toEqual([plain, []]);
   });
 
+  it("takes no longer for an answer made to keep the server busy", () => {
+    const started = performance.now();
+    for (const hostile of ["!".repeat(60_000), `${"!".repeat(60_000)}ab`, `tak${"! ".repeat(30_000)}ab`, " ".repeat(60_000), "a!".repeat(30_000), "Aa ".repeat(20_000), "1.1.".repeat(15_000)])
+      for (const question of ["Co dalej?", "Imię i telefon", "Data urodzenia", "Adres firmy"]) answerSubjects("1", [{ question, answer: hostile }], false);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(["tak", " Tak! ", "(nie)", "NIE MAM...", "-", "!!!", ""].map((answer) => kindsOf({ question: "Telefon", answer }))).toEqual(Array(7).fill([]));
+  });
+
   it("hides a birth date in every common spelling", async () => {
     for (const given of ["1980-02-03", "3.02.1980", "03/02/1980"])
       for (const written of ["3 lutego 1980", "03 luty 1980 r.", "3 lut 1980", "February 3, 1980", "3 Feb 1980", "3.2.1980", "1980-02-03"]) expect([given, written, await note("Data urodzenia", given, `Ur. ${written}, dzwonić rano`)]).toEqual([given, written, expect.stringMatching(/^Ur\. \[ID\](?: r\.)?, dzwonić rano$/)]);

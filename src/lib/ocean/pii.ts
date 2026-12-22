@@ -105,8 +105,12 @@ const NRB = /(?<!\d)\d{2}(?:[ -]?\d{4}){6}(?!\d)/g;
 const PESEL = /(?<!\d)\d{6}[ -]?\d{5}(?!\d)/g;
 // A street with a number, and a postal code with its town. A street name has up to 4 words ("ul. gen. Józefa Bema 5").
 const STREET = /(?<!\p{L})(?:(?:ul|al|os|pl)\.|ul(?!\p{L})|ulic\p{L}{1,2}|alej\p{L}{1,2}|osiedl\p{L}{1,2}|plac(?:u|em)?(?!\p{L}))\s{0,2}(?:[\p{L}\d][\p{L}\d.'-]{0,40}\s{1,2}){1,4}?\d{1,4}\s?[a-z]?(?![\p{L}\d])(?:\s?(?:\/|m\.?|lok\.?)\s?\d{1,4}[a-z]?(?![\p{L}\d]))?/giu;
-// "30-100 osób" and "10-500 zł" have the look of a code and a town written small.
-const POSTAL = /(?<![\d-])\d{2}-\d{3}\s{1,2}(?!(?:os(?:[oó]b|oby|\.)|pracowni|klient|lud|z[lł]|pln|eur|usd|tys|mln|szt|dni|godz|min|m2|m²|metr|km|kg|proc|os)(?:\p{L}|\.|(?!\p{L})))\p{L}{2,40}/giu;
+// A code with a town. Written small, a town looks like the rest of "30-100 osób": there only whole words that follow a
+// range of numbers are left out, so that Sztum and Złotów, or "sztum", are still towns.
+const POSTAL = /(?<![\d-])\d{2}-\d{3}\s{1,2}\p{Lu}\p{L}{1,40}/gu;
+const COUNTED =
+  "os[oó]b(?:y|om|ami|ach)?|os|pracownik(?:[oó]w|om|ami)|klient(?:[oó]w|om|ami)|ludzi|z[lł]|z[lł]otych|pln|eur|euro|usd|tys|tysi[eę]cy|mln|szt|sztuk|dni|dniach|tygodni|miesi[eę]cy|lat|godz|godzin|min|minut|metr[oó]w|km|kg|mb|gb|proc|procent|razy|lead[oó]w|leads|kampanii|reklam|kontakt[oó]w|rozm[oó]w|spotka[nń]|maili|u[zż]ytkownik[oó]w|zam[oó]wie[nń]|people|persons|employees|clients|customers|days|weeks|months|years|hours|minutes|units|users|orders";
+const POSTAL_SMALL = new RegExp(`(?<![\\d-])\\d{2}-\\d{3}\\s{1,2}(?!(?:${COUNTED})(?!\\p{L}))\\p{Ll}\\p{L}{1,40}`, "gu");
 // A profile is a person, also when its name is only a piece of theirs.
 const PROFILE = /(?<![\p{L}\p{N}@-])(?:https?:\/\/)?(?:[a-z]{1,3}\.)?(?:linkedin\.com\/(?:in|pub)|(?:facebook|fb|instagram|twitter|x|tiktok)\.com)\/[^\s<>"'()\[\]]{1,200}/giu;
 const DASH = "\\u2010-\\u2015-";
@@ -141,7 +145,7 @@ function patterns(source: string): Hit[] {
   }
   for (const m of source.matchAll(NRB)) if (iban(`PL${digitsOf(m[0])}`)) add("IBAN", m.index, m[0]);
   for (const m of source.matchAll(PESEL)) if (pesel(digitsOf(m[0]))) add("PESEL", m.index, m[0]);
-  for (const pattern of [STREET, POSTAL]) for (const m of source.matchAll(pattern)) add("ADRES", m.index, m[0]);
+  for (const pattern of [STREET, POSTAL, POSTAL_SMALL]) for (const m of source.matchAll(pattern)) add("ADRES", m.index, m[0]);
   for (const m of source.matchAll(PROFILE)) add("ID", m.index, m[0].replace(/[.,;:!?]+$/, ""));
   for (const pattern of PHONES) for (const m of source.matchAll(pattern)) add("TELEFON", m.index, m[0]);
   return hits;
@@ -357,17 +361,24 @@ function split(source: string, subjects: readonly Subject[], finder: (subject: S
   // The longest hit wins: "Anna Kowalska" is one person even beside another Anna.
   const folded = foldedOf(source);
   const hits = [...patterns(source), ...subjects.flatMap((subject) => finder(subject)(folded).map((hit) => ({ ...hit, of: subject.id })))].sort((a, b) => a.start - b.start || b.end - a.end);
+  const names = new Map<string, string>();
+  const nameOf = (value: string) => names.get(value) ?? names.set(value, normalised("OSOBA", value)).get(value);
   const out: (string | Hit)[] = [];
   let at = 0;
-  for (const hit of hits) {
+  for (let i = 0; i < hits.length; ) {
+    const hit = hits[i];
     if (hit.start >= max) break;
+    // Hits on the same place stand together.
+    const first = i;
+    while (i < hits.length && hits[i].start === hit.start && hits[i].end === hit.end) i += 1;
     if (hit.end <= at) continue;
     // An overlap keeps the earlier hit and still hides the rest of the later one.
     if (hit.start > at) out.push(source.slice(at, hit.start));
     if (hit.start >= at) {
       // "Anna" beside two Annas is neither of them for sure: it gets a token of its own.
-      const others = hit.kind === "OSOBA" ? hits.filter((h) => h.start === hit.start && h.end === hit.end && h.kind === "OSOBA" && normalised("OSOBA", h.value) !== normalised("OSOBA", hit.value)) : [];
-      out.push(others.length ? { ...hit, value: source.slice(hit.start, hit.end), any: [...new Set([hit, ...others].flatMap((h) => h.of ?? []))].slice(0, MAX_OWNERS) } : hit);
+      const people = hit.kind === "OSOBA" ? hits.slice(first, i).filter((h) => h.kind === "OSOBA") : [];
+      const shared = people.some((h) => nameOf(h.value) !== nameOf(hit.value));
+      out.push(shared ? { ...hit, value: source.slice(hit.start, hit.end), any: [...new Set(people.flatMap((h) => h.of ?? []))].slice(0, MAX_OWNERS) } : hit);
     }
     at = hit.end;
   }
