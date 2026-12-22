@@ -627,6 +627,19 @@ describe("a person erased in one of the apps", () => {
     expect((await row(l.id)).fullName === null).toBe(request.decision === "erased");
   });
 
+  it("only Hydrophone can say that a deal is gone", async () => {
+    const l = await addLead();
+    await send(l.id);
+    await runOutbox();
+    await pairUp("mailocean");
+    await enrol(l.id);
+    await runOutbox();
+    const before = await row(l.id);
+    expect(await tellErased({ scope: "deal", ref: { type: "deal", id: `d-${l.id}` }, peer: { type: "lead", id: l.id } }, "mailocean")).toEqual(ok);
+    expect(await row(l.id)).toEqual(before);
+    expect((await state(l.id))?.state).toBe("sent");
+  });
+
   it("a deal deleted there before our answer came back stays deleted when the answer does", async () => {
     const l = await addLead();
     await send(l.id);
@@ -638,6 +651,7 @@ describe("a person erased in one of the apps", () => {
     await runOutbox();
     expect(await state(l.id)).toEqual({ state: "deal_deleted" });
     expect(await row(l.id)).toMatchObject({ inCrm: false, crmRef: null });
+    expect((await db.select().from(externalRef))[0].url).toBeNull();
     // A new sending may bring the same deal back.
     await send(l.id);
     await runOutbox();

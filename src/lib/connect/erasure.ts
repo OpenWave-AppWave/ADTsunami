@@ -32,7 +32,8 @@ export const applyErased = (from: From, eventId: string, data: EventData<"record
     const remote = and(eq(externalRef.connectionId, from.id), eq(externalRef.remoteId, data.ref.id));
 
     if (data.scope === "deal") {
-      if (data.ref.type !== "deal") return { ok: true, value: {} };
+      // Only Hydrophone keeps deals, and so the stage of a lead.
+      if (from.app !== "hydrophone" || data.ref.type !== "deal") return { ok: true, value: {} };
       const dealLink = and(remote, eq(externalRef.remoteType, "deal"));
       const [known] = await tx.select({ leadId: externalRef.localId }).from(externalRef).where(dealLink);
       // The answer to our sending may have got lost, and come again later: the empty trace says the deal is gone.
@@ -47,7 +48,8 @@ export const applyErased = (from: From, eventId: string, data: EventData<"record
         .onConflictDoUpdate({ target: [externalRef.connectionId, externalRef.remoteType, externalRef.remoteId], set: gone, setWhere: isNull(externalRef.erasedAt) })
         .returning({ leadId: externalRef.localId });
       const [other] = await tx.select({ id: externalRef.remoteId }).from(externalRef).where(and(eq(externalRef.connectionId, from.id), eq(externalRef.remoteType, "deal"), eq(externalRef.localId, leadId), isNull(externalRef.erasedAt)));
-      if (current && closed && !other) {
+      // Without a link the lead was never marked as theirs.
+      if (known && current && closed && !other) {
         const changed = await updateLead(leadId, { kind: "connection", id: from.id, name: "Hydrophone" }, current.version, { inCrm: false }, tx);
         if (!changed.ok) throw new Error(`cannot release a lead: ${changed.error}`);
       }

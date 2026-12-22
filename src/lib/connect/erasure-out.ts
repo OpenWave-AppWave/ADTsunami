@@ -21,7 +21,7 @@ export async function queueErasures(conn: Tx | typeof db = db, leadId?: string):
     join lead l on l.id = o.subject_id and l.erased_at is not null
     join app_connection s on s.id = o.connection_id
     join app_connection c on c.app = s.app and c.base_url = s.base_url and c.state = 'active'
-    where o.type in ('record.send', 'campaign.enroll') and (o.attempts > 0 or o.state = 'pending') ${leadId ? sql`and l.id = ${leadId}` : sql``}
+    where o.type in ('record.send', 'campaign.enroll') and (o.attempts > 0 or o.state in ('pending', 'dead')) ${leadId ? sql`and l.id = ${leadId}` : sql``}
       and not exists (
         select 1 from ocean_outbox told join app_connection t on t.id = told.connection_id
         where told.subject_id = l.id and told.type = 'record.erased' and t.app = c.app and t.base_url = c.base_url
