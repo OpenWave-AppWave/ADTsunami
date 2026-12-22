@@ -148,6 +148,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - Lead changes (`updateLead`, `addNote`, `logContact`, `setFollowUp`) take a member id or an `Origin` (API key, connected
   app, AI client) and optionally the caller's transaction; an origin never sees leads not known to be ours, and the
   history shows its name, never the member who made the key. `lead.updated_at` is set by the trigger `lead_touch`.
+- Loops over accounts, connections or sources in the worker run through `eachAlone` (`src/lib/each-alone.ts`): one whose
+  data cannot be stored is logged by code and waits, and the rest go on.
 - Provider errors are `auth` (scope `connection` → needs reconnect, only if `secret_version` still matches; `account` →
   no access), `rate_limited` (wait, clamped 5 min–24 h), `transient`/`invalid` (backoff up to 6 h). Never retry auth.
 - Only the worker syncs results (`claimDue` leases with a fence token; the window is rewritten in one transaction or not

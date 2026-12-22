@@ -3,6 +3,7 @@ import { adAccount, adBackfill, metaConnection } from "@/db/schema";
 import type { ProviderError } from "@/lib/ads-types";
 import { backoffMs, type Connection, later, PRESSURE_PAUSE_MS, type Provider, providerFor, rewriteDays, storeObjects, syncWindow } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
+import { eachAlone } from "@/lib/each-alone";
 import { allow } from "@/lib/rate-limit";
 import { addDays } from "@/lib/report-period";
 
@@ -155,6 +156,9 @@ export async function runBackfill(claim: Claim, deps: { provider?: (c: Connectio
       await storeObjects(tx, account.id, rows, [], now, now);
       await rewriteDays(tx, account.id, chunk.since, chunk.until, rows, now);
       return true;
+    }).catch(async (error) => {
+      await fail({ kind: "invalid", code: "invalid_response" });
+      throw error;
     });
     if (!written) return "failed";
     if (pressure === "connection") await db.update(metaConnection).set({ waitUntil: new Date(Date.now() + PRESSURE_PAUSE_MS) }).where(eq(metaConnection.id, connection.id));
@@ -171,9 +175,6 @@ export async function runBackfill(claim: Claim, deps: { provider?: (c: Connectio
 /** One worker tick: up to 2 claimed backfills, each up to 3 months; returns how many accounts it worked on. */
 export async function runBackfills(now = new Date(), signal?: AbortSignal): Promise<number> {
   const claims = await claimBackfills(ACCOUNTS_PER_TICK, now);
-  for (const claim of claims) {
-    signal?.throwIfAborted();
-    await runBackfill(claim);
-  }
+  await eachAlone("ads-sync: older data of an account", claims, (claim) => runBackfill(claim), signal);
   return claims.length;
 }

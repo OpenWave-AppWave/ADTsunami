@@ -6,6 +6,7 @@ import { MEMBER_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "@/lib/ads-http";
 import type { AdAccountInfo, Breakdown, BreakdownLevel, CampaignDayRow, CampaignInfo, ReachById, ReachLevel, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { markBroken, nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db, withoutQueryValues } from "@/lib/db";
+import { eachAlone } from "@/lib/each-alone";
 import * as graph from "@/lib/meta-graph";
 import type { Dimension } from "@/lib/meta-insights";
 import { addDays } from "@/lib/report-period";
@@ -168,6 +169,10 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
     await storeObjects(tx, account.id, rows, statuses, claim.claimedAt, now);
     await rewriteDays(tx, account.id, since, until, rows, now);
     return true;
+  }).catch(async (error) => {
+    // Figures the tables refuse: this account waits longer each time, with the reason shown.
+    await failed(claim, connection, { kind: "invalid", code: "invalid_response" }, account.failures);
+    throw error;
   });
   return written ? "synced" : "failed";
 }
@@ -268,13 +273,11 @@ export async function rewriteDays(tx: Tx, accountId: string, since: string, unti
 async function relist(connection: Connection, timeoutMs: number): Promise<string | null> {
   const provider = await providerFor(connection, timeoutMs);
   const listing = provider ? await provider.list() : ({ ok: false, error: { kind: "auth", scope: "connection", code: "zernio_key_removed" } } as const);
-  try {
-    if (listing.ok) await db.transaction((tx) => applyListing(tx, connection.id, listing.value));
-    else if (listing.error.kind === "auth") await markBroken(connection.id, connection.secretVersion, listing.error.code);
-    else if (listing.error.kind === "rate_limited") await db.update(metaConnection).set({ waitUntil: listing.error.until }).where(eq(metaConnection.id, connection.id));
-  } finally {
-    await db.update(metaConnection).set({ listLockedUntil: null }).where(eq(metaConnection.id, connection.id));
-  }
+  if (listing.ok) await db.transaction((tx) => applyListing(tx, connection.id, listing.value));
+  else if (listing.error.kind === "auth") await markBroken(connection.id, connection.secretVersion, listing.error.code);
+  else if (listing.error.kind === "rate_limited") await db.update(metaConnection).set({ waitUntil: listing.error.until }).where(eq(metaConnection.id, connection.id));
+  // Not after an exception: a listing that cannot be stored is asked for again when the lease ends, not every minute.
+  await db.update(metaConnection).set({ listLockedUntil: null }).where(eq(metaConnection.id, connection.id));
   if (listing.ok) return null;
   return listing.error.kind === "rate_limited" ? "rate_limited" : listing.error.kind === "transient" ? "service_unavailable" : listing.error.code;
 }
@@ -304,10 +307,7 @@ async function relistDue(limit: number, now: Date, signal?: AbortSignal): Promis
     limit,
     now,
   );
-  for (const connection of claimed) {
-    signal?.throwIfAborted();
-    await relist(connection, WORKER_TIMEOUT_MS);
-  }
+  await eachAlone("ads-sync: listing a connection", claimed, (connection) => relist(connection, WORKER_TIMEOUT_MS), signal);
   return claimed.length;
 }
 
@@ -327,10 +327,7 @@ export async function runAdsSync(now = new Date(), signal?: AbortSignal) {
   // Listing may take minutes: claims get a fresh clock, so their lease and deadline are whole.
   const claims = await withoutQueryValues(claimDue(ACCOUNTS_PER_TICK, new Date()));
   let synced = 0;
-  for (const claim of claims) {
-    signal?.throwIfAborted();
-    if ((await withoutQueryValues(syncAccount(claim))) === "synced") synced++;
-  }
+  await eachAlone("ads-sync: an account", claims, async (claim) => ((await syncAccount(claim)) === "synced" ? synced++ : 0), signal);
   await db.delete(zernioConnect).where(lt(zernioConnect.expiresAt, now));
   return { listed, claimed: claims.length, synced };
 }
