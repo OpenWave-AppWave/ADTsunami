@@ -2054,7 +2054,8 @@
         "erased": "{name}: the personal data was deleted",
         "sent": "{name}: already in Hydrophone",
         "sending": "{name}: already being sent",
-        "empty": "{name}: no name, email or phone"
+        "empty": "{name}: no name, email or phone",
+        "deleted": "{name}: deleted in Hydrophone"
       },
       "noName": "a lead without a name",
       "cancel": "Cancel",
@@ -2085,7 +2086,7 @@
       "errors": {
         "not_connected": "Hydrophone is not connected. Connect it in Integrations.",
         "nothing_to_send": "None of these leads can be sent any more. Someone may have just sent them.",
-        "erased_here": "This person was deleted in Hydrophone, so the lead cannot be sent there again.",
+        "erased_here": "The deal or the person was deleted in Hydrophone, so it does not take this lead again.",
         "target_missing": "The chosen pipeline, stage or owner is no longer in Hydrophone. Choose again.",
         "unsupported": "This version of Hydrophone does not take leads yet. Update it.",
         "invalid": "Hydrophone could not read this lead.",
@@ -2106,7 +2107,7 @@
       },
       "dealStage": "Stage in Hydrophone: {stage}",
       "wonWithoutValue": "The deal was won without a value, so the lead cannot be marked as won. Add the value to the deal in Hydrophone.",
-      "dealDeleted": "The deal was deleted in Hydrophone, so the stage is yours to change again. You can send the lead once more.",
+      "dealDeleted": "The deal was deleted in Hydrophone, so the stage is yours to change again. Hydrophone does not take this lead a second time.",
       "againQueued": "Telling the other apps again."
     },
     "enroll": {
@@ -3887,7 +3888,7 @@
     "description": "Changes to leads that AI assistants proposed, and people erased in another Ocean app. Nothing changes until someone from the team decides.",
     "empty": {
       "title": "Nothing to confirm",
-      "body": "When an AI assistant proposes a change to a lead, it waits here for your decision for 14 days.",
+      "body": "AI assistants with an MCP key can propose changes to leads: each waits here for 14 days. People erased in Hydrophone or MailOcean wait here too, until someone decides.",
       "action": "Connect an assistant"
     },
     "more": "Showing the {shown} that have waited longest, of {total}. Decide on these to see the rest.",

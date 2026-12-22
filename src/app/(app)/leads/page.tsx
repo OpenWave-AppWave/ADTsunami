@@ -19,7 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LEAD_STAGES } from "@/db/schema";
-import { sendStates } from "@/lib/connect/records";
+import { refusedForGood, sendStates } from "@/lib/connect/records";
 import { hydrophone, MAX_SENT_AT_ONCE } from "@/lib/connect/send";
 import { connectionStatus } from "@/lib/connections";
 import { AutoRefresh } from "@/components/auto-refresh";
@@ -292,7 +292,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                 <TableRow key={row.id} className="relative">
                   {crm && (
                     <TableCell className="w-10">
-                      {!row.erased && sends.get(row.id)?.state !== "sent" && sends.get(row.id)?.state !== "sending" && <SelectLead id={row.id} name={row.fullName ?? row.email ?? t("send.noName")} />}
+                      {!row.erased && !refusedForGood(sends.get(row.id)) && sends.get(row.id)?.state !== "sent" && sends.get(row.id)?.state !== "sending" && <SelectLead id={row.id} name={row.fullName ?? row.email ?? t("send.noName")} />}
                     </TableCell>
                   )}
                   <TableCell className="hidden w-14 min-w-14 @md:table-cell">
