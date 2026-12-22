@@ -90,7 +90,11 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   (`src/lib/error-text.ts`): `<namespace>.errors.<code>`, else `errors.<code>`, else the generic text with the code in
   brackets, so a new code is visible and reportable. Never translate `errors.<code>` by hand.
 - Member, invite and password changes go only through `src/lib/team.ts`: one transaction per change, session
-  revocation and an `account_event` row inside it. `account_event` is append-only (DB trigger).
+  revocation and an `account_event` row inside it. `account_event` is append-only (DB trigger). A new password or a
+  deactivation ends every session, open invite and pairing code of the member (also the session that asked: the action
+  calls `signInAgain`); integrations they saved stay and are named in `integrations_to_check`.
+- An action that waits on the network before it saves a secret passes `SignedIn` (member and session) and asks
+  `stillSignedIn` again inside the transaction that saves.
 - Sign-in goes through better-auth's HTTP endpoint (`authClient.signIn.email`): server-side `auth.api` calls skip the
   rate limiter. The `signInGuard` plugin (`src/lib/auth.ts`) counts failed sign-ins per address (10 per visitor /64,
   300 in total, 15 min) and hides `/callback/*` and `/reset-password/*`. Other better-auth endpoints are disabled

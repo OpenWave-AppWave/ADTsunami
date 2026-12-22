@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 const ALLOWED: Record<string, string[]> = {
   "@/db/schema": ["accountEvent", "ad", "apiKey", "appConnection", "campaign", "connectionCode", "erasureRequest", "externalRef", "lead", "leadEvent", "oauthGrant", "leadRecording", "oceanInbox", "oceanOutbox", "oceanProposal", "piiToken", "piiTokenRef", "session", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS", "PEER_APPS", "PROPOSAL_KINDS"],
   "@/lib/db": ["db", "withoutQueryValues"],
-  "@/lib/team": ["actorIsActive", "closeProposalsOf", "isUniqueViolation"],
+  "@/lib/team": ["actorIsActive", "closeProposalsOf", "isUniqueViolation", "stillSignedIn"],
   // Keys for fingerprints; the rest is for tokens.ts alone (below).
   "@/lib/secrets": ["derivedKeys"],
   // The assistants members signed in: only whose token it is, never ending or making one.

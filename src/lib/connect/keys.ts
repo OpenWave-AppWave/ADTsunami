@@ -1,10 +1,10 @@
 import { and, count, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, apiKey, session, user } from "@/db/schema";
+import { accountEvent, apiKey, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { bearerKey, createApiKey, hashApiKey, isKeyFor, SCOPES } from "@/lib/ocean/api-key";
 import type { Principal } from "@/lib/ocean/rest";
-import { actorIsActive, closeProposalsOf, type Result, type Tx } from "@/lib/team";
+import { actorIsActive, closeProposalsOf, type Result, stillSignedIn } from "@/lib/team";
 
 export const KEY_DAYS = [30, 90, 365] as const;
 const USED_EVERY_MS = 60_000;
@@ -16,13 +16,6 @@ const keyInput = z.object({
   days: z.union(KEY_DAYS.map((d) => z.literal(d))).nullable(),
 });
 export type KeyInput = z.input<typeof keyInput>;
-
-/** Locks the member and checks their session once more: one that a password reset just ended must leave nothing behind. */
-export async function stillSignedIn(tx: Tx, memberId: string, sessionId: string): Promise<boolean> {
-  if (!(await actorIsActive(tx, memberId))) return false;
-  const [current] = await tx.select({ id: session.id }).from(session).where(and(eq(session.id, sessionId), eq(session.userId, memberId), gt(session.expiresAt, new Date())));
-  return Boolean(current);
-}
 
 /**
  * Makes a key. The key itself is in this answer only. The session is checked again under the lock on the member: one a

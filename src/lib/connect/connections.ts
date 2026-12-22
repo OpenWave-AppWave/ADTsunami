@@ -9,8 +9,7 @@ import { buildEvent, CONTRACT_VERSION, errorBody, errorReply, type EventData, ty
 import { classify, type Outcome } from "@/lib/ocean/delivery";
 import { newSecret } from "@/lib/ocean/signature";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
-import { actorIsActive, isUniqueViolation, type Result, type Tx } from "@/lib/team";
-import { stillSignedIn } from "./keys";
+import { actorIsActive, isUniqueViolation, type Result, stillSignedIn, type Tx } from "@/lib/team";
 import { client, OWN_URL } from "./peer";
 
 // Connections with the other Ocean apps (contract §3). App A makes a code, app B pastes it with A's address; A calls B

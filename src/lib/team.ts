@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { account, accountEvent, apiKey, connectionCode, invite, oauthGrant, oceanProposal, passwordReset, session, user } from "@/db/schema";
+import { account, accountEvent, apiKey, appConnection, appSetting, connectionCode, invite, metaConnection, oauthGrant, oceanProposal, passwordReset, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { normalized } from "@/lib/ocean/normalized";
 import { revokeGrantsOf } from "@/lib/oauth-grants";
@@ -44,6 +44,16 @@ export async function actorIsActive(tx: Tx, actorId: string) {
   const [actor] = await tx.select({ deactivatedAt: user.deactivatedAt }).from(user).where(eq(user.id, actorId)).for("share");
   return Boolean(actor && !actor.deactivatedAt);
 }
+
+/** Locks the member and checks their session once more: one that a password reset just ended must leave nothing behind. */
+export async function stillSignedIn(tx: Tx, memberId: string, sessionId: string): Promise<boolean> {
+  if (!(await actorIsActive(tx, memberId))) return false;
+  const [current] = await tx.select({ id: session.id }).from(session).where(and(eq(session.id, sessionId), eq(session.userId, memberId), gt(session.expiresAt, new Date())));
+  return Boolean(current);
+}
+
+/** The member and the session of an action that waits on the network before it saves: both are asked for again then. */
+export type SignedIn = { id: string; sessionId: string };
 
 async function insertMember(tx: Tx, email: string, name: string, password: string) {
   const id = randomUUID();
@@ -212,12 +222,39 @@ export async function closeProposalsOf(tx: Tx, keyIds: string[]) {
   await tx.update(oceanProposal).set({ state: "expired", decidedAt: new Date(), errorCode: "key_revoked" }).where(mine);
 }
 
+/** Whoever got into an account could have invited themselves or an app of theirs: open invites and codes end with its password. */
+async function endOffersOf(tx: Tx, memberId: string, actorId: string) {
+  await tx.delete(connectionCode).where(eq(connectionCode.createdById, memberId));
+  const revoked = await tx
+    .update(invite)
+    .set({ revokedAt: new Date(), revokedById: actorId })
+    .where(and(eq(invite.createdById, memberId), isNull(invite.acceptedAt), isNull(invite.revokedAt)))
+    .returning({ id: invite.id, email: invite.email });
+  if (revoked.length) await tx.insert(accountEvent).values(revoked.map((r) => ({ type: "invite_revoked" as const, actorId, inviteId: r.id, email: r.email })));
+}
+
+const INTEGRATIONS = { system_smtp: "SMTP", slack: "Slack", zernio: "Zernio", runware: "Runware", openrouter: "OpenRouter" } as const;
 /**
- * Revokes every API key and connection code a member made, and disconnects the AI assistants they signed in. Also when someone else had to restore their access: whoever got into the account
+ * Integrations belong to the team, so they go on working when the member who saved them loses access. The history names
+ * them: somebody who was in that account could have pointed one at an address of their own.
+ */
+async function noteIntegrationsOf(tx: Tx, memberId: string, actorId: string) {
+  const [settings, meta, apps] = [
+    await tx.select({ name: appSetting.name }).from(appSetting).where(and(eq(appSetting.updatedById, memberId), inArray(appSetting.name, Object.keys(INTEGRATIONS) as (keyof typeof INTEGRATIONS)[]))),
+    await tx.select({ label: metaConnection.label }).from(metaConnection).where(eq(metaConnection.updatedById, memberId)),
+    await tx.select({ app: appConnection.app }).from(appConnection).where(and(eq(appConnection.createdById, memberId), eq(appConnection.state, "active"))),
+  ];
+  const names = [...settings.map((r) => INTEGRATIONS[r.name as keyof typeof INTEGRATIONS]), ...meta.map((r) => r.label), ...apps.map((r) => (r.app === "hydrophone" ? "Hydrophone" : "MailOcean"))];
+  if (names.length) await tx.insert(accountEvent).values({ type: "integrations_to_check", actorId, targetUserId: memberId, detail: names.sort().join(", ").slice(0, 300) });
+}
+
+/**
+ * Revokes every API key, connection code and open invite a member made, and disconnects the AI assistants they signed in. Also when someone else had to restore their access: whoever got into the account
  * could have made a key that outlives the sessions.
  */
 async function revokeKeysOf(tx: Tx, memberId: string, actorId: string) {
-  await tx.delete(connectionCode).where(eq(connectionCode.createdById, memberId));
+  await endOffersOf(tx, memberId, actorId);
+  await noteIntegrationsOf(tx, memberId, actorId);
   // The proposals of all their keys and assistants in one pass, in the order an erasure locks them: two passes could
   // each wait for it. The keys first, as when one is revoked.
   const held = await tx.select({ id: apiKey.id }).from(apiKey).where(and(eq(apiKey.createdById, memberId), isNull(apiKey.revokedAt))).orderBy(apiKey.id).for("update");
@@ -298,15 +335,7 @@ export async function deactivateMember(actorId: string, targetId: string): Promi
     await endSessionsOf(tx, targetId);
     // A link requested before the deactivation must not work again after a reactivation.
     await tx.delete(passwordReset).where(eq(passwordReset.userId, targetId));
-    const revoked = await tx
-      .update(invite)
-      .set({ revokedAt: new Date(), revokedById: actorId })
-      .where(and(eq(invite.createdById, targetId), isNull(invite.acceptedAt), isNull(invite.revokedAt)))
-      .returning({ id: invite.id, email: invite.email });
-    await tx.insert(accountEvent).values([
-      { type: "member_deactivated", actorId, targetUserId: targetId },
-      ...revoked.map((r) => ({ type: "invite_revoked" as const, actorId, inviteId: r.id, email: r.email })),
-    ]);
+    await tx.insert(accountEvent).values({ type: "member_deactivated", actorId, targetUserId: targetId });
     await revokeKeysOf(tx, targetId, actorId);
     return { ok: true };
   });
@@ -364,32 +393,36 @@ async function stillTheirs(tx: Tx, userId: string, sessionToken: string, hash: s
   return Boolean(current) && (await currentPasswordHash(userId, tx)) === hash;
 }
 
-/** Own password change: verifies the current one and ends the member's other sessions. */
-export async function changeOwnPassword(userId: string, keepSessionToken: string, current: string, next: string): Promise<Result> {
+/**
+ * Own password change: verifies the current one and ends every session, also the one that asks: a copy of its cookie would
+ * go on working. The caller signs the member in again. Open invites end too; API keys and assistants stay (the page says so).
+ */
+export async function changeOwnPassword(userId: string, sessionToken: string, current: string, next: string): Promise<Result> {
   // A stolen session must not become a way to guess the current password.
   if (!allow(`password-change:${userId}`, 5, 15 * 60_000)) return { ok: false, error: "rate_limited" };
   const hash = await currentPasswordHash(userId);
   if (!hash || !(await verifyPassword({ hash, password: current }))) return { ok: false, error: "wrong_password" };
   const hashed = await hashPassword(next);
   return db.transaction(async (tx): Promise<Result> => {
-    if (!(await stillTheirs(tx, userId, keepSessionToken, hash))) return { ok: false, error: "unauthorized" };
+    if (!(await stillTheirs(tx, userId, sessionToken, hash))) return { ok: false, error: "unauthorized" };
     await setCredentialPassword(tx, userId, hashed);
-    await tx.delete(session).where(and(eq(session.userId, userId), ne(session.token, keepSessionToken)));
+    await endSessionsOf(tx, userId);
     await tx.insert(accountEvent).values({ type: "password_changed", actorId: userId, targetUserId: userId });
+    await endOffersOf(tx, userId, userId);
     return { ok: true };
   });
 }
 
-/** Replaces a temporary password; must differ from it. */
-export async function replaceTemporaryPassword(userId: string, keepSessionToken: string, next: string): Promise<Result> {
+/** Replaces a temporary password; must differ from it. Ends every session, like `changeOwnPassword`. */
+export async function replaceTemporaryPassword(userId: string, sessionToken: string, next: string): Promise<Result> {
   const hash = await currentPasswordHash(userId);
   if (hash && (await verifyPassword({ hash, password: next }))) return { ok: false, error: "same_as_temporary" };
   const hashed = await hashPassword(next);
   return db.transaction(async (tx): Promise<Result> => {
-    if (!(await stillTheirs(tx, userId, keepSessionToken, hash))) return { ok: false, error: "unauthorized" };
+    if (!(await stillTheirs(tx, userId, sessionToken, hash))) return { ok: false, error: "unauthorized" };
     await setCredentialPassword(tx, userId, hashed);
     await tx.update(user).set({ mustChangePassword: false }).where(eq(user.id, userId));
-    await tx.delete(session).where(and(eq(session.userId, userId), ne(session.token, keepSessionToken)));
+    await endSessionsOf(tx, userId);
     await tx.insert(accountEvent).values({ type: "password_changed", actorId: userId, targetUserId: userId, detail: "temporary_replaced" });
     return { ok: true };
   });

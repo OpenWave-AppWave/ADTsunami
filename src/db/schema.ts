@@ -36,6 +36,7 @@ export const ACCOUNT_EVENT_TYPES = [
   "invite_created",
   "invite_accepted",
   "invite_revoked",
+  "integrations_to_check",
   "temporary_password_set",
   "member_deactivated",
   "api_key_created",

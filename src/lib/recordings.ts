@@ -16,7 +16,7 @@ import { queueOceanEvents, queueRecording } from "@/lib/jobs";
 import { monthSpent } from "@/lib/ad-generator/service";
 import * as openrouter from "@/lib/openrouter";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
-import type { Result, Tx } from "@/lib/team";
+import { type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
 
 // ---- OpenRouter key and models (Integrations)
 
@@ -42,12 +42,13 @@ export async function openRouterSetting() {
 const verifyFailure = (code: string) => (code === "openrouter_key_refused" ? "openrouter_key_refused" : "openrouter_unavailable");
 
 /** Checks the key with OpenRouter, then stores it encrypted; models keep their saved values or the defaults. */
-export async function saveOpenRouterKey(key: string, memberId: string, verify = openrouter.keyInfo): Promise<Result> {
+export async function saveOpenRouterKey(key: string, by: SignedIn, verify = openrouter.keyInfo): Promise<Result> {
   if (typeof key !== "string" || !KEY.test(key)) return { ok: false, error: "openrouter_key_refused" };
   const checked = await verify(key);
   if (!checked.ok) return { ok: false, error: verifyFailure(checked.error.code) };
   const previous = await storedSetting();
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx): Promise<Result> => {
+    if (!(await stillSignedIn(tx, by.id, by.sessionId))) return { ok: false, error: "unauthorized" };
     const value = JSON.stringify({
       key: encryptSecret(key, OPENROUTER_AAD),
       last4: key.slice(-4),
@@ -55,11 +56,11 @@ export async function saveOpenRouterKey(key: string, memberId: string, verify = 
       llmModel: previous?.llmModel ?? openrouter.DEFAULT_LLM_MODEL,
       budgetUsd: previous?.budgetUsd ?? DEFAULT_OPENROUTER_BUDGET_USD,
     } satisfies z.infer<typeof stored>);
-    const row = { value, updatedById: memberId, updatedAt: new Date() };
+    const row = { value, updatedById: by.id, updatedAt: new Date() };
     await tx.insert(appSetting).values({ name: "openrouter", ...row }).onConflictDoUpdate({ target: appSetting.name, set: row });
-    await tx.insert(accountEvent).values({ type: "openrouter_key_saved", actorId: memberId, detail: `…${key.slice(-4)}` });
+    await tx.insert(accountEvent).values({ type: "openrouter_key_saved", actorId: by.id, detail: `…${key.slice(-4)}` });
+    return { ok: true };
   });
-  return { ok: true };
 }
 
 /** Changes the speech-to-text and summary model ids (OpenRouter's `vendor/model`). */

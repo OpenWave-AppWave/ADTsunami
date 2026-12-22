@@ -64,7 +64,7 @@
     "sent": "Jeśli ten adres należy do konta ADTsunami, link jest w drodze. Działa raz, przez 1 godzinę. Sprawdź też spam.",
     "toSignIn": "Wróć do logowania",
     "resetTitle": "Ustaw nowe hasło",
-    "resetSubtitle": "Zalogujemy Cię, a wszystkie inne sesje tego konta zostaną zakończone. Klucze API utworzone z tego konta i połączeni z niego asystenci AI przestaną działać.",
+    "resetSubtitle": "Zalogujemy Cię, a wszystkie inne sesje tego konta zostaną zakończone. Klucze API, otwarte zaproszenia i asystenci AI połączeni z tego konta przestaną działać.",
     "newPassword": "Nowe hasło",
     "repeat": "Powtórz nowe hasło",
     "save": "Zapisz i zaloguj",
@@ -108,9 +108,9 @@
     "currentPassword": "Obecne hasło",
     "newPassword": "Nowe hasło",
     "repeatPassword": "Powtórz nowe hasło",
-    "passwordHelp": "Co najmniej 12 znaków. Pozostałe sesje zostaną zakończone.",
+    "passwordHelp": "Co najmniej 12 znaków. Pozostałe sesje i wysłane przez Ciebie zaproszenia wygasną.",
     "changePassword": "Zmień hasło",
-    "passwordChanged": "Hasło zmienione. Inne sesje zostały zakończone.",
+    "passwordChanged": "Hasło zmienione. Pozostałe sesje i otwarte zaproszenia wygasły.",
     "workingKeys": "Twoje działające klucze API: {keys}, połączeni asystenci AI: {assistants}. Zmiana hasła ich nie wyłącza. <link>Sprawdź je</link>",
     "languageHelp": "Dotyczy całego interfejsu na wszystkich urządzeniach.",
     "notifications": {
@@ -707,7 +707,7 @@
     "temporaryPassword": {
       "action": "Ustaw hasło tymczasowe",
       "title": "Hasło tymczasowe dla {name}",
-      "body": "Wszystkie sesje tej osoby zostaną zakończone, a jej klucze API przestaną działać. Przy logowaniu będzie musiała ustawić nowe hasło.",
+      "body": "Wszystkie sesje tej osoby zostaną zakończone, a jej klucze API, otwarte zaproszenia i asystenci AI przestaną działać. Przy logowaniu będzie musiała ustawić nowe hasło.",
       "confirm": "Ustaw hasło",
       "result": "Przekaż to hasło osobie {name}. Widać je tylko teraz."
     },
@@ -794,7 +794,8 @@
         "openrouter_budget_set": "Zmieniono budżet OpenRouter",
         "ai_text_set": "Zmieniono model AI do tekstów",
         "assistant_connected": "Połączono asystenta AI",
-        "assistant_disconnected": "Odłączono asystenta AI"
+        "assistant_disconnected": "Odłączono asystenta AI",
+        "integrations_to_check": "Zapisane przez tę osobę integracje: sprawdź je"
       },
       "system": "System"
     }

@@ -17,3 +17,15 @@ export async function requireMember({ allowMustChangePassword = false } = {}) {
   if (session.user.mustChangePassword && !allowMustChangePassword) redirect("/new-password");
   return session;
 }
+
+/**
+ * A new session for this browser after its member changed the password: every old one, and any copy of its cookie, ended.
+ * The sign-in page when that is refused (too many wrong passwords for the address); the change itself is saved by then.
+ */
+export async function signInAgain(email: string, password: string) {
+  const done = await auth.api.signInEmail({ body: { email, password }, headers: await headers() }).then(
+    () => true,
+    () => false,
+  );
+  if (!done) redirect("/sign-in");
+}

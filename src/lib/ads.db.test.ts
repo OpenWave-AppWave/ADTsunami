@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { signedIn } from "@/test/signed-in";
 import { accountEvent, ad, adAccount, adAccountReach, adDay, appSetting, campaignDay, lead, metaConnection, removedAdAccount, zernioConnect } from "@/db/schema";
 import { applyListing, listRemovedAccounts, removeAdAccount, requestSync, restoreAdAccount, setSource, setTracked } from "@/lib/ad-accounts";
 import type { AdAccountInfo, CampaignDayRow, CampaignInfo, Outcome, Window } from "@/lib/ads-types";
@@ -96,18 +97,18 @@ afterAll(async () => {
 describe("native connection", () => {
   it("is refused for the wrong app, missing permissions or an invalid token, and nothing is saved", async () => {
     const input = { appId, appSecret, token };
-    expect(await saveNativeConnection(input, memberId, { debug: debugOk(undefined, "999999"), list: listOk([]) })).toEqual({ ok: false, error: "token_wrong_app" });
-    expect(await saveNativeConnection(input, memberId, { debug: debugOk(["business_management"]), list: listOk([]) })).toEqual({ ok: false, error: "permission_missing" });
+    expect(await saveNativeConnection(input, await signedIn(memberId), { debug: debugOk(undefined, "999999"), list: listOk([]) })).toEqual({ ok: false, error: "token_wrong_app" });
+    expect(await saveNativeConnection(input, await signedIn(memberId), { debug: debugOk(["business_management"]), list: listOk([]) })).toEqual({ ok: false, error: "permission_missing" });
     const invalid = async () => ({ ok: true as const, value: { appId, valid: false, scopes: [], expiresAt: null } });
-    expect(await saveNativeConnection(input, memberId, { debug: invalid, list: listOk([]) })).toEqual({ ok: false, error: "token_invalid" });
+    expect(await saveNativeConnection(input, await signedIn(memberId), { debug: invalid, list: listOk([]) })).toEqual({ ok: false, error: "token_invalid" });
     const refused = async () => ({ ok: false as const, error: { kind: "auth" as const, scope: "connection" as const, code: "meta_190" } });
-    expect(await saveNativeConnection(input, memberId, { debug: refused, list: listOk([]) })).toEqual({ ok: false, error: "meta_app_refused" });
+    expect(await saveNativeConnection(input, await signedIn(memberId), { debug: refused, list: listOk([]) })).toEqual({ ok: false, error: "meta_app_refused" });
     expect(await db.select().from(metaConnection)).toHaveLength(0);
   });
 
   it("saves encrypted credentials and its ad accounts; a replace keeps the stored secret only for the same app", async () => {
     const id1 = digits();
-    expect(await saveNativeConnection({ appId, appSecret, token }, memberId, { debug: debugOk(), list: listOk([account(id1)]) })).toEqual({ ok: true, accounts: 1 });
+    expect(await saveNativeConnection({ appId, appSecret, token }, await signedIn(memberId), { debug: debugOk(), list: listOk([account(id1)]) })).toEqual({ ok: true, accounts: 1 });
     const [row] = await db.select().from(metaConnection);
     expect(row.secret).not.toContain(token);
     expect(row.secret).not.toContain(appSecret);
@@ -115,18 +116,18 @@ describe("native connection", () => {
     expect(row.canWrite).toBe(true);
 
     // Without ads_management the connection still reads, but may change nothing (feature 014).
-    expect(await saveNativeConnection({ appId, appSecret: "", token: "" }, memberId, { debug: debugOk(["ads_read"]), list: listOk([account(id1)]) })).toEqual({ ok: true, accounts: 1 });
+    expect(await saveNativeConnection({ appId, appSecret: "", token: "" }, await signedIn(memberId), { debug: debugOk(["ads_read"]), list: listOk([account(id1)]) })).toEqual({ ok: true, accounts: 1 });
     expect((await db.select({ canWrite: metaConnection.canWrite }).from(metaConnection))[0].canWrite).toBe(false);
 
     const newToken = `EAAB${randomBytes(16).toString("hex")}`;
-    expect(await saveNativeConnection({ appId, appSecret: "", token: newToken }, memberId, { debug: debugOk(), list: listOk([account(id1)]) })).toEqual({ ok: true, accounts: 1 });
+    expect(await saveNativeConnection({ appId, appSecret: "", token: newToken }, await signedIn(memberId), { debug: debugOk(), list: listOk([account(id1)]) })).toEqual({ ok: true, accounts: 1 });
     const [replaced] = await db.select().from(metaConnection);
     expect(replaced.canWrite).toBe(true);
     expect(replaced.id).toBe(row.id);
     expect(replaced.secretVersion).toBe(row.secretVersion + 2);
     // Sealed under the same row id it is read back with.
     expect(nativeCredentials(replaced)).toEqual({ appId, appSecret, token: newToken });
-    expect(await saveNativeConnection({ appId: "55555555", appSecret: "", token: "" }, memberId, { debug: debugOk(), list: listOk([]) })).toEqual({ ok: false, error: "meta_secret_required" });
+    expect(await saveNativeConnection({ appId: "55555555", appSecret: "", token: "" }, await signedIn(memberId), { debug: debugOk(), list: listOk([]) })).toEqual({ ok: false, error: "meta_secret_required" });
 
     const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(eq(accountEvent.actorId, memberId));
     expect(events.filter((e) => e.type === "meta_connection_saved")).toHaveLength(3);
@@ -140,7 +141,7 @@ describe("tracking and sync", () => {
 
   beforeAll(async () => {
     accountId = digits();
-    expect((await saveNativeConnection({ appId, appSecret: "", token: "" }, memberId, { debug: debugOk(), list: listOk([account(accountId)]) })).ok).toBe(true);
+    expect((await saveNativeConnection({ appId, appSecret: "", token: "" }, await signedIn(memberId), { debug: debugOk(), list: listOk([account(accountId)]) })).ok).toBe(true);
     [{ id: connectionId }] = await db.select({ id: metaConnection.id }).from(metaConnection);
   });
 
@@ -252,7 +253,7 @@ describe("tracking and sync", () => {
   });
 
   it("a tracked account resumes when a new connection reaches it again (FR-011)", async () => {
-    expect((await saveNativeConnection({ appId, appSecret, token }, memberId, { debug: debugOk(), list: listOk([account(accountId)]) })).ok).toBe(true);
+    expect((await saveNativeConnection({ appId, appSecret, token }, await signedIn(memberId), { debug: debugOk(), list: listOk([account(accountId)]) })).ok).toBe(true);
     const [row] = await db.select().from(adAccount).where(eq(adAccount.id, accountId));
     expect(row.access).toBe("ok");
     expect(row.connectionId).not.toBeNull();
@@ -272,8 +273,8 @@ describe("Zernio", () => {
 
   it("refuses a read-only key and saves a read-write one", async () => {
     const readOnly = async () => ({ ok: true as const, value: { workspaceId: "w1", readWrite: false, scope: "full", profileIds: [], disabledGroups: [] } });
-    expect(await saveZernioKey("zernio-key-123456", memberId, { verify: readOnly, profile })).toEqual({ ok: false, error: "zernio_key_read_only" });
-    expect(await saveZernioKey("zernio-key-123456", memberId, { verify: verify("w1"), profile })).toEqual({ ok: true });
+    expect(await saveZernioKey("zernio-key-123456", await signedIn(memberId), { verify: readOnly, profile })).toEqual({ ok: false, error: "zernio_key_read_only" });
+    expect(await saveZernioKey("zernio-key-123456", await signedIn(memberId), { verify: verify("w1"), profile })).toEqual({ ok: true });
     const [row] = await db.select().from(appSetting).where(eq(appSetting.name, "zernio"));
     expect(row.value).not.toContain("zernio-key-123456");
   });
@@ -407,7 +408,7 @@ describe("Zernio", () => {
   });
 
   it("a key from another workspace marks the old connections needs reconnect", async () => {
-    expect(await saveZernioKey("zernio-key-654321", memberId, { verify: verify("w2"), profile })).toEqual({ ok: true });
+    expect(await saveZernioKey("zernio-key-654321", await signedIn(memberId), { verify: verify("w2"), profile })).toEqual({ ok: true });
     const [connection] = await db.select().from(metaConnection).where(eq(metaConnection.kind, "zernio"));
     expect(connection.status).toBe("needs_reconnect");
     expect(connection.problem).toBe("workspace_changed");

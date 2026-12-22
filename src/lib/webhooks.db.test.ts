@@ -1,13 +1,14 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { signedIn } from "@/test/signed-in";
 import { adAccount, appSetting, campaign, metaConnection, notification, user } from "@/db/schema";
 import { applyListing } from "@/lib/ad-accounts";
 import type { AdAccountInfo, Outcome } from "@/lib/ads-types";
 import { saveZernioKey } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { sendPendingNotifications } from "@/lib/notifications";
-import { createMember } from "@/lib/team";
+import { createMember, type SignedIn } from "@/lib/team";
 import type * as zernio from "@/lib/zernio";
 import { applyZernioEvent } from "@/lib/zernio-events";
 import { removeKeyWithWebhook, removeWebhook, saveKeyWithWebhook, setUpWebhook, webhookSigningSecret } from "@/lib/zernio-webhooks";
@@ -229,7 +230,7 @@ describe("webhook set up", () => {
   beforeEach(async () => {
     await clean();
     process.env.BETTER_AUTH_URL = "https://adtsunami.example.com";
-    expect(await saveZernioKey("zernio-key-123456", memberId, { verify: verify("w1"), profile })).toEqual({ ok: true });
+    expect(await saveZernioKey("zernio-key-123456", await signedIn(memberId), { verify: verify("w1"), profile })).toEqual({ ok: true });
   });
   afterEach(() => {
     process.env.BETTER_AUTH_URL = publicUrl;
@@ -276,9 +277,9 @@ describe("webhook set up", () => {
 
   it("a key of another workspace deletes the old webhook with the old key; removing the key deletes it too", async () => {
     const { api, hooks, calls } = fakeZernio();
-    const save = (key: string, member: string) => saveZernioKey(key, member, { verify: verify("w2"), profile });
+    const save = (key: string, member: SignedIn) => saveZernioKey(key, member, { verify: verify("w2"), profile });
     expect(await setUpWebhook(memberId, api)).toEqual({ ok: true });
-    expect(await saveKeyWithWebhook("zernio-key-654321", memberId, { save, api })).toEqual({ ok: true, webhook: "set_up" });
+    expect(await saveKeyWithWebhook("zernio-key-654321", await signedIn(memberId), { save, api })).toEqual({ ok: true, webhook: "set_up" });
     expect(calls).toEqual(["create", "delete wh_1", "create"]);
     expect([...hooks.keys()]).toEqual(["wh_2"]);
 

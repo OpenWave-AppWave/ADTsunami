@@ -7,7 +7,7 @@ import { withoutMetadata } from "@/lib/image-metadata";
 import { allow } from "@/lib/rate-limit";
 import * as runware from "@/lib/runware";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
-import type { Result, Tx } from "@/lib/team";
+import { type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
 import { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, type Format, IMAGE_MODELS, TEXT_MODEL } from "./constants";
 import { enforceLimits, type Flag } from "./enforce";
 import { imagePrompt, parseCopy, SYSTEM_PROMPT, userMessage } from "./prompt";
@@ -90,17 +90,18 @@ const settleCost = (where: { id: string } | { taskUuid: string }, cost: number) 
   db.update(generationCost).set({ cost: usd(cost) }).where("id" in where ? eq(generationCost.id, where.id) : eq(generationCost.taskUuid, where.taskUuid));
 
 /** Verifies the key with Runware, then stores it encrypted with the monthly budget. */
-export async function saveRunwareKey(key: string, budgetUsd: number = DEFAULT_BUDGET_USD, memberId: string, verify = runware.verifyKey): Promise<Result> {
+export async function saveRunwareKey(key: string, budgetUsd: number = DEFAULT_BUDGET_USD, by: SignedIn, verify = runware.verifyKey): Promise<Result> {
   if (typeof key !== "string" || !KEY.test(key) || !budgetSchema.safeParse(budgetUsd).success) return invalid;
   const checked = await verify(key);
   if (!checked.ok) return { ok: false, error: checked.error.code === "runware_key_refused" ? "runware_key_refused" : "runware_unavailable" };
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx): Promise<Result> => {
+    if (!(await stillSignedIn(tx, by.id, by.sessionId))) return { ok: false, error: "unauthorized" };
     const value = JSON.stringify({ key: encryptSecret(key, RUNWARE_AAD), last4: key.slice(-4), budgetUsd } satisfies z.infer<typeof runwareStored>);
-    const row = { value, updatedById: memberId, updatedAt: new Date() };
+    const row = { value, updatedById: by.id, updatedAt: new Date() };
     await tx.insert(appSetting).values({ name: "runware", ...row }).onConflictDoUpdate({ target: appSetting.name, set: row });
-    await tx.insert(accountEvent).values({ type: "runware_key_saved", actorId: memberId, detail: `…${key.slice(-4)}` });
+    await tx.insert(accountEvent).values({ type: "runware_key_saved", actorId: by.id, detail: `…${key.slice(-4)}` });
+    return { ok: true };
   });
-  return { ok: true };
 }
 
 /** Changes the monthly budget (0 stops generation). */

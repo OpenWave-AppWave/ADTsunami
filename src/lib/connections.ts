@@ -10,7 +10,7 @@ import * as graph from "@/lib/meta-graph";
 import type { NativeCredentials } from "@/lib/meta-graph";
 import { queueNotification } from "@/lib/notifications";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
-import { isUniqueViolation, type Result, type Tx } from "@/lib/team";
+import { isUniqueViolation, type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 // FR-019: members are warned a week before a native token expires.
@@ -75,7 +75,7 @@ type NativeDeps = { debug?: typeof graph.debugToken; list?: typeof graph.listAdA
  * Checks the app and token with Meta, then saves the native connection and its ad accounts. Empty secret or token
  * keep the stored ones, but only for the same app id: a stored secret only ever goes to the app it was saved for.
  */
-export async function saveNativeConnection(input: { appId: string; appSecret: string; token: string }, memberId: string, deps: NativeDeps = {}): Promise<Result<{ accounts: number }>> {
+export async function saveNativeConnection(input: { appId: string; appSecret: string; token: string }, by: SignedIn, deps: NativeDeps = {}): Promise<Result<{ accounts: number }>> {
   const [existing] = await db.select({ id: metaConnection.id, appId: metaConnection.appId, secret: metaConnection.secret }).from(metaConnection).where(eq(metaConnection.kind, "native"));
   const stored = existing && existing.appId === input.appId ? nativeCredentials(existing) : null;
   const credentials = { appId: input.appId, appSecret: input.appSecret || stored?.appSecret || "", token: input.token || stored?.token || "" };
@@ -90,7 +90,8 @@ export async function saveNativeConnection(input: { appId: string; appSecret: st
   if (!listing.ok) return { ok: false, error: saveError(listing.error, "meta") };
 
   try {
-    await db.transaction(async (tx) => {
+    const allowed = await db.transaction(async (tx) => {
+      if (!(await stillSignedIn(tx, by.id, by.sessionId))) return false;
       const now = new Date();
       // Locked and reused: the secret is sealed with the row id it will be read back with.
       const [row] = await tx.select({ id: metaConnection.id }).from(metaConnection).where(eq(metaConnection.kind, "native")).for("update");
@@ -106,14 +107,16 @@ export async function saveNativeConnection(input: { appId: string; appSecret: st
         status: "ok" as const,
         problem: null,
         waitUntil: null,
-        updatedById: memberId,
+        updatedById: by.id,
         updatedAt: now,
       };
       if (row) await tx.update(metaConnection).set({ ...values, secretVersion: sql`${metaConnection.secretVersion} + 1` }).where(eq(metaConnection.id, id));
-      else await tx.insert(metaConnection).values({ id, kind: "native", ...values, createdById: memberId, createdAt: now });
+      else await tx.insert(metaConnection).values({ id, kind: "native", ...values, createdById: by.id, createdAt: now });
       await applyListing(tx, id, listing.value, now);
-      await tx.insert(accountEvent).values({ type: "meta_connection_saved", actorId: memberId, detail: `${values.label} · …${values.secretLast4}` });
+      await tx.insert(accountEvent).values({ type: "meta_connection_saved", actorId: by.id, detail: `${values.label} · …${values.secretLast4}` });
+      return true;
     });
+    if (!allowed) return { ok: false, error: "unauthorized" };
   } catch (error) {
     // Two members saving the first native connection at the same moment: one wins.
     if (isUniqueViolation(error)) return { ok: false, error: "conflict" };
@@ -216,7 +219,7 @@ async function breakZernioConnections(tx: Tx, code: string) {
 type ZernioDeps = { verify?: typeof zernio.verifyKey; profile?: typeof zernio.ensureProfile };
 
 /** Checks the key (read-write, ads allowed, our profile in scope) and saves it; another workspace breaks old connections. */
-export async function saveZernioKey(key: string, memberId: string, deps: ZernioDeps = {}): Promise<Result> {
+export async function saveZernioKey(key: string, by: SignedIn, deps: ZernioDeps = {}): Promise<Result> {
   const info = await (deps.verify ?? zernio.verifyKey)(key);
   if (!info.ok) return { ok: false, error: saveError(info.error, "zernio") };
   const early = zernio.keyProblem(info.value);
@@ -226,7 +229,8 @@ export async function saveZernioKey(key: string, memberId: string, deps: ZernioD
   const scoped = zernio.keyProblem(info.value, profile.value);
   if (scoped) return { ok: false, error: scoped };
 
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx): Promise<Result> => {
+    if (!(await stillSignedIn(tx, by.id, by.sessionId))) return { ok: false, error: "unauthorized" };
     const [previous] = await tx.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, "zernio")).for("update");
     const before = previous ? zernioStored.parse(JSON.parse(previous.value)) : null;
     const sameWorkspace = before?.workspaceId === info.value.workspaceId;
@@ -234,11 +238,11 @@ export async function saveZernioKey(key: string, memberId: string, deps: ZernioD
     // Profiles made for further logins stay with their workspace.
     const profiles = sameWorkspace ? before.profiles : [];
     const value = JSON.stringify({ key: encryptSecret(key, ZERNIO_AAD), last4: last4(key), workspaceId: info.value.workspaceId, profileId: profile.value, profiles } satisfies ZernioSetting);
-    const row = { value, updatedById: memberId, updatedAt: new Date() };
+    const row = { value, updatedById: by.id, updatedAt: new Date() };
     await tx.insert(appSetting).values({ name: "zernio", ...row }).onConflictDoUpdate({ target: appSetting.name, set: row });
-    await tx.insert(accountEvent).values({ type: "zernio_key_saved", actorId: memberId, detail: `…${last4(key)}` });
+    await tx.insert(accountEvent).values({ type: "zernio_key_saved", actorId: by.id, detail: `…${last4(key)}` });
+    return { ok: true };
   });
-  return { ok: true };
 }
 
 export async function removeZernioKey(memberId: string): Promise<Result> {
