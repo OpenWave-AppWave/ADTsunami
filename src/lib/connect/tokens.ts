@@ -38,6 +38,11 @@ async function issue(values: PiiValue[]): Promise<Map<string, string>> {
   });
 }
 
+async function linked(tokens: string[], subjects: string[]): Promise<Set<string>> {
+  const rows = await db.select({ token: piiTokenRef.token }).from(piiTokenRef).where(and(inArray(piiTokenRef.token, tokens), inArray(piiTokenRef.subject, subjects)));
+  return new Set(rows.map((r) => r.token));
+}
+
 async function reveal(tokens: string[]): Promise<Map<string, string>> {
   if (!tokens.length) return new Map();
   const rows = await db.select({ token: piiToken.token, value: piiToken.valueEnc }).from(piiToken).where(inArray(piiToken.token, tokens));
@@ -45,7 +50,7 @@ async function reveal(tokens: string[]): Promise<Map<string, string>> {
 }
 
 export const tokens: { store: PiiStore; readonly hmacKey: Buffer } = {
-  store: { issue: (values) => withoutQueryValues(issue(values)), reveal: (list) => withoutQueryValues(reveal(list)) },
+  store: { issue: (values) => withoutQueryValues(issue(values)), reveal: (list) => withoutQueryValues(reveal(list)), linked: (list, subjects) => withoutQueryValues(linked(list, subjects)) },
   get hmacKey() {
     return derivedKeys("pii_token")[0];
   },

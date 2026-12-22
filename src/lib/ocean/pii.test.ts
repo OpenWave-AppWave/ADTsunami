@@ -19,6 +19,7 @@ function memoryStore() {
       return new Map(list.map((v) => [v.hmac, byHmac.get(v.hmac)!]));
     },
     reveal: async (tokens) => new Map(tokens.flatMap((t) => (values.has(t) ? [[t, values.get(t)!]] : []))),
+    linked: async () => new Set(),
   };
   return { store, calls, values };
 }
@@ -166,7 +167,7 @@ describe("masking a result", () => {
   });
 
   it("fails rather than show a value whose token is missing", async () => {
-    const store: PiiStore = { issue: async () => new Map(), reveal: async () => new Map() };
+    const store: PiiStore = { issue: async () => new Map(), reveal: async () => new Map(), linked: async () => new Set() };
     await expect(mask(pii("EMAIL", "a@b.example", null), { store, hmacKey })).rejects.toThrow("a value has no token");
   });
 
