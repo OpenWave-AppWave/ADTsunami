@@ -151,6 +151,11 @@ prawdziwego konta.
 Nie ma publicznej rejestracji. Kolejne osoby zapraszasz w zakładce **Zespół**. Żeby zaproszenia i linki do resetu
 hasła szły e-mailem, ustaw **Integracje → Poczta systemowa (SMTP)**.
 
+Przez ten serwer idą wszystkie linki do zmiany hasła. Dlatego przy zapisie podajesz swoje hasło do ADTsunami, a zespół
+dostaje wiadomość o każdej zmianie przez poprzedni serwer. Gdy osoba, która zapisała lub potwierdziła serwer, straci
+dostęp albo zmieni hasło, poczta systemowa stoi, dopóki ktoś aktywny nie potwierdzi serwera w Integracjach. Jeśli nikt
+nie może się zalogować, utwórz osobę poleceniem `create-member` (niżej), zaloguj się na nią i potwierdź lub zmień serwer.
+
 > [!IMPORTANT]
 > Z `compose.dev.yaml` każde wywołanie Meta, Zernio, Runware i Slacka trafia do udawanego serwera. Prawdziwe konta w
 > tym stosie nie działają. Nigdy nie używaj `compose.dev.yaml` na serwerze.

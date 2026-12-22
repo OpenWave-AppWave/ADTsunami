@@ -29,7 +29,7 @@ import { allow } from "@/lib/rate-limit";
 import { revokeGrant } from "@/lib/oauth-grants";
 import { removeOpenRouterKey, saveOpenRouterKey, setOpenRouterBudget, setOpenRouterModels, testOpenRouterKey } from "@/lib/recordings";
 import { requireMember } from "@/lib/session";
-import { clearSmtp, saveSmtp, sendSystemMail } from "@/lib/system-mail";
+import { clearSmtp, confirmSmtp, saveSmtp, sendSystemMail } from "@/lib/system-mail";
 import { removeKeyWithWebhook, removeWebhook, saveKeyWithWebhook, sendTestEvent, setUpWebhook, widenWebhook } from "@/lib/zernio-webhooks";
 
 // Header-safe one-line text: no control characters (CR/LF would split mail headers).
@@ -123,16 +123,29 @@ export async function decodeTokensAction(text: string) {
 }
 
 /** Logs in to the SMTP server for system mail (password reset links, invites) before saving it. */
-export async function saveSmtpAction(input: SmtpInput) {
+export async function saveSmtpAction(input: SmtpInput, ownPassword: string) {
   const { user, session } = await requireMember();
   if (!allow(`mail-test:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const own = z.string().max(1024).safeParse(ownPassword);
+  if (!own.success) return { ok: false, error: "wrong_password" } as const;
   const parsed = smtpInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: "smtp_invalid", field: String(parsed.error.issues[0]?.path[0] ?? "") } as const;
-  const result = await withoutQueryValues(saveSmtp(parsed.data, { id: user.id, sessionId: session.id }));
+  const result = await withoutQueryValues(saveSmtp(parsed.data, { id: user.id, sessionId: session.id }, own.data));
   revalidatePath("/", "layout");
   return result;
 }
 
+/** Answers for a server whose member lost access or changed their password: mail goes out through it again. */
+export async function confirmSmtpAction(ownPassword: string, seen: string) {
+  const { user, session } = await requireMember();
+  const parsed = z.object({ ownPassword: z.string().max(1024), seen: z.string().max(40) }).safeParse({ ownPassword, seen });
+  if (!parsed.success) return { ok: false, error: "wrong_password" } as const;
+  const result = await withoutQueryValues(confirmSmtp({ id: user.id, sessionId: session.id }, parsed.data.ownPassword, parsed.data.seen));
+  revalidatePath("/", "layout");
+  return result;
+}
+
+/** Waits on the network: the team is told through the server that goes. */
 export async function clearSmtpAction() {
   const { user } = await requireMember();
   const result = await withoutQueryValues(clearSmtp(user.id));

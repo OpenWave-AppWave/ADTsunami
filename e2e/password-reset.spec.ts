@@ -4,17 +4,20 @@ import { decodedBody, inbox } from "./mail";
 // GreenMail (compose.dev.yaml) stands in for the transactional SMTP service; INSECURE_MAIL_TEST_HOSTS lets
 // its private address, port 3465 and self-signed certificate through.
 test("a member who forgot the password gets a one-time link over the system SMTP server", async ({ page, browser }) => {
-  await signIn(page, createMember("smtp-admin"));
+  const admin = createMember("smtp-admin");
+  await signIn(page, admin);
   await page.goto("/integrations");
   const smtp = page.getByRole("region", { name: "System mail (SMTP)" });
   await smtp.getByLabel("SMTP server").fill("greenmail");
   await smtp.getByLabel("Port").fill("3465");
   await smtp.getByLabel("Login").fill("jan");
-  await smtp.getByLabel("Password").fill("wrong-password-123");
+  await smtp.getByLabel("Password", { exact: true }).fill("wrong-password-123");
+  await smtp.getByLabel("Your ADTsunami password").fill(admin.password);
   await smtp.getByLabel("Sender address").fill("no-reply@adtsunami.test");
   await smtp.getByRole("button", { name: "Test and save" }).click();
   await expect(smtp.getByText(/^Not saved: wrong login or password/)).toBeVisible();
-  await smtp.getByLabel("Password").fill("greenmail-pass-123");
+  await smtp.getByLabel("Password", { exact: true }).fill("greenmail-pass-123");
+  await smtp.getByLabel("Your ADTsunami password").fill(admin.password);
   await smtp.getByRole("button", { name: "Test and save" }).click();
   await expect(smtp.getByText("Signed in to the server and saved.")).toBeVisible();
   await expect(smtp.getByText("Set up", { exact: true })).toBeVisible();

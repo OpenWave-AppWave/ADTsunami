@@ -275,6 +275,22 @@ describe("webhook set up", () => {
     expect(hooks.size).toBe(1);
   });
 
+  it("another key of the same workspace gets another webhook and secret: the old key could read the first", async () => {
+    const { api, hooks, calls } = fakeZernio();
+    const save = (key: string, member: SignedIn) => saveZernioKey(key, member, { verify: verify("w1"), profile });
+    const give = async (key: string) => saveKeyWithWebhook(key, await signedIn(memberId), { save, api });
+    expect(await give("zernio-key-first-1")).toEqual({ ok: true, webhook: "set_up" });
+    const [first, done] = [await webhookSigningSecret(), calls.length];
+    // The same key again keeps it.
+    await give("zernio-key-first-1");
+    expect(await webhookSigningSecret()).toEqual(first);
+    expect(calls.slice(done).filter((c) => /^(create|delete)/.test(c))).toEqual([]);
+    expect(await give("zernio-key-second-2")).toEqual({ ok: true, webhook: "set_up" });
+    expect(await webhookSigningSecret()).not.toEqual(first);
+    expect(hooks.size).toBe(1);
+    await removeKeyWithWebhook(memberId, api);
+  });
+
   it("a key of another workspace deletes the old webhook with the old key; removing the key deletes it too", async () => {
     const { api, hooks, calls } = fakeZernio();
     const save = (key: string, member: SignedIn) => saveZernioKey(key, member, { verify: verify("w2"), profile });

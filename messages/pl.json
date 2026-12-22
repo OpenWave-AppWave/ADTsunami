@@ -271,7 +271,11 @@
       "empty": "Nie ma jeszcze leadów w tym okresie, więc lejek jest pusty. Pojawi się, gdy ktoś wypełni formularz z reklamy."
     },
     "title": "Pulpit",
-    "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania."
+    "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania.",
+    "mail": {
+      "unconfirmed": "Poczta systemowa stoi: potwierdź serwer",
+      "changed": "Poczta systemowa idzie przez {host}, ustawia: {name}"
+    }
   },
   "integrations": {
     "title": "Integracje",
@@ -462,7 +466,22 @@
       "portHelp": "465 (SSL/TLS) albo 587 (STARTTLS)",
       "removeTitle": "Usunąć serwer poczty systemowej?",
       "removeBody": "Reset hasła i zaproszenia przez e-mail przestaną działać, dopóki nie zapiszesz serwera ponownie.",
-      "removeConfirm": "Usuń serwer"
+      "removeConfirm": "Usuń serwer",
+      "ownPassword": "Twoje hasło do ADTsunami",
+      "ownPasswordHelp": "Przez ten serwer idą wszystkie linki do zmiany hasła, dlatego sprawdzamy, że to Ty.",
+      "confirm": {
+        "badge": "Do potwierdzenia",
+        "why": "Przez {host} nic teraz nie wychodzi. Osoba, która zapisała lub potwierdziła ten serwer, straciła dostęp albo zmieniła hasło. Czy to nadal serwer Twojego zespołu? Potwierdź go swoim hasłem. Jeśli go nie znasz, zapisz poniżej inny.",
+        "submit": "Potwierdź serwer"
+      },
+      "notice": {
+        "subject": "ADTsunami: zmienił się serwer poczty systemowej",
+        "changed": "{name}, {when}: ustawiono inny serwer poczty systemowej, {host}.",
+        "removed": "{name}, {when}: usunięto serwer poczty systemowej.",
+        "check": "Przez ten serwer idą linki do zmiany hasła i zaproszenia. Jeśli zespół nie planował tej zmiany, sprawdź ją teraz i zmień hasła osób, których dotyczy.",
+        "button": "Otwórz Integracje",
+        "footer": "Wysłane do wszystkich aktywnych osób w zespole przez poprzedni serwer poczty."
+      }
     },
     "status": {
       "ok": "Działa",
@@ -795,7 +814,9 @@
         "ai_text_set": "Zmieniono model AI do tekstów",
         "assistant_connected": "Połączono asystenta AI",
         "assistant_disconnected": "Odłączono asystenta AI",
-        "integrations_to_check": "Zapisane przez tę osobę integracje: sprawdź je"
+        "integrations_to_check": "Zapisane przez tę osobę integracje: sprawdź je",
+        "smtp_unconfirmed": "Serwer poczty czeka na potwierdzenie",
+        "smtp_confirmed": "Potwierdzono serwer poczty"
       },
       "system": "System"
     }
@@ -1174,7 +1195,8 @@
     "openrouter_unavailable": "OpenRouter nie odpowiedział. Spróbuj ponownie za chwilę.",
     "openrouter_not_configured": "Najpierw zapisz klucz API OpenRouter w Integracjach.",
     "invalid_model": "Wpisz identyfikatory modeli tak, jak zapisuje je OpenRouter, np. dostawca/model.",
-    "managed_elsewhere": "Etap, wartość i link do CRM tego leada prowadzi Hydrophone. Zmień je tam."
+    "managed_elsewhere": "Etap, wartość i link do CRM tego leada prowadzi Hydrophone. Zmień je tam.",
+    "smtp_changed": "Ktoś w międzyczasie zmienił serwer. Sprawdź, co jest teraz zapisane, i potwierdź jeszcze raz."
   },
   "accounts": {
     "title": "Konta reklamowe",

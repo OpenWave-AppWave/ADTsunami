@@ -40,9 +40,10 @@ async function save(tx: Tx, value: Stored, memberId: string | null, detail: stri
 /**
  * Creates or repairs this deployment's one webhook at Zernio (research R1): the known one is pointed at the current
  * address and turned on (its secret kept, so retries in flight still verify); a lost one is found by name and adopted;
- * otherwise a new one is created with a fresh secret. Runs under a lock: two members pressing at once make one webhook.
+ * otherwise a new one is created with a fresh secret. `renew` (a new key) keeps no secret: whoever had the old key could
+ * read it. Runs under a lock: two members pressing at once make one webhook.
  */
-export async function setUpWebhook(memberId: string | null, api: typeof zernio = zernio): Promise<Result> {
+export async function setUpWebhook(memberId: string | null, api: typeof zernio = zernio, { renew = false } = {}): Promise<Result> {
   const address = zernioWebhookAddress();
   if (!address.reachable) return { ok: false, error: "webhook_not_public" };
   const setting = await zernioSetting();
@@ -53,7 +54,7 @@ export async function setUpWebhook(memberId: string | null, api: typeof zernio =
     const known = await load(tx, true);
     const keep = (webhookId: string, secret: string) => ({ webhookId, url: address.url, secret, workspaceId: setting.workspaceId });
 
-    if (known && known.workspaceId === setting.workspaceId) {
+    if (known && !renew && known.workspaceId === setting.workspaceId) {
       const repaired = await api.repairWebhook(setting.key, known.webhookId, address.url, zernioProfiles(setting));
       if (!repaired.ok) return { ok: false, error: codeOf(repaired.error) };
       if (repaired.value) {
@@ -68,7 +69,7 @@ export async function setUpWebhook(memberId: string | null, api: typeof zernio =
     if (!found.ok && !(found.error.kind === "invalid" && found.error.code === "zernio_webhook_forbidden")) return { ok: false, error: codeOf(found.error) };
     const matches = found.ok ? found.value.matches : [];
     for (const [index, match] of matches.entries()) {
-      const secret = index === 0 ? await api.webhookSecret(setting.key, match.id) : null;
+      const secret = index === 0 && !renew ? await api.webhookSecret(setting.key, match.id) : null;
       if (secret?.ok && secret.value) {
         const repaired = await api.repairWebhook(setting.key, match.id, address.url, zernioProfiles(setting));
         if (!repaired.ok) return { ok: false, error: codeOf(repaired.error) };
@@ -151,17 +152,18 @@ export async function webhookPanel(api: typeof zernio = zernio) {
 }
 
 /**
- * Saves the Zernio key, then sets the webhook up (FR-001). A key of another workspace cannot reach the old webhook:
- * it is deleted with the previous key first. The key stays saved whatever happens to the webhook.
+ * Saves the Zernio key, then sets the webhook up (FR-001). Another key gets a webhook with another secret; the old one is
+ * deleted first, with the previous key when the new one is of another workspace and cannot reach it. The key stays saved whatever happens to the webhook.
  */
 export async function saveKeyWithWebhook(key: string, by: SignedIn, deps: { save?: typeof saveZernioKey; api?: typeof zernio } = {}): Promise<Result<{ webhook: string }>> {
   const previous = await zernioSetting();
   const saved = await (deps.save ?? saveZernioKey)(key, by);
   if (!saved.ok) return saved;
   const current = await zernioSetting();
-  if (previous && current && previous.workspaceId !== current.workspaceId && (await load())) await removeWebhook(by.id, previous.key, deps.api);
+  const renew = Boolean(previous && current && previous.key !== current.key);
+  if (previous && current && renew && (await load())) await removeWebhook(by.id, previous.workspaceId === current.workspaceId ? current.key : previous.key, deps.api);
   if (!zernioWebhookAddress().reachable) return { ok: true, webhook: "webhook_not_public" };
-  const webhook = await setUpWebhook(by.id, deps.api);
+  const webhook = await setUpWebhook(by.id, deps.api, { renew });
   return { ok: true, webhook: webhook.ok ? "set_up" : webhook.error };
 }
 

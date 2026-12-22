@@ -6,7 +6,6 @@ import { saveRunwareKey } from "@/lib/ad-generator/service";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { saveOpenRouterKey } from "@/lib/recordings";
-import { saveSmtp } from "@/lib/system-mail";
 import { acceptInvite, changeOwnPassword, createInvite, createMember, deactivateMember, reactivateMember, replaceTemporaryPassword, requestPasswordReset, resetPassword, setTemporaryPassword } from "@/lib/team";
 import { signedIn } from "@/test/signed-in";
 
@@ -224,12 +223,11 @@ describe("what somebody in the account left behind", () => {
     const tries = {
       runware: () => saveRunwareKey("runware-key-of-a-thief", 20, by, slow),
       openrouter: () => saveOpenRouterKey("sk-or-v1-key-of-a-thief-01", by, slow),
-      smtp: () => saveSmtp({ host: "smtp.thief.example", port: 465, username: "u", password: "p", fromEmail: "a@thief.example", fromName: "A" }, by, async () => (await end(), null)),
     };
     for (const [name, attempt] of Object.entries(tries)) {
       expect(await attempt(), name).toEqual({ ok: false, error: "unauthorized" });
       await reactivateMember(adminId, memberId);
     }
-    expect(await db.$count(appSetting, inArray(appSetting.name, ["runware", "openrouter", "system_smtp"]))).toBe(0);
+    expect(await db.$count(appSetting, inArray(appSetting.name, ["runware", "openrouter"]))).toBe(0);
   });
 });

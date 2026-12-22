@@ -1,0 +1,143 @@
+import { randomBytes } from "node:crypto";
+import { and, eq, gte, isNull } from "drizzle-orm";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { accountEvent, appSetting, session, user } from "@/db/schema";
+import { db } from "@/lib/db";
+import { clearSmtp, confirmSmtp, saveSmtp, sendSystemMail, sendSystemMails, smtpConfigured, smtpStatus } from "@/lib/system-mail";
+import { acceptInvite, changeOwnPassword, createInvite, createMember, deactivateMember, reactivateMember, requestPasswordReset, resetPassword, setTemporaryPassword } from "@/lib/team";
+import { signedIn } from "@/test/signed-in";
+
+/** What each server was given: whoever runs it reads all of it. */
+const carried: { host: string; to: string; text: string }[] = [];
+vi.mock("@/lib/mail-connection", async (original) => ({
+  ...(await original<object>()),
+  createSmtpTransport: async ({ host }: { host: string }) => ({ sendMail: async (m: { to: string; text: string }) => void carried.push({ host, to: m.to, text: m.text }), close: () => {} }),
+}));
+
+const fresh = () => `Gx7-${randomBytes(12).toString("hex")}`;
+const server = (host: string) => ({ host, port: 587, username: "u", password: "server-secret", fromEmail: `no-reply@${host}`, fromName: "ADTsunami" });
+const works = async () => null;
+type Person = { id: string; email: string; password: string };
+const person = async (name: string): Promise<Person> => {
+  const [email, password] = [`${name}.${randomBytes(5).toString("hex")}@db-test.example`, fresh()];
+  const made = await createMember(email, name, password);
+  if (!made.ok) throw new Error(made.error);
+  return { id: made.userId, email, password };
+};
+const save = async (who: Person, host: string) => saveSmtp(server(host), await signedIn(who.id), who.password, works);
+const confirm = async (who: Person, password = who.password) => confirmSmtp(await signedIn(who.id), password, (await smtpStatus())!.updatedAt.toISOString());
+/** What the public form does for an address, then the token its mail carried on `host`. */
+const askForReset = async (email: string) => {
+  if (!(await smtpConfigured())) return;
+  const link = await requestPasswordReset(email);
+  if (link) await sendSystemMail({ to: link.email, subject: "Reset", text: link.token });
+};
+const caught = (host: string, to: string) => carried.findLast((m) => m.host === host && m.to === to)?.text;
+
+let [thief, victim, admin]: Person[] = [];
+beforeEach(async () => {
+  await db.delete(appSetting).where(eq(appSetting.name, "system_smtp"));
+  [thief, victim, admin] = [await person("thief"), await person("victim"), await person("admin")];
+  carried.length = 0;
+});
+afterAll(async () => {
+  await db.delete(appSetting).where(eq(appSetting.name, "system_smtp"));
+  await db.$client.end();
+});
+
+const ends = {
+  "a deactivation": async (p: Person) => void (await deactivateMember(admin.id, p.id)),
+  "a temporary password": async (p: Person) => {
+    const made = await setTemporaryPassword(admin.id, p.id);
+    if (made.ok) p.password = made.password;
+  },
+  "their own password change": async (p: Person) => {
+    const { sessionId } = await signedIn(p.id);
+    const [{ token }] = await db.select({ token: session.token }).from(session).where(eq(session.id, sessionId));
+    const old = p.password;
+    p.password = fresh();
+    expect(await changeOwnPassword(p.id, token, old, p.password)).toEqual({ ok: true });
+  },
+  "a reset": async (p: Person) => {
+    const link = await requestPasswordReset(p.email);
+    p.password = fresh();
+    expect(await resetPassword(link!.token, p.password)).toMatchObject({ ok: true });
+  },
+};
+
+describe.each(Object.entries(ends))("a mail server whose member lost access by %s", (_name, end) => {
+  it("carries no reset link or invite, and the ones it had open nothing", async () => {
+    expect(await save(thief, "smtp.thief.example")).toEqual({ ok: true });
+    // Asked for while it was trusted, kept for later.
+    await askForReset(victim.email);
+    const early = caught("smtp.thief.example", victim.email);
+    const invited = await createInvite(admin.id, `new.${victim.email}`);
+    if (!invited.ok) throw new Error(invited.error);
+    expect(early).toBeTruthy();
+
+    await end(thief);
+    carried.length = 0;
+    await askForReset(victim.email);
+    expect(await sendSystemMail({ to: "x@example.com", subject: "Invite", text: "link" })).toBe("not_configured");
+    expect(carried).toEqual([]);
+    expect(await resetPassword(early!, fresh())).toEqual({ ok: false, error: "reset_invalid" });
+    expect(await acceptInvite(invited.token, "Thief", fresh())).toEqual({ ok: false, error: "invite_invalid" });
+    expect(await smtpStatus()).toMatchObject({ host: "smtp.thief.example", trusted: false });
+    const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(and(eq(accountEvent.targetUserId, thief.id), eq(accountEvent.type, "smtp_unconfirmed")));
+    expect(events).toEqual([{ type: "smtp_unconfirmed", detail: "smtp.thief.example" }]);
+  });
+});
+
+it("goes on when somebody else loses access", async () => {
+  await save(admin, "smtp.team.example");
+  await deactivateMember(admin.id, thief.id);
+  expect(await smtpConfigured()).toBe(true);
+});
+
+it("is confirmed with one's own password, for the server that was seen, and then follows whoever confirmed it", async () => {
+  await save(thief, "smtp.team.example");
+  const seen = (await smtpStatus())!.updatedAt.toISOString();
+  await deactivateMember(admin.id, thief.id);
+  expect(await confirm(victim, "wrong-password-1")).toEqual({ ok: false, error: "wrong_password" });
+  expect(await confirmSmtp(await signedIn(victim.id), victim.password, new Date(0).toISOString())).toEqual({ ok: false, error: "smtp_changed" });
+  expect(await confirmSmtp({ id: victim.id, sessionId: "ended" }, victim.password, seen)).toEqual({ ok: false, error: "unauthorized" });
+  expect(await smtpConfigured()).toBe(false);
+  expect(await confirm(victim)).toEqual({ ok: true });
+  expect(await smtpConfigured()).toBe(true);
+  await reactivateMember(admin.id, thief.id);
+  await deactivateMember(admin.id, thief.id);
+  expect(await smtpConfigured()).toBe(true);
+  await deactivateMember(admin.id, victim.id);
+  expect(await smtpConfigured()).toBe(false);
+});
+
+it("is saved only with one's own password, and the team hears of it through the server it had", async () => {
+  await save(admin, "smtp.team.example");
+  expect(carried).toEqual([]);
+  expect(await saveSmtp(server("smtp.thief.example"), await signedIn(thief.id), "stolen-cookie-only", works)).toEqual({ ok: false, error: "wrong_password" });
+  expect(await smtpStatus()).toMatchObject({ host: "smtp.team.example" });
+  // The same server saved again is no news.
+  await save(admin, "smtp.team.example");
+  expect(carried).toEqual([]);
+
+  await save(thief, "smtp.thief.example");
+  const active = await db.$count(user, isNull(user.deactivatedAt));
+  expect(carried).toHaveLength(active);
+  expect(new Set(carried.map((m) => m.host))).toEqual(new Set(["smtp.team.example"]));
+  expect(caught("smtp.team.example", admin.email)).toMatch(/thief[^]*smtp\.thief\.example/);
+  carried.length = 0;
+  await clearSmtp(admin.id);
+  expect(new Set(carried.map((m) => m.host))).toEqual(new Set(["smtp.thief.example"]));
+});
+
+it("a team of one comes back by a reset, confirms the server, and links go out again", async () => {
+  await save(admin, "smtp.team.example");
+  await askForReset(admin.email);
+  const since = new Date();
+  admin.password = fresh();
+  expect(await resetPassword(caught("smtp.team.example", admin.email)!, admin.password)).toMatchObject({ ok: true });
+  expect(await smtpConfigured()).toBe(false);
+  expect(await confirm(admin)).toEqual({ ok: true });
+  expect(await sendSystemMails([{ to: victim.email, subject: "s", text: "t" }])).toEqual([null]);
+  expect(await db.$count(accountEvent, and(eq(accountEvent.type, "smtp_confirmed"), eq(accountEvent.actorId, admin.id), gte(accountEvent.createdAt, since)))).toBe(1);
+});

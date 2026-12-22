@@ -1,18 +1,23 @@
-import { eq } from "drizzle-orm";
+import { eq, isNull } from "drizzle-orm";
+import { createFormatter, createTranslator } from "next-intl";
+import en from "../../messages/en.json";
+import pl from "../../messages/pl.json";
 import { accountEvent, appSetting, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { createSmtpTransport, mapConnectionError, testSmtp, type ConnectionError } from "@/lib/mail-connection";
 import { MAIL_LOGO_CID, MAIL_LOGO_PNG } from "@/lib/mail-logo";
+import { isLocale } from "@/lib/locale";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { type SystemMailContent, systemMailHtml } from "@/lib/system-mail-html";
-import { type Result, type SignedIn, stillSignedIn } from "@/lib/team";
+import { provePassword, type Result, type SignedIn, stillProven } from "@/lib/team";
 
 /**
  * The SMTP server ADTsunami sends its own mail through (password reset links, invites), set in Integrations.
  * Stored as one `app_setting` row (JSON); the password inside is encrypted and never leaves this module.
  */
 export type SmtpSettings = { host: string; port: number; username: string; fromEmail: string; fromName: string };
-type Stored = SmtpSettings & { password: string };
+/** `trusted`: an active member answers for it (`updated_by_id`). Without it nothing is sent, see `distrustMailServerOf`. */
+type Stored = SmtpSettings & { password: string; trusted: boolean };
 
 const NAME = "system_smtp";
 const AAD = "app_setting:system_smtp:password";
@@ -22,6 +27,11 @@ async function load(): Promise<Stored | null> {
   return row ? (JSON.parse(row.value) as Stored) : null;
 }
 
+const trusted = async () => {
+  const saved = await load();
+  return saved?.trusted ? saved : null;
+};
+
 /** What the panel shows: the settings without the password, and who saved them. */
 export async function smtpStatus() {
   const [row] = await db
@@ -30,17 +40,19 @@ export async function smtpStatus() {
     .leftJoin(user, eq(user.id, appSetting.updatedById))
     .where(eq(appSetting.name, NAME));
   if (!row) return null;
-  const { host, port, username, fromEmail, fromName } = JSON.parse(row.value) as Stored;
-  return { host, port, username, fromEmail, fromName, updatedAt: row.updatedAt, updatedBy: row.updatedBy };
+  const { host, port, username, fromEmail, fromName, trusted } = JSON.parse(row.value) as Stored;
+  return { host, port, username, fromEmail, fromName, trusted: trusted === true, updatedAt: row.updatedAt, updatedBy: row.updatedBy };
 }
 
-export const smtpConfigured = async () => Boolean(await load());
+/** Whether mail goes out: a server nobody answers for counts as none. */
+export const smtpConfigured = async () => Boolean(await trusted());
 
 /**
- * Logs in to the server before saving. An empty password keeps the stored one, but only for the same host and login:
- * a stored password is only ever sent to the server it was saved for.
+ * Logs in to the server before saving, with the member's own password: every reset link will go through it. An empty
+ * server password keeps the stored one, but only for the same host and login: it is only ever sent to the server it was
+ * saved for. The team hears of another server through the one it had.
  */
-export async function saveSmtp(input: SmtpSettings & { password: string }, by: SignedIn, tester = testSmtp): Promise<Result | { ok: false; error: "connection"; detail: ConnectionError }> {
+export async function saveSmtp(input: SmtpSettings & { password: string }, by: SignedIn, ownPassword: string, tester = testSmtp): Promise<Result | { ok: false; error: "connection"; detail: ConnectionError }> {
   const previous = await load();
   let password = input.password;
   if (!password) {
@@ -49,13 +61,39 @@ export async function saveSmtp(input: SmtpSettings & { password: string }, by: S
   }
   const failure = await tester({ host: input.host, port: input.port }, { username: input.username, password });
   if (failure) return { ok: false, error: "connection", detail: failure };
+  // After the server's answer: its details mistyped a few times must not use up the tries of the own password.
+  const proof = await provePassword(by.id, ownPassword);
+  if (!proof.ok) return proof;
   const { host, port, username, fromEmail, fromName } = input;
-  const value = JSON.stringify({ host, port, username, fromEmail, fromName, password: encryptSecret(password, AAD) } satisfies Stored);
-  return db.transaction(async (tx): Promise<Result> => {
-    if (!(await stillSignedIn(tx, by.id, by.sessionId))) return { ok: false, error: "unauthorized" };
+  const value = JSON.stringify({ host, port, username, fromEmail, fromName, password: encryptSecret(password, AAD), trusted: true } satisfies Stored);
+  const saved = await db.transaction(async (tx) => {
+    if (!(await stillProven(tx, by, proof.hash))) return "unauthorized";
+    const [found] = await tx.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, NAME)).for("update");
+    const before = found ? (JSON.parse(found.value) as Stored) : null;
+    // The stored password was removed or replaced while the server answered: it must not come back.
+    if (!input.password && before?.password !== previous?.password) return "smtp_changed";
     const row = { value, updatedById: by.id, updatedAt: new Date() };
     await tx.insert(appSetting).values({ name: NAME, ...row }).onConflictDoUpdate({ target: appSetting.name, set: row });
     await tx.insert(accountEvent).values({ type: "smtp_saved", actorId: by.id, detail: `${host}:${port} · ${fromEmail}` });
+    return { before };
+  });
+  if (typeof saved === "string") return { ok: false, error: saved };
+  const { before } = saved;
+  if (before && (before.host !== host || before.username !== username || before.fromEmail !== fromEmail)) await tellTeam(before, by.id, host);
+  return { ok: true };
+}
+
+/** A member answers for the server as they see it (`seen`: when it was saved) with their own password; mail goes out again. */
+export async function confirmSmtp(by: SignedIn, ownPassword: string, seen: string): Promise<Result> {
+  const proof = await provePassword(by.id, ownPassword);
+  if (!proof.ok) return proof;
+  return db.transaction(async (tx): Promise<Result> => {
+    if (!(await stillProven(tx, by, proof.hash))) return { ok: false, error: "unauthorized" };
+    const [row] = await tx.select({ value: appSetting.value, updatedAt: appSetting.updatedAt }).from(appSetting).where(eq(appSetting.name, NAME)).for("update");
+    if (row?.updatedAt.toISOString() !== seen) return { ok: false, error: "smtp_changed" };
+    const server = JSON.parse(row.value) as Stored;
+    await tx.update(appSetting).set({ value: JSON.stringify({ ...server, trusted: true } satisfies Stored), updatedById: by.id, updatedAt: new Date() }).where(eq(appSetting.name, NAME));
+    await tx.insert(accountEvent).values({ type: "smtp_confirmed", actorId: by.id, detail: `${server.host}:${server.port} · ${server.fromEmail}` });
     return { ok: true };
   });
 }
@@ -63,12 +101,37 @@ export async function saveSmtp(input: SmtpSettings & { password: string }, by: S
 export async function clearSmtp(memberId: string): Promise<Result> {
   const removed = await db.transaction(async (tx) => {
     const [row] = await tx.delete(appSetting).where(eq(appSetting.name, NAME)).returning({ value: appSetting.value });
-    if (!row) return false;
-    const { host, port } = JSON.parse(row.value) as Stored;
-    await tx.insert(accountEvent).values({ type: "smtp_removed", actorId: memberId, detail: `${host}:${port}` });
-    return true;
+    if (!row) return null;
+    const server = JSON.parse(row.value) as Stored;
+    await tx.insert(accountEvent).values({ type: "smtp_removed", actorId: memberId, detail: `${server.host}:${server.port}` });
+    return server;
   });
-  return removed ? { ok: true } : { ok: false, error: "not_found" };
+  if (!removed) return { ok: false, error: "not_found" };
+  await tellTeam(removed, memberId, null);
+  return { ok: true };
+}
+
+/**
+ * Tells every active member, through the server the team had until now, that mail goes another way (`host`) or nowhere
+ * (null): the one place whoever changed it does not hold. Best effort; nothing when nobody answered for that server.
+ */
+async function tellTeam(before: Stored, memberId: string, host: string | null) {
+  if (!before.trusted) return;
+  const members = await db.select({ id: user.id, name: user.name, email: user.email, locale: user.locale }).from(user).where(isNull(user.deactivatedAt));
+  const who = members.find((m) => m.id === memberId)?.name ?? "—";
+  const url = new URL("/integrations#mail", process.env.BETTER_AUTH_URL).toString();
+  const results = await deliver(
+    before,
+    members.map((m) => {
+      const locale = isLocale(m.locale) ? m.locale : "pl";
+      const t = createTranslator({ locale, messages: locale === "pl" ? pl : en, namespace: "integrations.smtp.notice" });
+      const when = createFormatter({ locale, timeZone: "Europe/Warsaw" }).dateTime(new Date(), { dateStyle: "medium", timeStyle: "short" });
+      const what = host ? t("changed", { name: who, when, host }) : t("removed", { name: who, when });
+      return { to: m.email, subject: t("subject"), text: `${what}\n\n${t("check")}\n${url}`, html: { preheader: what, heading: t("subject"), paragraphs: [what, t("check")], button: { label: t("button"), url }, footer: t("footer") } };
+    }),
+  );
+  const failed = results.filter(Boolean);
+  if (failed.length) console.error(`mail server notice: ${failed.length} of ${results.length} not sent (${failed[0]})`);
 }
 
 /** An image shown inline in the HTML part (`cid:<cid>` in a section item). */
@@ -81,8 +144,11 @@ export type SystemMessage = { to: string; subject: string; text: string; html?: 
  * its error), never throws; a failed connection fails every message with its error.
  */
 export async function sendSystemMails(messages: SystemMessage[]): Promise<"not_configured" | (ConnectionError | null)[]> {
-  const settings = await load();
-  if (!settings) return "not_configured";
+  const settings = await trusted();
+  return settings ? deliver(settings, messages) : "not_configured";
+}
+
+async function deliver(settings: Stored, messages: SystemMessage[]): Promise<(ConnectionError | null)[]> {
   let transport: Awaited<ReturnType<typeof createSmtpTransport>>;
   try {
     transport = await createSmtpTransport(

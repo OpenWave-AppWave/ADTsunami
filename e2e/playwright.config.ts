@@ -28,6 +28,8 @@ const SHARED_ADS_STATE = [
   "manager.spec.ts",
   // Phase B: the offer audit and the builder, publishing a paused campaign to the fake Meta through 015.
   "manager-builder.spec.ts",
+  // Stops and starts the one system mail server that the alert and meeting specs send through.
+  "mail-server.spec.ts",
   // Last: every kind of record exists by now for the detail pages it checks at six widths.
   "responsive.spec.ts",
 ];

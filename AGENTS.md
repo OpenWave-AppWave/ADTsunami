@@ -99,15 +99,19 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   rate limiter. The `signInGuard` plugin (`src/lib/sign-in-guard.ts`) counts failed sign-ins per address (10 per visitor
   /64, 30 per IPv6 /48, 300 in total, 15 min); a browser that signed in before has a cookie (`src/lib/known-device.ts`)
   and 10 tries of its own, so strangers cannot lock its member out. The guard also hides `/callback/*` and
-  `/reset-password/*`. Other better-auth endpoints are disabled (`disabledPaths`). There is no public sign-up: the first member comes from the CLI, the rest by invite. Own password
-  changes are limited to 5 per 15 min and write `password_changed`.
+  `/reset-password/*`. Other better-auth endpoints are disabled (`disabledPaths`). There is no public sign-up: the first
+  member comes from the CLI, the rest by invite. Own password changes are limited to 5 per 15 min and write
+  `password_changed`.
 - A new rate-limit key that a stranger can choose (an address, an IP) goes into `PUBLIC_KINDS` (`src/lib/rate-limit.ts`),
   so that its flood cannot push out other counts. Text a stranger typed is the last part of a key, after a fixed scope.
 - Uploaded images are stored and sent on only after `withoutMetadata` (`src/lib/image-metadata.ts`: PNG, JPEG, WEBP),
   and uploads are rate-limited per member.
 - Password reset by email goes only through `team.ts` (`requestPasswordReset`, `resetPassword`); the public action
   does the lookup and the mail in `after()` so answers do not reveal members. System mail (reset links, invites) goes
-  only through `sendSystemMail` (`src/lib/system-mail.ts`, SMTP set in Integrations). Public actions rate-limit by
+  only through `sendSystemMail` (`src/lib/system-mail.ts`, SMTP set in Integrations). The server is used only while
+  an active member answers for it: `distrustMailServerOf` (`team.ts`) stops it when that member loses access or changes
+  their password, and `confirmSmtp` starts it again. Saving and confirming take the member's own password
+  (`provePassword`). Public actions rate-limit by
   `clientIp` (rightmost X-Forwarded-For, IPv6 per /64).
 - OAuth for `/api/mcp` (contract K41): `src/lib/oauth.ts` holds the settings of `@better-auth/mcp` and the doors:
   `/api/auth/*` answers only the routes given to `authRoute`, everything else is 404, so a new better-auth endpoint must

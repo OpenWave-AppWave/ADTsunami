@@ -23,7 +23,7 @@ import { MetaForm } from "./meta-form";
 import { OceanSection } from "./ocean-section";
 import { OpenRouterSection } from "./openrouter-section";
 import { RunwareSection } from "./runware-section";
-import { SmtpForm } from "./smtp-form";
+import { SmtpConfirm, SmtpForm } from "./smtp-form";
 import { WebhookSection, WebhookSectionSkeleton } from "./webhook-section";
 import { ZernioSection } from "./zernio-section";
 
@@ -96,7 +96,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       <Section id="mail" title={t("smtp.title")} intro={t("smtp.intro")}>
         <div className="grid gap-1.5 text-sm">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {smtp ? <Badge variant="success">{t("status.on")}</Badge> : <Badge variant="neutral">{t("status.off")}</Badge>}
+            {!smtp ? <Badge variant="neutral">{t("status.off")}</Badge> : smtp.trusted ? <Badge variant="success">{t("status.on")}</Badge> : <Badge variant="warning">{t("smtp.confirm.badge")}</Badge>}
             {smtp ? <span className="font-medium">{smtp.host}</span> : <span className="text-text-secondary">{t("smtp.off")}</span>}
           </div>
           {smtp?.updatedAt && (
@@ -105,7 +105,8 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
             </p>
           )}
         </div>
-        <SmtpForm saved={smtp && { host: smtp.host, port: smtp.port, username: smtp.username, fromEmail: smtp.fromEmail, fromName: smtp.fromName }} />
+        {smtp && !smtp.trusted && <SmtpConfirm host={smtp.host} seen={smtp.updatedAt.toISOString()} />}
+        <SmtpForm trusted={smtp?.trusted === true} saved={smtp && { host: smtp.host, port: smtp.port, username: smtp.username, fromEmail: smtp.fromEmail, fromName: smtp.fromName }} />
       </Section>
 
       <Section id="ocean" title={t("ocean.title")} intro={t("ocean.intro")}>

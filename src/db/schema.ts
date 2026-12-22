@@ -50,6 +50,8 @@ export const ACCOUNT_EVENT_TYPES = [
   "password_reset",
   "smtp_saved",
   "smtp_removed",
+  "smtp_unconfirmed",
+  "smtp_confirmed",
   "meta_connection_saved",
   "meta_connection_removed",
   "ad_account_removed",

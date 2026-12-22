@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { account, accountEvent, apiKey, appConnection, appSetting, connectionCode, invite, metaConnection, oauthGrant, oceanProposal, passwordReset, session, user } from "@/db/schema";
@@ -231,6 +231,29 @@ async function endOffersOf(tx: Tx, memberId: string, actorId: string) {
     .where(and(eq(invite.createdById, memberId), isNull(invite.acceptedAt), isNull(invite.revokedAt)))
     .returning({ id: invite.id, email: invite.email });
   if (revoked.length) await tx.insert(accountEvent).values(revoked.map((r) => ({ type: "invite_revoked" as const, actorId, inviteId: r.id, email: r.email })));
+  await distrustMailServerOf(tx, memberId, actorId);
+}
+
+/**
+ * Every reset link and invite goes through the system mail server, so whoever chose it can become any member. When the
+ * one who answers for it (`updated_by_id`) loses access or changes their password, nothing is sent through it until a
+ * member confirms it (`confirmSmtp`), and the links it may have carried end.
+ */
+async function distrustMailServerOf(tx: Tx, memberId: string, actorId: string) {
+  const [server] = await tx
+    .update(appSetting)
+    .set({ value: sql`jsonb_set(${appSetting.value}::jsonb, '{trusted}', 'false')::text` })
+    .where(and(eq(appSetting.name, "system_smtp"), eq(appSetting.updatedById, memberId), sql`${appSetting.value}::jsonb->>'trusted' = 'true'`))
+    .returning({ since: appSetting.updatedAt, host: sql<string>`${appSetting.value}::jsonb->>'host'` });
+  if (!server) return;
+  await tx.insert(accountEvent).values({ type: "smtp_unconfirmed", actorId, targetUserId: memberId, detail: server.host });
+  await tx.delete(passwordReset);
+  const revoked = await tx
+    .update(invite)
+    .set({ revokedAt: new Date(), revokedById: actorId })
+    .where(and(isNull(invite.acceptedAt), isNull(invite.revokedAt), gte(invite.createdAt, server.since)))
+    .returning({ id: invite.id, email: invite.email });
+  if (revoked.length) await tx.insert(accountEvent).values(revoked.map((r) => ({ type: "invite_revoked" as const, actorId, inviteId: r.id, email: r.email })));
 }
 
 const INTEGRATIONS = { system_smtp: "SMTP", slack: "Slack", zernio: "Zernio", runware: "Runware", openrouter: "OpenRouter" } as const;
@@ -393,18 +416,27 @@ async function stillTheirs(tx: Tx, userId: string, sessionToken: string, hash: s
   return Boolean(current) && (await currentPasswordHash(userId, tx)) === hash;
 }
 
+/** Checks a member's own password before a step a stolen session alone must not take; `stillProven` asks again in its transaction. */
+export async function provePassword(userId: string, password: string): Promise<Result<{ hash: string }>> {
+  // Also not a way to guess it: one limit for every such step.
+  if (!allow(`password-change:${userId}`, 5, 15 * 60_000)) return { ok: false, error: "rate_limited" };
+  const hash = await currentPasswordHash(userId);
+  return hash && (await verifyPassword({ hash, password })) ? { ok: true, hash } : { ok: false, error: "wrong_password" };
+}
+
+/** Under the member's lock: they are still signed in and the password is still the one they gave. */
+export const stillProven = async (tx: Tx, by: SignedIn, hash: string) => (await stillSignedIn(tx, by.id, by.sessionId)) && (await currentPasswordHash(by.id, tx)) === hash;
+
 /**
  * Own password change: verifies the current one and ends every session, also the one that asks: a copy of its cookie would
  * go on working. The caller signs the member in again. Open invites end too; API keys and assistants stay (the page says so).
  */
 export async function changeOwnPassword(userId: string, sessionToken: string, current: string, next: string): Promise<Result> {
-  // A stolen session must not become a way to guess the current password.
-  if (!allow(`password-change:${userId}`, 5, 15 * 60_000)) return { ok: false, error: "rate_limited" };
-  const hash = await currentPasswordHash(userId);
-  if (!hash || !(await verifyPassword({ hash, password: current }))) return { ok: false, error: "wrong_password" };
+  const proof = await provePassword(userId, current);
+  if (!proof.ok) return proof;
   const hashed = await hashPassword(next);
   return db.transaction(async (tx): Promise<Result> => {
-    if (!(await stillTheirs(tx, userId, sessionToken, hash))) return { ok: false, error: "unauthorized" };
+    if (!(await stillTheirs(tx, userId, sessionToken, proof.hash))) return { ok: false, error: "unauthorized" };
     await setCredentialPassword(tx, userId, hashed);
     await endSessionsOf(tx, userId);
     await tx.insert(accountEvent).values({ type: "password_changed", actorId: userId, targetUserId: userId });
