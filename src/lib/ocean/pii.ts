@@ -70,7 +70,7 @@ const digitsOf = (value: string) => value.replace(/\D/g, "");
 const readable = (value: string) =>
   value
     .normalize("NFC")
-    .replace(/[\u00ad\u200b\u2060\ufeff]/g, "")
+    .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, "")
     .replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, " ");
 
 function pesel(digits: string) {

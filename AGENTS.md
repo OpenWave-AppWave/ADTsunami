@@ -47,8 +47,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body).
 - `src/lib/ocean`: Ocean Connect, code shared by the three Ocean apps (events and their schemas, signatures, the client
   for another app's address, retries, API keys, REST and OpenAPI, tokens for personal data). The same files live in
-  every app: change them here first, keep imports relative (`node:*` and `zod` only), read no environment and no
-  database there. Zernio webhooks use its `signature.ts`.
+  every app: change them here first, keep imports relative (`node:*` and `zod` only, `@modelcontextprotocol/server` in
+  `mcp.ts`), read no environment and no database there. Zernio webhooks use its `signature.ts`.
 - `src/lib/connect`: what the app adds to it. `keys.ts` (API keys, Integrations → API), `api.ts` (every route of
   `/api/v1`, served by `src/app/api/v1/[...path]`, outside the proxy), `inbox.ts` (`once`: a request with an
   Idempotency-Key applies once). It reads our database and changes leads only: what it may import is listed by name in
