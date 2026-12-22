@@ -214,7 +214,7 @@ describe("what somebody in the account left behind", () => {
     await end();
     expect(await acceptInvite(invited.token, "Thief", fresh())).toEqual({ ok: false, error: "invite_invalid" });
     const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(and(gte(accountEvent.createdAt, since), inArray(accountEvent.type, ["invite_revoked", "integrations_to_check"])));
-    expect(events.map((e) => [e.type, e.detail]).sort()).toEqual([["integrations_to_check", "Slack, Autopilot: Shop"], ["invite_revoked", null]]);
+    expect(events.map((e) => [e.type, e.detail]).sort()).toEqual([["integrations_to_check", "Autopilot: Shop, Slack"], ["invite_revoked", null]]);
     // The team's integration itself goes on.
     expect(await db.$count(appSetting, eq(appSetting.name, "slack"))).toBe(1);
     await reactivateMember(adminId, memberId);
