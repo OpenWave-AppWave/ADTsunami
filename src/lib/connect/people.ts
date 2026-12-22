@@ -7,31 +7,59 @@ export type Answer = { question: string; answer: string };
 
 const word = (words: string) => new RegExp(`(?<!\\p{L})(?:${words})`, "iu");
 const QUESTIONS: [Kind, RegExp, (answer: string) => boolean][] = [
-  ["OSOBA", word("imi[eę]|imion|nazwisk|jak si[eę] nazywa|(?:full|first|last|your|contact)[ _]name|name$|surname|osob\\p{L}* (?:do )?kontakt|contact person"), (answer) => /\p{L}{2}/u.test(answer)],
+  ["OSOBA", word("imi[eę]|imion|nazwisk|jak si[eę] nazywa|name(?!\\p{L})|surname|osob\\p{L}* (?:do )?kontakt|dane kontaktow|contact (?:person|details|info)"), (answer) => /\p{L}{2}/u.test(answer)],
   ["EMAIL", word("e-?mail|poczt[aęy] elektroniczn"), () => true],
-  ["TELEFON", word("tel(?!\\p{L})|telefon|phone|mobile|kom[oó]rk|whats ?app|numer kontaktowy"), (answer) => answer.replace(/\D/g, "").length >= 6],
-  ["ADRES", word("adres(?!\\p{L}*(?: poczty| elektroniczn| e-?mail| mail))|address|ulic|street|mieszka|zamieszk|lokalizacj|location"), () => true],
-  ["ID", word("birth|urodz|pesel|nip(?!\\p{L})|national|passport|paszport|dow[oó]d|id(?!\\p{L})"), () => true],
+  ["TELEFON", word("tel(?!\\p{L})|telefon|phone|mobile|kom[oó]rk|whats ?app|numer (?:kontaktowy|do kontaktu)|contact (?:number|details|info)|dane kontaktow"), (answer) => answer.replace(/\D/g, "").length >= 6],
+  ["ADRES", word("adres(?!\\p{L}*(?: poczty| elektroniczn| e-?mail| mail))|address|ulic|street|mieszka|zamieszk|lokalizacj|location|located|where do you live|gdzie (?:si[eę] )?(?:znajduje|jest|mie[sś]ci)"), () => true],
+  ["ID", word("birth|urodz|pesel|nip(?!\\p{L})|national|passport|paszport|dow[oó]d|id(?!\\p{L})|tax"), () => true],
   ["FIRMA", word("firm|company|business|działalno|dzialalno"), () => true],
 ];
 // "Can we call your phone?": "tak" is an answer, not a person's data.
-const PLAIN = /^\W*(?:tak|nie|brak|nie mam|nie wiem|nie podaj[eę]|yes|no|none)?\W*$/iu;
-const COMPANY_NAME = /(?:nazwa|name).{0,20}(?:firm|company|business)|(?:company|business)[ _]name/iu;
+const PLAIN = /^[^\p{L}\p{N}]*(?:tak|nie|brak|nie mam|nie wiem|nie podaj[eę]|yes|no|none)?[^\p{L}\p{N}]*$/iu;
+// Taken out before looking for a person's name: "company name" is none.
+const COMPANY_NAME = /(?:nazw\p{L}{1,2}|name of)(?:[ _](?:your|the|twojej|swojej|pani|pana))?[ _](?:firm\p{L}*|company|business|działalno\p{L}*)|(?:company|business)(?:'s)?[ _]name/giu;
+// No list has every wording, so an answer to any other question is judged by its look: two words with capital letters
+// are a name, a capitalised word with a number before a comma and a town is an address.
+const LOOKS: [Kind, RegExp][] = [
+  ["ADRES", /\p{Lu}\p{L}{2,60}\s\d{1,4}\s?[a-z]?(?:\s?\/\s?\d{1,4})?\s?,\s?(?:\d{2}-\d{3}\s)?\p{Lu}/u],
+  ["OSOBA", /(?<!\p{L})\p{Lu}[\p{L}'’-]{1,60}[ ,]{1,2}\p{Lu}[\p{L}'’-]{1,60}/u],
+];
 
 /** Every kind of personal data a question asks for ("Imię i numer telefonu" asks for two); the first names the token. */
 function kindsOf({ question, answer }: Answer): Kind[] {
   if (PLAIN.test(answer)) return [];
-  const asked = QUESTIONS.filter(([, asks, fits]) => asks.test(question) && fits(answer)).map(([kind]) => kind);
-  // "Company name" is no name of a person; "imię i nazwisko, nazwa firmy" asks for both.
-  return COMPANY_NAME.test(question) && !word("imi[eę]|nazwisk|first|last|full|contact|surname").test(question) ? asked.filter((kind) => kind !== "OSOBA") : asked;
+  const person = question.replace(COMPANY_NAME, " ");
+  const asked = QUESTIONS.filter(([kind, asks, fits]) => asks.test(kind === "OSOBA" ? person : question) && fits(answer)).map(([kind]) => kind);
+  if (asked.length) return asked;
+  const looks = LOOKS.find(([, look]) => look.test(answer));
+  return looks ? [looks[0]] : [];
 }
 
-/** The words of an answer that may be a name: no numbers or emails, and with a company behind a comma left out. */
-const nameIn = (answer: string, kinds: Kind[]) =>
-  (kinds.includes("FIRMA") ? answer.split(/[,;\n]/)[0] : answer)
+/** The words of an answer that may be a name: no numbers, emails or legal entities. */
+const nameIn = (answer: string) =>
+  answer
+    .slice(0, 300)
+    .split(/[,;\n]/)
+    .filter((part) => !isLegalEntity(part.trim()))
+    .join(" ")
     .replace(/\S*[@\d]\S*/g, " ")
-    .trim()
-    .slice(0, 200);
+    .trim();
+
+/** The numbers in an answer, and a date also the other ways people write it. */
+function idsIn(answer: string): string[] {
+  const numbers = [...answer.slice(0, 300).matchAll(/[\p{L}\p{N}]*\d[\p{L}\p{N}]*(?:[ ./-]{1,2}[\p{L}\p{N}]*\d[\p{L}\p{N}]*)*/gu)].map((m) => m[0]);
+  const dates = numbers.flatMap((n) => {
+    const [, y, m, d] = /^(\d{4})\D(\d{1,2})\D(\d{1,2})$/.exec(n) ?? [];
+    const [, a, b, year] = /^(\d{1,2})\D(\d{1,2})\D(\d{4})$/.exec(n) ?? [];
+    const parts = y ? [[d, m, y]] : year ? [[a, b, year], [b, a, year]] : [];
+    return parts.flatMap(([day, month, full]) => {
+      const [d1, m1] = [String(Number(day)), String(Number(month))];
+      const [d2, m2] = [d1.padStart(2, "0"), m1.padStart(2, "0")];
+      return [d1, d2].flatMap((dd) => [m1, m2].map((mm) => `${dd}.${mm}.${full}`)).concat(`${full}-${m2}-${d2}`, `${full}-${m1}-${d1}`);
+    });
+  });
+  return [answer, ...numbers, ...dates];
+}
 
 /**
  * Everyone and everything of a lead that its texts must hide: the contact fields and each personal answer. The reading
@@ -44,12 +72,12 @@ export function leadSubjects(l: { id: string; name: string | null; email: string
     const only = kinds.length === 1;
     const subject: Subject = { id: l.id };
     // With no name given, the company of one person is the only place it can stand: "Usługi Wrońska".
-    if (kinds.includes("OSOBA") || (kinds.includes("FIRMA") && !named && !isLegalEntity(answer))) subject.name = nameIn(answer, kinds) || null;
+    if (kinds.includes("OSOBA") || (kinds.includes("FIRMA") && !named && !isLegalEntity(answer))) subject.name = nameIn(answer) || null;
     if (kinds.includes("EMAIL")) subject.email = only ? answer : null;
     if (kinds.includes("TELEFON")) subject.phone = only ? answer : (/\+?\d[\d ()./-]{4,30}\d/.exec(answer)?.[0] ?? null);
     if (kinds.includes("ADRES")) subject.address = answer;
     if (kinds.includes("FIRMA")) subject.company = answer;
-    if (kinds.includes("ID")) subject.ids = [answer];
+    if (kinds.includes("ID")) subject.ids = idsIn(answer);
     return kinds.length ? [subject] : [];
   });
   return [{ id: l.id, name: l.name, email: l.email, phone: l.phone }, ...answered];

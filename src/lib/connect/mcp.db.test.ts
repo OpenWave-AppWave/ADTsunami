@@ -116,7 +116,7 @@ describe("tools", () => {
     const { raw, value } = await call("get_lead", { id: row.id });
     for (const secret of ["Celina", "Zawadzk", "celina@", "501", "Lipow", "ABC123456", "Długa"]) expect([secret, raw.includes(secret)]).toEqual([secret, false]);
     const said = Object.fromEntries(value.answers.map((a: { question: string; answer: string }) => [a.question, a.answer.replace(/_\w{6}\]/g, "]")]));
-    expect(said).toEqual({ "imię i nazwisko": "[OSOBA]", "adres e-mail": "[EMAIL]", "Numer telefonu do kontaktu": "[TELEFON]", "ulica i numer": "[ADRES]", "nazwa firmy": "[OSOBA] Ogrody Sp. z o.o.", "dowód osobisty": "[ID]", "gdzie ma powstać ogród?": "[ADRES], Poznań", "czy możemy zadzwonić na telefon?": "tak", budżet: "5000" });
+    expect(said).toEqual({ "imię i nazwisko": "[OSOBA]", "adres e-mail": "[EMAIL]", "Numer telefonu do kontaktu": "[TELEFON]", "ulica i numer": "[ADRES]", "nazwa firmy": "[OSOBA] Ogrody Sp. z o.o.", "dowód osobisty": "[ID]", "gdzie ma powstać ogród?": "[ADRES]", "czy możemy zadzwonić na telefon?": "tak", budżet: "5000" });
     expect(await eraseLead(row.id, memberId)).toEqual({ ok: true });
     expect((await db.select().from(piiToken)).map((t) => t.kind)).toEqual(["OSOBA"]);
   });
@@ -130,6 +130,21 @@ describe("tools", () => {
     ["Imię i numer telefonu", "Celina Zawadzka 501 502 503", "[OSOBA]", "Pani Zawadzka, 501-502-503", "Pani [OSOBA], [TELEFON]"],
     ["nazwa firmy", "Usługi Wrońska", "[FIRMA]", "Pani Wrońska", "Pani [OSOBA]"],
     ["dowód osobisty", "ABC123456", "[ID]", "Dowód ABC 123456", "Dowód [ID]"],
+    ["imię i nazwisko", "Олена Шевченко", "[OSOBA]", "Олена Шевченко prosi", "[OSOBA] prosi"],
+    ["gdzie ma powstać ogród?", "ul.Długa 5/7, Poznań", "[ADRES]", "na ul.Długą 5", "na [ADRES]"],
+    ["Gdzie znajduje się działka?", "Lipowa 7, Gdańsk", "[ADRES]", "na Lipowej 7", "na [ADRES]"],
+    ["Nazwa firmy, imię i nazwisko", "Ogrody Sp. z o.o., Celina Zawadzka", "[OSOBA]", "Zawadzka chce ogrody", "[OSOBA] chce ogrody"],
+    ["Your name and company", "Anna Kowalska, Green Garden Ltd", "[OSOBA]", "Kowalska, garden", "[OSOBA], garden"],
+    ["Name (first and last)", "Anna Kowalska", "[OSOBA]", "Kowalska", "[OSOBA]"],
+    ["Name and phone number", "Anna Kowalska 501 502 503", "[OSOBA]", "Kowalska 501502503", "[OSOBA] [TELEFON]"],
+    ["Dane kontaktowe", "Celina Zawadzka, 501 502 503", "[OSOBA]", "Zawadzka", "[OSOBA]"],
+    ["Contact number", "07700 900123", "[TELEFON]", "07700900123", "[TELEFON]"],
+    ["Where do you live?", "12 Oak Street, London", "[ADRES]", "visit 12 Oak Street", "visit [ADRES]"],
+    ["Nazwa firmy i NIP", "Ogrody Zawadzka 5213456785", "[ID]", "faktura na NIP 521-345-67-85", "faktura na NIP [ID]"],
+    ["Imię i nazwisko, data urodzenia", "Jan Kowalski, 03.02.1980", "[OSOBA]", "ur. 3.02.1980", "ur. [ID]"],
+    ["date of birth", "1980-02-03", "[ID]", "ur. 03.02.1980", "ur. [ID]"],
+    ["Z kim rozmawiamy?", "Celina Zawadzka", "[OSOBA]", "Zawadzka", "[OSOBA]"],
+    ["Kiedy zacząć?", "Wiosna 2027, budżet 5000", "Wiosna 2027, budżet 5000", "od wiosny", "od wiosny"],
     ["company name", "Green Garden Ltd", "Green Garden Ltd", "Green Garden", "Green Garden"],
   ])("hides what '%s' asks for, there and in the notes", async (question, value, shown, note, noteShown) => {
     const row = await addLead({ fullName: null, email: null, phone: null, answers: [answer(question, value)] });
