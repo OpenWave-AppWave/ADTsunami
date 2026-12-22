@@ -8,7 +8,8 @@ export const KINDS = ["OSOBA", "FIRMA", "EMAIL", "TELEFON", "ADRES", "PESEL", "I
 export type Kind = (typeof KINDS)[number];
 
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-const token = () => new RegExp(`\\[(?:${KINDS.join("|")})_[${ALPHABET}]{6}\\]`, "g");
+/** Matches every token in a text; a new pattern each time, because it is global. */
+export const token = () => new RegExp(`\\[(?:${KINDS.join("|")})_[${ALPHABET}]{6}\\]`, "g");
 // Anything a reader could take for a token, in text that comes from outside.
 const LOOKALIKE = new RegExp(`\\[(?=(?:${KINDS.join("|")})_)`, "gi");
 
