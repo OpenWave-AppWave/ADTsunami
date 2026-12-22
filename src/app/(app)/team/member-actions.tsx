@@ -5,9 +5,9 @@ import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { useFormStatus } from "react-dom";
 import { useErrorText } from "@/lib/error-text";
+import { Field } from "@/components/field";
 import { CopyField } from "@/components/copy-field";
 import { FormMessage } from "@/components/form-message";
-import { useToast } from "@/components/toast";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -22,26 +22,23 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { deactivateMemberAction, reactivateMemberAction, setTemporaryPasswordAction } from "./actions";
 
-type Dialog = "temporary" | "deactivate" | null;
+type Dialog = "temporary" | "reactivate" | "deactivate" | null;
 
-export function MemberActions({ id, name, deactivated }: { id: string; name: string; deactivated: boolean }) {
+export function MemberActions({ id, name, deactivated, hours }: { id: string; name: string; deactivated: boolean; /** How long a temporary password works. */ hours: number }) {
   const t = useTranslations();
   const errorText = useErrorText();
-  const toast = useToast();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [password, setPassword] = useState<string | null>(null);
+  const [own, setOwn] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  // In a dialog the error stays in it, beside the action that failed; from the menu (reactivate) it is a toast.
   const run = (action: () => Promise<{ ok: boolean; error?: string; password?: string }>, close = true) =>
     startTransition(async () => {
       setError(null);
       const result = await action();
-      if (!result.ok) {
-        const text = errorText(result.error ?? "generic");
-        return dialog ? setError(text) : toast({ title: text, variant: "error" });
-      }
+      setOwn("");
+      if (!result.ok) return setError(errorText(result.error ?? "generic"));
       if (result.password) setPassword(result.password);
       else if (close) setDialog(null);
     });
@@ -50,8 +47,10 @@ export function MemberActions({ id, name, deactivated }: { id: string; name: str
     if (open || pending) return;
     setDialog(null);
     setPassword(null);
+    setOwn("");
     setError(null);
   };
+  const ownField = <Field id={`own-password-${id}`} type="password" label={t("team.ownPassword")} required maxLength={1024} value={own} onChange={(e) => setOwn(e.target.value)} autoComplete="current-password" />;
 
   return (
     <>
@@ -69,7 +68,7 @@ export function MemberActions({ id, name, deactivated }: { id: string; name: str
         </Tooltip>
         <DropdownMenuContent align="end">
           {deactivated ? (
-            <DropdownMenuItem onSelect={() => run(() => reactivateMemberAction(id))}>{t("team.reactivate.action")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setDialog("reactivate")}>{t("team.reactivate.action")}</DropdownMenuItem>
           ) : (
             <>
               <DropdownMenuItem onSelect={() => setDialog("temporary")}>{t("team.temporaryPassword.action")}</DropdownMenuItem>
@@ -83,11 +82,13 @@ export function MemberActions({ id, name, deactivated }: { id: string; name: str
 
       <AlertDialog open={dialog === "temporary"} onOpenChange={closeDialog}>
         <AlertDialogContent>
+          <form className="contents" onSubmit={(e) => (e.preventDefault(), run(() => setTemporaryPasswordAction(id, own), false))}>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("team.temporaryPassword.title", { name })}</AlertDialogTitle>
-            <AlertDialogDescription>{password ? t("team.temporaryPassword.result", { name }) : t("team.temporaryPassword.body")}</AlertDialogDescription>
+            <AlertDialogDescription>{password ? t("team.temporaryPassword.result", { name, hours }) : t("team.temporaryPassword.body", { hours })}</AlertDialogDescription>
           </AlertDialogHeader>
           {password && <CopyField value={password} label={t("team.temporaryPassword.title", { name })} />}
+          {!password && ownField}
           {error && <FormMessage error={error} />}
           <AlertDialogFooter>
             {password ? (
@@ -95,12 +96,32 @@ export function MemberActions({ id, name, deactivated }: { id: string; name: str
             ) : (
               <>
                 <AlertDialogCancel disabled={pending}>{t("common.cancel")}</AlertDialogCancel>
-                <Button type="button" pending={pending} onClick={() => run(() => setTemporaryPasswordAction(id), false)}>
+                <Button type="submit" pending={pending}>
                   {t("team.temporaryPassword.confirm")}
                 </Button>
               </>
             )}
           </AlertDialogFooter>
+          </form>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={dialog === "reactivate"} onOpenChange={closeDialog}>
+        <AlertDialogContent>
+          <form className="contents" onSubmit={(e) => (e.preventDefault(), run(() => reactivateMemberAction(id, own)))}>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t("team.reactivate.title", { name })}</AlertDialogTitle>
+              <AlertDialogDescription>{t("team.reactivate.body")}</AlertDialogDescription>
+            </AlertDialogHeader>
+            {ownField}
+            {error && <FormMessage error={error} />}
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={pending}>{t("common.cancel")}</AlertDialogCancel>
+              <Button type="submit" pending={pending}>
+                {t("team.reactivate.action")}
+              </Button>
+            </AlertDialogFooter>
+          </form>
         </AlertDialogContent>
       </AlertDialog>
 

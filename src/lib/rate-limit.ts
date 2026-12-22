@@ -56,6 +56,12 @@ export function allow(key: string, limit: number, windowMs: number, now = Date.n
 
 const find = (key: string) => poolOf(key).fresh.get(short(key)) ?? poolOf(key).held.get(short(key));
 
+/** Takes one call back: it was counted before anyone knew that it should not be (the right password, given at once). */
+export function giveBack(key: string) {
+  const current = find(key);
+  if (current) current.count = Math.max(0, current.count - 1);
+}
+
 /** Calls `key` made in its current window, without counting one. */
 export function used(key: string, now = Date.now()) {
   const current = find(key);

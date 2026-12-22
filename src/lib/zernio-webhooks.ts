@@ -160,7 +160,7 @@ export async function saveKeyWithWebhook(key: string, by: SignedIn, deps: { save
   const saved = await (deps.save ?? saveZernioKey)(key, by);
   if (!saved.ok) return saved;
   const current = await zernioSetting();
-  const renew = Boolean(previous && current && previous.key !== current.key);
+  const renew = previous?.key !== current?.key;
   if (previous && current && renew && (await load())) await removeWebhook(by.id, previous.workspaceId === current.workspaceId ? current.key : previous.key, deps.api);
   if (!zernioWebhookAddress().reachable) return { ok: true, webhook: "webhook_not_public" };
   const webhook = await setUpWebhook(by.id, deps.api, { renew });

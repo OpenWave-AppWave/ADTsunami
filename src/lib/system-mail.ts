@@ -9,7 +9,7 @@ import { MAIL_LOGO_CID, MAIL_LOGO_PNG } from "@/lib/mail-logo";
 import { isLocale } from "@/lib/locale";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { type SystemMailContent, systemMailHtml } from "@/lib/system-mail-html";
-import { provePassword, type Result, type SignedIn, stillProven } from "@/lib/team";
+import { endMailedLinks, provePassword, type Result, type SignedIn, stillProven } from "@/lib/team";
 
 /**
  * The SMTP server ADTsunami sends its own mail through (password reset links, invites), set in Integrations.
@@ -68,10 +68,11 @@ export async function saveSmtp(input: SmtpSettings & { password: string }, by: S
   const value = JSON.stringify({ host, port, username, fromEmail, fromName, password: encryptSecret(password, AAD), trusted: true } satisfies Stored);
   const saved = await db.transaction(async (tx) => {
     if (!(await stillProven(tx, by, proof.hash))) return "unauthorized";
-    const [found] = await tx.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, NAME)).for("update");
+    const [found] = await tx.select({ value: appSetting.value, since: appSetting.updatedAt }).from(appSetting).where(eq(appSetting.name, NAME)).for("update");
     const before = found ? (JSON.parse(found.value) as Stored) : null;
     // The stored password was removed or replaced while the server answered: it must not come back.
     if (!input.password && before?.password !== previous?.password) return "smtp_changed";
+    if (found && before?.host !== host) await endMailedLinks(tx, found.since, by.id);
     const row = { value, updatedById: by.id, updatedAt: new Date() };
     await tx.insert(appSetting).values({ name: NAME, ...row }).onConflictDoUpdate({ target: appSetting.name, set: row });
     await tx.insert(accountEvent).values({ type: "smtp_saved", actorId: by.id, detail: `${host}:${port} · ${fromEmail}` });
@@ -100,8 +101,9 @@ export async function confirmSmtp(by: SignedIn, ownPassword: string, seen: strin
 
 export async function clearSmtp(memberId: string): Promise<Result> {
   const removed = await db.transaction(async (tx) => {
-    const [row] = await tx.delete(appSetting).where(eq(appSetting.name, NAME)).returning({ value: appSetting.value });
+    const [row] = await tx.delete(appSetting).where(eq(appSetting.name, NAME)).returning({ value: appSetting.value, since: appSetting.updatedAt });
     if (!row) return null;
+    await endMailedLinks(tx, row.since, memberId);
     const server = JSON.parse(row.value) as Stored;
     await tx.insert(accountEvent).values({ type: "smtp_removed", actorId: memberId, detail: `${server.host}:${server.port}` });
     return server;

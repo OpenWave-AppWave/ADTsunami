@@ -288,6 +288,13 @@ describe("webhook set up", () => {
     expect(await give("zernio-key-second-2")).toEqual({ ok: true, webhook: "set_up" });
     expect(await webhookSigningSecret()).not.toEqual(first);
     expect(hooks.size).toBe(1);
+    // Removed at a time Zernio could not delete it, then a new key: what is found there is not taken over.
+    const second = await webhookSigningSecret();
+    await removeKeyWithWebhook(memberId, { ...api, deleteWebhook: async () => ({ ok: false, error: { kind: "transient", code: "zernio_unavailable" } }) });
+    expect(hooks.size).toBe(1);
+    expect(await give("zernio-key-third-3")).toEqual({ ok: true, webhook: "set_up" });
+    expect(await webhookSigningSecret()).not.toEqual(second);
+    expect(hooks.size).toBe(1);
     await removeKeyWithWebhook(memberId, api);
   });
 

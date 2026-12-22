@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountEvent, appSetting, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { clearSmtp, confirmSmtp, saveSmtp, sendSystemMail, sendSystemMails, smtpConfigured, smtpStatus } from "@/lib/system-mail";
-import { acceptInvite, changeOwnPassword, createInvite, createMember, deactivateMember, reactivateMember, requestPasswordReset, resetPassword, setTemporaryPassword } from "@/lib/team";
+import { acceptInvite, changeOwnPassword, confirmSignIn, createInvite, createMember, deactivateMember, findOpenInvite, findOpenReset, getTeam, provePassword, reactivateMember, replaceTemporaryPassword, requestPasswordReset, resetPassword, setTemporaryPassword } from "@/lib/team";
 import { signedIn } from "@/test/signed-in";
 
 /** What each server was given: whoever runs it reads all of it. */
@@ -128,6 +128,87 @@ it("is saved only with one's own password, and the team hears of it through the 
   carried.length = 0;
   await clearSmtp(admin.id);
   expect(new Set(carried.map((m) => m.host))).toEqual(new Set(["smtp.thief.example"]));
+});
+
+it("links that went through a server end when it is replaced or removed, not when only its sender changes", async () => {
+  const links = async () => {
+    await askForReset(victim.email);
+    const invited = await createInvite(victim.id, `${randomBytes(4).toString("hex")}.${victim.email}`);
+    if (!invited.ok) throw new Error(invited.error);
+    return { reset: caught((await smtpStatus())!.host, victim.email)!, invite: invited.token };
+  };
+  const open = async (l: { reset: string; invite: string }) => [Boolean(await findOpenReset(l.reset)), Boolean(await findOpenInvite(l.invite))];
+  await save(admin, "smtp.team.example");
+  let sent = await links();
+  await saveSmtp({ ...server("smtp.team.example"), fromEmail: "other@team.example" }, await signedIn(admin.id), admin.password, works);
+  expect(await open(sent)).toEqual([true, true]);
+  sent = await links();
+  await save(admin, "smtp.other.example");
+  expect(await open(sent)).toEqual([false, false]);
+  sent = await links();
+  await clearSmtp(admin.id);
+  expect(await open(sent)).toEqual([false, false]);
+});
+
+describe.each(Object.entries(ends))("a temporary password set by a member who lost access by %s", (_name, end) => {
+  it("stops working while it was not replaced, and only that one", async () => {
+    const [mine, others] = [await person("new"), await person("other")];
+    const set = await setTemporaryPassword(thief.id, mine.id);
+    const kept = await setTemporaryPassword(admin.id, others.id);
+    if (!set.ok || !kept.ok) throw new Error("temporary");
+    const { sessionId } = await signedIn(mine.id);
+    await end(thief);
+    expect(await provePassword(mine.id, set.password)).toEqual({ ok: false, error: "wrong_password" });
+    expect(await db.$count(session, eq(session.id, sessionId))).toBe(0);
+    expect(await provePassword(others.id, kept.password)).toMatchObject({ ok: true });
+    const shown = async () => (await getTeam()).members.filter((p) => p.needsPassword).map((p) => p.id);
+    expect(await shown()).toContain(mine.id);
+    expect(await shown()).not.toContain(others.id);
+    // Their own way back in.
+    expect(await setTemporaryPassword(admin.id, mine.id)).toMatchObject({ ok: true });
+  });
+});
+
+it("accounts somebody was let into are named when that member loses access, until a reset settles it", async () => {
+  const [replaced, settled, back] = [await person("Replaced"), await person("Settled"), await person("Back")];
+  for (const p of [replaced, settled]) {
+    const set = await setTemporaryPassword(thief.id, p.id);
+    if (!set.ok) throw new Error(set.error);
+    const { sessionId } = await signedIn(p.id);
+    const [{ token }] = await db.select({ token: session.token }).from(session).where(eq(session.id, sessionId));
+    expect(await replaceTemporaryPassword(p.id, token, fresh())).toEqual({ ok: true });
+  }
+  await deactivateMember(admin.id, back.id);
+  await reactivateMember(thief.id, back.id);
+  await resetPassword((await requestPasswordReset(settled.email))!.token, fresh());
+  await deactivateMember(admin.id, thief.id);
+  const [event] = await db.select({ detail: accountEvent.detail }).from(accountEvent).where(and(eq(accountEvent.targetUserId, thief.id), eq(accountEvent.type, "accounts_to_check")));
+  expect(event).toEqual({ detail: "Back, Replaced" });
+});
+
+it("a temporary password works for 72 hours: to sign in and to choose a new one", async () => {
+  const set = await setTemporaryPassword(admin.id, victim.id);
+  if (!set.ok) throw new Error(set.error);
+  const at = async (hours: number) => {
+    const { sessionId } = await signedIn(victim.id);
+    const [{ token }] = await db.select({ token: session.token }).from(session).where(eq(session.id, sessionId));
+    vi.useFakeTimers({ now: Date.now() + hours * 3_600_000, toFake: ["Date"] });
+    await db.update(session).set({ expiresAt: new Date(Date.now() + 3_600_000) }).where(eq(session.id, sessionId));
+    try {
+      return [await confirmSignIn({ id: sessionId, userId: victim.id }, set.password), await replaceTemporaryPassword(victim.id, token, fresh())];
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  // Refused, a sign-in ends its session: the second answer then comes from a session made for it.
+  expect((await at(73))[0]).toBe(false);
+  expect(await at(71)).toEqual([true, { ok: true }]);
+});
+
+it("the right password never uses up the tries that wrong ones do", async () => {
+  for (let i = 0; i < 8; i++) expect(await provePassword(admin.id, admin.password)).toMatchObject({ ok: true });
+  for (let i = 0; i < 5; i++) expect(await provePassword(admin.id, "wrong-password-1")).toEqual({ ok: false, error: "wrong_password" });
+  expect(await provePassword(admin.id, admin.password)).toEqual({ ok: false, error: "rate_limited" });
 });
 
 it("a team of one comes back by a reset, confirms the server, and links go out again", async () => {

@@ -93,6 +93,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   revocation and an `account_event` row inside it. `account_event` is append-only (DB trigger). A new password or a
   deactivation ends every session, open invite and pairing code of the member (also the session that asked: the action
   calls `signInAgain`); integrations they saved stay and are named in `integrations_to_check`.
+- A temporary password works for 72 hours (`TEMPORARY_HOURS`) and ends when whoever set it loses access or changes their
+  password. Setting one and reactivating a member take the actor's own password (`withOwnPassword` in the team actions).
 - An action that waits on the network before it saves a secret passes `SignedIn` (member and session) and asks
   `stillSignedIn` again inside the transaction that saves.
 - Sign-in goes through better-auth's HTTP endpoint (`authClient.signIn.email`): server-side `auth.api` calls skip the

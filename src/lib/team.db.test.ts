@@ -252,9 +252,10 @@ describe("own password change", () => {
   });
 
   it("records a replaced temporary password", async () => {
-    const id = await member("own-temporary");
+    const [id, admin] = [await member("own-temporary"), await member("temporary-setter")];
+    await setTemporaryPassword(admin, id);
     expect(await replaceTemporaryPassword(id, await withSession(id), password())).toEqual({ ok: true });
-    expect(await events(id)).toEqual([{ type: "password_changed", detail: "temporary_replaced" }]);
+    expect(await events(id)).toContainEqual({ type: "password_changed", detail: "temporary_replaced" });
   });
 });
 

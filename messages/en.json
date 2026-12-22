@@ -465,7 +465,7 @@
       },
       "portHelp": "465 (SSL/TLS) or 587 (STARTTLS)",
       "removeTitle": "Remove the system mail server?",
-      "removeBody": "Password reset and invites by email stop until you save a server again.",
+      "removeBody": "Password reset and invites by email stop until you save a server again. Open invites and reset links made since it was saved end.",
       "removeConfirm": "Remove server",
       "ownPassword": "Your ADTsunami password",
       "ownPasswordHelp": "Every password reset link goes through this server, so we check that it is you.",
@@ -721,14 +721,15 @@
       "deactivatedTitle": "Deactivated ({count})",
       "deactivatedRecent": "Most recently deactivated: {shown} of {count}.",
       "showAllDeactivated": "Show all ({count})",
-      "never": "Never"
+      "never": "Never",
+      "needsPassword": "Temporary password no longer works: set a new one"
     },
     "temporaryPassword": {
       "action": "Set temporary password",
       "title": "Temporary password for {name}",
-      "body": "All of their sessions end. Their API keys, open invites and AI assistants stop working. They must set a new password when they sign in.",
+      "body": "All of their sessions end. Their API keys, open invites and AI assistants stop working. They must set a new password when they sign in, within {hours} hours.",
       "confirm": "Set password",
-      "result": "Give this password to {name}. It is shown only now."
+      "result": "Give this password to {name}. It is shown only now and works for {hours} hours."
     },
     "deactivate": {
       "action": "Deactivate",
@@ -737,7 +738,9 @@
       "confirm": "Deactivate"
     },
     "reactivate": {
-      "action": "Reactivate"
+      "action": "Reactivate",
+      "title": "Reactivate {name}?",
+      "body": "They can sign in again with their old password. If somebody else may know it, set a temporary password right after this."
     },
     "invites": {
       "title": "Open invites",
@@ -816,10 +819,13 @@
         "assistant_disconnected": "AI assistant disconnected",
         "integrations_to_check": "Integrations they saved: check them",
         "smtp_unconfirmed": "Mail server waits to be confirmed",
-        "smtp_confirmed": "Mail server confirmed"
+        "smtp_confirmed": "Mail server confirmed",
+        "temporary_password_ended": "Temporary password ended",
+        "accounts_to_check": "Accounts they let people into: check them"
       },
       "system": "System"
-    }
+    },
+    "ownPassword": "Your ADTsunami password"
   },
   "generator": {
     "title": "Ad generator",
@@ -1196,7 +1202,8 @@
     "openrouter_not_configured": "Save an OpenRouter API key in Integrations first.",
     "invalid_model": "Enter model ids as OpenRouter writes them, e.g. vendor/model.",
     "managed_elsewhere": "Hydrophone keeps this lead's stage, value and CRM link. Change them there.",
-    "smtp_changed": "Somebody changed the server meanwhile. Check what is saved now and confirm again."
+    "smtp_changed": "Somebody changed the server meanwhile. Check what is saved now and confirm again.",
+    "temporary_expired": "This temporary password has expired. Ask a teammate to set a new one."
   },
   "accounts": {
     "title": "Ad accounts",

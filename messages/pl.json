@@ -465,7 +465,7 @@
       },
       "portHelp": "465 (SSL/TLS) albo 587 (STARTTLS)",
       "removeTitle": "Usunąć serwer poczty systemowej?",
-      "removeBody": "Reset hasła i zaproszenia przez e-mail przestaną działać, dopóki nie zapiszesz serwera ponownie.",
+      "removeBody": "Reset hasła i zaproszenia e-mailem nie będą działać, dopóki znowu nie zapiszesz serwera. Otwarte zaproszenia i linki do zmiany hasła, które powstały od jego zapisania, wygasną.",
       "removeConfirm": "Usuń serwer",
       "ownPassword": "Twoje hasło do ADTsunami",
       "ownPasswordHelp": "Przez ten serwer idą wszystkie linki do zmiany hasła, dlatego sprawdzamy, że to Ty.",
@@ -721,14 +721,15 @@
       "deactivatedTitle": "Dezaktywowani ({count})",
       "deactivatedRecent": "Ostatnio dezaktywowani: {shown} z {count}.",
       "showAllDeactivated": "Pokaż wszystkich ({count})",
-      "never": "Nigdy"
+      "never": "Nigdy",
+      "needsPassword": "Hasło tymczasowe już nie działa: nadaj nowe"
     },
     "temporaryPassword": {
       "action": "Ustaw hasło tymczasowe",
       "title": "Hasło tymczasowe dla {name}",
-      "body": "Wszystkie sesje tej osoby zostaną zakończone, a jej klucze API, otwarte zaproszenia i asystenci AI przestaną działać. Przy logowaniu będzie musiała ustawić nowe hasło.",
+      "body": "Wszystkie sesje tej osoby zostaną zakończone, a jej klucze API, otwarte zaproszenia i asystenci AI przestaną działać. W ciągu {hours} godzin musi się zalogować i ustawić nowe hasło.",
       "confirm": "Ustaw hasło",
-      "result": "Przekaż to hasło osobie {name}. Widać je tylko teraz."
+      "result": "Przekaż to hasło: {name}. Widać je tylko teraz, działa przez {hours} godziny."
     },
     "deactivate": {
       "action": "Dezaktywuj",
@@ -737,7 +738,9 @@
       "confirm": "Dezaktywuj"
     },
     "reactivate": {
-      "action": "Przywróć"
+      "action": "Przywróć",
+      "title": "Przywrócić konto: {name}?",
+      "body": "Ta osoba znowu zaloguje się dawnym hasłem. Jeśli może je znać ktoś jeszcze, zaraz potem nadaj jej hasło tymczasowe."
     },
     "invites": {
       "title": "Otwarte zaproszenia",
@@ -816,10 +819,13 @@
         "assistant_disconnected": "Odłączono asystenta AI",
         "integrations_to_check": "Zapisane przez tę osobę integracje: sprawdź je",
         "smtp_unconfirmed": "Serwer poczty czeka na potwierdzenie",
-        "smtp_confirmed": "Potwierdzono serwer poczty"
+        "smtp_confirmed": "Potwierdzono serwer poczty",
+        "temporary_password_ended": "Hasło tymczasowe przestało działać",
+        "accounts_to_check": "Konta, do których ta osoba dawała dostęp: sprawdź je"
       },
       "system": "System"
-    }
+    },
+    "ownPassword": "Twoje hasło do ADTsunami"
   },
   "generator": {
     "title": "Generator reklam",
@@ -1196,7 +1202,8 @@
     "openrouter_not_configured": "Najpierw zapisz klucz API OpenRouter w Integracjach.",
     "invalid_model": "Wpisz identyfikatory modeli tak, jak zapisuje je OpenRouter, np. dostawca/model.",
     "managed_elsewhere": "Etap, wartość i link do CRM tego leada prowadzi Hydrophone. Zmień je tam.",
-    "smtp_changed": "Ktoś w międzyczasie zmienił serwer. Sprawdź, co jest teraz zapisane, i potwierdź jeszcze raz."
+    "smtp_changed": "Ktoś w międzyczasie zmienił serwer. Sprawdź, co jest teraz zapisane, i potwierdź jeszcze raz.",
+    "temporary_expired": "To hasło tymczasowe wygasło. Poproś kogoś z zespołu o nowe."
   },
   "accounts": {
     "title": "Konta reklamowe",
