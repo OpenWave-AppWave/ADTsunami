@@ -1,4 +1,5 @@
-import { toNextJsHandler } from "better-auth/next-js";
 import { auth } from "@/lib/auth";
+import { authRoute, SIGN_IN_ROUTES } from "@/lib/oauth";
 
-export const { GET, POST } = toNextJsHandler(auth);
+const handle = authRoute(auth.handler, SIGN_IN_ROUTES);
+export { handle as GET, handle as POST };

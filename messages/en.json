@@ -776,7 +776,9 @@
         "goal_set": "Changed the account goals",
         "manager_rules_set": "Changed the AI manager's rules",
         "openrouter_budget_set": "Changed the OpenRouter budget",
-        "ai_text_set": "Changed the AI model for copy"
+        "ai_text_set": "Changed the AI model for copy",
+        "assistant_connected": "AI assistant connected",
+        "assistant_disconnected": "AI assistant disconnected"
       },
       "system": "System"
     }
