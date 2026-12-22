@@ -101,6 +101,26 @@
       "a PESEL with a space",
       "440514 01359",
       "[PESEL]"
+    ],
+    [
+      "an email with the @ spelled out",
+      "g.b (at) firma.pl, g.b[at]firma.pl, g.b (małpa) firma.pl",
+      "[EMAIL], [EMAIL], [EMAIL]"
+    ],
+    [
+      "a street without its full stop",
+      "ul Krótka 5, Poznań",
+      "[ADRES], Poznań"
+    ],
+    [
+      "an email with a space, phones with a slash or glued to a word",
+      "a.nowicki @wp.pl, tel601602603, 601/602/603",
+      "[EMAIL], tel[TELEFON], [TELEFON]"
+    ],
+    [
+      "a foreign IBAN after a contract number",
+      "umowa UM12 GB82 WEST 1234 5698 7654 32",
+      "umowa UM12 [IBAN]"
     ]
   ],
   "untouched": [

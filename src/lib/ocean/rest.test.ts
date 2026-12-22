@@ -13,7 +13,7 @@ const routes = [
   defineRoute({ method: "PATCH", path: "/leads/{id}", scope: "write", summary: "Broken", body: z.object({}), response: lead, run: async () => Promise.reject(new Error("jan@x.example")) }),
 ];
 let limited = false;
-const keys: Record<string, Principal> = Object.fromEntries([["r", ["read"]], ["p", ["read", "pii:read"]], ["w", ["read", "write"]]].map(([id, scopes]) => [id as string, { id: id as string, name: "key", scopes: scopes as string[] }]));
+const keys: Record<string, Principal> = Object.fromEntries([["r", ["read"]], ["p", ["read", "pii:read"]], ["w", ["read", "write"]], ["m", ["mcp", "write"]], ["mixed", ["read", "pii:read", "write", "mcp"]]].map(([id, scopes]) => [id as string, { id: id as string, name: "key", scopes: scopes as string[] }]));
 const api = createApi({
   title: "Test",
   version: "1",
@@ -49,6 +49,7 @@ describe("refusals", () => {
   it("come in the order key, limit, route, scope", async () => {
     const none = await call(null, "/nope");
     expect([none.status, none.headers.get("www-authenticate")]).toEqual([401, "Bearer"]);
+    for (const assistant of ["m", "mixed"]) expect((await call(assistant, "/leads")).status).toBe(401);
     limited = true;
     const slow = await call("r", "/nope");
     limited = false;

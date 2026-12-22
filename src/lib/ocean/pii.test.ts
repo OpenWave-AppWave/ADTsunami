@@ -46,6 +46,12 @@ describe("masking text", () => {
       ["Ewa Kupiec", ["Kupca", "Kupcem"]],
       ["Adam Kozioł", ["Kozła", "Kozłem", "Kozłowi"]],
       ["Ewa Gołąb", ["Gołębia", "Gołębiem"]],
+      ["Jan Bąk", ["Bąkowie"]],
+      ["Jan Mały", ["Małym", "Małych"]],
+      ["Adam Kozieł", ["Kozła"]],
+      ["Adam Orzeł", ["Orła", "Orłem"]],
+      ["Krzysiek Wilk", ["Krzyśkiem", "Krzyśka"]],
+      ["Maciek Wilk", ["Maćka", "Maćkowi"]],
       ["Jan Ryś", ["Rysia", "Rysiem", "Rysiowi"]],
       ["Maja Lis", ["Mai", "Maję", "Lisa"]],
       ["Jan Mróz", ["Jana", "Janowi", "Janem", "Janie", "Mrozem", "Mrozowi"]],
@@ -68,6 +74,8 @@ describe("masking text", () => {
     const about = (written: string, extra: Partial<Subject>) => mask(text(written, { id: "1", ...extra }), { store: memoryStore().store, hmacKey }).then(kindsOnly);
     expect(await about("Jan Li dzwonił, li tylko", { name: "Jan Li" })).toBe("[OSOBA] [OSOBA] dzwonił, li tylko");
     expect(await about("tel. 067 123 45 67 lub 380 67 1234567", { phone: "+380 67 123 45 67" })).toBe("tel. [TELEFON] lub [TELEFON]");
+    expect(await about("Dowód abc 123456, ur. 1980-02-03, 1980", { ids: ["ABC123456", "1980-02-03", "nie"] })).toBe("Dowód [ID], ur. [ID], 1980");
+    expect(await about("na Jana Pawła II 12", { address: "Jana Pawła II 12/4, Gdańsk" })).toBe("na Jana [ADRES]");
   });
 
   it("does not take a month for Jan", async () => {
@@ -101,6 +109,9 @@ describe("masking text", () => {
   it("stays fast on hostile text", async () => {
     const started = performance.now();
     for (const input of ["a".repeat(20_000), "1 ".repeat(10_000), "a.".repeat(10_000), "@a.".repeat(6_000), "PL00 ".repeat(4_000), "Kowalsk ".repeat(2_500), "+4".repeat(10_000), "kowalski".repeat(2_500), "ul. a ".repeat(3_300), "ul. " + "a1 ".repeat(6_600), "12-345 ".repeat(2_800), "12 ".repeat(6_600), `${"a".repeat(40)} `.repeat(480)]) await mask({ a: input, b: text(input, subject, 20_000) }, { store: memoryStore().store, hmacKey });
+    // What a form's answer may put into the lead itself.
+    const long = "a".repeat(2_000);
+    for (const value of [long, "a ".repeat(1_000), "1 ".repeat(1_000), "a1 ".repeat(660), "kowalski ".repeat(220)]) await mask(text(`${long} ${value} 5`, { id: "1", name: value, email: value, phone: value, address: value, company: value, ids: [value] }), { store: memoryStore().store, hmacKey });
     expect(performance.now() - started).toBeLessThan(2000);
   });
 });

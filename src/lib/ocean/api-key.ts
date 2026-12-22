@@ -4,6 +4,14 @@ import type { App } from "./contract";
 /** What a key may do; an app may add its own. `mcp` opens `/api/mcp`, `pii:read` adds people's data to the REST API. */
 export const SCOPES = ["read", "pii:read", "write", "mcp"] as const;
 
+export type KeyKind = "api" | "mcp";
+/**
+ * Whether these scopes make a key of this kind. A key is for the REST API (`read` and more) or for an AI assistant
+ * (`mcp`, with `write` to make proposals), never both: an assistant holding a REST key would get past the tokens and
+ * the approvals. Both handlers refuse the other kind; use this also where keys are made.
+ */
+export const isKeyFor = (kind: KeyKind, scopes: readonly string[]) => (kind === "mcp" ? scopes.includes("mcp") && scopes.every((s) => s === "mcp" || s === "write") : scopes.includes("read") && !scopes.includes("mcp"));
+
 const random = () => randomBytes(32).toString("base64url");
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
