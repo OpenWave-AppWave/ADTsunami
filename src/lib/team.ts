@@ -242,15 +242,16 @@ async function endSessionsOf(tx: Tx, memberId: string) {
 
 /** Consumes the link and sets the password; every session of the member ends (a stolen one included) and their API keys stop. */
 export async function resetPassword(token: string, password: string, ip = "cli"): Promise<Result<{ email: string }>> {
+  const hashed = await hashPassword(password);
+  const open = and(eq(passwordReset.tokenHash, hashInviteToken(token)), gt(passwordReset.expiresAt, new Date()));
   return db.transaction(async (tx) => {
-    const [link] = await tx
-      .delete(passwordReset)
-      .where(and(eq(passwordReset.tokenHash, hashInviteToken(token)), gt(passwordReset.expiresAt, new Date())))
-      .returning({ userId: passwordReset.userId });
-    if (!link) return { ok: false, error: "reset_invalid" };
-    const [member] = await tx.select({ email: user.email, deactivatedAt: user.deactivatedAt }).from(user).where(eq(user.id, link.userId)).for("update");
-    if (!member || member.deactivatedAt) return { ok: false, error: "reset_invalid" };
-    await setCredentialPassword(tx, link.userId, await hashPassword(password));
+    // The member first, like everything else that ends their links; the delete then decides who used this one.
+    const [asked] = await tx.select({ userId: passwordReset.userId }).from(passwordReset).where(open);
+    if (!asked) return { ok: false, error: "reset_invalid" };
+    const [member] = await tx.select({ email: user.email, deactivatedAt: user.deactivatedAt }).from(user).where(eq(user.id, asked.userId)).for("no key update");
+    const [link] = await tx.delete(passwordReset).where(open).returning({ userId: passwordReset.userId });
+    if (!link || !member || member.deactivatedAt) return { ok: false, error: "reset_invalid" };
+    await setCredentialPassword(tx, link.userId, hashed);
     await tx.update(user).set({ mustChangePassword: false }).where(eq(user.id, link.userId));
     await endSessionsOf(tx, link.userId);
     await tx.insert(accountEvent).values({ type: "password_reset", actorId: link.userId, targetUserId: link.userId, detail: ip });

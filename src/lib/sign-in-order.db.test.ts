@@ -166,3 +166,22 @@ it("a link used twice at once works once", async () => {
   const accepted = await Promise.all(both.map((next, i) => acceptInvite(invite.token, `Invited ${i}`, next)));
   expect(accepted.filter((r) => r.ok)).toHaveLength(1);
 });
+
+it("a reset link used while somebody sets a temporary password: neither waits for the other", async () => {
+  const link = await requestPasswordReset(address);
+  if (!link) throw new Error("no link");
+  const theirs = fresh();
+  let both: [ReturnType<typeof setTemporaryPassword>, ReturnType<typeof resetPassword>] | undefined;
+  await db.transaction(async (tx) => {
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, memberId)).for("update");
+    const temporary = setTemporaryPassword(adminId, memberId);
+    await vi.waitFor(async () => expect(await waiting()).toBe(1), { timeout: 10_000 });
+    both = [temporary, resetPassword(link.token, theirs)];
+    await vi.waitFor(async () => expect(await waiting()).toBe(2), { timeout: 10_000 });
+  });
+  const [temporary, used] = await Promise.all(both ?? []);
+  if (!temporary?.ok) throw new Error("the temporary password was refused");
+  expect(used).toEqual({ ok: false, error: "reset_invalid" });
+  password = temporary.password;
+  expect((await signIn(password)).status).toBe(200);
+});
