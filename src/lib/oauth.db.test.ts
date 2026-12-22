@@ -122,6 +122,31 @@ describe("what a member allows", () => {
     await db.delete(lead).where(eq(lead.id, row.id));
   });
 
+  it.each([["mcp write", ["mcp", "offline_access", "write"]], ["mcp", ["mcp", "offline_access"]]])("a client that asks for %s stays signed in until it is disconnected", async (asked, granted) => {
+    const page = await authorize(asked);
+    expect(page.searchParams.get("scope")?.split(" ").sort()).toEqual(granted);
+    const t = await connect(asked, granted.join(" "));
+    expect(t.scope?.split(" ").sort()).toEqual(granted);
+    const next = await refresh(t);
+    expect(next.scope?.split(" ").sort()).toEqual(granted);
+    expect((await who(next))?.scopes.toSorted()).toEqual(granted.filter((s) => s !== "offline_access"));
+    const [grant] = await db.select().from(oauthGrant);
+    await revokeGrant(memberId, grant.id);
+    expect((await refresh(next)).status).toBe(400);
+  });
+
+  it("a scope without mcp, none or two are left as they came", async () => {
+    const asked = async (scopes: string[]) => {
+      const query = new URLSearchParams({ response_type: "code", client_id: CODE, redirect_uri: LOOPBACK, state: "s", code_challenge: sha(verifier), code_challenge_method: "S256", resource: mcpResource() });
+      for (const scope of scopes) query.append("scope", scope);
+      let seen: string[] = [];
+      await authRoute(async (request) => ((seen = new URL(request.url).searchParams.getAll("scope")), new Response()), OAUTH_ROUTES)(new Request(`${base}/oauth2/authorize?${query}`));
+      return seen;
+    };
+    for (const scopes of [[], ["write"], ["mcp", "write"], ["mcp offline_access"], ["mcpx"]]) expect(await asked(scopes)).toEqual(scopes);
+    expect(await asked(["mcp"])).toEqual(["mcp offline_access"]);
+  });
+
   it("nobody gets writing the client did not ask for", async () => {
     const answer = await consent("mcp offline_access", "mcp write offline_access");
     expect(answer?.url ?? "").not.toContain("code=");

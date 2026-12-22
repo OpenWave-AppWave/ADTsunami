@@ -16,7 +16,7 @@ async function start(outside: APIRequestContext, extra: Record<string, string> =
   const { resource, authorization_servers } = await (await outside.get(new URL(metadata).pathname)).json();
   const issuer = new URL(authorization_servers[0]);
   const server = await (await outside.get(`/.well-known/oauth-authorization-server${issuer.pathname}`)).json();
-  const query = new URLSearchParams({ response_type: "code", client_id: CODE, redirect_uri: BACK, scope: "mcp write offline_access", state: "e2e", code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", resource, ...extra });
+  const query = new URLSearchParams({ response_type: "code", client_id: CODE, redirect_uri: BACK, scope: "mcp write", state: "e2e", code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", resource, ...extra });
   return { url: `${server.authorization_endpoint}?${query}`, resource: resource as string, token: new URL(server.token_endpoint).pathname, revoke: new URL(server.revocation_endpoint).pathname };
 }
 
@@ -42,6 +42,8 @@ test("a member signs in from Claude Code, allows reading, and disconnects it", a
   await expect(page.getByRole("heading", { name: "Connect Claude Code to ADTsunami?" })).toBeVisible();
   await expect(page.getByText(member.email)).toBeVisible();
   await expect(page.getByText("A program on this computer")).toBeVisible();
+  // Asked for no refresh token, and still stays signed in: the page says how long.
+  await expect(page.getByText("not used for 30 days")).toBeVisible();
   // Proposing is the member's own choice.
   await expect(page.getByLabel("Propose changes to leads")).not.toBeChecked();
   expect(await violations(page)).toEqual([]);
@@ -95,7 +97,7 @@ test("cancelling tells the assistant, a new password does not lose the way, and 
   await page.getByRole("button", { name: "Set password" }).click();
   await expect(page.getByRole("heading", { name: "Connect Claude Code to ADTsunami?" })).toBeVisible();
 
-  for (const [extra, text] of [[{ client_id: "https://evil.example/c.json" }, "ADTsunami accepts only Claude, Claude Code and ChatGPT."], [{ resource: "https://evil.example/api/mcp" }, "The assistant asked for another address."], [{ redirect_uri: "https://evil.example/cb" }, "The request was incomplete"]] as const) {
+  for (const [extra, text] of [[{ client_id: "https://evil.example/c.json" }, "ADTsunami accepts only Claude, Claude Code and ChatGPT."], [{ resource: "https://evil.example/api/mcp" }, "The assistant asked for another address."], [{ redirect_uri: "https://evil.example/cb" }, "The request was incomplete"], [{ scope: "write" }, "The request was incomplete"]] as const) {
     await page.goto((await start(outside, extra)).url);
     await expect(page.getByRole("heading", { name: "The assistant was not connected" })).toBeVisible();
     await expect(page.getByText(text)).toBeVisible();

@@ -3,7 +3,7 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
-import { ASKED_SESSION, clientName, endByToken, endDeadGrants, endReused, mcpResource, origin, recordGrant, TOKEN_PREFIX } from "@/lib/oauth-grants";
+import { ASKED_SESSION, clientName, endByToken, endDeadGrants, endReused, mcpResource, oauthPossible, origin, recordGrant, TOKEN_PREFIX } from "@/lib/oauth-grants";
 import { readBody } from "@/lib/ocean/signature";
 
 // Signing in to `/api/mcp` with OAuth: the library's settings and what of it is open to the network.
@@ -73,7 +73,8 @@ const grants = {
  * is made, so it is left out there.
  */
 export function oauthPlugins(): BetterAuthPlugin[] {
-  if (process.env.NEXT_PHASE === "phase-production-build") return [];
+  // It also refuses to start at an address where OAuth cannot work, and the whole app with it.
+  if (process.env.NEXT_PHASE === "phase-production-build" || !oauthPossible()) return [];
   return [
     mcp({
       resource: mcpResource(),
@@ -149,6 +150,10 @@ export function authRoute(handler: Handler, routes: readonly string[]): Handler 
       if (one("resource") !== mcpResource()) return refuse("invalid_target");
       // A member is asked every time, also when they allowed the same before.
       url.searchParams.set("prompt", (one("prompt") ?? "").split(" ").includes("login") ? "login consent" : "consent");
+      // A client that asks for exactly the scope of our 401 would have its member sign in every hour: the specification
+      // keeps this scope out of there. All listed clients take refresh tokens, and the question says how long it lasts.
+      const scopes = one("scope")?.split(" ") ?? [];
+      if (scopes.includes("mcp") && !scopes.includes("offline_access")) url.searchParams.set("scope", [...scopes, "offline_access"].join(" "));
       for (const name of ["dpop_jkt", "max_age"]) url.searchParams.delete(name);
       const response = await quietly(handler(new Request(url, { headers: request.headers })));
       // A person is waiting in a browser: an error is a page, never the library's JSON.
