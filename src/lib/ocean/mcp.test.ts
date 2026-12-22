@@ -306,7 +306,7 @@ describe("the door", () => {
 
   describe("with signing in", () => {
     const metadataUrl = "https://app.example/.well-known/oauth-protected-resource/api/mcp";
-    const where = `scope="mcp", resource_metadata="${metadataUrl}"`;
+    const where = `scope="mcp write", resource_metadata="${metadataUrl}"`;
     const signed = make({
       oauth: { metadataUrl, origins: ["https://claude.ai"] },
       authenticate: async (request) => {
@@ -326,7 +326,7 @@ describe("the door", () => {
 
     it("asks a signed in client for the scope it lacks; a key only gets no such tool", async () => {
       const answer = await propose("reader");
-      expect([answer.status, answer.headers.get("www-authenticate")]).toEqual([403, `Bearer error="insufficient_scope", scope="mcp write", resource_metadata="${metadataUrl}"`]);
+      expect([answer.status, answer.headers.get("www-authenticate")]).toEqual([403, `Bearer error="insufficient_scope", ${where}`]);
       expect(answer.raw).not.toContain("propose_away");
       expect((await propose("writer")).status).toBe(200);
       expect(textOf(await propose("read"))).toEqual({ error: { code: "unknown_tool" } });

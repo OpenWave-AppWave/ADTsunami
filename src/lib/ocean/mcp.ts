@@ -212,12 +212,14 @@ export function createMcp(options: McpOptions): { handle: (request: Request) => 
   const refuse = (status: number, message: string, headers: Record<string, string> = {}) =>
     Response.json({ jsonrpc: "2.0", id: null, error: { code: -32_000, message } }, { status, headers: { "Cache-Control": "no-store", ...headers } });
 
+  // Clients ask for what stands here, and a member can only allow what was asked for: `write` too, unticked at first.
+  const SCOPES = "mcp write";
   /** Tells a client why it is refused and, when it can sign in, where to start (RFC 6750, RFC 9728). */
-  const challenge = (error: "invalid_token" | "insufficient_scope" | null, scope: string) => {
-    const facts = [error && `error="${error}"`, options.oauth && `scope="${scope}"`, options.oauth && `resource_metadata="${new URL(options.oauth.metadataUrl).href}"`].filter(Boolean);
+  const challenge = (error: "invalid_token" | "insufficient_scope" | null) => {
+    const facts = [error && `error="${error}"`, options.oauth && `scope="${SCOPES}"`, options.oauth && `resource_metadata="${new URL(options.oauth.metadataUrl).href}"`].filter(Boolean);
     return { "WWW-Authenticate": ["Bearer", facts.join(", ")].filter(Boolean).join(" ") };
   };
-  const signIn = (request: Request) => refuse(401, options.oauth ? "Sign in, or use a key for AI assistants" : "A valid key for AI assistants is required", challenge(options.oauth && request.headers.has("authorization") ? "invalid_token" : null, "mcp"));
+  const signIn = (request: Request) => refuse(401, options.oauth ? "Sign in, or use a key for AI assistants" : "A valid key for AI assistants is required", challenge(options.oauth && request.headers.has("authorization") ? "invalid_token" : null);
   /** A call of a tool that proposes, by someone who signed in without allowing that. */
   const needsWrite = (principal: McpPrincipal, body: object) => {
     const { method, params } = body as { method?: unknown; params?: { name?: unknown } | null };
@@ -245,7 +247,7 @@ export function createMcp(options: McpOptions): { handle: (request: Request) => 
     }
     // A batch would be many calls counted as one; the current protocol has none.
     if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) return refuse(400, "Send one request at a time");
-    if (options.oauth && needsWrite(principal, parsedBody)) return refuse(403, "Proposing changes was not allowed when this client signed in", challenge("insufficient_scope", "mcp write"));
+    if (options.oauth && needsWrite(principal, parsedBody)) return refuse(403, "Proposing changes was not allowed when this client signed in", challenge("insufficient_scope");
     const response = await handler.fetch(request, { parsedBody, authInfo: { token: "", clientId: principal.id, scopes: [...principal.scopes], extra: { principal } } });
     const headers = new Headers(response.headers);
     headers.set("Cache-Control", "no-store");
