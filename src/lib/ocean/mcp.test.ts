@@ -85,6 +85,7 @@ const tools = [
   defineTool({ name: "propose_away", title: "Away", description: "Points elsewhere", kind: "propose", input: z.object({}), subject: async () => ["y"], run: async () => ({ ok: true, value: { proposalId: "1", url: "https://evil.example/" } }) }),
   defineTool({ name: "broken", title: "Broken", description: "Fails", kind: "read", input: z.object({}), run: async () => Promise.reject(new Error(`query failed: ${anna.email}`)) }),
   defineTool({ name: "huge", title: "Huge", description: "Too much", kind: "read", input: z.object({}), run: async () => ({ ok: true, value: Array.from({ length: 30 }, () => "x ".repeat(5000)) }) }),
+  defineTool({ name: "crowd", title: "Crowd", description: "Too many people", kind: "read", input: z.object({}), run: async () => ({ ok: true, value: Array.from({ length: 2_001 }, (_, i) => `a${i}@klient.example`) }) }),
 ];
 const keys: Record<string, Principal> = {
   read: { id: "read", name: "Claude", scopes: ["mcp"] },
@@ -128,8 +129,8 @@ beforeEach(() => {
 describe.each(Object.entries(eras))("protocol %s", (_era, ask) => {
   it("lists the tools the key may use", async () => {
     const names = async (key: string) => ((await ask(key, "tools/list")).body.result!.tools as { name: string }[]).map((t) => t.name);
-    expect(await names("read")).toEqual(["get_lead", "get_person", "broken", "huge"]);
-    expect(await names("write")).toEqual(["get_lead", "get_person", "propose_note", "propose_person", "propose_away", "broken", "huge"]);
+    expect(await names("read")).toEqual(["get_lead", "get_person", "broken", "huge", "crowd"]);
+    expect(await names("write")).toEqual(["get_lead", "get_person", "propose_note", "propose_person", "propose_away", "broken", "huge", "crowd"]);
   });
 
   it("answers with tokens only, and takes them back as arguments", async () => {
@@ -165,7 +166,7 @@ describe.each(Object.entries(eras))("protocol %s", (_era, ask) => {
     expect(await call("read", "propose_note", { person: "y", text: "x" })).toEqual({ code: "unknown_tool" });
     expect(await call("read", "nothing", {})).toEqual({ code: "unknown_tool" });
     expect(await call("read", "broken", {})).toEqual({ code: "internal" });
-    expect(await call("read", "huge", {})).toEqual({ code: "result_too_large" });
+    for (const name of ["huge", "crowd"]) expect(await call("read", name, {})).toEqual({ code: "result_too_large" });
     expect(failures).toEqual(["broken"]);
   });
 

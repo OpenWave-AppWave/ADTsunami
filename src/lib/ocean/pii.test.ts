@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/pii.json";
-import { company, findTokens, isLegalEntity, mask, newToken, pii, piiHmac, type PiiStore, type PiiValue, safe, type Subject, text, unmask, unmaskFor } from "./pii";
+import { company, findTokens, isLegalEntity, mask, newToken, pii, piiHmac, type PiiStore, type PiiValue, safe, type Subject, text, unmask, unmaskFor, TooManyValues } from "./pii";
 
 const hmacKey = Buffer.alloc(32, 7);
 function memoryStore() {
@@ -119,6 +119,22 @@ describe("masking text", () => {
     expect(kindsOnly(masked)).toBe("Zażółć ą, tel. [TELEFON]");
     expect(await unmaskFor(masked, people, deps.store)).toMatchObject({ ok: true });
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("stays fast on texts full of addresses about hundreds of people", async () => {
+    const people = Array.from({ length: 600 }, (_, i) => ({ id: `${i}`, name: `Osoba${i} Nazwisko${i}`, email: `osoba${i}@klient.example`, phone: `+48 ${600_000_000 + i * 7919}` }));
+    const addresses = (from: number, length: number) => Array.from({ length: length / 4 }, (_, i) => `a${from + i}@`).join(" ").slice(0, length);
+    const { store, calls } = memoryStore();
+    const started = performance.now();
+    const ten = Array.from({ length: 10 }, (_, i) => text(addresses(i * 1000, 4_000), people));
+    await expect(mask(ten, { store, hmacKey })).rejects.toThrow(TooManyValues);
+    await expect(mask(text(addresses(0, 100_000), people, 100_000), { store, hmacKey })).rejects.toThrow(TooManyValues);
+    // Nothing is stored for an answer that is refused.
+    expect(calls).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(3000);
+    const masked = await mask(text("Drugi kontakt: ktos@inny.example", people), { store, hmacKey });
+    expect(kindsOnly(masked)).toBe("Drugi kontakt: [EMAIL]");
+    expect(calls[0].map((v) => v.subject)).toEqual(people.slice(0, 30).map((p) => p.id));
   });
 
   it("stays fast on hostile text", async () => {
