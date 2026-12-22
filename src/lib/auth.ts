@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { oauthPlugins } from "@/lib/oauth";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/passwords";
 import { allow, clientIp, secondsLeft, used } from "@/lib/rate-limit";
-import { normalizeEmail } from "@/lib/team";
+import { confirmSignIn, normalizeEmail } from "@/lib/team";
 
 const SIGN_IN_FAIL_WINDOW_MS = 15 * 60_000;
 // Failed sign-ins per address: from one visitor address (IPv6 /64), and from everywhere. The IP limit (3 per 10 s)
@@ -26,6 +26,8 @@ function failKeys(ctx: { body?: unknown; headers?: Headers }) {
     [`signin-fail:${address}`, FAILS_PER_ADDRESS],
   ] as const;
 }
+
+const wrongPassword = () => new APIError("UNAUTHORIZED", { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" });
 
 const isSignIn = (ctx: { path?: string }) => ctx.path === "/sign-in/email";
 
@@ -90,11 +92,12 @@ export const auth = betterAuth({
             .where(eq(schema.user.id, session.userId));
           // Same answer as a wrong password, so deactivation is not revealed.
           if (!member || member.deactivatedAt) {
-            throw new APIError("UNAUTHORIZED", { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" });
+            throw wrongPassword();
           }
         },
-        after: async (session) => {
-          await db.update(schema.user).set({ lastSignInAt: new Date() }).where(eq(schema.user.id, session.userId));
+        // Signing in with a password is the only way a session is made. Same answer as a wrong password, no cookie yet.
+        after: async (session, ctx) => {
+          if (!(await confirmSignIn(session, ctx?.body?.password))) throw wrongPassword();
         },
       },
     },
