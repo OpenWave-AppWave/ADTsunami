@@ -1,6 +1,6 @@
 import { and, count, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, apiKey, user } from "@/db/schema";
+import { accountEvent, apiKey, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { bearerKey, createApiKey, hashApiKey, SCOPES } from "@/lib/ocean/api-key";
 import type { Principal } from "@/lib/ocean/rest";
@@ -20,14 +20,19 @@ const keyInput = z.object({
 });
 export type KeyInput = z.input<typeof keyInput>;
 
-/** Makes a key. The key itself is in this answer only. */
-export async function createKey(memberId: string, input: unknown): Promise<Result<{ key: string }>> {
+/**
+ * Makes a key. The key itself is in this answer only. The session is checked again under the lock on the member: one a
+ * password reset just ended must not leave a key behind, and the reset revokes a key made before it.
+ */
+export async function createKey(memberId: string, sessionId: string, input: unknown): Promise<Result<{ key: string }>> {
   const parsed = keyInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues.some((i) => i.path[0] === "name") ? "key_name_invalid" : "invalid" };
   const { name, scopes, days } = parsed.data;
   const made = createApiKey("adtsunami");
   return db.transaction(async (tx) => {
     if (!(await actorIsActive(tx, memberId))) return { ok: false, error: "unauthorized" };
+    const [current] = await tx.select({ id: session.id }).from(session).where(and(eq(session.id, sessionId), eq(session.userId, memberId), gt(session.expiresAt, new Date())));
+    if (!current) return { ok: false, error: "unauthorized" };
     await tx.insert(apiKey).values({ name, scopes, hash: made.hash, last4: made.last4, createdById: memberId, expiresAt: days && new Date(Date.now() + days * 86_400_000) });
     await tx.insert(accountEvent).values({ type: "api_key_created", actorId: memberId, detail: `${name} …${made.last4}` });
     return { ok: true, key: made.key };

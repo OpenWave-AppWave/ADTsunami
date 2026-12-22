@@ -43,9 +43,9 @@ export type SmtpInput = z.input<typeof smtpInput>;
 
 /** Makes an API key; the answer is the only place the key itself appears. */
 export async function createApiKeyAction(input: KeyInput) {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   if (!allow(`api-key:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
-  const result = await withoutQueryValues(createKey(user.id, input));
+  const result = await withoutQueryValues(createKey(user.id, session.id, input));
   revalidatePath("/integrations");
   return result;
 }
