@@ -31,12 +31,16 @@ export type Subject = { id: string; name?: string | null; email?: string | null;
 
 const MAX_STRING = 20_000;
 
+/** Whose data may stand in a text: the people the text is about, whichever screen or answer shows it. */
+export type Subjects = Subject | readonly Subject[] | null;
+const listOf = (subjects: Subjects): readonly Subject[] => (subjects === null ? [] : Array.isArray(subjects) ? subjects : [subjects as Subject]);
+
 class Marked {
   constructor(
     readonly mode: "pii" | "text" | "safe",
     readonly value: string,
     readonly kind: Kind = "ID",
-    readonly subject: Subject | null = null,
+    readonly subject: Subjects = null,
     readonly max = MAX_STRING,
   ) {}
 }
@@ -44,8 +48,8 @@ export type { Marked };
 
 /** A field that is personal as a whole. */
 export const pii = (kind: Kind, value: string | null | undefined, subject: string | null) => (value?.trim() ? new Marked("pii", value.trim(), kind, subject ? { id: subject } : null) : null);
-/** Free text (a note, an answer, an email): the subject's own data and anything that looks like contact data is replaced. */
-export const text = (value: string | null | undefined, subject: Subject | null = null, max = 4000) => (value ? new Marked("text", value, "ID", subject, max) : null);
+/** Free text (a note, an answer, an email): its subjects' own data and anything that looks like contact data is replaced. */
+export const text = (value: string | null | undefined, subject: Subjects = null, max = 4000) => (value ? new Marked("text", value, "ID", subject, max) : null);
 /** An id, a code or a date: passed on as it is. Never for anything a person typed. */
 export const safe = (value: string) => new Marked("safe", value);
 
@@ -86,7 +90,8 @@ function iban(value: string) {
   return rest === 1;
 }
 
-type Hit = { start: number; end: number; kind: Kind; value: string };
+/** `of`: the subject it was recognised by; undefined for a pattern, which may be anyone's. */
+type Hit = { start: number; end: number; kind: Kind; value: string; of?: string };
 
 // Also one the sender's own limit cut off at the end of the text: "jan.kowalski@gm".
 const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}@(?:[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8}|[\p{L}\p{N}-]{0,63}$)/gu;
@@ -202,8 +207,9 @@ function normalised(kind: Kind, value: string) {
 export const piiHmac = (hmacKey: Buffer, kind: Kind, value: string) => createHmac("sha256", hmacKey).update(`${kind}\0${normalised(kind, value)}`).digest("hex");
 
 /** A text cut into what may be shown and what must be hidden, up to `max` characters. */
-function split(source: string, subject: Subject | null, max = Infinity): (string | Hit)[] {
-  const hits = [...patterns(source), ...(subject ? known(source, subject) : [])].sort((a, b) => a.start - b.start || b.end - a.end);
+function split(source: string, subjects: readonly Subject[], max = Infinity): (string | Hit)[] {
+  // The longest hit wins: "Anna Kowalska" is one person even beside another Anna.
+  const hits = [...patterns(source), ...subjects.flatMap((subject) => known(source, subject).map((hit) => ({ ...hit, of: subject.id })))].sort((a, b) => a.start - b.start || b.end - a.end);
   const out: (string | Hit)[] = [];
   let at = 0;
   for (const hit of hits) {
@@ -234,14 +240,21 @@ export async function mask(tree: unknown, { store, hmacKey }: Deps): Promise<unk
     return entry;
   };
   // The whole text is searched and only then cut to `max`: cut first, half an email or phone would match nothing.
-  const pieces = (raw: string, subject: Subject | null, max: number): Piece[] =>
-    split(readable(raw).replace(LOOKALIKE, "("), subject, max).map((piece) => (typeof piece === "string" ? piece : valueOf(piece.kind, piece.value, subject?.id ?? null)));
+  const pieces = (raw: string, subjects: Subjects, max: number): Piece[] => {
+    const people = listOf(subjects);
+    return split(readable(raw).replace(LOOKALIKE, "("), people, max).map((piece) => {
+      if (typeof piece === "string") return piece;
+      // Contact data nobody is known for is linked to all of them: erasing any one deletes its token.
+      const owners = piece.of !== undefined ? [piece.of] : people.length ? people.map((p) => p.id) : [null];
+      return owners.map((owner) => valueOf(piece.kind, piece.value, owner))[0];
+    });
+  };
   // First pass: every string becomes pieces; second pass: the pieces become text with tokens.
   type Node = { pieces: Piece[] } | { list: Node[] } | { entries: [{ pieces: Piece[] }, Node][] } | { plain: unknown };
   const walk = (node: unknown): Node => {
     if (node instanceof Marked) {
       if (node.mode === "safe") return { plain: node.value };
-      return { pieces: node.mode === "pii" ? [valueOf(node.kind, node.value, node.subject?.id ?? null)] : pieces(node.value, node.subject, node.max) };
+      return { pieces: node.mode === "pii" ? [valueOf(node.kind, node.value, listOf(node.subject)[0]?.id ?? null)] : pieces(node.value, node.subject, node.max) };
     }
     if (typeof node === "string") return { pieces: pieces(node, null, MAX_STRING) };
     if (typeof node === "bigint") return { plain: node.toString() };
@@ -278,7 +291,7 @@ function each(node: unknown, change: (value: string) => string): unknown {
 }
 
 /** Whether a value put into `written` in place of its token would still be readable after masking for `subject`. */
-function shows(written: string, values: Map<string, string>, subject: Subject): boolean {
+function shows(written: string, values: Map<string, string>, subjects: readonly Subject[]): boolean {
   // Everything recognisable of a value: its words of 3 letters or more and its digits; all of it when it has neither.
   const traces = findTokens(written).flatMap((found) => {
     const value = fold(readable(values.get(found) as string)).toLowerCase();
@@ -288,7 +301,7 @@ function shows(written: string, values: Map<string, string>, subject: Subject): 
   });
   const count = (plain: string, trace: string) => fold(plain).toLowerCase().match(new RegExp(trace, "gu"))?.length ?? 0;
   const visible = (written: string) =>
-    split(readable(written), subject)
+    split(readable(written), subjects)
       .map((piece) => (typeof piece === "string" ? piece : "\0"))
       .join("");
   const before = visible(written.replace(token(), "\0"));
@@ -298,12 +311,12 @@ function shows(written: string, values: Map<string, string>, subject: Subject): 
 }
 
 /**
- * Text an AI client wrote with tokens, to be kept with the record of `subject`, with the values put back. `foreign_token`:
- * a value that masking for this subject would not hide again, such as another person's name. Kept there, it would come
+ * Text an AI client wrote with tokens, to be kept as a text about `subject`, with the values put back. `foreign_token`:
+ * a value that masking for these subjects would not hide again, such as another person's name. Kept there, it would come
  * back to the client in the clear. `unknown_token`: the person was erased; a proposal that says so has expired.
  * Store the text with its tokens and call this for the preview and again when it is applied: the person may have changed.
  */
-export async function unmaskFor<T>(tree: T, subject: Subject, store: PiiStore): Promise<{ ok: true; value: T } | { ok: false; error: "unknown_token" | "foreign_token" }> {
+export async function unmaskFor<T>(tree: T, subject: Subject | readonly Subject[], store: PiiStore): Promise<{ ok: true; value: T } | { ok: false; error: "unknown_token" | "foreign_token" }> {
   const found = new Set<string>();
   each(tree, (value) => {
     for (const t of findTokens(value)) found.add(t);
@@ -314,7 +327,7 @@ export async function unmaskFor<T>(tree: T, subject: Subject, store: PiiStore): 
   if ([...found].some((t) => !values.has(t))) return { ok: false, error: "unknown_token" };
   let foreign = false;
   const value = each(tree, (written) => {
-    foreign ||= shows(written, values, subject);
+    foreign ||= shows(written, values, listOf(subject));
     return written.replace(token(), (t) => values.get(t) as string);
   }) as T;
   return foreign ? { ok: false, error: "foreign_token" } : { ok: true, value };
