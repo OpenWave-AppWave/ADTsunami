@@ -118,12 +118,14 @@ const GAP = `(?: ?[./${DASH}]? ?)`;
 // With a country code any grouping; without one only Polish shapes (9 digits), so ids, dates and amounts stay. A
 // separator between digits means a longer number (an amount, a date), unless a whole phone stands on its other side.
 const PHONES = [
-  new RegExp(`(?<![\\p{L}\\p{N}])(?:\\+|00)\\d{1,3}(?:[ ()./${DASH}]{0,2}\\d){6,12}(?!\\d)`, "gu"),
+  new RegExp(`(?:(?<!\\p{N})\\+|(?<![\\p{L}\\p{N}])00)\\d{1,3}(?:[ ()./${DASH}]{0,2}\\d){6,12}(?!\\d)`, "gu"),
   new RegExp(
     `(?:(?<=(?<!\\d)\\d{9}[.,:${DASH}])|(?<![\\p{L}\\p{N}_+]|\\d[.,:${DASH}])|(?<=(?<!\\p{L})(?:[Tt]el|TEL|[Kk]om|KOM|[Nn]r|NR)\\.?))(?:48${GAP})?` +
       `(?:\\(?\\d{3}\\)?${GAP}\\d{3}${GAP}\\d{3}|\\(?\\d{2}\\)?${GAP}\\d{3}${GAP}\\d{2}${GAP}\\d{2}|\\d{3}${GAP}\\d{2}${GAP}\\d{2}${GAP}\\d{2}|\\d{2}${GAP}\\d{2}${GAP}\\d{2}${GAP}\\d{3})(?![\\p{L}\\p{N}_]|[.,:${DASH}]\\d(?!\\d{8}(?!\\d)))`,
     "gu",
   ),
+  // Written right after a word ("Telefon600100200"), without a separator in it: a Polish number, not any nine digits.
+  /(?<=\p{L})(?:48)?[4-8]\d{8}(?![\p{L}\p{N}_])/gu,
 ];
 
 function patterns(source: string): Hit[] {
@@ -339,9 +341,15 @@ function finders(): (subject: Subject) => Finder {
 
 // ---- Replacing
 
+/** The number in an answer that says more ("600 100 200, po 17"): the token stands for it alone, whoever wrote it first. */
+function numberIn(kind: Kind, value: string) {
+  const number = kind === "TELEFON" && /\p{L}/u.test(value) ? /\+?\d[\d ()./-]{4,30}\d/.exec(value)?.[0] : null;
+  return number && digitsOf(number).length >= 6 ? number : value;
+}
+
 function normalised(kind: Kind, value: string) {
   if (kind === "TELEFON") {
-    const digits = digitsOf(value).replace(/^00/, "");
+    const digits = digitsOf(numberIn(kind, value)).replace(/^00/, "");
     // "nie podaję" is no number: two people who wrote something else must not share a token.
     if (digits.length >= 6) return digits.length === 11 && digits.startsWith("48") ? digits.slice(2) : digits;
   }
@@ -406,7 +414,7 @@ export async function mask(tree: unknown, { store, hmacKey }: Deps): Promise<unk
     hmacs.set(known, hmac);
     if (hmacs.size > MAX_VALUES) throw new TooManyValues("too many values");
     const seen = values.get(`${hmac}:${subject}`);
-    const entry = seen ?? { kind, value, hmac, subject };
+    const entry = seen ?? { kind, value: numberIn(kind, value), hmac, subject };
     values.set(`${hmac}:${subject}`, entry);
     return entry;
   };
