@@ -2,16 +2,19 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { eq, like, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { apiKey, lead, leadEvent, oceanProposal, session, user } from "@/db/schema";
-import { createKey } from "@/lib/connect/keys";
+import { createKey, revokeKey } from "@/lib/connect/keys";
 import { mcp } from "@/lib/connect/mcp";
 import { approveProposal as approveAt, listProposals, rejectProposal, waitingProposals } from "@/lib/connect/proposals";
 import { db } from "@/lib/db";
 import { eraseLead, updateLead } from "@/lib/leads";
-import { createMember } from "@/lib/team";
+import { hashApiKey } from "@/lib/ocean/api-key";
+import { createMember, deactivateMember } from "@/lib/team";
 
 // These tests own the leads, tokens and proposals of the local database (stop the compose worker first).
 const tag = randomBytes(4).toString("hex");
 let memberId = "";
+let adminId = "";
+const sessionId = randomUUID();
 const keys = { write: "", read: "" };
 
 const call = async (name: string, args: object = {}, key = keys.write) => {
@@ -42,7 +45,9 @@ beforeAll(async () => {
   const made = await createMember(`prop.${tag}@example.com`, "Bogna Opiekunka", `pass-${randomBytes(12).toString("hex")}`);
   if (!made.ok) throw new Error(made.error);
   memberId = made.userId;
-  const sessionId = randomUUID();
+  const admin = await createMember(`prop.admin.${tag}@example.com`, "Admin", `pass-${randomBytes(12).toString("hex")}`);
+  if (!admin.ok) throw new Error(admin.error);
+  adminId = admin.userId;
   await db.insert(session).values({ id: sessionId, token: randomUUID(), userId: memberId, expiresAt: new Date(Date.now() + 3_600_000), updatedAt: new Date() });
   for (const [kind, scopes] of [["write", ["mcp", "write"]], ["read", ["mcp"]]] as const) {
     const key = await createKey(memberId, sessionId, { name: `Claude ${tag}`, scopes, days: 30 });
@@ -105,9 +110,12 @@ describe("proposals", () => {
       // Hidden by the look of an address, so only its owner gives it away.
       ["propose_note", { id: row.id, text: `ul. ${foreign} 5` }, "foreign_token"],
       ["propose_note", { id: row.id, text: `Adres: ${address}` }, "foreign_token"],
+      ["propose_note", { id: row.id, text: `Kontakt: ${read.email}` }, "foreign_token"],
+      ["propose_note", { id: row.id, text: "Rozmowa z [OSOBA_000000]" }, "foreign_token"],
+      ["propose_note", { id: row.id, text: `Rozmawiał ${read.history[0].author.memberName}` }, "foreign_token"],
       ["propose_note", { id: row.id, text: "x", ownerId: memberId }, "invalid_input"],
-      ["propose_note", { id: row.id, text: "Oddzwonić\u{e0041}\u{e0042}" }, "invisible_characters"],
-      ["propose_contact", { id: row.id, kind: "call", note: "a\u202eb" }, "invisible_characters"],
+      ["propose_note", { id: row.id, text: "Oddzwonić\u{e0041}\u{e0042}" }, "invalid_input"],
+      ["propose_contact", { id: row.id, kind: "call", note: "a\u202eb" }, "invalid_input"],
       ["propose_note", { id: row.id, text: "  " }, "invalid_input"],
     ];
     for (const [tool, args, code] of cases) expect([tool, code, (await call(tool, args)).error?.code]).toEqual([tool, code, code]);
@@ -178,13 +186,12 @@ describe("proposals", () => {
     }
   });
 
-  it("may name a member of the team and use the lead's own data, also when it was pasted with invisible characters", async () => {
+  it("may use the lead's own data, also when it was pasted with invisible characters", async () => {
     const row = await addLead({ phone: "\u202a+48 600 100 200\u202c" });
-    await db.insert(leadEvent).values({ leadId: row.id, type: "note", actorId: memberId, body: "x" });
-    const { phone, history } = await call("get_lead", { id: row.id });
-    const { proposalId } = await call("propose_note", { id: row.id, text: `${history[0].author.memberName} dzwoni pod ${phone} 👩\u200d💻` });
+    const { phone } = await call("get_lead", { id: row.id });
+    const { proposalId } = await call("propose_note", { id: row.id, text: `Dzwonić pod ${phone} 👩\u200d💻` });
     expect(await approveProposal(memberId, proposalId)).toEqual({ ok: true });
-    expect((await events(row.id)).find((e) => e.originKind === "mcp")?.body).toContain("Bogna Opiekunka dzwoni pod");
+    expect((await events(row.id))[0].body).toContain("600 100 200");
   });
 
   it("stop at 100 waiting for one key", async () => {
@@ -194,5 +201,18 @@ describe("proposals", () => {
     const [key] = await db.select({ id: apiKey.id }).from(apiKey).where(sql`${apiKey.name} = ${`Claude ${tag}`} and 'write' = any(${apiKey.scopes})`);
     await db.update(oceanProposal).set({ sourceId: key.id });
     expect((await call("propose_note", { id: row.id, text: "x" })).error.code).toBe("too_many_waiting");
+  });
+
+  it("close when their key is revoked, on its own or with the member's password", async () => {
+    const row = await addLead();
+    for (const revoke of [(id: string) => revokeKey(memberId, id), () => deactivateMember(adminId, memberId)]) {
+      const made = await createKey(memberId, sessionId, { name: `Gone ${tag}`, scopes: ["mcp", "write"], days: 30 });
+      if (!made.ok) throw new Error(made.error);
+      const { proposalId } = await call("propose_note", { id: row.id, text: "x" }, made.key);
+      const [key] = await db.select({ id: apiKey.id }).from(apiKey).where(eq(apiKey.hash, hashApiKey(made.key)));
+      expect(await revoke(key.id)).toEqual({ ok: true });
+      expect(await stored(proposalId)).toMatchObject({ state: "expired", errorCode: "key_revoked", decidedById: null });
+      expect(await approveProposal(adminId, proposalId)).toEqual({ ok: false, error: "proposal_decided" });
+    }
   });
 });

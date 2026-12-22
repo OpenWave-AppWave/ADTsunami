@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/pii.json";
-import { company, findTokens, isLegalEntity, mask, newToken, pii, piiHmac, type PiiStore, type PiiValue, safe, type Subject, text, unmask, unmaskFor } from "./pii";
+import { company, findTokens, isLegalEntity, mask, newToken, pii, piiHmac, type PiiStore, type PiiValue, safe, type Subject, text, unmask, unmaskFor, TooManyValues } from "./pii";
 
 const hmacKey = Buffer.alloc(32, 7);
 function memoryStore() {
@@ -19,6 +19,7 @@ function memoryStore() {
       return new Map(list.map((v) => [v.hmac, byHmac.get(v.hmac)!]));
     },
     reveal: async (tokens) => new Map(tokens.flatMap((t) => (values.has(t) ? [[t, values.get(t)!]] : []))),
+    linked: async () => new Set(),
   };
   return { store, calls, values };
 }
@@ -120,6 +121,22 @@ describe("masking text", () => {
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
+  it("stays fast on texts full of addresses about hundreds of people", async () => {
+    const people = Array.from({ length: 600 }, (_, i) => ({ id: `${i}`, name: `Osoba${i} Nazwisko${i}`, email: `osoba${i}@klient.example`, phone: `+48 ${600_000_000 + i * 7919}` }));
+    const addresses = (from: number, length: number) => Array.from({ length: length / 4 }, (_, i) => `a${from + i}@`).join(" ").slice(0, length);
+    const { store, calls } = memoryStore();
+    const started = performance.now();
+    const ten = Array.from({ length: 10 }, (_, i) => text(addresses(i * 1000, 4_000), people));
+    await expect(mask(ten, { store, hmacKey })).rejects.toThrow(TooManyValues);
+    await expect(mask(text(addresses(0, 100_000), people, 100_000), { store, hmacKey })).rejects.toThrow(TooManyValues);
+    // Nothing is stored for an answer that is refused.
+    expect(calls).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(3000);
+    const masked = await mask(text("Drugi kontakt: ktos@inny.example", people), { store, hmacKey });
+    expect(kindsOnly(masked)).toBe("Drugi kontakt: [EMAIL]");
+    expect(calls[0].map((v) => v.subject)).toEqual(people.slice(0, 30).map((p) => p.id));
+  });
+
   it("stays fast on hostile text", async () => {
     const started = performance.now();
     for (const input of ["a".repeat(20_000), "1 ".repeat(10_000), "a.".repeat(10_000), "@a.".repeat(6_000), "PL00 ".repeat(4_000), "Kowalsk ".repeat(2_500), "+4".repeat(10_000), "kowalski".repeat(2_500), "ul. a ".repeat(3_300), "ul. " + "a1 ".repeat(6_600), "12-345 ".repeat(2_800), "12 ".repeat(6_600), `${"a".repeat(40)} `.repeat(480)]) await mask({ a: input, b: text(input, subject, 20_000) }, { store: memoryStore().store, hmacKey });
@@ -166,7 +183,7 @@ describe("masking a result", () => {
   });
 
   it("fails rather than show a value whose token is missing", async () => {
-    const store: PiiStore = { issue: async () => new Map(), reveal: async () => new Map() };
+    const store: PiiStore = { issue: async () => new Map(), reveal: async () => new Map(), linked: async () => new Set() };
     await expect(mask(pii("EMAIL", "a@b.example", null), { store, hmacKey })).rejects.toThrow("a value has no token");
   });
 

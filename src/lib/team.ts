@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
-import { and, desc, eq, gt, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { account, accountEvent, apiKey, invite, passwordReset, session, user } from "@/db/schema";
+import { account, accountEvent, apiKey, invite, oceanProposal, passwordReset, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { createInviteToken, createTemporaryPassword, hashInviteToken } from "@/lib/tokens";
@@ -197,6 +197,16 @@ export async function findOpenReset(token: string) {
 }
 
 /**
+ * What a revoked key's assistant proposed no longer waits for anyone. Locked in the order of ids, as an erasure does, so
+ * that the two cannot wait for each other.
+ */
+export async function closeProposalsOf(tx: Tx, keyIds: string[]) {
+  const mine = and(inArray(oceanProposal.sourceId, keyIds), eq(oceanProposal.state, "pending"));
+  await tx.select({ id: oceanProposal.id }).from(oceanProposal).where(mine).orderBy(oceanProposal.id).for("update");
+  await tx.update(oceanProposal).set({ state: "expired", decidedAt: new Date(), errorCode: "key_revoked" }).where(mine);
+}
+
+/**
  * Revokes every API key a member made. Also when someone else had to restore their access: whoever got into the account
  * could have made a key that outlives the sessions.
  */
@@ -205,8 +215,10 @@ async function revokeKeysOf(tx: Tx, memberId: string, actorId: string) {
     .update(apiKey)
     .set({ revokedAt: new Date() })
     .where(and(eq(apiKey.createdById, memberId), isNull(apiKey.revokedAt)))
-    .returning({ name: apiKey.name, last4: apiKey.last4 });
-  if (keys.length) await tx.insert(accountEvent).values(keys.map((k) => ({ type: "api_key_revoked" as const, actorId, detail: `${k.name} …${k.last4}` })));
+    .returning({ id: apiKey.id, name: apiKey.name, last4: apiKey.last4 });
+  if (!keys.length) return;
+  await closeProposalsOf(tx, keys.map((k) => k.id));
+  await tx.insert(accountEvent).values(keys.map((k) => ({ type: "api_key_revoked" as const, actorId, detail: `${k.name} …${k.last4}` })));
 }
 
 /** Consumes the link and sets the password; every session of the member ends (a stolen one included) and their API keys stop. */

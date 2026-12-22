@@ -25,6 +25,8 @@ export type PiiStore = {
   issue: (values: PiiValue[]) => Promise<Map<string, string>>;
   /** Values of tokens; an unknown or deleted token is missing from the map. */
   reveal: (tokens: string[]) => Promise<Map<string, string>>;
+  /** Which of these tokens stand for something of one of these records (`pii_token_ref`). Asked before any proposal. */
+  linked: (tokens: string[], subjects: string[]) => Promise<Set<string>>;
 };
 /** A person whose data may appear in a text; `id` is the record (e.g. the lead). */
 export type Subject = { id: string; name?: string | null; email?: string | null; phone?: string | null; address?: string | null; /** Hidden unless surely a legal entity. */ company?: string | null; /** Birth date, tax or document numbers, as written. */ ids?: readonly string[] };
@@ -369,9 +371,15 @@ function split(source: string, subjects: readonly Subject[], finder: (subject: S
 type Piece = string | PiiValue;
 type Deps = { store: PiiStore; hmacKey: Buffer };
 
+/** One answer holds more personal values than any real one: a text made to keep the server busy. */
+export class TooManyValues extends Error {}
+const MAX_VALUES = 2_000;
+// How many people a contact found in a text is linked to: a text about hundreds would otherwise make a link for each.
+const MAX_OWNERS = 30;
+
 /**
  * A copy of `tree` that may be shown to an AI client, with one call to the store. Strings nobody marked, and object keys,
- * are searched for contact data as well: a forgotten field must not give a person away.
+ * are searched for contact data as well: a forgotten field must not give a person away. Throws `TooManyValues`.
  */
 export async function mask(tree: unknown, { store, hmacKey }: Deps): Promise<unknown> {
   const values = new Map<string, PiiValue>();
@@ -381,6 +389,7 @@ export async function mask(tree: unknown, { store, hmacKey }: Deps): Promise<unk
     const known = `${kind}\0${value}`;
     const hmac = hmacs.get(known) ?? piiHmac(hmacKey, kind, value);
     hmacs.set(known, hmac);
+    if (hmacs.size > MAX_VALUES) throw new TooManyValues("too many values");
     const seen = values.get(`${hmac}:${subject}`);
     const entry = seen ?? { kind, value, hmac, subject };
     values.set(`${hmac}:${subject}`, entry);
@@ -391,8 +400,8 @@ export async function mask(tree: unknown, { store, hmacKey }: Deps): Promise<unk
     const people = listOf(subjects);
     return split(readable(raw).replace(LOOKALIKE, "("), people, finder, max).map((piece) => {
       if (typeof piece === "string") return piece;
-      // Contact data nobody is known for is linked to all of them: erasing any one deletes its token.
-      const owners = piece.of !== undefined ? [piece.of] : people.length ? people.map((p) => p.id) : [null];
+      // Contact data nobody is known for is linked to the first of them: erasing any of these deletes its token.
+      const owners = piece.of !== undefined ? [piece.of] : people.length ? people.slice(0, MAX_OWNERS).map((p) => p.id) : [null];
       return owners.map((owner) => valueOf(piece.kind, piece.value, owner))[0];
     });
   };

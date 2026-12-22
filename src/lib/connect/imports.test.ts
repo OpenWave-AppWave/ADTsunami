@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 const ALLOWED: Record<string, string[]> = {
   "@/db/schema": ["accountEvent", "apiKey", "lead", "oceanInbox", "oceanProposal", "piiToken", "piiTokenRef", "session", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS", "PROPOSAL_KINDS"],
   "@/lib/db": ["db", "withoutQueryValues"],
-  "@/lib/team": ["actorIsActive"],
+  "@/lib/team": ["actorIsActive", "closeProposalsOf"],
   // Keys for fingerprints; the rest is for tokens.ts alone (below).
   "@/lib/secrets": ["derivedKeys"],
   "@/lib/rate-limit": ["allow", "secondsLeft"],

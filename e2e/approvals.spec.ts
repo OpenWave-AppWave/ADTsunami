@@ -42,7 +42,8 @@ test("an assistant proposes, a member sees the real change and decides", async (
   expect(violations.map((v) => v.id)).toEqual([]);
 
   await page.getByRole("button", { name: "Approve: Add a note, Celina Zawadzka" }).click();
-  await expect(page.getByText(t.approved)).toBeVisible();
+  // The toast and its screen reader announcement both carry the text.
+  await expect(page.getByText(t.approved).first()).toBeVisible();
   await expect(page.getByText("Call Celina Zawadzka on Monday")).toHaveCount(0);
   // Someone changes the lead: the stage can no longer be applied, only dismissed.
   sql(`update lead set version = version + 1 where id = '${id}'`);

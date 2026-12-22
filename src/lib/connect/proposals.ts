@@ -1,15 +1,15 @@
-import { and, asc, count, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { CONTACT_KINDS, lead, LEAD_STAGES, oceanProposal, PROPOSAL_KINDS } from "@/db/schema";
+import { apiKey, CONTACT_KINDS, lead, LEAD_STAGES, oceanProposal, PROPOSAL_KINDS } from "@/db/schema";
 import { db } from "@/lib/db";
-import { addNote, leadDetail, logContact, type Origin, setFollowUp, updateLead } from "@/lib/leads";
+import { addNote, logContact, type Origin, setFollowUp, updateLead } from "@/lib/leads";
 import { fromMinor } from "@/lib/ocean/contract";
 import { personal } from "@/lib/ocean/mcp";
-import { type Subject, unmaskFor } from "@/lib/ocean/pii";
+import { findTokens, type Subject, unmaskFor } from "@/lib/ocean/pii";
 import type { Principal } from "@/lib/ocean/rest";
 import { actorIsActive, type Result, type Tx } from "@/lib/team";
 import { leadSubjects, teamSubjects } from "./people";
-import { foreignTokens, tokens } from "./tokens";
+import { tokens } from "./tokens";
 
 // "To confirm": an AI assistant proposes a change to a lead, a member applies or rejects it. `params` keeps the
 // assistant's text with its tokens; values appear only in the member's preview and in the lead when applied.
@@ -19,11 +19,9 @@ const MAX_WAITING = 100;
 export const PROPOSALS_SHOWN = 50;
 
 const at = z.iso.datetime();
-// Nothing the member cannot see: a hidden part would be stored and read by the next assistant. An emoji may hold a
-// joiner and a variation selector.
-const HIDDEN = /(?![\n\t\r\u200d\ufe0f])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
-const written = personal(z.string().trim().max(5000));
-/** What each kind carries, as it is applied: with the values put back. */
+// What the assistant writes, with its tokens; the values that take their place may be longer.
+const written = personal(z.string().trim().max(4000));
+/** What each kind carries, as the assistant sends it and as it is stored. */
 export const proposalParams = {
   note: z.strictObject({ text: written.refine((text) => text !== "", "empty") }),
   contact: z.strictObject({ kind: z.enum(CONTACT_KINDS), note: written.optional() }),
@@ -83,18 +81,18 @@ async function tryOut(leadId: string, who: Origin, version: number, proposed: Pr
 
 /**
  * Stores a proposal after trying it: what could not be applied now is refused at once, so the assistant can correct it.
- * `raw` is what the assistant sent, with tokens; `proposed` the same with the values, used only for the trial.
+ * It is tried with its tokens in place: no answer here may depend on what a token stands for (contract K24).
  */
-export async function propose(principal: Principal, leadId: string, version: number | null, proposed: Proposed, raw: Record<string, unknown>): Promise<{ ok: true; id: string } | { ok: false; code: string }> {
+export async function propose(principal: Principal, leadId: string, version: number | null, proposed: Proposed): Promise<{ ok: true; id: string } | { ok: false; code: string }> {
   const [current] = await db.select({ version: lead.version }).from(lead).where(eq(lead.id, leadId));
   if (!current) return { ok: false, code: "not_found" };
   if (version !== null && version !== current.version) return { ok: false, code: "version_conflict" };
-  if (Object.values(raw).some((value) => typeof value === "string" && HIDDEN.test(value))) return { ok: false, code: "invisible_characters" };
-  if (await foreignTokens(raw, leadId)) return { ok: false, code: "foreign_token" };
   const trial = await tryOut(leadId, { kind: "mcp", id: principal.id, name: principal.name }, current.version, proposed);
   if (!trial.ok) return { ok: false, code: trial.error === "changed" ? "version_conflict" : trial.error };
-  const params = Object.fromEntries(Object.entries(raw).map(([field, value]) => [field, typeof value === "string" ? value.trim() : value]));
   return db.transaction(async (tx) => {
+    // Orders proposals with the key's revocation, which closes the waiting ones.
+    const [key] = await tx.select({ id: apiKey.id }).from(apiKey).where(and(eq(apiKey.id, principal.id), isNull(apiKey.revokedAt))).for("share");
+    if (!key) return { ok: false, code: "unauthorized" };
     // One at a time per key, or several at once would get past the limit.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`ocean_proposal:${principal.id}`}))`);
     // The lead's row orders proposals about it with its erasure, which deletes them.
@@ -105,7 +103,7 @@ export async function propose(principal: Principal, leadId: string, version: num
     if (n >= MAX_WAITING) return { ok: false, code: "too_many_waiting" };
     const [row] = await tx
       .insert(oceanProposal)
-      .values({ source: "mcp", sourceId: principal.id, sourceName: principal.name, kind: proposed.kind, subjectType: "lead", subjectId: leadId, subjectVersion: current.version, params, expiresAt: new Date(Date.now() + DAYS * 86_400_000) })
+      .values({ source: "mcp", sourceId: principal.id, sourceName: principal.name, kind: proposed.kind, subjectType: "lead", subjectId: leadId, subjectVersion: current.version, params: proposed.params, expiresAt: new Date(Date.now() + DAYS * 86_400_000) })
       .returning({ id: oceanProposal.id });
     return { ok: true, id: row.id };
   });
@@ -130,11 +128,14 @@ async function open(row: Row, now: LeadNow | undefined, team: Subject[]): Promis
   if (!now || now.erasedAt) return { ok: false, error: "gone" };
   // Notes and contacts add to a lead; a stage or a date replaces what the assistant saw.
   if ((row.kind === "stage" || row.kind === "follow_up") && now.version !== row.subjectVersion) return { ok: false, error: "changed" };
+  const used = findTokens(JSON.stringify(row.params));
+  if (used.length && (await tokens.store.linked(used, [row.subjectId])).size < used.length) return { ok: false, error: "gone" };
   const values = await unmaskFor(row.params, [...leadSubjects({ ...now, name: now.fullName }), ...team], tokens.store);
   if (!values.ok) return { ok: false, error: values.error === "unknown_token" ? "gone" : "changed" };
-  if (await foreignTokens(row.params, row.subjectId)) return { ok: false, error: "changed" };
-  const params = proposalParams[row.kind].safeParse(values.value);
-  return params.success ? { ok: true, proposed: { kind: row.kind, params: params.data } as Proposed } : { ok: false, error: "invalid" };
+  // Checked when it was stored; the values in place of the tokens change no field but texts. A note is cut at 5,000: one
+  // that got longer would not be stored as shown.
+  if (Object.values(values.value).some((value) => typeof value === "string" && value.length > 5000)) return { ok: false, error: "invalid" };
+  return { ok: true, proposed: { kind: row.kind, params: values.value } as Proposed };
 }
 
 /**
@@ -193,10 +194,4 @@ export async function rejectProposal(memberId: string, id: string): Promise<Resu
     const [row] = await tx.update(oceanProposal).set(decision("rejected", memberId)).where(and(eq(oceanProposal.id, id), eq(oceanProposal.state, "pending"))).returning({ id: oceanProposal.id });
     return row ? { ok: true } : { ok: false, error: "proposal_decided" };
   });
-}
-
-/** Whose data the texts of a proposal about this lead must hide; null when there is no lead or it was erased. */
-export async function proposalSubjects(id: string) {
-  const found = await leadDetail(id);
-  return found && !found.lead.erasedAt ? [...leadSubjects({ ...found.lead, name: found.lead.fullName }), ...(await teamSubjects())] : null;
 }

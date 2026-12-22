@@ -4,11 +4,12 @@ import { withoutQueryValues } from "@/lib/db";
 import { createMcp, defineTool, personal, type Tool } from "@/lib/ocean/mcp";
 import { pii, safe, text } from "@/lib/ocean/pii";
 import type { Principal } from "@/lib/ocean/rest";
+import { leadDetail } from "@/lib/leads";
 import { allow, secondsLeft } from "@/lib/rate-limit";
 import { leadList, leadQuery, routes, toMinorUnits } from "./api";
 import { authenticateKey } from "./keys";
 import { type Answer, answerFacts, leadSubjects, teamSubjects } from "./people";
-import { propose, proposalParams, proposalSubjects, type Proposed } from "./proposals";
+import { propose, proposalParams, type Proposed } from "./proposals";
 import { tokens } from "./tokens";
 
 // `/api/mcp`: the API's reads as tools for AI clients. Each takes its data from the API route of the same thing, through
@@ -86,10 +87,12 @@ function proposal(kind: Proposed["kind"], tool: { name: string; title: string; d
     description: `${tool.description} A team member confirms it in ADTsunami before anything changes.${versioned ? " version is the one you read with get_lead." : ""}`,
     kind: "propose",
     input: z.object({ id: z.uuid(), ...(versioned && { version: z.number().int().min(1) }), ...proposalParams[kind].shape }) as z.ZodObject & z.ZodType<{ id: string; version?: number }>,
-    subject: ({ input }) => proposalSubjects(input.id),
-    run: async ({ principal, input: { id, version, ...params }, raw }) => {
-      const written = Object.fromEntries(Object.entries(raw).filter(([field]) => field in proposalParams[kind].shape));
-      const made = await propose(principal, id, version ?? null, { kind, params } as Proposed, written);
+    subject: async ({ input }) => {
+      const found = await leadDetail(input.id);
+      return found && !found.lead.erasedAt ? [input.id] : null;
+    },
+    run: async ({ principal, input: { id, version, ...params } }) => {
+      const made = await propose(principal, id, version ?? null, { kind, params } as Proposed);
       return made.ok ? { ok: true, value: { proposalId: made.id, url: new URL(`/approvals#${made.id}`, process.env.BETTER_AUTH_URL).href } } : made;
     },
   });

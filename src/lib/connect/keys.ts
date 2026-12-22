@@ -4,7 +4,7 @@ import { accountEvent, apiKey, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { bearerKey, createApiKey, hashApiKey, isKeyFor, SCOPES } from "@/lib/ocean/api-key";
 import type { Principal } from "@/lib/ocean/rest";
-import { actorIsActive, type Result } from "@/lib/team";
+import { actorIsActive, closeProposalsOf, type Result } from "@/lib/team";
 
 export const KEY_DAYS = [30, 90, 365] as const;
 const USED_EVERY_MS = 60_000;
@@ -36,7 +36,7 @@ export async function createKey(memberId: string, sessionId: string, input: unkn
   });
 }
 
-/** Any member can revoke any key; it stops working at once. */
+/** Any member can revoke any key; it stops working at once and its waiting proposals are closed. */
 export async function revokeKey(memberId: string, id: string): Promise<Result> {
   if (!z.uuid().safeParse(id).success) return { ok: false, error: "invalid" };
   return db.transaction(async (tx) => {
@@ -47,6 +47,7 @@ export async function revokeKey(memberId: string, id: string): Promise<Result> {
       .where(and(eq(apiKey.id, id), isNull(apiKey.revokedAt)))
       .returning({ name: apiKey.name, last4: apiKey.last4 });
     if (!row) return { ok: false, error: "not_found" };
+    await closeProposalsOf(tx, [id]);
     await tx.insert(accountEvent).values({ type: "api_key_revoked", actorId: memberId, detail: `${row.name} …${row.last4}` });
     return { ok: true };
   });

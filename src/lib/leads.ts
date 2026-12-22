@@ -601,6 +601,7 @@ export async function eraseLead(id: string, memberId: string): Promise<Result> {
     await tx.insert(leadEvent).values({ leadId: id, type: "erased", actorId: memberId });
     // Fingerprints of API requests about this lead: a short note could be guessed from one.
     await tx.delete(oceanInbox).where(sql`${oceanInbox.result}->>'leadId' = ${id}`);
+    await tx.select({ id: oceanProposal.id }).from(oceanProposal).where(eq(oceanProposal.subjectId, id)).orderBy(oceanProposal.id).for("update");
     await tx.delete(oceanProposal).where(eq(oceanProposal.subjectId, id));
     await tx.delete(piiToken).where(inArray(piiToken.token, tx.select({ token: piiTokenRef.token }).from(piiTokenRef).where(eq(piiTokenRef.subject, id))));
     // The same data in a text about someone else had a token of its own.
