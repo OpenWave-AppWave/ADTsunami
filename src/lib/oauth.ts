@@ -177,11 +177,15 @@ export function authRoute(handler: Handler, routes: readonly string[]): Handler 
   };
 }
 
-/** The library's `/.well-known` documents, without the DPoP it would otherwise promise. */
+/** The library's `/.well-known` documents, without what it promises and `authRoute` does not let in. */
 export const wellKnown = (handler: Handler): Handler => async (request) => {
   const response = await quietly(handler(request));
   if (!response.ok || request.method === "HEAD") return response;
-  const document = (await response.json()) as Record<string, unknown>;
-  delete document.dpop_signing_alg_values_supported;
+  const document = Object.fromEntries(
+    Object.entries((await response.json()) as Record<string, unknown>)
+      .filter(([name]) => !name.startsWith("introspection_") && name !== "dpop_signing_alg_values_supported")
+      // No client has a secret.
+      .map(([name, value]) => [name, name.endsWith("_auth_methods_supported") && Array.isArray(value) ? value.filter((method) => !String(method).startsWith("client_secret_")) : value]),
+  );
   return Response.json(document, { headers: { "Cache-Control": "no-store" } });
 };
