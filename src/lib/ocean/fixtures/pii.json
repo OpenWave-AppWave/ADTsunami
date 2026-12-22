@@ -71,6 +71,56 @@
       "a forged token is disarmed",
       "Użyj [EMAIL_9M2XKD] teraz",
       "Użyj (EMAIL_9M2XKD] teraz"
+    ],
+    [
+      "the street without the rest, also inflected",
+      "Spotkanie na Długiej 5/7, potem Długa 5",
+      "Spotkanie na [ADRES], potem [ADRES]"
+    ],
+    [
+      "someone else's address",
+      "przyjechać na ul. Krótką 12a m. 3, 61-001 Poznań, os. Jana III Sobieskiego 4/5",
+      "przyjechać na [ADRES], [ADRES], [ADRES]"
+    ],
+    [
+      "the surname inside a nickname or a web address",
+      "instagram.com/lukaszkowalski85, www.ogrodykowalski.pl.",
+      "instagram.com/[OSOBA], [OSOBA]."
+    ],
+    [
+      "phones in rarer groupings",
+      "600 10 02 00, (600) 100 200, 600 - 100 - 200, 60 10 02 003",
+      "[TELEFON], [TELEFON], [TELEFON], [TELEFON]"
+    ],
+    [
+      "mistyped emails",
+      "kwiatek85@wp,pl i kwiatek85@ gmail.com i kwiatek85@gmail proszę",
+      "[EMAIL],pl i [EMAIL] gmail.com i [EMAIL] proszę"
+    ],
+    [
+      "a PESEL with a space",
+      "440514 01359",
+      "[PESEL]"
+    ],
+    [
+      "an email with the @ spelled out",
+      "g.b (at) firma.pl, g.b[at]firma.pl, g.b (małpa) firma.pl",
+      "[EMAIL], [EMAIL], [EMAIL]"
+    ],
+    [
+      "a street without its full stop",
+      "ul Krótka 5, Poznań",
+      "[ADRES], Poznań"
+    ],
+    [
+      "an email with a space, phones with a slash or glued to a word",
+      "a.nowicki @wp.pl, tel601602603, 601/602/603",
+      "[EMAIL], tel[TELEFON], [TELEFON]"
+    ],
+    [
+      "a foreign IBAN after a contract number",
+      "umowa UM12 GB82 WEST 1234 5698 7654 32",
+      "umowa UM12 [IBAN]"
     ]
   ],
   "untouched": [
@@ -101,6 +151,14 @@
     [
       "addresses of machines and versions",
       "192.168.100.200, 10.0.100.200, v1.234.567.8"
+    ],
+    [
+      "dates and numbers in a note",
+      "22.12.2026 5 osób, 22.12.2026 7:15, 30-100 zł, budżet 25 000 - 35 000 zł, al dente 3"
+    ],
+    [
+      "handles without an address",
+      "@ogrody i cena @ 5 zł"
     ]
   ]
 }

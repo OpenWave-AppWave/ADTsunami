@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { createMcp, defineTool, type McpOptions } from "./mcp";
+import { createMcp, defineTool, type McpOptions, personal } from "./mcp";
 import { company, newToken, pii, type PiiStore, safe, type Subject, text, unmaskFor } from "./pii";
 import type { Principal } from "./rest";
 
@@ -36,11 +36,11 @@ const tools = [
     title: "One lead",
     description: "A lead by its email",
     kind: "read",
-    input: z.object({ email: z.email().optional() }),
+    input: z.object({ email: personal(z.email()).optional(), since: z.string().optional() }),
     run: async ({ input }) => {
       seen.push(input);
       if (input.email && input.email !== anna.email) return { ok: false, code: "not_found" };
-      return { ok: true, value: { id: safe(anna.id), name: pii("OSOBA", anna.name, anna.id), email: pii("EMAIL", anna.email, anna.id), note: text("Dzwoniłem do Kowalskiej: 600100200", anna), forgotten: `napisz na ${anna.email}` } };
+      return { ok: true, value: { since: input.since && safe(input.since), id: safe(anna.id), name: pii("OSOBA", anna.name, anna.id), email: pii("EMAIL", anna.email, anna.id), note: text("Dzwoniłem do Kowalskiej: 600100200", anna), forgotten: `napisz na ${anna.email}` } };
     },
   }),
   defineTool({
@@ -51,7 +51,7 @@ const tools = [
     input: z.object({ id: z.string() }),
     run: async ({ input }) => {
       const p = people[input.id];
-      return { ok: true, value: { name: pii("OSOBA", p.name, p.id), email: pii("EMAIL", p.email, p.id), phone: pii("TELEFON", p.phone, p.id), address: pii("ADRES", p.address, p.id), company: company(p.company, p.id), notes: notes[p.id].map((note) => text(note, p)) } };
+      return { ok: true, value: { name: pii("OSOBA", p.name, p.id), email: pii("EMAIL", p.email, p.id), phone: pii("TELEFON", p.phone, p.id), address: pii("ADRES", p.address, p.id), company: company(p.company, p), notes: notes[p.id].map((note) => text(note, p)) } };
     },
   }),
   defineTool({
@@ -59,7 +59,7 @@ const tools = [
     title: "Propose a note",
     description: "Creates a proposal",
     kind: "propose",
-    input: z.object({ person: z.string(), text: z.string().max(200) }),
+    input: z.object({ person: z.string(), text: personal(z.string().max(200)) }),
     subject: async ({ input }) => people[input.person] ?? null,
     run: async ({ input, principal, raw }) => {
       seen.push([principal.id, input]);
@@ -73,9 +73,10 @@ const tools = [
   defineTool({ name: "huge", title: "Huge", description: "Too much", kind: "read", input: z.object({}), run: async () => ({ ok: true, value: Array.from({ length: 30 }, () => "x ".repeat(5000)) }) }),
 ];
 const keys: Record<string, Principal> = {
-  read: { id: "read", name: "Claude", scopes: ["read", "mcp"] },
-  write: { id: "write", name: "Claude", scopes: ["read", "write", "mcp"] },
+  read: { id: "read", name: "Claude", scopes: ["mcp"] },
+  write: { id: "write", name: "Claude", scopes: ["mcp", "write"] },
   rest: { id: "rest", name: "Zapier", scopes: ["read", "write", "pii:read"] },
+  mixed: { id: "mixed", name: "Old", scopes: ["read", "pii:read", "mcp"] },
 };
 let limited = false;
 const make = (extra: Partial<McpOptions> = {}) =>
@@ -139,6 +140,11 @@ describe.each(Object.entries(eras))("protocol %s", (_era, ask) => {
     const token = textOf(await ask("read", "tools/call", { name: "get_lead", arguments: {} })).name;
     expect(await call("read", "get_lead", { email: token })).toEqual({ code: "invalid_input", fields: ["email"] });
     expect(await call("read", "get_lead", { [anna.name]: 1 })).toEqual({ code: "invalid_input", fields: [] });
+    // Only a personal field takes a token, and to look for someone only a whole one.
+    expect(await call("read", "get_lead", { since: token })).toEqual({ code: "invalid_input", fields: ["since"] });
+    expect(await call("read", "get_lead", { since: [token] })).toEqual({ code: "invalid_input", fields: ["since"] });
+    expect(await call("read", "get_lead", { email: `${token}aaa` })).toEqual({ code: "invalid_input", fields: ["email"] });
+    expect(await call("write", "propose_note", { person: token, text: "x" })).toEqual({ code: "invalid_input", fields: ["person"] });
     expect(await call("read", "get_lead", { email: "[EMAIL_000000]" })).toEqual({ code: "unknown_token" });
     expect(await call("read", "get_lead", { email: "other@klient.example" })).toEqual({ code: "not_found" });
     expect(await call("read", "propose_note", { person: "y", text: "x" })).toEqual({ code: "unknown_tool" });
@@ -233,7 +239,7 @@ describe("the door", () => {
     const none = await send(null, list);
     expect([none.status, none.headers.get("www-authenticate")]).toEqual([401, "Bearer"]);
     expect((await send("wrong", list)).status).toBe(401);
-    expect((await send("rest", list)).status).toBe(403);
+    for (const other of ["rest", "mixed"]) expect((await send(other, list)).status).toBe(401);
     limited = true;
     const slow = await send("read", list);
     limited = false;

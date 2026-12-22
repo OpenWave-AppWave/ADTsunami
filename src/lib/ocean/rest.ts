@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { hasScope } from "./api-key";
+import { hasScope, isKeyFor } from "./api-key";
 import { errorBody } from "./contract";
 import { readBody } from "./signature";
 
@@ -105,7 +105,7 @@ export function createApi(options: ApiOptions) {
       return new Response(document, { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=300" } });
     }
     const principal = await options.authenticate(request);
-    if (!principal) return refuse(401, "unauthorized", "A valid API key is required", { "WWW-Authenticate": "Bearer" });
+    if (!principal || !isKeyFor("api", principal.scopes)) return refuse(401, "unauthorized", "A valid API key is required", { "WWW-Authenticate": "Bearer" });
     const limited = options.limit(principal);
     if (!limited.ok) return refuse(429, "rate_limited", "Too many requests", { "Retry-After": String(limited.retryAfterS) });
 

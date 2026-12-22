@@ -27,7 +27,7 @@ export type PiiStore = {
   reveal: (tokens: string[]) => Promise<Map<string, string>>;
 };
 /** A person whose data may appear in a text; `id` is the record (e.g. the lead). */
-export type Subject = { id: string; name?: string | null; email?: string | null; phone?: string | null; address?: string | null; /** Hidden unless surely a legal entity. */ company?: string | null };
+export type Subject = { id: string; name?: string | null; email?: string | null; phone?: string | null; address?: string | null; /** Hidden unless surely a legal entity. */ company?: string | null; /** Birth date, tax or document numbers, as written. */ ids?: readonly string[] };
 
 const MAX_STRING = 20_000;
 
@@ -60,8 +60,8 @@ const LEGAL_FORM =
 /** Whether a company is surely not a person: it has a KRS number or a legal form in its name. A sole trader's firm is their surname. */
 export const isLegalEntity = (name: string, krs?: string | null) => Boolean(krs?.trim()) || LEGAL_FORM.test(name) || /\sS\.?A\.?$/.test(name.trim());
 
-/** A company's name: a token unless it is surely a legal entity. */
-export const company = (name: string | null | undefined, subject: string | null, krs?: string | null) => (name && isLegalEntity(name, krs) ? text(name) : pii("FIRMA", name, subject));
+/** A company's name: a token unless it is surely a legal entity; then a text about `subject`, whose surname it may carry. */
+export const company = (name: string | null | undefined, subject: Subjects, krs?: string | null) => (name && isLegalEntity(name, krs) ? text(name, subject) : pii("FIRMA", name, listOf(subject)[0]?.id ?? null));
 
 // ---- Finding values
 
@@ -93,21 +93,25 @@ function iban(value: string) {
 /** `of`: the subject it was recognised by; undefined for a pattern, which may be anyone's. */
 type Hit = { start: number; end: number; kind: Kind; value: string; of?: string };
 
-// Also one the sender's own limit cut off at the end of the text: "jan.kowalski@gm".
-const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}@(?:[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8}|[\p{L}\p{N}-]{0,63}$)/gu;
+// Whatever follows the @: mistyped addresses ("jan@wp,pl", "jan@ gmail.com"), ones cut off by a limit
+// and "jan (at) wp.pl" count too.
+const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}(?:@|\s@(?=[\p{L}\p{N}-]{1,63}\.\p{L})|\s?[([{]\s?(?:at|ma[łl]pa)\s?[)\]}]\s?)(?:[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){0,8})?/giu;
 const IBAN = /(?<![A-Z0-9])[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}/gi;
 // A Polish account number without its country code.
 const NRB = /(?<!\d)\d{2}(?:[ -]?\d{4}){6}(?!\d)/g;
-const PESEL = /(?<!\d)\d{11}(?!\d)/g;
+const PESEL = /(?<!\d)\d{6}[ -]?\d{5}(?!\d)/g;
+// A street with a number, and a postal code with its town. A street name has up to 4 words ("ul. gen. Józefa Bema 5").
+const STREET = /(?<!\p{L})(?:ul\.?(?!\p{L})|(?:al|os|pl)\.|ulic\p{L}{1,2}|alej\p{L}{1,2}|osiedl\p{L}{1,2}|plac(?:u|em)?(?!\p{L}))\s{0,2}(?:[\p{L}\d][\p{L}\d.'-]{0,40}\s{1,2}){1,4}?\d{1,4}\s?[a-z]?(?![\p{L}\d])(?:\s?(?:\/|m\.?|lok\.?)\s?\d{1,4}[a-z]?(?![\p{L}\d]))?/giu;
+const POSTAL = /(?<![\d-])\d{2}-\d{3}\s{1,2}\p{Lu}\p{L}{1,40}/gu;
 const DASH = "\\u2010-\\u2015-";
-const GAP = `[ .${DASH}]?`;
+const GAP = `(?: ?[./${DASH}]? ?)`;
 // With a country code any grouping; without one only Polish shapes (9 digits), so ids, dates and amounts stay. A
 // separator between digits means a longer number (an amount, a date), unless a whole phone stands on its other side.
 const PHONES = [
   new RegExp(`(?<![\\p{L}\\p{N}])(?:\\+|00)\\d{1,3}(?:[ ()./${DASH}]{0,2}\\d){6,12}(?!\\d)`, "gu"),
   new RegExp(
-    `(?:(?<=(?<!\\d)\\d{9}[.,:${DASH}])|(?<![\\p{L}\\p{N}_+]|\\d[.,:${DASH}]))(?:48${GAP})?` +
-      `(?:\\d{3}${GAP}\\d{3}${GAP}\\d{3}|\\(?\\d{2}\\)?${GAP}\\d{3}${GAP}\\d{2}${GAP}\\d{2})(?![\\p{L}\\p{N}_]|[.,:${DASH}]\\d(?!\\d{8}(?!\\d)))`,
+    `(?:(?<=(?<!\\d)\\d{9}[.,:${DASH}])|(?<![\\p{L}\\p{N}_+]|\\d[.,:${DASH}])|(?<=(?<!\\p{L})(?:tel|kom|nr|tel\\.|kom\\.|nr\\.)))(?:48${GAP})?` +
+      `(?:\\(?\\d{3}\\)?${GAP}\\d{3}${GAP}\\d{3}|\\(?\\d{2}\\)?${GAP}\\d{3}${GAP}\\d{2}${GAP}\\d{2}|\\d{3}${GAP}\\d{2}${GAP}\\d{2}${GAP}\\d{2}|\\d{2}${GAP}\\d{2}${GAP}\\d{2}${GAP}\\d{3})(?![\\p{L}\\p{N}_]|[.,:${DASH}]\\d(?!\\d{8}(?!\\d)))`,
     "gu",
   ),
 ];
@@ -116,7 +120,10 @@ function patterns(source: string): Hit[] {
   const hits: Hit[] = [];
   const add = (kind: Kind, start: number, value: string) => hits.push({ start, end: start + value.length, kind, value });
   for (const m of source.matchAll(EMAIL)) add("EMAIL", m.index, m[0]);
-  for (const m of source.matchAll(IBAN)) {
+  const ibans = new RegExp(IBAN);
+  for (let m = ibans.exec(source); m; m = ibans.exec(source)) {
+    // "UM12 GB82 …": what looks like a start may be another word, with the number behind it.
+    ibans.lastIndex = m.index + 4;
     // The match may run into the next word: the longest valid beginning is the number.
     for (let end = m[0].length; end >= 15; end -= 1) {
       const value = m[0].slice(0, end);
@@ -127,7 +134,8 @@ function patterns(source: string): Hit[] {
     }
   }
   for (const m of source.matchAll(NRB)) if (iban(`PL${digitsOf(m[0])}`)) add("IBAN", m.index, m[0]);
-  for (const m of source.matchAll(PESEL)) if (pesel(m[0])) add("PESEL", m.index, m[0]);
+  for (const m of source.matchAll(PESEL)) if (pesel(digitsOf(m[0]))) add("PESEL", m.index, m[0]);
+  for (const pattern of [STREET, POSTAL]) for (const m of source.matchAll(pattern)) add("ADRES", m.index, m[0]);
   for (const pattern of PHONES) for (const m of source.matchAll(pattern)) add("TELEFON", m.index, m[0]);
   return hits;
 }
@@ -135,6 +143,18 @@ function patterns(source: string): Hit[] {
 // How a Polish name changes its last letters before a case ending: Marek → Mark(a), Monika → Monic(e), Kinga → Kindz(e).
 const SHIFTS: [RegExp, string][] = [
   [/e([kclr])$/, "$1"],
+  // Stępień → Stępni(em), Kwiecień → Kwietni(a), Marzec → Marc(a), Kupiec → Kupc(a), Kozioł → Kozł(a), Gołąb → Gołębi(a).
+  [/ien$/, "n"],
+  [/cien$/, "tn"],
+  [/rzec$/, "rc"],
+  [/iec$/, "c"],
+  [/iol$/, "l"],
+  // Kozieł → Kozł(a), Orzeł → Orł(a), Maciek → Maćk(a), Krzysiek → Krzyśk(a).
+  [/iel$/, "l"],
+  [/rzel$/, "rl"],
+  [/iek$/, "k"],
+  [/ab$/, "eb"],
+  [/ja$/, "i"],
   [/ka$/, "ce"],
   [/ga$/, "dze"],
   [/cha$/, "sze"],
@@ -151,7 +171,7 @@ function inflected(part: string): string {
   const stems = new Set([part.replace(/[aeiouy]$/, "")]);
   for (const [from, to] of SHIFTS) if (from.test(part)) stems.add(part.replace(from, to));
   // A short stem takes only real endings, or "Jan" would swallow "January".
-  const ending = part.length > 4 ? "\\p{L}{0,4}" : "(?:a|e|i|o|u|y|em|ie|iem|om|ow|owi|ami|ach|ego|emu|im|ej)?";
+  const ending = part.length > 4 ? "\\p{L}{0,4}" : "(?:a|e|i|o|u|y|ia|iu|em|ie|iem|iowi|om|ow|owi|owie|ami|ach|ego|emu|im|ym|ych|ymi|ej)?";
   return `(?:${[...stems].map((stem) => stem + ending).join("|")})`;
 }
 
@@ -167,12 +187,44 @@ function nameMatcher(name: string): RegExp | null {
 }
 
 const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const IN_WORD = /[\p{L}\p{N}._-]/u;
+
+/** Places the matcher cannot see: a long name inside a nickname or a web address, and names of two letters ("Li"). */
+function hiddenNames(folded: string, name: string): { start: number; end: number }[] {
+  const found: { start: number; end: number }[] = [];
+  for (const part of new Set(fold(readable(name)).split(/[^\p{L}]+/u))) {
+    if (part.length === 2) for (const m of folded.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${part[0].toUpperCase()}(?:${part[1]}|${part[1].toUpperCase()})(?![\\p{L}\\p{N}])`, "gu"))) found.push({ start: m.index, end: m.index + 2 });
+    if (part.length < 5) continue;
+    let done = 0;
+    for (const m of folded.matchAll(new RegExp(part, "gi"))) {
+      // Inside a word already taken: looking again from every repetition would take forever on a hostile text.
+      if (m.index < done) continue;
+      let start = m.index;
+      let end = m.index + part.length;
+      while (start > 0 && IN_WORD.test(folded[start - 1])) start -= 1;
+      while (end < folded.length && IN_WORD.test(folded[end])) end += 1;
+      // A full stop after the word ends the sentence, not the word.
+      while (/[._-]/.test(folded[end - 1])) end -= 1;
+      found.push({ start, end });
+      done = end;
+    }
+  }
+  return found;
+}
+
+/** The street of an address with its number, also inflected and without the rest: "Lipowa 7" as in "na Lipowej 7". */
+function streetMatcher(address: string): RegExp | null {
+  // "Jana Pawła II 12": a short word may stand between the name and the number.
+  const [, street, number] = /(?<!\p{L})(\p{L}{3,60})(?:\s{1,3}\p{L}{1,3})?\s{1,3}(\d{1,4}\s?[a-z]?)(?![\p{L}\d])/iu.exec(fold(readable(address))) ?? [];
+  return street ? new RegExp(`(?<![\\p{L}\\p{N}])${inflected(street.toLowerCase())}(?:\\s{1,3}\\p{L}{1,3})?\\s{1,3}${number}(?:\\s?/\\s?\\d{1,4})?(?![\\p{L}\\p{N}])`, "giu") : null;
+}
 
 function known(source: string, subject: Subject): Hit[] {
   const folded = fold(source);
   const hits: Hit[] = [];
   const matcher = subject.name ? nameMatcher(subject.name) : null;
   if (matcher && subject.name) for (const m of folded.matchAll(matcher)) hits.push({ start: m.index, end: m.index + m[0].length, kind: "OSOBA", value: subject.name });
+  if (subject.name) for (const place of hiddenNames(folded, subject.name)) hits.push({ ...place, kind: "OSOBA", value: subject.name });
   const literal = (kind: Kind, value: string | null | undefined) => {
     if (!value?.trim()) return;
     for (const m of folded.matchAll(new RegExp(escaped(fold(readable(value.trim()))), "gi"))) hits.push({ start: m.index, end: m.index + m[0].length, kind, value: value.trim() });
@@ -181,10 +233,19 @@ function known(source: string, subject: Subject): Hit[] {
   // Their phone in any grouping, with or without the country code.
   const digits = subject.phone ? normalised("TELEFON", subject.phone) : "";
   if (subject.phone && digits.length >= 6) {
-    const spelled = new RegExp(`(?<!\\d)(?:(?:\\+|00)?48[^\\p{L}\\d]{0,2})?${[...digits].join("[^\\p{L}\\d]{0,2}")}(?!\\d)`, "gu");
+    // A foreign number is also written without its country code, with a 0 instead.
+    const spelled = new RegExp(`(?<!\\d)(?:(?:\\+|00)?\\d{1,3}[^\\p{L}\\d]{0,3})?0?${[...digits.slice(-9)].join("[^\\p{L}\\d]{0,3}")}(?!\\d)`, "gu");
     for (const m of source.matchAll(spelled)) hits.push({ start: m.index, end: m.index + m[0].length, kind: "TELEFON", value: subject.phone });
   } else literal("TELEFON", subject.phone);
   literal("ADRES", subject.address);
+  const street = subject.address ? streetMatcher(subject.address) : null;
+  if (street && subject.address) for (const m of folded.matchAll(street)) hits.push({ start: m.index, end: m.index + m[0].length, kind: "ADRES", value: subject.address });
+  for (const id of subject.ids ?? []) {
+    const characters = [...fold(readable(id))].filter((c) => /[\p{L}\p{N}]/u.test(c));
+    // "nie" to "Do you have an ID?" is no number.
+    if (characters.length < 5 || !/\d/.test(id)) continue;
+    for (const m of folded.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${characters.join("[ ./-]{0,2}")}(?![\\p{L}\\p{N}])`, "giu"))) hits.push({ start: m.index, end: m.index + m[0].length, kind: "ID", value: id });
+  }
   if (subject.company && !isLegalEntity(subject.company)) literal("FIRMA", subject.company);
   // A name too short or too odd for the matcher ("Li", "X Æ") is still replaced where it stands as written.
   if (!matcher) literal("OSOBA", subject.name);
@@ -196,7 +257,8 @@ function known(source: string, subject: Subject): Hit[] {
 function normalised(kind: Kind, value: string) {
   if (kind === "TELEFON") {
     const digits = digitsOf(value).replace(/^00/, "");
-    return digits.length === 11 && digits.startsWith("48") ? digits.slice(2) : digits;
+    // "nie podaję" is no number: two people who wrote something else must not share a token.
+    if (digits.length >= 6) return digits.length === 11 && digits.startsWith("48") ? digits.slice(2) : digits;
   }
   if (kind === "PESEL") return digitsOf(value);
   if (kind === "IBAN") return value.replace(/[ -]/g, "").toUpperCase().replace(/^(?=\d{26}$)/, "PL");

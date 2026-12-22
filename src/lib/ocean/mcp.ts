@@ -1,12 +1,24 @@
 import { createMcpHandler, Server } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { hasScope } from "./api-key";
-import { mask, type PiiStore, safe, type Subjects, unmask, unmaskFor } from "./pii";
+import { hasScope, isKeyFor } from "./api-key";
+import { findTokens, mask, type PiiStore, safe, type Subjects, unmask, unmaskFor } from "./pii";
 import type { Limit, Principal } from "./rest";
 import { readBody } from "./signature";
 
 // `/api/mcp`: tools for AI clients. People's data leaves only as tokens (`mask` runs over every answer, errors too), and
 // a tool that would change something only makes a proposal a member approves in the panel.
+
+const PERSONAL = "x-ocean-personal";
+/**
+ * An input field that may hold tokens: a person's name, email or phone to look for, or a text for a proposal. A token in
+ * any other field is refused, or a tool could be made to say its value back (a birth date given as the start of a period).
+ */
+export const personal = <T extends z.ZodType>(schema: T) => schema.meta({ [PERSONAL]: true }) as T;
+function isPersonal(schema: z.core.$ZodType | undefined): boolean {
+  if (!schema) return false;
+  if (z.globalRegistry.get(schema)?.[PERSONAL] === true) return true;
+  return (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) && isPersonal(schema.unwrap());
+}
 
 type Shared<I> = {
   /** snake_case; fixed text like the title and description, never built from data. */
@@ -14,8 +26,8 @@ type Shared<I> = {
   title: string;
   description: string;
   /**
-   * A person's email, phone or name is a plain string here: the client sends tokens, and their values are checked after
-   * they were put back. Fields the schema does not name are refused.
+   * A person's email, phone or name is a plain string marked `personal()`: the client sends tokens, and their values are
+   * checked after they were put back. Fields the schema does not name are refused.
    */
   input: z.ZodObject & z.ZodType<I>;
 };
@@ -94,6 +106,14 @@ export function createMcp(options: McpOptions): { handle: (request: Request) => 
     const tool = tools.get(name);
     if (!tool || !allowed(principal, tool.kind)) return failed("unknown_tool");
     try {
+      const misplaced = Object.entries(raw).filter(([field, value]) => {
+        const written = JSON.stringify(value) ?? "";
+        const found = findTokens(written);
+        if (!found.length) return false;
+        // To look for a person: one whole token, so that the length of its value cannot be measured by adding letters.
+        return !isPersonal(tool.input.shape[field]) || (tool.kind === "read" && written !== JSON.stringify(found[0]));
+      });
+      if (misplaced.length) return failed("invalid_input", { fields: misplaced.map(([field]) => field).filter((field) => field in tool.input.shape) });
       const given = await unmask(raw, options.pii.store);
       if (!given.ok) return failed(given.error);
       const input = tool.input.safeParse(given.value);
@@ -148,8 +168,7 @@ export function createMcp(options: McpOptions): { handle: (request: Request) => 
     if (origin !== null && origin !== options.origin) return refuse(403, "This origin is not allowed");
     if (request.method !== "POST") return refuse(405, "Method not allowed", { Allow: "POST" });
     const principal = await options.authenticate(request);
-    if (!principal) return refuse(401, "A valid API key is required", { "WWW-Authenticate": "Bearer" });
-    if (!hasScope(principal.scopes, "mcp")) return refuse(403, "This key has no access to MCP");
+    if (!principal || !isKeyFor("mcp", principal.scopes)) return refuse(401, "A valid key for AI assistants is required", { "WWW-Authenticate": "Bearer" });
     const limited = options.limit(principal);
     if (!limited.ok) return refuse(429, "Too many requests", { "Retry-After": String(limited.retryAfterS) });
     const bytes = await readBody(request, MAX_BODY);
