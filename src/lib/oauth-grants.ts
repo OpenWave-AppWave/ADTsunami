@@ -72,7 +72,7 @@ export async function recordGrant(code: string): Promise<boolean> {
 async function endGrants(tx: Tx, which: SQL | undefined, actorId: string | null): Promise<number> {
   const living = and(which, isNull(oauthGrant.revokedAt));
   // Members first, in the order of ids: a password reset holds its member and then asks for the grants.
-  await tx.select({ id: user.id }).from(user).where(inArray(user.id, tx.select({ id: oauthGrant.userId }).from(oauthGrant).where(living))).orderBy(user.id).for("key share");
+  const members = await tx.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, tx.select({ id: oauthGrant.userId }).from(oauthGrant).where(living))).orderBy(user.id).for("key share");
   await tx.select({ id: oauthGrant.id }).from(oauthGrant).where(living).orderBy(oauthGrant.id).for("update");
   const ended = await tx
     .update(oauthGrant)
@@ -84,7 +84,14 @@ async function endGrants(tx: Tx, which: SQL | undefined, actorId: string | null)
   await tx.delete(oauthAccessToken).where(inArray(oauthAccessToken.authorizationCodeId, codes));
   await tx.delete(oauthRefreshToken).where(inArray(oauthRefreshToken.authorizationCodeId, codes));
   await closeProposalsOf(tx, ended.map((g) => g.id));
-  await tx.insert(accountEvent).values(ended.map((g) => ({ type: "assistant_disconnected" as const, actorId: actorId ?? g.userId, detail: clientName(g.clientId) ?? "—" })));
+  await tx.insert(accountEvent).values(
+    ended.map((g) => {
+      const client = clientName(g.clientId) ?? "—";
+      // Whose it was, when somebody else ends it.
+      const owner = actorId && actorId !== g.userId ? members.find((m) => m.id === g.userId)?.name : null;
+      return { type: "assistant_disconnected" as const, actorId: actorId ?? g.userId, detail: owner ? `${client} (${owner})` : client };
+    }),
+  );
   return ended.length;
 }
 

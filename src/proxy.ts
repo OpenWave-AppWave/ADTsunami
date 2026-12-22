@@ -1,7 +1,7 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { type NextRequest, NextResponse } from "next/server";
 
-const PUBLIC_PATHS = [/^\/sign-in$/, /^\/forgot-password$/, /^\/reset-password\/[^/]+$/, /^\/invite\/[^/]+$/, /^\/oauth\/error$/, /^\/api\/auth\//, /^\/api\/health$/];
+const PUBLIC_PATHS = [/^\/sign-in$/, /^\/forgot-password$/, /^\/reset-password\/[^/]+$/, /^\/invite\/[^/]+$/, /^\/oauth\/error$/, /^\/api\/health$/];
 
 /**
  * The pages' Content-Security-Policy: scripts only with this request's nonce (Next.js adds it to its own scripts) and
@@ -56,6 +56,6 @@ export function proxy(request: NextRequest) {
 export const config = {
   // Only real static files skip the proxy: a page URL ending in ".png" must still get the CSP. api/webhooks/ (public),
   // api/v1/ and api/mcp (API keys) and api/uploads/ (recordings up to 1 GB, feature 018) must not be buffered by the proxy: their
-  // routes read and limit the raw body and check the key or session themselves. .well-known/oauth-*: public documents.
-  matcher: ["/((?!_next/|\\.well-known/oauth-|api/webhooks/|api/uploads/|api/v1/|api/mcp$|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$|robots\\.txt$).*)"],
+  // routes read and limit the raw body and check the key or session themselves. .well-known/oauth-*: public documents. api/auth/: the doors are in `authRoute`.
+  matcher: ["/((?!_next/|\\.well-known/oauth-|api/auth/|api/webhooks/|api/uploads/|api/v1/|api/mcp$|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$|robots\\.txt$).*)"],
 };

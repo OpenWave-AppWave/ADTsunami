@@ -55,6 +55,10 @@ afterAll(async () => {
   await db.$client.end();
 });
 
+it("an event named like a method every object has changes nothing", async () => {
+  for (const type of ["constructor", "toString", "__proto__", "hasOwnProperty"]) expect(await apply(event(type, { object: { id: "x" } }))).toEqual({ relist: [] });
+});
+
 describe("Zernio events", () => {
   beforeEach(clean);
 

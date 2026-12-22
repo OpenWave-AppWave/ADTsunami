@@ -3,7 +3,7 @@ import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { account, accountEvent, apiKey, connectionCode, invite, oceanProposal, passwordReset, session, user } from "@/db/schema";
+import { account, accountEvent, apiKey, connectionCode, invite, oauthGrant, oceanProposal, passwordReset, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { revokeGrantsOf } from "@/lib/oauth-grants";
 import { allow } from "@/lib/rate-limit";
@@ -225,6 +225,15 @@ async function revokeKeysOf(tx: Tx, memberId: string, actorId: string) {
   await tx.insert(accountEvent).values(keys.map((k) => ({ type: "api_key_revoked" as const, actorId, detail: `${k.name} …${k.last4}` })));
 }
 
+/**
+ * Ends every session of a member. Their assistants' grants are locked first: deleting a session also writes to the tokens
+ * it gave out, and disconnecting an assistant locks the grant before its tokens.
+ */
+async function endSessionsOf(tx: Tx, memberId: string) {
+  await tx.select({ id: oauthGrant.id }).from(oauthGrant).where(eq(oauthGrant.userId, memberId)).orderBy(oauthGrant.id).for("update");
+  await tx.delete(session).where(eq(session.userId, memberId));
+}
+
 /** Consumes the link and sets the password; every session of the member ends (a stolen one included) and their API keys stop. */
 export async function resetPassword(token: string, password: string, ip = "cli"): Promise<Result<{ email: string }>> {
   return db.transaction(async (tx) => {
@@ -237,7 +246,7 @@ export async function resetPassword(token: string, password: string, ip = "cli")
     if (!member || member.deactivatedAt) return { ok: false, error: "reset_invalid" };
     await setCredentialPassword(tx, link.userId, password);
     await tx.update(user).set({ mustChangePassword: false }).where(eq(user.id, link.userId));
-    await tx.delete(session).where(eq(session.userId, link.userId));
+    await endSessionsOf(tx, link.userId);
     await tx.insert(accountEvent).values({ type: "password_reset", actorId: link.userId, targetUserId: link.userId, detail: ip });
     await revokeKeysOf(tx, link.userId, link.userId);
     return { ok: true, email: member.email };
@@ -257,7 +266,7 @@ export async function setTemporaryPassword(actorId: string, targetId: string): P
     if (target.deactivatedAt) return { ok: false, error: "inactive" };
     await setCredentialPassword(tx, targetId, password);
     await tx.update(user).set({ mustChangePassword: true }).where(eq(user.id, targetId));
-    await tx.delete(session).where(eq(session.userId, targetId));
+    await endSessionsOf(tx, targetId);
     await tx.insert(accountEvent).values({ type: "temporary_password_set", actorId, targetUserId: targetId });
     await revokeKeysOf(tx, targetId, actorId);
     return { ok: true, password };
@@ -276,7 +285,7 @@ export async function deactivateMember(actorId: string, targetId: string): Promi
       .where(and(eq(user.id, targetId), isNull(user.deactivatedAt)))
       .returning({ id: user.id });
     if (!target) return { ok: false, error: "not_found" };
-    await tx.delete(session).where(eq(session.userId, targetId));
+    await endSessionsOf(tx, targetId);
     // A link requested before the deactivation must not work again after a reactivation.
     await tx.delete(passwordReset).where(eq(passwordReset.userId, targetId));
     const revoked = await tx

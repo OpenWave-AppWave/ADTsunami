@@ -67,7 +67,7 @@ const log = (tx: Tx, type: string, subject: string) => tx.insert(accountEvent).v
 export async function applyZernioEvent(tx: Tx, body: unknown, now = new Date()): Promise<Followup> {
   const none: Followup = { relist: [] };
   const event = envelope.safeParse(body);
-  if (!event.success || event.data.test || !(event.data.type in EVENTS)) return none;
+  if (!event.success || event.data.test || !Object.hasOwn(EVENTS, event.data.type)) return none;
   const type = event.data.type as EventType;
   const parsed = EVENTS[type].safeParse(event.data.data);
   if (!parsed.success) return none;

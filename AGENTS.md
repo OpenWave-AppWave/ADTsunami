@@ -110,6 +110,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   their document; there is no registration. `/oauth/consent` asks at every sign-in; pages that interrupt one (`/sign-in`,
   `/new-password`) start it again with `resumeAuthorize`. Local e2e gets the clients' documents from the fake server
   (`OAUTH_TEST_URL`).
+- `src/server/limit-requests.cjs` is loaded before the web server (Dockerfile) and shared by the Ocean apps: keep the
+  copies the same. A new route that takes a long `x-www-form-urlencoded` body or very many parameters must fit it.
 - New passwords always pass `validateNewPassword` (12–128 chars, breach check that fails open).
 - Links that leave the app (invites, reset links) are built from `BETTER_AUTH_URL`, never from the Host header.
 - Stored secrets go through `encryptSecret`/`decryptSecret` with an AAD naming row and field
