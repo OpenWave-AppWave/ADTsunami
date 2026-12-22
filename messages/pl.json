@@ -63,7 +63,7 @@
     "sent": "Jeśli ten adres należy do konta ADTsunami, link jest w drodze. Działa raz, przez 1 godzinę. Sprawdź też spam.",
     "toSignIn": "Wróć do logowania",
     "resetTitle": "Ustaw nowe hasło",
-    "resetSubtitle": "Zalogujemy Cię, a wszystkie inne sesje tego konta zostaną zakończone.",
+    "resetSubtitle": "Zalogujemy Cię, a wszystkie inne sesje tego konta zostaną zakończone. Klucze API utworzone z tego konta przestaną działać.",
     "newPassword": "Nowe hasło",
     "repeat": "Powtórz nowe hasło",
     "save": "Zapisz i zaloguj",
@@ -110,6 +110,7 @@
     "passwordHelp": "Co najmniej 12 znaków. Pozostałe sesje zostaną zakończone.",
     "changePassword": "Zmień hasło",
     "passwordChanged": "Hasło zmienione. Inne sesje zostały zakończone.",
+    "workingKeys": "Twoje działające klucze API: {count}. Zmiana hasła ich nie wyłącza. <link>Sprawdź klucze</link>",
     "languageHelp": "Dotyczy całego interfejsu na wszystkich urządzeniach.",
     "notifications": {
       "title": "Powiadomienia",
