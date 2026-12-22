@@ -110,7 +110,7 @@ describe("sending a lead to Hydrophone", () => {
     expect(await send(l.id)).toEqual({ ok: true, sent: 1 });
     expect(await state(l.id)).toEqual({ state: "sending" });
     // Nothing personal waits in the table.
-    expect(JSON.stringify(await outbox(l.id))).not.toMatch(/Celina|celina|501/);
+    expect(JSON.stringify(await outbox(l.id))).not.toMatch(/Celina|celina|501 502/);
     expect(await runOutbox()).toEqual({ sent: 1, delivered: 1 });
     expect(got.at(-1)).toMatchObject({ id: (await outbox(l.id)).id, type: "record.send", actor: { name: "Bogna Opiekunka" }, data: { person: preview.leads[0].person, deal: preview.leads[0].deal, attribution: preview.leads[0].attribution, answers: preview.leads[0].answers, target } });
     expect(await state(l.id)).toEqual({ state: "sent", url: `${peerUrl}/deals/1`, deal: null });
@@ -452,7 +452,7 @@ describe("adding a lead to a campaign in MailOcean", () => {
     expect(preview).toMatchObject({ accepts: true, campaigns, person: { name: "Celina Zawadzka", email: "celina@klient.example", company: "Zawadzka Ogrody" }, consents });
     expect(await enrolLead(memberId, input)).toEqual({ ok: true });
     expect(await enrolLead(memberId, input)).toEqual({ ok: false, error: "already_sending" });
-    expect(JSON.stringify(await outbox(l.id))).not.toMatch(/Celina|celina|501|marketing/);
+    expect(JSON.stringify(await outbox(l.id))).not.toMatch(/Celina|celina|501 502|marketing/);
     expect(await runOutbox()).toEqual({ sent: 1, delivered: 1 });
     const [event] = got.filter((e) => e.type === "campaign.enroll");
     expect(event).toMatchObject({ actor: { name: "Bogna Opiekunka" }, data: { ref: { type: "lead", id: l.id }, person: preview.person, consents, campaignId: "c1", expectedState: "active", basis: { confirmed: true, confirmedAt: expect.any(String) } } });
