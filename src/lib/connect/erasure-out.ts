@@ -7,6 +7,9 @@ import type { Tx } from "@/lib/team";
 
 const PERSON = { hydrophone: "person", mailocean: "contact" } as const satisfies Record<PeerApp, Ref["type"]>;
 
+/** A sending that timed out here may still be at work there: the notice must not get ahead of it (K37). */
+const SETTLE_MS = 2 * 60_000;
+
 /**
  * Tells every connected app that got a lead erased here; a member decides there. For one lead in the transaction of its
  * erasure, and for all of them in the worker: an app may have been disconnected at that moment. "Got" includes a sending
@@ -14,8 +17,8 @@ const PERSON = { hydrophone: "person", mailocean: "contact" } as const satisfies
  * the same app at another address is another one (K8).
  */
 export async function queueErasures(conn: Tx | typeof db = db, leadId?: string): Promise<number> {
-  const { rows } = await conn.execute<{ connection_id: string; app: PeerApp; lead_id: string; peer: string | null; actor_id: string | null }>(sql`
-    select c.id as connection_id, c.app, l.id as lead_id, max(coalesce(o.result->>'personId', o.result->>'contactId')) as peer,
+  const { rows } = await conn.execute<{ connection_id: string; app: PeerApp; lead_id: string; peer: string | null; under_way: boolean; actor_id: string | null }>(sql`
+    select c.id as connection_id, c.app, l.id as lead_id, max(coalesce(o.result->>'personId', o.result->>'contactId')) as peer, bool_or(o.state = 'pending') as under_way,
       (select e.actor_id from lead_event e where e.lead_id = l.id and e.type = 'erased' order by e.created_at desc limit 1) as actor_id
     from ocean_outbox o
     join lead l on l.id = o.subject_id and l.erased_at is not null
@@ -32,7 +35,7 @@ export async function queueErasures(conn: Tx | typeof db = db, leadId?: string):
   if (!rows.length) return 0;
   const now = new Date();
   await conn.insert(oceanOutbox).values(
-    rows.map((r) => ({ id: randomUUID(), connectionId: r.connection_id, type: "record.erased", subjectType: "lead" as const, subjectId: r.lead_id, params: { peer: r.peer && ({ type: PERSON[r.app], id: r.peer } satisfies Ref) }, actorId: r.actor_id, occurredAt: now, nextAttemptAt: now })),
+    rows.map((r) => ({ id: randomUUID(), connectionId: r.connection_id, type: "record.erased", subjectType: "lead" as const, subjectId: r.lead_id, params: { peer: r.peer && ({ type: PERSON[r.app], id: r.peer } satisfies Ref) }, actorId: r.actor_id, occurredAt: now, nextAttemptAt: now, notBefore: r.under_way ? new Date(now.getTime() + SETTLE_MS) : null })),
   );
   return rows.length;
 }
