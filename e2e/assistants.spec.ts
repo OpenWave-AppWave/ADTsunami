@@ -30,7 +30,7 @@ async function answered(page: Page, act: () => Promise<unknown>) {
 const violations = async (page: Page) => (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations.map((v) => v.id);
 
 test("a member signs in from Claude Code, allows reading, and disconnects it", async ({ page, playwright, baseURL }) => {
-  const member = createMember("assistant");
+  const member = createMember(`assistant-${"x".repeat(40)}`, "Assistant Tester");
   const outside = await playwright.request.newContext({ baseURL });
   const { url, resource, token } = await start(outside);
 
@@ -47,6 +47,10 @@ test("a member signs in from Claude Code, allows reading, and disconnects it", a
   // Proposing is the member's own choice.
   await expect(page.getByLabel("Propose changes to leads")).not.toBeChecked();
   expect(await violations(page)).toEqual([]);
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width}`).toBeLessThanOrEqual(width);
+  }
 
   const back = await answered(page, () => page.getByRole("button", { name: "Connect" }).click());
   expect(back.get("state")).toBe("e2e");

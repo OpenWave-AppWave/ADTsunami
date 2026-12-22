@@ -239,7 +239,8 @@ you sign in and allow the connection. In Claude Code:
 claude mcp add --transport http adtsunami https://ads.example.com/api/mcp
 ```
 
-Then run `/mcp` in Claude Code and choose to sign in. Your address must be public and use https.
+Then run `/mcp` in Claude Code and choose to sign in. Your address must be public and use https; at a plain `http`
+address assistants connect with a key only.
 
 - You are asked every time an assistant connects. Proposing changes to leads is off until you tick it.
 - **Integrations → Connected assistants** lists them all; any member can disconnect any of them, at once. Resetting a

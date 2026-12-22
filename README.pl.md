@@ -244,7 +244,8 @@ logujesz i wyrażasz zgodę. W Claude Code:
 claude mcp add --transport http adtsunami https://ads.example.com/api/mcp
 ```
 
-Potem wpisz w Claude Code `/mcp` i wybierz logowanie. Twój adres musi być publiczny i używać https.
+Potem wpisz w Claude Code `/mcp` i wybierz logowanie. Twój adres musi być publiczny i używać https; pod
+zwykłym `http` asystenci łączą się tylko kluczem.
 
 - Pytanie pojawia się przy każdym łączeniu. Proponowanie zmian leadów jest wyłączone, dopóki go nie zaznaczysz.
 - **Integracje → Połączeni asystenci** pokazuje wszystkich. Każdy członek zespołu może odłączyć dowolnego, od razu. Reset
