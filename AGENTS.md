@@ -33,7 +33,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 ## Layout
 
 - `src/app`: routes. `(app)/` is the signed-in area (home, `integrations`, `team`, `account`); `sign-in`,
-  `forgot-password`, `reset-password/[token]`, `invite/[token]`, `new-password` are public or semi-public. Server
+  `forgot-password`, `reset-password/[token]`, `invite/[token]`, `new-password`, `oauth/*` are public or semi-public. Server
   Actions live next to their page in `actions.ts`.
 - `src/lib`: shared server code. Accounts: `auth.ts`, `session.ts`, `team.ts`, `passwords.ts`, `tokens.ts`,
   `rate-limit.ts`; system mail: `system-mail.ts`, `system-mail-html.ts`, `mail-connection.ts`, `net-guard.ts`;
@@ -107,8 +107,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   be added there. `src/lib/oauth-grants.ts` decides what a token opens: one `oauth_grant` row per sign-in a member
   allowed, checked at every call; a token without a living grant opens nothing. Whatever ends a member's access
   (`revokeKeysOf` in `team.ts`) also calls `revokeGrantsOf`. The three allowed clients are listed there by the address of
-  their document; there is no registration. The routes and `/.well-known` documents stay closed until the consent page
-  exists.
+  their document; there is no registration. `/oauth/consent` asks at every sign-in; pages that interrupt one (`/sign-in`,
+  `/new-password`) start it again with `resumeAuthorize`. Local e2e gets the clients' documents from the fake server
+  (`OAUTH_TEST_URL`).
 - New passwords always pass `validateNewPassword` (12–128 chars, breach check that fails open).
 - Links that leave the app (invites, reset links) are built from `BETTER_AUTH_URL`, never from the Host header.
 - Stored secrets go through `encryptSecret`/`decryptSecret` with an AAD naming row and field

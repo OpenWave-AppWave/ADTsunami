@@ -52,6 +52,8 @@ services:
       ZERNIO_API_URL: http://fake-ads:3002/zernio
       RUNWARE_API_URL: http://fake-ads:3002/runware
       OPENROUTER_API_URL: http://fake-ads:3002/openrouter/api/v1
+      # The documents of the AI assistants that may sign in (src/lib/oauth.ts).
+      OAUTH_TEST_URL: http://fake-ads:3002/oauth-client
       # Slack incoming webhooks go to the fake server (src/lib/slack.ts slackBase).
       SLACK_TEST_URL: http://fake-ads:3002/slack
       # The other Ocean apps: played by the fake server, or real ones started with these two set.

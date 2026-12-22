@@ -6,7 +6,7 @@ import { validateNewPassword } from "@/lib/passwords";
 import { requireMember } from "@/lib/session";
 import { replaceTemporaryPassword } from "@/lib/team";
 
-export type NewPasswordState = { error?: string };
+export type NewPasswordState = { ok?: boolean; error?: string };
 
 export async function setNewPasswordAction(_state: NewPasswordState, form: FormData): Promise<NewPasswordState> {
   const { user, session } = await requireMember({ allowMustChangePassword: true });
@@ -17,5 +17,5 @@ export async function setNewPasswordAction(_state: NewPasswordState, form: FormD
   if (passwordError) return { error: passwordError };
   const result = await withoutQueryValues(replaceTemporaryPassword(user.id, session.token, password));
   if (!result.ok) return { error: result.error };
-  redirect("/");
+  return { ok: true };
 }

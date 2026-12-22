@@ -237,12 +237,19 @@ curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v
 
 ### Asystenci AI (MCP)
 
-Utwórz klucz **Dla asystenta AI (MCP)** i połącz asystenta z adresem `https://<twój adres>/api/mcp`. W Claude
-Code:
+Podaj asystentowi adres `https://<twój adres>/api/mcp`. Claude, Claude Code i ChatGPT otworzą ADTsunami, gdzie się
+logujesz i wyrażasz zgodę. W Claude Code:
 
 ```sh
-claude mcp add --transport http adtsunami https://ads.example.com/api/mcp --header "Authorization: Bearer ocn_adtsunami_…"
+claude mcp add --transport http adtsunami https://ads.example.com/api/mcp
 ```
+
+Potem wpisz w Claude Code `/mcp` i wybierz logowanie. Twój adres musi być publiczny i używać https.
+
+- Pytanie pojawia się przy każdym łączeniu. Proponowanie zmian leadów jest wyłączone, dopóki go nie zaznaczysz.
+- **Integracje → Połączeni asystenci** pokazuje wszystkich. Każdy członek zespołu może odłączyć dowolnego, od razu. Reset
+  hasła albo dezaktywacja członka odłącza jego asystentów.
+- Inni asystenci używają klucza: utwórz klucz **Dla asystenta AI (MCP)** i wysyłaj go jako `Authorization: Bearer ocn_adtsunami_…`.
 
 - Imiona i nazwiska, e-maile, telefony, adresy, PESEL i numery kont zamieniają się w tokeny, np. `[OSOBA_7F3K2Q]`,
   także w notatkach i odpowiedziach z formularzy. **Odkoduj tokeny** na tej samej stronie zamienia je z powrotem.

@@ -2,14 +2,22 @@ import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import type { BetterAuthPlugin } from "better-auth";
-import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
-import { clientName, endByToken, endDeadGrants, endReused, mcpResource, origin, recordGrant, TOKEN_PREFIX } from "@/lib/oauth-grants";
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
+import { ASKED_SESSION, clientName, endByToken, endDeadGrants, endReused, mcpResource, origin, recordGrant, TOKEN_PREFIX } from "@/lib/oauth-grants";
 import { readBody } from "@/lib/ocean/signature";
 
 // Signing in to `/api/mcp` with OAuth: the library's settings and what of it is open to the network.
 
 // How long an answer that got lost may be asked for again: the library then gives the same pair, kept encrypted.
 const REUSE_S = 30;
+
+/** Local tests only: the clients' documents come from the fake server, so that no test needs claude.ai. */
+function documents(env = process.env): typeof fetchClientMetadataResource {
+  const { OAUTH_TEST_URL: base, ADS_TEST_HOST: host } = env;
+  if (!base) return fetchClientMetadataResource;
+  if (!host || new URL(base).hostname !== host || env.BETTER_AUTH_URL?.startsWith("https:")) throw new Error("OAUTH_TEST_URL is for local tests only and must point at ADS_TEST_HOST");
+  return (input, init) => fetch(`${base}?client=${encodeURIComponent(String(input instanceof Request ? input.url : input))}`, init);
+}
 
 type TokenBody = { grant_type?: unknown; code?: unknown; refresh_token?: unknown; token?: unknown; oauth_query?: unknown } | undefined;
 const field = (body: unknown, name: keyof NonNullable<TokenBody>) => String((body as TokenBody)?.[name] ?? "").trim();
@@ -27,6 +35,14 @@ const grants = {
           if (typeof ctx.body.oauth_query !== "string") throw new APIError("BAD_REQUEST", { error: "invalid_request" });
           const prompts = new URLSearchParams(field(ctx.body, "oauth_query")).getAll("prompt");
           if (prompts.length !== 1 || !prompts[0].split(" ").includes("consent")) throw new APIError("BAD_REQUEST", { error: "invalid_request" });
+        }),
+      },
+      {
+        // Answered by the session that was asked: the library signs its id into the question.
+        matcher: (ctx) => ctx.path === "/oauth2/consent",
+        handler: createAuthMiddleware(async (ctx) => {
+          const session = await getSessionFromCtx(ctx);
+          if (!session || new URLSearchParams(field(ctx.body, "oauth_query")).get(ASKED_SESSION) !== session.session.id) throw new APIError("BAD_REQUEST", { error: "invalid_request" });
         }),
       },
       {
@@ -74,7 +90,7 @@ export function oauthPlugins(): BetterAuthPlugin[] {
       resourcePrivileges: () => false,
       postLogin: { page: "/new-password", shouldRedirect: ({ user: member }) => Boolean((member as { mustChangePassword?: boolean }).mustChangePassword), consentReferenceId: () => undefined },
     }) as BetterAuthPlugin,
-    cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28", isMetadataDocumentUrlAllowed: (url) => clientName(url) !== null }) as BetterAuthPlugin,
+    cimd({ fetchClientMetadataResource: documents(), metadataProfile: "mcp-2026-07-28", isMetadataDocumentUrlAllowed: (url) => clientName(url) !== null }) as BetterAuthPlugin,
     grants,
   ];
 }
@@ -85,7 +101,7 @@ const AUTH = "/api/auth";
 const path = (route: string) => route.replace(" ", ` ${AUTH}`);
 /** What signing in itself needs. */
 export const SIGN_IN_ROUTES = ["POST /sign-in/email", "POST /sign-out", "GET /get-session"].map(path);
-export const OAUTH_ROUTES = ["GET /oauth2/authorize", "POST /oauth2/token", "POST /oauth2/consent", "POST /oauth2/continue", "POST /oauth2/revoke"].map(path);
+export const OAUTH_ROUTES = ["GET /oauth2/authorize", "POST /oauth2/token", "POST /oauth2/consent", "POST /oauth2/revoke"].map(path);
 
 type Handler = (request: Request) => Promise<Response>;
 
@@ -113,7 +129,7 @@ function namedClients(form: URLSearchParams): unknown[] {
   return ids;
 }
 
-const MAX_FORM = 64 * 1024;
+const MAX_BODY = 64 * 1024;
 
 /**
  * `/api/auth/*`: only the listed routes, compared with the path as it was sent, so that neither another spelling nor an
@@ -134,30 +150,37 @@ export function authRoute(handler: Handler, routes: readonly string[]): Handler 
       // A member is asked every time, also when they allowed the same before.
       url.searchParams.set("prompt", (one("prompt") ?? "").split(" ").includes("login") ? "login consent" : "consent");
       for (const name of ["dpop_jkt", "max_age"]) url.searchParams.delete(name);
-      return quietly(handler(new Request(url, { headers: request.headers })));
+      const response = await quietly(handler(new Request(url, { headers: request.headers })));
+      // A person is waiting in a browser: an error is a page, never the library's JSON.
+      if (response.status < 400) return response;
+      return refuse(response.status === 429 || response.status >= 500 ? "unavailable" : "invalid_request");
     }
     // Allowing an assistant is a click on our own page, never a request another one sends.
-    if ((route === "/oauth2/consent" || route === "/oauth2/continue") && request.headers.get("origin") !== origin()) return new Response("Forbidden", { status: 403 });
-    if (route === "/oauth2/token" || route === "/oauth2/revoke") {
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(request.headers.get("content-type") ?? "")) return Response.json({ error: "invalid_request" }, { status: 400 });
-      const bytes = await readBody(request, MAX_FORM);
-      if (!bytes) return Response.json({ error: "invalid_request" }, { status: 400 });
-      const body = new TextDecoder().decode(bytes);
+    if (route === "/oauth2/consent" && request.headers.get("origin") !== origin()) return new Response("Forbidden", { status: 403 });
+    if (request.method !== "POST") return quietly(handler(request));
+
+    // Read here with a limit, and only in the form each route is meant to get: the library would take any size and type.
+    const form = route === "/oauth2/token" || route === "/oauth2/revoke";
+    const bytes = await readBody(request, MAX_BODY);
+    const type = request.headers.get("content-type") ?? "";
+    if (!bytes || (bytes.length > 0 && !(form ? /^application\/x-www-form-urlencoded(;|$)/i : /^application\/json(;|$)/i).test(type))) return Response.json({ error: "invalid_request" }, { status: bytes ? 415 : 413 });
+    const body = new TextDecoder().decode(bytes);
+    const headers = new Headers(request.headers);
+    headers.delete("content-length");
+    if (form) {
       const clients = namedClients(new URLSearchParams(body));
       if (!clients.length || !clients.every((id) => typeof id === "string" && clientName(id))) return Response.json({ error: "invalid_client" }, { status: 401 });
-      const headers = new Headers(request.headers);
       // Plain bearer tokens only (`/api/mcp` checks no DPoP proof), no client has a password, and nothing depends on a cookie.
-      for (const name of ["dpop", "cookie", "authorization", "content-length"]) headers.delete(name);
-      return quietly(handler(new Request(request.url, { method: "POST", headers, body })));
+      for (const name of ["dpop", "cookie", "authorization"]) headers.delete(name);
     }
-    return quietly(handler(request));
+    return quietly(handler(new Request(request.url, { method: "POST", headers, body })));
   };
 }
 
 /** The library's `/.well-known` documents, without the DPoP it would otherwise promise. */
 export const wellKnown = (handler: Handler): Handler => async (request) => {
   const response = await quietly(handler(request));
-  if (!response.ok) return response;
+  if (!response.ok || request.method === "HEAD") return response;
   const document = (await response.json()) as Record<string, unknown>;
   delete document.dpop_signing_alg_values_supported;
   return Response.json(document, { headers: { "Cache-Control": "no-store" } });

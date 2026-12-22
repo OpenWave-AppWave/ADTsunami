@@ -29,6 +29,8 @@ export function SignInForm({ next, canReset }: { next: string; canReset: boolean
       { onError: (context) => void (retryAfter = context.response.headers.get("X-Retry-After")) },
     );
     if (!error) {
+      // An assistant's sign-in goes on outside the pages of the app.
+      if (next.startsWith("/api/")) return window.location.assign(next);
       router.replace(next);
       router.refresh();
       return;

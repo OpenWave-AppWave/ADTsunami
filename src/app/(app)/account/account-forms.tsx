@@ -36,7 +36,7 @@ export function ProfileForm({ name, email }: { name: string; email: string }) {
 }
 
 /** `keys`: the member's working API keys, which a password change does not stop. */
-export function PasswordForm({ keys }: { keys: number }) {
+export function PasswordForm({ keys, assistants }: { keys: number; assistants: number }) {
   const t = useTranslations();
   const errorText = useErrorText();
   const [state, action, pending] = useActionState(changePasswordAction, {});
@@ -45,10 +45,11 @@ export function PasswordForm({ keys }: { keys: number }) {
       <Field id="current-password" name="currentPassword" type="password" autoComplete="current-password" required maxLength={128} label={t("account.currentPassword")} />
       <Field id="new-password" name="newPassword" type="password" autoComplete="new-password" required minLength={12} maxLength={128} label={t("account.newPassword")} help={t("account.passwordHelp")} />
       <Field id="repeat-password" name="repeatPassword" type="password" autoComplete="new-password" required maxLength={128} label={t("account.repeatPassword")} />
-      {keys > 0 && (
+      {keys + assistants > 0 && (
         <p className="text-sm text-text-secondary">
           {t.rich("account.workingKeys", {
-            count: keys,
+            keys,
+            assistants,
             link: (chunks) => (
               <Link href="/integrations#api" className="text-foreground underline decoration-text-decor underline-offset-4 hover:decoration-current">
                 {chunks}

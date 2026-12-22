@@ -52,7 +52,8 @@
     "submitting": "Logowanie…",
     "invalid": "Nieprawidłowy e-mail lub hasło.",
     "tooMany": "Za dużo prób. Spróbuj ponownie za {seconds} s.",
-    "forgot": "Nie pamiętasz hasła?"
+    "forgot": "Nie pamiętasz hasła?",
+    "forAssistant": "Zaloguj się, żeby połączyć {client}."
   },
   "passwordReset": {
     "title": "Reset hasła",
@@ -63,7 +64,7 @@
     "sent": "Jeśli ten adres należy do konta ADTsunami, link jest w drodze. Działa raz, przez 1 godzinę. Sprawdź też spam.",
     "toSignIn": "Wróć do logowania",
     "resetTitle": "Ustaw nowe hasło",
-    "resetSubtitle": "Zalogujemy Cię, a wszystkie inne sesje tego konta zostaną zakończone. Klucze API utworzone z tego konta przestaną działać.",
+    "resetSubtitle": "Zalogujemy Cię, a wszystkie inne sesje tego konta zostaną zakończone. Klucze API utworzone z tego konta i połączeni z niego asystenci AI przestaną działać.",
     "newPassword": "Nowe hasło",
     "repeat": "Powtórz nowe hasło",
     "save": "Zapisz i zaloguj",
@@ -110,7 +111,7 @@
     "passwordHelp": "Co najmniej 12 znaków. Pozostałe sesje zostaną zakończone.",
     "changePassword": "Zmień hasło",
     "passwordChanged": "Hasło zmienione. Inne sesje zostały zakończone.",
-    "workingKeys": "Twoje działające klucze API: {count}. Zmiana hasła ich nie wyłącza. <link>Sprawdź klucze</link>",
+    "workingKeys": "Twoje działające klucze API: {keys}, połączeni asystenci AI: {assistants}. Zmiana hasła ich nie wyłącza. <link>Sprawdź je</link>",
     "languageHelp": "Dotyczy całego interfejsu na wszystkich urządzeniach.",
     "notifications": {
       "title": "Powiadomienia",
@@ -398,11 +399,12 @@
       "revoked": "Klucz odwołany.",
       "mcp": {
         "title": "Asystenci AI (MCP)",
-        "body": "Asystent, na przykład Claude, może czytać wyniki, oceny reklam, alerty i leady. Imiona i nazwiska, e-maile, telefony, adresy, PESEL i numery kont dostaje jako tokeny, na przykład [OSOBA_7F3K2Q].",
+        "body": "Asystent, na przykład Claude, może czytać wyniki, oceny reklam, alerty i leady. Imiona i nazwiska, e-maile, telefony, adresy, PESEL i numery kont dostaje jako tokeny, na przykład [OSOBA_7F3K2Q]. Podaj mu adres poniżej: otworzy tę aplikację, a Ty zalogujesz się i wyrazisz zgodę. Klucz nie jest potrzebny.",
         "warning": "Część danych może się przedostać: nazwisko innej osoby wpisane w notatkę albo nick lub adres strony z kawałkiem nazwiska leada. Tokeny obejmują dane samego leada oraz wszystko, co wygląda jak e-mail, telefon, adres, PESEL albo numer konta.",
         "address": "Adres serwera",
-        "command": "Polecenie dla Claude Code (wstaw swój klucz)",
-        "keyPlaceholder": "TWOJ_KLUCZ"
+        "command": "Polecenie dla Claude Code",
+        "keyPlaceholder": "TWOJ_KLUCZ",
+        "commandKey": "To samo z kluczem, bez logowania"
       },
       "decode": {
         "title": "Odkoduj tokeny",
@@ -412,6 +414,17 @@
         "result": "Z danymi",
         "none": "W tym tekście nie ma tokenów.",
         "unknown": "{count, plural, one {# token nie oznacza} few {# tokeny nie oznaczają} other {# tokenów nie oznacza}} już nikogo: dane usunięto albo token ma literówkę."
+      },
+      "assistants": {
+        "title": "Połączeni asystenci",
+        "empty": "Nikt jeszcze nie połączył asystenta przez logowanie.",
+        "named": "{client}, połączenie: {name}",
+        "since": "Połączono {date}",
+        "disconnect": "Odłącz",
+        "disconnectNamed": "Odłącz {client}, połączenie: {name}",
+        "disconnectTitle": "Odłączyć {client}?",
+        "disconnectBody": "Przestanie działać od razu, a jego oczekujące propozycje zostaną zamknięte. Żeby połączyć go ponownie, zaloguj się z poziomu asystenta.",
+        "disconnected": "Asystent odłączony."
       }
     },
     "smtp": {
@@ -3906,7 +3919,7 @@
     "description": "Zmiany leadów zaproponowane przez asystentów AI oraz osoby usunięte w innej aplikacji Ocean. Nic się nie zmieni, dopóki ktoś z zespołu nie zdecyduje.",
     "empty": {
       "title": "Nic do potwierdzenia",
-      "body": "Asystenci AI z kluczem MCP mogą proponować zmiany leadów: każda czeka tutaj 14 dni. Czekają tu też osoby usunięte w Hydrophone albo MailOcean, dopóki ktoś nie zdecyduje.",
+      "body": "Asystenci AI mogą proponować zmiany leadów: każda czeka tutaj 14 dni. Czekają tu też osoby usunięte w Hydrophone albo MailOcean, dopóki ktoś nie zdecyduje.",
       "action": "Podłącz asystenta"
     },
     "more": "Widać {shown} najdłużej czekających z {total}. Zdecyduj o nich, aby zobaczyć resztę.",
@@ -3966,5 +3979,31 @@
       "erased": "Dane osobowe leada zostały usunięte.",
       "kept": "Lead zostaje tutaj."
     }
+  },
+  "oauth": {
+    "pageTitle": "Połącz asystenta",
+    "title": "Połączyć {client} z ADTsunami?",
+    "signedInAs": "Zalogowano jako {name} ({email}).",
+    "from": "Kto prosi",
+    "returnsTo": "Dokąd wróci",
+    "thisComputer": "Program na tym komputerze",
+    "localWarning": "Każdy program na tym komputerze może podać się za {client}.",
+    "access": "Co może robić",
+    "read": "Odczyt wyników i leadów",
+    "readHelp": "Imiona i nazwiska, e-maile, telefony i numery kont dostaje jako tokeny; część może się przedostać w notatkach.",
+    "propose": "Proponowanie zmian leadów",
+    "proposeHelp": "Notatki, kontakty, następny kontakt i etap. Nic się nie zmieni, dopóki ktoś z zespołu tego nie potwierdzi.",
+    "until": "Działa, dopóki ktoś go nie odłączy w Integracjach, Twoje hasło nie zostanie zresetowane albo nie minie 30 dni bez użycia. Nigdy nie rusza kampanii, budżetów ani ustawień.",
+    "allow": "Połącz",
+    "deny": "Anuluj",
+    "expired": "Ta prośba jest już nieważna. Zacznij od nowa w asystencie.",
+    "tryAgain": "Nie udało się. Spróbuj ponownie za chwilę.",
+    "errorTitle": "Asystent nie został połączony",
+    "unknownClient": "ADTsunami przyjmuje tylko Claude, Claude Code i ChatGPT. Inni asystenci mogą użyć klucza z Integracji.",
+    "wrongAddress": "Asystent poprosił o inny adres. Skopiuj adres serwera z Integracji i dodaj go ponownie.",
+    "startAgain": "Prośba była niepełna albo jest już nieważna. Zacznij od nowa w asystencie.",
+    "home": "Przejdź do ADTsunami",
+    "onlyYours": "Połącz tylko wtedy, gdy łączenie zostało przed chwilą rozpoczęte przez Ciebie w {client}. Jeśli ktoś przysłał Ci ten link, anuluj.",
+    "untilHour": "Działa przez około godzinę. Nigdy nie rusza kampanii, budżetów ani ustawień."
   }
 }
