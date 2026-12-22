@@ -1,0 +1,173 @@
+import { z } from "zod";
+import { scoreRules, winners } from "@/lib/ad-scores";
+import { withoutQueryValues } from "@/lib/db";
+import { createMcp, defineTool, personal, type Tool } from "@/lib/ocean/mcp";
+import { pii, safe, text } from "@/lib/ocean/pii";
+import type { Principal } from "@/lib/ocean/rest";
+import { allow, secondsLeft } from "@/lib/rate-limit";
+import { leadList, leadQuery, routes, toMinorUnits } from "./api";
+import { authenticateKey } from "./keys";
+import { type Answer, answerFacts, leadSubjects } from "./people";
+import { tokens } from "./tokens";
+
+// `/api/mcp`: the API's reads as tools for AI clients. Each takes its data from the API route of the same thing, through
+// that route's response schema, so a field nobody declared cannot leave here either.
+
+const PER_MINUTE = 120;
+
+// ---- Marking results
+
+const ID = /^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{10,32})$/;
+const TIME = /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?$/;
+
+/** Marks ids and dates, whose digits could pass for a phone; every other string stays unmarked, so it is searched. */
+function facts(value: unknown, key = ""): unknown {
+  if (typeof value === "string") return ((key === "id" || key.endsWith("Id")) && ID.test(value)) || TIME.test(value) || key === "nextCursor" ? safe(value) : value;
+  if (Array.isArray(value)) return value.map((item) => facts(item, key));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, facts(v, k)]));
+  return value;
+}
+
+const member = (name: string | null, id: string | null) => pii("OSOBA", name, id && `member:${id}`);
+
+type LeadValue = { id: string; name: string | null; email: string | null; phone: string | null; crmRef: string | null; owner: { id: string; name: string | null } | null };
+/** A lead's fields. The CRM link is left out: it often carries the person's name. */
+function leadFacts<T extends LeadValue>({ name, email, phone, crmRef, owner, ...rest }: T) {
+  return {
+    ...(facts(rest) as object),
+    name: pii("OSOBA", name, rest.id),
+    email: pii("EMAIL", email, rest.id),
+    phone: pii("TELEFON", phone, rest.id),
+    owner: owner && { id: safe(owner.id), name: member(owner.name, owner.id) },
+    hasCrmLink: crmRef !== null,
+  };
+}
+
+// ---- Tools
+
+type Result = { ok: true; value: unknown } | { ok: false; code: string };
+
+/** What the API answers on a path to a key that may see personal data; the caller marks it. */
+async function read(principal: Principal, path: string, params: object, query: object): Promise<Result> {
+  const route = routes.find((r) => r.method === "GET" && r.path === path);
+  if (!route) throw new Error("no such route");
+  const result = await route.run({ principal, params, query: route.query?.parse(query), body: undefined, idempotencyKey: null });
+  return result.ok ? { ok: true, value: route.response.parse(result.value) } : { ok: false, code: result.code };
+}
+
+/** A tool with the route's own filters as its input. */
+function fromRoute(path: string, tool: { name: string; title: string; description: string }, personalFields?: (value: unknown) => object): Tool {
+  const route = routes.find((r) => r.method === "GET" && r.path === path);
+  const shape = (schema: unknown) => (schema instanceof z.ZodObject ? schema.shape : {});
+  const params = shape(route?.params);
+  return defineTool({
+    ...tool,
+    kind: "read",
+    input: z.object({ ...params, ...shape(route?.query) }) as z.ZodObject & z.ZodType<Record<string, unknown>>,
+    run: async ({ principal, input }) => {
+      const entries = Object.entries(input).filter(([, value]) => value !== undefined);
+      const result = await read(principal, path, Object.fromEntries(entries.filter(([key]) => key in params)), Object.fromEntries(entries.filter(([key]) => !(key in params))));
+      if (!result.ok) return result;
+      // Fields marked as personal never pass as they are: `personalFields` turns the ones worth having into tokens.
+      return { ok: true, value: { ...(facts(route?.withoutPii.parse(result.value)) as object), ...personalFields?.(result.value) } };
+    },
+  });
+}
+
+const MONEY = "Amounts end in Minor: whole numbers in the currency's smallest unit (12345 PLN = 123.45 zł).";
+const PERIOD = "Period: since and until (YYYY-MM-DD, both or neither, last 30 days by default).";
+const SCOPE = "Give adAccountId for one ad account or currency for all tracked accounts in it.";
+
+const tools: Tool[] = [
+  fromRoute("/ad-accounts", { name: "list_ad_accounts", title: "Ad accounts", description: "The team's Meta ad accounts with their currency and last sync. Start here to get ids." }),
+  fromRoute("/stats", { name: "get_stats", title: "Results of a period", description: `Spend, leads, meetings, sales and their costs. ${SCOPE} ${PERIOD} ${MONEY}` }),
+  fromRoute("/stats/trend", { name: "get_trend", title: "Results per day", description: `Spend and leads of each day. ${SCOPE} ${PERIOD} ${MONEY}` }),
+  fromRoute("/stats/breakdown", { name: "get_breakdown", title: "Results by campaign, ad set, ad or creative", description: `The 200 objects with the highest spend. ${SCOPE} ${PERIOD} ${MONEY}` }),
+  fromRoute("/ad-accounts/{id}/analysis", {
+    name: "get_ad_analysis",
+    title: "Ad analysis with verdicts",
+    description: `One ad account (id) judged by the team's own rules: lane scale, watch, stop or unknown (not enough data), with the reasons and the cost per lead they compare with. ${PERIOD} ${MONEY}`,
+  }),
+  fromRoute("/alerts", { name: "list_alerts", title: "Open alerts", description: "Alerts of the team's rules that are open now, with the value and the threshold." }),
+  fromRoute(
+    "/changes",
+    { name: "list_changes", title: "Change history", description: "Changes ADTsunami made in ad accounts, newest first: statuses, budgets, published ads. Continue with cursor = nextCursor." },
+    (value) => ({ items: (value as { items: { memberName: string | null }[] }).items.map(({ memberName, ...change }) => ({ ...(facts(change) as object), member: member(memberName, null) })) })
+  ),
+  defineTool({
+    name: "list_winners",
+    title: "Winning ads",
+    description: `Ads clearly cheaper per lead than their account's average, best first (up to 100). tired: the creative wears out. ${MONEY}`,
+    kind: "read",
+    input: z.object({ adAccountId: z.string().regex(/^\d{1,32}$/).optional(), includeTired: z.boolean().default(true) }),
+    run: async ({ input }) => {
+      const { windowDays } = await scoreRules();
+      const rows = await winners({ accountId: input.adAccountId ?? null, includeTired: input.includeTired, windowDays });
+      const items = rows.slice(0, 100).map((r) => ({
+        adId: r.adId,
+        name: r.name,
+        adAccountId: r.accountId,
+        currency: r.currency,
+        costPerLeadMinor: toMinorUnits(r.cpl, r.currency),
+        accountCostPerLeadMinor: toMinorUnits(r.baselineCpl, r.currency),
+        costPerQualifiedMinor: toMinorUnits(r.cpq, r.currency),
+        leads: r.leads,
+        qualified: r.qualified,
+        frequency: r.frequency,
+        tired: r.tired,
+      }));
+      return { ok: true, value: facts({ windowDays, total: rows.length, items }) };
+    },
+  }),
+  defineTool({
+    name: "find_leads",
+    title: "Find leads",
+    description: `Leads, newest first, by stage, ad account, campaign or date. To find a person give their whole name, email or phone, or its token: parts of them find nothing. Continue with cursor = nextCursor. ${MONEY}`,
+    kind: "read",
+    input: z.object({ ...leadQuery.shape, limit: z.number().int().min(1).max(50).default(25), name: personal(z.string().max(500)).optional(), email: personal(z.string().max(500)).optional(), phone: personal(z.string().max(500)).optional() }),
+    run: async ({ input: { name, email, phone, ...query } }) => {
+      const result = await leadList(query, { name, email, phone });
+      return result.ok ? { ok: true, value: { items: result.value.items.map(leadFacts), nextCursor: result.value.nextCursor && safe(result.value.nextCursor) } } : { ok: false, code: result.code };
+    },
+  }),
+  defineTool({
+    name: "get_lead",
+    title: "One lead",
+    description: `A lead (id) with its form answers and history: stages, notes, contacts. ${MONEY}`,
+    kind: "read",
+    input: z.object({ id: z.uuid() }),
+    run: async ({ principal, input }) => {
+      const result = await read(principal, "/leads/{id}", { id: input.id }, {});
+      if (!result.ok) return result;
+      const { answers, history, ...lead } = result.value as LeadValue & {
+        answers: Answer[];
+        history: { text: string | null; author: { id: string | null; memberName: string | null } | null }[];
+      };
+      const subjects = leadSubjects({ ...lead, answers });
+      return {
+        ok: true,
+        value: {
+          ...leadFacts(lead),
+          answers: answers.map((a) => answerFacts(a, lead.id, subjects)),
+          history: history.map(({ text: written, author, ...event }) => {
+            const { memberName, ...by } = author ?? { memberName: null, id: null };
+            return { ...(facts(event) as object), author: author && { ...(facts(by) as object), memberName: member(memberName, by.id) }, text: text(written, subjects) };
+          }),
+        },
+      };
+    },
+  }),
+];
+
+export const mcp = createMcp({
+  name: "ADTsunami",
+  version: "1",
+  origin: new URL(process.env.BETTER_AUTH_URL ?? "http://localhost").origin,
+  instructions: "ADTsunami runs Meta lead ads and the first line of lead handling: ad results, verdicts on ads, alerts and leads.",
+  // Database errors carry the query's values: they stop here.
+  tools: tools.map((tool) => ({ ...tool, run: (context: never) => withoutQueryValues((tool.run as (c: never) => Promise<Result>)(context)) }) as Tool),
+  authenticate: (request) => withoutQueryValues(authenticateKey(request)),
+  limit: ({ id }) => (allow(`mcp:${id}`, PER_MINUTE, 60_000) ? { ok: true } : { ok: false, retryAfterS: secondsLeft(`mcp:${id}`) }),
+  pii: tokens,
+  onError: (tool, error) => console.error(`mcp: ${tool} failed (${error instanceof Error ? error.name : "unknown"})`),
+});

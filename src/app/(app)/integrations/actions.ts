@@ -20,6 +20,7 @@ import {
   ZERNIO_KEY,
 } from "@/lib/connections";
 import { createKey, type KeyInput, revokeKey } from "@/lib/connect/keys";
+import { decodeTokens } from "@/lib/connect/tokens";
 import { withoutQueryValues } from "@/lib/db";
 import { HOSTNAME } from "@/lib/net-guard";
 import { allow } from "@/lib/rate-limit";
@@ -55,6 +56,15 @@ export async function revokeApiKeyAction(id: string) {
   const result = await withoutQueryValues(revokeKey(user.id, id));
   revalidatePath("/integrations");
   return result;
+}
+
+/** Shows a member what the tokens in a text from an AI client stand for. */
+export async function decodeTokensAction(text: string) {
+  const { user } = await requireMember();
+  if (!allow(`decode:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const parsed = z.string().max(20_000).safeParse(text);
+  if (!parsed.success) return { ok: false, error: "text_too_long" } as const;
+  return { ok: true, ...(await withoutQueryValues(decodeTokens(parsed.data))) } as const;
 }
 
 /** Logs in to the SMTP server for system mail (password reset links, invites) before saving it. */

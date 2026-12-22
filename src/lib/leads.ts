@@ -1,7 +1,7 @@
-import { and, asc, count, desc, eq, gte, ilike, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { ad, adAccount, campaign, CONTACT_KINDS, type ContactKind, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, oceanInbox, type LeadStage, type ORIGIN_KINDS, user } from "@/db/schema";
+import { ad, adAccount, campaign, CONTACT_KINDS, type ContactKind, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, oceanInbox, type LeadStage, type ORIGIN_KINDS, piiToken, piiTokenRef, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { removeRecordingFiles } from "@/lib/recordings";
 import { toStorable } from "@/lib/storable";
@@ -49,6 +49,8 @@ export type LeadFilters = {
   meetingTime?: MeetingTime;
   /** Changed at or after (`lead.updated_at`), for API clients. */
   updatedSince?: Date;
+  /** Whole values only (AI clients): a part of one would let a client rebuild it letter by letter. */
+  exact?: { name?: string; email?: string; phone?: string };
 };
 
 // Years before 2000 are ignored like other invalid values (Postgres has no year 0).
@@ -132,6 +134,10 @@ function leadWhere(f: LeadFilters, withStage = true, withView = true): SQL | und
     f.from ? gte(lead.createdTime, f.from) : undefined,
     f.to ? lt(lead.createdTime, f.to) : undefined,
     f.updatedSince ? gte(lead.updatedAt, f.updatedSince) : undefined,
+    f.exact?.name ? sql`lower(trim(regexp_replace(${lead.fullName}, '[\\s\\u00a0\\u2000-\\u200a\\u202f\\u3000]+', ' ', 'g'))) = ${f.exact.name.trim().replace(/\s+/g, " ").toLowerCase()}` : undefined,
+    f.exact?.email ? sql`lower(trim(${lead.email})) = ${f.exact.email.trim().toLowerCase()}` : undefined,
+    f.exact?.phone && !/\d{6}/.test(f.exact.phone.replace(/\D/g, "")) ? sql`false` : undefined,
+    f.exact?.phone ? sql`regexp_replace(regexp_replace(${lead.phone}, '\\D', '', 'g'), '^(00)?(48(?=\\d{9}$))?', '') = ${f.exact.phone.replace(/\D/g, "").replace(/^(00)?(48(?=\d{9}$))?/, "")}` : undefined,
     like ? or(ilike(lead.fullName, like), ilike(lead.email, like), ilike(lead.phone, like), sql`${lead.answers}::text ilike ${like}`) : undefined,
   );
 }
@@ -593,6 +599,7 @@ export async function eraseLead(id: string, memberId: string): Promise<Result> {
     await tx.insert(leadEvent).values({ leadId: id, type: "erased", actorId: memberId });
     // Fingerprints of API requests about this lead: a short note could be guessed from one.
     await tx.delete(oceanInbox).where(sql`${oceanInbox.result}->>'leadId' = ${id}`);
+    await tx.delete(piiToken).where(inArray(piiToken.token, tx.select({ token: piiTokenRef.token }).from(piiTokenRef).where(eq(piiTokenRef.subject, id))));
     const recordings = await tx.delete(leadRecording).where(eq(leadRecording.leadId, id)).returning({ id: leadRecording.id });
     return { ok: true as const, recordings: recordings.map((r) => r.id) };
   });

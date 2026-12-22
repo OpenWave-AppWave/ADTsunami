@@ -224,7 +224,7 @@ test("statistics and the dashboard count meetings and their cost", async () => {
 
   await page.goto("/?scope=account%3A1001");
   const home = page.getByRole("region", { name: en.dashboard.tiles.title });
-  await expect(tile(home, ts.tiles.meetings)).toContainText("3");
+  await expect(home.getByRole("list", { name: en.dashboard.funnel.title }).getByRole("listitem").filter({ hasText: ts.funnel.steps.meetings })).toContainText("3");
   await expect(tile(home, ts.tiles.costPerMeeting)).toContainText("PLN 76.67");
   const waiting = page.getByRole("region", { name: en.dashboard.waiting.title });
   await expect(waiting.getByRole("link", { name: new RegExp(`^${en.dashboard.waiting.meetingsToday} \\d+$`) })).toHaveAttribute("href", "/leads?view=meetings&when=upcoming");

@@ -169,6 +169,8 @@ test("the breakdown by ad and by creative shows each row with its thumbnail; sor
   await expect
     .poll(async () => {
       await page.reload();
+      // The table streams in after the page has loaded.
+      await expect(bodyRows().first()).toBeVisible();
       return thumbs().count();
     }, WORKER_TICK)
     .toBe(4);

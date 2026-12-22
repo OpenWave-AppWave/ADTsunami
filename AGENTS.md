@@ -49,9 +49,12 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   for another app's address, retries, API keys, REST and OpenAPI, tokens for personal data). The same files live in
   every app: change them here first, keep imports relative (`node:*` and `zod` only, `@modelcontextprotocol/server` in
   `mcp.ts`), read no environment and no database there. Zernio webhooks use its `signature.ts`.
-- `src/lib/connect`: what the app adds to it. `keys.ts` (API keys, Integrations → API), `api.ts` (every route of
+- `src/lib/connect`: what the app adds to it. `keys.ts` (keys for the API or for an assistant, never both: `isKeyFor`), `api.ts` (every route of
   `/api/v1`, served by `src/app/api/v1/[...path]`, outside the proxy), `inbox.ts` (`once`: a request with an
-  Idempotency-Key applies once). It reads our database and changes leads only: what it may import is listed by name in
+  Idempotency-Key applies once), `mcp.ts` (the tools of `/api/mcp`: the API's reads with personal fields marked),
+  `people.ts` (which form answers are personal, by their question; `leadSubjects`: whose data a lead's texts must hide),
+  `tokens.ts` (`pii_token`: values encrypted, deleted with
+  the lead). It reads our database and changes leads only: what it may import is listed by name in
   `imports.test.ts` (constitution IV). A field with personal data is marked `piiField`.
 - `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the

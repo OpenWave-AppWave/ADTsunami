@@ -162,8 +162,9 @@ test("Builder: the budget from the goal, three distinct concepts, an image each,
   await expect(concepts.nth(0).getByRole("button", { name: tg.generateImages })).toBeDisabled();
   await page.getByRole("button", { name: t.builder.concepts.save }).click();
   await expect(page.getByText(t.builder.concepts.saved).first()).toBeVisible();
+  // All at once: the worker finishes images once a minute.
+  for (let i = 0; i < 3; i++) await concepts.nth(i).getByRole("button", { name: tg.generateImages }).click();
   for (let i = 0; i < 3; i++) {
-    await concepts.nth(i).getByRole("button", { name: tg.generateImages }).click();
     await expect(concepts.nth(i).getByRole("link", { name: tg.images.download })).toHaveCount(1, { timeout: 90_000 });
   }
   for (let i = 0; i < 3; i++) {

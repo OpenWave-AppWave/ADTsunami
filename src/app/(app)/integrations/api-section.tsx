@@ -8,7 +8,7 @@ import { FormMessage } from "@/components/form-message";
 import { useToast } from "@/components/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Checkbox, Radio } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import type { KeyRow } from "@/lib/connect/keys";
@@ -17,7 +17,8 @@ import { useLongTask } from "@/lib/use-long-task";
 import { createApiKeyAction, revokeApiKeyAction } from "./actions";
 import { ConfirmRemove } from "./meta-form";
 
-const EXTRA = ["pii:read", "write"] as const;
+const EXTRA = { api: ["pii:read", "write"], mcp: ["write"] } as const;
+type Kind = keyof typeof EXTRA;
 const DAYS = ["30", "90", "365", "never"] as const;
 
 /** API keys: the working ones with what they may do, and a form for a new one. The key itself is shown once. */
@@ -27,7 +28,8 @@ export function ApiSection({ keys }: { keys: KeyRow[] }) {
   const errorText = useErrorText();
   const toast = useToast();
   const [name, setName] = useState("");
-  const [extra, setExtra] = useState<(typeof EXTRA)[number][]>([]);
+  const [kind, setKind] = useState<Kind>("api");
+  const [extra, setExtra] = useState<(typeof EXTRA)["api"][number][]>([]);
   const [days, setDays] = useState<string>("90");
   const [made, setMade] = useState<{ name: string; key: string } | null>(null);
   const [error, setError] = useState<string>();
@@ -48,7 +50,7 @@ export function ApiSection({ keys }: { keys: KeyRow[] }) {
                   <span className="font-mono text-xs text-text-secondary">…{k.last4}</span>
                   {k.expired && <Badge variant="neutral">{t("expired")}</Badge>}
                 </div>
-                <p className="text-text-secondary">{k.scopes.map((s) => t(`scopes.${s as "read"}`)).join(" · ")}</p>
+                <p className="text-text-secondary">{k.scopes.map((s) => t(`scopes.${s === "write" && k.scopes.includes("mcp") ? "propose" : (s as "read")}`)).join(" · ")}</p>
                 <p className="text-xs text-muted-foreground">
                   {t("created", { name: k.createdBy ?? "—", date: date(k.createdAt) })}
                   {" · "}
@@ -90,7 +92,7 @@ export function ApiSection({ keys }: { keys: KeyRow[] }) {
           start(async () => {
             setError(undefined);
             setMade(null);
-            const result = await createApiKeyAction({ name, scopes: ["read", ...extra], days: days === "never" ? null : (Number(days) as 30 | 90 | 365) });
+            const result = await createApiKeyAction({ name, scopes: [kind === "mcp" ? "mcp" : "read", ...extra], days: days === "never" ? null : (Number(days) as 30 | 90 | 365) });
             if (!result.ok) return setError(errorText(result.error));
             setMade({ name: name.trim(), key: result.key });
             setName("");
@@ -100,22 +102,47 @@ export function ApiSection({ keys }: { keys: KeyRow[] }) {
       >
         <Field id="api-key-name" label={t("name")} help={t("nameHelp")} required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
         <fieldset className="grid gap-2">
+          <legend className="mb-1 text-sm font-medium">{t("kind")}</legend>
+          {(["api", "mcp"] as const).map((k) => (
+            <div key={k} className="grid">
+              <label className="flex min-h-8 items-center gap-2 text-sm pointer-coarse:min-h-11">
+                <Radio
+                  name="api-key-kind"
+                  checked={kind === k}
+                  aria-describedby={`api-kind-${k}`}
+                  onChange={() => {
+                    setKind(k);
+                    setExtra([]);
+                  }}
+                />
+                {t(`kinds.${k}`)}
+              </label>
+              <p id={`api-kind-${k}`} className="pl-6 text-xs text-muted-foreground">
+                {t(`kindHelp.${k}`)}
+              </p>
+            </div>
+          ))}
+        </fieldset>
+        <fieldset className="grid gap-2">
           <legend className="mb-1 text-sm font-medium">{t("access")}</legend>
           <label className="flex min-h-8 items-center gap-2 text-sm pointer-coarse:min-h-11">
             <Checkbox checked disabled readOnly />
             {t("scopes.read")}
           </label>
-          {EXTRA.map((s) => (
-            <div key={s} className="grid">
-              <label className="flex min-h-8 items-center gap-2 text-sm pointer-coarse:min-h-11">
-                <Checkbox checked={extra.includes(s)} aria-describedby={`api-scope-${s}`} onChange={(e) => setExtra((now) => (e.target.checked ? [...now, s] : now.filter((x) => x !== s)))} />
-                {t(`scopes.${s}`)}
-              </label>
-              <p id={`api-scope-${s}`} className="pl-6 text-xs text-muted-foreground">
-                {t(`scopeHelp.${s}`)}
-              </p>
-            </div>
-          ))}
+          {EXTRA[kind].map((s) => {
+            const text = kind === "mcp" ? "propose" : s;
+            return (
+              <div key={s} className="grid">
+                <label className="flex min-h-8 items-center gap-2 text-sm pointer-coarse:min-h-11">
+                  <Checkbox checked={extra.includes(s)} aria-describedby={`api-scope-${s}`} onChange={(e) => setExtra((now) => (e.target.checked ? [...now, s] : now.filter((x) => x !== s)))} />
+                  {t(`scopes.${text}`)}
+                </label>
+                <p id={`api-scope-${s}`} className="pl-6 text-xs text-muted-foreground">
+                  {t(`scopeHelp.${text}`)}
+                </p>
+              </div>
+            );
+          })}
         </fieldset>
         <div className="grid max-w-60 gap-1.5">
           <Label htmlFor="api-key-days">{t("expiry")}</Label>

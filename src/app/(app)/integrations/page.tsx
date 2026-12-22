@@ -14,6 +14,7 @@ import { requireMember } from "@/lib/session";
 import { smtpStatus } from "@/lib/system-mail";
 import { webhookPanel } from "@/lib/zernio-webhooks";
 import { ApiSection } from "./api-section";
+import { McpSection } from "./mcp-section";
 import { MetaForm } from "./meta-form";
 import { OpenRouterSection } from "./openrouter-section";
 import { RunwareSection } from "./runware-section";
@@ -112,6 +113,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
         })}
       >
         <ApiSection keys={keys} />
+        <McpSection address={new URL("/api/mcp", process.env.BETTER_AUTH_URL).href} />
       </Section>
     </div>
   );

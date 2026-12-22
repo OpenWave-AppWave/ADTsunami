@@ -62,10 +62,12 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 - Sign-in with email and password, invites, password reset by email, temporary passwords, deactivation and an audit
   log. The interface is in Polish and English.
 
-**API**
+**API and AI assistants**
 - A REST API for your other tools: results, ad analysis, alerts, change history and leads. Keys have scopes and an
   expiry date; without a separate permission a key gets no personal data. The API can work on leads, never on
   campaigns, budgets or settings.
+- An MCP server for Claude and other assistants. They read results and leads, but people's names and contact details
+  reach them only as tokens; your team turns the tokens back in the panel.
 
 ## How it works
 
@@ -211,7 +213,7 @@ budget is spent.
 
 ### API keys
 
-Create a key in **Integrations → API**; it is shown once. Every request carries it:
+Create a key in **Integrations → API and MCP**; it is shown once. Every request carries it:
 
 ```sh
 curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v1/stats?currency=PLN"
@@ -226,6 +228,25 @@ curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v
   `id` and `updatedAt` you already have.
 - A key can make 120 requests a minute. Deactivating a member, resetting their password by email or giving them a
   temporary one revokes their keys.
+
+### AI assistants (MCP)
+
+Create a key for **An AI assistant (MCP)** and connect your assistant to `https://<your address>/api/mcp`. In
+Claude Code:
+
+```sh
+claude mcp add --transport http adtsunami https://ads.example.com/api/mcp --header "Authorization: Bearer ocn_adtsunami_…"
+```
+
+- Names, emails, phones, addresses, PESEL and account numbers are replaced with tokens such as `[OSOBA_7F3K2Q]`, also
+  inside notes and form answers. **Decode tokens** on the same page turns them back.
+- Some data may get through: another person's name written into a note, or a nickname or web address with only a part of
+  the lead's name. Tokens cover the lead's own data and anything that looks like an email, a phone, an address, a PESEL
+  or an account number.
+- A key for assistants opens only `/api/mcp`, and an API key does not open it. Do not give an API key to an assistant:
+  with it, the assistant can see people's real data.
+- To find a person the assistant must give a whole name, email or phone, or a token.
+- Deleting a lead's personal data deletes its tokens.
 
 ### Slack and notifications
 
