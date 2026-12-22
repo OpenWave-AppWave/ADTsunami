@@ -271,6 +271,8 @@ w drugiej wklejasz go razem z adresem pierwszej. Kod działa raz, tylko dla tego
 - **Wyślij do Hydrophone** (przy leadzie albo dla najwyżej 50 leadów zaznaczonych na liście) pokazuje dokładnie, co
   wychodzi, i pyta o lejek, etap i opiekuna. Hydrophone dodaje osobę i szansę. Odtąd etap i wartość prowadzi się tam, a
   lead ma link do szansy. Jeśli Hydrophone nie odpowiada, ADTsunami ponawia próby przez około 3 dni.
+- Gdy szansa w Hydrophone zostanie wygrana albo przegrana, lead zmienia się tak samo, razem z wartością, więc statystyki
+  pokazują klientów i przychód. **Dopasuj etapy** na karcie Hydrophone mówi, co znaczą tu pozostałe etapy.
 
 ### Slack i powiadomienia
 

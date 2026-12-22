@@ -266,6 +266,8 @@ with the first app's address. The code works once, for that address only, within
 - **Send to Hydrophone** (on a lead, or for up to 50 leads chosen in the list) shows exactly what leaves and asks for the
   pipeline, stage and owner. Hydrophone adds the person and a deal; from then on the stage and value are kept there, and
   the lead links to the deal. If Hydrophone does not answer, ADTsunami keeps trying for about 3 days.
+- When the deal is won or lost in Hydrophone, the lead follows, with the deal's value, so the statistics show clients and
+  revenue. **Match stages** on Hydrophone's card says what its other stages mean here.
 
 ### Slack and notifications
 
