@@ -232,6 +232,13 @@
       "when": 1797940119969,
       "tag": "0032_ocean_code_address",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797942950070,
+      "tag": "0033_erasure_request",
+      "breakpoints": true
     }
   ]
 }

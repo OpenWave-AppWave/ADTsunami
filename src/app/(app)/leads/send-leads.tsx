@@ -16,7 +16,7 @@ import { useErrorText } from "@/lib/error-text";
 import { fromMinor } from "@/lib/ocean/contract";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
-import { resendLeadAction, sendLeadsAction } from "./actions";
+import { resendErasureAction, resendLeadAction, sendLeadsAction } from "./actions";
 
 type Shown = SendPreview["leads"][number];
 
@@ -190,7 +190,11 @@ function LeadFacts({ lead: l }: { lead: Shown }) {
 }
 
 /** Once more for a lead that could not be delivered; Hydrophone recognises it if one did arrive. */
-export function ResendLead({ id }: { id: string }) {
+export const ResendLead = ({ id }: { id: string }) => <Resend run={() => resendLeadAction(id)} done="queued" />;
+/** Once more for the apps that could not be told about an erasure. */
+export const ResendErasure = ({ id }: { id: string }) => <Resend run={() => resendErasureAction(id)} done="againQueued" />;
+
+function Resend({ run, done }: { run: () => Promise<{ ok: true } | { ok: false; error: string }>; done: "queued" | "againQueued" }) {
   const t = useTranslations("leads.send");
   const errorText = useErrorText("leads.send");
   const toast = useToast();
@@ -202,8 +206,8 @@ export function ResendLead({ id }: { id: string }) {
       pending={pending}
       onClick={() =>
         start(async () => {
-          const result = await resendLeadAction(id);
-          toast(result.ok ? { title: t("queued", { count: 1 }) } : { title: errorText(result.error), variant: "error" });
+          const result = await run();
+          toast(result.ok ? { title: t(done, { count: 1 }) } : { title: errorText(result.error), variant: "error" });
         })
       }
     >

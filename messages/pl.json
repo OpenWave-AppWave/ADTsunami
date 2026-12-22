@@ -1884,7 +1884,7 @@
       "delete": {
         "button": "Usuń dane osobowe",
         "title": "Usunąć dane osobowe tego leada?",
-        "body": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, link do CRM, treść notatek i kontaktów oraz nagrania rozmów z transkrypcjami zostaną usunięte od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają na potrzeby statystyk.",
+        "body": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, link do CRM, treść notatek i kontaktów oraz nagrania rozmów z transkrypcjami zostaną usunięte od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają na potrzeby statystyk. Połączone aplikacje Ocean, które dostały tego leada, zostaną zawiadomione i ktoś zdecyduje tam o usunięciu.",
         "confirm": "Usuń dane osobowe",
         "done": "Dane osobowe leada zostały usunięte."
       },
@@ -2096,10 +2096,18 @@
         "unauthorized": "Hydrophone nie rozpoznaje połączenia. Rozłącz aplikacje i połącz je od nowa.",
         "bad_reply": "Hydrophone przysłał nieoczekiwaną odpowiedź.",
         "closed_there": "Hydrophone się rozłączył. Połącz aplikacje ponownie.",
-        "changed_since": "Lead zmienił się po tym, jak go obejrzano, więc nic nie wysłano. Obejrzyj go jeszcze raz i potwierdź."
+        "changed_since": "Lead zmienił się po tym, jak go obejrzano, więc nic nie wysłano. Obejrzyj go jeszcze raz i potwierdź.",
+        "unsupported_type": "Hydrophone nie przyjmuje takiego rodzaju pliku.",
+        "too_large": "Plik jest większy, niż przyjmuje Hydrophone.",
+        "daily_limit": "Hydrophone przyjął dziś już tyle nagrań, ile może. Spróbuj jutro.",
+        "source_missing": "Hydrophone nie znalazł już tego pliku w ADTsunami.",
+        "person_erased": "Tę osobę usunięto w Hydrophone, więc nie przechowuje jej nagrań.",
+        "no_space": "W Hydrophone brakuje miejsca na plik. Zwolnij je tam i spróbuj ponownie."
       },
       "dealStage": "Etap w Hydrophone: {stage}",
-      "wonWithoutValue": "Szansę wygrano bez wartości, więc nie da się oznaczyć leada jako wygranego. Dodaj wartość szansy w Hydrophone."
+      "wonWithoutValue": "Szansę wygrano bez wartości, więc nie da się oznaczyć leada jako wygranego. Dodaj wartość szansy w Hydrophone.",
+      "dealDeleted": "Szansę usunięto w Hydrophone, więc etap znów zmieniasz tutaj. Możesz wysłać leada jeszcze raz.",
+      "againQueued": "Ponowiono zawiadomienie innych aplikacji."
     },
     "enroll": {
       "open": "Dodaj do kampanii",
@@ -2168,6 +2176,12 @@
         "bad_reply": "MailOcean przysłał nieoczekiwaną odpowiedź.",
         "closed_there": "MailOcean się rozłączył. Połącz aplikacje ponownie."
       }
+    },
+    "erasedElsewhere": {
+      "title": "Inne aplikacje",
+      "sending": "{app} dostaje informację, że dane tej osoby usunięto.",
+      "told": "{app} wie, że dane tej osoby usunięto tutaj. Ktoś zdecyduje tam, czy też je usunąć.",
+      "failed": "Nie udało się zawiadomić {app}. Dane tej osoby mogą tam nadal być."
     }
   },
   "compare": {
@@ -3870,7 +3884,7 @@
   },
   "approvals": {
     "title": "Do potwierdzenia",
-    "description": "Zmiany leadów zaproponowane przez asystentów AI. Nic się nie zmieni, dopóki ktoś z zespołu tego nie zatwierdzi.",
+    "description": "Zmiany leadów zaproponowane przez asystentów AI oraz osoby usunięte w innej aplikacji Ocean. Nic się nie zmieni, dopóki ktoś z zespołu nie zdecyduje.",
     "empty": {
       "title": "Nic do potwierdzenia",
       "body": "Gdy asystent AI zaproponuje zmianę leada, poczeka ona tutaj na Twoją decyzję przez 14 dni.",
@@ -3920,6 +3934,18 @@
       "proposal_invalid": "Tej propozycji nie da się już zastosować, na przykład dlatego, że minął termin. Nic nie zapisano, a propozycja jest zamknięta.",
       "proposal_managed": "Etap tego leada prowadzi teraz Hydrophone. Nic nie zapisano, a propozycja jest zamknięta."
     },
-    "nothing": "Lead już tak wygląda."
+    "nothing": "Lead już tak wygląda.",
+    "erasure": {
+      "title": "Usunięto w {app}",
+      "body": "Ktoś usunął dane tej osoby w {app}. Jej lead nadal jest tutaj. Jeśli osoba prosiła o usunięcie danych, usuń je także tu.",
+      "erase": "Usuń też tutaj",
+      "eraseNamed": "Usuń też tutaj: {name}",
+      "keep": "Zostaw",
+      "keepNamed": "Zostaw: {name}",
+      "confirmTitle": "Usunąć też tutaj dane: {name}?",
+      "confirmBody": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, notatki i nagrania rozmów znikną od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają do statystyk.",
+      "erased": "Dane osobowe leada zostały usunięte.",
+      "kept": "Lead zostaje tutaj."
+    }
   }
 }

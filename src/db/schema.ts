@@ -1459,6 +1459,27 @@ export const externalRef = pgTable(
   (table) => [primaryKey({ columns: [table.connectionId, table.remoteType, table.remoteId] }), index("external_ref_local_idx").on(table.localId)],
 );
 
+/**
+ * A person another app erased, who is still a lead here: a member erases them here too, or keeps them. Asked once per app
+ * (at its address) and lead; no personal data.
+ */
+export const erasureRequest = pgTable(
+  "erasure_request",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    app: text("app", { enum: PEER_APPS }).notNull(),
+    baseUrl: text("base_url").notNull(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => lead.id, { onDelete: "cascade" }),
+    receivedAt: timestamp("received_at").defaultNow().notNull(),
+    decision: text("decision", { enum: ["erased", "kept"] }),
+    decidedAt: timestamp("decided_at"),
+    decidedById: text("decided_by_id").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [uniqueIndex("erasure_request_lead_idx").on(table.leadId, table.app, table.baseUrl)],
+);
+
 export const PROPOSAL_KINDS = ["note", "contact", "follow_up", "stage"] as const;
 
 /**
