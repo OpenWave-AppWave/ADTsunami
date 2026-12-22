@@ -1329,10 +1329,17 @@ async function ocean(req, res, url) {
   state.ocean.events.push(event);
   if (event.type === "connection.verify") return send(res, 200, { status: "applied", result: { app: connection.app, contractVersion: 1, baseUrl: connection.address } });
   if (event.type === "connection.closed") state.ocean.connection = null;
-  // POST /fake/ocean/refuse { status, code }: the next record.send is refused like this.
+  // POST /fake/ocean/refuse { status, code }: the next record.send or campaign.enroll is refused like this.
   if (event.type === "options.get" && event.data.kind === "deals") {
     const pipelines = [{ id: "sales", name: "Sales", stages: [{ id: "s-new", name: "New deal" }, { id: "s-talks", name: "Talks" }] }, { id: "partners", name: "Partners", stages: [{ id: "p-first", name: "First call" }] }];
     return send(res, 200, { status: "applied", result: { kind: "deals", pipelines, members: [{ id: "m-1", name: "Hania Sprzedaż", email: "hania@crm.example" }] } });
+  }
+  if (event.type === "options.get") return send(res, 200, { status: "applied", result: { kind: "campaigns", accepts: true, campaigns: [{ id: "spring", name: "Spring offer", state: "active" }, { id: "news", name: "Newsletter", state: "draft" }] } });
+  if (event.type === "campaign.enroll") {
+    const { refusal } = state.ocean;
+    state.ocean.refusal = null;
+    if (refusal) return refuse(refusal.status, refusal.code);
+    return send(res, 200, { status: "applied", result: { contact: { id: "contact-1", url: `${ASSET_URL}/contacts/contact-1` }, outcome: "enrolled", campaignState: event.data.expectedState } });
   }
   if (event.type === "record.send") {
     const { refusal } = state.ocean;

@@ -273,6 +273,9 @@ w drugiej wklejasz go razem z adresem pierwszej. Kod działa raz, tylko dla tego
   lead ma link do szansy. Jeśli Hydrophone nie odpowiada, ADTsunami ponawia próby przez około 3 dni.
 - Gdy szansa w Hydrophone zostanie wygrana albo przegrana, lead zmienia się tak samo, razem z wartością, więc statystyki
   pokazują klientów i przychód. **Dopasuj etapy** na karcie Hydrophone mówi, co znaczą tu pozostałe etapy.
+- **Dodaj do kampanii** (przy leadzie z adresem e-mail) dodaje osobę do kampanii w MailOcean. Okno pokazuje stan
+  kampanii, zgody z formularza i to, co wychodzi, a wysyłający musi potwierdzić, że zespół ma podstawę do pisania do tej
+  osoby. MailOcean przyjmuje osoby tylko, gdy ktoś to tam włączy, i odrzuca zablokowane adresy.
 
 ### Slack i powiadomienia
 

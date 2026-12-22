@@ -24,7 +24,10 @@ import { LeadName, LeadThumb, STAGE_TONE, StagePathFor } from "../lead-parts";
 import { Badge } from "@/components/ui/badge";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { sendStates } from "@/lib/connect/records";
+import { activeConnection } from "@/lib/connect/connections";
+import { leadEnrolments } from "@/lib/connect/enroll";
 import { hydrophone } from "@/lib/connect/send";
+import { EnrolLead } from "./enroll-lead";
 import { ResendLead, SendToHydrophone } from "../send-leads";
 import { DeleteLead, FollowUpForm, LeadControls, LogContactForm, MeetingForm, MeetingOutcome, NoteForm } from "./lead-controls";
 import { Recordings } from "./recordings";
@@ -43,13 +46,15 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function LeadPage({ params }: Props) {
   const { user } = await requireMember();
   const { id } = await params;
-  const [detail, owners, recordings, openRouter, crm, sends, t, format] = await Promise.all([
+  const [detail, owners, recordings, openRouter, crm, sends, mail, enrolments, t, format] = await Promise.all([
     leadDetail(id),
     leadOwners(),
     withoutQueryValues(listRecordings(id)),
     openRouterStatus(),
     hydrophone(),
     sendStates(z.uuid().safeParse(id).success ? [id] : []),
+    activeConnection("mailocean"),
+    z.uuid().safeParse(id).success ? withoutQueryValues(leadEnrolments(id)) : [],
     getTranslations("leads"),
     getFormatter(),
   ]);
@@ -66,6 +71,7 @@ export default async function LeadPage({ params }: Props) {
   const tel = lead.phone?.replace(/[^\d+]/g, "") || null;
   const now = new Date();
   const send = sends.get(lead.id);
+  const texts = await getTranslations();
   const managed = send?.state === "sent";
 
   return (
@@ -230,7 +236,7 @@ export default async function LeadPage({ params }: Props) {
                 {send?.state === "failed" && (
                   <>
                     <Badge variant="warning">{t("send.failed")}</Badge>
-                    <p className="text-text-secondary">{errorText(await getTranslations(), send.error, "leads.send")}</p>
+                    <p className="text-text-secondary">{errorText(texts, send.error, "leads.send")}</p>
                     {send.again ? <ResendLead id={lead.id} /> : <SendToHydrophone ids={[lead.id]} label={t("send.open")} />}
                   </>
                 )}
@@ -250,6 +256,38 @@ export default async function LeadPage({ params }: Props) {
                       </a>
                     )}
                   </>
+                )}
+              </div>
+            </Section>
+          )}
+          {mail && !erased && (
+            <Section surface id="lead-mailocean" title="MailOcean">
+              <div className="grid justify-items-start gap-4 text-sm">
+                {enrolments.some((e) => e.state === "sending") && <AutoRefresh everyMs={3000} />}
+                {enrolments.length > 0 && (
+                  <ul className="grid gap-4" aria-live="polite">
+                    {enrolments.map((e) => (
+                      <li key={e.id} className="grid justify-items-start gap-1.5">
+                        <span className="font-medium [overflow-wrap:anywhere]">{e.campaign}</span>
+                        <Badge variant={e.state === "failed" ? "warning" : e.state === "sending" ? "neutral" : "success"}>{t(`enroll.state.${e.state}`)}</Badge>
+                        {e.error && <p className="text-text-secondary">{errorText(texts, e.error, "leads.enroll")}</p>}
+                        <p className="text-xs text-muted-foreground">{t("enroll.confirmedBy", { name: e.by ?? t("detail.history.formerMember"), date: when(e.at) })}</p>
+                        {e.url && (
+                          <a href={e.url} target="_blank" rel="noopener noreferrer" className={linkClass}>
+                            {t("enroll.openContact")}
+                          </a>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {lead.email ? (
+                  <>
+                    {!enrolments.length && <p className="text-text-secondary">{t("enroll.intro")}</p>}
+                    <EnrolLead id={lead.id} />
+                  </>
+                ) : (
+                  <p className="text-text-secondary">{t("enroll.errors.no_email")}</p>
                 )}
               </div>
             </Section>
@@ -352,7 +390,7 @@ async function History({ entries }: { entries: LeadHistoryEntry[] }) {
       case "meeting":
         return e.toValue ? t("detail.history.meetingSet", { actor, date: format.dateTime(new Date(e.toValue), { dateStyle: "medium", timeStyle: "short" }) }) : t("detail.history.meetingCleared", { actor });
       case "sent":
-        return t("detail.history.sent", { actor });
+        return t(e.toValue === "mailocean" ? "detail.history.enrolled" : "detail.history.sent", { actor });
       case "recording":
         return e.toValue === "uploaded" ? t("detail.history.recordingUploaded", { actor }) : e.toValue === "transcribed" ? t("detail.history.recordingTranscribed") : t("detail.history.recordingFailed");
     }

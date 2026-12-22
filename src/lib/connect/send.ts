@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { queueOceanEvents } from "@/lib/jobs";
 import { DATA, type EventData, type EventResult } from "@/lib/ocean/contract";
 import { actorIsActive, type Result, type Tx } from "@/lib/team";
-import { ask, noteOutcome, peerOf } from "./connections";
+import { activeConnection, ask, noteOutcome, peerOf } from "./connections";
 import { type Composed, composeLeads, printsOf, sendStates } from "./records";
 
 // Sending leads to Hydrophone: a member picks them, sees exactly what leaves and where it goes, and confirms once.
@@ -22,7 +22,7 @@ type Deals = Extract<EventResult<"options.get">, { kind: "deals" }>;
 
 /** The active connection with Hydrophone and the target used last. */
 export async function hydrophone(conn: Tx | typeof db = db): Promise<{ id: string; target: Target | null } | null> {
-  const [row] = await conn.select({ id: appConnection.id, settings: appConnection.settings }).from(appConnection).where(and(eq(appConnection.app, "hydrophone"), eq(appConnection.state, "active")));
+  const row = await activeConnection("hydrophone", conn);
   return row ? { id: row.id, target: target.safeParse(row.settings.target).data ?? null } : null;
 }
 
@@ -84,7 +84,10 @@ export async function sendLeads(memberId: string, input: unknown): Promise<Resul
   return result;
 }
 
-/** Tries a sending again that failed every time; the same event, so Hydrophone knows it if one did arrive. */
+/**
+ * Tries a sending again that failed every time; the same event, so Hydrophone knows it if one did arrive. Never for a
+ * campaign: adding someone to one needs a new look and a new statement.
+ */
 export async function resendLead(memberId: string, leadId: string): Promise<Result> {
   if (!z.uuid().safeParse(leadId).success) return { ok: false, error: "invalid" };
   const result = await db.transaction(async (tx): Promise<Result> => {

@@ -1878,7 +1878,8 @@
         "recordingUploaded": "{actor} dodał(a) nagranie rozmowy",
         "recordingTranscribed": "Nagranie rozmowy przetranskrybowane",
         "recordingFailed": "Nie udało się przetranskrybować nagrania rozmowy",
-        "sent": "{actor} wysłał(a) leada do Hydrophone"
+        "sent": "{actor} wysłał(a) leada do Hydrophone",
+        "enrolled": "{actor} wysłał(a) leada do kampanii w MailOcean i potwierdził(a) podstawę do wysyłki"
       },
       "delete": {
         "button": "Usuń dane osobowe",
@@ -2099,6 +2100,74 @@
       },
       "dealStage": "Etap w Hydrophone: {stage}",
       "wonWithoutValue": "Szansę wygrano bez wartości, więc nie da się oznaczyć leada jako wygranego. Dodaj wartość szansy w Hydrophone."
+    },
+    "enroll": {
+      "open": "Dodaj do kampanii",
+      "intro": "Możesz dodać tę osobę do kampanii w MailOcean, jeśli wolno Ci do niej pisać.",
+      "title": "Dodaj do kampanii w MailOcean",
+      "body": "To wszystko, co wychodzi z ADTsunami, razem z Twoim nazwiskiem i e-mailem. MailOcean odrzuca adresy zablokowane i nieważne.",
+      "what": "Co wychodzi",
+      "campaign": "Kampania",
+      "choose": "Wybierz kampanię",
+      "states": {
+        "draft": "szkic",
+        "active": "aktywna",
+        "paused": "wstrzymana"
+      },
+      "effect": {
+        "active": "Ta kampania działa: do tej osoby zaczną wychodzić maile.",
+        "paused": "Ta kampania jest wstrzymana: maile wyjdą, gdy ktoś ją wznowi.",
+        "draft": "Ta kampania jeszcze nie ruszyła: maile wyjdą, gdy ktoś ją uruchomi."
+      },
+      "facts": {
+        "name": "Imię i nazwisko",
+        "email": "E-mail",
+        "phone": "Telefon",
+        "company": "Firma",
+        "url": "Link do leada"
+      },
+      "consents": "Zgody z formularza",
+      "given": "Udzielona",
+      "notGiven": "Nieudzielona",
+      "noConsents": "Formularz nie miał zgód do zaznaczenia.",
+      "basis": "Mam podstawę do wysyłki tej osobie",
+      "basisHelp": "Na przykład zgodę albo jej własne zapytanie. Twoje nazwisko i czas zapisują się w obu aplikacjach.",
+      "notAccepting": "MailOcean nie przyjmuje teraz osób z ADTsunami. Włącz to w MailOcean, w karcie tego połączenia.",
+      "noCampaigns": "W MailOcean nie ma kampanii, do której można kogoś dodać. Najpierw utwórz ją tam.",
+      "cancel": "Anuluj",
+      "close": "Zamknij",
+      "confirm": "Dodaj do kampanii",
+      "queued": "Osoba jest w drodze do MailOcean.",
+      "state": {
+        "sending": "Wysyłanie",
+        "failed": "Nie dodano",
+        "enrolled": "W kampanii",
+        "already_enrolled": "Już wcześniej w kampanii"
+      },
+      "confirmedBy": "Podstawę potwierdził(a) {name}, {date}",
+      "openContact": "Otwórz kontakt w MailOcean",
+      "errors": {
+        "no_email": "Ten lead nie ma adresu e-mail, więc nie da się go dodać do kampanii.",
+        "not_connected": "MailOcean nie jest połączony. Połącz go w Integracjach.",
+        "changed_since": "Lead zmienił się po tym, jak go obejrzano, więc nic nie wysłano. Obejrzyj go jeszcze raz i potwierdź.",
+        "already_sending": "Ta osoba jest już w drodze do tej kampanii.",
+        "enroll_disabled": "MailOcean nie przyjmuje osób z ADTsunami. Włącz to w MailOcean, w karcie tego połączenia.",
+        "suppressed": "Ten adres jest zablokowany w MailOcean albo osoba rozmawia już z Waszą sprzedażą. Nie dostanie maili z kampanii.",
+        "invalid_email": "MailOcean uznał adres e-mail za nieważny.",
+        "campaign_missing": "Tej kampanii nie ma już w MailOcean. Wybierz inną.",
+        "campaign_state_changed": "Kampanię uruchomiono albo zatrzymano po tym, jak ją obejrzano, więc nikogo nie dodano. Sprawdź jeszcze raz i potwierdź.",
+        "needs_ai_line": "Ta kampania potrzebuje zdania od AI dla każdej osoby. Dodaj i przygotuj tę osobę w MailOcean.",
+        "erased_here": "Tę osobę usunięto w MailOcean, więc nie da się jej dodać stąd ponownie.",
+        "erased": "Dane osobowe leada usunięto, zanim został wysłany.",
+        "invalid": "MailOcean nie umie odczytać tego leada.",
+        "unsupported": "Ta wersja MailOcean nie przyjmuje jeszcze leadów. Zaktualizuj ją.",
+        "disconnected": "Aplikacje rozłączono, zanim osoba została dodana.",
+        "connection_failed": "MailOcean nie odpowiada.",
+        "timeout": "MailOcean odpowiada zbyt długo.",
+        "unauthorized": "MailOcean nie rozpoznaje połączenia. Rozłącz aplikacje i połącz je od nowa.",
+        "bad_reply": "MailOcean przysłał nieoczekiwaną odpowiedź.",
+        "closed_there": "MailOcean się rozłączył. Połącz aplikacje ponownie."
+      }
     }
   },
   "compare": {

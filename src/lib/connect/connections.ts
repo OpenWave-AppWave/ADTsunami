@@ -192,6 +192,12 @@ export async function connect(memberId: string, sessionId: string, app: string, 
   }
 }
 
+/** The connection with an app that is active now. */
+export async function activeConnection(app: PeerApp, conn: Tx | typeof db = db) {
+  const [row] = await conn.select({ id: appConnection.id, settings: appConnection.settings }).from(appConnection).where(and(eq(appConnection.app, app), eq(appConnection.state, "active")));
+  return row ?? null;
+}
+
 /** The peer of an active connection, ready to be sent to. */
 export async function peerOf(id: string): Promise<Peer | null> {
   const [row] = await db.select({ baseUrl: appConnection.baseUrl, secret: appConnection.secretOut }).from(appConnection).where(and(eq(appConnection.id, id), eq(appConnection.state, "active")));

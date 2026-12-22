@@ -8,6 +8,7 @@ import { buildEvent, type EventData, type EventResult } from "@/lib/ocean/contra
 import { classify, LEASE_MS, nextAttemptAt, type Outcome } from "@/lib/ocean/delivery";
 import type { Tx } from "@/lib/team";
 import { knownCode, noteOutcome, peerOf } from "./connections";
+import { composeEnrolment, storeEnrolment } from "./enroll";
 import { client } from "./peer";
 import { actorOf, composeLeads, linkFrom } from "./records";
 
@@ -35,11 +36,23 @@ async function claim(now: Date): Promise<Row | null> {
   return row;
 }
 
-/** The event's data, or why there is nothing to send any more. */
-async function compose(row: Row): Promise<{ ok: true; data: EventData<"record.send"> } | { ok: false; code: string }> {
-  const composed = (await composeLeads([row.subjectId])).get(row.subjectId);
-  return composed ? { ok: true, data: { ...composed, target: row.params.target as EventData<"record.send">["target"] } } : { ok: false, code: "erased" };
-}
+/** How each type of event is composed when it is sent (a code: why it may not go any more) and what its answer changes. */
+type Handler<T extends SentType> = {
+  compose: (row: Row) => Promise<EventData<T> | string>;
+  /** What to keep of the answer; null when it cannot be true. */
+  store: (tx: Tx, row: Row, baseUrl: string, result: EventResult<T>) => Promise<Record<string, unknown> | null>;
+};
+type SentType = "record.send" | "campaign.enroll";
+const HANDLERS: { [T in SentType]: Handler<T> } = {
+  "record.send": {
+    compose: async (row) => {
+      const composed = (await composeLeads([row.subjectId])).get(row.subjectId);
+      return composed ? { ...composed, target: row.params.target as EventData<"record.send">["target"] } : "erased";
+    },
+    store: async (tx, row, baseUrl, result) => ((await sent(tx, row, baseUrl, result)) ? { personId: result.person.id, dealId: result.deal.id, created: result.created } : null),
+  },
+  "campaign.enroll": { compose: composeEnrolment, store: storeEnrolment },
+};
 
 /**
  * Hydrophone has the lead: it keeps the stage from now on, and the lead is in the CRM with the deal's link. False when
@@ -67,14 +80,14 @@ async function sent(tx: Tx, row: Row, baseUrl: string, result: EventResult<"reco
 const held = (row: Row) => and(eq(oceanOutbox.id, row.id), eq(oceanOutbox.leaseToken, row.leaseToken as string), eq(oceanOutbox.state, "pending"));
 const free = { leaseToken: null, leaseUntil: null };
 
-async function finish(row: Row, baseUrl: string, outcome: Outcome<"record.send">, now: Date) {
+async function finish<T extends SentType>(type: T, row: Row, baseUrl: string, outcome: Outcome<T>, now: Date) {
   const mine = held(row);
   await db.transaction(async (tx) => {
     const [still] = await tx.select({ id: oceanOutbox.id }).from(oceanOutbox).where(mine).for("update");
     if (!still) return;
     if (outcome.kind === "delivered") {
-      const { person, deal, created } = outcome.result;
-      const end = (await sent(tx, row, baseUrl, outcome.result)) ? { state: "delivered" as const, errorCode: null, result: { personId: person.id, dealId: deal.id, created } } : { state: "rejected" as const, errorCode: "bad_reply" };
+      const result = await HANDLERS[type].store(tx, row, baseUrl, outcome.result);
+      const end = result ? { state: "delivered" as const, errorCode: null, result } : { state: "rejected" as const, errorCode: "bad_reply" };
       await tx.update(oceanOutbox).set({ ...free, ...end, finishedAt: now }).where(mine);
     } else if (outcome.kind === "rejected") {
       await tx.update(oceanOutbox).set({ ...free, state: "rejected", errorCode: outcome.code, finishedAt: now }).where(mine);
@@ -88,16 +101,16 @@ async function finish(row: Row, baseUrl: string, outcome: Outcome<"record.send">
   await noteOutcome(row.connectionId, outcome);
 }
 
-async function deliver(row: Row): Promise<boolean> {
+async function deliver<T extends SentType>(type: T, row: Row): Promise<boolean> {
   const peer = await peerOf(row.connectionId);
-  const composed = peer && (await compose(row));
-  const end = (code: string) => db.update(oceanOutbox).set({ ...free, state: "rejected", errorCode: code, finishedAt: new Date() }).where(held(row));
-  if (!peer || !composed) return (await end("disconnected"), false);
-  if (!composed.ok) return (await end(composed.code), false);
-  const event = buildEvent({ id: row.id, type: "record.send", origin: "adtsunami", actor: await actorOf(row.actorId), occurredAt: row.occurredAt, data: composed.data });
+    const end = (code: string) => db.update(oceanOutbox).set({ ...free, state: "rejected", errorCode: code, finishedAt: new Date() }).where(held(row));
+  if (!peer) return (await end("disconnected"), false);
+  const data = await HANDLERS[type].compose(row);
+  if (typeof data === "string") return (await end(data), false);
+  const event = buildEvent({ id: row.id, type, origin: "adtsunami", actor: await actorOf(row.actorId), occurredAt: row.occurredAt, data });
   if (!event.ok) return (await end("invalid"), false);
-  const outcome = classify("record.send", await postEvent(client, peer, row.id, event.body));
-  await finish(row, peer.baseUrl, outcome, new Date());
+  const outcome = classify(type, await postEvent(client, peer, row.id, event.body));
+  await finish(type, row, peer.baseUrl, outcome, new Date());
   return outcome.kind === "delivered";
 }
 
@@ -108,12 +121,13 @@ export async function runOutbox(signal?: AbortSignal): Promise<{ sent: number; d
     const row = await claim(new Date());
     if (!row) break;
     done.sent += 1;
+    const type = row.type as SentType;
     try {
-      if (await deliver(row)) done.delivered += 1;
+      if (await deliver(type, row)) done.delivered += 1;
     } catch (error) {
       // Counts as a failed attempt like any other, or this one would be sent again and again without an end.
       console.error(`ocean-events: ${row.type} failed (${error instanceof Error ? error.name : "unknown"})`);
-      await finish(row, "", { kind: "retry", code: "internal", retryAfterS: null }, new Date());
+      await finish(type, row, "", { kind: "retry", code: "internal", retryAfterS: null }, new Date());
     }
   }
   return done;
