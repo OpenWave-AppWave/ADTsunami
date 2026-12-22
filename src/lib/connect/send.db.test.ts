@@ -57,6 +57,8 @@ const confirmed = async (...ids: string[]) => {
   return { connectionId, leads: ids.map((id) => ({ id, print: seen.has(id) ? printsOf(seen.get(id)!)[0] : "" })), target };
 };
 const send = async (...ids: string[]) => sendLeads(memberId, await confirmed(...ids));
+/** Two minutes later: a sending that was on its way has ended. */
+const settled = () => db.update(oceanOutbox).set({ notBefore: null });
 const state = async (id: string) => (await sendStates([id])).get(id);
 const row = async (id: string) => (await db.select().from(lead).where(eq(lead.id, id)))[0];
 const outbox = async (id: string) => (await db.select().from(oceanOutbox).where(eq(oceanOutbox.subjectId, id)).orderBy(desc(oceanOutbox.occurredAt)))[0];
@@ -196,6 +198,9 @@ describe("when Hydrophone does not take it", () => {
     const before = await addLead();
     await send(before.id);
     await eraseLead(before.id, memberId);
+    await runOutbox();
+    expect(got).toEqual([]);
+    await settled();
     await runOutbox();
     expect(got.map((e) => e.type)).toEqual(["record.erased"]);
     const during = await addLead();
@@ -565,7 +570,12 @@ describe("a person erased in one of the apps", () => {
     got.length = 0;
     await eraseLead(l.id, memberId);
     await runOutbox();
-    // The first attempt may have arrived although its answer did not.
+    // Hydrophone may still be working on the first attempt, although its answer did not come: the notice comes after it.
+    expect(got).toEqual([]);
+    const [{ notBefore }] = await db.select().from(oceanOutbox).where(eq(oceanOutbox.type, "record.erased"));
+    expect(notBefore!.getTime() - Date.now()).toBeGreaterThan(110_000);
+    await settled();
+    await runOutbox();
     expect(got.map((e) => e.type)).toEqual(["record.erased"]);
     await db.update(oceanOutbox).set({ nextAttemptAt: new Date(0) });
     await runOutbox();
