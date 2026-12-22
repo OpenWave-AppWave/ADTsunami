@@ -7,8 +7,8 @@ import { deploymentId, removeZernioKey, saveZernioKey, zernioProfiles, zernioSet
 import { db } from "@/lib/db";
 import { zernioWebhookAddress } from "@/lib/public-url";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
+import { newSecret } from "@/lib/ocean/signature";
 import type { Result, Tx } from "@/lib/team";
-import { newWebhookSecret } from "@/lib/webhook-signature";
 import * as zernio from "@/lib/zernio";
 
 const AAD = "app_setting:zernio_webhook:secret";
@@ -82,7 +82,7 @@ export async function setUpWebhook(memberId: string | null, api: typeof zernio =
       if (!deleted.ok) return { ok: false, error: codeOf(deleted.error) };
     }
 
-    const secret = newWebhookSecret();
+    const secret = newSecret();
     const idempotencyKey = `webhook-${await deploymentId()}-${createHash("sha256").update(secret).digest("hex").slice(0, 16)}`;
     const created = await api.createWebhook(setting.key, { name, url: address.url, secret, profileIds: zernioProfiles(setting) }, idempotencyKey);
     if (!created.ok) {
