@@ -1144,7 +1144,8 @@
     "openrouter_key_refused": "OpenRouter refused this API key. Check that it was copied in full and has not been deleted.",
     "openrouter_unavailable": "OpenRouter did not answer. Try again in a moment.",
     "openrouter_not_configured": "Save an OpenRouter API key in Integrations first.",
-    "invalid_model": "Enter model ids as OpenRouter writes them, e.g. vendor/model."
+    "invalid_model": "Enter model ids as OpenRouter writes them, e.g. vendor/model.",
+    "managed_elsewhere": "Hydrophone keeps this lead's stage, value and CRM link. Change them there."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -1866,7 +1867,8 @@
         "meetingCleared": "{actor} removed the meeting time",
         "recordingUploaded": "{actor} added a call recording",
         "recordingTranscribed": "Call recording transcribed",
-        "recordingFailed": "Call recording could not be transcribed"
+        "recordingFailed": "Call recording could not be transcribed",
+        "sent": "{actor} sent it to Hydrophone"
       },
       "delete": {
         "button": "Erase personal data",
@@ -2014,6 +2016,77 @@
       "any": "All",
       "upcoming": "Upcoming",
       "past": "Past (30 days)"
+    },
+    "send": {
+      "title1": "Hydrophone",
+      "notSent": "Hydrophone does not know this lead yet. You will see exactly what leaves before you send it.",
+      "open": "Send to Hydrophone",
+      "sending": "Sending",
+      "sendingBody": "On its way to Hydrophone. If Hydrophone does not answer, ADTsunami keeps trying for about 3 days.",
+      "failed": "Not sent",
+      "sent": "In Hydrophone",
+      "sentBody": "The deal's stage and value are kept in Hydrophone.",
+      "openDeal": "Open the deal in Hydrophone",
+      "again": "Try again",
+      "managed": "Kept in Hydrophone: change the stage and value there.",
+      "title": "{count, plural, =0 {Nothing to send} one {Send this lead to Hydrophone?} other {Send # leads to Hydrophone?}}",
+      "body": "This is everything that leaves ADTsunami, with your name and email and the ids of the lead, form and ad. Hydrophone adds the person and a deal at once, and from then on the deal's stage is kept there.",
+      "nothing": "None of the chosen leads can be sent now.",
+      "what": "What leaves",
+      "pipeline": "Pipeline",
+      "stage": "Stage",
+      "owner": "Owner of the deal",
+      "nobody": "Nobody",
+      "noPipelines": "Hydrophone has no pipeline to put the deal in. Create one there first.",
+      "left": "{count, plural, one {# lead is left out:} other {# leads are left out:}}",
+      "reasons": {
+        "erased": "{name}: the personal data was deleted",
+        "sent": "{name}: already in Hydrophone",
+        "sending": "{name}: already being sent",
+        "empty": "{name}: no name, email or phone"
+      },
+      "noName": "a lead without a name",
+      "cancel": "Cancel",
+      "close": "Close",
+      "confirm": "{count, plural, one {Send to Hydrophone} other {Send # leads}}",
+      "queued": "{count, plural, one {The lead is on its way to Hydrophone.} other {# leads are on their way to Hydrophone.}}",
+      "facts": {
+        "name": "Name",
+        "email": "Email",
+        "phone": "Phone",
+        "company": "Company",
+        "deal": "Deal",
+        "value": "Deal value",
+        "received": "Received",
+        "form": "Form",
+        "campaign": "Campaign",
+        "adset": "Ad set",
+        "ad": "Ad",
+        "platform": "Platform",
+        "url": "Link to the lead"
+      },
+      "selectColumn": "Choose",
+      "select": "Choose {name}",
+      "selection": "Chosen leads",
+      "selected": "{count, plural, one {# lead chosen} other {# leads chosen}}",
+      "tooMany": "Choose up to {max} at once.",
+      "clear": "Clear",
+      "errors": {
+        "not_connected": "Hydrophone is not connected. Connect it in Integrations.",
+        "nothing_to_send": "None of these leads can be sent any more. Someone may have just sent them.",
+        "erased_here": "This person was deleted in Hydrophone, so the lead cannot be sent there again.",
+        "target_missing": "The chosen pipeline, stage or owner is no longer in Hydrophone. Choose again.",
+        "unsupported": "This version of Hydrophone does not take leads yet. Update it.",
+        "invalid": "Hydrophone could not read this lead.",
+        "erased": "The lead's personal data was deleted before it was sent.",
+        "disconnected": "The apps were disconnected before the lead was sent.",
+        "connection_failed": "Hydrophone does not answer.",
+        "timeout": "Hydrophone took too long to answer.",
+        "unauthorized": "Hydrophone does not recognise the connection. Disconnect and connect the apps again.",
+        "bad_reply": "Hydrophone sent an unexpected answer.",
+        "closed_there": "Hydrophone has disconnected. Connect the apps again.",
+        "changed_since": "The lead changed after you looked at it, so nothing was sent. Look again and confirm."
+      }
     }
   },
   "compare": {
@@ -3746,7 +3819,8 @@
     "blocked": {
       "changed": "The lead has changed since this was proposed, so it can no longer be applied. Ask the assistant to look at the lead again.",
       "gone": "The lead or the person's data was deleted, so this can no longer be applied.",
-      "invalid": "This can no longer be applied, for example because the date has passed."
+      "invalid": "This can no longer be applied, for example because the date has passed.",
+      "managed": "Hydrophone keeps this lead's stage now, so this can no longer be applied. Change it in Hydrophone."
     },
     "approve": "Approve",
     "reject": "Reject",
@@ -3762,7 +3836,8 @@
       "proposal_changed": "The lead has changed since this was proposed. Nothing was applied and the proposal is closed.",
       "proposal_gone": "The lead or the person's data was deleted. Nothing was applied and the proposal is closed.",
       "proposal_outdated": "The lead changed while you were looking. Check the change again and decide.",
-      "proposal_invalid": "This can no longer be applied, for example because the date has passed. Nothing was saved and the proposal is closed."
+      "proposal_invalid": "This can no longer be applied, for example because the date has passed. Nothing was saved and the proposal is closed.",
+      "proposal_managed": "Hydrophone keeps this lead's stage now. Nothing was saved and the proposal is closed."
     },
     "nothing": "The lead already is like this."
   }

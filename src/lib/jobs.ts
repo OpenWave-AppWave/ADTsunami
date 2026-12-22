@@ -3,13 +3,16 @@ import { PgBoss } from "pg-boss";
 /** The worker's queue of recordings to transcribe (one job per recording id, created by the worker). */
 export const RECORDINGS_QUEUE = "recordings";
 
+/** The worker's queue that sends events to the other Ocean apps (one job covers everything due). */
+export const OCEAN_QUEUE = "ocean-events";
+
 let boss: Promise<PgBoss> | undefined;
 
 /**
- * Queues a recording for the worker from the web process: a send-only pg-boss (no maintenance, no schedules, no
- * migrations; the worker owns those). A failed send is retried by the worker's start and its daily sweep.
+ * Queues a job for the worker from the web process: a send-only pg-boss (no maintenance, no schedules, no migrations;
+ * the worker owns those). A failed send is only logged: every queue also has a sweep.
  */
-export async function queueRecording(id: string) {
+async function send(queue: string, data: object) {
   boss ??= (async () => {
     const instance = new PgBoss({ connectionString: process.env.DATABASE_URL, supervise: false, schedule: false, migrate: false, max: 2 });
     instance.on("error", (error) => console.error("pg-boss error", error instanceof Error ? error.message : error));
@@ -20,8 +23,13 @@ export async function queueRecording(id: string) {
     throw error;
   });
   try {
-    await (await boss).send(RECORDINGS_QUEUE, { id });
+    await (await boss).send(queue, data);
   } catch (error) {
-    console.error("recording job not queued", error instanceof Error ? error.message : error);
+    console.error(`${queue} job not queued`, error instanceof Error ? error.message : error);
   }
 }
+
+/** A recording to transcribe; a lost job is sent again by the worker's start and its daily sweep. */
+export const queueRecording = (id: string) => send(RECORDINGS_QUEUE, { id });
+/** Events were written to the outbox; the worker looks every minute as well. */
+export const queueOceanEvents = () => send(OCEAN_QUEUE, {});

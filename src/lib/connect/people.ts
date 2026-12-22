@@ -85,6 +85,9 @@ export function leadSubjects(l: { id: string; name: string | null; email: string
   return [{ id: l.id, name: l.name, email: l.email, phone: l.phone }, ...answered];
 }
 
+/** The company a lead named, when the form asked for nothing else in the same question. */
+export const companyIn = (answers: Answer[]): string | null => answers.find((a) => kindsOf(a).join() === "FIRMA")?.answer ?? null;
+
 /** The team: members' names stand in notes and in the names of companies too. After the lead, whose own Jan is meant first. */
 export const teamSubjects = async (): Promise<Subject[]> => (await db.select({ id: user.id, name: user.name }).from(user)).map((m) => ({ id: `member:${m.id}`, name: m.name }));
 

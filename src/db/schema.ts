@@ -516,7 +516,7 @@ export const lead = pgTable(
   ],
 );
 
-export const LEAD_EVENT_TYPES = ["stage", "owner", "crm", "value", "note", "contact", "erased", "imported", "follow_up", "meeting", "recording"] as const;
+export const LEAD_EVENT_TYPES = ["stage", "owner", "crm", "value", "note", "contact", "erased", "imported", "follow_up", "meeting", "recording", "sent"] as const;
 export type LeadEventType = (typeof LEAD_EVENT_TYPES)[number];
 /** Who changed a lead when it was not a member: an API key, a connected Ocean app or an AI client. */
 export const ORIGIN_KINDS = ["api_key", "connection", "mcp"] as const;
@@ -1399,6 +1399,62 @@ export const appConnection = pgTable(
     lastErrorAt: timestamp("last_error_at"),
   },
   (table) => [uniqueIndex("app_connection_active_idx").on(table.app).where(sql`${table.state} = 'active'`)],
+);
+
+/**
+ * Events for the other Ocean apps, written in the transaction of what caused them and sent by the worker. Holds
+ * references and choices, never personal data: the event is composed when it is sent. The id is the event's own, so a
+ * retry is recognised.
+ */
+export const oceanOutbox = pgTable(
+  "ocean_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => appConnection.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    subjectType: text("subject_type", { enum: ["lead", "recording"] }).notNull(),
+    subjectId: uuid("subject_id").notNull(),
+    params: jsonb("params").$type<Record<string, unknown>>().notNull().default({}),
+    origin: text("origin").notNull().default("adtsunami"),
+    actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
+    occurredAt: timestamp("occurred_at").defaultNow().notNull(),
+    notBefore: timestamp("not_before"),
+    // Rejected: the other app refused it for good. Dead: every attempt failed; a member can send it again.
+    state: text("state", { enum: ["pending", "delivered", "rejected", "dead"] })
+      .notNull()
+      .default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at").defaultNow().notNull(),
+    leaseUntil: timestamp("lease_until"),
+    leaseToken: uuid("lease_token"),
+    errorCode: text("error_code"),
+    result: jsonb("result").$type<Record<string, unknown>>(),
+    finishedAt: timestamp("finished_at"),
+  },
+  (table) => [index("ocean_outbox_due_idx").on(table.nextAttemptAt).where(sql`${table.state} = 'pending'`), index("ocean_outbox_subject_idx").on(table.subjectId, table.type)],
+);
+
+/** Which record of a connected app stands for which of ours. Outlives an erasure as an empty trace (`erasedAt`). */
+export const externalRef = pgTable(
+  "external_ref",
+  {
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => appConnection.id, { onDelete: "cascade" }),
+    remoteType: text("remote_type").notNull(),
+    remoteId: text("remote_id").notNull(),
+    localType: text("local_type", { enum: ["lead"] }).notNull(),
+    localId: uuid("local_id").notNull(),
+    url: text("url"),
+    // The last `record.status`, and when the change behind it was made.
+    status: jsonb("status").$type<Record<string, unknown>>(),
+    statusAt: timestamp("status_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    erasedAt: timestamp("erased_at"),
+  },
+  (table) => [primaryKey({ columns: [table.connectionId, table.remoteType, table.remoteId] }), index("external_ref_local_idx").on(table.localId)],
 );
 
 export const PROPOSAL_KINDS = ["note", "contact", "follow_up", "stage"] as const;

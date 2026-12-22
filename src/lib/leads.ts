@@ -1,7 +1,7 @@
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { ad, adAccount, campaign, CONTACT_KINDS, type ContactKind, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, oceanInbox, oceanProposal, type LeadStage, type ORIGIN_KINDS, piiToken, piiTokenRef, user } from "@/db/schema";
+import { ad, adAccount, appConnection, campaign, CONTACT_KINDS, type ContactKind, externalRef, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, oceanInbox, oceanProposal, type LeadStage, type ORIGIN_KINDS, piiToken, piiTokenRef, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { removeRecordingFiles } from "@/lib/recordings";
 import { toStorable } from "@/lib/storable";
@@ -106,7 +106,8 @@ export function parseLeadFilters(params: URLSearchParams | Record<string, string
 
 // A paid lead whose ad is not resolved yet may belong to an ad account this deployment does not reach (FR-002):
 // it stays hidden until the worker resolves its ad (within a minute) and keeps or drops it.
-const resolved = sql`(${lead.organic} or ${lead.adAccountId} is not null)`;
+/** Leads known to be of the team's ad accounts: the only ones anybody sees. */
+export const resolved = sql`(${lead.organic} or ${lead.adAccountId} is not null)`;
 
 const uncontacted = sql`(${lead.stage} = 'new' and ${lead.firstContactAt} is null)`;
 
@@ -378,6 +379,11 @@ const by = (who: Actor) => (typeof who === "string" ? { actorId: who } : { origi
 /** The lead to change; an origin finds only leads known to be ours, as the list shows them. */
 const target = (id: string, who: Actor) => and(eq(lead.id, id), typeof who === "string" ? undefined : resolved);
 
+/** Whether this lead's stage and value are kept in Hydrophone now: it was sent there and the apps are still connected. */
+export const managedElsewhere = (leadId: SQL | typeof lead.id | string) =>
+  sql<boolean>`exists (select 1 from ${externalRef} join ${appConnection} on ${appConnection.id} = ${externalRef.connectionId} where ${externalRef.localType} = 'lead' and ${externalRef.localId} = ${leadId} and ${externalRef.remoteType} = 'deal' and ${externalRef.erasedAt} is null and ${appConnection.state} = 'active')`;
+const isManaged = async (tx: Tx, id: string) => (await tx.select({ managed: managedElsewhere(id) }).from(sql`(select 1) one`))[0].managed;
+
 const CONTACTED_OR_BEYOND: readonly LeadStage[] = ["contacted", "meeting_booked", "qualified", "won", "no_show", "lost"];
 const CLOSED: readonly LeadStage[] = ["won", "lost", "disqualified", "unreachable"];
 const CRM_STAGES: readonly LeadStage[] = ["qualified", "won"];
@@ -508,7 +514,7 @@ export async function updateLead(id: string, who: Actor, version: number, change
 
     const inCrm = c.inCrm ?? current.inCrm;
     const ref = c.crmRef === undefined ? current.crmRef : c.crmRef || null;
-    if (c.inCrm && !current.inCrm && !CRM_STAGES.includes(stage)) return { ok: false, error: "crm_needs_qualified" };
+    if (c.inCrm && !current.inCrm && !CRM_STAGES.includes(stage) && (typeof who === "string" || who.kind !== "connection")) return { ok: false, error: "crm_needs_qualified" };
     if (c.crmRef && current.erasedAt) return { ok: false, error: "erased" };
     if (inCrm !== current.inCrm || (inCrm ? ref : null) !== current.crmRef) {
       // The link is personal data of the lead: the history only says whether it is in the CRM.
@@ -517,6 +523,9 @@ export async function updateLead(id: string, who: Actor, version: number, change
     }
 
     if (!events.length) return { ok: true, version: current.version };
+    // Hydrophone decides on the stage, the value and the CRM link of a lead it got; only the connection brings changes.
+    const kept = events.some((e) => e.type === "stage" || e.type === "value" || e.type === "crm");
+    if (kept && !(typeof who !== "string" && who.kind === "connection") && (await isManaged(tx, id))) return { ok: false, error: "managed_elsewhere" };
     await tx.update(lead).set({ ...values, version: current.version + 1 }).where(eq(lead.id, id));
     await tx.insert(leadEvent).values(events);
     return { ok: true, version: current.version + 1 };
@@ -548,7 +557,7 @@ export async function logContact(id: string, who: Actor, kind: ContactKind, note
     if (!current) return { ok: false, error: "not_found" };
     if (current.erasedAt && text) return { ok: false, error: "erased" };
     const now = new Date();
-    const moves = current.stage === "new";
+    const moves = current.stage === "new" && !(await isManaged(tx, id));
     const values: Values = moves ? stageValues(current, "contacted", now) : { firstContactAt: current.firstContactAt ?? now };
     await tx.update(lead).set({ ...values, version: current.version + 1 }).where(eq(lead.id, id));
     await tx.insert(leadEvent).values([
@@ -603,6 +612,8 @@ export async function eraseLead(id: string, memberId: string): Promise<Result> {
     await tx.delete(oceanInbox).where(sql`${oceanInbox.result}->>'leadId' = ${id}`);
     await tx.select({ id: oceanProposal.id }).from(oceanProposal).where(eq(oceanProposal.subjectId, id)).orderBy(oceanProposal.id).for("update");
     await tx.delete(oceanProposal).where(eq(oceanProposal.subjectId, id));
+    // The link and what Hydrophone said about the deal; the ids stay as an empty trace.
+    await tx.update(externalRef).set({ url: null, status: null }).where(and(eq(externalRef.localType, "lead"), eq(externalRef.localId, id)));
     await tx.delete(piiToken).where(inArray(piiToken.token, tx.select({ token: piiTokenRef.token }).from(piiTokenRef).where(eq(piiTokenRef.subject, id))));
     // The same data in a text about someone else had a token of its own.
     await tx.delete(piiToken).where(inArray(piiToken.valueHmac, derivedKeys("pii_token").flatMap((key) => hmacsOf(current, key))));

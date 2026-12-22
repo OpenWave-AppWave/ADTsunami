@@ -58,6 +58,7 @@ const REFUSED: Record<string, string> = {
   value_invalid: "Send valueMinor and currency together, with at most 2 decimal places",
   follow_up_invalid: "followUpAt must be in the future, within 5 years",
   erased: "This person's data was erased",
+  managed_elsewhere: "Hydrophone keeps this lead's stage and value: change them there",
 };
 /** The answer for an error of a lead function. */
 function refused(error: string): Failure {

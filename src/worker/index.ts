@@ -9,7 +9,8 @@ import { evaluateAlerts } from "@/lib/alerts";
 import { db, withoutQueryValues } from "@/lib/db";
 import { sendDueDigests } from "@/lib/digest";
 import { queueLeadReminders } from "@/lib/lead-alerts";
-import { RECORDINGS_QUEUE } from "@/lib/jobs";
+import { runOutbox } from "@/lib/connect/outbox";
+import { OCEAN_QUEUE, RECORDINGS_QUEUE } from "@/lib/jobs";
 import { runLeadsSync } from "@/lib/leads-import";
 import { runAutopilot } from "@/lib/manager/autopilot";
 import { dueAccounts, runPlan } from "@/lib/manager/plan";
@@ -98,6 +99,14 @@ await boss.schedule("ad-previews", "* * * * *", null, { tz: "UTC" });
 await boss.work("ad-previews", beating(async (signal) => {
   const s = await withoutQueryValues(refreshCreatives(undefined, undefined, signal));
   if (s.due) console.log(`ad-previews: read ${s.read} of ${s.due} creatives`);
+}));
+// Events for the other Ocean apps (feature 021): sent right after a member's click, and looked for every minute. One run
+// at a time, with at most one more waiting. Types and outcomes only: events carry personal data.
+await boss.createQueue(OCEAN_QUEUE, { policy: "stately", expireInSeconds: 600 });
+await boss.schedule(OCEAN_QUEUE, "* * * * *", null, { tz: "UTC" });
+await boss.work(OCEAN_QUEUE, { pollingIntervalSeconds: 1 }, beating(async (signal) => {
+  const s = await withoutQueryValues(runOutbox(signal));
+  if (s.sent) console.log(`ocean-events: ${s.delivered} of ${s.sent} delivered`);
 }));
 // Call recordings (feature 018): one transcription at a time (ffmpeg, then up to 15 minutes of speech-to-text and the
 // summary), sent by the upload. Daily: abandoned uploads and files without a recording are deleted, and recordings

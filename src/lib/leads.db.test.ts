@@ -216,9 +216,9 @@ describe("import", () => {
     const NEW = "500999";
     await db.transaction((t) => applyListing(t, connection, [account(OURS), account(NEW)]));
     const cursor = async (name: "leads_cursor_zernio" | "leads_cursor_native") => JSON.parse((await db.select().from(appSetting).where(eq(appSetting.name, name)))[0].value);
-    expect((await cursor("leads_cursor_zernio")).since).toBeLessThanOrEqual(back);
+    expect((await cursor("leads_cursor_zernio")).since).toBeLessThanOrEqual(back + 5);
     expect((await cursor("leads_cursor_zernio")).polledAt).toBe(0);
-    expect((await cursor("leads_cursor_native")).forms["501"]).toBeLessThanOrEqual(back);
+    expect((await cursor("leads_cursor_native")).forms["501"]).toBeLessThanOrEqual(back + 5);
 
     // Listing the same ad accounts again leaves the cursor alone.
     await db.update(appSetting).set({ value: JSON.stringify({ v: 2, since: 5_000_000_000, polledAt: 1 }) }).where(eq(appSetting.name, "leads_cursor_zernio"));

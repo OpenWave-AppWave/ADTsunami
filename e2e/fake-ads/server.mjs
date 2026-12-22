@@ -1329,6 +1329,18 @@ async function ocean(req, res, url) {
   state.ocean.events.push(event);
   if (event.type === "connection.verify") return send(res, 200, { status: "applied", result: { app: connection.app, contractVersion: 1, baseUrl: connection.address } });
   if (event.type === "connection.closed") state.ocean.connection = null;
+  // POST /fake/ocean/refuse { status, code }: the next record.send is refused like this.
+  if (event.type === "options.get" && event.data.kind === "deals") {
+    const pipelines = [{ id: "sales", name: "Sales", stages: [{ id: "s-new", name: "New deal" }, { id: "s-talks", name: "Talks" }] }, { id: "partners", name: "Partners", stages: [{ id: "p-first", name: "First call" }] }];
+    return send(res, 200, { status: "applied", result: { kind: "deals", pipelines, members: [{ id: "m-1", name: "Hania Sprzedaż", email: "hania@crm.example" }] } });
+  }
+  if (event.type === "record.send") {
+    const { refusal } = state.ocean;
+    state.ocean.refusal = null;
+    if (refusal) return refuse(refusal.status, refusal.code);
+    const at = (kind) => ({ id: `${kind}-${event.data.ref.id}`, url: `${ASSET_URL}/${kind}/${event.data.ref.id}` });
+    return send(res, 200, { status: "applied", result: { person: at("people"), deal: at("deals"), created: { person: true, deal: true } } });
+  }
   return send(res, 200, { status: "applied", result: {} });
 }
 
@@ -1339,6 +1351,10 @@ async function oceanControl(req, res, url) {
   if (url.pathname === "/fake/ocean/expect") {
     state.ocean.expected = input;
     return send(res, 200, { address: ASSET_URL });
+  }
+  if (url.pathname === "/fake/ocean/refuse") {
+    state.ocean.refusal = input;
+    return send(res, 200, {});
   }
   if (url.pathname === "/fake/ocean/join") {
     const connection = { id: randomUUID(), app: input.app, address: APP_URL, secretIn: oceanSecret() };

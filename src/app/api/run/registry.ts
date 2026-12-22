@@ -26,6 +26,7 @@ import {
   publishTargetsAction,
   startImagesAction,
 } from "@/app/(app)/generator/actions";
+import { previewSendAction } from "@/app/(app)/leads/actions";
 import { refreshAdPreviewAction } from "@/app/(app)/ads/actions";
 import { applyAdChangeAction, previewAdChangeAction } from "@/app/(app)/campaigns/actions";
 import { applyBulkPauseAction, previewBulkPauseAction } from "@/app/(app)/accounts/actions";
@@ -45,6 +46,7 @@ import { sendSlackTestAction } from "@/app/(app)/settings/leads/actions";
  * hold up every other click. Each still starts with `requireMember()` and validates its input.
  */
 export const LONG_ACTIONS = {
+  previewSend: previewSendAction,
   connectApp: connectAppAction,
   testAppConnection: testAppConnectionAction,
   disconnectApp: disconnectAppAction,

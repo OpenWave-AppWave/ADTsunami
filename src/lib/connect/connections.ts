@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, appConnection, connectionCode, PEER_APPS, type PeerApp, user } from "@/db/schema";
+import { accountEvent, appConnection, connectionCode, externalRef, oceanOutbox, PEER_APPS, type PeerApp, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { createPairingCode, hashPairingCode } from "@/lib/ocean/api-key";
 import { type JsonResult, parseBaseUrl, type Peer, postEvent, postJson } from "@/lib/ocean/client";
-import { buildEvent, CONTRACT_VERSION, errorBody, errorReply, type EventData, type EventType, PAIR_PATH, pairReply, pairRequest, REJECTIONS } from "@/lib/ocean/contract";
+import { buildEvent, CONTRACT_VERSION, errorBody, errorReply, type EventData, type EventType, PAIR_PATH, pairReply, pairRequest, REJECTIONS, sameOrigin } from "@/lib/ocean/contract";
 import { classify, type Outcome } from "@/lib/ocean/delivery";
 import { newSecret } from "@/lib/ocean/signature";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
@@ -56,6 +56,15 @@ export async function createCode(memberId: string, sessionId: string, app: strin
   });
 }
 
+/**
+ * A new connection with the same app at the same address goes on where the last one ended: the links to its records and
+ * the traces of erased ones move over (contract K8). Another address is another database.
+ */
+async function takeOver(tx: Tx, id: string, app: PeerApp, baseUrl: string) {
+  const before = tx.select({ id: appConnection.id }).from(appConnection).where(and(eq(appConnection.app, app), eq(appConnection.baseUrl, baseUrl), eq(appConnection.state, "closed")));
+  await tx.update(externalRef).set({ connectionId: id }).where(inArray(externalRef.connectionId, before));
+}
+
 const activeId = async (tx: Tx, app: PeerApp) => (await tx.select({ id: appConnection.id }).from(appConnection).where(and(eq(appConnection.app, app), eq(appConnection.state, "active"))))[0]?.id;
 
 const refusal = (status: number, code: string) => ({ status, body: errorBody(code, code) });
@@ -84,7 +93,7 @@ export async function acceptPairing(input: unknown): Promise<{ status: number; b
   const answer = await ask({ id, baseUrl, secret }, "connection.verify", {});
   if (answer.kind !== "delivered" || answer.result.app !== app) return refusal(502, "verify_failed");
   // Pasted with another address: a site in between passed the request on and would get our secret.
-  if (!OWN_URL || parseBaseUrl(answer.result.baseUrl, client.testHosts) !== OWN_URL) return refusal(403, "wrong_address");
+  if (!OWN_URL || !sameOrigin(answer.result.baseUrl, OWN_URL)) return refusal(403, "wrong_address");
   const ours = newSecret();
   try {
     return await db.transaction(async (tx) => {
@@ -95,6 +104,7 @@ export async function acceptPairing(input: unknown): Promise<{ status: number; b
       // We are pasting a code of that app at this moment: two pairings would end with a different one on each side.
       if ((await tx.select({ id: appConnection.id }).from(appConnection).where(underWay(used.app))).length) return refusal(409, "busy");
       await tx.insert(appConnection).values({ id, app: used.app, baseUrl, state: "active", secretOut: encryptSecret(secret, aad(id, "secret_out")), secretIn: encryptSecret(ours, aad(id, "secret_in")), createdById: used.memberId, activatedAt: new Date(), lastSuccessAt: new Date() });
+      await takeOver(tx, id, used.app, baseUrl);
       await record(tx, "app_connected", used.app, baseUrl, used.memberId);
       return { status: 200, body: { app: "adtsunami", secret: ours, contractVersion: CONTRACT_VERSION } satisfies z.infer<typeof pairReply> };
     });
@@ -162,6 +172,7 @@ export async function connect(memberId: string, sessionId: string, app: string, 
       if (!row) return { ok: false, error: "interrupted" };
       // A code made here meanwhile would let a second one in after a disconnect.
       await tx.delete(connectionCode).where(eq(connectionCode.app, parsed.data.app));
+      await takeOver(tx, id, parsed.data.app, baseUrl);
       await record(tx, "app_connected", parsed.data.app, baseUrl, memberId);
       return { ok: true };
     });
@@ -192,6 +203,7 @@ export async function closeConnection(tx: Tx, id: string, actorId: string | null
     .set({ state: "closed", closedAt: new Date(), secretOut: null, secretIn: null })
     .where(and(eq(appConnection.id, id), eq(appConnection.state, "active")))
     .returning({ app: appConnection.app, baseUrl: appConnection.baseUrl });
+  if (row) await tx.update(oceanOutbox).set({ state: "dead", errorCode: "disconnected", finishedAt: new Date() }).where(and(eq(oceanOutbox.connectionId, id), eq(oceanOutbox.state, "pending")));
   if (row) await record(tx, "app_disconnected", row.app, row.baseUrl, actorId, actorId ? "" : ` (${row.app})`);
   return Boolean(row);
 }
@@ -212,7 +224,7 @@ export async function disconnect(memberId: string, id: string): Promise<Result<{
 
 // The other app's own words are not shown: only codes we know, and the status of an answer that had none.
 const KNOWN = [...REJECTIONS, "address_not_allowed", "host_not_found", "connection_failed", "tls_error", "timeout", "too_large", "redirected", "bad_reply", "unauthorized", "rate_limited", "internal"] as const;
-const knownCode = (code: string) => ((KNOWN as readonly string[]).includes(code) || /^http_\d{3}$/.test(code) ? code : "bad_reply");
+export const knownCode = (code: string) => ((KNOWN as readonly string[]).includes(code) || /^http_\d{3}$/.test(code) ? code : "bad_reply");
 
 /** Notes how the last exchange went; the other app's "closed" closes the connection here too. */
 export async function noteOutcome(id: string, outcome: Outcome<EventType>): Promise<string | null> {

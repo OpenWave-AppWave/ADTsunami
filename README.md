@@ -263,6 +263,9 @@ works once, within 15 minutes.
 - Every message is signed with a secret of that connection; the secrets are stored encrypted and deleted when you
   disconnect.
 - Nothing is sent by itself: a lead goes to another app only when someone sends it.
+- **Send to Hydrophone** (on a lead, or for up to 50 leads chosen in the list) shows exactly what leaves and asks for the
+  pipeline, stage and owner. Hydrophone adds the person and a deal; from then on the stage and value are kept there, and
+  the lead links to the deal. If Hydrophone does not answer, ADTsunami keeps trying for about 3 days.
 
 ### Slack and notifications
 
@@ -283,7 +286,7 @@ Each member chooses which emails they get on the **Account** page.
 | Build | `pnpm build && pnpm build:server` |
 | Lint / types | `pnpm lint`, `pnpm typecheck` |
 | Unit tests | `pnpm test` |
-| Database tests (local stack running) | `docker compose stop worker && pnpm test:db; docker compose start worker` |
+| Database tests (local stack running) | `pnpm test:db` |
 | Smoke / end-to-end tests (local stack running) | `pnpm test:smoke`, `pnpm test:e2e` |
 | New migration after editing `src/db/schema.ts` | `pnpm db:generate` |
 | Create a member | `docker compose exec web node cli.mjs create-member --email <email> --name <name>` |
