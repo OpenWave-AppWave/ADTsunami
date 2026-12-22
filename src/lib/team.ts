@@ -519,8 +519,9 @@ export async function getTeam() {
         email: user.email,
         deactivatedAt: user.deactivatedAt,
         lastSignInAt: user.lastSignInAt,
-        // A temporary password that ended or ran out: only a new one (or a reset by email) lets them in.
-        needsPassword: sql<boolean>`${user.mustChangePassword} and coalesce((select e.type = 'temporary_password_ended' or e.created_at < now() - make_interval(hours => ${TEMPORARY_HOURS}::int) from ${accountEvent} e where e.type in ('temporary_password_set', 'temporary_password_ended') and e.target_user_id = ${user.id} order by e.created_at desc limit 1), true)`,
+        // A temporary password that ended or ran out: only a new one (or a reset by email) lets them in. Drizzle writes a
+        // selected column without its table, which would be the event's own id in here.
+        needsPassword: sql<boolean>`${user.mustChangePassword} and coalesce((select e.type = 'temporary_password_ended' or e.created_at < now() - make_interval(hours => ${TEMPORARY_HOURS}::int) from ${accountEvent} e where e.type in ('temporary_password_set', 'temporary_password_ended') and e.target_user_id = "user"."id" order by e.created_at desc limit 1), true)`,
       })
       .from(user)
       .orderBy(user.name),
