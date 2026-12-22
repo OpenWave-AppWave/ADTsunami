@@ -29,12 +29,15 @@ export type PiiStore = {
 /** A person whose data may appear in a text; `id` is the record (e.g. the lead). */
 export type Subject = { id: string; name?: string | null; email?: string | null; phone?: string | null; address?: string | null };
 
+const MAX_STRING = 20_000;
+
 class Marked {
   constructor(
     readonly mode: "pii" | "text" | "safe",
     readonly value: string,
     readonly kind: Kind = "ID",
     readonly subject: Subject | null = null,
+    readonly max = MAX_STRING,
   ) {}
 }
 export type { Marked };
@@ -42,7 +45,7 @@ export type { Marked };
 /** A field that is personal as a whole. */
 export const pii = (kind: Kind, value: string | null | undefined, subject: string | null) => (value?.trim() ? new Marked("pii", value.trim(), kind, subject ? { id: subject } : null) : null);
 /** Free text (a note, an answer, an email): the subject's own data and anything that looks like contact data is replaced. */
-export const text = (value: string | null | undefined, subject: Subject | null = null, max = 4000) => (value ? new Marked("text", cut(value, max), "ID", subject) : null);
+export const text = (value: string | null | undefined, subject: Subject | null = null, max = 4000) => (value ? new Marked("text", value, "ID", subject, max) : null);
 /** An id, a code or a date: passed on as it is. Never for anything a person typed. */
 export const safe = (value: string) => new Marked("safe", value);
 
@@ -78,7 +81,8 @@ function iban(value: string) {
 
 type Hit = { start: number; end: number; kind: Kind; value: string };
 
-const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8}/gu;
+// Also one the sender's own limit cut off at the end of the text: "jan.kowalski@gm".
+const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}@(?:[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8}|[\p{L}\p{N}-]{0,63}$)/gu;
 const IBAN = /(?<![A-Z0-9])[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}/gi;
 // A Polish account number without its country code.
 const NRB = /(?<!\d)\d{2}(?:[ -]?\d{4}){6}(?!\d)/g;
@@ -179,7 +183,6 @@ export const piiHmac = (hmacKey: Buffer, kind: Kind, value: string) => createHma
 
 type Piece = string | PiiValue;
 type Deps = { store: PiiStore; hmacKey: Buffer };
-const MAX_STRING = 20_000;
 
 /**
  * A copy of `tree` that may be shown to an AI client, with one call to the store. Strings nobody marked, and object keys,
@@ -194,32 +197,34 @@ export async function mask(tree: unknown, { store, hmacKey }: Deps): Promise<unk
     values.set(`${hmac}:${subject}`, entry);
     return entry;
   };
-  const pieces = (raw: string, subject: Subject | null): Piece[] => {
+  // The whole text is searched and only then cut to `max`: cut first, half an email or phone would match nothing.
+  const pieces = (raw: string, subject: Subject | null, max: number): Piece[] => {
     const source = raw.normalize("NFC").replace(LOOKALIKE, "(");
     const hits = [...patterns(source), ...(subject ? known(source, subject) : [])].sort((a, b) => a.start - b.start || b.end - a.end);
     const out: Piece[] = [];
     let at = 0;
     for (const hit of hits) {
+      if (hit.start >= max) break;
       if (hit.end <= at) continue;
       // An overlap keeps the earlier token and still hides the rest of the later one.
       if (hit.start > at) out.push(source.slice(at, hit.start));
       if (hit.start >= at) out.push(valueOf(hit.kind, hit.value, subject?.id ?? null));
       at = hit.end;
     }
-    return at < source.length ? [...out, source.slice(at)] : out;
+    return at < Math.min(source.length, max) ? [...out, cut(source.slice(at), max - at)] : out;
   };
   // First pass: every string becomes pieces; second pass: the pieces become text with tokens.
   type Node = { pieces: Piece[] } | { list: Node[] } | { entries: [{ pieces: Piece[] }, Node][] } | { plain: unknown };
   const walk = (node: unknown): Node => {
     if (node instanceof Marked) {
       if (node.mode === "safe") return { plain: node.value };
-      return { pieces: node.mode === "pii" ? [valueOf(node.kind, node.value, node.subject?.id ?? null)] : pieces(node.value, node.subject) };
+      return { pieces: node.mode === "pii" ? [valueOf(node.kind, node.value, node.subject?.id ?? null)] : pieces(node.value, node.subject, node.max) };
     }
-    if (typeof node === "string") return { pieces: pieces(cut(node, MAX_STRING), null) };
+    if (typeof node === "string") return { pieces: pieces(node, null, MAX_STRING) };
     if (typeof node === "bigint") return { plain: node.toString() };
     if (node instanceof Date) return { plain: node.toISOString() };
     if (Array.isArray(node)) return { list: node.map(walk) };
-    if (node && typeof node === "object") return { entries: Object.entries(node).filter(([, v]) => v !== undefined).map(([k, v]) => [{ pieces: pieces(k, null) }, walk(v)]) };
+    if (node && typeof node === "object") return { entries: Object.entries(node).filter(([, v]) => v !== undefined).map(([k, v]) => [{ pieces: pieces(k, null, MAX_STRING) }, walk(v)]) };
     return { plain: node ?? null };
   };
   const walked = walk(tree);
