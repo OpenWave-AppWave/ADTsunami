@@ -27,25 +27,26 @@ async function load(): Promise<Stored | null> {
   return row ? (JSON.parse(row.value) as Stored) : null;
 }
 
-const trusted = async () => {
-  const saved = await load();
-  return saved?.trusted ? saved : null;
-};
-
 /** What the panel shows: the settings without the password, and who saved them. */
 export async function smtpStatus() {
   const [row] = await db
-    .select({ value: appSetting.value, updatedAt: appSetting.updatedAt, updatedBy: user.name })
+    .select({ value: appSetting.value, updatedAt: appSetting.updatedAt, updatedBy: user.name, updatedById: appSetting.updatedById })
     .from(appSetting)
     .leftJoin(user, eq(user.id, appSetting.updatedById))
     .where(eq(appSetting.name, NAME));
   if (!row) return null;
   const { host, port, username, fromEmail, fromName, trusted } = JSON.parse(row.value) as Stored;
-  return { host, port, username, fromEmail, fromName, trusted: trusted === true, updatedAt: row.updatedAt, updatedBy: row.updatedBy };
+  return { host, port, username, fromEmail, fromName, trusted: trusted === true, updatedAt: row.updatedAt, updatedBy: row.updatedBy, updatedById: row.updatedById };
+}
+
+/** A server is saved, but nobody answers for it now: mail that can wait does, until somebody confirms it. */
+export async function smtpWaits() {
+  const saved = await load();
+  return saved !== null && !saved.trusted;
 }
 
 /** Whether mail goes out: a server nobody answers for counts as none. */
-export const smtpConfigured = async () => Boolean(await trusted());
+export const smtpConfigured = async () => (await load())?.trusted === true;
 
 /**
  * Logs in to the server before saving, with the member's own password: every reset link will go through it. An empty
@@ -125,7 +126,7 @@ async function tellTeam(before: Stored, memberId: string, host: string | null) {
   const results = await deliver(
     before,
     members.map((m) => {
-      const locale = isLocale(m.locale) ? m.locale : "pl";
+      const locale = isLocale(m.locale) ? m.locale : "en";
       const t = createTranslator({ locale, messages: locale === "pl" ? pl : en, namespace: "integrations.smtp.notice" });
       const when = createFormatter({ locale, timeZone: "Europe/Warsaw" }).dateTime(new Date(), { dateStyle: "medium", timeStyle: "short" });
       const what = host ? t("changed", { name: who, when, host }) : t("removed", { name: who, when });
@@ -138,16 +139,19 @@ async function tellTeam(before: Stored, memberId: string, host: string | null) {
 
 /** An image shown inline in the HTML part (`cid:<cid>` in a section item). */
 export type InlineImage = { cid: string; content: Buffer; contentType: string };
+/** Why nothing was tried. */
+type Unsent = "not_configured" | "unconfirmed";
 export type SystemMessage = { to: string; subject: string; text: string; html?: SystemMailContent; images?: InlineImage[] };
 
 /**
  * Sends messages through the system SMTP server over one connection: plain text plus, when `html` is given, a branded
- * HTML part with the logo and `images` inline. Returns "not_configured", or one result per message (null = sent, else
+ * HTML part with the logo and `images` inline. Returns "not_configured", "unconfirmed" (see `smtpWaits`), or one result per message (null = sent, else
  * its error), never throws; a failed connection fails every message with its error.
  */
-export async function sendSystemMails(messages: SystemMessage[]): Promise<"not_configured" | (ConnectionError | null)[]> {
-  const settings = await trusted();
-  return settings ? deliver(settings, messages) : "not_configured";
+export async function sendSystemMails(messages: SystemMessage[]): Promise<Unsent | (ConnectionError | null)[]> {
+  const settings = await load();
+  if (!settings) return "not_configured";
+  return settings.trusted ? deliver(settings, messages) : "unconfirmed";
 }
 
 async function deliver(settings: Stored, messages: SystemMessage[]): Promise<(ConnectionError | null)[]> {
@@ -189,7 +193,7 @@ async function deliver(settings: Stored, messages: SystemMessage[]): Promise<(Co
 }
 
 /** Sends one message (see `sendSystemMails`). */
-export async function sendSystemMail(message: SystemMessage): Promise<"not_configured" | ConnectionError | null> {
+export async function sendSystemMail(message: SystemMessage): Promise<Unsent | ConnectionError | null> {
   const results = await sendSystemMails([message]);
-  return results === "not_configured" ? results : results[0];
+  return typeof results === "string" ? results : results[0];
 }

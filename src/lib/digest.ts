@@ -13,7 +13,7 @@ import { isLocale, type Locale } from "@/lib/locale";
 import { DEFAULT_TEAM_TIME_ZONE, type DigestKind, digestDue, digestPeriod, isTimeZone } from "@/lib/report-period";
 import { postSlack } from "@/lib/slack";
 import { type BreakdownRow, breakdown, type Period, periodTotals, statsScopes } from "@/lib/stats";
-import { type InlineImage, sendSystemMails } from "@/lib/system-mail";
+import { type InlineImage, sendSystemMails, smtpWaits } from "@/lib/system-mail";
 import type { Result } from "@/lib/team";
 
 // Email digests and the weekly Slack summary (feature 010), sent by the worker in the team's time zone.
@@ -181,7 +181,7 @@ async function deliver(key: string, recipients: Recipient[], data: DigestData, t
     return { to: m.email, ...(mails.get(m.locale) as DigestMessage) };
   });
   const results = await send(messages);
-  if (results === "not_configured") return 0;
+  if (typeof results === "string") return 0;
   const sent = recipients.filter((_, i) => results[i] === null).map((m) => m.id);
   const failed = results.filter(Boolean);
   if (failed.length) console.error(`digest ${key}: ${failed.length} of ${results.length} not sent (${failed[0]})`);
@@ -205,12 +205,14 @@ async function claimSlackWeek(key: string): Promise<boolean> {
  */
 export async function sendDueDigests(now = new Date(), send = sendSystemMails, post = postSlack): Promise<number> {
   const { timeZone, slackWeekly } = await reportSettings();
+  // Not claimed while the mail server waits to be confirmed: they go out after that, the same day.
+  const waits = await smtpWaits();
   let sent = 0;
   for (const kind of ["daily", "weekly"] as const) {
     if (!digestDue(kind, now, timeZone)) continue;
     const { key, period, previous } = digestPeriod(kind, now, timeZone);
     let data: DigestData | undefined;
-    const recipients = await claim(key, now, sql`coalesce(p.digest, 'weekly') = ${kind}`);
+    const recipients = waits ? [] : await claim(key, now, sql`coalesce(p.digest, 'weekly') = ${kind}`);
     if (recipients.length) sent += await deliver(key, recipients, (data = await digestData(kind, period, previous, timeZone)), timeZone, send);
     if (kind !== "weekly" || !slackWeekly) continue;
     const slack = await slackWebhook();

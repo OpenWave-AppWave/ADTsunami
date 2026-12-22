@@ -137,7 +137,8 @@
     "page": "Konto",
     "signOut": "Wyloguj",
     "display": "Język i motyw",
-    "themeHelp": "Dotyczy tylko tej przeglądarki."
+    "themeHelp": "Dotyczy tylko tej przeglądarki.",
+    "mailWaits": "Poczta systemowa (linki do zmiany hasła, zaproszenia, alerty) czeka na Twoje potwierdzenie: odpowiadasz za jej serwer, więc zatrzymała się razem ze starym hasłem. <link>Potwierdź go w Integracjach</link>."
   },
   "nav": {
     "label": "Nawigacja główna",
@@ -471,7 +472,7 @@
       "ownPasswordHelp": "Przez ten serwer idą wszystkie linki do zmiany hasła, dlatego sprawdzamy, że to Ty.",
       "confirm": {
         "badge": "Do potwierdzenia",
-        "why": "Przez {host} nic teraz nie wychodzi. Osoba, która zapisała lub potwierdziła ten serwer, straciła dostęp albo zmieniła hasło. Czy to nadal serwer Twojego zespołu? Potwierdź go swoim hasłem. Jeśli go nie znasz, zapisz poniżej inny.",
+        "why": "Przez {host} nic teraz nie wychodzi, a alerty i raporty czekają najwyżej dobę. Osoba, która zapisała lub potwierdziła ten serwer, straciła dostęp albo zmieniła hasło. Czy to nadal serwer Twojego zespołu? Potwierdź go swoim hasłem. Jeśli go nie znasz, zapisz poniżej inny.",
         "submit": "Potwierdź serwer"
       },
       "notice": {
@@ -684,7 +685,8 @@
     "address_not_allowed": "ten adres serwera jest niedozwolony",
     "port_not_allowed": "niedozwolony port",
     "connection_failed": "nie udało się połączyć",
-    "not_configured": "poczta systemowa nie jest skonfigurowana"
+    "not_configured": "poczta systemowa nie jest skonfigurowana",
+    "unconfirmed": "poczta systemowa czeka: ktoś z zespołu musi potwierdzić serwer w Integracjach"
   },
   "team": {
     "title": "Zespół",

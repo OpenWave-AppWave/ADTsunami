@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { createFormatter, createTranslator } from "next-intl";
 import en from "../../messages/en.json";
@@ -12,7 +12,7 @@ import { alertSettings, type SlackTarget, slackWebhook } from "@/lib/lead-alerts
 import { batchMail, batchSlack, LEAD_ALERT_KINDS, type LeadAlertKind, leadAlertMail, leadAlertSlack, type LeadFacts, type Render } from "@/lib/lead-messages";
 import { isLocale, type Locale } from "@/lib/locale";
 import { postSlack, slackEscape } from "@/lib/slack";
-import { sendSystemMails, type SystemMessage } from "@/lib/system-mail";
+import { sendSystemMails, smtpWaits, type SystemMessage } from "@/lib/system-mail";
 import type { Tx } from "@/lib/team";
 
 type Kind = (typeof NOTIFICATION_KINDS)[number];
@@ -234,6 +234,8 @@ async function mailAll(to: Member[], mail: (locale: Locale) => Mail, send: typeo
   // One SMTP connection for every member; a failure to one never stops the others.
   const results = await send(messages);
   if (results === "not_configured") return false;
+  // The server stopped being trusted after the rows were claimed: they wait like the rest.
+  if (results === "unconfirmed") return true;
   const failed = results.filter(Boolean);
   if (failed.length) console.error(`notification ${label}: ${failed.length} of ${results.length} not sent (${failed[0]})`);
   return failed.length === results.length;
@@ -254,14 +256,14 @@ async function rearm(ids: string[]) {
  * More than 20 lead alerts of one kind waiting on one channel: all of them are claimed and sent as one summary. A
  * summary that fails (or throws) puts its rows back for another try.
  */
-async function sendSummaries(members: () => Promise<Member[]>, team: () => Promise<Team>, slackTarget: () => Promise<SlackTarget | null>, send: typeof sendSystemMails, post: typeof postSlack) {
+async function sendSummaries(open: SQL, members: () => Promise<Member[]>, team: () => Promise<Team>, slackTarget: () => Promise<SlackTarget | null>, send: typeof sendSystemMails, post: typeof postSlack) {
   let claimed = 0;
   for (const kind of LEAD_ALERT_KINDS) {
     for (const channel of NOTIFICATION_CHANNELS) {
       const rows = await db.execute<{ id: string }>(sql`
         with pending as (
           select id from ${notification}
-          where sent_at is null and kind = ${kind} and channel = ${channel} and (retry_at is null or retry_at <= now())
+          where sent_at is null and kind = ${kind} and channel = ${channel} and ${open} and (retry_at is null or retry_at <= now())
           for update skip locked
         )
         update ${notification} set sent_at = now(), attempts = attempts + 1
@@ -318,12 +320,17 @@ export async function sendPendingNotifications(send = sendSystemMails, post = po
       console.error(`notification: Slack webhook unreadable (${errorName(error)})`);
       return null;
     }));
-  const summarized = await sendSummaries(members, team, slackTarget, send, post);
+  // While the mail server waits to be confirmed, so does the mail, without using up its tries; Slack goes on. After a day
+  // an alert is no news any more.
+  const waits = await smtpWaits();
+  if (waits) await db.execute(sql`update ${notification} set sent_at = now() where sent_at is null and channel = 'email' and created_at < now() - interval '24 hours'`);
+  const open = waits ? sql`channel <> 'email'` : sql`true`;
+  const summarized = await sendSummaries(open, members, team, slackTarget, send, post);
 
   const claimed = await db.execute<Row>(sql`
     update ${notification} set sent_at = now(), attempts = attempts + 1
     where id in (
-      select id from ${notification} where sent_at is null and (retry_at is null or retry_at <= now())
+      select id from ${notification} where sent_at is null and ${open} and (retry_at is null or retry_at <= now())
       order by created_at limit ${BATCH} for update skip locked
     )
     returning id, kind, channel, subject_id, detail, attempts`);

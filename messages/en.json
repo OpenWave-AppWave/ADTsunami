@@ -137,7 +137,8 @@
     "page": "Account",
     "signOut": "Sign out",
     "display": "Language and theme",
-    "themeHelp": "Applies to this browser only."
+    "themeHelp": "Applies to this browser only.",
+    "mailWaits": "System mail (reset links, invites, alerts) waits for you: you set its server, so it stopped with your old password. <link>Confirm it in Integrations</link>."
   },
   "nav": {
     "label": "Main navigation",
@@ -471,7 +472,7 @@
       "ownPasswordHelp": "Every password reset link goes through this server, so we check that it is you.",
       "confirm": {
         "badge": "To confirm",
-        "why": "Nothing is sent through {host} now. The person who saved or confirmed it lost access or changed their password. Is it still your team's server? Confirm it with your password. If you do not know it, save another one below.",
+        "why": "Nothing is sent through {host} now; alerts and reports wait up to a day. The person who saved or confirmed it lost access or changed their password. Is it still your team's server? Confirm it with your password. If you do not know it, save another one below.",
         "submit": "Confirm the server"
       },
       "notice": {
@@ -684,7 +685,8 @@
     "address_not_allowed": "this server address is not allowed",
     "port_not_allowed": "port not allowed",
     "connection_failed": "could not connect",
-    "not_configured": "system mail is not set up"
+    "not_configured": "system mail is not set up",
+    "unconfirmed": "system mail waits: a member must confirm the server in Integrations"
   },
   "team": {
     "title": "Team",

@@ -32,6 +32,7 @@ test("the mail server stops with the password of whoever set it, until somebody 
   await page.getByLabel("Repeat new password").fill(chosen);
   await page.getByRole("button", { name: "Change password" }).click();
   await expect(page.getByText("Password changed. Your other sessions and open invites have ended.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Confirm it in Integrations" })).toBeVisible();
 
   const visitor = await newUserPage(browser);
   await visitor.goto("/sign-in");

@@ -1,8 +1,9 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, gte, isNull } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountEvent, appSetting, session, user } from "@/db/schema";
+import { accountEvent, appSetting, metaConnection, notification, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
+import { sendPendingNotifications } from "@/lib/notifications";
 import { clearSmtp, confirmSmtp, saveSmtp, sendSystemMail, sendSystemMails, smtpConfigured, smtpStatus } from "@/lib/system-mail";
 import { acceptInvite, changeOwnPassword, confirmSignIn, createInvite, createMember, deactivateMember, findOpenInvite, findOpenReset, getTeam, provePassword, reactivateMember, replaceTemporaryPassword, requestPasswordReset, resetPassword, setTemporaryPassword } from "@/lib/team";
 import { signedIn } from "@/test/signed-in";
@@ -78,7 +79,7 @@ describe.each(Object.entries(ends))("a mail server whose member lost access by %
     await end(thief);
     carried.length = 0;
     await askForReset(victim.email);
-    expect(await sendSystemMail({ to: "x@example.com", subject: "Invite", text: "link" })).toBe("not_configured");
+    expect(await sendSystemMail({ to: "x@example.com", subject: "Invite", text: "link" })).toBe("unconfirmed");
     expect(carried).toEqual([]);
     expect(await resetPassword(early!, fresh())).toEqual({ ok: false, error: "reset_invalid" });
     expect(await acceptInvite(invited.token, "Thief", fresh())).toEqual({ ok: false, error: "invite_invalid" });
@@ -86,6 +87,25 @@ describe.each(Object.entries(ends))("a mail server whose member lost access by %
     const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(and(eq(accountEvent.targetUserId, thief.id), eq(accountEvent.type, "smtp_unconfirmed")));
     expect(events).toEqual([{ type: "smtp_unconfirmed", detail: "smtp.thief.example" }]);
   });
+});
+
+it("alerts wait for the server to be confirmed, use up no try, and arrive once; one older than a day does not", async () => {
+  await db.update(notification).set({ sentAt: new Date() }).where(isNull(notification.sentAt));
+  await save(thief, "smtp.team.example");
+  const [connection] = await db.insert(metaConnection).values({ id: randomUUID(), kind: "zernio", label: "Zernio login", secretLast4: "0000", status: "needs_reconnect", problem: "meta_190" } as never).returning({ id: metaConnection.id });
+  const queue = async (createdAt: Date) => (await db.insert(notification).values({ kind: "connection_broken", subjectId: connection.id, detail: "meta_190", createdAt }).returning({ id: notification.id }))[0].id;
+  await deactivateMember(admin.id, thief.id);
+  const [fresh, old] = [await queue(new Date()), await queue(new Date(Date.now() - 25 * 3_600_000))];
+  const row = async (id: string) => (await db.select({ sentAt: notification.sentAt, attempts: notification.attempts }).from(notification).where(eq(notification.id, id)))[0];
+  for (let i = 0; i < 4; i++) await sendPendingNotifications();
+  expect(carried).toEqual([]);
+  expect(await row(fresh)).toEqual({ sentAt: null, attempts: 0 });
+  expect((await row(old)).sentAt).not.toBeNull();
+  expect(await confirm(admin)).toEqual({ ok: true });
+  for (let i = 0; i < 2; i++) await sendPendingNotifications();
+  expect(carried.filter((m) => m.to === admin.email)).toHaveLength(1);
+  expect(await row(fresh)).toMatchObject({ attempts: 1 });
+  await db.delete(metaConnection).where(eq(metaConnection.id, connection.id));
 });
 
 it("goes on when somebody else loses access", async () => {

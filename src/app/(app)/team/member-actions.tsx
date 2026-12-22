@@ -50,6 +50,11 @@ export function MemberActions({ id, name, deactivated, hours }: { id: string; na
     setOwn("");
     setError(null);
   };
+  // The dialog would start at Cancel; here there is something to type first.
+  const toOwnField = (event: Event) => {
+    event.preventDefault();
+    document.getElementById(`own-password-${id}`)?.focus();
+  };
   const ownField = <Field id={`own-password-${id}`} type="password" label={t("team.ownPassword")} required maxLength={1024} value={own} onChange={(e) => setOwn(e.target.value)} autoComplete="current-password" />;
 
   return (
@@ -81,7 +86,7 @@ export function MemberActions({ id, name, deactivated, hours }: { id: string; na
       </DropdownMenu>
 
       <AlertDialog open={dialog === "temporary"} onOpenChange={closeDialog}>
-        <AlertDialogContent>
+        <AlertDialogContent onOpenAutoFocus={toOwnField}>
           <form className="contents" onSubmit={(e) => (e.preventDefault(), run(() => setTemporaryPasswordAction(id, own), false))}>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("team.temporaryPassword.title", { name })}</AlertDialogTitle>
@@ -107,7 +112,7 @@ export function MemberActions({ id, name, deactivated, hours }: { id: string; na
       </AlertDialog>
 
       <AlertDialog open={dialog === "reactivate"} onOpenChange={closeDialog}>
-        <AlertDialogContent>
+        <AlertDialogContent onOpenAutoFocus={toOwnField}>
           <form className="contents" onSubmit={(e) => (e.preventDefault(), run(() => reactivateMemberAction(id, own)))}>
             <AlertDialogHeader>
               <AlertDialogTitle>{t("team.reactivate.title", { name })}</AlertDialogTitle>

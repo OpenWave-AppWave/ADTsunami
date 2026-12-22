@@ -2,19 +2,24 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import { previewSrc } from "./ad-preview";
 import { parseJson } from "./ai-text";
+import { csvCell } from "./csv";
 import { humaniseAnswer, mapConsents, mapLeadFields } from "./lead-fields";
 import { linkify } from "./linkify";
 import { parseSummary, parseTranscription } from "./openrouter";
+import { signInGuard } from "./sign-in-guard";
 import { memberName } from "./team";
 
 // Text written by strangers (leads, call transcripts, answers of Meta, Zernio and the AI) must not hold the only thread:
 // one unit repeated, and many different ones, each at least as long as we ever accept.
 const N = 200_000;
-const units = [" ", "\n", ")", "(", "()", ".", "```", "``` ", "_", "a_", ", ", " ,", '"', " src=", ' src="', "https://a.pl/(", "https://a.pl/).", "ł", "\u00a0", "{", "\\", "\u0301\u0316", "\uff9e\u0316"];
+const units = ["/", "\t", ";", "=", "; =", " ", "\n", ")", "(", "()", ".", "```", "``` ", "_", "a_", ", ", " ,", '"', " src=", ' src="', "https://a.pl/(", "https://a.pl/).", "ł", "\u00a0", "{", "\\", "\u0301\u0316", "\uff9e\u0316"];
 const texts = [...units.flatMap((u) => [u.repeat(Math.ceil(N / u.length)), `x${u.repeat(Math.ceil(N / u.length))}x`, `https://a.pl/${u.repeat(Math.ceil(N / u.length))}`]), Array.from({ length: N / 8 }, (_, i) => `w${i}_a, `).join("")];
 
 const readers: Record<string, (text: string) => unknown> = {
   "a member's name": (t) => memberName.safeParse(t),
+  csvCell: (t) => csvCell(t),
+  // Before any limit and without signing in.
+  "an address of the sign-in API": (t) => signInGuard.onRequest(new Request(`https://x.example/api/auth/${encodeURI(t.slice(0, 50_000))}`)),
   linkify: (t) => linkify(t.slice(0, 50_000), "new tab"),
   parseJson: (t) => parseJson(t, z.object({})),
   "parseJson, fenced": (t) => parseJson(`\`\`\`json${t}\`\`\``, z.object({})),
