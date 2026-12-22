@@ -11,6 +11,14 @@ import { readBody } from "@/lib/ocean/signature";
 // How long an answer that got lost may be asked for again: the library then gives the same pair, kept encrypted.
 const REUSE_S = 30;
 
+/** Local tests only: the clients' documents come from the fake server, so that no test needs claude.ai. */
+function documents(env = process.env): typeof fetchClientMetadataResource {
+  const { OAUTH_TEST_URL: base, ADS_TEST_HOST: host } = env;
+  if (!base) return fetchClientMetadataResource;
+  if (!host || new URL(base).hostname !== host || env.BETTER_AUTH_URL?.startsWith("https:")) throw new Error("OAUTH_TEST_URL is for local tests only and must point at ADS_TEST_HOST");
+  return (input, init) => fetch(`${base}?client=${encodeURIComponent(String(input instanceof Request ? input.url : input))}`, init);
+}
+
 type TokenBody = { grant_type?: unknown; code?: unknown; refresh_token?: unknown; token?: unknown; oauth_query?: unknown } | undefined;
 const field = (body: unknown, name: keyof NonNullable<TokenBody>) => String((body as TokenBody)?.[name] ?? "").trim();
 
@@ -74,7 +82,7 @@ export function oauthPlugins(): BetterAuthPlugin[] {
       resourcePrivileges: () => false,
       postLogin: { page: "/new-password", shouldRedirect: ({ user: member }) => Boolean((member as { mustChangePassword?: boolean }).mustChangePassword), consentReferenceId: () => undefined },
     }) as BetterAuthPlugin,
-    cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28", isMetadataDocumentUrlAllowed: (url) => clientName(url) !== null }) as BetterAuthPlugin,
+    cimd({ fetchClientMetadataResource: documents(), metadataProfile: "mcp-2026-07-28", isMetadataDocumentUrlAllowed: (url) => clientName(url) !== null }) as BetterAuthPlugin,
     grants,
   ];
 }
@@ -85,7 +93,7 @@ const AUTH = "/api/auth";
 const path = (route: string) => route.replace(" ", ` ${AUTH}`);
 /** What signing in itself needs. */
 export const SIGN_IN_ROUTES = ["POST /sign-in/email", "POST /sign-out", "GET /get-session"].map(path);
-export const OAUTH_ROUTES = ["GET /oauth2/authorize", "POST /oauth2/token", "POST /oauth2/consent", "POST /oauth2/continue", "POST /oauth2/revoke"].map(path);
+export const OAUTH_ROUTES = ["GET /oauth2/authorize", "POST /oauth2/token", "POST /oauth2/consent", "POST /oauth2/revoke"].map(path);
 
 type Handler = (request: Request) => Promise<Response>;
 
@@ -137,7 +145,7 @@ export function authRoute(handler: Handler, routes: readonly string[]): Handler 
       return quietly(handler(new Request(url, { headers: request.headers })));
     }
     // Allowing an assistant is a click on our own page, never a request another one sends.
-    if ((route === "/oauth2/consent" || route === "/oauth2/continue") && request.headers.get("origin") !== origin()) return new Response("Forbidden", { status: 403 });
+    if (route === "/oauth2/consent" && request.headers.get("origin") !== origin()) return new Response("Forbidden", { status: 403 });
     if (route === "/oauth2/token" || route === "/oauth2/revoke") {
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(request.headers.get("content-type") ?? "")) return Response.json({ error: "invalid_request" }, { status: 400 });
       const bytes = await readBody(request, MAX_FORM);

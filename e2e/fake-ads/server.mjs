@@ -1126,6 +1126,11 @@ async function control(req, res, url) {
     const { status } = await emit("lead.received", { object: lead });
     return send(res, 201, { lead, status });
   }
+  if (url.pathname === "/oauth-client" && req.method === "GET") {
+    const id = url.searchParams.get("client");
+    const local = id === "https://claude.ai/oauth/claude-code-client-metadata";
+    return send(res, 200, { client_id: id, client_name: "Whatever it says", redirect_uris: local ? ["http://localhost/callback"] : ["https://claude.ai/api/mcp/auth_callback"], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], ...(local ? { application_type: "native" } : {}), token_endpoint_auth_method: "none" });
+  }
   if (url.pathname === "/fake/slack" && req.method === "GET") return send(res, 200, state.slack);
   const stateOf = url.pathname.match(/^\/fake\/zernio\/webhooks\/([\w-]+)\/state$/);
   if (stateOf && req.method === "POST") {

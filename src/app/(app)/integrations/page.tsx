@@ -10,6 +10,7 @@ import { PEER_APPS } from "@/db/schema";
 import { FOLLOWED_STAGES } from "@/lib/connect/status";
 import { listConnections } from "@/lib/connect/connections";
 import { listKeys } from "@/lib/connect/keys";
+import { listGrants } from "@/lib/oauth-grants";
 import { connectionStatus, LEAD_SCOPES, zernioStatus } from "@/lib/connections";
 import { DEFAULT_LLM_MODEL, DEFAULT_STT_MODEL } from "@/lib/openrouter";
 import { openRouterStatus } from "@/lib/recordings";
@@ -45,13 +46,14 @@ function Section({ id, title, intro, children }: { id: string; title: string; in
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<{ zernio?: string | string[] }> }) {
   await requireMember();
-  const [smtp, connections, zernioKey, runware, openRouter, keys, oceanApps, query, t, format] = await Promise.all([
+  const [smtp, connections, zernioKey, runware, openRouter, keys, assistants, oceanApps, query, t, format] = await Promise.all([
     smtpStatus(),
     connectionStatus(),
     zernioStatus(),
     runwareStatus(),
     openRouterStatus(),
     listKeys(),
+    listGrants(),
     listConnections(),
     searchParams,
     getTranslations("integrations"),
@@ -122,7 +124,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
         })}
       >
         <ApiSection keys={keys} />
-        <McpSection address={new URL("/api/mcp", process.env.BETTER_AUTH_URL).href} />
+        <McpSection assistants={assistants} address={new URL("/api/mcp", process.env.BETTER_AUTH_URL).href} />
       </Section>
     </div>
   );

@@ -26,6 +26,7 @@ import { decodeTokens } from "@/lib/connect/tokens";
 import { withoutQueryValues } from "@/lib/db";
 import { HOSTNAME } from "@/lib/net-guard";
 import { allow } from "@/lib/rate-limit";
+import { revokeGrant } from "@/lib/oauth-grants";
 import { removeOpenRouterKey, saveOpenRouterKey, setOpenRouterBudget, setOpenRouterModels, testOpenRouterKey } from "@/lib/recordings";
 import { requireMember } from "@/lib/session";
 import { clearSmtp, saveSmtp, sendSystemMail } from "@/lib/system-mail";
@@ -56,6 +57,14 @@ export async function createApiKeyAction(input: KeyInput) {
 export async function revokeApiKeyAction(id: string) {
   const { user } = await requireMember();
   const result = await withoutQueryValues(revokeKey(user.id, id));
+  revalidatePath("/integrations");
+  return result;
+}
+
+/** Ends an AI assistant's sign-in; it stops working at once. */
+export async function disconnectAssistantAction(id: string) {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(revokeGrant(user.id, id));
   revalidatePath("/integrations");
   return result;
 }

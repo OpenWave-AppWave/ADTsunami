@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { and, arrayContains, eq, gt, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, arrayContains, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
+import { z } from "zod";
 import { accountEvent, oauthAccessToken, oauthClient, oauthClientAssertion, oauthConsent, oauthGrant, oauthRefreshToken, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import type { McpPrincipal } from "@/lib/ocean/mcp";
@@ -26,6 +27,20 @@ const sha = (value: string) => createHash("sha256").update(value).digest("base64
 export const origin = () => new URL(process.env.BETTER_AUTH_URL ?? "http://localhost").origin;
 /** The one thing a token is for. */
 export const mcpResource = () => `${origin()}/api/mcp`;
+
+/**
+ * The sign-in an assistant started, from the address of a page it was interrupted by (to sign in, to change a password):
+ * starts it once more, now that nothing is in the way. Null for any other address.
+ */
+export function resumeAuthorize(query: Record<string, string | string[] | undefined>): string | null {
+  if (typeof query.client_id !== "string" || !clientName(query.client_id)) return null;
+  const params = new URLSearchParams();
+  for (const name of ["response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method", "resource"]) {
+    const value = query[name];
+    if (typeof value === "string") params.set(name, value);
+  }
+  return `/api/auth/oauth2/authorize?${params}`;
+}
 
 // ---- Grants
 
@@ -70,6 +85,21 @@ async function endGrants(tx: Tx, which: SQL | undefined, actorId: string | null)
   return ended.length;
 }
 
+/** The assistants members signed in, newest first. */
+export async function listGrants() {
+  const rows = await db
+    .select({ id: oauthGrant.id, clientId: oauthGrant.clientId, scopes: oauthGrant.scopes, createdAt: oauthGrant.createdAt, lastUsedAt: oauthGrant.lastUsedAt, member: user.name })
+    .from(oauthGrant)
+    .innerJoin(user, eq(user.id, oauthGrant.userId))
+    .where(isNull(oauthGrant.revokedAt))
+    .orderBy(desc(oauthGrant.createdAt));
+  return rows.map(({ clientId, scopes, ...r }) => ({ ...r, name: clientName(clientId) ?? "—", write: scopes.includes("write") }));
+}
+export type GrantRow = Awaited<ReturnType<typeof listGrants>>[number];
+
+/** How many assistants a member signed in that still work. */
+export const workingGrants = (memberId: string) => db.$count(oauthGrant, and(eq(oauthGrant.userId, memberId), isNull(oauthGrant.revokedAt)));
+
 /** Everything a member's assistants can do ends with their access: deactivation, a password reset, a temporary password. */
 export async function revokeGrantsOf(tx: Tx, memberId: string, actorId: string) {
   await endGrants(tx, eq(oauthGrant.userId, memberId), actorId);
@@ -81,6 +111,7 @@ export async function revokeGrantsOf(tx: Tx, memberId: string, actorId: string) 
 
 /** Any member can disconnect any assistant, as they can revoke any key. */
 export async function revokeGrant(memberId: string, id: string) {
+  if (!z.uuid().safeParse(id).success) return { ok: false, error: "invalid" } as const;
   return db.transaction(async (tx) => {
     if (!(await actorIsActive(tx, memberId))) return { ok: false, error: "unauthorized" } as const;
     return (await endGrants(tx, eq(oauthGrant.id, id), memberId)) ? ({ ok: true } as const) : ({ ok: false, error: "not_found" } as const);
