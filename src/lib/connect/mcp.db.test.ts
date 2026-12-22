@@ -145,6 +145,13 @@ describe("tools", () => {
     ["date of birth", "1980-02-03", "[ID]", "ur. 03.02.1980", "ur. [ID]"],
     ["Z kim rozmawiamy?", "Celina Zawadzka", "[OSOBA]", "Zawadzka", "[OSOBA]"],
     ["Kiedy zacząć?", "Wiosna 2027, budżet 5000", "Wiosna 2027, budżet 5000", "od wiosny", "od wiosny"],
+    ["Your name and company", "Anna Kowalska - Green Garden Ltd", "[OSOBA]", "Kowalska prosi", "[OSOBA] prosi"],
+    ["Imię i nazwisko, firma", "Celina Zawadzka Ogrody Sp. z o.o.", "[OSOBA]", "Zawadzka prosi", "[OSOBA] prosi"],
+    ["Miejsce inwestycji", "Lipowa 7A, Gdańsk", "[ADRES]", "na Lipowej 7", "na [ADRES]"],
+    ["Miejsce inwestycji", "Lipowa 7 m. 3, Gdańsk", "[ADRES]", "na Lipowej 7", "na [ADRES]"],
+    ["Data urodzenia", "03.02.1980r.", "[ID]", "ur. 03.02.1980", "ur. [ID]"],
+    ["PESEL i data urodzenia", "44051401359 14.05.1944", "[ID]", "ur. 14.05.1944", "ur. [ID]"],
+    ["Nazwa firmy i NIP", "Ogrody 24 5213456785", "[ID]", "NIP 5213456785", "NIP [ID]"],
     ["company name", "Green Garden Ltd", "Green Garden Ltd", "Green Garden", "Green Garden"],
   ])("hides what '%s' asks for, there and in the notes", async (question, value, shown, note, noteShown) => {
     const row = await addLead({ fullName: null, email: null, phone: null, answers: [answer(question, value)] });
@@ -152,6 +159,12 @@ describe("tools", () => {
     const plain = JSON.parse((await call("get_lead", { id: row.id })).raw.replace(/^[^]*?data: /, "").split("\n")[0]).result.content[0].text.replace(/\[([A-Z]+)_\w{6}\]/g, "[$1]");
     const got = JSON.parse(plain);
     expect([got.answers[0].answer, JSON.stringify(got).includes(noteShown)]).toEqual([shown, true]);
+  });
+
+  it("still hides the surname in a company when another answer only looks like a name", async () => {
+    const row = await addLead({ fullName: null, email: null, phone: null, answers: [answer("nazwa firmy", "Usługi Wrońska"), answer("Jaki produkt?", "Ogród Zimowy")] });
+    await db.insert(leadEvent).values({ leadId: row.id, type: "note", actorId: memberId, body: "Pani Wrońska" });
+    expect((await call("get_lead", { id: row.id })).raw).not.toContain("Wrońska");
   });
 
   it("does not say a token's value back through a field that is not about a person", async () => {

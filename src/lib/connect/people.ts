@@ -21,44 +21,44 @@ const COMPANY_NAME = /(?:nazw\p{L}{1,2}|name of)(?:[ _](?:your|the|twojej|swojej
 // No list has every wording, so an answer to any other question is judged by its look: two words with capital letters
 // are a name, a capitalised word with a number before a comma and a town is an address.
 const LOOKS: [Kind, RegExp][] = [
-  ["ADRES", /\p{Lu}\p{L}{2,60}\s\d{1,4}\s?[a-z]?(?:\s?\/\s?\d{1,4})?\s?,\s?(?:\d{2}-\d{3}\s)?\p{Lu}/u],
+  ["ADRES", /\p{Lu}\p{L}{2,60}\s\d{1,4}\s?[A-Za-z]?(?:\s?(?:\/|m\.?|lok\.?)\s?\d{1,4}[A-Za-z]?)?\s?,\s?(?:\d{2}-\d{3}\s)?\p{Lu}/u],
   ["OSOBA", /(?<!\p{L})\p{Lu}[\p{L}'’-]{1,60}[ ,]{1,2}\p{Lu}[\p{L}'’-]{1,60}/u],
 ];
 
-/** Every kind of personal data a question asks for ("Imię i numer telefonu" asks for two); the first names the token. */
-function kindsOf({ question, answer }: Answer): Kind[] {
+function asked({ question, answer }: Answer): Kind[] {
   if (PLAIN.test(answer)) return [];
   const person = question.replace(COMPANY_NAME, " ");
-  const asked = QUESTIONS.filter(([kind, asks, fits]) => asks.test(kind === "OSOBA" ? person : question) && fits(answer)).map(([kind]) => kind);
-  if (asked.length) return asked;
-  const looks = LOOKS.find(([, look]) => look.test(answer));
+  return QUESTIONS.filter(([kind, asks, fits]) => asks.test(kind === "OSOBA" ? person : question) && fits(answer)).map(([kind]) => kind);
+}
+
+/** Every kind of personal data in an answer ("Imię i numer telefonu" asks for two); the first names the token. */
+function kindsOf(a: Answer): Kind[] {
+  const kinds = asked(a);
+  if (kinds.length || PLAIN.test(a.answer)) return kinds;
+  const looks = LOOKS.find(([, look]) => look.test(a.answer));
   return looks ? [looks[0]] : [];
 }
 
-/** The words of an answer that may be a name: no numbers, emails or legal entities. */
-const nameIn = (answer: string) =>
-  answer
-    .slice(0, 300)
-    .split(/[,;\n]/)
-    .filter((part) => !isLegalEntity(part.trim()))
-    .join(" ")
-    .replace(/\S*[@\d]\S*/g, " ")
-    .trim();
+/** The words of an answer that may be a name: no numbers or emails, and no company when the person stands apart from it. */
+function nameIn(answer: string) {
+  const parts = answer.slice(0, 300).split(/[,;\n]/);
+  const people = parts.filter((part) => !isLegalEntity(part.trim())).join(" ");
+  return (/\p{L}{2,}\s+\p{L}{2,}/u.test(people) ? people : parts.join(" ")).replace(/\S*[@\d]\S*/g, " ").trim();
+}
 
-/** The numbers in an answer, and a date also the other ways people write it. */
+/** The numbers in an answer, together and apart, and a date also the other ways people write it. */
 function idsIn(answer: string): string[] {
-  const numbers = [...answer.slice(0, 300).matchAll(/[\p{L}\p{N}]*\d[\p{L}\p{N}]*(?:[ ./-]{1,2}[\p{L}\p{N}]*\d[\p{L}\p{N}]*)*/gu)].map((m) => m[0]);
-  const dates = numbers.flatMap((n) => {
-    const [, y, m, d] = /^(\d{4})\D(\d{1,2})\D(\d{1,2})$/.exec(n) ?? [];
-    const [, a, b, year] = /^(\d{1,2})\D(\d{1,2})\D(\d{4})$/.exec(n) ?? [];
-    const parts = y ? [[d, m, y]] : year ? [[a, b, year], [b, a, year]] : [];
-    return parts.flatMap(([day, month, full]) => {
+  const text = answer.slice(0, 300);
+  const numbers = [...text.matchAll(/[\p{L}\p{N}]*\d[\p{L}\p{N}]*(?:[ ./-]{1,2}[\p{L}\p{N}]*\d[\p{L}\p{N}]*)*/gu)].flatMap((m) => [m[0], ...m[0].split(" ")]);
+  const dates = [...text.matchAll(/(?<!\d)(?:(\d{4})[ ./-](\d{1,2})[ ./-](\d{1,2})|(\d{1,2})[ ./-](\d{1,2})[ ./-](\d{4}))(?!\d)/g)].flatMap(([, y, m, d, a, b, year]) =>
+    // 03/02 is the 3rd of February or the 2nd of March.
+    (y ? [[d, m, y]] : [[a, b, year], [b, a, year]]).flatMap(([day, month, full]) => {
       const [d1, m1] = [String(Number(day)), String(Number(month))];
       const [d2, m2] = [d1.padStart(2, "0"), m1.padStart(2, "0")];
       return [d1, d2].flatMap((dd) => [m1, m2].map((mm) => `${dd}.${mm}.${full}`)).concat(`${full}-${m2}-${d2}`, `${full}-${m1}-${d1}`);
-    });
-  });
-  return [answer, ...numbers, ...dates];
+    }),
+  );
+  return [...new Set([answer, ...numbers, ...dates])];
 }
 
 /**
@@ -67,7 +67,7 @@ function idsIn(answer: string): string[] {
  */
 export function leadSubjects(l: { id: string; name: string | null; email: string | null; phone: string | null; answers: Answer[] }): Subject[] {
   const personal = l.answers.map((a) => ({ answer: a.answer, kinds: kindsOf(a) }));
-  const named = l.name !== null || personal.some((a) => a.kinds.includes("OSOBA"));
+  const named = l.name !== null || l.answers.some((a) => asked(a).includes("OSOBA"));
   const answered = personal.flatMap(({ answer, kinds }): Subject[] => {
     const only = kinds.length === 1;
     const subject: Subject = { id: l.id };
