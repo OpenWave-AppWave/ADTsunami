@@ -84,6 +84,8 @@ export function authRoute(handler: (request: Request) => Promise<Response>, rout
       url.searchParams.delete("dpop_jkt");
       return handler(new Request(url, { headers: request.headers }));
     }
+    // Allowing an assistant is a click on our own page, never a request another one sends.
+    if ((route === "/oauth2/consent" || route === "/oauth2/continue") && request.headers.get("origin") !== origin()) return new Response("Forbidden", { status: 403 });
     if (route === "/oauth2/token" || route === "/oauth2/revoke") {
       const headers = new Headers(request.headers);
       // Plain bearer tokens only (`/api/mcp` checks no DPoP proof), and nothing here depends on a cookie.

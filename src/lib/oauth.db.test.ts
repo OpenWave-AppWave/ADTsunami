@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, like, sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { and, eq, sql } from "drizzle-orm";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountEvent, lead, oauthAccessToken, oauthGrant, oauthRefreshToken, oceanProposal, user } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { mcp } from "@/lib/connect/mcp";
@@ -80,11 +80,8 @@ beforeAll(async () => {
   }
 });
 beforeEach(async () => {
-  await db.execute(sql`delete from oauth_grant; delete from oauth_access_token; delete from oauth_refresh_token; delete from rate_limit`);
+  await db.execute(sql`delete from oauth_grant; delete from oauth_access_token; delete from oauth_refresh_token`);
   await signIn();
-});
-afterAll(async () => {
-  await db.delete(user).where(like(user.email, `oauth.%${tag}@example.com`));
 });
 
 describe("what a member allows", () => {
@@ -110,20 +107,18 @@ describe("what a member allows", () => {
 
   it("with writing: both, and a proposal lives as long as the sign-in", async () => {
     const t = await connect();
-    expect((await who(t))?.scopes.sort()).toEqual(["mcp", "write"]);
-    const more = (await tools(t)).filter((n) => !["search", "fetch"].includes(n));
-    const read = await tools(await connect("mcp write offline_access", "mcp offline_access"));
-    expect(more.length).toBeGreaterThan(read.length - 2);
+    expect((await who(t))?.scopes.toSorted()).toEqual(["mcp", "write"]);
+    expect((await tools(t)).some((n) => /^(propose|update|add|set|create)/.test(n))).toBe(true);
     const [row] = await db.insert(lead).values({ metaLeadId: String(Math.floor(1e15 + Math.random() * 8e15)), createdTime: new Date(), source: "native", adAccountId: "1234567890", fullName: "Łucja Wrońska", answers: [] }).returning();
     const [grant] = await db.select().from(oauthGrant).orderBy(oauthGrant.createdAt).limit(1);
     const principal = await who(t);
     if (!principal) throw new Error("no principal");
-    await propose(principal, row.id, null, { kind: "stage", stage: "contacted" } as never);
+    await propose(principal, row.id, null, { kind: "stage", params: { stage: "contacted" } });
     const [waiting] = await db.select().from(oceanProposal).where(eq(oceanProposal.sourceId, grant.id));
     expect(waiting.state).toBe("pending");
     expect(await revokeGrant(adminId, grant.id)).toEqual({ ok: true });
     expect((await db.select().from(oceanProposal).where(eq(oceanProposal.id, waiting.id)))[0].state).toBe("expired");
-    await expect(propose(principal, row.id, null, { kind: "stage", stage: "lost" } as never)).resolves.not.toMatchObject({ ok: true });
+    expect(await propose(principal, row.id, null, { kind: "stage", params: { stage: "lost" } })).toMatchObject({ ok: false });
     await db.delete(lead).where(eq(lead.id, row.id));
   });
 
@@ -149,6 +144,7 @@ describe("what a member allows", () => {
     const page = await authorize("mcp");
     const { response } = await post("/oauth2/consent", { accept: true, scope: "mcp", oauth_query: page.search.slice(1) }, { cookie, origin: "https://claude.ai" });
     expect(response.status).toBe(403);
+    expect((await post("/oauth2/consent", { accept: true, scope: "mcp", oauth_query: page.search.slice(1) }, { cookie, origin: "" })).response.status).toBe(403);
   });
 });
 
