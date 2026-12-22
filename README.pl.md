@@ -237,7 +237,7 @@ curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v
 
 ### Asystenci AI (MCP)
 
-Utwórz klucz z zaznaczonym **Asystenci AI (MCP)** i połącz asystenta z adresem `https://<twój adres>/api/mcp`. W Claude
+Utwórz klucz **Dla asystenta AI (MCP)** i połącz asystenta z adresem `https://<twój adres>/api/mcp`. W Claude
 Code:
 
 ```sh
@@ -249,7 +249,8 @@ claude mcp add --transport http adtsunami https://ads.example.com/api/mcp --head
 - Część danych może się przedostać: nazwisko innej osoby wpisane w notatkę albo nick lub adres strony z kawałkiem
   nazwiska leada. Tokeny obejmują dane samego leada oraz wszystko, co wygląda jak e-mail, telefon, adres, PESEL albo
   numer konta.
-- Klucz dla asystentów otwiera tylko `/api/mcp`, nie REST API.
+- Klucz dla asystenta otwiera tylko `/api/mcp`, a klucz API go nie otwiera. Nie dawaj asystentowi klucza API: z nim
+  zobaczy prawdziwe dane osób.
 - Żeby znaleźć osobę, asystent musi podać całe imię i nazwisko, e-mail lub telefon albo token.
 - Usunięcie danych osobowych leada kasuje jego tokeny.
 

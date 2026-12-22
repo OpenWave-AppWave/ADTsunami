@@ -134,7 +134,7 @@ function leadWhere(f: LeadFilters, withStage = true, withView = true): SQL | und
     f.from ? gte(lead.createdTime, f.from) : undefined,
     f.to ? lt(lead.createdTime, f.to) : undefined,
     f.updatedSince ? gte(lead.updatedAt, f.updatedSince) : undefined,
-    f.exact?.name ? sql`lower(regexp_replace(trim(${lead.fullName}), '\\s+', ' ', 'g')) = ${f.exact.name.trim().replace(/\s+/g, " ").toLowerCase()}` : undefined,
+    f.exact?.name ? sql`lower(trim(regexp_replace(${lead.fullName}, '[\\s\\u00a0\\u2000-\\u200a\\u202f\\u3000]+', ' ', 'g'))) = ${f.exact.name.trim().replace(/\s+/g, " ").toLowerCase()}` : undefined,
     f.exact?.email ? sql`lower(trim(${lead.email})) = ${f.exact.email.trim().toLowerCase()}` : undefined,
     f.exact?.phone && !/\d{6}/.test(f.exact.phone.replace(/\D/g, "")) ? sql`false` : undefined,
     f.exact?.phone ? sql`regexp_replace(regexp_replace(${lead.phone}, '\\D', '', 'g'), '^(00)?(48(?=\\d{9}$))?', '') = ${f.exact.phone.replace(/\D/g, "").replace(/^(00)?(48(?=\d{9}$))?/, "")}` : undefined,

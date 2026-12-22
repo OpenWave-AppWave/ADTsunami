@@ -56,7 +56,7 @@ async function read(principal: Principal, path: string, params: object, query: o
 }
 
 /** A tool with the route's own filters as its input. */
-function fromRoute(path: string, tool: { name: string; title: string; description: string }): Tool {
+function fromRoute(path: string, tool: { name: string; title: string; description: string }, personalFields?: (value: unknown) => object): Tool {
   const route = routes.find((r) => r.method === "GET" && r.path === path);
   const shape = (schema: unknown) => (schema instanceof z.ZodObject ? schema.shape : {});
   const params = shape(route?.params);
@@ -67,7 +67,9 @@ function fromRoute(path: string, tool: { name: string; title: string; descriptio
     run: async ({ principal, input }) => {
       const entries = Object.entries(input).filter(([, value]) => value !== undefined);
       const result = await read(principal, path, Object.fromEntries(entries.filter(([key]) => key in params)), Object.fromEntries(entries.filter(([key]) => !(key in params))));
-      return result.ok ? { ok: true, value: facts(result.value) } : result;
+      if (!result.ok) return result;
+      // Fields marked as personal never pass as they are: `personalFields` turns the ones worth having into tokens.
+      return { ok: true, value: { ...(facts(route?.withoutPii.parse(result.value)) as object), ...personalFields?.(result.value) } };
     },
   });
 }
@@ -87,7 +89,11 @@ const tools: Tool[] = [
     description: `One ad account (id) judged by the team's own rules: lane scale, watch, stop or unknown (not enough data), with the reasons and the cost per lead they compare with. ${PERIOD} ${MONEY}`,
   }),
   fromRoute("/alerts", { name: "list_alerts", title: "Open alerts", description: "Alerts of the team's rules that are open now, with the value and the threshold." }),
-  fromRoute("/changes", { name: "list_changes", title: "Change history", description: "Changes ADTsunami made in ad accounts, newest first: statuses, budgets, published ads. Continue with cursor = nextCursor." }),
+  fromRoute(
+    "/changes",
+    { name: "list_changes", title: "Change history", description: "Changes ADTsunami made in ad accounts, newest first: statuses, budgets, published ads. Continue with cursor = nextCursor." },
+    (value) => ({ items: (value as { items: { memberName: string | null }[] }).items.map(({ memberName, ...change }) => ({ ...(facts(change) as object), member: member(memberName, null) })) })
+  ),
   defineTool({
     name: "list_winners",
     title: "Winning ads",

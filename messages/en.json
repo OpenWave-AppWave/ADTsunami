@@ -291,15 +291,25 @@
         "read": "Read results and leads",
         "pii:read": "Personal data of leads",
         "write": "Change leads",
-        "mcp": "AI assistants (MCP)"
+        "propose": "Propose changes to leads",
+        "mcp": "AI assistant (MCP)"
       },
       "scopeHelp": {
         "pii:read": "Names, emails, phone numbers, form answers, notes and team members' names. Without it they are left out.",
         "write": "Stage, value, meeting, next contact, notes and contacts. Never campaigns, budgets or settings.",
-        "mcp": "For Claude and other assistants. The key opens only their server, where tokens always stand for personal data."
+        "propose": "Notes, contacts, next contact and stage. Nothing changes until someone from the team confirms it."
       },
       "name": "Name",
       "nameHelp": "Where the key will be used. Lead history shows it as the author of changes.",
+      "kind": "Who the key is for",
+      "kinds": {
+        "api": "A tool (API)",
+        "mcp": "An AI assistant (MCP)"
+      },
+      "kindHelp": {
+        "api": "For Zapier, Make or a script. Do not give it to an AI assistant: with it, the assistant can see people's real data.",
+        "mcp": "For Claude and other assistants. Opens only their server, where tokens stand for personal data."
+      },
       "access": "What the key may do",
       "expiry": "Valid for",
       "days": "{days} days",

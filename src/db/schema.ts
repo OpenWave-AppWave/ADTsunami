@@ -1293,18 +1293,23 @@ export const managerOfferAudit = pgTable(
 );
 
 /** A key for `/api/v1`: only its SHA-256 is stored. A key whose creator is gone or deactivated does not work. */
-export const apiKey = pgTable("api_key", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  name: text("name").notNull(),
-  scopes: text("scopes").array().notNull(),
-  hash: text("hash").notNull().unique(),
-  last4: text("last4").notNull(),
-  createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  expiresAt: timestamp("expires_at"),
-  lastUsedAt: timestamp("last_used_at"),
-  revokedAt: timestamp("revoked_at"),
-});
+export const apiKey = pgTable(
+  "api_key",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    scopes: text("scopes").array().notNull(),
+    hash: text("hash").notNull().unique(),
+    last4: text("last4").notNull(),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    expiresAt: timestamp("expires_at"),
+    lastUsedAt: timestamp("last_used_at"),
+    revokedAt: timestamp("revoked_at"),
+  },
+  // For the API or for an assistant, never both (`isKeyFor`).
+  (t) => [check("api_key_kind", sql`(${t.scopes} @> '{mcp}' and ${t.scopes} <@ '{mcp,write}') or (${t.scopes} @> '{read}' and ${t.scopes} <@ '{read,pii:read,write}')`)]
+);
 
 /**
  * What already arrived, so that it applies once: a request with an Idempotency-Key (`sourceId` the API key) and, from

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bearerKey, createApiKey, createPairingCode, hashApiKey, hashPairingCode, hasScope } from "./api-key";
+import { bearerKey, createApiKey, createPairingCode, hashApiKey, hashPairingCode, hasScope, isKeyFor } from "./api-key";
 
 const headers = (value?: string) => new Headers(value === undefined ? {} : { authorization: value });
 
@@ -21,6 +21,13 @@ describe("API keys", () => {
 
   it("grant exactly the scopes they have", () => {
     expect([hasScope(["read"], "read"), hasScope(["pii:read"], "read"), hasScope([], "read")]).toEqual([true, false, false]);
+  });
+
+  it("a key is for the API or for an assistant, never both", () => {
+    const kinds = (...scopes: string[]) => [isKeyFor("api", scopes), isKeyFor("mcp", scopes)];
+    for (const api of [["read"], ["read", "pii:read"], ["read", "write"]]) expect(kinds(...api)).toEqual([true, false]);
+    for (const assistant of [["mcp"], ["mcp", "write"]]) expect(kinds(...assistant)).toEqual([false, true]);
+    for (const neither of [[], ["write"], ["read", "mcp"], ["mcp", "pii:read"], ["read", "write", "pii:read", "mcp"]]) expect(kinds(...neither)).toEqual([false, false]);
   });
 });
 

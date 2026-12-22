@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, like, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ad, adAccount, adDay, apiKey, campaign, lead, leadEvent, piiToken, session } from "@/db/schema";
+import { ad, adChange, adAccount, adDay, apiKey, campaign, lead, leadEvent, piiToken, session } from "@/db/schema";
 import { createKey } from "@/lib/connect/keys";
 import { mcp } from "@/lib/connect/mcp";
 import { decodeTokens, tokens, tokensOf } from "@/lib/connect/tokens";
@@ -37,7 +37,7 @@ beforeAll(async () => {
   memberId = made.userId;
   const sessionId = randomUUID();
   await db.insert(session).values({ id: sessionId, token: randomUUID(), userId: memberId, expiresAt: new Date(Date.now() + 3_600_000), updatedAt: new Date() });
-  const created = await createKey(memberId, sessionId, { name: `Mcp ${tag}`, scopes: ["read", "mcp"], days: 30 });
+  const created = await createKey(memberId, sessionId, { name: `Mcp ${tag}`, scopes: ["mcp"], days: 30 });
   if (!created.ok) throw new Error(created.error);
   key = created.key;
 });
@@ -99,6 +99,8 @@ describe("tools", () => {
   it("never gives a person's data in any answer (SC-002)", async () => {
     const row = await addLead();
     const range = { since: "2026-12-01", until: "2026-12-02" };
+    await db.insert(adChange).values({ connectionId: randomUUID(), source: "native", adAccountId: "901", objectType: "ad", objectId: String(Math.floor(1e14 + Math.random() * 8e14)), objectName: "Carousel", field: "status", before: "active", after: "paused", requestedBy: memberId, idempotencyKey: randomUUID() });
+    expect((await call("list_changes", { limit: 1 })).value.items[0].member).toMatch(/^\[OSOBA_/);
     const calls: [string, object][] = [["list_ad_accounts", {}], ["get_stats", { currency: "PLN", ...range }], ["get_trend", { currency: "PLN", ...range }], ["get_breakdown", { currency: "PLN", level: "ad", ...range }], ["get_ad_analysis", { id: "1234567890", ...range }], ["list_alerts", {}], ["list_changes", { limit: 5 }], ["list_winners", {}], ["find_leads", {}], ["get_lead", { id: row.id }]];
     for (const [name, args] of calls) {
       const { raw, failed } = await call(name, args);
@@ -117,6 +119,24 @@ describe("tools", () => {
     expect(said).toEqual({ "imię i nazwisko": "[OSOBA]", "adres e-mail": "[EMAIL]", "Numer telefonu do kontaktu": "[TELEFON]", "ulica i numer": "[ADRES]", "nazwa firmy": "[OSOBA] Ogrody Sp. z o.o.", "dowód osobisty": "[ID]", "gdzie ma powstać ogród?": "[ADRES], Poznań", "czy możemy zadzwonić na telefon?": "tak", budżet: "5000" });
     expect(await eraseLead(row.id, memberId)).toEqual({ ok: true });
     expect((await db.select().from(piiToken)).map((t) => t.kind)).toEqual(["OSOBA"]);
+  });
+
+  it.each([
+    ["Jak się nazywasz?", "Celina Zawadzka", "[OSOBA]", "Rozmowa z Celiną Zawadzką", "Rozmowa z [OSOBA]"],
+    ["Kto będzie osobą kontaktową?", "Celina Zawadzka", "[OSOBA]", "od Zawadzkiej", "od [OSOBA]"],
+    ["Gdzie mieszkasz?", "Lipowa 7, Gdańsk", "[ADRES]", "na Lipowej 7", "na [ADRES]"],
+    ["E-mail", "celinaz.wp.pl", "[EMAIL]", "pisać na celinaz.wp.pl", "pisać na [EMAIL]"],
+    ["Imię i nazwisko, nazwa firmy", "Celina Zawadzka, Ogrody Sp. z o.o.", "[OSOBA]", "Zawadzka chce ogrody", "[OSOBA] chce ogrody"],
+    ["Imię i numer telefonu", "Celina Zawadzka 501 502 503", "[OSOBA]", "Pani Zawadzka, 501-502-503", "Pani [OSOBA], [TELEFON]"],
+    ["nazwa firmy", "Usługi Wrońska", "[FIRMA]", "Pani Wrońska", "Pani [OSOBA]"],
+    ["dowód osobisty", "ABC123456", "[ID]", "Dowód ABC 123456", "Dowód [ID]"],
+    ["company name", "Green Garden Ltd", "Green Garden Ltd", "Green Garden", "Green Garden"],
+  ])("hides what '%s' asks for, there and in the notes", async (question, value, shown, note, noteShown) => {
+    const row = await addLead({ fullName: null, email: null, phone: null, answers: [answer(question, value)] });
+    await db.insert(leadEvent).values({ leadId: row.id, type: "note", actorId: memberId, body: note });
+    const plain = JSON.parse((await call("get_lead", { id: row.id })).raw.replace(/^[^]*?data: /, "").split("\n")[0]).result.content[0].text.replace(/\[([A-Z]+)_\w{6}\]/g, "[$1]");
+    const got = JSON.parse(plain);
+    expect([got.answers[0].answer, JSON.stringify(got).includes(noteShown)]).toEqual([shown, true]);
   });
 
   it("does not say a token's value back through a field that is not about a person", async () => {

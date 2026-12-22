@@ -73,9 +73,10 @@ const tools = [
   defineTool({ name: "huge", title: "Huge", description: "Too much", kind: "read", input: z.object({}), run: async () => ({ ok: true, value: Array.from({ length: 30 }, () => "x ".repeat(5000)) }) }),
 ];
 const keys: Record<string, Principal> = {
-  read: { id: "read", name: "Claude", scopes: ["read", "mcp"] },
-  write: { id: "write", name: "Claude", scopes: ["read", "write", "mcp"] },
+  read: { id: "read", name: "Claude", scopes: ["mcp"] },
+  write: { id: "write", name: "Claude", scopes: ["mcp", "write"] },
   rest: { id: "rest", name: "Zapier", scopes: ["read", "write", "pii:read"] },
+  mixed: { id: "mixed", name: "Old", scopes: ["read", "pii:read", "mcp"] },
 };
 let limited = false;
 const make = (extra: Partial<McpOptions> = {}) =>
@@ -238,7 +239,7 @@ describe("the door", () => {
     const none = await send(null, list);
     expect([none.status, none.headers.get("www-authenticate")]).toEqual([401, "Bearer"]);
     expect((await send("wrong", list)).status).toBe(401);
-    expect((await send("rest", list)).status).toBe(403);
+    for (const other of ["rest", "mixed"]) expect((await send(other, list)).status).toBe(401);
     limited = true;
     const slow = await send("read", list);
     limited = false;

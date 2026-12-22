@@ -33,18 +33,17 @@ test("an API key reads what it was allowed to, until it is revoked", async ({ pa
   // A key for assistants opens their server only.
   await section.getByLabel("Name").fill(`${name} assistant`);
   await section.getByLabel("Personal data of leads").check();
-  await section.getByRole("checkbox", { name: "AI assistants (MCP)" }).check();
-  await expect(section.getByLabel("Personal data of leads")).not.toBeChecked();
-  await expect(section.getByLabel("Personal data of leads")).toBeDisabled();
+  await section.getByRole("radio", { name: "An AI assistant (MCP)" }).check();
+  await expect(section.getByLabel("Personal data of leads")).toHaveCount(0);
   await section.getByRole("button", { name: "Create key" }).click();
   await expect(section.getByRole("textbox", { name: "New API key" })).not.toHaveValue(key);
   const assistant = await section.getByRole("textbox", { name: "New API key" }).inputValue();
-  expect((await get("/leads", assistant)).status()).toBe(403);
+  expect((await get("/leads", assistant)).status()).toBe(401);
   const tool = (headers: Record<string, string>) =>
     outside.post("/api/mcp", { headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25", ...headers }, data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_ad_accounts", arguments: {} } }, maxRedirects: 0 });
   expect((await tool({})).status()).toBe(401);
   expect((await tool({ authorization: `Bearer ${key}`, origin: "https://evil.example" })).status()).toBe(403);
-  expect((await tool({ authorization: `Bearer ${key}` })).status()).toBe(403);
+  expect((await tool({ authorization: `Bearer ${key}` })).status()).toBe(401);
   const accounts = await tool({ authorization: `Bearer ${assistant}` });
   expect(accounts.status()).toBe(200);
   expect(await accounts.text()).toContain('"isError":false');

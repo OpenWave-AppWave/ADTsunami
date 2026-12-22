@@ -231,7 +231,7 @@ curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v
 
 ### AI assistants (MCP)
 
-Create a key with **AI assistants (MCP)** ticked and connect your assistant to `https://<your address>/api/mcp`. In
+Create a key for **An AI assistant (MCP)** and connect your assistant to `https://<your address>/api/mcp`. In
 Claude Code:
 
 ```sh
@@ -243,7 +243,8 @@ claude mcp add --transport http adtsunami https://ads.example.com/api/mcp --head
 - Some data may get through: another person's name written into a note, or a nickname or web address with only a part of
   the lead's name. Tokens cover the lead's own data and anything that looks like an email, a phone, an address, a PESEL
   or an account number.
-- A key for assistants opens only `/api/mcp`, not the REST API.
+- A key for assistants opens only `/api/mcp`, and an API key does not open it. Do not give an API key to an assistant:
+  with it, the assistant can see people's real data.
 - To find a person the assistant must give a whole name, email or phone, or a token.
 - Deleting a lead's personal data deletes its tokens.
 

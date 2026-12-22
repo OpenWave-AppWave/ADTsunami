@@ -1,6 +1,6 @@
 import { createMcpHandler, Server } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { hasScope } from "./api-key";
+import { hasScope, isKeyFor } from "./api-key";
 import { findTokens, mask, type PiiStore, safe, type Subjects, unmask, unmaskFor } from "./pii";
 import type { Limit, Principal } from "./rest";
 import { readBody } from "./signature";
@@ -168,8 +168,7 @@ export function createMcp(options: McpOptions): { handle: (request: Request) => 
     if (origin !== null && origin !== options.origin) return refuse(403, "This origin is not allowed");
     if (request.method !== "POST") return refuse(405, "Method not allowed", { Allow: "POST" });
     const principal = await options.authenticate(request);
-    if (!principal) return refuse(401, "A valid API key is required", { "WWW-Authenticate": "Bearer" });
-    if (!hasScope(principal.scopes, "mcp")) return refuse(403, "This key has no access to MCP");
+    if (!principal || !isKeyFor("mcp", principal.scopes)) return refuse(401, "A valid key for AI assistants is required", { "WWW-Authenticate": "Bearer" });
     const limited = options.limit(principal);
     if (!limited.ok) return refuse(429, "Too many requests", { "Retry-After": String(limited.retryAfterS) });
     const bytes = await readBody(request, MAX_BODY);
