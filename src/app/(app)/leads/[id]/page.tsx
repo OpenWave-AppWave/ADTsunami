@@ -237,7 +237,13 @@ export default async function LeadPage({ params }: Props) {
                 {send?.state === "sent" && (
                   <>
                     <Badge variant="success">{t("send.sent")}</Badge>
-                    <p className="text-text-secondary">{t("send.sentBody")}</p>
+                    {send.deal && (
+                      <p>
+                        {t("send.dealStage", { stage: send.deal.stage })}
+                        {send.deal.state !== "open" && ` (${t(`stages.${send.deal.state}`)})`}
+                      </p>
+                    )}
+                    <p className="text-text-secondary">{t(send.deal?.problem ? "send.wonWithoutValue" : "send.sentBody")}</p>
                     {send.url && (
                       <a href={send.url} target="_blank" rel="noopener noreferrer" className={linkClass}>
                         {t("send.openDeal")}

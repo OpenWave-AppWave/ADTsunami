@@ -4,6 +4,7 @@ import { CONNECTION_HEADER, CONTRACT_VERSION, errorBody, type EventReply, parseE
 import { deliveryFrom, readBody, verify } from "@/lib/ocean/signature";
 import { allow, clientIp, secondsLeft } from "@/lib/rate-limit";
 import { acceptPairing, closeConnection, incoming } from "./connections";
+import { applyStatus } from "./status";
 
 // What the other Ocean apps send. Outside the proxy: each request proves itself here, with a pairing code or a signature.
 
@@ -56,6 +57,13 @@ export const eventRoute = guarded("ocean-events", 600, async (request) => {
   if (parsed.type === "connection.closed") {
     await db.transaction((tx) => closeConnection(tx, (id.data as string).toLowerCase(), null));
     return reply("applied", {});
+  }
+  if (parsed.type === "record.status") {
+    const from = { id: (id.data as string).toLowerCase(), baseUrl: connection.baseUrl };
+    const outcome = await applyStatus(from, parsed.event.id, parsed.event.data);
+    if (outcome.ok) return reply(outcome.replayed ? "duplicate" : "applied", outcome.value);
+    // Disconnected since we checked the signature: the same answer as when it had been closed before.
+    return refuse(outcome.code === "closed" ? 410 : outcome.status, outcome.code);
   }
   return reply("ignored", null);
 });

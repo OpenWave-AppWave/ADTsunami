@@ -8,7 +8,7 @@ import { resolvePublicHost } from "@/lib/net-guard";
 export function peerSettings(env: Record<string, string | undefined> = process.env) {
   const testHosts = (env.OCEAN_TEST_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean);
   const test = testHosts.length > 0 || Boolean(env.OCEAN_TEST_BASE_URL);
-  if (test && /^https:/i.test(env.BETTER_AUTH_URL ?? "")) throw new Error("OCEAN_TEST_HOSTS and OCEAN_TEST_BASE_URL are for local tests only");
+  if (test && new URL(env.BETTER_AUTH_URL ?? "http://localhost").protocol === "https:") throw new Error("OCEAN_TEST_HOSTS and OCEAN_TEST_BASE_URL are for local tests only");
   // Null on a plain http address: other apps can only call back over https.
   const own = env.OCEAN_TEST_BASE_URL ?? parseBaseUrl(new URL(env.BETTER_AUTH_URL ?? "http://localhost").origin);
   return { testHosts, own };

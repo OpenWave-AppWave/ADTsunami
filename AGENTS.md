@@ -63,7 +63,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   place that says what leaves; the confirmation carries its fingerprint, and a lead that changed meanwhile goes back to
   the member), `outbox.ts` (the worker's `ocean-events` queue: `ocean_outbox` keeps references, never personal data; the same
   id on every attempt, given up after about 3 days). A lead that is there (`external_ref`) keeps its stage, value and
-  CRM link in Hydrophone: `updateLead` refuses them (`managed_elsewhere`) to everyone but the connection.
+  CRM link in Hydrophone: `updateLead` refuses them (`managed_elsewhere`) to everyone but the connection. `status.ts`
+  applies `record.status`: won and lost with the value, open stages as matched on the connection's card; an event counts
+  once per id whatever it says, and an older one changes nothing.
 - `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
   `notifications` tick).

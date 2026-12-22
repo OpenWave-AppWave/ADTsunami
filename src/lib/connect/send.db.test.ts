@@ -10,14 +10,16 @@ vi.hoisted(() => {
 });
 // The worker's queue is not needed: the tests run the outbox themselves.
 vi.mock("@/lib/jobs", () => ({ queueOceanEvents: async () => {} }));
-const { appConnection, externalRef, lead, leadEvent, oceanOutbox } = await import("@/db/schema");
+const { appConnection, externalRef, lead, leadEvent, oceanInbox, oceanOutbox } = await import("@/db/schema");
 const { disconnect } = await import("@/lib/connect/connections");
+const { eventRoute } = await import("@/lib/connect/events");
 const { runOutbox } = await import("@/lib/connect/outbox");
 const { composeLeads, printsOf, sendStates } = await import("@/lib/connect/records");
 const { previewSend, resendLead, sendLeads } = await import("@/lib/connect/send");
+const { applyStatus, saveStages } = await import("@/lib/connect/status");
 const { db } = await import("@/lib/db");
 const { eraseLead, logContact, updateLead } = await import("@/lib/leads");
-const { newSecret } = await import("@/lib/ocean/signature");
+const { newSecret, signedHeaders } = await import("@/lib/ocean/signature");
 const { encryptSecret } = await import("@/lib/secrets");
 const { createMember } = await import("@/lib/team");
 
@@ -26,6 +28,7 @@ let memberId = "";
 let server: Server;
 let peerUrl = "";
 let connectionId = "";
+let secretIn = "";
 type Event = { id: string; type: string; actor: { name: string } | null; data: Record<string, never> & { ref: { id: string }; person: object; deal: object; target: object } };
 const got: Event[] = [];
 let answer: (event: Event) => { status: number; body: unknown } | Promise<{ status: number; body: unknown }>;
@@ -50,9 +53,10 @@ const row = async (id: string) => (await db.select().from(lead).where(eq(lead.id
 const outbox = async (id: string) => (await db.select().from(oceanOutbox).where(eq(oceanOutbox.subjectId, id)).orderBy(desc(oceanOutbox.occurredAt)))[0];
 const pairUp = async (id = randomUUID()) => {
   connectionId = id;
-  await db.insert(appConnection).values({ id, app: "hydrophone", baseUrl: peerUrl, state: "active", secretOut: encryptSecret(newSecret(), `app_connection:${id}:secret_out`), secretIn: encryptSecret(newSecret(), `app_connection:${id}:secret_in`), activatedAt: new Date() });
+  secretIn = newSecret();
+  await db.insert(appConnection).values({ id, app: "hydrophone", baseUrl: peerUrl, state: "active", secretOut: encryptSecret(newSecret(), `app_connection:${id}:secret_out`), secretIn: encryptSecret(secretIn, `app_connection:${id}:secret_in`), activatedAt: new Date() });
 };
-const clean = () => db.execute(sql`delete from app_connection; delete from lead_event; delete from lead`);
+const clean = () => db.execute(sql`delete from app_connection; delete from ocean_inbox; delete from lead_event; delete from lead`);
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -97,7 +101,7 @@ describe("sending a lead to Hydrophone", () => {
     expect(JSON.stringify(await outbox(l.id))).not.toMatch(/Celina|celina|501/);
     expect(await runOutbox()).toEqual({ sent: 1, delivered: 1 });
     expect(got.at(-1)).toMatchObject({ id: (await outbox(l.id)).id, type: "record.send", actor: { name: "Bogna Opiekunka" }, data: { person: preview.leads[0].person, deal: preview.leads[0].deal, attribution: preview.leads[0].attribution, answers: preview.leads[0].answers, target } });
-    expect(await state(l.id)).toEqual({ state: "sent", url: `${peerUrl}/deals/1` });
+    expect(await state(l.id)).toEqual({ state: "sent", url: `${peerUrl}/deals/1`, deal: null });
     expect(await row(l.id)).toMatchObject({ stage: "new", inCrm: true, crmRef: `${peerUrl}/deals/1` });
     expect((await db.select().from(leadEvent).where(eq(leadEvent.leadId, l.id))).map((e) => [e.type, e.actorId, e.originName])).toEqual([["sent", memberId, null], ["crm", null, "Hydrophone"]]);
     // The next preview offers the same place.
@@ -139,7 +143,7 @@ describe("sending a lead to Hydrophone", () => {
     answer = (event) => ({ status: 200, body: { status: "applied", result: { ...accepted(event).body.result, deal: { id: "d9", url: "https://evil.example/deals/1" } } } });
     await send(l.id);
     await runOutbox();
-    expect(await state(l.id)).toEqual({ state: "sent", url: null });
+    expect(await state(l.id)).toEqual({ state: "sent", url: null, deal: null });
   });
 });
 
@@ -218,7 +222,7 @@ describe("when Hydrophone does not take it", () => {
     };
     await send(long.id);
     await runOutbox();
-    expect(await state(long.id)).toEqual({ state: "sent", url: null });
+    expect(await state(long.id)).toEqual({ state: "sent", url: null, deal: null });
     await send(taken.id, ok.id);
     await runOutbox();
     expect(await state(taken.id)).toEqual({ state: "failed", error: "bad_reply", again: false });
@@ -242,6 +246,141 @@ describe("when Hydrophone does not take it", () => {
     expect([await state(sent.id), await state(waiting.id)]).toEqual([undefined, undefined]);
     expect(await send(waiting.id)).toEqual({ ok: false, error: "not_connected" });
     expect(await disconnect(memberId, connectionId)).toEqual({ ok: false, error: "not_found" });
+  });
+});
+
+describe("a deal's stage and value from Hydrophone", () => {
+  const T0 = Date.parse("2026-12-20T10:00:00Z");
+  const status = (leadId: string, extra: object = {}, id = randomUUID()) => {
+    const data = { ref: { type: "lead", id: leadId }, deal: { id: `d-${leadId}`, url: `${peerUrl}/deals/2` }, stage: { id: "s-talks", name: "Talks" }, state: "open", amountMinor: null, currency: null, changedAt: new Date(T0).toISOString(), ...extra };
+    const body = JSON.stringify({ id, type: "record.status", version: 1, occurredAt: new Date().toISOString(), origin: "hydrophone", actor: null, data });
+    return new Request("http://localhost/api/v1/connections/events", { method: "POST", headers: { ...signedHeaders(secretIn, id, body), "ocean-connection": connectionId, "x-forwarded-for": randomUUID() }, body });
+  };
+  const tell = async (...input: Parameters<typeof status>) => {
+    const response = await eventRoute(status(...input));
+    return { status: response.status, body: await response.json() };
+  };
+  const applied = { status: 200, body: { status: "applied", result: {} } };
+  const at = (minutes: number) => ({ changedAt: new Date(T0 + minutes * 60_000).toISOString() });
+  const sentLead = async (extra = {}) => {
+    const l = await addLead(extra);
+    await send(l.id);
+    await runOutbox();
+    return l.id;
+  };
+
+  it("moves the lead by the matched stages, with value, author and link; an unmatched stage only shows its name", async () => {
+    expect(await saveStages(memberId, connectionId, { "s-talks": "contacted", "s-met": "meeting_booked" })).toEqual({ ok: true });
+    for (const wrong of [{ "s-talks": "won" }, { "": "new" }, "x"]) expect(await saveStages(memberId, connectionId, wrong)).toEqual({ ok: false, error: "invalid" });
+    const id = await sentLead();
+    expect(await tell(id, { amountMinor: 1050000, currency: "PLN" })).toEqual(applied);
+    expect(await row(id)).toMatchObject({ stage: "contacted", value: "10500.00", currency: "PLN", crmRef: `${peerUrl}/deals/2` });
+    expect((await db.select().from(leadEvent).where(eq(leadEvent.leadId, id))).filter((e) => e.type === "stage")).toMatchObject([{ actorId: null, originName: "Hydrophone", fromValue: "new", toValue: "contacted" }]);
+    expect(await tell(id, { stage: { id: "constructor", name: "Something\u202e\nnew" }, ...at(1) })).toEqual(applied);
+    // The deal has no value any more, and neither has the lead.
+    expect(await row(id)).toMatchObject({ stage: "contacted", value: null, currency: null });
+    expect(await state(id)).toMatchObject({ deal: { stage: "Something new", state: "open", problem: null } });
+    await tell(id, { stage: { id: "s-met", name: "Met" }, ...at(2) });
+    expect(await row(id)).toMatchObject({ stage: "meeting_booked", meetingAt: null, meetingBookedAt: expect.any(Date) });
+    // Sending another lead keeps the matches.
+    await sentLead();
+    expect((await db.select().from(appConnection))[0].settings).toEqual({ target, stages: { "s-talks": "contacted", "s-met": "meeting_booked" } });
+  });
+
+  it("won brings the value, lost and open again are followed too", async () => {
+    const id = await sentLead();
+    await tell(id, { state: "won", amountMinor: 250000, currency: "PLN" });
+    expect(await row(id)).toMatchObject({ stage: "won", value: "2500.00", wonAt: expect.any(Date) });
+    await tell(id, { ...at(1) });
+    expect((await row(id)).stage).toBe("qualified");
+    await tell(id, { state: "lost", ...at(2) });
+    expect((await row(id)).stage).toBe("lost");
+  });
+
+  it("does not count a client without a value, and says why", async () => {
+    const id = await sentLead();
+    expect(await tell(id, { state: "won" })).toEqual(applied);
+    expect((await row(id)).stage).toBe("new");
+    expect(await state(id)).toMatchObject({ deal: { state: "won", problem: "value" } });
+    // Kuwaiti dinars have three decimals, more than a lead's value keeps.
+    await tell(id, { state: "won", amountMinor: 1234567, currency: "KWD", ...at(1) });
+    expect((await row(id)).stage).toBe("new");
+    await tell(id, { state: "won", amountMinor: 0, currency: "PLN", ...at(2) });
+    expect(await row(id)).toMatchObject({ stage: "won", value: "0.00" });
+    // A value the lead had before is not what the client paid.
+    const worth = await sentLead({ value: "5000.00", currency: "PLN" });
+    await tell(worth, { state: "won" });
+    expect(await row(worth)).toMatchObject({ stage: "new", value: "5000.00" });
+    expect(await state(worth)).toMatchObject({ deal: { problem: "value" } });
+  });
+
+  it("applies each event once whatever it says, and never goes back to an older state", async () => {
+    const id = await sentLead();
+    const event = randomUUID();
+    await tell(id, { state: "won", amountMinor: 100, currency: "PLN", ...at(5) }, event);
+    expect(await tell(id, { state: "lost", ...at(9) }, event)).toEqual({ status: 200, body: { status: "duplicate", result: {} } });
+    expect(await tell(id, { state: "lost", ...at(4) })).toEqual(applied);
+    expect((await row(id)).stage).toBe("won");
+  });
+
+  it("concerns only leads we sent, and only their own deal; a lost answer to the sending does not matter", async () => {
+    const never = await addLead();
+    const missing = { status: 404, body: { error: { code: "not_found", message: "not_found" } } };
+    expect(await tell(never.id)).toEqual(missing);
+    expect(await tell(randomUUID())).toEqual(missing);
+    expect(await tell(never.id, { ref: { type: "deal", id: never.id } })).toEqual(missing);
+    const [one, two] = [await sentLead(), await sentLead()];
+    expect(await tell(two, { deal: { id: `d-${one}`, url: `${peerUrl}/deals/1` } })).toEqual(missing);
+    // A second deal of the same lead would pull it both ways.
+    expect(await tell(one, { deal: { id: "another", url: `${peerUrl}/deals/9` } })).toEqual(missing);
+    const lost = await addLead();
+    await send(lost.id);
+    expect(await tell(lost.id)).toEqual(missing);
+    const good = answer;
+    answer = () => ({ status: 503, body: {} });
+    await runOutbox();
+    answer = good;
+    await db.update(oceanOutbox).set({ nextAttemptAt: new Date(0) }).where(eq(oceanOutbox.subjectId, lost.id));
+    expect(await tell(lost.id, { state: "won", amountMinor: 100, currency: "PLN" })).toEqual(applied);
+    expect([(await row(lost.id)).stage, (await state(lost.id))?.state]).toEqual(["won", "sent"]);
+    await runOutbox();
+    expect((await row(lost.id)).stage).toBe("won");
+    expect((await db.select().from(oceanInbox)).some((e) => JSON.stringify(e).includes("Talks"))).toBe(false);
+  });
+
+  it("an erased lead follows the stage, but gets no link back", async () => {
+    const id = await sentLead();
+    await eraseLead(id, memberId);
+    expect(await tell(id, { state: "won", amountMinor: 100, currency: "PLN" })).toEqual(applied);
+    expect(await row(id)).toMatchObject({ stage: "won", crmRef: null, fullName: null });
+    expect((await db.select().from(externalRef))[0]).toMatchObject({ url: null, status: null });
+  });
+
+  it("nothing arrives after a disconnect, and connecting again brings the present state over what was changed here", async () => {
+    const id = await sentLead();
+    await tell(id, { state: "won", amountMinor: 100, currency: "PLN" });
+    // Its signature was checked before the apps were disconnected.
+    const from = { id: connectionId, baseUrl: peerUrl };
+    const good = answer;
+    answer = () => ({ status: 200, body: { status: "applied", result: {} } });
+    await disconnect(memberId, connectionId);
+    answer = good;
+    const late = { ref: { type: "lead", id }, deal: { id: `d-${id}`, url: `${peerUrl}/deals/2` }, stage: { id: "x", name: "X" }, state: "lost", amountMinor: null, currency: null, ...at(3) } as const;
+    expect(await applyStatus(from, randomUUID(), late)).toMatchObject({ ok: false, status: 409, code: "closed" });
+    const now = await row(id);
+    expect(now.stage).toBe("won");
+    expect(await updateLead(id, memberId, now.version, { stage: "lost" })).toMatchObject({ ok: true });
+    const before = connectionId;
+    await pairUp();
+    await db.update(externalRef).set({ connectionId }).where(eq(externalRef.connectionId, before));
+    expect(await tell(id, { state: "won", amountMinor: 100, currency: "PLN" })).toEqual(applied);
+    expect((await row(id)).stage).toBe("won");
+  });
+
+  it("two events at once end in the newer state", async () => {
+    const id = await sentLead();
+    await Promise.all([tell(id, { state: "lost", ...at(1) }), tell(id, { state: "won", amountMinor: 100, currency: "PLN", ...at(2) }), tell(id, { state: "lost", ...at(1) })]);
+    expect((await row(id)).stage).toBe("won");
   });
 });
 

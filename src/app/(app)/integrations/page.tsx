@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { DEFAULT_BUDGET_USD } from "@/lib/ad-generator/constants";
 import { runwareStatus } from "@/lib/ad-generator/service";
 import { PEER_APPS } from "@/db/schema";
+import { FOLLOWED_STAGES } from "@/lib/connect/status";
 import { listConnections } from "@/lib/connect/connections";
 import { listKeys } from "@/lib/connect/keys";
 import { connectionStatus, LEAD_SCOPES, zernioStatus } from "@/lib/connections";
@@ -106,7 +107,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       </Section>
 
       <Section id="ocean" title={t("ocean.title")} intro={t("ocean.intro")}>
-        <OceanSection apps={PEER_APPS} connections={oceanApps} />
+        <OceanSection apps={PEER_APPS} connections={oceanApps} stages={FOLLOWED_STAGES} />
       </Section>
 
       <Section

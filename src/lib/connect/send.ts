@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { appConnection, lead, leadEvent, oceanOutbox } from "@/db/schema";
 import { db } from "@/lib/db";
@@ -77,7 +77,7 @@ export async function sendLeads(memberId: string, input: unknown): Promise<Resul
     const now = new Date();
     await tx.insert(oceanOutbox).values(going.map((id) => ({ id: randomUUID(), connectionId: connection.id, type: "record.send", subjectType: "lead" as const, subjectId: id, params: { target: parsed.data.target }, actorId: memberId, occurredAt: now, nextAttemptAt: now })));
     await tx.insert(leadEvent).values(going.map((id) => ({ leadId: id, type: "sent" as const, actorId: memberId, toValue: "hydrophone", createdAt: now })));
-    await tx.update(appConnection).set({ settings: { target: parsed.data.target } }).where(eq(appConnection.id, connection.id));
+    await tx.update(appConnection).set({ settings: sql`${appConnection.settings} || ${JSON.stringify({ target: parsed.data.target })}::jsonb` }).where(eq(appConnection.id, connection.id));
     return { ok: true, sent: going.length };
   });
   if (result.ok) await queueOceanEvents();

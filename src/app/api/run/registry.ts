@@ -1,5 +1,5 @@
 import {
-  connectAppAction,
+  connectAppAction, readStagesAction,
   disconnectAppAction,
   refreshConnectionAction,
   removeWebhookAction,
@@ -47,6 +47,7 @@ import { sendSlackTestAction } from "@/app/(app)/settings/leads/actions";
  */
 export const LONG_ACTIONS = {
   previewSend: previewSendAction,
+  readStages: readStagesAction,
   connectApp: connectAppAction,
   testAppConnection: testAppConnectionAction,
   disconnectApp: disconnectAppAction,

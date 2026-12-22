@@ -21,6 +21,7 @@ import {
 } from "@/lib/connections";
 import { createKey, type KeyInput, revokeKey } from "@/lib/connect/keys";
 import { connect, createCode, disconnect, testConnection } from "@/lib/connect/connections";
+import { readStages, saveStages, type StageMap } from "@/lib/connect/status";
 import { decodeTokens } from "@/lib/connect/tokens";
 import { withoutQueryValues } from "@/lib/db";
 import { HOSTNAME } from "@/lib/net-guard";
@@ -90,6 +91,17 @@ export async function disconnectAppAction(id: string) {
   const result = await withoutQueryValues(disconnect(user.id, id));
   revalidatePath("/integrations");
   return result;
+}
+
+export async function readStagesAction(connectionId: string) {
+  const { user } = await requireMember();
+  if (!allow(`ocean-connect:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  return withoutQueryValues(readStages(connectionId));
+}
+
+export async function saveStagesAction(connectionId: string, stages: StageMap) {
+  const { user } = await requireMember();
+  return withoutQueryValues(saveStages(user.id, connectionId, stages));
 }
 
 /** Shows a member what the tokens in a text from an AI client stand for. */

@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
 import { ad, appConnection, campaign, externalRef, lead, oceanOutbox, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { cut, type EventData, sameOrigin, toMinor } from "@/lib/ocean/contract";
@@ -12,7 +13,7 @@ import { client } from "./peer";
 // What a lead looks like to Hydrophone. The dialog shows exactly this and the worker sends exactly this.
 
 /** One line anyone can read: no control or invisible characters, at most `max` long (contract K15). */
-const line = (text: string | null | undefined, max = 200) => cut((text ?? "").replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim(), max).trim() || null;
+export const line = (text: string | null | undefined, max = 200) => cut((text ?? "").replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim(), max).trim() || null;
 
 export type Composed = Omit<EventData<"record.send">, "target">;
 
@@ -52,15 +53,19 @@ export async function composeLeads(ids: string[], conn: Tx | typeof db = db): Pr
 /** Fingerprints of what a member saw, the current key's first: a lead that changed before the confirmation goes back to them. */
 export const printsOf = (composed: Composed): string[] => derivedKeys("ocean_outbox").map((key) => fingerprint(key, composed));
 
+/** The deal as Hydrophone last told; `problem`: what keeps the lead from following it. */
+export const dealStatus = z.object({ stage: z.string(), state: z.enum(["open", "won", "lost"]), problem: z.enum(["value"]).nullable() });
+export type DealStatus = z.infer<typeof dealStatus>;
+
 /** Where a lead stands with Hydrophone; missing when it was never sent over the connection that is active now. */
-export type SendState = { state: "sending" } | { state: "failed"; error: string; /** Every attempt failed: the same event can go again. Otherwise it was refused. */ again: boolean } | { state: "sent"; url: string | null };
+export type SendState = { state: "sending" } | { state: "failed"; error: string; /** Every attempt failed: the same event can go again. Otherwise it was refused. */ again: boolean } | { state: "sent"; url: string | null; /** The deal as Hydrophone last told; null until its first change. */ deal: DealStatus | null };
 
 export async function sendStates(leadIds: string[], conn: Tx | typeof db = db): Promise<Map<string, SendState>> {
   if (!leadIds.length) return new Map();
   const active = sql`${appConnection.state} = 'active' and ${appConnection.app} = 'hydrophone'`;
   const [refs, sends] = await Promise.all([
     conn
-      .select({ id: externalRef.localId, url: externalRef.url })
+      .select({ id: externalRef.localId, url: externalRef.url, status: externalRef.status })
       .from(externalRef)
       .innerJoin(appConnection, eq(appConnection.id, externalRef.connectionId))
       .where(sql`${active} and ${externalRef.remoteType} = 'deal' and ${externalRef.erasedAt} is null and ${inArray(externalRef.localId, leadIds)}`),
@@ -73,7 +78,7 @@ export async function sendStates(leadIds: string[], conn: Tx | typeof db = db): 
   ]);
   const states = new Map<string, SendState>();
   for (const s of sends) if (s.state !== "delivered") states.set(s.id, s.state === "pending" ? { state: "sending" } : { state: "failed", error: s.error ?? "generic", again: s.state === "dead" });
-  for (const r of refs) states.set(r.id, { state: "sent", url: r.url });
+  for (const r of refs) states.set(r.id, { state: "sent", url: r.url, deal: dealStatus.safeParse(r.status).data ?? null });
   return states;
 }
 

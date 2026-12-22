@@ -108,6 +108,28 @@ test("leads go to Hydrophone after a preview and one confirmation; it keeps the 
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({ actor: { name: member.name }, data: { ref: { type: "lead", id: first }, person: { name: "Celina Zawadzka" }, target: { pipelineId: "sales", stageId: "s-talks", ownerId: "m-1" } } });
 
+  // The deal moves there: matched stages move the lead, winning it brings the value.
+  await page.goto("/integrations#ocean");
+  await app.getByRole("button", { name: t.stages.open }).click();
+  await expect(dialog.getByRole("heading", { name: t.stages.title })).toBeVisible();
+  await choose(dialog, "Talks", "contacted");
+  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  const stagesAxe = await new AxeBuilder({ page }).include("[role=alertdialog]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(stagesAxe.violations.map((v) => v.id)).toEqual([]);
+  await dialog.getByRole("button", { name: t.stages.save }).click();
+  await expect(page.getByText(t.stages.saved, { exact: true })).toBeVisible();
+  const deal = { ref: { type: "lead", id: first }, deal: { id: `deals-${first}`, url: `${FAKE}/deals/${first}` }, amountMinor: null, currency: null };
+  const status = (data: object) => fake("emit", { type: "record.status", data: { ...deal, ...data } });
+  const applied = { status: 200, body: { status: "applied", result: {} } };
+  expect(await status({ stage: { id: "s-talks", name: "Talks" }, state: "open", changedAt: "2026-12-20T10:00:00Z" })).toEqual(applied);
+  await page.goto(`/leads/${first}`);
+  await expect(card.getByText("Stage in Hydrophone: Talks")).toBeVisible();
+  await expect(page.getByLabel(en.leads.detail.stage, { exact: true })).toHaveText(en.leads.stages.contacted);
+  expect(await status({ stage: { id: "s-won", name: "Won" }, state: "won", amountMinor: 1050000, currency: "PLN", changedAt: "2026-12-20T11:00:00Z" })).toEqual(applied);
+  await page.reload();
+  await expect(page.getByLabel(en.leads.detail.stage, { exact: true })).toHaveText(en.leads.stages.won);
+  expect(value(`select stage || ' ' || value || ' ' || currency from lead where id = '${first}'`)).toBe("won 10500.00 PLN");
+
   // Two from the list, one of them refused.
   await fake("refuse", { status: 409, code: "erased_here" });
   await page.goto("/leads");
