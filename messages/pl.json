@@ -333,7 +333,8 @@
         "unauthorized": "Druga aplikacja nie rozpoznaje tego połączenia. Rozłącz je po obu stronach i połącz od nowa.",
         "interrupted": "Ktoś inny łączył tę aplikację w tej samej chwili. Odśwież stronę.",
         "closed_there": "Druga aplikacja rozłączyła się, więc połączenie jest zamknięte także tutaj.",
-        "busy": "Te aplikacje właśnie się łączą, może z drugiej strony. Poczekaj minutę, a potem użyj kodu tylko po jednej stronie."
+        "busy": "Te aplikacje właśnie się łączą, może z drugiej strony. Poczekaj minutę, a potem użyj kodu tylko po jednej stronie.",
+        "wrong_address": "Kod wklejono pod innym adresem niż ten, który należy do drugiej aplikacji. Sprawdź adres: ktoś może się pod nią podszywać. Ten kod już nie działa."
       }
     },
     "api": {

@@ -1318,6 +1318,7 @@ async function ocean(req, res, url) {
     const connection = { id: input.connectionId, app: expected.app, address: input.baseUrl, secretOut: input.secret, secretIn: oceanSecret() };
     const back = await oceanSend(connection, "connection.verify", {});
     if (back.body?.result?.app !== input.app) return refuse(502, "verify_failed");
+    if (back.body.result.baseUrl !== ASSET_URL) return refuse(403, "wrong_address");
     state.ocean.connection = connection;
     return send(res, 200, { app: expected.app, secret: connection.secretIn, contractVersion: 1 });
   }
@@ -1326,7 +1327,7 @@ async function ocean(req, res, url) {
   if (!connection || req.headers["ocean-connection"] !== connection.id || req.headers["webhook-signature"] !== oceanMac(connection.secretIn, id, at, text)) return refuse(401, "unauthorized");
   const event = JSON.parse(text);
   state.ocean.events.push(event);
-  if (event.type === "connection.verify") return send(res, 200, { status: "applied", result: { app: connection.app, contractVersion: 1 } });
+  if (event.type === "connection.verify") return send(res, 200, { status: "applied", result: { app: connection.app, contractVersion: 1, baseUrl: connection.address } });
   if (event.type === "connection.closed") state.ocean.connection = null;
   return send(res, 200, { status: "applied", result: {} });
 }

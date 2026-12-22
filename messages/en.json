@@ -333,7 +333,8 @@
         "unauthorized": "The other app does not recognise this connection. Disconnect on both sides and connect again.",
         "interrupted": "Someone else connected this app at the same moment. Refresh the page.",
         "closed_there": "The other app has disconnected, so the connection is closed here too.",
-        "busy": "These apps are being connected at this moment, perhaps from the other side. Wait a minute, then use a code on one side only."
+        "busy": "These apps are being connected at this moment, perhaps from the other side. Wait a minute, then use a code on one side only.",
+        "wrong_address": "The code was pasted with an address that is not the other app's own. Check it: someone may be pretending to be that app. This code no longer works."
       }
     },
     "api": {
