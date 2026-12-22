@@ -2103,7 +2103,7 @@
         "no_space": "W Hydrophone brakuje miejsca na plik. Zwolnij je tam i spróbuj ponownie.",
         "checksum_mismatch": "Plik dotarł uszkodzony. Spróbuj ponownie.",
         "already_sending": "To nagranie jest w drodze do Hydrophone, już tam jest albo nie da się go wysłać.",
-        "deleted_there": "Nagranie usunięto w Hydrophone. Możesz wysłać je ponownie.",
+        "deleted_there": "Nagranie usunięto w Hydrophone, więc nie przyjmie go ponownie.",
         "unsupported_type": "Hydrophone nie przyjmuje takiego rodzaju pliku.",
         "too_large": "Plik jest większy, niż przyjmuje Hydrophone.",
         "daily_limit": "Hydrophone przyjął dziś już tyle nagrań, ile może. Spróbuj jutro.",

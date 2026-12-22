@@ -2103,7 +2103,7 @@
         "no_space": "Hydrophone has no room for the file. Free some space there, then try again.",
         "checksum_mismatch": "The file arrived damaged. Try again.",
         "already_sending": "This recording is on its way to Hydrophone, there already, or cannot be sent.",
-        "deleted_there": "The recording was deleted in Hydrophone. You can send it again.",
+        "deleted_there": "The recording was deleted in Hydrophone, so it does not take it again.",
         "unsupported_type": "Hydrophone does not take this type of file.",
         "too_large": "The file is larger than Hydrophone takes.",
         "daily_limit": "Hydrophone has taken as many recordings as it may today. Try again tomorrow.",

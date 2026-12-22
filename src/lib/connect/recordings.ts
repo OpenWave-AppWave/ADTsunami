@@ -39,7 +39,10 @@ export async function queueRecordings(tx: Tx, connectionId: string, leadId: stri
   if (!ids.length || !(await hasDeal(tx, connectionId, leadId))) return 0;
   const possible = (await sendableRecordings([leadId], tx)).filter((r) => ids.includes(r.id));
   const states = await recordingStates(possible.map((r) => r.id), tx);
-  const going = possible.filter((r) => !["sending", "fetching", "stored"].includes(states.get(r.id)?.state ?? ""));
+  const going = possible.filter((r) => {
+    const state = states.get(r.id);
+    return !state || (state.state === "failed" && !state.forGood);
+  });
   const now = new Date();
   if (going.length) await tx.insert(oceanOutbox).values(going.map((r) => ({ id: randomUUID(), connectionId, type: "recording.send", subjectType: "recording" as const, subjectId: r.id, params: { leadId }, actorId, occurredAt: now, nextAttemptAt: now })));
   return going.length;
@@ -135,7 +138,7 @@ export const applyRecordingStatus = (from: From, eventId: string, data: EventDat
     return { ok: true, value: {} };
   });
 
-/** Hydrophone's copy is gone: a member may send the recording again. */
+/** Hydrophone's copy was deleted there: it does not take the recording again. */
 export async function recordingGone(from: From, recordingId: string, tx: Tx) {
   const [sent] = from.app === "hydrophone" ? await sentTo(from, recordingId, tx) : [];
   if (!sent) return;
@@ -144,7 +147,9 @@ export async function recordingGone(from: From, recordingId: string, tx: Tx) {
 }
 
 /** Where a recording stands with the Hydrophone connected now; missing when it was never sent there. */
-export type RecordingState = { state: "sending" | "fetching" } | { state: "stored"; url: string | null } | { state: "failed"; error: string };
+export type RecordingState = { state: "sending" | "fetching" } | { state: "stored"; url: string | null } | { state: "failed"; error: string; /** Deleted in Hydrophone: sending it again would only be refused. */ forGood: boolean };
+
+const failed = (error: string): RecordingState => ({ state: "failed", error, forGood: ["deleted_there", "person_erased"].includes(error) });
 
 export async function recordingStates(ids: string[], conn: Tx | typeof db = db): Promise<Map<string, RecordingState>> {
   if (!ids.length) return new Map();
@@ -164,8 +169,9 @@ export async function recordingStates(ids: string[], conn: Tx | typeof db = db):
   return new Map(
     rows.map((r): [string, RecordingState] => {
       if (r.result?.state === "stored") return [r.id, { state: "stored", url: r.url }];
-      if (r.result?.state === "failed") return [r.id, { state: "failed", error: String(r.result.code) }];
-      return [r.id, r.state === "pending" ? { state: "sending" } : r.state === "delivered" ? { state: "fetching" } : { state: "failed", error: r.error ?? "generic" }];
+      if (r.result?.state === "failed") return [r.id, failed(String(r.result.code))];
+      // Of a recording it says the same as a deletion we were told about.
+      return [r.id, r.state === "pending" ? { state: "sending" } : r.state === "delivered" ? { state: "fetching" } : failed(r.error === "erased_here" ? "deleted_there" : (r.error ?? "generic"))];
     }),
   );
 }

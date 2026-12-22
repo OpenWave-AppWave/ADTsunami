@@ -188,7 +188,9 @@ export async function Recordings({ leadId, recordings, configured, erased, remot
                             <span className="text-text-secondary">{errorText(root, there.error, "leads.send")}</span>
                           </>
                         )}
-                        <SendRecording recording={{ id: r.id, fileName: r.fileName, sizeBytes: r.sizeBytes, durationMs: r.durationMs, transcript: r.transcript !== null, summary: r.summary !== null }} label={root(there ? "leads.send.again" : "leads.send.recordingOpen")} />
+                        {!(there?.state === "failed" && there.forGood) && (
+                          <SendRecording recording={{ id: r.id, fileName: r.fileName, sizeBytes: r.sizeBytes, durationMs: r.durationMs, transcript: r.transcript !== null, summary: r.summary !== null }} label={root(there ? "leads.send.again" : "leads.send.recordingOpen")} />
+                        )}
                       </>
                     )}
                   </div>

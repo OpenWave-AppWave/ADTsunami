@@ -809,9 +809,9 @@ describe("call recordings for Hydrophone", () => {
     await rm(join(dir, gone.id));
     await sendRecording(memberId, gone.id);
     await runOutbox();
-    expect(await recordingState(gone.id)).toEqual({ state: "failed", error: "file_missing" });
+    expect(await recordingState(gone.id)).toEqual({ state: "failed", error: "file_missing", forGood: false });
     await tell("recording.status", { recordingId: r.id, state: "failed", url: null, code: "no_space" });
-    expect(await recordingState(r.id)).toEqual({ state: "failed", error: "no_space" });
+    expect(await recordingState(r.id)).toEqual({ state: "failed", error: "no_space", forGood: false });
     expect(await sendRecording(memberId, r.id)).toEqual({ ok: true });
     await runOutbox();
     expect(events().filter((e) => e.data.recording.id === r.id)).toHaveLength(2);
@@ -841,16 +841,15 @@ describe("call recordings for Hydrophone", () => {
     expect(await recordingState(r.id)).toEqual({ state: "stored", url: null });
   });
 
-  it("one deleted there can go again; one deleted here while its checksum is counted does not leave", async () => {
+  it("one deleted there does not go again; one deleted here while its checksum is counted does not leave", async () => {
     const leadId = await sentLead();
     const [r, big] = [await addRecording(leadId), await addRecording(leadId, {}, randomBytes(64 * 1024 ** 2))];
     await sendRecording(memberId, r.id);
     await runOutbox();
     await tell("recording.status", { recordingId: r.id, state: "stored", url: `${peerUrl}/recordings/1`, code: null });
     expect(await tell("record.erased", { scope: "recording", ref: { type: "recording", id: "theirs" }, peer: { type: "recording", id: r.id } })).toEqual(ok);
-    expect(await recordingState(r.id)).toEqual({ state: "failed", error: "deleted_there" });
-    expect(await sendRecording(memberId, r.id)).toEqual({ ok: true });
-    await runOutbox();
+    expect(await recordingState(r.id)).toEqual({ state: "failed", error: "deleted_there", forGood: true });
+    expect(await sendRecording(memberId, r.id)).toMatchObject({ ok: false });
     got.length = 0;
     await sendRecording(memberId, big.id);
     const [hash] = await Promise.all([recordingHash(big.id), db.delete(leadRecording).where(eq(leadRecording.id, big.id))]);
