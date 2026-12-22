@@ -4,7 +4,8 @@ import { resolveAds } from "@/lib/ad-creatives";
 import { WORKER_TIMEOUT_MS } from "@/lib/ads-http";
 import type { Outcome } from "@/lib/ads-types";
 import { nativeCredentials, zernioSetting } from "@/lib/connections";
-import { db, withoutQueryValues } from "@/lib/db";
+import { db } from "@/lib/db";
+import { eachAlone } from "@/lib/each-alone";
 import { BACKFILL_S, readCursor, writeCursor } from "@/lib/lead-cursors";
 import { leadIntake } from "@/lib/lead-alerts";
 import { type LeadContent, mapConsents, mapLeadFields } from "@/lib/lead-fields";
@@ -349,11 +350,16 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph, s
 
 /** One worker tick: due polls of both sources, then ads and thumbnails of new leads; an aborted `signal` stops it between leads. */
 export async function runLeadsSync(now = new Date(), signal?: AbortSignal) {
-  const polled = await withoutQueryValues(pollZernioLeads(now, undefined, signal));
-  const fromForms = await withoutQueryValues(checkZernioLeadPages(now, undefined, signal));
-  const nativeRead = await withoutQueryValues(pollNativeLeads(now, undefined, signal));
-  signal?.throwIfAborted();
-  const ads = await withoutQueryValues(resolveAds(now));
+  let [polled, fromForms, nativeRead]: (number | null)[] = [null, null, null];
+  let ads = { ads: 0, thumbnails: 0 };
+  // A source that fails does not hold up the other one.
+  const steps = [
+    async () => (polled = await pollZernioLeads(now, undefined, signal)),
+    async () => (fromForms = await checkZernioLeadPages(now, undefined, signal)),
+    async () => (nativeRead = await pollNativeLeads(now, undefined, signal)),
+    async () => (ads = await resolveAds(now)),
+  ];
+  await eachAlone("leads-sync: a source", steps, (step) => step(), signal);
   // A paid lead whose ad could not be resolved in 2 days cannot be shown to be ours (FR-002): its data is not kept.
   await db.delete(lead).where(and(eq(lead.organic, false), isNull(lead.adAccountId), lt(lead.receivedAt, new Date(now.getTime() - 2 * 86_400_000))));
   const zernioRead = polled === null && fromForms === null ? null : (polled ?? 0) + (fromForms ?? 0);

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray, like } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { signedIn } from "@/test/signed-in";
 import { accountEvent, appSetting, lead, leadEvent, leadRecording } from "@/db/schema";
 import { db } from "@/lib/db";
 import { eraseLead } from "@/lib/leads";
@@ -71,7 +72,7 @@ beforeEach(async () => {
   await db.delete(appSetting).where(eq(appSetting.name, "openrouter"));
   const [row] = await db.insert(lead).values({ metaLeadId: `rec-${tag}-${randomBytes(4).toString("hex")}`, source: "native", organic: true, createdTime: new Date(), fullName: "Jan Test", intakeAt: new Date() }).returning({ id: lead.id });
   leadId = row.id;
-  await saveOpenRouterKey(KEY, memberId, goodKey);
+  await saveOpenRouterKey(KEY, await signedIn(memberId), goodKey);
 });
 
 afterAll(async () => {
@@ -87,11 +88,11 @@ describe("OpenRouter setting", () => {
     expect(row.value).not.toContain(KEY);
     expect(await openRouterStatus()).toMatchObject({ last4: "0001", sttModel: "elevenlabs/scribe-v2", llmModel: "google/gemini-3.8-flash" });
 
-    expect(await saveOpenRouterKey("sk-or-v1-refused-0002", memberId, async () => ({ ok: false, error: { code: "openrouter_key_refused" } }))).toEqual({ ok: false, error: "openrouter_key_refused" });
+    expect(await saveOpenRouterKey("sk-or-v1-refused-0002", await signedIn(memberId), async () => ({ ok: false, error: { code: "openrouter_key_refused" } }))).toEqual({ ok: false, error: "openrouter_key_refused" });
     expect(await setOpenRouterModels("Not A Model", "x", memberId)).toEqual({ ok: false, error: "invalid_model" });
     expect(await setOpenRouterModels("openai/whisper-1", "anthropic/claude-haiku-4.5:beta", memberId)).toEqual({ ok: true });
     // A new key keeps the chosen models.
-    await saveOpenRouterKey("sk-or-v1-db-test-key-0003", memberId, goodKey);
+    await saveOpenRouterKey("sk-or-v1-db-test-key-0003", await signedIn(memberId), goodKey);
     expect(await openRouterStatus()).toMatchObject({ last4: "0003", sttModel: "openai/whisper-1", llmModel: "anthropic/claude-haiku-4.5:beta" });
 
     const seen = vi.fn(goodKey);
@@ -165,7 +166,7 @@ describe("recording lifecycle", () => {
   it("refuses an upload without a key, and files that are no media or grow past their size, deleting them", async () => {
     await removeOpenRouterKey(memberId);
     expect(await startUpload({ leadId, memberId, fileName: "a.mp3", size: 10, type: "audio/mpeg" }, plenty)).toEqual({ ok: false, error: "openrouter_not_configured" });
-    await saveOpenRouterKey(KEY, memberId, goodKey);
+    await saveOpenRouterKey(KEY, await signedIn(memberId), goodKey);
     expect(await startUpload({ leadId, memberId, fileName: "a.mp3", size: 10, type: "audio/mpeg" }, async () => 1024 ** 3)).toEqual({ ok: false, error: "disk_full" });
     // Uploads still open count with what they have not sent yet.
     await db.delete(leadRecording).where(eq(leadRecording.status, "uploading"));

@@ -10,6 +10,18 @@ import type { Result, Tx } from "@/lib/team";
 const REFRESH_GAP_MS = 5 * 60_000;
 const REFRESHES_PER_HOUR = 20;
 
+const INT4 = 2 ** 31;
+const int8 = (n: bigint | null) => (n === null || BigInt.asIntN(64, n) === n ? n : null);
+/** One entry per account, unknown for a number the columns cannot hold: the listing is stored whole or not at all. */
+const storable = (listing: AdAccountInfo[]) => [
+  ...new Map(
+    listing.map((a) => [
+      a.id,
+      { ...a, status: a.status !== null && Math.abs(a.status) < INT4 ? a.status : null, disableReason: Math.abs(a.disableReason) < INT4 ? a.disableReason : 0, amountSpentMinor: int8(a.amountSpentMinor), spendCapMinor: int8(a.spendCapMinor) },
+    ]),
+  ).values(),
+];
+
 /**
  * Stores what a complete listing of one connection returned: account details, which accounts it reaches, and
  * "no access" for accounts it supplied that are no longer there. Runs inside the caller's transaction. A tracked account
@@ -18,7 +30,7 @@ const REFRESHES_PER_HOUR = 20;
 export async function applyListing(tx: Tx, connectionId: string, listing: AdAccountInfo[], now = new Date()) {
   // Accounts a member removed stay out until restored.
   const removed = listing.length ? new Set((await tx.select({ id: removedAdAccount.id }).from(removedAdAccount).where(inArray(removedAdAccount.id, listing.map((a) => a.id)))).map((r) => r.id)) : new Set<string>();
-  const accounts = listing.filter((a) => !removed.has(a.id));
+  const accounts = storable(listing).filter((a) => !removed.has(a.id));
   const listedIds = accounts.map((a) => a.id);
   // Locked in id order (no deadlock with another listing), so two listings cannot both see the same transition.
   const before = listedIds.length

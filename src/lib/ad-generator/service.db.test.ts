@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { signedIn } from "@/test/signed-in";
 import { ad, adAccount, adBrief, adCopyVersion, adDay, adImage, appSetting, campaign, generationCost, lead } from "@/db/schema";
 import { db } from "@/lib/db";
 import { withoutMetadata } from "@/lib/image-metadata";
@@ -90,7 +91,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await clean();
-  expect(await saveRunwareKey(KEY, 20, memberId, verified)).toEqual({ ok: true });
+  expect(await saveRunwareKey(KEY, 20, await signedIn(memberId), verified)).toEqual({ ok: true });
 });
 
 afterAll(async () => {
@@ -100,10 +101,10 @@ afterAll(async () => {
 
 describe("Runware key and budget", () => {
   it("verifies before saving, stores the key encrypted and shows only its last 4", async () => {
-    expect(await saveRunwareKey("x", 20, memberId, verified)).toEqual({ ok: false, error: "invalid" });
-    expect(await saveRunwareKey(KEY, -1, memberId, verified)).toEqual({ ok: false, error: "invalid" });
-    expect(await saveRunwareKey("runware-bad-key-0002", 20, memberId, async () => fail("runware_key_refused"))).toEqual({ ok: false, error: "runware_key_refused" });
-    expect(await saveRunwareKey("runware-bad-key-0002", 20, memberId, async () => fail("runware_timeout", true))).toEqual({ ok: false, error: "runware_unavailable" });
+    expect(await saveRunwareKey("x", 20, await signedIn(memberId), verified)).toEqual({ ok: false, error: "invalid" });
+    expect(await saveRunwareKey(KEY, -1, await signedIn(memberId), verified)).toEqual({ ok: false, error: "invalid" });
+    expect(await saveRunwareKey("runware-bad-key-0002", 20, await signedIn(memberId), async () => fail("runware_key_refused"))).toEqual({ ok: false, error: "runware_key_refused" });
+    expect(await saveRunwareKey("runware-bad-key-0002", 20, await signedIn(memberId), async () => fail("runware_timeout", true))).toEqual({ ok: false, error: "runware_unavailable" });
     const [row] = await db.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, "runware"));
     expect(row.value).not.toContain(KEY);
     expect(await runwareStatus()).toMatchObject({ last4: "0001", budgetUsd: 20, monthSpentUsd: 0, updatedBy: "Generator Tester" });

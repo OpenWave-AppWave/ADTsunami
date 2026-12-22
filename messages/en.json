@@ -64,7 +64,7 @@
     "sent": "If this address belongs to a ADTsunami account, a link is on its way. It works once, for 1 hour. Check spam too.",
     "toSignIn": "Back to sign-in",
     "resetTitle": "Set a new password",
-    "resetSubtitle": "You will be signed in, and every other session of this account ends. API keys made from this account and AI assistants connected from it stop working.",
+    "resetSubtitle": "You will be signed in, and every other session of this account ends. API keys, open invites and AI assistants connected from this account stop working.",
     "newPassword": "New password",
     "repeat": "Repeat new password",
     "save": "Save and sign in",
@@ -108,9 +108,9 @@
     "currentPassword": "Current password",
     "newPassword": "New password",
     "repeatPassword": "Repeat new password",
-    "passwordHelp": "At least 12 characters. Your other sessions end.",
+    "passwordHelp": "At least 12 characters. Your other sessions and the invites you sent end.",
     "changePassword": "Change password",
-    "passwordChanged": "Password changed. Your other sessions have ended.",
+    "passwordChanged": "Password changed. Your other sessions and open invites have ended.",
     "workingKeys": "You made {keys, plural, one {# working API key} other {# working API keys}} and connected {assistants, plural, one {# AI assistant} other {# AI assistants}}. Changing your password does not stop them. <link>Check them</link>",
     "languageHelp": "Applies to the whole interface on all your devices.",
     "notifications": {
@@ -707,7 +707,7 @@
     "temporaryPassword": {
       "action": "Set temporary password",
       "title": "Temporary password for {name}",
-      "body": "All of their sessions end and their API keys stop working. They must set a new password when they sign in.",
+      "body": "All of their sessions end. Their API keys, open invites and AI assistants stop working. They must set a new password when they sign in.",
       "confirm": "Set password",
       "result": "Give this password to {name}. It is shown only now."
     },
@@ -794,7 +794,8 @@
         "openrouter_budget_set": "Changed the OpenRouter budget",
         "ai_text_set": "Changed the AI model for copy",
         "assistant_connected": "AI assistant connected",
-        "assistant_disconnected": "AI assistant disconnected"
+        "assistant_disconnected": "AI assistant disconnected",
+        "integrations_to_check": "Integrations they saved: check them"
       },
       "system": "System"
     }

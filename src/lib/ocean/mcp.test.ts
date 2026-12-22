@@ -239,7 +239,7 @@ describe("a proposal", () => {
 
   it("answers at once whatever the number of tokens", async () => {
     const flood = Array.from({ length: 16_000 }, (_, i) => `[ID_${i.toString().padStart(6, "0")}]`).join(" ");
-    const names = Object.fromEntries(Array.from({ length: 12_000 }, (_, i) => [`[ID_${i.toString().padStart(6, "0")}]`, 1]));
+    const names = Object.fromEntries(Array.from({ length: 4_000 }, (_, i) => [`[ID_${i.toString().padStart(6, "0")}]`, 1]));
     const loose = make({ tools: [defineTool({ name: "propose_long", title: "Long", description: "Long", kind: "propose", input: z.object({ text: personal(z.unknown()) }), subject: async () => ["y"], run: async () => ({ ok: true, value: { proposalId: "3", url: "https://app.example/3" } }) }), tools[0]] });
     const started = performance.now();
     for (const text of [flood, names]) expect(textOf(await ask("write", "tools/call", { name: "propose_long", arguments: { text } }, loose))).toEqual({ error: { code: "too_many_tokens" } });
@@ -291,6 +291,16 @@ describe("the handshake", () => {
 });
 
 describe("the door", () => {
+  it("refuses a body nested or split beyond what any tool takes, before anything walks through it", async () => {
+    let nested: unknown = Array.from({ length: 40_000 }, () => "a");
+    for (let depth = 0; depth < 2000; depth++) nested = [nested];
+    const started = performance.now();
+    for (const text of [nested, JSON.parse(`${"[".repeat(15)}${"]".repeat(15)}`), Array.from({ length: 5000 }, () => 1)]) {
+      expect((await send("write", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "propose_note", arguments: { text } } })).status).toBe(400);
+    }
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   const list = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
 
   it("needs a working key with the scope mcp", async () => {

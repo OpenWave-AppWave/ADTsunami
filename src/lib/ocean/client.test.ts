@@ -71,6 +71,12 @@ describe("postJson", () => {
     expect(hits).toBe(1);
   });
 
+  // Node tells of an upgrade nobody asked for with `close` alone: no answer, no error, no time limit.
+  it("ends at once when the other side switches protocols", async () => {
+    answer = (q) => void q.socket.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n");
+    expect(await Promise.race([postJson(local, base, "/x", "{}", { timeoutMs: 300 }), new Promise((done) => setTimeout(done, 1000, "still waiting"))])).toEqual({ ok: false, error: "connection_failed" });
+  });
+
   it("stops at the size limit, the time limit and a cut connection", async () => {
     answer = (_q, r) => void r.end("x".repeat(100));
     expect(await postJson(local, base, "/x", "{}", { maxBytes: 99 })).toEqual({ ok: false, error: "too_large" });

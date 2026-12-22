@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { zernioWebhookAddress } from "@/lib/public-url";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { newSecret } from "@/lib/ocean/signature";
-import type { Result, Tx } from "@/lib/team";
+import { type Result, type SignedIn, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 const AAD = "app_setting:zernio_webhook:secret";
@@ -154,14 +154,14 @@ export async function webhookPanel(api: typeof zernio = zernio) {
  * Saves the Zernio key, then sets the webhook up (FR-001). A key of another workspace cannot reach the old webhook:
  * it is deleted with the previous key first. The key stays saved whatever happens to the webhook.
  */
-export async function saveKeyWithWebhook(key: string, memberId: string, deps: { save?: typeof saveZernioKey; api?: typeof zernio } = {}): Promise<Result<{ webhook: string }>> {
+export async function saveKeyWithWebhook(key: string, by: SignedIn, deps: { save?: typeof saveZernioKey; api?: typeof zernio } = {}): Promise<Result<{ webhook: string }>> {
   const previous = await zernioSetting();
-  const saved = await (deps.save ?? saveZernioKey)(key, memberId);
+  const saved = await (deps.save ?? saveZernioKey)(key, by);
   if (!saved.ok) return saved;
   const current = await zernioSetting();
-  if (previous && current && previous.workspaceId !== current.workspaceId && (await load())) await removeWebhook(memberId, previous.key, deps.api);
+  if (previous && current && previous.workspaceId !== current.workspaceId && (await load())) await removeWebhook(by.id, previous.key, deps.api);
   if (!zernioWebhookAddress().reachable) return { ok: true, webhook: "webhook_not_public" };
-  const webhook = await setUpWebhook(memberId, deps.api);
+  const webhook = await setUpWebhook(by.id, deps.api);
   return { ok: true, webhook: webhook.ok ? "set_up" : webhook.error };
 }
 

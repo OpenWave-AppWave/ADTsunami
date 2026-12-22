@@ -1,10 +1,14 @@
 import { randomBytes } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { session, user } from "@/db/schema";
+import { accountEvent, appSetting, connectionCode, session, user } from "@/db/schema";
+import { saveRunwareKey } from "@/lib/ad-generator/service";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { saveOpenRouterKey } from "@/lib/recordings";
+import { saveSmtp } from "@/lib/system-mail";
 import { acceptInvite, changeOwnPassword, createInvite, createMember, deactivateMember, reactivateMember, replaceTemporaryPassword, requestPasswordReset, resetPassword, setTemporaryPassword } from "@/lib/team";
+import { signedIn } from "@/test/signed-in";
 
 // Runs once, right after a password was found to be the right one.
 const pause = vi.hoisted(() => ({ then: null as (() => Promise<unknown>) | null }));
@@ -130,13 +134,19 @@ describe("a password change whose old password was checked just before", () => {
     expect((await signIn(password)).status).toBe(200);
   });
 
-  it("works when nothing came in between, and ends the other sessions", async () => {
+  it("works when nothing came in between, and ends every session and open invite", async () => {
     const [old, mine] = [password, await token()];
-    const other = await signIn(old);
+    const [here, other] = [await signIn(old), await signIn(old)];
+    const invited = await createInvite(memberId, `thief.${address}`);
+    if (!invited.ok) throw new Error(invited.error);
+    await db.insert(connectionCode).values({ hash: randomBytes(16).toString("hex"), app: "hydrophone", baseUrl: "https://thief.example", createdById: memberId, expiresAt: new Date(Date.now() + 600_000) });
     password = fresh();
     expect(await changeOwnPassword(memberId, mine, old, password)).toEqual({ ok: true });
-    expect(await works(other)).toBe(false);
-    expect((await db.select({ token: session.token }).from(session).where(eq(session.userId, memberId))).map((s) => s.token)).toEqual([mine]);
+    expect(await db.$count(connectionCode, eq(connectionCode.createdById, memberId))).toBe(0);
+    // Also the one that asked: a copy of its cookie would go on working. The action signs the member in again.
+    for (const cookie of [here, other]) expect(await works(cookie)).toBe(false);
+    expect(await db.$count(session, eq(session.userId, memberId))).toBe(0);
+    expect(await acceptInvite(invited.token, "Thief", fresh())).toEqual({ ok: false, error: "invite_invalid" });
   });
 });
 
@@ -184,4 +194,42 @@ it("a reset link used while somebody sets a temporary password: neither waits fo
   expect(used).toEqual({ ok: false, error: "reset_invalid" });
   password = temporary.password;
   expect((await signIn(password)).status).toBe(200);
+});
+
+describe("what somebody in the account left behind", () => {
+  const ways = [["a reset", reset], ["a temporary password", async () => {
+    const made = await setTemporaryPassword(adminId, memberId);
+    if (!made.ok) throw new Error(made.error);
+    password = made.password;
+  }], ["a deactivation", async () => void (await deactivateMember(adminId, memberId))]] as const;
+
+  it.each(ways)("%s ends their open invites and names the integrations they saved", async (_name, end) => {
+    const invited = await createInvite(memberId, `${randomBytes(4).toString("hex")}.${address}`);
+    if (!invited.ok) throw new Error(invited.error);
+    await db.insert(appSetting).values({ name: "slack", value: "{}", updatedById: memberId }).onConflictDoUpdate({ target: appSetting.name, set: { updatedById: memberId } });
+    const since = new Date();
+    await end();
+    expect(await acceptInvite(invited.token, "Thief", fresh())).toEqual({ ok: false, error: "invite_invalid" });
+    const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(and(gte(accountEvent.createdAt, since), inArray(accountEvent.type, ["invite_revoked", "integrations_to_check"])));
+    expect(events.map((e) => [e.type, e.detail]).sort()).toEqual([["integrations_to_check", "Slack"], ["invite_revoked", null]]);
+    // The team's integration itself goes on.
+    expect(await db.$count(appSetting, eq(appSetting.name, "slack"))).toBe(1);
+    await reactivateMember(adminId, memberId);
+    await db.delete(appSetting).where(eq(appSetting.name, "slack"));
+  });
+
+  it.each(ways)("%s while a key is being checked keeps it out", async (_name, end) => {
+    const by = await signedIn(memberId);
+    const slow = async () => (await end(), { ok: true, value: {} }) as never;
+    const tries = {
+      runware: () => saveRunwareKey("runware-key-of-a-thief", 20, by, slow),
+      openrouter: () => saveOpenRouterKey("sk-or-v1-key-of-a-thief-01", by, slow),
+      smtp: () => saveSmtp({ host: "smtp.thief.example", port: 465, username: "u", password: "p", fromEmail: "a@thief.example", fromName: "A" }, by, async () => (await end(), null)),
+    };
+    for (const [name, attempt] of Object.entries(tries)) {
+      expect(await attempt(), name).toEqual({ ok: false, error: "unauthorized" });
+      await reactivateMember(adminId, memberId);
+    }
+    expect(await db.$count(appSetting, inArray(appSetting.name, ["runware", "openrouter", "system_smtp"]))).toBe(0);
+  });
 });

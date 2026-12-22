@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { withoutQueryValues } from "@/lib/db";
 import { validateNewPassword } from "@/lib/passwords";
-import { requireMember } from "@/lib/session";
+import { requireMember, signInAgain } from "@/lib/session";
 import { replaceTemporaryPassword } from "@/lib/team";
 
 export type NewPasswordState = { ok?: boolean; error?: string };
@@ -17,5 +17,6 @@ export async function setNewPasswordAction(_state: NewPasswordState, form: FormD
   if (passwordError) return { error: passwordError };
   const result = await withoutQueryValues(replaceTemporaryPassword(user.id, session.token, password));
   if (!result.ok) return { error: result.error };
+  await signInAgain(user.email, password);
   return { ok: true };
 }

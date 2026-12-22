@@ -253,6 +253,13 @@
       "when": 1797952067898,
       "tag": "0035_recording_sending",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797970913117,
+      "tag": "0036_integrations_to_check",
+      "breakpoints": true
     }
   ]
 }

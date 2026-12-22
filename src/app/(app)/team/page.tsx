@@ -178,6 +178,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                   <TableCell className="text-text-secondary">
                     {event.target ?? event.email ?? event.detail}
                     {event.targetEmail && <div className="text-xs text-muted-foreground">{event.targetEmail}</div>}
+                    {event.type === "integrations_to_check" && <div className="[overflow-wrap:anywhere]">{event.detail}</div>}
                   </TableCell>
                   <TableCell className="text-text-secondary">{when(event.createdAt)}</TableCell>
                 </TableRow>
