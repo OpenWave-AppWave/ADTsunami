@@ -2096,12 +2096,29 @@
         "unauthorized": "Hydrophone nie rozpoznaje połączenia. Rozłącz aplikacje i połącz je od nowa.",
         "bad_reply": "Hydrophone przysłał nieoczekiwaną odpowiedź.",
         "closed_there": "Hydrophone się rozłączył. Połącz aplikacje ponownie.",
-        "changed_since": "Lead zmienił się po tym, jak go obejrzano, więc nic nie wysłano. Obejrzyj go jeszcze raz i potwierdź."
+        "changed_since": "Lead zmienił się po tym, jak go obejrzano, więc nic nie wysłano. Obejrzyj go jeszcze raz i potwierdź.",
+        "file_missing": "Pliku nagrania nie ma już w ADTsunami.",
+        "lead_first": "Najpierw wyślij leada do Hydrophone.",
+        "no_space": "W Hydrophone brakuje miejsca na plik. Zwolnij je tam i spróbuj ponownie.",
+        "checksum_mismatch": "Plik dotarł uszkodzony. Spróbuj ponownie.",
+        "already_sending": "To nagranie jest w drodze do Hydrophone, już tam jest albo nie da się go wysłać.",
+        "deleted_there": "Nagranie usunięto w Hydrophone. Możesz wysłać je ponownie."
       },
       "dealStage": "Etap w Hydrophone: {stage}",
       "wonWithoutValue": "Szansę wygrano bez wartości, więc nie da się oznaczyć leada jako wygranego. Dodaj wartość szansy w Hydrophone.",
       "dealDeleted": "Szansę usunięto w Hydrophone, więc etap znów zmieniasz tutaj. Możesz wysłać leada jeszcze raz.",
-      "againQueued": "Ponowiono zawiadomienie innych aplikacji."
+      "againQueued": "Ponowiono zawiadomienie innych aplikacji.",
+      "recordings": "Nagrania rozmów do wysłania razem z leadem",
+      "withBoth": "z transkrypcją i podsumowaniem",
+      "withTranscript": "z transkrypcją",
+      "fileOnly": "bez transkrypcji",
+      "recordingOpen": "Wyślij do Hydrophone",
+      "recordingTitle": "Wysłać to nagranie do Hydrophone?",
+      "recordingBody": "Hydrophone pobiera plik i zachowuje własną kopię przy osobie i szansie, razem z transkrypcją i podsumowaniem, jeśli są gotowe.",
+      "recordingConfirm": "Wyślij nagranie",
+      "recordingQueued": "Nagranie jest w drodze do Hydrophone.",
+      "fetching": "Hydrophone pobiera plik",
+      "openRecording": "Otwórz w Hydrophone"
     },
     "enroll": {
       "open": "Dodaj do kampanii",

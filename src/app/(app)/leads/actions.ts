@@ -5,6 +5,7 @@ import { z } from "zod";
 import { CONTACT_KINDS, LEAD_STAGES } from "@/db/schema";
 import { resendErasure } from "@/lib/connect/erasure";
 import { type EnrolConfirmation, enrolLead, previewEnrolment } from "@/lib/connect/enroll";
+import { sendRecording } from "@/lib/connect/recordings";
 import { type Confirmation, previewSend, resendLead, sendLeads } from "@/lib/connect/send";
 import { withoutQueryValues } from "@/lib/db";
 import { addNote, eraseLead, logContact, setFollowUp, updateLead } from "@/lib/leads";
@@ -146,6 +147,15 @@ export async function enrolLeadAction(input: EnrolConfirmation) {
 export async function resendErasureAction(id: string) {
   const { user } = await requireMember();
   const result = await withoutQueryValues(resendErasure(user.id, id));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Sends one call recording of a lead that is in Hydrophone. */
+export async function sendRecordingAction(id: string) {
+  const { user } = await requireMember();
+  if (!allow(`ocean-send:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const result = await withoutQueryValues(sendRecording(user.id, id));
   if (result.ok) refresh();
   return result;
 }

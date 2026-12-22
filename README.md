@@ -271,6 +271,8 @@ with the first app's address. The code works once, for that address only, within
 - **Add to a campaign** (on a lead with an email address) adds the person to a campaign in MailOcean. The dialog shows
   the campaign's state, the consents from the form and what leaves; whoever sends it must confirm that the team has a
   basis for emailing this person. MailOcean takes people only when that is turned on there, and refuses blocked addresses.
+- Call recordings go to Hydrophone only when picked, in the sending dialog or one by one at the recording, with their
+  transcript and summary. Hydrophone fetches the file and keeps its own copy.
 - **Erase personal data** on a lead also tells the apps that got it, and someone decides there. A person erased in
   Hydrophone or MailOcean shows under **To confirm**: erase them here too, or keep them.
 

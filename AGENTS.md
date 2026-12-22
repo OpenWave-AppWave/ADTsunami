@@ -69,7 +69,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   only with a member's own statement that the team may email the person, and with the campaign's state they saw. A new
   type of event is a handler in `outbox.ts`: how it is composed at each attempt and what its answer changes. Erasing a lead
   tells every app that got it, by ids (`erasure-out.ts`, inside `eraseLead`, and every minute in the worker for apps that were disconnected); a person erased there becomes a question
-  under "To confirm" (`erasure.ts`, `erasure_request`), never an erasure by itself.
+  under "To confirm" (`erasure.ts`, `erasure_request`), never an erasure by itself. `recordings.ts`: call recordings a
+  member picked go after their lead; the event describes them, Hydrophone fetches the file in signed 16 MB parts
+  (`/api/v1/connections/files`, only what was sent to it, until it says it has it).
 - `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
   `notifications` tick).

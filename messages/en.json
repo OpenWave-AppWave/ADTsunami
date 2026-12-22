@@ -2096,12 +2096,29 @@
         "unauthorized": "Hydrophone does not recognise the connection. Disconnect and connect the apps again.",
         "bad_reply": "Hydrophone sent an unexpected answer.",
         "closed_there": "Hydrophone has disconnected. Connect the apps again.",
-        "changed_since": "The lead changed after you looked at it, so nothing was sent. Look again and confirm."
+        "changed_since": "The lead changed after you looked at it, so nothing was sent. Look again and confirm.",
+        "file_missing": "The recording's file is no longer in ADTsunami.",
+        "lead_first": "Send the lead to Hydrophone first.",
+        "no_space": "Hydrophone has no room for the file. Free some space there, then try again.",
+        "checksum_mismatch": "The file arrived damaged. Try again.",
+        "already_sending": "This recording is on its way to Hydrophone, there already, or cannot be sent.",
+        "deleted_there": "The recording was deleted in Hydrophone. You can send it again."
       },
       "dealStage": "Stage in Hydrophone: {stage}",
       "wonWithoutValue": "The deal was won without a value, so the lead cannot be marked as won. Add the value to the deal in Hydrophone.",
       "dealDeleted": "The deal was deleted in Hydrophone, so the stage is yours to change again. You can send the lead once more.",
-      "againQueued": "Telling the other apps again."
+      "againQueued": "Telling the other apps again.",
+      "recordings": "Call recordings to send along",
+      "withBoth": "with transcript and summary",
+      "withTranscript": "with transcript",
+      "fileOnly": "without transcript",
+      "recordingOpen": "Send to Hydrophone",
+      "recordingTitle": "Send this recording to Hydrophone?",
+      "recordingBody": "Hydrophone fetches the file and keeps its own copy with the person and the deal, together with the transcript and the summary if they are ready.",
+      "recordingConfirm": "Send the recording",
+      "recordingQueued": "The recording is on its way to Hydrophone.",
+      "fetching": "Hydrophone is fetching the file",
+      "openRecording": "Open it in Hydrophone"
     },
     "enroll": {
       "open": "Add to a campaign",

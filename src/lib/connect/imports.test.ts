@@ -4,12 +4,13 @@ import { expect, it } from "vitest";
 // Constitution IV: no way from the API, MCP or a connected app to ad account writes, goals, rules, autopilot, erasure,
 // settings, members or secrets. Everything these folders take from the app is listed here by name.
 const ALLOWED: Record<string, string[]> = {
-  "@/db/schema": ["accountEvent", "ad", "apiKey", "appConnection", "campaign", "connectionCode", "erasureRequest", "externalRef", "lead", "leadEvent", "oceanInbox", "oceanOutbox", "oceanProposal", "piiToken", "piiTokenRef", "session", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS", "PEER_APPS", "PROPOSAL_KINDS"],
+  "@/db/schema": ["accountEvent", "ad", "apiKey", "appConnection", "campaign", "connectionCode", "erasureRequest", "externalRef", "lead", "leadEvent", "leadRecording", "oceanInbox", "oceanOutbox", "oceanProposal", "piiToken", "piiTokenRef", "session", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS", "PEER_APPS", "PROPOSAL_KINDS"],
   "@/lib/db": ["db", "withoutQueryValues"],
   "@/lib/team": ["actorIsActive", "closeProposalsOf", "isUniqueViolation"],
   // Keys for fingerprints; the rest is for tokens.ts alone (below).
   "@/lib/secrets": ["derivedKeys"],
   "@/lib/jobs": ["queueOceanEvents"],
+  "@/lib/recordings": ["FINAL_ERRORS", "readRange", "recordingFile", "recordingHash"],
   "@/lib/rate-limit": ["allow", "clientIp", "secondsLeft"],
   // Checks the addresses of the other apps (peer.ts).
   "@/lib/net-guard": ["resolvePublicHost"],
