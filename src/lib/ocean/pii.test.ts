@@ -110,6 +110,16 @@ describe("masking text", () => {
     expect(kindsOnly(await mask("Pisz: jan.kowalski@", { store: memoryStore().store, hmacKey }))).toBe("Pisz: [EMAIL]");
   });
 
+  it("stays fast for many people and a text with Polish letters", async () => {
+    const people = Array.from({ length: 20 }, (_, i) => ({ id: `${i}`, name: `Łucja Nowak${"abcdefghijklmnoprstu"[i]}`, phone: `+48 60${i % 10} 1${i + 10} 2${i + 10}` }));
+    const deps = { store: memoryStore().store, hmacKey };
+    const started = performance.now();
+    const masked = String(await mask(text(`Zażółć ą, tel. ${people[7].phone}`, people), deps));
+    expect(kindsOnly(masked)).toBe("Zażółć ą, tel. [TELEFON]");
+    expect(await unmaskFor(masked, people, deps.store)).toMatchObject({ ok: true });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it("stays fast on hostile text", async () => {
     const started = performance.now();
     for (const input of ["a".repeat(20_000), "1 ".repeat(10_000), "a.".repeat(10_000), "@a.".repeat(6_000), "PL00 ".repeat(4_000), "Kowalsk ".repeat(2_500), "+4".repeat(10_000), "kowalski".repeat(2_500), "ul. a ".repeat(3_300), "ul. " + "a1 ".repeat(6_600), "12-345 ".repeat(2_800), "12 ".repeat(6_600), `${"a".repeat(40)} `.repeat(480)]) await mask({ a: input, b: text(input, subject, 20_000) }, { store: memoryStore().store, hmacKey });
