@@ -145,3 +145,51 @@ test("leads go to Hydrophone after a preview and one confirmation; it keeps the 
   await expect(page.getByRole("region", { name: s.title1 }).getByText(s.errors.erased_here)).toBeVisible();
   sql("delete from app_connection");
 });
+
+test("a member adds a lead to a campaign in MailOcean, only after confirming the basis for it", async ({ page }) => {
+  const s = en.leads.enroll;
+  const member = createMember("enrol");
+  const tag = `${Date.now()}`;
+  const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-tAc", statement).trim();
+  sql("delete from app_connection; delete from connection_code; delete from lead");
+  sql(`insert into ad_account (id, name, status, currency, time_zone, tracked) values ('993${tag}', 'Enrol', 1, 'PLN', 'Europe/Warsaw', true)`);
+  sql(`insert into lead (meta_lead_id, created_time, source, ad_account_id, full_name, email, consents) values ('78${tag}', now(), 'native', '993${tag}', 'Celina Zawadzka', 'celina@klient.example', '[{"key":"Marketing emails","checked":true}]')`);
+  const id = value(`select id from lead where meta_lead_id = '78${tag}'`);
+  await signIn(page, member);
+  await page.goto("/integrations#ocean");
+  const app = page.getByRole("region", { name: "MailOcean", exact: true });
+  await app.getByLabel(named(t.theirAddress, "MailOcean")).fill(FAKE);
+  await app.getByRole("button", { name: `${t.make}: MailOcean` }).click();
+  expect(await fake("join", { app: "mailocean", code: await app.getByRole("textbox", { name: named(t.codeNamed, "MailOcean") }).inputValue() })).toEqual({ status: 200, error: null });
+
+  await page.goto(`/leads/${id}`);
+  const card = page.getByRole("region", { name: "MailOcean" });
+  const dialog = page.getByRole("alertdialog");
+  const confirm = dialog.getByRole("button", { name: s.confirm });
+  const add = async () => {
+    await card.getByRole("button", { name: s.open }).click();
+    await expect(dialog.getByText("celina@klient.example")).toBeVisible();
+    await expect(dialog.getByText("Marketing emails")).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    await choose(dialog, s.campaign, "spring");
+    await expect(dialog.getByText(s.effect.active)).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole("checkbox", { name: s.basis }).check();
+  };
+  await fake("refuse", { status: 409, code: "campaign_state_changed" });
+  await add();
+  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  const { violations } = await new AxeBuilder({ page }).include("[role=alertdialog]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await confirm.click();
+  await expect(card.getByText(s.errors.campaign_state_changed)).toBeVisible({ timeout: 20_000 });
+  await add();
+  await confirm.click();
+  await expect(card.getByText(s.state.enrolled, { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(card.getByRole("link", { name: s.openContact })).toHaveAttribute("href", `${FAKE}/contacts/contact-1`);
+  await expect(page.getByText(`${member.name} sent it to a campaign in MailOcean`).first()).toBeVisible();
+  const sent = (await fake("events")).filter((e: { type: string; data: { ref?: { id: string } } }) => e.type === "campaign.enroll" && e.data.ref?.id === id);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toMatchObject({ actor: { name: member.name }, data: { campaignId: "spring", expectedState: "active", consents: [{ key: "Marketing emails", checked: true }], basis: { confirmed: true } } });
+  sql("delete from app_connection");
+});

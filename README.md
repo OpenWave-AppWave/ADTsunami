@@ -268,6 +268,9 @@ with the first app's address. The code works once, for that address only, within
   the lead links to the deal. If Hydrophone does not answer, ADTsunami keeps trying for about 3 days.
 - When the deal is won or lost in Hydrophone, the lead follows, with the deal's value, so the statistics show clients and
   revenue. **Match stages** on Hydrophone's card says what its other stages mean here.
+- **Add to a campaign** (on a lead with an email address) adds the person to a campaign in MailOcean. The dialog shows
+  the campaign's state, the consents from the form and what leaves; whoever sends it must confirm that the team has a
+  basis for emailing this person. MailOcean takes people only when that is turned on there, and refuses blocked addresses.
 
 ### Slack and notifications
 

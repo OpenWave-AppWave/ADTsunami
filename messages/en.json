@@ -1878,7 +1878,8 @@
         "recordingUploaded": "{actor} added a call recording",
         "recordingTranscribed": "Call recording transcribed",
         "recordingFailed": "Call recording could not be transcribed",
-        "sent": "{actor} sent it to Hydrophone"
+        "sent": "{actor} sent it to Hydrophone",
+        "enrolled": "{actor} sent it to a campaign in MailOcean and confirmed the basis for emailing"
       },
       "delete": {
         "button": "Erase personal data",
@@ -2099,6 +2100,74 @@
       },
       "dealStage": "Stage in Hydrophone: {stage}",
       "wonWithoutValue": "The deal was won without a value, so the lead cannot be marked as won. Add the value to the deal in Hydrophone."
+    },
+    "enroll": {
+      "open": "Add to a campaign",
+      "intro": "You can add this person to a campaign in MailOcean, if you may email them.",
+      "title": "Add to a campaign in MailOcean",
+      "body": "This is everything that leaves ADTsunami, with your name and email. MailOcean refuses blocked and invalid addresses.",
+      "what": "What leaves",
+      "campaign": "Campaign",
+      "choose": "Choose a campaign",
+      "states": {
+        "draft": "draft",
+        "active": "active",
+        "paused": "paused"
+      },
+      "effect": {
+        "active": "This campaign is running: emails to this person will start going out.",
+        "paused": "This campaign is paused: emails will go out when someone resumes it.",
+        "draft": "This campaign has not started: emails will go out when someone starts it."
+      },
+      "facts": {
+        "name": "Name",
+        "email": "Email",
+        "phone": "Phone",
+        "company": "Company",
+        "url": "Link to the lead"
+      },
+      "consents": "Consents from the form",
+      "given": "Given",
+      "notGiven": "Not given",
+      "noConsents": "The form had no consents to tick.",
+      "basis": "I have a basis for emailing this person",
+      "basisHelp": "For example their consent or their own question. Your name and the time are kept in both apps.",
+      "notAccepting": "MailOcean does not take people from ADTsunami now. Turn it on in MailOcean, on the card of this connection.",
+      "noCampaigns": "MailOcean has no campaign to add anyone to. Create one there first.",
+      "cancel": "Cancel",
+      "close": "Close",
+      "confirm": "Add to the campaign",
+      "queued": "The person is on the way to MailOcean.",
+      "state": {
+        "sending": "Sending",
+        "failed": "Not added",
+        "enrolled": "In the campaign",
+        "already_enrolled": "Was in the campaign already"
+      },
+      "confirmedBy": "Basis confirmed by {name}, {date}",
+      "openContact": "Open the contact in MailOcean",
+      "errors": {
+        "no_email": "This lead has no email address, so it cannot be added to a campaign.",
+        "not_connected": "MailOcean is not connected. Connect it in Integrations.",
+        "changed_since": "The lead changed after you looked at it, so nothing was sent. Look again and confirm.",
+        "already_sending": "This person is already on the way to that campaign.",
+        "enroll_disabled": "MailOcean does not take people from ADTsunami. Turn it on in MailOcean, on the card of this connection.",
+        "suppressed": "This address is blocked in MailOcean, or the person is already talking with your sales team. They will not get campaign emails.",
+        "invalid_email": "MailOcean found the email address invalid.",
+        "campaign_missing": "That campaign is no longer in MailOcean. Choose another one.",
+        "campaign_state_changed": "The campaign was started or stopped after you looked, so nobody was added. Look again and confirm.",
+        "needs_ai_line": "This campaign needs a sentence written by AI for each person. Add and prepare this person in MailOcean.",
+        "erased_here": "This person was deleted in MailOcean, so they cannot be added again from here.",
+        "erased": "The lead's personal data was deleted before it was sent.",
+        "invalid": "MailOcean could not read this lead.",
+        "unsupported": "This version of MailOcean does not take leads yet. Update it.",
+        "disconnected": "The apps were disconnected before the person was added.",
+        "connection_failed": "MailOcean does not answer.",
+        "timeout": "MailOcean took too long to answer.",
+        "unauthorized": "MailOcean does not recognise the connection. Disconnect and connect the apps again.",
+        "bad_reply": "MailOcean sent an unexpected answer.",
+        "closed_there": "MailOcean has disconnected. Connect the apps again."
+      }
     }
   },
   "compare": {

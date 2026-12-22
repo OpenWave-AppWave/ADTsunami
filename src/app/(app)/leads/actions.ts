@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { CONTACT_KINDS, LEAD_STAGES } from "@/db/schema";
+import { type EnrolConfirmation, enrolLead, previewEnrolment } from "@/lib/connect/enroll";
 import { type Confirmation, previewSend, resendLead, sendLeads } from "@/lib/connect/send";
 import { withoutQueryValues } from "@/lib/db";
 import { addNote, eraseLead, logContact, setFollowUp, updateLead } from "@/lib/leads";
@@ -120,6 +121,22 @@ export async function sendLeadsAction(input: Confirmation) {
 export async function resendLeadAction(id: string) {
   const { user } = await requireMember();
   const result = await withoutQueryValues(resendLead(user.id, id));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** What would go to MailOcean and its campaigns now. */
+export async function previewEnrolmentAction(leadId: string) {
+  const { user } = await requireMember();
+  if (!allow(`ocean-send:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  return withoutQueryValues(previewEnrolment(leadId));
+}
+
+/** Adds the lead's person to a campaign in MailOcean, as the member confirmed. */
+export async function enrolLeadAction(input: EnrolConfirmation) {
+  const { user } = await requireMember();
+  if (!allow(`ocean-send:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  const result = await withoutQueryValues(enrolLead(user.id, input));
   if (result.ok) refresh();
   return result;
 }

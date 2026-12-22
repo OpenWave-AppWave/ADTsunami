@@ -65,7 +65,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   id on every attempt, given up after about 3 days). A lead that is there (`external_ref`) keeps its stage, value and
   CRM link in Hydrophone: `updateLead` refuses them (`managed_elsewhere`) to everyone but the connection. `status.ts`
   applies `record.status`: won and lost with the value, open stages as matched on the connection's card; an event counts
-  once per id whatever it says, and an older one changes nothing.
+  once per id whatever it says, and an older one changes nothing. `enroll.ts` adds one lead to a campaign in MailOcean,
+  only with a member's own statement that the team may email the person, and with the campaign's state they saw. A new
+  type of event is a handler in `outbox.ts`: how it is composed at each attempt and what its answer changes.
 - `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
   `notifications` tick).

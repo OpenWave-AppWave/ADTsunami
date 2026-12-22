@@ -13,6 +13,7 @@ vi.mock("@/lib/jobs", () => ({ queueOceanEvents: async () => {} }));
 const { appConnection, externalRef, lead, leadEvent, oceanInbox, oceanOutbox } = await import("@/db/schema");
 const { disconnect } = await import("@/lib/connect/connections");
 const { eventRoute } = await import("@/lib/connect/events");
+const { enrolLead, leadEnrolments, previewEnrolment } = await import("@/lib/connect/enroll");
 const { runOutbox } = await import("@/lib/connect/outbox");
 const { composeLeads, printsOf, sendStates } = await import("@/lib/connect/records");
 const { previewSend, resendLead, sendLeads } = await import("@/lib/connect/send");
@@ -51,10 +52,10 @@ const send = async (...ids: string[]) => sendLeads(memberId, await confirmed(...
 const state = async (id: string) => (await sendStates([id])).get(id);
 const row = async (id: string) => (await db.select().from(lead).where(eq(lead.id, id)))[0];
 const outbox = async (id: string) => (await db.select().from(oceanOutbox).where(eq(oceanOutbox.subjectId, id)).orderBy(desc(oceanOutbox.occurredAt)))[0];
-const pairUp = async (id = randomUUID()) => {
+const pairUp = async (app: "hydrophone" | "mailocean" = "hydrophone", id = randomUUID()) => {
   connectionId = id;
   secretIn = newSecret();
-  await db.insert(appConnection).values({ id, app: "hydrophone", baseUrl: peerUrl, state: "active", secretOut: encryptSecret(newSecret(), `app_connection:${id}:secret_out`), secretIn: encryptSecret(secretIn, `app_connection:${id}:secret_in`), activatedAt: new Date() });
+  await db.insert(appConnection).values({ id, app, baseUrl: peerUrl, state: "active", secretOut: encryptSecret(newSecret(), `app_connection:${id}:secret_out`), secretIn: encryptSecret(secretIn, `app_connection:${id}:secret_in`), activatedAt: new Date() });
 };
 const clean = () => db.execute(sql`delete from app_connection; delete from ocean_inbox; delete from lead_event; delete from lead`);
 
@@ -63,6 +64,7 @@ beforeAll(async () => {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
     req.on("end", async () => {
+      if (!body) return void res.end();
       const event = JSON.parse(body) as Event;
       got.push(event);
       const result = await answer(event);
@@ -412,5 +414,96 @@ describe("a lead Hydrophone keeps", () => {
     answer = () => ({ status: 200, body: { status: "applied", result: {} } });
     expect(await disconnect(memberId, connectionId)).toEqual({ ok: true, told: true });
     expect(await updateLead(l.id, memberId, l.version, { stage: "contacted" })).toMatchObject({ ok: true });
+  });
+});
+
+describe("adding a lead to a campaign in MailOcean", () => {
+  const campaigns = [{ id: "c1", name: "Zimowa oferta", state: "active" as const }, { id: "c2", name: "Druga", state: "draft" as const }];
+  const mailocean = (outcome: { status: number; body: unknown }) => (event: Event) => (event.type === "options.get" ? { status: 200, body: { status: "applied", result: { kind: "campaigns", accepts: true, campaigns } } } : outcome);
+  const contact = { id: "k1", url: "" };
+  const enrolled = (extra = {}) => ({ status: 200, body: { status: "applied", result: { contact: { ...contact, url: `${peerUrl}/contacts/k1` }, outcome: "enrolled", campaignState: "active", ...extra } } });
+  const consents = [{ key: "marketing", checked: true }, { key: "partners", checked: false }];
+  const confirm = async (leadId: string, campaign = campaigns[0]) => {
+    const preview = await previewEnrolment(leadId);
+    if (!preview.ok) throw new Error(preview.error);
+    return { preview, input: { leadId, connectionId: preview.connectionId, print: preview.print, campaign, basis: true as const } };
+  };
+  beforeEach(async () => {
+    await pairUp("mailocean");
+    answer = mailocean(enrolled());
+  });
+
+  it("sends exactly what the member saw, with the state they saw, their name and their statement", async () => {
+    const l = await addLead({ consents });
+    const { preview, input } = await confirm(l.id);
+    expect(preview).toMatchObject({ accepts: true, campaigns, person: { name: "Celina Zawadzka", email: "celina@klient.example", company: "Zawadzka Ogrody" }, consents });
+    expect(await enrolLead(memberId, input)).toEqual({ ok: true });
+    expect(await enrolLead(memberId, input)).toEqual({ ok: false, error: "already_sending" });
+    expect(JSON.stringify(await outbox(l.id))).not.toMatch(/Celina|celina|501|marketing/);
+    expect(await runOutbox()).toEqual({ sent: 1, delivered: 1 });
+    const [event] = got.filter((e) => e.type === "campaign.enroll");
+    expect(event).toMatchObject({ actor: { name: "Bogna Opiekunka" }, data: { ref: { type: "lead", id: l.id }, person: preview.person, consents, campaignId: "c1", expectedState: "active", basis: { confirmed: true, confirmedAt: expect.any(String) } } });
+    expect(await leadEnrolments(l.id)).toMatchObject([{ campaign: "Zimowa oferta", by: "Bogna Opiekunka", state: "enrolled", error: null, url: `${peerUrl}/contacts/k1` }]);
+    expect((await db.select().from(leadEvent).where(eq(leadEvent.leadId, l.id)))).toMatchObject([{ type: "sent", actorId: memberId, toValue: "mailocean", body: "Zimowa oferta" }]);
+    // MailOcean does not keep the lead's stage.
+    expect(await updateLead(l.id, memberId, l.version, { stage: "contacted" })).toMatchObject({ ok: true });
+  });
+
+  it("sends nothing without the statement, an email, the same data or the same connection", async () => {
+    const l = await addLead();
+    const { input } = await confirm(l.id);
+    for (const wrong of [{ basis: false }, { basis: undefined }, { campaign: { ...campaigns[0], state: "running" } }, { leadId: "x" }]) expect(await enrolLead(memberId, { ...input, ...wrong })).toEqual({ ok: false, error: "invalid" });
+    expect(await enrolLead(memberId, { ...input, connectionId: randomUUID() })).toEqual({ ok: false, error: "not_connected" });
+    const [hydro] = await db.select().from(appConnection).where(eq(appConnection.app, "hydrophone"));
+    expect(await enrolLead(memberId, { ...input, connectionId: hydro.id })).toEqual({ ok: false, error: "not_connected" });
+    await db.update(lead).set({ email: "inny@klient.example" }).where(eq(lead.id, l.id));
+    expect(await enrolLead(memberId, input)).toEqual({ ok: false, error: "changed_since" });
+    await db.update(lead).set({ email: null }).where(eq(lead.id, l.id));
+    expect([await enrolLead(memberId, input), await previewEnrolment(l.id)]).toEqual([{ ok: false, error: "no_email" }, { ok: false, error: "no_email" }]);
+    expect(await outbox(l.id)).toBeUndefined();
+  });
+
+  it("keeps a refusal's reason; a new try is a new event with a new statement", async () => {
+    const l = await addLead();
+    answer = mailocean({ status: 409, body: { error: { code: "campaign_state_changed", message: "" } } });
+    const { input } = await confirm(l.id);
+    await enrolLead(memberId, input);
+    await runOutbox();
+    expect(await leadEnrolments(l.id)).toMatchObject([{ state: "failed", error: "campaign_state_changed" }]);
+    answer = mailocean(enrolled({ outcome: "already_enrolled" }));
+    await enrolLead(memberId, input);
+    await runOutbox();
+    expect(await leadEnrolments(l.id)).toMatchObject([{ state: "already_enrolled", error: null }]);
+    expect(new Set(got.filter((e) => e.type === "campaign.enroll").map((e) => e.id)).size).toBe(2);
+  });
+
+  it("goes on with the state the member saw after errors; when they do not end, or the consents change, it takes a new statement", async () => {
+    const [l, changed] = [await addLead(), await addLead()];
+    answer = mailocean({ status: 503, body: {} });
+    for (const x of [l, changed]) await enrolLead(memberId, (await confirm(x.id)).input);
+    await runOutbox();
+    await db.update(lead).set({ consents: [{ key: "marketing", checked: false }] }).where(eq(lead.id, changed.id));
+    await db.update(oceanOutbox).set({ attempts: 18, nextAttemptAt: new Date(0) });
+    await runOutbox();
+    const sent = got.filter((e) => e.type === "campaign.enroll" && e.data.ref.id === l.id);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(got.filter((e) => e.type === "campaign.enroll" && e.data.ref.id === changed.id)).toHaveLength(1);
+    expect(await leadEnrolments(l.id)).toMatchObject([{ state: "failed", error: "http_503" }]);
+    expect(await leadEnrolments(changed.id)).toMatchObject([{ state: "failed", error: "changed_since" }]);
+    // "Try again" is only for Hydrophone.
+    expect(await resendLead(memberId, l.id)).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("two leads of one person share the contact; an erased lead leaves neither its person nor a link", async () => {
+    const [one, two, gone] = [await addLead(), await addLead(), await addLead()];
+    for (const l of [one, two]) await enrolLead(memberId, (await confirm(l.id)).input);
+    await enrolLead(memberId, (await confirm(gone.id)).input);
+    await eraseLead(gone.id, memberId);
+    await runOutbox();
+    expect([...(await leadEnrolments(one.id)), ...(await leadEnrolments(two.id))].map((e) => [e.state, e.url])).toEqual([["enrolled", `${peerUrl}/contacts/k1`], ["enrolled", `${peerUrl}/contacts/k1`]]);
+    expect(got.filter((e) => e.type === "campaign.enroll")).toHaveLength(2);
+    expect(await leadEnrolments(gone.id)).toEqual([]);
+    expect(await outbox(gone.id)).toMatchObject({ state: "rejected", errorCode: "erased" });
   });
 });
