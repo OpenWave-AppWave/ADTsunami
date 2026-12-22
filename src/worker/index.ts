@@ -16,6 +16,7 @@ import { runLeadsSync } from "@/lib/leads-import";
 import { runAutopilot } from "@/lib/manager/autopilot";
 import { dueAccounts, runPlan } from "@/lib/manager/plan";
 import { pruneOld, sendPendingNotifications } from "@/lib/notifications";
+import { cleanUpOauth } from "@/lib/oauth-grants";
 import { pendingRecordings, processRecording, sweepRecordings } from "@/lib/recordings";
 import { beat, beating, withTimeout } from "@/worker/job";
 
@@ -131,6 +132,10 @@ await boss.work("recordings-sweep", beating(async () => {
   await requeueRecordings();
 }));
 await requeueRecordings();
+// AI assistants signed in with OAuth: expired tokens and sign-ins nothing works for any more. Daily.
+await boss.createQueue("oauth-cleanup", { policy: "stately", expireInSeconds: 600 });
+await boss.schedule("oauth-cleanup", "37 3 * * *", null, { tz: "UTC" });
+await boss.work("oauth-cleanup", beating(() => withoutQueryValues(cleanUpOauth())));
 console.log("worker ready");
 
 // Heartbeat for the container healthcheck (compose.yaml): rewritten whenever pg-boss hands out a job (beating) and

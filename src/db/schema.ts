@@ -9,6 +9,7 @@ import type { Proposed, Snapshot } from "../lib/manager/engine";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
+export * from "./oauth-schema";
 
 export const invite = pgTable(
   "invite",
@@ -39,6 +40,8 @@ export const ACCOUNT_EVENT_TYPES = [
   "member_deactivated",
   "api_key_created",
   "api_key_revoked",
+  "assistant_connected",
+  "assistant_disconnected",
   "app_connected",
   "app_disconnected",
   "member_reactivated",

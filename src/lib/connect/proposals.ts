@@ -1,12 +1,12 @@
 import { and, asc, count, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { apiKey, CONTACT_KINDS, lead, LEAD_STAGES, oceanProposal, PROPOSAL_KINDS } from "@/db/schema";
+import { apiKey, oauthGrant, CONTACT_KINDS, lead, LEAD_STAGES, oceanProposal, PROPOSAL_KINDS } from "@/db/schema";
 import { db } from "@/lib/db";
 import { addNote, logContact, type Origin, setFollowUp, updateLead } from "@/lib/leads";
 import { fromMinor } from "@/lib/ocean/contract";
 import { personal } from "@/lib/ocean/mcp";
 import { findTokens, type Subject, unmaskFor } from "@/lib/ocean/pii";
-import type { Principal } from "@/lib/ocean/rest";
+import type { McpPrincipal } from "@/lib/ocean/mcp";
 import { actorIsActive, type Result, type Tx } from "@/lib/team";
 import { leadSubjects, teamSubjects } from "./people";
 import { tokens } from "./tokens";
@@ -83,16 +83,18 @@ async function tryOut(leadId: string, who: Origin, version: number, proposed: Pr
  * Stores a proposal after trying it: what could not be applied now is refused at once, so the assistant can correct it.
  * It is tried with its tokens in place: no answer here may depend on what a token stands for (contract K24).
  */
-export async function propose(principal: Principal, leadId: string, version: number | null, proposed: Proposed): Promise<{ ok: true; id: string } | { ok: false; code: string }> {
+export async function propose(principal: McpPrincipal, leadId: string, version: number | null, proposed: Proposed): Promise<{ ok: true; id: string } | { ok: false; code: string }> {
   const [current] = await db.select({ version: lead.version }).from(lead).where(eq(lead.id, leadId));
   if (!current) return { ok: false, code: "not_found" };
   if (version !== null && version !== current.version) return { ok: false, code: "version_conflict" };
   const trial = await tryOut(leadId, { kind: "mcp", id: principal.id, name: principal.name }, current.version, proposed);
   if (!trial.ok) return { ok: false, code: trial.error === "changed" ? "version_conflict" : trial.error };
   return db.transaction(async (tx) => {
-    // Orders proposals with the key's revocation, which closes the waiting ones.
-    const [key] = await tx.select({ id: apiKey.id }).from(apiKey).where(and(eq(apiKey.id, principal.id), isNull(apiKey.revokedAt))).for("share");
-    if (!key) return { ok: false, code: "unauthorized" };
+    // Orders proposals with the revocation of the key or the assistant, which closes the waiting ones.
+    const [source] = principal.signedIn
+      ? await tx.select({ id: oauthGrant.id }).from(oauthGrant).where(and(eq(oauthGrant.id, principal.id), isNull(oauthGrant.revokedAt))).for("share")
+      : await tx.select({ id: apiKey.id }).from(apiKey).where(and(eq(apiKey.id, principal.id), isNull(apiKey.revokedAt))).for("share");
+    if (!source) return { ok: false, code: "unauthorized" };
     // One at a time per key, or several at once would get past the limit.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`ocean_proposal:${principal.id}`}))`);
     // The lead's row orders proposals about it with its erasure, which deletes them.

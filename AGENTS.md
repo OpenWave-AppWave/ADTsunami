@@ -102,6 +102,13 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   does the lookup and the mail in `after()` so answers do not reveal members. System mail (reset links, invites) goes
   only through `sendSystemMail` (`src/lib/system-mail.ts`, SMTP set in Integrations). Public actions rate-limit by
   `clientIp` (rightmost X-Forwarded-For, IPv6 per /64).
+- OAuth for `/api/mcp` (contract K41): `src/lib/oauth.ts` holds the settings of `@better-auth/mcp` and the doors:
+  `/api/auth/*` answers only the routes given to `authRoute`, everything else is 404, so a new better-auth endpoint must
+  be added there. `src/lib/oauth-grants.ts` decides what a token opens: one `oauth_grant` row per sign-in a member
+  allowed, checked at every call; a token without a living grant opens nothing. Whatever ends a member's access
+  (`revokeKeysOf` in `team.ts`) also calls `revokeGrantsOf`. The three allowed clients are listed there by the address of
+  their document; there is no registration. The routes and `/.well-known` documents stay closed until the consent page
+  exists.
 - New passwords always pass `validateNewPassword` (12–128 chars, breach check that fails open).
 - Links that leave the app (invites, reset links) are built from `BETTER_AUTH_URL`, never from the Host header.
 - Stored secrets go through `encryptSecret`/`decryptSecret` with an AAD naming row and field

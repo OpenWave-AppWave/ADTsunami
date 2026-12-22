@@ -1,0 +1,164 @@
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
+import type { BetterAuthPlugin } from "better-auth";
+import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
+import { clientName, endByToken, endDeadGrants, endReused, mcpResource, origin, recordGrant, TOKEN_PREFIX } from "@/lib/oauth-grants";
+import { readBody } from "@/lib/ocean/signature";
+
+// Signing in to `/api/mcp` with OAuth: the library's settings and what of it is open to the network.
+
+// How long an answer that got lost may be asked for again: the library then gives the same pair, kept encrypted.
+const REUSE_S = 30;
+
+type TokenBody = { grant_type?: unknown; code?: unknown; refresh_token?: unknown; token?: unknown; oauth_query?: unknown } | undefined;
+const field = (body: unknown, name: keyof NonNullable<TokenBody>) => String((body as TokenBody)?.[name] ?? "").trim();
+
+const grants = {
+  id: "oauth-grants",
+  hooks: {
+    before: [
+      {
+        // The library signs a new query without the question when it stops on the way (an old session, a password to
+        // change), and would go on from it to a code.
+        matcher: (ctx) => (ctx.body as TokenBody)?.oauth_query !== undefined,
+        handler: createAuthMiddleware(async (ctx) => {
+          // Also a list of pairs would do for the library.
+          if (typeof ctx.body.oauth_query !== "string") throw new APIError("BAD_REQUEST", { error: "invalid_request" });
+          const prompts = new URLSearchParams(field(ctx.body, "oauth_query")).getAll("prompt");
+          if (prompts.length !== 1 || !prompts[0].split(" ").includes("consent")) throw new APIError("BAD_REQUEST", { error: "invalid_request" });
+        }),
+      },
+      {
+        matcher: (ctx) => ctx.path === "/oauth2/token" && field(ctx.body, "grant_type") === "refresh_token",
+        handler: createAuthMiddleware(async (ctx) => void (await endReused(field(ctx.body, "refresh_token")))),
+      },
+      {
+        matcher: (ctx) => ctx.path === "/oauth2/revoke",
+        // Answered here: the library calls a token that is gone an error, and the client did what it should.
+        handler: createAuthMiddleware(async (ctx) => ((await endByToken(field(ctx.body, "token"))) ? ctx.json(null) : undefined)),
+      },
+    ],
+    after: [
+      {
+        matcher: (ctx) => ctx.path === "/oauth2/token" && field(ctx.body, "grant_type") === "authorization_code",
+        handler: createAuthMiddleware(async (ctx) => {
+          const code = field(ctx.body, "code");
+          if (isAPIError(ctx.context.returned)) await endDeadGrants(new Date(), code);
+          else if (!(await recordGrant(code))) throw new APIError("BAD_REQUEST", { error: "invalid_grant" });
+        }),
+      },
+    ],
+  },
+} satisfies BetterAuthPlugin;
+
+/**
+ * `next build` imports the pages, and with them auth.ts; the library writes its resource to the database as soon as it
+ * is made, so it is left out there.
+ */
+export function oauthPlugins(): BetterAuthPlugin[] {
+  if (process.env.NEXT_PHASE === "phase-production-build") return [];
+  return [
+    mcp({
+      resource: mcpResource(),
+      loginPage: "/sign-in",
+      consentPage: "/oauth/consent",
+      scopes: ["mcp", "write", "offline_access"],
+      grantTypes: ["authorization_code", "refresh_token"],
+      // Tokens are looked up at every call: a signed one would work until it expires, whatever happened to the member.
+      disableJwtPlugin: true,
+      prefix: { opaqueAccessToken: TOKEN_PREFIX },
+      refreshTokenReuseInterval: REUSE_S,
+      // Nobody makes clients or resources, members neither.
+      clientPrivileges: () => false,
+      resourcePrivileges: () => false,
+      postLogin: { page: "/new-password", shouldRedirect: ({ user: member }) => Boolean((member as { mustChangePassword?: boolean }).mustChangePassword), consentReferenceId: () => undefined },
+    }) as BetterAuthPlugin,
+    cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28", isMetadataDocumentUrlAllowed: (url) => clientName(url) !== null }) as BetterAuthPlugin,
+    grants,
+  ];
+}
+
+// ---- The doors
+
+const AUTH = "/api/auth";
+const path = (route: string) => route.replace(" ", ` ${AUTH}`);
+/** What signing in itself needs. */
+export const SIGN_IN_ROUTES = ["POST /sign-in/email", "POST /sign-out", "GET /get-session"].map(path);
+export const OAUTH_ROUTES = ["GET /oauth2/authorize", "POST /oauth2/token", "POST /oauth2/consent", "POST /oauth2/continue", "POST /oauth2/revoke"].map(path);
+
+type Handler = (request: Request) => Promise<Response>;
+
+/** Unexpected errors: `auth.ts` has the library throw them, as it would print them with every value of a failed query. */
+async function quietly(answer: Promise<Response>): Promise<Response> {
+  try {
+    return await answer;
+  } catch (error) {
+    console.error(`auth: ${error instanceof Error ? error.name : "error"}`);
+    return Response.json({ error: "server_error" }, { status: 500 });
+  }
+}
+
+/** Every client a token request names, also inside a signed assertion: the library would fetch the document of each. */
+function namedClients(form: URLSearchParams): unknown[] {
+  const ids: unknown[] = form.getAll("client_id");
+  for (const assertion of form.getAll("client_assertion")) {
+    try {
+      const { iss, sub } = JSON.parse(Buffer.from(assertion.split(".", 2)[1] ?? "", "base64url").toString());
+      ids.push(iss, sub);
+    } catch {
+      ids.push(null);
+    }
+  }
+  return ids;
+}
+
+const MAX_FORM = 64 * 1024;
+
+/**
+ * `/api/auth/*`: only the listed routes, compared with the path as it was sent, so that neither another spelling nor an
+ * update of a package opens one more.
+ */
+export function authRoute(handler: Handler, routes: readonly string[]): Handler {
+  const open = new Set(routes);
+  return async (request) => {
+    const url = new URL(request.url);
+    if (!open.has(`${request.method} ${url.pathname}`)) return new Response("Not Found", { status: 404 });
+    const route = url.pathname.slice(AUTH.length);
+    if (route === "/oauth2/authorize") {
+      const one = (name: string) => (url.searchParams.getAll(name).length === 1 ? url.searchParams.get(name) : null);
+      const refuse = (error: string) => Response.redirect(`${origin()}/oauth/error?error=${error}`, 302);
+      // Before the library, which would spend its limit of fetched documents on strangers.
+      if (!clientName(one("client_id") ?? "")) return refuse("invalid_client");
+      if (one("resource") !== mcpResource()) return refuse("invalid_target");
+      // A member is asked every time, also when they allowed the same before.
+      url.searchParams.set("prompt", (one("prompt") ?? "").split(" ").includes("login") ? "login consent" : "consent");
+      for (const name of ["dpop_jkt", "max_age"]) url.searchParams.delete(name);
+      return quietly(handler(new Request(url, { headers: request.headers })));
+    }
+    // Allowing an assistant is a click on our own page, never a request another one sends.
+    if ((route === "/oauth2/consent" || route === "/oauth2/continue") && request.headers.get("origin") !== origin()) return new Response("Forbidden", { status: 403 });
+    if (route === "/oauth2/token" || route === "/oauth2/revoke") {
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(request.headers.get("content-type") ?? "")) return Response.json({ error: "invalid_request" }, { status: 400 });
+      const bytes = await readBody(request, MAX_FORM);
+      if (!bytes) return Response.json({ error: "invalid_request" }, { status: 400 });
+      const body = new TextDecoder().decode(bytes);
+      const clients = namedClients(new URLSearchParams(body));
+      if (!clients.length || !clients.every((id) => typeof id === "string" && clientName(id))) return Response.json({ error: "invalid_client" }, { status: 401 });
+      const headers = new Headers(request.headers);
+      // Plain bearer tokens only (`/api/mcp` checks no DPoP proof), no client has a password, and nothing depends on a cookie.
+      for (const name of ["dpop", "cookie", "authorization", "content-length"]) headers.delete(name);
+      return quietly(handler(new Request(request.url, { method: "POST", headers, body })));
+    }
+    return quietly(handler(request));
+  };
+}
+
+/** The library's `/.well-known` documents, without the DPoP it would otherwise promise. */
+export const wellKnown = (handler: Handler): Handler => async (request) => {
+  const response = await quietly(handler(request));
+  if (!response.ok) return response;
+  const document = (await response.json()) as Record<string, unknown>;
+  delete document.dpop_signing_alg_values_supported;
+  return Response.json(document, { headers: { "Cache-Control": "no-store" } });
+};
