@@ -28,7 +28,8 @@ export const memberName = z
   .min(1)
   .max(100)
   .regex(/^[^\p{Cc}]+$/u)
-  .refine((name) => !/https?:|www\.|:\/\/|\.(?:com|net|org|io|pl|xyz|top|ru)\b/i.test(name));
+  // Mail programs also make links of other full stops ("evil。com") and of IP addresses.
+  .refine((name) => !/https?:|www\.|:\/\/|\.(?:com|net|org|io|pl|xyz|top|ru)\b|\d{1,3}(?:\.\d{1,3}){3}/i.test(name.normalize("NFKC").replace(/[\u3002\uff61]/g, ".")));
 
 export const isUniqueViolation = (error: unknown): boolean =>
   typeof error === "object" &&
