@@ -4,12 +4,14 @@ import { expect, it } from "vitest";
 // Constitution IV: no way from the API, MCP or a connected app to ad account writes, goals, rules, autopilot, erasure,
 // settings, members or secrets. Everything these folders take from the app is listed here by name.
 const ALLOWED: Record<string, string[]> = {
-  "@/db/schema": ["accountEvent", "apiKey", "lead", "oceanInbox", "oceanProposal", "piiToken", "piiTokenRef", "session", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS", "PROPOSAL_KINDS"],
+  "@/db/schema": ["accountEvent", "apiKey", "appConnection", "connectionCode", "lead", "oceanInbox", "oceanProposal", "piiToken", "piiTokenRef", "session", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS", "PEER_APPS", "PROPOSAL_KINDS"],
   "@/lib/db": ["db", "withoutQueryValues"],
-  "@/lib/team": ["actorIsActive", "closeProposalsOf"],
+  "@/lib/team": ["actorIsActive", "closeProposalsOf", "isUniqueViolation"],
   // Keys for fingerprints; the rest is for tokens.ts alone (below).
   "@/lib/secrets": ["derivedKeys"],
-  "@/lib/rate-limit": ["allow", "secondsLeft"],
+  "@/lib/rate-limit": ["allow", "clientIp", "secondsLeft"],
+  // Checks the addresses of the other apps (peer.ts).
+  "@/lib/net-guard": ["resolvePublicHost"],
   "@/lib/report-period": ["DEFAULT_TEAM_TIME_ZONE", "localTime"],
   "@/lib/ad-accounts": ["accountDetail", "listAccounts"],
   "@/lib/ad-analysis": ["adAnalysis", "ANALYSIS_LEVELS", "parseAnalysisFilters", "ROW_LIMIT"],
@@ -20,8 +22,12 @@ const ALLOWED: Record<string, string[]> = {
   "@/lib/leads": ["addNote", "leadDetail", "leadsAfter", "logContact", "setFollowUp", "updateLead"],
   "@/lib/stats": ["breakdown", "daysBetween", "LEVELS", "periodTotals", "presetPeriod", "ratios", "showRate", "statsScopes", "trend"],
 };
-// The token store encrypts and decrypts its own values, bound to their token; nobody else here touches a secret.
-const ONLY_HERE: Record<string, Record<string, string[]>> = { "src/lib/connect/tokens.ts": { "@/lib/secrets": ["decryptSecret", "encryptSecret"] } };
+// The token store and the connections encrypt and decrypt their own values, bound to their row; nobody else here
+// touches a secret.
+const ONLY_HERE: Record<string, Record<string, string[]>> = {
+  "src/lib/connect/tokens.ts": { "@/lib/secrets": ["decryptSecret", "encryptSecret"] },
+  "src/lib/connect/connections.ts": { "@/lib/secrets": ["decryptSecret", "encryptSecret"] },
+};
 const OWN = /^(\.\.?\/|@\/lib\/ocean\/|@\/lib\/connect\/|zod$|drizzle-orm|node:crypto$)/;
 
 it("the API reaches only the listed functions", () => {

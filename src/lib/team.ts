@@ -3,7 +3,7 @@ import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { account, accountEvent, apiKey, invite, oceanProposal, passwordReset, session, user } from "@/db/schema";
+import { account, accountEvent, apiKey, connectionCode, invite, oceanProposal, passwordReset, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { createInviteToken, createTemporaryPassword, hashInviteToken } from "@/lib/tokens";
@@ -208,10 +208,11 @@ export async function closeProposalsOf(tx: Tx, keyIds: string[]) {
 }
 
 /**
- * Revokes every API key a member made. Also when someone else had to restore their access: whoever got into the account
+ * Revokes every API key and connection code a member made. Also when someone else had to restore their access: whoever got into the account
  * could have made a key that outlives the sessions.
  */
 async function revokeKeysOf(tx: Tx, memberId: string, actorId: string) {
+  await tx.delete(connectionCode).where(eq(connectionCode.createdById, memberId));
   const keys = await tx
     .update(apiKey)
     .set({ revokedAt: new Date() })

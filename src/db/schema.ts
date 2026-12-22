@@ -39,6 +39,8 @@ export const ACCOUNT_EVENT_TYPES = [
   "member_deactivated",
   "api_key_created",
   "api_key_revoked",
+  "app_connected",
+  "app_disconnected",
   "member_reactivated",
   "password_reset_requested",
   "password_reset",
@@ -1355,6 +1357,48 @@ export const piiTokenRef = pgTable(
     subject: text("subject").notNull(),
   },
   (table) => [primaryKey({ columns: [table.token, table.subject] }), index("pii_token_ref_subject_idx").on(table.subject)],
+);
+
+/** The Ocean apps ADTsunami can be connected to. */
+export const PEER_APPS = ["hydrophone", "mailocean"] as const;
+export type PeerApp = (typeof PEER_APPS)[number];
+
+/** A one-time code that lets another Ocean app connect; only its hash is kept. Good for 15 minutes and one try. */
+export const connectionCode = pgTable("connection_code", {
+  hash: text("hash").primaryKey(),
+  app: text("app", { enum: PEER_APPS }).notNull(),
+  createdById: text("created_by_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+});
+
+/**
+ * A connection with another Ocean app; both sides use the same id. `secretOut` signs what we send, `secretIn` checks what
+ * arrives; both encrypted (AAD `app_connection:<id>:<column>`) and deleted when the connection is closed.
+ */
+export const appConnection = pgTable(
+  "app_connection",
+  {
+    id: uuid("id").primaryKey(),
+    app: text("app", { enum: PEER_APPS }).notNull(),
+    baseUrl: text("base_url").notNull(),
+    // Pending: we pasted a code and wait for the other side to accept it.
+    state: text("state", { enum: ["pending", "active", "closed"] }).notNull(),
+    secretOut: text("secret_out"),
+    secretIn: text("secret_in"),
+    settings: jsonb("settings").$type<Record<string, unknown>>().notNull().default({}),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    activatedAt: timestamp("activated_at"),
+    closedAt: timestamp("closed_at"),
+    lastSuccessAt: timestamp("last_success_at"),
+    lastError: text("last_error"),
+    lastErrorAt: timestamp("last_error_at"),
+  },
+  (table) => [uniqueIndex("app_connection_active_idx").on(table.app).where(sql`${table.state} = 'active'`)],
 );
 
 export const PROPOSAL_KINDS = ["note", "contact", "follow_up", "stage"] as const;

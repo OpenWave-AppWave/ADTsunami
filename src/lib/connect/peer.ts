@@ -1,0 +1,21 @@
+import type { ClientDeps } from "@/lib/ocean/client";
+import { parseBaseUrl } from "@/lib/ocean/client";
+import { resolvePublicHost } from "@/lib/net-guard";
+
+// How ADTsunami reaches the other Ocean apps, and the address it gives them for itself.
+
+/** Test hosts and the address for local runs (compose.dev.yaml, two real apps). Throws where they must never be set. */
+export function peerSettings(env: Record<string, string | undefined> = process.env) {
+  const testHosts = (env.OCEAN_TEST_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean);
+  const test = testHosts.length > 0 || Boolean(env.OCEAN_TEST_BASE_URL);
+  if (test && /^https:/i.test(env.BETTER_AUTH_URL ?? "")) throw new Error("OCEAN_TEST_HOSTS and OCEAN_TEST_BASE_URL are for local tests only");
+  // Null on a plain http address: other apps can only call back over https.
+  const own = env.OCEAN_TEST_BASE_URL ?? parseBaseUrl(new URL(env.BETTER_AUTH_URL ?? "http://localhost").origin);
+  return { testHosts, own };
+}
+
+const settings = peerSettings();
+if (settings.testHosts.length) console.warn("OCEAN_TEST_HOSTS is set: never use this in production");
+
+export const OWN_URL = settings.own;
+export const client: ClientDeps = { resolvePublicHost, testHosts: settings.testHosts };

@@ -6,6 +6,8 @@ import { Panel } from "@/components/panel";
 import { Badge } from "@/components/ui/badge";
 import { DEFAULT_BUDGET_USD } from "@/lib/ad-generator/constants";
 import { runwareStatus } from "@/lib/ad-generator/service";
+import { PEER_APPS } from "@/db/schema";
+import { listConnections } from "@/lib/connect/connections";
 import { listKeys } from "@/lib/connect/keys";
 import { connectionStatus, LEAD_SCOPES, zernioStatus } from "@/lib/connections";
 import { DEFAULT_LLM_MODEL, DEFAULT_STT_MODEL } from "@/lib/openrouter";
@@ -16,6 +18,7 @@ import { webhookPanel } from "@/lib/zernio-webhooks";
 import { ApiSection } from "./api-section";
 import { McpSection } from "./mcp-section";
 import { MetaForm } from "./meta-form";
+import { OceanSection } from "./ocean-section";
 import { OpenRouterSection } from "./openrouter-section";
 import { RunwareSection } from "./runware-section";
 import { SmtpForm } from "./smtp-form";
@@ -41,13 +44,14 @@ function Section({ id, title, intro, children }: { id: string; title: string; in
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<{ zernio?: string | string[] }> }) {
   await requireMember();
-  const [smtp, connections, zernioKey, runware, openRouter, keys, query, t, format] = await Promise.all([
+  const [smtp, connections, zernioKey, runware, openRouter, keys, oceanApps, query, t, format] = await Promise.all([
     smtpStatus(),
     connectionStatus(),
     zernioStatus(),
     runwareStatus(),
     openRouterStatus(),
     listKeys(),
+    listConnections(),
     searchParams,
     getTranslations("integrations"),
     getFormatter(),
@@ -99,6 +103,10 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           )}
         </div>
         <SmtpForm saved={smtp && { host: smtp.host, port: smtp.port, username: smtp.username, fromEmail: smtp.fromEmail, fromName: smtp.fromName }} />
+      </Section>
+
+      <Section id="ocean" title={t("ocean.title")} intro={t("ocean.intro")}>
+        <OceanSection apps={PEER_APPS} connections={oceanApps} />
       </Section>
 
       <Section

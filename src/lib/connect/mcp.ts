@@ -19,12 +19,13 @@ const PER_MINUTE = 120;
 
 // ---- Marking results
 
-const ID = /^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{10,32})$/;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const META_ID = /^\d{10,32}$/;
 const TIME = /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?$/;
 
-/** Marks ids and dates, whose digits could pass for a phone; every other string stays unmarked, so it is searched. */
+/** Marks ids and dates, whose digits could pass for a phone or an IBAN; every other string stays unmarked, so it is searched. */
 function facts(value: unknown, key = ""): unknown {
-  if (typeof value === "string") return ((key === "id" || key.endsWith("Id")) && ID.test(value)) || TIME.test(value) || key === "nextCursor" ? safe(value) : value;
+  if (typeof value === "string") return UUID.test(value) || ((key === "id" || key.endsWith("Id")) && META_ID.test(value)) || TIME.test(value) || key === "nextCursor" ? safe(value) : value;
   if (Array.isArray(value)) return value.map((item) => facts(item, key));
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, facts(v, k)]));
   return value;

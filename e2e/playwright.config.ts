@@ -9,6 +9,8 @@ const SHARED_ADS_STATE = [
   // Adds its own lead; the leads spec before it empties the table.
   "recordings.spec.ts",
   "approvals.spec.ts",
+  // Connections with the other Ocean apps (feature 021), played by the fake.
+  "ocean.spec.ts",
   "stats.spec.ts",
   "ad-previews.spec.ts",
   "speed-to-lead.spec.ts",

@@ -211,6 +211,13 @@
       "when": 1797930794201,
       "tag": "0029_ocean_proposal",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797935453706,
+      "tag": "0030_app_connection",
+      "breakpoints": true
     }
   ]
 }

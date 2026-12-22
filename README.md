@@ -252,6 +252,18 @@ claude mcp add --transport http adtsunami https://ads.example.com/api/mcp --head
   contact only if the lead has not changed since. Assistants never touch campaigns, budgets or settings.
 - Deleting a lead's personal data deletes its tokens and proposals.
 
+### Other Ocean apps
+
+ADTsunami can talk to Hydrophone (CRM) and MailOcean (email outreach) when your team runs them. Connect each once, in
+**Integrations → Ocean apps**: create a code in one app and paste it, with that app's address, in the other. The code
+works once, within 15 minutes.
+
+- Both apps need a public https address. ADTsunami checks that the address is public and asks the other app back before
+  it trusts it.
+- Every message is signed with a secret of that connection; the secrets are stored encrypted and deleted when you
+  disconnect.
+- Nothing is sent by itself: a lead goes to another app only when someone sends it.
+
 ### Slack and notifications
 
 In **Lead handling** you set:

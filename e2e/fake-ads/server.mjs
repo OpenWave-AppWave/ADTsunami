@@ -16,7 +16,11 @@
 // `/{page}/leadgen_forms`) and Zernio's (`/ad-accounts/{act}/images|ads`, `/accounts/{id}/lead-forms`, the ad job at
 // `/jobs/{id}`) check their required fields, record the body and make paused objects that the live reads, status writes
 // and deletes then know; `generatepreviews`, Zernio's `previews`, `instagram-identities` and lead-form list answer reads.
-import { createHash, createHmac, randomBytes } from "node:crypto";
+// Ocean apps (feature 021): plays Hydrophone or MailOcean, with its own signing so that a mistake in the app's library
+// cannot hide. POST /fake/ocean/expect { app, code } takes that code from the app; POST /fake/ocean/join { app, code }
+// connects with a code the app made; POST /fake/ocean/emit { type, data } sends a signed event; GET /fake/ocean/events
+// lists the events received.
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
 const PORT = Number(process.env.PORT ?? 3002);
@@ -198,6 +202,7 @@ function reset() {
     zernioLeads: [],
     nativeLeads: [],
     slack: [],
+    ocean: { expected: null, connection: null, events: [] },
   };
 }
 reset();
@@ -1282,6 +1287,77 @@ function hosted(req, res, url) {
   res.end(`<!doctype html><html lang="en"><title>Fake Zernio</title><main><h1>Fake Zernio login</h1><a href="/hosted/${id}/allow">Allow</a> <a href="/hosted/${id}/deny">Deny</a></main></html>`);
 }
 
+// ---- Ocean apps
+
+const oceanSecret = () => `whsec_${randomBytes(32).toString("base64")}`;
+const oceanMac = (secret, id, at, text) => `v1,${createHmac("sha256", Buffer.from(secret.slice(6), "base64")).update(`${id}.${at}.${text}`).digest("base64")}`;
+
+/** Sends one signed event to ADTsunami; answers its status and body. */
+async function oceanSend({ id: connection, app, address, secretOut }, type, data) {
+  const id = randomUUID();
+  const at = String(Math.floor(Date.now() / 1000));
+  const text = JSON.stringify({ id, type, version: 1, occurredAt: new Date().toISOString(), origin: app, actor: null, data });
+  const answer = await fetch(new URL("/api/v1/connections/events", address), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "ocean-connection": connection, "webhook-id": id, "webhook-timestamp": at, "webhook-signature": oceanMac(secretOut, id, at, text) },
+    body: text,
+    signal: AbortSignal.timeout(10_000),
+  });
+  return { status: answer.status, body: await answer.json().catch(() => null) };
+}
+
+/** What ADTsunami sends to the other app: its pairing request and its events. */
+async function ocean(req, res, url) {
+  const text = await rawBody(req);
+  const refuse = (status, code) => send(res, status, { error: { code, message: code } });
+  if (url.pathname.endsWith("/pair")) {
+    const input = JSON.parse(text);
+    const { expected } = state.ocean;
+    if (!expected || input.code !== expected.code) return refuse(403, "code_invalid");
+    state.ocean.expected = null;
+    const connection = { id: input.connectionId, app: expected.app, address: input.baseUrl, secretOut: input.secret, secretIn: oceanSecret() };
+    const back = await oceanSend(connection, "connection.verify", {});
+    if (back.body?.result?.app !== input.app) return refuse(502, "verify_failed");
+    state.ocean.connection = connection;
+    return send(res, 200, { app: expected.app, secret: connection.secretIn, contractVersion: 1 });
+  }
+  const { connection } = state.ocean;
+  const [id, at] = [req.headers["webhook-id"], req.headers["webhook-timestamp"]];
+  if (!connection || req.headers["ocean-connection"] !== connection.id || req.headers["webhook-signature"] !== oceanMac(connection.secretIn, id, at, text)) return refuse(401, "unauthorized");
+  const event = JSON.parse(text);
+  state.ocean.events.push(event);
+  if (event.type === "connection.verify") return send(res, 200, { status: "applied", result: { app: connection.app, contractVersion: 1 } });
+  if (event.type === "connection.closed") state.ocean.connection = null;
+  return send(res, 200, { status: "applied", result: {} });
+}
+
+/** Test controls of the other app. */
+async function oceanControl(req, res, url) {
+  if (req.method === "GET") return send(res, 200, state.ocean.events);
+  const input = await body(req);
+  if (url.pathname === "/fake/ocean/expect") {
+    state.ocean.expected = input;
+    return send(res, 200, { address: ASSET_URL });
+  }
+  if (url.pathname === "/fake/ocean/join") {
+    const connection = { id: randomUUID(), app: input.app, address: APP_URL, secretIn: oceanSecret() };
+    // Known before we ask: ADTsunami calls back before it answers.
+    state.ocean.connection = connection;
+    const answer = await fetch(new URL("/api/v1/connections/pair", APP_URL), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: input.code, connectionId: connection.id, app: input.app, baseUrl: ASSET_URL, secret: connection.secretIn, contractVersion: 1 }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const reply = await answer.json();
+    if (answer.status === 200) connection.secretOut = reply.secret;
+    else state.ocean.connection = null;
+    return send(res, 200, { status: answer.status, error: reply.error?.code ?? null });
+  }
+  if (url.pathname === "/fake/ocean/emit" && state.ocean.connection) return send(res, 200, await oceanSend(state.ocean.connection, input.type, input.data));
+  return send(res, 404, { error: "not found" });
+}
+
 createServer(async (req, res) => {
   const url = new URL(req.url, PUBLIC_URL);
   try {
@@ -1322,6 +1398,8 @@ createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": JPEG.length });
       return res.end(JPEG);
     }
+    if (url.pathname.startsWith("/fake/ocean/")) return await oceanControl(req, res, url);
+    if (url.pathname.startsWith("/api/v1/connections/") && req.method === "POST") return await ocean(req, res, url);
     if (url.pathname.startsWith("/fake/")) return control(req, res, url);
     state.log.push({ method: req.method, path: url.pathname, query: [...url.searchParams.keys()] });
     if (url.pathname.startsWith("/meta/")) return meta(req, res, url);

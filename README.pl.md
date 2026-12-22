@@ -257,6 +257,18 @@ claude mcp add --transport http adtsunami https://ads.example.com/api/mcp --head
   a etap i następny kontakt tylko wtedy, gdy lead się od tego czasu nie zmienił. Asystenci nigdy nie ruszają kampanii, budżetów ani ustawień.
 - Usunięcie danych osobowych leada kasuje jego tokeny i propozycje.
 
+### Inne aplikacje Ocean
+
+ADTsunami może rozmawiać z Hydrophone (CRM) i MailOcean (kampanie mailowe), jeśli Twój zespół ich używa. Każdą
+łączysz raz, w **Integracje → Aplikacje Ocean**: w jednej aplikacji tworzysz kod, a w drugiej wklejasz go razem z
+adresem pierwszej. Kod działa raz, przez 15 minut.
+
+- Obie aplikacje muszą mieć publiczny adres https. ADTsunami sprawdza, czy adres jest publiczny, i dopytuje drugą
+  aplikację, zanim jej zaufa.
+- Każda wiadomość jest podpisana sekretem tego połączenia. Sekrety są zapisane w postaci zaszyfrowanej i znikają po
+  rozłączeniu.
+- Nic nie wychodzi samo: lead trafia do innej aplikacji dopiero, gdy ktoś go wyśle.
+
 ### Slack i powiadomienia
 
 W **Obsługa leadów** ustawiasz:
