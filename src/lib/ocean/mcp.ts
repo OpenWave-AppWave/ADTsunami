@@ -111,14 +111,14 @@ export function createMcp(options: McpOptions): { handle: (request: Request) => 
         const found = findTokens(written);
         if (!found.length) return false;
         // To look for a person: one whole token, so that the length of its value cannot be measured by adding letters.
-        return !isPersonal(tool.input.shape[field]) || (tool.kind === "read" && written !== JSON.stringify(found[0]));
+        return !Object.hasOwn(tool.input.shape, field) || !isPersonal(tool.input.shape[field]) || (tool.kind === "read" && written !== JSON.stringify(found[0]));
       });
-      if (misplaced.length) return failed("invalid_input", { fields: misplaced.map(([field]) => field).filter((field) => field in tool.input.shape) });
+      if (misplaced.length) return failed("invalid_input", { fields: misplaced.map(([field]) => field).filter((field) => Object.hasOwn(tool.input.shape, field)) });
       const given = await unmask(raw, options.pii.store);
       if (!given.ok) return failed(given.error);
       const input = tool.input.safeParse(given.value);
       // Only names from the schema: a wrong key is the client's own text, but it could be a person's name.
-      if (!input.success) return failed("invalid_input", { fields: [...new Set(input.error.issues.map((issue) => String(issue.path[0] ?? "")))].filter((field) => field in tool.input.shape) });
+      if (!input.success) return failed("invalid_input", { fields: [...new Set(input.error.issues.map((issue) => String(issue.path[0] ?? "")))].filter((field) => Object.hasOwn(tool.input.shape, field)) });
       let result: { ok: true; value: unknown } | Refused;
       if (tool.kind === "read") result = await tool.run({ principal, input: input.data });
       else {
