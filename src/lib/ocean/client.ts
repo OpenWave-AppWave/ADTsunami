@@ -47,19 +47,21 @@ async function post(deps: ClientDeps, baseUrl: string, path: string, body: strin
   if (!origin) return { ok: false, error: "invalid_address" };
   const url = new URL(path, origin);
   const host = url.hostname.replace(/^\[|\]$/g, "");
+  // One limit for all of it: a name server that does not answer would otherwise hold the caller as long as it likes.
+  const signal = AbortSignal.timeout(timeoutMs);
   let lookup: LookupFunction | undefined;
   if (!deps.testHosts?.includes(url.hostname)) {
     let address: string;
     try {
-      address = await deps.resolvePublicHost(host);
+      address = await Promise.race([deps.resolvePublicHost(host), new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))]);
     } catch (error) {
+      if (signal.aborted) return { ok: false, error: "timeout" };
       return { ok: false, error: (error as { code?: string }).code === "address_not_allowed" ? "address_not_allowed" : "host_not_found" };
     }
     // The socket goes to the vetted address, so a second DNS answer cannot move it; TLS still checks the host name.
     const family = isIP(address);
     lookup = (_name, options, done) => (options.all ? done(null, [{ address, family }]) : done(null, address, family));
   }
-  const signal = AbortSignal.timeout(timeoutMs);
   try {
     const response = await new Promise<IncomingMessage>((resolve, reject) => {
       (url.protocol === "https:" ? httpsRequest : httpRequest)(
