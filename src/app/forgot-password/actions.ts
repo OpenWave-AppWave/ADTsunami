@@ -9,7 +9,7 @@ import { allow, clientIp } from "@/lib/rate-limit";
 import { sendSystemMail, smtpConfigured } from "@/lib/system-mail";
 import { requestPasswordReset } from "@/lib/team";
 
-const address = z.string().trim().toLowerCase().email().max(254);
+const address = z.string().trim().max(254, { abort: true }).toLowerCase().email();
 
 /**
  * Always answers the same, at the same speed: the lookup and the mail happen after the response, so neither the
