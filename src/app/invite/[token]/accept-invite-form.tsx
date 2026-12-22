@@ -35,7 +35,7 @@ export function AcceptInviteForm({ token, email }: { token: string; email: strin
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-4">
+    <form method="post" onSubmit={onSubmit} className="grid gap-4">
       <Field fieldSize="lg" id="email" type="email" value={email} readOnly label={t("common.email")} />
       <Field fieldSize="lg" id="name" name="name" autoComplete="name" required maxLength={100} label={t("common.name")} />
       <Field fieldSize="lg"

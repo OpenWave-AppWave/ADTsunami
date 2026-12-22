@@ -7,8 +7,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // Server Action arguments include passwords: never print them in development logs.
   logging: { serverFunctions: false },
-  // The proxy buffers request bodies (10 MB by default): a 10 MB reference image plus multipart framing must fit.
-  experimental: { proxyClientMaxBodySize: "11mb" },
+  // The proxy keeps request bodies in memory before anybody is asked who they are: what takes more skips it (src/proxy.ts).
+  experimental: { proxyClientMaxBodySize: "1mb" },
   poweredByHeader: false,
   async headers() {
     return [

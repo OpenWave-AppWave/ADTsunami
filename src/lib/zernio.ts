@@ -7,6 +7,7 @@ import { ADSET_FIELDS, ADSET_SETUP_FIELDS, adsRequest, CAMPAIGN_FIELDS, CAMPAIGN
 import type { AdAccountInfo, AdInfo, Breakdown, BreakdownLevel, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
 import { BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows } from "@/lib/meta-insights";
 import { allow } from "@/lib/rate-limit";
+import { isTimeZone } from "@/lib/report-period";
 import { toStorable } from "@/lib/storable";
 
 type Options = { timeoutMs?: number; deadline?: number };
@@ -187,7 +188,7 @@ const adAccountsSchema = z.object({
       timezone: z.string().max(64).nullable(),
       status: z.union([z.string().max(50), z.number()]).nullable().optional(),
     }),
-  ),
+  ).max(500),
   pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional(),
 });
 
@@ -196,6 +197,7 @@ export async function listAdAccounts(key: string, profileId: string, accountId: 
   const accounts: AdAccountInfo[] = [];
   let cursor: string | undefined;
   for (let n = 0; n < 50; n++) {
+    if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("zernio", "GET", "/ad-accounts", {
       bearer: key,
       query: { profileId, connectionId: accountId, platform: "facebook", limit: "100", ...(cursor && { cursor }) },
@@ -205,7 +207,7 @@ export async function listAdAccounts(key: string, profileId: string, accountId: 
     const parsed = adAccountsSchema.safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     for (const a of parsed.data.data) {
-      const timeZone = a.timezone && Intl.supportedValuesOf("timeZone").includes(a.timezone) ? a.timezone : "UTC";
+      const timeZone = a.timezone && isTimeZone(a.timezone) ? a.timezone : "UTC";
       accounts.push({
         id: a.platformAdAccountId.slice(4),
         name: toStorable(a.name ?? a.platformAdAccountId),
@@ -231,7 +233,7 @@ export async function adAccountCurrency(key: string, adAccountId: string, option
   return parsed.success ? { ok: true, value: parsed.data.currency } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
-const queryPage = z.object({ data: z.array(z.unknown()), pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional() });
+const queryPage = z.object({ data: z.array(z.unknown()).max(500), pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional() });
 // Zernio allows 120 raw queries per hour per ad account; ADTsunami keeps a margin for members' refreshes.
 const QUERIES_PER_HOUR = 100;
 
@@ -271,7 +273,7 @@ const liveCampaignsSchema = z.object({
       lifetimeBudget: amount,
       budgetRemaining: amount,
     }),
-  ),
+  ).max(500),
   pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional(),
 });
 // Meta leaves archived and deleted campaigns out unless asked for; their stored status must not go stale.
@@ -447,7 +449,7 @@ export const zernioLead = z.object({
 export type ZernioLead = z.infer<typeof zernioLead>;
 
 const leadsPage = z.object({
-  data: z.array(z.unknown()),
+  data: z.array(z.unknown()).max(500),
   pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional(),
   meta: z.object({ source: z.string().max(20).optional() }).nullish(),
 });
@@ -470,6 +472,8 @@ export async function formLeads(
   let live = false;
   let cursor: string | undefined;
   for (let n = 0; n < 20; n++) {
+    if (options.deadline && Date.now() > options.deadline && leads.length) break;
+    if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const query = { accountId, pageId, formId, since: String(window.since), ...(window.until && { until: String(window.until) }), limit: "100", ...(cursor && { cursor }) };
     const result = await adsRequest("zernio", "GET", "/leads", { bearer: key, query, timeoutMs: options.timeoutMs });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
@@ -490,7 +494,9 @@ export async function formLeads(
 export async function listLeads(key: string, { since, until }: { since: number; until?: number }, options: Options = {}): Promise<Outcome<{ leads: ZernioLead[]; more?: boolean }>> {
   const leads: ZernioLead[] = [];
   let cursor: string | undefined;
-  for (let n = 0; n < 100; n++) {
+  for (let n = 0; n < 20; n++) {
+    if (options.deadline && Date.now() > options.deadline && leads.length) break;
+    if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("zernio", "GET", "/leads", { bearer: key, query: { platform: "meta", since: String(since), ...(until && { until: String(until) }), limit: "100", ...(cursor && { cursor }) }, timeoutMs: options.timeoutMs });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
     const parsed = leadsPage.safeParse(result.body);
@@ -631,7 +637,7 @@ const reachPage = z.object({
       reach: z.union([z.string().regex(/^\d{1,18}$/), z.number().int().nonnegative()]).optional(),
       impressions: z.union([z.string().regex(/^\d{1,18}$/), z.number().int().nonnegative()]).optional(),
     }),
-  ),
+  ).max(500),
   pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional(),
 });
 
@@ -640,6 +646,7 @@ export async function insightsReach(key: string, accountId: string, adAccountId:
   const found: ReachById = {};
   let cursor: string | undefined;
   for (let n = 0; n < 20; n++) {
+    if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     if (!allow(`zernio-query:${adAccountId}`, QUERIES_PER_HOUR, 3_600_000)) return { ok: false, error: { kind: "rate_limited", until: waitFor(60 * 60_000), local: true } };
     const result = await adsRequest("zernio", "POST", "/metrics/platform-queries/meta-ads", {
       bearer: key,
@@ -674,6 +681,7 @@ export async function insightsBreakdown(
   const rows: unknown[] = [];
   let cursor: string | undefined;
   for (let n = 0; n < 20; n++) {
+    if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     if (!allow(`zernio-query:${adAccountId}`, QUERIES_PER_HOUR, 3_600_000)) return { ok: false, error: { kind: "rate_limited", until: waitFor(60 * 60_000), local: true } };
     const result = await adsRequest("zernio", "POST", "/metrics/platform-queries/meta-ads", {
       bearer: key,

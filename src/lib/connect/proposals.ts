@@ -132,11 +132,14 @@ async function open(row: Row, now: LeadNow | undefined, team: Subject[]): Promis
   if ((row.kind === "stage" || row.kind === "follow_up") && now.version !== row.subjectVersion) return { ok: false, error: "changed" };
   const used = findTokens(JSON.stringify(row.params));
   if (used.length && (await tokens.store.linked(used, [row.subjectId])).size < used.length) return { ok: false, error: "gone" };
+  // A note is cut at 5,000: one that would get longer would not be stored as shown. Asked first: the check below reads
+  // the whole text many times over.
+  const known = used.length ? await tokens.store.reveal(used) : new Map<string, string>();
+  const length = (text: string) => findTokens(text).reduce((sum, t) => sum + (text.split(t).length - 1) * ((known.get(t)?.length ?? 0) - t.length), text.length);
+  if (Object.values(row.params).some((value) => typeof value === "string" && length(value) > 5000)) return { ok: false, error: "invalid" };
   const values = await unmaskFor(row.params, [...leadSubjects({ ...now, name: now.fullName }), ...team], tokens.store);
   if (!values.ok) return { ok: false, error: values.error === "unknown_token" ? "gone" : "changed" };
-  // Checked when it was stored; the values in place of the tokens change no field but texts. A note is cut at 5,000: one
-  // that got longer would not be stored as shown.
-  if (Object.values(values.value).some((value) => typeof value === "string" && value.length > 5000)) return { ok: false, error: "invalid" };
+  // Checked when it was stored; the values in place of the tokens change no field but texts.
   return { ok: true, proposed: { kind: row.kind, params: values.value } as Proposed };
 }
 

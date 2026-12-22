@@ -1,18 +1,19 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, gte, isNull } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountEvent, appSetting, metaConnection, notification, session, user } from "@/db/schema";
+import { accountEvent, appSetting, invite, metaConnection, notification, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { sendPendingNotifications } from "@/lib/notifications";
 import { clearSmtp, confirmSmtp, saveSmtp, sendSystemMail, sendSystemMails, smtpConfigured, smtpStatus } from "@/lib/system-mail";
 import { acceptInvite, changeOwnPassword, confirmSignIn, createInvite, createMember, deactivateMember, findOpenInvite, findOpenReset, getTeam, provePassword, reactivateMember, replaceTemporaryPassword, requestPasswordReset, resetPassword, setTemporaryPassword } from "@/lib/team";
+import { hashInviteToken } from "@/lib/tokens";
 import { signedIn } from "@/test/signed-in";
 
 /** What each server was given: whoever runs it reads all of it. */
 const carried: { host: string; to: string; text: string }[] = [];
 vi.mock("@/lib/mail-connection", async (original) => ({
   ...(await original<object>()),
-  createSmtpTransport: async ({ host }: { host: string }) => ({ sendMail: async (m: { to: string; text: string }) => void carried.push({ host, to: m.to, text: m.text }), close: () => {} }),
+  createSmtpTransport: async ({ host }: { host: string }) => ({ sendMail: async (m: { to: string; text: string }) => host.startsWith("slow.") && m.to === "stuck@example.com" ? new Promise(() => {}) : void carried.push({ host, to: m.to, text: m.text }), close: () => {} }),
 }));
 
 const fresh = () => `Gx7-${randomBytes(12).toString("hex")}`;
@@ -178,9 +179,9 @@ describe.each(Object.entries(ends))("a temporary password set by a member who lo
     if (!set.ok || !kept.ok) throw new Error("temporary");
     const { sessionId } = await signedIn(mine.id);
     await end(thief);
-    expect(await provePassword(mine.id, set.password)).toEqual({ ok: false, error: "wrong_password" });
+    expect(await provePassword({ id: mine.id, sessionId: mine.id }, set.password)).toEqual({ ok: false, error: "wrong_password" });
     expect(await db.$count(session, eq(session.id, sessionId))).toBe(0);
-    expect(await provePassword(others.id, kept.password)).toMatchObject({ ok: true });
+    expect(await provePassword({ id: others.id, sessionId: others.id }, kept.password)).toMatchObject({ ok: true });
     const shown = async () => (await getTeam()).members.filter((p) => p.needsPassword).map((p) => p.id);
     expect(await shown()).toContain(mine.id);
     expect(await shown()).not.toContain(others.id);
@@ -201,9 +202,15 @@ it("accounts somebody was let into are named when that member loses access, unti
   await deactivateMember(admin.id, back.id);
   await reactivateMember(thief.id, back.id);
   await resetPassword((await requestPasswordReset(settled.email))!.token, fresh());
+  // Made through an invite of theirs: also one accepted long ago is not named for ever.
+  for (const [name, days] of [["Invited", 1], ["Veteran", 31]] as const) {
+    const invited = await createInvite(thief.id, `${name}.${randomBytes(5).toString("hex")}@db-test.example`);
+    if (!invited.ok || !(await acceptInvite(invited.token, name, fresh())).ok) throw new Error("invite");
+    await db.update(invite).set({ acceptedAt: new Date(Date.now() - days * 86_400_000) }).where(eq(invite.tokenHash, hashInviteToken(invited.token)));
+  }
   await deactivateMember(admin.id, thief.id);
   const [event] = await db.select({ detail: accountEvent.detail }).from(accountEvent).where(and(eq(accountEvent.targetUserId, thief.id), eq(accountEvent.type, "accounts_to_check")));
-  expect(event).toEqual({ detail: "Back, Replaced" });
+  expect(event).toEqual({ detail: "Back, Invited, Replaced" });
 });
 
 it("a temporary password works for 72 hours: to sign in and to choose a new one", async () => {
@@ -226,9 +233,13 @@ it("a temporary password works for 72 hours: to sign in and to choose a new one"
 });
 
 it("the right password never uses up the tries that wrong ones do", async () => {
-  for (let i = 0; i < 8; i++) expect(await provePassword(admin.id, admin.password)).toMatchObject({ ok: true });
-  for (let i = 0; i < 5; i++) expect(await provePassword(admin.id, "wrong-password-1")).toEqual({ ok: false, error: "wrong_password" });
-  expect(await provePassword(admin.id, admin.password)).toEqual({ ok: false, error: "rate_limited" });
+  for (let i = 0; i < 8; i++) expect(await provePassword({ id: admin.id, sessionId: admin.id }, admin.password)).toMatchObject({ ok: true });
+  for (let i = 0; i < 5; i++) expect(await provePassword({ id: admin.id, sessionId: admin.id }, "wrong-password-1")).toEqual({ ok: false, error: "wrong_password" });
+  expect(await provePassword({ id: admin.id, sessionId: admin.id }, admin.password)).toEqual({ ok: false, error: "rate_limited" });
+  // Those of one session (a stolen one) leave the member's others their own; all of them together end at 20.
+  expect(await provePassword({ id: admin.id, sessionId: "other" }, admin.password)).toMatchObject({ ok: true });
+  for (let i = 0; i < 15; i++) await provePassword({ id: admin.id, sessionId: `s${i}` }, "wrong-password-1");
+  expect(await provePassword({ id: admin.id, sessionId: "last" }, admin.password)).toEqual({ ok: false, error: "rate_limited" });
 });
 
 it("a team of one comes back by a reset, confirms the server, and links go out again", async () => {
@@ -241,4 +252,17 @@ it("a team of one comes back by a reset, confirms the server, and links go out a
   expect(await confirm(admin)).toEqual({ ok: true });
   expect(await sendSystemMails([{ to: victim.email, subject: "s", text: "t" }])).toEqual([null]);
   expect(await db.$count(accountEvent, and(eq(accountEvent.type, "smtp_confirmed"), eq(accountEvent.actorId, admin.id), gte(accountEvent.createdAt, since)))).toBe(1);
+});
+
+it("a server that never finishes a message holds nobody up: what went out is known, the rest timed out", async () => {
+  await save(admin, "slow.example");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const sending = sendSystemMails(["stuck@example.com", victim.email].map((to) => ({ to, subject: "s", text: "t" })));
+    await vi.waitFor(() => expect(carried.at(-1)).toMatchObject({ host: "slow.example", to: victim.email }));
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(await sending).toEqual(["timeout", null]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

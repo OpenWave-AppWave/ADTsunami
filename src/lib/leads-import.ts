@@ -169,6 +169,9 @@ async function storeAlone(store: (tx: Tx) => Promise<unknown>) {
   }
 }
 
+/** One source's part of a tick, however many pages and slow answers it has. */
+const limits = () => ({ timeoutMs: WORKER_TIMEOUT_MS, deadline: Date.now() + 4 * 60_000 });
+
 type Window = { since: number; until?: number };
 
 /**
@@ -216,7 +219,7 @@ export async function pollZernioLeads(now = new Date(), api: Pick<typeof zernio,
   const cursor = await readCursor("leads_cursor_zernio");
   if (!setting || !due(cursor, now)) return null;
   const at = { since: cursor?.since ?? unix(now) - BACKFILL_S, until: cursor?.until?.all };
-  const result = await readWindow(at, now, (window) => api.listLeads(setting.key, window, { timeoutMs: WORKER_TIMEOUT_MS }), (raw) => raw.createdTime, (tx, raw) => importZernioLead(tx, raw, now), signal);
+  const result = await readWindow(at, now, (window) => api.listLeads(setting.key, window, limits()), (raw) => raw.createdTime, (tx, raw) => importZernioLead(tx, raw, now), signal);
   if (!result.ok) console.warn(`leads: Zernio poll failed (${result.error.kind === "rate_limited" ? "rate_limited" : result.error.code})`);
   const next = result.ok ? result.value : at;
   await writeCursor("leads_cursor_zernio", { ...cursor, since: next.since, until: withUntil(cursor?.until, "all", next.until), polledAt: askedAt(now, POLL_EVERY_MS, result.ok ? undefined : result.error) });
@@ -236,7 +239,7 @@ export async function checkZernioLeadPages(now = new Date(), api: PagesApi = zer
   const setting = await zernioSetting();
   const cursor = await readCursor("leads_cursor_zernio");
   if (!setting || !cursor || now.getTime() - (cursor.pagesAt ?? 0) < PAGES_EVERY_MS) return null;
-  const options = { timeoutMs: WORKER_TIMEOUT_MS };
+  const options = limits();
   const forms = { ...cursor.forms };
   let until = cursor.until;
   let read = 0;
@@ -317,7 +320,7 @@ export async function checkZernioLeadPages(now = new Date(), api: PagesApi = zer
  * before the oldest of them is read again, live, as Zernio kept nothing there.
  */
 async function readForm(api: PagesApi, key: string, accountId: string, pageId: string, formId: string, window: Window, first: boolean, now: Date): Promise<Outcome<{ leads: zernio.ZernioLead[]; more?: boolean }>> {
-  const options = { timeoutMs: WORKER_TIMEOUT_MS };
+  const options = limits();
   const result = await api.formLeads(key, accountId, pageId, formId, window, options);
   if (!result.ok || !first || result.value.live || result.value.more || !result.value.leads.length) return result;
   const oldest = result.value.leads.reduce((min, l) => Math.min(min, unix(createdAt(l.createdTime, now))), Infinity);
@@ -364,7 +367,7 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph, s
   const forms = { ...cursor?.forms };
   let until = cursor?.until;
   let limited: ProviderError | undefined;
-  const options = { timeoutMs: WORKER_TIMEOUT_MS };
+  const options = limits();
   let read = 0;
   const pages = await api.listPages(credentials, options);
   if (pages.ok) {

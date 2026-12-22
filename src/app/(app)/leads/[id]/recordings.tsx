@@ -14,6 +14,9 @@ import { CopyTranscript, RecordingActions, RecordingUpload } from "./recording-c
 
 const NS = "leads.detail.recordings";
 
+/** Pieces of a transcript, and turns on the player's rail, shown at once; a call of an hour has some 500 turns. */
+const SHOWN = 500;
+
 /** Consecutive segments of one speaker as one block. */
 function speakerBlocks(segments: RecordingSegment[]) {
   const blocks: { speaker: number | null; start: number; text: string }[] = [];
@@ -36,7 +39,7 @@ const clock = (ms: number) => {
  * agreements and next steps, and the transcript by speaker, each line able to start the player there. Refreshes while
  * one is being transcribed. Each recording is a work unit on the card level, starting with its file name.
  */
-export async function Recordings({ leadId, recordings, configured, erased, remote }: { leadId: string; recordings: RecordingView[]; configured: boolean; erased: boolean; /** Where each stands with Hydrophone; null when the lead is not there. */ remote: Map<string, RecordingState> | null }) {
+export async function Recordings({ leadId, recordings, configured, erased, remote, whole }: { leadId: string; recordings: RecordingView[]; configured: boolean; erased: boolean; /** Where each stands with Hydrophone; null when the lead is not there. */ remote: Map<string, RecordingState> | null; /** The recording whose whole transcript is asked for. */ whole: string | null }) {
   const [t, root, format] = await Promise.all([getTranslations(NS), getTranslations(), getFormatter()]);
   const reason = (code: string) => errorText(root, code, NS);
   const stages = (["upload", "transcribe", "done"] as const).map((key) => ({ key, label: t(`progress.stages.${key}`) }));
@@ -63,6 +66,9 @@ export async function Recordings({ leadId, recordings, configured, erased, remot
             const playable = r.status !== "uploading" && r.error !== "not_media";
             const video = r.mime.startsWith("video/");
             const speakers = r.segments?.some((s) => s.speaker !== null) ? speakerBlocks(r.segments) : null;
+            const paragraphs = speakers ? [] : (r.segments?.map((s) => s.text) ?? r.transcript?.split(/\n\s*\n/) ?? []);
+            const parts = speakers?.length ?? paragraphs.length;
+            const shown = whole === r.id ? parts : SHOWN;
             const retry = r.status === "failed" && !final ? "transcribe" : r.status === "done" && !r.summary && r.error ? "summarize" : null;
             const size =
               r.sizeBytes < 1024 ** 2
@@ -90,7 +96,7 @@ export async function Recordings({ leadId, recordings, configured, erased, remot
                     </video>
                   ) : (
                     // The transcript below is the text alternative.
-                    <AudioPlayer id={`recording-audio-${r.id}`} src={`/api/recordings/${r.id}/media`} label={r.fileName} durationS={r.durationMs === null ? null : r.durationMs / 1000} segments={r.segments} />
+                    <AudioPlayer id={`recording-audio-${r.id}`} src={`/api/recordings/${r.id}/media`} label={r.fileName} durationS={r.durationMs === null ? null : r.durationMs / 1000} segments={r.segments && r.segments.length > SHOWN ? null : r.segments} />
                   ))}
 
                 {/* Server-side work with no denominator: the swell and the stage in words; the page refreshes itself. */}
@@ -140,7 +146,7 @@ export async function Recordings({ leadId, recordings, configured, erased, remot
                           </div>
                           {speakers ? (
                             <dl className="grid max-w-prose gap-4">
-                              {speakers.map((b, i) => (
+                              {speakers.slice(0, shown).map((b, i) => (
                                 <div key={i} className="grid gap-0.5">
                                   <dt className="flex items-center gap-2 text-xs font-medium text-text-secondary">
                                     <span>{b.speaker ? t("speaker", { n: b.speaker }) : "—"}</span>
@@ -152,12 +158,17 @@ export async function Recordings({ leadId, recordings, configured, erased, remot
                             </dl>
                           ) : (
                             <div className="grid max-w-prose gap-3">
-                              {(r.segments?.map((s) => s.text) ?? r.transcript.split(/\n\s*\n/)).map((p, i) => (
+                              {paragraphs.slice(0, shown).map((p, i) => (
                                 <p key={i} className="whitespace-pre-wrap [overflow-wrap:anywhere]">
                                   {p}
                                 </p>
                               ))}
                             </div>
+                          )}
+                          {parts > shown && (
+                            <Link href={`?transcript=${r.id}`} scroll={false} className="w-fit font-medium underline underline-offset-4">
+                              {t("transcriptRest", { count: parts - shown })}
+                            </Link>
                           )}
                         </>
                       ) : (

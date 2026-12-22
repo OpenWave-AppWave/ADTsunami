@@ -4,12 +4,12 @@ import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
 import { accountEvent, appSetting, user } from "@/db/schema";
 import { db } from "@/lib/db";
-import { createSmtpTransport, mapConnectionError, testSmtp, type ConnectionError } from "@/lib/mail-connection";
+import { createSmtpTransport, mapConnectionError, testSmtp, type ConnectionError, withDeadline } from "@/lib/mail-connection";
 import { MAIL_LOGO_CID, MAIL_LOGO_PNG } from "@/lib/mail-logo";
 import { isLocale } from "@/lib/locale";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { type SystemMailContent, systemMailHtml } from "@/lib/system-mail-html";
-import { endMailedLinks, provePassword, type Result, type SignedIn, stillProven } from "@/lib/team";
+import { actorIsActive, type Allowed, endMailedLinks, lockAccess, mailName, provePassword, type Result, type SignedIn, stillProven } from "@/lib/team";
 
 /**
  * The SMTP server ADTsunami sends its own mail through (password reset links, invites), set in Integrations.
@@ -63,11 +63,12 @@ export async function saveSmtp(input: SmtpSettings & { password: string }, by: S
   const failure = await tester({ host: input.host, port: input.port }, { username: input.username, password });
   if (failure) return { ok: false, error: "connection", detail: failure };
   // After the server's answer: its details mistyped a few times must not use up the tries of the own password.
-  const proof = await provePassword(by.id, ownPassword);
+  const proof = await provePassword(by, ownPassword);
   if (!proof.ok) return proof;
   const { host, port, username, fromEmail, fromName } = input;
   const value = JSON.stringify({ host, port, username, fromEmail, fromName, password: encryptSecret(password, AAD), trusted: true } satisfies Stored);
   const saved = await db.transaction(async (tx) => {
+    await lockAccess(tx);
     if (!(await stillProven(tx, by, proof.hash))) return "unauthorized";
     const [found] = await tx.select({ value: appSetting.value, since: appSetting.updatedAt }).from(appSetting).where(eq(appSetting.name, NAME)).for("update");
     const before = found ? (JSON.parse(found.value) as Stored) : null;
@@ -87,9 +88,10 @@ export async function saveSmtp(input: SmtpSettings & { password: string }, by: S
 
 /** A member answers for the server as they see it (`seen`: when it was saved) with their own password; mail goes out again. */
 export async function confirmSmtp(by: SignedIn, ownPassword: string, seen: string): Promise<Result> {
-  const proof = await provePassword(by.id, ownPassword);
+  const proof = await provePassword(by, ownPassword);
   if (!proof.ok) return proof;
   return db.transaction(async (tx): Promise<Result> => {
+    await lockAccess(tx);
     if (!(await stillProven(tx, by, proof.hash))) return { ok: false, error: "unauthorized" };
     const [row] = await tx.select({ value: appSetting.value, updatedAt: appSetting.updatedAt }).from(appSetting).where(eq(appSetting.name, NAME)).for("update");
     if (row?.updatedAt.toISOString() !== seen) return { ok: false, error: "smtp_changed" };
@@ -100,8 +102,10 @@ export async function confirmSmtp(by: SignedIn, ownPassword: string, seen: strin
   });
 }
 
-export async function clearSmtp(memberId: string): Promise<Result> {
+export async function clearSmtp(memberId: string, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result> {
   const removed = await db.transaction(async (tx) => {
+    await lockAccess(tx);
+    if (!(await allowed(tx))) return "unauthorized" as const;
     const [row] = await tx.delete(appSetting).where(eq(appSetting.name, NAME)).returning({ value: appSetting.value, since: appSetting.updatedAt });
     if (!row) return null;
     await endMailedLinks(tx, row.since, memberId);
@@ -109,6 +113,7 @@ export async function clearSmtp(memberId: string): Promise<Result> {
     await tx.insert(accountEvent).values({ type: "smtp_removed", actorId: memberId, detail: `${server.host}:${server.port}` });
     return server;
   });
+  if (removed === "unauthorized") return { ok: false, error: removed };
   if (!removed) return { ok: false, error: "not_found" };
   await tellTeam(removed, memberId, null);
   return { ok: true };
@@ -121,7 +126,7 @@ export async function clearSmtp(memberId: string): Promise<Result> {
 async function tellTeam(before: Stored, memberId: string, host: string | null) {
   if (!before.trusted) return;
   const members = await db.select({ id: user.id, name: user.name, email: user.email, locale: user.locale }).from(user).where(isNull(user.deactivatedAt));
-  const who = members.find((m) => m.id === memberId)?.name ?? "—";
+  const who = mailName(members.find((m) => m.id === memberId)?.name ?? "—");
   const url = new URL("/integrations#mail", process.env.BETTER_AUTH_URL).toString();
   const results = await deliver(
     before,
@@ -154,6 +159,9 @@ export async function sendSystemMails(messages: SystemMessage[]): Promise<Unsent
   return settings.trusted ? deliver(settings, messages) : "unconfirmed";
 }
 
+/** For one batch, however slowly its server answers: the library's own limits only cover silence. */
+const SEND_MS = 60_000;
+
 async function deliver(settings: Stored, messages: SystemMessage[]): Promise<(ConnectionError | null)[]> {
   let transport: Awaited<ReturnType<typeof createSmtpTransport>>;
   try {
@@ -165,10 +173,12 @@ async function deliver(settings: Stored, messages: SystemMessage[]): Promise<(Co
   } catch (error) {
     return messages.map(() => mapConnectionError(error));
   }
+  const done: (ConnectionError | null)[] = messages.map(() => "timeout");
   try {
     // The pooled transport queues them over its connections.
-    return await Promise.all(
-      messages.map(async ({ html, images = [], ...plain }) => {
+    // shortcut: a send cut off here leaves its socket to the library's own time limits; own the sockets if one ever stays.
+    const sending = Promise.all(
+      messages.map(async ({ html, images = [], ...plain }, i) => {
         try {
           await transport.sendMail({
             from: { name: settings.fromName, address: settings.fromEmail },
@@ -181,12 +191,16 @@ async function deliver(settings: Stored, messages: SystemMessage[]): Promise<(Co
               ],
             }),
           });
-          return null;
+          done[i] = null;
         } catch (error) {
-          return mapConnectionError(error);
+          done[i] = mapConnectionError(error);
         }
       }),
     );
+    await withDeadline(sending, SEND_MS + messages.length * 2000, () => transport.close());
+    return done;
+  } catch {
+    return [...done];
   } finally {
     transport.close();
   }

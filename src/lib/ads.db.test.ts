@@ -127,6 +127,10 @@ describe("native connection", () => {
     expect(replaced.secretVersion).toBe(row.secretVersion + 2);
     // Sealed under the same row id it is read back with.
     expect(nativeCredentials(replaced)).toEqual({ appId, appSecret, token: newToken });
+    // The stored credentials changed or were removed while Meta answered: the old ones do not come back.
+    const meanwhile = (act: () => Promise<unknown>) => ({ debug: debugOk(), list: async () => (await act(), { ok: true as const, value: [account(id1)] }) });
+    const by = await signedIn(memberId);
+    expect(await saveNativeConnection({ appId, appSecret: "", token: "" }, by, meanwhile(async () => saveNativeConnection({ appId, appSecret, token: newToken }, by, { debug: debugOk(), list: listOk([account(id1)]) })))).toEqual({ ok: false, error: "conflict" });
     expect(await saveNativeConnection({ appId: "55555555", appSecret: "", token: "" }, await signedIn(memberId), { debug: debugOk(), list: listOk([]) })).toEqual({ ok: false, error: "meta_secret_required" });
 
     const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(eq(accountEvent.actorId, memberId));

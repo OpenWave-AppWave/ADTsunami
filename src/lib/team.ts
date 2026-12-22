@@ -12,11 +12,17 @@ import { createInviteToken, createTemporaryPassword, hashInviteToken } from "@/l
 
 const INVITE_TTL_MS = 48 * 60 * 60 * 1000;
 const RESET_TTL_MS = 60 * 60 * 1000;
-// Serialises member status changes so two members cannot deactivate each other at the same moment.
-const MEMBER_STATUS_LOCK = 7_310_001;
+const ACCESS_LOCK = 7_310_001;
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type Result<T extends object = object> = ({ ok: true } & T) | { ok: false; error: string };
+
+/**
+ * Always the first lock of a transaction. Whatever ends access or decides how links are mailed takes it alone: a
+ * password that changes, a member's status, the mail server. Whatever makes a link shares it (`making`). So no link is
+ * made between the moment the old ones end and the moment that is saved, and none of these can wait for each other.
+ */
+export const lockAccess = (tx: Tx, making = false) => tx.execute(making ? sql`select pg_advisory_xact_lock_shared(${ACCESS_LOCK})` : sql`select pg_advisory_xact_lock(${ACCESS_LOCK})`);
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
@@ -33,6 +39,12 @@ export const memberName = z
   .regex(/^[^\p{Cc}]+$/u)
   // Mail programs also make links of other full stops ("evil。com") and of IP addresses.
   .refine((name) => !/https?:|www\.|:\/\/|\.(?:com|net|org|io|pl|xyz|top|ru)\b|\d{1,3}(?:\.\d{1,3}){3}/i.test(normalized(name, "NFKC").replace(/[\u3002\uff61]/g, ".")));
+
+/**
+ * A name as it goes into mail to somebody outside: mail programs make a link of a full stop between letters
+ * ("firma.dev"), and no list of endings names them all.
+ */
+export const mailName = (name: string) => name.replace(/(?<=[\p{L}\p{N}])([.\u3002\uff0e\uff61])(?=\p{L})/gu, "$1 ");
 
 export const isUniqueViolation = (error: unknown): boolean =>
   typeof error === "object" &&
@@ -87,10 +99,11 @@ export async function createMember(email: string, name: string, password: string
   }
 }
 
-export async function createInvite(actorId: string, email: string): Promise<Result<{ token: string; expiresAt: Date }>> {
+export async function createInvite(actorId: string, email: string, allowed: Allowed = (tx) => actorIsActive(tx, actorId)): Promise<Result<{ token: string; expiresAt: Date }>> {
   const normalized = normalizeEmail(email);
   return db.transaction(async (tx) => {
-    if (!(await actorIsActive(tx, actorId))) return { ok: false, error: "unauthorized" };
+    await lockAccess(tx, true);
+    if (!(await allowed(tx))) return { ok: false, error: "unauthorized" };
     const [member] = await tx.select({ id: user.id }).from(user).where(eq(user.email, normalized));
     if (member) return { ok: false, error: "already_member" };
     const now = new Date();
@@ -189,6 +202,7 @@ async function setCredentialPassword(tx: Tx, userId: string, hash: string) {
 export async function requestPasswordReset(email: string, ip = "cli"): Promise<{ token: string; email: string } | null> {
   const normalized = normalizeEmail(email);
   return db.transaction(async (tx) => {
+    await lockAccess(tx, true);
     // Locked so two requests at once still leave one open link.
     const [member] = await tx.select({ id: user.id, deactivatedAt: user.deactivatedAt }).from(user).where(eq(user.email, normalized)).for("update");
     if (!member || member.deactivatedAt) return null;
@@ -238,12 +252,13 @@ async function endOffersOf(tx: Tx, memberId: string, actorId: string) {
 }
 
 /**
- * Accounts the member could still be in: they reactivated them, or set the temporary password that was then replaced, and
- * nobody can tell by whom. A reset by email or a later temporary password from somebody else settles it.
+ * Accounts the member could still be in: they reactivated them, set the temporary password that was then replaced, or
+ * made them through an invite of theirs in the last 30 days, and nobody can tell by whom. A reset by email or a later
+ * temporary password from somebody else settles it.
  */
 async function noteAccountsOf(tx: Tx, memberId: string, actorId: string) {
   const last = sql`(select e.actor_id from ${accountEvent} e where e.type in ('temporary_password_set', 'member_reactivated', 'password_reset') and e.target_user_id = ${user.id} order by e.created_at desc limit 1)`;
-  const accounts = await tx.select({ name: user.name }).from(user).where(and(isNull(user.deactivatedAt), eq(user.mustChangePassword, false), ne(user.id, memberId), sql`${last} = ${memberId}`)).orderBy(user.name);
+  const accounts = await tx.select({ name: user.name }).from(user).where(and(isNull(user.deactivatedAt), eq(user.mustChangePassword, false), ne(user.id, memberId), sql`coalesce(${last}, (select i.created_by_id from ${invite} i where i.email = ${user.email} and i.accepted_at > now() - interval '30 days' limit 1)) = ${memberId}`)).orderBy(user.name);
   if (accounts.length) await tx.insert(accountEvent).values({ type: "accounts_to_check", actorId, targetUserId: memberId, detail: accounts.map((a) => a.name).join(", ").slice(0, 300) });
 }
 
@@ -339,6 +354,7 @@ export async function resetPassword(token: string, password: string, ip = "cli")
     // The member first, like everything else that ends their links; the delete then decides who used this one.
     const [asked] = await tx.select({ userId: passwordReset.userId }).from(passwordReset).where(open);
     if (!asked) return { ok: false, error: "reset_invalid" };
+    await lockAccess(tx);
     const [member] = await tx.select({ email: user.email, deactivatedAt: user.deactivatedAt }).from(user).where(eq(user.id, asked.userId)).for("no key update");
     const [link] = await tx.delete(passwordReset).where(open).returning({ userId: passwordReset.userId });
     if (!link || !member || member.deactivatedAt) return { ok: false, error: "reset_invalid" };
@@ -352,7 +368,7 @@ export async function resetPassword(token: string, password: string, ip = "cli")
 }
 
 /** What the actor needs, asked in the transaction. The actions ask for more: `stillProven`, their own password. */
-type Allowed = (tx: Tx) => Promise<boolean>;
+export type Allowed = (tx: Tx) => Promise<boolean>;
 
 /** How long a temporary password works. */
 export const TEMPORARY_HOURS = 72;
@@ -369,8 +385,7 @@ export async function setTemporaryPassword(actorId: string, targetId: string, al
   const password = createTemporaryPassword();
   const hashed = await hashPassword(password);
   return db.transaction(async (tx) => {
-    // Same lock as (de)activation: two members acting on each other would otherwise deadlock on their row locks.
-    await tx.execute(sql`select pg_advisory_xact_lock(${MEMBER_STATUS_LOCK})`);
+    await lockAccess(tx);
     if (!(await allowed(tx))) return { ok: false, error: "unauthorized" };
     const [target] = await tx.select({ deactivatedAt: user.deactivatedAt }).from(user).where(eq(user.id, targetId));
     if (!target) return { ok: false, error: "not_found" };
@@ -387,7 +402,7 @@ export async function setTemporaryPassword(actorId: string, targetId: string, al
 export async function deactivateMember(actorId: string, targetId: string): Promise<Result> {
   if (actorId === targetId) return { ok: false, error: "self" };
   return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(${MEMBER_STATUS_LOCK})`);
+    await lockAccess(tx);
     // The actor stays active and is not the target, so at least one active member always remains.
     if (!(await actorIsActive(tx, actorId))) return { ok: false, error: "unauthorized" };
     const [target] = await tx
@@ -407,7 +422,7 @@ export async function deactivateMember(actorId: string, targetId: string): Promi
 
 export async function reactivateMember(actorId: string, targetId: string, allowed: Allowed = (tx) => actorIsActive(tx, actorId)): Promise<Result> {
   return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(${MEMBER_STATUS_LOCK})`);
+    await lockAccess(tx);
     if (!(await allowed(tx))) return { ok: false, error: "unauthorized" };
     const [target] = await tx
       .update(user)
@@ -426,6 +441,18 @@ async function currentPasswordHash(userId: string, conn: Tx | typeof db = db) {
     .from(account)
     .where(and(eq(account.userId, userId), eq(account.providerId, "credential")));
   return credential?.password ?? null;
+}
+
+/** Signing in again in the same browser ends the session it had: its cookie is gone, so nobody could sign it out any more. */
+export async function endReplacedSession(oldToken: string, newToken: string) {
+  if (oldToken === newToken) return;
+  await db.transaction(async (tx) => {
+    const [old] = await tx.select({ id: session.id, userId: session.userId }).from(session).where(eq(session.token, oldToken));
+    if (!old) return;
+    // The grants first, as in `endSessionsOf`.
+    await tx.select({ id: oauthGrant.id }).from(oauthGrant).where(eq(oauthGrant.userId, old.userId)).orderBy(oauthGrant.id).for("update");
+    await tx.delete(session).where(eq(session.id, old.id));
+  });
 }
 
 /**
@@ -458,13 +485,14 @@ async function stillTheirs(tx: Tx, userId: string, sessionToken: string, hash: s
 }
 
 /** Checks a member's own password before a step a stolen session alone must not take; `stillProven` asks again in its transaction. */
-export async function provePassword(userId: string, password: string): Promise<Result<{ hash: string }>> {
-  // Also not a way to guess it: one limit for every such step, counted before the check, so many at once get no more.
-  const key = `password-change:${userId}`;
-  if (!allow(key, 5, 15 * 60_000)) return { ok: false, error: "rate_limited" };
-  const hash = await currentPasswordHash(userId);
+export async function provePassword({ id, sessionId }: SignedIn, password: string): Promise<Result<{ hash: string }>> {
+  // Also not a way to guess it: counted before the check, so many at once get no more. Per session, so that a stolen one
+  // does not use up the member's own tries, and per member, so that several sessions are no more tries than a few.
+  const keys = [[`password-change:${sessionId}`, 5], [`password-change:all:${id}`, 20]] as const;
+  if (!keys.map(([key, limit]) => allow(key, limit, 15 * 60_000)).every(Boolean)) return { ok: false, error: "rate_limited" };
+  const hash = await currentPasswordHash(id);
   if (!hash || !(await verifyPassword({ hash, password }))) return { ok: false, error: "wrong_password" };
-  giveBack(key);
+  for (const [key] of keys) giveBack(key);
   return { ok: true, hash };
 }
 
@@ -476,10 +504,13 @@ export const stillProven = async (tx: Tx, by: SignedIn, hash: string) => (await 
  * go on working. The caller signs the member in again. Open invites end too; API keys and assistants stay (the page says so).
  */
 export async function changeOwnPassword(userId: string, sessionToken: string, current: string, next: string): Promise<Result> {
-  const proof = await provePassword(userId, current);
+  const [asking] = await db.select({ id: session.id }).from(session).where(and(eq(session.userId, userId), eq(session.token, sessionToken)));
+  if (!asking) return { ok: false, error: "unauthorized" };
+  const proof = await provePassword({ id: userId, sessionId: asking.id }, current);
   if (!proof.ok) return proof;
   const hashed = await hashPassword(next);
   return db.transaction(async (tx): Promise<Result> => {
+    await lockAccess(tx);
     if (!(await stillTheirs(tx, userId, sessionToken, proof.hash))) return { ok: false, error: "unauthorized" };
     await setCredentialPassword(tx, userId, hashed);
     await endSessionsOf(tx, userId);
@@ -495,6 +526,7 @@ export async function replaceTemporaryPassword(userId: string, sessionToken: str
   if (hash && (await verifyPassword({ hash, password: next }))) return { ok: false, error: "same_as_temporary" };
   const hashed = await hashPassword(next);
   return db.transaction(async (tx): Promise<Result> => {
+    await lockAccess(tx);
     if (!(await stillTheirs(tx, userId, sessionToken, hash))) return { ok: false, error: "unauthorized" };
     if (!(await temporaryIsFresh(tx, userId))) return { ok: false, error: "temporary_expired" };
     await setCredentialPassword(tx, userId, hashed);

@@ -21,6 +21,7 @@ import { campaignStatus } from "@/lib/ad-status";
 import type { AdAccountInfo, AdInfo, Breakdown, BreakdownLevel, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows } from "@/lib/meta-insights";
+import { isTimeZone } from "@/lib/report-period";
 import { toStorable } from "@/lib/storable";
 
 export type NativeCredentials = { appId: string; appSecret: string; token: string };
@@ -107,7 +108,8 @@ export async function debugToken(credentials: NativeCredentials, options: Option
   return { ok: true, value: { appId: app_id ?? null, valid: is_valid, scopes: scopes ?? [], expiresAt: expires_at ? new Date(expires_at * 1000) : null } };
 }
 
-const page = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item), paging: z.object({ cursors: z.object({ after: z.string().max(500).optional() }).optional(), next: z.string().optional() }).optional() });
+// No list asks for more than 500 rows at a time.
+const page = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item).max(500), paging: z.object({ cursors: z.object({ after: z.string().max(500).optional() }).optional(), next: z.string().optional() }).optional() });
 
 const accountItem = z.object({
   account_id: z.string().regex(/^\d{1,32}$/),
@@ -126,6 +128,7 @@ export async function listAdAccounts(credentials: NativeCredentials, options: Op
   const accounts: AdAccountInfo[] = [];
   let after: string | undefined;
   for (let n = 0; n < MAX_PAGES; n++) {
+    if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("meta", "GET", "/me/adaccounts", {
       bearer: credentials.token,
       query: {
@@ -140,7 +143,7 @@ export async function listAdAccounts(credentials: NativeCredentials, options: Op
     const parsed = page(accountItem).safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     for (const a of parsed.data.data) {
-      if (!Intl.supportedValuesOf("timeZone").includes(a.timezone_name) && a.timezone_name !== "UTC") return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+      if (!isTimeZone(a.timezone_name)) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
       accounts.push({
         id: a.account_id,
         name: toStorable(a.name),
@@ -295,6 +298,7 @@ export async function listPages(credentials: NativeCredentials, options: Options
   const pages: PageToken[] = [];
   let after: string | undefined;
   for (let n = 0; n < MAX_PAGES; n++) {
+    if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("meta", "GET", "/me/accounts", {
       bearer: credentials.token,
       query: { fields: "id,name,access_token", limit: "100", appsecret_proof: appsecretProof(credentials.token, credentials.appSecret), ...(after && { after }) },
@@ -315,6 +319,7 @@ export async function leadForms(appSecret: string, pageToken: string, pageId: st
   const forms: { id: string; name: string }[] = [];
   let after: string | undefined;
   for (let n = 0; n < MAX_PAGES; n++) {
+    if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("meta", "GET", `/${pageId}/leadgen_forms`, {
       bearer: pageToken,
       query: { fields: "id,name,status", limit: "100", appsecret_proof: appsecretProof(pageToken, appSecret), ...(after && { after }) },
@@ -349,11 +354,16 @@ const leadItem = z.object({
 });
 export type GraphLead = z.infer<typeof leadItem>;
 
+// The leads of one read are held together: 2,000 at most, the rest with the next one.
+const LEAD_PAGES = 20;
+
 /** A form's leads created after `since`, up to `until` (unix seconds); `more` when the page limit left some unread. */
 export async function formLeads(appSecret: string, pageToken: string, formId: string, { since, until }: { since: number; until?: number }, options: Options = {}): Promise<Outcome<{ leads: GraphLead[]; more?: boolean }>> {
   const leads: GraphLead[] = [];
   let after: string | undefined;
-  for (let n = 0; n < MAX_PAGES; n++) {
+  for (let n = 0; n < LEAD_PAGES; n++) {
+    if (options.deadline && Date.now() > options.deadline && leads.length) break;
+    if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("meta", "GET", `/${formId}/leads`, {
       bearer: pageToken,
       query: {
@@ -494,6 +504,7 @@ export async function insightsReach(credentials: NativeCredentials, accountId: s
   const found: ReachById = {};
   let after: string | undefined;
   for (let n = 0; n < MAX_PAGES; n++) {
+    if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("meta", "GET", `/act_${accountId}/insights`, {
       bearer: credentials.token,
       query: {
@@ -538,6 +549,7 @@ export async function insightsBreakdown(
   let after: string | undefined;
   let pressure: Window["pressure"] = null;
   for (let n = 0; n < MAX_PAGES; n++) {
+    if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("meta", "GET", `/act_${accountId}/insights`, {
       bearer: credentials.token,
       query: {

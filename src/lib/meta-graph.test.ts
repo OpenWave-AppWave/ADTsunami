@@ -154,7 +154,7 @@ describe("leads (feature 004)", () => {
       return json({ data: [{ id: String(urls.length), created_time: "2026-12-16T10:00:00+0000" }], paging: { cursors: { after: "c" }, next: "https://x" } });
     });
     const result = await formLeads(credentials.appSecret, "PAGE-token-1234567890", "777", { since: 100, until: 200 });
-    expect(result.ok && [result.value.leads.length, result.value.more]).toEqual([100, true]);
+    expect(result.ok && [result.value.leads.length, result.value.more]).toEqual([20, true]);
     expect(JSON.parse(urls[0].searchParams.get("filtering") ?? "")).toEqual([
       { field: "time_created", operator: "GREATER_THAN", value: 100 },
       { field: "time_created", operator: "LESS_THAN", value: 201 },
@@ -169,6 +169,18 @@ describe("leads (feature 004)", () => {
       ok: true,
       value: { id: "5", adAccountId: "42", name: "Ad", adsetId: "6", adsetName: "Set", campaignId: "7", campaignName: "Camp", creativeId: "8", thumbnailUrl: "https://scontent.fbcdn.net/t.jpg" },
     });
+  });
+});
+
+describe("an answer with more than was asked for", () => {
+  // Never a shortened list: autopilot counts an account's budgets with it.
+  it("is refused whole, and so is a list that never ends", async () => {
+    const item = { id: "1", name: "x", effective_status: "ACTIVE", daily_budget: "100" };
+    vi.stubGlobal("fetch", async () => json({ data: Array(501).fill(item) }));
+    expect(await campaigns(credentials, "42", "PLN")).toEqual({ ok: false, error: { kind: "invalid", code: "invalid_response" } });
+    vi.stubGlobal("fetch", async () => json({ data: [item], paging: { cursors: { after: "c" }, next: "https://x" } }));
+    expect(await campaigns(credentials, "42", "PLN")).toEqual({ ok: false, error: { kind: "invalid", code: "too_many_pages" } });
+    expect(await listAdAccounts(credentials, { deadline: Date.now() - 1 })).toEqual({ ok: false, error: { kind: "transient", code: "deadline" } });
   });
 });
 

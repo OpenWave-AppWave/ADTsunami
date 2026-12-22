@@ -1998,6 +1998,7 @@
         "nextSteps": "Następne kroki",
         "noSummary": "Brak podsumowania: {reason}",
         "transcript": "Transkrypcja",
+        "transcriptRest": "Pokaż resztę ({count, plural, one {# fragment} few {# fragmenty} other {# fragmentów}})",
         "speaker": "Rozmówca {n}",
         "noSpeech": "Nie rozpoznano mowy.",
         "retry": "Spróbuj ponownie",

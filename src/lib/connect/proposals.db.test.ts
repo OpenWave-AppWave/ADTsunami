@@ -63,6 +63,20 @@ afterAll(async () => {
 });
 
 describe("proposals", () => {
+  it("one whose values make it longer than a note is refused at once, without reading it through", async () => {
+    const answer = "długa odpowiedź z formularza ".repeat(65).trim();
+    const row = await addLead({ answers: [{ key: "Uwagi", answer }] as never });
+    const { answers } = await call("get_lead", { id: row.id });
+    const token = /\[[A-Z]+_[^\]]+\]/.exec(JSON.stringify(answers))?.[0];
+    if (!token) throw new Error("no token");
+    for (let i = 0; i < 10; i++) expect((await call("propose_note", { id: row.id, text: Array(18).fill(token).join(" ") })).status).toBe("pending");
+    const started = performance.now();
+    const { items } = await listProposals();
+    expect(items.map((i) => i.blocked)).toEqual(Array(10).fill("invalid"));
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+
   it("change nothing until a member approves, then exactly what was shown, once", async () => {
     const row = await addLead();
     const { name } = await call("get_lead", { id: row.id });

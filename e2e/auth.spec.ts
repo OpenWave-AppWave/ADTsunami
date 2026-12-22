@@ -31,3 +31,19 @@ for (const next of ["https%3A%2F%2Fevil.example%2F", "%2F.%2F%2Fevil.example%2F"
     await expect(page).toHaveURL(/localhost:3001\/$/);
   });
 }
+
+test("a form sent before the page's scripts run never puts the password in the address", async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  for (const path of ["/sign-in", `/reset-password/${"a".repeat(43)}`]) {
+    await page.goto(path);
+    const fields = page.locator("input[type=password]");
+    if (!(await fields.count())) continue;
+    for (const field of await fields.all()) await field.fill("a-secret-password-1");
+    if (path === "/sign-in") await page.locator("input[name=email]").fill("someone@example.com");
+    await page.locator("form button[type=submit]").click();
+    await page.waitForLoadState();
+    expect(page.url()).not.toContain("secret");
+  }
+  await context.close();
+});

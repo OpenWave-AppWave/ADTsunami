@@ -35,7 +35,7 @@ export function ResetForm({ token, email }: { token: string; email: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-4">
+    <form method="post" onSubmit={onSubmit} className="grid gap-4">
       <Field fieldSize="lg" id="email" type="email" value={email} readOnly autoComplete="username" label={t("common.email")} />
       <Field fieldSize="lg"
         id="password"

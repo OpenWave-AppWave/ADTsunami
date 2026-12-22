@@ -10,7 +10,8 @@ export const SEND_HOUR = 8;
 
 export const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-export const isTimeZone = (value: string) => value === "UTC" || Intl.supportedValuesOf("timeZone").includes(value);
+const TIME_ZONES = new Set([...Intl.supportedValuesOf("timeZone"), "UTC"]);
+export const isTimeZone = (value: string) => TIME_ZONES.has(value);
 
 /** The wall clock in a time zone: its date, hour (0–23) and ISO weekday (1 = Monday). */
 export function localTime(now: Date, timeZone: string): { date: string; hour: number; weekday: number } {

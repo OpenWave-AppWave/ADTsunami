@@ -15,6 +15,7 @@ import { PREVIEW_FORMATS } from "@/lib/ad-preview";
 import { isHttpsUrl, LEAD_CTAS } from "@/lib/ad-publish-plan";
 import { db } from "@/lib/db";
 import { metaAmountToMajor } from "@/lib/meta-currency";
+import { readCapped } from "@/lib/read-capped";
 
 const META_API_VERSION = "v27.0";
 const DEFAULT_BASES = { meta: `https://graph.facebook.com/${META_API_VERSION}`, zernio: "https://api.zernio.com/v2" } as const;
@@ -151,29 +152,6 @@ export function assertAllowed(service: Service, method: Method, path: string, qu
   for (const key of Object.keys(query)) if (!route.query.includes(key)) throw new ForbiddenCall(`query parameter ${key} is not allowed on ${path}`);
   for (const [key, values] of Object.entries(route.fixed ?? {})) if (!values.includes(query[key])) throw new ForbiddenCall(`query parameter ${key} must be fixed on ${path}`);
   for (const [key, values] of Object.entries(route.limited ?? {})) if (key in query && !values.includes(query[key])) throw new ForbiddenCall(`query parameter ${key} must be fixed on ${path}`);
-}
-
-/** The body as text, read chunk by chunk and stopped past `max` bytes (false), or null when the read fails. */
-async function readCapped(response: Response, max: number): Promise<string | false | null> {
-  if (!response.body) return "";
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > max) {
-        await reader.cancel();
-        return false;
-      }
-      chunks.push(value);
-    }
-  } catch {
-    return null;
-  }
-  return Buffer.concat(chunks).toString("utf8");
 }
 
 export const MEMBER_TIMEOUT_MS = 30_000;
@@ -487,7 +465,8 @@ async function send(url: URL, method: Method, bearer: string, body: { type: stri
     return { ok: false, error: error instanceof DOMException && error.name === "TimeoutError" ? "timeout" : "network" };
   }
   if (Number(response.headers.get("content-length") ?? 0) > MAX_BODY) return { ok: false, error: "too_large" };
-  const text = await readCapped(response, MAX_BODY);
+  const read = await readCapped(response, MAX_BODY);
+  const text = read && read.toString("utf8");
   if (text === null) return { ok: false, error: "network" };
   if (text === false) return { ok: false, error: "too_large" };
   let parsed: unknown = null;
