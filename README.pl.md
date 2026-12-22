@@ -65,10 +65,12 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 - Logowanie e-mailem i hasłem, zaproszenia, reset hasła e-mailem, hasła tymczasowe, dezaktywacja i dziennik zdarzeń.
   Interfejs jest po polsku i po angielsku.
 
-**API**
+**API i asystenci AI**
 - REST API dla innych Twoich narzędzi: wyniki, analiza reklam, alerty, historia zmian i leady. Klucze mają zakresy i
   datę ważności; bez osobnej zgody klucz nie dostaje danych osobowych. Przez API można pracować na leadach, nigdy na
   kampaniach, budżetach ani ustawieniach.
+- Serwer MCP dla Claude i innych asystentów. Czytają wyniki i leady, ale nazwiska i dane kontaktowe dostają tylko jako
+  tokeny; Twój zespół odkodowuje je w panelu.
 
 ## Jak to działa
 
@@ -217,7 +219,7 @@ wyczerpie, generowanie się zatrzymuje.
 
 ### Klucze API
 
-Klucz tworzysz w **Integracje → API**; widać go tylko raz. Każde zapytanie go zawiera:
+Klucz tworzysz w **Integracje → API i MCP**; widać go tylko raz. Każde zapytanie go zawiera:
 
 ```sh
 curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v1/stats?currency=PLN"
@@ -232,6 +234,22 @@ curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v
   pomijaj `id` z `updatedAt`, które już masz.
 - Klucz może wysłać 120 zapytań na minutę. Dezaktywacja członka, reset jego hasła e-mailem i nadanie hasła
   tymczasowego odwołują jego klucze.
+
+### Asystenci AI (MCP)
+
+Utwórz klucz z zaznaczonym **Asystenci AI (MCP)** i połącz asystenta z adresem `https://<twój adres>/api/mcp`. W Claude
+Code:
+
+```sh
+claude mcp add --transport http adtsunami https://ads.example.com/api/mcp --header "Authorization: Bearer ocn_adtsunami_…"
+```
+
+- Imiona i nazwiska, e-maile, telefony, adresy, PESEL i numery kont zamieniają się w tokeny, np. `[OSOBA_7F3K2Q]`,
+  także w notatkach i odpowiedziach z formularzy. **Odkoduj tokeny** na tej samej stronie zamienia je z powrotem.
+- Nazwisko innej osoby wpisane w notatkę może się przedostać: tokeny obejmują dane samego leada oraz wszystko, co
+  wygląda jak e-mail, telefon, PESEL albo numer konta.
+- Żeby znaleźć osobę, asystent musi podać całe imię i nazwisko, e-mail lub telefon albo token.
+- Usunięcie danych osobowych leada kasuje jego tokeny.
 
 ### Slack i powiadomienia
 

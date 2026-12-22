@@ -6,15 +6,13 @@ import { bearerKey, createApiKey, hashApiKey, SCOPES } from "@/lib/ocean/api-key
 import type { Principal } from "@/lib/ocean/rest";
 import { actorIsActive, type Result } from "@/lib/team";
 
-/** Scopes a member can give a key; `mcp` comes with the MCP server. */
-export const KEY_SCOPES = SCOPES.filter((s) => s !== "mcp");
 export const KEY_DAYS = [30, 90, 365] as const;
 const USED_EVERY_MS = 60_000;
 
 const keyInput = z.object({
   name: z.string().trim().min(1).max(60).regex(/^[^\p{Cc}]+$/u),
   // Every key reads; the rest is added on top.
-  scopes: z.array(z.enum(KEY_SCOPES)).refine((list) => list.includes("read") && new Set(list).size === list.length),
+  scopes: z.array(z.enum(SCOPES)).refine((list) => list.includes("read") && new Set(list).size === list.length),
   /** Null: never expires. */
   days: z.union(KEY_DAYS.map((d) => z.literal(d))).nullable(),
 });

@@ -1324,6 +1324,34 @@ export const oceanInbox = pgTable(
   (table) => [primaryKey({ columns: [table.sourceId, table.eventId] }), index("ocean_inbox_received_idx").on(table.receivedAt)],
 );
 
+/**
+ * A person's value as AI clients see it: a random token like [OSOBA_7F3K2Q]. The same value (by its fingerprint) keeps
+ * its token; the value itself is encrypted and only decrypted for a member or for a tool's arguments.
+ */
+export const piiToken = pgTable(
+  "pii_token",
+  {
+    token: text("token").primaryKey(),
+    kind: text("kind").notNull(),
+    valueHmac: text("value_hmac").notNull(),
+    valueEnc: text("value_enc").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("pii_token_value_idx").on(table.kind, table.valueHmac)],
+);
+
+/** Whose data a token stands for (a lead's id, or `member:<id>`): erasing the lead deletes its tokens. */
+export const piiTokenRef = pgTable(
+  "pii_token_ref",
+  {
+    token: text("token")
+      .notNull()
+      .references(() => piiToken.token, { onDelete: "cascade" }),
+    subject: text("subject").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.token, table.subject] }), index("pii_token_ref_subject_idx").on(table.subject)],
+);
+
 /** Phase B: a campaign builder draft (inputs, concepts, the ids its publishes made) a member can come back to. */
 export const managerBuild = pgTable(
   "manager_build",

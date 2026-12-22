@@ -190,6 +190,13 @@
       "when": 1797928556102,
       "tag": "0026_inbox_fingerprints",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797928956544,
+      "tag": "0027_pii_tokens",
+      "breakpoints": true
     }
   ]
 }

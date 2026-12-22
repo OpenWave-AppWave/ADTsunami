@@ -4,26 +4,28 @@ import { expect, it } from "vitest";
 // Constitution IV: no way from the API, MCP or a connected app to ad account writes, goals, rules, autopilot, erasure,
 // settings, members or secrets. Everything these folders take from the app is listed here by name.
 const ALLOWED: Record<string, string[]> = {
-  "@/db/schema": ["accountEvent", "apiKey", "oceanInbox", "session", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS"],
+  "@/db/schema": ["accountEvent", "apiKey", "lead", "oceanInbox", "piiToken", "piiTokenRef", "session", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS"],
   "@/lib/db": ["db", "withoutQueryValues"],
   "@/lib/team": ["actorIsActive"],
-  // Only keys for fingerprints, never a stored secret.
+  // Keys for fingerprints; the rest is for tokens.ts alone (below).
   "@/lib/secrets": ["derivedKeys"],
   "@/lib/rate-limit": ["allow", "secondsLeft"],
   "@/lib/report-period": ["DEFAULT_TEAM_TIME_ZONE", "localTime"],
   "@/lib/ad-accounts": ["accountDetail", "listAccounts"],
   "@/lib/ad-analysis": ["adAnalysis", "ANALYSIS_LEVELS", "parseAnalysisFilters", "ROW_LIMIT"],
   "@/lib/ad-changes": ["changeHistory"],
-  "@/lib/ad-scores": ["scoreRules"],
+  "@/lib/ad-scores": ["scoreRules", "winners"],
   "@/lib/ad-verdict": ["LANES"],
   "@/lib/alerts": ["openAlerts"],
   "@/lib/leads": ["addNote", "leadDetail", "leadsAfter", "logContact", "setFollowUp", "updateLead"],
   "@/lib/stats": ["breakdown", "daysBetween", "LEVELS", "periodTotals", "presetPeriod", "ratios", "showRate", "statsScopes", "trend"],
 };
+// The token store encrypts and decrypts its own values, bound to their token; nobody else here touches a secret.
+const ONLY_HERE: Record<string, Record<string, string[]>> = { "src/lib/connect/tokens.ts": { "@/lib/secrets": ["decryptSecret", "encryptSecret"] } };
 const OWN = /^(\.\.?\/|@\/lib\/ocean\/|@\/lib\/connect\/|zod$|drizzle-orm|node:crypto$)/;
 
 it("the API reaches only the listed functions", () => {
-  const files = globSync(["src/lib/connect/**/*.ts", "src/app/api/v1/**/*.ts"]).filter((f) => !f.endsWith(".test.ts"));
+  const files = globSync(["src/lib/connect/**/*.ts", "src/app/api/v1/**/*.ts", "src/app/api/mcp/**/*.ts"]).filter((f) => !f.endsWith(".test.ts"));
   expect(files.length).toBeGreaterThan(3);
   const unexpected: string[] = [];
   for (const file of files) {
@@ -32,7 +34,7 @@ it("the API reaches only the listed functions", () => {
     for (const [, typeOnly, names, from] of source.matchAll(/^import\s+(type\s+)?([^;]*?)\s+from\s+"([^"]+)";/gm)) {
       if (typeOnly || OWN.test(from)) continue;
       const taken = /^\{([^}]*)\}$/.exec(names)?.[1].split(",").map((n) => n.trim()).filter((n) => n && !n.startsWith("type ")) ?? [names];
-      for (const name of taken) if (!ALLOWED[from]?.includes(name.split(" as ")[0])) unexpected.push(`${file}: ${name} from ${from}`);
+      for (const name of taken) if (![...(ALLOWED[from] ?? []), ...(ONLY_HERE[file]?.[from] ?? [])].includes(name.split(" as ")[0])) unexpected.push(`${file}: ${name} from ${from}`);
     }
   }
   expect(unexpected).toEqual([]);

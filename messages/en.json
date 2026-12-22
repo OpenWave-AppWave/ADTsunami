@@ -276,8 +276,8 @@
     "changed": "Changed by {name}, {date}",
     "system": "system",
     "api": {
-      "title": "API",
-      "intro": "Lets your other tools read results and leads, and work on leads, without anyone signing in. <link>API description (OpenAPI)</link>",
+      "title": "API and MCP",
+      "intro": "Lets your other tools and AI assistants read results and leads without anyone signing in. <link>API description (OpenAPI)</link>",
       "empty": "No API keys yet.",
       "list": "API keys",
       "expired": "Expired",
@@ -290,11 +290,13 @@
       "scopes": {
         "read": "Read results and leads",
         "pii:read": "Personal data of leads",
-        "write": "Change leads"
+        "write": "Change leads",
+        "mcp": "AI assistants (MCP)"
       },
       "scopeHelp": {
         "pii:read": "Names, emails, phone numbers, form answers, notes and team members' names. Without it they are left out.",
-        "write": "Stage, value, meeting, next contact, notes and contacts. Never campaigns, budgets or settings."
+        "write": "Stage, value, meeting, next contact, notes and contacts. Never campaigns, budgets or settings.",
+        "mcp": "For Claude and other assistants. They always see tokens instead of personal data, also with the permission above."
       },
       "name": "Name",
       "nameHelp": "Where the key will be used. Lead history shows it as the author of changes.",
@@ -311,7 +313,24 @@
       "revokeTitle": "Revoke key {name}?",
       "revokeBody": "Tools that use it stop working at once. This cannot be undone.",
       "revokeConfirm": "Revoke key",
-      "revoked": "Key revoked."
+      "revoked": "Key revoked.",
+      "mcp": {
+        "title": "AI assistants (MCP)",
+        "body": "An assistant such as Claude can read results, ad verdicts, alerts and leads. Names, emails, phones, addresses, PESEL and account numbers reach it as tokens, for example [OSOBA_7F3K2Q].",
+        "warning": "A name of someone else written into a note or an answer may get through: tokens cover the lead's own data and anything that looks like an email, a phone, a PESEL or an account number.",
+        "address": "Server address",
+        "command": "Command for Claude Code (put your key in)",
+        "keyPlaceholder": "YOUR_KEY"
+      },
+      "decode": {
+        "title": "Decode tokens",
+        "help": "Paste text from an assistant. The names and contact details appear only here.",
+        "label": "Text with tokens",
+        "submit": "Decode",
+        "result": "With the data",
+        "none": "There are no tokens in this text.",
+        "unknown": "{count, plural, one {# token stands} other {# tokens stand}} for no one any more: the data was deleted or the token is mistyped."
+      }
     },
     "smtp": {
       "title": "System mail (SMTP)",
@@ -969,6 +988,7 @@
     "invalid_app_secret": "Enter the app secret: 32 characters from the app's Basic settings.",
     "invalid_token": "Enter the access token of the system user, without spaces.",
     "key_name_invalid": "Enter a name for the key (up to 60 characters).",
+    "text_too_long": "This text is too long. Paste up to 20,000 characters.",
     "zernio_key_refused": "Zernio refused the API key. Check that it was copied whole and not deleted.",
     "zernio_key_read_only": "This key is read-only. Create a read-write key in Zernio.",
     "zernio_key_scope": "This key cannot use accounts and ads. Create a key with access to them in Zernio.",

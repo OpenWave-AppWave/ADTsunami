@@ -7,7 +7,7 @@ import { scoreRules } from "@/lib/ad-scores";
 import { LANES } from "@/lib/ad-verdict";
 import { openAlerts } from "@/lib/alerts";
 import { withoutQueryValues } from "@/lib/db";
-import { addNote, type ExportLeadRow, leadDetail, leadsAfter, logContact, type Origin, setFollowUp, updateLead } from "@/lib/leads";
+import { addNote, type ExportLeadRow, leadDetail, type LeadFilters, leadsAfter, logContact, type Origin, setFollowUp, updateLead } from "@/lib/leads";
 import { fromMinor, minorDigits } from "@/lib/ocean/contract";
 import { createApi, decodeCursor, defineRoute, encodeCursor, piiField, type Principal } from "@/lib/ocean/rest";
 import { allow, secondsLeft } from "@/lib/rate-limit";
@@ -40,7 +40,7 @@ const scopeQuery = { adAccountId: metaId.optional(), currency: z.string().regex(
 const iso = (date: Date) => date.toISOString();
 const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
 /** An amount in the currency's smallest unit; averages are rounded to it. Null when it is beyond what JSON can carry. */
-function toMinorUnits(value: number | string | null, currency: string | null) {
+export function toMinorUnits(value: number | string | null, currency: string | null) {
   const places = currency === null ? null : minorDigits(currency);
   if (value === null || places === null) return null;
   const units = Math.round(Number(value) * 10 ** places);
@@ -158,9 +158,26 @@ const leadView = (l: LeadView) => ({
 const origin = (key: Principal): Origin => ({ kind: "api_key", id: key.id, name: key.name });
 const leadId = z.object({ id: z.uuid() });
 
+export const leadQuery = z.object({ stage: z.enum(LEAD_STAGES).optional(), adAccountId: metaId.optional(), campaignId: metaId.optional(), createdFrom: since2000.optional(), createdTo: since2000.optional(), updatedSince: since2000.optional(), cursor, limit });
+
+/** One page of leads; `exact` finds a person by a whole value (AI clients only: the API would confirm guesses). */
+export async function leadList(query: z.output<typeof leadQuery>, exact?: LeadFilters["exact"]) {
+  const position = query.cursor ? decodeCursor(query.cursor, z.object({ createdTime: since2000, id: z.uuid() })) : null;
+  if (query.cursor && !position) return BAD_CURSOR;
+  const date = (value?: string) => (value ? new Date(value) : undefined);
+  const rows = await leadsAfter(
+    { stage: query.stage, adAccountId: query.adAccountId, campaignId: query.campaignId, from: date(query.createdFrom), to: date(query.createdTo), updatedSince: date(query.updatedSince), exact },
+    position && { createdTime: new Date(position.createdTime), id: position.id },
+    query.limit + 1,
+  );
+  const items = rows.slice(0, query.limit);
+  const last = items[items.length - 1];
+  return { ok: true as const, value: { items: items.map(leadView), nextCursor: rows.length > items.length ? encodeCursor({ createdTime: iso(last.createdTime), id: last.id }) : null } };
+}
+
 // ---- Routes
 
-const routes = [
+export const routes = [
   defineRoute({
     method: "GET",
     path: "/ad-accounts",
@@ -392,21 +409,9 @@ const routes = [
     path: "/leads",
     scope: "read",
     summary: "Leads, newest first. To follow changes, ask with updatedSince set to a minute before your previous round began, and skip an id and updatedAt you already have",
-    query: z.object({ stage: z.enum(LEAD_STAGES).optional(), adAccountId: metaId.optional(), campaignId: metaId.optional(), createdFrom: since2000.optional(), createdTo: since2000.optional(), updatedSince: since2000.optional(), cursor, limit }),
+    query: leadQuery,
     response: z.object({ items: z.array(z.object(leadFields)), nextCursor }),
-    run: async ({ query }) => {
-      const position = query.cursor ? decodeCursor(query.cursor, z.object({ createdTime: since2000, id: z.uuid() })) : null;
-      if (query.cursor && !position) return BAD_CURSOR;
-      const date = (value?: string) => (value ? new Date(value) : undefined);
-      const rows = await leadsAfter(
-        { stage: query.stage, adAccountId: query.adAccountId, campaignId: query.campaignId, from: date(query.createdFrom), to: date(query.createdTo), updatedSince: date(query.updatedSince) },
-        position && { createdTime: new Date(position.createdTime), id: position.id },
-        query.limit + 1,
-      );
-      const items = rows.slice(0, query.limit);
-      const last = items[items.length - 1];
-      return { ok: true, value: { items: items.map(leadView), nextCursor: rows.length > items.length ? encodeCursor({ createdTime: iso(last.createdTime), id: last.id }) : null } };
-    },
+    run: ({ query }) => leadList(query),
   }),
   defineRoute({
     method: "GET",

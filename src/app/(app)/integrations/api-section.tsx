@@ -17,7 +17,7 @@ import { useLongTask } from "@/lib/use-long-task";
 import { createApiKeyAction, revokeApiKeyAction } from "./actions";
 import { ConfirmRemove } from "./meta-form";
 
-const EXTRA = ["pii:read", "write"] as const;
+const EXTRA = ["pii:read", "write", "mcp"] as const;
 const DAYS = ["30", "90", "365", "never"] as const;
 
 /** API keys: the working ones with what they may do, and a form for a new one. The key itself is shown once. */

@@ -276,8 +276,8 @@
     "changed": "Ostatnia zmiana: {name}, {date}",
     "system": "system",
     "api": {
-      "title": "API",
-      "intro": "Pozwala innym narzędziom czytać wyniki i leady oraz pracować na leadach bez logowania. <link>Opis API (OpenAPI)</link>",
+      "title": "API i MCP",
+      "intro": "Pozwala innym narzędziom i asystentom AI czytać wyniki i leady bez logowania. <link>Opis API (OpenAPI)</link>",
       "empty": "Nie ma jeszcze kluczy API.",
       "list": "Klucze API",
       "expired": "Wygasł",
@@ -290,11 +290,13 @@
       "scopes": {
         "read": "Odczyt wyników i leadów",
         "pii:read": "Dane osobowe leadów",
-        "write": "Zmiany leadów"
+        "write": "Zmiany leadów",
+        "mcp": "Asystenci AI (MCP)"
       },
       "scopeHelp": {
         "pii:read": "Imiona i nazwiska, e-maile, telefony, odpowiedzi z formularzy, notatki oraz nazwiska członków zespołu. Bez tej zgody są pomijane.",
-        "write": "Etap, wartość, spotkanie, następny kontakt, notatki i kontakty. Nigdy kampanie, budżety ani ustawienia."
+        "write": "Etap, wartość, spotkanie, następny kontakt, notatki i kontakty. Nigdy kampanie, budżety ani ustawienia.",
+        "mcp": "Dla Claude i innych asystentów. Zawsze widzą tokeny zamiast danych osobowych, także przy zgodzie powyżej."
       },
       "name": "Nazwa",
       "nameHelp": "Gdzie klucz będzie używany. W historii leada widać ją jako autora zmian.",
@@ -311,7 +313,24 @@
       "revokeTitle": "Odwołać klucz „{name}”?",
       "revokeBody": "Narzędzia, które go używają, od razu przestaną działać. Tego nie można cofnąć.",
       "revokeConfirm": "Odwołaj klucz",
-      "revoked": "Klucz odwołany."
+      "revoked": "Klucz odwołany.",
+      "mcp": {
+        "title": "Asystenci AI (MCP)",
+        "body": "Asystent, na przykład Claude, może czytać wyniki, oceny reklam, alerty i leady. Imiona i nazwiska, e-maile, telefony, adresy, PESEL i numery kont dostaje jako tokeny, na przykład [OSOBA_7F3K2Q].",
+        "warning": "Nazwisko innej osoby wpisane w notatkę albo odpowiedź może się przedostać: tokeny obejmują dane samego leada oraz wszystko, co wygląda jak e-mail, telefon, PESEL albo numer konta.",
+        "address": "Adres serwera",
+        "command": "Polecenie dla Claude Code (wstaw swój klucz)",
+        "keyPlaceholder": "TWOJ_KLUCZ"
+      },
+      "decode": {
+        "title": "Odkoduj tokeny",
+        "help": "Wklej tekst od asystenta. Nazwiska i dane kontaktowe pojawią się tylko tutaj.",
+        "label": "Tekst z tokenami",
+        "submit": "Odkoduj",
+        "result": "Z danymi",
+        "none": "W tym tekście nie ma tokenów.",
+        "unknown": "{count, plural, one {# token nie oznacza} few {# tokeny nie oznaczają} other {# tokenów nie oznacza}} już nikogo: dane usunięto albo token ma literówkę."
+      }
     },
     "smtp": {
       "title": "Poczta systemowa (SMTP)",
@@ -969,6 +988,7 @@
     "invalid_app_secret": "Podaj klucz tajny aplikacji: 32 znaki z jej ustawień podstawowych.",
     "invalid_token": "Podaj token dostępu użytkownika systemowego, bez spacji.",
     "key_name_invalid": "Podaj nazwę klucza (do 60 znaków).",
+    "text_too_long": "Ten tekst jest za długi. Wklej najwyżej 20 000 znaków.",
     "zernio_key_refused": "Zernio odrzuciło klucz API. Sprawdź, czy skopiowano go w całości i czy nie został usunięty.",
     "zernio_key_read_only": "Ten klucz pozwala tylko na odczyt. Utwórz w Zernio klucz do odczytu i zapisu.",
     "zernio_key_scope": "Ten klucz nie ma dostępu do kont i reklam. Utwórz w Zernio klucz z takim dostępem.",
