@@ -6,6 +6,11 @@ export const db = drizzle({
   connection: { connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 },
 });
 
+// A connection the database ends (a restart, a failover) is an event, and one nobody listens to ends the process: the
+// pool speaks for the idle ones, each client for itself while a transaction holds it.
+const dropped = (error: Error & { code?: string }) => console.error(`database connection lost (${error.code ?? error.name})`);
+db.$client.on("error", dropped).on("connect", (client) => client.on("error", dropped));
+
 /**
  * Drizzle errors carry every bound value in their message, and Next.js logs errors that escape an action.
  * Awaits `work` and rethrows query failures as a plain error with only the Postgres code.
