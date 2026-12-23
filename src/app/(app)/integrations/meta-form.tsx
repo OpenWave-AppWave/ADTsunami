@@ -7,6 +7,7 @@ import { problemKey } from "@/app/(app)/accounts/problems";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { OwnPasswordField } from "@/components/own-password-field";
+import { Replaceable } from "@/components/replaceable";
 import { useToast } from "@/components/toast";
 import {
   AlertDialog,
@@ -24,6 +25,7 @@ import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { useErrorText } from "@/lib/error-text";
 import { removeConnectionAction } from "./actions";
+import type { ReplaceableForm } from "./key-form";
 
 export type ConnectionView = {
   id: string;
@@ -51,7 +53,7 @@ function LeadAccess({ connection, leadScopes }: { connection: ConnectionView; le
   const pages = connection.leadPages ?? [];
   return (
     <div className="grid gap-1.5 text-sm">
-      <h3 className="text-xs text-muted-foreground">{t("title")}</h3>
+      <h4 className="text-xs text-muted-foreground">{t("title")}</h4>
       {connection.leadScopesOk === null ? (
         <p className="max-w-prose text-text-secondary">{t("unknown")}</p>
       ) : !connection.leadScopesOk ? (
@@ -176,30 +178,20 @@ export function RefreshAccountsButton({ connectionId, label, disabled, size }: {
   );
 }
 
-/** The team's native Meta connection: status and what the token can do, the setup guide, and the app ID / secret / token form. */
-export function MetaForm({ saved, expiresSoon, leadScopes }: { saved: ConnectionView | null; expiresSoon: boolean; leadScopes: readonly string[] }) {
+/** The team's native Meta connection: its status and what the token can do; the setup guide and the fields while there is none, or behind "Change". */
+export function MetaSection({ saved, expiresSoon, leadScopes }: { saved: ConnectionView | null; expiresSoon: boolean; leadScopes: readonly string[] }) {
   const t = useTranslations("integrations");
   const errorText = useErrorText();
   const format = useFormatter();
   const toast = useToast();
-  const router = useRouter();
-  const [values, setValues] = useState({ appId: saved?.appId ?? "", appSecret: "", token: "" });
-  const [own, setOwn] = useState("");
-  const [message, setMessage] = useState<{ error?: string; success?: string }>({});
-  const [pending, startTransition] = useLongTask();
-  const set = (key: keyof typeof values) => (e: { target: { value: string } }) => setValues({ ...values, [key]: e.target.value });
   const date = (value: Date) => format.dateTime(value, { dateStyle: "medium" });
-  const keep = Boolean(saved) && values.appId.trim() === saved?.appId;
 
   return (
-    <div className="grid gap-6">
-      {saved ? (
+    <div className="grid gap-5">
+      {saved && (
         <>
           <div className="grid gap-1.5 text-sm">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <ConnectionStatus connection={saved} />
-              <span className="min-w-0 font-medium">{saved.label}</span>
-            </div>
+            <p className="font-medium">{saved.label}</p>
             <ConnectionProblem connection={saved} />
             {/* Separate facts, spaced apart (no middot chain): the token, when it expires, what it reaches. */}
             <ul className="flex flex-wrap gap-x-6 gap-y-1 text-text-secondary">
@@ -214,17 +206,58 @@ export function MetaForm({ saved, expiresSoon, leadScopes }: { saved: Connection
             </p>
           </div>
           <div className="grid gap-1.5 text-sm">
-            <h3 className="text-xs text-muted-foreground">{t("meta.changes.title")}</h3>
+            <h4 className="text-xs text-muted-foreground">{t("meta.changes.title")}</h4>
             <p className={saved.canWrite ? "max-w-prose text-text-secondary" : "max-w-prose text-warning"}>{t(saved.canWrite ? "meta.changes.ok" : "meta.changes.readOnly")}</p>
           </div>
           <LeadAccess connection={saved} leadScopes={leadScopes} />
         </>
-      ) : (
-        <Badge variant="neutral">{t("status.off")}</Badge>
       )}
+      <Replaceable
+        name={t("meta.title")}
+        saved={Boolean(saved)}
+        attention={saved?.status === "needs_reconnect"}
+        actions={
+          saved && (
+            <>
+              <RefreshAccountsButton connectionId={saved.id} disabled={saved.status !== "ok"} />
+              <ConfirmRemove
+                label={t("remove")}
+                title={t("meta.removeTitle")}
+                body={t("meta.removeBody")}
+                confirm={t("meta.removeConfirm")}
+                onConfirm={async () => {
+                  const result = await removeConnectionAction(saved.id);
+                  if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
+                  toast({ title: t("meta.removed") });
+                }}
+              />
+            </>
+          )
+        }
+      >
+        {(form) => <MetaForm savedAppId={saved?.appId ?? null} done={form.done} cancel={form.cancel} />}
+      </Replaceable>
+    </div>
+  );
+}
 
+/** App ID, secret and token, with the guide to getting them. */
+function MetaForm({ savedAppId, done, cancel }: { savedAppId: string | null } & ReplaceableForm) {
+  const t = useTranslations("integrations");
+  const errorText = useErrorText();
+  const toast = useToast();
+  const router = useRouter();
+  const [values, setValues] = useState({ appId: savedAppId ?? "", appSecret: "", token: "" });
+  const [own, setOwn] = useState("");
+  const [error, setError] = useState<string>();
+  const [pending, startTransition] = useLongTask();
+  const set = (key: keyof typeof values) => (e: { target: { value: string } }) => setValues({ ...values, [key]: e.target.value });
+  const keep = savedAppId !== null && values.appId.trim() === savedAppId;
+
+  return (
+    <div className="grid max-w-3xl gap-5">
       {/* Open until a connection exists; afterwards one click away, for the day the token is replaced. */}
-      <details open={!saved || undefined}>
+      <details open={savedAppId === null || undefined}>
         <summary className="w-fit cursor-pointer text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline">{t("meta.guideTitle")}</summary>
         <ol className="mt-2 grid max-w-prose list-decimal gap-1.5 pl-5 text-sm text-text-secondary marker:text-muted-foreground">
           <li>{t("meta.guide.app")}</li>
@@ -234,19 +267,18 @@ export function MetaForm({ saved, expiresSoon, leadScopes }: { saved: Connection
           <li>{t("meta.guide.leads")}</li>
         </ol>
       </details>
-
       <form
         className="grid gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           startTransition(async () => {
-            setMessage({});
+            setError(undefined);
             const result = await runLong("saveNativeConnection", values, own);
             setOwn("");
-            if (!result.ok) return setMessage({ error: errorText(result.error) });
-            setValues({ ...values, appSecret: "", token: "" });
-            setMessage({ success: t("meta.saved", { count: result.accounts }) });
+            if (!result.ok) return setError(errorText(result.error));
+            toast({ title: t("meta.saved", { count: result.accounts }) });
             router.refresh();
+            done();
           });
         }}
       >
@@ -280,27 +312,9 @@ export function MetaForm({ saved, expiresSoon, leadScopes }: { saved: Connection
           <Button type="submit" pending={pending}>
             {t("meta.save")}
           </Button>
-          {saved && (
-            <>
-              <RefreshAccountsButton connectionId={saved.id} disabled={pending || saved.status !== "ok"} />
-              <ConfirmRemove
-                label={t("remove")}
-                title={t("meta.removeTitle")}
-                body={t("meta.removeBody")}
-                confirm={t("meta.removeConfirm")}
-                disabled={pending}
-                onConfirm={async () => {
-                  const result = await removeConnectionAction(saved.id);
-                  if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
-                  setValues({ appId: "", appSecret: "", token: "" });
-                  setMessage({});
-                  toast({ title: t("meta.removed") });
-                }}
-              />
-            </>
-          )}
+          {cancel(pending)}
         </div>
-        <FormMessage error={message.error} success={message.success} />
+        <FormMessage error={error} />
       </form>
     </div>
   );

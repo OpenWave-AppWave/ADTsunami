@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, choose, createMember, expect, signIn, test, type FakeRequest } from "./fixtures";
+import { adWrites, choose, createMember, expect, type FakeRequest, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Ad analysis, phase A (feature 020) against the fake Meta (e2e/fake-ads/server.mjs). Sklep Online (act_1001, native) is
@@ -60,7 +60,7 @@ test.beforeAll(async ({ browser }) => {
   await meta.getByLabel("Access token", { exact: true }).fill("EAABfakeGoodToken0000000000000001");
   await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
-  await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
+  await expect(toasts(page).getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.").first()).toBeVisible();
   await page.goto("/accounts");
   await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
   await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();

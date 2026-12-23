@@ -281,6 +281,17 @@
   "integrations": {
     "title": "Integrations",
     "intro": "Services ADTsunami connects to.",
+    "groups": {
+      "nav": "Groups of integrations",
+      "ads": {
+        "title": "Ads",
+        "intro": "Where ad accounts, their results and leads come from. One of the two is enough."
+      },
+      "ai": {
+        "title": "AI",
+        "intro": "Services that write texts, draw ad images and transcribe calls. Each bills the account its key belongs to."
+      }
+    },
     "changed": "Changed by {name}, {date}",
     "system": "system",
     "ocean": {
@@ -482,13 +493,17 @@
         "check": "Password reset links and invites go through this server. If your team did not plan this change, check it now and change the passwords of the people involved.",
         "button": "Open Integrations",
         "footer": "Sent to every active member of your team through the previous mail server."
-      }
+      },
+      "unreadable": "The saved password cannot be read, so system mail is not sent. Enter it again.",
+      "sender": "Login: {login}. Sender: {sender}"
     },
     "status": {
       "ok": "Working",
       "needs_reconnect": "Needs reconnect",
       "off": "Not set up",
-      "on": "Set up"
+      "on": "Set up",
+      "key": "Saved: ••••{last4}",
+      "broken": "Not working"
     },
     "accounts": "{count, plural, one {# ad account} other {# ad accounts}} reachable",
     "refreshAccounts": "Refresh accounts",
@@ -507,7 +522,7 @@
         "secret": "In the app's advanced settings, turn on “Require App Secret”.",
         "leads": "For leads, also give the token leads_retrieval, pages_show_list, pages_read_engagement and pages_manage_ads, and give the system user access to the Facebook Pages that run lead ads."
       },
-      "token": "Token …{last4}",
+      "token": "Token ••••{last4}",
       "expires": "Expires on {date}",
       "expiresSoon": "Expires on {date}, replace it soon",
       "noExpiry": "Does not expire",
@@ -545,14 +560,12 @@
       "title": "Runware",
       "intro": "Writes the ad copy and draws the images for the ad generator. Runware bills your Runware account; the budget below stops generations here before it is spent.",
       "noKey": "No API key saved",
-      "keyLast4": "API key …{last4}",
       "spent": "This month: {spent} of {budget}",
       "fields": {
         "key": "Runware API key",
         "budget": "Monthly budget (USD)"
       },
       "keyHelp": "An API key from Runware's dashboard. It is checked with Runware before saving.",
-      "keyHelpSaved": "Leave empty to keep the saved key.",
       "budgetHelp": "New generations stop once this month's cost reaches it. 0 stops them now.",
       "save": "Check and save",
       "saveBudget": "Save budget",
@@ -567,7 +580,6 @@
       "title": "Zernio",
       "intro": "Connects through Zernio's own Meta app: no Meta app or Meta review on your side. Zernio charges after its free allowance and stores the ad data it fetches.",
       "noKey": "No API key saved",
-      "keyLast4": "API key …{last4}",
       "fields": {
         "key": "Zernio API key"
       },
@@ -646,7 +658,6 @@
       "title": "OpenRouter",
       "intro": "Transcribes call recordings attached to leads (with speakers) and summarises them. OpenRouter bills your OpenRouter account; providers are asked not to keep the audio or text.",
       "noKey": "No API key saved",
-      "keyLast4": "API key …{last4}",
       "fields": {
         "key": "OpenRouter API key",
         "sttModel": "Speech-to-text model",
@@ -654,7 +665,6 @@
         "budget": "Monthly AI budget (USD)"
       },
       "keyHelp": "An API key from OpenRouter's settings. It is checked with OpenRouter before saving.",
-      "keyHelpSaved": "Enter a new key to replace the saved one.",
       "sttHelp": "Default {model} (labels speakers).",
       "llmHelp": "Default {model}.",
       "save": "Check and save",
@@ -674,7 +684,8 @@
       "budgetSaved": "Budget saved.",
       "modelsTitle": "Models",
       "budgetTitle": "AI manager"
-    }
+    },
+    "keyUnreadable": "The saved key cannot be read, so it does not work. Save it again."
   },
   "connection": {
     "wrong_password": "wrong login or password (for Google use an app password)",
@@ -4057,5 +4068,10 @@
     "home": "Go to ADTsunami",
     "onlyYours": "Connect only if you started this yourself in {client} just now. If someone sent you this link, cancel.",
     "untilHour": "It works for about an hour. It never touches campaigns, budgets or settings."
+  },
+  "replaceable": {
+    "change": "Change",
+    "changeFor": "Change: {name}",
+    "cancel": "Cancel"
   }
 }

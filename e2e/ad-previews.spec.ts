@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, signIn, test } from "./fixtures";
+import { createMember, expect, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Ad previews (feature 008) against the fake Meta and Zernio (e2e/fake-ads/server.mjs, CREATIVES): Sklep Online
@@ -49,7 +49,7 @@ test.beforeAll(async ({ browser }) => {
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
   await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
-  await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
+  await expect(toasts(page).getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.").first()).toBeVisible();
   // Zernio: the key, the hosted login, Zernio Shop tracked and synced.
   const zernio = page.getByRole("region", { name: "Zernio" });
   await zernio.getByLabel("Zernio API key").fill(GOOD_KEY);

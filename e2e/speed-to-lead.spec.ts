@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { choose, createMember, expect, type Member, posted, signIn, test } from "./fixtures";
+import { choose, createMember, expect, type Member, openFields, posted, signIn, test, toasts } from "./fixtures";
 import { compose, decodedBody, inbox, sql } from "./mail";
 
 // Speed to lead (feature 009) against the fake Zernio and Slack (compose.dev.yaml, service fake-ads; SLACK_TEST_URL
@@ -51,6 +51,7 @@ test.beforeAll(async ({ browser }) => {
 
   await page.goto("/integrations");
   const smtp = page.getByRole("region", { name: "System mail (SMTP)" });
+  await openFields(smtp);
   await smtp.getByLabel("SMTP server").fill("greenmail");
   await smtp.getByLabel("Port").fill("3465");
   await smtp.getByLabel("Login").fill("jan");
@@ -58,7 +59,7 @@ test.beforeAll(async ({ browser }) => {
   await smtp.getByLabel("Your ADTsunami password").fill(member.password);
   await smtp.getByLabel("Sender address").fill("no-reply@adtsunami.test");
   await smtp.getByRole("button", { name: "Test and save" }).click();
-  await expect(smtp.getByText("Signed in to the server and saved.")).toBeVisible();
+  await expect(toasts(page).getByText("Signed in to the server and saved.").first()).toBeVisible();
   const zernio = page.getByRole("region", { name: "Zernio" });
   await zernio.getByLabel("Zernio API key").fill(GOOD_KEY);
   await zernio.getByLabel("Your ADTsunami password").fill(member.password);

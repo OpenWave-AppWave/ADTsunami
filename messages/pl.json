@@ -281,6 +281,17 @@
   "integrations": {
     "title": "Integracje",
     "intro": "Usługi, z którymi łączy się ADTsunami.",
+    "groups": {
+      "nav": "Grupy integracji",
+      "ads": {
+        "title": "Reklamy",
+        "intro": "Stąd pochodzą konta reklamowe, ich wyniki i leady. Wystarczy jedno z dwóch połączeń."
+      },
+      "ai": {
+        "title": "AI",
+        "intro": "Usługi, które piszą teksty, rysują grafiki do reklam i przepisują rozmowy. Każda rozlicza konto, z którego pochodzi klucz."
+      }
+    },
     "changed": "Ostatnia zmiana: {name}, {date}",
     "system": "system",
     "ocean": {
@@ -482,13 +493,17 @@
         "check": "Przez ten serwer idą linki do zmiany hasła i zaproszenia. Jeśli zespół nie planował tej zmiany, sprawdź ją teraz i zmień hasła osób, których dotyczy.",
         "button": "Otwórz Integracje",
         "footer": "Wysłane do wszystkich aktywnych osób w zespole przez poprzedni serwer poczty."
-      }
+      },
+      "unreadable": "Zapisanego hasła nie da się odczytać, więc poczta systemowa nie wychodzi. Wpisz je jeszcze raz.",
+      "sender": "Login: {login}. Nadawca: {sender}"
     },
     "status": {
       "ok": "Działa",
       "needs_reconnect": "Wymaga ponownego połączenia",
       "off": "Nieskonfigurowane",
-      "on": "Skonfigurowane"
+      "on": "Skonfigurowane",
+      "key": "Zapisany: ••••{last4}",
+      "broken": "Nie działa"
     },
     "accounts": "Dostępne konta reklamowe: {count, number}",
     "refreshAccounts": "Odśwież konta",
@@ -507,7 +522,7 @@
         "secret": "W ustawieniach zaawansowanych aplikacji włącz „Wymagaj klucza tajnego aplikacji”.",
         "leads": "Do leadów dodaj tokenowi także leads_retrieval, pages_show_list, pages_read_engagement i pages_manage_ads, a użytkownikowi systemowemu daj dostęp do stron na Facebooku, które prowadzą reklamy kontaktowe."
       },
-      "token": "Token …{last4}",
+      "token": "Token ••••{last4}",
       "expires": "Wygasa {date}",
       "expiresSoon": "Wygasa {date}, wkrótce go wymień",
       "noExpiry": "Nie wygasa",
@@ -545,14 +560,12 @@
       "title": "Runware",
       "intro": "Pisze teksty reklam i rysuje obrazy dla generatora reklam. Runware obciąża Twoje konto Runware; budżet poniżej zatrzymuje generowanie tutaj, zanim zostanie przekroczony.",
       "noKey": "Brak zapisanego klucza API",
-      "keyLast4": "Klucz API …{last4}",
       "spent": "W tym miesiącu: {spent} z {budget}",
       "fields": {
         "key": "Klucz API Runware",
         "budget": "Budżet miesięczny (USD)"
       },
       "keyHelp": "Klucz API z panelu Runware. Przed zapisem sprawdzamy go w Runware.",
-      "keyHelpSaved": "Zostaw puste, aby zachować zapisany klucz.",
       "budgetHelp": "Nowe generowanie zatrzymuje się, gdy koszt w tym miesiącu go osiągnie. 0 zatrzymuje je od razu.",
       "save": "Sprawdź i zapisz",
       "saveBudget": "Zapisz budżet",
@@ -567,7 +580,6 @@
       "title": "Zernio",
       "intro": "Łączy przez aplikację Meta należącą do Zernio: nie potrzebujesz własnej aplikacji ani weryfikacji w Meta. Po wyczerpaniu darmowego limitu Zernio pobiera opłaty i przechowuje pobrane dane reklamowe.",
       "noKey": "Brak zapisanego klucza API",
-      "keyLast4": "Klucz API …{last4}",
       "fields": {
         "key": "Klucz API Zernio"
       },
@@ -646,7 +658,6 @@
       "title": "OpenRouter",
       "intro": "Transkrybuje nagrania rozmów dodane do leadów (z podziałem na rozmówców) i je podsumowuje. OpenRouter obciąża Twoje konto OpenRouter; dostawców prosimy, by nie przechowywali nagrań ani tekstów.",
       "noKey": "Brak zapisanego klucza API",
-      "keyLast4": "Klucz API …{last4}",
       "fields": {
         "key": "Klucz API OpenRouter",
         "sttModel": "Model transkrypcji",
@@ -654,7 +665,6 @@
         "budget": "Budżet AI miesięcznie (USD)"
       },
       "keyHelp": "Klucz API z ustawień OpenRouter. Przed zapisem sprawdzamy go w OpenRouter.",
-      "keyHelpSaved": "Wpisz nowy klucz, aby zastąpić zapisany.",
       "sttHelp": "Domyślnie {model} (rozpoznaje rozmówców).",
       "llmHelp": "Domyślnie {model}.",
       "save": "Sprawdź i zapisz",
@@ -674,7 +684,8 @@
       "budgetSaved": "Budżet zapisany.",
       "modelsTitle": "Modele",
       "budgetTitle": "Menedżer AI"
-    }
+    },
+    "keyUnreadable": "Zapisanego klucza nie da się odczytać, więc nie działa. Zapisz go jeszcze raz."
   },
   "connection": {
     "wrong_password": "nieprawidłowy login lub hasło (dla Google użyj hasła aplikacji)",
@@ -4057,5 +4068,10 @@
     "home": "Przejdź do ADTsunami",
     "onlyYours": "Połącz tylko wtedy, gdy łączenie zostało przed chwilą rozpoczęte przez Ciebie w {client}. Jeśli ktoś przysłał Ci ten link, anuluj.",
     "untilHour": "Działa przez około godzinę. Nigdy nie rusza kampanii, budżetów ani ustawień."
+  },
+  "replaceable": {
+    "change": "Zmień",
+    "changeFor": "Zmień: {name}",
+    "cancel": "Anuluj"
   }
 }

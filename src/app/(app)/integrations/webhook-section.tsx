@@ -37,9 +37,9 @@ function Heading() {
   const t = useTranslations("integrations.webhooks");
   return (
     <div className="grid gap-1.5">
-      <h3 id="webhooks-title" className="text-xs text-muted-foreground">
+      <h4 id="webhooks-title" className="text-xs text-muted-foreground">
         {t("title")}
-      </h3>
+      </h4>
       <p className="max-w-prose text-sm text-text-secondary">{t("intro")}</p>
     </div>
   );

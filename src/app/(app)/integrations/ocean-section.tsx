@@ -25,15 +25,15 @@ import { StageMatch } from "./stage-match";
 export function OceanSection({ apps, connections, stages }: { apps: readonly PeerApp[]; connections: ConnectionRow[]; stages: readonly FollowedStage[] }) {
   const t = useTranslations("integrations.ocean");
   return (
-    <ul className="grid divide-y divide-border">
+    <ul className="grid gap-3">
       {apps.map((app) => {
         const connection = connections.find((c) => c.app === app);
         return (
-          <li key={app} className="py-5 first:pt-0">
+          <li key={app} className="surface-panel p-4">
             <section aria-labelledby={`ocean-${app}`} className="grid gap-4">
               <div className="grid gap-1">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <h3 id={`ocean-${app}`} className="text-sm font-medium">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <h3 id={`ocean-${app}`} className="text-base font-medium">
                     {APP_NAMES[app]}
                   </h3>
                   {connection ? <Badge variant={connection.lastError ? "warning" : "success"}>{t(connection.lastError ? "trouble" : "connected")}</Badge> : <Badge variant="neutral">{t("off")}</Badge>}
@@ -117,7 +117,7 @@ function Connect({ app, name }: { app: PeerApp; name: string }) {
   const [connecting, startConnecting] = useLongTask();
   const [error, setError] = useState<string>();
   return (
-    <div className="grid gap-5">
+    <div className="grid max-w-3xl gap-5">
       {/* Both ways need these: a code works only for the app at this address, and a session alone connects nothing. */}
       <Field id={`ocean-${app}-address`} label={t("theirAddress", { name })} type="url" inputMode="url" placeholder="https://" autoComplete="off" value={address} onChange={(e) => setAddress(e.target.value)} />
       <OwnPasswordField id={`ocean-${app}-own-password`} value={own} onChange={setOwn} required={false} />

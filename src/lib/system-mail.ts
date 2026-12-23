@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { createSmtpTransport, mapConnectionError, testSmtp, type ConnectionError, withDeadline } from "@/lib/mail-connection";
 import { MAIL_LOGO_CID, MAIL_LOGO_PNG } from "@/lib/mail-logo";
 import { isLocale } from "@/lib/locale";
-import { decryptSecret, encryptSecret } from "@/lib/secrets";
+import { decryptSecret, encryptSecret, readable } from "@/lib/secrets";
 import { type SystemMailContent, systemMailHtml } from "@/lib/system-mail-html";
 import { actorIsActive, type Allowed, endMailedLinks, lockAccess, mailName, provePassword, type Result, type SignedIn, stillProven } from "@/lib/team";
 
@@ -35,8 +35,8 @@ export async function smtpStatus() {
     .leftJoin(user, eq(user.id, appSetting.updatedById))
     .where(eq(appSetting.name, NAME));
   if (!row) return null;
-  const { host, port, username, fromEmail, fromName, trusted } = JSON.parse(row.value) as Stored;
-  return { host, port, username, fromEmail, fromName, trusted: trusted === true, updatedAt: row.updatedAt, updatedBy: row.updatedBy, updatedById: row.updatedById };
+  const { host, port, username, fromEmail, fromName, trusted, password } = JSON.parse(row.value) as Stored;
+  return { readable: readable(password, AAD), host, port, username, fromEmail, fromName, trusted: trusted === true, updatedAt: row.updatedAt, updatedBy: row.updatedBy, updatedById: row.updatedById };
 }
 
 /** A server is saved, but nobody answers for it now: mail that can wait does, until somebody confirms it. */

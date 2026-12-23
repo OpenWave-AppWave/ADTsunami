@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { choose, createMember, expect, posted, signIn, test } from "./fixtures";
+import { choose, createMember, expect, posted, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Winners and creative fatigue (feature 012) against the fake Meta in its `winners` scenario (e2e/fake-ads/server.mjs,
@@ -73,7 +73,7 @@ test("after a sync the worker scores the ads: a winner, a tired winner, a loser 
   await meta.getByLabel("Access token", { exact: true }).fill("EAABfakeGoodToken0000000000000001");
   await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
-  await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
+  await expect(toasts(page).getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.").first()).toBeVisible();
 
   const utc = "(now() at time zone 'utc')";
   sql(

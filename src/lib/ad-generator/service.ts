@@ -8,7 +8,7 @@ import { eachAlone } from "@/lib/each-alone";
 import { withoutMetadata } from "@/lib/image-metadata";
 import { allow } from "@/lib/rate-limit";
 import * as runware from "@/lib/runware";
-import { decryptSecret, encryptSecret } from "@/lib/secrets";
+import { decryptSecret, encryptSecret, readable } from "@/lib/secrets";
 import { type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
 import { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, type Format, IMAGE_MODELS, TEXT_MODEL } from "./constants";
 import { enforceLimits, type Flag } from "./enforce";
@@ -136,8 +136,8 @@ export async function runwareStatus() {
     .leftJoin(user, eq(user.id, appSetting.updatedById))
     .where(eq(appSetting.name, "runware"));
   if (!row) return null;
-  const { last4, budgetUsd } = runwareStored.parse(JSON.parse(row.value));
-  return { last4, budgetUsd, monthSpentUsd: await monthSpent(), monthStartsAt: monthStart(), updatedAt: row.updatedAt, updatedBy: row.updatedBy };
+  const { last4, budgetUsd, key } = runwareStored.parse(JSON.parse(row.value));
+  return { last4, budgetUsd, readable: readable(key, RUNWARE_AAD), monthSpentUsd: await monthSpent(), monthStartsAt: monthStart(), updatedAt: row.updatedAt, updatedBy: row.updatedBy };
 }
 
 // ---- Briefs

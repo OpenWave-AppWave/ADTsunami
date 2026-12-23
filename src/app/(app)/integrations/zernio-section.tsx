@@ -3,19 +3,19 @@
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useState } from "react";
-import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
-import { OwnPasswordField } from "@/components/own-password-field";
+import { Replaceable } from "@/components/replaceable";
 import { useToast } from "@/components/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { removeConnectionAction } from "./actions";
+import { KeyFacts, KeyForm } from "./key-form";
 import { ConfirmRemove, ConnectionProblem, ConnectionStatus, type ConnectionView, RefreshAccountsButton } from "./meta-form";
 import { useErrorText } from "@/lib/error-text";
 
-type KeyView = { last4: string; updatedAt: Date; updatedBy: string | null } | null;
+type KeyView = { last4: string; updatedAt: Date; updatedBy: string | null; readable: boolean } | null;
 type Message = { error?: string; success?: string };
 
 /** The Pages a login's lead ads collect on; a Page the login was not granted brings no leads, and says how to fix it. */
@@ -25,7 +25,7 @@ function LeadPages({ connection }: { connection: ConnectionView }) {
   if (!pages.length) return null;
   return (
     <div className="grid gap-1.5">
-      <h4 className="text-xs text-muted-foreground">{t("title")}</h4>
+      <h5 className="text-xs text-muted-foreground">{t("title")}</h5>
       <ul className="grid gap-1.5">
         {pages.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -57,16 +57,10 @@ export function ZernioSection({
   const format = useFormatter();
   const toast = useToast();
   const router = useRouter();
-  const [key, setKey] = useState("");
-  const [own, setOwn] = useState("");
-  // Each result stands under the action that produced it: saving the key (with the webhook it set up, or why not; the
-  // key is saved either way) under the key form, the return from Zernio (?zernio=ok|<code>) and connect errors under
-  // the connect buttons.
-  const [keyMessage, setKeyMessage] = useState<Message & { webhook?: { ok: boolean; text: string } }>({});
+  // The return from Zernio (?zernio=ok|<code>) and connect errors stand under the connect buttons.
   const [connectMessage, setConnectMessage] = useState<Message>(
     callback === null ? {} : callback === "ok" ? { success: t("zernio.callbackOk") } : { error: errorText(callback) },
   );
-  const [pending, startTransition] = useLongTask();
   const [connecting, startConnect] = useLongTask();
   // Which button started the login (its progress): business, personal or a connection's reconnect.
   const [connectingWith, setConnectingWith] = useState<string | null>(null);
@@ -80,89 +74,57 @@ export function ZernioSection({
     });
   };
   const [refreshing, startRefresh] = useLongTask();
-  const busy = pending || connecting || refreshing;
+  const busy = connecting || refreshing;
   const changed = (name: string | null, date: Date) => t("changed", { name: name ?? t("system"), date: format.dateTime(date, { dateStyle: "medium", timeStyle: "short" }) });
 
   return (
     <div className="grid gap-8">
-      <div className="grid gap-6">
-        <div className="grid gap-1.5 text-sm">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {zernioKey ? <Badge variant="success">{t("status.on")}</Badge> : <Badge variant="neutral">{t("status.off")}</Badge>}
-            {zernioKey && <span className="font-medium">{t("zernio.keyLast4", { last4: zernioKey.last4 })}</span>}
-          </div>
-          {zernioKey && <p className="text-xs text-muted-foreground">{changed(zernioKey.updatedBy, zernioKey.updatedAt)}</p>}
-        </div>
-
-        <form
-          className="grid gap-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            startTransition(async () => {
-              setKeyMessage({});
-              const result = await runLong("saveZernioKey", key, own);
-              setOwn("");
-              if (!result.ok) return setKeyMessage({ error: errorText(result.error) });
-              setKey("");
-              setKeyMessage({
-                success: t("zernio.saved"),
-                webhook:
-                  result.webhook === "set_up"
-                    ? { ok: true, text: t("zernio.webhookSetUp") }
-                    : { ok: false, text: t("zernio.webhookFailed", { reason: errorText(result.webhook) }) },
-              });
+      <Replaceable
+        name={t("zernio.fields.key")}
+        saved={Boolean(zernioKey)}
+        attention={zernioKey?.readable === false}
+        summary={zernioKey && <KeyFacts saved={zernioKey} />}
+        actions={
+          <ConfirmRemove
+            label={t("zernio.removeKey")}
+            title={t("zernio.removeKeyTitle")}
+            body={t("zernio.removeKeyBody")}
+            confirm={t("zernio.removeKey")}
+            disabled={busy}
+            onConfirm={async () => {
+              const result = await runLong("removeZernioKey");
+              if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
+              setConnectMessage({});
+              toast({ title: t("zernio.keyRemoved") });
               router.refresh();
-            });
-          }}
-        >
-          <Field
-            id="zernio-key"
-            type="password"
+            }}
+          />
+        }
+      >
+        {(form) => (
+          <KeyForm
+            id="zernio"
             label={t("zernio.fields.key")}
             help={t("zernio.keyHelp")}
-            required
-            maxLength={500}
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            autoComplete="new-password"
+            submit={t("zernio.save")}
+            cancel={form.cancel}
+            save={async (key, own) => {
+              const result = await runLong("saveZernioKey", key, own);
+              if (!result.ok) return errorText(result.error);
+              toast({ title: t("zernio.saved") });
+              // The key is saved either way; the webhook's own state stands below.
+              if (result.webhook !== "set_up") toast({ title: t("zernio.webhookFailed", { reason: errorText(result.webhook) }), variant: "error" });
+              router.refresh();
+              form.done();
+            }}
           />
-          <OwnPasswordField id="zernio-own-password" value={own} onChange={setOwn} />
-          <div className="flex flex-wrap items-center gap-2">
-            {/* With a key saved, the next step is connecting, so saving another key steps back to secondary. */}
-            <Button type="submit" variant={zernioKey ? "secondary" : "default"} pending={pending}>
-              {t("zernio.save")}
-            </Button>
-            {zernioKey && (
-              <ConfirmRemove
-                label={t("zernio.removeKey")}
-                title={t("zernio.removeKeyTitle")}
-                body={t("zernio.removeKeyBody")}
-                confirm={t("zernio.removeKey")}
-                disabled={busy}
-                onConfirm={async () => {
-                  const result = await runLong("removeZernioKey");
-                  if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
-                  setKeyMessage({});
-                  setConnectMessage({});
-                  toast({ title: t("zernio.keyRemoved") });
-                  router.refresh();
-                }}
-              />
-            )}
-          </div>
-          <FormMessage error={keyMessage.error} success={keyMessage.success} />
-          {keyMessage.webhook && (
-            <p role="status" className={keyMessage.webhook.ok ? "-mt-3 text-sm text-text-secondary" : "-mt-3 text-sm text-warning"}>
-              {keyMessage.webhook.text}
-            </p>
-          )}
-        </form>
-      </div>
+        )}
+      </Replaceable>
 
       {webhooks}
 
       <div className="grid gap-4">
-        <h3 className="text-xs text-muted-foreground">{t("zernio.connectionsTitle")}</h3>
+        <h4 className="text-xs text-muted-foreground">{t("zernio.connectionsTitle")}</h4>
         {connections.length === 0 ? (
           <p className="text-sm text-text-secondary">{t("zernio.noConnections")}</p>
         ) : (

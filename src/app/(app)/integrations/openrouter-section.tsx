@@ -6,131 +6,101 @@ import { useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { Gauge } from "@/components/gauge";
-import { OwnPasswordField } from "@/components/own-password-field";
+import { Replaceable } from "@/components/replaceable";
 import { useToast } from "@/components/toast";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { removeOpenRouterKeyAction, setOpenRouterBudgetAction, setOpenRouterModelsAction } from "./actions";
+import { KeyFacts, KeyForm } from "./key-form";
 import { ConfirmRemove } from "./meta-form";
 
-type OpenRouterView = { last4: string; sttModel: string; llmModel: string; budgetUsd: number; monthSpentUsd: number; updatedAt: Date; updatedBy: string | null } | null;
+type OpenRouterView = { last4: string; sttModel: string; llmModel: string; budgetUsd: number; monthSpentUsd: number; updatedAt: Date; updatedBy: string | null; readable: boolean } | null;
 const MODEL_PATTERN = "[a-z0-9._\\-]+/[a-z0-9._:\\-]+";
 
 /** OpenRouter: the team's API key (transcripts and summaries of call recordings) and the two models it uses. */
 export function OpenRouterSection({ saved, defaults }: { saved: OpenRouterView; defaults: { sttModel: string; llmModel: string } }) {
   const t = useTranslations("integrations.openrouter");
-  const tc = useTranslations("integrations");
   const errorText = useErrorText();
   const format = useFormatter();
   const toast = useToast();
   const router = useRouter();
-  const [key, setKey] = useState("");
-  const [own, setOwn] = useState("");
   const [sttModel, setSttModel] = useState(saved?.sttModel ?? defaults.sttModel);
   const [llmModel, setLlmModel] = useState(saved?.llmModel ?? defaults.llmModel);
-  const [keyMessage, setKeyMessage] = useState<{ error?: string; success?: string }>({});
   const [modelMessage, setModelMessage] = useState<{ error?: string; success?: string }>({});
   const [budget, setBudget] = useState(String(saved?.budgetUsd ?? 10));
   const [budgetMessage, setBudgetMessage] = useState<{ error?: string; success?: string }>({});
   // One task per action, so only the button that was pressed shows progress; the others wait while it runs.
-  const [saving, startSave] = useLongTask();
   const [testing, startTest] = useLongTask();
   const [savingModels, startModels] = useLongTask();
   const [savingBudget, startBudget] = useLongTask();
-  const busy = saving || testing || savingModels || savingBudget;
+  const busy = testing || savingModels || savingBudget;
   const usd = (value: number) => format.number(value, { style: "currency", currency: "USD" });
 
   return (
     <div className="grid gap-8">
-      <div className="grid gap-6">
-        <div className="grid gap-1.5 text-sm">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {saved ? <Badge variant="success">{tc("status.on")}</Badge> : <Badge variant="neutral">{tc("status.off")}</Badge>}
-            {saved && <span className="font-medium">{t("keyLast4", { last4: saved.last4 })}</span>}
-          </div>
-          {saved && (
-            <p className="text-xs text-muted-foreground">
-              {tc("changed", { name: saved.updatedBy ?? tc("system"), date: format.dateTime(saved.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}
-            </p>
-          )}
-        </div>
-
-        <form
-          className="grid gap-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            startSave(async () => {
-              setKeyMessage({});
-              const result = await runLong("saveOpenRouterKey", key, own);
-              setOwn("");
-              if (!result.ok) return setKeyMessage({ error: errorText(result.error) });
-              setKey("");
-              setKeyMessage({ success: t("saved") });
-              router.refresh();
-            });
-          }}
-        >
-          <Field
-            id="openrouter-key"
-            type="password"
-            label={t("fields.key")}
-            help={saved ? t("keyHelpSaved") : t("keyHelp")}
-            required
-            maxLength={500}
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            autoComplete="new-password"
-          />
-          <OwnPasswordField id="openrouter-own-password" value={own} onChange={setOwn} />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" pending={saving} disabled={!key.trim() || (busy && !saving)}>
-              {t("save")}
-            </Button>
-            {saved && (
-              <>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  pending={testing}
-                  disabled={busy && !testing}
-                  onClick={() =>
-                    startTest(async () => {
-                      setKeyMessage({});
-                      const result = await runLong("testOpenRouterKey");
-                      if (!result.ok) return setKeyMessage({ error: errorText(result.error) });
-                      setKeyMessage({ success: result.limit === null ? t("testOkNoLimit", { usage: usd(result.usage) }) : t("testOk", { usage: usd(result.usage), limit: usd(result.limit) }) });
-                    })
-                  }
-                >
-                  {t("test")}
-                </Button>
-                <ConfirmRemove
-                  label={t("removeKey")}
-                  title={t("removeKeyTitle")}
-                  body={t("removeKeyBody")}
-                  confirm={t("removeKey")}
-                  disabled={busy}
-                  onConfirm={async () => {
-                    const result = await removeOpenRouterKeyAction();
+      <Replaceable
+        name={t("fields.key")}
+        saved={Boolean(saved)}
+        attention={saved?.readable === false}
+        summary={saved && <KeyFacts saved={saved} />}
+        actions={
+          <>
+            {saved?.readable && (
+              <Button
+                type="button"
+                variant="secondary"
+                pending={testing}
+                disabled={busy && !testing}
+                onClick={() =>
+                  startTest(async () => {
+                    const result = await runLong("testOpenRouterKey");
                     if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
-                    setKeyMessage({});
-                    toast({ title: t("keyRemoved") });
-                    router.refresh();
-                  }}
-                />
-              </>
+                    toast({ title: result.limit === null ? t("testOkNoLimit", { usage: usd(result.usage) }) : t("testOk", { usage: usd(result.usage), limit: usd(result.limit) }) });
+                  })
+                }
+              >
+                {t("test")}
+              </Button>
             )}
-          </div>
-          <FormMessage error={keyMessage.error} success={keyMessage.success} />
-        </form>
-      </div>
+            <ConfirmRemove
+              label={t("removeKey")}
+              title={t("removeKeyTitle")}
+              body={t("removeKeyBody")}
+              confirm={t("removeKey")}
+              disabled={busy}
+              onConfirm={async () => {
+                const result = await removeOpenRouterKeyAction();
+                if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
+                toast({ title: t("keyRemoved") });
+                router.refresh();
+              }}
+            />
+          </>
+        }
+      >
+        {(form) => (
+          <KeyForm
+            id="openrouter"
+            label={t("fields.key")}
+            help={t("keyHelp")}
+            submit={t("save")}
+            cancel={form.cancel}
+            save={async (key, own) => {
+              const result = await runLong("saveOpenRouterKey", key, own);
+              if (!result.ok) return errorText(result.error);
+              toast({ title: t("saved") });
+              router.refresh();
+              form.done();
+            }}
+          />
+        )}
+      </Replaceable>
 
       {saved && (
         <form
-          className="grid gap-4"
+          className="grid max-w-3xl gap-4"
           onSubmit={(e) => {
             e.preventDefault();
             startModels(async () => {
@@ -142,7 +112,7 @@ export function OpenRouterSection({ saved, defaults }: { saved: OpenRouterView; 
             });
           }}
         >
-          <h3 className="text-xs text-muted-foreground">{t("modelsTitle")}</h3>
+          <h4 className="text-xs text-muted-foreground">{t("modelsTitle")}</h4>
           {/* Model ids are identifiers, read and pasted character by character: the mono. */}
           <div className="grid items-start gap-4 @xl/main:grid-cols-2 *:min-w-0">
             <Field id="openrouter-stt" label={t("fields.sttModel")} help={t("sttHelp", { model: defaults.sttModel })} required maxLength={100} pattern={MODEL_PATTERN} value={sttModel} onChange={(e) => setSttModel(e.target.value)} spellCheck={false} autoCapitalize="none" className="font-mono" />
@@ -169,7 +139,7 @@ export function OpenRouterSection({ saved, defaults }: { saved: OpenRouterView; 
             });
           }}
         >
-          <h3 className="text-xs text-muted-foreground">{t("budgetTitle")}</h3>
+          <h4 className="text-xs text-muted-foreground">{t("budgetTitle")}</h4>
           {/* What the AI manager spent against the budget that stops it: a real denominator, so the gauge draws it. */}
           <div className="grid max-w-sm gap-1.5">
             <p className="text-sm text-text-secondary tabular-nums">{t("spent", { spent: usd(saved.monthSpentUsd), budget: usd(saved.budgetUsd) })}</p>

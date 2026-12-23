@@ -1,4 +1,4 @@
-import { createMember, expect, newPassword, newUserPage, signIn, test } from "./fixtures";
+import { createMember, expect, newPassword, newUserPage, openFields, signIn, test, toasts } from "./fixtures";
 import { decodedBody, inbox } from "./mail";
 
 // GreenMail (compose.dev.yaml) stands in for the transactional SMTP service; INSECURE_MAIL_TEST_HOSTS lets
@@ -8,6 +8,7 @@ test("a member who forgot the password gets a one-time link over the system SMTP
   await signIn(page, admin);
   await page.goto("/integrations");
   const smtp = page.getByRole("region", { name: "System mail (SMTP)" });
+  await openFields(smtp);
   await smtp.getByLabel("SMTP server").fill("greenmail");
   await smtp.getByLabel("Port").fill("3465");
   await smtp.getByLabel("Login").fill("jan");
@@ -19,7 +20,7 @@ test("a member who forgot the password gets a one-time link over the system SMTP
   await smtp.getByLabel("Password", { exact: true }).fill("greenmail-pass-123");
   await smtp.getByLabel("Your ADTsunami password").fill(admin.password);
   await smtp.getByRole("button", { name: "Test and save" }).click();
-  await expect(smtp.getByText("Signed in to the server and saved.")).toBeVisible();
+  await expect(toasts(page).getByText("Signed in to the server and saved.").first()).toBeVisible();
   await expect(smtp.getByText("Set up", { exact: true })).toBeVisible();
 
   // With system mail set up, invites go out by email too.

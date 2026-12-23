@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { choose, createMember, expect, type Member, posted, signIn, test } from "./fixtures";
+import { choose, createMember, expect, type Member, posted, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // The home dashboard (feature 011) against the fake Meta (compose.dev.yaml, service fake-ads). Sklep Online (act_1001,
@@ -86,7 +86,7 @@ test("the empty states lead from connecting Meta to tracking an account and its 
   await meta.getByLabel("Access token", { exact: true }).fill("EAABfakeGoodToken0000000000000001");
   await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
-  await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
+  await expect(toasts(page).getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.").first()).toBeVisible();
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: t.empty.trackTitle })).toBeVisible();

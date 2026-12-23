@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, createMember, expect, type FakeRequest, signIn, test } from "./fixtures";
+import { adWrites, createMember, expect, type FakeRequest, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Runs against the fake Meta and Zernio APIs (compose.dev.yaml, service fake-ads on 127.0.0.1:3002). One native
@@ -31,6 +31,7 @@ const meta = () => page.getByRole("region", { name: "Meta Ads (native)" });
 const zernio = () => page.getByRole("region", { name: "Zernio" });
 
 async function saveNative(secret: string, token: string) {
+  await openFields(meta());
   await meta().getByLabel("App ID", { exact: true }).fill(APP_ID);
   await meta().getByLabel("App secret", { exact: true }).fill(secret);
   await meta().getByLabel("Access token", { exact: true }).fill(token);
@@ -47,8 +48,8 @@ test("native connection: wrong secret, wrong app and a token without ads_read ar
   await saveNative(APP_SECRET, "EAABfakeNoAdsToken000000000000004");
   await expect(meta().getByText(en.errors.permission_missing)).toBeVisible();
   await saveNative(APP_SECRET, GOOD_TOKEN);
-  await expect(meta().getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
-  await expect(meta().getByText(/…0001/)).toBeVisible();
+  await expect(toasts(page).getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.").first()).toBeVisible();
+  await expect(meta().getByText(/••••0001/)).toBeVisible();
   // The secret and the token never come back to the browser.
   expect(await page.content()).not.toContain(APP_SECRET);
   expect(await page.content()).not.toContain(GOOD_TOKEN);
@@ -86,7 +87,7 @@ test("Zernio: a read-only key is refused; the hosted login connects and its ad a
   await zernio().getByLabel("Zernio API key").fill("zernio-good-key-0001");
   await zernio().getByLabel("Your ADTsunami password").fill(member.password);
   await zernio().getByRole("button", { name: "Check and save" }).click();
-  await expect(zernio().getByText(/…0001/)).toBeVisible();
+  await expect(zernio().getByText(/••••0001/)).toBeVisible();
 
   await zernio().getByRole("button", { name: "Connect a business account" }).click();
   await expect(page.getByRole("heading", { name: "Fake Zernio login" })).toBeVisible();
@@ -129,7 +130,7 @@ test("a revoked token shows needs reconnect and keeps the old figures; a new sav
   await fake("/__scenario", { scenario: "ok" });
   await page.goto("/integrations");
   await saveNative("", "");
-  await expect(meta().getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
+  await expect(toasts(page).getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.").first()).toBeVisible();
   await expect(meta().getByText("Working")).toBeVisible();
 });
 
