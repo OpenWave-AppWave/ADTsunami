@@ -316,8 +316,8 @@ function adOf(id) {
   const ad = edited(id, ADS[id] ?? state.created.ads.get(id) ?? state.manager?.ads[id]);
   return ad && { ...ad, adsetName: state.edits.get(ad.adsetId)?.name ?? ad.adsetName, campaignName: state.edits.get(ad.campaignId)?.name ?? ad.campaignName };
 }
-/** The campaigns of an ad account's lists: the fake's own, and copies made there (feature 022). */
-const listedCampaigns = (accountId) => [...CAMPAIGNS, ...[...state.created.campaigns.values()].filter((c) => c.copied && c.accountId === accountId)].map((c) => withBudget(edited(c.id, c)));
+/** The campaigns of an ad account's lists: the fake's own, and every one made there. */
+const listedCampaigns = (accountId) => [...CAMPAIGNS, ...[...state.created.campaigns.values()].filter((c) => c.accountId === accountId)].map((c) => withBudget(edited(c.id, c)));
 function graphObject(id, accountId) {
   const campaign = campaignOf(id);
   if (campaign) {

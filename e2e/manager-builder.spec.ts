@@ -92,6 +92,15 @@ test("set up: the native connection, Sklep Online tracked with goals, OpenRouter
     "insert into ad_account_goal (ad_account_id, target_cpl, monthly_lead_goal, daily_spend_cap) values ('1001', 20, 150, 90); " +
       `insert into app_setting (name, value) values ('ai_text', '{"provider":"openrouter","model":"google/gemini-3.8-flash"}') on conflict (name) do update set value = excluded.value;`,
   );
+  // The suggested budget leaves room for running lead campaigns: once synced, the account's own one is off, so that the
+  // numbers below do not depend on when the worker got to it.
+  await expect
+    .poll(() => {
+      compose("exec", "-T", "web", "node", "cli.mjs", "ads-sync");
+      return value("select last_synced_at is not null and sync_requested_at is null from ad_account where id = '1001';").split("\n")[0];
+    })
+    .toBe("t");
+  sql("update campaign set status = 'paused', status_at = now() at time zone 'UTC' + interval '1 day' where id = '9001';");
 });
 
 test("Offer: saved per account, evaluated by the AI into a scorecard, made into a new ad", async () => {
