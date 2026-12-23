@@ -117,7 +117,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   only through `sendSystemMail` (`src/lib/system-mail.ts`, SMTP set in Integrations). The server is used only while
   an active member answers for it: `distrustMailServerOf` (`team.ts`) stops it when that member loses access or changes
   their password, and `confirmSmtp` starts it again. Saving and confirming take the member's own password
-  (`provePassword`). Public actions rate-limit by
+  (`provePassword`), and so do inviting, deactivating, reactivating and a temporary password. Public actions rate-limit by
   `clientIp` (rightmost X-Forwarded-For, IPv6 per /64).
 - OAuth for `/api/mcp` (contract K41): `src/lib/oauth.ts` holds the settings of `@better-auth/mcp` and the doors:
   `/api/auth/*` answers only the routes given to `authRoute`, everything else is 404, so a new better-auth endpoint must

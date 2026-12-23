@@ -163,6 +163,11 @@ it("links that went through a server end when it is replaced or removed, not whe
   let sent = await links();
   await saveSmtp({ ...server("smtp.team.example"), fromEmail: "other@team.example" }, await signedIn(admin.id), admin.password, works);
   expect(await open(sent)).toEqual([true, true]);
+  // Saved again since they went out: they end all the same. Another login on the same host is another mailbox.
+  const before = sent;
+  sent = await links();
+  await saveSmtp({ ...server("smtp.team.example"), username: "other-mailbox" }, await signedIn(admin.id), admin.password, works);
+  expect([...(await open(before)), ...(await open(sent))]).toEqual([false, false, false, false]);
   sent = await links();
   await save(admin, "smtp.other.example");
   expect(await open(sent)).toEqual([false, false]);

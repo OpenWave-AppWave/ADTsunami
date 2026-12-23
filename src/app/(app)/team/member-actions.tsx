@@ -131,18 +131,21 @@ export function MemberActions({ id, name, deactivated, hours }: { id: string; na
       </AlertDialog>
 
       <AlertDialog open={dialog === "deactivate"} onOpenChange={closeDialog}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("team.deactivate.title", { name })}</AlertDialogTitle>
-            <AlertDialogDescription>{t("team.deactivate.body")}</AlertDialogDescription>
-          </AlertDialogHeader>
-          {error && <FormMessage error={error} />}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={pending}>{t("common.cancel")}</AlertDialogCancel>
-            <Button type="button" variant="destructive" pending={pending} onClick={() => run(() => deactivateMemberAction(id))}>
-              {t("team.deactivate.confirm")}
-            </Button>
-          </AlertDialogFooter>
+        <AlertDialogContent onOpenAutoFocus={toOwnField}>
+          <form className="contents" onSubmit={(e) => (e.preventDefault(), run(() => deactivateMemberAction(id, own)))}>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t("team.deactivate.title", { name })}</AlertDialogTitle>
+              <AlertDialogDescription>{t("team.deactivate.body")}</AlertDialogDescription>
+            </AlertDialogHeader>
+            {ownField}
+            {error && <FormMessage error={error} />}
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={pending}>{t("common.cancel")}</AlertDialogCancel>
+              <Button type="submit" variant="destructive" pending={pending}>
+                {t("team.deactivate.confirm")}
+              </Button>
+            </AlertDialogFooter>
+          </form>
         </AlertDialogContent>
       </AlertDialog>
     </>

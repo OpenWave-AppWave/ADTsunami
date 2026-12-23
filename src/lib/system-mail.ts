@@ -70,11 +70,12 @@ export async function saveSmtp(input: SmtpSettings & { password: string }, by: S
   const saved = await db.transaction(async (tx) => {
     await lockAccess(tx);
     if (!(await stillProven(tx, by, proof.hash))) return "unauthorized";
-    const [found] = await tx.select({ value: appSetting.value, since: appSetting.updatedAt }).from(appSetting).where(eq(appSetting.name, NAME)).for("update");
+    const [found] = await tx.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, NAME)).for("update");
     const before = found ? (JSON.parse(found.value) as Stored) : null;
     // The stored password was removed or replaced while the server answered: it must not come back.
     if (!input.password && before?.password !== previous?.password) return "smtp_changed";
-    if (found && before?.host !== host) await endMailedLinks(tx, found.since, by.id);
+    // Another login on the same host is another mailbox.
+    if (before && (before.host !== host || before.username !== username)) await endMailedLinks(tx, by.id);
     const row = { value, updatedById: by.id, updatedAt: new Date() };
     await tx.insert(appSetting).values({ name: NAME, ...row }).onConflictDoUpdate({ target: appSetting.name, set: row });
     await tx.insert(accountEvent).values({ type: "smtp_saved", actorId: by.id, detail: `${host}:${port} · ${fromEmail}` });
@@ -106,9 +107,9 @@ export async function clearSmtp(memberId: string, allowed: Allowed = (tx) => act
   const removed = await db.transaction(async (tx) => {
     await lockAccess(tx);
     if (!(await allowed(tx))) return "unauthorized" as const;
-    const [row] = await tx.delete(appSetting).where(eq(appSetting.name, NAME)).returning({ value: appSetting.value, since: appSetting.updatedAt });
+    const [row] = await tx.delete(appSetting).where(eq(appSetting.name, NAME)).returning({ value: appSetting.value });
     if (!row) return null;
-    await endMailedLinks(tx, row.since, memberId);
+    await endMailedLinks(tx, memberId);
     const server = JSON.parse(row.value) as Stored;
     await tx.insert(accountEvent).values({ type: "smtp_removed", actorId: memberId, detail: `${server.host}:${server.port}` });
     return server;
