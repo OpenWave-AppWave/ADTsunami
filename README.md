@@ -40,6 +40,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   or weekly digests.
 
 **Campaign control**
+- One view of an ad account: its campaigns, the ad sets inside a campaign and the ads inside an ad set, each with its
+  switch, budget, spend, leads, cost per lead and verdict. Up to 20 can be paused or resumed at once.
 - Pause and resume campaigns, ad sets and ads, and change budgets. Every change shows a live preview from Meta first,
   needs a member's confirmation and is recorded in the change history.
 

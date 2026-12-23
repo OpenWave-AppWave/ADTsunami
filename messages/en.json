@@ -154,12 +154,13 @@
       "settings": "Settings",
       "ads": "Meta Ads"
     },
+    "campaigns": "Campaigns",
     "accounts": "Ad accounts",
     "leads": "Leads",
     "leadsNew": "{count, plural, one {# new lead} other {# new leads}}",
     "stats": "Statistics",
     "winners": "Winners",
-    "generator": "Ad generator",
+    "generator": "New ad",
     "leadSettings": "Lead handling",
     "alerts": "Alerts",
     "changes": "Change history",
@@ -1577,34 +1578,38 @@
         "pauseSelected": "Pause selected"
       },
       "bulk": {
-        "title": "Pause {count, plural, one {# ad} other {# ads}}?",
-        "reading": "Reading the selected ads from Meta…",
-        "description": "Each ad is paused on its own, checked against Meta again right before, and gets its own line in the change history.",
-        "resultsIntro": "What happened to each ad:",
-        "results": "Results per ad",
+        "objects": "{type, select, campaign {{count, plural, one {# campaign} other {# campaigns}}} adset {{count, plural, one {# ad set} other {# ad sets}}} other {{count, plural, one {# ad} other {# ads}}}}",
+        "title": "{after, select, paused {Pause} other {Resume}} {objects}?",
+        "reading": "Reading what you selected from Meta…",
+        "description": "{after, select, paused {Each one is paused on its own, checked against Meta again right before, and gets its own line in the change history.} other {They start showing ads and spending their budget again. Each one is resumed on its own, checked against Meta again right before, and gets its own line in the change history.}}",
+        "resultsIntro": "What happened to each one:",
+        "results": "Result for each one",
         "toPause": "Will be paused",
-        "now": "{status} → Paused",
+        "toResume": "Will be resumed",
+        "now": "{after, select, paused {Active → Paused} other {Paused → Active}}",
         "alreadyPaused": "Already paused, left out",
+        "alreadyActive": "Already active, left out",
         "notChangeable": "Archived or deleted, left out",
         "unreadable": "Could not be read, left out",
-        "nothing": "Nothing to pause: every selected ad is already paused or could not be read.",
-        "confirm": "Pause {count, plural, one {# ad} other {# ads}}",
+        "nothing": "{after, select, paused {Nothing to pause: nothing you selected is active right now.} other {Nothing to resume: nothing you selected is paused right now.}}",
+        "confirm": "{after, select, paused {Pause} other {Resume}} {objects}",
         "paused": "Paused",
-        "done": "Paused {count, plural, one {# ad} other {# ads}}.",
-        "partial": "Paused {paused} of {count}: the dialog says what stopped the rest.",
+        "resumed": "Resumed",
+        "done": "{after, select, paused {Paused} other {Resumed}} {objects}.",
+        "partial": "{after, select, paused {Paused} other {Resumed}} {done} of {count}: the dialog says what stopped the rest.",
         "close": "Close",
         "errors": {
-          "too_many_ads": "Select at most 20 ads at a time."
+          "too_many_ads": "Select at most 20 at a time."
         },
-        "readingExpect": "Usually a few seconds. Nothing changes yet: first you see what would be paused.",
-        "pausing": "Pausing {count, plural, one {# ad} other {# ads}} in Meta…",
-        "pausingExpect": "One ad at a time, each checked in Meta right before. Keep this window open until it finishes.",
+        "readingExpect": "Usually a few seconds. Nothing changes yet: first you see what would change.",
+        "changing": "{after, select, paused {Pausing} other {Resuming}} {objects} in Meta…",
+        "changingExpect": "One at a time, each checked in Meta right before. Keep this window open until it finishes.",
         "stages": {
           "read": "Read from Meta",
           "confirm": "Your confirmation",
-          "pause": "Pausing"
+          "change": "{after, select, paused {Pausing} other {Resuming}}"
         },
-        "next": "Close this window to see the new statuses in the table."
+        "next": "Close this window to see the new states in the table."
       },
       "breakdown": {
         "title": "Breakdown",
@@ -3045,6 +3050,98 @@
       "all": "Full change history"
     },
     "autopilot": "Autopilot"
+  },
+  "campaigns": {
+    "title": "Campaigns",
+    "account": "Ad account",
+    "openAccount": "Account page",
+    "sections": {
+      "label": "Campaigns and accounts",
+      "campaigns": "Campaigns",
+      "accounts": "Accounts",
+      "winners": "Winners",
+      "compare": "Comparison",
+      "changes": "History"
+    },
+    "totals": "Results in the chosen period",
+    "levels": {
+      "label": "Level",
+      "campaign": "Campaigns",
+      "adset": "Ad sets",
+      "ad": "Ads"
+    },
+    "scope": {
+      "label": "Open campaign",
+      "all": "All campaigns"
+    },
+    "filters": {
+      "label": "Campaign filters",
+      "search": "Search by name",
+      "state": "State",
+      "states": {
+        "any": "All except archived",
+        "on": "On",
+        "off": "Paused",
+        "archived": "Archived and deleted"
+      },
+      "chip": "State: {value}",
+      "clear": "Clear filters"
+    },
+    "columns": {
+      "state": "State",
+      "name": "Name",
+      "budget": "Budget",
+      "spend": "Spend",
+      "leads": "Leads",
+      "cpl": "Cost per lead",
+      "results": "Results",
+      "ctr": "CTR",
+      "verdict": "Verdict",
+      "actions": "Actions"
+    },
+    "switch": "Delivery: {name}",
+    "on": "On",
+    "off": "Paused",
+    "delivery": {
+      "parent_off": "{level, select, ad {Campaign or ad set paused} other {Campaign paused}}",
+      "review": "In review",
+      "rejected": "Rejected",
+      "issues": "Delivery issues",
+      "archived": "Archived",
+      "deleted": "Deleted",
+      "unknown": "State not read yet"
+    },
+    "budget": {
+      "inAdsets": "In ad sets",
+      "inCampaign": "In the campaign"
+    },
+    "target": {
+      "value": "Target: {value}",
+      "over": "{change} above target",
+      "under": "{change} below target",
+      "on": "On target"
+    },
+    "actions": {
+      "menu": "Actions: {name}",
+      "details": "Details"
+    },
+    "selection": {
+      "all": "Select all on this page",
+      "label": "Selected items",
+      "count": "{count} selected",
+      "tooMany": "Select at most {max} at a time."
+    },
+    "empty": {
+      "noAccountsTitle": "No tracked accounts",
+      "noAccountsBody": "Track an ad account and its campaigns appear here.",
+      "noAccountsAction": "Go to ad accounts",
+      "notSyncedTitle": "This account has not synced yet",
+      "notSyncedBody": "Campaigns appear after the first sync, usually within a few minutes.",
+      "noneTitle": "{level, select, campaign {No campaigns} adset {No ad sets} other {No ads}}",
+      "noneBody": "Anything created in Meta appears here after the next sync. The state filter shows archived ones.",
+      "noMatchTitle": "Nothing matches the filters",
+      "noMatchBody": "Change the name you search for or the state."
+    }
   },
   "campaignPage": {
     "fallbackTitle": "Campaign",

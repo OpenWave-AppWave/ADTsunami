@@ -7,6 +7,10 @@ export const stickyActionHead = pinned;
 
 export const stickyActionCell = `${pinned} [tr:hover>&]:bg-accent [tr:has(:focus-visible)>&]:bg-accent [tr:has([aria-expanded=true])>&]:bg-muted [tr[data-state=selected]>&]:bg-muted`;
 
+// The name stays in view while the figures scroll under it: the same recipe at the left edge, once there is room for it.
+export const stickyNameCell =
+  "@md:sticky @md:left-0 @md:z-[1] @md:bg-card @md:shadow-[inset_-1px_0_0_var(--border)] @md:[tr:hover>&]:bg-accent @md:[tr:has(:focus-visible)>&]:bg-accent @md:[tr[data-state=selected]>&]:bg-muted";
+
 // Inside a table the action buttons show only their icons until the table (its @container) has room for the labels;
 // the label text then stays in the accessible name (sr-only), so names do not change. An icon shows only while its
 // label is hidden: beside the word it would be decoration (DESIGN.md §8). Icons carry `data-icon` and start hidden.

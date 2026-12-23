@@ -4,7 +4,7 @@ import { type CreativeRead, parseZernioCreative, parseZernioMedia, type PreviewF
 import type { AdObject } from "@/db/schema";
 import { type LiveObject, type ObjectSetup, parseLiveObject, parseSetup, switchState } from "@/lib/ad-object";
 import { ADSET_FIELDS, ADSET_SETUP_FIELDS, adsRequest, CAMPAIGN_FIELDS, CAMPAIGN_SETUP_FIELDS, type HttpResult, isHostedLoginUrl, MEMBER_TIMEOUT_MS, waitFor } from "@/lib/ads-http";
-import type { AdAccountInfo, AdInfo, Breakdown, BreakdownLevel, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
+import { type AdAccountInfo, type AdInfo, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type ListedAd, type Outcome, ownStatus, type ProviderError, type ReachById, type ReachLevel, type Window } from "@/lib/ads-types";
 import { BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows } from "@/lib/meta-insights";
 import { allow } from "@/lib/rate-limit";
 import { isTimeZone } from "@/lib/report-period";
@@ -263,52 +263,128 @@ export async function campaignDays(key: string, accountId: string, adAccountId: 
 
 // Zernio reports budgets in whole units (major) of the account currency.
 const amount = z.number().nonnegative().max(1e15).nullable().optional();
-const liveCampaignsSchema = z.object({
-  data: z.array(
-    z.object({
-      platformCampaignId: z.string().regex(/^\d{1,32}$/),
-      campaignName: z.string().nullable().optional(),
-      platformCampaignStatus: z.string().max(50).nullable().optional(),
-      dailyBudget: amount,
-      lifetimeBudget: amount,
-      budgetRemaining: amount,
-    }),
-  ).max(500),
-  pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional(),
+const metaId = z.string().regex(/^\d{1,32}$/);
+const statusWord = z.string().max(50).nullable().optional();
+const liveCampaign = z.object({
+  platformCampaignId: metaId,
+  campaignName: z.string().nullable().optional(),
+  platformCampaignStatus: statusWord,
+  dailyBudget: amount,
+  lifetimeBudget: amount,
+  budgetRemaining: amount,
 });
 // Meta leaves archived and deleted campaigns out unless asked for; their stored status must not go stale.
 const LIVE_STATUSES = "ACTIVE,PAUSED,IN_PROCESS,WITH_ISSUES,DELETED,ARCHIVED";
 
-/** Every campaign of an ad account with its status and budget, read live from Meta through Zernio (no objective). */
-export async function liveCampaigns(key: string, accountId: string, adAccountId: string, options: Options = {}): Promise<Outcome<CampaignInfo[]>> {
-  const found = new Map<string, CampaignInfo>();
+/** Every row of one of an ad account's lists (`limit` rows a page): the whole list or an error, never part of it. */
+async function accountRows<T extends z.ZodType>(key: string, adAccountId: string, list: "live-campaigns" | "live-ad-sets" | "ads", query: Record<string, string>, limit: number, maxPages: number, item: T, options: Options): Promise<Outcome<z.infer<T>[]>> {
+  const schema = z.object({ data: z.array(item).max(limit), pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional() });
+  const rows: z.infer<T>[] = [];
   let cursor: string | undefined;
-  for (let n = 0; n < 50; n++) {
+  for (let n = 0; n < maxPages; n++) {
     if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
-    const result = await adsRequest("zernio", "GET", `/ad-accounts/act_${adAccountId}/live-campaigns`, {
+    const result = await adsRequest("zernio", "GET", `/ad-accounts/act_${adAccountId}/${list}`, {
       bearer: key,
-      query: { connectionId: accountId, status: LIVE_STATUSES, limit: "500", ...(cursor && { cursor }) },
+      query: { ...query, limit: String(limit), ...(cursor && { cursor }) },
       timeoutMs: options.timeoutMs,
     });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
-    const parsed = liveCampaignsSchema.safeParse(result.body);
+    const parsed = schema.safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
-    for (const c of parsed.data.data) {
-      const lifetime = c.lifetimeBudget ? c.lifetimeBudget.toFixed(2) : null;
-      found.set(c.platformCampaignId, {
-        id: c.platformCampaignId,
-        name: toStorable(c.campaignName ?? c.platformCampaignId),
-        objective: null,
-        status: campaignStatus(c.platformCampaignStatus),
-        dailyBudget: c.dailyBudget ? c.dailyBudget.toFixed(2) : null,
-        lifetimeBudget: lifetime,
-        budgetRemaining: lifetime && typeof c.budgetRemaining === "number" ? c.budgetRemaining.toFixed(2) : null,
-      });
-    }
+    rows.push(...parsed.data.data);
     cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
-    if (!cursor) return { ok: true, value: [...found.values()] };
+    if (!cursor) return { ok: true, value: rows };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+const budget = (value: number | null | undefined) => (value ? value.toFixed(2) : null);
+
+/** Every campaign of an ad account with its status and budget, read live from Meta through Zernio (no objective). */
+export async function liveCampaigns(key: string, accountId: string, adAccountId: string, options: Options = {}): Promise<Outcome<CampaignInfo[]>> {
+  const listed = await accountRows(key, adAccountId, "live-campaigns", { connectionId: accountId, status: LIVE_STATUSES }, 500, 50, liveCampaign, options);
+  if (!listed.ok) return listed;
+  const found = new Map<string, CampaignInfo>();
+  for (const c of listed.value) {
+    const lifetime = budget(c.lifetimeBudget);
+    found.set(c.platformCampaignId, {
+      id: c.platformCampaignId,
+      name: toStorable(c.campaignName ?? c.platformCampaignId),
+      objective: null,
+      status: campaignStatus(c.platformCampaignStatus),
+      dailyBudget: budget(c.dailyBudget),
+      lifetimeBudget: lifetime,
+      budgetRemaining: lifetime && typeof c.budgetRemaining === "number" ? c.budgetRemaining.toFixed(2) : null,
+    });
+  }
+  return { ok: true, value: [...found.values()] };
+}
+
+const liveAdset = z.object({
+  platformAdSetId: metaId,
+  adSetName: z.string().nullable(),
+  platformCampaignId: metaId,
+  platformAdSetStatus: statusWord,
+  configuredStatus: statusWord,
+  dailyBudget: amount,
+  lifetimeBudget: amount,
+});
+// Without DELETED, as natively: an ad set no longer listed is deleted.
+const ADSET_STATUSES = "ACTIVE,PAUSED,IN_PROCESS,WITH_ISSUES,CAMPAIGN_PAUSED,ARCHIVED";
+
+/** Every ad set of an ad account but deleted ones, with its own switch and budget, read live from Meta through Zernio (feature 022). */
+export async function liveAdsets(key: string, accountId: string, adAccountId: string, options: Options = {}): Promise<Outcome<AdsetInfo[]>> {
+  const listed = await accountRows(key, adAccountId, "live-ad-sets", { connectionId: accountId, status: ADSET_STATUSES }, 500, 50, liveAdset, options);
+  if (!listed.ok) return listed;
+  return {
+    ok: true,
+    value: listed.value.map((s) => ({
+      id: s.platformAdSetId,
+      name: toStorable(s.adSetName ?? s.platformAdSetId),
+      campaignId: s.platformCampaignId,
+      ownStatus: ownStatus(s.configuredStatus),
+      effectiveStatus: s.platformAdSetStatus?.toUpperCase() ?? null,
+      dailyBudget: budget(s.dailyBudget),
+      lifetimeBudget: budget(s.lifetimeBudget),
+    })),
+  };
+}
+
+const storedAd = z.object({
+  name: z.string(),
+  status: z.string().max(50),
+  platformStatus: statusWord,
+  configuredStatus: statusWord,
+  platformAdId: metaId.nullable(),
+  platformAdSetId: metaId.nullable(),
+  platformCampaignId: metaId.nullable(),
+  syncedAt: z.iso.datetime({ offset: true }).nullable(),
+  updatedAt: z.iso.datetime({ offset: true }),
+});
+
+/**
+ * Every ad of an ad account as Zernio stores it (feature 022; it has no live list of ads): each with the time Zernio read
+ * it. A new ad may not be there yet, and one deleted at Meta stays with the status `cancelled`, so the list is never complete.
+ */
+export async function storedAds(key: string, accountId: string, adAccountId: string, options: Options = {}): Promise<Outcome<AdList>> {
+  const listed = await accountRows(key, adAccountId, "ads", { accountId }, 100, 100, storedAd, options);
+  if (!listed.ok) return listed;
+  const ads: ListedAd[] = [];
+  for (const a of listed.value) {
+    // Not at Meta (yet): an ad whose creation there failed or still runs.
+    if (!a.platformAdId) continue;
+    const deleted = a.status === "cancelled" && ownStatus(a.platformStatus) !== "archived";
+    ads.push({
+      id: a.platformAdId,
+      name: toStorable(a.name),
+      adsetId: a.platformAdSetId,
+      campaignId: a.platformCampaignId,
+      ownStatus: deleted ? "deleted" : ownStatus(a.configuredStatus),
+      effectiveStatus: deleted ? "DELETED" : (a.platformStatus?.toUpperCase() ?? null),
+      readAt: new Date(a.syncedAt ?? a.updatedAt),
+    });
+  }
+  return { ok: true, value: { ads, complete: false } };
 }
 
 // ---- Webhooks (feature 003): ADTsunami's own webhook at Zernio

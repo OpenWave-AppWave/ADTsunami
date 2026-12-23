@@ -43,7 +43,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   age, gender on demand, cached 6 h, `/api/breakdowns`), `ad-analysis.ts` (the account page's analysis: filters in the
   URL, rows per level), `ad-verdict.ts` (pure: Scale / Watch / Stop lanes from the "Ad scoring" rules against the target
   CPL or the period's average) and `analysis-views.ts` (views saved for the team); changes to
-  campaigns, ad sets and ads (feature 014): `ad-changes.ts`; publishing a generated ad (feature 015): `ad-publish.ts`
+  campaigns, ad sets and ads (feature 014): `ad-changes.ts`; the campaigns view `/campaigns` (feature 022): `ads-tree.ts`
+  (every campaign, ad set or ad of an account with its switch, budget, figures and verdict; filters in the URL); publishing a generated ad (feature 015): `ad-publish.ts`
   (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body).
 - `src/lib/ocean`: Ocean Connect, code shared by the three Ocean apps (events and their schemas, signatures, the client
   for another app's address, retries, API keys, REST and OpenAPI, tokens for personal data). The same files live in

@@ -303,6 +303,10 @@ export const adAccountReach = pgTable(
 export const CAMPAIGN_STATUSES = ["active", "paused", "in_process", "with_issues", "archived", "deleted"] as const;
 export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
 
+/** The own switch of an ad set or an ad (Meta's `status`, not what stands above it). */
+export const OWN_STATUSES = ["active", "paused", "archived", "deleted"] as const;
+export type OwnStatus = (typeof OWN_STATUSES)[number];
+
 export const campaign = pgTable(
   "campaign",
   {
@@ -431,9 +435,17 @@ export const ad = pgTable(
     creativeFetchedAt: timestamp("creative_fetched_at"),
     creativeFailures: integer("creative_failures").notNull().default(0),
     creativeRetryAt: timestamp("creative_retry_at"),
+    // Feature 022: its own switch and Meta's effective_status (upper case), null until read; statusAt as on campaign.
+    ownStatus: text("own_status", { enum: OWN_STATUSES }),
+    effectiveStatus: text("effective_status"),
+    statusAt: timestamp("status_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
-  (table) => [index("ad_pending_idx").on(table.retryAt).where(sql`fetched_at is null`), index("ad_account_idx").on(table.adAccountId)],
+  (table) => [
+    index("ad_pending_idx").on(table.retryAt).where(sql`fetched_at is null`),
+    index("ad_account_idx").on(table.adAccountId),
+    check("ad_own_status_check", sql`${table.ownStatus} in (${inList(OWN_STATUSES)})`),
+  ],
 );
 
 /** An ad's creative images (feature 008): position 0 the main image or video poster, 1..10 carousel cards. */
@@ -663,13 +675,24 @@ export const adDay = pgTable(
   ],
 );
 
-export const adset = pgTable("adset", {
-  id: text("id").primaryKey(),
-  campaignId: text("campaign_id").notNull(),
-  adAccountId: text("ad_account_id").notNull(),
-  name: text("name").notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+export const adset = pgTable(
+  "adset",
+  {
+    id: text("id").primaryKey(),
+    campaignId: text("campaign_id").notNull(),
+    adAccountId: text("ad_account_id").notNull(),
+    name: text("name").notNull(),
+    // Feature 022: its own switch and Meta's effective_status (upper case), null until read; statusAt as on campaign.
+    ownStatus: text("own_status", { enum: OWN_STATUSES }),
+    effectiveStatus: text("effective_status"),
+    statusAt: timestamp("status_at"),
+    // Major units of the account currency; null when the campaign holds the budget.
+    dailyBudget: numeric("daily_budget", { precision: 20, scale: 2 }),
+    lifetimeBudget: numeric("lifetime_budget", { precision: 20, scale: 2 }),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("adset_account_idx").on(table.adAccountId), check("adset_own_status_check", sql`${table.ownStatus} in (${inList(OWN_STATUSES)})`)],
+);
 
 /** Reach of one ad account for one period, read live from Meta (not additive over days), kept 6 hours. */
 export const reachCache = pgTable("reach_cache", {

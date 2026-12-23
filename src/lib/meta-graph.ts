@@ -4,9 +4,11 @@ import type { AdObject } from "@/db/schema";
 import { type LiveObject, type ObjectSetup, parseLiveObject, parseSetup } from "@/lib/ad-object";
 import {
   AD_FIELDS,
+  AD_LIST_FIELDS,
   AD_PREVIEW_FIELDS,
   AD_STATUS_FIELDS,
   ADSET_FIELDS,
+  ADSET_LIST_FIELDS,
   ADSET_SETUP_FIELDS,
   adsRequest,
   CAMPAIGN_FIELDS,
@@ -18,7 +20,7 @@ import {
 } from "@/lib/ads-http";
 import { type CreativeRead, graphPreviewHtml, parseGraphCreative, type PreviewFormat, previewSrc } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import type { AdAccountInfo, AdInfo, Breakdown, BreakdownLevel, CampaignDayRow, CampaignInfo, Outcome, ProviderError, ReachById, ReachLevel, Window } from "@/lib/ads-types";
+import { type AdAccountInfo, type AdInfo, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type Outcome, ownStatus, type ProviderError, type ReachById, type ReachLevel, type Window } from "@/lib/ads-types";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows } from "@/lib/meta-insights";
 import { isTimeZone } from "@/lib/report-period";
@@ -176,20 +178,17 @@ const budget = (value: string | undefined, currency: string) => (value === undef
 // Without the filter Meta leaves archived and deleted campaigns out, and their stored status would go stale.
 const CAMPAIGN_EFFECTIVE_STATUSES = JSON.stringify(["ACTIVE", "PAUSED", "DELETED", "ARCHIVED", "IN_PROCESS", "WITH_ISSUES"]);
 
-/**
- * Every campaign of an ad account with its status (`effective_status`) and its own budget (in Meta's offset units of
- * the account `currency`, returned in major units), archived and deleted ones included.
- */
-export async function campaigns(credentials: NativeCredentials, accountId: string, currency: string, options: Options = {}): Promise<Outcome<CampaignInfo[]>> {
-  const found: CampaignInfo[] = [];
+/** Every object on one edge of an ad account (campaigns, ad sets, ads): the whole list or an error, never part of it. */
+async function accountObjects<T extends z.ZodType>(credentials: NativeCredentials, accountId: string, edge: "campaigns" | "adsets" | "ads", fields: string, effectiveStatus: string, item: T, options: Options): Promise<Outcome<z.infer<T>[]>> {
+  const found: z.infer<T>[] = [];
   let after: string | undefined;
   for (let n = 0; n < MAX_PAGES; n++) {
     if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
-    const result = await adsRequest("meta", "GET", `/act_${accountId}/campaigns`, {
+    const result = await adsRequest("meta", "GET", `/act_${accountId}/${edge}`, {
       bearer: credentials.token,
       query: {
-        fields: "id,name,objective,effective_status,daily_budget,lifetime_budget,budget_remaining",
-        effective_status: CAMPAIGN_EFFECTIVE_STATUSES,
+        fields,
+        effective_status: effectiveStatus,
         limit: "500",
         appsecret_proof: appsecretProof(credentials.token, credentials.appSecret),
         ...(after && { after }),
@@ -197,24 +196,63 @@ export async function campaigns(credentials: NativeCredentials, accountId: strin
       timeoutMs: options.timeoutMs,
     });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
-    const parsed = page(campaignItem).safeParse(result.body);
+    const parsed = page(item).safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
-    for (const c of parsed.data.data) {
-      found.push({
-        id: c.id,
-        name: toStorable(c.name),
-        objective: c.objective ?? null,
-        status: campaignStatus(c.effective_status),
-        dailyBudget: budget(c.daily_budget, currency),
-        lifetimeBudget: budget(c.lifetime_budget, currency),
-        // Remaining is only meaningful next to a lifetime budget.
-        budgetRemaining: c.lifetime_budget && c.lifetime_budget !== "0" && c.budget_remaining !== undefined ? metaAmountToMajor(BigInt(c.budget_remaining), currency) : null,
-      });
-    }
+    found.push(...parsed.data.data);
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
     if (!after) return { ok: true, value: found };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+/**
+ * Every campaign of an ad account with its status (`effective_status`) and its own budget (in Meta's offset units of
+ * the account `currency`, returned in major units), archived and deleted ones included.
+ */
+export async function campaigns(credentials: NativeCredentials, accountId: string, currency: string, options: Options = {}): Promise<Outcome<CampaignInfo[]>> {
+  const fields = "id,name,objective,effective_status,daily_budget,lifetime_budget,budget_remaining";
+  const listed = await accountObjects(credentials, accountId, "campaigns", fields, CAMPAIGN_EFFECTIVE_STATUSES, campaignItem, options);
+  if (!listed.ok) return listed;
+  return {
+    ok: true,
+    value: listed.value.map((c) => ({
+      id: c.id,
+      name: toStorable(c.name),
+      objective: c.objective ?? null,
+      status: campaignStatus(c.effective_status),
+      dailyBudget: budget(c.daily_budget, currency),
+      lifetimeBudget: budget(c.lifetime_budget, currency),
+      // Remaining is only meaningful next to a lifetime budget.
+      budgetRemaining: c.lifetime_budget && c.lifetime_budget !== "0" && c.budget_remaining !== undefined ? metaAmountToMajor(BigInt(c.budget_remaining), currency) : null,
+    })),
+  };
+}
+
+// Not DELETED: Meta does not return deleted ad sets and ads on these edges. One no longer listed is deleted.
+// Each edge takes only the statuses its objects can have.
+const ADSET_STATUSES = ["ACTIVE", "PAUSED", "ARCHIVED", "CAMPAIGN_PAUSED", "IN_PROCESS", "WITH_ISSUES"];
+const AD_STATUSES = [...ADSET_STATUSES, "ADSET_PAUSED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO"];
+const objectId = z.string().regex(/^\d{1,32}$/);
+const objectItem = z.object({ id: objectId, name: z.string(), campaign_id: objectId, status: z.string().max(50).optional(), effective_status: z.string().max(50).optional() });
+const adsetItem = objectItem.extend({ daily_budget: offsetAmount, lifetime_budget: offsetAmount });
+const listedAdItem = objectItem.extend({ adset_id: objectId });
+const objectState = (o: z.infer<typeof objectItem>) => ({ ownStatus: ownStatus(o.status), effectiveStatus: o.effective_status?.toUpperCase() ?? null });
+
+/** Every ad set of an ad account but deleted ones, with its own switch and budget (feature 022). */
+export async function adsets(credentials: NativeCredentials, accountId: string, currency: string, options: Options = {}): Promise<Outcome<AdsetInfo[]>> {
+  const listed = await accountObjects(credentials, accountId, "adsets", ADSET_LIST_FIELDS, JSON.stringify(ADSET_STATUSES), adsetItem, options);
+  if (!listed.ok) return listed;
+  return {
+    ok: true,
+    value: listed.value.map((s) => ({ id: s.id, name: toStorable(s.name), campaignId: s.campaign_id, ...objectState(s), dailyBudget: budget(s.daily_budget, currency), lifetimeBudget: budget(s.lifetime_budget, currency) })),
+  };
+}
+
+/** Every ad of an ad account but deleted ones, with its own switch (feature 022). */
+export async function ads(credentials: NativeCredentials, accountId: string, options: Options = {}): Promise<Outcome<AdList>> {
+  const listed = await accountObjects(credentials, accountId, "ads", AD_LIST_FIELDS, JSON.stringify(AD_STATUSES), listedAdItem, options);
+  if (!listed.ok) return listed;
+  return { ok: true, value: { ads: listed.value.map((a) => ({ id: a.id, name: toStorable(a.name), adsetId: a.adset_id, campaignId: a.campaign_id, ...objectState(a), readAt: null })), complete: true } };
 }
 
 // Deleted and archived campaigns and ads are left out of insights unless asked for, and their past results must stay.

@@ -23,6 +23,8 @@ function pages() {
     "/leads",
     "/leads?view=meetings",
     ...detail("/leads/:id", lead),
+    "/campaigns",
+    "/campaigns?level=ad",
     "/accounts",
     // The ad analysis (feature 020): lanes, quadrant and the table by default; the same ads as cards.
     ...detail("/accounts/:id", account),

@@ -9,6 +9,8 @@
 // OpenRouter (feature 018): /openrouter/api/v1/key, /audio/transcriptions (two speakers when diarize is asked) and
 // /chat/completions (the JSON summary, or the AI manager's explanations, feature 019); 401 without the good key. Requests are logged without the audio.
 // The comparison (feature 016): campaigns and ad sets answer setup reads; reach comes per ad set too.
+// The campaigns view (feature 022): an account's ad sets and ads as lists (Meta `/act_{id}/adsets|ads`, Zernio
+// `/ad-accounts/{id}/live-ad-sets|ads`), with every write made here.
 // Campaign control (feature 014): campaigns, ad sets and ads answer live reads (Meta `/{id}?fields=…`, Zernio
 // `/campaigns/{id}`, `/ad-sets/{id}`, `/ads/{id}/live-status`) and take writes (Meta `POST /{id}`, Zernio `PATCH`);
 // each write's body (and Zernio's Idempotency-Key) is kept in the log. Scenario `write_forbidden`: Zernio answers 403.
@@ -256,7 +258,11 @@ const ADSETS = Object.fromEntries(Object.values(ADS).map((a) => [a.adsetId, { id
  * belong to the account of the source asking (`accountId`): the fake runs the same campaigns in both.
  */
 const campaignOf = (id) => CAMPAIGNS.find((c) => c.id === id) ?? state.created.campaigns.get(id) ?? (state.manager?.campaign.id === id ? state.manager.campaign : undefined);
-const adsetOf = (id) => ADSETS[id] ?? state.created.adsets.get(id);
+const managerAdset = () => {
+  const [ad] = Object.values(state.manager?.ads ?? {});
+  return ad && { id: ad.adsetId, name: ad.adsetName, campaignId: ad.campaignId, accountId: ad.accountId };
+};
+const adsetOf = (id) => ADSETS[id] ?? state.created.adsets.get(id) ?? (managerAdset()?.id === id ? managerAdset() : undefined);
 const adOf = (id) => ADS[id] ?? state.created.ads.get(id) ?? state.manager?.ads[id];
 function graphObject(id, accountId) {
   const campaign = campaignOf(id);
@@ -272,13 +278,22 @@ function graphObject(id, accountId) {
   if (adset) {
     const status = state.switches.get(id) ?? adset.status ?? "ACTIVE";
     const effective = parentStatus(adset.campaignId) === "PAUSED" ? "CAMPAIGN_PAUSED" : status;
-    return { id, name: adset.name, account_id: adset.accountId, campaign_id: adset.campaignId, status, effective_status: effective, daily_budget: adset.dailyBudget ?? "0", lifetime_budget: "0", budget_remaining: "0" };
+    const set = state.budgets.get(id);
+    return { id, name: adset.name, account_id: adset.accountId, campaign_id: adset.campaignId, status, effective_status: effective, daily_budget: minor(set?.dailyBudget ?? adset.dailyBudget), lifetime_budget: minor(set?.lifetimeBudget), budget_remaining: minor(set?.lifetimeBudget) };
   }
   const ad = adOf(id);
   if (!ad) return null;
   const status = state.switches.get(id) ?? CREATIVES[id]?.status ?? ad.status ?? "ACTIVE";
   const effective = parentStatus(ad.campaignId) === "PAUSED" ? "CAMPAIGN_PAUSED" : (state.switches.get(ad.adsetId) ?? "ACTIVE") === "PAUSED" ? "ADSET_PAUSED" : status;
-  return { id, name: ad.name, account_id: ad.accountId, campaign_id: ad.campaignId, status, effective_status: effective };
+  return { id, name: ad.name, account_id: ad.accountId, campaign_id: ad.campaignId, adset_id: ad.adsetId, status, effective_status: effective };
+}
+/** Feature 022: every ad set or ad of an account as the live reads answer it, published ones included; `deleted` when it or its parent is. */
+function accountObjects(kind, accountId) {
+  const ids = kind === "adsets" ? [...Object.keys(ADSETS), ...state.created.adsets.keys(), managerAdset()?.id] : [...Object.keys(ADS), ...state.created.ads.keys(), ...Object.keys(state.manager?.ads ?? {})];
+  return ids
+    .map((id) => id && graphObject(id, accountId))
+    .filter((o) => o && o.account_id === accountId)
+    .map((o) => ({ ...o, deleted: [o, graphObject(o.campaign_id, accountId), o.adset_id && graphObject(o.adset_id, accountId)].some((p) => p && p.status === "DELETED") }));
 }
 
 /**
@@ -676,6 +691,15 @@ async function meta(req, res, url) {
       paging: { cursors: { before: "b", after: "a" } },
     });
   }
+  const [, listAccount, listKind] = path.match(/^\/act_(\d+)\/(adsets|ads)$/) ?? [];
+  if (listKind) {
+    const wanted = parseJson(url.searchParams.get("effective_status") ?? "") ?? [];
+    // As Meta: these edges refuse to list deleted objects.
+    if (wanted.includes("DELETED")) return graphError(res, 100, 1815001);
+    const fields = url.searchParams.get("fields").split(",");
+    const rows = accountObjects(listKind, listAccount).filter((o) => !o.deleted && wanted.includes(o.effective_status));
+    return send(res, 200, { data: rows.map((o) => Object.fromEntries(fields.map((f) => [f, o[f]]))), paging: { cursors: { before: "b", after: "a" } } });
+  }
   const insights = path.match(/^\/act_(\d+)\/insights$/);
   if (insights) {
     if (state.scenario === "rate") {
@@ -813,6 +837,43 @@ async function zernio(req, res, url) {
         budgetRemaining: major(c.budgetRemaining),
       })),
       pagination: { nextCursor: null, hasMore: false },
+    });
+  }
+  // Feature 022: ad sets read live from Meta, and the ads Zernio stored (one deleted at Meta stays, as `cancelled`).
+  const [, zernioListAccount, zernioList] = (req.method === "GET" && path.match(/^\/ad-accounts\/act_(\d+)\/(live-ad-sets|ads)$/)) || [];
+  if (zernioList === "live-ad-sets") {
+    const wanted = (url.searchParams.get("status") ?? "").split(",");
+    const budget = (value) => (value === "0" ? null : Number(value) / 100);
+    const rows = accountObjects("adsets", zernioListAccount).filter((o) => !o.deleted && wanted.includes(o.effective_status));
+    return send(res, 200, {
+      data: rows.map((o) => ({ platformAdSetId: o.id, adSetName: o.name, platformCampaignId: o.campaign_id, platformAdSetStatus: o.effective_status, configuredStatus: o.status, status: o.effective_status.toLowerCase(), dailyBudget: budget(o.daily_budget), lifetimeBudget: budget(o.lifetime_budget), budgetRemaining: budget(o.budget_remaining) })),
+      pagination: { nextCursor: null, hasMore: false },
+      meta: { platform: "metaads", currency: "EUR", readAt: new Date().toISOString() },
+    });
+  }
+  if (zernioList === "ads") {
+    const { items, next } = paginate(accountObjects("ads", zernioListAccount), url.searchParams.get("cursor"), url.searchParams.get("limit"));
+    const at = new Date().toISOString();
+    return send(res, 200, {
+      data: items.map((o) => ({
+        id: `zad_${o.id}`,
+        name: o.name,
+        platform: "facebook",
+        status: o.deleted ? "cancelled" : o.effective_status === "ACTIVE" ? "active" : "paused",
+        platformStatus: o.effective_status,
+        configuredStatus: o.status,
+        platformAdId: o.id,
+        platformAdSetId: o.adset_id,
+        adSetName: adsetOf(o.adset_id)?.name ?? null,
+        platformCampaignId: o.campaign_id,
+        campaignName: campaignOf(o.campaign_id)?.name ?? null,
+        platformAdAccountId: `act_${o.account_id}`,
+        createdAt: at,
+        updatedAt: at,
+        syncedAt: at,
+      })),
+      pagination: { nextCursor: next, hasMore: Boolean(next) },
+      meta: { backfillPending: false, fromDate: null, toDate: null, stale: false, staleSince: null },
     });
   }
   if (path.startsWith("/webhooks")) return webhooks(req, res, url, path, permission);

@@ -67,6 +67,10 @@ export const ADSET_ADS_FIELDS = "id,account_id,ads.limit(200){id}";
 export const CAMPAIGN_SETUP_FIELDS = "id,account_id,objective,buying_type,bid_strategy,daily_budget,lifetime_budget,start_time,stop_time";
 export const ADSET_SETUP_FIELDS = "id,account_id,campaign_id,optimization_goal,billing_event,bid_strategy,daily_budget,lifetime_budget,start_time,end_time,targeting";
 
+/** Every ad set and ad of an account with its switch and budget (feature 022), for the campaigns view. */
+export const ADSET_LIST_FIELDS = "id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget";
+export const AD_LIST_FIELDS = "id,name,adset_id,campaign_id,status,effective_status";
+
 /** Breakdowns of insights (feature 020): placement, age, gender; never the opt-in ones (impression_device, frequency_value). */
 export const BREAKDOWN_VALUES = ["publisher_platform,platform_position", "age", "gender"] as const;
 
@@ -86,6 +90,8 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
     limited: { breakdowns: BREAKDOWN_VALUES },
   },
   { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/campaigns$/, query: ["fields", "effective_status", "limit", "after", "appsecret_proof"] },
+  { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/adsets$/, query: ["fields", "effective_status", "limit", "after", "appsecret_proof"], fixed: { fields: [ADSET_LIST_FIELDS] } },
+  { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/ads$/, query: ["fields", "effective_status", "limit", "after", "appsecret_proof"], fixed: { fields: [AD_LIST_FIELDS] } },
   // Leads (feature 004): Pages with their tokens, their lead forms, the forms' leads, and one ad.
   { service: "meta", method: "GET", path: /^\/me\/accounts$/, query: ["fields", "limit", "after", "appsecret_proof"] },
   { service: "meta", method: "GET", path: /^\/\d{1,32}\/leadgen_forms$/, query: ["fields", "limit", "after", "appsecret_proof"] },
@@ -115,6 +121,8 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   // A query (read) of Meta insights through Zernio; POST because the query is a body.
   { service: "zernio", method: "POST", path: /^\/metrics\/platform-queries\/meta-ads$/, query: [] },
   { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/live-campaigns$/, query: ["connectionId", "status", "limit", "cursor"] },
+  { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/live-ad-sets$/, query: ["connectionId", "status", "limit", "cursor"] },
+  { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/ads$/, query: ["accountId", "limit", "cursor"] },
   // The team's stored leads, or one form's leads on a Page the login was granted (read live from Meta when Zernio stored none).
   { service: "zernio", method: "GET", path: /^\/leads$/, query: ["platform", "since", "until", "accountId", "pageId", "formId", "limit", "cursor"] },
   { service: "zernio", method: "GET", path: /^\/ads\/\d{1,32}$/, query: ["accountId", "include"], fixed: { include: ["details"] } },

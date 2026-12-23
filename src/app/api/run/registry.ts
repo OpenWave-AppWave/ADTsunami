@@ -29,8 +29,7 @@ import {
 } from "@/app/(app)/generator/actions";
 import { previewEnrolmentAction, previewSendAction } from "@/app/(app)/leads/actions";
 import { refreshAdPreviewAction } from "@/app/(app)/ads/actions";
-import { applyAdChangeAction, previewAdChangeAction } from "@/app/(app)/campaigns/actions";
-import { applyBulkPauseAction, previewBulkPauseAction } from "@/app/(app)/accounts/actions";
+import { applyAdChangeAction, applyBulkStatusAction, previewAdChangeAction, previewBulkStatusAction } from "@/app/(app)/campaigns/actions";
 import {
   applyRecommendationAction,
   auditOfferAction,
@@ -73,8 +72,8 @@ export const LONG_ACTIONS = {
   sendSlackTest: sendSlackTestAction,
   previewAdChange: previewAdChangeAction,
   applyAdChange: applyAdChangeAction,
-  previewBulkPause: previewBulkPauseAction,
-  applyBulkPause: applyBulkPauseAction,
+  previewBulkStatus: previewBulkStatusAction,
+  applyBulkStatus: applyBulkStatusAction,
   publishTargets: publishTargetsAction,
   publishPreview: publishPreviewAction,
   publishSummary: publishSummaryAction,

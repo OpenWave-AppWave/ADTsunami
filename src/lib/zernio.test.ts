@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResult } from "./ads-http";
-import { adAccountCurrency, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, keyProblem, listAdAccounts, listLeads, liveCampaigns } from "./zernio";
+import { adAccountCurrency, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, keyProblem, listAdAccounts, listLeads, liveAdsets, liveCampaigns, storedAds } from "./zernio";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -161,5 +161,35 @@ describe("campaignDays", () => {
     const result = await campaignDays("k", "acc_1", "55", "2026-12-01", "2026-12-01");
     expect(result.ok && result.value.rows.map((r) => [r.campaignId, r.spend])).toEqual([["9", "3.10"]]);
     expect(call).toBe(2);
+  });
+});
+
+describe("live ad sets and stored ads (feature 022)", () => {
+  it("reads ad sets with budgets in whole units and the own switch from configuredStatus", async () => {
+    vi.stubGlobal("fetch", async () =>
+      json({ data: [{ platformAdSetId: "1", adSetName: null, platformCampaignId: "9", platformAdSetStatus: "CAMPAIGN_PAUSED", configuredStatus: "ACTIVE", status: "paused", dailyBudget: 50.5, lifetimeBudget: null }], pagination: { nextCursor: null, hasMore: false } }),
+    );
+    expect(await liveAdsets("k", "acc_1", "42")).toEqual({ ok: true, value: [{ id: "1", name: "1", campaignId: "9", ownStatus: "active", effectiveStatus: "CAMPAIGN_PAUSED", dailyBudget: "50.50", lifetimeBudget: null }] });
+    vi.stubGlobal("fetch", async () => json({ error: { code: "rate_limited", type: "x", message: "m" } }, 429));
+    expect(await liveAdsets("k", "acc_1", "42")).toMatchObject({ ok: false, error: { kind: "rate_limited" } });
+  });
+
+  it("reads stored ads page by page with the time of each; cancelled means deleted, one not at Meta is left out, and the list never counts as complete", async () => {
+    const item = { name: "Ad", status: "active", platformStatus: "ACTIVE", configuredStatus: "ACTIVE", platformAdId: "7", platformAdSetId: "1", platformCampaignId: "9", syncedAt: "2026-12-20T10:00:00.000Z", updatedAt: "2026-12-21T10:00:00Z" };
+    const asked: URL[] = [];
+    vi.stubGlobal("fetch", async (url: URL) => {
+      asked.push(new URL(url));
+      return asked.length === 1
+        ? json({ data: [item, { ...item, platformAdId: null }], pagination: { nextCursor: "n", hasMore: true } })
+        : json({ data: [{ ...item, platformAdId: "8", status: "cancelled", syncedAt: null }, { ...item, platformAdId: "6", status: "cancelled", platformStatus: "ARCHIVED", configuredStatus: "ARCHIVED" }], pagination: { nextCursor: null, hasMore: false } });
+    });
+    const result = await storedAds("k", "acc_1", "42");
+    expect(asked.map((u) => [u.searchParams.get("limit"), u.searchParams.get("cursor")])).toEqual([["100", null], ["100", "n"]]);
+    expect(result.ok && result.value.complete).toBe(false);
+    expect(result.ok && result.value.ads.map((a) => [a.id, a.ownStatus, a.effectiveStatus, a.readAt?.toISOString()])).toEqual([
+      ["7", "active", "ACTIVE", "2026-12-20T10:00:00.000Z"],
+      ["8", "deleted", "DELETED", "2026-12-21T10:00:00.000Z"],
+      ["6", "archived", "ARCHIVED", "2026-12-20T10:00:00.000Z"],
+    ]);
   });
 });

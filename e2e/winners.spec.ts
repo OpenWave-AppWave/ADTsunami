@@ -132,7 +132,8 @@ test("statistics by ad and the dashboard show the same badges", async () => {
 
 test("the winners page lists winners most improved first, with filters", async () => {
   await page.goto("/");
-  await page.getByRole("navigation", { name: en.nav.label }).getByRole("link", { name: en.nav.winners }).click();
+  await page.getByRole("navigation", { name: en.nav.label }).getByRole("link", { name: en.nav.campaigns }).click();
+  await page.getByRole("navigation", { name: en.campaigns.sections.label }).getByRole("link", { name: en.campaigns.sections.winners }).click();
   await expect(page).toHaveURL(/\/winners$/);
   const rows = page.getByRole("main").getByRole("table").locator("tbody tr");
   await expect(rows).toHaveCount(2);

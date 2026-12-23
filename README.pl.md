@@ -45,6 +45,8 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   podsumowania dzienne albo tygodniowe.
 
 **Zarządzanie kampaniami**
+- Jeden widok konta reklamowego: kampanie, w kampanii zestawy reklam, w zestawie reklamy, każde z włącznikiem,
+  budżetem, wydatkami, leadami, kosztem leada i werdyktem. Naraz można wstrzymać albo wznowić do 20 pozycji.
 - Wstrzymujesz i wznawiasz kampanie, zestawy reklam i reklamy oraz zmieniasz budżety. Przed każdą zmianą widać
   aktualny podgląd z Meta. Zmiana wymaga potwierdzenia członka zespołu i trafia do historii zmian.
 

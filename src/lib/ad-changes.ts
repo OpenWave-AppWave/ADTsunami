@@ -24,7 +24,7 @@ import { campaignStatus } from "@/lib/ad-status";
 import { needsNameConfirmation, sameName } from "@/lib/ad-change-text";
 import { adsWrite, type HttpResult } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
-import type { Outcome, ProviderError } from "@/lib/ads-types";
+import { type Outcome, ownStatus, type ProviderError } from "@/lib/ads-types";
 import { nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
@@ -322,24 +322,25 @@ export async function applyChange(memberId: string, request: ChangeRequest): Pro
   return send(changeId, source, { found, request, before, name, memberId });
 }
 
-// ---- Pausing several ads at once (feature 020, FR-111): one live preview per ad, then one `applyChange` per ad.
+// ---- Pausing or resuming several objects at once (features 020, 022): one live preview and one `applyChange` for each.
 
-/** At most this many ads in one confirmation: the member's change window (20 per 10 minutes). */
-export const BULK_PAUSE_MAX = CHANGES_PER_WINDOW;
+/** At most this many objects in one confirmation: the member's change window (20 per 10 minutes). */
+export const BULK_MAX = CHANGES_PER_WINDOW;
 
-/** One selected ad as Meta has it now, under its own preview key; `error` when it could not be read. */
-export type BulkPreviewAd = { id: string; name: string; status: LiveObject["status"] | null; key: string | null; error: string | null };
+/** One selected object as Meta has it now, under its own preview key; `error` when it could not be read. */
+export type BulkPreviewObject = { id: string; name: string; status: LiveObject["status"] | null; key: string | null; error: string | null };
 
 /**
- * What the bulk pause dialog lists: every selected ad of the ad account read live, each recorded under its own key as a
- * single change's dialog would. Refused whole when an ad is not one of the account's or more than 20 are asked, and
+ * What the bulk dialog lists: every selected campaign, ad set or ad of the ad account read live, each recorded under its
+ * own key as a single change's dialog would. Refused whole when one is not the account's or more than 20 are asked, and
  * while the account or its connection waits for Meta's or Zernio's limits (20 live reads would only add to them).
  */
-export async function previewBulkPause(memberId: string, adAccountId: string, adIds: string[]): Promise<Result<{ ads: BulkPreviewAd[] }>> {
-  const ids = [...new Set(adIds)];
+export async function previewBulkStatus(memberId: string, adAccountId: string, type: AdObject, selected: string[]): Promise<Result<{ objects: BulkPreviewObject[] }>> {
+  const ids = [...new Set(selected)];
   if (!ids.length) return { ok: false, error: "invalid" };
-  if (ids.length > BULK_PAUSE_MAX) return { ok: false, error: "too_many_ads" };
-  const known = await db.select({ id: ad.id, name: ad.name }).from(ad).where(and(eq(ad.adAccountId, adAccountId), inArray(ad.id, ids)));
+  if (ids.length > BULK_MAX) return { ok: false, error: "too_many_ads" };
+  const table = type === "campaign" ? campaign : type === "adset" ? adset : ad;
+  const known = await db.select({ id: table.id, name: sql<string | null>`${table.name}` }).from(table).where(and(eq(table.adAccountId, adAccountId), inArray(table.id, ids)));
   if (known.length !== ids.length) return { ok: false, error: "not_found" };
   const [waits] = await db
     .select({ account: adAccount.waitUntil, connection: metaConnection.waitUntil })
@@ -348,24 +349,29 @@ export async function previewBulkPause(memberId: string, adAccountId: string, ad
     .where(eq(adAccount.id, adAccountId));
   if ([waits?.account, waits?.connection].some((d) => d && d > new Date())) return { ok: false, error: "rate_limited" };
   const names = new Map(known.map((a) => [a.id, a.name ?? a.id]));
-  const ads = await Promise.all(
-    ids.map(async (id): Promise<BulkPreviewAd> => {
-      const read = await previewChange(memberId, { type: "ad", id });
+  const objects = await Promise.all(
+    ids.map(async (id): Promise<BulkPreviewObject> => {
+      const read = await previewChange(memberId, { type, id });
       return read.ok ? { id, name: read.preview.name, status: read.preview.status, key: read.preview.key, error: null } : { id, name: names.get(id) as string, status: null, key: null, error: read.error };
     }),
   );
-  return { ok: true, ads };
+  return { ok: true, objects };
 }
 
-export const bulkPauseRequest = z
-  .array(z.object({ key: z.uuid(), id: z.string().regex(/^\d{1,32}$/) }))
-  .min(1)
-  .max(BULK_PAUSE_MAX);
+export const bulkStatusRequest = z.object({
+  type: z.enum(["campaign", "adset", "ad"]),
+  after: z.enum(["active", "paused"]),
+  items: z
+    .array(z.object({ key: z.uuid(), id: z.string().regex(/^\d{1,32}$/) }))
+    .min(1)
+    .max(BULK_MAX),
+});
 
-/** Confirms a bulk pause: each previewed active ad through `applyChange`, one after another, each with its own outcome. */
-export async function applyBulkPause(memberId: string, items: z.infer<typeof bulkPauseRequest>): Promise<{ id: string; outcome: ChangeOutcome }[]> {
+/** Confirms a bulk pause or resume: each previewed object through `applyChange`, one after another, each with its own outcome. */
+export async function applyBulkStatus(memberId: string, { type, after, items }: z.infer<typeof bulkStatusRequest>): Promise<{ id: string; outcome: ChangeOutcome }[]> {
+  const before = after === "active" ? "paused" : "active";
   const results: { id: string; outcome: ChangeOutcome }[] = [];
-  for (const { key, id } of items) results.push({ id, outcome: await applyChange(memberId, { key, type: "ad", id, field: "status", before: "active", after: "paused" }) });
+  for (const { key, id } of items) results.push({ id, outcome: await applyChange(memberId, { key, type, id, field: "status", before, after }) });
   return results;
 }
 
@@ -425,7 +431,13 @@ async function finish(changeId: string, problem: string | null, readBack: string
         })
         .where(eq(campaign.id, request.id));
     }
-    if (live?.delivery && request.type === "ad") await tx.update(ad).set({ status: adStatus(live.delivery), updatedAt: now }).where(eq(ad.id, request.id));
+    if (live && request.type !== "campaign") {
+      // `other` is archived or deleted: Meta's effective_status says which.
+      const own = live.status === "other" ? ownStatus(live.delivery) : live.status;
+      const state = { ...(own && { ownStatus: own, effectiveStatus: live.delivery?.toUpperCase() ?? null, statusAt: now }), updatedAt: now };
+      if (request.type === "adset") await tx.update(adset).set({ ...state, dailyBudget: major(live.dailyBudget, found.currency), lifetimeBudget: major(live.lifetimeBudget, found.currency) }).where(eq(adset.id, request.id));
+      else await tx.update(ad).set({ ...state, ...(live.delivery && { status: adStatus(live.delivery) }) }).where(eq(ad.id, request.id));
+    }
     const detail = `${memberId === null ? "autopilot · " : ""}${request.type} ${request.id} ${name.replace(/[\r\n]+/g, " ").slice(0, 120)} · ${request.field}: ${shown(request.field, before, found.currency)} → ${shown(request.field, request.after, found.currency)}${problem ? ` · ${problem}` : ""}`;
     await tx.insert(accountEvent).values({ type: problem ? "ad_change_failed" : "ad_change_applied", actorId: memberId, detail });
     if (!notify) return;

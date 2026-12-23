@@ -3,7 +3,7 @@
 import { Pause, Play, Wallet } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { type ReactElement, useEffect, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import { useErrorText } from "@/lib/error-text";
 import { Field } from "@/components/field";
@@ -22,6 +22,9 @@ import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 
 type BudgetField = "daily_budget" | "lifetime_budget";
+export type ChangeMode = "status" | "budget";
+/** Opens the dialog; the focus returns to `opener` when it closes. */
+export type ShowChange = (mode: ChangeMode, opener?: HTMLElement | null) => void;
 export type ChangeControlsProps = {
   type: AdObject;
   id: string;
@@ -40,6 +43,8 @@ export type ChangeControlsProps = {
   recommendation?: { id: string; label: string; amount?: string };
   /** `default` beside a page's other header actions (32 px); `sm` in table rows and lists. */
   size?: "sm" | "default";
+  /** The caller's own triggers instead of the buttons (a table row with a switch, a budget and a menu). */
+  children?: (show: ShowChange) => ReactNode;
 };
 
 const labelHidden = (trigger: HTMLElement | null) => {
@@ -70,7 +75,7 @@ export function ActionHint({ label, children }: { label: string; children: React
  * budget change); only then is anything written.
  */
 export function ChangeControls(props: ChangeControlsProps) {
-  const { type, id, name, currency, status, budget, activate, recommendation, size = "sm" } = props;
+  const { type, id, name, currency, status, budget, activate, recommendation, size = "sm", children } = props;
   const t = useTranslations("changes");
   const common = useTranslations("common");
   const errorText = useErrorText();
@@ -79,7 +84,8 @@ export function ChangeControls(props: ChangeControlsProps) {
   const router = useRouter();
   // `mode` outlives `open`, so the dialog keeps its words while it fades out.
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<"status" | "budget">("status");
+  const [mode, setMode] = useState<ChangeMode>("status");
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [preview, setPreview] = useState<ChangePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
@@ -100,11 +106,12 @@ export function ChangeControls(props: ChangeControlsProps) {
       setTypedName("");
       setError(message);
     });
-  const show = (next: "status" | "budget") => {
+  const show: ShowChange = (next, from = null) => {
     // Cleared here, not only in `load`: the dialog's first frame must not show the last preview.
     setPreview(null);
     setError(null);
     setMode(next);
+    setOpener(from);
     setOpen(true);
     load();
   };
@@ -175,6 +182,102 @@ export function ChangeControls(props: ChangeControlsProps) {
   const statusLabel = t(status === "active" ? "controls.pause" : activate ? "controls.activate" : "controls.resume");
   const StatusIcon = status === "active" ? Pause : Play;
 
+  const dialog = (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !pending) setOpen(false);
+      }}
+    >
+      <AlertDialogContent
+        onCloseAutoFocus={(e) => {
+          if (!opener) return;
+          e.preventDefault();
+          opener.focus();
+        }}
+      >
+        <form
+          className="grid gap-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (confirmable) confirm();
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle className="break-words">{title}</AlertDialogTitle>
+            {/* The effect in words, read live; empty until a new amount differs from Meta's. */}
+            <AlertDialogDescription className={cn("text-text-secondary", !description && "sr-only")}>{description}</AlertDialogDescription>
+          </AlertDialogHeader>
+          {loading && (
+            <p role="status" className="sr-only">
+              {t("dialog.reading")}
+            </p>
+          )}
+          {(loading || ready) && (
+            // dt and dd touch (no text between): the e2e reads "Now at MetaActive" from the dialog's text.
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-6 gap-y-2 text-sm">
+              <dt className="text-muted-foreground">{t("dialog.object")}</dt>
+              <dd className="flex min-w-0 flex-wrap gap-x-2 break-words">
+                <span className="text-text-secondary">{t(`objects.${type}`)}</span>
+                <span className="min-w-0">{shownName}</span>
+              </dd>
+              <dt className="text-muted-foreground">{t("dialog.now")}</dt>
+              <dd className="tabular-nums">{loading ? <Skeleton className="skeleton-delay h-3.5 w-24" /> : value(current as string)}</dd>
+              <dt className="text-muted-foreground">{t("dialog.after")}</dt>
+              <dd className="font-medium tabular-nums">{loading ? <Skeleton className="skeleton-delay h-3.5 w-24" /> : after && after !== current ? value(after) : "—"}</dd>
+            </dl>
+          )}
+          {differs && <p className="text-sm text-warning">{t("dialog.differs", { shown: differs })}</p>}
+          {preview && ready && mode === "budget" && field && (
+            <Field
+              id={amountId}
+              label={t("dialog.amount", { field, currency })}
+              help={t("dialog.amountHelp")}
+              inputMode="decimal"
+              autoComplete="off"
+              maxLength={20}
+              required
+              value={amount}
+              error={amount && typed === null ? errorText("budget_invalid") : undefined}
+              onChange={(e) => setAmount(e.target.value)}
+              className="tabular-nums"
+            />
+          )}
+          {needsName && (
+            <Field
+              id={`confirm-${type}-${id}`}
+              label={t("dialog.confirmName", { name: shownName })}
+              help={t("dialog.confirmNameHelp")}
+              autoComplete="off"
+              maxLength={500}
+              value={typedName}
+              onChange={(e) => setTypedName(e.target.value)}
+            />
+          )}
+          {error && <FormMessage error={error} />}
+          <AlertDialogFooter>
+            <AlertDialogCancel type="button" disabled={pending}>
+              {closing ? t("dialog.close") : common("cancel")}
+            </AlertDialogCancel>
+            {!closing && (
+              <Button type="submit" pending={pending} disabled={!confirmable}>
+                {mode === "budget" ? t("dialog.confirmBudget") : t(intent === "paused" ? "dialog.confirmPause" : "dialog.confirmResume", { type })}
+              </Button>
+            )}
+          </AlertDialogFooter>
+        </form>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+
+  if (children) {
+    return (
+      <>
+        {children(show)}
+        {dialog}
+      </>
+    );
+  }
   return (
     <span className={size === "sm" ? "flex flex-wrap justify-end gap-1.5" : "flex flex-wrap gap-2"}>
       {recommendation && (
@@ -202,85 +305,7 @@ export function ChangeControls(props: ChangeControlsProps) {
           </Button>
         </ActionHint>
       )}
-      <AlertDialog
-        open={open}
-        onOpenChange={(next) => {
-          if (!next && !pending) setOpen(false);
-        }}
-      >
-        <AlertDialogContent>
-          <form
-            className="grid gap-5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (confirmable) confirm();
-            }}
-          >
-            <AlertDialogHeader>
-              <AlertDialogTitle className="break-words">{title}</AlertDialogTitle>
-              {/* The effect in words, read live; empty until a new amount differs from Meta's. */}
-              <AlertDialogDescription className={cn("text-text-secondary", !description && "sr-only")}>{description}</AlertDialogDescription>
-            </AlertDialogHeader>
-            {loading && (
-              <p role="status" className="sr-only">
-                {t("dialog.reading")}
-              </p>
-            )}
-            {(loading || ready) && (
-              // dt and dd touch (no text between): the e2e reads "Now at MetaActive" from the dialog's text.
-              <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-6 gap-y-2 text-sm">
-                <dt className="text-muted-foreground">{t("dialog.object")}</dt>
-                <dd className="flex min-w-0 flex-wrap gap-x-2 break-words">
-                  <span className="text-text-secondary">{t(`objects.${type}`)}</span>
-                  <span className="min-w-0">{shownName}</span>
-                </dd>
-                <dt className="text-muted-foreground">{t("dialog.now")}</dt>
-                <dd className="tabular-nums">{loading ? <Skeleton className="skeleton-delay h-3.5 w-24" /> : value(current as string)}</dd>
-                <dt className="text-muted-foreground">{t("dialog.after")}</dt>
-                <dd className="font-medium tabular-nums">{loading ? <Skeleton className="skeleton-delay h-3.5 w-24" /> : after && after !== current ? value(after) : "—"}</dd>
-              </dl>
-            )}
-            {differs && <p className="text-sm text-warning">{t("dialog.differs", { shown: differs })}</p>}
-            {preview && ready && mode === "budget" && field && (
-              <Field
-                id={amountId}
-                label={t("dialog.amount", { field, currency })}
-                help={t("dialog.amountHelp")}
-                inputMode="decimal"
-                autoComplete="off"
-                maxLength={20}
-                required
-                value={amount}
-                error={amount && typed === null ? errorText("budget_invalid") : undefined}
-                onChange={(e) => setAmount(e.target.value)}
-                className="tabular-nums"
-              />
-            )}
-            {needsName && (
-              <Field
-                id={`confirm-${type}-${id}`}
-                label={t("dialog.confirmName", { name: shownName })}
-                help={t("dialog.confirmNameHelp")}
-                autoComplete="off"
-                maxLength={500}
-                value={typedName}
-                onChange={(e) => setTypedName(e.target.value)}
-              />
-            )}
-            {error && <FormMessage error={error} />}
-            <AlertDialogFooter>
-              <AlertDialogCancel type="button" disabled={pending}>
-                {closing ? t("dialog.close") : common("cancel")}
-              </AlertDialogCancel>
-              {!closing && (
-                <Button type="submit" pending={pending} disabled={!confirmable}>
-                  {mode === "budget" ? t("dialog.confirmBudget") : t(intent === "paused" ? "dialog.confirmPause" : "dialog.confirmResume", { type })}
-                </Button>
-              )}
-            </AlertDialogFooter>
-          </form>
-        </AlertDialogContent>
-      </AlertDialog>
+      {dialog}
     </span>
   );
 }

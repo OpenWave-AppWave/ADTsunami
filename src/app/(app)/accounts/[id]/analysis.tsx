@@ -38,7 +38,7 @@ import {
   sortRows,
 } from "@/lib/ad-analysis";
 import type { AdStatus } from "@/lib/ad-preview";
-import { BULK_PAUSE_MAX, type ChangeAccess } from "@/lib/ad-changes";
+import { BULK_MAX, type ChangeAccess } from "@/lib/ad-changes";
 import { type AdScoreView, scoreRules, scoresFor } from "@/lib/ad-scores";
 import { type Basis, LANES, type Lane, quadrantScale, SHORTCUTS, type Shortcut } from "@/lib/ad-verdict";
 import { syncWindow } from "@/lib/ads-sync";
@@ -305,7 +305,7 @@ export async function Analysis({ account, params, access, fetchedSince }: { acco
               )}
             </>
           ) : (
-            <AnalysisTable accountId={account.id} level={f.level} currency={account.currency} rows={shown} sort={f.sort} dir={f.dir} sortHrefs={sortHrefs} changeable={access === "ok" && f.level === "ad"} maxBulk={BULK_PAUSE_MAX} />
+            <AnalysisTable accountId={account.id} level={f.level} currency={account.currency} rows={shown} sort={f.sort} dir={f.dir} sortHrefs={sortHrefs} changeable={access === "ok" && f.level === "ad"} maxBulk={BULK_MAX} />
           )}
         </Panel>
 

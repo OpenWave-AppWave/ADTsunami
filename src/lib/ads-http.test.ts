@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AD_FIELDS,
+  AD_LIST_FIELDS,
   AD_PREVIEW_FIELDS,
   AD_STATUS_FIELDS,
   ADSET_FIELDS,
+  ADSET_LIST_FIELDS,
   ADSET_SETUP_FIELDS,
   adsRequest,
   assertAllowed,
@@ -35,6 +37,23 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
     expect(() => assertAllowed("zernio", "POST", "/metrics/platform-queries/meta-ads", {})).not.toThrow();
     expect(() => assertAllowed("meta", "GET", "/act_123/campaigns", { fields: "id", effective_status: "[]", after: "x" })).not.toThrow();
     expect(() => assertAllowed("zernio", "GET", "/ad-accounts/act_123/live-campaigns", { connectionId: "c1", status: "ACTIVE", cursor: "x" })).not.toThrow();
+  });
+
+  it("lets the lists of ad sets and ads through with their fixed fields only (feature 022)", () => {
+    const paging = { effective_status: "[]", limit: "500", after: "x", appsecret_proof: "p" };
+    expect(() => assertAllowed("meta", "GET", "/act_123/adsets", { fields: ADSET_LIST_FIELDS, ...paging })).not.toThrow();
+    expect(() => assertAllowed("meta", "GET", "/act_123/ads", { fields: AD_LIST_FIELDS, ...paging })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/ad-accounts/act_123/live-ad-sets", { connectionId: "c1", status: "ACTIVE", limit: "500", cursor: "x" })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/ad-accounts/act_123/ads", { accountId: "c1", limit: "100", cursor: "x" })).not.toThrow();
+    for (const [service, method, path, query] of [
+      ["meta", "GET", "/act_123/adsets", { fields: `${ADSET_LIST_FIELDS},targeting` }],
+      ["meta", "GET", "/act_123/ads", {}],
+      ["meta", "POST", "/act_123/ads", { fields: AD_LIST_FIELDS }],
+      ["zernio", "GET", "/ad-accounts/all/ads", { accountId: "c1" }],
+      ["zernio", "POST", "/ad-accounts/act_123/ads", {}],
+      ["zernio", "GET", "/ad-accounts/act_123/ads", { include: "details" }],
+    ] as const)
+      expect(() => assertAllowed(service, method, path, query as Record<string, string>), `${method} ${path}`).toThrow(ForbiddenCall);
   });
 
   it("lets insights be split only by placement, age or gender (feature 020)", () => {

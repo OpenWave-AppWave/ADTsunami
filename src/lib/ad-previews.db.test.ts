@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { ad, adAccount, adMedia } from "@/db/schema";
+import { ad, adAccount, adDay, adMedia } from "@/db/schema";
 import type { CreativeRead } from "@/lib/ad-preview";
 import { adForTeam, mediaFor, refreshCreativeNow, refreshCreatives, videoUrlFor } from "@/lib/ad-previews";
 import type { Outcome } from "@/lib/ads-types";
@@ -87,6 +87,28 @@ describe("refreshCreatives (worker)", () => {
     await refreshCreatives(now, { image });
     const rows = await db.select({ id: ad.id, failures: ad.creativeFailures }).from(ad).where(sql`${ad.id} in ('11', '13')`);
     expect(rows.every((r) => r.failures === 1)).toBe(true);
+  });
+
+  it("reads ads that run or have results before the rest, and archived or deleted ones only with results (feature 022)", async () => {
+    await db.delete(ad);
+    const day = (adId: string) => ({ adId, day: "2026-12-10", adAccountId: "801", campaignId: "c1", spend: "1", impressions: BigInt(1), clicks: BigInt(0) });
+    const old = new Date(now.getTime() - 48 * 3_600_000);
+    await db.insert(ad).values([
+      ...Array.from({ length: 25 }, (_, i) => ({ id: `1${i}`, adAccountId: "801", campaignId: "c1", ownStatus: "paused" as const, effectiveStatus: "PAUSED" })),
+      { id: "91", adAccountId: "801", campaignId: "c1", ownStatus: "active", effectiveStatus: "ACTIVE" },
+      { id: "92", adAccountId: "801", campaignId: "c1", ownStatus: "archived", effectiveStatus: "ARCHIVED", creativeFetchedAt: old },
+      { id: "93", adAccountId: "801", campaignId: "c1", ownStatus: "archived", effectiveStatus: "ARCHIVED" },
+      { id: "94", adAccountId: "801", campaignId: "c1", ownStatus: "deleted", effectiveStatus: "DELETED" },
+    ]);
+    await db.insert(adDay).values(day("92"));
+    const read: string[] = [];
+    const deps = { read: async (id: string) => (read.push(id), { ok: true as const, value: carousel }), image: async () => null };
+    await refreshCreatives(now, deps);
+    expect(read.slice(0, 2)).toEqual(["91", "92"]);
+    await refreshCreatives(now, deps);
+    expect(read).toHaveLength(27);
+    expect(read).not.toContain("93");
+    expect(read).not.toContain("94");
   });
 
   it("reads at most 20 per tick", async () => {
