@@ -263,6 +263,7 @@ it("a temporary password works for 72 hours: to sign in and to choose a new one"
 
 it("the right password never uses up the tries that wrong ones do", async () => {
   for (let i = 0; i < 8; i++) expect(await provePassword({ id: admin.id, sessionId: admin.id }, admin.password)).toMatchObject({ ok: true });
+  for (let i = 0; i < 8; i++) expect(await provePassword({ id: admin.id, sessionId: admin.id }, "")).toEqual({ ok: false, error: "wrong_password" });
   for (let i = 0; i < 5; i++) expect(await provePassword({ id: admin.id, sessionId: admin.id }, "wrong-password-1")).toEqual({ ok: false, error: "wrong_password" });
   expect(await provePassword({ id: admin.id, sessionId: admin.id }, admin.password)).toEqual({ ok: false, error: "rate_limited" });
   // Those of one session (a stolen one) leave the member's others their own; all of them together end at 20.

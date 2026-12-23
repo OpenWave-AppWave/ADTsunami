@@ -495,6 +495,8 @@ async function stillTheirs(tx: Tx, userId: string, sessionToken: string, hash: s
 
 /** Checks a member's own password before a step a stolen session alone must not take; `stillProven` asks again in its transaction. */
 export async function provePassword({ id, sessionId }: SignedIn, password: string): Promise<Result<{ hash: string }>> {
+  // A field left empty is no guess: it costs no try.
+  if (!password) return { ok: false, error: "wrong_password" };
   // Also not a way to guess it: counted before the check, so many at once get no more. Per session, so that a stolen one
   // does not use up the member's own tries, and per member, so that several sessions are no more tries than a few.
   const keys = [[`password-change:${sessionId}`, 5], [`password-change:all:${id}`, 20]] as const;

@@ -466,7 +466,7 @@
       },
       "portHelp": "465 (SSL/TLS) or 587 (STARTTLS)",
       "removeTitle": "Remove the system mail server?",
-      "removeBody": "Password reset and invites by email stop until you save a server again. Open invites and reset links made since it was saved end.",
+      "removeBody": "Password reset and invites by email stop until you save a server again. All open invites and reset links end.",
       "removeConfirm": "Remove server",
       "ownPassword": "Your ADTsunami password",
       "ownPasswordHelp": "Every password reset link goes through this server, so we check that it is you.",
