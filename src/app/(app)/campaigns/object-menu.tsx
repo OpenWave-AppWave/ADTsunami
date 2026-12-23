@@ -1,0 +1,91 @@
+"use client";
+
+import { Ellipsis } from "lucide-react";
+import { useTranslations } from "next-intl";
+import Link from "next/link";
+import { useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+// Types only: the server modules stay out of the browser bundle.
+import type { AdObject } from "@/db/schema";
+import type { ChangeMode, ShowChange } from "./change-controls";
+import { CopyDialog } from "./copy-dialog";
+import { RemoveDialog } from "./remove-dialog";
+
+type ObjectRef = { type: AdObject; id: string; name: string; accountId: string };
+export type ObjectDialogProps = ObjectRef & { open: boolean; onClose: () => void; opener: HTMLElement | null };
+
+type Props = ObjectRef & {
+  /** Members may change this object: without it only the links show. */
+  editable: boolean;
+  details?: string;
+  edit?: string;
+  compare?: string;
+  /** Opens the 014 dialog: the budget only where the object holds one. */
+  change?: { show: ShowChange; budget: boolean; active: boolean };
+  /** In the header of the object's own page, not in a table row. */
+  ownPage?: boolean;
+};
+
+/** Everything to do with one campaign, ad set or ad, behind one button: in its row and on its own page. */
+export function ObjectMenu({ editable, details, edit, compare, change, ownPage = false, ...object }: Props) {
+  const t = useTranslations("campaigns.actions");
+  const page = useTranslations("campaignPage");
+  const controls = useTranslations("changes.controls");
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  // A dialog opens once the menu is gone, so the two never fight over the focus, which later returns to this button.
+  const next = useRef<ChangeMode | "copy" | "remove" | null>(null);
+  // `run` makes each opening a new dialog; the last one stays mounted while it fades out.
+  const [dialog, setDialog] = useState<{ kind: "copy" | "remove"; run: number; open: boolean } | null>(null);
+  const label = t("menu", { name: object.name });
+  const dialogProps = dialog && { ...object, open: dialog.open, onClose: () => setDialog({ ...dialog, open: false }), opener: trigger };
+  const link = (href: string | undefined, text: string) =>
+    href && (
+      <DropdownMenuItem asChild>
+        <Link href={href}>{text}</Link>
+      </DropdownMenuItem>
+    );
+  return (
+    <>
+      <DropdownMenu>
+        <Tooltip>
+          {/* Focus that returns here after the menu or the dialog closes is not a request for the hint. */}
+          <TooltipTrigger asChild onFocus={(e) => !e.currentTarget.matches(":focus-visible") && e.preventDefault()}>
+            <DropdownMenuTrigger asChild>
+              <Button ref={setTrigger} type="button" variant={ownPage ? "secondary" : "ghost"} size={ownPage ? "icon" : "icon-sm"} aria-label={label}>
+                <Ellipsis aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent>{label}</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent
+          align="end"
+          onCloseAutoFocus={(e) => {
+            const chosen = next.current;
+            if (!chosen) return;
+            next.current = null;
+            e.preventDefault();
+            if (chosen === "copy" || chosen === "remove") setDialog({ kind: chosen, run: (dialog?.run ?? 0) + 1, open: true });
+            else change?.show(chosen, trigger);
+          }}
+        >
+          {link(details, t("details"))}
+          {editable && link(edit, t("edit"))}
+          {editable && <DropdownMenuItem onSelect={() => void (next.current = "copy")}>{t("copy")}</DropdownMenuItem>}
+          {link(compare, page("compareWith"))}
+          {change?.budget && <DropdownMenuItem onSelect={() => void (next.current = "budget")}>{controls("budget")}</DropdownMenuItem>}
+          {change && <DropdownMenuItem onSelect={() => void (next.current = "status")}>{controls(change.active ? "pause" : "resume")}</DropdownMenuItem>}
+          {editable && (
+            <DropdownMenuItem variant="destructive" onSelect={() => void (next.current = "remove")}>
+              {t("remove")}
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {dialog?.kind === "copy" && dialogProps && <CopyDialog key={dialog.run} {...dialogProps} />}
+      {dialog?.kind === "remove" && dialogProps && <RemoveDialog key={dialog.run} {...dialogProps} ownPage={ownPage} />}
+    </>
+  );
+}

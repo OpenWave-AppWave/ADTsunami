@@ -136,6 +136,86 @@ export function parseSetup(body: unknown): ObjectSetup | null {
   };
 }
 
+/**
+ * A campaign or ad set with the settings a member may edit (feature 022), read with CAMPAIGN_EDIT_FIELDS or
+ * ADSET_EDIT_FIELDS. `targeting`: Meta's whole spec as it was sent, null when it is missing or could not be sent back
+ * unchanged. `parent`: the ad set's campaign.
+ */
+export type EditableObject = LiveObject & {
+  bidStrategy: string | null;
+  /** Offset units; null when no limit is set. */
+  bidAmount: bigint | null;
+  /** Meta's `roas_average_floor` (the multiplier times 10,000). */
+  roasFloor: number | null;
+  start: string | null;
+  end: string | null;
+  targeting: Record<string, unknown> | null;
+  parent: { id: string; name: string; bidStrategy: string | null; dailyBudget: bigint | null; lifetimeBudget: bigint | null } | null;
+};
+
+/** The longest targeting spec that is edited here (characters of JSON). */
+export const MAX_TARGETING = 100_000;
+/** Whether a spec keeps every value when it is sent back: a number JavaScript cannot hold exactly would come back as another id. */
+function sendable(value: unknown): boolean {
+  if (typeof value === "number") return !Number.isInteger(value) || Number.isSafeInteger(value);
+  return typeof value !== "object" || value === null || Object.values(value).every(sendable);
+}
+
+const longName = z.string().transform((name) => toStorable(name, 400));
+const editable = node.extend({
+  name: longName.optional(),
+  bid_strategy: code,
+  bid_amount: amount,
+  bid_constraints: z.object({ roas_average_floor: z.coerce.number().int().positive().optional() }).optional().catch(undefined),
+  start_time: time,
+  end_time: time,
+  targeting: z.record(z.string(), z.unknown()).optional().catch(undefined),
+  campaign: z.object({ id: ID, name: longName.optional(), bid_strategy: code, daily_budget: amount, lifetime_budget: amount }).optional(),
+});
+
+/** A Graph object read with CAMPAIGN_EDIT_FIELDS or ADSET_EDIT_FIELDS, or null when it is not in that shape. */
+export function parseEditable(body: unknown): EditableObject | null {
+  const parsed = editable.safeParse(body);
+  if (!parsed.success) return null;
+  const o = parsed.data;
+  return {
+    ...toLive(o),
+    name: o.name ?? null,
+    bidStrategy: o.bid_strategy ?? null,
+    bidAmount: units(o.bid_amount),
+    roasFloor: o.bid_constraints?.roas_average_floor ?? null,
+    start: o.start_time ?? null,
+    // Meta answers the epoch for an ad set without an end.
+    end: o.end_time && Date.parse(o.end_time) > 0 ? o.end_time : null,
+    targeting: o.targeting && sendable(o.targeting) && JSON.stringify(o.targeting).length <= MAX_TARGETING ? o.targeting : null,
+    parent: o.campaign ? { id: o.campaign.id, name: o.campaign.name ?? o.campaign.id, bidStrategy: o.campaign.bid_strategy ?? null, dailyBudget: units(o.campaign.daily_budget), lifetimeBudget: units(o.campaign.lifetime_budget) } : null,
+  };
+}
+
+/** What a campaign or an ad set holds (feature 022: a copy, a removal), without archived and deleted children. `more`: Meta had further ones. */
+export type ObjectTree = Pick<LiveObject, "name" | "accountId" | "status"> & { adsets: string[]; ads: { id: string; adsetId: string }[]; more: boolean };
+const children = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item).max(500), paging: z.object({ next: z.string().optional() }).optional() }).optional();
+const child = z.object({ id: ID, status: z.string().max(50).optional() });
+const tree = node.extend({ name: longName.optional(), adsets: children(child), ads: children(child.extend({ adset_id: ID })) });
+
+/** A Graph object read with CAMPAIGN_TREE_FIELDS or ADSET_TREE_FIELDS, or null when it is not in that shape. */
+export function parseTree(body: unknown): ObjectTree | null {
+  const parsed = tree.safeParse(body);
+  if (!parsed.success) return null;
+  const { id, name, account_id, status, adsets, ads } = parsed.data;
+  const kept = (adsets?.data ?? []).filter((s) => switchState(s.status) !== "other").map((s) => s.id);
+  // Read as an ad set it has no list of ad sets: its ads hang on itself.
+  const parents = adsets ? kept : [id];
+  return {
+    name: name ?? null,
+    accountId: account_id ?? null,
+    status: switchState(status),
+    adsets: kept,
+    ads: (ads?.data ?? []).filter((a) => switchState(a.status) !== "other" && parents.includes(a.adset_id)).map((a) => ({ id: a.id, adsetId: a.adset_id })),
+    more: Boolean(adsets?.paging?.next ?? ads?.paging?.next),
+  };
+}
+
 /** A Graph object read with CAMPAIGN_FIELDS, ADSET_FIELDS or AD_STATUS_FIELDS, or null when it is not in that shape. */
 export function parseLiveObject(body: unknown): LiveObject | null {
   const parsed = object.safeParse(body);

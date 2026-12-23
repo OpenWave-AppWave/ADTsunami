@@ -4,6 +4,7 @@ import Link from "next/link";
 import { cn } from "cn";
 import { AdImage } from "@/components/ad-parts";
 import { AdScoreBadges } from "@/components/ad-score-badges";
+import { CampaignTabs } from "@/components/campaign-tabs";
 import { EmptyState } from "@/components/empty-state";
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { PageHeader } from "@/components/page-header";
@@ -31,7 +32,12 @@ export default async function WinnersPage({ searchParams }: { searchParams: Prom
   const params = await searchParams;
   const one = (key: string) => (typeof params[key] === "string" ? (params[key] as string) : "");
   const [rules, scopes, t, format] = await Promise.all([scoreRules(), statsScopes(), getTranslations("winners"), getFormatter()]);
-  const header = <PageHeader title={t("title")} description={t("description")} />;
+  const header = (
+    <div className="grid gap-5">
+      <PageHeader title={t("title")} description={t("description")} />
+      <CampaignTabs />
+    </div>
+  );
   if (!scopes.accounts.length) {
     return (
       <div className="grid gap-10">

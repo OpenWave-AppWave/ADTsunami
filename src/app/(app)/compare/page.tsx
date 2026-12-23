@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { AdImage } from "@/components/ad-parts";
 import { AdPreview } from "@/components/ad-preview";
 import { AdScoreBadges } from "@/components/ad-score-badges";
+import { CampaignTabs } from "@/components/campaign-tabs";
 import { DateField } from "@/components/date-field";
 import { DeltaChange, type DeltaWords } from "@/components/delta-change";
 import { EmptyState } from "@/components/empty-state";
@@ -105,20 +106,23 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="group/live grid grid-cols-[minmax(0,1fr)] gap-10">
-      <PageHeader
-        title={t("title")}
-        description={t("description")}
-        actions={
-          both && (
-            <>
-              <CopyLink path={`/compare?${query}`} label={t("copyLink")} copied={t("linkCopied")} failed={t("copyFailed")} />
-              <a href={`/api/compare/export?${query}`} download className={buttonVariants({ variant: "secondary" })}>
-                {t("export")}
-              </a>
-            </>
-          )
-        }
-      />
+      <div className="grid gap-5">
+        <PageHeader
+          title={t("title")}
+          description={t("description")}
+          actions={
+            both && (
+              <>
+                <CopyLink path={`/compare?${query}`} label={t("copyLink")} copied={t("linkCopied")} failed={t("copyFailed")} />
+                <a href={`/api/compare/export?${query}`} download className={buttonVariants({ variant: "secondary" })}>
+                  {t("export")}
+                </a>
+              </>
+            )
+          }
+        />
+        <CampaignTabs />
+      </div>
 
       <section aria-label={t("filters.label")} className="grid min-w-0 gap-5">
         <SegmentedControl label={t("kinds.label")} value={view.kind} items={COMPARE_KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`), href: href({ kind: k, a: null, b: null }) }))} />

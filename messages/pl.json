@@ -154,12 +154,13 @@
       "settings": "Ustawienia",
       "ads": "Meta Ads"
     },
+    "campaigns": "Kampanie",
     "accounts": "Konta reklamowe",
     "leads": "Leady",
     "leadsNew": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}",
     "stats": "Statystyki",
     "winners": "Zwycięzcy",
-    "generator": "Generator reklam",
+    "generator": "Nowa reklama",
     "leadSettings": "Obsługa leadów",
     "alerts": "Alerty",
     "changes": "Historia zmian",
@@ -1203,7 +1204,7 @@
     "publish_refused": "Meta nie przyjęła tego kroku. Sprawdź pola albo konto reklamowe w Menedżerze reklam.",
     "outcome_unknown": "Meta nie odpowiedziała na czas, więc nie wiadomo, czy ten obiekt powstał. Najpierw sprawdź Menedżer reklam; aby nie było duplikatów, krok nie jest wysyłany ponownie.",
     "compliance_unconfirmed": "Przed publikacją zaznacz każdą uwagę o zgodności z zasadami.",
-    "start_in_past": "Data startu jest w przeszłości. Wybierz dziś albo późniejszy dzień.",
+    "start_in_past": "Wybierz początek w przyszłości.",
     "page_not_found": "Token nie zarządza już tą stroną na Facebooku. Wybierz inną stronę albo przywróć dostęp w ustawieniach firmy w Meta.",
     "not_paused": "Coś, co utworzyła ta publikacja, nie jest już wstrzymane, więc nic nie usunięto. Najpierw to wstrzymaj.",
     "delete_refused": "Meta nie przyjęła usunięcia. Sprawdź obiekty w Menedżerze reklam.",
@@ -1216,7 +1217,34 @@
     "invalid_model": "Wpisz identyfikatory modeli tak, jak zapisuje je OpenRouter, np. dostawca/model.",
     "managed_elsewhere": "Etap, wartość i link do CRM tego leada prowadzi Hydrophone. Zmień je tam.",
     "smtp_changed": "Ktoś w międzyczasie zmienił serwer. Sprawdź, co jest teraz zapisane, i potwierdź jeszcze raz.",
-    "temporary_expired": "To hasło tymczasowe wygasło. Poproś kogoś z zespołu o nowe."
+    "temporary_expired": "To hasło tymczasowe wygasło. Poproś kogoś z zespołu o nowe.",
+    "nothing_changed": "Nic się nie zmieniło: w Meta jest już dokładnie to samo.",
+    "edit_refused": "Meta nie przyjmie tej zmiany. Popraw ustawienia i sprawdź jeszcze raz.",
+    "edit_unreadable": "Nie da się tego edytować w ADTsunami, bo Meta nie podaje wszystkich ustawień. Zmień je w Menedżerze reklam.",
+    "name_invalid": "Podaj nazwę. Jeśli jest bardzo długa, skróć ją.",
+    "date_invalid": "To nie jest poprawna data z godziną. Wybierz ją jeszcze raz.",
+    "start_passed": "Reklamy już ruszyły, więc początku nie da się zmienić.",
+    "end_too_early": "Koniec musi być w przyszłości i po początku.",
+    "end_required": "Budżet całkowity musi mieć datę końca. Wybierz ją.",
+    "place_required": "Dodaj co najmniej jedno miejsce.",
+    "place_unknown": "Nie udało się potwierdzić jednego z dodanych miejsc. Usuń je i dodaj ponownie z wyszukiwarki.",
+    "age_invalid": "Podaj wiek od 13 do 65, dolną granicę nie wyższą niż górna.",
+    "age_advantage": "Z grupą odbiorców Advantage+ wiek „od” może wynosić od 18 do 25, a „do” musi wynosić 65. Zmień wiek albo ją wyłącz.",
+    "placement_required": "Zaznacz co najmniej jedno umiejscowienie albo wybierz automatyczne.",
+    "bid_invalid": "Wpisz limit jako liczbę większą od zera, np. 12,50.",
+    "bid_not_here": "Strategii stawek nie da się tu zmienić. Ustawia się ją tam, gdzie jest budżet.",
+    "copy_too_large": "To za dużo na jedną kopię: najwyżej 50 elementów razem z reklamami. Skopiuj zestawy reklam osobno.",
+    "copy_refused": "Meta nie przyjęła kopii.",
+    "copy_incomplete": "Kopia powstała tylko częściowo. To, co powstało, jest wstrzymane.",
+    "copy_unknown": "Meta nie odpowiedziała, więc nie wiadomo, czy kopia powstała. Sprawdź listę, zanim spróbujesz ponownie.",
+    "copy_running": "Zernio jeszcze kopiuje. Kopia pokaże się na liście po synchronizacji.",
+    "archive_unavailable": "Przez Zernio nie da się archiwizować. Wstrzymaj albo usuń.",
+    "remove_limit": "Za dużo usunięć naraz: najwyżej 5 w ciągu 10 minut. Spróbuj za kilka minut.",
+    "remove_refused": "Meta nie przyjęła usunięcia. Sprawdź to w Menedżerze reklam.",
+    "radius_invalid": "Zasięg wokół miasta może mieć od 17 do 80 km. Wybierz inny albo samo miasto.",
+    "edit_not_kept": "Meta przyjęła zmianę, ale nadal pokazuje inne ustawienia. Sprawdź je w Menedżerze reklam.",
+    "copy_not_named": "Kopia jest gotowa i wstrzymana, ale ma nazwę oryginału. Możesz ją zmienić w Menedżerze reklam.",
+    "copy_not_paused": "Kopia powstała, ale nie jest wstrzymana. Sprawdź ją teraz na liście i wstrzymaj, jeśli nie ma jeszcze działać."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -1577,34 +1605,38 @@
         "pauseSelected": "Wstrzymaj zaznaczone"
       },
       "bulk": {
-        "title": "Wstrzymać {count, plural, one {# reklamę} few {# reklamy} many {# reklam} other {# reklamy}}?",
-        "reading": "Odczytuję zaznaczone reklamy z Meta…",
-        "description": "Każda reklama jest wstrzymywana osobno, tuż przedtem sprawdzana w Meta i dostaje własny wpis w historii zmian.",
-        "resultsIntro": "Co się stało z każdą reklamą:",
-        "results": "Wynik dla każdej reklamy",
+        "objects": "{type, select, campaign {{count, plural, one {# kampanię} few {# kampanie} many {# kampanii} other {# kampanii}}} adset {{count, plural, one {# zestaw reklam} few {# zestawy reklam} many {# zestawów reklam} other {# zestawu reklam}}} other {{count, plural, one {# reklamę} few {# reklamy} many {# reklam} other {# reklamy}}}}",
+        "title": "{after, select, paused {Wstrzymać} other {Wznowić}} {objects}?",
+        "reading": "Odczytuję zaznaczone z Meta…",
+        "description": "{after, select, paused {Każda pozycja jest wstrzymywana osobno, tuż przedtem sprawdzana w Meta i dostaje własny wpis w historii zmian.} other {Znów zaczną wyświetlać reklamy i wydawać budżet. Każda pozycja jest wznawiana osobno, tuż przedtem sprawdzana w Meta i dostaje własny wpis w historii zmian.}}",
+        "resultsIntro": "Co się stało z każdą pozycją:",
+        "results": "Wynik dla każdej pozycji",
         "toPause": "Zostaną wstrzymane",
-        "now": "{status} → Wstrzymana",
+        "toResume": "Zostaną wznowione",
+        "now": "{after, select, paused {{type, select, adset {Aktywny → Wstrzymany} other {Aktywna → Wstrzymana}}} other {{type, select, adset {Wstrzymany → Aktywny} other {Wstrzymana → Aktywna}}}}",
         "alreadyPaused": "Już wstrzymane, pominięte",
+        "alreadyActive": "Już aktywne, pominięte",
         "notChangeable": "Zarchiwizowane albo usunięte, pominięte",
         "unreadable": "Nie dało się odczytać, pominięte",
-        "nothing": "Nie ma czego wstrzymać: każda zaznaczona reklama jest już wstrzymana albo nie dała się odczytać.",
-        "confirm": "Wstrzymaj {count, plural, one {# reklamę} few {# reklamy} many {# reklam} other {# reklamy}}",
-        "paused": "Wstrzymana",
-        "done": "Wstrzymano {count, plural, one {# reklamę} few {# reklamy} many {# reklam} other {# reklamy}}.",
-        "partial": "Wstrzymano {paused} z {count}: w oknie widać, co zatrzymało resztę.",
+        "nothing": "{after, select, paused {Nie ma czego wstrzymać: żadna z zaznaczonych pozycji nie jest teraz aktywna.} other {Nie ma czego wznowić: żadna z zaznaczonych pozycji nie jest teraz wstrzymana.}}",
+        "confirm": "{after, select, paused {Wstrzymaj} other {Wznów}} {objects}",
+        "paused": "Wstrzymano",
+        "resumed": "Wznowiono",
+        "done": "{after, select, paused {Wstrzymano} other {Wznowiono}} {objects}.",
+        "partial": "{after, select, paused {Wstrzymano} other {Wznowiono}} {done} z {count}: w oknie widać, co zatrzymało resztę.",
         "close": "Zamknij",
         "errors": {
-          "too_many_ads": "Zaznacz najwyżej 20 reklam naraz."
+          "too_many_ads": "Zaznacz najwyżej 20 pozycji naraz."
         },
-        "readingExpect": "Zwykle kilka sekund. Nic się jeszcze nie zmienia: najpierw zobaczysz, co zostanie wstrzymane.",
-        "pausing": "Wstrzymuję {count, plural, one {# reklamę} few {# reklamy} many {# reklam} other {# reklamy}} w Meta…",
-        "pausingExpect": "Każda reklama osobno, tuż przedtem sprawdzana w Meta. Zostaw to okno otwarte do końca.",
+        "readingExpect": "Zwykle kilka sekund. Nic się jeszcze nie zmienia: najpierw zobaczysz, co się zmieni.",
+        "changing": "{after, select, paused {Wstrzymuję} other {Wznawiam}} {objects} w Meta…",
+        "changingExpect": "Każda pozycja osobno, tuż przedtem sprawdzana w Meta. Zostaw to okno otwarte do końca.",
         "stages": {
           "read": "Odczyt z Meta",
           "confirm": "Twoje potwierdzenie",
-          "pause": "Wstrzymanie"
+          "change": "{after, select, paused {Wstrzymanie} other {Wznowienie}}"
         },
-        "next": "Zamknij okno, a tabela pokaże nowe stany reklam."
+        "next": "Zamknij okno, a tabela pokaże nowe stany."
       },
       "breakdown": {
         "title": "Podział",
@@ -1641,12 +1673,12 @@
     "footer": "Wysłano do wszystkich aktywnych członków zespołu w ADTsunami.",
     "adChange": {
       "subject": "Zmiana w Meta Ads: {name}",
-      "preheader": "{field}: {before} → {after}",
+      "preheader": "{change}",
       "heading": "Zmiana w kampaniach",
-      "intro": "{object} „{name}” ({account}): {field} {before} → {after}. Zatwierdza: {member}.",
+      "intro": "{object} „{name}” ({account}). {change}. Zatwierdza: {member}.",
       "button": "Otwórz historię zmian",
-      "body": "{object} „{name}” ({account}): {field} {before} → {after}. Zatwierdza: {member}.\n\nHistoria zmian: {url}",
-      "slack": "*Zmiana w Meta Ads*\n{object} „{name}” ({account}): {field} {before} → {after}. Zatwierdza: {member}. <{url}|Historia zmian>"
+      "body": "{object} „{name}” ({account}). {change}. Zatwierdza: {member}.\n\nHistoria zmian: {url}",
+      "slack": "*Zmiana w Meta Ads*\n{object} „{name}” ({account}). {change}. Zatwierdza: {member}. <{url}|Historia zmian>"
     },
     "connectionBroken": {
       "subject": "Połączenie z Meta wymaga ponownego połączenia: {label}",
@@ -2943,7 +2975,7 @@
   },
   "changes": {
     "title": "Historia zmian",
-    "description": "Każda reklama utworzona, wstrzymana, wznowiona, usunięta i każda zmiana budżetu z ADTsunami: kto, co, kiedy oraz wartość przed i po.",
+    "description": "Każda reklama utworzona, skopiowana, zmieniona, wstrzymana, wznowiona lub usunięta i każda zmiana budżetu z ADTsunami: kto, co, kiedy oraz wartość przed i po.",
     "objects": {
       "campaign": "Kampania",
       "adset": "Zestaw reklam",
@@ -2957,12 +2989,15 @@
       "daily_budget": "Budżet dzienny",
       "lifetime_budget": "Budżet całkowity",
       "create": "Utworzone, wstrzymane",
-      "delete": "Usunięte"
+      "delete": "Usunięte",
+      "edit": "Zmienione ustawienia",
+      "copy": "Kopia"
     },
     "values": {
       "active": "Aktywne",
       "paused": "Wstrzymane",
-      "other": "Zarchiwizowane lub usunięte"
+      "other": "Zarchiwizowane lub usunięte",
+      "archived": "Zarchiwizowane"
     },
     "states": {
       "pending": "W toku",
@@ -2981,7 +3016,7 @@
       "pause": "Wstrzymaj",
       "resume": "Wznów",
       "budget": "Zmień budżet",
-      "readOnly": "Ta integracja ma dostęp tylko do odczytu. Aby wstrzymywać kampanie i zmieniać budżety, dodaj jej uprawnienie ads_management.",
+      "readOnly": "Ta integracja ma dostęp tylko do odczytu. Aby zmieniać kampanie i budżety, dodaj jej uprawnienie ads_management.",
       "unavailable": "Połączenie z tym kontem reklamowym nie działa. Napraw je w Integracjach, a zmiany znów będą możliwe.",
       "activate": "Aktywuj"
     },
@@ -3023,7 +3058,9 @@
       "title": "{count, plural, =0 {Brak zmian} one {# zmiana} few {# zmiany} many {# zmian} other {# zmiany}}",
       "caption": "100 najnowszych zmian pasujących do filtrów.",
       "readBack": "Odczyt z Meta zaraz po: {value}",
-      "createdIdLabel": "ID w Meta:"
+      "createdIdLabel": "ID w Meta:",
+      "changed": "{label}: {before} → {after}",
+      "copied": "Kopia o nazwie „{name}”"
     },
     "columns": {
       "when": "Kiedy",
@@ -3044,7 +3081,182 @@
       "none": "Nic nie zostało jeszcze zmienione z ADTsunami.",
       "all": "Cała historia zmian"
     },
-    "autopilot": "Autopilot"
+    "autopilot": "Autopilot",
+    "edit": {
+      "fields": {
+        "name": "Nazwa",
+        "start": "Początek",
+        "end": "Koniec",
+        "bid": "Stawka",
+        "places": "Miejsca",
+        "age": "Wiek",
+        "gender": "Płeć",
+        "advantage": "Grupa odbiorców Advantage+",
+        "placements": "Umiejscowienia"
+      },
+      "noStart": "od razu",
+      "noEnd": "bez daty końca",
+      "noBid": "ustawiona na innym poziomie",
+      "noPlaces": "brak",
+      "zip": "kod {name}",
+      "radius": "{name} +{radius} km",
+      "ages": "{min}–{max}",
+      "on": "włączona",
+      "off": "wyłączona",
+      "genders": {
+        "all": "Wszyscy",
+        "men": "Mężczyźni",
+        "women": "Kobiety"
+      },
+      "bids": {
+        "LOWEST_COST_WITHOUT_CAP": "Najwięcej wyników",
+        "LOWEST_COST_WITH_BID_CAP": "Limit stawki",
+        "COST_CAP": "Docelowy koszt wyniku",
+        "LOWEST_COST_WITH_MIN_ROAS": "Minimalny zwrot z reklam (ROAS)"
+      },
+      "bidLimit": "{strategy}: {limit}",
+      "automatic": "Automatyczne",
+      "allPositions": "wszystkie",
+      "platformPlaces": "{platform}: {places}",
+      "otherPlacements": "{count, plural, one {# inne umiejscowienie} few {# inne umiejscowienia} many {# innych umiejscowień} other {# innego umiejscowienia}}",
+      "platforms": {
+        "facebook": "Facebook",
+        "instagram": "Instagram",
+        "messenger": "Messenger",
+        "audience_network": "Audience Network",
+        "threads": "Threads"
+      },
+      "positions": {
+        "facebook": {
+          "feed": "Aktualności",
+          "right_hand_column": "Prawa kolumna",
+          "marketplace": "Marketplace",
+          "video_feeds": "Aktualności wideo",
+          "story": "Relacje",
+          "search": "Wyniki wyszukiwania",
+          "instream_video": "Reklamy w trakcie filmów",
+          "facebook_reels": "Rolki",
+          "facebook_reels_overlay": "Nakładki na rolkach",
+          "profile_feed": "Aktualności na profilach",
+          "notification": "Powiadomienia"
+        },
+        "instagram": {
+          "stream": "Aktualności",
+          "story": "Relacje",
+          "explore": "Eksploruj: po otwarciu zdjęcia lub filmu",
+          "explore_home": "Eksploruj: strona główna",
+          "reels": "Rolki",
+          "profile_feed": "Aktualności na profilach",
+          "ig_search": "Wyniki wyszukiwania",
+          "profile_reels": "Rolki na profilach"
+        },
+        "messenger": {
+          "story": "Relacje"
+        },
+        "audience_network": {
+          "classic": "Aplikacje i strony partnerów",
+          "rewarded_video": "Filmy z nagrodą"
+        },
+        "threads": {
+          "threads_stream": "Aktualności"
+        }
+      }
+    }
+  },
+  "campaigns": {
+    "title": "Kampanie",
+    "account": "Konto reklamowe",
+    "openAccount": "Strona konta",
+    "sections": {
+      "label": "Kampanie i konta",
+      "campaigns": "Kampanie",
+      "accounts": "Konta",
+      "winners": "Zwycięzcy",
+      "compare": "Porównanie",
+      "changes": "Historia"
+    },
+    "totals": "Wyniki w wybranym okresie",
+    "levels": {
+      "label": "Poziom",
+      "campaign": "Kampanie",
+      "adset": "Zestawy reklam",
+      "ad": "Reklamy"
+    },
+    "scope": {
+      "label": "Otwarta kampania",
+      "all": "Wszystkie kampanie"
+    },
+    "filters": {
+      "label": "Filtry kampanii",
+      "search": "Szukaj po nazwie",
+      "state": "Stan",
+      "states": {
+        "any": "Wszystkie bez archiwum",
+        "on": "Włączone",
+        "off": "Wstrzymane",
+        "archived": "Archiwum i usunięte"
+      },
+      "chip": "Stan: {value}",
+      "clear": "Wyczyść filtry"
+    },
+    "columns": {
+      "state": "Stan",
+      "name": "Nazwa",
+      "budget": "Budżet",
+      "spend": "Wydatki",
+      "leads": "Leady",
+      "cpl": "Koszt leada",
+      "results": "Wyniki",
+      "ctr": "CTR",
+      "verdict": "Werdykt",
+      "actions": "Działania"
+    },
+    "switch": "Wyświetlanie: {name}",
+    "on": "{level, select, adset {Włączony} other {Włączona}}",
+    "off": "{level, select, adset {Wstrzymany} other {Wstrzymana}}",
+    "delivery": {
+      "parent_off": "{level, select, ad {Kampania lub zestaw wstrzymane} other {Kampania wstrzymana}}",
+      "review": "W weryfikacji",
+      "rejected": "{level, select, adset {Odrzucony} other {Odrzucona}}",
+      "issues": "Problemy z wyświetlaniem",
+      "archived": "{level, select, adset {Zarchiwizowany} other {Zarchiwizowana}}",
+      "deleted": "{level, select, adset {Usunięty} other {Usunięta}}",
+      "unknown": "Stan nieodczytany"
+    },
+    "budget": {
+      "inAdsets": "W zestawach reklam",
+      "inCampaign": "W kampanii"
+    },
+    "target": {
+      "value": "Cel: {value}",
+      "over": "{change} powyżej celu",
+      "under": "{change} poniżej celu",
+      "on": "Równo z celem"
+    },
+    "actions": {
+      "menu": "Działania: {name}",
+      "details": "Szczegóły",
+      "edit": "Edytuj",
+      "copy": "Zduplikuj",
+      "remove": "Usuń…"
+    },
+    "selection": {
+      "all": "Zaznacz wszystkie na tej stronie",
+      "label": "Zaznaczone pozycje",
+      "count": "Zaznaczono: {count}",
+      "tooMany": "Zaznacz najwyżej {max} naraz."
+    },
+    "empty": {
+      "noAccountsTitle": "Brak śledzonych kont",
+      "noAccountsBody": "Zacznij śledzić konto reklamowe, a jego kampanie pojawią się tutaj.",
+      "noAccountsAction": "Przejdź do kont reklamowych",
+      "notSyncedTitle": "To konto nie było jeszcze synchronizowane",
+      "notSyncedBody": "Kampanie pojawią się po pierwszej synchronizacji, zwykle w ciągu kilku minut.",
+      "noneTitle": "{level, select, campaign {Brak kampanii} adset {Brak zestawów reklam} other {Brak reklam}}",
+      "noneBody": "Gdy coś powstanie w Meta, pojawi się tu po następnej synchronizacji. Zarchiwizowane pokaże filtr stanu.",
+      "noMatchTitle": "Nic nie pasuje do filtrów",
+      "noMatchBody": "Zmień wyszukiwaną nazwę albo stan."
+    }
   },
   "campaignPage": {
     "fallbackTitle": "Kampania",
@@ -3069,7 +3281,8 @@
       "status": "Stan",
       "budget": "Budżet",
       "actions": "Działania"
-    }
+    },
+    "edit": "Edytuj"
   },
   "leadSettings": {
     "title": "Obsługa leadów",
@@ -4073,5 +4286,146 @@
     "change": "Zmień",
     "changeFor": "Zmień: {name}",
     "cancel": "Anuluj"
+  },
+  "adActions": {
+    "metaSays": "Meta wyjaśnia: „{detail}”",
+    "errors": {
+      "change_read_failed": "Nie udało się odczytać aktualnych ustawień z Meta. Spróbuj ponownie za chwilę.",
+      "name_mismatch": "Nazwa się nie zgadza. Wpisz ją tak, jak jest pokazana w oknie.",
+      "not_changeable": "W Meta jest zarchiwizowane albo usunięte, więc nic już się z tym nie zrobi.",
+      "end_missing": "Wybierz datę końca albo zaznacz „Bez daty końca”."
+    },
+    "copy": {
+      "title": "Zduplikować „{name}”?",
+      "paused": "{type, select, ad {Kopia trafi do tego samego zestawu reklam i zacznie wstrzymana. Nic nie wyda, dopóki jej nie wznowisz.} other {Kopia zacznie wstrzymana i nic nie wyda, dopóki jej nie wznowisz.}}",
+      "contents": "W kopii znajdą się: {type, select, campaign {{adsets, plural, one {# zestaw reklam} few {# zestawy reklam} many {# zestawów reklam} other {# zestawu reklam}}, {ads, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}} other {{ads, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}}}.",
+      "name": "Nazwa kopii",
+      "defaultName": "{name} – kopia",
+      "reading": "Sprawdzam w Meta, co się skopiuje…",
+      "readingExpect": "Zwykle kilka sekund. Nic się jeszcze nie zmienia.",
+      "copying": "Tworzę kopię w Meta…",
+      "copyingExpect": "Przy wielu reklamach może to potrwać kilka minut. Zostaw to okno otwarte do końca.",
+      "confirm": "Zduplikuj {type, select, campaign {kampanię} adset {zestaw reklam} other {reklamę}}",
+      "done": "{type, select, ad {Kopia gotowa i wstrzymana: {name}.} other {Kopia gotowa i wstrzymana: {name}. Jej zawartość pokaże się po synchronizacji, za około minutę.}}",
+      "madeOf": "Powstało {made} z {of} elementów. Wszystkie są wstrzymane.",
+      "madeSome": "Liczba elementów, które powstały: {made}.",
+      "show": "Pokaż kopię"
+    },
+    "remove": {
+      "title": "Usunąć „{name}”?",
+      "description": "Tego nie da się cofnąć.",
+      "reading": "Sprawdzam aktualny stan w Meta…",
+      "running": "{type, select, campaign {Kampania jest aktywna i zatrzyma} adset {Zestaw reklam jest aktywny i zatrzyma} other {Reklama jest aktywna i zatrzyma}} się od razu.",
+      "goes": "Znika razem z {type, select, campaign {kampanią: {adsets, plural, one {# zestaw reklam} few {# zestawy reklam} many {# zestawów reklam} other {# zestawu reklam}}, {ads, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}} other {zestawem: {ads, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}}}.",
+      "stays": "{leads, plural, =0 {W ADTsunami zostają dotychczasowe wyniki.} one {W ADTsunami zostaje # lead i dotychczasowe wyniki.} few {W ADTsunami zostają # leady i dotychczasowe wyniki.} many {W ADTsunami zostaje # leadów i dotychczasowe wyniki.} other {W ADTsunami zostaje # leada i dotychczasowe wyniki.}}",
+      "choice": "Co zrobić w Meta",
+      "options": {
+        "archived": "Zarchiwizuj",
+        "deleted": "Usuń"
+      },
+      "optionHelp": {
+        "archived": "Przestaje działać na stałe, ale zostaje w archiwum w Menedżerze reklam.",
+        "deleted": "Znika z Menedżera reklam."
+      },
+      "noArchive": "To konto jest podłączone przez Zernio, które nie archiwizuje. Jeśli wolisz to zachować, wstrzymaj zamiast usuwać.",
+      "confirmName": "Wpisz „{name}”, aby potwierdzić",
+      "confirm": "{how, select, archived {Zarchiwizuj} other {Usuń}} {type, select, campaign {kampanię} adset {zestaw reklam} other {reklamę}}",
+      "removing": "{how, select, archived {Archiwizuję} other {Usuwam}} w Meta…",
+      "done": "{how, select, archived {Zarchiwizowano} other {Usunięto}}: {name}.",
+      "emptied": "Jeśli to ostatnia reklama, Zernio może usunąć też utworzony przez siebie zestaw reklam i kampanię."
+    }
+  },
+  "adEdit": {
+    "title": "{type, select, campaign {Edycja kampanii} other {Edycja zestawu reklam}}",
+    "back": "Wróć",
+    "where": "{type, select, campaign {Kampania na koncie {account}} other {Zestaw reklam w kampanii „{campaign}”, konto {account}}}",
+    "name": "Nazwa",
+    "sections": {
+      "dates": "Daty",
+      "bid": "Stawka",
+      "audience": "Odbiorcy",
+      "placements": "Umiejscowienia"
+    },
+    "onAdsets": "Daty, odbiorców i umiejscowienia ustawia się <link>w zestawach reklam</link>.",
+    "saved": "Zapisano zmiany: {name}.",
+    "dates": {
+      "zone": "Godziny w strefie czasowej konta: {zone}.",
+      "start": "Początek",
+      "end": "Koniec",
+      "started": "Działa od: {date}. Początku nie da się już zmienić.",
+      "startLocked": "Tego początku nie da się zmienić.",
+      "endless": "Bez daty końca",
+      "endNeeded": "Budżet całkowity musi mieć datę końca.",
+      "endLocked": "Koniec: {date}. Tej daty nie da się tu zmienić.",
+      "endlessLocked": "Bez daty końca. Nie da się jej tu ustawić."
+    },
+    "bid": {
+      "legend": "Strategia stawek",
+      "help": {
+        "LOWEST_COST_WITHOUT_CAP": "Meta wydaje cały budżet i szuka jak najwięcej wyników, bez limitu.",
+        "LOWEST_COST_WITH_BID_CAP": "Meta nie da w aukcji więcej niż ta kwota. Zbyt niska może zatrzymać reklamy.",
+        "COST_CAP": "Meta pilnuje, żeby średni koszt wyniku był blisko tej kwoty.",
+        "LOWEST_COST_WITH_MIN_ROAS": "Meta szuka zakupów, które zwrócą co najmniej tyle względem wydatków. Działa tylko przy optymalizacji wartości."
+      },
+      "amount": "{strategy, select, COST_CAP {Docelowy koszt wyniku} other {Najwyższa stawka}} ({currency})",
+      "roas": "Minimalny ROAS",
+      "roasHelp": "Np. 2 oznacza przychód dwa razy większy niż wydatki.",
+      "fromCampaign": "Strategię ustala kampania. Tutaj zmienisz tylko limit tego zestawu.",
+      "release": "Limity są w zestawach reklam, dlatego tutaj można je tylko zdjąć.",
+      "locked": "{type, select, campaign {Budżet jest w zestawach reklam, więc tam ustawia się też stawkę.} other {Stawki tego zestawu nie da się tu zmienić. Najczęściej ustala ją kampania.}}"
+    },
+    "audience": {
+      "locked": "Odbiorców tego zestawu nie da się tu zmienić. Zrobisz to w Menedżerze reklam.",
+      "places": "Miejsca",
+      "addPlace": "Dodaj miejsce",
+      "searchLabel": "Szukaj miejsca",
+      "searchPlaceholder": "Kraj, region albo miasto",
+      "searchHint": "Wpisz co najmniej 2 litery.",
+      "searching": "Szukam w Meta…",
+      "nothingFound": "Nic nie pasuje do „{query}”.",
+      "allChosen": "Wszystko, co pasuje do „{query}”, jest już dodane.",
+      "results": "Znalezione miejsca",
+      "placeKind": "{kind, select, country {kraj} region {region, {country}} city {miasto, {country}} other {kod pocztowy, {country}}}",
+      "radius": "Zasięg wokół: {name}",
+      "cityOnly": "tylko miasto",
+      "km": "+{km} km",
+      "removePlace": "Usuń miejsce: {name}",
+      "age": "Wiek",
+      "ageMin": "Wiek od",
+      "ageMax": "Wiek do",
+      "ageHelp": "Od 13 do 65. Górna granica 65 oznacza „65 i więcej”.",
+      "gender": "Płeć",
+      "advantage": "Grupa odbiorców Advantage+",
+      "advantageHelp": "Meta może pokazać reklamy także osobom spoza tych ustawień, jeśli spodziewa się lepszych wyników."
+    },
+    "kept": {
+      "line": "Bez zmian zostają: {items}.",
+      "interests": "{count, plural, one {# zainteresowanie} few {# zainteresowania} many {# zainteresowań} other {# zainteresowania}}",
+      "audiences": "{count, plural, one {# grupa niestandardowa} few {# grupy niestandardowe} many {# grup niestandardowych} other {# grupy niestandardowej}}",
+      "excluded": "{count, plural, one {# wykluczenie} few {# wykluczenia} many {# wykluczeń} other {# wykluczenia}}",
+      "otherPlaces": "{count, plural, one {# inne miejsce} few {# inne miejsca} many {# innych miejsc} other {# innego miejsca}}",
+      "placements": "Bez zmian zostają umiejscowienia, których tu nie widać: {count}."
+    },
+    "placements": {
+      "automatic": "Automatyczne (zalecane)",
+      "automaticHelp": "Meta sama wybiera miejsca, w których reklama daje najwięcej za ten sam budżet.",
+      "picked": "Wybrane",
+      "pickedHelp": "Reklamy pokażą się tylko tam, gdzie zaznaczysz.",
+      "locked": "Umiejscowień tego zestawu nie da się tu zmienić. Zrobisz to w Menedżerze reklam."
+    },
+    "review": {
+      "open": "Sprawdź zmiany",
+      "checking": "Porównuję z tym, co jest teraz w Meta…",
+      "checkingExpect": "Zwykle kilka sekund. Nic się jeszcze nie zmienia.",
+      "title": "Zapisać zmiany w „{name}”?",
+      "description": "{count, plural, one {Zmieni się # ustawienie.} few {Zmienią się # ustawienia.} many {Zmieni się # ustawień.} other {Zmieni się # ustawienia.}} Reszta zostaje, jak jest.",
+      "list": "Lista zmian",
+      "before": "Teraz",
+      "after": "Po zmianie",
+      "learning": "Po tej zmianie Meta może zacząć uczyć się od nowa. Przez kilka dni wyniki mogą być mniej równe.",
+      "saving": "Zapisuję w Meta…",
+      "save": "Zapisz zmiany",
+      "keepEditing": "Wróć do edycji"
+    }
   }
 }

@@ -18,6 +18,8 @@ const SHARED_ADS_STATE = [
   "dashboard.spec.ts",
   "winners.spec.ts",
   "campaign-control.spec.ts",
+  // The campaigns view (feature 022) with its own native connection.
+  "campaigns.spec.ts",
   "generator.spec.ts",
   "publish.spec.ts",
   "compare.spec.ts",

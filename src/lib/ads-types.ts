@@ -1,4 +1,4 @@
-import type { BreakdownSegment, CampaignStatus } from "@/db/schema";
+import { type BreakdownSegment, type CampaignStatus, OWN_STATUSES, type OwnStatus } from "@/db/schema";
 
 /** What both ad data sources (native Meta, Zernio) give the rest of the app (contracts/provider.md). */
 export type AdAccountInfo = {
@@ -55,6 +55,21 @@ export type CampaignInfo = {
   lifetimeBudget: string | null;
   budgetRemaining: string | null;
 };
+
+/** An ad set's or ad's own switch and Meta's effective_status in upper case (feature 022), null when the source sent none. */
+type ObjectState = { ownStatus: OwnStatus | null; effectiveStatus: string | null };
+/** An ad set as the source lists it; budgets in major units, null when the campaign holds them. */
+export type AdsetInfo = ObjectState & { id: string; name: string; campaignId: string; dailyBudget: string | null; lifetimeBudget: string | null };
+/** An ad as the source lists it; `readAt`: when the source read it from Meta, null for right now. */
+export type ListedAd = ObjectState & { id: string; name: string; adsetId: string | null; campaignId: string | null; readAt: Date | null };
+/** `complete`: an ad of the account that is not listed no longer exists (Zernio's copy may only not have it yet). */
+export type AdList = { ads: ListedAd[]; complete: boolean };
+
+/** Meta's `status` (any case) as the app's own switch; null for anything else. */
+export function ownStatus(value: string | null | undefined): OwnStatus | null {
+  const status = value?.trim().toLowerCase();
+  return OWN_STATUSES.find((s) => s === status) ?? null;
+}
 
 /** A breakdown of one object's insights (feature 020): its segments and the type of its results. */
 export type Breakdown = { segments: BreakdownSegment[]; resultType: string | null };

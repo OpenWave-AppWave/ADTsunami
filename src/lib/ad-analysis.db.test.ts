@@ -3,7 +3,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ad, adAccount, adAccountGoal, adChange, adDay, adset, analysisView, campaign, lead, metaConnection, notification } from "@/db/schema";
 import { accountTotals, adAnalysis, analysisRows, parseAnalysisFilters } from "@/lib/ad-analysis";
-import { applyBulkPause, BULK_PAUSE_MAX, bulkPauseRequest, previewBulkPause } from "@/lib/ad-changes";
+import { applyBulkStatus, BULK_MAX, bulkStatusRequest, previewBulkStatus } from "@/lib/ad-changes";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
 import { syncWindow } from "@/lib/ads-sync";
 import { createView, deleteView, listViews, renameView } from "@/lib/analysis-views";
@@ -190,7 +190,7 @@ describe("saved views", () => {
   });
 });
 
-describe("bulk pause", () => {
+describe("bulk pause and resume", () => {
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
   const names: Record<string, string> = { "7981": "Zima - wideo", "7982": "Zima - obraz", "7983": "Lato - karuzela", "7984": "Lato - leady" };
   const changes = () => db.select().from(adChange).where(eq(adChange.requestedBy, memberId)).orderBy(adChange.requestedAt);
@@ -206,22 +206,22 @@ describe("bulk pause", () => {
         live[id] = new URLSearchParams(String(init.body)).get("status") as string;
         return json({ success: true });
       }
-      return json({ id, name: names[id], account_id: ACCOUNT, campaign_id: "9981", status: live[id], effective_status: live[id] });
+      return json({ id, name: names[id], account_id: ACCOUNT, campaign_id: "9981", status: live[id], effective_status: live[id], ...(id === "8981" && { daily_budget: "5000" }) });
     });
   });
 
   afterEach(() => vi.unstubAllGlobals());
 
   it("reads every selected ad live, then pauses each active one with its own history row; paused ones are left out", async () => {
-    const preview = await previewBulkPause(memberId, ACCOUNT, ["7981", "7982", "7983"]);
+    const preview = await previewBulkStatus(memberId, ACCOUNT, "ad", ["7981", "7982", "7983"]);
     if (!preview.ok) throw new Error(preview.error);
-    expect(preview.ads.map((a) => [a.id, a.status])).toEqual([
+    expect(preview.objects.map((a) => [a.id, a.status])).toEqual([
       ["7981", "active"],
       ["7982", "paused"],
       ["7983", "active"],
     ]);
-    const active = preview.ads.filter((a) => a.status === "active").map((a) => ({ key: a.key as string, id: a.id }));
-    const results = await applyBulkPause(memberId, active);
+    const active = preview.objects.filter((a) => a.status === "active").map((a) => ({ key: a.key as string, id: a.id }));
+    const results = await applyBulkStatus(memberId, { type: "ad", after: "paused", items: active });
     expect(results).toEqual([
       { id: "7981", outcome: { ok: true, readBack: "paused" } },
       { id: "7983", outcome: { ok: true, readBack: "paused" } },
@@ -235,36 +235,55 @@ describe("bulk pause", () => {
       ["ad", "7983", "status", "active", "paused", "applied"],
     ]);
     // A key confirms only what it previewed: the paused ad's key cannot pause anything.
-    const paused = preview.ads.find((a) => a.id === "7982")?.key as string;
-    expect(await applyBulkPause(memberId, [{ key: paused, id: "7982" }])).toEqual([{ id: "7982", outcome: { ok: false, error: "invalid" } }]);
+    const paused = preview.objects.find((a) => a.id === "7982")?.key as string;
+    expect(await applyBulkStatus(memberId, { type: "ad", after: "paused", items: [{ key: paused, id: "7982" }] })).toEqual([{ id: "7982", outcome: { ok: false, error: "invalid" } }]);
     expect(writes).toHaveLength(2);
+    expect((await db.select().from(ad).where(eq(ad.id, "7981")))[0]).toMatchObject({ status: "paused", ownStatus: "paused", effectiveStatus: "PAUSED" });
   });
 
   it("closes the row of an ad that changed since the preview without writing", async () => {
-    const preview = await previewBulkPause(memberId, ACCOUNT, ["7984"]);
+    const preview = await previewBulkStatus(memberId, ACCOUNT, "ad", ["7984"]);
     if (!preview.ok) throw new Error(preview.error);
     live["7984"] = "PAUSED";
     const before = writes.length;
-    expect(await applyBulkPause(memberId, [{ key: preview.ads[0].key as string, id: "7984" }])).toEqual([{ id: "7984", outcome: { ok: false, error: "changed_meanwhile" } }]);
+    expect(await applyBulkStatus(memberId, { type: "ad", after: "paused", items: [{ key: preview.objects[0].key as string, id: "7984" }] })).toEqual([{ id: "7984", outcome: { ok: false, error: "changed_meanwhile" } }]);
     expect(writes).toHaveLength(before);
     expect((await changes()).at(-1)).toMatchObject({ objectId: "7984", state: "failed", errorCode: "changed_meanwhile" });
   });
 
-  it(`refuses ads of another account and more than ${BULK_PAUSE_MAX} ads in one confirmation`, async () => {
-    expect(await previewBulkPause(memberId, ACCOUNT, ["7981", "7985"])).toEqual({ ok: false, error: "not_found" });
-    const many = Array.from({ length: BULK_PAUSE_MAX + 1 }, (_, i) => String(70_000 + i));
-    expect(await previewBulkPause(memberId, ACCOUNT, many)).toEqual({ ok: false, error: "too_many_ads" });
-    expect(bulkPauseRequest.safeParse(many.map((id) => ({ key: randomUUID(), id }))).success).toBe(false);
+  it("resumes campaigns and pauses ad sets the same way, keeps what Meta read back, and refuses another account's or another kind's ids", async () => {
+    live = { "9982": "PAUSED", "8981": "ACTIVE" };
+    const campaigns = await previewBulkStatus(memberId, ACCOUNT, "campaign", ["9982"]);
+    if (!campaigns.ok) throw new Error(campaigns.error);
+    expect(await applyBulkStatus(memberId, { type: "campaign", after: "active", items: [{ key: campaigns.objects[0].key as string, id: "9982" }] })).toEqual([{ id: "9982", outcome: { ok: true, readBack: "active" } }]);
+    expect((await db.select({ status: campaign.status }).from(campaign).where(eq(campaign.id, "9982")))[0].status).toBe("active");
+    const adsets = await previewBulkStatus(memberId, ACCOUNT, "adset", ["8981"]);
+    if (!adsets.ok) throw new Error(adsets.error);
+    expect(await applyBulkStatus(memberId, { type: "adset", after: "paused", items: [{ key: adsets.objects[0].key as string, id: "8981" }] })).toEqual([{ id: "8981", outcome: { ok: true, readBack: "paused" } }]);
+    const [set] = await db.select().from(adset).where(eq(adset.id, "8981"));
+    expect(set).toMatchObject({ ownStatus: "paused", effectiveStatus: "PAUSED", dailyBudget: "50.00", lifetimeBudget: null });
+    expect(set.statusAt).not.toBeNull();
+    expect(writes.map((w) => new URLSearchParams(w.body).get("status"))).toEqual(["ACTIVE", "PAUSED"]);
+    expect(await previewBulkStatus(memberId, ACCOUNT, "campaign", ["9982", "9983"])).toEqual({ ok: false, error: "not_found" });
+    expect(await previewBulkStatus(memberId, ACCOUNT, "adset", ["7981"])).toEqual({ ok: false, error: "not_found" });
+    expect(bulkStatusRequest.safeParse({ type: "ad", after: "archived", items: [{ key: randomUUID(), id: "7981" }] }).success).toBe(false);
+  });
+
+  it(`refuses ads of another account and more than ${BULK_MAX} ads in one confirmation`, async () => {
+    expect(await previewBulkStatus(memberId, ACCOUNT, "ad", ["7981", "7985"])).toEqual({ ok: false, error: "not_found" });
+    const many = Array.from({ length: BULK_MAX + 1 }, (_, i) => String(70_000 + i));
+    expect(await previewBulkStatus(memberId, ACCOUNT, "ad", many)).toEqual({ ok: false, error: "too_many_ads" });
+    expect(bulkStatusRequest.safeParse({ type: "ad", after: "paused", items: many.map((id) => ({ key: randomUUID(), id })) }).success).toBe(false);
     // While Meta asked the account (or its connection) to wait, nothing is read live.
     const reads = vi.fn(fetch);
     vi.stubGlobal("fetch", reads);
     const soon = new Date(Date.now() + 10 * 60_000);
     await db.update(adAccount).set({ waitUntil: soon }).where(eq(adAccount.id, ACCOUNT));
-    expect(await previewBulkPause(memberId, ACCOUNT, ["7981"])).toEqual({ ok: false, error: "rate_limited" });
+    expect(await previewBulkStatus(memberId, ACCOUNT, "ad", ["7981"])).toEqual({ ok: false, error: "rate_limited" });
     await db.update(adAccount).set({ waitUntil: null }).where(eq(adAccount.id, ACCOUNT));
     const [{ connectionId }] = await db.select({ connectionId: adAccount.connectionId }).from(adAccount).where(eq(adAccount.id, ACCOUNT));
     await db.update(metaConnection).set({ waitUntil: soon }).where(eq(metaConnection.id, connectionId as string));
-    expect(await previewBulkPause(memberId, ACCOUNT, ["7981"])).toEqual({ ok: false, error: "rate_limited" });
+    expect(await previewBulkStatus(memberId, ACCOUNT, "ad", ["7981"])).toEqual({ ok: false, error: "rate_limited" });
     await db.update(metaConnection).set({ waitUntil: null }).where(eq(metaConnection.id, connectionId as string));
     expect(reads).not.toHaveBeenCalled();
     expect(await db.select().from(adChange).where(inArray(adChange.objectId, ["7985", ...many]))).toEqual([]);

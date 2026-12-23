@@ -14,6 +14,7 @@ import {
   exportMarkdown,
   generateCopy,
   getBrief,
+  listBriefs,
   imageFile,
   pollPendingImages,
   refreshImage,
@@ -165,7 +166,9 @@ describe("briefs", () => {
     const brief = await getBrief(id);
     expect(brief).toMatchObject({ name: "Salon 2", brief: { offer: "Nowa oferta", language: "en", avatar: "" }, reference: null, referenceCopy: null, versions: [], images: [] });
     await newVersion(id);
+    await newBrief();
     expect((await getBrief(id))?.versions).toHaveLength(1);
+    expect((await listBriefs()).map((b) => [b.id === id, b.versions])).toEqual(expect.arrayContaining([[true, 1], [false, 0]]));
     expect(await deleteBrief(id)).toEqual({ ok: true });
     expect(await getBrief(id)).toBeNull();
     expect(await db.select().from(adCopyVersion)).toEqual([]);

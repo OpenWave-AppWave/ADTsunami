@@ -7,6 +7,7 @@ import { winnerAds } from "@/lib/ad-generator/service";
 import { adResults } from "@/lib/ad-previews";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
 import { computeScores } from "@/lib/ad-scores";
+import { adsTree, parseTreeFilters } from "@/lib/ads-tree";
 import { evaluateAlerts, saveRule } from "@/lib/alerts";
 import { bestAds, sideFigures } from "@/lib/compare";
 import { db } from "@/lib/db";
@@ -72,6 +73,8 @@ async function figures() {
   const scope = { kind: "account", id: "951" } as const;
   const object = { kind: "campaign" as const, id: "c951", name: "Zima", accountId: "951", accountName: "Sklep 951", currency: "PLN" } as Parameters<typeof sideFigures>[0];
   const facts = await loadFacts(account, DEFAULT_MANAGER_RULES, NOW);
+  const tree = await adsTree(account, parseTreeFilters({ level: "ad" }, TODAY), DEFAULT_SCORE_RULES);
+  const openCampaign = await adsTree(account, parseTreeFilters({ campaign: "c951" }, TODAY), DEFAULT_SCORE_RULES);
   const adPage = await adResults({ id: "9511", adAccountId: "951", timeZone: account.timeZone, currency: "PLN" });
   await db.delete(alert);
   await evaluateAlerts(NOW, { reach: async () => ({ ok: true, value: {} }) as never });
@@ -87,6 +90,9 @@ async function figures() {
     trend: await trend(scope, period),
     analysis: await analysisRows(account, { period, level: "ad", campaign: null, adset: null, status: null, format: null, tired: false }),
     analysisTotals: await accountTotals(account, period),
+    treeRows: tree.rows,
+    treeTotals: tree.totals,
+    treeCampaign: [openCampaign.rows, openCampaign.totals],
     scores: await computeScores(account, DEFAULT_SCORE_RULES, TODAY, null),
     compare: await sideFigures(object, period),
     bestAds: await bestAds(object, period),

@@ -1,9 +1,10 @@
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { Panel } from "@/components/panel";
 import { Badge } from "@/components/ui/badge";
 import { changeValue } from "@/lib/ad-change-text";
 import type { HistoryRow } from "@/lib/ad-changes";
+import { rowChanges } from "@/lib/ad-edit-words";
 import { errorText } from "@/lib/error-text";
 
 const STATE_TONE = { applied: "success", failed: "danger", pending: "neutral" } as const;
@@ -37,25 +38,28 @@ export function ChangeObject({ row }: { row: HistoryRow }) {
   );
 }
 
-/** What changed: the field with the value before and after, and what Meta showed right after when that differs. */
+/** What changed: each setting with its value before and after, and what Meta showed right after when that differs. */
 export function ChangeSummary({ row }: { row: HistoryRow }) {
   const t = useTranslations("changes");
   const format = useFormatter();
-  if (row.field === "create" || row.field === "delete") {
-    return (
-      <span className="grid">
-        <span>{t(`fields.${row.field}`)}</span>
-        {row.field === "create" && row.readBack && <span className="text-xs text-text-secondary">{t("list.createdIdLabel")} <code className="font-mono break-all">{row.readBack}</code></span>}
-      </span>
-    );
-  }
-  const show = (value: string) => changeValue(t, format, row.field, value, row.currency);
+  const locale = useLocale();
+  const lines = rowChanges({ t, format, locale }, row);
+  const switched = row.field === "status" || row.field === "daily_budget" || row.field === "lifetime_budget";
   return (
-    <span className="grid">
-      <span className="tabular-nums">
-        {t(`fields.${row.field}`)}: {show(row.before)} → {show(row.after)}
-      </span>
-      {row.readBack && row.readBack !== row.after && <span className="text-xs text-text-secondary">{t("list.readBack", { value: show(row.readBack) })}</span>}
+    <span className="grid gap-0.5">
+      {lines.map((line, i) => (
+        <span key={i} className="min-w-0 [overflow-wrap:anywhere] tabular-nums">
+          {line}
+        </span>
+      ))}
+      {row.field === "create" && row.readBack && (
+        <span className="text-xs text-text-secondary">
+          {t("list.createdIdLabel")} <code className="font-mono break-all">{row.readBack}</code>
+        </span>
+      )}
+      {switched && row.readBack && row.readBack !== row.after && (
+        <span className="text-xs text-text-secondary">{t("list.readBack", { value: changeValue(t, format, row.field, row.readBack, row.currency) })}</span>
+      )}
     </span>
   );
 }

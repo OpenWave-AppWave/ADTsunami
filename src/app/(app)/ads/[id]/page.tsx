@@ -23,6 +23,7 @@ import { ratios } from "@/lib/stats";
 import { requireMember } from "@/lib/session";
 import { TrendChart } from "../../stats/trend-chart";
 import { ChangeControls, ChangeNotice } from "../../campaigns/change-controls";
+import { ObjectMenu } from "../../campaigns/object-menu";
 import { RecentChanges } from "../../changes/change-parts";
 import { NotCountedBadge } from "../../leads/counting";
 import { LeadName, StageBadge } from "../../leads/lead-parts";
@@ -106,6 +107,7 @@ export default async function AdPage({ params }: Props) {
               {access === "ok" && (found.status === "active" || found.status === "paused") && (
                 <ChangeControls type="ad" id={found.id} name={name} currency={found.currency} status={found.status} budget={null} size="default" />
               )}
+              {access === "ok" && found.status !== "other" && <ObjectMenu ownPage editable type="ad" id={found.id} name={name} accountId={found.adAccountId} />}
             </>
           }
         />

@@ -114,7 +114,7 @@ const tools: Tool[] = [
   fromRoute("/alerts", { name: "list_alerts", title: "Open alerts", description: "Alerts of the team's rules that are open now, with the value and the threshold." }),
   fromRoute(
     "/changes",
-    { name: "list_changes", title: "Change history", description: "Changes ADTsunami made in ad accounts, newest first: statuses, budgets, published ads. Continue with cursor = nextCursor." },
+    { name: "list_changes", title: "Change history", description: "Changes ADTsunami made in ad accounts, newest first: statuses, budgets, published ads, edited settings, copies and removals. For field edit, before and after are JSON texts with the settings that changed; for copy, after is the copy's name. Continue with cursor = nextCursor." },
     (value) => ({ items: (value as { items: { memberName: string | null }[] }).items.map(({ memberName, ...change }) => ({ ...(facts(change) as object), member: member(memberName, null) })) })
   ),
   defineTool({

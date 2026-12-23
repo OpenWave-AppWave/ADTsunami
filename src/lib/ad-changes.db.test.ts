@@ -166,6 +166,16 @@ describe("applyChange", () => {
     expect(writes).toHaveLength(1);
   });
 
+  it("changes nothing on an ad account the team does not track", async () => {
+    const earlier = await previewed(pause());
+    await db.update(adAccount).set({ tracked: false }).where(eq(adAccount.id, ACCOUNT));
+    const reading = reads;
+    expect(await previewChange(memberId, { type: "campaign", id: CAMPAIGN })).toEqual({ ok: false, error: "not_tracked" });
+    expect(await applyChange(memberId, earlier)).toEqual({ ok: false, error: "not_tracked" });
+    expect([reads, writes]).toEqual([reading, []]);
+    await db.update(adAccount).set({ tracked: true }).where(eq(adAccount.id, ACCOUNT));
+  });
+
   it("changes nothing through a read-only connection", async () => {
     const earlier = await previewed(pause());
     await db.update(metaConnection).set({ canWrite: false }).where(eq(metaConnection.id, connectionId));

@@ -43,7 +43,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   age, gender on demand, cached 6 h, `/api/breakdowns`), `ad-analysis.ts` (the account page's analysis: filters in the
   URL, rows per level), `ad-verdict.ts` (pure: Scale / Watch / Stop lanes from the "Ad scoring" rules against the target
   CPL or the period's average) and `analysis-views.ts` (views saved for the team); changes to
-  campaigns, ad sets and ads (feature 014): `ad-changes.ts`; publishing a generated ad (feature 015): `ad-publish.ts`
+  campaigns, ad sets and ads (feature 014): `ad-changes.ts`; the campaigns view `/campaigns` (feature 022): `ads-tree.ts`
+  (every campaign, ad set or ad of an account with its switch, budget, figures and verdict; filters in the URL); publishing a generated ad (feature 015): `ad-publish.ts`
   (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body).
 - `src/lib/ocean`: Ocean Connect, code shared by the three Ocean apps (events and their schemas, signatures, the client
   for another app's address, retries, API keys, REST and OpenAPI, tokens for personal data). The same files live in
@@ -158,9 +159,14 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   of read calls; it refuses every write to ad objects. Changes to an ad account go only through `adsWrite`, which sends
   exactly what one confirmed, pending `ad_change` row says (`WRITE_ROUTES`: status active/paused, daily or lifetime
   budget; feature 015: paused creates of a lead ad's image, form, campaign, ad set, creative and ad, each an exact
-  schema, and deleting an object a publish made), after a member confirmed a live preview (`ad-changes.ts`,
-  `ad-publish.ts`, constitution IV). A new kind of change needs a `WRITE_ROUTES` entry with its exact body, a preview
+  schema, and deleting an object a publish made; feature 022: edits of a campaign or ad set, paused copies, archiving
+  and deleting), after a member confirmed a live preview (`ad-changes.ts`, `ad-publish.ts`, constitution IV). A new kind of change needs a `WRITE_ROUTES` entry with its exact body, a preview
   and the history row; never widen the lists otherwise. Responses are parsed with zod; text passes `toStorable`.
+- Editing, copying, removing (feature 022: `ad-edit.ts`, `ad-copy.ts`, `ad-remove.ts`): one `ad_change` row each (`edit`,
+  `copy`, `delete`). An edit keeps every part of Meta's targeting the form does not show and is first checked by Meta
+  without applying (`validateEdit`, always `validate_only`); a copy goes only into objects its own row made
+  (`ad_change.made`) and is never repeated on its own; removing needs the typed name, 5 per member per 10 minutes.
+  Autopilot and the Ocean assistants cannot create these rows (database check).
 - Publishing (`ad-publish.ts`): one `ad_publish` row per publish (the plan, never changed, and each step's progress);
   every step is one `ad_change` row (`field = create`, `object_id = <publish id>:<step>`, `read_back` = Meta's id) sent
   through `adsWrite`; a lease (`running_until`) keeps two runs apart; a retry starts after the last finished step.

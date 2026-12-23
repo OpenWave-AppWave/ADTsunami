@@ -467,7 +467,8 @@ async function cacheCreated(row: Row, progress: Progress) {
     if (plan.campaign.kind === "new" && campaignId) {
       await tx.insert(campaign).values({ id: campaignId, adAccountId: row.adAccountId, name: plan.campaign.name, objective: "OUTCOME_LEADS", status: "paused", statusAt: now }).onConflictDoNothing();
     }
-    if (campaignId && adsetId) await tx.insert(adset).values({ id: adsetId, campaignId, adAccountId: row.adAccountId, name: plan.adsetName }).onConflictDoNothing();
+    const paused = { ownStatus: "paused", effectiveStatus: "PAUSED", statusAt: now } as const;
+    if (campaignId && adsetId) await tx.insert(adset).values({ id: adsetId, campaignId, adAccountId: row.adAccountId, name: plan.adsetName, ...paused }).onConflictDoNothing();
     if (!adId) return;
     await tx
       .insert(ad)
@@ -481,6 +482,7 @@ async function cacheCreated(row: Row, progress: Progress) {
         campaignName: plan.campaign.name,
         creativeId: progress.creative?.id ?? null,
         status: "paused",
+        ...paused,
         creative: { format: "image", title: plan.headline, body: plan.primaryText, description: plan.description || null, cta: plan.cta, linkUrl: plan.websiteUrl, pageId: plan.pageId, leadFormId: formId(plan, progress) || null, cards: [], videoId: null, bodies: [], titles: [] },
         creativeFetchedAt: now,
         fetchedAt: now,
@@ -586,7 +588,10 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
   await closeChange(change.id, { applied: true, readBack: "deleted" });
   const now = new Date();
   if (top.type === "campaign") await db.update(campaign).set({ status: "deleted", statusAt: now, updatedAt: now }).where(eq(campaign.id, top.id));
-  if (row.progress.ad?.id) await db.update(ad).set({ status: "other", updatedAt: now }).where(eq(ad.id, row.progress.ad.id));
+  // Meta deletes what an object holds with it.
+  const deleted = { ownStatus: "deleted", effectiveStatus: "DELETED", statusAt: now, updatedAt: now } as const;
+  if (top.type !== "ad" && row.progress.adset?.id) await db.update(adset).set(deleted).where(eq(adset.id, row.progress.adset.id));
+  if (row.progress.ad?.id) await db.update(ad).set({ status: "other", ...deleted }).where(eq(ad.id, row.progress.ad.id));
   return done("deleted", null);
 }
 

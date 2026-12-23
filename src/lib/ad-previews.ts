@@ -63,8 +63,12 @@ async function store(adId: string, read: CreativeRead, now: Date, image: (url: s
 
 const fetchImage = (url: string) => fetchThumbnail(url, MAX_MEDIA_IMAGE);
 
-/** One tick: up to 20 ads of tracked accounts whose creative is missing or older than 24 h; failures back off 5 min … 6 h. */
+/**
+ * One tick: up to 20 ads of tracked accounts whose creative is missing or older than 24 h; failures back off 5 min … 6 h.
+ * Ads that run or have results come before the rest; archived and deleted ones without results are never read.
+ */
 export async function refreshCreatives(now = new Date(), deps: PreviewDeps = {}, signal?: AbortSignal) {
+  const hasDay = sql`exists (select 1 from ad_day d where d.ad_id = "ad"."id")`;
   const due = await db
     .select({ id: ad.id, adAccountId: adAccount.id, failures: ad.creativeFailures })
     .from(ad)
@@ -74,9 +78,10 @@ export async function refreshCreatives(now = new Date(), deps: PreviewDeps = {},
         eq(adAccount.tracked, true),
         or(isNull(ad.creativeFetchedAt), lt(ad.creativeFetchedAt, new Date(now.getTime() - STALE_MS))),
         or(isNull(ad.creativeRetryAt), lt(ad.creativeRetryAt, now)),
+        sql`(coalesce(${ad.ownStatus}, '') not in ('archived', 'deleted') or ${hasDay})`,
       ),
     )
-    .orderBy(sql`${ad.creativeFetchedAt} asc nulls first`, asc(ad.id))
+    .orderBy(sql`(coalesce(${ad.effectiveStatus}, '') = 'ACTIVE' or ${hasDay}) desc`, sql`${ad.creativeFetchedAt} asc nulls first`, asc(ad.id))
     .limit(CREATIVES_PER_TICK);
   const sources = new Map<string, Source | null>();
   let read = 0;
