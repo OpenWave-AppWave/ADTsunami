@@ -7,7 +7,7 @@ import { humaniseAnswer, mapConsents, mapLeadFields } from "./lead-fields";
 import { linkify } from "./linkify";
 import { parseSummary, parseTranscription } from "./openrouter";
 import { signInGuard } from "./sign-in-guard";
-import { memberName } from "./team";
+import { mailName, memberName } from "./team";
 
 // Text written by strangers (leads, call transcripts, answers of Meta, Zernio and the AI) must not hold the only thread:
 // one unit repeated, and many different ones, each at least as long as we ever accept.
@@ -38,3 +38,8 @@ it.each(Object.entries(readers))("%s takes under a second whatever is sent", (_n
     expect(performance.now() - start, JSON.stringify(text.slice(0, 20))).toBeLessThan(1000);
   }
 }, 60_000);
+
+it("a name in mail to somebody outside makes no link, whatever its ending", () => {
+  expect(["firma.dev", "Jan.Kowalski", "evil。com", "a．app/login"].map(mailName)).toEqual(["firma. dev", "Jan. Kowalski", "evil。 com", "a． app/login"]);
+  expect(["Jan Kowalski", "Dr. Nowak", "J. K.", "v1.2"].map(mailName)).toEqual(["Jan Kowalski", "Dr. Nowak", "J. K.", "v1.2"]);
+});

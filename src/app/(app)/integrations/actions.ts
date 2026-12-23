@@ -30,6 +30,7 @@ import { revokeGrant } from "@/lib/oauth-grants";
 import { removeOpenRouterKey, saveOpenRouterKey, setOpenRouterBudget, setOpenRouterModels, testOpenRouterKey } from "@/lib/recordings";
 import { requireMember } from "@/lib/session";
 import { clearSmtp, confirmSmtp, saveSmtp, sendSystemMail } from "@/lib/system-mail";
+import { stillSignedIn } from "@/lib/team";
 import { removeKeyWithWebhook, removeWebhook, saveKeyWithWebhook, sendTestEvent, setUpWebhook, widenWebhook } from "@/lib/zernio-webhooks";
 
 // Header-safe one-line text: no control characters (CR/LF would split mail headers).
@@ -147,8 +148,8 @@ export async function confirmSmtpAction(ownPassword: string, seen: string) {
 
 /** Waits on the network: the team is told through the server that goes. */
 export async function clearSmtpAction() {
-  const { user } = await requireMember();
-  const result = await withoutQueryValues(clearSmtp(user.id));
+  const { user, session } = await requireMember();
+  const result = await withoutQueryValues(clearSmtp(user.id, (tx) => stillSignedIn(tx, user.id, session.id)));
   revalidatePath("/", "layout");
   return result;
 }

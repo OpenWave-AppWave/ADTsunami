@@ -43,7 +43,8 @@ export type ProviderDeps = { provider?: (c: Connection) => Promise<Provider | nu
 
 /** The calls for one connection, with its credentials; null when a Zernio connection has no team key any more. */
 export async function providerFor(connection: Connection, timeoutMs = WORKER_TIMEOUT_MS): Promise<Provider | null> {
-  const options = (deadline?: number) => ({ timeoutMs, deadline });
+  // However many pages: done before the lease of the job that asks ends.
+  const options = (deadline = Date.now() + DEADLINE_MS) => ({ timeoutMs, deadline });
   if (connection.kind === "native") {
     const credentials = nativeCredentials(connection);
     return {

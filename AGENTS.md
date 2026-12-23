@@ -102,10 +102,14 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   /64, 30 per IPv6 /48, 300 in total, 15 min); a browser that signed in before has a cookie (`src/lib/known-device.ts`)
   and 10 tries of its own, so strangers cannot lock its member out. The guard also hides `/callback/*` and
   `/reset-password/*`. Other better-auth endpoints are disabled (`disabledPaths`). There is no public sign-up: the first
-  member comes from the CLI, the rest by invite. Own password changes are limited to 5 per 15 min and write
+  member comes from the CLI, the rest by invite. Own password checks are limited to 5 per session and
+  20 per member in 15 min; a change writes
   `password_changed`.
 - A new rate-limit key that a stranger can choose (an address, an IP) goes into `PUBLIC_KINDS` (`src/lib/rate-limit.ts`),
   so that its flood cannot push out other counts. Text a stranger typed is the last part of a key, after a fixed scope.
+- Answers from outside are read with `readCapped`; a list with more rows or pages than allowed is an error, never cut
+  short with `ok: true` (autopilot counts budgets with it). Large uploads skip the proxy (`matcher` in `src/proxy.ts`),
+  which keeps bodies up to 1 MB in memory before anybody is asked who they are.
 - Uploaded images are stored and sent on only after `withoutMetadata` (`src/lib/image-metadata.ts`: PNG, JPEG, WEBP),
   and uploads are rate-limited per member.
 - Password reset by email goes only through `team.ts` (`requestPasswordReset`, `resetPassword`); the public action
@@ -113,7 +117,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   only through `sendSystemMail` (`src/lib/system-mail.ts`, SMTP set in Integrations). The server is used only while
   an active member answers for it: `distrustMailServerOf` (`team.ts`) stops it when that member loses access or changes
   their password, and `confirmSmtp` starts it again. Saving and confirming take the member's own password
-  (`provePassword`). Public actions rate-limit by
+  (`provePassword`), and so do inviting, deactivating, reactivating and a temporary password. Public actions rate-limit by
   `clientIp` (rightmost X-Forwarded-For, IPv6 per /64).
 - OAuth for `/api/mcp` (contract K41): `src/lib/oauth.ts` holds the settings of `@better-auth/mcp` and the doors:
   `/api/auth/*` answers only the routes given to `authRoute`, everything else is 404, so a new better-auth endpoint must
@@ -126,7 +130,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - `src/server/limit-requests.cjs` is loaded before the web server (Dockerfile) and shared by the Ocean apps: keep the
   copies the same. It also refuses every upgrade (WebSocket) and tunnel. A new route that takes a long `x-www-form-urlencoded` body or very many parameters must fit it.
 - What a password check allows is written under a lock on the member's row and only if the password and the session are
-  still the ones that were checked (`confirmSignIn`, `stillTheirs` in `team.ts`). Lock order everywhere: member,
+  still the ones that were checked (`confirmSignIn`, `stillTheirs` in `team.ts`). `lockAccess` comes first in every
+  transaction that ends access, changes the mail server (alone) or makes an invite or a reset link (`making`). Lock order
+  after it: member,
   grants, keys, proposals; a lead before its proposals.
 - New passwords always pass `validateNewPassword` (12–128 chars, breach check that fails open).
 - Links that leave the app (invites, reset links) are built from `BETTER_AUTH_URL`, never from the Host header.

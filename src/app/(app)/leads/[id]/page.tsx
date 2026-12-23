@@ -35,7 +35,7 @@ import { ResendErasure, ResendLead, SendToHydrophone } from "../send-leads";
 import { DeleteLead, FollowUpForm, LeadControls, LogContactForm, MeetingForm, MeetingOutcome, NoteForm } from "./lead-controls";
 import { Recordings } from "./recordings";
 
-type Props = { params: Promise<{ id: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ transcript?: string | string[] }> };
 
 const linkClass = "w-fit text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline";
 // A value that is a link (mailto, tel): underlined as a link, set at the value's weight.
@@ -46,9 +46,9 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("leads"))("title") };
 }
 
-export default async function LeadPage({ params }: Props) {
+export default async function LeadPage({ params, searchParams }: Props) {
   const { user } = await requireMember();
-  const { id } = await params;
+  const [{ id }, { transcript }] = await Promise.all([params, searchParams]);
   const [detail, owners, recordings, openRouter, crm, sends, mail, enrolments, notices, t, format] = await Promise.all([
     leadDetail(id),
     leadOwners(),
@@ -159,7 +159,7 @@ export default async function LeadPage({ params }: Props) {
           )}
 
           <Section id="lead-recordings" title={t("detail.recordings.title")}>
-            <Recordings leadId={lead.id} recordings={recordings} configured={openRouter !== null} erased={erased} remote={remote} />
+            <Recordings leadId={lead.id} recordings={recordings} configured={openRouter !== null} erased={erased} remote={remote} whole={typeof transcript === "string" ? transcript : null} />
           </Section>
 
           <Section id="lead-source" title={t("detail.sourceTitle")}>

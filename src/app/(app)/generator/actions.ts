@@ -161,6 +161,7 @@ export async function continuePublishAction(publishId: string) {
   const { user } = await requireMember();
   const parsed = id.safeParse(publishId);
   if (!parsed.success) return invalid;
+  if (!allow(`publish-again:${user.id}`, 20, 3_600_000)) return { ok: false, error: "rate_limited" } as const;
   const result = await withoutQueryValues(continuePublish(user.id, parsed.data));
   revalidatePath("/", "layout");
   return result;
@@ -171,6 +172,7 @@ export async function deletePublishedAction(publishId: string) {
   const { user } = await requireMember();
   const parsed = id.safeParse(publishId);
   if (!parsed.success) return invalid;
+  if (!allow(`publish-again:${user.id}`, 20, 3_600_000)) return { ok: false, error: "rate_limited" } as const;
   const result = await withoutQueryValues(deleteCreated(user.id, parsed.data));
   revalidatePath("/", "layout");
   return result;

@@ -31,6 +31,13 @@ export async function webhookSigningSecret(): Promise<string | null> {
   return row ? decryptSecret(row.secret, AAD) : null;
 }
 
+const keyChanged = { ok: false, error: "webhook_busy" } as const;
+/** Whether the key the setup works with is still the team's, held until the setup is saved: a removed key leaves no webhook. */
+async function keyIsStill(tx: Tx, { key, workspaceId }: { key: string; workspaceId: string }) {
+  const now = await zernioSetting(tx, true);
+  return now?.key === key && now.workspaceId === workspaceId;
+}
+
 async function save(tx: Tx, value: Stored, memberId: string | null, detail: string) {
   const row = { value: JSON.stringify(value), updatedById: memberId, updatedAt: new Date() };
   await tx.insert(appSetting).values({ name: "zernio_webhook", ...row }).onConflictDoUpdate({ target: appSetting.name, set: row });
@@ -58,6 +65,7 @@ export async function setUpWebhook(memberId: string | null, api: typeof zernio =
       const repaired = await api.repairWebhook(setting.key, known.webhookId, address.url, zernioProfiles(setting));
       if (!repaired.ok) return { ok: false, error: codeOf(repaired.error) };
       if (repaired.value) {
+        if (!(await keyIsStill(tx, setting))) return keyChanged;
         await save(tx, { ...known, url: address.url }, memberId, `repaired ${known.webhookId}`);
         return { ok: true };
       }
@@ -75,6 +83,7 @@ export async function setUpWebhook(memberId: string | null, api: typeof zernio =
         if (!repaired.ok) return { ok: false, error: codeOf(repaired.error) };
         if (!repaired.value) continue;
         for (const extra of matches.slice(1)) await api.deleteWebhook(setting.key, extra.id);
+        if (!(await keyIsStill(tx, setting))) return keyChanged;
         await save(tx, keep(match.id, encryptSecret(secret.value, AAD)), memberId, `adopted ${match.id}`);
         return { ok: true };
       }
@@ -89,6 +98,10 @@ export async function setUpWebhook(memberId: string | null, api: typeof zernio =
     if (!created.ok) {
       const full = found.ok && found.value.total >= 50 && created.error.kind === "invalid" && created.error.code.startsWith("zernio_invalid_field_value");
       return { ok: false, error: full ? "zernio_webhook_limit" : codeOf(created.error) };
+    }
+    if (!(await keyIsStill(tx, setting))) {
+      await api.deleteWebhook(setting.key, created.value.id);
+      return keyChanged;
     }
     await save(tx, keep(created.value.id, encryptSecret(secret, AAD)), memberId, `created ${created.value.id}`);
     return { ok: true };

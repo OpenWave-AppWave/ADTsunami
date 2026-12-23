@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResult } from "./ads-http";
-import { adAccountCurrency, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, keyProblem, listAdAccounts, listLeads } from "./zernio";
+import { adAccountCurrency, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, keyProblem, listAdAccounts, listLeads, liveCampaigns } from "./zernio";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -105,6 +105,16 @@ describe("listAdAccounts", () => {
   });
 });
 
+describe("an answer with more than was asked for", () => {
+  it("is refused whole, and so is a list that never ends", async () => {
+    const item = { platformCampaignId: "1", dailyBudget: 100, platformCampaignStatus: "ACTIVE" };
+    vi.stubGlobal("fetch", async () => json({ data: Array(501).fill(item) }));
+    expect(await liveCampaigns("k", "acc_1", "42")).toEqual({ ok: false, error: { kind: "invalid", code: "invalid_response" } });
+    vi.stubGlobal("fetch", async () => json({ data: [item], pagination: { hasMore: true, nextCursor: "c" } }));
+    expect(await liveCampaigns("k", "acc_1", "42")).toEqual({ ok: false, error: { kind: "invalid", code: "too_many_pages" } });
+  });
+});
+
 describe("formLeads", () => {
   const lead = { platform: "meta", leadgenId: "991", formId: "3001", accountId: "acc_1", adId: "120", createdTime: "2026-12-05T01:17:29+0000" };
 
@@ -129,7 +139,7 @@ describe("formLeads", () => {
     // The lead with an account id that is not one is left out.
     expect(form.ok && [form.value.leads.length, form.value.more]).toEqual([20, true]);
     const all = await listLeads("k", { since: 100, until: 200 });
-    expect(all.ok && [all.value.leads.length, all.value.more]).toEqual([100, true]);
+    expect(all.ok && [all.value.leads.length, all.value.more]).toEqual([20, true]);
   });
 
   it("names a Page the login was not granted", async () => {

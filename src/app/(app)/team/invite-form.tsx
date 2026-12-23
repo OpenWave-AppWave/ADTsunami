@@ -13,12 +13,14 @@ export function InviteForm({ canEmail }: { canEmail: boolean }) {
   const errorText = useErrorText();
   const format = useFormatter();
   const [state, action, pending] = useActionState(createInviteAction, {});
+  const ofPassword = state.error === "wrong_password";
   return (
     <div className="grid gap-5">
-      {/* The button sits on the field's line (label 20 px + 6 px gap above it), so an error under the field never moves it. */}
-      <form action={action} className="grid max-w-xl gap-3 @xl/main:grid-cols-[minmax(0,1fr)_auto] @xl/main:items-start">
-        <Field id="invite-email" name="email" type="email" required maxLength={254} label={t("common.email")} error={state.error && errorText(state.error)} />
-        <Button pending={pending} type="submit" className="justify-self-start @xl/main:mt-6.5">
+      {/* The button sits on the field's line (label 20 px + 10 px gap above it), so an error under the field never moves it. */}
+      <form action={action} className="grid max-w-2xl gap-3 @2xl/main:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @2xl/main:items-start">
+        <Field id="invite-email" name="email" type="email" required maxLength={254} label={t("common.email")} defaultValue={state.error && state.email} error={state.error && !ofPassword ? errorText(state.error) : undefined} />
+        <Field id="invite-own-password" name="ownPassword" type="password" required maxLength={1024} autoComplete="current-password" label={t("team.ownPassword")} error={ofPassword ? errorText("wrong_password") : undefined} />
+        <Button pending={pending} type="submit" className="justify-self-start @2xl/main:mt-7.5">
           {canEmail ? t("team.invite.submitMail") : t("team.invite.submit")}
         </Button>
         {canEmail && <input type="hidden" name="send" value="on" />}

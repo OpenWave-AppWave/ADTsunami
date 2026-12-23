@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { refused } from "@/lib/openrouter";
+import { readCapped } from "@/lib/read-capped";
 
 /**
  * The only way ADTsunami talks to Runware (feature 006): fixed host, an allow-list of task types, the key in the
@@ -42,8 +43,9 @@ export async function runTasks(key: string, tasks: { taskType: TaskType; [k: str
   } catch (error) {
     return { ok: false, error: { code: error instanceof DOMException && error.name === "TimeoutError" ? "runware_timeout" : "runware_unavailable", retryable: true } };
   }
-  const text = await response.text().catch(() => "");
-  if (text.length > MAX_BODY) return { ok: false, error: { code: "runware_invalid_response", retryable: false } };
+  const read = await readCapped(response, MAX_BODY);
+  const text = read ? read.toString("utf8") : "";
+  if (read === false) return { ok: false, error: { code: "runware_invalid_response", retryable: false } };
   let parsed: z.infer<typeof envelope> | null = null;
   try {
     const result = envelope.safeParse(JSON.parse(text));
@@ -190,8 +192,9 @@ export async function downloadImage(url: string, env: Record<string, string | un
     return { ok: false, error: { code: "runware_unavailable", retryable: true } };
   }
   const type = (response.headers.get("content-type") ?? "").split(";")[0].trim();
-  if (!response.ok || !IMAGE_TYPES[type] || Number(response.headers.get("content-length") ?? 0) > MAX_IMAGE) return { ok: false, error: { code: "runware_invalid_response", retryable: false } };
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > MAX_IMAGE) return { ok: false, error: { code: "runware_invalid_response", retryable: false } };
+  if (!response.ok || !IMAGE_TYPES[type]) return { ok: false, error: { code: "runware_invalid_response", retryable: false } };
+  const bytes = await readCapped(response, MAX_IMAGE);
+  if (bytes === null) return { ok: false, error: { code: "runware_unavailable", retryable: true } };
+  if (!bytes) return { ok: false, error: { code: "runware_invalid_response", retryable: false } };
   return { ok: true, value: { bytes, type } };
 }

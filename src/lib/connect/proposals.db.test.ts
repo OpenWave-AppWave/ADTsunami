@@ -63,6 +63,22 @@ afterAll(async () => {
 });
 
 describe("proposals", () => {
+  it("one whose values make it longer than a note is refused at once, without reading it through", async () => {
+    // Eighteen long personal answers, no two words alike: every word would be looked for in all of the text.
+    const word = (n: number) => `s${n.toString(26).replace(/\d/g, (d) => "qrstuvwxyz"[Number(d)])}ło`;
+    const row = await addLead({ answers: Array.from({ length: 18 }, (_, a) => ({ key: `ulica ${a}`, question: "ulica i numer", answer: Array.from({ length: 300 }, (_, i) => word(1000 + a * 300 + i)).join(" ") })) });
+    const { answers } = await call("get_lead", { id: row.id });
+    const text = [...new Set(JSON.stringify(answers).match(/\[ADRES_\w{6}\]/g))].join(" ");
+    for (let i = 0; i < 40; i++) expect((await call("propose_note", { id: row.id, text })).status).toBe("pending");
+    const started = performance.now();
+    const { items } = await listProposals();
+    expect(items.map((i) => i.blocked)).toEqual(Array(40).fill("invalid"));
+    // Some 0.4 s; reading them all through took 1.8 s.
+    const took = performance.now() - started;
+    expect(took).toBeLessThan(1200);
+  });
+
+
   it("change nothing until a member approves, then exactly what was shown, once", async () => {
     const row = await addLead();
     const { name } = await call("get_lead", { id: row.id });

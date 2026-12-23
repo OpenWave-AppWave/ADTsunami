@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, lt, or } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, adAccount, adAccountReach, campaign, metaConnection } from "@/db/schema";
 import { campaignStatus } from "@/lib/ad-status";
@@ -133,7 +133,8 @@ export async function applyZernioEvent(tx: Tx, body: unknown, now = new Date()):
       const [changed] = await tx
         .update(campaign)
         .set({ status, statusAt: createdAt, updatedAt: now })
-        .where(and(eq(campaign.id, platformCampaignId), or(isNull(campaign.statusAt), lt(campaign.statusAt, createdAt))))
+        // Only of an ad account the team reaches through Zernio: it has no say about the others.
+        .where(and(eq(campaign.id, platformCampaignId), exists(tx.select({ id: adAccountReach.connectionId }).from(adAccountReach).innerJoin(metaConnection, eq(metaConnection.id, adAccountReach.connectionId)).where(and(eq(adAccountReach.adAccountId, campaign.adAccountId), eq(metaConnection.kind, "zernio")))), or(isNull(campaign.statusAt), lt(campaign.statusAt, createdAt))))
         .returning({ id: campaign.id });
       if (changed) await log(tx, type, `${platformCampaignId} → ${status}`);
       return none;

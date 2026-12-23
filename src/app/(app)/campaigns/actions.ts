@@ -23,6 +23,8 @@ export async function applyAdChangeAction(input: unknown) {
   const { user } = await requireMember();
   const parsed = changeRequest.safeParse(input);
   if (!parsed.success) return { ok: false, error: "invalid" } as const;
+  // Before the reads a change starts with; `applyChange` limits the changes themselves.
+  if (!allow(`ad-change:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
   const result = await withoutQueryValues(applyChange(user.id, parsed.data));
   if (result.ok) revalidatePath("/", "layout");
   return result;

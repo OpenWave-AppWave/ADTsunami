@@ -2,7 +2,7 @@ import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { deviceCookie, knownDevice, newDevice } from "@/lib/known-device";
 import { allow, clientIp, network48, secondsLeft, used } from "@/lib/rate-limit";
-import { normalizeEmail } from "@/lib/team";
+import { endReplacedSession, normalizeEmail } from "@/lib/team";
 
 const WINDOW_MS = 15 * 60_000;
 /** Sign-ins from one known browser; past them it counts as any other. */
@@ -72,6 +72,9 @@ export const signInGuard = {
           const value = await newDevice(addressOf(ctx));
           const { name, options } = deviceCookie();
           if (value) ctx.setCookie(name, value, options);
+          const before = await ctx.getSignedCookie(ctx.context.authCookies.sessionToken.name, ctx.context.secret);
+          const made = ctx.context.newSession?.session.token;
+          if (before && made) await endReplacedSession(before, made);
         }),
       },
     ],

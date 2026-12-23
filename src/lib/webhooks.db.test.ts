@@ -128,7 +128,10 @@ describe("Zernio events", () => {
     await apply(event("campaign.status_changed", { object: { platformCampaignId: campaignId, platformAdId: "2" }, status: { previous: "ACTIVE", current: "PAUSED" } }));
     await apply(event("campaign.status_changed", { object: { platformCampaignId: campaignId }, status: { previous: "ACTIVE", current: "PAUSED" } }, new Date(Date.now() - 3_600_000).toISOString()));
     await apply(event("campaign.status_changed", { object: { platformCampaignId: campaignId }, status: { previous: "ACTIVE", current: "rejected" } }));
+    // Not even a newer one while no Zernio login reaches the account.
+    await apply(event("campaign.status_changed", { object: { platformCampaignId: campaignId }, status: { previous: "ACTIVE", current: "PAUSED" } }));
     expect(await status()).toBe("active");
+    await listed(await zernioConnection("zacc_9"), [account(accountId)]);
     await apply(event("campaign.status_changed", { object: { platformCampaignId: campaignId }, status: { previous: "ACTIVE", current: "PAUSED" } }));
     expect(await status()).toBe("paused");
   });
@@ -262,6 +265,19 @@ describe("webhook set up", () => {
     expect(await webhookSigningSecret()).toBe(secret);
     expect([...hooks.keys()]).toEqual(["wh_1"]);
     expect(calls.slice(1)).toEqual(["repair wh_1", "delete wh_9"]);
+  });
+
+  it.each(["removed", "replaced"])("a key %s while Zernio answers leaves no webhook made with it", async (how) => {
+    const { api, hooks } = fakeZernio();
+    const slow = { ...api, createWebhook: async (...args: Parameters<typeof api.createWebhook>) => {
+      const made = await api.createWebhook(...args);
+      if (how === "removed") await removeKeyWithWebhook(memberId, api);
+      else await saveZernioKey("zernio-key-replaced", await signedIn(memberId), { verify: verify("w1"), profile });
+      return made;
+    } } as typeof api;
+    expect(await setUpWebhook(memberId, slow)).toEqual({ ok: false, error: "webhook_busy" });
+    expect(await webhookSigningSecret()).toBeNull();
+    expect(hooks.size).toBe(0);
   });
 
   it("refuses a deployment without a public address, and two set-ups at once make one webhook", async () => {

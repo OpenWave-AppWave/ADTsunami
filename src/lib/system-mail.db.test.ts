@@ -62,7 +62,7 @@ describe("system SMTP server", () => {
     expect(await smtpStatus()).toBeNull();
     expect(await smtpConfigured()).toBe(false);
     const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(eq(accountEvent.actorId, member));
-    expect(events.map((e) => e.type).sort()).toEqual(["smtp_removed", "smtp_saved", "smtp_saved"]);
+    expect(events.map((e) => e.type).filter((type) => type.startsWith("smtp_")).sort()).toEqual(["smtp_removed", "smtp_saved", "smtp_saved"]);
     expect(events.every((e) => !e.detail?.includes("secret"))).toBe(true);
   });
 });

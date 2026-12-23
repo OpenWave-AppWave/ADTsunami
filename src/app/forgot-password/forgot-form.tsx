@@ -37,7 +37,7 @@ export function ForgotForm() {
     );
   }
   return (
-    <form onSubmit={onSubmit} className="grid gap-4">
+    <form method="post" onSubmit={onSubmit} className="grid gap-4">
       <Field fieldSize="lg" id="email" name="email" type="email" autoComplete="username" required maxLength={254} label={t("common.email")} />
       {error && <FormMessage error={error} />}
       <Button size="lg" pending={pending} pendingLabel={t("passwordReset.sending")} type="submit">

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { RecordingSegment, RecordingSummary } from "@/db/schema";
+import { readCapped } from "@/lib/read-capped";
 import { toStorable } from "@/lib/storable";
 
 /**
@@ -49,8 +50,8 @@ export async function call(key: string, path: Path, body?: object, timeoutMs = 3
   } catch (error) {
     return { ok: false, error: { code: error instanceof DOMException && error.name === "TimeoutError" ? "openrouter_timeout" : "openrouter_unavailable" } };
   }
-  const text = await response.text().catch(() => "");
   if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
     const status = response.status;
     const code =
       status === 401 || status === 403 ? "openrouter_key_refused"
@@ -61,9 +62,11 @@ export async function call(key: string, path: Path, body?: object, timeoutMs = 3
       : `openrouter_http_${status}`;
     return { ok: false, error: { code, status, ...(refused(status) && { free: true }) } };
   }
-  if (text.length > MAX_ANSWER) return { ok: false, error: { code: "openrouter_invalid_response" } };
+  const read = await readCapped(response, MAX_ANSWER);
+  if (read === null) return { ok: false, error: { code: "openrouter_unavailable" } };
+  if (!read) return { ok: false, error: { code: "openrouter_invalid_response" } };
   try {
-    return { ok: true, value: JSON.parse(text) };
+    return { ok: true, value: JSON.parse(read.toString("utf8")) };
   } catch {
     return { ok: false, error: { code: "openrouter_invalid_response" } };
   }
@@ -91,6 +94,9 @@ export function transcriptionBody(model: string, audioBase64: string, diarize: b
   };
 }
 
+// A recording is 2 hours at most: some 25,000 words and 150,000 characters.
+const MAX_PARTS = 100_000;
+const MAX_TRANSCRIPT = 1_000_000;
 const speakerId = z.union([z.number(), z.string()]).optional();
 const sttAnswer = z.object({
   text: z.string(),
@@ -105,8 +111,9 @@ const sttAnswer = z.object({
 export function parseTranscription(answer: unknown): { text: string; segments: RecordingSegment[] | null } | null {
   const parsed = sttAnswer.safeParse(answer);
   if (!parsed.success) return null;
-  const { segments = [], words = [] } = parsed.data;
-  const text = toStorable(parsed.data.text, MAX_ANSWER);
+  const segments = parsed.data.segments?.slice(0, MAX_PARTS) ?? [];
+  const words = parsed.data.words?.slice(0, MAX_PARTS) ?? [];
+  const text = toStorable(parsed.data.text, MAX_TRANSCRIPT);
   const numbers = new Map<string, number>();
   const speaker = (s: { speaker?: number | string; speaker_label?: string }) => {
     const label = s.speaker_label ?? (s.speaker === undefined ? undefined : String(s.speaker));
@@ -114,7 +121,7 @@ export function parseTranscription(answer: unknown): { text: string; segments: R
     if (!numbers.has(label)) numbers.set(label, numbers.size + 1);
     return numbers.get(label) ?? null;
   };
-  const fromSegments = segments.map((s) => ({ speaker: speaker(s), start: s.start, end: s.end, text: toStorable(s.text.trim(), MAX_ANSWER) })).filter((s) => s.text);
+  const fromSegments = segments.map((s) => ({ speaker: speaker(s), start: s.start, end: s.end, text: toStorable(s.text.trim(), MAX_TRANSCRIPT) })).filter((s) => s.text);
   if (fromSegments.some((s) => s.speaker !== null)) return { text, segments: fromSegments };
   const spoken = words.filter((w) => w.type !== "audio_event" && w.type !== "spacing" && w.word.trim());
   if (spoken.some((w) => w.speaker !== undefined || w.speaker_label !== undefined)) {
@@ -129,7 +136,7 @@ export function parseTranscription(answer: unknown): { text: string; segments: R
       } else grouped.push({ speaker: who, start: w.start ?? last?.end ?? 0, end: w.end ?? w.start ?? 0, text: w.word.trim() });
     }
     // Words come with their punctuation as separate tokens on some providers: no space before it.
-    for (const g of grouped) g.text = toStorable(g.text.replace(/ ([,.!?;:…])/g, "$1"), MAX_ANSWER);
+    for (const g of grouped) g.text = toStorable(g.text.replace(/ ([,.!?;:…])/g, "$1"), MAX_TRANSCRIPT);
     return { text, segments: grouped };
   }
   return { text, segments: fromSegments.length ? fromSegments : null };

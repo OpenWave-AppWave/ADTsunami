@@ -1998,6 +1998,7 @@
         "nextSteps": "Next steps",
         "noSummary": "No summary: {reason}",
         "transcript": "Transcript",
+        "transcriptRest": "Show the rest ({count, plural, one {# part} other {# parts}})",
         "speaker": "Speaker {n}",
         "noSpeech": "No speech was recognised.",
         "retry": "Try again",

@@ -6,7 +6,7 @@ import { saveRunwareKey } from "@/lib/ad-generator/service";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { saveOpenRouterKey } from "@/lib/recordings";
-import { acceptInvite, changeOwnPassword, createInvite, createMember, deactivateMember, reactivateMember, replaceTemporaryPassword, requestPasswordReset, resetPassword, setTemporaryPassword } from "@/lib/team";
+import { acceptInvite, changeOwnPassword, createInvite, createMember, deactivateMember, reactivateMember, replaceTemporaryPassword, requestPasswordReset, resetPassword, setTemporaryPassword, stillSignedIn } from "@/lib/team";
 import { signedIn } from "@/test/signed-in";
 
 // Runs once, right after a password was found to be the right one.
@@ -35,11 +35,11 @@ let memberId = "";
 let adminId = "";
 let password = fresh();
 
-const signIn = (pass: string) =>
+const signIn = (pass: string, cookie = "") =>
   auth.handler(
     new Request(new URL("/api/auth/sign-in/email", process.env.BETTER_AUTH_URL), {
       method: "POST",
-      headers: { "content-type": "application/json", origin: new URL(process.env.BETTER_AUTH_URL as string).origin, "x-forwarded-for": `198.51.100.${randomBytes(1)[0]}` },
+      headers: { "content-type": "application/json", cookie, origin: new URL(process.env.BETTER_AUTH_URL as string).origin, "x-forwarded-for": `198.51.100.${randomBytes(1)[0]}` },
       body: JSON.stringify({ email: address, password: pass }),
     }),
   );
@@ -97,7 +97,6 @@ describe("a sign-in whose password was checked just before", () => {
     ["a deactivation", async () => void expect(await deactivateMember(adminId, memberId)).toMatchObject({ ok: true })],
   ])("%s leaves no session", async (_name, meanwhile) => {
     const response = await between(() => signIn(password), meanwhile);
-    await db.delete(adAccount).where(eq(adAccount.id, "77401"));
     await reactivateMember(adminId, memberId);
     expect(await works(response)).toBe(false);
     expect(await db.$count(session, eq(session.userId, memberId))).toBe(0);
@@ -196,6 +195,59 @@ it("a reset link used while somebody sets a temporary password: neither waits fo
   expect((await signIn(password)).status).toBe(200);
 });
 
+/** Starts the steps one after another while the test holds the member's row, so that all of them are under way at once. */
+async function together(...steps: (() => Promise<unknown>)[]) {
+  const started: Promise<unknown>[] = [];
+  await db.transaction(async (tx) => {
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, memberId)).for("update");
+    for (const step of steps) {
+      started.push(step());
+      started.at(-1)?.catch(() => {});
+      await vi.waitFor(async () => expect(await waiting()).toBe(started.length), { timeout: 10_000 });
+    }
+  });
+  return Promise.all(started);
+}
+
+it("an invite asked for while a reset is under way is refused", async () => {
+  const by = await signedIn(memberId);
+  const link = await requestPasswordReset(address);
+  if (!link) throw new Error("no link");
+  password = fresh();
+  const [used, invited] = await together(
+    () => resetPassword(link.token, password),
+    () => createInvite(memberId, `late.${address}`, (tx) => stillSignedIn(tx, by.id, by.sessionId)),
+  );
+  expect(used).toMatchObject({ ok: true });
+  expect(invited).toEqual({ ok: false, error: "unauthorized" });
+});
+
+it("a temporary password replaced while its setter's access ends: the member's own password stays", async () => {
+  const made = await setTemporaryPassword(adminId, memberId);
+  if (!made.ok) throw new Error(made.error);
+  expect((await signIn(made.password)).status).toBe(200);
+  const [{ token }] = await db.select({ token: session.token }).from(session).where(eq(session.userId, memberId));
+  const link = await requestPasswordReset(`admin.${address}`);
+  if (!link) throw new Error("no link");
+  password = fresh();
+  const [replaced, used] = await together(
+    () => replaceTemporaryPassword(memberId, token, password),
+    () => resetPassword(link.token, fresh()),
+  );
+  expect([replaced, used]).toMatchObject([{ ok: true }, { ok: true }]);
+  expect((await signIn(password)).status).toBe(200);
+});
+
+it("signing in again in the same browser ends the session it had, and only that one", async () => {
+  const cookieOf = (response: Response) => response.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  const [here, elsewhere] = [await signIn(password), await signIn(password)];
+  const again = await signIn(password, cookieOf(here));
+  expect([await works(here), await works(elsewhere), await works(again)]).toEqual([false, true, true]);
+  // A wrong password ends nothing.
+  expect((await signIn(fresh(), cookieOf(again))).status).toBe(401);
+  expect(await works(again)).toBe(true);
+});
+
 describe("what somebody in the account left behind", () => {
   const ways = [["a reset", reset], ["a temporary password", async () => {
     const made = await setTemporaryPassword(adminId, memberId);
@@ -217,6 +269,7 @@ describe("what somebody in the account left behind", () => {
     expect(events.map((e) => [e.type, e.detail]).sort()).toEqual([["integrations_to_check", "Autopilot: Shop, Slack"], ["invite_revoked", null]]);
     // The team's integration itself goes on.
     expect(await db.$count(appSetting, eq(appSetting.name, "slack"))).toBe(1);
+    await db.delete(adAccount).where(eq(adAccount.id, "77401"));
     await reactivateMember(adminId, memberId);
     await db.delete(appSetting).where(eq(appSetting.name, "slack"));
   });

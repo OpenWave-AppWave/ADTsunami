@@ -33,7 +33,7 @@ export function SmtpConfirm({ host, seen }: { host: string; seen: string }) {
     });
   };
   return (
-    <form onSubmit={submit} className="grid gap-4">
+    <form method="post" onSubmit={submit} className="grid gap-4">
       <p className="max-w-prose text-sm">{t("confirm.why", { host })}</p>
       <div className="grid items-end gap-4 @2xl/main:grid-cols-2">
         <Field id="smtp-confirm-password" type="password" label={t("ownPassword")} required maxLength={1024} value={own} onChange={(e) => setOwn(e.target.value)} autoComplete="current-password" />

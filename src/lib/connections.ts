@@ -76,10 +76,11 @@ type NativeDeps = { debug?: typeof graph.debugToken; list?: typeof graph.listAdA
  * keep the stored ones, but only for the same app id: a stored secret only ever goes to the app it was saved for.
  */
 export async function saveNativeConnection(input: { appId: string; appSecret: string; token: string }, by: SignedIn, deps: NativeDeps = {}): Promise<Result<{ accounts: number }>> {
-  const [existing] = await db.select({ id: metaConnection.id, appId: metaConnection.appId, secret: metaConnection.secret }).from(metaConnection).where(eq(metaConnection.kind, "native"));
+  const [existing] = await db.select({ id: metaConnection.id, appId: metaConnection.appId, secret: metaConnection.secret, secretVersion: metaConnection.secretVersion }).from(metaConnection).where(eq(metaConnection.kind, "native"));
   const stored = existing && existing.appId === input.appId ? nativeCredentials(existing) : null;
   const credentials = { appId: input.appId, appSecret: input.appSecret || stored?.appSecret || "", token: input.token || stored?.token || "" };
   if (!credentials.appSecret || !credentials.token) return { ok: false, error: "meta_secret_required" };
+  const usesStored = !input.appSecret || !input.token;
 
   const info = await (deps.debug ?? graph.debugToken)(credentials);
   if (!info.ok) return { ok: false, error: info.error.kind === "auth" || info.error.kind === "invalid" ? "meta_app_refused" : saveError(info.error, "meta") };
@@ -90,11 +91,13 @@ export async function saveNativeConnection(input: { appId: string; appSecret: st
   if (!listing.ok) return { ok: false, error: saveError(listing.error, "meta") };
 
   try {
-    const allowed = await db.transaction(async (tx) => {
-      if (!(await stillSignedIn(tx, by.id, by.sessionId))) return false;
+    const refused = await db.transaction(async (tx) => {
+      if (!(await stillSignedIn(tx, by.id, by.sessionId))) return "unauthorized";
       const now = new Date();
       // Locked and reused: the secret is sealed with the row id it will be read back with.
-      const [row] = await tx.select({ id: metaConnection.id }).from(metaConnection).where(eq(metaConnection.kind, "native")).for("update");
+      const [row] = await tx.select({ id: metaConnection.id, secretVersion: metaConnection.secretVersion }).from(metaConnection).where(eq(metaConnection.kind, "native")).for("update");
+      // The stored credentials were removed or replaced while Meta answered: they must not come back.
+      if (usesStored && (row?.id !== existing?.id || row?.secretVersion !== existing?.secretVersion)) return "conflict";
       const id = row?.id ?? randomUUID();
       const values = {
         appId: input.appId,
@@ -114,9 +117,9 @@ export async function saveNativeConnection(input: { appId: string; appSecret: st
       else await tx.insert(metaConnection).values({ id, kind: "native", ...values, createdById: by.id, createdAt: now });
       await applyListing(tx, id, listing.value, now);
       await tx.insert(accountEvent).values({ type: "meta_connection_saved", actorId: by.id, detail: `${values.label} · …${values.secretLast4}` });
-      return true;
+      return null;
     });
-    if (!allowed) return { ok: false, error: "unauthorized" };
+    if (refused) return { ok: false, error: refused };
   } catch (error) {
     // Two members saving the first native connection at the same moment: one wins.
     if (isUniqueViolation(error)) return { ok: false, error: "conflict" };
@@ -180,8 +183,9 @@ type ZernioSetting = z.infer<typeof zernioStored>;
 const ZERNIO_AAD = "app_setting:zernio:key";
 
 /** The team's Zernio key (decrypted) with its workspace and profile, or null. Server only. */
-export async function zernioSetting(): Promise<ZernioSetting | null> {
-  const [row] = await db.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, "zernio"));
+export async function zernioSetting(tx: Tx | typeof db = db, lock = false): Promise<ZernioSetting | null> {
+  const query = tx.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, "zernio"));
+  const [row] = lock ? await query.for("share") : await query;
   if (!row) return null;
   const stored = zernioStored.parse(JSON.parse(row.value));
   return { ...stored, key: decryptSecret(stored.key, ZERNIO_AAD) };
@@ -249,6 +253,8 @@ export async function removeZernioKey(memberId: string): Promise<Result> {
   return db.transaction(async (tx) => {
     const [removed] = await tx.delete(appSetting).where(eq(appSetting.name, "zernio")).returning({ value: appSetting.value });
     if (!removed) return { ok: false, error: "not_found" };
+    // One set up while the key was being removed.
+    await tx.delete(appSetting).where(eq(appSetting.name, "zernio_webhook"));
     await breakZernioConnections(tx, "zernio_key_removed");
     await tx.insert(accountEvent).values({ type: "zernio_key_removed", actorId: memberId, detail: `…${zernioStored.parse(JSON.parse(removed.value)).last4}` });
     return { ok: true };
