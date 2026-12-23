@@ -498,9 +498,10 @@ export async function provePassword({ id, sessionId }: SignedIn, password: strin
   // A field left empty is no guess: it costs no try.
   if (!password) return { ok: false, error: "wrong_password" };
   // Also not a way to guess it: counted before the check, so many at once get no more. Per session, so that a stolen one
-  // does not use up the member's own tries, and per member, so that several sessions are no more tries than a few.
+  // does not use up the member's own tries, and per member, so that several sessions are no more tries than a few. The
+  // session first: refused there, a try is not counted for the member.
   const keys = [[`password-change:${sessionId}`, 5], [`password-change:all:${id}`, 20]] as const;
-  if (!keys.map(([key, limit]) => allow(key, limit, 15 * 60_000)).every(Boolean)) return { ok: false, error: "rate_limited" };
+  if (!keys.every(([key, limit]) => allow(key, limit, 15 * 60_000))) return { ok: false, error: "rate_limited" };
   const hash = await currentPasswordHash(id);
   if (!hash || !(await verifyPassword({ hash, password }))) return { ok: false, error: "wrong_password" };
   for (const [key] of keys) giveBack(key);
