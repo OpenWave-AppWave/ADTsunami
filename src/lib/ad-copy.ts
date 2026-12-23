@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ad, adChange, type AdObject, adset, campaign, type OwnStatus } from "@/db/schema";
-import { changeByKey, type ChangeTarget, currencyProblem, finish, type Found, reachable, readError, readTree, recordChange, recordPreview, type Refused, refusalDetail, shownPreview, type Source, syncSoon, writeAuth, writeError } from "@/lib/ad-changes";
+import { changeByKey, type ChangeTarget, closeStale, currencyProblem, finish, type Found, reachable, readError, readTree, recordChange, recordPreview, type Refused, refusalDetail, shownPreview, type Source, syncSoon, writeAuth, writeError } from "@/lib/ad-changes";
 import { canonical } from "@/lib/ad-edit-text";
 import type { ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
@@ -209,7 +209,12 @@ async function storeCopy(tx: Tx, type: AdObject, from: string, id: string, name:
  */
 export async function applyCopy(memberId: string, { key, type, id, name }: z.infer<typeof copyRequest>): Promise<CopyOutcome> {
   const request = { type, id, field: "copy" as const, after: name };
-  const known = await changeByKey(key, request, memberId);
+  let known = await changeByKey(key, request, memberId);
+  if (known && known !== "foreign" && known.state === "pending") {
+    // One the server did not live to finish would answer "still running" for ever.
+    await closeStale(db, id);
+    known = await changeByKey(key, request, memberId);
+  }
   if (known === "foreign") return { ok: false, error: "invalid" };
   if (known) {
     const of = size(JSON.parse(known.before) as CopyPlan);

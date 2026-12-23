@@ -257,6 +257,8 @@ function formReads(cursor: Partial<Cursor<"leads_cursor_native">>, used: Set<str
     /** The Pages listed the longest ago first: listing gets half the time, so the forms of those it got to are read too. */
     pagesInTurn: <P extends { id: string }>(pages: P[]) => [...pages].sort((a, b) => (listedAt[a.id] ?? 0) - (listedAt[b.id] ?? 0)),
     asked: (pageId: string, now: Date) => void (listedAt[pageId] = now.getTime()),
+    /** Whether a Page the time did not reach was not listed within the interval either: the round then goes on at the next tick. */
+    waits: (pageId: string, now: Date, every: number) => now.getTime() - (listedAt[pageId] ?? 0) >= every,
     /** A Page's whole list: a form it no longer has was deleted. An empty one says nothing: it may be an answer that failed. */
     listed(pageId: string, list: { id: string }[], now: Date) {
       if (!list.length) return;
@@ -331,7 +333,8 @@ export async function checkZernioLeadPages(now = new Date(), api: PagesApi = zer
     for (const page of reads.pagesInTurn([...pages.values()])) {
       if (limited) break;
       if (Date.now() > listing.deadline) {
-        stopped = true;
+        // The rest was listed later than this one.
+        stopped ||= reads.waits(page.id, now, PAGES_EVERY_MS);
         break;
       }
       signal?.throwIfAborted();
@@ -374,7 +377,7 @@ export async function checkZernioLeadPages(now = new Date(), api: PagesApi = zer
     if (!result.ok && result.error.kind === "rate_limited") limited = result.error;
     else read += reads.done(form.id, result, now);
   }
-  await saveCursor("leads_cursor_zernio", cursor, { ...reads.cursor(), ...(!stopped && { pagesAt: askedAt(now, PAGES_EVERY_MS, limited) }) });
+  await saveCursor("leads_cursor_zernio", cursor, { ...reads.cursor(), ...((!stopped || limited) && { pagesAt: askedAt(now, PAGES_EVERY_MS, limited) }) });
   return read;
 }
 
@@ -468,9 +471,10 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph, s
     const before = new Map((connection.leadPages ?? []).map((p) => [p.id, p.readable]));
     for (const page of reads.pagesInTurn(pages.value)) {
       signal?.throwIfAborted();
-      stopped ||= Date.now() > listing.deadline;
-      if (page.token && !limited && !stopped) reads.asked(page.id, now);
-      const listed: Outcome<{ id: string; name: string }[]> | null = page.token && !limited && !stopped ? await api.leadForms(credentials.appSecret, page.token, page.id, listing) : null;
+      const late = Date.now() > listing.deadline;
+      if (page.token && late) stopped ||= reads.waits(page.id, now, POLL_EVERY_MS);
+      if (page.token && !limited && !late) reads.asked(page.id, now);
+      const listed: Outcome<{ id: string; name: string }[]> | null = page.token && !limited && !late ? await api.leadForms(credentials.appSecret, page.token, page.id, listing) : null;
       const waits = page.token !== null && (!listed || (!listed.ok && (listed.error.kind === "rate_limited" || listed.error.kind === "transient")));
       const shown = { id: page.id, name: page.name, readable: waits ? (before.get(page.id) ?? false) : Boolean(listed?.ok) };
       leadPages.push(shown);
@@ -517,7 +521,7 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph, s
     limited = pages.error;
     console.warn(`leads: native Pages not listed (${pages.error.kind === "rate_limited" ? "rate_limited" : pages.error.code})`);
   }
-  await saveCursor("leads_cursor_native", cursor, { ...reads.cursor(), polledAt: stopped ? 0 : askedAt(now, POLL_EVERY_MS, limited) });
+  await saveCursor("leads_cursor_native", cursor, { ...reads.cursor(), polledAt: stopped && !limited ? 0 : askedAt(now, POLL_EVERY_MS, limited) });
   return read;
 }
 

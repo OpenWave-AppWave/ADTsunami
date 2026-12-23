@@ -506,6 +506,25 @@ describe("import", () => {
       slow = 0;
       await checkZernioLeadPages(minutes(1), pages);
       expect(new Set(listed.slice(0, 3)).size).toBe(3);
+      // Every Page was listed within the interval, in two ticks: the round is over.
+      expect(await checkZernioLeadPages(minutes(2), pages)).toBeNull();
+      clock.mockRestore();
+    });
+
+    it("waits as long as a rate limit says, also when the time was up", async () => {
+      const clock = vi.spyOn(Date, "now");
+      let slow = 0;
+      clock.mockImplementation(() => now.getTime() + slow);
+      await db.insert(ad).values({ id: "8110", adAccountId: OURS, creative: { format: "image", pageId: "4002", leadFormId: "4000" } as never });
+      const pages = api(() => ["3001"], () => ({ leads: [], live: true }));
+      const until = minutes(60);
+      await checkZernioLeadPages(now, {
+        ...pages,
+        pageLeadForms: async () => ((slow += 80_000), { ok: true as const, value: [{ id: "3001", name: "Form" }] }),
+        formLeads: async () => ({ ok: false as const, error: { kind: "rate_limited" as const, until } }),
+      });
+      slow = 0;
+      expect(await checkZernioLeadPages(minutes(5), pages)).toBeNull();
       clock.mockRestore();
     });
 
@@ -534,6 +553,35 @@ describe("import", () => {
       slow = 0;
       await pollNativeLeads(minutes(1), pages);
       expect(read).toEqual(["3001", "3002"]);
+      clock.mockRestore();
+    });
+
+    it("a native round ends once every Page was listed within the interval, not in one tick", async () => {
+      await db.delete(metaConnection);
+      const saved = await saveNativeConnection({ appId: "1234567890", appSecret: "a".repeat(32), token: `EAAB${randomBytes(16).toString("hex")}` }, await signedIn(memberId), {
+        debug: async () => ({ ok: true as const, value: { appId: "1234567890", valid: true, scopes: ["ads_read"], expiresAt: null } }),
+        list: async () => ({ ok: true, value: [account(OURS)] }),
+      });
+      expect(saved.ok).toBe(true);
+      await db.update(metaConnection).set({ leadScopesOk: true });
+      const clock = vi.spyOn(Date, "now");
+      let slow = 0;
+      clock.mockImplementation(() => now.getTime() + slow);
+      const listed: string[] = [];
+      const pages = {
+        listPages: async () => ({ ok: true as const, value: ["4001", "4002", "4003"].map((id) => ({ id, name: id, token: "PAGE-token-1234567890" })) }),
+        leadForms: async (_secret: string, _token: string, page: string) => {
+          listed.push(page);
+          slow += 40_000;
+          return { ok: true as const, value: [] };
+        },
+        formLeads: async () => ({ ok: true as const, value: { leads: [] } }),
+      };
+      await pollNativeLeads(now, pages);
+      slow = 0;
+      expect(await pollNativeLeads(minutes(1), pages)).toBe(0);
+      expect(listed).toEqual(["4001", "4002", "4003", "4001"]);
+      expect(await pollNativeLeads(minutes(2), pages)).toBeNull();
       clock.mockRestore();
     });
 

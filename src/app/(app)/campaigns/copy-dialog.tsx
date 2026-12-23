@@ -15,7 +15,7 @@ import { useLongTask } from "@/lib/use-long-task";
 import { copyState, FINAL } from "./copy-state";
 import type { ObjectDialogProps } from "./object-menu";
 import { Refusal, type Refused } from "./refusal";
-import { unanswered, usePreview } from "./use-preview";
+import { usePreview } from "./use-preview";
 
 const MAX_NAME = 200;
 
@@ -38,12 +38,12 @@ export function CopyDialog({ type, id, name, accountId, open, onClose, opener }:
   const source = ready?.name ?? name;
   const copyName = typed ?? t("defaultName", { name: source.slice(0, MAX_NAME - 20).trimEnd() });
   const problem = refused ?? (preview && !preview.ok ? preview : null);
-  const { over, startsPaused, check } = copyState({ pending, refused: problem, made: made !== null || wasOn });
+  const { over, startsPaused, askAgain, check } = copyState({ pending, refused, made: made !== null || wasOn });
   const closing = over || (preview !== null && !preview.ok);
 
   const close = () => {
     onClose();
-    if (over) router.refresh();
+    if (over || askAgain) router.refresh();
   };
   const confirm = () =>
     start(async () => {
@@ -63,7 +63,7 @@ export function CopyDialog({ type, id, name, accountId, open, onClose, opener }:
       setRefused(result);
       if (result.error === "copy_incomplete" && "made" in result && result.made) setMade({ made: result.made, of: null });
       // The key was used up; the next try needs its own.
-      if (!FINAL.includes(result.error) && !unanswered(result.error)) again();
+      if (!FINAL.includes(result.error) && !copyState({ pending: false, refused: result, made: false }).askAgain) again();
     });
 
   return (
@@ -87,7 +87,7 @@ export function CopyDialog({ type, id, name, accountId, open, onClose, opener }:
             <AlertDialogDescription>{startsPaused ? t("paused", { type }) : null}</AlertDialogDescription>
           </AlertDialogHeader>
           {ready && !over && type !== "ad" && <p className="text-sm">{t("contents", { type, adsets: ready.adsets, ads: ready.ads })}</p>}
-          {!closing && <Field id={`copy-name-${id}`} label={t("name")} autoComplete="off" maxLength={MAX_NAME} required value={copyName} disabled={pending} onChange={(e) => setTyped(e.target.value)} />}
+          {!closing && <Field id={`copy-name-${id}`} label={t("name")} autoComplete="off" maxLength={MAX_NAME} required value={copyName} disabled={pending || askAgain} onChange={(e) => setTyped(e.target.value)} />}
           <TideProgress active={preview === null || pending} label={t(pending ? "copying" : "reading")} expect={t(pending ? "copyingExpect" : "readingExpect")} />
           <Refusal refused={problem} />
           {check && (
@@ -96,6 +96,7 @@ export function CopyDialog({ type, id, name, accountId, open, onClose, opener }:
               <span className="sr-only"> {page("opensNewTab")}</span>
             </a>
           )}
+          {askAgain && <p className="text-sm text-text-secondary">{t("askAgainHint")}</p>}
           {wasOn && (
             <p role="status" className="text-sm text-warning">
               {t("wasOn", { name: problem?.error === "copy_not_named" ? source : copyName.trim() })}
@@ -117,7 +118,7 @@ export function CopyDialog({ type, id, name, accountId, open, onClose, opener }:
             ) : (
               !closing && (
                 <Button type="submit" pending={pending} disabled={!ready || !copyName.trim()}>
-                  {t("confirm", { type })}
+                  {askAgain ? t("askAgain") : t("confirm", { type })}
                 </Button>
               )
             )}

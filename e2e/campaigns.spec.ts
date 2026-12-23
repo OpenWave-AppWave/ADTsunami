@@ -224,11 +224,24 @@ test("a copy is made paused, then deleted only after typing its name", async () 
   await menu("Zima - remarketing", t.actions.copy);
   await dialog().getByLabel(actions.copy.name).fill("Zima - kopia testowa");
   await page.screenshot({ path: `${SHOTS}/campaigns-copy-1440.png` });
+  // The copy is made, but its answer is lost: asking again brings the result and makes no second copy.
+  await page.route(
+    "**/api/run/applyCopy",
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
   await dialog().getByRole("button", { name: "Duplicate ad", exact: true }).click();
+  await expect(dialog().getByRole("link", { name: /Ads Manager/ })).toBeVisible({ timeout: 15_000 });
+  await expect(dialog().getByLabel(actions.copy.name)).toBeDisabled();
+  await dialog().getByRole("button", { name: actions.copy.askAgain, exact: true }).click();
   await expect(dialog()).toBeHidden({ timeout: 15_000 });
   await page.goto("/campaigns?level=ad&q=kopia");
   await expect(row("Zima - kopia testowa").getByRole("switch")).toHaveAttribute("aria-checked", "false");
-  const [copy] = (await bodies()).slice(before);
+  const [copy, ...more] = (await bodies()).slice(before);
+  expect(more.filter((w) => w.path.endsWith("/copies"))).toEqual([]);
   expect(copy).toMatchObject({ path: "/meta/7103/copies", body: { status_option: "PAUSED" } });
 
   await menu("Zima - kopia testowa", t.actions.remove);

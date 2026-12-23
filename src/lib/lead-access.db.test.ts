@@ -143,6 +143,11 @@ describe("leadKnowledge", () => {
     await forms({ readAt: { "3001": Date.now(), "3002": Date.now() } });
     await setAd("51", { creative: null });
     expect([...(await known()).unknown.ad]).toEqual(["51"]);
+    // Switched to a website or a chat since: the old form says nothing of what comes in now.
+    for (const to of [{ linkUrl: "https://sklep.example/zapis" }, { cta: "WHATSAPP_MESSAGE" }]) {
+      await setAd("51", { creative: creative("1", { leadFormId: null, ...to }) });
+      expect([...(await known()).unknown.ad], JSON.stringify(to)).toEqual(["51"]);
+    }
   });
 
   it("takes an ad for a website or a chat by where it leads, before any result, and by old results no longer", async () => {

@@ -44,7 +44,8 @@ const list = (values: string[]) => sql`${sql.param(values)}::text[]`;
 
 /**
  * What is known of the leads of every ad that spent in the period, per ad account. An ad's leads are known when its
- * creative is, every form it opens (or its leads of the last 30 days came through: all we have of an ad made from a post)
+ * creative is, every form it opens (or its leads of the last 30 days came through: all we have of an ad made from a post, and no word
+ * on one that leads to a website or a chat now)
  * was read whole up to now, or up to two days after the ad last spent, and Meta counts no more leads of it than we hold,
  * over the period and its last 7, 14 and 30 days. A form deleted at Meta was read up to its end when that was within the hour
  * before it was missed; that is taken only for an ad that is off, of an account whose leads were stored by then.
@@ -70,14 +71,15 @@ export async function leadKnowledge(accountIds: string[], { since, until }: { si
         least(${now.getTime()}::numeric, extract(epoch from (s.last + 2)::timestamp at time zone s.time_zone) * 1000) up_to
       from s left join ad x on x.id = s.ad
     ), a as (
-      select c.*, array(select distinct l.form_id from lead l where l.ad_id = c.ad and l.form_id is not null and l.created_time > to_timestamp(c.up_to / 1000) at time zone 'UTC' - interval '30 days') came_by
+      select c.*, array(select distinct l.form_id from lead l where l.ad_id = c.ad and l.form_id is not null and l.created_time > to_timestamp(c.up_to / 1000) at time zone 'UTC' - interval '30 days') came_by,
+        coalesce(c.creative->>'cta' = any(${list(CHATS)}), false) or coalesce(c.creative->>'linkUrl' !~* ${META_LINK}, false) away
       from c
     ), judged as (
       select a.*,
         exists (select 1 from ad_day e where e.ad_id = a.ad and e.day between ${lookback} and ${until} and e.results > 0
           and (e.result_type like any(${list(ELSEWHERE)}) or (a.form is null and e.result_type not like '%lead%')))
-          or (${!strict} and a.creative is not null and a.form is null and a.came_by = '{}' and (coalesce(a.creative->>'cta' = any(${list(CHATS)}), false) or coalesce(a.creative->>'linkUrl' !~* ${META_LINK}, false))) elsewhere,
-        a.creative is not null and (a.form is not null or a.came_by <> '{}') and coalesce(a.fetched, 0) >= a.up_to - ${CREATIVE_FRESH_MS}::numeric and not exists (
+          or (${!strict} and a.form is null and a.came_by = '{}' and a.away) elsewhere,
+        a.creative is not null and (a.form is not null or (a.came_by <> '{}' and not a.away)) and coalesce(a.fetched, 0) >= a.up_to - ${CREATIVE_FRESH_MS}::numeric and not exists (
           select 1 from (
             select a.form where a.form is not null union select jsonb_array_elements_text(coalesce(a.creative->'otherFormIds', '[]'::jsonb))
             union select unnest(a.came_by)

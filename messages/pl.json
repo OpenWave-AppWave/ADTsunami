@@ -4581,6 +4581,8 @@
       "copying": "Tworzę kopię w Meta…",
       "copyingExpect": "Przy wielu reklamach może to potrwać kilka minut. Zostaw to okno otwarte do końca.",
       "confirm": "Zduplikuj {type, select, campaign {kampanię} adset {zestaw reklam} other {reklamę}}",
+      "askAgain": "Zapytaj ponownie",
+      "askAgainHint": "Nie mamy jeszcze wyniku. Zapytaj ponownie za chwilę: jeśli kopiowanie już się zaczęło, druga kopia nie powstanie.",
       "done": "{type, select, ad {Kopia gotowa i wstrzymana: {name}.} other {Kopia gotowa i wstrzymana: {name}. Jej zawartość pokaże się po synchronizacji, za około minutę.}}",
       "madeOf": "Powstało {made} z {of} elementów. Wszystkie są wstrzymane.",
       "madeSome": "Liczba elementów, które powstały: {made}.",

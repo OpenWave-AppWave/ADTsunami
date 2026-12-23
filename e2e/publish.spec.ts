@@ -289,6 +289,7 @@ test("through Zernio: one image, one form and one paused ad job, each with its s
   // The ad switched on through Zernio, after the 014 confirmation.
   const row = section(t.result.activateTitle).getByRole("listitem").filter({ has: page.getByText(t.result.steps.ad, { exact: true }) });
   await row.getByRole("button", { name: /^Activate\W/ }).click();
+  await expect(dialog()).toContainText("It may spend the ad set's budget: €40.00 a day.");
   await dialog().getByRole("button", { name: "Resume ad" }).click();
   await expect(row.getByRole("button", { name: /^Pause\W/ })).toBeVisible();
   const last = adWrites(await fake("/__log")).at(-1);

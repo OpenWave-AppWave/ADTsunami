@@ -614,6 +614,22 @@ describe("copying", () => {
     }
   });
 
+  it("answers a copy asked for again: still running, or ended when the server stopped half-way", async () => {
+    const { request } = await copyOf({ type: "ad", id: "111" }, "Reklama 1b");
+    const [{ id }] = await db
+      .insert(adChange)
+      .values({ connectionId: nativeId, source: "native", adAccountId: NATIVE, campaignId: "100", objectType: "ad", objectId: "111", objectName: "Reklama 1", field: "copy", before: JSON.stringify({ name: "Reklama 1", adsets: [], ads: [] }), after: request.name, requestedBy: memberId, idempotencyKey: request.key })
+      .returning({ id: adChange.id });
+    expect(await applyCopy(memberId, request)).toEqual({ ok: false, error: "change_in_progress" });
+    // The history is append-only, so past its trigger.
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.update(adChange).set({ requestedAt: sql`now() - interval '6 minutes'` }).where(eq(adChange.id, id));
+    });
+    expect(await applyCopy(memberId, request)).toEqual({ ok: false, error: "interrupted", made: 0 });
+    expect(writes()).toEqual([]);
+  });
+
   it("says that a copy ran also when its rename failed, and when the answer is asked for again", async () => {
     answer = (call) => {
       if (call.path.startsWith("/jobs/")) set(call.path.slice(6), { status: "ACTIVE" });

@@ -558,7 +558,7 @@ const leadsPage = z.object({
 });
 
 /**
- * One form's Meta leads created in [since, until] (unix seconds); `more` when the page limit left some unread, `skipped` how many came in a shape we do not know. Zernio answers what it stored, or reads
+ * One form's Meta leads created in [since, until] (unix seconds); Zernio's own `until` is exclusive, hence the second more; `more` when the page limit left some unread, `skipped` how many came in a shape we do not know. Zernio answers what it stored, or reads
  * the form live from Meta when it stored nothing in the window (`live`), e.g. leads from before the Page reached Zernio.
  * `pageId` is the Page the form is on; the connection (`accountId`) must have been granted it.
  */
@@ -578,7 +578,7 @@ export async function formLeads(
   for (let n = 0; n < 20; n++) {
     if (options.deadline && Date.now() > options.deadline && leads.length) break;
     if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
-    const query = { accountId, pageId, formId, since: String(window.since), ...(window.until && { until: String(window.until) }), limit: "100", ...(cursor && { cursor }) };
+    const query = { accountId, pageId, formId, since: String(window.since), ...(window.until && { until: String(window.until + 1) }), limit: "100", ...(cursor && { cursor }) };
     const result = await adsRequest("zernio", "GET", "/leads", { bearer: key, query, timeoutMs: options.timeoutMs });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
     const parsed = leadsPage.safeParse(result.body);
@@ -603,7 +603,7 @@ export async function listLeads(key: string, { since, until }: { since: number; 
   for (let n = 0; n < 20; n++) {
     if (options.deadline && Date.now() > options.deadline && leads.length) break;
     if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
-    const result = await adsRequest("zernio", "GET", "/leads", { bearer: key, query: { platform: "meta", since: String(since), ...(until && { until: String(until) }), limit: "100", ...(cursor && { cursor }) }, timeoutMs: options.timeoutMs });
+    const result = await adsRequest("zernio", "GET", "/leads", { bearer: key, query: { platform: "meta", since: String(since), ...(until && { until: String(until + 1) }), limit: "100", ...(cursor && { cursor }) }, timeoutMs: options.timeoutMs });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
     const parsed = leadsPage.safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };

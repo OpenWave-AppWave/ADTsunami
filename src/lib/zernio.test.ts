@@ -145,8 +145,22 @@ describe("formLeads", () => {
     const result = await formLeads("k", "acc_1", "4001", "3001", { since: 100, until: 200 });
     expect(result.ok && result.value.leads.map((l) => l.leadgenId)).toEqual(["991", "992"]);
     expect(result.ok && [result.value.live, result.value.skipped]).toEqual([true, 1]);
-    expect(Object.fromEntries(urls[0].searchParams)).toEqual({ accountId: "acc_1", pageId: "4001", formId: "3001", since: "100", until: "200", limit: "100" });
+    expect(Object.fromEntries(urls[0].searchParams)).toEqual({ accountId: "acc_1", pageId: "4001", formId: "3001", since: "100", until: "201", limit: "100" });
     expect(urls[1].searchParams.get("cursor")).toBe("c2");
+  });
+
+  it("says of a window without leads whether Meta was asked, and closes it after its last second", async () => {
+    const urls: URL[] = [];
+    let source = "live";
+    vi.stubGlobal("fetch", async (url: URL) => {
+      urls.push(new URL(url));
+      return json({ data: [], pagination: { hasMore: false, nextCursor: null }, meta: { source } });
+    });
+    expect(await formLeads("k", "acc_1", "4001", "3001", { since: 100, until: 199 })).toEqual({ ok: true, value: { leads: [], live: true } });
+    source = "stored";
+    expect(await formLeads("k", "acc_1", "4001", "3001", { since: 200 })).toEqual({ ok: true, value: { leads: [], live: false } });
+    // The next window starts at the second this one, whose end Zernio leaves out, stopped before.
+    expect([urls[0].searchParams.get("until"), urls[1].searchParams.get("since"), urls[1].searchParams.has("until")]).toEqual(["200", "200", false]);
   });
 
   it("past the page limit answers what it read and says there is more", async () => {

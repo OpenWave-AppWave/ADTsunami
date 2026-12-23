@@ -4581,6 +4581,8 @@
       "copying": "Making the copy at Meta…",
       "copyingExpect": "With many ads this can take a few minutes. Keep this window open until it finishes.",
       "confirm": "Duplicate {type, select, campaign {campaign} adset {ad set} other {ad}}",
+      "askAgain": "Ask again",
+      "askAgainHint": "We do not have the result yet. Ask again in a moment: if the copy has already started, this does not make a second one.",
       "done": "{type, select, ad {Copied and paused: {name}.} other {Copied and paused: {name}. What is inside it shows up after the sync, in about a minute.}}",
       "madeOf": "{made} of {of} items were made. All of them are paused.",
       "madeSome": "Items made: {made}.",

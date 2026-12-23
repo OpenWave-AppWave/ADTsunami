@@ -282,10 +282,10 @@ test("a native lead of the Page's form appears after the worker's poll", async (
       { name: "email", values: [NATIVE_LEAD.email] },
     ],
   });
-  // Polls run every 5 minutes: make the native one due on every check (a poll that just ran would push it out again).
+  // Polls run every 5 minutes, each form's too: make both due on every check (a poll that just ran would push them out again).
   await expect
     .poll(async () => {
-      sql("update app_setting set value = jsonb_set(value::jsonb, '{polledAt}', '0')::text where name = 'leads_cursor_native';");
+      sql("update app_setting set value = jsonb_set(value::jsonb - 'seenAt', '{polledAt}', '0')::text where name = 'leads_cursor_native';");
       await page.goto("/leads");
       // The list streams in after the load event: count only once the page has rendered (slow under load).
       await page.getByLabel(t.filters.owner).waitFor();
