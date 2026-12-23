@@ -72,14 +72,14 @@ test("set up: the native connection, Sklep Online tracked with goals, OpenRouter
   await meta.getByRole("button", { name: "Check and save" }).click();
   await expect(meta.getByText(en.integrations.meta.changes.ok)).toBeVisible();
   const openRouter = page.getByRole("region", { name: en.integrations.openrouter.title });
-  if (!(await openRouter.getByText(/…0001/).isVisible())) {
+  if (!(await openRouter.getByText(/••••0001/).isVisible())) {
     await openRouter.getByLabel(en.integrations.openrouter.fields.key, { exact: true }).fill(OPENROUTER_KEY);
     await openRouter.getByLabel("Your ADTsunami password").fill(member.password);
     await openRouter.getByRole("button", { name: en.integrations.openrouter.save }).click();
     await expect(toasts(page).getByText(en.integrations.openrouter.saved)).toBeVisible();
   }
   const runware = page.getByRole("region", { name: en.integrations.runware.title });
-  if (!(await runware.getByText(/…0001/).isVisible())) {
+  if (!(await runware.getByText(/••••0001/).isVisible())) {
     await runware.getByLabel(en.integrations.runware.fields.key, { exact: true }).fill("runware-good-key-0001");
     await runware.getByLabel("Your ADTsunami password").fill(member.password);
     await runware.getByRole("button", { name: en.integrations.runware.save }).click();

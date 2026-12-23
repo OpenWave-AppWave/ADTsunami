@@ -69,7 +69,7 @@ test("a generated package: Runware key, a brief, its copy and one image", async 
   test.setTimeout(180_000);
   const runware = page.getByRole("region", { name: en.integrations.runware.title });
   await page.goto("/integrations");
-  if (!(await runware.getByText(/…0001/).isVisible())) {
+  if (!(await runware.getByText(/••••0001/).isVisible())) {
     await runware.getByLabel(en.integrations.runware.fields.key, { exact: true }).fill("runware-good-key-0001");
     await runware.getByLabel("Your ADTsunami password").fill(member.password);
     await runware.getByRole("button", { name: en.integrations.runware.save }).click();
@@ -227,7 +227,7 @@ test("through Zernio: one image, one form and one paused ad job, each with its s
   await zernio.getByLabel("Zernio API key").fill("zernio-good-key-0001");
   await zernio.getByLabel("Your ADTsunami password").fill(member.password);
   await zernio.getByRole("button", { name: "Check and save" }).click();
-  await expect(zernio.getByText(/…0001/)).toBeVisible();
+  await expect(zernio.getByText(/••••0001/)).toBeVisible();
   await zernio.getByRole("button", { name: "Connect a business account" }).click();
   await page.getByRole("link", { name: "Allow" }).click();
   await expect(page).toHaveURL(/\/integrations\?zernio=ok/);

@@ -49,7 +49,7 @@ test("Runware key: a wrong key is refused, the good one is saved with a budget a
   await expect(toasts(page).getByText(tr.saved)).toBeVisible();
   await setBudget("20");
   await page.reload();
-  await expect(runware().getByText(/…0001/)).toBeVisible();
+  await expect(runware().getByText(/••••0001/)).toBeVisible();
   await expect(runware().getByLabel(tr.fields.key, { exact: true })).toHaveCount(0);
   expect(await page.content()).not.toContain(GOOD_KEY);
 });

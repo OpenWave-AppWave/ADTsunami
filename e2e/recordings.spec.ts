@@ -61,7 +61,7 @@ test("OpenRouter key: a wrong key is refused, the good one is saved, tested and 
   await openRouter().getByLabel("Your ADTsunami password").fill(member.password);
   await openRouter().getByRole("button", { name: tr.save }).click();
   await expect(toasts(page).getByText(tr.saved)).toBeVisible();
-  await expect(openRouter().getByText("API key …0001")).toBeVisible();
+  await expect(openRouter().getByText("Saved: ••••0001")).toBeVisible();
   // Saved: no field to fill in. "Change" opens one with the focus in it, "Cancel" drops what was typed.
   await expect(openRouter().getByLabel(tr.fields.key, { exact: true })).toHaveCount(0);
   await expect(openRouter().getByLabel("Your ADTsunami password")).toHaveCount(0);

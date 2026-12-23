@@ -502,7 +502,7 @@
       "needs_reconnect": "Wymaga ponownego połączenia",
       "off": "Nieskonfigurowane",
       "on": "Skonfigurowane",
-      "key": "Klucz API …{last4}",
+      "key": "Zapisany: ••••{last4}",
       "broken": "Nie działa"
     },
     "accounts": "Dostępne konta reklamowe: {count, number}",
@@ -522,7 +522,7 @@
         "secret": "W ustawieniach zaawansowanych aplikacji włącz „Wymagaj klucza tajnego aplikacji”.",
         "leads": "Do leadów dodaj tokenowi także leads_retrieval, pages_show_list, pages_read_engagement i pages_manage_ads, a użytkownikowi systemowemu daj dostęp do stron na Facebooku, które prowadzą reklamy kontaktowe."
       },
-      "token": "Token …{last4}",
+      "token": "Token ••••{last4}",
       "expires": "Wygasa {date}",
       "expiresSoon": "Wygasa {date}, wkrótce go wymień",
       "noExpiry": "Nie wygasa",

@@ -502,7 +502,7 @@
       "needs_reconnect": "Needs reconnect",
       "off": "Not set up",
       "on": "Set up",
-      "key": "API key …{last4}",
+      "key": "Saved: ••••{last4}",
       "broken": "Not working"
     },
     "accounts": "{count, plural, one {# ad account} other {# ad accounts}} reachable",
@@ -522,7 +522,7 @@
         "secret": "In the app's advanced settings, turn on “Require App Secret”.",
         "leads": "For leads, also give the token leads_retrieval, pages_show_list, pages_read_engagement and pages_manage_ads, and give the system user access to the Facebook Pages that run lead ads."
       },
-      "token": "Token …{last4}",
+      "token": "Token ••••{last4}",
       "expires": "Expires on {date}",
       "expiresSoon": "Expires on {date}, replace it soon",
       "noExpiry": "Does not expire",
