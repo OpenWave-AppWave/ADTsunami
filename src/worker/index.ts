@@ -20,6 +20,7 @@ import { pruneOld, sendPendingNotifications } from "@/lib/notifications";
 import { cleanUpOauth } from "@/lib/oauth-grants";
 import { pendingRecordings, processRecording, sweepRecordings } from "@/lib/recordings";
 import { beat, beating, withTimeout } from "@/worker/job";
+import { safely } from "@/worker/safely";
 
 // Fail at start, not at the first sync: credentials need the key material, links need the public URL.
 for (const name of ["ENCRYPTION_KEYS", "BETTER_AUTH_URL"]) if (!process.env[name]) throw new Error(`${name} is not set`);
@@ -58,7 +59,7 @@ await boss.work("ads-sync", beating(async (signal) => {
 // The AI manager (feature 019), one run at a time: every tracked account with a target CPL at 07:30 Europe/Warsaw (with
 // the AI's texts), and after syncs those without a run for 6 hours (no AI); autopilot follows each account's run.
 await boss.schedule("manager", "30 7 * * *", { daily: true }, { tz: "Europe/Warsaw" });
-await boss.work<{ daily?: boolean }>("manager", { localConcurrency: 1, batchSize: 1 }, async ([job]) => {
+await boss.work<{ daily?: boolean }>("manager", { localConcurrency: 1, batchSize: 1 }, safely(async ([job]) => {
   void beat();
   const daily = job.data?.daily === true;
   await eachAlone("manager: an account", await dueAccounts(daily ? "daily" : "sync"), async (id) => {
@@ -66,7 +67,7 @@ await boss.work<{ daily?: boolean }>("manager", { localConcurrency: 1, batchSize
     const pilot = run.ok ? await withoutQueryValues(runAutopilot(id)) : null;
     console.log(`manager: ${run.ok ? `${run.count} recommendations, AI ${run.ai}` : run.error}${pilot?.applied || pilot?.stopped ? `, autopilot ${pilot.applied} changes${pilot.stopped ? ` (stopped: ${pilot.stopped})` : ""}` : ""}`);
   });
-});
+}));
 // Every minute, on its own queue: lead polls when due (each source every 5 minutes), then ads and thumbnails of new leads.
 await boss.createQueue("leads-sync", { expireInSeconds: 600 });
 await boss.schedule("leads-sync", "* * * * *", null, { tz: "UTC" });
@@ -117,11 +118,11 @@ await boss.work(OCEAN_QUEUE, { pollingIntervalSeconds: 1 }, beating(async (signa
 // summary), sent by the upload. Daily: abandoned uploads and files without a recording are deleted, and recordings
 // whose job was lost are sent again (also at start). Outcomes only: transcripts and summaries are never logged.
 await boss.createQueue(RECORDINGS_QUEUE, { expireInSeconds: 5400, retryLimit: 1 });
-await boss.work<{ id: string }>(RECORDINGS_QUEUE, { localConcurrency: 1, batchSize: 1 }, async ([job]) => {
+await boss.work<{ id: string }>(RECORDINGS_QUEUE, { localConcurrency: 1, batchSize: 1 }, safely(async ([job]) => {
   void beat();
   const outcome = await withoutQueryValues(processRecording(job.data.id));
   if (outcome !== "skipped") console.log(`recordings: one ${outcome}`);
-});
+}));
 const requeueRecordings = async () => {
   for (const id of await withoutQueryValues(pendingRecordings())) await boss.send(RECORDINGS_QUEUE, { id });
 };
