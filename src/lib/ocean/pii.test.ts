@@ -220,6 +220,15 @@ describe("masking a result", () => {
     expect(calls[0].filter((v) => v.kind === "EMAIL").map((v) => v.subject)).toEqual(["1", "2"]);
   });
 
+  it("a phone written with more words is that phone's token, and stands for the number alone", async () => {
+    const { store, calls } = memoryStore();
+    const [a, b] = (await mask([pii("TELEFON", "600 100 200, po 17, pytać o Annę", "1"), pii("TELEFON", "+48 600 100 200", "2")], { store, hmacKey })) as string[];
+    // One person's words are never shown in place of another's phone.
+    expect(a).toBe(b);
+    expect(calls[0].map((v) => v.value)).toEqual(["600 100 200", "+48 600 100 200"]);
+    expect(piiHmac(hmacKey, "TELEFON", "600 100 200, po 17, pytać o Annę")).toBe(piiHmac(hmacKey, "TELEFON", "600100200"));
+  });
+
   it("keeps apart people who wrote no number as their phone", async () => {
     const [a, b, c] = (await mask([pii("TELEFON", "Anna", "1"), pii("TELEFON", "nie podaję", "2"), pii("TELEFON", "Nie  podaję", "3")], { store: memoryStore().store, hmacKey })) as string[];
     expect(a).not.toBe(b);

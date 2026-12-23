@@ -126,6 +126,11 @@
       "a street glued to its prefix, a phone glued to Tel",
       "ul.Krótką 12a, os.Zielone 5/7, Tel601602603",
       "[ADRES], [ADRES], Tel[TELEFON]"
+    ],
+    [
+      "a phone glued to any word, with its country code or without; other numbers after letters stay",
+      "tel+48501502503, WhatsApp+48 501 502 503, Telefon501502503, numer48501502503, FV123456789, C++11",
+      "tel[TELEFON], WhatsApp[TELEFON], Telefon[TELEFON], numer[TELEFON], FV123456789, C++11"
     ]
   ],
   "untouched": [

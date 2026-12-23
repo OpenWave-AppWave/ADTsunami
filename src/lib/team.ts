@@ -3,7 +3,7 @@ import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { account, accountEvent, adAccount, apiKey, appConnection, appSetting, connectionCode, invite, managerAutopilot, metaConnection, oauthGrant, oceanProposal, passwordReset, session, user } from "@/db/schema";
+import { account, accountEvent, adAccount, apiKey, appConnection, appSetting, connectionCode, invite, managerAutopilot, metaConnection, oauthGrant, oceanProposal, passwordReset, session, user, zernioConnect } from "@/db/schema";
 import { db } from "@/lib/db";
 import { normalized } from "@/lib/ocean/normalized";
 import { revokeGrantsOf } from "@/lib/oauth-grants";
@@ -239,6 +239,9 @@ export async function closeProposalsOf(tx: Tx, keyIds: string[]) {
 /** Whoever got into an account could have invited themselves or an app of theirs: open invites and codes end with its password. */
 async function endOffersOf(tx: Tx, memberId: string, actorId: string) {
   await tx.delete(connectionCode).where(eq(connectionCode.createdById, memberId));
+  // Zernio logins they started and may still finish: nobody records them, and their profile is held long enough that a
+  // colleague's "refresh" does not take the login found on it for one of ours.
+  await tx.update(zernioConnect).set({ zernioConnectionId: "", expiresAt: new Date(Date.now() + 7 * 86_400_000) }).where(eq(zernioConnect.memberId, memberId));
   const revoked = await tx
     .update(invite)
     .set({ revokedAt: new Date(), revokedById: actorId })

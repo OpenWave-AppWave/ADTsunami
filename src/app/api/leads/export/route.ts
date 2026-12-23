@@ -1,8 +1,10 @@
 import { memberForRead, unauthorized } from "@/lib/api-auth";
 import { csvRow } from "@/lib/csv";
-import { withoutQueryValues } from "@/lib/db";
+import { db, withoutQueryValues } from "@/lib/db";
 import { exportLeadRows, parseLeadFilters } from "@/lib/leads";
 import { allow } from "@/lib/rate-limit";
+import { getSession } from "@/lib/session";
+import { stillSignedIn } from "@/lib/team";
 
 const HEADER = [
   "created_time",
@@ -40,7 +42,8 @@ const HEADER = [
 /** The current filter as CSV (FR-010): session required, 10 per member per hour, UTF-8 with BOM, at most 50,000 rows. */
 export async function GET(request: Request) {
   const member = await memberForRead(request);
-  if (!member) return unauthorized();
+  const sessionId = (await getSession())?.session.id;
+  if (!member || !sessionId) return unauthorized();
   if (!allow(`leads-export:${member.id}`, 10, 3_600_000)) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
   const rows = exportLeadRows(parseLeadFilters(new URL(request.url).searchParams, member.id));
   const encoder = new TextEncoder();
@@ -51,6 +54,11 @@ export async function GET(request: Request) {
         started = true;
         controller.enqueue(encoder.encode(`\uFEFF${csvRow(HEADER)}`));
         return;
+      }
+      // A reader may take its time: each batch asks again whether they may still have it.
+      if (!(await withoutQueryValues(db.transaction((tx) => stillSignedIn(tx, member.id, sessionId))))) {
+        await rows.return(undefined);
+        return controller.error(new Error("signed out"));
       }
       // The search text and the rows are personal data: a failed query never carries them into a log.
       const next = await withoutQueryValues(rows.next());

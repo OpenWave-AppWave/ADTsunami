@@ -19,6 +19,7 @@ test("an assistant proposes, a member sees the real change and decides", async (
   await section.getByLabel("Name").fill(`Claude ${tag}`);
   await section.getByRole("radio", { name: "An AI assistant (MCP)" }).check();
   await section.getByLabel("Propose changes to leads").check();
+  await section.getByLabel("Your ADTsunami password").fill(member.password);
   await section.getByRole("button", { name: "Create key" }).click();
   const key = await section.getByRole("textbox", { name: "New API key" }).inputValue();
   const outside = await playwright.request.newContext({ baseURL });

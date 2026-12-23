@@ -6,7 +6,7 @@ import type { LeadAlertKind } from "@/lib/lead-messages";
 import { isLocale, type Locale } from "@/lib/locale";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { postSlack, slackWebhookUrl } from "@/lib/slack";
-import type { Result, Tx } from "@/lib/team";
+import { actorIsActive, type Allowed, type Result, type Tx } from "@/lib/team";
 
 // Speed to lead (feature 009): team settings, the member's own alert preference, routing and alerts of new leads, and
 // the worker's follow-up and SLA reminders.
@@ -90,19 +90,21 @@ export async function saveAlertSettings(memberId: string, input: z.input<typeof 
 }
 
 /** Stores a Slack incoming webhook URL (hooks.slack.com/services/… only), encrypted; messages use the saver's language. */
-export async function saveSlack(memberId: string, url: string, locale: Locale): Promise<Result> {
+export async function saveSlack(memberId: string, url: string, locale: Locale, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result> {
   const valid = slackWebhookUrl(url);
   if (!valid) return { ok: false, error: "slack_url_invalid" };
   const last4 = valid.slice(-4);
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx): Promise<Result> => {
+    if (!(await allowed(tx))) return { ok: false, error: "unauthorized" };
     await writeSetting(tx, "slack", { url: encryptSecret(valid, SLACK_AAD), last4, locale }, memberId);
     await tx.insert(accountEvent).values({ type: "slack_saved", actorId: memberId, detail: `…${last4}` });
+    return { ok: true };
   });
-  return { ok: true };
 }
 
-export async function removeSlack(memberId: string): Promise<Result> {
+export async function removeSlack(memberId: string, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result> {
   return db.transaction(async (tx) => {
+    if (!(await allowed(tx))) return { ok: false, error: "unauthorized" };
     const [removed] = await tx.delete(appSetting).where(eq(appSetting.name, "slack")).returning({ value: appSetting.value });
     if (!removed) return { ok: false, error: "not_found" };
     await tx.insert(accountEvent).values({ type: "slack_removed", actorId: memberId, detail: `…${slackStored.parse(JSON.parse(removed.value)).last4}` });

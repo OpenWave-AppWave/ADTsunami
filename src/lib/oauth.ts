@@ -3,7 +3,7 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
-import { ASKED_SESSION, clientName, endByToken, endDeadGrants, endReused, mcpResource, oauthPossible, origin, recordGrant, TOKEN_PREFIX } from "@/lib/oauth-grants";
+import { ANSWER_MS, ASK_MS, ASKED_SESSION, clientName, endByToken, endDeadGrants, endReused, mcpResource, oauthPossible, origin, recordGrant, signedInWithin, TOKEN_PREFIX } from "@/lib/oauth-grants";
 import { readBody } from "@/lib/ocean/signature";
 
 // Signing in to `/api/mcp` with OAuth: the library's settings and what of it is open to the network.
@@ -38,11 +38,20 @@ const grants = {
         }),
       },
       {
+        // An assistant outlives the session that allows it, so a session alone (a stolen cookie) is not enough: one that
+        // did not begin just now signs in again first. That ends it and starts a new one, which is then asked.
+        matcher: (ctx) => ctx.path === "/oauth2/authorize",
+        handler: createAuthMiddleware(async (ctx) => {
+          const session = await getSessionFromCtx(ctx);
+          if (session && !signedInWithin(session.session, ASK_MS)) return { context: { query: { ...ctx.query, prompt: "login consent" } } };
+        }),
+      },
+      {
         // Answered by the session that was asked: the library signs its id into the question.
         matcher: (ctx) => ctx.path === "/oauth2/consent",
         handler: createAuthMiddleware(async (ctx) => {
           const session = await getSessionFromCtx(ctx);
-          if (!session || new URLSearchParams(field(ctx.body, "oauth_query")).get(ASKED_SESSION) !== session.session.id) throw new APIError("BAD_REQUEST", { error: "invalid_request" });
+          if (!session || new URLSearchParams(field(ctx.body, "oauth_query")).get(ASKED_SESSION) !== session.session.id || !signedInWithin(session.session, ANSWER_MS)) throw new APIError("BAD_REQUEST", { error: "invalid_request" });
         }),
       },
       {

@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { redirect } from "next/navigation";
 import { AuthLayout } from "@/components/auth-layout";
 import { GLYPHS, Wordmark } from "@/components/wave-mark";
-import { ASKED_SESSION, clientName, resumeAuthorize } from "@/lib/oauth-grants";
+import { ANSWER_MS, ASKED_SESSION, clientName, resumeAuthorize, signedInWithin } from "@/lib/oauth-grants";
 import { requireMember } from "@/lib/session";
 import { ConsentForm } from "./consent-form";
 
@@ -20,8 +20,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function ConsentPage({ searchParams }: PageProps<"/oauth/consent">) {
   const [{ user, session }, query, t] = await Promise.all([requireMember(), searchParams, getTranslations("oauth")]);
   const one = (name: string) => (typeof query[name] === "string" ? query[name] : "");
-  // Asked of another session (someone's link, a changed account) or made up: the question starts again, for this member.
-  if (one(ASKED_SESSION) !== session.id) redirect(resumeAuthorize(query) ?? "/oauth/error?error=invalid_request");
+  // Asked of another session (someone's link, a changed account), too long ago or made up: the question starts again.
+  if (one(ASKED_SESSION) !== session.id || !signedInWithin(session, ANSWER_MS)) redirect(resumeAuthorize(query) ?? "/oauth/error?error=invalid_request");
   const client = clientName(one("client_id"));
   const back = URL.canParse(one("redirect_uri")) ? new URL(one("redirect_uri")) : null;
   const scopes = one("scope").split(" ");

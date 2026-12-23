@@ -95,7 +95,7 @@ type From = { id: string; app: string; baseUrl: string };
 /** The newest sending of a recording to this app at this address that may have reached it. */
 const sentTo = (from: From, recordingId: string, conn: Tx | typeof db = db) =>
   conn
-    .select({ id: oceanOutbox.id, state: sql<string | null>`${oceanOutbox.result}->>'state'` })
+    .select({ id: oceanOutbox.id, state: sql<string | null>`${oceanOutbox.result}->>'state'`, code: sql<string | null>`${oceanOutbox.result}->>'code'` })
     .from(oceanOutbox)
     .innerJoin(appConnection, and(eq(appConnection.id, oceanOutbox.connectionId), eq(appConnection.app, "hydrophone"), eq(appConnection.baseUrl, from.baseUrl)))
     .where(and(eq(oceanOutbox.type, "recording.send"), sql`${oceanOutbox.subjectId}::text = ${recordingId.toLowerCase()}`, gt(oceanOutbox.attempts, 0)))
@@ -111,7 +111,7 @@ export async function recordingPart(from: From, request: FileRequest): Promise<P
   const [sent] = await sentTo(from, request.recordingId);
   // Asked again here: the apps may have been disconnected while the request was coming in.
   const active = await activeConnection("hydrophone");
-  if (!sent || sent.state === "stored" || active?.id !== from.id) return missing;
+  if (!sent || sent.state === "stored" || sent.code === "deleted_there" || active?.id !== from.id) return missing;
   const past = { ok: false, status: 400, code: "invalid" } as const;
   if (request.file === "transcript") {
     const [r] = await db.select({ transcript: leadRecording.transcript, segments: leadRecording.segments }).from(leadRecording).where(eq(leadRecording.id, request.recordingId));

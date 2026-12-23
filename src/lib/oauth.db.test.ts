@@ -182,6 +182,24 @@ describe("what a member allows", () => {
     await db.delete(oauthConsent);
   });
 
+  it("a session that did not begin just now gets no question and no code without the password", async () => {
+    const begun = (minutes: number) => db.update(session).set({ createdAt: new Date(Date.now() - minutes * 60_000) }).where(eq(session.userId, memberId));
+    await begun(14);
+    const asked = await authorize("mcp");
+    expect(asked.pathname).toBe("/oauth/consent");
+    await begun(16);
+    const page = await authorize("mcp");
+    expect(page.pathname).toBe("/sign-in");
+    // Neither with the address of the sign-in page, nor with a question it was shown while it was new.
+    const answer = async (query: URL) => (await post("/oauth2/consent", { accept: true, scope: "mcp offline_access", oauth_query: query.search.slice(1) }, { cookie })).json;
+    expect(await answer(page)).toMatchObject({ error: "invalid_request" });
+    await begun(31);
+    expect(await answer(asked)).toMatchObject({ error: "invalid_request" });
+    expect(await db.select().from(oauthGrant)).toEqual([]);
+    // With the password the same sign-in goes on to the question.
+    expect(new URL((await signIn(page.search.slice(1))).url, origin()).pathname).toBe("/oauth/consent");
+  });
+
   it("refusing gives nothing", async () => {
     const page = await authorize("mcp");
     const { json } = await post("/oauth2/consent", { accept: false, oauth_query: page.search.slice(1) }, { cookie });

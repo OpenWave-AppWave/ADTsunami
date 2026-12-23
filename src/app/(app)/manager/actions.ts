@@ -13,6 +13,7 @@ import { createTest, decideTest, saveAutopilot, saveGoal, saveManagerRules, setA
 import { applyRecommendation, dismissRecommendation } from "@/lib/manager/view";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
+import { stillSignedIn } from "@/lib/team";
 
 // The AI manager (feature 019). Each action starts with `requireMember()` and validates its input; settings write an
 // `account_event` in their transaction (lib/manager/settings.ts, lib/ai-text.ts).
@@ -45,12 +46,12 @@ export async function dismissRecommendationAction(id: string, reason: string) {
   const { user } = await requireMember();
   const parsed = z.object({ id: z.uuid(), reason: z.string().trim().max(300) }).safeParse({ id, reason });
   if (!parsed.success) return { ok: false, error: "invalid" } as const;
-  return done(await dismissRecommendation(user.id, parsed.data.id, parsed.data.reason));
+  return done(await withoutQueryValues(dismissRecommendation(user.id, parsed.data.id, parsed.data.reason)));
 }
 
 export async function saveAiTextAction(provider: string, model: string) {
   const { user } = await requireMember();
-  return done(await saveAiText(user.id, { provider, model: typeof model === "string" ? model.trim() : model }));
+  return done(await withoutQueryValues(saveAiText(user.id, { provider, model: typeof model === "string" ? model.trim() : model })));
 }
 
 export async function saveGoalAction(id: string, input: unknown) {
@@ -60,17 +61,17 @@ export async function saveGoalAction(id: string, input: unknown) {
 
 export async function saveRulesAction(input: unknown) {
   const { user } = await requireMember();
-  return done(await saveManagerRules(user.id, input));
+  return done(await withoutQueryValues(saveManagerRules(user.id, input)));
 }
 
 export async function saveAutopilotAction(id: string, input: unknown) {
-  const { user } = await requireMember();
-  return done(await withoutQueryValues(saveAutopilot(user.id, id, input)));
+  const { user, session } = await requireMember();
+  return done(await withoutQueryValues(saveAutopilot(user.id, id, input, (tx) => stillSignedIn(tx, user.id, session.id))));
 }
 
 export async function setAutopilotAllowedAction(enabled: boolean) {
   const { user } = await requireMember();
-  return done(await setAutopilotAllowed(user.id, enabled));
+  return done(await withoutQueryValues(setAutopilotAllowed(user.id, enabled)));
 }
 
 export async function createTestAction(input: unknown) {
@@ -80,7 +81,7 @@ export async function createTestAction(input: unknown) {
 
 export async function decideTestAction(input: unknown) {
   const { user } = await requireMember();
-  return done(await decideTest(user.id, input));
+  return done(await withoutQueryValues(decideTest(user.id, input)));
 }
 
 // ---- Phase B: the offer audit and the campaign builder

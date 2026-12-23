@@ -9,7 +9,7 @@ import { buildEvent, CONTRACT_VERSION, errorBody, errorReply, type EventData, ty
 import { classify, type Outcome } from "@/lib/ocean/delivery";
 import { newSecret } from "@/lib/ocean/signature";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
-import { actorIsActive, isUniqueViolation, type Result, stillSignedIn, type Tx } from "@/lib/team";
+import { actorIsActive, type Allowed, isUniqueViolation, type Result, stillSignedIn, type Tx } from "@/lib/team";
 import { client, OWN_URL } from "./peer";
 
 // Connections with the other Ocean apps (contract §3). App A makes a code, app B pastes it with A's address; A calls B
@@ -41,7 +41,7 @@ export async function ask<T extends EventType>(peer: Peer, type: T, data: EventD
  * Makes a code for one app at one address, and gives our address to paste with it; earlier unused codes for that app stop
  * working.
  */
-export async function createCode(memberId: string, sessionId: string, app: string, theirAddress: string): Promise<Result<{ code: string; address: string; for: string; expiresAt: Date }>> {
+export async function createCode(memberId: string, sessionId: string, app: string, theirAddress: string, allowed: Allowed = (tx) => stillSignedIn(tx, memberId, sessionId)): Promise<Result<{ code: string; address: string; for: string; expiresAt: Date }>> {
   const parsed = peerApp.safeParse(app);
   const baseUrl = parseBaseUrl(theirAddress, client.testHosts);
   if (!parsed.success) return { ok: false, error: "invalid" };
@@ -52,7 +52,7 @@ export async function createCode(memberId: string, sessionId: string, app: strin
   const expiresAt = new Date(Date.now() + CODE_MS);
   return db.transaction(async (tx) => {
     await lockApp(tx, parsed.data);
-    if (!(await stillSignedIn(tx, memberId, sessionId))) return { ok: false, error: "unauthorized" };
+    if (!(await allowed(tx))) return { ok: false, error: "unauthorized" };
     if (await activeId(tx, parsed.data)) return { ok: false, error: "already_connected" };
     await tx.delete(connectionCode).where(eq(connectionCode.app, parsed.data));
     await tx.insert(connectionCode).values({ hash, app: parsed.data, baseUrl, createdById: memberId, expiresAt });
@@ -131,7 +131,7 @@ const pairError = (answer: JsonResult) => {
 };
 
 /** Side B: a member pasted the address and the code of the other app. */
-export async function connect(memberId: string, sessionId: string, app: string, address: string, code: string): Promise<Result> {
+export async function connect(memberId: string, sessionId: string, app: string, address: string, code: string, allowed: Allowed = (tx) => stillSignedIn(tx, memberId, sessionId)): Promise<Result> {
   const parsed = z.object({ app: peerApp, code: z.string().trim().min(1).max(200) }).safeParse({ app, code });
   const baseUrl = parseBaseUrl(address, client.testHosts);
   if (!parsed.success) return { ok: false, error: "code_invalid" };
@@ -141,7 +141,7 @@ export async function connect(memberId: string, sessionId: string, app: string, 
   const theirs = newSecret();
   const waiting = await db.transaction(async (tx): Promise<Result> => {
     await lockApp(tx, parsed.data.app);
-    if (!(await stillSignedIn(tx, memberId, sessionId))) return { ok: false, error: "unauthorized" };
+    if (!(await allowed(tx))) return { ok: false, error: "unauthorized" };
     if (await activeId(tx, parsed.data.app)) return { ok: false, error: "already_connected" };
     if ((await tx.select({ id: appConnection.id }).from(appConnection).where(underWay(parsed.data.app))).length) return { ok: false, error: "busy" };
     // What an earlier attempt left when the server stopped in the middle of it.
@@ -170,7 +170,7 @@ export async function connect(memberId: string, sessionId: string, app: string, 
   try {
     const active = await db.transaction(async (tx): Promise<Result> => {
       await lockApp(tx, parsed.data.app);
-      if (!(await stillSignedIn(tx, memberId, sessionId))) return { ok: false, error: "unauthorized" };
+      if (!(await allowed(tx))) return { ok: false, error: "unauthorized" };
       const [row] = await tx
         .update(appConnection)
         .set({ state: "active", secretOut: encryptSecret(secret, aad(id, "secret_out")), activatedAt: new Date(), lastSuccessAt: new Date() })

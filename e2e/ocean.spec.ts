@@ -19,6 +19,7 @@ test("two Ocean apps connect with a code from either side, talk and disconnect",
 
   // The code made here, pasted in the other app.
   await app.getByLabel(named(t.theirAddress)).fill(FAKE);
+  await app.getByLabel("Your ADTsunami password").fill(member.password);
   await app.getByRole("button", { name: `${t.make}: Hydrophone` }).click();
   await expect(app.getByRole("textbox", { name: named(t.addressNamed) })).toHaveValue("http://web:3000");
   const code = await app.getByRole("textbox", { name: named(t.codeNamed) }).inputValue();
@@ -26,6 +27,7 @@ test("two Ocean apps connect with a code from either side, talk and disconnect",
   expect(violations.map((v) => v.id)).toEqual([]);
   expect(await fake("join", { app: "mailocean", code })).toEqual({ status: 403, error: "wrong_app" });
   expect(await fake("join", { app: "hydrophone", code })).toEqual({ status: 403, error: "code_invalid" });
+  await app.getByLabel("Your ADTsunami password").fill(member.password);
   await app.getByRole("button", { name: `${t.makeAgain}: Hydrophone` }).click();
   await expect(app.getByRole("textbox", { name: named(t.codeNamed) })).not.toHaveValue(code);
   expect(await fake("join", { app: "hydrophone", code: await app.getByRole("textbox", { name: named(t.codeNamed) }).inputValue() })).toEqual({ status: 200, error: null });
@@ -44,6 +46,7 @@ test("two Ocean apps connect with a code from either side, talk and disconnect",
   const connect = async (at: string, given: string) => {
     await app.getByLabel(named(t.theirAddress)).fill(at);
     await app.getByRole("form").getByLabel(t.theirCode, { exact: true }).fill(given);
+    await app.getByLabel("Your ADTsunami password").fill(member.password);
     await app.getByRole("button", { name: named(t.connectNamed) }).click();
   };
   await connect("https://10.0.0.1", "ocp_x");
@@ -91,6 +94,7 @@ test("leads go to Hydrophone after a preview and one confirmation; it keeps the 
   await page.goto("/integrations#ocean");
   const app = page.getByRole("region", { name: "Hydrophone", exact: true });
   await app.getByLabel(named(t.theirAddress)).fill(FAKE);
+  await app.getByLabel("Your ADTsunami password").fill(member.password);
   await app.getByRole("button", { name: `${t.make}: Hydrophone` }).click();
   expect(await fake("join", { app: "hydrophone", code: await app.getByRole("textbox", { name: named(t.codeNamed) }).inputValue() })).toEqual({ status: 200, error: null });
 
@@ -175,6 +179,7 @@ test("a member adds a lead to a campaign in MailOcean, only after confirming the
   await page.goto("/integrations#ocean");
   const app = page.getByRole("region", { name: "MailOcean", exact: true });
   await app.getByLabel(named(t.theirAddress, "MailOcean")).fill(FAKE);
+  await app.getByLabel("Your ADTsunami password").fill(member.password);
   await app.getByRole("button", { name: `${t.make}: MailOcean` }).click();
   expect(await fake("join", { app: "mailocean", code: await app.getByRole("textbox", { name: named(t.codeNamed, "MailOcean") }).inputValue() })).toEqual({ status: 200, error: null });
 

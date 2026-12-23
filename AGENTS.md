@@ -117,14 +117,16 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   only through `sendSystemMail` (`src/lib/system-mail.ts`, SMTP set in Integrations). The server is used only while
   an active member answers for it: `distrustMailServerOf` (`team.ts`) stops it when that member loses access or changes
   their password, and `confirmSmtp` starts it again. Saving and confirming take the member's own password
-  (`provePassword`), and so do inviting, deactivating, reactivating and a temporary password. Public actions rate-limit by
+  (`provePassword`), and so does everything that lets somebody in, puts somebody
+  out or outlives a session (`withOwnPassword`): invites, member actions, API keys, connecting an Ocean app. Public actions rate-limit by
   `clientIp` (rightmost X-Forwarded-For, IPv6 per /64).
 - OAuth for `/api/mcp` (contract K41): `src/lib/oauth.ts` holds the settings of `@better-auth/mcp` and the doors:
   `/api/auth/*` answers only the routes given to `authRoute`, everything else is 404, so a new better-auth endpoint must
   be added there. `src/lib/oauth-grants.ts` decides what a token opens: one `oauth_grant` row per sign-in a member
   allowed, checked at every call; a token without a living grant opens nothing. Whatever ends a member's access
   (`revokeKeysOf` in `team.ts`) also calls `revokeGrantsOf`. The three allowed clients are listed there by the address of
-  their document; there is no registration. `/oauth/consent` asks at every sign-in; pages that interrupt one (`/sign-in`,
+  their document; there is no registration. `/oauth/consent` asks at every sign-in, and
+  only a session younger than 15 minutes (an older one signs in again first); pages that interrupt one (`/sign-in`,
   `/new-password`) start it again with `resumeAuthorize`. Local e2e gets the clients' documents from the fake server
   (`OAUTH_TEST_URL`).
 - `src/server/limit-requests.cjs` is loaded before the web server (Dockerfile) and shared by the Ocean apps: keep the
@@ -134,6 +136,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   transaction that ends access, changes the mail server (alone) or makes an invite or a reset link (`making`). Lock order
   after it: member,
   grants, keys, proposals; a lead before its proposals.
+- Settings somebody could turn against the team (Slack, autopilot, Zernio logins, invites) take `allowed` and ask
+  `stillSignedIn` in the transaction that saves them; API writes ask `keyStillWorks` in theirs.
 - New passwords always pass `validateNewPassword` (12–128 chars, breach check that fails open).
 - Links that leave the app (invites, reset links) are built from `BETTER_AUTH_URL`, never from the Host header.
 - Stored secrets go through `encryptSecret`/`decryptSecret` with an AAD naming row and field

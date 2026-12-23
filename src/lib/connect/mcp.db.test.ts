@@ -1,14 +1,14 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { eq, like, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ad, adChange, adAccount, adDay, apiKey, campaign, lead, leadEvent, piiToken, session } from "@/db/schema";
+import { ad, adChange, adAccount, adDay, apiKey, campaign, lead, leadEvent, piiToken, piiTokenRef, session } from "@/db/schema";
 import { createKey } from "@/lib/connect/keys";
 import { mcp } from "@/lib/connect/mcp";
 import { decodeTokens, tokens, tokensOf } from "@/lib/connect/tokens";
 import { db } from "@/lib/db";
 import { eraseLead } from "@/lib/leads";
 import { piiHmac } from "@/lib/ocean/pii";
-import { decryptSecret } from "@/lib/secrets";
+import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { createMember } from "@/lib/team";
 
 // These tests own the ads, leads and token tables of the local database (stop the compose worker first).
@@ -108,6 +108,18 @@ describe("tools", () => {
       expect([name, failed]).toEqual([name, false]);
       for (const secret of SECRETS) expect([name, secret, raw.includes(secret)]).toEqual([name, secret, false]);
     }
+  });
+
+  it("an erasure also deletes a token whose fingerprint an older version counted in another way", async () => {
+    const answer = "600 100 200, po 17";
+    const [row] = await db.insert(lead).values({ metaLeadId: String(Math.floor(1e15 + Math.random() * 8e15)), createdTime: new Date(), source: "native", adAccountId: "1234567890", fullName: "Ola Dawna", answers: [{ key: "telefon", question: "Telefon", answer }] }).returning();
+    // Every digit of the answer, the hour too: found by the lead it is linked to, not by its value.
+    const [token, hmac] = ["[TELEFON_ABCDEF]", createHmac("sha256", tokens.hmacKey).update("TELEFON\u000060010020017").digest("hex")];
+    expect(hmac).not.toBe(piiHmac(tokens.hmacKey, "TELEFON", answer));
+    await db.insert(piiToken).values({ token, kind: "TELEFON", valueHmac: hmac, valueEnc: encryptSecret(answer, `pii_token:${token}:value`) });
+    await db.insert(piiTokenRef).values({ token, subject: row.id });
+    expect(await eraseLead(row.id, memberId)).toEqual({ ok: true });
+    expect(await db.select().from(piiToken).where(eq(piiToken.token, token))).toEqual([]);
   });
 
   it("recognises a person's answers by the question, however the form words it", async () => {

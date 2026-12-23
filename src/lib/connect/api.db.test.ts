@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { hashApiKey } from "@/lib/ocean/api-key";
 import { eq, inArray, like, sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ad, adAccount, adChange, adDay, apiKey, campaign, lead, leadEvent, oceanInbox, session, user } from "@/db/schema";
 import { api } from "@/lib/connect/api";
 import { createKey, listKeys, revokeKey, workingKeys } from "@/lib/connect/keys";
@@ -337,8 +337,27 @@ describe("writing", () => {
     const row = await addLead();
     const id = randomUUID();
     expect((await call(keys.write, `/leads/${row.id}/notes`, { method: "POST", body: { text: "600100200" }, idempotency: id })).status).toBe(201);
+    expect((await call(keys.write, `/leads/${row.id.toUpperCase()}/notes`, { method: "POST", body: { text: "600100201" }, idempotency: randomUUID() })).status).toBe(201);
+    // As an older version stored it.
+    await db.insert(oceanInbox).values({ sourceId: randomUUID(), eventId: "x", type: "lead.note", requestHash: "y", status: 201, result: { leadId: row.id.toUpperCase() } });
     expect(await eraseLead(row.id, memberId)).toEqual({ ok: true });
-    expect(await db.select().from(oceanInbox).where(sql`${oceanInbox.result}->>'leadId' = ${row.id}`)).toEqual([]);
+    expect(await db.select().from(oceanInbox).where(sql`lower(${oceanInbox.result}->>'leadId') = ${row.id}`)).toEqual([]);
+  });
+
+  it("a key revoked while its write waits for the lead changes nothing", async () => {
+    const row = await addLead();
+    for (const [path, method, body] of [["", "PATCH", { version: 1, stage: "contacted" }], ["/notes", "POST", { text: "x" }], ["/contacts", "POST", { kind: "call" }]] as const) {
+      const [{ id }] = await db.select({ id: apiKey.id }).from(apiKey).where(eq(apiKey.hash, hashApiKey(keys.write)));
+      let answered: ReturnType<typeof call> | undefined;
+      await db.transaction(async (tx) => {
+        await tx.update(apiKey).set({ revokedAt: new Date() }).where(eq(apiKey.id, id));
+        answered = call(keys.write, `/leads/${row.id}${path}`, { method, body, ...(method === "POST" && { idempotency: randomUUID() }) });
+        await vi.waitFor(async () => expect((await db.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)).rows).toHaveLength(1), { timeout: 10_000 });
+      });
+      expect(await answered, path).toMatchObject({ status: 409, body: { error: { code: "key_revoked" } } });
+      await db.update(apiKey).set({ revokedAt: null }).where(eq(apiKey.id, id));
+    }
+    expect(await db.select().from(leadEvent).where(eq(leadEvent.leadId, row.id))).toEqual([]);
   });
 
   it("does not remember a refused request, so it can be sent again", async () => {

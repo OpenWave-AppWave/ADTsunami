@@ -21,7 +21,7 @@ const { erasureNotices, listErasures, resendErasure, waitingErasures } = await i
 const { queueErasures } = await import("@/lib/connect/erasure-out");
 const { enrolLead, leadEnrolments, previewEnrolment } = await import("@/lib/connect/enroll");
 const { runOutbox } = await import("@/lib/connect/outbox");
-const { recordingStates, sendRecording } = await import("@/lib/connect/recordings");
+const { recordingPart, recordingStates, sendRecording } = await import("@/lib/connect/recordings");
 const { deleteRecording, recordingHash } = await import("@/lib/recordings");
 const { composeLeads, printsOf, sendStates } = await import("@/lib/connect/records");
 const { previewSend, resendLead, sendLeads } = await import("@/lib/connect/send");
@@ -142,9 +142,9 @@ describe("sending a lead to Hydrophone", () => {
   });
 
   it("never puts an email or a phone in the deal's title", async () => {
-    const leads = [await addLead({ fullName: null }), await addLead({ fullName: null, answers: [] }), await addLead({ fullName: "celina@klient.example", answers: [] }), await addLead({ fullName: "501502503" })];
+    const leads = [await addLead({ fullName: null }), await addLead({ fullName: null, answers: [] }), await addLead({ fullName: "celina@klient.example", answers: [] }), await addLead({ fullName: "501502503" }), await addLead({ fullName: "Kontakt 501 502-503" })];
     const composed = await composeLeads(leads.map((l) => l.id));
-    expect(leads.map((l) => composed.get(l.id)!.deal.title)).toEqual(["Zawadzka Ogrody", "Lead (ADTsunami)", "Lead (ADTsunami)", "Zawadzka Ogrody"]);
+    expect(leads.map((l) => composed.get(l.id)!.deal.title)).toEqual(["Zawadzka Ogrody", "Lead (ADTsunami)", "Lead (ADTsunami)", "Zawadzka Ogrody", "Zawadzka Ogrody"]);
   });
 
   it("cleans what stands on one line and keeps no link that leads elsewhere", async () => {
@@ -679,6 +679,35 @@ describe("a person erased in one of the apps", () => {
     expect(await send(other.id)).toEqual({ ok: false, error: "nothing_to_send" });
   });
 
+  it("there, and the person given to it again since: it hears of a later erasure here", async () => {
+    await pairUp("mailocean");
+    const l = await addLead();
+    await enrol(l.id);
+    await runOutbox();
+    const deleted = { scope: "person", ref: { type: "contact", id: "c-theirs" }, peer: { type: "lead", id: l.id } };
+    expect(await tellErased(deleted, "mailocean")).toEqual(ok);
+    expect(await decideErasure(memberId, (await listErasures())[0].id, false)).toEqual({ ok: true });
+    // A member adds them to a campaign once more: that contact is a new one.
+    await enrol(l.id);
+    await runOutbox();
+    await eraseLead(l.id, memberId);
+    await settled();
+    await runOutbox();
+    expect(told()).toHaveLength(1);
+    expect(await queueErasures()).toBe(0);
+  });
+
+  it("there, while a sending that failed is tried again: the member is asked, whoever counted its attempts", async () => {
+    const l = await addLead();
+    await send(l.id);
+    answer = () => ({ status: 503, body: {} });
+    await db.update(oceanOutbox).set({ attempts: 18 });
+    await runOutbox();
+    expect(await resendLead(memberId, l.id)).toEqual({ ok: true });
+    expect(await tellErased({ scope: "person", ref: { type: "person", id: "p1" }, peer: { type: "lead", id: l.id } })).toEqual(ok);
+    expect(await waitingErasures()).toBe(1);
+  });
+
   it("there: a member decides once, and the app that told us is not told back", async () => {
     const [one, two, other] = [await addLead(), await addLead(), await addLead({ email: "inna@klient.example" })];
     for (const l of [one, two]) await send(l.id);
@@ -849,6 +878,8 @@ describe("call recordings for Hydrophone", () => {
     await tell("recording.status", { recordingId: r.id, state: "stored", url: `${peerUrl}/recordings/1`, code: null });
     expect(await tell("record.erased", { scope: "recording", ref: { type: "recording", id: "theirs" }, peer: { type: "recording", id: r.id } })).toEqual(ok);
     expect(await recordingState(r.id)).toEqual({ state: "failed", error: "deleted_there", forGood: true });
+    // Nor can it be fetched once more.
+    expect(await recordingPart({ id: connectionId, app: "hydrophone", baseUrl: peerUrl }, { recordingId: r.id, file: "recording", offset: 0 })).toMatchObject({ ok: false, status: 404 });
     expect(await sendRecording(memberId, r.id)).toMatchObject({ ok: false });
     got.length = 0;
     await sendRecording(memberId, big.id);

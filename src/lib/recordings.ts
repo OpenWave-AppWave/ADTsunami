@@ -403,16 +403,19 @@ export async function retryRecording(id: string, queue = queueRecording): Promis
 
 // ---- Processing (worker, queue `recordings`)
 
-const run = promisify(execFile);
-// Only the demuxers of the containers sniffMedia accepts: a file never reaches ffmpeg's other parsers.
-const DEMUXERS = ["-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,ogg,wav,avi,flac,amr,aiff,asf,mpeg,aac,mp3"];
+/** Runs ffprobe or ffmpeg on an uploaded file with at most 2 GB of memory (a normal recording takes some 200 MB). */
+const run = (tool: "ffprobe" | "ffmpeg", args: string[], options: { timeout: number; maxBuffer: number }) =>
+  promisify(execFile)("sh", ["-c", 'ulimit -v 2097152 2>/dev/null; exec "$0" "$@"', tool, ...args], { ...options, killSignal: "SIGKILL" });
+// Only the demuxers of the containers sniffMedia accepts: a file never reaches ffmpeg's other parsers. Only this file:
+// nothing in it can name an address or another file to read.
+const INPUT = ["-protocol_whitelist", "file", "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,ogg,wav,avi,flac,amr,aiff,asf,mpeg,aac,mp3"];
 
 export type Probe = { durationMs: number; audio: boolean; video: boolean };
 
 /** Duration and streams from ffprobe; null when it is no media file ffprobe can read. */
 export async function probeMedia(path: string): Promise<Probe | null> {
   try {
-    const { stdout } = await run("ffprobe", ["-v", "error", ...DEMUXERS, "-print_format", "json", "-show_format", "-show_streams", path], { timeout: 120_000, maxBuffer: 4 * 1024 ** 2 });
+    const { stdout } = await run("ffprobe", ["-v", "error", ...INPUT, "-print_format", "json", "-show_format", "-show_streams", path], { timeout: 120_000, maxBuffer: 4 * 1024 ** 2 });
     const info = z
       .object({ format: z.object({ duration: z.coerce.number().optional() }), streams: z.array(z.object({ codec_type: z.string().optional(), disposition: z.object({ attached_pic: z.number().optional() }).optional() })) })
       .parse(JSON.parse(stdout));
@@ -436,7 +439,7 @@ export async function probeMedia(path: string): Promise<Probe | null> {
 export async function transcodeAudio(input: string, output: string) {
   await run(
     "ffmpeg",
-    ["-nostdin", "-v", "error", "-y", ...DEMUXERS, "-i", input, "-t", String(MAX_DURATION_MS / 1000), "-fs", String(MAX_STT_BYTES + 1), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "24k", "-f", "ogg", output],
+    ["-nostdin", "-v", "error", "-y", ...INPUT, "-i", input, "-t", String(MAX_DURATION_MS / 1000), "-fs", String(MAX_STT_BYTES + 1), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "24k", "-f", "ogg", output],
     { timeout: 30 * 60_000, maxBuffer: 4 * 1024 ** 2 },
   );
 }

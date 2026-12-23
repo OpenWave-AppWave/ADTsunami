@@ -20,7 +20,8 @@ const sentAs = async (tx: Tx, from: From, match: SQL | undefined) =>
       .selectDistinct({ id: oceanOutbox.subjectId })
       .from(oceanOutbox)
       .innerJoin(appConnection, and(eq(appConnection.id, oceanOutbox.connectionId), eq(appConnection.app, from.app), eq(appConnection.baseUrl, from.baseUrl)))
-      .where(and(gt(oceanOutbox.attempts, 0), inArray(oceanOutbox.type, ["record.send", "campaign.enroll"]), match))
+      // A sending tried again counts from the start: it may have got there before.
+      .where(and(or(gt(oceanOutbox.attempts, 0), eq(oceanOutbox.state, "pending")), inArray(oceanOutbox.type, ["record.send", "campaign.enroll"]), match))
   )
     .map((s) => s.id)
     .sort();
