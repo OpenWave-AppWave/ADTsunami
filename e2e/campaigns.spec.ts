@@ -136,6 +136,8 @@ test("a campaign's card shows the ads it spent most on", async () => {
 
 test("cards are picked for a bulk change too, which is only read until it is confirmed", async () => {
   await page.goto("/campaigns?level=ad&view=cards");
+  // A tick before the page is interactive is lost.
+  await page.waitForLoadState("networkidle");
   const before = adWrites(await fake("/__log")).length;
   for (const name of ["Zima - wideo", "Zima - karuzela"]) await card(name).getByRole("checkbox").check();
   await page.getByRole("region", { name: t.selection.label }).getByRole("button", { name: controls.pause, exact: true }).click();

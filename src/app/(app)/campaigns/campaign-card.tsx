@@ -77,7 +77,7 @@ export function CampaignCard({ stats, ...props }: ItemProps & { stats: FigureKey
             <DeliveryBadge delivery={row.delivery} level={level} />
           </div>
         </div>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-3">
           {main("spend")}
           {main("leads")}
           {main("cpl", <VersusTarget cpl={row.cpl} target={target} muted={row.verdict.lane === "unknown"} />)}

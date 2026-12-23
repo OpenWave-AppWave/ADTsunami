@@ -123,7 +123,7 @@ export function CampaignList({ rows, total, listed, sort, dir, view, stats, maxB
       </div>
 
       {view === "cards" ? (
-        <ul aria-label={t(`levels.${level}`)} className="grid grid-cols-1 gap-5 @xl/main:grid-cols-2 @4xl/main:grid-cols-3 @6xl/main:grid-cols-4">
+        <ul aria-label={t(`levels.${level}`)} className="grid grid-cols-1 gap-5 @xl/main:grid-cols-2 @4xl/main:grid-cols-3 @7xl/main:grid-cols-4">
           {rows.map((row) => item(row, (props) => <CampaignCard {...props} stats={figures} />))}
         </ul>
       ) : (
