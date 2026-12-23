@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { desc, eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedIn } from "@/test/signed-in";
 import { ad, adAccount, adBrief, adCopyVersion, adDay, adImage, appSetting, campaign, generationCost, lead } from "@/db/schema";
 import { db } from "@/lib/db";
@@ -15,6 +15,7 @@ import {
   generateCopy,
   getBrief,
   imageFile,
+  pollPendingImages,
   refreshImage,
   removeRunwareKey,
   runwareStatus,
@@ -329,8 +330,64 @@ describe("images", () => {
     expect(await refreshImage(b, { result: async () => fail("runware_unavailable", true) })).toEqual({ status: "pending", error: "runware_unavailable" });
     await db.update(adImage).set({ checkedAt: null, createdAt: new Date(Date.now() - 11 * 60_000) }).where(eq(adImage.id, b));
     expect(await refreshImage(b, { result: async () => fail("runware_unavailable", true) })).toEqual({ status: "failed", error: "runware_unavailable" });
+    // Refused ones cost nothing; what became of the last one nobody knows, so its estimate stays.
     const costs = (await getBrief(id))!.images.map((i) => i.cost);
-    expect(costs).toEqual([0, 0, 0]);
+    expect(costs.sort()).toEqual([0, 0, 0.05]);
+  });
+
+  const ledger = async (taskUuid: string) => Number((await db.select({ cost: generationCost.cost }).from(generationCost).where(eq(generationCost.taskUuid, taskUuid)))[0].cost);
+  const imageRow = async (id: string) => (await db.select().from(adImage).where(eq(adImage.id, id)))[0];
+  const oneImage = async (start: () => Promise<RunwareOutcome<null>>) => {
+    const started = await startImages(await newVersion(await newBrief()), 0, "google:gemini-nano-banana@3", "story", 1, memberId, { start });
+    if (!started.ok) throw new Error(started.error);
+    return started.imageIds[0];
+  };
+
+  it("is not asked for while its task is being sent, and stays open when nobody knows whether it was", async () => {
+    let during: unknown;
+    const imageId = await oneImage(async () => {
+      const [row] = await db.select({ id: adImage.id }).from(adImage).where(eq(adImage.status, "pending")).orderBy(desc(adImage.createdAt)).limit(1);
+      during = await refreshImage(row.id, { result: async () => fail("runware_taskNotFound") });
+      return fail("runware_timeout", true);
+    });
+    expect(during).toEqual({ status: "pending", error: null });
+    const image = await imageRow(imageId);
+    expect(image.status).toBe("pending");
+    // It had arrived after all.
+    expect(await refreshImage(imageId, { result: async () => ok({ url: "https://im.runware.ai/a.jpg", seed: 1, cost: 0.05 }), download: async () => ok({ bytes: JPEG, type: "image/jpeg" }) })).toEqual({ status: "done", error: null });
+    expect(await ledger(image.taskUuid)).toBe(0.05);
+  });
+
+  it("a finished image that cannot be fetched or stored is paid for, and does not hold up the others", async () => {
+    const [bad, good] = [await oneImage(async () => ok(null)), await oneImage(async () => ok(null))];
+    const badTask = (await imageRow(bad)).taskUuid;
+    const deps = {
+      result: async (_key: string, task: string) => ok({ url: "https://im.runware.ai/a.jpg", seed: task === badTask ? 2 ** 70 : 1, cost: 0.05 }),
+      download: async () => ok({ bytes: JPEG, type: "image/jpeg" }),
+    };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    await pollPendingImages(deps);
+    expect([(await imageRow(bad)).status, (await imageRow(good)).status]).toEqual(["pending", "done"]);
+    await db.update(adImage).set({ checkedAt: null, createdAt: new Date(Date.now() - 11 * 60_000) }).where(eq(adImage.id, bad));
+    await pollPendingImages(deps);
+    expect((await imageRow(bad)).status).toBe("failed");
+    expect(await ledger(badTask)).toBe(0.05);
+    quiet.mockRestore();
+  });
+
+  it("a check that comes late leaves the settled cost alone", async () => {
+    const imageId = await oneImage(async () => ok(null));
+    const { taskUuid } = await imageRow(imageId);
+    const late = refreshImage(imageId, {
+      result: async () => {
+        await db.update(adImage).set({ status: "failed", doneAt: new Date() }).where(eq(adImage.id, imageId));
+        await db.update(generationCost).set({ cost: "0.02" }).where(eq(generationCost.taskUuid, taskUuid));
+        return ok({ url: "https://im.runware.ai/a.jpg", seed: 1, cost: 0.05 });
+      },
+      download: async () => ok({ bytes: JPEG, type: "image/jpeg" }),
+    });
+    await late;
+    expect(await ledger(taskUuid)).toBe(0.02);
   });
 });
 

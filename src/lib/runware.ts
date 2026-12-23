@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { refused } from "@/lib/openrouter";
 
 /**
  * The only way ADTsunami talks to Runware (feature 006): fixed host, an allow-list of task types, the key in the
@@ -19,7 +20,8 @@ export function runwareUrl(env: Record<string, string | undefined> = process.env
   return url;
 }
 
-export type RunwareError = { code: string; retryable: boolean; retryAfterMs?: number };
+/** `free`: Runware itself said that the task did not run. Without it nobody knows, and its cost is counted. */
+export type RunwareError = { code: string; retryable: boolean; retryAfterMs?: number; free?: true };
 export type RunwareOutcome<T> = { ok: true; value: T } | { ok: false; error: RunwareError };
 
 const errorItem = z.object({ code: z.string().max(100).optional(), retryable: z.boolean().optional(), retryAfter: z.number().optional(), taskUUID: z.string().optional() });
@@ -60,7 +62,9 @@ export async function runTasks(key: string, tasks: { taskType: TaskType; [k: str
       : status >= 500 ? "runware_unavailable"
       : `runware_${first?.code ?? `http_${status}`}`.slice(0, 100);
     const retryable = first?.retryable ?? (status === 429 || status >= 500);
-    return { ok: false, error: { code, retryable, ...(first?.retryAfter !== undefined && { retryAfterMs: first.retryAfter * 1000 }) } };
+    // Refused before it ran, or the task's own error. A refused read of a task (`getResponse`) says nothing about the task.
+    const free = (first !== undefined && status <= 400) || (refused(status) && !tasks.some((t) => t.taskType === "getResponse"));
+    return { ok: false, error: { code, retryable, ...(free && { free }), ...(first?.retryAfter !== undefined && { retryAfterMs: first.retryAfter * 1000 }) } };
   }
   if (!parsed?.data) return { ok: false, error: { code: "runware_invalid_response", retryable: false } };
   return { ok: true, value: parsed.data };
@@ -72,7 +76,7 @@ export async function verifyKey(key: string): Promise<RunwareOutcome<null>> {
   return result.ok ? { ok: true, value: null } : result;
 }
 
-const textItem = z.object({ taskUUID: z.string().optional(), status: z.string().optional(), text: z.string().max(200_000).optional(), cost: z.number().optional() });
+const textItem = z.object({ taskUUID: z.string().optional(), status: z.string().optional(), text: z.string().max(200_000).optional(), cost: z.number().nonnegative().max(1000).optional().catch(undefined) });
 // A full copy package can take the model several minutes: Runware's sync wait ends at 120 s, so the task is queued and
 // read back until it ends (an HTTP request to ADTsunami stays open meanwhile; the member may leave the page).
 const TEXT_WAIT_MS = 6 * 60_000;
@@ -90,7 +94,7 @@ export async function textInference(
   const done = (items: Record<string, unknown>[]): RunwareOutcome<{ text: string; cost: number | null }> | null => {
     const item = items.map((v) => textItem.safeParse(v)).find((p) => p.success && (p.data.taskUUID ?? taskUUID) === taskUUID);
     if (!item?.success) return null;
-    if (item.data.status === "error") return { ok: false, error: { code: "runware_invalid_response", retryable: true } };
+    if (item.data.status === "error") return { ok: false, error: { code: "runware_invalid_response", retryable: true, free: true } };
     return item.data.text !== undefined ? { ok: true, value: { text: item.data.text, cost: item.data.cost ?? null } } : null;
   };
   const queued = await runTasks(
@@ -154,7 +158,8 @@ export async function startImage(key: string, request: ImageRequest): Promise<Ru
   return result.ok ? { ok: true, value: null } : result;
 }
 
-const imageItem = z.object({ taskUUID: z.string(), imageURL: z.string().max(4000).optional(), seed: z.number().optional(), cost: z.number().optional(), status: z.string().optional() });
+// A seed or a cost outside what its column holds is not known: the image itself is still good.
+const imageItem = z.object({ taskUUID: z.string(), imageURL: z.string().max(4000).optional(), seed: z.number().int().optional().catch(undefined), cost: z.number().nonnegative().max(1000).optional().catch(undefined), status: z.string().optional() });
 
 /** The finished image of a task, or null while it is still running. */
 export async function imageResult(key: string, taskUUID: string): Promise<RunwareOutcome<{ url: string; seed: number | null; cost: number | null } | null>> {

@@ -479,8 +479,8 @@ export async function processRecording(id: string, deps: ProcessDeps = {}): Prom
       return fail("not_media");
     }
     const mime = sniffMedia(await head(filePath(id)), probe.video) ?? row.mime;
-    await db.update(leadRecording).set({ durationMs: probe.durationMs, mime }).where(eq(leadRecording.id, id));
     if (probe.durationMs > MAX_DURATION_MS) return fail("too_long");
+    await db.update(leadRecording).set({ durationMs: probe.durationMs, mime }).where(eq(leadRecording.id, id));
     if (!probe.audio) return fail("no_audio");
     try {
       await (deps.transcode ?? transcodeAudio)(filePath(id), filePath(id, ".ogg"));

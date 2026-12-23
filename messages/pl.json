@@ -3558,12 +3558,14 @@
       "autopilot_needs_goals": "Autopilot potrzebuje docelowego CPL oraz dziennego i tygodniowego limitu wydatków. Ustaw je w zakładce Ustawienia.",
       "cooldown": "Obiekt był zmieniany niedawno (okres spokoju).",
       "daily_cap": "Zmiana przekroczyłaby dzienny limit wydatków.",
-      "weekly_cap": "Tygodniowy limit wydatków jest osiągnięty.",
+      "weekly_cap": "Zwiększenie przekroczyłoby tygodniowy limit wydatków.",
       "step_too_large": "Zmiana większa niż dozwolony krok.",
       "autopilot_daily_limit": "Dzisiejszy limit zmian autopilota jest wykorzystany.",
       "autopilot_off": "Autopilot jest wyłączony.",
       "not_open": "Ta rekomendacja jest już zamknięta.",
-      "action_off": "Autopilot nie ma już tego działania w ustawieniach."
+      "action_off": "Autopilot nie ma już tego działania w ustawieniach.",
+      "budgets_unknown": "Nie udało się odczytać wszystkich budżetów konta (albo któryś jest na cały okres), więc autopilot niczego nie podnosi. Możesz zastosować to samodzielnie.",
+      "spend_unknown": "Wyniki tego konta nie były dziś jeszcze zsynchronizowane, więc autopilot niczego nie podnosi."
     },
     "tests": {
       "title": "Testy: {name}",

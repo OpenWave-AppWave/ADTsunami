@@ -48,7 +48,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   the focus of the day.
 - Apply any recommendation in one click through the usual preview and confirmation. An optional autopilot for a
   chosen account pauses losing ads and changes existing budgets within hard caps (step, cooldown, changes per day,
-  daily and weekly spend ceilings), with a kill switch and a notification for every change.
+  daily and weekly spend ceilings), with a kill switch and a notification for every change. It raises a budget only when
+  it can read every active daily budget of the account.
 - A weekly A/B test log, an offer audit on the value equation, and a campaign builder that works the budget back from
   a lead goal and drafts 3–5 distinct concepts, published paused.
 

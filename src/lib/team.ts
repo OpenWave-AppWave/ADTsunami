@@ -3,7 +3,7 @@ import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { account, accountEvent, apiKey, appConnection, appSetting, connectionCode, invite, metaConnection, oauthGrant, oceanProposal, passwordReset, session, user } from "@/db/schema";
+import { account, accountEvent, adAccount, apiKey, appConnection, appSetting, connectionCode, invite, managerAutopilot, metaConnection, oauthGrant, oceanProposal, passwordReset, session, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { normalized } from "@/lib/ocean/normalized";
 import { revokeGrantsOf } from "@/lib/oauth-grants";
@@ -291,12 +291,13 @@ const INTEGRATIONS = { system_smtp: "SMTP", slack: "Slack", zernio: "Zernio", ru
  * them: somebody who was in that account could have pointed one at an address of their own.
  */
 async function noteIntegrationsOf(tx: Tx, memberId: string, actorId: string) {
-  const [settings, meta, apps] = [
+  const [settings, meta, pilots, apps] = [
     await tx.select({ name: appSetting.name }).from(appSetting).where(and(eq(appSetting.updatedById, memberId), inArray(appSetting.name, Object.keys(INTEGRATIONS) as (keyof typeof INTEGRATIONS)[]))),
     await tx.select({ label: metaConnection.label }).from(metaConnection).where(eq(metaConnection.updatedById, memberId)),
+    await tx.select({ name: adAccount.name }).from(managerAutopilot).innerJoin(adAccount, eq(adAccount.id, managerAutopilot.adAccountId)).where(and(eq(managerAutopilot.enabledById, memberId), eq(managerAutopilot.enabled, true))),
     await tx.select({ app: appConnection.app }).from(appConnection).where(and(eq(appConnection.createdById, memberId), eq(appConnection.state, "active"))),
   ];
-  const names = [...settings.map((r) => INTEGRATIONS[r.name as keyof typeof INTEGRATIONS]), ...meta.map((r) => r.label), ...apps.map((r) => (r.app === "hydrophone" ? "Hydrophone" : "MailOcean"))];
+  const names = [...settings.map((r) => INTEGRATIONS[r.name as keyof typeof INTEGRATIONS]), ...meta.map((r) => r.label), ...pilots.map((r) => `Autopilot: ${r.name.slice(0, 60)}`), ...apps.map((r) => (r.app === "hydrophone" ? "Hydrophone" : "MailOcean"))];
   if (names.length) await tx.insert(accountEvent).values({ type: "integrations_to_check", actorId, targetUserId: memberId, detail: names.sort().join(", ").slice(0, 300) });
 }
 

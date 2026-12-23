@@ -69,7 +69,7 @@ export async function saveAiText(memberId: string, input: unknown): Promise<Resu
   return { ok: true };
 }
 
-type Caller = (input: openrouter.ChatJsonInput) => Promise<{ ok: true; value: { text: string; cost: number | null } } | { ok: false; error: { code: string } }>;
+type Caller = (input: openrouter.ChatJsonInput) => Promise<{ ok: true; value: { text: string; cost: number | null } } | { ok: false; error: { code: string; free?: true; cost?: number } }>;
 
 /** The chosen provider's key, budget and caller; null without a key. */
 async function provider(): Promise<{ name: AiProvider; model: string; budgetUsd: number; call: Caller } | null> {
@@ -124,13 +124,17 @@ export async function aiJson<T>(input: AiJsonInput<T>, deps: { call?: Caller } =
   const ask = { model: p.model, system: input.system, maxTokens: input.maxTokens, maxPrice: MAX_PRICE };
   // A provider that does not say what it charged is counted at the call's ceiling.
   const charged = (reported: number | null, user: string) => reported ?? callCeilingUsd(tokensOf(input.system, user), input.maxTokens);
+  // A call that failed on the way may have run: it counts at its ceiling unless the provider refused it.
+  const lost = (error: { free?: true; cost?: number }, user: string) => void (cost += error.free ? 0 : charged(error.cost ?? null, user));
   const first = await call({ ...ask, user: input.user });
+  if (!first.ok) lost(first.error, input.user);
   if (!first.ok) return settle({ ok: false as const, error: first.error.code });
   cost += charged(first.value.cost, input.user);
   let data = parseJson(first.value.text, input.schema);
   if (data === null) {
     const user = repairPrompt(input.user, first.value.text);
     const repair = await call({ ...ask, user });
+    if (!repair.ok) lost(repair.error, user);
     if (!repair.ok) return settle({ ok: false as const, error: repair.error.code });
     cost += charged(repair.value.cost, user);
     data = parseJson(repair.value.text, input.schema);

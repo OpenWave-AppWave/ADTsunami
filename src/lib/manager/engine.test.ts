@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type AccountFacts, type AdFact, accountPhase, type BudgetFact, budgetStep, DEFAULT_MANAGER_RULES, explanationSchema, hormozi, managerRulesSchema, nextVariable, recommend } from "./engine";
+import { type AccountFacts, type AdFact, accountPhase, type BudgetFact, budgetStep, DEFAULT_MANAGER_RULES, explanationSchema, hormozi, managerRulesSchema, nextVariable, recommend, weekRoom } from "./engine";
 
 const ad = (over: Partial<AdFact> = {}): AdFact => ({ id: "7101", name: "Ad", active: true, spend: 0, leads: 0, deliveryDays: 5, adsetChangedDaysAgo: null, tired: false, ...over });
 const holder = (over: Partial<BudgetFact> = {}): BudgetFact => ({ type: "campaign", id: "9001", name: "Camp", daily: 100, spend7: 300, leads7: 10, daysNearBudget: 5, changedDaysAgo: null, ...over });
@@ -15,7 +15,10 @@ const facts = (over: Partial<AccountFacts> = {}): AccountFacts => ({
   leads14: 4,
   leads30: 20,
   weekSpend: 0,
+  todaySpend: 0,
+  daysLeft: 0,
   budgetsTotal: 100,
+  budgetsKnown: true,
   ads: [],
   budgets: [],
   medianContactMinutes: 2,
@@ -87,6 +90,28 @@ describe("scale_budget", () => {
   it("never goes above the daily cap left, and drops the proposal when no room is left", () => {
     expect(only(facts({ dailyCap: 160, budgetsTotal: 150, budgets: [good] }), "scale_budget")[0].proposed).toMatchObject({ after: 110 });
     expect(only(facts({ dailyCap: 150, budgetsTotal: 150, budgets: [good] }), "scale_budget")).toHaveLength(0);
+  });
+
+  it("stays within what the week may still take, today's rest and every full day until Monday", () => {
+    // Wednesday, 60 % of 1,000 spent, 50 of it today: 400 left for the rest of today and 4 days, 90 a day.
+    expect(weekRoom(1000, 600, 50, 4)).toBe(90);
+    // Sunday: only the rest of today counts, whatever was spent today.
+    expect(weekRoom(1000, 900, 100, 0)).toBe(200);
+    // Today already took more than a day may: the days after it decide; and over the cap nothing is left.
+    expect(weekRoom(1000, 800, 300, 4)).toBe(50);
+    expect([weekRoom(1000, 1001, 10, 0), weekRoom(1000, 1001, 10, 3)]).toEqual([0, 0]);
+    // As the budgets are spent day by day, the room never lets the week pass its cap.
+    for (const [cap, spent, today, days] of [[1000, 600, 50, 4], [1000, 800, 300, 4], [700, 0, 0, 6], [500, 499, 499, 0]] as const) {
+      const room = weekRoom(cap, spent, today, days);
+      expect(spent + Math.max(0, room - today) + days * room).toBeLessThanOrEqual(cap + 1e-9);
+    }
+    const wednesday = { weeklyCap: 1000, weekSpend: 600, daysLeft: 4, budgets: [good] };
+    expect(only(facts({ ...wednesday, todaySpend: 50 }), "scale_budget")).toHaveLength(0);
+    expect(only(facts({ ...wednesday, weekSpend: 480, todaySpend: 50 }), "scale_budget")[0].proposed).toMatchObject({ after: 114 });
+    expect(only(facts({ ...wednesday, weekSpend: 100, todaySpend: 50 }), "scale_budget")[0].proposed).toMatchObject({ after: 120 });
+    // Not synced today, or a budget not read: nobody knows.
+    expect(only(facts({ ...wednesday, weekSpend: 100, todaySpend: null }), "scale_budget")).toHaveLength(0);
+    expect(only(facts({ ...wednesday, weekSpend: 100, todaySpend: 50, budgetsKnown: false }), "scale_budget")).toHaveLength(0);
   });
 
   it("is blocked by the weekly ceiling, which shows instead", () => {

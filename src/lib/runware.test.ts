@@ -24,13 +24,13 @@ describe("runTasks", () => {
   it("sends the key as a bearer token and maps errors to codes", async () => {
     const fetch = answer(401, { errors: [{ code: "invalidApiKey" }] });
     vi.stubGlobal("fetch", fetch);
-    expect(await runTasks("secret-key", [{ taskType: "authentication" }])).toEqual({ ok: false, error: { code: "runware_key_refused", retryable: false } });
+    expect(await runTasks("secret-key", [{ taskType: "authentication" }])).toEqual({ ok: false, error: { code: "runware_key_refused", retryable: false, free: true } });
     const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer secret-key");
     vi.stubGlobal("fetch", answer(400, { errors: [{ code: "rejectedContent", retryable: false }] }));
     expect(await runTasks("k", [{ taskType: "imageInference" }])).toMatchObject({ ok: false, error: { code: "runware_content_refused" } });
     vi.stubGlobal("fetch", answer(429, { errors: [{ code: "serviceOverloaded", retryable: true, retryAfter: 7 }] }));
-    expect(await runTasks("k", [{ taskType: "imageInference" }])).toEqual({ ok: false, error: { code: "rate_limited", retryable: true, retryAfterMs: 7000 } });
+    expect(await runTasks("k", [{ taskType: "imageInference" }])).toEqual({ ok: false, error: { code: "rate_limited", retryable: true, free: true, retryAfterMs: 7000 } });
     vi.stubGlobal("fetch", answer(402, {}));
     expect(await runTasks("k", [{ taskType: "imageInference" }])).toMatchObject({ ok: false, error: { code: "runware_balance" } });
   });
@@ -90,5 +90,21 @@ describe("downloadImage", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 200, headers: { "content-type": "text/html" } })));
     expect((await downloadImage("https://im.runware.ai/image/a.jpg", {})).ok).toBe(false);
+  });
+});
+
+describe("free: whether Runware said the task did not run", () => {
+  const free = async (response: () => Promise<Response>, taskType: "imageInference" | "getResponse") => {
+    vi.stubGlobal("fetch", response);
+    const result = await runTasks("k", [{ taskType }]);
+    return !result.ok && result.error.free === true;
+  };
+  it("sending refused, or the task's own error; never a failed read of it", async () => {
+    expect(await free(answer(401, {}), "imageInference")).toBe(true);
+    expect(await free(answer(200, { errors: [{ code: "invalidSeed" }] }), "getResponse")).toBe(true);
+    // Refused before it ran; after a server error or a time limit it may have run.
+    for (const [status, no] of [[400, true], [429, true], [408, false], [502, false], [504, false]] as const) expect(await free(answer(status, {}), "imageInference"), String(status)).toBe(no);
+    for (const status of [401, 429, 503]) expect(await free(answer(status, { errors: [{ code: "x" }] }), "getResponse")).toBe(false);
+    expect(await free(() => Promise.reject(new TypeError("x")), "imageInference")).toBe(false);
   });
 });

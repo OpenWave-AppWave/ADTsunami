@@ -349,8 +349,8 @@ const leadItem = z.object({
 });
 export type GraphLead = z.infer<typeof leadItem>;
 
-/** A form's leads created after `since` (unix seconds), newest first as Meta sends them. */
-export async function formLeads(appSecret: string, pageToken: string, formId: string, since: number, options: Options = {}): Promise<Outcome<GraphLead[]>> {
+/** A form's leads created after `since`, up to `until` (unix seconds); `more` when the page limit left some unread. */
+export async function formLeads(appSecret: string, pageToken: string, formId: string, { since, until }: { since: number; until?: number }, options: Options = {}): Promise<Outcome<{ leads: GraphLead[]; more?: boolean }>> {
   const leads: GraphLead[] = [];
   let after: string | undefined;
   for (let n = 0; n < MAX_PAGES; n++) {
@@ -358,7 +358,7 @@ export async function formLeads(appSecret: string, pageToken: string, formId: st
       bearer: pageToken,
       query: {
         fields: LEAD_FIELDS,
-        filtering: JSON.stringify([{ field: "time_created", operator: "GREATER_THAN", value: since }]),
+        filtering: JSON.stringify([{ field: "time_created", operator: "GREATER_THAN", value: since }, ...(until ? [{ field: "time_created", operator: "LESS_THAN", value: until + 1 }] : [])]),
         limit: "100",
         appsecret_proof: appsecretProof(pageToken, appSecret),
         ...(after && { after }),
@@ -374,9 +374,9 @@ export async function formLeads(appSecret: string, pageToken: string, formId: st
       if (lead.success) leads.push(lead.data);
     }
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
-    if (!after) return { ok: true, value: leads };
+    if (!after) return { ok: true, value: { leads } };
   }
-  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+  return { ok: true, value: { leads, more: true } };
 }
 
 const adItem = z.object({

@@ -51,7 +51,8 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   względem docelowego kosztu leada; AI (Runware albo OpenRouter, model do wyboru) tylko wyjaśnia i ustala fokus dnia.
 - Każdą rekomendację stosujesz jednym kliknięciem przez zwykły podgląd i potwierdzenie. Opcjonalny autopilot dla
   wybranego konta wstrzymuje przegrane reklamy i zmienia istniejące budżety w twardych limitach (krok, odstęp, liczba
-  zmian dziennie, limit wydatków dziennych i tygodniowych), z wyłącznikiem i powiadomieniem o każdej zmianie.
+  zmian dziennie, limit wydatków dziennych i tygodniowych), z wyłącznikiem i powiadomieniem o każdej zmianie. Budżet
+  podnosi tylko wtedy, gdy może odczytać wszystkie aktywne budżety dzienne konta.
 - Dziennik testów A/B (jeden test tygodniowo), audyt oferty według równania wartości i kreator kampanii: budżet
   liczony wstecz z celu leadów i 3–5 różnych koncepcji, publikowanych jako wstrzymane.
 

@@ -7,6 +7,7 @@ import { nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { leadIntake } from "@/lib/lead-alerts";
 import * as graph from "@/lib/meta-graph";
+import { toStorable } from "@/lib/storable";
 import * as zernio from "@/lib/zernio";
 
 const ADS_PER_TICK = 20;
@@ -46,7 +47,7 @@ export async function applyAd(info: AdInfo, now = new Date()) {
         adsetName: info.adsetName,
         campaignName: info.campaignName,
         creativeId: info.creativeId,
-        thumbnailUrl: info.thumbnailUrl,
+        thumbnailUrl: info.thumbnailUrl && toStorable(info.thumbnailUrl, 4000),
         fetchedAt: now,
         failures: 0,
         retryAt: null,
@@ -91,10 +92,10 @@ export async function resolveAds(now = new Date(), deps: CreativeDeps = {}) {
         break;
       }
     }
-    if (info) {
-      await applyAd({ ...info, id: row.id }, now);
-      resolved++;
-    } else {
+    // One that cannot be stored waits like one that cannot be read: first in line, it would hold up the others for ever.
+    const stored = info && (await applyAd({ ...info, id: row.id }, now).then(() => true, () => false));
+    if (stored) resolved++;
+    else {
       await db.update(ad).set({ failures: row.failures + 1, retryAt: new Date(now.getTime() + backoffMs(row.failures + 1)), updatedAt: now }).where(eq(ad.id, row.id));
     }
   }

@@ -79,8 +79,14 @@ export type AccountFacts = {
   leads30: number;
   /** Spend since Monday (Europe/Warsaw week). */
   weekSpend: number;
+  /** Today's part of it; null when the results were not synced today, so nobody knows what yesterday came to. */
+  todaySpend: number | null;
+  /** Whole days after today until Monday. */
+  daysLeft: number;
   /** Every daily budget of the account's active campaigns and ad sets. */
   budgetsTotal: number;
+  /** Whether every active budget is in it. */
+  budgetsKnown: boolean;
   ads: AdFact[];
   budgets: BudgetFact[];
   medianContactMinutes: number | null;
@@ -153,6 +159,16 @@ export function budgetStep(before: number, pct: number, direction: 1 | -1): numb
   return Math.max(1, direction > 0 ? Math.floor(raw + EPSILON) : Math.ceil(raw - EPSILON));
 }
 
+/**
+ * The most an account may have in daily budgets now without passing its weekly cap: they may still spend what today has
+ * not, and all of it on each day until Monday.
+ */
+export function weekRoom(cap: number, weekSpend: number, todaySpend: number, daysLeft: number): number {
+  const left = cap - weekSpend;
+  if (left < daysLeft * todaySpend || left < 0) return daysLeft ? Math.max(0, left / daysLeft) : 0;
+  return (left + todaySpend) / (1 + daysLeft);
+}
+
 /** Hormozi (acquisition.com CFA): 30-day gross profit ≥ 2 × CAC, so max CAC = profit / 2; max CPL = max CAC × close rate. */
 export function hormozi(profit30d: number | null, closeRatePct: number | null): { maxCac: number; maxCpl: number | null } | null {
   if (profit30d === null || !(profit30d > 0)) return null;
@@ -216,9 +232,12 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
     }
     if (ceiling || cpl === null || !atMost(cpl, rules.scaleCpl * target) || b.leads7 < rules.scaleMinLeads || b.daysNearBudget < rules.scaleDays) continue;
     if (b.changedDaysAgo !== null && b.changedDaysAgo < rules.quietDays) continue;
+    if ((f.dailyCap !== null || f.weeklyCap !== null) && !f.budgetsKnown) continue;
+    if (f.weeklyCap !== null && f.todaySpend === null) continue;
     let after = budgetStep(b.daily, rules.stepPct, 1);
-    // Never above the daily cap left for this object.
-    if (f.dailyCap !== null) after = Math.min(after, Math.floor(f.dailyCap - (f.budgetsTotal - b.daily) + EPSILON));
+    // Never above what the caps leave for this object.
+    const room = Math.min(f.dailyCap ?? Infinity, f.weeklyCap === null || f.todaySpend === null ? Infinity : weekRoom(f.weeklyCap, f.weekSpend, f.todaySpend, f.daysLeft));
+    after = Math.min(after, Math.floor(room - (f.budgetsTotal - b.daily) + EPSILON));
     if (after <= b.daily) continue;
     out.push({ kind: "scale_budget", level: b.type, objectId: b.id, objectName: b.name, snapshot: { ...figures, daysNearBudget: b.daysNearBudget, budgetAfter: after, reasons: ["cpl_low"] }, proposed: { type: "budget", objectType: b.type, before: b.daily, after } });
   }

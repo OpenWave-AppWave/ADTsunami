@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { RecordingSegment, RecordingSummary } from "@/db/schema";
+import { toStorable } from "@/lib/storable";
 
 /**
  * The only way ADTsunami talks to OpenRouter (feature 018): fixed host, an allow-list of paths, the key in the
@@ -26,8 +27,12 @@ export function openRouterUrl(env: Record<string, string | undefined> = process.
   return url;
 }
 
-export type OpenRouterError = { code: string; status?: number };
+/** `free`: OpenRouter refused the call, so it did not run. `cost`: what it charged for an answer that cannot be used. With neither nobody knows. */
+export type OpenRouterError = { code: string; status?: number; free?: true; cost?: number };
 export type OpenRouterOutcome<T> = { ok: true; value: T } | { ok: false; error: OpenRouterError };
+
+/** Whether an HTTP status says that nothing ran: after a time limit or a server's error (a gateway's too) it may have. */
+export const refused = (status: number) => status >= 400 && status < 500 && status !== 408;
 
 /** One call to an allowed path; JSON answers only. Errors become codes the app shows (never the provider's text). */
 export async function call(key: string, path: Path, body?: object, timeoutMs = 30_000): Promise<OpenRouterOutcome<unknown>> {
@@ -54,7 +59,7 @@ export async function call(key: string, path: Path, body?: object, timeoutMs = 3
       : status === 400 || status === 422 ? "openrouter_refused"
       : status === 408 || status >= 500 ? "openrouter_unavailable"
       : `openrouter_http_${status}`;
-    return { ok: false, error: { code, status } };
+    return { ok: false, error: { code, status, ...(refused(status) && { free: true }) } };
   }
   if (text.length > MAX_ANSWER) return { ok: false, error: { code: "openrouter_invalid_response" } };
   try {
@@ -100,7 +105,8 @@ const sttAnswer = z.object({
 export function parseTranscription(answer: unknown): { text: string; segments: RecordingSegment[] | null } | null {
   const parsed = sttAnswer.safeParse(answer);
   if (!parsed.success) return null;
-  const { text, segments = [], words = [] } = parsed.data;
+  const { segments = [], words = [] } = parsed.data;
+  const text = toStorable(parsed.data.text, MAX_ANSWER);
   const numbers = new Map<string, number>();
   const speaker = (s: { speaker?: number | string; speaker_label?: string }) => {
     const label = s.speaker_label ?? (s.speaker === undefined ? undefined : String(s.speaker));
@@ -108,7 +114,7 @@ export function parseTranscription(answer: unknown): { text: string; segments: R
     if (!numbers.has(label)) numbers.set(label, numbers.size + 1);
     return numbers.get(label) ?? null;
   };
-  const fromSegments = segments.map((s) => ({ speaker: speaker(s), start: s.start, end: s.end, text: s.text.trim() })).filter((s) => s.text);
+  const fromSegments = segments.map((s) => ({ speaker: speaker(s), start: s.start, end: s.end, text: toStorable(s.text.trim(), MAX_ANSWER) })).filter((s) => s.text);
   if (fromSegments.some((s) => s.speaker !== null)) return { text, segments: fromSegments };
   const spoken = words.filter((w) => w.type !== "audio_event" && w.type !== "spacing" && w.word.trim());
   if (spoken.some((w) => w.speaker !== undefined || w.speaker_label !== undefined)) {
@@ -123,7 +129,7 @@ export function parseTranscription(answer: unknown): { text: string; segments: R
       } else grouped.push({ speaker: who, start: w.start ?? last?.end ?? 0, end: w.end ?? w.start ?? 0, text: w.word.trim() });
     }
     // Words come with their punctuation as separate tokens on some providers: no space before it.
-    for (const g of grouped) g.text = g.text.replace(/ ([,.!?;:…])/g, "$1");
+    for (const g of grouped) g.text = toStorable(g.text.replace(/ ([,.!?;:…])/g, "$1"), MAX_ANSWER);
     return { text, segments: grouped };
   }
   return { text, segments: fromSegments.length ? fromSegments : null };
@@ -168,7 +174,7 @@ export function summaryBody(model: string, transcript: string, language: keyof t
   };
 }
 
-const line = (max: number) => z.string().transform((v) => v.trim().slice(0, max));
+const line = (max: number) => z.string().transform((v) => toStorable(v.trim(), max));
 const summarySchema = z.object({
   summary: line(1200),
   agreements: z.array(line(500)).default([]).transform((v) => v.filter(Boolean).slice(0, 10)),
@@ -189,7 +195,7 @@ export function parseSummary(answer: unknown): RecordingSummary | null {
   }
 }
 
-const usageAnswer = z.object({ choices: chatAnswer.shape.choices, usage: z.object({ cost: z.number().nonnegative().optional() }).optional() });
+const usageAnswer = z.object({ choices: chatAnswer.shape.choices, usage: z.object({ cost: z.number().nonnegative().max(1000).optional().catch(undefined) }).optional().catch(undefined) });
 
 export type ChatJsonInput = { model: string; system: string; user: string; maxTokens: number; maxPrice?: { prompt: number; completion: number } };
 
@@ -221,7 +227,9 @@ export async function chatJson(key: string, input: ChatJsonInput): Promise<OpenR
   if (!result.ok) return result;
   const answer = usageAnswer.safeParse(result.value);
   const text = answer.success ? answer.data.choices[0].message.content : null;
-  return text ? { ok: true, value: { text, cost: answer.data?.usage?.cost ?? null } } : { ok: false, error: { code: "openrouter_invalid_response" } };
+  const cost = answer.data?.usage?.cost;
+  // An empty answer (a model that spent its tokens on thinking) is charged like any other.
+  return text ? { ok: true, value: { text, cost: cost ?? null } } : { ok: false, error: { code: "openrouter_invalid_response", ...(cost !== undefined && { cost }) } };
 }
 
 export async function summarize(key: string, model: string, transcript: string, language: keyof typeof LANGUAGE_NAMES): Promise<OpenRouterOutcome<RecordingSummary>> {

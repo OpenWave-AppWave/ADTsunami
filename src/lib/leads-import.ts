@@ -2,7 +2,7 @@ import { and, eq, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { ad, adAccount, appSetting, campaign, lead, leadEvent, type LeadConsent, metaConnection } from "@/db/schema";
 import { resolveAds } from "@/lib/ad-creatives";
 import { WORKER_TIMEOUT_MS } from "@/lib/ads-http";
-import type { Outcome } from "@/lib/ads-types";
+import type { ProviderError, Outcome } from "@/lib/ads-types";
 import { nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
@@ -117,9 +117,11 @@ export async function storeLead(tx: Tx, input: Incoming, now = new Date()): Prom
   return row.inserted ? "stored" : "updated";
 }
 
+// Meta had no lead ads before: an earlier time is not one, and Postgres cannot store every year a source may send.
+const EARLIEST = Date.UTC(2010, 0);
 const createdAt = (value: string | null | undefined, now: Date) => {
   const time = value ? Date.parse(value) : Number.NaN;
-  return Number.isNaN(time) ? now : new Date(Math.min(time, now.getTime()));
+  return !(time >= EARLIEST) ? now : new Date(Math.min(time, now.getTime()));
 };
 
 /** One Zernio lead (poll, a form read on `pageId`, or `lead.received`): Meta only; organic only through a Zernio account of ours. */
@@ -155,6 +157,57 @@ export async function pollZernioSoon(tx: Tx) {
 }
 
 const unix = (date: Date) => Math.floor(date.getTime() / 1000);
+
+/** Stores one lead by itself. One that Postgres cannot hold is left out; anything else stops the read, which is then repeated. */
+async function storeAlone(store: (tx: Tx) => Promise<unknown>) {
+  try {
+    await db.transaction(store);
+  } catch (error) {
+    const code = String((error as { cause?: { code?: unknown } }).cause?.code);
+    if (!code.startsWith("22")) throw error;
+    console.error(`leads: a lead was not stored (${code})`);
+  }
+}
+
+type Window = { since: number; until?: number };
+
+/**
+ * Reads and stores the leads of one window and answers where the next one starts. A window that holds more than one read
+ * gives is halved until a read gets all of it; what a cut read did bring is stored too (each lead once).
+ */
+async function readWindow<L>(
+  at: Window,
+  now: Date,
+  read: (window: Window) => Promise<Outcome<{ leads: L[]; more?: boolean }>>,
+  created: (lead: L) => string | null | undefined,
+  store: (tx: Tx, lead: L) => Promise<unknown>,
+  signal?: AbortSignal,
+): Promise<Outcome<Window & { read: number }>> {
+  const result = await read(at.until ? at : { since: Math.max(1, at.since - OVERLAP_S) });
+  if (!result.ok) return result;
+  const { leads, more } = result.value;
+  let newest = at.since;
+  for (const lead of leads) {
+    signal?.throwIfAborted();
+    await storeAlone((tx) => store(tx, lead));
+    newest = Math.max(newest, unix(createdAt(created(lead), now)));
+  }
+  const end = at.until ?? unix(now);
+  const half = Math.floor((at.since + end) / 2);
+  if (more) console.warn(`leads: more than one read gives, ${leads.length} read`);
+  const next = !more ? { since: at.until ?? newest } : half > at.since ? { since: at.since, until: half } : { since: Math.max(at.since, end) };
+  return { ok: true, value: { ...next, read: leads.length } };
+}
+
+const withUntil = (all: Record<string, number> | undefined, key: string, until: number | undefined) => {
+  const next = { ...all };
+  if (until) next[key] = until;
+  else delete next[key];
+  return next;
+};
+
+/** When a source was asked last, so that the next poll waits as long as it told us to. */
+const askedAt = (now: Date, every: number, error?: ProviderError) => (error?.kind === "rate_limited" ? Math.max(now.getTime(), error.until.getTime() - every) : now.getTime());
 const due = (cursor: { polledAt: number } | null, now: Date) => !cursor || now.getTime() - cursor.polledAt >= POLL_EVERY_MS;
 
 /** Polls Zernio's `GET /leads` when due (every 5 minutes, backfill to the webhook); the number of leads read, or null. */
@@ -162,17 +215,12 @@ export async function pollZernioLeads(now = new Date(), api: Pick<typeof zernio,
   const setting = await zernioSetting();
   const cursor = await readCursor("leads_cursor_zernio");
   if (!setting || !due(cursor, now)) return null;
-  let newest = cursor?.since ?? unix(now) - BACKFILL_S;
-  const result = await api.listLeads(setting.key, Math.max(1, newest - OVERLAP_S), { timeoutMs: WORKER_TIMEOUT_MS });
-  if (result.ok) {
-    for (const raw of result.value) {
-      signal?.throwIfAborted();
-      await db.transaction((tx) => importZernioLead(tx, raw, now));
-      newest = Math.max(newest, unix(createdAt(raw.createdTime, now)));
-    }
-  } else console.warn(`leads: Zernio poll failed (${result.error.kind === "rate_limited" ? "rate_limited" : result.error.code})`);
-  await writeCursor("leads_cursor_zernio", { ...cursor, since: newest, polledAt: now.getTime() });
-  return result.ok ? result.value.length : 0;
+  const at = { since: cursor?.since ?? unix(now) - BACKFILL_S, until: cursor?.until?.all };
+  const result = await readWindow(at, now, (window) => api.listLeads(setting.key, window, { timeoutMs: WORKER_TIMEOUT_MS }), (raw) => raw.createdTime, (tx, raw) => importZernioLead(tx, raw, now), signal);
+  if (!result.ok) console.warn(`leads: Zernio poll failed (${result.error.kind === "rate_limited" ? "rate_limited" : result.error.code})`);
+  const next = result.ok ? result.value : at;
+  await writeCursor("leads_cursor_zernio", { ...cursor, since: next.since, until: withUntil(cursor?.until, "all", next.until), polledAt: askedAt(now, POLL_EVERY_MS, result.ok ? undefined : result.error) });
+  return result.ok ? result.value.read : 0;
 }
 
 type LeadPage = { id: string; name: string; readable: boolean; campaign?: string | null };
@@ -190,8 +238,9 @@ export async function checkZernioLeadPages(now = new Date(), api: PagesApi = zer
   if (!setting || !cursor || now.getTime() - (cursor.pagesAt ?? 0) < PAGES_EVERY_MS) return null;
   const options = { timeoutMs: WORKER_TIMEOUT_MS };
   const forms = { ...cursor.forms };
+  let until = cursor.until;
   let read = 0;
-  let limited = false;
+  let limited: ProviderError | undefined;
   const connections = await db
     .select({ id: metaConnection.id, accountId: metaConnection.zernioAccountId, leadPages: metaConnection.leadPages })
     .from(metaConnection)
@@ -227,7 +276,7 @@ export async function checkZernioLeadPages(now = new Date(), api: PagesApi = zer
       signal?.throwIfAborted();
       const listed = await api.pageLeadForms(setting.key, accountId, page.id, options);
       if (!listed.ok) {
-        limited = listed.error.kind === "rate_limited";
+        if (listed.error.kind === "rate_limited") limited = listed.error;
         // Refused because the login was not granted this Page; anything else leaves the last answer.
         if (listed.error.kind === "invalid" && listed.error.code.startsWith("zernio_invalid_field_value")) page.readable = false;
         continue;
@@ -235,19 +284,22 @@ export async function checkZernioLeadPages(now = new Date(), api: PagesApi = zer
       page.readable = true;
       for (const form of listed.value) {
         if (limited) break;
-        const leads = await readForm(api, setting.key, accountId, page.id, form.id, forms[form.id], now);
-        if (!leads.ok) {
-          limited = leads.error.kind === "rate_limited";
+        const first = forms[form.id] === undefined && !until?.[form.id];
+        const result = await readWindow(
+          { since: forms[form.id] ?? unix(now) - BACKFILL_S, until: until?.[form.id] },
+          now,
+          (window) => readForm(api, setting.key, accountId, page.id, form.id, window, first, now),
+          (raw) => raw.createdTime,
+          (tx, raw) => importZernioLead(tx, raw, now, page.id),
+          signal,
+        );
+        if (!result.ok) {
+          if (result.error.kind === "rate_limited") limited = result.error;
           continue;
         }
-        let newest = forms[form.id] ?? unix(now) - BACKFILL_S;
-        for (const raw of leads.value) {
-          signal?.throwIfAborted();
-          await db.transaction((tx) => importZernioLead(tx, raw, now, page.id));
-          newest = Math.max(newest, unix(createdAt(raw.createdTime, now)));
-        }
-        forms[form.id] = newest;
-        read += leads.value.length;
+        forms[form.id] = result.value.since;
+        until = withUntil(until, form.id, result.value.until);
+        read += result.value.read;
       }
     }
     await db.update(metaConnection).set({ leadPages: [...pages.values()] }).where(eq(metaConnection.id, connection.id));
@@ -255,24 +307,23 @@ export async function checkZernioLeadPages(now = new Date(), api: PagesApi = zer
   // Merged, not replaced: a `lead.received` may have asked for an earlier poll meanwhile.
   await db
     .update(appSetting)
-    .set({ value: sql`(${appSetting.value}::jsonb || ${JSON.stringify({ pagesAt: now.getTime(), forms })}::jsonb)::text`, updatedAt: now })
+    .set({ value: sql`(${appSetting.value}::jsonb || ${JSON.stringify({ pagesAt: askedAt(now, PAGES_EVERY_MS, limited), forms, until })}::jsonb)::text`, updatedAt: now })
     .where(eq(appSetting.name, "leads_cursor_zernio"));
   return read;
 }
 
 /**
- * One form's leads since its last read. The first read reaches 90 days back; when Zernio answers stored leads then,
- * the time before the oldest of them is read again, live, as Zernio kept nothing there.
+ * One form's leads of a window. The first read reaches 90 days back; when Zernio answers stored leads then, the time
+ * before the oldest of them is read again, live, as Zernio kept nothing there.
  */
-async function readForm(api: PagesApi, key: string, accountId: string, pageId: string, formId: string, last: number | undefined, now: Date): Promise<Outcome<zernio.ZernioLead[]>> {
+async function readForm(api: PagesApi, key: string, accountId: string, pageId: string, formId: string, window: Window, first: boolean, now: Date): Promise<Outcome<{ leads: zernio.ZernioLead[]; more?: boolean }>> {
   const options = { timeoutMs: WORKER_TIMEOUT_MS };
-  const since = Math.max(1, (last ?? unix(now) - BACKFILL_S) - OVERLAP_S);
-  const result = await api.formLeads(key, accountId, pageId, formId, { since }, options);
-  if (!result.ok || last !== undefined || result.value.live || !result.value.leads.length) return result.ok ? { ok: true, value: result.value.leads } : result;
-  const oldest = Math.min(...result.value.leads.map((l) => unix(createdAt(l.createdTime, now))));
-  if (oldest <= since) return { ok: true, value: result.value.leads };
-  const older = await api.formLeads(key, accountId, pageId, formId, { since, until: oldest - 1 }, options);
-  return older.ok ? { ok: true, value: [...result.value.leads, ...older.value.leads] } : older;
+  const result = await api.formLeads(key, accountId, pageId, formId, window, options);
+  if (!result.ok || !first || result.value.live || result.value.more || !result.value.leads.length) return result;
+  const oldest = result.value.leads.reduce((min, l) => Math.min(min, unix(createdAt(l.createdTime, now))), Infinity);
+  if (oldest <= window.since) return result;
+  const older = await api.formLeads(key, accountId, pageId, formId, { since: window.since, until: oldest - 1 }, options);
+  return older.ok ? { ok: true, value: { leads: [...result.value.leads, ...older.value.leads], more: older.value.more } } : older;
 }
 
 const PLATFORMS: Record<string, "facebook" | "instagram"> = { fb: "facebook", facebook: "facebook", ig: "instagram", instagram: "instagram" };
@@ -311,40 +362,48 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph, s
   if (!connection || connection.leadScopesOk === false || !due(cursor, now)) return null;
   const credentials = nativeCredentials(connection);
   const forms = { ...cursor?.forms };
+  let until = cursor?.until;
+  let limited: ProviderError | undefined;
   const options = { timeoutMs: WORKER_TIMEOUT_MS };
   let read = 0;
   const pages = await api.listPages(credentials, options);
   if (pages.ok) {
     const leadPages: { id: string; name: string; readable: boolean }[] = [];
-    let limited = false;
     for (const page of pages.value) {
       signal?.throwIfAborted();
       const listed: Outcome<{ id: string; name: string }[]> | null = page.token && !limited ? await api.leadForms(credentials.appSecret, page.token, page.id, options) : null;
       leadPages.push({ id: page.id, name: page.name, readable: Boolean(listed?.ok) });
       if (!listed?.ok || !page.token) {
-        limited ||= listed?.ok === false && listed.error.kind === "rate_limited";
+        if (listed?.ok === false && listed.error.kind === "rate_limited") limited = listed.error;
         continue;
       }
       for (const form of listed.value) {
         if (limited) break;
         signal?.throwIfAborted();
-        let newest = forms[form.id] ?? unix(now) - BACKFILL_S;
-        const leads = await api.formLeads(credentials.appSecret, page.token, form.id, Math.max(0, newest - OVERLAP_S), options);
-        if (!leads.ok) {
-          limited = leads.error.kind === "rate_limited";
+        const token = page.token;
+        const result = await readWindow(
+          { since: forms[form.id] ?? unix(now) - BACKFILL_S, until: until?.[form.id] },
+          now,
+          (window) => api.formLeads(credentials.appSecret, token, form.id, window, options),
+          (raw) => raw.created_time,
+          (tx, raw) => storeLead(tx, nativeIncoming(raw, connection.id, page.id, form, now), now),
+          signal,
+        );
+        if (!result.ok) {
+          if (result.error.kind === "rate_limited") limited = result.error;
           continue;
         }
-        for (const raw of leads.value) {
-          await db.transaction((tx) => storeLead(tx, nativeIncoming(raw, connection.id, page.id, form, now), now));
-          newest = Math.max(newest, unix(createdAt(raw.created_time, now)));
-        }
-        forms[form.id] = newest;
-        read += leads.value.length;
+        forms[form.id] = result.value.since;
+        until = withUntil(until, form.id, result.value.until);
+        read += result.value.read;
       }
     }
     await db.update(metaConnection).set({ leadPages }).where(eq(metaConnection.id, connection.id));
-  } else console.warn(`leads: native Pages not listed (${pages.error.kind === "rate_limited" ? "rate_limited" : pages.error.code})`);
-  await writeCursor("leads_cursor_native", { polledAt: now.getTime(), forms });
+  } else {
+    limited = pages.error;
+    console.warn(`leads: native Pages not listed (${pages.error.kind === "rate_limited" ? "rate_limited" : pages.error.code})`);
+  }
+  await writeCursor("leads_cursor_native", { polledAt: askedAt(now, POLL_EVERY_MS, limited), forms, until });
   return read;
 }
 

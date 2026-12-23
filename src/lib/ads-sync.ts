@@ -276,8 +276,9 @@ async function relist(connection: Connection, timeoutMs: number): Promise<string
   if (listing.ok) await db.transaction((tx) => applyListing(tx, connection.id, listing.value));
   else if (listing.error.kind === "auth") await markBroken(connection.id, connection.secretVersion, listing.error.code);
   else if (listing.error.kind === "rate_limited") await db.update(metaConnection).set({ waitUntil: listing.error.until }).where(eq(metaConnection.id, connection.id));
+  const failures = listing.ok ? 0 : connection.listFailures + 1;
   // Not after an exception: a listing that cannot be stored is asked for again when the lease ends, not every minute.
-  await db.update(metaConnection).set({ listLockedUntil: null }).where(eq(metaConnection.id, connection.id));
+  await db.update(metaConnection).set({ listLockedUntil: null, listFailures: failures, listRetryAt: failures ? new Date(Date.now() + backoffMs(failures)) : null }).where(eq(metaConnection.id, connection.id));
   if (listing.ok) return null;
   return listing.error.kind === "rate_limited" ? "rate_limited" : listing.error.kind === "transient" ? "service_unavailable" : listing.error.code;
 }
@@ -303,7 +304,7 @@ async function claimListing(where: ReturnType<typeof sql>, limit: number, now: D
 /** Re-lists the ad accounts of connections not listed for an hour (names, status, no-access). */
 async function relistDue(limit: number, now: Date, signal?: AbortSignal): Promise<number> {
   const claimed = await claimListing(
-    sql`(${metaConnection.waitUntil} is null or ${metaConnection.waitUntil} < ${now}) and (${metaConnection.accountsListedAt} is null or ${metaConnection.accountsListedAt} < ${new Date(now.getTime() - SYNC_EVERY_MS)})`,
+    sql`(${metaConnection.waitUntil} is null or ${metaConnection.waitUntil} < ${now}) and (${metaConnection.listRetryAt} is null or ${metaConnection.listRetryAt} < ${now}) and (${metaConnection.accountsListedAt} is null or ${metaConnection.accountsListedAt} < ${new Date(now.getTime() - SYNC_EVERY_MS)})`,
     limit,
     now,
   );

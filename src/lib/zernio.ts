@@ -433,7 +433,7 @@ export const zernioLead = z.object({
   leadgenId: z.string().regex(/^\d{1,32}$/),
   formId: idOrNull,
   formName: z.string().nullable().optional(),
-  accountId: z.string().max(100).nullable().optional(),
+  accountId: z.string().regex(ZERNIO_ID).nullable().optional(),
   adId: idOrNull,
   adsetId: idOrNull,
   campaignId: idOrNull,
@@ -453,7 +453,7 @@ const leadsPage = z.object({
 });
 
 /**
- * One form's Meta leads created in [since, until] (unix seconds), all pages. Zernio answers what it stored, or reads
+ * One form's Meta leads created in [since, until] (unix seconds); `more` when the page limit left some unread. Zernio answers what it stored, or reads
  * the form live from Meta when it stored nothing in the window (`live`), e.g. leads from before the Page reached Zernio.
  * `pageId` is the Page the form is on; the connection (`accountId`) must have been granted it.
  */
@@ -464,7 +464,7 @@ export async function formLeads(
   formId: string,
   window: { since: number; until?: number },
   options: Options = {},
-): Promise<Outcome<{ leads: ZernioLead[]; live: boolean }>> {
+): Promise<Outcome<{ leads: ZernioLead[]; live: boolean; more?: boolean }>> {
   if (!ZERNIO_ID.test(accountId) || !/^\d{1,32}$/.test(pageId) || !/^\d{1,32}$/.test(formId)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
   const leads: ZernioLead[] = [];
   let live = false;
@@ -483,15 +483,15 @@ export async function formLeads(
     cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
     if (!cursor) return { ok: true, value: { leads, live } };
   }
-  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+  return { ok: true, value: { leads, live, more: true } };
 }
 
-/** Meta leads created at or after `since` (unix seconds), all pages; leads in another shape are skipped. */
-export async function listLeads(key: string, since: number, options: Options = {}): Promise<Outcome<ZernioLead[]>> {
+/** Meta leads created in [since, until] (unix seconds); `more` as in formLeads; leads in another shape are skipped. */
+export async function listLeads(key: string, { since, until }: { since: number; until?: number }, options: Options = {}): Promise<Outcome<{ leads: ZernioLead[]; more?: boolean }>> {
   const leads: ZernioLead[] = [];
   let cursor: string | undefined;
   for (let n = 0; n < 100; n++) {
-    const result = await adsRequest("zernio", "GET", "/leads", { bearer: key, query: { platform: "meta", since: String(since), limit: "100", ...(cursor && { cursor }) }, timeoutMs: options.timeoutMs });
+    const result = await adsRequest("zernio", "GET", "/leads", { bearer: key, query: { platform: "meta", since: String(since), ...(until && { until: String(until) }), limit: "100", ...(cursor && { cursor }) }, timeoutMs: options.timeoutMs });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
     const parsed = leadsPage.safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
@@ -500,9 +500,9 @@ export async function listLeads(key: string, since: number, options: Options = {
       if (lead.success) leads.push(lead.data);
     }
     cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
-    if (!cursor) return { ok: true, value: leads };
+    if (!cursor) return { ok: true, value: { leads } };
   }
-  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+  return { ok: true, value: { leads, more: true } };
 }
 
 const adSchema = z.object({

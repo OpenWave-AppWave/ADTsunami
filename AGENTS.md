@@ -124,7 +124,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `/new-password`) start it again with `resumeAuthorize`. Local e2e gets the clients' documents from the fake server
   (`OAUTH_TEST_URL`).
 - `src/server/limit-requests.cjs` is loaded before the web server (Dockerfile) and shared by the Ocean apps: keep the
-  copies the same. A new route that takes a long `x-www-form-urlencoded` body or very many parameters must fit it.
+  copies the same. It also refuses every upgrade (WebSocket) and tunnel. A new route that takes a long `x-www-form-urlencoded` body or very many parameters must fit it.
 - What a password check allows is written under a lock on the member's row and only if the password and the session are
   still the ones that were checked (`confirmSignIn`, `stillTheirs` in `team.ts`). Lock order everywhere: member,
   grants, keys, proposals; a lead before its proposals.
@@ -180,7 +180,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   OpenRouter as the team chose, metered in `generation_cost` per provider budget) only writes texts from numbers and
   object names, never lead data, and never decides a write. Members apply a recommendation through the 014 dialog;
   autopilot (`autopilot.ts`, constitution IV) only pauses ads and changes existing daily budgets through
-  `applyAutopilotChange`: caps re-checked under `manager_autopilot:<account>` in the transaction that records the
+  `applyAutopilotChange`: an increase only when `budgets.ts` could read every active budget of the account live (a
+  lifetime budget counts as unknown) and nothing else moved since; caps re-checked under `manager_autopilot:<account>` in the transaction that records the
   `ad_change` row (`actor = autopilot`, no member, key `autopilot:<recommendation id>`), live re-read, `adsWrite`,
   team notification. Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
 - UI: tokens and glass utilities (`glass-panel`, `glass-dense`, `glass-float`) from `src/app/globals.css`, which
