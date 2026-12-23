@@ -5,7 +5,7 @@ test("changing the password requires the current one and ends other sessions", a
   await signIn(page, member);
   const otherDevice = await newUserPage(browser);
   await signIn(otherDevice, member);
-  await expect(otherDevice.getByRole("button", { name: `Account menu: ${member.name}` })).toBeVisible();
+  await expect(otherDevice.getByRole("button", { name: `Account menu: ${member.name}` }).first()).toBeVisible();
 
   const before = await page.context().cookies();
 

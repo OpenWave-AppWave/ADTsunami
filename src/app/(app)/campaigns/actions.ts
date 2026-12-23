@@ -1,8 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { getLocale } from "next-intl/server";
 import { z } from "zod";
 import { applyBulkStatus, applyChange, BULK_MAX, bulkStatusRequest, changeRequest, previewBulkStatus, previewChange } from "@/lib/ad-changes";
+import { applyCopy, copyRequest, previewCopy } from "@/lib/ad-copy";
+import { applyEdit, editRequest, editValues, previewEdit, searchPlaces } from "@/lib/ad-edit";
+import type { EditValues } from "@/lib/ad-edit-text";
+import { applyRemove, previewRemove, removeRequest } from "@/lib/ad-remove";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
@@ -56,4 +61,74 @@ export async function applyBulkStatusAction(input: unknown) {
   const results = await withoutQueryValues(applyBulkStatus(user.id, parsed.data));
   if (results.some((r) => r.outcome.ok)) revalidatePath("/", "layout");
   return { ok: true, results } as const;
+}
+
+// ---- Edit, copy, archive and delete (feature 022): each a live preview, then one confirmation under its key, with the
+// same limits per minute as a change's dialog.
+
+const readsLeft = (memberId: string) => allow(`ad-change-preview:${memberId}`, 30, 60_000);
+const changesLeft = (memberId: string) => allow(`ad-change:${memberId}`, 30, 60_000);
+
+/** What an edit would change, after Meta said it would take it. */
+export async function previewEditAction(type: string, id: string, values: EditValues): ReturnType<typeof previewEdit> {
+  const { user } = await requireMember();
+  const parsed = z.object({ target: target.extend({ type: z.enum(["campaign", "adset"]) }), values: editValues }).safeParse({ target: { type, id }, values });
+  if (!parsed.success) return { ok: false, error: "invalid" };
+  if (!readsLeft(user.id)) return { ok: false, error: "rate_limited" };
+  return withoutQueryValues(previewEdit(user.id, parsed.data.target, parsed.data.values));
+}
+
+export async function applyEditAction(input: z.input<typeof editRequest>): ReturnType<typeof applyEdit> {
+  const { user } = await requireMember();
+  const parsed = editRequest.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "invalid" };
+  if (!changesLeft(user.id)) return { ok: false, error: "rate_limited" };
+  const result = await withoutQueryValues(applyEdit(user.id, parsed.data));
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/** Countries, regions, cities and postcodes by name, in the member's language. */
+export async function searchPlacesAction(accountId: string, q: string): ReturnType<typeof searchPlaces> {
+  const { user } = await requireMember();
+  const parsed = z.object({ accountId: metaId, q: z.string().trim().min(2).max(100) }).safeParse({ accountId, q });
+  if (!parsed.success) return { ok: false, error: "invalid" };
+  if (!allow(`ad-places:${user.id}`, 60, 60_000)) return { ok: false, error: "rate_limited" };
+  return withoutQueryValues(searchPlaces(user.id, parsed.data.accountId, parsed.data.q, (await getLocale()) === "pl" ? "pl_PL" : "en_US"));
+}
+
+export async function previewCopyAction(type: string, id: string): ReturnType<typeof previewCopy> {
+  const { user } = await requireMember();
+  const parsed = target.safeParse({ type, id });
+  if (!parsed.success) return { ok: false, error: "not_found" };
+  if (!readsLeft(user.id)) return { ok: false, error: "rate_limited" };
+  return withoutQueryValues(previewCopy(user.id, parsed.data));
+}
+
+export async function applyCopyAction(input: z.input<typeof copyRequest>): ReturnType<typeof applyCopy> {
+  const { user } = await requireMember();
+  const parsed = copyRequest.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues.some((i) => i.path[0] === "name") ? "name_invalid" : "invalid" };
+  if (!changesLeft(user.id)) return { ok: false, error: "rate_limited" };
+  const result = await withoutQueryValues(applyCopy(user.id, parsed.data));
+  if (result.ok || result.made) revalidatePath("/", "layout");
+  return result;
+}
+
+export async function previewRemoveAction(type: string, id: string): ReturnType<typeof previewRemove> {
+  const { user } = await requireMember();
+  const parsed = target.safeParse({ type, id });
+  if (!parsed.success) return { ok: false, error: "not_found" };
+  if (!readsLeft(user.id)) return { ok: false, error: "rate_limited" };
+  return withoutQueryValues(previewRemove(user.id, parsed.data));
+}
+
+export async function applyRemoveAction(input: z.input<typeof removeRequest>): ReturnType<typeof applyRemove> {
+  const { user } = await requireMember();
+  const parsed = removeRequest.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "invalid" };
+  if (!changesLeft(user.id)) return { ok: false, error: "rate_limited" };
+  const result = await withoutQueryValues(applyRemove(user.id, parsed.data));
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
 }

@@ -1,20 +1,27 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import type { AdObject } from "@/db/schema";
-import { type LiveObject, type ObjectSetup, parseLiveObject, parseSetup } from "@/lib/ad-object";
+import { type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseLiveObject, parseSetup, parseTree } from "@/lib/ad-object";
+import type { Place } from "@/lib/ad-edit-text";
 import {
   AD_FIELDS,
   AD_LIST_FIELDS,
   AD_PREVIEW_FIELDS,
   AD_STATUS_FIELDS,
+  ADSET_EDIT_FIELDS,
   ADSET_FIELDS,
   ADSET_LIST_FIELDS,
   ADSET_SETUP_FIELDS,
+  ADSET_TREE_FIELDS,
   adsRequest,
+  CAMPAIGN_EDIT_FIELDS,
   CAMPAIGN_FIELDS,
   CAMPAIGN_SETUP_FIELDS,
+  CAMPAIGN_TREE_FIELDS,
   type HttpResult,
+  LOCATION_TYPES,
   MEMBER_TIMEOUT_MS,
+  type SEARCH_LOCALES,
   VIDEO_FIELDS,
   waitFor,
 } from "@/lib/ads-http";
@@ -506,30 +513,55 @@ export async function adPreview(credentials: NativeCredentials, adId: string, fo
 
 const OBJECT_FIELDS = { campaign: CAMPAIGN_FIELDS, adset: ADSET_FIELDS, ad: AD_STATUS_FIELDS } as const;
 
-/** A campaign (with its ad sets), ad set or ad as Meta has it now: its switch and budgets (feature 014). */
-export async function readObject(credentials: NativeCredentials, type: AdObject, id: string, options: Options = {}): Promise<Outcome<LiveObject>> {
+/** One campaign, ad set or ad read now with one of the fixed field sets, as `parse` understands it. */
+async function readNode<T>(credentials: NativeCredentials, id: string, fields: string, parse: (body: unknown) => T | null, options: Options): Promise<Outcome<T>> {
   if (!GRAPH_ID.safeParse(id).success) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
   const result = await adsRequest("meta", "GET", `/${id}`, {
     bearer: credentials.token,
-    query: { fields: OBJECT_FIELDS[type], appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    query: { fields, appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
     timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
   });
   if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
-  const object = parseLiveObject(result.body);
-  return object ? { ok: true, value: object } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  const value = parse(result.body);
+  return value ? { ok: true, value } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
+/** A campaign (with its ad sets), ad set or ad as Meta has it now: its switch and budgets (feature 014). */
+export const readObject = (credentials: NativeCredentials, type: AdObject, id: string, options: Options = {}): Promise<Outcome<LiveObject>> => readNode(credentials, id, OBJECT_FIELDS[type], parseLiveObject, options);
+
 /** How a campaign or an ad set is set up (feature 016, the comparison): reads only. */
-export async function readSetup(credentials: NativeCredentials, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<ObjectSetup>> {
-  if (!GRAPH_ID.safeParse(id).success) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
-  const result = await adsRequest("meta", "GET", `/${id}`, {
+export const readSetup = (credentials: NativeCredentials, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<ObjectSetup>> =>
+  readNode(credentials, id, type === "campaign" ? CAMPAIGN_SETUP_FIELDS : ADSET_SETUP_FIELDS, parseSetup, options);
+
+/** A campaign or an ad set with the settings a member may edit (feature 022). */
+export const readEditable = (credentials: NativeCredentials, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<EditableObject>> =>
+  readNode(credentials, id, type === "campaign" ? CAMPAIGN_EDIT_FIELDS : ADSET_EDIT_FIELDS, parseEditable, options);
+
+/** What a campaign or an ad set holds (feature 022: a copy, a removal). */
+export const readTree = (credentials: NativeCredentials, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<ObjectTree>> =>
+  readNode(credentials, id, type === "campaign" ? CAMPAIGN_TREE_FIELDS : ADSET_TREE_FIELDS, parseTree, options);
+
+const location = z.object({ key: z.union([z.string().max(64), z.number().int()]), name: z.string(), type: z.enum(["country", "region", "city", "zip"]), country_code: z.string().regex(/^[A-Z]{2}$/).optional(), region: z.string().optional() });
+
+/** Countries, regions, cities and postcodes by name, as Meta's targeting takes them (feature 022). */
+export async function searchLocations(credentials: NativeCredentials, q: string, locale: (typeof SEARCH_LOCALES)[number], options: Options = {}): Promise<Outcome<Place[]>> {
+  const result = await adsRequest("meta", "GET", "/search", {
     bearer: credentials.token,
-    query: { fields: type === "campaign" ? CAMPAIGN_SETUP_FIELDS : ADSET_SETUP_FIELDS, appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
+    query: { type: "adgeolocation", location_types: LOCATION_TYPES, q, limit: "25", locale, appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
     timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
   });
   if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
-  const value = parseSetup(result.body);
-  return value ? { ok: true, value } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  const parsed = z.object({ data: z.array(z.unknown()).max(500) }).safeParse(result.body);
+  if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  return {
+    ok: true,
+    value: parsed.data.data.flatMap((entry) => {
+      const found = location.safeParse(entry).data;
+      if (!found) return [];
+      const key = String(found.key);
+      return [{ kind: found.type, key, name: toStorable([found.name, found.type === "city" && found.region].filter(Boolean).join(", ")), country: found.type === "country" ? key : (found.country_code ?? null), radius: null }];
+    }),
+  };
 }
 
 const reachRow = z.object({ campaign_id: GRAPH_ID.optional(), adset_id: GRAPH_ID.optional(), ad_id: GRAPH_ID.optional(), reach: z.string().regex(/^\d{1,18}$/).optional(), impressions: z.string().regex(/^\d{1,18}$/).optional() });
@@ -678,4 +710,10 @@ export async function creativePreview(credentials: NativeCredentials, accountId:
   });
   if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
   return { ok: true, value: previewSrc(graphPreviewHtml(result.body)) };
+}
+
+/** What Meta calls the copy it made (feature 022): the new object's id; null when the answer does not say. */
+export function copiedId(body: unknown): string | null {
+  const parsed = z.object({ copied_campaign_id: optionalId, copied_adset_id: optionalId, copied_ad_id: optionalId }).safeParse(body).data;
+  return parsed?.copied_campaign_id ?? parsed?.copied_adset_id ?? parsed?.copied_ad_id ?? null;
 }

@@ -2,7 +2,8 @@ import { z } from "zod";
 import { AD_CHANGE_ACTORS, AD_CHANGE_FIELDS, AD_CHANGE_OBJECTS, AD_CHANGE_STATES, CONTACT_KINDS, LEAD_EVENT_TYPES, LEAD_STAGES, ORIGIN_KINDS } from "@/db/schema";
 import { accountDetail, listAccounts } from "@/lib/ad-accounts";
 import { adAnalysis, ANALYSIS_LEVELS, parseAnalysisFilters, ROW_LIMIT } from "@/lib/ad-analysis";
-import { changeHistory } from "@/lib/ad-changes";
+import { changeHistory, type HistoryRow } from "@/lib/ad-changes";
+import { recordedChanges } from "@/lib/ad-edit-text";
 import { scoreRules } from "@/lib/ad-scores";
 import { LANES } from "@/lib/ad-verdict";
 import { openAlerts } from "@/lib/alerts";
@@ -45,6 +46,28 @@ export function toMinorUnits(value: number | string | null, currency: string | n
   if (value === null || places === null) return null;
   const units = Math.round(Number(value) * 10 ** places);
   return Number.isSafeInteger(units) ? units : null;
+}
+
+const PLACES_LISTED = 50;
+/**
+ * The two sides of a change as they leave the app: an edit as the settings that changed, never Meta's whole targeting
+ * spec (custom audiences, everything the form does not show) that its row keeps; a copy without its list of ids.
+ */
+function changeSides({ field, before, after }: Pick<HistoryRow, "field" | "before" | "after">) {
+  if (field === "copy") return { before: "", after };
+  if (field !== "edit") return { before, after };
+  const changes = recordedChanges(before, after);
+  const side = (which: "before" | "after") =>
+    JSON.stringify(
+      Object.fromEntries(
+        changes.map((c) => {
+          if (c.field !== "places") return [c.field, c[which]];
+          const names = c[which].map((p) => (p.radius === null ? p.name : `${p.name} (+${p.radius} km)`));
+          return [c.field, names.length > PLACES_LISTED ? [...names.slice(0, PLACES_LISTED), `and ${names.length - PLACES_LISTED} more`] : names];
+        }),
+      ),
+    );
+  return { before: side("before"), after: side("after") };
 }
 
 const fail = (status: Failure["status"], code: string, message: string): Failure => ({ ok: false, status, code, message });
@@ -379,7 +402,7 @@ export const routes = [
     method: "GET",
     path: "/changes",
     scope: "read",
-    summary: "Changes ADTsunami made in ad accounts, newest first. Budgets are in the currency's smallest unit at Meta",
+    summary: "Changes ADTsunami made in ad accounts, newest first. Budgets are in the currency's smallest unit at Meta; for an edit, before and after are JSON texts with the settings that changed; for a copy, after is its name",
     query: z.object({ adAccountId: metaId.optional(), objectType: z.enum(AD_CHANGE_OBJECTS).optional(), objectId: metaId.optional(), cursor, limit }),
     response: z.object({
       items: z.array(
@@ -407,7 +430,7 @@ export const routes = [
       if (query.cursor && !position) return BAD_CURSOR;
       const rows = await changeHistory({ accountId: query.adAccountId, objectType: query.objectType, objectId: query.objectId, after: position?.id }, query.limit + 1);
       const items = rows.slice(0, query.limit);
-      return { ok: true, value: { items: items.map((r) => ({ ...r, requestedAt: iso(r.requestedAt) })), nextCursor: rows.length > items.length ? encodeCursor({ id: items[items.length - 1].id }) : null } };
+      return { ok: true, value: { items: items.map((r) => ({ ...r, ...changeSides(r), requestedAt: iso(r.requestedAt) })), nextCursor: rows.length > items.length ? encodeCursor({ id: items[items.length - 1].id }) : null } };
     },
   }),
   defineRoute({

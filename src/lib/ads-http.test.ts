@@ -4,23 +4,29 @@ import {
   AD_LIST_FIELDS,
   AD_PREVIEW_FIELDS,
   AD_STATUS_FIELDS,
+  ADSET_EDIT_FIELDS,
   ADSET_FIELDS,
   ADSET_LIST_FIELDS,
   ADSET_SETUP_FIELDS,
+  ADSET_TREE_FIELDS,
   adsRequest,
   assertAllowed,
   assertWriteAllowed,
   BREAKDOWN_VALUES,
+  CAMPAIGN_EDIT_FIELDS,
   CAMPAIGN_FIELDS,
   CAMPAIGN_SETUP_FIELDS,
+  CAMPAIGN_TREE_FIELDS,
   fetchThumbnail,
   ForbiddenCall,
   isHostedLoginUrl,
   isThumbnailUrl,
   isVideoUrl,
+  LOCATION_TYPES,
   MAX_MEDIA_IMAGE,
   openVideo,
   resolveBases,
+  validateEdit,
   VIDEO_FIELDS,
   waitFor,
   type WriteRequest,
@@ -223,19 +229,17 @@ describe("writes (feature 014): only what one change row says, only on WRITE_ROU
   const meta = (body: Record<string, unknown>, path = "/123"): WriteRequest => ({ service: "meta", method: "POST", path, body, headers: {} });
   const zernio = (body: Record<string, unknown>, path = "/campaigns/123", method: WriteRequest["method"] = "PATCH"): WriteRequest => ({ service: "zernio", method, path, body, headers: {} });
   it.each([
-    ["another field", meta({ name: "x", appsecret_proof: proof })],
+    ["another field", meta({ objective: "OUTCOME_SALES", appsecret_proof: proof })],
     ["two fields at once", meta({ status: "PAUSED", daily_budget: "500", appsecret_proof: proof })],
-    ["archiving", meta({ status: "ARCHIVED", appsecret_proof: proof })],
     ["no proof", meta({ status: "PAUSED" })],
     ["a budget that is not offset units", meta({ daily_budget: "12.50", appsecret_proof: proof })],
     ["a zero budget", meta({ daily_budget: "0", appsecret_proof: proof })],
     ["an edge of the object", meta({ status: "PAUSED", appsecret_proof: proof }, "/123/ads")],
     ["an ad account", meta({ status: "PAUSED", appsecret_proof: proof }, "/act_123")],
     ["the budget type", zernio({ budget: { amount: 10, type: "daily", bidStrategy: "COST_CAP" } })],
-    ["a Zernio name change", zernio({ name: "x" })],
+    ["another Zernio field", zernio({ platformSpecificData: { spendCap: 100 } })],
     ["Zernio's staging flag", zernio({ status: "paused", stage: true })],
     ["an ad's budget", zernio({ budget: { amount: 10, type: "daily" } }, "/ads/123")],
-    ["a Zernio delete", zernio({}, "/campaigns/123", "DELETE")],
     ["a Zernio id instead of Meta's", zernio({ status: "paused" }, "/campaigns/zc_1")],
   ])("refuses %s", (_, request) => {
     expect(() => assertWriteAllowed(request)).toThrow(ForbiddenCall);
@@ -309,9 +313,180 @@ describe("publishing (feature 015): paused creates and deleting what a publish m
     ["a Zernio ad with both a new and an existing campaign", zernio({ ...zernioAd, existingCampaignId: "9001" })],
     ["a Zernio ad through another query", zernio(zernioAd, "/ad-accounts/act_1001/ads", { connectionId: "zacc_1", stage: "true" })],
     ["a Zernio image that is not an image", zernio({ imageBase64: "data:text/html;base64,PGI+", filename: "x" }, "/ad-accounts/act_1001/images")],
-    ["a Zernio campaign delete", { service: "zernio", method: "DELETE", path: "/campaigns/123", body: {}, headers: {} } as WriteRequest],
   ])("refuses %s", (_, request) => {
     expect(() => assertWriteAllowed(request)).toThrow(ForbiddenCall);
+  });
+});
+
+describe("editing (feature 022): only the settings a row changed, whole specs only with what Meta had", () => {
+  const proof = "a".repeat(64);
+  const row = { source: "native", objectType: "adset", objectId: "8101", field: "edit", currency: "PLN", idempotencyKey: "4f1c0b6e-8d4a-4f6e-9a51-2b3c4d5e6f70", adAccountId: "1001" } as const;
+  const sides = (before: object, after: object) => ({ before: JSON.stringify(before), after: JSON.stringify(after) });
+  const native = (before: object, after: object, more = {}) => writeRequest({ ...row, ...sides(before, after), ...more }, { appsecretProof: proof });
+  const zernio = (before: object, after: object, more = {}) => writeRequest({ ...row, source: "zernio", ...sides(before, after), ...more });
+  const spec = { geo_locations: { countries: ["PL"], location_types: ["home", "recent"] }, age_min: 25, age_max: 45, genders: [2], publisher_platforms: ["facebook"], facebook_positions: ["feed"], excluded_custom_audiences: [{ id: "5" }], targeting_automation: { advantage_audience: 0 } };
+
+  it("builds the native bodies in Meta's units", () => {
+    expect(native({ name: "A" }, { name: "B" })).toEqual({ service: "meta", method: "POST", path: "/8101", body: { name: "B", appsecret_proof: proof }, headers: {} });
+    expect(native({ start: null, end: null }, { start: "2027-01-10T08:00:00+01:00", end: "2027-02-10T08:00:00+01:00" }).body).toEqual({ start_time: "1799564400", end_time: "1802242800", appsecret_proof: proof });
+    expect(native({ end: "2027-02-10T08:00:00+01:00" }, { end: null }).body).toEqual({ end_time: "0", appsecret_proof: proof });
+    const none = { strategy: "LOWEST_COST_WITHOUT_CAP", amount: null, roas: null };
+    const cap = { strategy: "COST_CAP", amount: "12.50", roas: null };
+    const roas = { strategy: "LOWEST_COST_WITH_MIN_ROAS", amount: null, roas: "2.5" };
+    expect(native({ bid: none }, { bid: cap }).body).toEqual({ bid_strategy: "COST_CAP", bid_amount: "1250", appsecret_proof: proof });
+    expect(native({ bid: none }, { bid: roas }).body).toEqual({ bid_strategy: "LOWEST_COST_WITH_MIN_ROAS", bid_constraints: '{"roas_average_floor":25000}', appsecret_proof: proof });
+    // Meta clears the floor only when it is told to.
+    expect(native({ bid: roas }, { bid: none }).body).toEqual({ bid_strategy: "LOWEST_COST_WITHOUT_CAP", bid_constraints: "{}", appsecret_proof: proof });
+    expect(native({ bid: { ...cap, amount: "10.00" } }, { bid: cap, limitOnly: true }).body).toEqual({ bid_amount: "1250", appsecret_proof: proof });
+    expect(native({ targeting: spec }, { targeting: { ...spec, age_min: 30 } }).body).toEqual({ targeting: JSON.stringify({ ...spec, age_min: 30 }), appsecret_proof: proof });
+  });
+
+  it("builds the Zernio bodies in whole units, naming what goes away", () => {
+    const cap = { strategy: "LOWEST_COST_WITH_BID_CAP", amount: "12.50", roas: null };
+    expect(zernio({ name: "A", bid: null, end: "2027-02-10T08:00:00+01:00" }, { name: "B", bid: cap, end: null })).toEqual({
+      service: "zernio",
+      method: "PATCH",
+      path: "/ad-sets/8101",
+      body: { name: "B", bidStrategy: "LOWEST_COST_WITH_BID_CAP", bidAmount: 12.5, platformSpecificData: { endDate: null } },
+      headers: { "Idempotency-Key": row.idempotencyKey },
+    });
+    expect(zernio({ start: null }, { start: "2027-01-10T08:00:00+01:00" }).body).toEqual({ platformSpecificData: { startDate: "2027-01-10T07:00:00.000Z" } });
+    const everyone = { geo_locations: spec.geo_locations, age_min: 25, age_max: 45, excluded_custom_audiences: spec.excluded_custom_audiences, targeting_automation: spec.targeting_automation };
+    expect(zernio({ targeting: spec }, { targeting: everyone }).body).toEqual({ rawTargeting: everyone, placements: null, targeting: { gender: "all" } });
+    expect(zernio({ bid: cap }, { bid: { strategy: "LOWEST_COST_WITHOUT_CAP", amount: null, roas: null } }, { objectType: "campaign" })).toMatchObject({ path: "/campaigns/8101", body: { bidStrategy: "LOWEST_COST_WITHOUT_CAP" } });
+  });
+
+  it("accepts what it builds", () => {
+    for (const request of [native({ name: "A" }, { name: "B" }), native({ targeting: spec }, { targeting: { ...spec, genders: [1] } }), zernio({ targeting: spec }, { targeting: { ...spec, genders: [1] } }), zernio({ name: "A" }, { name: "B" }, { objectType: "campaign" })]) {
+      expect(() => assertWriteAllowed(request)).not.toThrow();
+    }
+  });
+
+  it("refuses a row that touches targeting the form does not show, and settings a campaign does not have", () => {
+    for (const targeting of [
+      { ...spec, excluded_custom_audiences: [] },
+      { ...spec, custom_audiences: [{ id: "9" }] },
+      { ...spec, geo_locations: { ...spec.geo_locations, location_types: ["home"] } },
+      { ...spec, targeting_automation: { advantage_audience: 0, individual_setting: { age: 1 } } },
+    ]) {
+      expect(() => native({ targeting: spec }, { targeting })).toThrow(ForbiddenCall);
+      expect(() => zernio({ targeting: spec }, { targeting })).toThrow(ForbiddenCall);
+    }
+    expect(() => native({ end: null }, { end: "2027-02-10T08:00:00+01:00" }, { objectType: "campaign" })).toThrow(ForbiddenCall);
+    expect(() => native({ bid: null }, { bid: { strategy: "COST_CAP", amount: "5.00", roas: null } }, { objectType: "campaign" })).toThrow(ForbiddenCall);
+  });
+
+  const meta = (body: Record<string, unknown>): WriteRequest => ({ service: "meta", method: "POST", path: "/8101", body: { ...body, appsecret_proof: proof }, headers: {} });
+  const patch = (body: Record<string, unknown>, path = "/ad-sets/8101"): WriteRequest => ({ service: "zernio", method: "PATCH", path, body, headers: {} });
+  it.each([
+    ["an extra key", meta({ name: "x", promoted_object: "{}" })],
+    ["a name with a status", meta({ name: "x", status: "ACTIVE" })],
+    ["an empty edit", meta({})],
+    ["a name that is too long", meta({ name: "x".repeat(256) })],
+    ["an unknown bid strategy", meta({ bid_strategy: "TARGET_COST" })],
+    ["another bid constraint", meta({ bid_constraints: '{"roas_average_floor":100,"x":1}' })],
+    ["an age under 13", meta({ targeting: JSON.stringify({ age_min: 12 }) })],
+    ["targeting that is not a spec", meta({ targeting: '{"Countries":["PL"]}' })],
+    ["the check's marker, which is not part of a write", meta({ name: "x", execution_options: '["validate_only"]' })],
+    ["an extra Zernio key", patch({ name: "x", stage: true })],
+    ["another Zernio setting", patch({ platformSpecificData: { startDate: "2027-01-10T07:00:00.000Z", dailyMinSpendTarget: 5 } })],
+    ["placements spelled out next to the spec", patch({ placements: { publisherPlatforms: ["facebook"] } })],
+    ["an ad set's setting on a campaign", patch({ bidStrategy: "COST_CAP" }, "/campaigns/9001")],
+    ["the audience of an ad", patch({ rawTargeting: {} }, "/ads/7101")],
+  ])("refuses %s", (_, request) => {
+    expect(() => assertWriteAllowed(request)).toThrow(ForbiddenCall);
+  });
+
+  it("checks an edit with Meta only as a check: marked natively, on the validations path through Zernio, never anything but an edit", async () => {
+    const sent: { url: string; method: string; body: string }[] = [];
+    vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+      sent.push({ url: url.pathname, method: init.method ?? "", body: String(init.body) });
+      return new Response('{"success":true}', { status: 200 });
+    });
+    const edit = { ...row, ...sides({ name: "A" }, { name: "B" }) };
+    await validateEdit(edit, { bearer: "t", appsecretProof: proof });
+    await validateEdit({ ...edit, objectType: "campaign" }, { bearer: "t", appsecretProof: proof });
+    await validateEdit({ ...edit, source: "zernio" }, { bearer: "k" });
+    expect(sent.map((s) => [s.method, s.url])).toEqual([["POST", "/v27.0/8101"], ["POST", "/v27.0/8101"], ["POST", "/v2/ad-sets/8101/validations"]]);
+    expect(sent.slice(0, 2).every((s) => new URLSearchParams(s.body).get("execution_options") === '["validate_only"]')).toBe(true);
+    // Zernio has no check for a campaign: nothing is sent.
+    expect(await validateEdit({ ...edit, source: "zernio", objectType: "campaign" }, { bearer: "k" })).toBeNull();
+    await expect(validateEdit({ ...row, field: "status", after: "paused" }, { bearer: "t", appsecretProof: proof })).rejects.toThrow(ForbiddenCall);
+    expect(sent).toHaveLength(3);
+  });
+
+  it("reads what an edit, a copy and the location search need, with fixed fields", () => {
+    for (const fields of [CAMPAIGN_EDIT_FIELDS, ADSET_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS, ADSET_TREE_FIELDS]) expect(() => assertAllowed("meta", "GET", "/123", { fields, appsecret_proof: "p" })).not.toThrow();
+    for (const fields of [ADSET_EDIT_FIELDS, ADSET_TREE_FIELDS]) {
+      expect(() => assertAllowed("zernio", "GET", "/ad-sets/123", { accountId: "a", fields })).not.toThrow();
+      expect(() => assertAllowed("zernio", "GET", "/campaigns/123", { accountId: "a", fields })).toThrow(ForbiddenCall);
+    }
+    const search = { type: "adgeolocation", location_types: LOCATION_TYPES, q: "Poz", limit: "25", locale: "pl_PL", appsecret_proof: "p" };
+    expect(() => assertAllowed("meta", "GET", "/search", search)).not.toThrow();
+    expect(() => assertAllowed("meta", "GET", "/search", { ...search, type: "user" })).toThrow(ForbiddenCall);
+    const zernioSearch = { connectionId: "c", dimension: "geo", geoType: "all", q: "Poz", limit: "25", locale: "en_US" };
+    expect(() => assertAllowed("zernio", "GET", "/ad-accounts/act_1/targeting/search", zernioSearch)).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/ad-accounts/act_1/targeting/search", { ...zernioSearch, dimension: "interest" })).toThrow(ForbiddenCall);
+  });
+});
+
+describe("copies and removals (feature 022)", () => {
+  const proof = "a".repeat(64);
+  const plan = { name: "Zima", adsets: ["81", "82"], ads: [["71", "81"], ["72", "82"]] };
+  const row = { source: "native", objectType: "campaign", objectId: "9001", field: "copy", before: JSON.stringify(plan), after: "Zima (kopia)", currency: null, idempotencyKey: "4f1c0b6e-8d4a-4f6e-9a51-2b3c4d5e6f70", adAccountId: "1001" } as const;
+  const paused = { status_option: "PAUSED", rename_options: '{"rename_strategy":"NO_RENAME"}', appsecret_proof: proof };
+  const step = (source: string, made: Record<string, string> = {}, more = {}) => writeRequest({ ...row, ...more }, { appsecretProof: proof, step: { source }, made });
+
+  it("copies natively one paused object at a time, into what the row made", () => {
+    expect(step("9001")).toEqual({ service: "meta", method: "POST", path: "/9001/copies", body: { ...paused, deep_copy: "false" }, headers: {} });
+    expect(step("81", { "9001": "9900" })).toMatchObject({ path: "/81/copies", body: { ...paused, deep_copy: "false", campaign_id: "9900" } });
+    expect(step("71", { "9001": "9900", "81": "8900" }).body).toEqual({ ...paused, adset_id: "8900" });
+    expect(writeRequest(row, { appsecretProof: proof, step: "rename", made: { "9001": "9900" } })).toMatchObject({ path: "/9900", body: { name: "Zima (kopia)", appsecret_proof: proof } });
+    // An ad set copied on its own stays in its campaign; its ads go into its copy.
+    const adset = { objectType: "adset", objectId: "81", before: JSON.stringify({ name: "S", adsets: [], ads: [["71", "81"]] }) };
+    expect(step("81", {}, adset).body).toEqual({ ...paused, deep_copy: "false" });
+    expect(step("71", { "81": "8900" }, adset).body).toEqual({ ...paused, adset_id: "8900" });
+    for (const request of [step("9001"), step("81", { "9001": "9900" }), step("71", { "81": "8900" }), writeRequest(row, { appsecretProof: proof, step: "rename", made: { "9001": "9900" } })]) expect(() => assertWriteAllowed(request)).not.toThrow();
+  });
+
+  it("copies through Zernio whole, named by an ending or afterwards", () => {
+    const zernio = (more = {}) => writeRequest({ ...row, source: "zernio", ...more }, { step: { source: row.objectId } });
+    expect(zernio()).toEqual({ service: "zernio", method: "POST", path: "/campaigns/9001/copies", body: { deepCopy: true, renameStrategy: "ONLY_TOP_LEVEL_RENAME", renameSuffix: " (kopia)" }, headers: { "Idempotency-Key": row.idempotencyKey } });
+    expect(zernio({ after: "Inna nazwa" }).body).toEqual({ deepCopy: true, renameStrategy: "NO_RENAME" });
+    expect(zernio({ objectType: "ad", after: "Zima 2" })).toMatchObject({ path: "/ads/9001/copies", body: { renameStrategy: "ONLY_TOP_LEVEL_RENAME", renameSuffix: " 2" } });
+    for (const request of [zernio(), zernio({ after: "Inna" }), zernio({ objectType: "ad" }), writeRequest({ ...row, source: "zernio", objectType: "ad" }, { step: "rename", made: { "9001": "7900" } })]) expect(() => assertWriteAllowed(request)).not.toThrow();
+  });
+
+  it("refuses an id the member was not shown, a second copy, a parent this row did not make, and a rename before the copy", () => {
+    expect(() => step("5555", { "9001": "9900" })).toThrow(ForbiddenCall);
+    expect(() => step("9001", { "9001": "9900" })).toThrow(ForbiddenCall);
+    expect(() => step("81")).toThrow(ForbiddenCall);
+    expect(() => step("72", { "9001": "9900", "81": "8900" })).toThrow(ForbiddenCall);
+    expect(() => writeRequest(row, { appsecretProof: proof, step: "rename" })).toThrow(ForbiddenCall);
+    expect(() => writeRequest(row, { appsecretProof: proof })).toThrow(ForbiddenCall);
+    expect(() => writeRequest({ ...row, source: "zernio" }, { step: { source: "81" }, made: { "9001": "9900" } })).toThrow(ForbiddenCall);
+  });
+
+  const copy = (body: Record<string, unknown>): WriteRequest => ({ service: "meta", method: "POST", path: "/9001/copies", body, headers: {} });
+  it.each([
+    ["an active copy", copy({ ...paused, status_option: "ACTIVE" })],
+    ["a copy with the source's status", copy({ ...paused, status_option: "INHERITED_FROM_SOURCE" })],
+    ["a deep copy", copy({ ...paused, deep_copy: "true" })],
+    ["a copy with an extra key", copy({ ...paused, start_time: "1799564400" })],
+    ["a copy with new parameters", copy({ ...paused, deep_copy: "false", parameter_overrides: "{}" })],
+    ["a Zernio copy with a status", { service: "zernio", method: "POST", path: "/campaigns/9001/copies", body: { deepCopy: true, renameStrategy: "NO_RENAME", statusOption: "ACTIVE" }, headers: {} } as WriteRequest],
+    ["another status", { service: "meta", method: "POST", path: "/9001", body: { status: "WITH_ISSUES", appsecret_proof: proof }, headers: {} } as WriteRequest],
+  ])("refuses %s", (_, request) => {
+    expect(() => assertWriteAllowed(request)).toThrow(ForbiddenCall);
+  });
+
+  it("archives and deletes natively, deletes through Zernio, and never archives there", () => {
+    const removal = { ...row, field: "delete", before: "paused" } as const;
+    expect(writeRequest({ ...removal, after: "archived" }, { appsecretProof: proof }).body).toEqual({ status: "ARCHIVED", appsecret_proof: proof });
+    const zernio = writeRequest({ ...removal, source: "zernio", objectType: "adset", after: "deleted" });
+    expect(zernio).toMatchObject({ method: "DELETE", path: "/ad-sets/9001", body: {} });
+    expect(() => assertWriteAllowed(zernio)).not.toThrow();
+    expect(() => writeRequest({ ...removal, source: "zernio", after: "archived" })).toThrow(ForbiddenCall);
   });
 });
 

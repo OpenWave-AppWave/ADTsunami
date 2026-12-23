@@ -29,7 +29,19 @@ import {
 } from "@/app/(app)/generator/actions";
 import { previewEnrolmentAction, previewSendAction } from "@/app/(app)/leads/actions";
 import { refreshAdPreviewAction } from "@/app/(app)/ads/actions";
-import { applyAdChangeAction, applyBulkStatusAction, previewAdChangeAction, previewBulkStatusAction } from "@/app/(app)/campaigns/actions";
+import {
+  applyAdChangeAction,
+  applyBulkStatusAction,
+  applyCopyAction,
+  applyEditAction,
+  applyRemoveAction,
+  previewAdChangeAction,
+  previewBulkStatusAction,
+  previewCopyAction,
+  previewEditAction,
+  previewRemoveAction,
+  searchPlacesAction,
+} from "@/app/(app)/campaigns/actions";
 import {
   applyRecommendationAction,
   auditOfferAction,
@@ -74,6 +86,13 @@ export const LONG_ACTIONS = {
   applyAdChange: applyAdChangeAction,
   previewBulkStatus: previewBulkStatusAction,
   applyBulkStatus: applyBulkStatusAction,
+  previewEdit: previewEditAction,
+  applyEdit: applyEditAction,
+  searchPlaces: searchPlacesAction,
+  previewCopy: previewCopyAction,
+  applyCopy: applyCopyAction,
+  previewRemove: previewRemoveAction,
+  applyRemove: applyRemoveAction,
   publishTargets: publishTargetsAction,
   publishPreview: publishPreviewAction,
   publishSummary: publishSummaryAction,

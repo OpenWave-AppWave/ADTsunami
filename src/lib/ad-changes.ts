@@ -18,11 +18,12 @@ import {
   notification,
   user,
 } from "@/db/schema";
-import type { LiveObject, ObjectSetup } from "@/lib/ad-object";
+import type { LiveObject, ObjectSetup, ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
 import { needsNameConfirmation, sameName } from "@/lib/ad-change-text";
-import { adsWrite, type HttpResult } from "@/lib/ads-http";
+import { recordedChanges } from "@/lib/ad-edit-text";
+import { adsWrite, type HttpResult, type WriteAuth } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
 import { type Outcome, ownStatus, type ProviderError } from "@/lib/ads-types";
 import { nativeCredentials, zernioSetting } from "@/lib/connections";
@@ -31,11 +32,14 @@ import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import * as graph from "@/lib/meta-graph";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { allow } from "@/lib/rate-limit";
+import { toStorable } from "@/lib/storable";
 import { isUniqueViolation, type Result, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 // Feature 014 (constitution IV): pausing and resuming campaigns, ad sets and ads, and changing budgets, only after a
-// member confirmed a preview read live from Meta, with one append-only `ad_change` row per change.
+// member confirmed a preview read live from Meta, with one append-only `ad_change` row per change. Edits (`ad-edit.ts`),
+// copies (`ad-copy.ts`) and removals (`ad-remove.ts`) of feature 022 run on the same steps: `reachable`, `recordChange`,
+// `send` and `finish`.
 
 export const CHANGES_PER_WINDOW = 20;
 const WINDOW = "10 minutes";
@@ -99,7 +103,7 @@ export const connectionColumns = {
   secret: metaConnection.secret,
   zernioAccountId: metaConnection.zernioAccountId,
 };
-const accountColumns = { adAccountId: adAccount.id, accountName: adAccount.name, currency: adAccount.currency, timeZone: adAccount.timeZone };
+const accountColumns = { adAccountId: adAccount.id, accountName: adAccount.name, currency: adAccount.currency, timeZone: adAccount.timeZone, tracked: adAccount.tracked };
 
 /** The object, its ad account and the account's connection; null when it is not one of the team's ad accounts. */
 async function objectFor({ type, id }: ChangeTarget) {
@@ -119,10 +123,10 @@ async function objectFor({ type, id }: ChangeTarget) {
   if (!row?.campaignId) return null;
   return { ...row, campaignId: row.campaignId, name: row.name ?? id, connection: row.connection as Connection | null };
 }
-type Found = NonNullable<Awaited<ReturnType<typeof objectFor>>>;
+export type Found = NonNullable<Awaited<ReturnType<typeof objectFor>>>;
 
 /** How the object is read: its account's working connection; null when there is none. */
-async function sourceOf(connection: Connection | null): Promise<Source | null> {
+export async function sourceOf(connection: Connection | null): Promise<Source | null> {
   if (!connection || connection.status !== "ok") return null;
   if (connection.kind === "native") return { kind: "native", credentials: nativeCredentials(connection) };
   const setting = await zernioSetting();
@@ -135,8 +139,28 @@ export async function sourceFor(connection: Connection | null): Promise<Source |
   return (await sourceOf(connection)) ?? { error: "reconnect_required" };
 }
 
+/** What a member's change works on: an object of an ad account the team tracks, and how it is changed. */
+export async function reachable(target: ChangeTarget): Promise<{ found: Found; source: Source } | { error: string }> {
+  const found = await objectFor(target);
+  if (!found) return { error: "not_found" };
+  if (!found.tracked) return { error: "not_tracked" };
+  const source = await sourceFor(found.connection);
+  return "error" in source ? source : { found, source };
+}
+
+export const writeAuth = (source: Source): WriteAuth =>
+  source.kind === "native" ? { bearer: source.credentials.token, appsecretProof: graph.appsecretProof(source.credentials.token, source.credentials.appSecret) } : { bearer: source.key };
+
 export function read(source: Source, { type, id }: ChangeTarget): Promise<Outcome<LiveObject>> {
   return source.kind === "native" ? graph.readObject(source.credentials, type, id) : zernio.readObject(source.key, source.accountId, type, id);
+}
+
+/** What an object holds now (feature 022), without archived and deleted children; an ad holds nothing. */
+export async function readTree(source: Source, target: ChangeTarget): Promise<Outcome<ObjectTree>> {
+  const { type, id } = target;
+  if (type !== "ad") return source.kind === "native" ? graph.readTree(source.credentials, type, id) : zernio.readTree(source.key, source.accountId, type, id);
+  const live = await read(source, target);
+  return live.ok ? { ok: true, value: { name: live.value.name, accountId: live.value.accountId, status: live.value.status, adsets: [], ads: [], more: false } } : live;
 }
 
 /** A failed read as a code members see. */
@@ -148,7 +172,7 @@ export function readError(error: ProviderError, source: Source["kind"]): string 
 }
 
 /** The live value a change compares and writes: the switch, or the budget the object holds; null when it cannot change. */
-function liveValue(object: LiveObject, field: AdChangeField): string | null {
+function liveValue(object: LiveObject, field: ChangeRequest["field"]): string | null {
   if (field === "status") return object.status === "other" ? null : object.status;
   const value = field === "daily_budget" ? object.dailyBudget : object.lifetimeBudget;
   return value === null ? null : value.toString();
@@ -182,10 +206,9 @@ export type ChangePreview = {
  * are recorded under the key, so only a change of what the member saw can be confirmed with it.
  */
 export async function previewChange(memberId: string, target: ChangeTarget): Promise<Result<{ preview: ChangePreview }>> {
-  const found = await objectFor(target);
-  if (!found) return { ok: false, error: "not_found" };
-  const source = await sourceFor(found.connection);
-  if ("error" in source) return { ok: false, error: source.error };
+  const reached = await reachable(target);
+  if ("error" in reached) return { ok: false, error: reached.error };
+  const { found, source } = reached;
   const [live, spend] = await Promise.all([read(source, target), spendToday(target, found)]);
   if (!live.ok) return { ok: false, error: readError(live.error, source.kind) };
   if (live.value.accountId && live.value.accountId !== found.adAccountId) return { ok: false, error: "not_found" };
@@ -220,34 +243,135 @@ export const changeRequest = z
   })
   .refine((r) => (r.field === "status" ? r.after === "active" || r.after === "paused" : r.type !== "ad" && /^[1-9]\d{0,17}$/.test(r.after)));
 export type ChangeRequest = z.infer<typeof changeRequest>;
-export type ChangeOutcome = { ok: true; readBack: string | null } | { ok: false; error: string };
+/** `detail`: Meta's own explanation of a refusal, as plain text. */
+export type Refused = { ok: false; error: string; detail?: string };
+export type ChangeOutcome = { ok: true; readBack: string | null } | Refused;
 
 type Row = typeof adChange.$inferSelect;
 const outcome = (row: Pick<Row, "state" | "errorCode" | "readBack">): ChangeOutcome =>
   row.state === "applied" ? { ok: true, readBack: row.readBack } : row.state === "failed" ? { ok: false, error: row.errorCode ?? "change_refused" } : { ok: false, error: "change_in_progress" };
 
-async function byKey(key: string, request: ChangeRequest, memberId: string): Promise<ChangeOutcome | null> {
+/** What was asked for: the change its row records. */
+export type Asked = { type: AdObject; id: string; field: AdChangeField; after: string };
+
+/** The change a dialog's key already made (a double click, a retry); "foreign" when the key was another change's. */
+export async function changeByKey(key: string, asked: Pick<Asked, "id" | "field"> & { after?: string }, memberId: string): Promise<Row | "foreign" | null> {
   const [row] = await db.select().from(adChange).where(eq(adChange.idempotencyKey, key));
   if (!row) return null;
   // A key belongs to one member's one dialog: anything else is not a retry of it.
-  if (row.requestedBy !== memberId || row.objectId !== request.id || row.field !== request.field || row.after !== request.after) return { ok: false, error: "invalid" };
-  return outcome(row);
+  return row.requestedBy === memberId && row.objectId === asked.id && row.field === asked.field && (asked.after === undefined || row.after === asked.after) ? row : "foreign";
+}
+
+export async function byKey(key: string, asked: Pick<Asked, "id" | "field"> & { after?: string }, memberId: string): Promise<ChangeOutcome | null> {
+  const row = await changeByKey(key, asked, memberId);
+  return row && (row === "foreign" ? { ok: false, error: "invalid" } : outcome(row));
+}
+
+/** Zernio takes amounts in whole units: converted only with the currency the account really has. Null when it is ours. */
+export async function currencyProblem(source: Source, found: Found): Promise<string | null> {
+  if (source.kind !== "zernio") return null;
+  const currency = await zernio.adAccountCurrency(source.key, found.adAccountId);
+  if (!currency.ok) return readError(currency.error, "zernio");
+  return currency.value === found.currency ? null : "currency_unknown";
+}
+
+const REFUSED: Partial<Record<AdChangeField, string>> = { status: "change_refused", edit: "edit_refused", copy: "copy_refused", delete: "remove_refused" };
+
+const platformError = z.object({ message: z.string().optional(), error_user_title: z.string().nullish(), error_user_msg: z.string().nullish() });
+const explained = z.object({ error: platformError.extend({ details: z.object({ platformError: platformError.optional() }).nullish().catch(undefined) }) });
+
+/** Why Meta refused, in its own words and as plain text (its text for people before the technical one); undefined when it did not say. */
+export function refusalDetail(body: unknown): string | undefined {
+  const error = explained.safeParse(body).data?.error;
+  const said = [error?.details?.platformError, error].map((e) => [e?.error_user_title, e?.error_user_msg].filter(Boolean).join(": ") || e?.message).find(Boolean);
+  return said && toStorable(said.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(), 300);
 }
 
 /** A failed write as a code members see (null: Meta took it). Zernio's 403 is a missing right to change, not a broken login. */
-function writeError(source: Source["kind"], result: HttpResult, field: AdChangeField): string | null {
+export function writeError(source: Source["kind"], result: HttpResult, field: AdChangeField): string | null {
   if (result.ok && result.status >= 200 && result.status < 300) return null;
   if (source === "zernio" && result.ok && result.status === 403) return "no_write_permission";
-  if (source === "zernio" && result.ok && result.status === 409 && field !== "status") return "budget_not_here";
+  if (source === "zernio" && result.ok && result.status === 409 && (field === "daily_budget" || field === "lifetime_budget")) return "budget_not_here";
   const error = source === "native" ? graph.classifyGraphError(result, false) : zernio.classifyZernioError(result);
   if (error.kind === "rate_limited") return "rate_limited";
   if (error.kind === "transient") return source === "native" ? "meta_unavailable" : "zernio_unavailable";
   if (error.kind === "auth") return /^meta_(10|2\d\d)$/.test(error.code) || error.code === "zernio_key_scope" ? "no_write_permission" : "reconnect_required";
-  return field === "status" ? "change_refused" : "budget_refused";
+  return REFUSED[field] ?? "budget_refused";
 }
 
+/** What Meta has now: the object for our copy (null when it is gone or the read did not cover it) and the value the change compares. */
+export type Look = { object: LiveObject | null; value: string | null };
+
 /** One change on its way: `memberId` null for autopilot (feature 019), which always notifies the team. */
-type Applied = { found: Found; request: ChangeRequest; before: string; name: string; memberId: string | null };
+export type Applied = {
+  found: Found;
+  request: Asked;
+  before: string;
+  name: string;
+  memberId: string | null;
+  look: () => Promise<Outcome<Look>>;
+  /** Edits and removals: whether the value read back is what was asked for (a taken write that shows something else failed). */
+  reached?: (value: string) => boolean;
+  /** Further rows of ours that follow the outcome. */
+  also?: (tx: Tx, now: Date, problem: string | null) => Promise<unknown>;
+};
+
+/** The object's switch or budget as Meta has it now. */
+async function lookAt(source: Source, request: ChangeRequest): Promise<Outcome<Look>> {
+  const live = await read(source, request);
+  return live.ok ? { ok: true, value: { object: live.value, value: liveValue(live.value, request.field) } } : live;
+}
+
+/**
+ * Records a member's confirmed change as pending while holding their limit (20 per 10 minutes, counted under a lock);
+ * its key makes a retry find it instead of writing again; one pending change per object. `within`: a further condition
+ * checked under the same lock (an error code refuses).
+ */
+export async function recordChange(
+  memberId: string,
+  { found, source, key, request, before, name, currency }: { found: Found; source: Source; key: string; request: Asked; before: string; name: string; currency: string | null },
+  within?: (tx: Tx) => Promise<string | null>,
+): Promise<{ id: string } | ChangeOutcome> {
+  try {
+    return await db.transaction(async (tx) => {
+      // One member's changes are counted and recorded one at a time, so parallel requests cannot pass the limit together.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`ad_change:${memberId}`}))`);
+      const [{ recent }] = await tx
+        .select({ recent: sql<number>`count(*)::int` })
+        .from(adChange)
+        .where(and(eq(adChange.requestedBy, memberId), sql`${adChange.requestedAt} > now() - ${WINDOW}::interval`));
+      const refused = recent >= CHANGES_PER_WINDOW ? "rate_limited" : await within?.(tx);
+      if (refused) return { ok: false, error: refused };
+      // A change left pending by a crash is closed first: its outcome is unknown (the history says so), the object free.
+      await tx
+        .update(adChange)
+        .set({ state: "failed", errorCode: "interrupted" })
+        .where(and(eq(adChange.objectId, request.id), eq(adChange.state, "pending"), sql`${adChange.requestedAt} < now() - ${STALE}::interval`));
+      const [row] = await tx
+        .insert(adChange)
+        .values({
+          connectionId: (found.connection as Connection).id,
+          source: source.kind,
+          adAccountId: found.adAccountId,
+          campaignId: found.campaignId,
+          objectType: request.type,
+          objectId: request.id,
+          objectName: name,
+          field: request.field,
+          before,
+          after: request.after,
+          currency,
+          requestedBy: memberId,
+          idempotencyKey: key,
+        })
+        .returning({ id: adChange.id });
+      return row;
+    });
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
+    return (await byKey(key, request, memberId)) ?? { ok: false, error: "change_in_progress" };
+  }
+}
 
 /**
  * Confirms a previewed change: needs the preview the member saw under the dialog's key (the value before is the one it
@@ -268,58 +392,15 @@ export async function applyChange(memberId: string, request: ChangeRequest): Pro
   if (request.after === before) return { ok: false, error: "already_set" };
   const name = shown.name ?? request.id;
   if (request.field !== "status" && needsNameConfirmation(BigInt(before), BigInt(request.after)) && !sameName(request.confirmName, name)) return { ok: false, error: "name_mismatch" };
-  const found = await objectFor(request);
-  if (!found) return { ok: false, error: "not_found" };
-  const source = await sourceFor(found.connection);
-  if ("error" in source) return { ok: false, error: source.error };
-  if (source.kind === "zernio" && request.field !== "status") {
-    // Zernio takes budgets in whole units: converted only with the currency the account really has.
-    const currency = await zernio.adAccountCurrency(source.key, found.adAccountId);
-    if (!currency.ok) return { ok: false, error: readError(currency.error, "zernio") };
-    if (currency.value !== found.currency) return { ok: false, error: "currency_unknown" };
-  }
-
-  let changeId: string | null;
-  try {
-    changeId = await db.transaction(async (tx) => {
-      // One member's changes are counted and recorded one at a time, so parallel requests cannot pass the limit together.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`ad_change:${memberId}`}))`);
-      const [{ recent }] = await tx
-        .select({ recent: sql<number>`count(*)::int` })
-        .from(adChange)
-        .where(and(eq(adChange.requestedBy, memberId), sql`${adChange.requestedAt} > now() - ${WINDOW}::interval`));
-      if (recent >= CHANGES_PER_WINDOW) return null;
-      // A change left pending by a crash is closed first: its outcome is unknown (the history says so), the object free.
-      await tx
-        .update(adChange)
-        .set({ state: "failed", errorCode: "interrupted" })
-        .where(and(eq(adChange.objectId, request.id), eq(adChange.state, "pending"), sql`${adChange.requestedAt} < now() - ${STALE}::interval`));
-      const [row] = await tx
-        .insert(adChange)
-        .values({
-          connectionId: (found.connection as Connection).id,
-          source: source.kind,
-          adAccountId: found.adAccountId,
-          campaignId: found.campaignId,
-          objectType: request.type,
-          objectId: request.id,
-          objectName: name,
-          field: request.field,
-          before,
-          after: request.after,
-          currency: request.field === "status" ? null : found.currency,
-          requestedBy: memberId,
-          idempotencyKey: request.key,
-        })
-        .returning({ id: adChange.id });
-      return row.id;
-    });
-  } catch (error) {
-    if (!isUniqueViolation(error)) throw error;
-    return (await byKey(request.key, request, memberId)) ?? { ok: false, error: "change_in_progress" };
-  }
-  if (!changeId) return { ok: false, error: "rate_limited" };
-  return send(changeId, source, { found, request, before, name, memberId });
+  const reached = await reachable(request);
+  if ("error" in reached) return { ok: false, error: reached.error };
+  const { found, source } = reached;
+  const currency = request.field === "status" ? null : found.currency;
+  const wrong = currency && (await currencyProblem(source, found));
+  if (wrong) return { ok: false, error: wrong };
+  const recorded = await recordChange(memberId, { found, source, key: request.key, request, before, name, currency });
+  if ("ok" in recorded) return recorded;
+  return send(recorded.id, source, { found, request, before, name, memberId, look: () => lookAt(source, request) });
 }
 
 // ---- Pausing or resuming several objects at once (features 020, 022): one live preview and one `applyChange` for each.
@@ -380,36 +461,52 @@ export async function applyBulkStatus(memberId: string, { type, after, items }: 
  * can land between this read and the write; a moved value closes the row `changed_meanwhile`), sends the one write
  * through `adsWrite`, reads the value back and records the outcome.
  */
-async function send(changeId: string, source: Source, applied: Applied, guard?: () => Promise<string | null>): Promise<ChangeOutcome> {
-  const { found, request, before } = applied;
-  const live = await read(source, request);
+export async function send(changeId: string, source: Source, applied: Applied, guard?: () => Promise<string | null>): Promise<ChangeOutcome> {
+  const { found, request, before, look, reached } = applied;
+  const live = await look();
   const refused = !live.ok
     ? readError(live.error, source.kind)
-    : live.value.accountId && live.value.accountId !== found.adAccountId ? "not_found"
-    : liveValue(live.value, request.field) !== before ? "changed_meanwhile"
+    : live.value.object?.accountId && live.value.object.accountId !== found.adAccountId ? "not_found"
+    : live.value.value !== before ? "changed_meanwhile"
     // Checked again right before the write: the live read may have taken half a minute (autopilot's kill switches).
     : ((await guard?.()) ?? null);
   if (refused) {
-    await finish(changeId, refused, live.ok ? liveValue(live.value, request.field) : null, live.ok && refused === "changed_meanwhile" ? live.value : null, applied);
+    await finish(changeId, refused, live.ok ? live.value.value : null, live.ok && refused === "changed_meanwhile" ? live.value.object : null, applied);
     return { ok: false, error: refused };
   }
 
-  const auth = source.kind === "native" ? { bearer: source.credentials.token, appsecretProof: graph.appsecretProof(source.credentials.token, source.credentials.appSecret) } : { bearer: source.key };
-  const problem = writeError(source.kind, await adsWrite(changeId, auth), request.field);
-  const back = await read(source, request);
-  const readBack = back.ok ? liveValue(back.value, request.field) : null;
-  // A write that timed out may still have landed: the value read back decides.
-  const landed = problem === null || (problem.endsWith("_unavailable") && readBack === request.after);
-  await finish(changeId, landed ? null : problem, readBack, back.ok ? back.value : null, applied);
-  return landed ? { ok: true, readBack } : { ok: false, error: problem ?? "change_refused" };
+  const result = await adsWrite(changeId, writeAuth(source));
+  const problem = writeError(source.kind, result, request.field);
+  const there = (seen: Outcome<Look>) => seen.ok && seen.value.value !== null && (reached ? reached(seen.value.value) : seen.value.value === request.after);
+  let back = await look();
+  if (problem === null && reached && back.ok && !there(back)) {
+    // Meta may answer the old value for a moment.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    back = await look();
+  }
+  const readBack = back.ok ? back.value.value : null;
+  // A write that timed out may still have landed, and one that was taken may have changed nothing: the value read back decides.
+  const error = problem === null ? (reached && back.ok && !there(back) ? (request.field === "delete" ? "remove_refused" : "edit_not_kept") : null) : problem.endsWith("_unavailable") && there(back) ? null : problem;
+  await finish(changeId, error, readBack, back.ok ? back.value.object : null, applied);
+  if (error === null) return { ok: true, readBack };
+  const detail = error === REFUSED[request.field] && result.ok ? refusalDetail(result.body) : undefined;
+  return { ok: false, error, ...(detail && { detail }) };
 }
 
 const major = (units: bigint | null, currency: string) => (units === null ? null : metaAmountToMajor(units, currency));
-const shown = (field: AdChangeField, value: string, currency: string) => (field === "status" ? value : `${metaAmountToMajor(BigInt(value), currency)} ${currency}`);
+
+/** A change in the team history: never the values of an edit (they are in its row), only which settings it changed. */
+function inWords({ field, after }: Asked, before: string, currency: string): string {
+  if (field === "edit") return `edit: ${recordedChanges(before, after).map((c) => c.field).join(", ")}`;
+  if (field === "copy") return `copy: ${after.replace(/[\r\n]+/g, " ").slice(0, 120)}`;
+  const shown = (value: string) => (field === "status" || field === "delete" ? value : `${metaAmountToMajor(BigInt(value), currency)} ${currency}`);
+  return `${field}: ${shown(before)} → ${shown(after)}`;
+}
 
 /** Records the outcome once, with the team history, our cached copy (from the read-back) and the team's notification. */
-async function finish(changeId: string, problem: string | null, readBack: string | null, live: LiveObject | null, { found, request, before, name, memberId }: Applied) {
-  const notify = problem === null && (memberId === null || (await changeNotificationsOn()));
+export async function finish(changeId: string, problem: string | null, readBack: string | null, live: LiveObject | null, { found, request, before, name, memberId, also }: Omit<Applied, "look">) {
+  // Meta took an edit it did not keep whole: something may be different now, so the team hears of it too.
+  const notify = (problem === null || problem === "edit_not_kept") && (memberId === null || (await changeNotificationsOn()));
   await db.transaction(async (tx) => {
     const now = new Date();
     const [row] = await tx
@@ -423,6 +520,7 @@ async function finish(changeId: string, problem: string | null, readBack: string
       await tx
         .update(campaign)
         .set({
+          ...(live.name && { name: live.name }),
           ...(delivery && { status: delivery, statusAt: now }),
           dailyBudget: major(live.dailyBudget, found.currency),
           lifetimeBudget: major(live.lifetimeBudget, found.currency),
@@ -434,16 +532,22 @@ async function finish(changeId: string, problem: string | null, readBack: string
     if (live && request.type !== "campaign") {
       // `other` is archived or deleted: Meta's effective_status says which.
       const own = live.status === "other" ? ownStatus(live.delivery) : live.status;
-      const state = { ...(own && { ownStatus: own, effectiveStatus: live.delivery?.toUpperCase() ?? null, statusAt: now }), updatedAt: now };
+      const state = { ...(own && { ownStatus: own, effectiveStatus: live.delivery?.toUpperCase() ?? null, statusAt: now }), ...(live.name && { name: live.name }), updatedAt: now };
       if (request.type === "adset") await tx.update(adset).set({ ...state, dailyBudget: major(live.dailyBudget, found.currency), lifetimeBudget: major(live.lifetimeBudget, found.currency) }).where(eq(adset.id, request.id));
       else await tx.update(ad).set({ ...state, ...(live.delivery && { status: adStatus(live.delivery) }) }).where(eq(ad.id, request.id));
     }
-    const detail = `${memberId === null ? "autopilot · " : ""}${request.type} ${request.id} ${name.replace(/[\r\n]+/g, " ").slice(0, 120)} · ${request.field}: ${shown(request.field, before, found.currency)} → ${shown(request.field, request.after, found.currency)}${problem ? ` · ${problem}` : ""}`;
+    await also?.(tx, now, problem);
+    const detail = `${memberId === null ? "autopilot · " : ""}${request.type} ${request.id} ${name.replace(/[\r\n]+/g, " ").slice(0, 120)} · ${inWords(request, before, found.currency)}${problem ? ` · ${problem}` : ""}`;
     await tx.insert(accountEvent).values({ type: problem ? "ad_change_failed" : "ad_change_applied", actorId: memberId, detail });
     if (!notify) return;
     const [slack] = await tx.select({ name: appSetting.name }).from(appSetting).where(eq(appSetting.name, "slack"));
     await tx.insert(notification).values((slack ? (["email", "slack"] as const) : (["email"] as const)).map((channel) => ({ kind: "ad_change" as const, channel, subjectId: changeId })));
   });
+}
+
+/** Asks the worker to sync a tracked account at its next tick, after a change it alone can read whole; a member's own refreshes are not spent. */
+export async function syncSoon(adAccountId: string) {
+  await db.update(adAccount).set({ syncRequestedAt: new Date() }).where(and(eq(adAccount.id, adAccountId), eq(adAccount.tracked, true)));
 }
 
 // ---- Autopilot (feature 019, constitution IV)
@@ -471,6 +575,8 @@ export type AutopilotOutcome = ChangeOutcome & { changeId?: string };
  * a member's change (live re-read, `adsWrite`, read-back) and announces it to the team. It never activates anything.
  */
 export async function applyAutopilotChange(change: AutopilotChange): Promise<AutopilotOutcome> {
+  // Everything else is a member's own decision (constitution IV); the database refuses the row as well.
+  if (change.field !== "status" && change.field !== "daily_budget") throw new Error("autopilot only pauses and changes daily budgets");
   const key = `autopilot:${change.recommendationId}`;
   const [known] = await db.select({ id: adChange.id, state: adChange.state, errorCode: adChange.errorCode, readBack: adChange.readBack }).from(adChange).where(eq(adChange.idempotencyKey, key));
   if (known) return { ...outcome(known), changeId: known.id };
@@ -487,11 +593,8 @@ export async function applyAutopilotChange(change: AutopilotChange): Promise<Aut
   if (typeof after !== "string") return { ok: false, error: after.error };
   if (change.field === "status" && after !== "paused") throw new Error("autopilot only pauses");
   if (after === before) return { ok: false, error: "already_set" };
-  if (source.kind === "zernio" && change.field !== "status") {
-    const currency = await zernio.adAccountCurrency(source.key, found.adAccountId);
-    if (!currency.ok) return { ok: false, error: readError(currency.error, "zernio") };
-    if (currency.value !== found.currency) return { ok: false, error: "currency_unknown" };
-  }
+  const wrong = change.field !== "status" && (await currencyProblem(source, found));
+  if (wrong) return { ok: false, error: wrong };
   const request: ChangeRequest = { key: change.recommendationId, type: change.target.type, id: change.target.id, field: change.field, before, after };
   const name = live.value.name ?? found.name;
   let recorded: { id: string } | { error: string };
@@ -532,7 +635,7 @@ export async function applyAutopilotChange(change: AutopilotChange): Promise<Aut
     return { ok: false, error: "change_in_progress" };
   }
   if ("error" in recorded) return { ok: false, error: recorded.error };
-  return { ...(await send(recorded.id, source, { found, request, before, name, memberId: null }, change.guard)), changeId: recorded.id };
+  return { ...(await send(recorded.id, source, { found, request, before, name, memberId: null, look: () => lookAt(source, request) }, change.guard)), changeId: recorded.id };
 }
 
 // ---- The team setting: email and Slack about changes (default on)

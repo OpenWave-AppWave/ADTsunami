@@ -12,6 +12,8 @@ const FAKE = "http://127.0.0.1:3002";
 const SHOTS = "e2e/results/screenshots";
 const t = en.campaigns;
 const controls = en.changes.controls;
+const edit = en.adEdit;
+const actions = en.adActions;
 const fake = (path: string, body?: object) =>
   fetch(`${FAKE}${path}`, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then((r) => r.json());
 const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-tAc", statement).trim();
@@ -107,17 +109,85 @@ test("several ads are paused at once, then the state filter finds them", async (
   await expect(row("Marka - film")).toHaveCount(0);
 });
 
+const menu = async (name: string, item: string) => {
+  await row(name).getByRole("button", { name: t.actions.menu.replace("{name}", name) }).click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
+};
+// Without Meta's own checks before a review, which change nothing.
+const bodies = async () =>
+  adWrites(await fake("/__log"))
+    .map((w) => ({ path: w.path, body: w.body as Record<string, string> }))
+    .filter((w) => w.body.execution_options !== '["validate_only"]');
+
+test("an ad set's audience is changed only after a review, and Meta's own words explain a refusal", async () => {
+  await page.goto("/campaigns?level=adset&campaign=9001");
+  const before = (await bodies()).length;
+  await menu("Remarketing", t.actions.edit);
+  await expect(page).toHaveURL(/\/campaigns\/edit\/adset\/8102/);
+  const name = page.getByRole("textbox", { name: edit.name, exact: true });
+  await name.fill("please refuse");
+  await page.getByRole("button", { name: edit.review.open }).click();
+  await expect(page.getByText(/Meta refuses this name/)).toBeVisible();
+  expect(await bodies()).toHaveLength(before);
+
+  await name.fill("Remarketing 30+");
+  await page.getByLabel(edit.audience.ageMin).fill("30");
+  await page.screenshot({ path: `${SHOTS}/campaigns-edit-1440.png`, fullPage: true });
+  await page.getByRole("button", { name: edit.review.open }).click();
+  await expect(dialog().getByRole("group", { name: edit.review.list })).toContainText("Remarketing 30+");
+  await page.screenshot({ path: `${SHOTS}/campaigns-edit-review-1440.png` });
+  expect(await bodies()).toHaveLength(before);
+  await dialog().getByRole("button", { name: edit.review.save }).click();
+  await expect(row("Remarketing 30+")).toBeVisible();
+  const [write, ...more] = (await bodies()).slice(before);
+  expect(more).toEqual([]);
+  expect(write.path).toBe("/meta/8102");
+  expect(Object.keys(write.body).sort()).toEqual(["appsecret_proof", "name", "targeting"]);
+  expect(JSON.parse(write.body.targeting)).toMatchObject({ age_min: 30 });
+});
+
+test("a copy is made paused, then deleted only after typing its name", async () => {
+  await page.goto("/campaigns?level=ad&campaign=9001");
+  const before = (await bodies()).length;
+  await menu("Zima - remarketing", t.actions.copy);
+  await dialog().getByLabel(actions.copy.name).fill("Zima - kopia testowa");
+  await page.screenshot({ path: `${SHOTS}/campaigns-copy-1440.png` });
+  await dialog().getByRole("button", { name: "Duplicate ad", exact: true }).click();
+  await expect(dialog()).toBeHidden({ timeout: 15_000 });
+  await page.goto("/campaigns?level=ad&q=kopia");
+  await expect(row("Zima - kopia testowa").getByRole("switch")).toHaveAttribute("aria-checked", "false");
+  const [copy] = (await bodies()).slice(before);
+  expect(copy).toMatchObject({ path: "/meta/7103/copies", body: { status_option: "PAUSED" } });
+
+  await menu("Zima - kopia testowa", t.actions.remove);
+  await dialog().getByRole("radio", { name: /Delete/ }).check();
+  const confirm = dialog().getByRole("button", { name: "Delete ad", exact: true });
+  await dialog().getByLabel(/^Type/).fill("something else");
+  await expect(confirm).toBeDisabled();
+  await dialog().getByLabel(/^Type/).fill("Zima - kopia testowa");
+  await page.screenshot({ path: `${SHOTS}/campaigns-remove-1440.png` });
+  await confirm.click();
+  await expect(dialog()).toBeHidden({ timeout: 15_000 });
+  await expect(row("Zima - kopia testowa")).toHaveCount(0);
+  expect((await bodies()).at(-1)?.body.status).toBe("DELETED");
+  await page.goto("/changes");
+  await expect(page.getByRole("table")).toContainText("Zima - kopia testowa");
+  await expect(page.getByRole("table")).toContainText("Remarketing 30+");
+  await page.screenshot({ path: `${SHOTS}/changes-1440.png` });
+});
+
 test("the view has no accessibility violations and fits a phone", async () => {
+  test.setTimeout(120_000);
   for (const [scheme, width] of [["light", 1440], ["dark", 1440], ["light", 390], ["dark", 390]] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width, height: 900 });
-    for (const path of ["/campaigns", "/campaigns?level=ad", "/winners"]) {
+    for (const path of ["/campaigns", "/campaigns?level=ad", "/campaigns/edit/campaign/9001", "/campaigns/edit/adset/8102", "/winners"]) {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
       const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
       expect(violations.map((v) => `${path} ${scheme} ${width}: ${v.id} ${v.nodes[0].html}`)).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-      if (path !== "/winners") await page.screenshot({ path: `${SHOTS}/campaigns-${path.includes("ad") ? "ads-" : ""}${scheme}-${width}.png`, fullPage: true });
+      if (path !== "/winners") await page.screenshot({ path: `${SHOTS}/campaigns${path.replace("/campaigns", "").replace(/\W+/g, "-")}-${scheme}-${width}.png`, fullPage: true });
     }
   }
 });

@@ -18,6 +18,7 @@ import { requireMember } from "@/lib/session";
 import { CampaignStatusBadge } from "../../accounts/badges";
 import { RecentChanges } from "../../changes/change-parts";
 import { ChangeControls, ChangeNotice } from "../change-controls";
+import { ObjectMenu } from "../object-menu";
 import { actionLabelsFrom, stickyActionCell, stickyActionHead } from "../sticky-actions";
 
 type Props = { params: Promise<{ id: string }> };
@@ -60,6 +61,7 @@ export default async function CampaignPage({ params }: Props) {
   const shownBudget = (b: { field: string; units: string } | null) =>
     b ? t(b.field === "daily_budget" ? "daily" : "lifetime", { amount: money(format, b.units, found.currency) }) : t("onAdsets");
   const controls = found.access === "ok";
+  const removed = live?.status === "other" || status === "archived" || status === "deleted";
 
   return (
     <div className="grid gap-10">
@@ -75,6 +77,11 @@ export default async function CampaignPage({ params }: Props) {
               <Link href={`/compare?kind=campaign&a=${found.id}`} className={buttonVariants({ variant: "secondary" })}>
                 {t("compareWith")}
               </Link>
+              {controls && !removed && (
+                <Link href={`/campaigns/edit/campaign/${found.id}?${new URLSearchParams({ from: `/campaigns/${found.id}` })}`} className={buttonVariants({ variant: "secondary" })}>
+                  {t("edit")}
+                </Link>
+              )}
               {controls && (
                 <ChangeControls
                   type="campaign"
@@ -86,6 +93,7 @@ export default async function CampaignPage({ params }: Props) {
                   size="default"
                 />
               )}
+              {controls && !removed && <ObjectMenu ownPage editable type="campaign" id={found.id} name={name} accountId={found.adAccountId} />}
             </>
           }
         />

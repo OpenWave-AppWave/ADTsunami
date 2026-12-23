@@ -3,18 +3,21 @@
  * and size. `adsRequest` sends only the calls on its allow-list (`ROUTES`), checked before anything is sent: reads, and
  * writes that manage ADTsunami's own Zernio profile, logins and webhook; it never changes an ad account. Changes to ad
  * accounts (feature 014: a status between active and paused, a daily or lifetime budget; feature 015: a paused lead ad
- * created from the generator with its campaign, ad set, creative, image and form, and deleting what a publish created)
- * go only through `adsWrite`, which sends exactly what one confirmed, still pending `ad_change` row says, on its own
- * list (`WRITE_ROUTES`).
+ * created from the generator with its campaign, ad set, creative, image and form, and deleting what a publish created;
+ * feature 022: a member's edit, paused copy, archiving or deletion of a campaign, ad set or ad) go only through
+ * `adsWrite`, which sends exactly what one confirmed, still pending `ad_change` row says, on its own list
+ * (`WRITE_ROUTES`). `validateEdit` asks Meta whether it would take an edit and can send nothing that changes anything.
  */
 
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { adChange, adImage, adPublish, metaConnection } from "@/db/schema";
+import { adChange, adImage, adPublish, changePreview, metaConnection } from "@/db/schema";
+import { BID_STRATEGIES, canonical, GEO_KEYS, PLACEMENTS, type Recorded, type Targeting } from "@/lib/ad-edit-text";
+import { MAX_TARGETING } from "@/lib/ad-object";
 import { PREVIEW_FORMATS } from "@/lib/ad-preview";
 import { isHttpsUrl, LEAD_CTAS } from "@/lib/ad-publish-plan";
 import { db } from "@/lib/db";
-import { metaAmountToMajor } from "@/lib/meta-currency";
+import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import { readCapped } from "@/lib/read-capped";
 
 const META_API_VERSION = "v27.0";
@@ -67,6 +70,17 @@ export const ADSET_ADS_FIELDS = "id,account_id,ads.limit(200){id}";
 export const CAMPAIGN_SETUP_FIELDS = "id,account_id,objective,buying_type,bid_strategy,daily_budget,lifetime_budget,start_time,stop_time";
 export const ADSET_SETUP_FIELDS = "id,account_id,campaign_id,optimization_goal,billing_event,bid_strategy,daily_budget,lifetime_budget,start_time,end_time,targeting";
 
+/** The settings a member may edit (feature 022), read live before the form, at the confirmation and after the write. */
+export const CAMPAIGN_EDIT_FIELDS = `id,name,account_id,${BUDGET_FIELDS},bid_strategy`;
+export const ADSET_EDIT_FIELDS = `id,name,account_id,campaign_id,${BUDGET_FIELDS},bid_strategy,bid_amount,bid_constraints,start_time,end_time,targeting,campaign{id,name,bid_strategy,daily_budget,lifetime_budget}`;
+/** What a campaign or an ad set holds (feature 022): what a copy copies and what goes with a removed one. */
+const TREE_ADS = "ads.limit(200){id,adset_id,status}";
+export const CAMPAIGN_TREE_FIELDS = `id,name,account_id,status,effective_status,adsets.limit(200){id,status},${TREE_ADS}`;
+export const ADSET_TREE_FIELDS = `id,name,account_id,campaign_id,status,effective_status,${TREE_ADS}`;
+/** Locations by name (feature 022): the kinds of place the edit form takes, in the member's language. */
+export const LOCATION_TYPES = JSON.stringify(Object.keys(GEO_KEYS));
+export const SEARCH_LOCALES = ["pl_PL", "en_US"] as const;
+
 /** Every ad set and ad of an account with its switch and budget (feature 022), for the campaigns view. */
 export const ADSET_LIST_FIELDS = "id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget";
 export const AD_LIST_FIELDS = "id,name,adset_id,campaign_id,status,effective_status";
@@ -101,8 +115,9 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
     method: "GET",
     path: /^\/\d{1,32}$/,
     query: ["fields", "thumbnail_width", "thumbnail_height", "appsecret_proof"],
-    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS, CAMPAIGN_SETUP_FIELDS, ADSET_SETUP_FIELDS] },
+    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS, CAMPAIGN_SETUP_FIELDS, ADSET_SETUP_FIELDS, CAMPAIGN_EDIT_FIELDS, ADSET_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS, ADSET_TREE_FIELDS] },
   },
+  { service: "meta", method: "GET", path: /^\/search$/, query: ["type", "location_types", "q", "limit", "locale", "appsecret_proof"], fixed: { type: ["adgeolocation"], location_types: [LOCATION_TYPES], locale: SEARCH_LOCALES } },
   // Ad previews (feature 008): Meta's own rendering of an ad, one format per call.
   { service: "meta", method: "GET", path: /^\/\d{1,32}\/previews$/, query: ["ad_format", "appsecret_proof"], fixed: { ad_format: PREVIEW_FORMATS } },
   { service: "zernio", method: "GET", path: /^\/auth\/verify$/, query: [] },
@@ -137,8 +152,9 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "zernio", method: "GET", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}\/lead-forms$/, query: ["pageId", "limit", "cursor"] },
   { service: "zernio", method: "GET", path: /^\/jobs\/[A-Za-z0-9_-]{1,64}$/, query: [] },
   // Campaign control (feature 014): live reads before a change and after it; the comparison (feature 016): setup.
-  { service: "zernio", method: "GET", path: /^\/campaigns\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [CAMPAIGN_FIELDS, CAMPAIGN_SETUP_FIELDS] } },
-  { service: "zernio", method: "GET", path: /^\/ad-sets\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [ADSET_FIELDS, ADSET_SETUP_FIELDS] } },
+  { service: "zernio", method: "GET", path: /^\/campaigns\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [CAMPAIGN_FIELDS, CAMPAIGN_SETUP_FIELDS, CAMPAIGN_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS] } },
+  { service: "zernio", method: "GET", path: /^\/ad-sets\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [ADSET_FIELDS, ADSET_SETUP_FIELDS, ADSET_EDIT_FIELDS, ADSET_TREE_FIELDS] } },
+  { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/targeting\/search$/, query: ["connectionId", "dimension", "geoType", "q", "limit", "locale"], fixed: { dimension: ["geo"], geoType: ["all"], locale: SEARCH_LOCALES } },
   { service: "zernio", method: "GET", path: /^\/ads\/\d{1,32}\/live-status$/, query: [] },
   // This deployment's own webhook (feature 003).
   { service: "zernio", method: "GET", path: /^\/webhooks$/, query: ["limit", "cursor"] },
@@ -183,12 +199,16 @@ export async function adsRequest(
   return send(url, method, bearer, body === undefined ? undefined : { type: "application/json", text: JSON.stringify(body) }, headers, timeoutMs);
 }
 
-// ---- Changes to ad accounts (features 014 and 015)
+// ---- Changes to ad accounts (features 014, 015 and 022)
 
-type ChangeRow = Pick<typeof adChange.$inferSelect, "source" | "objectType" | "objectId" | "field" | "after" | "currency" | "idempotencyKey" | "adAccountId">;
+export type ChangeRow = Pick<typeof adChange.$inferSelect, "source" | "objectType" | "objectId" | "field" | "after" | "currency" | "idempotencyKey" | "adAccountId"> & { before?: string };
 export type WriteRequest = { service: Service; method: Method; path: string; query?: Record<string, string>; body: Record<string, unknown>; headers: Record<string, string> };
-/** What a write needs besides its row: the native proof, the Zernio login it acts through, a stored image's bytes. */
-export type WriteContext = { appsecretProof?: string; zernioAccountId?: string; image?: { bytes: Buffer; type: string } };
+/** What a `copy` row copies (its `before`): the source's name, its ad sets, and its ads with the ad set each is in. */
+export type CopyPlan = { name: string; adsets: string[]; ads: [id: string, adsetId: string][] };
+/** One write of a copy: the object to copy, or the copied top object's name when the copy could not be given it. */
+export type CopyStep = { source: string } | "rename";
+/** What a write needs besides its row: the native proof, the Zernio login it acts through, a stored image's bytes, a copy's step and what it made so far. */
+export type WriteContext = { appsecretProof?: string; zernioAccountId?: string; image?: { bytes: Buffer; type: string }; step?: CopyStep; made?: Record<string, string> | null };
 
 const ZERNIO_OBJECTS = { campaign: "campaigns", adset: "ad-sets", ad: "ads" } as const;
 const NATIVE_EDGES = { campaign: "campaigns", adset: "adsets", creative: "adcreatives", ad: "ads", image: "adimages" } as const;
@@ -198,10 +218,13 @@ const NATIVE_EDGES = { campaign: "campaigns", adset: "adsets", creative: "adcrea
  * secret proof (status in Meta's capitals, budgets in Meta's offset units); through Zernio a `PATCH` of the object with
  * `status` or `budget` (whole units, Zernio's shape) and the dialog's key as `Idempotency-Key`. Feature 015: a create
  * sends the body stored in the row to the object's edge of the account (a form to its Page; an image with the stored
- * bytes), through Zernio with the publish step as its key, so a retried step returns what it made; a delete sets
- * `status=DELETED` natively and deletes the ad through Zernio. Exported for its test.
+ * bytes), through Zernio with the publish step as its key, so a retried step returns what it made. Feature 022: a
+ * removal sets `status` to DELETED or ARCHIVED natively and deletes the object through Zernio (no archive there); an edit
+ * and a copy are built by `editRequest` and `copyRequest`. Exported for its test.
  */
-export function writeRequest(change: ChangeRow, { appsecretProof = "", zernioAccountId = "", image }: WriteContext = {}): WriteRequest {
+export function writeRequest(change: ChangeRow, { appsecretProof = "", zernioAccountId = "", image, step, made }: WriteContext = {}): WriteRequest {
+  if (change.field === "edit") return editRequest(change, appsecretProof);
+  if (change.field === "copy") return copyRequest(change, appsecretProof, step, made ?? {});
   if (change.field === "create") {
     const fields = JSON.parse(change.after) as Record<string, unknown>;
     const account = `act_${change.adAccountId}`;
@@ -221,8 +244,9 @@ export function writeRequest(change: ChangeRow, { appsecretProof = "", zernioAcc
     return zernio(`/ad-accounts/${account}/ads`, fields, { connectionId: zernioAccountId });
   }
   if (change.field === "delete") {
+    if (change.source === "zernio" && change.after !== "deleted") throw new ForbiddenCall("Zernio cannot archive");
     return change.source === "native"
-      ? { service: "meta", method: "POST", path: `/${change.objectId}`, body: { status: "DELETED", appsecret_proof: appsecretProof }, headers: {} }
+      ? { service: "meta", method: "POST", path: `/${change.objectId}`, body: { status: change.after === "archived" ? "ARCHIVED" : "DELETED", appsecret_proof: appsecretProof }, headers: {} }
       : { service: "zernio", method: "DELETE", path: `/${ZERNIO_OBJECTS[change.objectType as keyof typeof ZERNIO_OBJECTS]}/${change.objectId}`, body: {}, headers: {} };
   }
   const budget = change.field !== "status";
@@ -234,6 +258,95 @@ export function writeRequest(change: ChangeRow, { appsecretProof = "", zernioAcc
     : { status: change.after };
   return { service: "zernio", method: "PATCH", path: `/${ZERNIO_OBJECTS[change.objectType as keyof typeof ZERNIO_OBJECTS]}/${change.objectId}`, body, headers: { "Idempotency-Key": change.idempotencyKey } };
 }
+
+const POSITION_KEYS = [...Object.keys(PLACEMENTS), "whatsapp"].map((platform) => `${platform}_positions`);
+/** A targeting spec without what an edit may change: the rest must be exactly what Meta had. */
+function keptTargeting(targeting: Targeting = {}): string {
+  const without = (value: unknown, keys: readonly string[]) => Object.fromEntries(Object.entries(value ?? {}).filter(([key]) => !keys.includes(key)));
+  return canonical({
+    ...without(targeting, ["age_min", "age_max", "age_range", "genders", "publisher_platforms", ...POSITION_KEYS]),
+    geo_locations: without(targeting.geo_locations, Object.values(GEO_KEYS)),
+    targeting_automation: without(targeting.targeting_automation, ["advantage_audience"]),
+  });
+}
+
+/**
+ * An edit (feature 022): only the settings its row changed, natively in Meta's units, through Zernio in whole units and
+ * its own names. The targeting spec goes whole, and only with everything the form does not show as Meta had it.
+ */
+function editRequest(change: ChangeRow, proof: string): WriteRequest {
+  const before = JSON.parse(change.before ?? "{}") as Recorded;
+  const { name, start, end, bid, limitOnly, targeting } = JSON.parse(change.after) as Recorded;
+  const adset = change.objectType === "adset";
+  if (!adset && (start !== undefined || end !== undefined || targeting || limitOnly || (bid && bid.strategy !== "LOWEST_COST_WITHOUT_CAP"))) throw new ForbiddenCall("a campaign has no such setting to edit");
+  if (targeting && keptTargeting(targeting) !== keptTargeting(before.targeting)) throw new ForbiddenCall("an edit may not touch targeting the form does not show");
+  const seconds = (time: string) => String(Math.floor(Date.parse(time) / 1000));
+  const floor = bid?.roas ? Math.round(Number(bid.roas) * 10_000) : null;
+  const units = bid?.amount ? majorToMetaAmount(bid.amount, change.currency ?? "") : null;
+  if (change.source === "native") {
+    const body = {
+      ...(name !== undefined && { name }),
+      ...(start && { start_time: seconds(start) }),
+      // Meta's way to say "no end".
+      ...(end !== undefined && { end_time: end === null ? "0" : seconds(end) }),
+      ...(bid && !limitOnly && { bid_strategy: bid.strategy }),
+      ...(units !== null && { bid_amount: units.toString() }),
+      ...(floor !== null ? { bid_constraints: JSON.stringify({ roas_average_floor: floor }) } : bid && before.bid?.roas ? { bid_constraints: "{}" } : {}),
+      ...(targeting && { targeting: JSON.stringify(targeting) }),
+    };
+    return { service: "meta", method: "POST", path: `/${change.objectId}`, body: { ...body, appsecret_proof: proof }, headers: {} };
+  }
+  const iso = (time: string) => new Date(time).toISOString();
+  const body = {
+    ...(name !== undefined && { name }),
+    ...(bid && !limitOnly && { bidStrategy: bid.strategy }),
+    ...(units !== null && { bidAmount: Number(metaAmountToMajor(units, change.currency ?? "")) }),
+    ...(floor !== null && { roasAverageFloor: floor / 10_000 }),
+    ...((start || end !== undefined) && { platformSpecificData: { ...(start && { startDate: iso(start) }), ...(end !== undefined && { endDate: end && iso(end) }) } }),
+    ...(targeting && { rawTargeting: targeting }),
+    // Zernio changes only what a request names: a key that went away has to be named to go.
+    ...(targeting && before.targeting?.publisher_platforms && !targeting.publisher_platforms ? { placements: null } : {}),
+    ...(targeting && before.targeting?.genders && !targeting.genders ? { targeting: { gender: "all" } } : {}),
+  };
+  return { service: "zernio", method: "PATCH", path: `/${adset ? "ad-sets" : "campaigns"}/${change.objectId}`, body, headers: { "Idempotency-Key": change.idempotencyKey } };
+}
+
+const NO_RENAME = JSON.stringify({ rename_strategy: "NO_RENAME" });
+
+/**
+ * One write of a paused copy (feature 022). Natively one object at a time (Meta refuses a deep copy of three or more
+ * objects in one call), only an object the row's plan names, and only into the copy this row made of its parent; Zernio
+ * copies the whole object itself, always paused. A name that is not the source's with an ending is set afterwards.
+ */
+function copyRequest(change: ChangeRow, proof: string, step: CopyStep | undefined, made: Record<string, string>): WriteRequest {
+  const plan = JSON.parse(change.before ?? "{}") as CopyPlan;
+  const type = change.objectType as keyof typeof ZERNIO_OBJECTS;
+  const headers: Record<string, string> = change.source === "zernio" ? { "Idempotency-Key": change.idempotencyKey } : {};
+  if (step === "rename") {
+    const top = made[change.objectId];
+    if (!top) throw new ForbiddenCall("only the copy this change made can be named");
+    return change.source === "native"
+      ? { service: "meta", method: "POST", path: `/${top}`, body: { name: change.after, appsecret_proof: proof }, headers }
+      : { service: "zernio", method: "PATCH", path: `/${ZERNIO_OBJECTS[type]}/${top}`, body: { name: change.after }, headers };
+  }
+  if (!step || made[step.source]) throw new ForbiddenCall("a copy is made once, one named object at a time");
+  const { source } = step;
+  if (change.source === "zernio") {
+    if (source !== change.objectId) throw new ForbiddenCall("Zernio copies the whole object at once");
+    const ending = copyEnding(plan.name, change.after);
+    const rename = ending ? { renameStrategy: "ONLY_TOP_LEVEL_RENAME", renameSuffix: ending } : { renameStrategy: "NO_RENAME" };
+    return { service: "zernio", method: "POST", path: `/${ZERNIO_OBJECTS[type]}/${source}/copies`, body: { ...(type !== "ad" && { deepCopy: true }), ...rename }, headers };
+  }
+  const ad = plan.ads.find(([id]) => id === source);
+  const adset = plan.adsets.includes(source);
+  const parent = ad ? { adset_id: made[ad[1]] } : adset ? { campaign_id: made[change.objectId] } : {};
+  if (source !== change.objectId && !Object.values(parent)[0]) throw new ForbiddenCall("only what the member was shown is copied, into the copy of its parent");
+  const shallow = ad || type === "ad" ? {} : { deep_copy: "false" };
+  return { service: "meta", method: "POST", path: `/${source}/copies`, body: { status_option: "PAUSED", rename_options: NO_RENAME, ...shallow, ...parent, appsecret_proof: proof }, headers };
+}
+
+/** What a copy's name adds to the source's name ("" when it is another name): Zernio names a copy only by an ending. */
+export const copyEnding = (source: string, name: string) => (name.startsWith(source) ? name.slice(source.length) : "");
 
 type Check = (value: unknown) => boolean;
 const metaStatus: Check = (v) => v === "ACTIVE" || v === "PAUSED";
@@ -371,13 +484,59 @@ const ZERNIO_CREATES = {
     })
     .refine((b) => (b.campaignName === undefined) !== (b.existingCampaignId === undefined)),
 };
+// The exact bodies of an edit (feature 022): at least one of the settings the form has, every value bounded.
+const geoEntry = z.looseObject({ key: z.union([words(64), z.number().int()]), radius: z.number().min(0).max(100).optional(), distance_unit: z.enum(["mile", "kilometer"]).optional() });
+const positions = z.array(z.string().regex(/^[a-z_]{2,40}$/)).min(1).max(20).optional();
+const targetingSpec = z
+  .looseObject({
+    geo_locations: z.looseObject({ countries: z.array(z.string().regex(/^[A-Z]{2}$/)).max(300).optional(), regions: z.array(geoEntry).max(200).optional(), cities: z.array(geoEntry).max(250).optional(), zips: z.array(geoEntry).max(2500).optional() }).optional(),
+    age_min: z.number().int().min(13).max(65).optional(),
+    age_max: z.number().int().min(13).max(65).optional(),
+    genders: z.array(z.number().int().min(0).max(2)).max(3).optional(),
+    targeting_automation: z.looseObject({ advantage_audience: z.union([z.literal(0), z.literal(1)]).optional() }).optional(),
+    publisher_platforms: positions,
+    ...Object.fromEntries(POSITION_KEYS.map((key) => [key, positions])),
+  })
+  .refine((spec) => JSON.stringify(spec).length <= MAX_TARGETING && Object.keys(spec).every((key) => /^[a-z_]{1,64}$/.test(key)));
+const bidStrategy = z.enum(BID_STRATEGIES);
+const notEmpty = (body: object) => Object.keys(body).some((key) => key !== "appsecret_proof");
+const NATIVE_EDIT = z
+  .strictObject({
+    name: words(255).optional(),
+    start_time: z.string().regex(/^\d{9,11}$/).optional(),
+    end_time: z.string().regex(/^(0|\d{9,11})$/).optional(),
+    bid_strategy: bidStrategy.optional(),
+    bid_amount: z.string().regex(/^[1-9]\d{0,17}$/).optional(),
+    bid_constraints: jsonOf(z.strictObject({ roas_average_floor: z.number().int().min(100).max(10_000_000).optional() })).optional(),
+    targeting: jsonOf(targetingSpec).optional(),
+    ...signed,
+  })
+  .refine(notEmpty);
+const ZERNIO_CAMPAIGN_EDIT = z.strictObject({ name: words(255).optional(), bidStrategy: z.literal("LOWEST_COST_WITHOUT_CAP").optional() }).refine(notEmpty);
+const ZERNIO_ADSET_EDIT = z
+  .strictObject({
+    name: words(255).optional(),
+    bidStrategy: bidStrategy.optional(),
+    bidAmount: z.number().positive().max(1e15).optional(),
+    roasAverageFloor: z.number().min(0.01).max(1000).optional(),
+    platformSpecificData: z.strictObject({ startDate: z.iso.datetime().optional(), endDate: z.iso.datetime().nullable().optional() }).refine(notEmpty).optional(),
+    rawTargeting: targetingSpec.optional(),
+    placements: z.null().optional(),
+    targeting: z.strictObject({ gender: z.literal("all") }).optional(),
+  })
+  .refine(notEmpty);
+// The exact bodies of a copy (feature 022): natively paused and shallow; Zernio's copies are always paused.
+const copied = { status_option: z.literal("PAUSED"), rename_options: z.literal(NO_RENAME), ...signed };
+const NATIVE_COPIES = [z.strictObject({ ...copied, deep_copy: z.literal("false"), campaign_id: metaId.optional() }), z.strictObject({ ...copied, adset_id: metaId.optional() })];
+const zernioNames = [{ renameStrategy: z.literal("NO_RENAME") }, { renameStrategy: z.literal("ONLY_TOP_LEVEL_RENAME"), renameSuffix: words(200) }];
 const zernioLogin: Check = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v);
 
 /**
  * Every change ADTsunami may make to an ad account, and the exact bodies each may carry (nothing else is ever sent):
  * a status (active or paused) of a campaign, ad set or ad, or the daily or lifetime budget of a campaign or ad set
- * (feature 014); a paused lead ad with its campaign, ad set, creative, image and form, and the deletion of an object a
- * publish created (feature 015). A body is either exact fields with their checks or an exact schema.
+ * (feature 014); a paused lead ad with its campaign, ad set, creative, image and form (feature 015); a member's edit,
+ * paused copy (and the copy's name), archiving or deletion of a campaign, ad set or ad (feature 022). A body is either
+ * exact fields with their checks or an exact schema.
  */
 const WRITE_ROUTES: { service: Service; method: Method; path: RegExp; query?: Record<string, Check>; bodies: (Record<string, Check> | z.ZodType)[] }[] = [
   {
@@ -388,11 +547,16 @@ const WRITE_ROUTES: { service: Service; method: Method; path: RegExp; query?: Re
       { status: metaStatus, appsecret_proof: proof },
       { daily_budget: offsetUnits, appsecret_proof: proof },
       { lifetime_budget: offsetUnits, appsecret_proof: proof },
-      { status: (v) => v === "DELETED", appsecret_proof: proof },
+      { status: (v) => v === "DELETED" || v === "ARCHIVED", appsecret_proof: proof },
+      NATIVE_EDIT,
     ],
   },
-  { service: "zernio", method: "PATCH", path: /^\/(campaigns|ad-sets)\/\d{1,32}$/, bodies: [{ status: zernioStatus }, { budget: zernioBudget }] },
-  { service: "zernio", method: "PATCH", path: /^\/ads\/\d{1,32}$/, bodies: [{ status: zernioStatus }] },
+  { service: "meta", method: "POST", path: /^\/\d{1,32}\/copies$/, bodies: NATIVE_COPIES },
+  { service: "zernio", method: "PATCH", path: /^\/campaigns\/\d{1,32}$/, bodies: [{ status: zernioStatus }, { budget: zernioBudget }, ZERNIO_CAMPAIGN_EDIT] },
+  { service: "zernio", method: "PATCH", path: /^\/ad-sets\/\d{1,32}$/, bodies: [{ status: zernioStatus }, { budget: zernioBudget }, ZERNIO_ADSET_EDIT] },
+  { service: "zernio", method: "PATCH", path: /^\/ads\/\d{1,32}$/, bodies: [{ status: zernioStatus }, z.strictObject({ name: words(200) })] },
+  { service: "zernio", method: "POST", path: /^\/(campaigns|ad-sets)\/\d{1,32}\/copies$/, bodies: zernioNames.map((names) => z.strictObject({ deepCopy: z.literal(true), ...names })) },
+  { service: "zernio", method: "POST", path: /^\/ads\/\d{1,32}\/copies$/, bodies: zernioNames.map((names) => z.strictObject(names)) },
   { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/campaigns$/, bodies: [NATIVE_CREATES.campaign] },
   { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/adsets$/, bodies: [NATIVE_CREATES.adset] },
   { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/adimages$/, bodies: [NATIVE_CREATES.image] },
@@ -402,8 +566,10 @@ const WRITE_ROUTES: { service: Service; method: Method; path: RegExp; query?: Re
   { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/images$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.image] },
   { service: "zernio", method: "POST", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}\/lead-forms$/, bodies: [ZERNIO_CREATES.form] },
   { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/ads$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.ad] },
-  { service: "zernio", method: "DELETE", path: /^\/ads\/\d{1,32}$/, bodies: [{}] },
+  { service: "zernio", method: "DELETE", path: /^\/(campaigns|ad-sets|ads)\/\d{1,32}$/, bodies: [{}] },
 ];
+
+export type WriteAuth = { bearer: string; appsecretProof?: string };
 
 /** Throws unless the change request is on `WRITE_ROUTES` with one of its exact bodies; exported for its own test. */
 export function assertWriteAllowed({ service, method, path, query = {}, body }: WriteRequest) {
@@ -421,12 +587,14 @@ export function assertWriteAllowed({ service, method, path, query = {}, body }: 
 const CONFIRMED_FOR = "5 minutes";
 
 /**
- * Sends the one write of a confirmed change (features 014 and 015): `changeId` must name an `ad_change` row that is
+ * Sends the one write of a confirmed change (features 014, 015 and 022): `changeId` must name an `ad_change` row that is
  * still pending and was confirmed in the last 5 minutes; the request is built from that row (with its connection's
  * Zernio login and, for an image, the stored generated image it names) and checked against `WRITE_ROUTES`. A delete
- * must name an object a publish created. `appsecretProof`: the native proof for `bearer`.
+ * must name an object a publish created, or be the removal its member was shown under the row's own key. A copy is
+ * several writes: `step` says which one, and the row says whether it may still be made. `appsecretProof`: the native
+ * proof for `bearer`.
  */
-export async function adsWrite(changeId: string, { bearer, appsecretProof }: { bearer: string; appsecretProof?: string }, timeoutMs = MEMBER_TIMEOUT_MS): Promise<HttpResult> {
+export async function adsWrite(changeId: string, { bearer, appsecretProof, step }: WriteAuth & { step?: CopyStep }, timeoutMs = MEMBER_TIMEOUT_MS): Promise<HttpResult> {
   const [change] = await db
     .select()
     .from(adChange)
@@ -437,9 +605,21 @@ export async function adsWrite(changeId: string, { bearer, appsecretProof }: { b
       .select({ id: adPublish.id })
       .from(adPublish)
       .where(and(eq(adPublish.adAccountId, change.adAccountId), sql`${adPublish.progress} -> ${change.objectType}::text ->> 'id' = ${change.objectId}`));
-    if (!created) throw new ForbiddenCall("only an object a publish created may be deleted");
+    const [shown] = await db
+      .select({ key: changePreview.key })
+      .from(changePreview)
+      .where(
+        and(
+          sql`${changePreview.key}::text = ${change.idempotencyKey}`,
+          eq(changePreview.field, "delete"),
+          eq(changePreview.memberId, change.requestedBy ?? ""),
+          eq(changePreview.objectType, change.objectType),
+          eq(changePreview.objectId, change.objectId),
+        ),
+      );
+    if (!shown && !(created && change.after === "deleted")) throw new ForbiddenCall("only an object a publish created, or one its member was shown, may be removed");
   }
-  const context: WriteContext = { appsecretProof };
+  const context: WriteContext = { appsecretProof, step, made: change.made };
   if (change.field === "create" && change.source === "zernio") {
     const [login] = await db.select({ id: metaConnection.zernioAccountId }).from(metaConnection).where(eq(metaConnection.id, change.connectionId));
     context.zernioAccountId = login?.id ?? "";
@@ -451,6 +631,24 @@ export async function adsWrite(changeId: string, { bearer, appsecretProof }: { b
   }
   const request = writeRequest(change, context);
   assertWriteAllowed(request);
+  return dispatch(request, bearer, timeoutMs);
+}
+
+/**
+ * Asks Meta whether it would take an edit, without making it (feature 022): the body `adsWrite` would send, always with
+ * Meta's `validate_only`, or on Zernio's validations path, which never applies. Null when nothing can check it (Zernio
+ * has no check for a campaign's edit).
+ */
+export async function validateEdit(change: ChangeRow, { bearer, appsecretProof }: WriteAuth, timeoutMs = MEMBER_TIMEOUT_MS): Promise<HttpResult | null> {
+  if (change.field !== "edit") throw new ForbiddenCall("only an edit can be checked");
+  const request = writeRequest(change, { appsecretProof });
+  assertWriteAllowed(request);
+  if (request.service === "meta") return dispatch({ ...request, body: { ...request.body, execution_options: '["validate_only"]' } }, bearer, timeoutMs);
+  if (change.objectType !== "adset") return null;
+  return dispatch({ ...request, method: "POST", path: `/ad-sets/${change.objectId}/validations`, headers: {} }, bearer, timeoutMs);
+}
+
+function dispatch(request: WriteRequest, bearer: string, timeoutMs: number): Promise<HttpResult> {
   const url = new URL(base(request.service) + request.path);
   for (const [key, value] of Object.entries(request.query ?? {})) url.searchParams.set(key, value);
   const form = request.service === "meta";

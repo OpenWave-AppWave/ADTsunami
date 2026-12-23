@@ -1,25 +1,24 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Ellipsis } from "lucide-react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { cn } from "cn";
 import { AdImage } from "@/components/ad-parts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { hitClass } from "@/components/ui/control";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { money as budgetMoney } from "@/lib/ad-change-text";
 // Types only: the server modules stay out of the browser bundle.
 import type { Delivery, TreeFilters, TreeLevel, TreeRow } from "@/lib/ads-tree";
 import { LaneBadge } from "../accounts/[id]/analysis-parts";
 import { BulkStatus } from "./bulk-status";
-import { ChangeControls, type ChangeMode, type ShowChange } from "./change-controls";
+import { ChangeControls, type ShowChange } from "./change-controls";
+import { ObjectMenu } from "./object-menu";
 import { stickyActionCell, stickyActionHead, stickyNameCell } from "./sticky-actions";
 import { VersusTarget } from "./versus-target";
 
@@ -37,6 +36,8 @@ type Props = {
   /** Members may change this account's objects: switches, budgets and the selection. */
   changeable: boolean;
   maxBulk: number;
+  /** This view's own address: editing a row comes back to it. */
+  here: string;
   /** The open campaign or ad set already names the parent, so the rows do not repeat it. */
   scope: { campaign: boolean; adset: boolean };
 };
@@ -60,7 +61,7 @@ const widest = "hidden @5xl:table-cell";
  * The campaigns, ad sets or ads of an account (feature 022): each with its switch, budget, results and a menu. Nothing
  * is written from a row: the switch, the budget and the menu open the 014 dialog, and the switch follows the new data.
  */
-export function CampaignTable({ accountId, currency, level, rows, target, sort, dir, sortHrefs, changeable, maxBulk, scope }: Props) {
+export function CampaignTable({ accountId, currency, level, rows, target, sort, dir, sortHrefs, changeable, maxBulk, here, scope }: Props) {
   const t = useTranslations("campaigns");
   const change = useTranslations("changes.controls");
   const bulk = useTranslations("adAccount.analysis.results");
@@ -139,6 +140,8 @@ export function CampaignTable({ accountId, currency, level, rows, target, sort, 
               {(show) => (
                 <Row
                   row={row}
+                  accountId={accountId}
+                  here={here}
                   level={level}
                   currency={currency}
                   target={target}
@@ -188,6 +191,8 @@ const tick = "-mx-3 -my-1.5 flex h-10 w-10 cursor-pointer items-center justify-c
 
 function Row({
   row,
+  accountId,
+  here,
   level,
   currency,
   target,
@@ -196,7 +201,7 @@ function Row({
   selected,
   onSelect,
   show,
-}: Pick<Props, "level" | "currency" | "target" | "scope" | "changeable"> & { row: Props["rows"][number]; selected: boolean; onSelect: (on: boolean) => void; show: ShowChange }) {
+}: Pick<Props, "accountId" | "here" | "level" | "currency" | "target" | "scope" | "changeable"> & { row: Props["rows"][number]; selected: boolean; onSelect: (on: boolean) => void; show: ShowChange }) {
   const t = useTranslations("campaigns");
   const page = useTranslations("campaignPage");
   const change = useTranslations("changes.controls");
@@ -318,7 +323,17 @@ function Row({
         <LaneBadge lane={row.verdict.lane} />
       </TableCell>
       <TableCell className={stickyActionCell}>
-        <RowMenu row={row} level={level} switchable={switchable} show={show} />
+        <ObjectMenu
+          type={level}
+          id={row.id}
+          name={row.name}
+          accountId={accountId}
+          editable={changeable && row.delivery !== "archived" && row.delivery !== "deleted"}
+          details={level === "adset" ? undefined : level === "ad" ? `/ads/${row.id}` : `/campaigns/${row.id}`}
+          edit={level === "ad" ? undefined : `/campaigns/edit/${level}/${row.id}?${new URLSearchParams({ from: here })}`}
+          compare={`/compare?kind=${level}&a=${row.id}`}
+          change={switchable ? { show, budget: row.budget !== null, active: row.on === true } : undefined}
+        />
       </TableCell>
     </TableRow>
   );
@@ -329,51 +344,5 @@ function Line({ label, value, strong = false }: { label: string; value: string; 
     <span>
       {label} <span className={cn("figure whitespace-nowrap", strong && "font-medium text-foreground")}>{value}</span>
     </span>
-  );
-}
-
-function RowMenu({ row, level, switchable, show }: { row: TreeRow; level: TreeLevel; switchable: boolean; show: ShowChange }) {
-  const t = useTranslations("campaigns.actions");
-  const page = useTranslations("campaignPage");
-  const change = useTranslations("changes.controls");
-  const trigger = useRef<HTMLButtonElement>(null);
-  // The dialog opens once the menu is gone, so the two never fight over the focus, which later returns to this button.
-  const next = useRef<ChangeMode | null>(null);
-  const label = t("menu", { name: row.name });
-  return (
-    <DropdownMenu>
-      <Tooltip>
-        {/* Focus that returns here after the menu or the dialog closes is not a request for the hint. */}
-        <TooltipTrigger asChild onFocus={(e) => !e.currentTarget.matches(":focus-visible") && e.preventDefault()}>
-          <DropdownMenuTrigger asChild>
-            <Button ref={trigger} type="button" variant="ghost" size="icon-sm" aria-label={label}>
-              <Ellipsis aria-hidden />
-            </Button>
-          </DropdownMenuTrigger>
-        </TooltipTrigger>
-        <TooltipContent>{label}</TooltipContent>
-      </Tooltip>
-      <DropdownMenuContent
-        align="end"
-        onCloseAutoFocus={(e) => {
-          const mode = next.current;
-          if (!mode) return;
-          next.current = null;
-          e.preventDefault();
-          show(mode, trigger.current);
-        }}
-      >
-        {level !== "adset" && (
-          <DropdownMenuItem asChild>
-            <Link href={level === "ad" ? `/ads/${row.id}` : `/campaigns/${row.id}`}>{t("details")}</Link>
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem asChild>
-          <Link href={`/compare?kind=${level}&a=${row.id}`}>{page("compareWith")}</Link>
-        </DropdownMenuItem>
-        {switchable && row.budget && <DropdownMenuItem onSelect={() => void (next.current = "budget")}>{change("budget")}</DropdownMenuItem>}
-        {switchable && <DropdownMenuItem onSelect={() => void (next.current = "status")}>{change(row.on ? "pause" : "resume")}</DropdownMenuItem>}
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }

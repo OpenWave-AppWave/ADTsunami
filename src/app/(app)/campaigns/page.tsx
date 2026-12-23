@@ -232,6 +232,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             sortHrefs={sortHrefs}
             changeable={access === "ok"}
             maxBulk={BULK_MAX}
+            here={href({}, f.page)}
             scope={{ campaign: tree.campaign !== null, adset: tree.adset !== null }}
           />
         ) : filtered ? (
