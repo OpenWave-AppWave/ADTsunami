@@ -8,7 +8,7 @@ import { type EnrolConfirmation, enrolLead, previewEnrolment } from "@/lib/conne
 import { sendRecording } from "@/lib/connect/recordings";
 import { type Confirmation, previewSend, resendLead, sendLeads } from "@/lib/connect/send";
 import { withoutQueryValues } from "@/lib/db";
-import { addNote, eraseLead, logContact, setFollowUp, updateLead } from "@/lib/leads";
+import { addNote, eraseLead, logContact, setCounted, setFollowUp, updateLead } from "@/lib/leads";
 import { deleteRecording, retryRecording } from "@/lib/recordings";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
@@ -40,6 +40,16 @@ export async function updateLeadAction(id: string, version: number, change: Lead
   const parsed = z.object({ id: leadId, version: z.number().int().positive(), change: changeInput }).safeParse({ id, version, change });
   if (!parsed.success) return invalid;
   const result = await withoutQueryValues(updateLead(parsed.data.id, user.id, parsed.data.version, parsed.data.change));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** Takes up to a page of leads out of the statistics, or puts them back. */
+export async function setCountedAction(ids: string[], counted: boolean) {
+  const { user } = await requireMember();
+  const parsed = z.object({ ids: z.array(leadId).min(1).max(50), counted: z.boolean() }).safeParse({ ids, counted });
+  if (!parsed.success) return invalid;
+  const result = await withoutQueryValues(setCounted(parsed.data.ids, parsed.data.counted, user.id));
   if (result.ok) refresh();
   return result;
 }

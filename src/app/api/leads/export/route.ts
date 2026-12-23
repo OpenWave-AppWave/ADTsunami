@@ -37,6 +37,7 @@ const HEADER = [
   "platform",
   "erased",
   "answers",
+  "excluded_from_stats",
 ];
 
 /** The current filter as CSV (FR-010): session required, 10 per member per hour, UTF-8 with BOM, at most 50,000 rows. */
@@ -95,6 +96,7 @@ export async function GET(request: Request) {
           r.platform,
           r.erased,
           r.answers.map((a) => `${a.question}: ${a.answer}`).join("\n"),
+          r.excludedAt !== null,
         ]),
       );
       controller.enqueue(encoder.encode(lines.join("")));

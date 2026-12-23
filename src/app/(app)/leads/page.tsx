@@ -25,6 +25,7 @@ import { connectionStatus } from "@/lib/connections";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { LEAD_AGES, LEAD_VIEWS, leadOwners, LEADS_PAGE_SIZE, listLeads, MEETING_TIMES, meetingOutcomeDue, parseLeadFilters } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
+import { CountingRowButton, NotCountedBadge } from "./counting";
 import { leadFilterOptions } from "./filter-options";
 import { LeadName, LeadThumb, StageBadge, WaitingTime } from "./lead-parts";
 import { LeadSelection, SelectLead } from "./send-leads";
@@ -270,11 +271,9 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
           <Table containerClassName="max-h-[75dvh]" aria-label={t("table.label")}>
             <TableHeader>
               <TableRow>
-                {crm && (
-                  <TableHead className="w-10">
-                    <span className="sr-only">{t("send.selectColumn")}</span>
-                  </TableHead>
-                )}
+                <TableHead className="w-10">
+                  <span className="sr-only">{t("send.selectColumn")}</span>
+                </TableHead>
                 <TableHead className="hidden w-14 @md:table-cell">
                   <span className="sr-only">{t("table.thumbnail")}</span>
                 </TableHead>
@@ -285,26 +284,32 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                 <TableHead className="hidden @5xl:table-cell">{t("table.crm")}</TableHead>
                 <TableHead className="hidden @3xl:table-cell">{t("table.owner")}</TableHead>
                 <TableHead className="hidden @2xl:table-cell">{t("table.created")}</TableHead>
+                <TableHead className="hidden w-12 @2xl:table-cell">
+                  <span className="sr-only">{t("counting.title")}</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {rows.map((row) => (
                 <TableRow key={row.id} className="relative">
-                  {crm && (
-                    <TableCell className="w-10">
-                      {!row.erased && !refusedForGood(sends.get(row.id)) && sends.get(row.id)?.state !== "sent" && sends.get(row.id)?.state !== "sending" && <SelectLead id={row.id} name={row.fullName ?? row.email ?? t("send.noName")} />}
-                    </TableCell>
-                  )}
+                  <TableCell className="w-10">
+                    <SelectLead
+                      id={row.id}
+                      name={row.fullName ?? row.email ?? t("send.noName")}
+                      excluded={row.excludedAt !== null}
+                      sendable={crm !== null && !row.erased && !refusedForGood(sends.get(row.id)) && sends.get(row.id)?.state !== "sent" && sends.get(row.id)?.state !== "sending"}
+                    />
+                  </TableCell>
                   <TableCell className="hidden w-14 min-w-14 @md:table-cell">
                     <LeadThumb adId={row.adId} adName={row.adName} hasThumbnail={row.hasThumbnail} organic={row.organic} size={40} />
                   </TableCell>
                   <TableCell>
-                    {/* The link covers the whole row; the row's other cells hold no controls. */}
+                    {/* The link covers the whole row; the row's controls stand above it. */}
                     <Link
                       href={`/leads/${row.id}`}
                       className={cn(
                         "block max-w-[min(9rem,100cqw_-_12rem)] truncate font-medium underline-offset-4 after:absolute after:inset-0 hover:underline",
-                        (row.erased || (!row.fullName && row.contentMissing)) && "font-normal text-text-secondary",
+                        (row.erased || row.excludedAt || (!row.fullName && row.contentMissing)) && "font-normal text-text-secondary",
                       )}
                     >
                       <LeadName lead={row} />
@@ -335,7 +340,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                   <TableCell>
                     <div className="grid justify-items-start gap-1">
                       <StageBadge stage={row.stage} />
-                      {row.stage === "new" && !row.firstContactAt && !row.erased && (
+                      {row.excludedAt && <NotCountedBadge />}
+                      {row.stage === "new" && !row.firstContactAt && !row.erased && !row.excludedAt && (
                         <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                           <WaitingTime since={row.createdTime} now={now} />
                         </span>
@@ -348,7 +354,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                       {sends.get(row.id)?.state === "sending" && <Badge variant="neutral">{t("send.sending")}</Badge>}
                       {sends.get(row.id)?.state === "failed" && <Badge variant="warning">{t("send.failed")}</Badge>}
                       {sends.get(row.id)?.state !== "sent" && meetingOutcomeDue(row, now) && <Badge variant="warning">{t("meetingOutcome")}</Badge>}
-                      {row.followUpAt &&
+                      {row.followUpAt && !row.excludedAt &&
                         (row.followUpAt <= now ? (
                           <Badge variant="warning">{t("followUpOverdue")}</Badge>
                         ) : (
@@ -377,6 +383,9 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                   </TableCell>
                   <TableCell className="hidden whitespace-nowrap text-text-secondary @2xl:table-cell">
                     <time dateTime={row.createdTime.toISOString()}>{format.relativeTime(row.createdTime, now)}</time>
+                  </TableCell>
+                  <TableCell className="hidden w-12 @2xl:table-cell">
+                    <CountingRowButton id={row.id} name={row.fullName ?? row.email ?? t("send.noName")} excluded={row.excludedAt !== null} />
                   </TableCell>
                 </TableRow>
               ))}

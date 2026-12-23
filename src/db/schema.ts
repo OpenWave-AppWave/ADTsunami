@@ -509,6 +509,8 @@ export const lead = pgTable(
     meetingBookedAt: timestamp("meeting_booked_at"),
     meetingRemindedAt: timestamp("meeting_reminded_at"),
     noShowAt: timestamp("no_show_at"),
+    // Taken out of the statistics by a member (a troll, a test): `src/lib/counted.ts`. The history says who and when.
+    excludedAt: timestamp("excluded_at"),
     // The last change of the lead or its notes, for API clients. Set by the trigger `lead_touch` (0024), which leaves out
     // the columns that only say what the worker already did: a new column of that kind belongs on the trigger's list.
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -527,7 +529,7 @@ export const lead = pgTable(
   ],
 );
 
-export const LEAD_EVENT_TYPES = ["stage", "owner", "crm", "value", "note", "contact", "erased", "imported", "follow_up", "meeting", "recording", "sent"] as const;
+export const LEAD_EVENT_TYPES = ["stage", "owner", "crm", "value", "note", "contact", "erased", "imported", "follow_up", "meeting", "recording", "sent", "counted"] as const;
 export type LeadEventType = (typeof LEAD_EVENT_TYPES)[number];
 /** Who changed a lead when it was not a member: an API key, a connected Ocean app or an AI client. */
 export const ORIGIN_KINDS = ["api_key", "connection", "mcp"] as const;

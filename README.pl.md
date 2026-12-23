@@ -28,6 +28,9 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   Leady eksportujesz do CSV.
 - Czas reakcji: czas do pierwszego kontaktu, cel ustawiany dla zespołu i przypomnienia e-mailem i na Slacku.
 - Umówione spotkania z przypomnieniem przed terminem i pytaniem „czy spotkanie się odbyło?” po nim.
+- Trolle i zgłoszenia testowe: „Nie licz do statystyk” na leadzie albo na kilku naraz na liście. Taki lead znika ze
+  statystyk, ocen reklam, alertów i decyzji menedżera AI i o niczym nie przypomina. Zostaje na liście z oznaczeniem i
+  wraca jednym kliknięciem.
 - Usunięcie leada kasuje jego dane osobowe, a zostawia daty, etap i wartość na potrzeby statystyk.
 
 **Analiza**

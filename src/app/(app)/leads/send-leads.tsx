@@ -17,6 +17,7 @@ import { useErrorText } from "@/lib/error-text";
 import { fromMinor } from "@/lib/ocean/contract";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
+import { useCounting } from "./counting";
 import { resendErasureAction, resendLeadAction, sendLeadsAction, sendRecordingAction } from "./actions";
 
 type Shown = SendPreview["leads"][number];
@@ -306,27 +307,44 @@ function Resend({ run, done }: { run: () => Promise<{ ok: true } | { ok: false; 
   );
 }
 
-const Selection = createContext<{ ids: ReadonlySet<string>; toggle: (id: string, on: boolean) => void }>({ ids: new Set(), toggle: () => {} });
+/** What the bar may do with a picked lead. */
+type Picked = { sendable: boolean; excluded: boolean };
+const Selection = createContext<{ rows: ReadonlyMap<string, Picked>; toggle: (id: string, picked: Picked | null) => void }>({ rows: new Map(), toggle: () => {} });
 
-/** The list with leads to pick and, once some are picked, the bar that sends them. */
+/** The list with leads to pick and, once some are picked, the bar that sends them or takes them out of the statistics. */
 export function LeadSelection({ max, children }: { max: number; children: ReactNode }) {
   const t = useTranslations("leads.send");
-  const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
-  const toggle = (id: string, on: boolean) =>
-    setIds((now) => {
-      const next = new Set(now);
-      if (on) next.add(id);
+  const c = useTranslations("leads.counting");
+  const [rows, setRows] = useState<ReadonlyMap<string, Picked>>(new Map());
+  const [pending, count] = useCounting();
+  const toggle = (id: string, picked: Picked | null) =>
+    setRows((now) => {
+      const next = new Map(now);
+      if (picked) next.set(id, picked);
       else next.delete(id);
       return next;
     });
+  const clear = () => setRows(new Map());
+  const which = (test: (row: Picked) => boolean) => [...rows].filter(([, row]) => test(row)).map(([id]) => id);
+  const [sendable, counted, excluded] = [which((r) => r.sendable), which((r) => !r.excluded), which((r) => r.excluded)];
   return (
-    <Selection value={{ ids, toggle }}>
+    <Selection value={{ rows, toggle }}>
       {children}
-      {ids.size > 0 && (
+      {rows.size > 0 && (
         <div role="region" aria-label={t("selection")} className="sticky bottom-3 z-(--z-sticky,10) flex flex-wrap items-center gap-x-4 gap-y-2 surface-float px-4 py-3 text-sm">
-          <span className="font-medium">{t("selected", { count: ids.size })}</span>
-          {ids.size > max ? <span className="text-destructive">{t("tooMany", { max })}</span> : <SendToHydrophone ids={[...ids]} label={t("open")} variant="default" onSent={() => setIds(new Set())} />}
-          <Button type="button" variant="ghost" onClick={() => setIds(new Set())}>
+          <span className="font-medium">{t("selected", { count: rows.size })}</span>
+          {sendable.length > max ? <span className="text-destructive">{t("tooMany", { max })}</span> : sendable.length > 0 && <SendToHydrophone ids={sendable} label={t("open")} variant="default" onSent={clear} />}
+          {counted.length > 0 && (
+            <Button type="button" variant="secondary" pending={pending} onClick={() => count(counted, false, clear)}>
+              {c("takeOut")}
+            </Button>
+          )}
+          {excluded.length > 0 && (
+            <Button type="button" variant="secondary" pending={pending} onClick={() => count(excluded, true, clear)}>
+              {c("putBack")}
+            </Button>
+          )}
+          <Button type="button" variant="ghost" onClick={clear}>
             {t("clear")}
           </Button>
         </div>
@@ -336,12 +354,12 @@ export function LeadSelection({ max, children }: { max: number; children: ReactN
 }
 
 /** Picks one row; above the link that covers the row. */
-export function SelectLead({ id, name }: { id: string; name: string }) {
+export function SelectLead({ id, name, sendable, excluded }: { id: string; name: string } & Picked) {
   const t = useTranslations("leads.send");
-  const { ids, toggle } = useContext(Selection);
+  const { rows, toggle } = useContext(Selection);
   return (
     <label className="relative z-[1] -m-2 inline-flex size-8 cursor-pointer items-center justify-center pointer-coarse:size-11">
-      <Checkbox aria-label={t("select", { name })} checked={ids.has(id)} onChange={(e) => toggle(id, e.target.checked)} />
+      <Checkbox aria-label={t("select", { name })} checked={rows.has(id)} onChange={(e) => toggle(id, e.target.checked ? { sendable, excluded } : null)} />
     </label>
   );
 }

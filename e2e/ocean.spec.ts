@@ -153,7 +153,11 @@ test("leads go to Hydrophone after a preview and one confirmation; it keeps the 
   // Two from the list, one of them refused.
   await fake("refuse", { status: 409, code: "erased_here" });
   await page.goto("/leads");
-  await expect(page.getByRole("checkbox", { name: "Choose Celina Zawadzka" })).toHaveCount(0);
+  // One that is there already can be picked for the statistics, never sent again.
+  await page.getByRole("checkbox", { name: "Choose Celina Zawadzka" }).check();
+  await expect(page.getByRole("region", { name: s.selection }).getByRole("button", { name: en.leads.counting.takeOut })).toBeVisible();
+  await expect(page.getByRole("region", { name: s.selection }).getByRole("button", { name: s.open })).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Choose Celina Zawadzka" }).uncheck();
   await page.getByRole("checkbox", { name: "Choose Damian Lis" }).check();
   await page.getByRole("checkbox", { name: "Choose Ewa Kruk" }).check();
   await page.getByRole("region", { name: s.selection }).getByRole("button", { name: s.open }).click();

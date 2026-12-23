@@ -3,6 +3,7 @@ import { accountEvent, ad, adAccount, adScore, adWindow } from "@/db/schema";
 import { type AdBadge, type AdFigures, type Baseline, classifyAd, DEFAULT_SCORE_RULES, improvement, type Score, type ScoreReason, type ScoreRules, scoreRulesSchema } from "@/lib/ad-score-rules";
 import type { ReachById } from "@/lib/ads-types";
 import { adWindowReach, type ProviderDeps, syncWindow } from "@/lib/ads-sync";
+import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
@@ -63,7 +64,7 @@ export async function computeScores(account: Account, rules: ScoreRules, today: 
           count(*) filter (where day >= ${since} and qualified_at is not null) qualified,
           count(*) filter (where day >= ${d6}) leads_recent,
           count(*) filter (where day between ${d13} and ${d7}) leads_before
-        from (select l.ad_id, l.qualified_at, ${leadDay} as day from lead l where l.ad_account_id = ${account.id} and l.ad_id is not null) x
+        from (select l.ad_id, l.qualified_at, ${leadDay} as day from lead l where l.ad_account_id = ${account.id} and ${counted} and l.ad_id is not null) x
         where day between ${from} and ${today}
         group by 1
       )
@@ -72,7 +73,7 @@ export async function computeScores(account: Account, rules: ScoreRules, today: 
       where ad.id in (select ad_id from d union select ad_id from l) and (coalesce(d.spend, 0) > 0 or coalesce(l.leads, 0) > 0)`),
     db.execute<Record<string, string | null>>(sql`
       select (select coalesce(sum(spend), 0) from ad_day where ad_account_id = ${account.id} and day between ${since} and ${today}) spend, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified
-      from lead l where l.ad_account_id = ${account.id} and ${leadDay} between ${since} and ${today}`),
+      from lead l where l.ad_account_id = ${account.id} and ${counted} and ${leadDay} between ${since} and ${today}`),
   ]);
   const baseline = { cpl: ratio(totals[0].spend, totals[0].leads), cpq: ratio(totals[0].spend, totals[0].qualified) };
   const ads = rows.map((r) => {

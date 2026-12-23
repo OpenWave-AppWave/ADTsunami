@@ -58,7 +58,7 @@ function render(locale: Locale, team: Team): Render {
 
 const owner = alias(user, "owner");
 
-/** The lead an alert is about, or null when the alert is no longer true (gone, erased, contacted, date changed, stage moved on). */
+/** The lead an alert is about, or null when the alert is no longer true (gone, erased, not counted, contacted, date changed, stage moved on). */
 async function leadFacts(kind: LeadAlertKind, id: string, detail: string | null): Promise<(LeadFacts & { ownerId: string | null }) | null> {
   const [row] = await db
     .select({
@@ -82,7 +82,7 @@ async function leadFacts(kind: LeadAlertKind, id: string, detail: string | null)
     .leftJoin(ad, eq(ad.id, lead.adId))
     .leftJoin(campaign, eq(campaign.id, lead.campaignId))
     .leftJoin(owner, eq(owner.id, lead.ownerId))
-    .where(and(sql`${lead.id}::text = ${id}`, isNull(lead.erasedAt), or(eq(lead.organic, true), sql`${lead.adAccountId} is not null`)));
+    .where(and(sql`${lead.id}::text = ${id}`, isNull(lead.erasedAt), isNull(lead.excludedAt), or(eq(lead.organic, true), sql`${lead.adAccountId} is not null`)));
   if (!row) return null;
   if (kind === "lead_follow_up" && (row.followUpAt?.toISOString() !== detail || CLOSED.has(row.stage))) return null;
   if (kind === "lead_sla" && (row.stage !== "new" || row.firstContactAt)) return null;

@@ -1929,7 +1929,9 @@
         "recordingTranscribed": "Nagranie rozmowy przetranskrybowane",
         "recordingFailed": "Nie udało się przetranskrybować nagrania rozmowy",
         "sent": "{actor} wysłał(a) leada do Hydrophone",
-        "enrolled": "{actor} wysłał(a) leada do kampanii w MailOcean i potwierdził(a) podstawę do wysyłki"
+        "enrolled": "{actor} wysłał(a) leada do kampanii w MailOcean i potwierdził(a) podstawę do wysyłki",
+        "notCounted": "{actor} wyłączył(a) leada ze statystyk",
+        "countedAgain": "{actor} przywrócił(a) leada do statystyk"
       },
       "delete": {
         "button": "Usuń dane osobowe",
@@ -2055,7 +2057,8 @@
       "mine": "Moje",
       "uncontacted": "Bez kontaktu",
       "today": "Kontakty na dziś",
-      "meetings": "Spotkania"
+      "meetings": "Spotkania",
+      "excluded": "Nie liczone"
     },
     "agesLabel": "Czeka",
     "ages": {
@@ -2250,6 +2253,17 @@
       "sending": "{app} dostaje informację, że dane tej osoby usunięto.",
       "told": "{app} wie, że dane tej osoby usunięto tutaj. Ktoś zdecyduje tam, czy też je usunąć.",
       "failed": "Nie udało się zawiadomić {app}. Dane tej osoby mogą tam nadal być."
+    },
+    "counting": {
+      "title": "Statystyki",
+      "badge": "Nie liczony",
+      "takeOut": "Nie licz do statystyk",
+      "putBack": "Licz znowu",
+      "named": "{action}: {name}",
+      "countedBody": "Ten lead liczy się w statystykach. Wyłącz trolle i zgłoszenia testowe: wydatki zostają, więc koszt leada wzrośnie. Licznik wyników w Meta się nie zmieni.",
+      "excludedBody": "Tego leada nie liczą statystyki, oceny reklam, alerty ani menedżer AI i nikt nie dostaje o nim przypomnień. Wydatki zostają, więc koszt leada jest wyższy.",
+      "out": "{count, plural, =0 {Bez zmian: już nieliczone.} one {Lead nie liczy się już do statystyk.} few {# leady nie liczą się już do statystyk.} many {# leadów nie liczy się już do statystyk.} other {# leada nie liczy się już do statystyk.}}",
+      "back": "{count, plural, =0 {Bez zmian: już liczone.} one {Lead znowu liczy się do statystyk.} few {# leady znowu liczą się do statystyk.} many {# leadów znowu liczy się do statystyk.} other {# leada znowu liczy się do statystyk.}}"
     }
   },
   "compare": {

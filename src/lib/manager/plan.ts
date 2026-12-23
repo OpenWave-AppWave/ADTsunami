@@ -4,6 +4,7 @@ import { accessFor, livePlanCampaign } from "@/lib/ad-changes";
 import { scoreRules } from "@/lib/ad-scores";
 import { syncWindow } from "@/lib/ads-sync";
 import { aiJson, type AiJsonInput, type AiJsonResult } from "@/lib/ai-text";
+import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { type AccountFacts, accountPhase, type BudgetFact, explanationSchema, type Explanation, type ManagerRules, recommend, type Variable } from "@/lib/manager/engine";
 import { weekSoFar } from "@/lib/manager/budgets";
@@ -44,7 +45,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
         select ad_id, sum(spend) spend, count(*) filter (where spend > 0) delivery from ad_day
         where ad_account_id = ${account.id} and day between ${since} and ${today} group by 1
       ), l as (
-        select l.ad_id, count(*) leads from lead l where l.ad_account_id = ${account.id} and l.ad_id is not null and ${leadDay} between ${since} and ${today} group by 1
+        select l.ad_id, count(*) leads from lead l where l.ad_account_id = ${account.id} and ${counted} and l.ad_id is not null and ${leadDay} between ${since} and ${today} group by 1
       )
       select a.id, coalesce(a.name, a.id) name, a.status, coalesce(d.spend, 0) spend, coalesce(d.delivery, 0) delivery, coalesce(l.leads, 0) leads,
         coalesce(s.tired, false) tired, ${changedDaysAgo(sql`a.adset_id, a.campaign_id`)} changed
@@ -55,13 +56,13 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
         (select coalesce(sum(spend), 0) from ad_day where ad_account_id = ${account.id} and day between ${d13} and ${today}) spend14,
         (select sum(clicks)::float / nullif(sum(impressions), 0) from ad_day where ad_account_id = ${account.id} and day between ${d6} and ${today}) ctr7,
         (select sum(clicks)::float / nullif(sum(impressions), 0) from ad_day where ad_account_id = ${account.id} and day between ${d29} and ${today}) ctr30,
-        (select count(*) from lead l where l.ad_account_id = ${account.id} and ${leadDay} between ${d13} and ${today}) leads14,
-        (select count(*) from lead l where l.ad_account_id = ${account.id} and ${leadDay} between ${d29} and ${today}) leads30`),
+        (select count(*) from lead l where l.ad_account_id = ${account.id} and ${counted} and ${leadDay} between ${d13} and ${today}) leads14,
+        (select count(*) from lead l where l.ad_account_id = ${account.id} and ${counted} and ${leadDay} between ${d29} and ${today}) leads30`),
     db.execute<Record<string, string | null>>(sql`
       select
         percentile_cont(0.5) within group (order by extract(epoch from l.first_contact_at - l.created_time) / 60) filter (where l.first_contact_at is not null) median,
         count(*) filter (where l.stage = 'new' and l.first_contact_at is null and l.created_time < now() - interval '24 hours') uncontacted
-      from lead l where l.ad_account_id = ${account.id} and l.erased_at is null and l.created_time > now() - interval '7 days'`),
+      from lead l where l.ad_account_id = ${account.id} and ${counted} and l.erased_at is null and l.created_time > now() - interval '7 days'`),
     db.execute<Record<string, string | null>>(sql`
       select variable, count(*) filter (where status = 'no_winner') failed,
         bool_or(status = 'running' or started_on >= ${monday} or decided_at >= ${monday}::date) this_week
@@ -95,7 +96,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
       select
         (select coalesce(sum(spend), 0) from ad_day where ad_account_id = ${account.id} and ${column} = ${h.id} and day between ${d6} and ${today}) spend7,
         (select count(*) from (select day from ad_day where ad_account_id = ${account.id} and ${column} = ${h.id} and day between ${d6} and ${today} group by day having sum(spend) >= ${h.daily * rules.scaleSpentShare}) x) near,
-        (select count(*) from lead l where l.ad_account_id = ${account.id} and l.${column} = ${h.id} and ${leadDay} between ${d6} and ${today}) leads7,
+        (select count(*) from lead l where l.ad_account_id = ${account.id} and ${counted} and l.${column} = ${h.id} and ${leadDay} between ${d6} and ${today}) leads7,
         (select extract(epoch from now() - max(c.applied_at)) / 86400 from ad_change c where c.state = 'applied' and c.field = 'daily_budget' and c.object_id = ${h.id}) changed`);
     const r = rows[0];
     budgets.push({ ...h, spend7: num(r.spend7), leads7: num(r.leads7), daysNearBudget: num(r.near), changedDaysAgo: numOrNull(r.changed) });
