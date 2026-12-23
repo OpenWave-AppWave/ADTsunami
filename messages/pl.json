@@ -466,7 +466,7 @@
       },
       "portHelp": "465 (SSL/TLS) albo 587 (STARTTLS)",
       "removeTitle": "Usunąć serwer poczty systemowej?",
-      "removeBody": "Reset hasła i zaproszenia e-mailem nie będą działać, dopóki znowu nie zapiszesz serwera. Otwarte zaproszenia i linki do zmiany hasła, które powstały od jego zapisania, wygasną.",
+      "removeBody": "Reset hasła i zaproszenia e-mailem nie będą działać, dopóki znowu nie zapiszesz serwera. Wszystkie otwarte zaproszenia i linki do zmiany hasła wygasną.",
       "removeConfirm": "Usuń serwer",
       "ownPassword": "Twoje hasło do ADTsunami",
       "ownPasswordHelp": "Przez ten serwer idą wszystkie linki do zmiany hasła, dlatego sprawdzamy, że to Ty.",
