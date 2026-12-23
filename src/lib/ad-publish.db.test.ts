@@ -1,16 +1,19 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { eq, inArray, like, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adBrief, adChange, adCopyVersion, adImage, adPublish, adset, appSetting, campaign, changePreview, metaConnection } from "@/db/schema";
+import { ad, adAccount, adBrief, adChange, adCopyVersion, adImage, adPublish, adset, adVideo, appSetting, campaign, changePreview, metaConnection } from "@/db/schema";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import { applyChange, previewChange } from "@/lib/ad-changes";
 import { continuePublish, deleteCreated, previewPublish, publishTargets, startPublish } from "@/lib/ad-publish";
 import type { PublishInput } from "@/lib/ad-publish-plan";
+import { remember } from "@/lib/ad-copy";
+import { removeVideoFiles } from "@/lib/ad-videos";
 import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
 import { db } from "@/lib/db";
 import { appsecretProof } from "@/lib/meta-graph";
 import { encryptSecret } from "@/lib/secrets";
 import { createMember } from "@/lib/team";
+import { sentText, storeVideo } from "@/test/own-video";
 
 // Feature 015. Meta and Zernio are a stubbed fetch that makes the objects a publish asks for (each a new id) and can
 // refuse or time out at one edge; these tests own the ad accounts 4101 (native) and 4102 (Zernio).
@@ -22,6 +25,7 @@ const token = `EAAB${randomBytes(16).toString("hex")}`;
 const pageToken = `EAAB${randomBytes(16).toString("hex")}`;
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 let memberId: string;
+let briefId: string;
 let versionId: string;
 let imageId: string;
 
@@ -63,6 +67,11 @@ const joinedNow = (account: string) => ({
   campaign: { id: JOINED[account].campaign, objective: "OUTCOME_LEADS", status: "ACTIVE" },
   ...joinable,
 });
+/** What Meta (or Zernio's job) says of a video sent to the account's library. */
+let videoAnswer: "processing" | "ready" | "error";
+/** The address Zernio gives for a video's file, and what happens while Meta takes a part of one. */
+let storage: string;
+let meanwhile: (() => Promise<unknown>) | null;
 const BUDGETED = "95001";
 let next: number;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -77,6 +86,7 @@ function meta(method: string, path: string, body: string) {
   }
   if (method === "GET" && path === `/${PAGE}`) return json({ id: PAGE, has_whatsapp_business_number: hasWhatsapp });
   if (method === "GET" && path === `/${PAGE}/leadgen_forms`) return json({ data: [] });
+  if (method === "GET" && path === "/9901") return json({ id: "9901", status: { video_status: videoAnswer } });
   if (method === "GET") {
     const id = path.slice(1);
     if (id === JOINED[NATIVE].adset) return json(joinedNow(NATIVE));
@@ -90,6 +100,13 @@ function meta(method: string, path: string, body: string) {
     return json({ success: true });
   }
   if (edge === "adimages") return json({ images: { bytes: { hash: createHash("md5").update(Buffer.from(fields.get("bytes") ?? "", "base64")).digest("hex"), url: "https://scontent.example.fbcdn.net/i.jpg" } } });
+  if (edge === "advideos") {
+    // Meta says how much it wants next: 4 bytes at a time here.
+    const [phase, from] = [fields.get("upload_phase"), Number(fields.get("start_offset")) + (fields.get("video_file_chunk")?.length ?? 0)];
+    if (phase === "finish") return json({ success: true });
+    const offsets = { start_offset: String(from), end_offset: String(Math.min(from + 4, 10)) };
+    return json(phase === "start" ? { upload_session_id: "661", video_id: "9901", ...offsets } : offsets);
+  }
   const id = String(next++);
   if (edge !== "leadgen_forms") switches.set(id, fields.get("status") ?? "PAUSED");
   const parent = fields.get("campaign_id") ?? fields.get("adset_id");
@@ -108,6 +125,11 @@ function zernio(method: string, path: string) {
   }
   if (path.endsWith("/presets")) return json({ data: hasWhatsapp ? [{ preset: "click_to_whatsapp", destination: "whatsapp", linkedBy: "page" }] : [{ preset: "click_to_whatsapp", destination: "whatsapp", linkedBy: "business" }] });
   if (method === "POST" && /\/(messaging-)?ads$/.test(path)) return json({ id: "job_1", type: "ad_create", status: "queued" }, 202);
+  if (path === "/media/uploads") return json({ id: "upl_1", uploadUrl: storage, url: "https://media.zernio.com/temp/a.mp4" }, 201);
+  if (path === "/media/uploads/upl_1/complete") return json({ id: "upl_1", status: "ready" });
+  if (method === "POST" && path.endsWith("/videos")) return json({ id: "vjob_1", type: "ad_video_upload", status: "queued" }, 202);
+  if (path === "/jobs/vjob_1") return json({ id: "vjob_1", status: { processing: "running", ready: "succeeded", error: "failed" }[videoAnswer], result: videoAnswer === "ready" ? { platformVideoId: "9902", thumbnailUrl: null } : null });
+  if (path.endsWith("/videos/9902")) return json({ status: videoAnswer });
   if (path === "/jobs/job_1") return json({ id: "job_1", status: "succeeded", result: { ads: [{ adId: "zad_1", platformAdId: "88003" }], campaignId: null, platformCampaignId: "88001", adSetId: null, platformAdSetId: "88002" }, errors: [] });
   if (method === "DELETE") {
     switches.set(path.split("/").at(-1) as string, "DELETED");
@@ -152,6 +174,7 @@ const input = (adAccountId = NATIVE): PublishInput => ({
   versionId,
   adIndex: 0,
   imageId,
+  videoId: null,
   adAccountId,
   pageId: PAGE,
   instagramId: null,
@@ -210,6 +233,7 @@ beforeAll(async () => {
   ]);
   await db.insert(appSetting).values({ name: "zernio", value: JSON.stringify({ key: encryptSecret("zernio-key", "app_setting:zernio:key"), last4: "-key", workspaceId: "w", profileId: "p" }) });
   const [brief] = await db.insert(adBrief).values({ name: "Ogrody", brief: { offer: "Nawadnianie", language: "pl" } as never, createdById: memberId }).returning({ id: adBrief.id });
+  briefId = brief.id;
   const [version] = await db.insert(adCopyVersion).values({ briefId: brief.id, n: 1, content: pkg, model: "test", createdById: memberId }).returning({ id: adCopyVersion.id });
   versionId = version.id;
   const [image] = await db
@@ -232,20 +256,31 @@ beforeEach(() => {
   promotable = [PAGE];
   named = true;
   unread = null;
+  videoAnswer = "ready";
+  storage = "https://z.r2.cloudflarestorage.com/temp/a.mp4?sig=1";
+  meanwhile = null;
   next = 70_000 + Math.floor(Math.random() * 1_000_000) * 100;
   vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
     const url = new URL(input);
     const method = init.method ?? "GET";
     const zernioCall = url.hostname === "api.zernio.com";
     const path = url.pathname.replace(/^\/(v27\.0|v2)/, "");
+    const text = await sentText(init.body);
+    if (method === "PUT") {
+      // The storage's address is a permission of its own: no key of ours goes there.
+      expect([url.hostname, new Headers(init.headers).get("authorization")]).toEqual(["z.r2.cloudflarestorage.com", null]);
+      writes.push({ method, path, body: text, key: null });
+      return new Response(null, { status: 200 });
+    }
     if (method !== "GET") {
-      writes.push({ method, path, body: String(init.body ?? ""), key: new Headers(init.headers).get("idempotency-key") });
+      writes.push({ method, path, body: text, key: new Headers(init.headers).get("idempotency-key") });
       if (failing && path.endsWith(`/${failing.edge}`)) {
         if (failing.how === "timeout") throw new DOMException("t", "TimeoutError");
         return zernioCall ? json({ error: { code: "invalid_field_value" } }, 400) : json({ error: { message: "no", type: "OAuthException", code: 100 } }, 400);
       }
     }
-    return zernioCall ? zernio(method, path) : meta(method, path, String(init.body ?? ""));
+    if (text.includes("upload_phase=transfer")) await meanwhile?.();
+    return zernioCall ? zernio(method, path) : meta(method, path, text);
   });
 });
 
@@ -293,7 +328,7 @@ describe("publishing natively", () => {
     expect(edges().at(-1)).toBe(edge);
 
     failing = null;
-    expect(await continuePublish(memberId, request.key)).toEqual({ ok: true });
+    expect(await continuePublish(memberId, request.key)).toEqual({ ok: true, running: false });
     expect((await publish(request.key)).state).toBe("created");
     const all = ["adimages", "leadgen_forms", "campaigns", "adsets", "adcreatives", "ads"];
     // Every step written once, the refused one twice (refused, then accepted).
@@ -417,7 +452,7 @@ describe("an ad for another goal (feature 022)", () => {
     expect(await published(request)).toEqual({ ok: true, id: request.key });
     expect((await publish(request.key)).state).toBe("failed");
     failing = null;
-    expect(await continuePublish(memberId, request.key)).toEqual({ ok: true });
+    expect(await continuePublish(memberId, request.key)).toEqual({ ok: true, running: false });
     expect(edges()).toEqual(["adimages", "campaigns", "adsets", "adsets", "adcreatives", "ads"]);
     const row = await publish(request.key);
     expect(row).toMatchObject({ state: "created", plan: { goal } });
@@ -527,6 +562,47 @@ describe("an ad in an existing ad set", () => {
     expect(writes).toEqual([]);
   });
 
+  it.each([
+    ["a form", NATIVE],
+    ["a chat", NATIVE],
+    ["a form", ZERNIO],
+    ["a chat", ZERNIO],
+  ])("shows the member's own video there, with %s: %s", async (opens, account) => {
+    const chat = opens === "a chat";
+    if (chat) {
+      await db.update(campaign).set({ objective: "OUTCOME_ENGAGEMENT" }).where(eq(campaign.id, JOINED[account].campaign));
+      joinable = { destination_type: "MESSENGER", optimization_goal: "CONVERSATIONS", campaign: { id: JOINED[account].campaign, objective: "OUTCOME_ENGAGEMENT", status: "ACTIVE" } };
+    }
+    // Zernio's stubbed job makes the same ad every time, and an earlier test's copy of it would stay.
+    await db.delete(ad).where(eq(ad.id, "88003"));
+    const video = await storeVideo(memberId, briefId);
+    const own = { videoId: video.id, imageId: video.coverId };
+    const request: PublishInput = { ...joining(account), ...own, ...(chat && { goal: "messages", cta: "MESSAGE_PAGE", form: undefined, chat: { app: "messenger", greeting: "Dzień dobry!", questions: ["Ile to kosztuje?"] } }) };
+    try {
+      expect(await published(request)).toEqual({ ok: true, id: request.key });
+      const row = await publish(request.key);
+      expect(row).toMatchObject({ state: "created", plan: { adset: { id: JOINED[account].adset }, video: { id: video.id } } });
+      expect(row.progress.adset).toBeUndefined();
+      const last = writes.at(-1) as Write;
+      if (account === NATIVE) {
+        expect(edges().filter((e) => e !== "advideos")).toEqual(["adimages", ...(chat ? [] : ["leadgen_forms"]), "adcreatives", "ads"]);
+        const story = JSON.parse(new URLSearchParams(writes.at(-2)?.body).get("object_story_spec") ?? "");
+        expect(story.video_data).toMatchObject({ video_id: "9901", image_hash: row.progress.image?.hash });
+        const sent = new URLSearchParams(last.body);
+        expect([sent.get("adset_id"), sent.get("status")]).toEqual([JOINED[NATIVE].adset, "PAUSED"]);
+      } else {
+        expect(edges()).toEqual(["images", "uploads", "a.mp4", "complete", "videos", ...(chat ? [] : ["lead-forms"]), chat ? "messaging-ads" : "ads"]);
+        const body = JSON.parse(last.body);
+        expect(body).toMatchObject({ adSetId: JOINED[ZERNIO].adset, status: "PAUSED", video: { id: "9902" } });
+        for (const key of ["imageUrl", "budgetAmount", "existingCampaignId", "goal"]) expect(body).not.toHaveProperty(key);
+      }
+      // Our copy has it in the ad set it joined, as a video.
+      expect((await db.select({ adsetId: ad.adsetId, creative: ad.creative }).from(ad).where(eq(ad.id, row.progress.ad?.id ?? "")))[0]).toMatchObject({ adsetId: JOINED[account].adset, creative: { format: "video" } });
+    } finally {
+      await db.update(campaign).set({ objective: "OUTCOME_LEADS" }).where(eq(campaign.id, JOINED[account].campaign));
+    }
+  });
+
   it("goes into a campaign that holds the budget, which takes no new ad set of ours", async () => {
     await db.update(campaign).set({ dailyBudget: "80" }).where(eq(campaign.id, "96000"));
     joinable = { daily_budget: "0" };
@@ -553,6 +629,163 @@ describe("an ad in an existing ad set", () => {
     children.set("97001", ["88003", "88009"]);
     expect(await deleteCreated(memberId, request.key)).toEqual({ ok: true });
     expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual(["DELETE /ads/88003"]);
+  });
+});
+
+describe("an ad with the member's own video (feature 022)", () => {
+  /** A new film of the ad, and the publish that shows it. */
+  const withVideo = async (account = NATIVE) => {
+    const video = await storeVideo(memberId, briefId);
+    return { video, request: { ...input(account), videoId: video.id, imageId: video.coverId } };
+  };
+  const now = { videoWaitMs: 0 };
+  const fieldsOf = (w: Write) => Object.fromEntries(new URLSearchParams(w.body));
+
+  it("goes to Meta in the parts Meta asks for, then into a paused ad with its cover, each a recorded change", async () => {
+    const { video, request } = await withVideo();
+    expect(await previewPublish(memberId, request)).toMatchObject({ ok: true, plan: { imageId: video.coverId, video: { id: video.id, durationMs: 12_000 } } });
+    expect(await startPublish(memberId, request)).toEqual({ ok: true, id: request.key });
+    expect(edges()).toEqual(["adimages", "advideos", "advideos", "advideos", "advideos", "advideos", "leadgen_forms", "campaigns", "adsets", "adcreatives", "ads"]);
+    const sent = writes.filter((w) => w.path === `/act_${NATIVE}/advideos`).map(fieldsOf);
+    expect(sent.map((f) => [f.upload_phase, f.start_offset, f.video_file_chunk])).toEqual([["start", undefined, undefined], ["transfer", "0", "0123"], ["transfer", "4", "4567"], ["transfer", "8", "89"], ["finish", undefined, undefined]]);
+    expect(sent[0].file_size).toBe("10");
+    const row = await publish(request.key);
+    expect(row).toMatchObject({ state: "created", progress: { video: { id: "9901" } } });
+    const story = JSON.parse(fieldsOf(writes.find((w) => w.path.endsWith("/adcreatives")) as Write).object_story_spec);
+    expect(story.video_data).toMatchObject({ video_id: "9901", image_hash: row.progress.image?.hash, call_to_action: { value: { link: "http://fb.me/", lead_gen_form_id: row.progress.form?.id } } });
+
+    const [change] = await db.select().from(adChange).where(eq(adChange.objectId, `${NATIVE}:${video.id}`));
+    expect(change).toMatchObject({ objectType: "video", field: "create", state: "applied", readBack: "9901", requestedBy: memberId, campaignId: null });
+    expect((await db.select({ creative: ad.creative }).from(ad).where(eq(ad.id, row.progress.ad?.id ?? "")))[0].creative).toMatchObject({ format: "video", videoId: "9901" });
+
+    // The library has it: a second ad sends no film.
+    writes = [];
+    const again = { ...input(), videoId: video.id, imageId: video.coverId };
+    await published(again);
+    expect((await publish(again.key)).state).toBe("created");
+    expect(edges()).not.toContain("advideos");
+  });
+
+  it.each([NATIVE, ZERNIO])("waits for Meta without an ad, and goes on from there without sending the film again: %s", async (account) => {
+    const { video, request } = await withVideo(account);
+    expect((await previewPublish(memberId, request)).ok).toBe(true);
+    videoAnswer = "processing";
+    await startPublish(memberId, request, now);
+    expect(await publish(request.key)).toMatchObject({ state: "failed", errorCode: "video_processing" });
+    const sent = edges();
+    expect(sent).not.toContain("ads");
+    expect((await db.select().from(adChange).where(eq(adChange.objectId, `${account}:${video.id}`)))[0]).toMatchObject({ state: "pending", made: account === NATIVE ? { video: "9901" } : { job: "vjob_1" } });
+    expect(await continuePublish(memberId, request.key, now)).toEqual({ ok: false, error: "video_processing" });
+    expect(edges()).toEqual(sent);
+
+    videoAnswer = "ready";
+    expect(await continuePublish(memberId, request.key, now)).toEqual({ ok: true, running: false });
+    expect((await publish(request.key)).state).toBe("created");
+    expect(edges().filter((e) => e === "advideos" || e === "videos")).toHaveLength(account === NATIVE ? 5 : 1);
+  });
+
+  it("through Zernio goes to its own storage, then to the library, then into one paused job", async () => {
+    const { video, request } = await withVideo(ZERNIO);
+    await published(request);
+    expect(await publish(request.key)).toMatchObject({ state: "created", progress: { video: { id: "9902" }, ad: { id: "88003" } } });
+    const [change] = await db.select({ key: adChange.idempotencyKey }).from(adChange).where(eq(adChange.objectId, `${ZERNIO}:${video.id}`));
+    expect(writes.map((w) => [w.method, w.path, w.key])).toEqual([
+      ["POST", `/ad-accounts/act_${ZERNIO}/images`, `${request.key}:image`],
+      ["POST", "/media/uploads", `${change.key}-start`],
+      ["PUT", "/temp/a.mp4", null],
+      ["POST", "/media/uploads/upl_1/complete", `${change.key}-there`],
+      ["POST", `/ad-accounts/act_${ZERNIO}/videos`, `${change.key}-add`],
+      ["POST", expect.stringMatching(/\/lead-forms$/), `${request.key}:form`],
+      ["POST", `/ad-accounts/act_${ZERNIO}/ads`, `${request.key}:ad`],
+    ]);
+    expect(writes[2].body).toBe("0123456789");
+    expect(JSON.parse(writes[4].body)).toEqual({ videoUrl: "https://media.zernio.com/temp/a.mp4", name: `adtsunami-${video.id.slice(0, 8)}` });
+    const job = JSON.parse(writes[6].body);
+    expect(job).toMatchObject({ status: "PAUSED", video: { id: "9902", thumbnailUrl: "https://scontent.example.fbcdn.net/z.jpg" } });
+    expect(job).not.toHaveProperty("imageUrl");
+  });
+
+  it("stops with the reason when Meta refuses the film or cannot process it, and sends it anew on the next try", async () => {
+    const { request } = await withVideo();
+    failing = { edge: "advideos", how: "refuse" };
+    await published(request);
+    expect(await publish(request.key)).toMatchObject({ state: "failed", errorCode: "video_refused" });
+    failing = null;
+    videoAnswer = "error";
+    expect(await continuePublish(memberId, request.key, now)).toEqual({ ok: false, error: "video_refused" });
+    videoAnswer = "ready";
+    writes = [];
+    expect(await continuePublish(memberId, request.key, now)).toEqual({ ok: true, running: false });
+    expect(edges().filter((e) => e === "advideos")).toHaveLength(5);
+  });
+
+  it("asks first about a film sent long ago, and sends it again only when Meta still works on it", async () => {
+    const [{ connectionId }] = await db.select({ connectionId: adAccount.connectionId }).from(adAccount).where(eq(adAccount.id, NATIVE));
+    /** A film whose sending was left pending seven hours ago. */
+    const forgotten = async () => {
+      const { video, request } = await withVideo();
+      const [{ id }] = await db
+        .insert(adChange)
+        .values({ connectionId: connectionId ?? "", source: "native", adAccountId: NATIVE, objectType: "video", objectId: `${NATIVE}:${video.id}`, objectName: "film", field: "create", before: "", after: JSON.stringify({ video: video.id }), requestedBy: memberId, idempotencyKey: randomUUID(), requestedAt: new Date(Date.now() - 7 * 3_600_000) })
+        .returning({ id: adChange.id });
+      await remember(id, "video", "9901");
+      expect((await previewPublish(memberId, request)).ok).toBe(true);
+      await startPublish(memberId, request, now);
+      return { id, request };
+    };
+    const stateOf = async (id: string) => (await db.select({ state: adChange.state, errorCode: adChange.errorCode, readBack: adChange.readBack }).from(adChange).where(eq(adChange.id, id)))[0];
+    const finished = await forgotten();
+    expect((await publish(finished.request.key)).state).toBe("created");
+    expect(edges()).not.toContain("advideos");
+    expect(await stateOf(finished.id)).toEqual({ state: "applied", errorCode: null, readBack: "9901" });
+
+    videoAnswer = "processing";
+    const lost = await forgotten();
+    expect(edges().filter((e) => e === "advideos")).toHaveLength(5);
+    expect(await stateOf(lost.id)).toMatchObject({ state: "failed", errorCode: "interrupted" });
+    expect(await publish(lost.request.key)).toMatchObject({ state: "failed", errorCode: "video_processing" });
+  });
+
+  it("stops with a reason, and can go on, when the film may not be sent or went with its ad meanwhile", async () => {
+    storage = "https://storage.evil.example/a.mp4";
+    const elsewhere = await withVideo(ZERNIO);
+    await published(elsewhere.request);
+    expect(await publish(elsewhere.request.key)).toMatchObject({ state: "failed", errorCode: "video_not_sent", runningUntil: null });
+    expect(writes.map((w) => w.method)).not.toContain("PUT");
+    expect((await db.select().from(adChange).where(eq(adChange.objectId, `${ZERNIO}:${elsewhere.video.id}`)))[0]).toMatchObject({ state: "failed", errorCode: "video_not_sent" });
+    storage = "https://z.r2.cloudflarestorage.com/temp/a.mp4?sig=1";
+    expect(await continuePublish(memberId, elsewhere.request.key, now)).toEqual({ ok: true, running: false });
+
+    const { video, request } = await withVideo();
+    meanwhile = () => removeVideoFiles([video.id]);
+    await published(request);
+    expect(await publish(request.key)).toMatchObject({ state: "failed", errorCode: "video_gone", runningUntil: null });
+    expect(edges()).not.toContain("campaigns");
+  });
+
+  it("answers at once when the film may go later, and says so to a second click", async () => {
+    const { request } = await withVideo();
+    expect((await previewPublish(memberId, request)).ok).toBe(true);
+    const work: (() => Promise<unknown>)[] = [];
+    const later = { ...now, later: (run: () => Promise<unknown>) => void work.push(run) };
+    expect(await startPublish(memberId, request, later)).toEqual({ ok: true, id: request.key });
+    expect(writes).toEqual([]);
+    expect(await publish(request.key)).toMatchObject({ state: "running", errorCode: null, runningUntil: expect.any(Date) });
+    expect(await continuePublish(memberId, request.key, later)).toEqual({ ok: false, error: "publish_busy" });
+    await work[0]();
+    expect((await publish(request.key)).state).toBe("created");
+  });
+
+  it("takes only a finished film of this very ad with its own cover", async () => {
+    const { video, request } = await withVideo();
+    const gone = { ok: false, error: "not_found" };
+    expect(await previewPublish(memberId, { ...request, imageId })).toEqual(gone);
+    expect(await previewPublish(memberId, { ...request, videoId: null })).toEqual(gone);
+    const foreign = await storeVideo(memberId, null);
+    expect(await previewPublish(memberId, { ...request, videoId: foreign.id, imageId: foreign.coverId })).toEqual(gone);
+    await db.update(adVideo).set({ status: "refused", error: "video_shape", durationMs: null }).where(eq(adVideo.id, video.id));
+    expect(await previewPublish(memberId, request)).toEqual(gone);
+    expect(writes).toEqual([]);
   });
 });
 
@@ -639,7 +872,7 @@ describe("publishing through Zernio", () => {
     await published(request);
     expect(await publish(request.key)).toMatchObject({ state: "failed", errorCode: "zernio_invalid_field_value" });
     failing = null;
-    expect(await continuePublish(memberId, request.key)).toEqual({ ok: true });
+    expect(await continuePublish(memberId, request.key)).toEqual({ ok: true, running: false });
 
     expect(writes.map((w) => `${w.method} ${w.path} ${w.key}`)).toEqual([
       `POST /ad-accounts/act_${ZERNIO}/images ${request.key}:image`,

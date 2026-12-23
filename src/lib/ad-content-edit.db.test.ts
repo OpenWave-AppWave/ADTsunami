@@ -1,16 +1,18 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { desc, eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adChange, adImage, adMedia, adset, appSetting, campaign, changePreview, metaConnection, notification } from "@/db/schema";
+import { ad, adAccount, adChange, adImage, adMedia, adset, adVideo, appSetting, campaign, changePreview, metaConnection, notification } from "@/db/schema";
 import type { AdValues } from "@/lib/ad-content";
 import { applyAdEdit, loadAdEdit, previewAdEdit } from "@/lib/ad-content-edit";
 import type { RawCreative } from "@/lib/ad-edit-text";
 import { deleteUnusedPhotos, imageFile, storePhoto } from "@/lib/ad-generator/service";
 import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
 import { db } from "@/lib/db";
+import { allow } from "@/lib/rate-limit";
 import { encryptSecret } from "@/lib/secrets";
 import { createMember } from "@/lib/team";
 import { samplePng } from "@/test/media-samples";
+import { sentText, storeVideo } from "@/test/own-video";
 
 // Feature 022, slice D. These tests own the Meta tables; Meta and Zernio are one stubbed world of two ads (111 native,
 // 211 through Zernio) and their creatives. Every request that is not a read is kept in `sent`.
@@ -24,6 +26,8 @@ let ads: Map<string, Ad>;
 let creatives: Map<string, RawCreative>;
 let sent: Sent[];
 let answer: ((call: Sent) => Response | null) | null;
+/** What Meta says of the video 9901 (Zernio's job of 9902) in the account's library. */
+let videoAnswer: "processing" | "ready";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const refused = (message: string) => json({ error: { message: "Invalid parameter", type: "OAuthException", code: 100, error_user_title: "Cannot save", error_user_msg: message } }, 400);
@@ -40,9 +44,16 @@ const add = (creative: Record<string, unknown>) => {
   return id;
 };
 
+const videoCreative = (id: string, over: object = {}): RawCreative => ({
+  id,
+  name: "Film",
+  object_story_spec: { page_id: "5001", video_data: { message: "Stary tekst", title: "Nagłówek", video_id: "800", image_hash: "a".repeat(32), call_to_action: { type: "SHOP_NOW", value: { link: LINK } }, ...over } },
+});
+
 function meta({ method, path, body }: Sent): Response {
   const [, id, edge] = path.split("/");
   const found = ads.get(id);
+  if (path === "/9901") return json({ id, status: { video_status: videoAnswer } });
   if (method === "GET") {
     if (!found) return json({ error: { code: 100, error_subcode: 33 } }, 400);
     const { creative, status, name } = found;
@@ -51,6 +62,7 @@ function meta({ method, path, body }: Sent): Response {
   const { appsecret_proof, execution_options, ...fields } = body;
   expect(appsecret_proof).toMatch(/^[0-9a-f]{64}$/);
   if (edge === "adimages") return json({ images: { bytes: { hash: "e".repeat(32), url: "https://scontent.fbcdn.net/new.png" } } });
+  if (edge === "advideos") return json(fields.upload_phase === "start" ? { upload_session_id: "661", video_id: "9901", start_offset: "0", end_offset: "10" } : fields.upload_phase === "transfer" ? { start_offset: "10", end_offset: "10" } : { success: true });
   if (JSON.stringify(fields).includes("refuse")) return refused("Not allowed words");
   if (execution_options) return json({ success: true });
   if (edge === "adcreatives") return json({ id: add(Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, parsed(v)]))) });
@@ -64,6 +76,10 @@ function zernio({ method, path, body }: Sent): Response {
   if (list === "creatives") return json(creatives.get(id));
   if (edge === "images") return json({ image: { hash: "e".repeat(32), url: "https://scontent.fbcdn.net/new.png" } }, 201);
   if (edge === "validations") return json({ validateOnly: true });
+  if (path === "/media/uploads") return json({ id: "upl_1", uploadUrl: "https://z.r2.cloudflarestorage.com/temp/a.mp4", url: "https://media.zernio.com/temp/a.mp4" }, 201);
+  if (path === "/media/uploads/upl_1/complete") return json({});
+  if (edge === "videos") return json({ id: "vjob_1", status: "queued" }, 202);
+  if (path === "/jobs/vjob_1") return json(videoAnswer === "ready" ? { status: "succeeded", result: { platformVideoId: "9902" } } : { status: "running" });
   const found = ads.get(id) as Ad;
   if (edge === "live-status") return json({ configuredStatus: found.status, platformStatus: found.status, statusReadAt: "now" });
   if (edge === "media") return json({ creative: { id: found.creative }, media: [] });
@@ -71,6 +87,10 @@ function zernio({ method, path, body }: Sent): Response {
     const { name, creative } = body as { name?: string; creative?: Record<string, string> };
     if (creative?.body?.includes("refuse")) return json({ error: { code: "platform_api_error", message: "Refused", details: { platformError: { error_user_msg: "Not allowed words" } } } }, 422);
     const before = creatives.get(found.creative) as RawCreative;
+    if (creative?.videoId) {
+      ads.set(id, { ...found, creative: add(videoCreative("", { video_id: creative.videoId })) });
+      return json({ id });
+    }
     const story = before.object_story_spec as { link_data: Record<string, unknown> & { call_to_action: { type: string; value: object } } };
     const { body: message, headline, leadGenFormId, imageUrl } = creative ?? {};
     const data = { ...story.link_data, ...(message && { message }), ...(headline && { name: headline }), ...(imageUrl && { picture: imageUrl }), ...(leadGenFormId && { call_to_action: { ...story.link_data.call_to_action, value: { lead_gen_form_id: leadGenFormId } } }) };
@@ -111,6 +131,7 @@ beforeEach(async () => {
   ads = new Map([["111", { name: "Reklama", status: "ACTIVE", creative: "900" }], ["211", { name: "Reklama Z", status: "PAUSED", creative: "901" }]]);
   sent = [];
   answer = null;
+  videoAnswer = "ready";
   for (const [n, adAccountId] of [["1", NATIVE], ["2", ZERNIO]]) {
     await db.insert(campaign).values({ id: `${n}00`, adAccountId, name: "Zima", status: "active", objective: "OUTCOME_LEADS" });
     await db.insert(adset).values({ id: `${n}01`, campaignId: `${n}00`, adAccountId, name: "Zestaw", ownStatus: "active" });
@@ -120,7 +141,11 @@ beforeEach(async () => {
     const url = new URL(input);
     if (url.hostname.endsWith("fbcdn.net")) return new Response(new Uint8Array(samplePng()), { headers: { "Content-Type": "image/png" } });
     const native = url.hostname === "graph.facebook.com";
-    const text = String(init.body ?? "");
+    const text = await sentText(init.body);
+    if (init.method === "PUT") {
+      sent.push({ method: "PUT", path: url.hostname, body: { text } });
+      return new Response(null, { status: 200 });
+    }
     const call = { method: init.method ?? "GET", path: url.pathname.replace(/^\/v[\d.]+/, ""), body: !text ? {} : native ? Object.fromEntries(new URLSearchParams(text)) : JSON.parse(text) };
     if (call.method !== "GET") sent.push(call);
     return answer?.(call) ?? (native ? meta(call) : zernio(call));
@@ -140,7 +165,7 @@ const dataOf = (id: string) => (creatives.get((ads.get(id) as Ad).creative)?.obj
 async function valuesOf(id: string, change: Partial<AdValues>): Promise<AdValues> {
   const loaded = await loadAdEdit(memberId, id);
   if (!loaded.ok) throw new Error(loaded.error);
-  return { name: loaded.form.name, ...loaded.form.shape.values, picture: null, ...change };
+  return { name: loaded.form.name, ...loaded.form.shape.values, picture: null, video: null, ...change };
 }
 async function editOf(id: string, change: Partial<AdValues>) {
   const preview = await previewAdEdit(memberId, id, await valuesOf(id, change));
@@ -301,6 +326,92 @@ describe("editing an ad through Zernio", () => {
     expect(ads.get("211")?.creative).toBe("901");
     expect(await previewAdEdit(memberId, "211", await valuesOf("211", { form: "7777" }))).toEqual({ ok: false, error: "form_gone" });
     expect(await previewAdEdit(memberId, "211", await valuesOf("211", { picture: randomUUID() }))).toEqual({ ok: false, error: "picture_gone" });
+  });
+});
+
+describe("a member's own video in an ad that runs", () => {
+  const storyOf = (id: string) => (creatives.get((ads.get(id) as Ad).creative)?.object_story_spec as Record<string, Record<string, unknown>>) ?? {};
+  const paths = () => writes().map((w) => w.path);
+  const upload = Array(3).fill(`/act_${NATIVE}/advideos`);
+
+  it("replaces another video with its cover, natively", async () => {
+    creatives.set("900", videoCreative("900", { caption_ids: ["5"] }));
+    const video = await storeVideo(memberId, null);
+    const loaded = await loadAdEdit(memberId, "111");
+    expect(loaded).toMatchObject({ ok: true, form: { source: "native", shape: { kind: "video", can: { picture: true, video: true } }, videos: expect.arrayContaining([expect.objectContaining({ id: video.id, coverId: video.coverId })]) } });
+    const edit = await editOf("111", { video: video.id });
+    expect(edit.changes).toEqual(expect.arrayContaining([{ field: "video", before: "800", after: video.id }, { field: "cover", before: null, after: video.coverId }]));
+    // Meta was asked about the ad with its present video: the new one is not there yet.
+    expect(JSON.parse(String(sent[0].body.object_story_spec)).video_data.video_id).toBe("800");
+    expect(writes()).toEqual([]);
+
+    // The member watched the present video first: its many byte ranges are counted by themselves.
+    for (let i = 0; i < 30; i++) allow(`ad-video:${memberId}`, 120, 60_000);
+    expect(await applyAdEdit(memberId, edit.request)).toMatchObject({ ok: true });
+    expect(paths()).toEqual([...upload, `/act_${NATIVE}/adimages`, `/act_${NATIVE}/adcreatives`, "/111"]);
+    expect(storyOf("111").video_data).toEqual({ message: "Stary tekst", title: "Nagłówek", video_id: "9901", image_hash: "e".repeat(32), call_to_action: { type: "SHOP_NOW", value: { link: LINK } } });
+    expect(await rowOf(edit.key)).toMatchObject({ state: "applied", made: { video: "9901", image: "e".repeat(32) } });
+    expect(await db.select().from(adChange).where(eq(adChange.objectId, `${NATIVE}:${video.id}`))).toMatchObject([{ objectType: "video", state: "applied", campaignId: "100", requestedBy: memberId }]);
+  });
+
+  it("gives a video ad only another cover, and takes the place of a picture with the ad's own words", async () => {
+    creatives.set("900", videoCreative("900"));
+    const cover = await editOf("111", { picture: await photo() });
+    expect(cover.changes.map((c) => c.field)).toEqual(["cover"]);
+    expect(await applyAdEdit(memberId, cover.request)).toMatchObject({ ok: true });
+    expect(storyOf("111").video_data).toMatchObject({ video_id: "800", image_hash: "e".repeat(32) });
+
+    ads.set("111", { ...(ads.get("111") as Ad), creative: add(linkCreative("")) });
+    const { id } = await storeVideo(memberId, null);
+    const edit = await editOf("111", { video: id, text: "Nowy tekst" });
+    expect(edit.changes).toContainEqual({ field: "video", before: null, after: id });
+    expect(await applyAdEdit(memberId, edit.request)).toMatchObject({ ok: true });
+    expect(storyOf("111")).toEqual({ page_id: "5001", video_data: { message: "Nowy tekst", title: "Nagłówek", link_description: "Opis", video_id: "9901", image_hash: "e".repeat(32), call_to_action: { type: "SHOP_NOW", value: { link: LINK } } } });
+  });
+
+  it("changes nothing while Meta processes the film, and the same confirmation goes on without sending it again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      const { id } = await storeVideo(memberId, null);
+      const edit = await editOf("111", { video: id });
+      videoAnswer = "processing";
+      answer = (call) => {
+        // A minute passes with the first question.
+        if (call.path === "/9901") vi.setSystemTime(Date.now() + 60_000);
+        return null;
+      };
+      expect(await applyAdEdit(memberId, edit.request)).toEqual({ ok: false, error: "video_processing" });
+      expect(paths()).toEqual(upload);
+      expect(await rowOf(edit.key)).toBeUndefined();
+      expect(ads.get("111")?.creative).toBe("900");
+      videoAnswer = "ready";
+      expect(await applyAdEdit(memberId, edit.request)).toMatchObject({ ok: true });
+      expect(paths()).toEqual([...upload, `/act_${NATIVE}/adimages`, `/act_${NATIVE}/adcreatives`, "/111"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("through Zernio replaces a video by its id in the library, and no picture", async () => {
+    const { id } = await storeVideo(memberId, null);
+    expect(await previewAdEdit(memberId, "211", await valuesOf("211", { video: id }))).toEqual({ ok: false, error: "invalid" });
+    creatives.set("901", videoCreative("901"));
+    expect(await loadAdEdit(memberId, "211")).toMatchObject({ ok: true, form: { source: "zernio", shape: { can: { picture: false, video: true } } } });
+    const edit = await editOf("211", { video: id });
+    expect(edit.changes.map((c) => c.field)).toEqual(["video"]);
+    expect(await applyAdEdit(memberId, edit.request)).toMatchObject({ ok: true });
+    expect(writes().map((w) => [w.method, w.path])).toEqual([["POST", "/media/uploads"], ["PUT", "z.r2.cloudflarestorage.com"], ["POST", "/media/uploads/upl_1/complete"], ["POST", `/ad-accounts/act_${ZERNIO}/videos`], ["PATCH", "/ads/211"]]);
+    expect(writes().at(-1)?.body).toEqual({ creative: { videoId: "9902" } });
+  });
+
+  it("is refused before anything is sent when it is gone or not checked yet", async () => {
+    const { id } = await storeVideo(memberId, null);
+    const edit = await editOf("111", { video: id });
+    await db.update(adVideo).set({ status: "checking", durationMs: null }).where(eq(adVideo.id, id));
+    expect(await previewAdEdit(memberId, "111", await valuesOf("111", { video: id }))).toEqual({ ok: false, error: "video_gone" });
+    expect(await applyAdEdit(memberId, edit.request)).toEqual({ ok: false, error: "video_gone" });
+    expect(await previewAdEdit(memberId, "111", await valuesOf("111", { video: randomUUID() }))).toEqual({ ok: false, error: "video_gone" });
+    expect(writes()).toEqual([]);
   });
 });
 

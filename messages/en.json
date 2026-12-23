@@ -928,8 +928,8 @@
       },
       "image": {
         "short": "Picture",
-        "title": "Choose the picture",
-        "intro": "Generate a picture for this text, upload your own photo or take one from another ad."
+        "title": "Choose the picture or video",
+        "intro": "Generate a picture for this text, upload your own photo or video, or take a picture from another ad."
       },
       "place": {
         "short": "Budget",
@@ -943,7 +943,7 @@
       },
       "own": {
         "title": "Write the text",
-        "intro": "The way you would say it to a customer. The picture comes next."
+        "intro": "The way you would say it to a customer. The picture or video comes next."
       }
     },
     "list": {
@@ -1089,7 +1089,8 @@
     },
     "image": {
       "form": "Ad picture",
-      "legend": "Pictures to choose from",
+      "legend": "Pictures and videos to choose from",
+      "video": "Video {n}",
       "generated": "Picture {n}",
       "own": "Photo {n}",
       "pending": "On its way…",
@@ -1100,7 +1101,7 @@
       "generateTitle": "Picture by the AI",
       "generate": "{count, plural, one {Generate a picture} other {Generate # pictures}}",
       "price": "About {cost}",
-      "photoTitle": "Your own photo",
+      "photoTitle": "Your own photo or video",
       "options": "Picture options",
       "concept": "What the picture shows",
       "conceptHelp": "A scene described for the AI, prepared for the chosen text.",
@@ -1115,7 +1116,7 @@
         "intro": "Pictures of your best ads. A copy goes into this ad; the other one does not change.",
         "use": "Use"
       },
-      "needed": "Generate a picture, upload a photo or take one from another ad.",
+      "needed": "Generate a picture, upload a photo or video, or take a picture from another ad.",
       "next": "Next",
       "download": "Download"
     },
@@ -1261,6 +1262,9 @@
       "notesIntro": "Tick each note once you have checked it.",
       "ticks": "Tick every note above the button first.",
       "metaPreview": "Meta's own preview",
+      "video": "Video",
+      "videoValue": "Your own video, {length}",
+      "videoLater": "The video goes to Meta only once the ad is created, and processing it can take a few minutes. The next page shows how it goes.",
       "create": "Create it paused",
       "made": "Already made from these texts",
       "goal": "Goal",
@@ -1465,6 +1469,12 @@
     "link_invalid": "Enter a full address that starts with https://.",
     "form_gone": "This ad's Page no longer has that form. Choose another one.",
     "picture_gone": "This picture is gone. Choose another one.",
+    "video_gone": "This video is gone. Choose another one.",
+    "video_checking": "The video is still being checked. Wait a moment.",
+    "video_processing": "Meta is still processing the video. Try to finish in a few minutes, the video is not sent again.",
+    "video_refused": "Meta did not accept this video. Choose another one.",
+    "video_slow": "Sending the video to Meta took too long. Try again.",
+    "video_not_sent": "The video did not reach Meta, because the answer was not what it usually is. Try again, and tell your administrator if it happens again.",
     "edit_in_two": "Through Zernio the text, headline, button, link and picture cannot all change at once. Save the picture on its own first, then the rest.",
     "creative_refused": "Meta did not accept the new version. The ad is unchanged.",
     "creative_not_made": "Meta did not answer and the new version is not ready. The ad is unchanged. Try again in a few minutes.",
@@ -3234,7 +3244,8 @@
       "ad": "Ad",
       "creative": "Creative",
       "form": "Instant Form",
-      "image": "Image"
+      "image": "Image",
+      "video": "Video"
     },
     "fields": {
       "status": "Status",
@@ -3245,6 +3256,7 @@
       "edit": "Settings edited",
       "copy": "Copy",
       "createForm": "Created",
+      "createVideo": "Sent to Meta",
       "archiveForm": "Archived"
     },
     "values": {
@@ -3353,11 +3365,17 @@
         "button": "Button",
         "link": "Link",
         "form": "Form",
-        "picture": "Picture"
+        "picture": "Picture",
+        "video": "Video",
+        "cover": "Video cover"
       },
       "empty": "none",
       "oldPicture": "the previous one",
       "newPicture": "a new one",
+      "oldCover": "the previous one",
+      "newCover": "a new one",
+      "oldVideo": "the previous one",
+      "newVideo": "a new one",
       "buttons": {
         "LEARN_MORE": "Learn more",
         "SIGN_UP": "Sign up",
@@ -3853,7 +3871,7 @@
         "deleted": "Deleted"
       },
       "intro": {
-        "running": "This publish stopped partway. What already exists in Meta is listed below. You can create the ad again from the same texts.",
+        "running": "This publish stopped partway. What already exists in Meta is listed below. Finish it, or create the ad again from the same texts.",
         "created": "Everything was created paused.",
         "failed": "It stopped before the end. What exists is listed below: continue from there, or delete it.",
         "deleted": "What this publish created in Meta was deleted."
@@ -3861,6 +3879,7 @@
       "stepsTitle": "What was made in Meta",
       "steps": {
         "image": "Image",
+        "video": "Video",
         "form": "Instant Form",
         "campaign": "Campaign",
         "adset": "Ad set",
@@ -3881,7 +3900,7 @@
       "continued": "Publish finished. Everything is paused: check it in Ads Manager, then switch it on here.",
       "delete": "Delete what was created",
       "deleteTitle": "Delete what this publish created?",
-      "deleteBody": "Deletes the paused campaign, ad set and ad in Meta. The image stays, and so does the form if one was made, as they spend nothing. Works only while all of them are still paused.",
+      "deleteBody": "Deletes the paused campaign, ad set and ad in Meta. The image, the video and the form stay if they were made, as they spend nothing. Works only while all of them are still paused.",
       "deleteConfirm": "Delete in Meta",
       "deleted": "Deleted in Meta.",
       "activateTitle": "Switch the ad on",
@@ -4536,6 +4555,33 @@
     "choose": "Upload photo",
     "help": "PNG or JPEG, shorter side at least {min} px. A photo that is too large is made smaller for you."
   },
+  "videoUpload": {
+    "choose": "Upload a video",
+    "help": "MP4 or MOV, up to {size} MB and {minutes} min, vertical, square or horizontal.",
+    "cancel": "Stop sending",
+    "sending": "Sending the video",
+    "figure": "{sent} of {size}",
+    "sendingExpect": "Stay on this page until the video is sent.",
+    "checking": "Checking the video…",
+    "player": "Video for the ad: {name}",
+    "remove": "Remove",
+    "errors": {
+      "video_too_large": "The video is too large. Choose a file up to 200 MB.",
+      "video_type": "This is not an MP4 or MOV video.",
+      "video_no_picture": "This file has no picture, only sound.",
+      "video_too_short": "The video is too short. It must last at least one second.",
+      "video_too_long": "The video is too long. It can last up to 4 minutes.",
+      "video_too_small": "The video is too small. Its shorter side must be at least 120 px.",
+      "video_shape": "This video is too narrow or too wide. Choose a shape from 9:16 to 1.91:1.",
+      "video_unreadable": "The video could not be read. Save it again as MP4 and try once more.",
+      "videos_full": "The team's videos have used up their space. Delete drafts with a video you do not need, or wait: unused videos and those of created ads go after 7 days.",
+      "disk_full": "The server has no space for this video.",
+      "busy": "This part of the video is being sent right now. Try again in a moment.",
+      "offset_mismatch": "The upload lost its place. Start again.",
+      "upload_interrupted": "The upload was interrupted. Try again.",
+      "too_large": "The file is larger than the browser said. Choose it again."
+    }
+  },
   "adContent": {
     "title": "Edit ad",
     "where": "Ad in the campaign “{campaign}”, account {account}",
@@ -4551,14 +4597,26 @@
     "formHelp": "Opens when somebody clicks the button.",
     "formsUnread": "The forms could not be read from Meta, so the form stays the same. Reload the page to try again.",
     "only": {
-      "video": "The video cannot be changed here yet.",
       "carousel": "In a carousel only the text above the cards can change. The cards stay as they are."
     },
     "picture": {
       "change": "Change picture",
       "legend": "The team's latest photos and images",
       "option": "Picture {n}",
-      "keep": "Keep the current picture"
+      "keep": "Keep the current picture",
+      "changeCover": "Change cover",
+      "coverHelp": "The cover is the picture people see before the video starts."
+    },
+    "video": {
+      "change": "Change video",
+      "insert": "Use a video instead of the picture",
+      "legend": "The team's latest videos",
+      "option": "Video {n}",
+      "keep": "Keep the current video",
+      "keepPicture": "Keep the picture",
+      "newAd": "The picture in this ad cannot be swapped for a video. Create a new ad for it.",
+      "noPicture": "A video cannot be swapped for a picture. Create a new ad for it.",
+      "zernioCover": "Meta picks the cover of the new video, because Zernio cannot set it in an existing ad."
     },
     "preview": "Preview",
     "reviewedAgain": "Meta will review this ad again. It may not show in the meantime.",

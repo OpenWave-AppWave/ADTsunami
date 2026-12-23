@@ -8,9 +8,10 @@ import { db } from "@/lib/db";
 import { suggestedBudget } from "@/lib/manager/builder";
 import { encryptSecret } from "@/lib/secrets";
 import { createMember } from "@/lib/team";
+import { storeVideo } from "@/test/own-video";
 import { samplePng } from "@/test/media-samples";
 import { signedIn } from "@/test/signed-in";
-import { accountChoices, adPictures, askedTarget, choosePicture, chooseText, createAd, fillDetails, listAds, orderPictures, placeChoice, placeStart, savePlace, startAccount, summaryOf, takeAdPicture, writeTexts } from "./flow";
+import { accountChoices, adPictures, askedTarget, choosePicture, chooseText, chooseVideo, createAd, fillDetails, listAds, orderPictures, placeChoice, placeStart, savePlace, startAccount, summaryOf, takeAdPicture, writeTexts } from "./flow";
 import type { CopyPackage } from "./schema";
 import { type BriefInput, duplicateBrief, getBrief, saveBrief, saveRunwareKey, setUploadReference } from "./service";
 import { openStep, reachedStep } from "./steps";
@@ -361,6 +362,24 @@ describe("where and for how much", () => {
     expect(await suggestedBudget("999")).toBeNull();
   });
 
+  it("goes on with the ad's own film and its cover, until a picture is chosen instead", async () => {
+    const { id, imageId } = await withPicture();
+    const [video, foreign] = [await storeVideo(memberId, id), await storeVideo(memberId, null)];
+    expect(await chooseVideo(id, memberId, foreign.id)).toEqual({ ok: false, error: "not_found" });
+    expect(await chooseVideo(id, memberId, video.id)).toEqual({ ok: true });
+    expect(await opened(id)).toMatchObject({ step: "place", flow: { imageId: video.coverId, videoId: video.id } });
+    // A film's cover is no picture of its own.
+    expect(await choosePicture(id, memberId, video.coverId)).toEqual({ ok: false, error: "not_found" });
+    const start = await placeStart(memberId, id);
+    if (!start.ok) throw new Error(start.error);
+    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, pageId: PAGE, pageName: "Ogrody", instagramId: null, websiteUrl: "https://ogrody.example", dailyBudget: "50", form: { kind: "existing", id: "6241" } }, words: null })).toEqual({ ok: true });
+    expect(await summaryOf(id, memberId)).toMatchObject({ ok: true, plan: { imageId: video.coverId, video: { id: video.id, durationMs: 12_000 } } });
+    expect(await choosePicture(id, memberId, imageId)).toEqual({ ok: true });
+    const shown = await summaryOf(id, memberId);
+    expect(shown).toMatchObject({ ok: true, plan: { imageId } });
+    expect(shown.ok && shown.plan.video).toBeUndefined();
+  });
+
   it("keeps the member's choices, and other words of the form as a new version", async () => {
     const { id, imageId } = await withPicture();
     const start = await placeStart(memberId, id);
@@ -688,7 +707,7 @@ describe("creating the ad", () => {
     // The form exists; the campaign holds no ad yet.
     expect((await opened(id)).flow.place).toMatchObject({ form: { kind: "existing" }, campaign: { kind: "new" }, dailyBudget: "50" });
     refused = null;
-    expect(await continuePublish(memberId, shown.key)).toEqual({ ok: true });
+    expect(await continuePublish(memberId, shown.key)).toEqual({ ok: true, running: false });
     expect((await opened(id)).flow.place).toMatchObject({ campaign: { kind: "existing" }, dailyBudget: "" });
   });
 

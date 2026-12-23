@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { ad, adAccount, adBrief, adCopyVersion, adImage, adMedia, adPublish, adset, campaign } from "@/db/schema";
+import { ad, adAccount, adBrief, adCopyVersion, adImage, adMedia, adPublish, adset, adVideo, campaign } from "@/db/schema";
 import { liveSetup } from "@/lib/ad-changes";
 import { fittingCta, type Goal, GOALS, OBJECTIVES } from "@/lib/ad-goals";
 import { chatAppOf, type JoinedAdset, joinedPart } from "@/lib/ad-join";
 import type { PreviewFormat } from "@/lib/ad-preview";
 import { mediaFor } from "@/lib/ad-previews";
-import { joinableAdset, type JoinableCampaign, type PageTarget, previewPublish, publishAccounts, type PublishAccount, publishPreview, publishTargets, startPublish } from "@/lib/ad-publish";
+import { joinableAdset, type JoinableCampaign, type PageTarget, previewPublish, publishAccounts, type PublishAccount, publishPreview, publishTargets, type RunOptions, startPublish } from "@/lib/ad-publish";
 import { CHAT_APPS, type ChatApp, completeFor, nextDay, type Place, placeInput, proposalOf, type PublishInput, publishInput, type PublishPlan, SALE_EVENTS } from "@/lib/ad-publish-plan";
 import type { AdPixel } from "@/lib/ads-types";
 import { aiJson, aiTextStatus } from "@/lib/ai-text";
@@ -245,7 +245,7 @@ export async function chooseText(id: string, memberId: string, { versionId, adIn
   if (versionId === null) {
     const { pkg, flags } = enforceLimits(ownPackage(text, briefSchema.parse(row.brief), goal), goal);
     const own = await insertVersion(id, { content: pkg, flags, edited: true, model: "own", cost: 0, createdById: memberId });
-    return own ? keepFlow(id, { pick: { versionId: own, adIndex: 0 }, imageId: null }, memberId) : notFound;
+    return own ? keepFlow(id, { pick: { versionId: own, adIndex: 0 }, imageId: null, videoId: null }, memberId) : notFound;
   }
   const version = await versionIn(id, versionId);
   const chosen = version?.pkg.ads[adIndex];
@@ -255,7 +255,7 @@ export async function chooseText(id: string, memberId: string, { versionId, adIn
   const wanted = { ...text, cta: fittingCta(goal, text.cta) };
   const changed = (Object.keys(wanted) as (keyof AdText)[]).some((key) => wanted[key] !== chosen[key]);
   const kept = changed ? await corrected(id, memberId, version, withAd(version.pkg, adIndex, wanted), goal) : versionId;
-  return kept ? keepFlow(id, { pick: { versionId: kept, adIndex }, ...(!same && { imageId: null }) }, memberId) : notFound;
+  return kept ? keepFlow(id, { pick: { versionId: kept, adIndex }, ...(!same && { imageId: null, videoId: null }) }, memberId) : notFound;
 }
 
 // ---- Step 3: the picture
@@ -298,7 +298,14 @@ async function pickedText(id: string) {
 export async function choosePicture(id: string, memberId: string, imageId: string): Promise<Result> {
   if (!isId(id) || !isId(imageId)) return invalid;
   const [found] = await db.select({ id: adImage.id }).from(adImage).where(and(eq(adImage.id, imageId), eq(adImage.briefId, id), eq(adImage.status, "done")));
-  return found ? keepFlow(id, { imageId }, memberId) : notFound;
+  return found ? keepFlow(id, { imageId, videoId: null }, memberId) : notFound;
+}
+
+/** The video an ad goes on with: any finished one of its own, its poster standing where a picture would. */
+export async function chooseVideo(id: string, memberId: string, videoId: string): Promise<Result> {
+  if (!isId(id) || !isId(videoId)) return invalid;
+  const [cover] = await db.select({ id: adImage.id }).from(adImage).innerJoin(adVideo, eq(adVideo.id, adImage.videoId)).where(and(eq(adVideo.id, videoId), eq(adVideo.briefId, id), eq(adVideo.status, "ready")));
+  return cover ? keepFlow(id, { imageId: cover.id, videoId }, memberId) : notFound;
 }
 
 const PICTURE_ADS = 6;
@@ -508,7 +515,7 @@ export async function savePlace(id: string, memberId: string, { accountId, place
 /** What an ad publishes, from what is kept of it; null while a step is missing. */
 async function publishable(id: string, key: string, acknowledged: number[]): Promise<{ input: PublishInput; compliance: CopyPackage["ads"][number]["compliance"]; flow: Flow } | null> {
   const found = await getBrief(id);
-  const { goal = "leads", accountId, pick, imageId, place } = found?.flow ?? {};
+  const { goal = "leads", accountId, pick, imageId, videoId, place } = found?.flow ?? {};
   const pkg = found?.versions.find((v) => v.id === pick?.versionId)?.pkg;
   const text = pkg?.ads[pick?.adIndex ?? 0];
   if (!found || !pick || !place || !text) return null;
@@ -530,6 +537,7 @@ async function publishable(id: string, key: string, acknowledged: number[]): Pro
     versionId: pick.versionId,
     adIndex: pick.adIndex,
     imageId,
+    videoId,
     acknowledged,
   });
   return parsed.success ? { input: parsed.data, compliance: text.compliance, flow: found.flow } : null;
@@ -553,7 +561,7 @@ export async function metaPreview(id: string, format: PreviewFormat): Promise<Re
 }
 
 /** Creates the ad a member confirmed, paused (015), if it is still what the summary under `key` showed. */
-export async function createAd(id: string, memberId: string, key: string, acknowledged: number[]): Promise<Result<{ id: string }>> {
+export async function createAd(id: string, memberId: string, key: string, acknowledged: number[], options?: RunOptions): Promise<Result<{ id: string }>> {
   const ready = await publishable(id, key, acknowledged);
-  return ready ? startPublish(memberId, ready.input) : invalid;
+  return ready ? startPublish(memberId, ready.input, options) : invalid;
 }

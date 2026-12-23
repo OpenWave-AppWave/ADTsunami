@@ -45,8 +45,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   figures show the change against the period before. Up to 20 can be paused or resumed at once.
 - Edit the name, dates, bid strategy, audience and placements, duplicate a campaign, ad set or ad (the copy starts
   paused), archive or delete it after typing its name.
-- Edit an ad's texts, button, link, form and picture (one of the generated images or your own photo) next to a live
-  preview. The review shows the old and the new version before anything is sent to Meta.
+- Edit an ad's texts, button, link, form, picture (one of the generated images or your own photo) and video next to
+  a live preview. The review shows the old and the new version before anything is sent to Meta.
 - Lead forms: every Instant Form of your Pages with its leads. Build one from an offer with the AI's help or by hand, with a
   live preview: intro, contact details, your own questions, consents and a thank-you screen. Correct one as a copy, or
   archive it.
@@ -72,7 +72,7 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   messages in Messenger, on Instagram or on WhatsApp, with a greeting and ready questions.
 - The AI writes three texts to choose from (for leads also an Instant Form), from the offer alone or on the model of one of your
   winning ads. Pictures come from [Runware](https://runware.ai), within a monthly budget you set; you can also use your
-  own photo or one from another ad. Without an AI key you write the text yourself.
+  own photo or video (MP4 or MOV, up to 200 MB and 4 minutes) or a picture from another ad. Without an AI key you write the text yourself.
 - The Page, the audience, the form and the daily budget are filled in from your last campaign and your lead goal.
 - Add an ad set to a campaign, or an ad to an ad set, straight from the campaigns view. An ad in an existing ad set
   shares its budget, audience and dates.

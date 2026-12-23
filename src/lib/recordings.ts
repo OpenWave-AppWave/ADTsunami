@@ -1,12 +1,7 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, open, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Readable, Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
-import type { ReadableStream as NodeReadableStream } from "node:stream/web";
-import { promisify } from "node:util";
 import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, appSetting, lead, leadEvent, leadRecording, user } from "@/db/schema";
@@ -14,6 +9,7 @@ import { db } from "@/lib/db";
 import { queueErasures } from "@/lib/connect/erasure-out";
 import { queueOceanEvents, queueRecording } from "@/lib/jobs";
 import { monthSpent } from "@/lib/ad-generator/service";
+import { CHUNK_BYTES, freeSpace, hasRoom, only, receivePart, recordingsDir, runMedia, sizeOf } from "@/lib/media-files";
 import * as openrouter from "@/lib/openrouter";
 import { decryptSecret, encryptSecret, readable } from "@/lib/secrets";
 import { type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
@@ -122,16 +118,11 @@ export async function testOpenRouterKey(info = openrouter.keyInfo): Promise<Resu
 
 export const MAX_BYTES = 1024 ** 3;
 export const MAX_DURATION_MS = 2 * 3_600_000;
-/** One upload request carries at most this much (the browser sends the file in parts; resumable, short requests). */
-export const CHUNK_BYTES = 16 * 1024 ** 2;
-/** Free space that must remain on the volume after an upload. */
-const RESERVE_BYTES = 1024 ** 3;
 // OpenRouter's inline audio limit; 2 h of 24 kbit/s Opus is about 21 MB.
 const MAX_STT_BYTES = 25 * 1024 ** 2;
 /** Reasons a retry cannot change (the file itself). */
 export const FINAL_ERRORS = ["too_long", "no_audio", "not_media"] as const;
 
-export const recordingsDir = () => process.env.RECORDINGS_DIR ?? "/data/recordings";
 const filePath = (id: string, suffix: "" | ".ogg" | ".part" = "") => join(recordingsDir(), `${id}${suffix}`);
 
 /** An entry in the lead's history; the lead counts as changed for API clients. */
@@ -186,19 +177,10 @@ async function head(path: string) {
 
 type StartInput = { leadId: string; memberId: string; fileName: string; size: number; type: string };
 
-/** Bytes the recordings volume can still take. */
-async function freeSpace() {
-  const s = await statfs(recordingsDir());
-  return s.bavail * s.bsize;
-}
-
-/** Whether `incoming` more bytes fit while 1 GB stays free, counting what open uploads still have to send. */
-export const hasRoom = (freeBytes: number, incoming: number, pending = 0) => freeBytes - pending - incoming >= RESERVE_BYTES;
-
 /** Bytes that unfinished uploads have declared and not sent yet. */
 async function pendingBytes() {
   const open = await db.select({ id: leadRecording.id, sizeBytes: leadRecording.sizeBytes }).from(leadRecording).where(eq(leadRecording.status, "uploading"));
-  const sent = await Promise.all(open.map(async (r) => (await stat(filePath(r.id, ".part")).catch(() => null))?.size ?? 0));
+  const sent = await Promise.all(open.map(async (r) => (await sizeOf(filePath(r.id, ".part"))) ?? 0));
   return open.reduce((sum, r, i) => sum + Math.max(0, r.sizeBytes - sent[i]), 0);
 }
 
@@ -230,14 +212,10 @@ export async function startUpload(input: StartInput, freeBytes = freeSpace): Pro
   return { ok: true, id: created.id, chunkBytes: CHUNK_BYTES };
 }
 
-// One part at a time per recording (single web container).
-const receiving = new Set<string>();
-
 /**
- * Appends one part at `offset` (streamed to disk, never held in memory). A part beyond the declared size or over
- * CHUNK_BYTES ends the upload and deletes it; a part the volume has no room for (1 GB stays free) is refused before
- * it is read. The last part checks the first bytes (audio or video only), names the file by the recording id and
- * queues the transcription.
+ * Appends one part at `offset` (`receivePart`). A part beyond the declared size or over CHUNK_BYTES ends the upload and
+ * deletes it. The last part checks the first bytes (audio or video only), names the file by the recording id and queues
+ * the transcription.
  */
 export async function appendChunk(
   id: string,
@@ -250,58 +228,32 @@ export async function appendChunk(
   if (!isId(id) || !Number.isSafeInteger(offset) || offset < 0 || !body) return { ok: false, error: "invalid" };
   const [row] = await db.select({ leadId: leadRecording.leadId, sizeBytes: leadRecording.sizeBytes, status: leadRecording.status, mime: leadRecording.mime, createdById: leadRecording.createdById }).from(leadRecording).where(eq(leadRecording.id, id));
   if (!row || row.createdById !== memberId || row.status !== "uploading") return { ok: false, error: "not_found" };
-  if (receiving.has(id)) return { ok: false, error: "busy" };
-  receiving.add(id);
-  try {
-    const part = filePath(id, ".part");
-    const received = (await stat(part).catch(() => null))?.size;
-    if (received === undefined) return { ok: false, error: "not_found" };
-    if (received !== offset) return { ok: false, error: "offset_mismatch" };
-    let count = 0;
-    const limit = Math.min(CHUNK_BYTES, row.sizeBytes - offset);
-    // Checked again for every part: other uploads may have used the space since this one started.
-    if (!hasRoom(await freeBytes(), limit)) return { ok: false, error: "disk_full" };
-    const counter = new Transform({
-      transform(chunk: Buffer, _encoding, done) {
-        count += chunk.length;
-        done(count > limit ? new Error("too_large") : null, chunk);
-      },
-    });
-    try {
-      await pipeline(Readable.fromWeb(body as NodeReadableStream), counter, createWriteStream(part, { flags: "a" }));
-    } catch (error) {
-      if (error instanceof Error && error.message === "too_large") {
-        await deleteRecording(id);
-        return { ok: false, error: "too_large" };
-      }
-      // A dropped connection: the part is cut back to what arrived before it, so the browser can resume from there.
-      const file = await open(part, "r+");
-      await file.truncate(offset).finally(() => file.close());
-      return { ok: false, error: "upload_interrupted" };
-    }
-    const total = offset + count;
-    if (total < row.sizeBytes) return { ok: true, received: total, done: false };
-    const mime = sniffMedia(await head(part), row.mime === "video/*");
-    if (!mime) {
-      await deleteRecording(id);
-      return { ok: false, error: "not_media" };
-    }
-    await rename(part, filePath(id));
-    const finished = await db.transaction(async (tx) => {
-      const [updated] = await tx
-        .update(leadRecording)
-        .set({ status: "uploaded", mime })
-        .where(and(eq(leadRecording.id, id), eq(leadRecording.status, "uploading")))
-        .returning({ id: leadRecording.id });
-      if (updated) await recordingEvent(tx, { leadId: row.leadId, actorId: memberId, toValue: "uploaded" });
-      return Boolean(updated);
-    });
-    if (!finished) return { ok: false, error: "not_found" };
-    await queue(id);
-    return { ok: true, received: total, done: true };
-  } finally {
-    receiving.delete(id);
+  const part = filePath(id, ".part");
+  const taken = await receivePart(part, row.sizeBytes, offset, body, freeBytes);
+  if ("error" in taken) {
+    if (taken.error === "too_large") await deleteRecording(id);
+    return { ok: false, error: taken.error };
   }
+  const { received } = taken;
+  if (received < row.sizeBytes) return { ok: true, received, done: false };
+  const mime = sniffMedia(await head(part), row.mime === "video/*");
+  if (!mime) {
+    await deleteRecording(id);
+    return { ok: false, error: "not_media" };
+  }
+  await rename(part, filePath(id));
+  const finished = await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(leadRecording)
+      .set({ status: "uploaded", mime })
+      .where(and(eq(leadRecording.id, id), eq(leadRecording.status, "uploading")))
+      .returning({ id: leadRecording.id });
+    if (updated) await recordingEvent(tx, { leadId: row.leadId, actorId: memberId, toValue: "uploaded" });
+    return Boolean(updated);
+  });
+  if (!finished) return { ok: false, error: "not_found" };
+  await queue(id);
+  return { ok: true, received, done: true };
 }
 
 // ---- Lead page
@@ -340,7 +292,7 @@ export async function recordingFile(id: string) {
   if (!isId(id)) return null;
   const [row] = await db.select({ mime: leadRecording.mime, fileName: leadRecording.fileName, status: leadRecording.status }).from(leadRecording).where(eq(leadRecording.id, id));
   if (!row || row.status === "uploading") return null;
-  const size = (await stat(filePath(id)).catch(() => null))?.size;
+  const size = await sizeOf(filePath(id));
   return size === undefined ? null : { path: filePath(id), mime: row.mime, fileName: row.fileName, size };
 }
 
@@ -403,19 +355,15 @@ export async function retryRecording(id: string, queue = queueRecording): Promis
 
 // ---- Processing (worker, queue `recordings`)
 
-/** Runs ffprobe or ffmpeg on an uploaded file with at most 2 GB of memory (a normal recording takes some 200 MB). */
-const run = (tool: "ffprobe" | "ffmpeg", args: string[], options: { timeout: number; maxBuffer: number }) =>
-  promisify(execFile)("sh", ["-c", 'ulimit -v 2097152 2>/dev/null; exec "$0" "$@"', tool, ...args], { ...options, killSignal: "SIGKILL" });
-// Only the demuxers of the containers sniffMedia accepts: a file never reaches ffmpeg's other parsers. Only this file:
-// nothing in it can name an address or another file to read.
-const INPUT = ["-protocol_whitelist", "file", "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,ogg,wav,avi,flac,amr,aiff,asf,mpeg,aac,mp3"];
+// The containers sniffMedia accepts.
+const INPUT = only("mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,ogg,wav,avi,flac,amr,aiff,asf,mpeg,aac,mp3");
 
 export type Probe = { durationMs: number; audio: boolean; video: boolean };
 
 /** Duration and streams from ffprobe; null when it is no media file ffprobe can read. */
 export async function probeMedia(path: string): Promise<Probe | null> {
   try {
-    const { stdout } = await run("ffprobe", ["-v", "error", ...INPUT, "-print_format", "json", "-show_format", "-show_streams", path], { timeout: 120_000, maxBuffer: 4 * 1024 ** 2 });
+    const { stdout } = await runMedia("ffprobe", ["-v", "error", ...INPUT, "-print_format", "json", "-show_format", "-show_streams", path], { timeout: 120_000 });
     const info = z
       .object({ format: z.object({ duration: z.coerce.number().optional() }), streams: z.array(z.object({ codec_type: z.string().optional(), disposition: z.object({ attached_pic: z.number().optional() }).optional() })) })
       .parse(JSON.parse(stdout));
@@ -437,10 +385,10 @@ export async function probeMedia(path: string): Promise<Probe | null> {
  * over the inline limit are written, whatever the input claims.
  */
 export async function transcodeAudio(input: string, output: string) {
-  await run(
+  await runMedia(
     "ffmpeg",
     ["-nostdin", "-v", "error", "-y", ...INPUT, "-i", input, "-t", String(MAX_DURATION_MS / 1000), "-fs", String(MAX_STT_BYTES + 1), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "24k", "-f", "ogg", output],
-    { timeout: 30 * 60_000, maxBuffer: 4 * 1024 ** 2 },
+    { timeout: 30 * 60_000 },
   );
 }
 
@@ -566,6 +514,3 @@ export async function sweepRecordings(now = new Date()): Promise<{ abandoned: nu
   }
   return { abandoned: abandoned.length, orphans };
 }
-
-/** Bytes of the original from `start` to `end` (inclusive), for HTTP range answers. */
-export const readRange = (path: string, start: number, end: number) => Readable.toWeb(createReadStream(path, { start, end })) as ReadableStream<Uint8Array>;

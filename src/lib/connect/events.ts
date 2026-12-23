@@ -3,7 +3,7 @@ import type { PeerApp } from "@/db/schema";
 import { db, withoutQueryValues } from "@/lib/db";
 import { CONNECTION_HEADER, CONTRACT_VERSION, errorBody, type EventReply, fileRequest, parseEvent } from "@/lib/ocean/contract";
 import { type Delivery, deliveryFrom, readBody, verify } from "@/lib/ocean/signature";
-import { readRange } from "@/lib/recordings";
+import { readRange } from "@/lib/media-files";
 import { allow, clientIp, secondsLeft } from "@/lib/rate-limit";
 import { acceptPairing, closeConnection, incoming } from "./connections";
 import { applyErased } from "./erasure";

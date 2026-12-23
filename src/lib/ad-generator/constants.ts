@@ -21,3 +21,24 @@ export const MAX_PHOTO_PIXELS = 40_000_000;
 export const MAX_PHOTO = 3_300_000;
 export const COPY_ESTIMATE_USD = 0.1;
 export const DEFAULT_BUDGET_USD = 20;
+
+// ---- A member's own video for an ad (feature 022)
+
+/**
+ * Meta takes 4 GB and 241 minutes; ours are what a small server can hold and send: the file and its copy without
+ * metadata lie on the volume together, and the whole of it goes to Meta while a publish runs.
+ */
+export const MAX_VIDEO_BYTES = 200 * 1024 ** 2;
+export const MAX_VIDEO_SECONDS = 240;
+/** Meta's smallest video (Ads Guide). */
+export const MIN_VIDEO_SECONDS = 1;
+export const MIN_VIDEO_SIDE = 120;
+/** From 9:16 to 1.91:1, the shapes Meta's placements show, with 3% for sizes rounded to whole blocks. */
+export const VIDEO_SHAPES = { narrowest: 0.97 * (9 / 16), widest: 1.03 * 1.91 } as const;
+/** All own videos of the team together. */
+export const TEAM_VIDEO_BYTES = 2 * 1024 ** 3;
+/** What a browser calls MP4 and MOV; the file itself decides. */
+export const VIDEO_TYPES = ["video/mp4", "video/quicktime"];
+
+/** An own video as the pages show it: `coverId` is its poster (an `ad_image`), once it is ready. */
+export type OwnVideo = { id: string; status: "uploading" | "checking" | "ready" | "refused"; error: string | null; durationMs: number | null; coverId: string | null };

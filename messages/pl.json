@@ -928,8 +928,8 @@
       },
       "image": {
         "short": "Obraz",
-        "title": "Wybierz obraz",
-        "intro": "Wygeneruj obraz do tego tekstu, wgraj własne zdjęcie albo weź je z innej reklamy."
+        "title": "Wybierz obraz lub film",
+        "intro": "Wygeneruj obraz do tego tekstu, wgraj własne zdjęcie lub film albo weź obraz z innej reklamy."
       },
       "place": {
         "short": "Budżet",
@@ -943,7 +943,7 @@
       },
       "own": {
         "title": "Napisz tekst",
-        "intro": "Tak, jak powiesz to klientowi. Potem dobierzesz obraz."
+        "intro": "Tak, jak powiesz to klientowi. Potem dobierzesz obraz lub film."
       }
     },
     "list": {
@@ -1089,7 +1089,8 @@
     },
     "image": {
       "form": "Obraz reklamy",
-      "legend": "Obrazy do wyboru",
+      "legend": "Obrazy i filmy do wyboru",
+      "video": "Film {n}",
       "generated": "Obraz {n}",
       "own": "Zdjęcie {n}",
       "pending": "Powstaje…",
@@ -1100,7 +1101,7 @@
       "generateTitle": "Obraz od AI",
       "generate": "{count, plural, one {Wygeneruj obraz} few {Wygeneruj # obrazy} many {Wygeneruj # obrazów} other {Wygeneruj # obrazu}}",
       "price": "Około {cost}",
-      "photoTitle": "Własne zdjęcie",
+      "photoTitle": "Własne zdjęcie lub film",
       "options": "Opcje obrazu",
       "concept": "Co ma być na obrazie",
       "conceptHelp": "Opis sceny dla AI, przygotowany do wybranego tekstu.",
@@ -1115,7 +1116,7 @@
         "intro": "Obrazy Waszych najlepszych reklam. Kopia trafi do tej reklamy, a tamta się nie zmieni.",
         "use": "Użyj"
       },
-      "needed": "Wygeneruj obraz, wgraj zdjęcie albo weź je z innej reklamy.",
+      "needed": "Wygeneruj obraz, wgraj zdjęcie lub film albo weź obraz z innej reklamy.",
       "next": "Dalej",
       "download": "Pobierz"
     },
@@ -1261,6 +1262,9 @@
       "notesIntro": "Zaznacz każdą uwagę, gdy ją sprawdzisz.",
       "ticks": "Zaznacz najpierw każdą uwagę nad przyciskiem.",
       "metaPreview": "Podgląd od Meta",
+      "video": "Film",
+      "videoValue": "Własny film, {length}",
+      "videoLater": "Film trafi do Meta dopiero po utworzeniu reklamy, a jego przetworzenie może potrwać kilka minut. Postęp zobaczysz na następnej stronie.",
       "create": "Utwórz wstrzymaną",
       "made": "Z tych tekstów już powstały",
       "goal": "Cel",
@@ -1465,6 +1469,12 @@
     "link_invalid": "Podaj pełny adres, który zaczyna się od https://.",
     "form_gone": "Strona tej reklamy nie ma już takiego formularza. Wybierz inny.",
     "picture_gone": "Tego zdjęcia już nie ma. Wybierz inne.",
+    "video_gone": "Tego filmu już nie ma. Wybierz inny.",
+    "video_checking": "Film jest jeszcze sprawdzany. Poczekaj chwilę.",
+    "video_processing": "Meta jeszcze przetwarza film. Spróbuj dokończyć za kilka minut, film nie wyśle się drugi raz.",
+    "video_refused": "Meta nie przyjęła tego filmu. Wybierz inny.",
+    "video_slow": "Wysyłanie filmu do Meta trwało zbyt długo. Spróbuj ponownie.",
+    "video_not_sent": "Film nie trafił do Meta, bo odpowiedź była inna niż zwykle. Spróbuj ponownie, a jeśli to się powtórzy, zgłoś to administratorowi.",
     "edit_in_two": "Przez Zernio nie da się zmienić naraz tekstu, nagłówka, przycisku, linku i zdjęcia. Zapisz najpierw samo zdjęcie, a potem resztę.",
     "creative_refused": "Meta nie przyjęła nowej wersji. Reklama jest bez zmian.",
     "creative_not_made": "Meta nie odpowiedziała i nowa wersja nie jest gotowa. Reklama jest bez zmian. Spróbuj ponownie za kilka minut.",
@@ -3234,7 +3244,8 @@
       "ad": "Reklama",
       "creative": "Kreacja",
       "form": "Formularz błyskawiczny",
-      "image": "Obraz"
+      "image": "Obraz",
+      "video": "Film"
     },
     "fields": {
       "status": "Stan",
@@ -3245,6 +3256,7 @@
       "edit": "Zmienione ustawienia",
       "copy": "Kopia",
       "createForm": "Utworzony",
+      "createVideo": "Wysłany do Meta",
       "archiveForm": "Zarchiwizowany"
     },
     "values": {
@@ -3353,11 +3365,17 @@
         "button": "Przycisk",
         "link": "Link",
         "form": "Formularz",
-        "picture": "Zdjęcie"
+        "picture": "Zdjęcie",
+        "video": "Film",
+        "cover": "Okładka filmu"
       },
       "empty": "brak",
       "oldPicture": "dotychczasowe",
       "newPicture": "nowe",
+      "oldCover": "dotychczasowa",
+      "newCover": "nowa",
+      "oldVideo": "dotychczasowy",
+      "newVideo": "nowy",
       "buttons": {
         "LEARN_MORE": "Dowiedz się więcej",
         "SIGN_UP": "Zarejestruj się",
@@ -3853,7 +3871,7 @@
         "deleted": "Usunięte"
       },
       "intro": {
-        "running": "Ta publikacja zatrzymała się w trakcie. Poniżej widać, co już powstało w Meta. Reklamę możesz utworzyć jeszcze raz z tych samych tekstów.",
+        "running": "Ta publikacja zatrzymała się w trakcie. Poniżej widać, co już powstało w Meta. Dokończ ją albo utwórz reklamę jeszcze raz z tych samych tekstów.",
         "created": "Wszystko powstało wstrzymane.",
         "failed": "Publikacja zatrzymała się przed końcem. Poniżej widać, co już istnieje: dokończ ją albo usuń utworzone.",
         "deleted": "To, co ta publikacja utworzyła w Meta, zostało usunięte."
@@ -3861,6 +3879,7 @@
       "stepsTitle": "Co powstało w Meta",
       "steps": {
         "image": "Obraz",
+        "video": "Film",
         "form": "Formularz błyskawiczny",
         "campaign": "Kampania",
         "adset": "Zestaw reklam",
@@ -3881,7 +3900,7 @@
       "continued": "Publikacja dokończona. Wszystko jest wstrzymane: sprawdź to w Menedżerze reklam i włącz tutaj.",
       "delete": "Usuń utworzone",
       "deleteTitle": "Usunąć to, co utworzyła ta publikacja?",
-      "deleteBody": "Usuwa w Meta wstrzymaną kampanię, zestaw reklam i reklamę. Obraz i formularz, jeśli powstał, zostają, bo nic nie wydają. Działa tylko wtedy, gdy wszystko jest nadal wstrzymane.",
+      "deleteBody": "Usuwa w Meta wstrzymaną kampanię, zestaw reklam i reklamę. Obraz, film i formularz zostają, jeśli powstały, bo nic nie wydają. Działa tylko wtedy, gdy wszystko jest nadal wstrzymane.",
       "deleteConfirm": "Usuń w Meta",
       "deleted": "Usunięte w Meta.",
       "activateTitle": "Włącz reklamę",
@@ -4536,6 +4555,33 @@
     "choose": "Wgraj zdjęcie",
     "help": "PNG albo JPEG, krótszy bok co najmniej {min} px. Zbyt duże zdjęcie zmniejszy się samo."
   },
+  "videoUpload": {
+    "choose": "Wgraj film",
+    "help": "MP4 albo MOV, do {size} MB i {minutes} min, pionowy, kwadratowy albo poziomy.",
+    "cancel": "Przerwij wysyłanie",
+    "sending": "Wysyłam film",
+    "figure": "{sent} z {size}",
+    "sendingExpect": "Zostań na tej stronie, aż film się wyśle.",
+    "checking": "Sprawdzam film…",
+    "player": "Film do reklamy: {name}",
+    "remove": "Usuń",
+    "errors": {
+      "video_too_large": "Film jest za duży. Wybierz plik do 200 MB.",
+      "video_type": "To nie jest film MP4 ani MOV.",
+      "video_no_picture": "W tym pliku nie ma obrazu, tylko dźwięk.",
+      "video_too_short": "Film jest za krótki. Musi trwać co najmniej sekundę.",
+      "video_too_long": "Film jest za długi. Może trwać najwyżej 4 minuty.",
+      "video_too_small": "Film jest za mały. Krótszy bok musi mieć co najmniej 120 px.",
+      "video_shape": "Ten film jest zbyt wąski albo zbyt szeroki. Wybierz proporcje od 9:16 do 1,91:1.",
+      "video_unreadable": "Nie udało się odczytać tego filmu. Zapisz go jeszcze raz jako MP4 i spróbuj ponownie.",
+      "videos_full": "Filmy zespołu zajęły całe miejsce. Usuń niepotrzebne szkice z filmem albo poczekaj: nieużywane filmy i filmy z utworzonych reklam znikają po 7 dniach.",
+      "disk_full": "Na serwerze brakuje miejsca na ten film.",
+      "busy": "Ta część filmu właśnie się wysyła. Spróbuj ponownie za chwilę.",
+      "offset_mismatch": "Wysyłanie filmu się pogubiło. Zacznij od nowa.",
+      "upload_interrupted": "Wysyłanie filmu zostało przerwane. Spróbuj ponownie.",
+      "too_large": "Plik okazał się większy, niż podała przeglądarka. Wybierz go jeszcze raz."
+    }
+  },
   "adContent": {
     "title": "Edycja reklamy",
     "where": "Reklama w kampanii „{campaign}”, konto {account}",
@@ -4551,14 +4597,26 @@
     "formHelp": "Otwiera się po kliknięciu przycisku.",
     "formsUnread": "Nie udało się odczytać formularzy z Meta, więc formularz zostaje ten sam. Odśwież stronę, aby spróbować ponownie.",
     "only": {
-      "video": "Filmu nie da się tu jeszcze zmienić.",
       "carousel": "W karuzeli zmienisz tylko tekst nad kartami. Karty zostają, jakie są."
     },
     "picture": {
       "change": "Zmień zdjęcie",
       "legend": "Ostatnie zdjęcia i obrazy zespołu",
       "option": "Zdjęcie {n}",
-      "keep": "Zostaw obecne zdjęcie"
+      "keep": "Zostaw obecne zdjęcie",
+      "changeCover": "Zmień okładkę",
+      "coverHelp": "Okładka to obraz, który widać, zanim film ruszy."
+    },
+    "video": {
+      "change": "Zmień film",
+      "insert": "Wstaw film zamiast zdjęcia",
+      "legend": "Ostatnie filmy zespołu",
+      "option": "Film {n}",
+      "keep": "Zostaw obecny film",
+      "keepPicture": "Zostaw zdjęcie",
+      "newAd": "Zdjęcia w tej reklamie nie da się zamienić na film. Utwórz do niego nową reklamę.",
+      "noPicture": "Filmu nie da się zamienić na zdjęcie. Utwórz do niego nową reklamę.",
+      "zernioCover": "Okładkę nowego filmu wybierze Meta, bo Zernio nie pozwala jej ustawić w istniejącej reklamie."
     },
     "preview": "Podgląd",
     "reviewedAgain": "Meta sprawdzi tę reklamę od nowa. W tym czasie może się nie wyświetlać.",

@@ -23,7 +23,7 @@ import {
   type SEARCH_LOCALES,
   waitFor,
 } from "@/lib/ads-http";
-import { type AdAccountInfo, type AdInfo, type AdPixel, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type ListedAd, type Outcome, ownStatus, type ProviderError, type ReachById, type ReachLevel, type Window } from "@/lib/ads-types";
+import { type AdAccountInfo, type AdInfo, type AdPixel, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type ListedAd, type Outcome, ownStatus, type ProviderError, type ReachById, type ReachLevel, type VideoState, type Window } from "@/lib/ads-types";
 import { LIVE_FORM_FIELDS, type LiveForm, readLiveForm } from "@/lib/lead-form";
 import { formItem, type ListedForm, listedForm } from "@/lib/meta-graph";
 import { BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows } from "@/lib/meta-insights";
@@ -1012,6 +1012,29 @@ export async function copyJob(key: string, jobId: string, options: Options = {})
   if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
   const { status, result: made, errors } = parsed.data;
   return { ok: true, value: { status, id: made?.copiedCampaignId ?? made?.copiedAdSetId ?? made?.copiedAdId ?? null, error: status === "failed" ? (errors?.[0] ?? { code: "job_failed" }) : null } };
+}
+
+const videoState = z.object({ status: z.enum(["processing", "ready", "error"]) });
+/** Whether Meta finished processing a video in an ad account's library (feature 022). */
+export async function videoStatus(key: string, accountId: string, adAccountId: string, videoId: string): Promise<Outcome<VideoState>> {
+  const result = await adsRequest("zernio", "GET", `/ad-accounts/act_${adAccountId}/videos/${videoId}`, { bearer: key, query: { connectionId: accountId } });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const { data } = videoState.safeParse(result.body);
+  return data ? { ok: true, value: data.status } : { ok: false, error: { kind: "transient", code: "invalid_response" } };
+}
+
+const videoJobSchema = z.object({
+  status: z.enum(["queued", "running", "succeeded", "failed"]),
+  result: z.object({ platformVideoId: metaId }).nullable().optional(),
+});
+/** The job that puts a video into an ad account's library: Meta's id of it once it is processed; `error` when it failed. */
+export async function videoJob(key: string, jobId: string): Promise<Outcome<{ state: VideoState; id: string | null }>> {
+  const result = await adsRequest("zernio", "GET", `/jobs/${jobId}`, { bearer: key });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const { data } = videoJobSchema.safeParse(result.body);
+  if (!data) return { ok: false, error: { kind: "transient", code: "invalid_response" } };
+  const id = data.result?.platformVideoId ?? null;
+  return { ok: true, value: { state: data.status === "failed" ? "error" : data.status === "succeeded" && id ? "ready" : "processing", id } };
 }
 
 /** The job Zernio answers an ad create with: running, or the ids of the ad, ad set and campaign, or why it failed. */

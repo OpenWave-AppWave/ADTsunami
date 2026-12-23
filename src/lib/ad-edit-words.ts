@@ -92,6 +92,10 @@ export function changeLines(words: Words, changes: EditChange[], currency: strin
         return line(c.before?.name ?? t("edit.empty"), c.after?.name ?? t("edit.empty"));
       case "picture":
         return line(t("edit.oldPicture"), t("edit.newPicture"));
+      case "cover":
+        return line(t("edit.oldCover"), t("edit.newCover"));
+      case "video":
+        return line(t(c.before ? "edit.oldVideo" : "edit.empty"), t("edit.newVideo"));
     }
   });
 }
@@ -106,8 +110,8 @@ export function rowChanges(words: Words, row: { objectType: AdChangeObject; fiel
   const changed = (label: string, before: string, after: string) => t("list.changed", { label, before, after });
   switch (row.field) {
     case "create":
-      // A form runs nothing by itself, so it is not made paused.
-      return [t(row.objectType === "form" ? "fields.createForm" : "fields.create")];
+      // A form or a video runs nothing by itself, so it is not made paused.
+      return [t(row.objectType === "form" ? "fields.createForm" : row.objectType === "video" ? "fields.createVideo" : "fields.create")];
     case "delete":
       return [t(row.objectType === "form" ? "fields.archiveForm" : row.after === "archived" ? "values.archived" : "fields.delete")];
     case "copy":

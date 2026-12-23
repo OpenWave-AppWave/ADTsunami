@@ -55,7 +55,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `ad-generator/target.ts` with `ad-join.ts` (the campaign and ad set a link asks for, and whether an ad set can take the ad),
   `manager/builder.ts` (the suggested budget, less what running lead campaigns have), `ad-goals.ts` (pure: what an ad is
   for, with each goal's campaign objectives and buttons); publishing it (feature 015): `ad-publish.ts` (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body); editing what an ad shows (feature
-  022): `ad-content.ts` (pure: what of an ad may change, the new creative) and `ad-content-edit.ts` (preview and apply).
+  022): `ad-content.ts` (pure: what of an ad may change, the new creative) and `ad-content-edit.ts` (preview and apply);
+  members' own videos (feature 022): `ad-videos.ts` (upload, checking, files, deletion), `ad-video-library.ts` (into an ad
+  account's library) and `media-files.ts` (parts, ffmpeg and byte ranges, shared with call recordings).
 - `src/lib/ocean`: Ocean Connect, code shared by the three Ocean apps (events and their schemas, signatures, the client
   for another app's address, retries, API keys, REST and OpenAPI, tokens for personal data). The same files live in
   every app: change them here first, keep imports relative (`node:*` and `zod` only, `@modelcontextprotocol/server` in
@@ -188,6 +190,16 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   brief when they are for a running ad. The bytes decide the type and metadata is removed; 3.3 MB at most, because Zernio
   takes no more per request (the browser makes larger ones smaller). The worker deletes those for running ads that
   nothing used within 7 days.
+- Own videos (`ad_video`): MP4 or MOV up to 200 MB and 4 min, 2 GB for the team, in parts through `/api/uploads/videos`;
+  files in `ad-videos/` on the recordings volume, never in Postgres and never at a public address of ours. The worker
+  (queue `ad-videos`) decides by content and keeps only a copy without metadata; its poster is an `ad_image` with
+  `video_id`, which stands wherever a picture would (`flow.imageId`, a plan's `imageId`, an edit's `picture`) as the
+  cover. `videoInLibrary` sends a video as one `ad_change` row (`create`, `video`, object `<ad account>:<ad_video id>`)
+  with several writes: Meta's chunked `advideos`, or Zernio's own upload (its storage, `isStorageUrl`). The row stays
+  pending while Meta processes the video (`video_processing`), so a retry goes on from there and never sends it twice. A
+  publish with a video runs after the answer (`later`). Hourly (`video-cleanup`) uploads without a new part for 2 hours
+  go, and videos of over 7 days that no draft picked and no unfinished publish waits for; an ad created and left alone
+  for 7 days lets its video go too (its flow loses the pick): Meta has its copy.
 - Lead forms belong to a Page: natively every call about one uses the Page's own token, through Zernio its `pageId`. Only
   Pages that a tracked account may advertise are opened (natively `promote_pages`: the token may manage other clients'
   Pages too), and the `ad_change` row names that account (`create` with `object_id` `form:<key>`, `delete` → `archived`

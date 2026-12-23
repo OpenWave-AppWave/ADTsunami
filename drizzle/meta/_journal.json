@@ -316,6 +316,13 @@
       "when": 1798038312763,
       "tag": "0044_new_ad",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798048351054,
+      "tag": "0045_own_videos",
+      "breakpoints": true
     }
   ]
 }

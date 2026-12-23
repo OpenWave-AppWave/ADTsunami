@@ -1,4 +1,6 @@
-/** Tiny, structurally valid image files with metadata that uploads must strip (tests only). */
+import { execFileSync } from "node:child_process";
+
+/** Tiny, structurally valid image and video files with metadata that uploads must strip (tests only). */
 
 const chunk = (type: string, data: Buffer) => {
   const b = Buffer.alloc(12 + data.length);
@@ -74,4 +76,22 @@ export function sampleWebp() {
   head.write("RIFF", 0, "latin1");
   head.writeUInt32LE(body.length, 4);
   return Buffer.concat([head, body]);
+}
+
+type Clip = { seconds?: number; size?: string; codec?: string | null; audio?: string | null; place?: boolean; turn?: number };
+
+/** A video of a few KB made by ffmpeg at `path` (its ending names the container); `place`: with the metadata of a phone and a camera's note inside the picture stream, `turn`: recorded on its side. */
+export function sampleVideo(path: string, { seconds = 2, size = "160x160", codec = "libx264", audio = path.endsWith("webm") ? null : "aac", place, turn }: Clip = {}) {
+  const base = turn ? `${path}.${path.split(".").at(-1)}` : path;
+  // prettier-ignore
+  execFileSync("ffmpeg", [
+    "-nostdin", "-v", "error", "-y",
+    ...(codec ? ["-f", "lavfi", "-i", `testsrc=size=${size}:rate=10:duration=${seconds}`] : []),
+    ...(audio ? ["-f", "lavfi", "-i", `sine=frequency=440:duration=${seconds}`] : []),
+    ...(codec ? ["-c:v", codec, "-pix_fmt", "yuv420p"] : []), ...(audio ? ["-c:a", audio] : []),
+    ...(place ? ["-metadata", "location=+52.2297+021.0122/", "-metadata", "model=secret-phone", "-metadata", "creation_time=2026-05-01T10:00:00Z", "-movflags", "use_metadata_tags", "-bsf:v", "h264_metadata=sei_user_data=086f3693b7b34f2c965321492feee5b8+secret-inside"] : []),
+    base,
+  ]);
+  if (turn) execFileSync("ffmpeg", ["-nostdin", "-v", "error", "-y", "-display_rotation", String(turn), "-i", base, "-c", "copy", path]);
+  return path;
 }

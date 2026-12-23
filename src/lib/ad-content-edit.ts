@@ -4,12 +4,14 @@ import { byKey, type ChangeOutcome, reachable, readError, recordChange, recordPr
 import { type AdShape, adShape, type AdValues, type ContentValues, hasRetiredEnhancements, planContent, tidyText } from "@/lib/ad-content";
 import { remember } from "@/lib/ad-copy";
 import { canonical, changesBetween, type EditChange, type LeadForm, type Recorded } from "@/lib/ad-edit-text";
-import { MAX_PHOTO } from "@/lib/ad-generator/constants";
+import { MAX_PHOTO, type OwnVideo } from "@/lib/ad-generator/constants";
 import { imageFile, pictureBytes, recentPictures } from "@/lib/ad-generator/service";
 import type { EditableAd } from "@/lib/ad-object";
 import type { AdCreative } from "@/lib/ad-preview";
 import { adForTeam, lookAgain, mediaPositions } from "@/lib/ad-previews";
 import { created } from "@/lib/ad-publish";
+import { videoInLibrary } from "@/lib/ad-video-library";
+import { readyVideo, recentVideos } from "@/lib/ad-videos";
 import { type AdEditStep, adsWrite, type ChangeRow, ForbiddenCall, validateEdit } from "@/lib/ads-http";
 import type { Outcome } from "@/lib/ads-types";
 import * as graph from "@/lib/meta-graph";
@@ -19,6 +21,11 @@ import * as zernio from "@/lib/zernio";
 // Feature 022, slice D: a member edits what an ad shows. Meta's creatives never change, so one `ad_change` row covers the
 // new picture's upload, a new creative like the ad's own, and the ad set to it; natively these are writes of this app
 // (kept in `made`), Zernio makes the creative and changes the ad itself. The ad keeps its old creative until the last one.
+// A new video goes to the ad account's library first, as a change of its own (`ad-video-library.ts`): Meta may take longer
+// to process it than a confirmed edit may wait, and the member then confirms the same edit once more.
+
+/** How long one confirmation waits for Meta to process a video. */
+const VIDEO_WAIT_MS = 60_000;
 
 export type AdEditForm = {
   id: string;
@@ -33,8 +40,10 @@ export type AdEditForm = {
   forms: LeadForm[] | null;
   /** How the ad looks now, from our copy (read again when Meta shows another creative). */
   look: { creative: AdCreative | null; media: number[]; hasThumbnail: boolean; version: Date | null };
-  /** The team's latest pictures, to choose from. */
+  /** The team's latest pictures and videos, to choose from. */
   pictures: { id: string }[];
+  videos: OwnVideo[];
+  source: Source["kind"];
 };
 
 const text = z.string().max(20_000).nullable();
@@ -47,6 +56,7 @@ export const adValues = z.strictObject({
   link: z.string().max(4000).nullable(),
   form: z.string().regex(/^\d{1,32}$/).nullable(),
   picture: z.uuid().nullable(),
+  video: z.uuid().nullable(),
 });
 export const adEditRequest = z.strictObject({ key: z.uuid(), id: z.string().regex(/^\d{1,32}$/) });
 
@@ -78,10 +88,10 @@ export async function loadAdEdit(memberId: string, id: string): Promise<{ ok: tr
   const opened = await open(id);
   if ("error" in opened) return { ok: false, error: opened.error };
   const { found, source, live, status } = opened;
-  const shape = adShape(live.creative);
+  const shape = adShape(live.creative, source.kind);
   const { values, can, pageId } = shape;
   const current = values.form;
-  const [forms, pictures, stored] = await Promise.all([current && pageId ? pageForms(source, pageId) : null, can.picture ? recentPictures() : [], adForTeam(id)]);
+  const [forms, pictures, videos, stored] = await Promise.all([current && pageId ? pageForms(source, pageId) : null, can.picture ? recentPictures() : [], can.video ? recentVideos() : [], adForTeam(id)]);
   const outdated = live.creative !== null && (stored?.creativeId !== live.creative.id || !stored.creativeFetchedAt);
   if (outdated) await lookAgain(id, live.creative?.id ?? null);
   const [look, media] = await Promise.all([outdated ? adForTeam(id) : stored, mediaPositions(id)]);
@@ -98,13 +108,15 @@ export async function loadAdEdit(memberId: string, id: string): Promise<{ ok: tr
       forms: forms?.ok ? [...(forms.value.some((f) => f.id === current) || !current ? [] : [{ id: current, name: current }]), ...forms.value] : null,
       look: { creative: look?.creative ?? null, media, hasThumbnail: look?.hasThumbnail ?? false, version: look?.creativeFetchedAt ?? null },
       pictures,
+      videos,
+      source: source.kind,
     },
   };
 }
 
 /**
- * What Meta would say to an edit: natively to the new creative (with the ad's present picture, as a new one is not at
- * Meta yet), and to the name. Zernio checks a new creative only once it exists, so there Meta says it at the write.
+ * What Meta would say to an edit: natively to the new creative (with the ad's present picture or video, as a new one is
+ * not at Meta yet), and to the name. Zernio checks a new creative only once it exists, so there Meta says it at the write.
  */
 async function check(source: Source, draft: ChangeRow, { name, ...content }: Recorded): Promise<Refused | null> {
   const checks: { after: Recorded; step?: "creative" }[] = [];
@@ -125,14 +137,18 @@ export async function previewAdEdit(memberId: string, id: string, values: AdValu
   const opened = await open(id);
   if ("error" in opened) return { ok: false, error: opened.error };
   const { found, source, live } = opened;
-  const shape = adShape(live.creative);
+  const shape = adShape(live.creative, source.kind);
   let forms: LeadForm[] = [];
   if (shape.pageId && shape.can.form && values.form !== shape.values.form) {
     const read = await pageForms(source, shape.pageId);
     if (!read.ok) return { ok: false, error: readError(read.error, source.kind) };
     forms = read.value;
   }
-  const planned = planContent(live, values, forms, source.kind);
+  const own = values.video ? await readyVideo(values.video) : null;
+  if (values.video && !own) return { ok: false, error: "video_gone" };
+  // A new video brings its own cover, unless the member chose another.
+  const picture = values.picture ?? (source.kind === "native" ? (own?.coverId ?? null) : null);
+  const planned = planContent(live, { ...values, picture }, forms, source.kind);
   if ("error" in planned) return { ok: false, error: planned.error ?? "invalid" };
   const { before, after } = planned;
   if (after.picture) {
@@ -170,7 +186,8 @@ async function makePart(changeId: string, source: Source, step: AdEditStep): Pro
 }
 
 /** The picture and, natively, the creative of a confirmed edit, each kept in its row as soon as it exists; null when the ad can be changed. */
-async function makeParts(changeId: string, source: Source, { creative: edited }: Recorded, { picture }: Recorded): Promise<Refused | null> {
+async function makeParts(changeId: string, source: Source, { creative: edited }: Recorded, { picture }: Recorded, video: string | null): Promise<Refused | null> {
+  if (video) await remember(changeId, "video", video);
   if (picture) {
     if (!(await pictureBytes(picture))) return { ok: false, error: "picture_gone" };
     const image = await makePart(changeId, source, "image");
@@ -206,10 +223,17 @@ export async function applyAdEdit(memberId: string, { key, id }: z.infer<typeof 
   const { found, source } = reached;
   const request = { type: "ad" as const, id, field: "edit" as const, after };
   const name = shown.name ?? id;
+  const [was, asked] = [JSON.parse(before) as Recorded, JSON.parse(after) as Recorded];
+  let video: string | null = null;
+  if (asked.video) {
+    if (!allow(`ad-video-edit:${memberId}`, 20, 3_600_000)) return { ok: false, error: "rate_limited" };
+    const sent = await videoInLibrary({ source, connectionId: (found.connection as NonNullable<typeof found.connection>).id, adAccountId: found.adAccountId, campaignId: found.campaignId, memberId }, asked.video, { waitMs: VIDEO_WAIT_MS });
+    if ("error" in sent) return sent;
+    video = sent.id;
+  }
   const recorded = await recordChange(memberId, { found, source, key, request, before, name, currency: found.currency });
   if ("ok" in recorded) return recorded;
 
-  const [was, asked] = [JSON.parse(before) as Recorded, JSON.parse(after) as Recorded];
   let detail: string | undefined;
   let creativeId: string | null = null;
   const result = await send(
@@ -236,7 +260,7 @@ export async function applyAdEdit(memberId: string, { key, id }: z.infer<typeof 
       ...(source.kind === "native" && was.creative && { failed: "creative_not_set" }),
     },
     async () => {
-      const stopped = await makeParts(recorded.id, source, was, asked);
+      const stopped = await makeParts(recorded.id, source, was, asked, video);
       detail = stopped?.detail;
       return stopped && stopped.error;
     },

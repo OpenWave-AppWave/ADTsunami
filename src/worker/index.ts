@@ -5,6 +5,7 @@ import { runBackfills } from "@/lib/ad-backfill";
 import { eachAlone } from "@/lib/each-alone";
 import { refreshCreatives } from "@/lib/ad-previews";
 import { scoreDueAccounts } from "@/lib/ad-scores";
+import { checkVideo, deleteUnusedVideos, pendingVideos } from "@/lib/ad-videos";
 import { runAdsSync } from "@/lib/ads-sync";
 import { evaluateAlerts } from "@/lib/alerts";
 import { db, withoutQueryValues } from "@/lib/db";
@@ -12,7 +13,7 @@ import { sendDueDigests } from "@/lib/digest";
 import { queueLeadReminders } from "@/lib/lead-alerts";
 import { queueErasures } from "@/lib/connect/erasure-out";
 import { runOutbox } from "@/lib/connect/outbox";
-import { OCEAN_QUEUE, RECORDINGS_QUEUE } from "@/lib/jobs";
+import { OCEAN_QUEUE, RECORDINGS_QUEUE, VIDEOS_QUEUE } from "@/lib/jobs";
 import { runLeadsSync } from "@/lib/leads-import";
 import { runAutopilot } from "@/lib/manager/autopilot";
 import { dueAccounts, runPlan } from "@/lib/manager/plan";
@@ -97,7 +98,27 @@ await boss.work("ad-images", beating(async (signal) => {
   const finished = await pollPendingImages(undefined, signal);
   if (finished) console.log(`ad-images: ${finished} finished`);
 }));
-// Daily: members' photos for running ads that were never used (feature 022).
+// Members' own videos for ads (feature 022): checked one at a time, on a queue of their own, because a member waits for
+// it and a transcription may take a quarter of an hour. Lost jobs are sent again at start and hourly.
+await boss.createQueue(VIDEOS_QUEUE, { expireInSeconds: 5400, retryLimit: 1 });
+await boss.work<{ id: string }>(VIDEOS_QUEUE, { localConcurrency: 1, batchSize: 1 }, safely(async ([job]) => {
+  void beat();
+  const outcome = await withoutQueryValues(checkVideo(job.data.id));
+  if (outcome !== "skipped") console.log(`ad-videos: one ${outcome}`);
+}));
+const requeueVideos = async () => {
+  for (const id of await withoutQueryValues(pendingVideos())) await boss.send(VIDEOS_QUEUE, { id });
+};
+await requeueVideos();
+// Hourly: uploads of videos that nobody finished, which hold the team's share, and videos that nothing uses.
+await boss.createQueue("video-cleanup", { policy: "stately", expireInSeconds: 600 });
+await boss.schedule("video-cleanup", "41 * * * *", null, { tz: "UTC" });
+await boss.work("video-cleanup", beating(async () => {
+  const videos = await withoutQueryValues(deleteUnusedVideos());
+  if (videos) console.log(`video-cleanup: ${videos} unused videos removed`);
+  await requeueVideos();
+}));
+// Daily: members' photos that nothing uses (feature 022).
 await boss.createQueue("photo-cleanup", { policy: "stately", expireInSeconds: 600 });
 await boss.schedule("photo-cleanup", "27 3 * * *", null, { tz: "UTC" });
 await boss.work("photo-cleanup", beating(async () => {

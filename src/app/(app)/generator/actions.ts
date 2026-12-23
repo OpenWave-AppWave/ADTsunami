@@ -2,12 +2,13 @@
 
 import { getTranslations } from "next-intl/server";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
-import { choosePicture, chooseText, createAd, metaPreview, orderPictures, pictureOrder, placeChoice, readJoin, savePlace, takeAdPicture, textChoice, writeTexts } from "@/lib/ad-generator/flow";
+import { choosePicture, chooseText, chooseVideo, createAd, metaPreview, orderPictures, pictureOrder, placeChoice, readJoin, savePlace, takeAdPicture, textChoice, writeTexts } from "@/lib/ad-generator/flow";
 import { type BriefInput, briefInput, deleteBrief, duplicateBrief, saveBrief } from "@/lib/ad-generator/service";
 import { type Goal, GOALS } from "@/lib/ad-goals";
 import { PREVIEW_FORMATS } from "@/lib/ad-preview";
-import { continuePublish, deleteCreated } from "@/lib/ad-publish";
+import { continuePublish, deleteCreated, type RunOptions } from "@/lib/ad-publish";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
@@ -97,6 +98,14 @@ export async function choosePictureAction(briefId: string, imageId: string): Ret
   return result;
 }
 
+/** The third step with a video: the one the ad goes on with. */
+export async function chooseVideoAction(briefId: string, videoId: string): ReturnType<typeof chooseVideo> {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(chooseVideo(briefId, user.id, videoId));
+  if (result.ok) refresh();
+  return result;
+}
+
 /** The fourth step: where the ad goes and for how much. */
 export async function savePlaceAction(briefId: string, choice: z.input<typeof placeChoice>): ReturnType<typeof savePlace> {
   const { user } = await requireMember();
@@ -118,6 +127,9 @@ export async function readJoinAction(ad: { accountId: string; campaignId: string
 
 // ---- Creating it in Meta (feature 015)
 
+/** A video takes minutes to send: the server goes on after its answer, and the publish's page shows how far it is. */
+const later: RunOptions["later"] = (work) => after(() => withoutQueryValues(work()));
+
 /** Meta's preview of the ad before it exists (a read; 30 per minute per member). */
 export async function publishPreviewAction(briefId: string, format: string): ReturnType<typeof metaPreview> {
   const { user } = await requireMember();
@@ -133,7 +145,7 @@ export async function createAdAction(briefId: string, key: string, acknowledged:
   const parsed = z.object({ briefId: id, key: id, acknowledged: z.array(z.number().int().min(0).max(20)).max(20) }).safeParse({ briefId, key, acknowledged });
   if (!parsed.success) return invalid;
   if (!allow(`publish:${user.id}`, 10, 3_600_000)) return { ok: false, error: "rate_limited" };
-  const result = await withoutQueryValues(createAd(parsed.data.briefId, user.id, parsed.data.key, parsed.data.acknowledged));
+  const result = await withoutQueryValues(createAd(parsed.data.briefId, user.id, parsed.data.key, parsed.data.acknowledged, { later }));
   revalidatePath("/", "layout");
   return result;
 }
@@ -144,7 +156,7 @@ export async function continuePublishAction(publishId: string) {
   const parsed = id.safeParse(publishId);
   if (!parsed.success) return invalid;
   if (!allow(`publish-again:${user.id}`, 20, 3_600_000)) return { ok: false, error: "rate_limited" } as const;
-  const result = await withoutQueryValues(continuePublish(user.id, parsed.data));
+  const result = await withoutQueryValues(continuePublish(user.id, parsed.data, { later }));
   revalidatePath("/", "layout");
   return result;
 }

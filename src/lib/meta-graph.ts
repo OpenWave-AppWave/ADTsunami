@@ -29,11 +29,12 @@ import {
   PIXEL_FIELDS,
   type SEARCH_LOCALES,
   VIDEO_FIELDS,
+  VIDEO_STATUS_FIELDS,
   waitFor,
 } from "@/lib/ads-http";
 import { type CreativeRead, graphPreviewHtml, parseGraphCreative, type PreviewFormat, previewSrc } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { type AdAccountInfo, type AdInfo, type AdPixel, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type Outcome, ownStatus, type ProviderError, type ReachById, type ReachLevel, type Window } from "@/lib/ads-types";
+import { type AdAccountInfo, type AdInfo, type AdPixel, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type Outcome, ownStatus, type ProviderError, type ReachById, type ReachLevel, type VideoState, type Window } from "@/lib/ads-types";
 import { type FormStatus, formStatus, LIVE_FORM_FIELDS, type LiveForm, readLiveForm } from "@/lib/lead-form";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows } from "@/lib/meta-insights";
@@ -541,6 +542,16 @@ export async function videoSource(credentials: NativeCredentials, videoId: strin
   if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
   const parsed = z.object({ source: z.string().max(4000).optional() }).safeParse(result.body);
   return parsed.success ? { ok: true, value: parsed.data.source ?? null } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
+/** Whether Meta finished processing a video in an ad account's library (feature 022). */
+export async function videoStatus(credentials: NativeCredentials, videoId: string): Promise<Outcome<VideoState>> {
+  const result = await adsRequest("meta", "GET", `/${videoId}`, { bearer: credentials.token, query: { fields: VIDEO_STATUS_FIELDS, appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) } });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+  const parsed = z.object({ status: z.object({ video_status: z.string().max(100) }) }).safeParse(result.body);
+  if (!parsed.success) return { ok: false, error: { kind: "transient", code: "invalid_response" } };
+  const said = parsed.data.status.video_status;
+  return { ok: true, value: said === "ready" ? "ready" : said === "error" || said === "expired" ? "error" : "processing" };
 }
 
 /** Meta's own preview of an ad in one format: the iframe address (Meta's public embed), or null when Meta has none. */

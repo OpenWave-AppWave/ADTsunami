@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { hasRoom, MAX_BYTES, sniffMedia, startUpload } from "./recordings";
+import { hasRoom } from "./media-files";
+import { MAX_BYTES, sniffMedia, startUpload } from "./recordings";
 
 const bytes = (...parts: (string | number[])[]) => Buffer.concat(parts.map((p) => (typeof p === "string" ? Buffer.from(p, "latin1") : Buffer.from(p))));
 

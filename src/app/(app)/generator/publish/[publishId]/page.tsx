@@ -38,6 +38,8 @@ export default async function PublishResultPage({ params }: Props) {
   const objects = detail.state === "deleted" ? [] : detail.objects;
   // A run holds a lease while it works; a running publish whose lease ran out is not moving, so it gets no water.
   const live = detail.state === "running" && detail.runningUntil !== null && detail.runningUntil > new Date();
+  // Nothing went wrong: Meta or Zernio is still working on it.
+  const waiting = detail.errorCode === "video_processing" || detail.errorCode === "publish_waiting";
   const done = detail.steps.filter((s) => s.id).length;
   const adId = detail.state === "created" ? objects.find((o) => o.type === "ad")?.id : undefined;
   const linkable = (step: string): step is "campaign" | "adset" | "ad" => step === "campaign" || step === "adset" || step === "ad";
@@ -61,7 +63,7 @@ export default async function PublishResultPage({ params }: Props) {
         <p className="max-w-prose text-sm text-text-secondary">{t(`result.intro.${detail.state}`)}</p>
       )}
       {reason && detail.state === "failed" && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className={waiting ? "max-w-prose text-sm text-warning" : "text-sm text-destructive"}>
           {reason}
         </p>
       )}
@@ -87,7 +89,7 @@ export default async function PublishResultPage({ params }: Props) {
           </li>
         ))}
       </ol>
-      <PublishActions id={detail.id} adOnly={Boolean(plan.adset)} canContinue={detail.state === "failed" && detail.errorCode !== "outcome_unknown"} canDelete={(detail.state === "failed" || detail.state === "created") && objects.length > 0} />
+      <PublishActions id={detail.id} adOnly={Boolean(plan.adset)} canContinue={(detail.state === "failed" && detail.errorCode !== "outcome_unknown") || (detail.state === "running" && !live)} canDelete={(detail.state === "failed" || detail.state === "created") && objects.length > 0} />
     </>
   );
 
@@ -168,7 +170,7 @@ export default async function PublishResultPage({ params }: Props) {
           variant="plain"
           aria-labelledby="publish-state-title"
           title={<span id="publish-state-title">{t("result.stepsTitle")}</span>}
-          action={<Badge variant={STATE_TONE[detail.state]}>{t(`result.states.${detail.state}`)}</Badge>}
+          action={<Badge variant={waiting ? "neutral" : STATE_TONE[detail.state]}>{t(`result.states.${detail.state}`)}</Badge>}
           bodyClassName="grid gap-5"
         >
           {progress}
