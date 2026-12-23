@@ -20,6 +20,8 @@ const SHARED_ADS_STATE = [
   "campaign-control.spec.ts",
   // The campaigns view (feature 022) with its own native connection.
   "campaigns.spec.ts",
+  // Editing what an ad shows (feature 022), native and through Zernio, with connections of its own.
+  "ad-edit.spec.ts",
   "generator.spec.ts",
   "publish.spec.ts",
   "compare.spec.ts",

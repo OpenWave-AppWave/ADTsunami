@@ -330,7 +330,7 @@ function Row({
           accountId={accountId}
           editable={changeable && row.delivery !== "archived" && row.delivery !== "deleted"}
           details={level === "adset" ? undefined : level === "ad" ? `/ads/${row.id}` : `/campaigns/${row.id}`}
-          edit={level === "ad" ? undefined : `/campaigns/edit/${level}/${row.id}?${new URLSearchParams({ from: here })}`}
+          edit={`/campaigns/edit/${level}/${row.id}?${new URLSearchParams({ from: here })}`}
           compare={`/compare?kind=${level}&a=${row.id}`}
           change={switchable ? { show, budget: row.budget !== null, active: row.on === true } : undefined}
         />

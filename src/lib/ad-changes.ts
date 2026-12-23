@@ -23,7 +23,7 @@ import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
 import { needsNameConfirmation, sameName } from "@/lib/ad-change-text";
 import { recordedChanges } from "@/lib/ad-edit-text";
-import { adsWrite, type HttpResult, type WriteAuth } from "@/lib/ads-http";
+import { adsWrite, type HttpResult, WORKER_TIMEOUT_MS, type WriteAuth } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
 import { type Outcome, ownStatus, type ProviderError } from "@/lib/ads-types";
 import { nativeCredentials, zernioSetting } from "@/lib/connections";
@@ -37,9 +37,9 @@ import { isUniqueViolation, type Result, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 // Feature 014 (constitution IV): pausing and resuming campaigns, ad sets and ads, and changing budgets, only after a
-// member confirmed a preview read live from Meta, with one append-only `ad_change` row per change. Edits (`ad-edit.ts`),
-// copies (`ad-copy.ts`) and removals (`ad-remove.ts`) of feature 022 run on the same steps: `reachable`, `recordChange`,
-// `send` and `finish`.
+// member confirmed a preview read live from Meta, with one append-only `ad_change` row per change. Edits (`ad-edit.ts`,
+// an ad's in `ad-content-edit.ts`), copies (`ad-copy.ts`) and removals (`ad-remove.ts`) of feature 022 run on the same
+// steps: `reachable`, `recordChange`, `send` and `finish`.
 
 export const CHANGES_PER_WINDOW = 20;
 const WINDOW = "10 minutes";
@@ -312,6 +312,10 @@ export type Applied = {
   look: () => Promise<Outcome<Look>>;
   /** Edits and removals: whether the value read back is what was asked for (a taken write that shows something else failed). */
   reached?: (value: string) => boolean;
+  /** The guard makes other writes first, which take long: the object is read once more after it. */
+  again?: boolean;
+  /** The code of a refused write that another write of the same change came before, when the object is surely as it was. */
+  failed?: string;
   /** Further rows of ours that follow the outcome. */
   also?: (tx: Tx, now: Date, problem: string | null) => Promise<unknown>;
 };
@@ -462,34 +466,44 @@ export async function applyBulkStatus(memberId: string, { type, after, items }: 
  * through `adsWrite`, reads the value back and records the outcome.
  */
 export async function send(changeId: string, source: Source, applied: Applied, guard?: () => Promise<string | null>): Promise<ChangeOutcome> {
-  const { found, request, before, look, reached } = applied;
-  const live = await look();
-  const refused = !live.ok
-    ? readError(live.error, source.kind)
-    : live.value.object?.accountId && live.value.object.accountId !== found.adAccountId ? "not_found"
-    : live.value.value !== before ? "changed_meanwhile"
-    // Checked again right before the write: the live read may have taken half a minute (autopilot's kill switches).
-    : ((await guard?.()) ?? null);
+  const { found, request, before, look, again, reached, failed } = applied;
+  const moved = (seen: Outcome<Look>) =>
+    !seen.ok
+      ? readError(seen.error, source.kind)
+      : seen.value.object?.accountId && seen.value.object.accountId !== found.adAccountId ? "not_found"
+      : seen.value.value !== before ? "changed_meanwhile"
+      : null;
+  let live = await look();
+  // The guard is asked right before the write: the live read may have taken half a minute (autopilot's kill switches).
+  let refused = moved(live) ?? (await guard?.()) ?? null;
+  if (!refused && again) {
+    live = await look();
+    refused = moved(live);
+  }
   if (refused) {
     await finish(changeId, refused, live.ok ? live.value.value : null, live.ok && refused === "changed_meanwhile" ? live.value.object : null, applied);
     return { ok: false, error: refused };
   }
 
-  const result = await adsWrite(changeId, writeAuth(source));
+  // Zernio uploads the picture, makes the creative and changes the ad in one call.
+  const result = await adsWrite(changeId, writeAuth(source), request.type === "ad" && request.field === "edit" ? WORKER_TIMEOUT_MS : undefined);
   const problem = writeError(source.kind, result, request.field);
   const there = (seen: Outcome<Look>) => seen.ok && seen.value.value !== null && (reached ? reached(seen.value.value) : seen.value.value === request.after);
+  const unknown = problem?.endsWith("_unavailable") ?? false;
   let back = await look();
-  if (problem === null && reached && back.ok && !there(back)) {
+  if ((problem === null || unknown) && reached && back.ok && !there(back)) {
     // Meta may answer the old value for a moment.
     await new Promise((resolve) => setTimeout(resolve, 1500));
     back = await look();
   }
   const readBack = back.ok ? back.value.value : null;
   // A write that timed out may still have landed, and one that was taken may have changed nothing: the value read back decides.
-  const error = problem === null ? (reached && back.ok && !there(back) ? (request.field === "delete" ? "remove_refused" : "edit_not_kept") : null) : problem.endsWith("_unavailable") && there(back) ? null : problem;
+  const refusal = problem === null ? (reached && back.ok && !there(back) ? (request.field === "delete" ? "remove_refused" : "edit_not_kept") : null) : unknown && there(back) ? null : problem;
+  // Without an answer the write may still land: only a refused one surely left the object as it was.
+  const error = failed && refusal !== null && refusal !== "edit_not_kept" && !unknown && readBack === before ? failed : refusal;
   await finish(changeId, error, readBack, back.ok ? back.value.object : null, applied);
   if (error === null) return { ok: true, readBack };
-  const detail = error === REFUSED[request.field] && result.ok ? refusalDetail(result.body) : undefined;
+  const detail = refusal === REFUSED[request.field] && result.ok ? refusalDetail(result.body) : undefined;
   return { ok: false, error, ...(detail && { detail }) };
 }
 

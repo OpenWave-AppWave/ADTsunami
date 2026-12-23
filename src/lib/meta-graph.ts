@@ -1,9 +1,10 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import type { AdObject } from "@/db/schema";
-import { type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseLiveObject, parseSetup, parseTree } from "@/lib/ad-object";
+import { type EditableAd, type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseEditableAd, parseLiveObject, parseSetup, parseTree } from "@/lib/ad-object";
 import type { Place } from "@/lib/ad-edit-text";
 import {
+  AD_EDIT_FIELDS,
   AD_FIELDS,
   AD_LIST_FIELDS,
   AD_PREVIEW_FIELDS,
@@ -536,6 +537,9 @@ export const readSetup = (credentials: NativeCredentials, type: "campaign" | "ad
 /** A campaign or an ad set with the settings a member may edit (feature 022). */
 export const readEditable = (credentials: NativeCredentials, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<EditableObject>> =>
   readNode(credentials, id, type === "campaign" ? CAMPAIGN_EDIT_FIELDS : ADSET_EDIT_FIELDS, parseEditable, options);
+
+/** An ad with its creative as an edit needs it (feature 022). */
+export const readEditableAd = (credentials: NativeCredentials, id: string, options: Options = {}): Promise<Outcome<EditableAd>> => readNode(credentials, id, AD_EDIT_FIELDS, parseEditableAd, options);
 
 /** What a campaign or an ad set holds (feature 022: a copy, a removal). */
 export const readTree = (credentials: NativeCredentials, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<ObjectTree>> =>

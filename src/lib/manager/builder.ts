@@ -5,7 +5,7 @@ import { accountEvent, adAccount, adAccountGoal, adCopyVersion, adImage, adPubli
 import { enforceLimits, type Flag } from "@/lib/ad-generator/enforce";
 import { userMessage } from "@/lib/ad-generator/prompt";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
-import { createBrief, insertVersion, saveEditedCopy } from "@/lib/ad-generator/service";
+import { briefImage, createBrief, imageColumns, insertVersion, saveEditedCopy } from "@/lib/ad-generator/service";
 import { recordPreview, shownPreview } from "@/lib/ad-changes";
 import { previewPublish, startPublish } from "@/lib/ad-publish";
 import { isHttpsUrl, LEAD_CTAS, MAX_CUSTOM_QUESTIONS, type PublishInput, publishInput } from "@/lib/ad-publish-plan";
@@ -129,7 +129,7 @@ export async function getBuild(id: string) {
   if (!version) return null;
   const [account] = await db.select({ id: adAccount.id, name: adAccount.name, currency: adAccount.currency, timeZone: adAccount.timeZone }).from(adAccount).where(eq(adAccount.id, row.adAccountId));
   const images = await db
-    .select({ id: adImage.id, versionId: adImage.copyVersionId, adIndex: adImage.adIndex, model: adImage.model, format: adImage.format, status: adImage.status, error: adImage.error, cost: adImage.cost, createdAt: adImage.createdAt })
+    .select(imageColumns)
     .from(adImage)
     .where(eq(adImage.copyVersionId, version.id))
     .orderBy(desc(adImage.createdAt));
@@ -144,7 +144,7 @@ export async function getBuild(id: string) {
     concepts: row.concepts as Concept[],
     pkg: version.pkg as CopyPackage,
     flags: version.flags as Flag[],
-    images: images.map((img) => ({ ...img, format: img.format as "square" | "portrait" | "story", cost: Number(img.cost) })),
+    images: images.map(briefImage),
     publishes: row.publishIds.flatMap((pid) => {
       const p = publishes.find((x) => x.id === pid);
       return p ? [{ id: p.id, state: p.state, errorCode: p.errorCode, headline: p.plan.headline, campaignId: p.plan.campaign.kind === "existing" ? p.plan.campaign.id : (p.progress.campaign?.id ?? null) }] : [];

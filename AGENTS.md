@@ -45,7 +45,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   CPL or the period's average) and `analysis-views.ts` (views saved for the team); changes to
   campaigns, ad sets and ads (feature 014): `ad-changes.ts`; the campaigns view `/campaigns` (feature 022): `ads-tree.ts`
   (every campaign, ad set or ad of an account with its switch, budget, figures and verdict; filters in the URL); publishing a generated ad (feature 015): `ad-publish.ts`
-  (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body).
+  (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body); editing what an ad shows (feature
+  022): `ad-content.ts` (pure: what of an ad may change, the new creative) and `ad-content-edit.ts` (preview and apply).
 - `src/lib/ocean`: Ocean Connect, code shared by the three Ocean apps (events and their schemas, signatures, the client
   for another app's address, retries, API keys, REST and OpenAPI, tokens for personal data). The same files live in
   every app: change them here first, keep imports relative (`node:*` and `zod` only, `@modelcontextprotocol/server` in
@@ -159,7 +160,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   of read calls; it refuses every write to ad objects. Changes to an ad account go only through `adsWrite`, which sends
   exactly what one confirmed, pending `ad_change` row says (`WRITE_ROUTES`: status active/paused, daily or lifetime
   budget; feature 015: paused creates of a lead ad's image, form, campaign, ad set, creative and ad, each an exact
-  schema, and deleting an object a publish made; feature 022: edits of a campaign or ad set, paused copies, archiving
+  schema, and deleting an object a publish made; feature 022: edits of a campaign, ad set or ad, paused copies, archiving
   and deleting), after a member confirmed a live preview (`ad-changes.ts`, `ad-publish.ts`, constitution IV). A new kind of change needs a `WRITE_ROUTES` entry with its exact body, a preview
   and the history row; never widen the lists otherwise. Responses are parsed with zod; text passes `toStorable`.
 - Editing, copying, removing (feature 022: `ad-edit.ts`, `ad-copy.ts`, `ad-remove.ts`): one `ad_change` row each (`edit`,
@@ -167,6 +168,17 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   without applying (`validateEdit`, always `validate_only`); a copy goes only into objects its own row made
   (`ad_change.made`) and is never repeated on its own; removing needs the typed name, 5 per member per 10 minutes.
   Autopilot and the Ocean assistants cannot create these rows (database check).
+- Editing an ad (`ad-content-edit.ts`): Meta's creatives never change, so an edit makes a new one from the live one in
+  the row's `before` with only the member's changes (`rebuiltCreative`) and sets it on the ad. The picture, the creative
+  and the ad are three writes of one row, the first two kept in `ad_change.made`; when one fails, the ad keeps its old
+  creative and the row says how far it got (`creative_refused`, `creative_not_made`, `creative_not_set`). Zernio makes
+  the creative itself from the changed parts. An ad made from a post, a dynamic one or a story with a key not in
+  `LINK_KEYS`/`VIDEO_KEYS` offers only its name; add a key there only when Meta takes it back unchanged. The rest of a
+  creative is carried (`KEPT_VALUES`, `KEPT_SPECS`) or, when Meta does not take it back, blocks the edit (`LOST_PARTS`).
+- Own photos (`storePhoto`, `POST /api/uploads/photos`): rows of `ad_image` with model and format `upload`, without a
+  brief when they are for a running ad. The bytes decide the type and metadata is removed; 3.3 MB at most, because Zernio
+  takes no more per request (the browser makes larger ones smaller). The worker deletes those for running ads that
+  nothing used within 7 days.
 - Publishing (`ad-publish.ts`): one `ad_publish` row per publish (the plan, never changed, and each step's progress);
   every step is one `ad_change` row (`field = create`, `object_id = <publish id>:<step>`, `read_back` = Meta's id) sent
   through `adsWrite`; a lease (`running_until`) keeps two runs apart; a retry starts after the last finished step.

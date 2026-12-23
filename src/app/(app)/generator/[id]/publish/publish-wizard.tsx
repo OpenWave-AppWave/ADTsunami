@@ -10,6 +10,7 @@ import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { MetaPreview } from "@/components/meta-preview";
 import { Panel } from "@/components/panel";
+import { PhotoUpload } from "@/components/photo-upload";
 import { Textarea } from "@/components/textarea";
 import { ProgressWave } from "@/components/wave-mark";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -74,7 +75,7 @@ export function ImageChoice({ name, legend, images, value, onChange, optionLabel
           >
             {/* The image route needs the member's session cookie and serves fixed image bytes; next/image adds nothing. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={`/api/generator/images/${img.id}`} alt="" className="aspect-square w-full rounded-xs bg-muted object-cover outline -outline-offset-1 outline-border" />
+            <img src={`/api/generator/images/${img.id}`} alt="" loading="lazy" className="aspect-square w-full rounded-xs bg-muted object-cover outline -outline-offset-1 outline-border" />
             <span className="flex items-center gap-1.5 px-0.5 pb-0.5">
               <Radio name={name} checked={value === img.id} onChange={() => onChange(img.id)} />
               {optionLabel(n + 1)}
@@ -106,7 +107,7 @@ export function ComplianceTick({ note, checked, onChange, disabled }: { note: Co
  * The publish wizard (feature 015): account and Page (read live), campaign, ad set, ad, Instant Form, the compliance
  * checklist and both previews. "Create (paused)" asks once more with a summary; only then is anything created.
  */
-export function PublishWizard({ briefName, versionId, pkg, images, accounts }: Props) {
+export function PublishWizard({ briefName, versionId, pkg, images: saved, accounts }: Props) {
   const t = useTranslations("publish");
   const tg = useTranslations("generator");
   const tcta = useTranslations("ads.preview.cta");
@@ -115,6 +116,8 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
   const format = useFormatter();
   const router = useRouter();
   const [key] = useState(() => crypto.randomUUID());
+  const [uploaded, setUploaded] = useState<Props["images"]>([]);
+  const images = [...uploaded, ...saved];
   const [accountId, setAccountId] = useState(accounts[0].id);
   const account = accounts.find((a) => a.id === accountId) ?? accounts[0];
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -362,14 +365,24 @@ export function PublishWizard({ briefName, versionId, pkg, images, accounts }: P
               <Field id="publish-headline" label={t("fields.headline")} maxLength={255} value={texts.headline} onChange={(e) => setTexts({ ...texts, headline: e.target.value })} />
               <Field id="publish-description" label={t("fields.description")} maxLength={255} value={texts.description} onChange={(e) => setTexts({ ...texts, description: e.target.value })} />
             </div>
-            {adImages.length === 0 ? (
-              <div className="grid gap-1.5">
-                <p className="text-sm font-medium">{t("fields.image")}</p>
-                <p className="text-sm text-warning">{t("fields.noImages")}</p>
-              </div>
-            ) : (
-              <ImageChoice name="publish-image" legend={t("fields.image")} images={adImages} value={imageId} onChange={setImageId} optionLabel={(n) => t("fields.imageOption", { n })} />
-            )}
+            <div className="grid gap-3">
+              {adImages.length === 0 ? (
+                <div className="grid gap-1.5">
+                  <p className="text-sm font-medium">{t("fields.image")}</p>
+                  <p className="text-sm text-warning">{t("fields.noImages")}</p>
+                </div>
+              ) : (
+                <ImageChoice name="publish-image" legend={t("fields.image")} images={adImages} value={imageId} onChange={setImageId} optionLabel={(n) => t("fields.imageOption", { n })} />
+              )}
+              <PhotoUpload
+                key={adIndex}
+                place={{ versionId, adIndex }}
+                onUploaded={(id) => {
+                  setUploaded((list) => [{ id, adIndex }, ...list]);
+                  setImageId(id);
+                }}
+              />
+            </div>
             <div className="grid items-start gap-5 @xl:grid-cols-2">
               <Control id="publish-cta" label={t("fields.cta")}>
                 <Select id="publish-cta" value={cta} onValueChange={(v) => setCta(v as LeadCta)} options={LEAD_CTAS.map((c) => ({ value: c, label: tcta(c) }))} />

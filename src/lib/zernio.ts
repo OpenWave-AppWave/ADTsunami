@@ -3,7 +3,7 @@ import { accountStatus, campaignStatus } from "@/lib/ad-status";
 import { type CreativeRead, parseZernioCreative, parseZernioMedia, type PreviewFormat, previewSrc, withZernioMedia, type ZernioMedia, zernioPreviewHtml } from "@/lib/ad-preview";
 import type { AdObject } from "@/db/schema";
 import type { Place } from "@/lib/ad-edit-text";
-import { type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseLiveObject, parseSetup, parseTree, switchState } from "@/lib/ad-object";
+import { type EditableAd, type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseEditableAd, parseLiveObject, parseSetup, parseTree, switchState } from "@/lib/ad-object";
 import {
   ADSET_EDIT_FIELDS,
   ADSET_FIELDS,
@@ -14,6 +14,7 @@ import {
   CAMPAIGN_FIELDS,
   CAMPAIGN_SETUP_FIELDS,
   CAMPAIGN_TREE_FIELDS,
+  CREATIVE_EDIT_FIELDS,
   type HttpResult,
   isHostedLoginUrl,
   MEMBER_TIMEOUT_MS,
@@ -717,6 +718,33 @@ export const readSetup = (key: string, accountId: string, type: "campaign" | "ad
 /** A campaign or an ad set with the settings a member may edit (feature 022). */
 export const readEditable = (key: string, accountId: string, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<EditableObject>> =>
   readFields(key, accountId, type, id, type === "campaign" ? CAMPAIGN_EDIT_FIELDS : ADSET_EDIT_FIELDS, parseEditable, options);
+
+const adCreative = z.object({ creative: z.object({ id: metaId.nullable() }) });
+
+/**
+ * An ad with its creative as an edit needs it (feature 022): its switch and its creative, in Meta's own shape, are read
+ * live; its name is the one Zernio stored last (its own writes at once, others with its sync).
+ */
+export async function readEditableAd(key: string, accountId: string, id: string, options: Options = {}): Promise<Outcome<EditableAd>> {
+  if (!/^\d{1,32}$/.test(id)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
+  const timeoutMs = options.timeoutMs ?? MEMBER_TIMEOUT_MS;
+  const [live, stored, media] = await Promise.all([
+    readObject(key, accountId, "ad", id, options),
+    adsRequest("zernio", "GET", `/ads/${id}`, { bearer: key, query: { include: "details", accountId }, timeoutMs }),
+    adsRequest("zernio", "GET", `/ads/${id}/media`, { bearer: key, query: { accountId }, timeoutMs }),
+  ]);
+  if (!live.ok) return live;
+  for (const result of [stored, media]) if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const ad = adSchema.safeParse(stored.ok && stored.body);
+  const shown = adCreative.safeParse(media.ok && media.body);
+  if (!ad.success || !shown.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  const { id: creativeId } = shown.data.creative;
+  const creative = creativeId ? await adsRequest("zernio", "GET", `/creatives/${creativeId}`, { bearer: key, query: { accountId, fields: CREATIVE_EDIT_FIELDS }, timeoutMs }) : null;
+  if (creative && (!creative.ok || creative.status !== 200)) return { ok: false, error: classifyZernioError(creative) };
+  const { name, platformAdAccountId, platformCampaignId, campaignName, adSetName } = ad.data;
+  const read = parseEditableAd({ id, name: name ?? undefined, campaign: { name: campaignName ?? undefined }, adset: { name: adSetName ?? undefined }, creative: creative?.ok ? { id: creativeId, ...(creative.body as object | null) } : undefined });
+  return read ? { ok: true, value: { ...read, accountId: platformAdAccountId.replace(/^act_/, ""), campaignId: platformCampaignId ?? null, status: live.value.status, delivery: live.value.delivery } } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
 
 /** What a campaign or an ad set holds (feature 022: a copy, a removal). */
 export const readTree = (key: string, accountId: string, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<ObjectTree>> =>

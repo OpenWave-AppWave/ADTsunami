@@ -5,12 +5,12 @@ import { accountEvent, ad, adBrief, adCopyVersion, adImage, type AiProvider, app
 import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
-import { withoutMetadata } from "@/lib/image-metadata";
+import { imageSize, withoutMetadata } from "@/lib/image-metadata";
 import { allow } from "@/lib/rate-limit";
 import * as runware from "@/lib/runware";
 import { decryptSecret, encryptSecret, readable } from "@/lib/secrets";
 import { type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
-import { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, type Format, IMAGE_MODELS, TEXT_MODEL } from "./constants";
+import { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, type Format, IMAGE_MODELS, MAX_PHOTO, MAX_PHOTO_PIXELS, MAX_PHOTO_SIDE, MIN_PHOTO_SIDE, TEXT_MODEL, UPLOAD } from "./constants";
 import { enforceLimits, type Flag } from "./enforce";
 import { imagePrompt, parseCopy, SYSTEM_PROMPT, userMessage } from "./prompt";
 import { type Brief, briefSchema, type CopyPackage, copySchema } from "./schema";
@@ -160,6 +160,23 @@ export async function listBriefs() {
     .orderBy(desc(adBrief.updatedAt));
 }
 
+/** A brief's images as its pages and the campaign builder show them. */
+export const imageColumns = {
+  id: adImage.id,
+  // Every image of a brief belongs to one ad of one of its versions (`ad_image_place_check`).
+  versionId: sql<string>`${adImage.copyVersionId}`,
+  adIndex: sql<number>`${adImage.adIndex}`,
+  model: adImage.model,
+  format: adImage.format,
+  width: adImage.width,
+  height: adImage.height,
+  status: adImage.status,
+  error: adImage.error,
+  cost: adImage.cost,
+  createdAt: adImage.createdAt,
+};
+export const briefImage = <T extends { format: string; cost: string }>(image: T) => ({ ...image, format: image.format as Format | typeof UPLOAD, cost: Number(image.cost) });
+
 export async function getBrief(id: string) {
   if (!isId(id)) return null;
   const [row] = await db
@@ -184,7 +201,7 @@ export async function getBrief(id: string) {
     .where(eq(adCopyVersion.briefId, id))
     .orderBy(desc(adCopyVersion.n));
   const images = await db
-    .select({ id: adImage.id, versionId: adImage.copyVersionId, adIndex: adImage.adIndex, model: adImage.model, format: adImage.format, status: adImage.status, error: adImage.error, cost: adImage.cost, createdAt: adImage.createdAt })
+    .select(imageColumns)
     .from(adImage)
     .where(eq(adImage.briefId, id))
     .orderBy(desc(adImage.createdAt));
@@ -200,7 +217,7 @@ export async function getBrief(id: string) {
     reference,
     referenceCopy: row.referenceCopy,
     versions: versions.map((v) => ({ ...v, cost: Number(v.cost), pkg: v.pkg as CopyPackage, flags: v.flags as Flag[] })),
-    images: images.map((i) => ({ ...i, format: i.format as Format, cost: Number(i.cost) })),
+    images: images.map(briefImage),
   };
 }
 
@@ -560,6 +577,73 @@ export async function imageFile(imageId: string): Promise<{ bytes: Buffer; type:
   if (!isId(imageId)) return null;
   const [row] = await db.select({ bytes: adImage.image, type: adImage.imageType }).from(adImage).where(and(eq(adImage.id, imageId), eq(adImage.status, "done")));
   return row?.bytes && row.type ? { bytes: row.bytes, type: row.type } : null;
+}
+
+// ---- Own photos (feature 022)
+
+export const photoPlace = z.strictObject({ versionId: z.uuid(), adIndex: z.number().int().min(0).max(4) });
+
+/**
+ * A member's own photo, kept like a generated image and without its metadata; the bytes decide its type. `place`: the ad
+ * of a version it belongs to; without one it is for an ad that already runs.
+ */
+export async function storePhoto(memberId: string, upload: Buffer, place: z.infer<typeof photoPlace> | null): Promise<Result<{ id: string }>> {
+  if (upload.length > MAX_PHOTO) return { ok: false, error: "photo_too_large" };
+  const type = sniffImage(upload);
+  if (type !== "image/png" && type !== "image/jpeg") return { ok: false, error: "photo_invalid" };
+  const image = withoutMetadata(upload, type);
+  const size = image && imageSize(image, type);
+  if (!size) return { ok: false, error: "photo_invalid" };
+  if (Math.min(size.width, size.height) < MIN_PHOTO_SIDE) return { ok: false, error: "photo_too_small" };
+  if (Math.max(size.width, size.height) > MAX_PHOTO_SIDE || size.width * size.height > MAX_PHOTO_PIXELS) return { ok: false, error: "photo_too_large" };
+  const [version] = place ? await db.select({ briefId: adCopyVersion.briefId, content: adCopyVersion.content }).from(adCopyVersion).where(eq(adCopyVersion.id, place.versionId)) : [];
+  if (place && !version?.content.ads[place.adIndex]) return notFound;
+  const [row] = await db
+    .insert(adImage)
+    .values({
+      ...(place && { briefId: version.briefId, copyVersionId: place.versionId, adIndex: place.adIndex }),
+      ...size,
+      model: UPLOAD,
+      format: UPLOAD,
+      prompt: "",
+      taskUuid: randomUUID(),
+      status: "done",
+      image,
+      imageType: type,
+      createdById: memberId,
+      doneAt: new Date(),
+    })
+    .returning({ id: adImage.id });
+  return { ok: true, id: row.id };
+}
+
+/** Worker (daily): deletes photos for running ads that no change or publish used within 7 days; one of a brief goes with it. Returns how many. */
+export async function deleteUnusedPhotos(now = new Date()): Promise<number> {
+  const week = new Date(now.getTime() - 7 * 86_400_000);
+  const gone = await db
+    .delete(adImage)
+    .where(
+      and(
+        eq(adImage.model, UPLOAD),
+        isNull(adImage.briefId),
+        lt(adImage.createdAt, week),
+        sql`not exists (select 1 from ad_change c where c.field in ('edit', 'create') and position("ad_image"."id"::text in c.after) > 0)`,
+        sql`not exists (select 1 from ad_publish p where p.plan->>'imageId' = "ad_image"."id"::text)`,
+      ),
+    )
+    .returning({ id: adImage.id });
+  return gone.length;
+}
+
+/** The team's latest finished pictures, generated and own, for an ad that already runs. */
+export async function recentPictures(limit = 24): Promise<{ id: string }[]> {
+  return db.select({ id: adImage.id }).from(adImage).where(eq(adImage.status, "done")).orderBy(desc(adImage.createdAt)).limit(limit);
+}
+
+/** The size in bytes of a finished picture; null when there is none. */
+export async function pictureBytes(imageId: string): Promise<number | null> {
+  const [row] = await db.select({ bytes: sql<number | null>`length(${adImage.image})` }).from(adImage).where(and(eq(adImage.id, imageId), eq(adImage.status, "done")));
+  return row?.bytes ?? null;
 }
 
 /** Worker (every minute): checks every pending image once; returns how many finished. */

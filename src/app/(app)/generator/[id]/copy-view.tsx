@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { cn } from "cn";
 import { FormMessage } from "@/components/form-message";
 import { Panel } from "@/components/panel";
+import { PhotoUpload } from "@/components/photo-upload";
 import { type TideStage, TideProgress } from "@/components/tide-progress";
 import { useToast } from "@/components/toast";
 import { ProgressWave } from "@/components/wave-mark";
@@ -19,7 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useErrorText } from "@/lib/error-text";
-import { FORMATS, type Format, IMAGE_MODELS } from "@/lib/ad-generator/constants";
+import { FORMATS, type Format, IMAGE_MODELS, UPLOAD } from "@/lib/ad-generator/constants";
 import { cut, type Flag, LIMITS } from "@/lib/ad-generator/enforce";
 import { type CopyPackage, CTAS } from "@/lib/ad-generator/schema";
 import type { BriefImage } from "@/lib/ad-generator/service";
@@ -410,6 +411,7 @@ export function ImagesPanel({ versionId, adIndex, ad, images, blocked, publishHr
         )}
         <FormMessage error={error} className="@xl/main:col-span-3" />
       </form>
+      <PhotoUpload place={{ versionId, adIndex }} onUploaded={() => router.refresh()} />
 
       {batchOpen ? (
         <TideProgress label={tg("progress.images", { count: inBatch.length })} value={settled} of={inBatch.length} stages={stages} current="images" expect={tg("progress.imagesExpect")} />
@@ -431,18 +433,18 @@ export function ImagesPanel({ versionId, adIndex, ad, images, blocked, publishHr
       {shown.length > 0 && (
         <ul className="grid grid-cols-2 gap-x-3 gap-y-4 @3xl/main:grid-cols-3">
           {shown.map((img, n) => {
-            const size = FORMATS[img.format];
+            const own = img.format === UPLOAD;
             return (
               <li key={img.id} className="grid content-start gap-1.5">
                 {/* A hairline frame over the image, so a white image still reads as a tile on the paper. */}
                 <div
                   className="relative overflow-hidden rounded-xs bg-muted after:pointer-events-none after:absolute after:inset-0 after:rounded-xs after:shadow-[inset_0_0_0_1px_var(--border)] after:content-['']"
-                  style={{ aspectRatio: `${size.width} / ${size.height}` }}
+                  style={{ aspectRatio: `${img.width} / ${img.height}` }}
                 >
                   {img.status === "done" ? (
                     // The image route needs the member's session cookie and serves fixed image bytes; next/image adds nothing.
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={`/api/generator/images/${img.id}`} alt={t("alt", { concept: cut(ad.image.concept, 150) })} width={size.width} height={size.height} loading="lazy" className="size-full object-cover" />
+                    <img src={`/api/generator/images/${img.id}`} alt={own ? t("ownAlt", { n: n + 1 }) : t("alt", { concept: cut(ad.image.concept, 150) })} width={img.width} height={img.height} loading="lazy" className="size-full object-cover" />
                   ) : img.status === "pending" ? (
                     <div className="grid size-full place-content-center justify-items-center gap-2 p-2 text-center text-xs text-text-secondary">
                       <ProgressWave />
@@ -456,9 +458,9 @@ export function ImagesPanel({ versionId, adIndex, ad, images, blocked, publishHr
                 </div>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs">
                   <span className="flex flex-wrap gap-x-3 text-muted-foreground tabular-nums">
-                    <span>{MODEL_NAMES[img.model] ?? img.model}</span>
-                    <span>{RATIOS[img.format]}</span>
-                    {img.cost !== null && <span>{usd(img.cost)}</span>}
+                    <span>{own ? t("own") : (MODEL_NAMES[img.model] ?? img.model)}</span>
+                    <span>{own ? `${img.width} × ${img.height}` : RATIOS[img.format as Format]}</span>
+                    {!own && <span>{usd(img.cost)}</span>}
                   </span>
                   {img.status === "done" && (
                     <a href={`/api/generator/images/${img.id}`} download className="text-text-secondary underline-offset-4 hover:text-foreground hover:underline">

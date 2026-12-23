@@ -338,7 +338,7 @@ const zernioImage = z.object({ image: z.object({ hash: z.string().regex(/^[0-9a-
 const zernioJob = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
 
 /** What a successful create answered: the object's id (an image's hash and URL, Zernio's ad job); null when unreadable. */
-function created(source: Source["kind"], step: PublishStep, body: unknown): Omit<StepProgressDone, "change"> | null {
+export function created(source: Source["kind"], step: PublishStep, body: unknown): Omit<StepProgressDone, "change"> | null {
   if (step === "image") {
     const image = source === "native" ? Object.values(nativeImage.safeParse(body).data?.images ?? {})[0] : zernioImage.safeParse(body).data?.image;
     return image ? { id: image.hash, hash: image.hash, url: image.url } : null;

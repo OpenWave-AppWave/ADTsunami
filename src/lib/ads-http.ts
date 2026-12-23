@@ -4,14 +4,16 @@
  * writes that manage ADTsunami's own Zernio profile, logins and webhook; it never changes an ad account. Changes to ad
  * accounts (feature 014: a status between active and paused, a daily or lifetime budget; feature 015: a paused lead ad
  * created from the generator with its campaign, ad set, creative, image and form, and deleting what a publish created;
- * feature 022: a member's edit, paused copy, archiving or deletion of a campaign, ad set or ad) go only through
- * `adsWrite`, which sends exactly what one confirmed, still pending `ad_change` row says, on its own list
- * (`WRITE_ROUTES`). `validateEdit` asks Meta whether it would take an edit and can send nothing that changes anything.
+ * feature 022: a member's edit, paused copy, archiving or deletion of a campaign, ad set or ad, with the picture and the
+ * creative an edited ad needs) go only through `adsWrite`, which sends exactly what one confirmed, still pending
+ * `ad_change` row says, on its own list (`WRITE_ROUTES`). `validateEdit` asks Meta whether it would take an edit and can
+ * send nothing that changes anything.
  */
 
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { adChange, adImage, adPublish, changePreview, metaConnection } from "@/db/schema";
+import { CREATIVE_PARTS, KEPT_SPECS, KEPT_VALUES, LINK_KEYS, MAX_CONTENT, rebuiltCreative, VIDEO_KEYS } from "@/lib/ad-content";
 import { BID_STRATEGIES, canonical, GEO_KEYS, PLACEMENTS, type Recorded, type Targeting } from "@/lib/ad-edit-text";
 import { MAX_TARGETING } from "@/lib/ad-object";
 import { PREVIEW_FORMATS } from "@/lib/ad-preview";
@@ -73,6 +75,9 @@ export const ADSET_SETUP_FIELDS = "id,account_id,campaign_id,optimization_goal,b
 /** The settings a member may edit (feature 022), read live before the form, at the confirmation and after the write. */
 export const CAMPAIGN_EDIT_FIELDS = `id,name,account_id,${BUDGET_FIELDS},bid_strategy`;
 export const ADSET_EDIT_FIELDS = `id,name,account_id,campaign_id,${BUDGET_FIELDS},bid_strategy,bid_amount,bid_constraints,start_time,end_time,targeting,campaign{id,name,bid_strategy,daily_budget,lifetime_budget}`;
+/** An ad with its creative as an edit rebuilds it (feature 022); through Zernio the creative is read by its own id. */
+export const CREATIVE_EDIT_FIELDS = CREATIVE_PARTS.join(",");
+export const AD_EDIT_FIELDS = `id,name,account_id,campaign_id,status,effective_status,campaign{name},adset{name},creative{${CREATIVE_EDIT_FIELDS}}`;
 /** What a campaign or an ad set holds (feature 022): what a copy copies and what goes with a removed one. */
 const TREE_ADS = "ads.limit(200){id,adset_id,status}";
 export const CAMPAIGN_TREE_FIELDS = `id,name,account_id,status,effective_status,adsets.limit(200){id,status},${TREE_ADS}`;
@@ -115,7 +120,7 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
     method: "GET",
     path: /^\/\d{1,32}$/,
     query: ["fields", "thumbnail_width", "thumbnail_height", "appsecret_proof"],
-    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS, CAMPAIGN_SETUP_FIELDS, ADSET_SETUP_FIELDS, CAMPAIGN_EDIT_FIELDS, ADSET_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS, ADSET_TREE_FIELDS] },
+    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS, CAMPAIGN_SETUP_FIELDS, ADSET_SETUP_FIELDS, CAMPAIGN_EDIT_FIELDS, ADSET_EDIT_FIELDS, AD_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS, ADSET_TREE_FIELDS] },
   },
   { service: "meta", method: "GET", path: /^\/search$/, query: ["type", "location_types", "q", "limit", "locale", "appsecret_proof"], fixed: { type: ["adgeolocation"], location_types: [LOCATION_TYPES], locale: SEARCH_LOCALES } },
   // Ad previews (feature 008): Meta's own rendering of an ad, one format per call.
@@ -156,6 +161,7 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "zernio", method: "GET", path: /^\/ad-sets\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [ADSET_FIELDS, ADSET_SETUP_FIELDS, ADSET_EDIT_FIELDS, ADSET_TREE_FIELDS] } },
   { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/targeting\/search$/, query: ["connectionId", "dimension", "geoType", "q", "limit", "locale"], fixed: { dimension: ["geo"], geoType: ["all"], locale: SEARCH_LOCALES } },
   { service: "zernio", method: "GET", path: /^\/ads\/\d{1,32}\/live-status$/, query: [] },
+  { service: "zernio", method: "GET", path: /^\/creatives\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [CREATIVE_EDIT_FIELDS] } },
   // This deployment's own webhook (feature 003).
   { service: "zernio", method: "GET", path: /^\/webhooks$/, query: ["limit", "cursor"] },
   { service: "zernio", method: "POST", path: /^\/webhooks$/, query: [] },
@@ -207,8 +213,13 @@ export type WriteRequest = { service: Service; method: Method; path: string; que
 export type CopyPlan = { name: string; adsets: string[]; ads: [id: string, adsetId: string][] };
 /** One write of a copy: the object to copy, or the copied top object's name when the copy could not be given it. */
 export type CopyStep = { source: string } | "rename";
-/** What a write needs besides its row: the native proof, the Zernio login it acts through, a stored image's bytes, a copy's step and what it made so far. */
-export type WriteContext = { appsecretProof?: string; zernioAccountId?: string; image?: { bytes: Buffer; type: string }; step?: CopyStep; made?: Record<string, string> | null };
+/** What an edited ad needs before it is changed: its new picture in the account's library, and natively its new creative. */
+export type AdEditStep = "image" | "creative";
+/**
+ * What a write needs besides its row: the native proof, the Zernio login it acts through, a stored image's bytes, the
+ * step of a copy or of an ad's edit and what it made so far. `check`: Meta is only asked, before the new picture exists there.
+ */
+export type WriteContext = { appsecretProof?: string; zernioAccountId?: string; image?: { bytes: Buffer; type: string }; step?: CopyStep | AdEditStep; made?: Record<string, string> | null; check?: boolean };
 
 const ZERNIO_OBJECTS = { campaign: "campaigns", adset: "ad-sets", ad: "ads" } as const;
 const NATIVE_EDGES = { campaign: "campaigns", adset: "adsets", creative: "adcreatives", ad: "ads", image: "adimages" } as const;
@@ -222,16 +233,16 @@ const NATIVE_EDGES = { campaign: "campaigns", adset: "adsets", creative: "adcrea
  * removal sets `status` to DELETED or ARCHIVED natively and deletes the object through Zernio (no archive there); an edit
  * and a copy are built by `editRequest` and `copyRequest`. Exported for its test.
  */
-export function writeRequest(change: ChangeRow, { appsecretProof = "", zernioAccountId = "", image, step, made }: WriteContext = {}): WriteRequest {
-  if (change.field === "edit") return editRequest(change, appsecretProof);
-  if (change.field === "copy") return copyRequest(change, appsecretProof, step, made ?? {});
+export function writeRequest(change: ChangeRow, context: WriteContext = {}): WriteRequest {
+  const { appsecretProof = "", zernioAccountId = "", step, made } = context;
+  if (change.field === "edit") return change.objectType === "ad" ? adEditRequest(change, context) : editRequest(change, appsecretProof);
+  if (change.field === "copy") return copyRequest(change, appsecretProof, step === "image" || step === "creative" ? undefined : step, made ?? {});
   if (change.field === "create") {
     const fields = JSON.parse(change.after) as Record<string, unknown>;
     const account = `act_${change.adAccountId}`;
-    const bytes = image?.bytes.toString("base64") ?? "";
+    if (change.objectType === "image") return imageRequest(change, context, fields.filename, change.objectId);
     if (change.source === "native") {
       const meta = (path: string, body: Record<string, unknown>): WriteRequest => ({ service: "meta", method: "POST", path, body: { ...body, appsecret_proof: appsecretProof }, headers: {} });
-      if (change.objectType === "image") return meta(`/${account}/adimages`, { bytes });
       if (change.objectType === "form") {
         const { page_id: page, ...form } = fields;
         return meta(`/${page}/leadgen_forms`, form);
@@ -239,7 +250,6 @@ export function writeRequest(change: ChangeRow, { appsecretProof = "", zernioAcc
       return meta(`/${account}/${NATIVE_EDGES[change.objectType as keyof typeof NATIVE_EDGES]}`, fields);
     }
     const zernio = (path: string, body: Record<string, unknown>, query?: Record<string, string>): WriteRequest => ({ service: "zernio", method: "POST", path, ...(query && { query }), body, headers: { "Idempotency-Key": change.objectId } });
-    if (change.objectType === "image") return zernio(`/ad-accounts/${account}/images`, { imageBase64: `data:${image?.type ?? ""};base64,${bytes}`, filename: fields.filename }, { connectionId: zernioAccountId });
     if (change.objectType === "form") return zernio(`/accounts/${zernioAccountId}/lead-forms`, fields);
     return zernio(`/ad-accounts/${account}/ads`, fields, { connectionId: zernioAccountId });
   }
@@ -257,6 +267,58 @@ export function writeRequest(change: ChangeRow, { appsecretProof = "", zernioAcc
     ? { budget: { amount: Number(metaAmountToMajor(BigInt(change.after), change.currency ?? "")), type: change.field === "daily_budget" ? "daily" : "lifetime" } }
     : { status: change.after };
   return { service: "zernio", method: "PATCH", path: `/${ZERNIO_OBJECTS[change.objectType as keyof typeof ZERNIO_OBJECTS]}/${change.objectId}`, body, headers: { "Idempotency-Key": change.idempotencyKey } };
+}
+
+/** A stored picture's bytes into the ad account's image library. */
+function imageRequest(change: ChangeRow, { appsecretProof = "", zernioAccountId = "", image }: WriteContext, filename: unknown, key: string): WriteRequest {
+  const account = `act_${change.adAccountId}`;
+  const bytes = image?.bytes.toString("base64") ?? "";
+  return change.source === "native"
+    ? { service: "meta", method: "POST", path: `/${account}/adimages`, body: { bytes, appsecret_proof: appsecretProof }, headers: {} }
+    : { service: "zernio", method: "POST", path: `/ad-accounts/${account}/images`, query: { connectionId: zernioAccountId }, body: { imageBase64: `data:${image?.type ?? ""};base64,${bytes}`, filename }, headers: { "Idempotency-Key": key } };
+}
+
+/**
+ * One write of an ad's edit (feature 022). Meta's creatives never change, so natively the ad's own one, as the member
+ * was shown it (the row's `before`), is made again with the row's changes and then set on the ad with a new name;
+ * Zernio does both itself from the changed parts alone. A new picture goes to the account's library first. What an
+ * earlier write of this row made is only taken from the row.
+ */
+function adEditRequest(change: ChangeRow, context: WriteContext): WriteRequest {
+  const { appsecretProof: proof = "", step, made, check } = context;
+  const { creative } = JSON.parse(change.before ?? "{}") as Recorded;
+  const { name, ...content } = JSON.parse(change.after) as Recorded;
+  const { picture } = content;
+  const edited = Object.keys(content).length > 0;
+  if (edited && !creative) throw new ForbiddenCall("an ad's content is edited only from the creative its member was shown");
+  if (step === "image") {
+    if (!picture || made?.image) throw new ForbiddenCall("an edit takes one picture, the one its member chose");
+    return imageRequest(change, context, `adtsunami-${picture.slice(0, 8)}`, `${change.idempotencyKey}-image`);
+  }
+  if (change.source === "native") {
+    if (step === "creative") {
+      if (!edited || !creative || made?.creative || (picture && !made?.image && !check)) throw new ForbiddenCall("an edit makes one creative, with the picture this change uploaded");
+      const parts = Object.entries(rebuiltCreative(creative, content, made?.image)).map(([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)]);
+      // Meta takes at most 100 characters.
+      const called = typeof creative.name === "string" && creative.name ? { name: creative.name.slice(0, 100) } : {};
+      return { service: "meta", method: "POST", path: `/act_${change.adAccountId}/adcreatives`, body: { ...called, ...Object.fromEntries(parts), appsecret_proof: proof }, headers: {} };
+    }
+    if (edited && !made?.creative) throw new ForbiddenCall("only the creative this change made may be set on the ad");
+    return { service: "meta", method: "POST", path: `/${change.objectId}`, body: { ...(name !== undefined && { name }), ...(edited && { creative: JSON.stringify({ creative_id: made?.creative }) }), appsecret_proof: proof }, headers: {} };
+  }
+  if (step || (picture && !made?.imageUrl)) throw new ForbiddenCall("Zernio makes the creative itself, with the picture this change uploaded");
+  const { text, headline, description, button, link, form } = content;
+  const parts = {
+    ...(text !== undefined && { body: text }),
+    ...(headline !== undefined && { headline }),
+    // Zernio keeps what a request leaves out: a description that went away has to be named.
+    ...(description !== undefined && { description: description ?? "" }),
+    ...(button !== undefined && { callToAction: button }),
+    ...(link !== undefined && { linkUrl: link }),
+    ...(form && { leadGenFormId: form.id }),
+    ...(picture && { imageUrl: made?.imageUrl }),
+  };
+  return { service: "zernio", method: "PATCH", path: `/ads/${change.objectId}`, body: { ...(name !== undefined && { name }), ...(edited && { creative: parts }) }, headers: { "Idempotency-Key": change.idempotencyKey } };
 }
 
 const POSITION_KEYS = [...Object.keys(PLACEMENTS), "whatsapp"].map((platform) => `${platform}_positions`);
@@ -525,6 +587,49 @@ const ZERNIO_ADSET_EDIT = z
     targeting: z.strictObject({ gender: z.literal("all") }).optional(),
   })
   .refine(notEmpty);
+// The exact bodies of an ad's edit (feature 022): the story of a link or video ad with only the keys Meta documents for
+// it, the parts carried along by name, then the ad with that creative. What the form does not show is Meta's own value.
+const carried = z.unknown().optional();
+const storyData = (keys: readonly string[], texts: readonly string[]) =>
+  z.strictObject({
+    ...Object.fromEntries(keys.map((key) => [key, carried])),
+    ...Object.fromEntries(texts.map((key) => [key, z.string().max(20_000).optional()])),
+    link: z.string().max(4000).optional(),
+    image_hash: z.string().regex(/^[0-9a-f]{16,64}$/).optional(),
+    call_to_action: z.strictObject({ type: z.string().regex(/^[A-Z_]{2,50}$/), value: z.record(z.string(), z.unknown()).optional() }).optional(),
+    child_attachments: z.array(z.record(z.string(), z.unknown())).max(10).optional(),
+  });
+const adStory = z
+  .strictObject({ page_id: metaId, instagram_user_id: metaId.optional(), link_data: storyData(LINK_KEYS, ["message", "name", "description"]).optional(), video_data: storyData(VIDEO_KEYS, ["message", "title", "link_description"]).optional() })
+  .refine((story) => (story.link_data === undefined) !== (story.video_data === undefined));
+const NATIVE_AD_CREATIVE = z
+  .strictObject({
+    name: words(100).optional(),
+    object_story_spec: jsonOf(adStory),
+    ...Object.fromEntries(KEPT_SPECS.map((key) => [key, jsonOf(z.union([z.record(z.string(), z.unknown()), z.array(z.unknown())])).optional()])),
+    // Ids, switches (`true`), a category and texts, each Meta's own.
+    ...Object.fromEntries(KEPT_VALUES.map((key) => [key, words(20_000).optional()])),
+    ...signed,
+  })
+  .refine((body) => JSON.stringify(body).length <= 2 * MAX_TARGETING);
+const NATIVE_AD_EDIT = z.strictObject({ name: words(255).optional(), creative: jsonOf(z.strictObject({ creative_id: metaId })).optional(), ...signed }).refine(notEmpty);
+const ZERNIO_AD_EDIT = z
+  .strictObject({
+    name: words(255).optional(),
+    creative: z
+      .strictObject({
+        body: words(MAX_CONTENT.text).optional(),
+        headline: words(MAX_CONTENT.headline).optional(),
+        description: z.string().max(MAX_CONTENT.description).optional(),
+        callToAction: z.string().regex(/^[A-Z_]{2,50}$/).optional(),
+        linkUrl: https.optional(),
+        leadGenFormId: metaId.optional(),
+        imageUrl: https.optional(),
+      })
+      .refine(notEmpty)
+      .optional(),
+  })
+  .refine(notEmpty);
 // The exact bodies of a copy (feature 022): natively paused and shallow; Zernio's copies are always paused.
 const copied = { status_option: z.literal("PAUSED"), rename_options: z.literal(NO_RENAME), ...signed };
 const NATIVE_COPIES = [z.strictObject({ ...copied, deep_copy: z.literal("false"), campaign_id: metaId.optional() }), z.strictObject({ ...copied, adset_id: metaId.optional() })];
@@ -535,8 +640,8 @@ const zernioLogin: Check = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}
  * Every change ADTsunami may make to an ad account, and the exact bodies each may carry (nothing else is ever sent):
  * a status (active or paused) of a campaign, ad set or ad, or the daily or lifetime budget of a campaign or ad set
  * (feature 014); a paused lead ad with its campaign, ad set, creative, image and form (feature 015); a member's edit,
- * paused copy (and the copy's name), archiving or deletion of a campaign, ad set or ad (feature 022). A body is either
- * exact fields with their checks or an exact schema.
+ * paused copy (and the copy's name), archiving or deletion of a campaign, ad set or ad, and the picture and creative an
+ * edited ad gets (feature 022). A body is either exact fields with their checks or an exact schema.
  */
 const WRITE_ROUTES: { service: Service; method: Method; path: RegExp; query?: Record<string, Check>; bodies: (Record<string, Check> | z.ZodType)[] }[] = [
   {
@@ -549,19 +654,20 @@ const WRITE_ROUTES: { service: Service; method: Method; path: RegExp; query?: Re
       { lifetime_budget: offsetUnits, appsecret_proof: proof },
       { status: (v) => v === "DELETED" || v === "ARCHIVED", appsecret_proof: proof },
       NATIVE_EDIT,
+      NATIVE_AD_EDIT,
     ],
   },
   { service: "meta", method: "POST", path: /^\/\d{1,32}\/copies$/, bodies: NATIVE_COPIES },
   { service: "zernio", method: "PATCH", path: /^\/campaigns\/\d{1,32}$/, bodies: [{ status: zernioStatus }, { budget: zernioBudget }, ZERNIO_CAMPAIGN_EDIT] },
   { service: "zernio", method: "PATCH", path: /^\/ad-sets\/\d{1,32}$/, bodies: [{ status: zernioStatus }, { budget: zernioBudget }, ZERNIO_ADSET_EDIT] },
-  { service: "zernio", method: "PATCH", path: /^\/ads\/\d{1,32}$/, bodies: [{ status: zernioStatus }, z.strictObject({ name: words(200) })] },
+  { service: "zernio", method: "PATCH", path: /^\/ads\/\d{1,32}$/, bodies: [{ status: zernioStatus }, ZERNIO_AD_EDIT] },
   { service: "zernio", method: "POST", path: /^\/(campaigns|ad-sets)\/\d{1,32}\/copies$/, bodies: zernioNames.map((names) => z.strictObject({ deepCopy: z.literal(true), ...names })) },
   { service: "zernio", method: "POST", path: /^\/ads\/\d{1,32}\/copies$/, bodies: zernioNames.map((names) => z.strictObject(names)) },
   { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/campaigns$/, bodies: [NATIVE_CREATES.campaign] },
   { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/adsets$/, bodies: [NATIVE_CREATES.adset] },
   { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/adimages$/, bodies: [NATIVE_CREATES.image] },
   { service: "meta", method: "POST", path: /^\/\d{1,32}\/leadgen_forms$/, bodies: [NATIVE_CREATES.form] },
-  { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/adcreatives$/, bodies: [NATIVE_CREATES.creative] },
+  { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/adcreatives$/, bodies: [NATIVE_CREATES.creative, NATIVE_AD_CREATIVE] },
   { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/ads$/, bodies: [NATIVE_CREATES.ad] },
   { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/images$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.image] },
   { service: "zernio", method: "POST", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}\/lead-forms$/, bodies: [ZERNIO_CREATES.form] },
@@ -589,12 +695,12 @@ const CONFIRMED_FOR = "5 minutes";
 /**
  * Sends the one write of a confirmed change (features 014, 015 and 022): `changeId` must name an `ad_change` row that is
  * still pending and was confirmed in the last 5 minutes; the request is built from that row (with its connection's
- * Zernio login and, for an image, the stored generated image it names) and checked against `WRITE_ROUTES`. A delete
+ * Zernio login and, for an image, the stored picture it names) and checked against `WRITE_ROUTES`. A delete
  * must name an object a publish created, or be the removal its member was shown under the row's own key. A copy is
- * several writes: `step` says which one, and the row says whether it may still be made. `appsecretProof`: the native
- * proof for `bearer`.
+ * several writes, and so is an ad's edit: `step` says which one, and the row says whether it may still be made.
+ * `appsecretProof`: the native proof for `bearer`.
  */
-export async function adsWrite(changeId: string, { bearer, appsecretProof, step }: WriteAuth & { step?: CopyStep }, timeoutMs = MEMBER_TIMEOUT_MS): Promise<HttpResult> {
+export async function adsWrite(changeId: string, { bearer, appsecretProof, step }: WriteAuth & { step?: CopyStep | AdEditStep }, timeoutMs = MEMBER_TIMEOUT_MS): Promise<HttpResult> {
   const [change] = await db
     .select()
     .from(adChange)
@@ -620,12 +726,13 @@ export async function adsWrite(changeId: string, { bearer, appsecretProof, step 
     if (!shown && !(created && change.after === "deleted")) throw new ForbiddenCall("only an object a publish created, or one its member was shown, may be removed");
   }
   const context: WriteContext = { appsecretProof, step, made: change.made };
-  if (change.field === "create" && change.source === "zernio") {
+  if ((change.field === "create" || step === "image") && change.source === "zernio") {
     const [login] = await db.select({ id: metaConnection.zernioAccountId }).from(metaConnection).where(eq(metaConnection.id, change.connectionId));
     context.zernioAccountId = login?.id ?? "";
   }
-  if (change.field === "create" && change.objectType === "image") {
-    const imageId = z.object({ image: z.uuid() }).parse(JSON.parse(change.after)).image;
+  if (step === "image" || (change.field === "create" && change.objectType === "image")) {
+    const { image, picture } = JSON.parse(change.after) as Record<string, unknown>;
+    const imageId = z.uuid().parse(step === "image" ? picture : image);
     const [stored] = await db.select({ bytes: adImage.image, type: adImage.imageType }).from(adImage).where(and(eq(adImage.id, imageId), eq(adImage.status, "done")));
     if (stored?.bytes && stored.type) context.image = { bytes: stored.bytes, type: stored.type };
   }
@@ -636,16 +743,16 @@ export async function adsWrite(changeId: string, { bearer, appsecretProof, step 
 
 /**
  * Asks Meta whether it would take an edit, without making it (feature 022): the body `adsWrite` would send, always with
- * Meta's `validate_only`, or on Zernio's validations path, which never applies. Null when nothing can check it (Zernio
- * has no check for a campaign's edit).
+ * Meta's `validate_only`, or on Zernio's validations path, which never applies. `step`: the new creative of an ad's
+ * edit. Null when nothing can check it (Zernio has no check for a campaign's edit).
  */
-export async function validateEdit(change: ChangeRow, { bearer, appsecretProof }: WriteAuth, timeoutMs = MEMBER_TIMEOUT_MS): Promise<HttpResult | null> {
+export async function validateEdit(change: ChangeRow, { bearer, appsecretProof, step }: WriteAuth & { step?: "creative" }, timeoutMs = MEMBER_TIMEOUT_MS): Promise<HttpResult | null> {
   if (change.field !== "edit") throw new ForbiddenCall("only an edit can be checked");
-  const request = writeRequest(change, { appsecretProof });
+  const request = writeRequest(change, { appsecretProof, step, check: true });
   assertWriteAllowed(request);
   if (request.service === "meta") return dispatch({ ...request, body: { ...request.body, execution_options: '["validate_only"]' } }, bearer, timeoutMs);
-  if (change.objectType !== "adset") return null;
-  return dispatch({ ...request, method: "POST", path: `/ad-sets/${change.objectId}/validations`, headers: {} }, bearer, timeoutMs);
+  if (change.objectType === "campaign") return null;
+  return dispatch({ ...request, method: "POST", path: `${request.path}/validations`, headers: {} }, bearer, timeoutMs);
 }
 
 function dispatch(request: WriteRequest, bearer: string, timeoutMs: number): Promise<HttpResult> {

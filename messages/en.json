@@ -1067,6 +1067,8 @@
       "alt": "Generated image: {concept}",
       "download": "Download",
       "imageN": "image {n}",
+      "own": "Own photo",
+      "ownAlt": "Own photo {n}",
       "perImage": "{price} per image"
     },
     "handoff": {
@@ -1244,7 +1246,19 @@
     "radius_invalid": "The radius around a city can be 17 to 80 km. Choose another one or the city only.",
     "edit_not_kept": "Meta accepted the change but still shows other settings. Check them in Ads Manager.",
     "copy_not_named": "The copy is ready and paused, but it has the original's name. You can rename it in Ads Manager.",
-    "copy_not_paused": "The copy was made, but it is not paused. Check it now in the list and pause it if it should not run yet."
+    "copy_not_paused": "The copy was made, but it is not paused. Check it now in the list and pause it if it should not run yet.",
+    "text_required": "Enter the primary text.",
+    "headline_required": "Enter a headline.",
+    "link_invalid": "Enter a full address that starts with https://.",
+    "form_unknown": "This ad's Page no longer has that form. Choose another one.",
+    "picture_gone": "This picture is gone. Choose another one.",
+    "edit_in_two": "Through Zernio the text, headline, button, link and picture cannot all change at once. Save the picture on its own first, then the rest.",
+    "creative_refused": "Meta did not accept the new version. The ad is unchanged.",
+    "creative_not_made": "Meta did not answer and the new version is not ready. The ad is unchanged. Try again in a few minutes.",
+    "creative_not_set": "The new version was made, but Meta did not put it in the ad. The ad is unchanged. Try again in a few minutes.",
+    "photo_invalid": "Upload a PNG or JPEG photo.",
+    "photo_too_small": "The photo is too small. Its shorter side needs at least 600 px.",
+    "photo_too_large": "The photo is too large. Shrink it or choose another one."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -2825,6 +2839,7 @@
     "page": {
       "fallbackTitle": "Ad",
       "compareWith": "Compare with…",
+      "edit": "Edit",
       "back": "Back to the ad account {name}",
       "previewTitle": "Preview",
       "notRead": "The preview has not been read yet. It shows up within a few minutes, or load it now with Refresh preview.",
@@ -3092,7 +3107,32 @@
         "age": "Age",
         "gender": "Gender",
         "advantage": "Advantage+ audience",
-        "placements": "Placements"
+        "placements": "Placements",
+        "text": "Primary text",
+        "headline": "Headline",
+        "description": "Description",
+        "button": "Button",
+        "link": "Link",
+        "form": "Form",
+        "picture": "Picture"
+      },
+      "empty": "none",
+      "oldPicture": "the previous one",
+      "newPicture": "a new one",
+      "buttons": {
+        "LEARN_MORE": "Learn more",
+        "SIGN_UP": "Sign up",
+        "SEE_DETAILS": "See details",
+        "APPLY_NOW": "Apply now",
+        "CONTACT_US": "Contact us",
+        "GET_QUOTE": "Get quote",
+        "SUBSCRIBE": "Subscribe",
+        "DOWNLOAD": "Download",
+        "BOOK_TRAVEL": "Book now",
+        "SHOP_NOW": "Shop now",
+        "ORDER_NOW": "Order now",
+        "GET_OFFER": "Get offer",
+        "NO_BUTTON": "No button"
       },
       "noStart": "right away",
       "noEnd": "no end date",
@@ -3549,7 +3589,7 @@
       "description": "Description",
       "image": "Image",
       "imageOption": "Image {n}",
-      "noImages": "This ad has no image yet. Generate one on the brief's page first.",
+      "noImages": "This ad has no image yet. Upload a photo or generate an image on the brief's page.",
       "cta": "Button",
       "website": "Website address",
       "websiteHelp": "Shown with the ad and as the button on the form's thank-you screen.",
@@ -4363,6 +4403,38 @@
       "done": "{how, select, archived {Archived} other {Deleted}}: {name}.",
       "emptied": "If this is the last ad, Zernio may also delete the ad set and the campaign it created."
     }
+  },
+  "photoUpload": {
+    "choose": "Upload photo",
+    "help": "PNG or JPEG, shorter side at least {min} px. A photo that is too large is made smaller for you."
+  },
+  "adContent": {
+    "title": "Edit ad",
+    "where": "Ad in the campaign “{campaign}”, account {account}",
+    "name": "Ad name",
+    "nameHelp": "People who see the ad do not see it.",
+    "fixed": {
+      "post": "This ad was made from an existing post, so only its name can change here.",
+      "dynamic": "Meta puts this ad together from several variants, so only its name can change here.",
+      "unknown": "This kind of ad cannot be edited here in full, so only its name can change. Use Ads Manager for the rest."
+    },
+    "content": "Content",
+    "descriptionHelp": "Optional. Meta shows it only in some places.",
+    "formHelp": "Opens when somebody clicks the button.",
+    "formsUnread": "The forms could not be read from Meta, so the form stays the same. Reload the page to try again.",
+    "only": {
+      "video": "The video cannot be changed here yet.",
+      "carousel": "In a carousel only the text above the cards can change. The cards stay as they are."
+    },
+    "picture": {
+      "change": "Change picture",
+      "legend": "The team's latest photos and images",
+      "option": "Picture {n}",
+      "keep": "Keep the current picture"
+    },
+    "preview": "Preview",
+    "reviewedAgain": "Meta will review this ad again. It may not show in the meantime.",
+    "enhancements": "The ad will lose “Standard enhancements”, because Meta retired that bundle. Its other enhancements stay."
   },
   "adEdit": {
     "title": "{type, select, campaign {Edit campaign} other {Edit ad set}}",

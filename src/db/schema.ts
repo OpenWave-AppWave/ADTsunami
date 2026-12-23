@@ -938,12 +938,12 @@ export const AD_CHANGE_ACTORS = ["member", "autopilot"] as const;
  * Feature 015: `create` (before empty, after the exact body sent as JSON, `object_id` the publish step
  * `<publish id>:<step>`, `read_back` the id Meta gave it) and `delete` (its switch → deleted or archived);
  * `campaign_id` is null for what was created before its campaign existed.
- * Feature 022, members only: `edit` (before and after the changed settings as JSON, `Recorded` in `ad-edit-text.ts`) and
- * `copy` (before what is copied as JSON, after the copy's name, `made` the new id of every object copied so far by the
- * id it was copied from, `read_back` the new top object's id).
+ * Feature 022, members only: `edit` (before and after the changed settings as JSON, `Recorded` in `ad-edit-text.ts`; an
+ * ad's edit keeps the new picture and creative in `made`) and `copy` (before what is copied as JSON, after the copy's
+ * name, `made` the new id of every object copied so far by the id it was copied from, `read_back` the new top object's id).
  * Append-only: a trigger in the migration only lets a row start `pending` and move once to `applied` or `failed`
  * (with `applied_at`, `error_code` and `read_back`, the live value read after the write); while it is pending only
- * `made` of a copy grows. The idempotency key comes
+ * `made` of a copy or of an ad's edit grows. The idempotency key comes
  * from the confirmation dialog, so a double click or a retry finds the row instead of writing again; at most one
  * pending change per object. No foreign keys to accounts or connections: the history outlives them.
  */
@@ -986,7 +986,7 @@ export const adChange = pgTable(
         when 'status' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.after} in ('active', 'paused')
         when 'create' then ${table.before} = '' and ${table.after} like '{%}'
         when 'delete' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.before} in ('active', 'paused') and ${table.after} in ('deleted', 'archived') and ${table.actor} = 'member'
-        when 'edit' then ${table.objectType} in ('campaign', 'adset') and ${table.before} like '{%}' and ${table.after} like '{%}' and ${table.currency} is not null and ${table.actor} = 'member'
+        when 'edit' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.before} like '{%}' and ${table.after} like '{%}' and ${table.currency} is not null and ${table.actor} = 'member'
         when 'copy' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.before} like '{%}' and length(${table.after}) between 1 and 200 and ${table.actor} = 'member'
         else ${table.objectType} in ('campaign', 'adset') and ${table.after} ~ '^[1-9][0-9]{0,17}$' and ${table.currency} is not null end`,
     ),
@@ -1068,13 +1068,11 @@ export const adImage = pgTable(
   "ad_image",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    briefId: uuid("brief_id")
-      .notNull()
-      .references(() => adBrief.id, { onDelete: "cascade" }),
-    copyVersionId: uuid("copy_version_id")
-      .notNull()
-      .references(() => adCopyVersion.id, { onDelete: "cascade" }),
-    adIndex: integer("ad_index").notNull(),
+    // Null only for a photo uploaded for an ad that already runs (feature 022).
+    briefId: uuid("brief_id").references(() => adBrief.id, { onDelete: "cascade" }),
+    copyVersionId: uuid("copy_version_id").references(() => adCopyVersion.id, { onDelete: "cascade" }),
+    adIndex: integer("ad_index"),
+    // `upload`: a member's own photo; then `format` says so too and there is no prompt.
     model: text("model").notNull(),
     format: text("format").notNull(),
     width: integer("width").notNull(),
@@ -1095,6 +1093,7 @@ export const adImage = pgTable(
   },
   (table) => [
     check("ad_image_status_check", sql`${table.status} in (${inList(AD_IMAGE_STATUSES)})`),
+    check("ad_image_place_check", sql`num_nulls(${table.briefId}, ${table.copyVersionId}, ${table.adIndex}) = 0 or (${table.model} = 'upload' and num_nonnulls(${table.briefId}, ${table.copyVersionId}, ${table.adIndex}) = 0)`),
     index("ad_image_version_idx").on(table.copyVersionId),
     index("ad_image_pending_idx").on(table.createdAt).where(sql`status = 'pending'`),
     index("ad_image_member_created_idx").on(table.createdById, table.createdAt),

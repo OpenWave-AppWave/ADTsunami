@@ -44,6 +44,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   switch, budget, spend, leads, cost per lead and verdict. Up to 20 can be paused or resumed at once.
 - Edit the name, dates, bid strategy, audience and placements, duplicate a campaign, ad set or ad (the copy starts
   paused), archive or delete it after typing its name.
+- Edit an ad's texts, button, link, form and picture (one of the generated images or your own photo) next to a live
+  preview. The review shows the old and the new version before anything is sent to Meta.
 - Pause and resume campaigns, ad sets and ads, and change budgets. Every change shows a live preview from Meta first,
   needs a member's confirmation and is recorded in the change history.
 
@@ -63,7 +65,7 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 **Ad generator**
 - Builds lead ads from an offer scored on the value equation, or from one of your winning ads: hooks, ad copy,
   images and an Instant Form proposal. Copy and images come from [Runware](https://runware.ai), within a monthly
-  budget you set.
+  budget you set. You can also upload your own photos.
 - A finished ad can be published to Meta as paused. It spends nothing until you turn it on.
 
 **Team**

@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
 import type { ChangeT } from "./ad-change-text";
+import { LINK_CTAS } from "./ad-content";
 import { BID_STRATEGIES, type EditChange, type Place, PLACEMENTS } from "./ad-edit-text";
-import { changeLines, placementsText, rowChanges, type Words } from "./ad-edit-words";
+import { buttonText, changeLines, placementsText, rowChanges, type Words } from "./ad-edit-words";
+import { LEAD_CTAS } from "./ad-publish-plan";
 
 const words = (locale: "pl" | "en"): Words => ({
   t: createTranslator({ locale, messages: locale === "pl" ? pl : en, namespace: "changes" }) as unknown as ChangeT,
@@ -39,6 +41,29 @@ describe("changeLines (feature 022: the review, the history, email and Slack)", 
 
   it("says that the upper age limit has no end at 65", () => {
     expect(one("en", { field: "age", before: [18, 65], after: [25, 44] })).toEqual(["Age", "18–65+", "25–44"]);
+  });
+});
+
+describe("an ad's content", () => {
+  it("names every button the form offers in both languages, and shows another one as Meta's code reads", () => {
+    for (const locale of ["pl", "en"] as const) {
+      const { t } = words(locale);
+      const names = [...new Set([...LINK_CTAS, ...LEAD_CTAS])].map((code) => buttonText(t, code));
+      expect(names.every((name) => !/_|changes\.|^[A-Z ]+$/.test(name))).toBe(true);
+    }
+    expect(one("pl", { field: "button", before: "SHOP_NOW", after: "BOOK_NOW" })).toEqual(["Przycisk", "Kup teraz", "Book now"]);
+  });
+
+  it("shows a missing text, a form by its name and a picture without its id", () => {
+    expect(one("pl", { field: "description", before: "Opis", after: null })).toEqual(["Opis", "Opis", "brak"]);
+    expect(one("en", { field: "form", before: { id: "1", name: "Winter" }, after: { id: "2", name: "Spring" } })).toEqual(["Form", "Winter", "Spring"]);
+    expect(one("en", { field: "picture", before: null, after: "0a1c0b6e-8d4a-4f6e-9a51-2b3c4d5e6f70" })).toEqual(["Picture", "the previous one", "a new one"]);
+  });
+
+  it("cuts a long text in the history, email and Slack, not in the review", () => {
+    const sides = { before: JSON.stringify({ text: "a".repeat(900) }), after: JSON.stringify({ text: "b" }) };
+    expect(rowChanges(words("en"), { field: "edit", currency: "PLN", ...sides })[0].length).toBeLessThan(260);
+    expect(one("en", { field: "text", before: "a".repeat(900), after: "b" })[1]).toHaveLength(900);
   });
 });
 

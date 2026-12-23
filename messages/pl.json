@@ -1067,6 +1067,8 @@
       "alt": "Wygenerowany obraz: {concept}",
       "download": "Pobierz",
       "imageN": "obraz {n}",
+      "own": "Własne zdjęcie",
+      "ownAlt": "Własne zdjęcie {n}",
       "perImage": "{price} za obraz"
     },
     "handoff": {
@@ -1244,7 +1246,19 @@
     "radius_invalid": "Zasięg wokół miasta może mieć od 17 do 80 km. Wybierz inny albo samo miasto.",
     "edit_not_kept": "Meta przyjęła zmianę, ale nadal pokazuje inne ustawienia. Sprawdź je w Menedżerze reklam.",
     "copy_not_named": "Kopia jest gotowa i wstrzymana, ale ma nazwę oryginału. Możesz ją zmienić w Menedżerze reklam.",
-    "copy_not_paused": "Kopia powstała, ale nie jest wstrzymana. Sprawdź ją teraz na liście i wstrzymaj, jeśli nie ma jeszcze działać."
+    "copy_not_paused": "Kopia powstała, ale nie jest wstrzymana. Sprawdź ją teraz na liście i wstrzymaj, jeśli nie ma jeszcze działać.",
+    "text_required": "Wpisz tekst główny.",
+    "headline_required": "Wpisz nagłówek.",
+    "link_invalid": "Podaj pełny adres, który zaczyna się od https://.",
+    "form_unknown": "Strona tej reklamy nie ma już takiego formularza. Wybierz inny.",
+    "picture_gone": "Tego zdjęcia już nie ma. Wybierz inne.",
+    "edit_in_two": "Przez Zernio nie da się zmienić naraz tekstu, nagłówka, przycisku, linku i zdjęcia. Zapisz najpierw samo zdjęcie, a potem resztę.",
+    "creative_refused": "Meta nie przyjęła nowej wersji. Reklama jest bez zmian.",
+    "creative_not_made": "Meta nie odpowiedziała i nowa wersja nie jest gotowa. Reklama jest bez zmian. Spróbuj ponownie za kilka minut.",
+    "creative_not_set": "Nowa wersja powstała, ale Meta nie ustawiła jej w reklamie. Reklama jest bez zmian. Spróbuj ponownie za kilka minut.",
+    "photo_invalid": "Wgraj zdjęcie PNG albo JPEG.",
+    "photo_too_small": "Zdjęcie jest za małe. Krótszy bok musi mieć co najmniej 600 px.",
+    "photo_too_large": "Zdjęcie jest za duże. Zmniejsz je albo wybierz inne."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -2825,6 +2839,7 @@
     "page": {
       "fallbackTitle": "Reklama",
       "compareWith": "Porównaj z…",
+      "edit": "Edytuj",
       "back": "Wróć do konta reklamowego {name}",
       "previewTitle": "Podgląd",
       "notRead": "Podgląd nie został jeszcze odczytany. Pojawi się w ciągu kilku minut, a od razu wczytasz go przyciskiem „Odśwież podgląd”.",
@@ -3092,7 +3107,32 @@
         "age": "Wiek",
         "gender": "Płeć",
         "advantage": "Grupa odbiorców Advantage+",
-        "placements": "Umiejscowienia"
+        "placements": "Umiejscowienia",
+        "text": "Tekst główny",
+        "headline": "Nagłówek",
+        "description": "Opis",
+        "button": "Przycisk",
+        "link": "Link",
+        "form": "Formularz",
+        "picture": "Zdjęcie"
+      },
+      "empty": "brak",
+      "oldPicture": "dotychczasowe",
+      "newPicture": "nowe",
+      "buttons": {
+        "LEARN_MORE": "Dowiedz się więcej",
+        "SIGN_UP": "Zarejestruj się",
+        "SEE_DETAILS": "Zobacz szczegóły",
+        "APPLY_NOW": "Złóż wniosek",
+        "CONTACT_US": "Skontaktuj się z nami",
+        "GET_QUOTE": "Uzyskaj wycenę",
+        "SUBSCRIBE": "Subskrybuj",
+        "DOWNLOAD": "Pobierz",
+        "BOOK_TRAVEL": "Zarezerwuj",
+        "SHOP_NOW": "Kup teraz",
+        "ORDER_NOW": "Zamów teraz",
+        "GET_OFFER": "Skorzystaj z oferty",
+        "NO_BUTTON": "Bez przycisku"
       },
       "noStart": "od razu",
       "noEnd": "bez daty końca",
@@ -3549,7 +3589,7 @@
       "description": "Opis",
       "image": "Obraz",
       "imageOption": "Obraz {n}",
-      "noImages": "Ta reklama nie ma jeszcze obrazu. Najpierw wygeneruj go na stronie briefu.",
+      "noImages": "Ta reklama nie ma jeszcze obrazu. Wgraj zdjęcie albo wygeneruj obraz na stronie briefu.",
       "cta": "Przycisk",
       "website": "Adres strony",
       "websiteHelp": "Pokazywany przy reklamie i jako przycisk na ekranie podziękowania w formularzu.",
@@ -4363,6 +4403,38 @@
       "done": "{how, select, archived {Zarchiwizowano} other {Usunięto}}: {name}.",
       "emptied": "Jeśli to ostatnia reklama, Zernio może usunąć też utworzony przez siebie zestaw reklam i kampanię."
     }
+  },
+  "photoUpload": {
+    "choose": "Wgraj zdjęcie",
+    "help": "PNG albo JPEG, krótszy bok co najmniej {min} px. Zbyt duże zdjęcie zmniejszy się samo."
+  },
+  "adContent": {
+    "title": "Edycja reklamy",
+    "where": "Reklama w kampanii „{campaign}”, konto {account}",
+    "name": "Nazwa reklamy",
+    "nameHelp": "Odbiorcy jej nie widzą.",
+    "fixed": {
+      "post": "Ta reklama powstała z gotowego posta, więc zmienisz tu tylko jej nazwę.",
+      "dynamic": "Meta sama składa tę reklamę z kilku wariantów, więc zmienisz tu tylko jej nazwę.",
+      "unknown": "Tego rodzaju reklamy nie da się tu w całości edytować, więc zmienisz tylko jej nazwę. Resztę zmienisz w Menedżerze reklam."
+    },
+    "content": "Treść",
+    "descriptionHelp": "Nieobowiązkowy. Meta pokazuje go tylko w niektórych miejscach.",
+    "formHelp": "Otwiera się po kliknięciu przycisku.",
+    "formsUnread": "Nie udało się odczytać formularzy z Meta, więc formularz zostaje ten sam. Odśwież stronę, aby spróbować ponownie.",
+    "only": {
+      "video": "Filmu nie da się tu jeszcze zmienić.",
+      "carousel": "W karuzeli zmienisz tylko tekst nad kartami. Karty zostają, jakie są."
+    },
+    "picture": {
+      "change": "Zmień zdjęcie",
+      "legend": "Ostatnie zdjęcia i obrazy zespołu",
+      "option": "Zdjęcie {n}",
+      "keep": "Zostaw obecne zdjęcie"
+    },
+    "preview": "Podgląd",
+    "reviewedAgain": "Meta sprawdzi tę reklamę od nowa. W tym czasie może się nie wyświetlać.",
+    "enhancements": "Reklama straci „Standardowe ulepszenia”, bo Meta wycofała ten pakiet. Pozostałe ulepszenia zostają."
   },
   "adEdit": {
     "title": "{type, select, campaign {Edycja kampanii} other {Edycja zestawu reklam}}",

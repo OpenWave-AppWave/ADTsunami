@@ -31,11 +31,13 @@ import { previewEnrolmentAction, previewSendAction } from "@/app/(app)/leads/act
 import { refreshAdPreviewAction } from "@/app/(app)/ads/actions";
 import {
   applyAdChangeAction,
+  applyAdEditAction,
   applyBulkStatusAction,
   applyCopyAction,
   applyEditAction,
   applyRemoveAction,
   previewAdChangeAction,
+  previewAdEditAction,
   previewBulkStatusAction,
   previewCopyAction,
   previewEditAction,
@@ -88,6 +90,8 @@ export const LONG_ACTIONS = {
   applyBulkStatus: applyBulkStatusAction,
   previewEdit: previewEditAction,
   applyEdit: applyEditAction,
+  previewAdEdit: previewAdEditAction,
+  applyAdEdit: applyAdEditAction,
   searchPlaces: searchPlacesAction,
   previewCopy: previewCopyAction,
   applyCopy: applyCopyAction,

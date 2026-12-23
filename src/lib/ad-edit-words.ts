@@ -1,7 +1,10 @@
 import type { DateTimeFormatOptions } from "next-intl";
 import type { AdChangeField } from "@/db/schema";
 import { type ChangeFormat, type ChangeT, changeValue } from "@/lib/ad-change-text";
+import { LINK_CTAS } from "@/lib/ad-content";
 import { type Bid, type EditChange, type Place, PLACEMENTS, recordedChanges } from "@/lib/ad-edit-text";
+import { humaniseCta } from "@/lib/ad-preview";
+import { LEAD_CTAS } from "@/lib/ad-publish-plan";
 
 // Feature 022: how an edit reads, in the review dialog, the history and the team's email and Slack.
 
@@ -22,6 +25,10 @@ export function countryName(locale: string, code: string | null) {
 
 /** A date and time of the ad account's own clock ("YYYY-MM-DDTHH:mm"), never moved to another zone. */
 export const accountTime = (format: Words["format"], value: string) => format.dateTime(new Date(`${value}:00Z`), { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+
+/** The buttons that have a name of their own; any other of Meta's codes is shown as words. */
+export const NAMED_BUTTONS: readonly string[] = [...new Set<string>([...LINK_CTAS, ...LEAD_CTAS, "NO_BUTTON"])];
+export const buttonText = (t: ChangeT, code: string | null) => (code === null ? t("edit.buttons.NO_BUTTON") : NAMED_BUTTONS.includes(code) ? t(`edit.buttons.${code}`) : humaniseCta(code));
 
 export const ageRange = (t: ChangeT, min: number, max: number) => t("edit.ages", { min, max: max >= 65 ? "65+" : max });
 
@@ -75,9 +82,24 @@ export function changeLines(words: Words, changes: EditChange[], currency: strin
         return line(t(c.before ? "edit.on" : "edit.off"), t(c.after ? "edit.on" : "edit.off"));
       case "placements":
         return line(placementsText(t, c.before), placementsText(t, c.after));
+      case "text":
+      case "headline":
+      case "description":
+      case "link":
+        return line(c.before ?? t("edit.empty"), c.after ?? t("edit.empty"));
+      case "button":
+        return line(buttonText(t, c.before), buttonText(t, c.after));
+      case "form":
+        return line(c.before?.name ?? t("edit.empty"), c.after?.name ?? t("edit.empty"));
+      case "picture":
+        return line(t("edit.oldPicture"), t("edit.newPicture"));
     }
   });
 }
+
+// An ad's text may have thousands of characters, and an email or a Slack message carries both sides of it.
+const TEXT_SHOWN = 200;
+const short = (value: string) => (value.length > TEXT_SHOWN ? `${value.slice(0, TEXT_SHOWN - 1).trimEnd()}…` : value);
 
 /** What one history row changed, as short sentences without a full stop: one per setting of an edit, else one. */
 export function rowChanges(words: Words, row: { field: AdChangeField; before: string; after: string; currency: string | null }): string[] {
@@ -92,7 +114,7 @@ export function rowChanges(words: Words, row: { field: AdChangeField; before: st
       return [t("list.copied", { name: row.after })];
     case "edit": {
       const lines = changeLines(words, recordedChanges(row.before, row.after), row.currency ?? "USD");
-      return lines.length ? lines.map((l) => changed(l.label, l.before, l.after)) : [t("fields.edit")];
+      return lines.length ? lines.map((l) => changed(l.label, short(l.before), short(l.after))) : [t("fields.edit")];
     }
     default: {
       const shown = (value: string) => changeValue(t, format, row.field, value, row.currency);
