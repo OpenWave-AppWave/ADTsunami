@@ -121,6 +121,16 @@ describe("masking text", () => {
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
+  it("stays fast on long names in another alphabet, each written by a stranger", async () => {
+    const word = (n: number) => [...n.toString(8).padStart(5, "0")].map((d) => "бвгджзкл"[Number(d)]).join("");
+    const people = Array.from({ length: 40 }, (_, p) => ({ id: `${p}`, name: Array.from({ length: 16 }, (_, i) => word(p * 16 + i + 1)).join(" ") }));
+    const started = performance.now();
+    const masked = String(await mask(text(people.map((p) => p.name).join(", "), people, 10_000), { store: memoryStore().store, hmacKey }));
+    expect(masked).not.toMatch(/[а-я]/);
+    // Some 60 ms; a pattern with `\p{L}` for each person took 1.1 s.
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it("stays fast on texts full of addresses about hundreds of people", async () => {
     const people = Array.from({ length: 600 }, (_, i) => ({ id: `${i}`, name: `Osoba${i} Nazwisko${i}`, email: `osoba${i}@klient.example`, phone: `+48 ${600_000_000 + i * 7919}` }));
     const addresses = (from: number, length: number) => Array.from({ length: length / 4 }, (_, i) => `a${from + i}@`).join(" ").slice(0, length);
