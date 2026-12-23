@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Goal } from "@/lib/ad-goals";
 
 const text = (max: number) => z.string().trim().max(max);
 
@@ -22,11 +23,12 @@ export const briefSchema = z.object({
 export type Brief = z.infer<typeof briefSchema>;
 
 export const HOOK_TYPES = ["label", "question", "conditional", "command", "statement", "list", "narrative", "exclamation"] as const;
-export const CTAS = ["apply_now", "book_now", "download", "get_offer", "get_quote", "learn_more", "see_details", "sign_up", "subscribe"] as const;
+/** Every button an ad's texts may name; which of them fit a goal: `GOAL_CTAS`. */
+export const CTAS = ["apply_now", "book_now", "contact_us", "download", "get_offer", "get_quote", "learn_more", "order_now", "see_details", "send_message", "shop_now", "sign_up", "subscribe"] as const;
+export type Cta = (typeof CTAS)[number];
 export const PREFILL_FIELDS = ["full_name", "first_name", "last_name", "email", "phone_number", "city", "zip_code", "company_name", "job_title"] as const;
 
-/** What the model must return (validated before anything is stored or shown). */
-export const copySchema = z.object({
+const leadCopy = z.object({
   analysis: z.object({ callout: text(500), angle: text(500), whyItWorks: text(1500) }).nullable().optional(),
   hooks: z
     .array(z.object({ type: z.enum(HOOK_TYPES), text: text(300).min(3), bucket: z.enum(["proven", "adjacent", "new"]) }))
@@ -59,4 +61,10 @@ export const copySchema = z.object({
     thankYou: z.object({ headline: text(120), text: text(600), cta: text(60) }),
   }),
 });
-export type CopyPackage = z.infer<typeof copySchema>;
+export type FormProposal = z.infer<typeof leadCopy>["form"];
+/** A version's texts; `form` is null in one written for an ad that opens no form. */
+export type CopyPackage = Omit<z.infer<typeof leadCopy>, "form"> & { form: FormProposal | null };
+
+const otherCopy = leadCopy.omit({ form: true }).transform((copy) => ({ ...copy, form: null }));
+/** What the model must return for a goal (validated before anything is stored or shown). */
+export const copySchemaFor = (goal: Goal): z.ZodType<CopyPackage> => (goal === "leads" ? leadCopy : otherCopy);

@@ -21,10 +21,12 @@ import { useLongTask } from "@/lib/use-long-task";
 import { FormLook } from "./form-look";
 import { Fold, NoteText, StepBar, useGo } from "./parts";
 
-/** Step 5: the ad and its form as people see them, what will be created, the notes to tick, and the one button that creates it all paused. */
+/** Step 5: the ad (and its form) as people see them, what will be created, the notes to tick, and the one button that creates it all paused. */
 export function CheckStep({ id, account, summary }: { id: string; account: string; summary: Summary }) {
-  const { key, plan, startDate, compliance, pageName } = summary;
+  const { key, plan, startDate, compliance, pageName, instagram, dsaMissing } = summary;
+  const { goal = "leads", form, pixel, chat } = plan;
   const t = useTranslations("newAd.check");
+  const all = useTranslations("newAd");
   const tp = useTranslations("publish");
   const errorText = useErrorText("newAd");
   const format = useFormatter();
@@ -57,6 +59,28 @@ export function CheckStep({ id, account, summary }: { id: string; account: strin
       if (result.error === "preview_expired") router.refresh();
     });
 
+  const planned = (
+    <section aria-labelledby="ad-plan" className="grid min-w-0 content-start gap-4">
+      <h2 id="ad-plan" className="text-base font-medium">
+        {t("planTitle")}
+      </h2>
+      <Facts
+        items={[
+          { key: "goal", label: t("goal"), value: all(`offer.goals.${goal}`) },
+          { key: "campaign", label: t("campaign"), value: t(plan.campaign.kind === "new" ? "new" : "existing", { name: plan.campaign.name }) },
+          { key: "budget", label: t("budget"), value: t("budgetValue", { budget: money, date: day }) },
+          { key: "audience", label: t("audience"), value: t("audienceValue", { countries: format.list(plan.countries.map((c) => names.of(c) ?? c)), min: plan.ageMin, max: plan.ageMax }) },
+          ...(form ? [{ key: "form", label: t("formTitle"), value: t(form.kind === "new" ? "new" : "existing", { name: form.name }) }] : []),
+          ...(goal === "traffic" || goal === "sales" ? [{ key: "site", label: t("site"), value: plan.websiteUrl }] : []),
+          ...(pixel ? [{ key: "pixel", label: all("place.pixel.title"), value: all("place.pixel.value", { name: pixel.name, event: all(`place.pixel.events.${pixel.event}`) }) }] : []),
+          ...(chat ? [{ key: "chat", label: all("place.chat.title"), value: [all(`place.chat.apps.${chat.app}`), chat.greeting, ...chat.questions].filter(Boolean).join(" · ") }] : []),
+          { key: "where", label: t("where"), value: instagram ? t("whereBoth", { page: pageName, instagram, account }) : t("whereFacebook", { page: pageName, account }) },
+        ]}
+      />
+      {dsaMissing && <p className="max-w-prose text-sm text-warning">{t("dsaMissing")}</p>}
+    </section>
+  );
+
   return (
     <form
       aria-label={t("form")}
@@ -83,35 +107,26 @@ export function CheckStep({ id, account, summary }: { id: string; account: strin
               className="max-w-sm"
             />
           </section>
-          <section aria-labelledby="ad-form-look" className="grid min-w-0 gap-3">
-            <h2 id="ad-form-look" className="text-base font-medium">
-              {t("formTitle")}
-            </h2>
-            {plan.form.kind === "new" ? (
-              <FormPreview form={builtForm({ form: plan.form, websiteUrl: plan.websiteUrl })} page={pageName} screen={screen} onScreen={setScreen} />
-            ) : (
-              <div className="grid justify-items-start gap-3 text-sm">
-                <p className="[overflow-wrap:anywhere]">{plan.form.name}</p>
-                <FormLook page={page} form={null} existing={plan.form} />
-              </div>
-            )}
-          </section>
+          {form ? (
+            <section aria-labelledby="ad-form-look" className="grid min-w-0 gap-3">
+              <h2 id="ad-form-look" className="text-base font-medium">
+                {t("formTitle")}
+              </h2>
+              {form.kind === "new" ? (
+                <FormPreview form={builtForm({ form, websiteUrl: plan.websiteUrl })} page={pageName} screen={screen} onScreen={setScreen} />
+              ) : (
+                <div className="grid justify-items-start gap-3 text-sm">
+                  <p className="[overflow-wrap:anywhere]">{form.name}</p>
+                  <FormLook page={page} form={null} existing={form} />
+                </div>
+              )}
+            </section>
+          ) : (
+            planned
+          )}
         </div>
 
-        <section aria-labelledby="ad-plan" className="grid gap-4">
-          <h2 id="ad-plan" className="text-base font-medium">
-            {t("planTitle")}
-          </h2>
-          <Facts
-            items={[
-              { key: "campaign", label: t("campaign"), value: t(plan.campaign.kind === "new" ? "new" : "existing", { name: plan.campaign.name }) },
-              { key: "budget", label: t("budget"), value: t("budgetValue", { budget: money, date: day }) },
-              { key: "audience", label: t("audience"), value: t("audienceValue", { countries: format.list(plan.countries.map((c) => names.of(c) ?? c)), min: plan.ageMin, max: plan.ageMax }) },
-              { key: "form", label: t("formTitle"), value: t(plan.form.kind === "new" ? "new" : "existing", { name: plan.form.name }) },
-              { key: "where", label: t("where"), value: t(plan.instagramId ? "whereBoth" : "whereFacebook", { page: pageName, account }) },
-            ]}
-          />
-        </section>
+        {form && planned}
 
         {compliance.length > 0 && (
           <fieldset className="grid gap-4">

@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { type LeadCta, type Place, placeInput, type Progress, type PublishPlan } from "@/lib/ad-publish-plan";
+import { GOALS } from "@/lib/ad-goals";
+import { type AdCta, type Chat, type Place, placeInput, type Progress, type PublishPlan } from "@/lib/ad-publish-plan";
 import { majorToMetaAmount } from "@/lib/meta-currency";
 import { cut, LIMITS } from "./enforce";
-import { type Brief, type CopyPackage, CTAS } from "./schema";
+import { type Brief, type CopyPackage, type Cta, CTAS } from "./schema";
 
 // Feature 024, pure and client-safe: the steps of a new ad and what is kept of each one (`ad_brief.flow`).
 
@@ -14,6 +15,8 @@ const kept = <T extends z.ZodType>(schema: T) => schema.nullable().default(null)
 
 /** What a member chose on the way. A part that no longer fits its shape is as good as not chosen. */
 export const flowSchema = z.object({
+  /** What the ad is for; every ad from before the choice is for leads. */
+  goal: z.enum(GOALS).default("leads").catch("leads"),
   accountId: kept(GRAPH_ID),
   /** What the next texts should be like (from an offer's audit, then the member's own words). */
   hint: kept(z.string().max(500)),
@@ -40,12 +43,12 @@ export function reachedStep(flow: Pick<Flow, "pick" | "imageId" | "place">): Ste
  * The place of the next ad from the same texts after a publish: the campaign (once all of it is created) and the form it
  * made, and no budget, because the next ad set adds its own to the campaign. What a member chose anew meanwhile stays.
  */
-export function placeAfter(flow: Pick<Flow, "accountId" | "place">, { adAccountId, plan, progress, created }: { adAccountId: string; plan: PublishPlan; progress: Progress; created: boolean }): Place | null {
+export function placeAfter(flow: Pick<Flow, "goal" | "accountId" | "place">, { adAccountId, plan, progress, created }: { adAccountId: string; plan: PublishPlan; progress: Progress; created: boolean }): Place | null {
   const { place } = flow;
-  if (!place || flow.accountId !== adAccountId || place.pageId !== plan.pageId) return place;
+  if (!place || flow.goal !== (plan.goal ?? "leads") || flow.accountId !== adAccountId || place.pageId !== plan.pageId) return place;
   const { campaign, form } = place;
   const next = { ...place };
-  if (progress.form?.id && form.kind === "new" && plan.form.kind === "new" && form.name === plan.form.name) next.form = { kind: "existing", id: progress.form.id };
+  if (progress.form?.id && form?.kind === "new" && plan.form?.kind === "new" && form.name === plan.form.name) next.form = { kind: "existing", id: progress.form.id };
   const campaignId = plan.campaign.kind === "existing" ? plan.campaign.id : progress.campaign?.id;
   const same = campaign.kind === "existing" ? campaign.id === campaignId : plan.campaign.kind === "new" && campaign.name === plan.campaign.name;
   if (created && campaignId && same) {
@@ -83,15 +86,18 @@ export const adText = z.strictObject({
 });
 export type AdText = z.infer<typeof adText>;
 
-/** The button of a generated ad as Meta names it. */
-export const CTA_CODES: Record<(typeof CTAS)[number], LeadCta> = {
+/** The button of a generated ad as Meta names it; a chat's button is named by its app (`CHAT_APPS`). */
+export const CTA_CODES: Record<Exclude<Cta, "send_message">, AdCta> = {
   apply_now: "APPLY_NOW",
   book_now: "BOOK_TRAVEL",
+  contact_us: "CONTACT_US",
   download: "DOWNLOAD",
   get_offer: "GET_OFFER",
   get_quote: "GET_QUOTE",
   learn_more: "LEARN_MORE",
+  order_now: "ORDER_NOW",
   see_details: "SEE_DETAILS",
+  shop_now: "SHOP_NOW",
   sign_up: "SIGN_UP",
   subscribe: "SUBSCRIBE",
 };
@@ -100,6 +106,18 @@ export const CTA_CODES: Record<(typeof CTAS)[number], LeadCta> = {
 export function addressesOf(page: { id: string; websiteUrl: string; privacyUrl: string }, newest: { privacy: { url: string } | null; website: string } | null) {
   return { websiteUrl: page.websiteUrl || newest?.website || `https://www.facebook.com/${page.id}`, privacyUrl: page.privacyUrl || newest?.privacy?.url || "" };
 }
+
+/** The site an ad that opens one starts with, as `addressesOf` found it: never the Page, which is no place to buy or read. */
+export const siteOf = (websiteUrl: string) => (/^https:\/\/www\.facebook\.com\/\d+$/.test(websiteUrl) ? "" : websiteUrl);
+
+/** The address a site field takes when another Page is chosen: that Page's own (it may be none), unless a member typed one. */
+export const siteAfter = (typed: string | null, page: Parameters<typeof addressesOf>[0], newest: Parameters<typeof addressesOf>[1]) => typed ?? siteOf(addressesOf(page, newest).websiteUrl);
+
+/** What a chat opens with until a member writes something better; short enough for both ways to Meta. */
+export const CHAT_WORDS: Record<Brief["language"], Pick<Chat, "greeting" | "questions">> = {
+  pl: { greeting: "Dzień dobry! W czym możemy pomóc?", questions: ["Ile to kosztuje?", "Jak zacząć?"] },
+  en: { greeting: "Hello! How can we help?", questions: ["How much is it?", "How do I start?"] },
+};
 
 /** `name`, or the first "name 2", "name 3"… that is free: Meta refuses two forms of one name on a Page. */
 export function freeName(name: string, taken: string[]): string {

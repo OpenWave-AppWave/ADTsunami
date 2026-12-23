@@ -149,7 +149,7 @@ describe("analysis rows", () => {
   });
 
   it("judges against the target CPL when set, else the account average; the lane filter leaves the lanes whole", async () => {
-    expect(await accountTotals(account, filters().period)).toEqual({ spend: 100, leads: 5, qualified: 2, target: null });
+    expect(await accountTotals(account, filters().period)).toEqual({ spend: 100, leads: 5, basis: { spend: 100, leads: 5, qualified: 2 }, target: null });
     const average = await adAnalysis(account, filters(), DEFAULT_SCORE_RULES);
     expect(average.basis).toEqual({ kind: "average", cpl: 20 });
     await db.insert(adAccountGoal).values({ adAccountId: ACCOUNT, targetCpl: "25.00" });

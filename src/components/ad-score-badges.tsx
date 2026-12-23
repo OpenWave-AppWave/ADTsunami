@@ -33,6 +33,8 @@ export function useReasonText(currency: string) {
         return t("noLeads", { spend: money(r.spend), base: money(r.base) });
       case "learning":
         return r.minSpend === null ? t("noBaseline") : t("learning", { spend: money(r.spend), leads: r.leads, minSpend: money(r.minSpend), minLeads: r.minLeads });
+      case "otherGoal":
+        return t("otherGoal");
       case "frequency":
         return t("frequency", { value: format.number(r.value, { maximumFractionDigits: 1 }) });
       case "ctrDrop":
@@ -57,11 +59,12 @@ export function AdScoreBadges({ score, className }: { score: ScoreForBadges | nu
     <span className={cn("flex flex-wrap gap-1.5", className)}>
       {shown.map((key) => {
         const reasons = score.reasons.filter((r) => FATIGUE.includes(r.kind) === (key === "tired"));
+        const label = t(reasons[0]?.kind === "otherGoal" ? "otherGoal" : key);
         // No reason stored: the badge alone, never an empty tooltip.
         if (reasons.length === 0) {
           return (
             <Badge key={key} data-score={key} variant={VARIANT[key]}>
-              {t(key)}
+              {label}
             </Badge>
           );
         }
@@ -71,7 +74,7 @@ export function AdScoreBadges({ score, className }: { score: ScoreForBadges | nu
               {/* min-h-0: a label, not a control, so it keeps its 20 px on touch screens (the base layer raises buttons to 44 px). */}
               <button type="button" data-score={key} className={cn(badgeVariants({ variant: VARIANT[key] }), "min-h-0 cursor-default")}>
                 <span aria-hidden="true" className="size-1.5 bg-current" />
-                {t(key)}
+                {label}
               </button>
             </TooltipTrigger>
             <TooltipContent className="grid gap-1">

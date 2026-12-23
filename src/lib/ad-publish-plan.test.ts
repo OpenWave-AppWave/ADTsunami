@@ -32,6 +32,7 @@ const pkg: CopyPackage = {
   },
 };
 const input: PublishInput = {
+  goal: "leads",
   key: "0b8f8c53-4f0c-4f43-9a8e-0c8e2f2f0a11",
   versionId: "2a5e1d3c-3b1f-4b55-8f0a-5d7c9e0b1a22",
   adIndex: 0,
@@ -53,7 +54,7 @@ const input: PublishInput = {
   form: { kind: "new", name: "Ogrody · 2026-12-17", privacyUrl: "https://ogrody.example/prywatnosc", questions: [1, 0] },
   acknowledged: [0],
 };
-const context: Parameters<typeof buildPlan>[1] = { source: "native", currency: "PLN", timeZone: "Europe/Warsaw", today: "2026-12-17", pkg, language: "pl", existingCampaign: null, existingForm: null };
+const context: Parameters<typeof buildPlan>[1] = { source: "native", currency: "PLN", timeZone: "Europe/Warsaw", today: "2026-12-17", pkg, language: "pl", existingCampaign: null, existingForm: null, pixel: null };
 const plan = (overrides: Partial<PublishInput> = {}, ctx: Partial<typeof context> = {}): PublishPlan => {
   const built = buildPlan({ ...input, ...overrides }, { ...context, ...ctx });
   if (!built.ok) throw new Error(built.error);
@@ -83,7 +84,7 @@ describe("buildPlan", () => {
   it("builds the form from the proposal: standard questions once each, the picked custom questions in order", () => {
     const { form } = plan();
     expect(form).toMatchObject({ kind: "new", locale: "PL_PL", privacyLinkText: "Polityka prywatności", higherIntent: true, prefill: ["full_name", "phone_number", "email"] });
-    expect(form.kind === "new" && form.questions.map((q) => q.text)).toEqual(["Jak duży jest ogród?", "Kiedy zacząć?"]);
+    expect(form?.kind === "new" && form.questions.map((q) => q.text)).toEqual(["Jak duży jest ogród?", "Kiedy zacząć?"]);
   });
 
   it("refuses an existing campaign or form that is not among the account's", () => {
@@ -171,6 +172,127 @@ describe("request bodies", () => {
       expect(request.headers).toEqual({ "Idempotency-Key": `0b8f8c53-4f0c-4f43-9a8e-0c8e2f2f0a11:${step}` });
       expect(() => assertWriteAllowed(request), step).not.toThrow();
     }
+  });
+});
+
+describe("an ad for another goal (feature 022)", () => {
+  const progress = { image: { id: "ab12cd34ef56ab12", hash: "ab12cd34ef56ab12", url: "https://scontent.fake.fbcdn.net/x.jpg" }, campaign: { id: "8001" }, adset: { id: "8002" }, creative: { id: "8003" } };
+  const rest = { ...input, form: undefined };
+  const chat = { app: "messenger" as const, greeting: "Dzień dobry!", questions: ["Ile to kosztuje?", "Jak zacząć?"] };
+  const goals = {
+    traffic: { goal: "traffic", cta: "LEARN_MORE" },
+    sales: { goal: "sales", cta: "SHOP_NOW", pixel: { id: "777", event: "PURCHASE" } },
+    messenger: { goal: "messages", cta: "MESSAGE_PAGE", chat },
+    instagram: { goal: "messages", cta: "INSTAGRAM_MESSAGE", instagramId: "17841400000000001", chat: { ...chat, app: "instagram" } },
+    whatsapp: { goal: "messages", cta: "WHATSAPP_MESSAGE", chat: { app: "whatsapp", greeting: "", questions: [] } },
+  } satisfies Record<string, Partial<PublishInput>>;
+  type Kind = keyof typeof goals;
+  const kinds = Object.keys(goals) as Kind[];
+  const build = (kind: Kind, source: "native" | "zernio" = "native", over: Partial<PublishInput> = {}) => buildPlan({ ...rest, ...goals[kind], ...over }, { ...context, source, pixel: { id: "777", name: "Sklep" }, pkg: { ...pkg, form: null } });
+  const planOf = (kind: Kind, source: "native" | "zernio" = "native") => {
+    const built = build(kind, source);
+    if (!built.ok) throw new Error(built.error);
+    return built.plan;
+  };
+  const adset = (kind: Kind) => {
+    const { optimization_goal, destination_type, promoted_object } = nativeBody("adset", planOf(kind), progress);
+    return [optimization_goal, destination_type, promoted_object];
+  };
+  const post = (kind: Kind) => JSON.parse(nativeBody("creative", planOf(kind), progress).object_story_spec).link_data;
+
+  it("makes no form, natively and through Zernio", () => {
+    for (const kind of kinds) {
+      expect(publishSteps(planOf(kind))).toEqual(["image", "campaign", "adset", "creative", "ad"]);
+      expect(publishSteps(planOf(kind, "zernio"))).toEqual(["image", "ad"]);
+    }
+  });
+
+  it("natively has the goal's objective, and an ad set optimised for it", () => {
+    expect(kinds.map((kind) => nativeBody("campaign", planOf(kind), progress).objective)).toEqual(["OUTCOME_TRAFFIC", "OUTCOME_SALES", "OUTCOME_ENGAGEMENT", "OUTCOME_ENGAGEMENT", "OUTCOME_ENGAGEMENT"]);
+    expect(adset("traffic")).toEqual(["LINK_CLICKS", "WEBSITE", undefined]);
+    expect(adset("sales")).toEqual(["OFFSITE_CONVERSIONS", "WEBSITE", '{"pixel_id":"777","custom_event_type":"PURCHASE"}']);
+    expect(adset("messenger")).toEqual(["CONVERSATIONS", "MESSENGER", '{"page_id":"5001"}']);
+    expect(adset("instagram")).toEqual(["CONVERSATIONS", "INSTAGRAM_DIRECT", '{"page_id":"5001"}']);
+    expect(adset("whatsapp")).toEqual(["CONVERSATIONS", "WHATSAPP", '{"page_id":"5001"}']);
+    for (const kind of kinds) expect(nativeBody("adset", planOf(kind), progress)).toMatchObject({ billing_event: "IMPRESSIONS", status: "PAUSED", daily_budget: "5050" });
+  });
+
+  it("natively opens the site, or the chat with its greeting and questions", () => {
+    expect(post("traffic")).toMatchObject({ link: "https://ogrody.example/oferta", call_to_action: { type: "LEARN_MORE", value: { link: "https://ogrody.example/oferta" } } });
+    expect(post("sales").call_to_action).toEqual({ type: "SHOP_NOW", value: { link: "https://ogrody.example/oferta" } });
+    const messenger = post("messenger");
+    expect(messenger).toMatchObject({ link: "https://www.facebook.com/5001", call_to_action: { type: "MESSAGE_PAGE", value: { app_destination: "MESSENGER" } } });
+    expect(JSON.parse(messenger.page_welcome_message).text_format).toEqual({ customer_action_type: "ice_breakers", message: { text: "Dzień dobry!", ice_breakers: [{ title: "Ile to kosztuje?" }, { title: "Jak zacząć?" }] } });
+    expect(post("instagram").call_to_action).toEqual({ type: "INSTAGRAM_MESSAGE", value: { app_destination: "INSTAGRAM_DIRECT" } });
+    // Without words of ours Meta greets by itself.
+    expect(post("whatsapp")).toEqual({ image_hash: "ab12cd34ef56ab12", link: "https://api.whatsapp.com/send", message: "Chcesz zielony trawnik?", name: "Ogród bez pracy", call_to_action: { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP" } } });
+  });
+
+  it("through Zernio names the goal, or the app a chat opens in", () => {
+    const body = (kind: Kind) => zernioBody("ad", planOf(kind, "zernio"), progress);
+    expect(body("traffic")).toMatchObject({ goal: "traffic", callToAction: "LEARN_MORE", linkUrl: "https://ogrody.example/oferta", status: "PAUSED" });
+    expect(body("sales")).toMatchObject({ goal: "conversions", promotedObject: { pixelId: "777", customEventType: "PURCHASE" }, status: "PAUSED" });
+    expect(body("messenger")).toMatchObject({ destinations: ["messenger"], welcomeMessage: { text: "Dzień dobry!", quickReplies: [{ title: "Ile to kosztuje?", payload: "Ile to kosztuje?" }, { title: "Jak zacząć?", payload: "Jak zacząć?" }] }, status: "PAUSED" });
+    for (const key of ["goal", "callToAction", "linkUrl", "leadGenFormId"]) expect(body("messenger")).not.toHaveProperty(key);
+    expect(body("whatsapp")).not.toHaveProperty("welcomeMessage");
+  });
+
+  it("is refused before anything is made when a part of its goal is missing, gone or another one's", () => {
+    expect(build("sales", "native", { pixel: undefined })).toEqual({ ok: false, error: "invalid" });
+    expect(build("sales", "native", { pixel: { id: "778", event: "PURCHASE" } })).toEqual({ ok: false, error: "not_found" });
+    expect(build("messenger", "native", { chat: undefined })).toEqual({ ok: false, error: "invalid" });
+    // A chat on Instagram needs the Page's account there.
+    expect(build("instagram", "native", { instagramId: null })).toEqual({ ok: false, error: "invalid" });
+    expect(build("whatsapp", "native", { cta: "MESSAGE_PAGE" })).toEqual({ ok: false, error: "invalid" });
+    expect(build("traffic", "native", { cta: "MESSAGE_PAGE" })).toEqual({ ok: false, error: "invalid" });
+    expect(buildPlan({ ...rest, cta: "SHOP_NOW", form: input.form }, context)).toEqual({ ok: false, error: "invalid" });
+    expect(buildPlan({ ...rest }, context)).toEqual({ ok: false, error: "invalid" });
+    // Zernio's ready questions are shorter than Meta's.
+    const long = { ...chat, questions: ["Czy dojeżdżacie do Poznania?"] };
+    expect(build("messenger", "native", { chat: long }).ok).toBe(true);
+    expect(build("messenger", "zernio", { chat: long })).toEqual({ ok: false, error: "invalid" });
+    expect(publishInput.safeParse({ ...rest, ...goals.messenger, chat: { ...chat, questions: [] } }).success).toBe(false);
+  });
+
+  it("keeps only the parts of its goal", () => {
+    expect(planOf("traffic")).not.toHaveProperty("form");
+    const built = build("traffic", "native", { form: input.form, pixel: { id: "777", event: "PURCHASE" }, chat });
+    expect(built.ok && [built.plan.form, built.plan.pixel, built.plan.chat]).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("gives a lead ad whose texts were written without a form a simple one", () => {
+    const built = buildPlan({ ...input, form: { ...input.form, kind: "new", name: "F", privacyUrl: "https://ogrody.example/p", questions: [] } }, { ...context, pkg: { ...pkg, form: null } });
+    expect(built.ok && built.plan.form).toMatchObject({ kind: "new", prefill: ["full_name", "phone_number", "email"], questions: [] });
+  });
+
+  const written = (source: "native" | "zernio", step: Parameters<typeof nativeBody>[0], fields: Record<string, unknown>) =>
+    writeRequest(
+      { source, objectType: step, objectId: `0b8f8c53-4f0c-4f43-9a8e-0c8e2f2f0a11:${step}`, field: "create", after: JSON.stringify(fields), currency: null, idempotencyKey: "k", adAccountId: "1001" },
+      { ...(source === "native" ? { appsecretProof: "a".repeat(64) } : { zernioAccountId: "zacc_1" }), image: { bytes: Buffer.from([0xff, 0xd8, 0xff, 0xe0]), type: "image/jpeg" } },
+    );
+
+  it.each(kinds)("has exact bodies WRITE_ROUTES accepts, natively and through Zernio: %s", (kind) => {
+    for (const step of publishSteps(planOf(kind))) expect(() => assertWriteAllowed(written("native", step, nativeBody(step, planOf(kind), progress))), step).not.toThrow();
+    for (const step of publishSteps(planOf(kind, "zernio"))) expect(() => assertWriteAllowed(written("zernio", step, zernioBody(step, planOf(kind, "zernio"), progress))), step).not.toThrow();
+    const { path } = written("zernio", "ad", zernioBody("ad", planOf(kind, "zernio"), progress));
+    expect(path).toBe(`/ad-accounts/act_1001/${planOf(kind).goal === "messages" ? "messaging-ads" : "ads"}`);
+  });
+
+  it("refuses a body that mixes two goals, switches itself on or carries anything more", () => {
+    const sales = nativeBody("adset", planOf("sales"), progress);
+    const native = (step: "campaign" | "adset", fields: Record<string, unknown>) => () => assertWriteAllowed(written("native", step, fields));
+    expect(native("campaign", { ...nativeBody("campaign", planOf("sales"), progress), objective: "OUTCOME_AWARENESS" })).toThrow();
+    expect(native("adset", { ...sales, optimization_goal: "LINK_CLICKS" })).toThrow();
+    expect(native("adset", { ...sales, promoted_object: '{"page_id":"5001"}' })).toThrow();
+    expect(native("adset", { ...sales, promoted_object: '{"pixel_id":"777","custom_event_type":"LEAD"}' })).toThrow();
+    expect(native("adset", { ...sales, status: "ACTIVE" })).toThrow();
+    const zernio = (kind: Kind, more: Record<string, unknown>) => () => assertWriteAllowed(written("zernio", "ad", { ...zernioBody("ad", planOf(kind, "zernio"), progress), ...more }));
+    expect(zernio("messenger", { status: "ACTIVE" })).toThrow();
+    expect(zernio("messenger", { destinations: ["messenger", "whatsapp"] })).toThrow();
+    expect(zernio("messenger", { whatsappPhoneNumber: "+48600100200" })).toThrow();
+    expect(zernio("sales", { promotedObject: undefined })).toThrow();
+    expect(zernio("traffic", { promotedObject: { pixelId: "777", customEventType: "PURCHASE" } })).toThrow();
+    expect(zernio("sales", { existingCampaignId: "9001" })).toThrow();
   });
 });
 

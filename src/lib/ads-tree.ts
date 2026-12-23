@@ -1,8 +1,9 @@
 import { type SQL, sql } from "drizzle-orm";
 import { accountTotals, parseAnalysisFilters, type PERIODS } from "@/lib/ad-analysis";
 import type { ScoreRules } from "@/lib/ad-score-rules";
+import { otherGoal } from "@/lib/ad-goals";
 import { verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
-import { counted } from "@/lib/counted";
+import { counted, forLeads } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { majorToMetaAmount } from "@/lib/meta-currency";
 import type { Period } from "@/lib/stats";
@@ -104,8 +105,11 @@ export type Tree = {
   counts: Record<TreeLevel, number>;
   campaign: Named | null;
   adset: Named | null;
-  /** The open scope's whole period (the account's when none is open), whatever the state, search and level. */
-  totals: { spend: number; leads: number; cpl: number | null; target: number | null };
+  /**
+   * The open scope's whole period (the account's when none is open), whatever the state, search and level. The cost per
+   * lead leaves out `otherSpend`, what went to campaigns for something else than leads, and their leads.
+   */
+  totals: { spend: number; leads: number; cpl: number | null; otherSpend: number; target: number | null };
 };
 
 // The columns every level shares: own switch, Meta's effective_status and the switches above (`above_c`, `above_s`).
@@ -181,7 +185,7 @@ const SORT: Record<TreeFilters["sort"], SQL> = {
 export async function adsTree(account: { id: string; timeZone: string; currency: string }, f: TreeFilters, rules: ScoreRules): Promise<Tree> {
   const { since, until } = f.period;
   const [scope, totals] = await Promise.all([openScope(account.id, f), accountTotals(account, f.period)]);
-  if (!scope) return { rows: [], total: 0, counts: { campaign: 0, adset: 0, ad: 0 }, campaign: null, adset: null, totals: { spend: 0, leads: 0, cpl: null, target: totals.target } };
+  if (!scope) return { rows: [], total: 0, counts: { campaign: 0, adset: 0, ad: 0 }, campaign: null, adset: null, totals: { spend: 0, leads: 0, cpl: null, otherSpend: 0, target: totals.target } };
   const days = sql`d.ad_account_id = ${account.id} and d.day between ${since} and ${until}`;
   const leads = sql`l.ad_account_id = ${account.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${since} and ${until}`;
   const column = sql.raw(`${f.level}_id`);
@@ -197,19 +201,22 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
         select l.${column} k, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified from lead l where ${leads} group by 1
       ), n as (${childCounts})
       select t.id, t.name, t.campaign_id, t.campaign_name, t.adset_id, t.adset_name, t.is_on, t.delivery, t.daily_budget, t.lifetime_budget,
-        d.spend, d.impressions, d.clicks, d.results, d.result_type, l.leads, l.qualified, n.n children,
+        d.spend, d.impressions, d.clicks, d.results, d.result_type, l.leads, l.qualified, n.n children, c.objective,
         ${f.level === "ad" ? sql`exists (select 1 from ad_media m where m.ad_id = t.id and m.position = 0) has_media, exists (select 1 from ad x where x.id = t.id and x.thumbnail is not null) has_thumbnail` : sql`false has_media, false has_thumbnail`}
-      from t left join d on d.k = t.id left join l on l.k = t.id left join n on n.k = t.id
+      from t left join d on d.k = t.id left join l on l.k = t.id left join n on n.k = t.id left join campaign c on c.id = coalesce(t.campaign_id, t.id)
       order by ${SORT[f.sort]} ${sql.raw(f.dir)} nulls last, t.name, t.id
       limit ${TREE_PAGE} offset ${(f.page - 1) * TREE_PAGE}`),
     db.execute<Record<TreeLevel, string>>(sql`select ${sql.join(TREE_LEVELS.map((level) => sql`(select count(*) from (${listed(account.id, level, scope, f)}) v) ${sql.raw(level)}`), sql`, `)}`),
     scope.campaign
-      ? db.execute<{ spend: string; leads: string }>(sql`select (select coalesce(sum(d.spend), 0) from ad_day d where ${days} and d.${inScope}) spend, (select count(*) from lead l where ${leads} and l.${inScope}) leads`)
+      ? db.execute<{ spend: string; leads: string; other: boolean }>(sql`
+          select (select coalesce(sum(d.spend), 0) from ad_day d where ${days} and d.${inScope}) spend, (select count(*) from lead l where ${leads} and l.${inScope}) leads,
+            not ${forLeads("d")} other from (select ${scope.campaign.id}::text campaign_id) d`)
       : null,
   ]);
-  const basis = verdictBasis(totals.target, totals);
-  const accountCpq = totals.qualified ? totals.spend / totals.qualified : null;
-  const [{ spend, leads: scopeLeads }] = scoped ? scoped.rows.map((r) => ({ spend: Number(r.spend), leads: Number(r.leads) })) : [totals];
+  const basis = verdictBasis(totals.target, totals.basis);
+  const accountCpq = totals.basis.qualified ? totals.basis.spend / totals.basis.qualified : null;
+  const shown = scoped ? { spend: Number(scoped.rows[0].spend), leads: Number(scoped.rows[0].leads) } : { spend: totals.spend, leads: totals.leads };
+  const bought = scoped ? (scoped.rows[0].other ? { spend: 0, leads: 0 } : shown) : totals.basis;
   const tabs = { campaign: Number(counts.rows[0].campaign), adset: Number(counts.rows[0].adset), ad: Number(counts.rows[0].ad) };
   return {
     rows: page.rows.map((r) => {
@@ -230,7 +237,7 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
         results: r.results === null ? null : Number(r.results),
         resultType: r.result_type as string | null,
         cpl: figures.leads ? figures.spend / figures.leads : null,
-        verdict: verdict(figures, basis, accountCpq, rules),
+        verdict: verdict({ ...figures, otherGoal: otherGoal(r.objective as string | null) }, basis, accountCpq, rules),
         image: r.has_media ? "media" : r.has_thumbnail ? "thumbnail" : null,
         children: Number(r.children ?? 0),
       };
@@ -238,6 +245,6 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
     total: tabs[f.level],
     counts: tabs,
     ...scope,
-    totals: { spend, leads: scopeLeads, cpl: scopeLeads ? spend / scopeLeads : null, target: totals.target },
+    totals: { ...shown, cpl: bought.leads ? bought.spend / bought.leads : null, otherSpend: shown.spend - bought.spend, target: totals.target },
   };
 }

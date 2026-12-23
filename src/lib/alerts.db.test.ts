@@ -6,7 +6,7 @@ import { campaignReach } from "@/lib/ads-sync";
 import type { ReachById } from "@/lib/ads-types";
 import { deleteRule, evaluateAlerts, saveRule, snoozeAlert } from "@/lib/alerts";
 import { db } from "@/lib/db";
-import { sendDigestNow, sendDueDigests } from "@/lib/digest";
+import { digestData, sendDigestNow, sendDueDigests } from "@/lib/digest";
 import { saveNotificationPreferences, saveSlack } from "@/lib/lead-alerts";
 import { sendPendingNotifications } from "@/lib/notifications";
 import type { SystemMessage } from "@/lib/system-mail";
@@ -149,6 +149,21 @@ describe("evaluation", () => {
     await db.insert(lead).values([paidLead("801", "2026-12-16T08:00:00Z"), paidLead("801", "2026-12-16T09:00:00Z")]);
     expect(await evaluateAlerts(later(10))).toEqual({ rules: 2, opened: 0, resolved: 1 });
     expect(await queued()).toHaveLength(3);
+  });
+
+  it("judges an account by its lead campaigns alone, and any campaign by a rule of its own", async () => {
+    await db.insert(campaign).values({ id: "803001", adAccountId: "801", name: "Ruch", status: "active", objective: "OUTCOME_TRAFFIC" });
+    await db.insert(adDay).values({ adId: "8031", day: "2026-12-16", adAccountId: "801", campaignId: "803001", spend: "900", impressions: BigInt(100), clicks: BigInt(9) });
+    try {
+      await rule({ kind: "cpl_above", threshold: 100, scope: "account:801" });
+      await rule({ kind: "spend_no_leads", threshold: 50, scope: "campaign:803001" });
+      await evaluateAlerts(NOW);
+      expect((await openAlerts()).map((a) => [a.subjectId, Number(a.value)]).sort()).toEqual([["801", 150], ["803001", 900]]);
+    } finally {
+      await db.delete(alertRule);
+      await db.delete(adDay).where(eq(adDay.campaignId, "803001"));
+      await db.delete(campaign).where(eq(campaign.id, "803001"));
+    }
   });
 
   it("judges the cost per meeting where leads reach the app, and resolves it with more meetings (feature 017)", async () => {
@@ -307,6 +322,20 @@ describe("digests", () => {
       ["daily:2026-12-13", true],
       ["weekly:2026-12-07", true],
     ]);
+  });
+
+  it("rank only the ads that are for leads, while the spend is everything", async () => {
+    await db.insert(campaign).values({ id: "803002", adAccountId: "801", name: "Ruch", status: "active", objective: "OUTCOME_TRAFFIC" });
+    await db.insert(ad).values({ id: "8032", adAccountId: "801", campaignId: "803002", name: "Ruch - film" });
+    await db.insert(adDay).values({ adId: "8032", day: "2026-12-13", adAccountId: "801", campaignId: "803002", spend: "300", impressions: BigInt(100), clicks: BigInt(9) });
+    try {
+      const { currencies } = await digestData("weekly", { since: "2026-12-07", until: "2026-12-13" }, { since: "2026-11-30", until: "2026-12-06" });
+      expect(currencies.find((c) => c.currency === "PLN")).toMatchObject({ now: { spend: 350 }, best: [{ id: "8011" }], worst: [] });
+    } finally {
+      await db.delete(adDay).where(eq(adDay.adId, "8032"));
+      await db.delete(ad).where(eq(ad.id, "8032"));
+      await db.delete(campaign).where(eq(campaign.id, "803002"));
+    }
   });
 
   it("try again after 10 minutes when sending failed, at most 3 times", async () => {

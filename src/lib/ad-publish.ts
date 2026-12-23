@@ -10,6 +10,7 @@ import type { LiveObject } from "@/lib/ad-object";
 import type { PreviewFormat } from "@/lib/ad-preview";
 import {
   buildPlan,
+  EU_COUNTRIES,
   formId,
   nativeBody,
   nextDay,
@@ -21,9 +22,10 @@ import {
   storySpec,
   zernioBody,
 } from "@/lib/ad-publish-plan";
+import { type Goal, OBJECTIVES } from "@/lib/ad-goals";
 import { ADSET_ADS_FIELDS, adsRequest, adsWrite, type HttpResult } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
-import type { Outcome } from "@/lib/ads-types";
+import type { AdPixel, Outcome } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import { metaAmountToMajor } from "@/lib/meta-currency";
@@ -32,7 +34,7 @@ import type { ListedForm } from "@/lib/meta-graph";
 import { isUniqueViolation, type Result } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
-// Feature 015 (constitution IV): a generated ad created in Meta, everything paused, after a member confirmed it with a
+// Features 015 and 022 (constitution IV): a generated ad for its goal created in Meta, everything paused, after a member confirmed it with a
 // preview. One `ad_publish` row per publish keeps the plan and each step's progress; every write is one `ad_change`
 // row sent through `adsWrite`. A retry continues after the last finished step and never creates a step twice.
 
@@ -44,7 +46,6 @@ const NO_BLIND_RETRY: Partial<Record<PublishStep, true>> = { campaign: true, ads
 const LEASE = "10 minutes";
 const JOB_POLLS = 10;
 const JOB_POLL_MS = 1500;
-const LEAD_OBJECTIVES = ["OUTCOME_LEADS", "LEAD_GENERATION"];
 
 const accountColumns = { id: adAccount.id, name: adAccount.name, currency: adAccount.currency, timeZone: adAccount.timeZone, tracked: adAccount.tracked };
 
@@ -86,8 +87,8 @@ export type PublishAccount = Awaited<ReturnType<typeof publishAccounts>>[number]
 const pageSetting = z.object({ privacyUrl: z.string().max(2000), websiteUrl: z.string().max(2000) });
 const pagesStored = z.record(z.string().regex(/^\d{1,32}$/), pageSetting);
 
-/** The lead campaigns of an account a new ad set can join: active or paused, the budget on their ad sets (our synced copy), with what those have a day together. */
-async function leadCampaigns(adAccountId: string) {
+/** The campaigns of an account a new ad set for a goal can join: active or paused, the budget on their ad sets (our synced copy), with what those have a day together. */
+async function joinableCampaigns(adAccountId: string, goal: Goal) {
   return db
     .select({
       id: campaign.id,
@@ -99,7 +100,7 @@ async function leadCampaigns(adAccountId: string) {
     .where(
       and(
         eq(campaign.adAccountId, adAccountId),
-        inArray(campaign.objective, LEAD_OBJECTIVES),
+        inArray(campaign.objective, [...OBJECTIVES[goal]]),
         inArray(campaign.status, ["active", "paused"]),
         isNull(campaign.dailyBudget),
         isNull(campaign.lifetimeBudget),
@@ -108,49 +109,73 @@ async function leadCampaigns(adAccountId: string) {
     .orderBy(asc(campaign.name));
 }
 
-export type JoinableCampaign = Awaited<ReturnType<typeof leadCampaigns>>[number];
+export type JoinableCampaign = Awaited<ReturnType<typeof joinableCampaigns>>[number];
 
-type PageChoice = { id: string; name: string; instagram: { id: string; username: string } | null; forms: { id: string; name: string }[] };
+/** `forms` are read for leads and `whatsapp` (a number an ad can open a chat with; `whatsappError`: why nobody knows) for messages, as only they need them. */
+type PageChoice = { id: string; name: string; instagram: { id: string; username: string } | null; forms: { id: string; name: string }[]; whatsapp: boolean; whatsappError?: string };
 /** A Page an ad can go on, with the addresses last used to publish on it. */
 export type PageTarget = PageChoice & { privacyUrl: string; websiteUrl: string };
 
 // Meta refuses an ad with an archived form.
 const usable = (forms: ListedForm[]) => forms.filter((f) => f.status === "active" || f.status === "unknown").map(({ id, name }) => ({ id, name }));
 
-/** The Pages (with Instagram and usable lead forms) an account's connection reaches, read live; page tokens stay on the server. */
-async function livePages(source: Source, adAccountId: string): Promise<{ ok: true; pages: (PageChoice & { token: string | null })[] } | { ok: false; error: string }> {
+/** The Pages an ad account may promote, or just the one asked for (with Instagram and the parts needed of them), read live; page tokens stay on the server. */
+async function livePages(source: Source, adAccountId: string, { forms: leads = false, whatsapp: messages = false, only }: { forms?: boolean; whatsapp?: boolean; only?: string }): Promise<{ ok: true; pages: PageChoice[] } | { ok: false; error: string }> {
+  const parts = (forms: Outcome<ListedForm[]> | null, whatsapp: Outcome<boolean> | null) => ({
+    forms: forms?.ok ? usable(forms.value) : [],
+    whatsapp: whatsapp?.ok === true && whatsapp.value,
+    ...(whatsapp?.ok === false && { whatsappError: readError(whatsapp.error, source.kind) }),
+  });
   if (source.kind === "native") {
-    const pages = await graph.publishPages(source.credentials);
+    // The login may manage Pages of other clients too, whose ads this account cannot run.
+    const [pages, promotable] = await Promise.all([graph.publishPages(source.credentials), graph.promotablePages(source.credentials, adAccountId)]);
     if (!pages.ok) return { ok: false, error: readError(pages.error, "native") };
-    const withForms = await Promise.all(
-      pages.value.map(async (p) => {
-        const forms = p.token ? await graph.leadForms(source.credentials.appSecret, p.token, p.id) : null;
-        return { ...p, forms: forms?.ok ? usable(forms.value) : [] };
-      }),
+    if (!promotable.ok) return { ok: false, error: readError(promotable.error, "native") };
+    const { appSecret } = source.credentials;
+    const withParts = await Promise.all(
+      pages.value.filter((p) => promotable.value.has(p.id) && (!only || p.id === only)).map(async ({ token, ...p }) => ({
+        ...p,
+        ...parts(...(await Promise.all([leads && token ? graph.leadForms(appSecret, token, p.id) : null, messages && token ? graph.pageWhatsapp(appSecret, token, p.id) : null]))),
+      })),
     );
-    return { ok: true, pages: withForms };
+    return { ok: true, pages: withParts };
   }
   const pages = await zernio.adIdentities(source.key, source.accountId, adAccountId);
   if (!pages.ok) return { ok: false, error: readError(pages.error, "zernio") };
-  const withForms = await Promise.all(
-    pages.value.map(async (p) => {
-      const forms = await zernio.pageLeadForms(source.key, source.accountId, p.id);
-      return { ...p, token: null, forms: forms.ok ? usable(forms.value) : [] };
-    }),
+  const withParts = await Promise.all(
+    pages.value.filter((p) => !only || p.id === only).map(async (p) => ({
+      ...p,
+      ...parts(...(await Promise.all([leads ? zernio.pageLeadForms(source.key, source.accountId, p.id) : null, messages ? zernio.pageWhatsapp(source.key, source.accountId, adAccountId, p.id) : null]))),
+    })),
   );
-  return { ok: true, pages: withForms };
+  return { ok: true, pages: withParts };
 }
 
-/** Where an ad of an account can go: its Pages with Instagram, forms and remembered addresses, and its lead campaigns. */
-export async function publishTargets(adAccountId: string): Promise<Result<{ pages: PageTarget[]; campaigns: JoinableCampaign[] }>> {
+/** The pixels an ad account can count sales by, the one that heard from its website last first. */
+async function livePixels(source: Source, adAccountId: string): Promise<{ ok: true; pixels: AdPixel[] } | { ok: false; error: string }> {
+  const pixels = source.kind === "native" ? await graph.adPixels(source.credentials, adAccountId) : await zernio.adPixels(source.key, source.accountId, adAccountId);
+  if (!pixels.ok) return { ok: false, error: readError(pixels.error, source.kind) };
+  const fired = ({ lastFiredAt }: AdPixel) => Date.parse(lastFiredAt ?? "") || 0;
+  return { ok: true, pixels: pixels.value.sort((a, b) => fired(b) - fired(a)) };
+}
+
+/** Where an ad of an account can go for its goal: its Pages with their parts and remembered addresses, the pixels a sale is counted by, and the campaigns it can join. */
+export async function publishTargets(adAccountId: string, goal: Goal = "leads"): Promise<Result<{ pages: PageTarget[]; campaigns: JoinableCampaign[]; pixels: AdPixel[] }>> {
   const found = await writable(adAccountId);
   if ("error" in found) return { ok: false, error: found.error };
-  const [live, campaigns, saved] = await Promise.all([livePages(found.source, adAccountId), leadCampaigns(adAccountId), readSetting("publish_pages", pagesStored)]);
+  const [live, campaigns, saved, counted] = await Promise.all([
+    livePages(found.source, adAccountId, { forms: goal === "leads", whatsapp: goal === "messages" }),
+    joinableCampaigns(adAccountId, goal),
+    readSetting("publish_pages", pagesStored),
+    goal === "sales" ? livePixels(found.source, adAccountId) : { ok: true as const, pixels: [] },
+  ]);
   if (!live.ok) return live;
+  if (!counted.ok) return counted;
   return {
     ok: true,
-    pages: live.pages.map((p) => ({ id: p.id, name: p.name, instagram: p.instagram, forms: p.forms, privacyUrl: saved?.[p.id]?.privacyUrl ?? "", websiteUrl: saved?.[p.id]?.websiteUrl ?? "" })),
+    pages: live.pages.map((p) => ({ ...p, privacyUrl: saved?.[p.id]?.privacyUrl ?? "", websiteUrl: saved?.[p.id]?.websiteUrl ?? "" })),
     campaigns,
+    pixels: counted.pixels,
   };
 }
 
@@ -172,14 +197,20 @@ const summaryDigest = (input: PublishInput) => createHash("sha256").update(JSON.
 
 /**
  * The summary a member confirms before a publish: checks everything `startPublish` checks except the ticks (nothing is
- * created), answers the plan to show and records it under the input's key for 10 minutes, so only what the member saw
- * can be published with that key.
+ * created), answers the plan to show with the names of the Page and the Instagram account the ad runs as (null: none),
+ * and records it under the input's key for 10 minutes, so only what the member saw can be published with that key.
+ * `dsaMissing`: the ad is for the EU and the account does not say whom its ads are for, so Meta may refuse the ad set. It
+ * only warns: a read that failed, or that Meta answers in another way, must not stop ads that work.
  */
-export async function previewPublish(memberId: string, input: PublishInput): Promise<Result<{ plan: PublishPlan }>> {
+export async function previewPublish(memberId: string, input: PublishInput): Promise<Result<{ plan: PublishPlan; pageName: string; instagram: string | null; dsaMissing: boolean }>> {
   const prepared = await prepare(input, { ticked: true });
   if (!prepared.ok) return prepared;
   await recordPreview([{ key: input.key, field: "publish", memberId, objectType: "ad_account", objectId: input.adAccountId, value: summaryDigest(input), name: null }]);
-  return { ok: true, plan: prepared.plan };
+  const { plan, page, source, account } = prepared;
+  const inEu = plan.countries.some((c) => EU_COUNTRIES.includes(c));
+  const named = !inEu ? null : source.kind === "native" ? await graph.dsaDefaults(source.credentials, account.id) : await zernio.dsaDefaults(source.key, source.accountId, account.id);
+  // Zernio runs an ad as the Instagram account linked to the Page also when none was asked for.
+  return { ok: true, plan, pageName: page.name, instagram: plan.instagramId || source.kind === "zernio" ? (page.instagram?.username ?? null) : null, dsaMissing: named?.ok === true && !named.value };
 }
 
 /**
@@ -216,9 +247,10 @@ export async function startPublish(memberId: string, input: PublishInput): Promi
         plan,
         createdById: memberId,
       });
-      if (plan.form.kind === "new") {
+      const newForm = plan.form?.kind === "new" ? plan.form : null;
+      if (newForm || plan.goal === "traffic" || plan.goal === "sales") {
         const saved = (await readSetting("publish_pages", pagesStored)) ?? {};
-        await writeSetting(tx, "publish_pages", { ...saved, [plan.pageId]: { privacyUrl: plan.form.privacyUrl, websiteUrl: plan.websiteUrl } }, memberId);
+        await writeSetting(tx, "publish_pages", { ...saved, [plan.pageId]: { privacyUrl: newForm?.privacyUrl ?? saved[plan.pageId]?.privacyUrl ?? "", websiteUrl: plan.websiteUrl } }, memberId);
       }
     });
   } catch (error) {
@@ -248,14 +280,23 @@ async function prepare(input: PublishInput, { ticked = false } = {}) {
     .where(and(eq(adImage.id, input.imageId), eq(adImage.status, "done")));
   if (!version || !image) return { ok: false as const, error: "not_found" };
   const pkg = version.pkg as CopyPackage;
-  const { campaign: chosenCampaign, form: chosenForm } = input;
-  const joined = chosenCampaign.kind === "existing" ? (await leadCampaigns(account.id)).find((c) => c.id === chosenCampaign.id) : null;
+  const { goal, campaign: chosenCampaign, form: chosenForm, chat } = input;
+  const joined = chosenCampaign.kind === "existing" ? (await joinableCampaigns(account.id, goal)).find((c) => c.id === chosenCampaign.id) : null;
   const existingCampaign = joined ? { id: joined.id, name: joined.name } : null;
-  let existingForm: { id: string; name: string } | null = null;
-  if (chosenForm.kind === "existing") {
-    const live = await livePages(source, account.id);
-    if (!live.ok) return live;
-    existingForm = live.pages.find((p) => p.id === input.pageId)?.forms.find((f) => f.id === chosenForm.id) ?? null;
+  let pixel: { id: string; name: string } | null = null;
+  const live = await livePages(source, account.id, { forms: goal === "leads" && chosenForm?.kind === "existing", whatsapp: chat?.app === "whatsapp", only: input.pageId });
+  if (!live.ok) return live;
+  const [page] = live.pages;
+  if (!page || (input.instagramId && page.instagram?.id !== input.instagramId)) return { ok: false as const, error: "not_found" };
+  const existingForm = page.forms.find((f) => chosenForm?.kind === "existing" && f.id === chosenForm.id) ?? null;
+  // The chat's app must still be on the Page: nothing is created for a chat nobody can open.
+  if (page.whatsappError) return { ok: false as const, error: page.whatsappError };
+  if ((chat?.app === "whatsapp" && !page.whatsapp) || (chat?.app === "instagram" && !input.instagramId)) return { ok: false as const, error: "not_found" };
+  if (goal === "sales") {
+    const counting = await livePixels(source, account.id);
+    if (!counting.ok) return counting;
+    const found = counting.pixels.find((p) => p.id === input.pixel?.id);
+    pixel = found ? { id: found.id, name: found.name } : null;
   }
   const acknowledged = ticked ? (pkg.ads[input.adIndex]?.compliance.map((_, i) => i) ?? []) : input.acknowledged;
   const built = buildPlan({ ...input, acknowledged }, {
@@ -267,9 +308,10 @@ async function prepare(input: PublishInput, { ticked = false } = {}) {
     language: version.language === "en" ? "en" : "pl",
     existingCampaign,
     existingForm,
+    pixel,
   });
   if (!built.ok) return built;
-  return { ok: true as const, account, source, connectionId, version, plan: built.plan };
+  return { ok: true as const, account, source, connectionId, version, plan: built.plan, page };
 }
 
 type Row = typeof adPublish.$inferSelect;
@@ -342,7 +384,7 @@ const campaignOf = (plan: PublishPlan, progress: Progress) => (plan.campaign.kin
 
 const STEP_NAMES: Record<PublishStep, (plan: PublishPlan) => string> = {
   image: (p) => `adtsunami-${p.imageId.slice(0, 8)}`,
-  form: (p) => p.form.name,
+  form: (p) => p.form?.name ?? "",
   campaign: (p) => p.campaign.name,
   adset: (p) => p.adsetName,
   creative: (p) => p.adName,
@@ -492,7 +534,7 @@ async function cacheCreated(row: Row, progress: Progress) {
   const now = new Date();
   await db.transaction(async (tx) => {
     if (plan.campaign.kind === "new" && campaignId) {
-      await tx.insert(campaign).values({ id: campaignId, adAccountId: row.adAccountId, name: plan.campaign.name, objective: "OUTCOME_LEADS", status: "paused", statusAt: now }).onConflictDoNothing();
+      await tx.insert(campaign).values({ id: campaignId, adAccountId: row.adAccountId, name: plan.campaign.name, objective: OBJECTIVES[plan.goal ?? "leads"][0], status: "paused", statusAt: now }).onConflictDoNothing();
     }
     const paused = { ownStatus: "paused", effectiveStatus: "PAUSED", statusAt: now } as const;
     if (campaignId && adsetId) await tx.insert(adset).values({ id: adsetId, campaignId, adAccountId: row.adAccountId, name: plan.adsetName, dailyBudget: metaAmountToMajor(BigInt(plan.dailyBudget), plan.currency), ...paused }).onConflictDoNothing();

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, ad, adBrief, adCopyVersion, adImage, adPublish, type AiProvider, appSetting, generationCost, user } from "@/db/schema";
+import { GOALS } from "@/lib/ad-goals";
 import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
@@ -13,7 +14,7 @@ import { decryptSecret, encryptSecret, readable } from "@/lib/secrets";
 import { type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
 import { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, type Format, IMAGE_MODELS, MAX_PHOTO, MAX_PHOTO_PIXELS, MAX_PHOTO_SIDE, MIN_PHOTO_SIDE, TEXT_MODEL, UPLOAD } from "./constants";
 import { enforceLimits, type Flag } from "./enforce";
-import { imagePrompt, parseCopy, SYSTEM_PROMPT, userMessage } from "./prompt";
+import { imagePrompt, parseCopy, systemPrompt, userMessage } from "./prompt";
 import { briefSchema, type CopyPackage } from "./schema";
 import { autoName, DETAILS, type Flow, flowSchema, NO_FLOW, placeAfter } from "./steps";
 
@@ -148,6 +149,7 @@ export async function runwareStatus() {
 export const briefInput = z.strictObject({
   /** Empty: named after the offer. */
   name: z.string().trim().max(200),
+  goal: z.enum(GOALS).default("leads"),
   brief: briefSchema,
   accountId: z.string().regex(/^\d{1,32}$/).nullable(),
   /** A known ad to start from; it replaces an uploaded picture, which otherwise stays unless `dropUpload`. */
@@ -261,13 +263,13 @@ export async function keepMade(id: string, made: Parameters<typeof placeAfter>[1
 
 /**
  * Saves the first step, as a new ad without `id`. `changed`: the texts would be written from something else now. Details
- * the AI wrote for another offer go with it, unless a member changed them; another account starts its place anew,
+ * the AI wrote for another offer go with it, unless a member changed them; another account or goal starts its place anew,
  * without the budget meant for the former one.
  */
 export async function saveBrief(id: string | null, input: unknown, memberId: string): Promise<Result<{ id: string; changed: boolean }>> {
   const parsed = briefInput.safeParse(input);
   if (!parsed.success || (id !== null && !isId(id))) return invalid;
-  const { accountId, referenceAdId, dropUpload, hint } = parsed.data;
+  const { goal, accountId, referenceAdId, dropUpload, hint } = parsed.data;
   const brief = { ...parsed.data.brief };
   const referenceCopy = parsed.data.referenceCopy || null;
   if (referenceAdId) {
@@ -283,12 +285,13 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
       for (const key of DETAILS) if (brief[key] && brief[key] === flow.filled?.[key]) brief[key] = "";
       flow.filled = null;
     }
-    if (flow.accountId !== accountId) Object.assign(flow, { accountId, place: null, start: null });
+    const otherGoal = flow.goal !== goal;
+    if (otherGoal || flow.accountId !== accountId) Object.assign(flow, { goal, accountId, place: null, start: null });
     const typed = parsed.data.name;
     // A name nobody typed follows the offer.
     const name = typed && !(old && typed === row.name && typed === autoName(old)) ? typed : autoName(brief);
     const changed =
-      !row || JSON.stringify(old) !== JSON.stringify(brief) || row.referenceAdId !== referenceAdId || row.referenceCopy !== referenceCopy || (dropUpload && row.referenceImage !== null);
+      !row || otherGoal || JSON.stringify(old) !== JSON.stringify(brief) || row.referenceAdId !== referenceAdId || row.referenceCopy !== referenceCopy || (dropUpload && row.referenceImage !== null);
     const values = { name, brief, referenceAdId, referenceCopy, flow, updatedById: memberId, updatedAt: new Date(), ...((referenceAdId || dropUpload) && { referenceImage: null, referenceType: null }) };
     if (row) {
       await tx.update(adBrief).set(values).where(eq(adBrief.id, row.id));
@@ -299,16 +302,16 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
   });
 }
 
-/** The same offer as a new ad: its description, details, example and account, without texts and pictures. */
+/** The same offer as a new ad: its goal, description, details, example and account, without texts and pictures. */
 export async function duplicateBrief(id: string, copyOf: (name: string) => string, memberId: string): Promise<Result<{ id: string }>> {
   if (!isId(id)) return invalid;
   const [row] = await db.select({ id: adBrief.id, name: adBrief.name, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, id));
   if (!row) return notFound;
-  const { accountId, hint, filled } = await flowOf(row);
+  const { goal, accountId, hint, filled } = await flowOf(row);
   // In one statement: the example's picture (up to 10 MB) never leaves the database.
   const { rows } = await db.execute<{ id: string }>(sql`
     insert into ad_brief (name, brief, reference_ad_id, reference_image, reference_type, reference_copy, flow, created_by_id, updated_by_id)
-    select ${copyOf(row.name).slice(0, 200)}, brief, reference_ad_id, reference_image, reference_type, reference_copy, ${JSON.stringify({ ...NO_FLOW, accountId, hint, filled })}::jsonb, ${memberId}, ${memberId}
+    select ${copyOf(row.name).slice(0, 200)}, brief, reference_ad_id, reference_image, reference_type, reference_copy, ${JSON.stringify({ ...NO_FLOW, goal, accountId, hint, filled })}::jsonb, ${memberId}, ${memberId}
     from ad_brief where id = ${id} returning id`);
   return rows[0] ? { ok: true, id: rows[0].id } : notFound;
 }
@@ -346,11 +349,12 @@ export async function setUploadReference(id: string, upload: { bytes: Buffer; ty
   return row ? { ok: true } : notFound;
 }
 
-/** The brief with its reference as the prompt needs it: the image as a data URI. */
+/** The brief with its goal and its reference as the prompt needs it: the image as a data URI. */
 export async function referenceFor(briefId: string) {
   const [row] = await db
     .select({
       brief: adBrief.brief,
+      flow: adBrief.flow,
       copy: adBrief.referenceCopy,
       referenceAdId: adBrief.referenceAdId,
       upload: adBrief.referenceImage,
@@ -368,7 +372,7 @@ export async function referenceFor(briefId: string) {
   // What a known ad says is read by the worker; text a member pasted comes first.
   const copy = row.copy || [row.creative?.title, row.creative?.body].filter(Boolean).join("\n") || null;
   const reference = row.referenceAdId || image || copy ? { copy, hasImage: Boolean(image) } : null;
-  return { brief: briefSchema.parse(row.brief), image, reference };
+  return { brief: briefSchema.parse(row.brief), goal: flowSchema.parse(row.flow ?? {}).goal, image, reference };
 }
 
 /**
@@ -452,26 +456,27 @@ export async function generateCopy(briefId: string, memberId: string, focus?: st
   const ledger = { id: reserved.ids[0] };
 
   const infer = deps.text ?? runware.textInference;
+  const system = systemPrompt(source.goal);
   const message = userMessage(source.brief, source.reference, focusText.data || undefined);
   let cost = 0;
   const done = async <T>(result: T) => (await settleCost(ledger, cost), result);
-  const first = await infer(setting.key, { model: TEXT_MODEL, system: SYSTEM_PROMPT, user: message, maxTokens: MAX_TOKENS, ...(source.image && { images: [source.image] }) });
+  const first = await infer(setting.key, { model: TEXT_MODEL, system, user: message, maxTokens: MAX_TOKENS, ...(source.image && { images: [source.image] }) });
   // Not refused by Runware: it may have run, so its estimate stays.
   if (!first.ok) cost += first.error.free ? 0 : COPY_ESTIMATE_USD;
   if (!first.ok) return done({ ok: false as const, error: first.error.code });
   cost += first.value.cost ?? COPY_ESTIMATE_USD;
-  let pkg = parseCopy(first.value.text);
+  let pkg = parseCopy(first.value.text, source.goal);
   if (!pkg) {
     const user = `${message}\n\nYour previous answer (data):\n${first.value.text.slice(0, 60_000)}\n\nIt was not one valid JSON object of the required shape. Answer again with only that JSON object, nothing else.`;
-    const repair = await infer(setting.key, { model: TEXT_MODEL, system: SYSTEM_PROMPT, user, maxTokens: MAX_TOKENS });
+    const repair = await infer(setting.key, { model: TEXT_MODEL, system, user, maxTokens: MAX_TOKENS });
     if (!repair.ok) cost += repair.error.free ? 0 : COPY_ESTIMATE_USD;
     if (!repair.ok) return done({ ok: false as const, error: repair.error.code });
     cost += repair.value.cost ?? COPY_ESTIMATE_USD;
-    pkg = parseCopy(repair.value.text);
+    pkg = parseCopy(repair.value.text, source.goal);
   }
   await settleCost(ledger, cost);
   if (!pkg) return { ok: false, error: "generation_invalid" };
-  const enforced = enforceLimits(pkg);
+  const enforced = enforceLimits(pkg, source.goal);
   const versionId = await insertVersion(briefId, { content: enforced.pkg, flags: enforced.flags, edited: false, model: TEXT_MODEL, cost, createdById: memberId });
   return versionId ? { ok: true, versionId } : notFound;
 }
@@ -496,17 +501,19 @@ export async function exportMarkdown(versionId: string): Promise<string | null> 
     if (a.compliance.length) out.push("**Compliance:**", ...a.compliance.map((c) => `- [${c.severity}] ${c.issue} — ${c.fix}`), "");
   });
   const f = pkg.form;
-  out.push("## Instant Form", `**Type:** ${f.type} — ${f.reason}`, `**Intro:** ${f.intro.headline} — ${f.intro.text}`, `**Prefill:** ${f.prefill.join(", ")}`, "");
-  if (f.questions.length) {
-    out.push("**Questions:**");
-    f.questions.forEach((q, i) => {
-      const details = [q.kind, q.qualifying ? "qualifying" : null, q.options.length ? `options: ${q.options.join(" / ")}` : null, q.condition ? `condition: ${q.condition}` : null].filter(Boolean);
-      out.push(`${i + 1}. ${q.text} (${details.join("; ")})`);
-    });
-    out.push("");
+  if (f) {
+    out.push("## Instant Form", `**Type:** ${f.type} — ${f.reason}`, `**Intro:** ${f.intro.headline} — ${f.intro.text}`, `**Prefill:** ${f.prefill.join(", ")}`, "");
+    if (f.questions.length) {
+      out.push("**Questions:**");
+      f.questions.forEach((q, i) => {
+        const details = [q.kind, q.qualifying ? "qualifying" : null, q.options.length ? `options: ${q.options.join(" / ")}` : null, q.condition ? `condition: ${q.condition}` : null].filter(Boolean);
+        out.push(`${i + 1}. ${q.text} (${details.join("; ")})`);
+      });
+      out.push("");
+    }
+    if (f.privacyNote) out.push(`**Privacy:** ${f.privacyNote}`);
+    out.push(`**Thank-you screen:** ${f.thankYou.headline} — ${f.thankYou.text} — CTA: ${f.thankYou.cta}`, "");
   }
-  if (f.privacyNote) out.push(`**Privacy:** ${f.privacyNote}`);
-  out.push(`**Thank-you screen:** ${f.thankYou.headline} — ${f.thankYou.text} — CTA: ${f.thankYou.cta}`, "");
   if (flags.length) out.push("## Flags", ...flags.map((fl) => `- ${fl.ad === null ? "Form" : `Ad ${fl.ad + 1}`} · ${fl.field}: ${fl.message}`), "");
   return out.join("\n");
 }

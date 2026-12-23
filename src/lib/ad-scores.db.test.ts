@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ad, adAccount, adDay, adScore, adWindow, appSetting, lead, metaConnection } from "@/db/schema";
+import { ad, adAccount, adDay, adScore, adWindow, appSetting, campaign, lead, metaConnection } from "@/db/schema";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
-import { saveScoreRules, scoreDueAccounts, winners } from "@/lib/ad-scores";
+import { computeScores, saveScoreRules, scoreDueAccounts, winners } from "@/lib/ad-scores";
 import type { ReachById } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 import { addDays } from "@/lib/report-period";
@@ -89,6 +89,13 @@ afterAll(async () => {
 });
 
 describe("scoring after a sync", () => {
+  it("takes the account's average from lead campaigns alone", async () => {
+    await db.insert(campaign).values({ id: "c952", adAccountId: "951", name: "Ruch", status: "active", objective: "OUTCOME_TRAFFIC" });
+    await db.insert(adDay).values({ adId: "9520", day: TODAY, adAccountId: "951", campaignId: "c952", spend: "2000", impressions: BigInt(100), clicks: BigInt(100) });
+    const { baseline } = await computeScores({ id: "951", currency: "PLN", timeZone: "Europe/Warsaw" } as Parameters<typeof computeScores>[0], DEFAULT_SCORE_RULES, TODAY, null);
+    expect(baseline).toEqual({ cpl: 640 / 21, cpq: 320 });
+  });
+
   it("scores a synced account's ads against its average and stores the reasons", async () => {
     const { calls, provider } = reachProvider();
     expect(await scoreDueAccounts({ provider, now: NOW })).toBe(1);
@@ -104,6 +111,15 @@ describe("scoring after a sync", () => {
     expect(calls).toEqual([["951", "2026-12-10", TODAY]]);
     // Scored as of the last sync: not due again until the next one.
     expect(await scoreDueAccounts({ provider, now: NOW })).toBe(0);
+  });
+
+  it("judges no ad of a campaign for another goal, neither as a loser nor as tired", async () => {
+    await db.insert(campaign).values({ id: "c952", adAccountId: "951", name: "Sprzedaż", objective: "OUTCOME_SALES" });
+    await db.update(ad).set({ campaignId: "c952" }).where(sql`${ad.id} in ('9511', '9512')`);
+    await scoreDueAccounts({ provider: reachProvider().provider, now: NOW });
+    const s = await scores();
+    for (const id of ["9511", "9512"]) expect(s[id]).toMatchObject({ badge: "learning", tired: false, reasons: [{ kind: "otherGoal" }] });
+    expect(s["9513"].badge).toBe("winner");
   });
 
   it("scores again after the next sync, dropping ads that left the window", async () => {

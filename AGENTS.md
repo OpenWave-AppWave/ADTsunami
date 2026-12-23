@@ -51,7 +51,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   a new ad `/generator` (feature 024: offer, text, picture, place, summary): `ad-generator/steps.ts` (pure: the steps, what
   `ad_brief.flow` keeps of each and which one an ad has reached), `ad-generator/flow.ts` (what every step does, its
   defaults, the summary and the creation), `ad-generator/service.ts` (texts, pictures, Runware's key and budget),
-  `manager/builder.ts` (the suggested budget, less what running lead campaigns have); publishing it (feature 015): `ad-publish.ts` (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body); editing what an ad shows (feature
+  `manager/builder.ts` (the suggested budget, less what running lead campaigns have), `ad-goals.ts` (pure: what an ad is
+  for, with each goal's campaign objectives and buttons); publishing it (feature 015): `ad-publish.ts` (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body); editing what an ad shows (feature
   022): `ad-content.ts` (pure: what of an ad may change, the new creative) and `ad-content-edit.ts` (preview and apply).
 - `src/lib/ocean`: Ocean Connect, code shared by the three Ocean apps (events and their schemas, signatures, the client
   for another app's address, retries, API keys, REST and OpenAPI, tokens for personal data). The same files live in
@@ -165,8 +166,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `Authorization` header, cursor paging against the fixed host (never a URL from a response), and a runtime allow-list
   of read calls; it refuses every write to ad objects. Changes to an ad account go only through `adsWrite`, which sends
   exactly what one confirmed, pending `ad_change` row says (`WRITE_ROUTES`: status active/paused, daily or lifetime
-  budget; feature 015: paused creates of a lead ad's image, form, campaign, ad set, creative and ad, each an exact
-  schema, and deleting an object a publish made; feature 022: edits of a campaign, ad set or ad, paused copies, archiving
+  budget; feature 015: paused creates of an ad's image, form, campaign, ad set, creative and ad, each an exact
+  schema per goal, and deleting an object a publish made; feature 022: edits of a campaign, ad set or ad, paused copies, archiving
   and deleting, a lead form created or archived by itself), after a member confirmed a live preview (`ad-changes.ts`, `ad-publish.ts`, constitution IV). A new kind of change needs a `WRITE_ROUTES` entry with its exact body, a preview
   and the history row; never widen the lists otherwise. Responses are parsed with zod; text passes `toStorable`.
 - Editing, copying, removing (feature 022: `ad-edit.ts`, `ad-copy.ts`, `ad-remove.ts`): one `ad_change` row each (`edit`,
@@ -200,6 +201,16 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   together on the server from what is kept (`publishable`), never from the browser; a publish then points the place at the
   campaign and form it made (`placeAfter`), with no budget. A summary counts only until another publish of the ad starts. A visible field needs a reason: what
   can be read (last campaign, the Page's last form, the goal) is a default, the rest waits in a `Fold`.
+- The goal of a new ad (feature 022, `ad-goals.ts`): leads, traffic, sales or messages, kept in `ad_brief.flow.goal` (none
+  kept: leads). It picks the prompt, the buttons, what step 4 asks (`completeFor`: a form, a pixel with its event, a chat)
+  and the bodies (`delivery`, `storySpec`, `zernioGoal`); another goal drops the place and asks for other texts. Pixels and
+  the Page's chat apps are read live and checked again before a publish. A new goal needs its row in every record of
+  `ad-goals.ts`, its bodies on `WRITE_ROUTES` and its texts. A cost per lead is only for leads: a campaign whose known
+  objective is another (`otherGoal`) shows "Other goal" in place of a verdict and gets no pause or budget proposal, and
+  every average or rule that judges by the cost of a lead asks `forLeads` (`src/lib/counted.ts`) of its spend and leads.
+  Shown spend, caps and the statistics take every campaign.
+- A new ad goes only on a Page the ad account may promote (`livePages`), read again before the summary. For an EU
+  country the summary warns, and never blocks, when the account has no DSA defaults (`dsaDefaults`): Meta may refuse the ad set.
 - Publishing (`ad-publish.ts`): one `ad_publish` row per publish (the plan, never changed, and each step's progress);
   every step is one `ad_change` row (`field = create`, `object_id = <publish id>:<step>`, `read_back` = Meta's id) sent
   through `adsWrite`; a lease (`running_until`) keeps two runs apart; a retry starts after the last finished step.

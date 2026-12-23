@@ -7,8 +7,8 @@ import { compose, sql } from "./mail";
 // Winners and creative fatigue (feature 012) against the fake Meta in its `winners` scenario (e2e/fake-ads/server.mjs,
 // WINNER_DAYS): Sklep Online (act_1001) over 14 days, 7101 PLN 210 with CTR falling in the last 3 days and frequency
 // 3.5, 7102 PLN 280, 7103 PLN 140, 7104 PLN 10 today. With the leads stored here (7101: 10, 7102: 4, 7103: 7 with 2
-// qualified) the account's CPL is 640 / 21 = PLN 30.48: 7103 (PLN 20) is a winner, 7101 (PLN 21) a tired winner,
-// 7102 (PLN 70) a loser, 7104 has not enough data. Runs last in the shared ads chain.
+// qualified) the account's CPL is 630 / 21 = PLN 30.00 (7104 is not for leads): 7103 (PLN 20) is a winner, 7101 (PLN 21) a tired winner,
+// 7102 (PLN 70) a loser, 7104 is not judged. Runs last in the shared ads chain.
 test.describe.configure({ mode: "serial" });
 
 const FAKE = "http://127.0.0.1:3002";
@@ -99,14 +99,14 @@ test("gallery cards show the badges, with their reasons on keyboard focus", asyn
   const gallery = page.getByRole("region", { name: en.adAccount.analysis.results.titles.ad, exact: true });
   const card = (name: string) => gallery.getByRole("listitem").filter({ has: page.getByRole("link", { name }) });
   const winner = card("Zima - remarketing").getByRole("button", { name: badges.winner });
-  // A winner by both CPL and cost per qualified lead (2 qualified: PLN 70.00 vs 640 / 2).
+  // A winner by both CPL and cost per qualified lead (2 qualified: PLN 70.00 vs 630 / 2).
   expect((await reasonsOnFocus(winner)).split("\n").filter(Boolean)).toEqual([
-    "CPL PLN 20.00 vs account average PLN 30.48 (-34%)",
-    "Cost per qualified lead PLN 70.00 vs account average PLN 320.00 (-78%)",
+    "CPL PLN 20.00 vs account average PLN 30.00 (-33%)",
+    "Cost per qualified lead PLN 70.00 vs account average PLN 315.00 (-78%)",
   ]);
   await expect(card("Zima - wideo").getByRole("button", { name: badges.loser })).toBeVisible();
-  // Cards carry the analysis verdict too; its "not enough data" replaces the same words from the score.
-  await expect(card("Marka - film")).toContainText(en.adAccount.analysis.lanes.unknown);
+  // Cards carry the analysis verdict too, in place of the same words from the score: an awareness ad is not judged by leads.
+  await expect(card("Marka - film")).toContainText(en.adAccount.analysis.lanes.otherGoal);
   await expect(card("Marka - film").getByRole("button", { name: badges.learning })).toHaveCount(0);
   const tired = card("Zima - karuzela").getByRole("button", { name: badges.tired });
   await expect(card("Zima - karuzela").getByRole("button", { name: badges.winner })).toBeVisible();
@@ -117,7 +117,7 @@ test("gallery cards show the badges, with their reasons on keyboard focus", asyn
   await card("Zima - karuzela").getByRole("link").click();
   const score = page.getByRole("region", { name: en.ads.score.title });
   await expect(score.getByRole("listitem")).toHaveCount(3);
-  await expect(score).toContainText("CPL PLN 21.00 vs account average PLN 30.48");
+  await expect(score).toContainText("CPL PLN 21.00 vs account average PLN 30.00");
 });
 
 test("statistics by ad and the dashboard show the same badges", async () => {
@@ -148,7 +148,7 @@ test("the winners page lists winners most improved first, with filters", async (
   await page.getByRole("checkbox", { name: t.filters.hideTired, exact: true }).check();
   await expect(page).toHaveURL(/tired=hide/);
   await expect(rows).toHaveCount(1);
-  // Over the last 7 days the account's CPL is 325 / 18 = PLN 18.06: only 7103 (PLN 10) is a winner.
+  // Over the last 7 days the account's CPL is 315 / 18 = PLN 17.50: only 7103 (PLN 10) is a winner.
   await choose(page, t.filters.window, "7");
   await expect(page).toHaveURL(/window=7/);
   await expect(rows).toHaveCount(1);

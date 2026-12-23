@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { accountChoices, fromOffer, startAccount, startingAds } from "@/lib/ad-generator/flow";
 import { briefSchema } from "@/lib/ad-generator/schema";
+import { GOALS } from "@/lib/ad-goals";
 import { adForTeam } from "@/lib/ad-previews";
 import { withoutQueryValues } from "@/lib/db";
 import { offerById, offerFor } from "@/lib/manager/offer";
@@ -18,7 +19,7 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
 
 /**
  * The first step of a new ad. The address may bring something to start from: `?winner=<adId>` an ad (with `&refresh=1`
- * a new variant of a tired one), `?offer=<id>` a saved offer, `?account=<id>` the ad account.
+ * a new variant of a tired one), `?offer=<id>` a saved offer, `?account=<id>` the ad account, `?goal=` what it is for.
  */
 export default async function NewAdPage({ searchParams }: Props) {
   const { user } = await requireMember();
@@ -37,8 +38,11 @@ export default async function NewAdPage({ searchParams }: Props) {
   const from = offer && (await fromOffer(offer));
   const refresh = Boolean(winner) && one("refresh") === "1";
   const winnerName = winner ? (winner.name ?? winner.id) : "";
+  // Winners and tired ads are judged by their leads, so an ad made from one is for leads as well.
+  const given = winner ? "leads" : GOALS.find((goal) => goal === one("goal"));
   // An empty offer is what the member types; the schema's other fields have their own empty values.
-  const empty = { ...briefSchema.parse({ offer: "---", language: accounts.find((a) => a.id === accountId)?.language ?? (user.locale === "en" ? "en" : "pl") }), offer: "" };
+  const account = accounts.find((a) => a.id === accountId);
+  const empty = { ...briefSchema.parse({ offer: "---", language: account?.language ?? (user.locale === "en" ? "en" : "pl") }), offer: "" };
   return (
     <Frame step="offer">
       <OfferStep
@@ -48,9 +52,11 @@ export default async function NewAdPage({ searchParams }: Props) {
         ads={winner && !ads.some((a) => a.id === winner.id) ? [{ id: winner.id, name: winnerName, account: winner.adAccountName, winner: false }, ...ads] : ads}
         savedOffer={saved && { id: saved.id, name: (saved.offer.offerName || saved.offer.offer).slice(0, 80) }}
         handoff={winner && (refresh ? "refresh" : "winner")}
+        goalGiven={given !== undefined}
         blocked={blocked.texts}
         start={{
           name: winner ? t(refresh ? "offer.refreshName" : "offer.winnerName", { name: winnerName }).slice(0, 200) : "",
+          goal: given ?? account?.goal ?? "leads",
           brief: { ...(from?.brief ?? empty), ...(refresh && { industryNotes: t("offer.refreshNote", { name: winnerName }).slice(0, 1000) }) },
           accountId,
           referenceAdId: winner?.id ?? null,

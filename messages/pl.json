@@ -860,7 +860,7 @@
       "scarcityUrgency": "Ograniczenie lub pilność",
       "bonuses": "Bonusy",
       "leadMagnet": "Darmowy pierwszy krok",
-      "ctaGoal": "Co ma zrobić osoba po formularzu",
+      "ctaGoal": "Co osoba ma zrobić dalej",
       "industryNotes": "Na co uważać w tej branży"
     },
     "help": {
@@ -887,7 +887,11 @@
       "learn_more": "Dowiedz się więcej",
       "see_details": "Zobacz szczegóły",
       "sign_up": "Zarejestruj się",
-      "subscribe": "Subskrybuj"
+      "subscribe": "Subskrybuj",
+      "contact_us": "Skontaktuj się z nami",
+      "order_now": "Zamów teraz",
+      "send_message": "Wyślij wiadomość",
+      "shop_now": "Kup teraz"
     },
     "prefill": {
       "full_name": "Imię i nazwisko",
@@ -1012,7 +1016,20 @@
       "refreshName": "Odświeżenie: {name}",
       "refreshNote": "Nowy wariant reklamy „{name}”: zachowaj ofertę i jej główny argument, zmień pierwsze zdanie i obraz, bo odbiorcy widzieli ją już wiele razy.",
       "accountGone": "Na koncie {name} nie można teraz tworzyć reklam. Wybierz inne konto albo napraw połączenie w Integracjach.",
-      "accountNeeded": "Wybierz konto reklamowe."
+      "accountNeeded": "Wybierz konto reklamowe.",
+      "goal": "Co ma dać reklama?",
+      "goals": {
+        "leads": "Leady z formularza",
+        "traffic": "Wejścia na stronę",
+        "sales": "Sprzedaż na stronie",
+        "messages": "Wiadomości"
+      },
+      "goalHelp": {
+        "leads": "Osoba zostawia kontakt w formularzu, bez wychodzenia z Facebooka i Instagrama.",
+        "traffic": "Osoba przechodzi na Twoją stronę. Meta szuka tych, którzy chętnie klikają w link.",
+        "sales": "Osoba kupuje na Twojej stronie. Meta szuka kupujących dzięki pikselowi na tej stronie.",
+        "messages": "Osoba pisze do Ciebie w Messengerze, na Instagramie albo w WhatsAppie."
+      }
     },
     "text": {
       "form": "Tekst reklamy",
@@ -1121,7 +1138,10 @@
         "beside": "Tyle brakuje do {leads, plural, one {# kontaktu} few {# kontaktów} many {# kontaktów} other {# kontaktu}} miesięcznie po około {cost}, bo działające kampanie mają już {running} dziennie.",
         "covered": "Działające kampanie mają już {running} dziennie, czyli prawie całą kwotę na {leads, plural, one {# kontakt} few {# kontakty} many {# kontaktów} other {# kontaktu}} miesięcznie. To najmniejsza sensowna kwota.",
         "joins": "Ta reklama dołoży do kampanii własny budżet dzienny.",
-        "joinsHas": "Kampania ma już {amount} dziennie."
+        "joinsHas": "Kampania ma już {amount} dziennie.",
+        "other": "Tyle dziennie ma ostatnia kampania na tym koncie. Miała inny cel, więc to tylko punkt wyjścia.",
+        "same": "Tyle dziennie ma ostatnia kampania o tym celu na tym koncie.",
+        "noneYet": "Wpisz, ile najwyżej wydać w ciągu dnia. Na tym koncie nie ma jeszcze kampanii, z której można wziąć kwotę."
       },
       "audience": {
         "title": "Kto zobaczy reklamę",
@@ -1165,7 +1185,55 @@
         "instagram": "Pokazuj też na Instagramie jako @{username}"
       },
       "missing": "Uzupełnij: {fields}.",
-      "next": "Dalej"
+      "next": "Dalej",
+      "site": {
+        "label": "Adres strony, którą otwiera reklama",
+        "help": "Otworzy się dokładnie ten adres. Zapamiętamy go na następny raz."
+      },
+      "pixel": {
+        "title": "Jak liczymy sprzedaż",
+        "value": "{name}: {event}",
+        "unclear": "Wybierz piksel.",
+        "intro": "Piksel to kod Meta na Twojej stronie. Mówi Meta, co zrobiły osoby z reklamy, dzięki czemu trafia ona do kolejnych kupujących. Wybierz ten, który działa na stronie z reklamy.",
+        "which": "Piksel",
+        "event": "Co liczymy jako sprzedaż",
+        "eventHelp": "Strona musi wysyłać to zdarzenie do Meta. Przy małej liczbie zakupów wybierz wcześniejszy krok, np. rozpoczęcie zakupu.",
+        "silent": "Ten piksel nie dostał jeszcze żadnego sygnału ze strony. Bez niego Meta nie policzy sprzedaży: sprawdź, czy kod jest na stronie.",
+        "noneTitle": "To konto nie ma jeszcze piksela",
+        "none": "Reklama sprzedaży potrzebuje piksela, czyli kodu Meta na Twojej stronie, bo bez niego Meta nie wie, kto kupił. Utwórz go w Menedżerze zdarzeń, dodaj do strony i odśwież tę stronę. Możesz też zacząć od wejść na stronę, które go nie potrzebują.",
+        "make": "Otwórz Menedżera zdarzeń",
+        "newTab": "(otwiera się w nowej karcie)",
+        "otherGoal": "Zmień cel reklamy",
+        "events": {
+          "PURCHASE": "zakup",
+          "INITIATED_CHECKOUT": "rozpoczęcie zakupu",
+          "ADD_TO_CART": "dodanie do koszyka",
+          "ADD_PAYMENT_INFO": "podanie danych płatności",
+          "COMPLETE_REGISTRATION": "rejestracja",
+          "SUBSCRIBE": "subskrypcja",
+          "START_TRIAL": "rozpoczęcie okresu próbnego",
+          "CONTENT_VIEW": "obejrzenie oferty"
+        }
+      },
+      "chat": {
+        "title": "Rozmowa",
+        "value": "{app}. „{greeting}”",
+        "app": "Gdzie zacznie się rozmowa",
+        "appHelp": "Instagram i WhatsApp pojawią się tutaj, gdy będą połączone z tą stroną na Facebooku.",
+        "appHelpZernio": "Instagram i WhatsApp pojawią się tutaj, gdy będą połączone z tą stroną na Facebooku. Numer WhatsApp podłącz też w Zernio.",
+        "apps": {
+          "messenger": "Messenger",
+          "instagram": "Instagram",
+          "whatsapp": "WhatsApp"
+        },
+        "greeting": "Powitanie",
+        "greetingHelp": "Widzi je osoba, która kliknie reklamę.",
+        "questions": "Gotowe pytania",
+        "questionsHelp": "Osoba wysyła je jednym dotknięciem. Najwyżej {max} znaków każde.",
+        "question": "Pytanie {n}",
+        "both": "powitanie razem z co najmniej jednym pytaniem (albo zostaw oba puste)",
+        "tooLong": "gotowe pytania do {max} znaków każde"
+      }
     },
     "check": {
       "form": "Podsumowanie",
@@ -1180,14 +1248,17 @@
       "audience": "Kto zobaczy reklamę",
       "audienceValue": "{countries}, {min}–{max} lat",
       "where": "Gdzie",
-      "whereBoth": "{page} na Facebooku i Instagramie, konto {account}",
+      "whereBoth": "{page} na Facebooku i @{instagram} na Instagramie, konto {account}",
       "whereFacebook": "{page} na Facebooku, konto {account}",
+      "dsaMissing": "To konto reklamowe nie podaje, kto korzysta z reklam i kto za nie płaci, a Meta wymaga tego w Unii Europejskiej. Meta może odrzucić zestaw reklam. Uzupełnij beneficjenta i płatnika w ustawieniach konta reklamowego w Menedżerze reklam.",
       "notes": "Zanim utworzysz",
       "notesIntro": "Zaznacz każdą uwagę, gdy ją sprawdzisz.",
       "ticks": "Zaznacz najpierw każdą uwagę nad przyciskiem.",
       "metaPreview": "Podgląd od Meta",
       "create": "Utwórz wstrzymaną",
-      "made": "Z tych tekstów już powstały"
+      "made": "Z tych tekstów już powstały",
+      "goal": "Cel",
+      "site": "Otwiera"
     },
     "noAccounts": {
       "title": "Potrzebne jest konto reklamowe",
@@ -1652,7 +1723,8 @@
         "scale": "Skaluj",
         "watch": "Obserwuj",
         "stop": "Wyłącz",
-        "unknown": "Za mało danych"
+        "unknown": "Za mało danych",
+        "otherGoal": "Inny cel"
       },
       "laneHelp": {
         "scale": "Taniej niż punkt odniesienia: daj im większy budżet.",
@@ -1679,7 +1751,8 @@
         "noLeadsYet": "Jeszcze brak leada po wydaniu {spend}",
         "learning": "Na razie {spend} i {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}; potrzeba {minSpend} albo {minLeads} leadów",
         "noBasis": "Brak odniesienia: konto nie ma leadów w tym okresie",
-        "noSpend": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, ale brak zapisanego wydatku w tym okresie"
+        "noSpend": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, ale brak zapisanego wydatku w tym okresie",
+        "otherGoal": "Kampania ma inny cel niż leady: bez oceny po koszcie leada"
       },
       "quadrant": {
         "title": "Wydatek a koszt leada",
@@ -2924,7 +2997,8 @@
         "MESSAGE_PAGE": "Wyślij wiadomość",
         "WHATSAPP_MESSAGE": "Wyślij wiadomość na WhatsAppie",
         "CALL_NOW": "Zadzwoń teraz",
-        "NO_BUTTON": "Bez przycisku"
+        "NO_BUTTON": "Bez przycisku",
+        "INSTAGRAM_MESSAGE": "Wyślij wiadomość na Instagramie"
       }
     },
     "meta": {
@@ -3099,7 +3173,8 @@
       "winner": "Zwycięzca",
       "loser": "Przegrana",
       "tired": "Zmęczona",
-      "learning": "Za mało danych"
+      "learning": "Za mało danych",
+      "otherGoal": "Inny cel"
     },
     "reasons": {
       "cpl": "CPL {value} vs średnia konta {base} ({change})",
@@ -3109,7 +3184,8 @@
       "noBaseline": "Konto nie ma jeszcze leadów w tym okresie, więc nie ma średniej do porównania.",
       "frequency": "Częstotliwość z 7 dni: {value}",
       "ctrDrop": "CTR z 3 dni {recent} vs {before} w 7 dniach wcześniej ({change})",
-      "cplRise": "CPL z 7 dni {recent} vs {before} tydzień wcześniej ({change})"
+      "cplRise": "CPL z 7 dni {recent} vs {before} tydzień wcześniej ({change})",
+      "otherGoal": "Kampania ma inny cel niż leady, więc nie oceniamy jej po leadach i ich koszcie."
     }
   },
   "changes": {
@@ -3343,6 +3419,7 @@
       "changes": "Historia"
     },
     "totals": "Wyniki w wybranym okresie",
+    "otherSpend": "{amount} poszło na kampanie o innym celu niż leady. Koszt leada ich nie obejmuje.",
     "levels": {
       "label": "Poziom",
       "campaign": "Kampanie",
@@ -3706,7 +3783,7 @@
       "continued": "Publikacja dokończona. Wszystko jest wstrzymane: sprawdź to w Menedżerze reklam i włącz tutaj.",
       "delete": "Usuń utworzone",
       "deleteTitle": "Usunąć to, co utworzyła ta publikacja?",
-      "deleteBody": "Usuwa w Meta wstrzymaną kampanię, zestaw reklam i reklamę. Obraz i formularz zostają, bo nic nie wydają. Działa tylko wtedy, gdy wszystko jest nadal wstrzymane.",
+      "deleteBody": "Usuwa w Meta wstrzymaną kampanię, zestaw reklam i reklamę. Obraz i formularz, jeśli powstał, zostają, bo nic nie wydają. Działa tylko wtedy, gdy wszystko jest nadal wstrzymane.",
       "deleteConfirm": "Usuń w Meta",
       "deleted": "Usunięte w Meta.",
       "activateTitle": "Włącz reklamę",

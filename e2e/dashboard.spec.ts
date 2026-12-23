@@ -267,8 +267,8 @@ test("alerts: all clear, then an open alert with a link to its account", async (
   const alerts = card(t.alerts.title);
   await expect(alerts.getByText(t.alerts.ok)).toBeVisible();
 
-  // Cost per lead over 7 days is PLN 57.50: a PLN 50 rule holds.
-  sql(`insert into alert_rule (kind, scope_account_id, threshold, window_days, channels) values ('cpl_above', '1001', 50, 7, '{email}');`);
+  // The lead campaigns' cost per lead over 7 days is PLN 50 (the awareness campaign's spend is left out): a PLN 40 rule holds.
+  sql(`insert into alert_rule (kind, scope_account_id, threshold, window_days, channels) values ('cpl_above', '1001', 40, 7, '{email}');`);
   cli("evaluate-alerts");
   await page.reload();
   await expect(alerts.getByRole("listitem")).toHaveCount(1);

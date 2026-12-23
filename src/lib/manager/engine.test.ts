@@ -35,6 +35,24 @@ const facts = (over: Partial<AccountFacts> = {}): AccountFacts => ({
 const kinds = (f: AccountFacts, rules = DEFAULT_MANAGER_RULES) => recommend("1001", f, rules).map((r) => r.kind);
 const only = (f: AccountFacts, kind: string) => recommend("1001", f).filter((r) => r.kind === kind);
 
+describe("a campaign for another goal than leads (feature 022)", () => {
+  it("gets no pause and no budget change by its leads, while its budget still counts under the caps", () => {
+    const otherGoal = true;
+    const spent = { spend: 900, spend7: 900, days7: 7 };
+    const f = (goal: boolean) =>
+      facts({
+        ads: ["1", "2"].map((id) => ad({ id, ...spent, otherGoal: goal })).concat(ad({ id: "3", adsetId: "8102", spend: 100, leads: 5 })),
+        adsets: [set({ ...spent, otherGoal: goal }), set({ id: "8102", spend: 100, leads: 5 })],
+        budgets: [holder({ spend7: 900, leads7: 0, otherGoal: goal })],
+      });
+    expect(kinds(f(false))).toEqual(["pause_adset", "cut_budget"]);
+    expect(kinds(f(otherGoal))).toEqual([]);
+    expect(kinds(facts({ budgets: [holder({ otherGoal })] }))).toEqual([]);
+    expect(kinds(facts({ budgets: [holder()] }))).toEqual(["scale_budget"]);
+    expect(kinds(facts({ dailyCap: 200, budgetsTotal: 200, budgets: [holder(), holder({ id: "9002", otherGoal })] }))).toEqual([]);
+  });
+});
+
 describe("pause_ad", () => {
   it("pauses an ad that spent 2 × target without a lead, not one a cent short", () => {
     expect(only(facts({ ads: [ad({ spend: 100 })] }), "pause_ad")).toHaveLength(1);
@@ -229,7 +247,7 @@ describe("account-level kinds", () => {
     const print = { spend14: 400, leads14: 10 };
     const [more, ...rest] = only(facts({ ...print, ads: spending }), "more_ads");
     expect(rest).toEqual([]);
-    expect(more.proposed).toEqual({ type: "link", href: `/generator/new?account=${more.objectId}` });
+    expect(more.proposed).toEqual({ type: "link", href: `/generator/new?account=${more.objectId}&goal=leads` });
     expect(only(facts({ ...print, ads: [...spending, ad({ id: "3", spend: 5, leads: 1 })] }), "more_ads")).toHaveLength(0);
     expect(only(facts({ ...print, ads: spending, spend14: 600 }), "more_ads")).toHaveLength(0);
   });
@@ -241,6 +259,7 @@ describe("account-level kinds", () => {
     expect(only(facts({ testThisWeek: false, ads: two }), "new_test")[0].snapshot.variable).toBe("offer");
     expect(only(facts({ testThisWeek: false, ads: two, ctr7: 0.0159 }), "new_test")[0].snapshot.variable).toBe("hook");
     expect(only(facts({ testThisWeek: false, ads: two, ctr7: 0.016 }), "new_test")[0].snapshot.variable).toBe("offer");
+    expect(only(facts({ testThisWeek: false, ads: [ad(), ad({ id: "2", otherGoal: true })] }), "new_test")).toHaveLength(0);
     const [row] = only(facts({ testThisWeek: false, ads: two, ctr7: 0.01, failedTests: { hook: 4 } }), "new_test");
     expect(row.snapshot.variable).toBe("callout");
     expect(row.proposed).toEqual({ type: "link", href: "/manager?tab=tests&account=1001&variable=callout" });

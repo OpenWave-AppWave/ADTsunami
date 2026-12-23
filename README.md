@@ -65,12 +65,15 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 - A weekly A/B test log and an offer audit on the value equation. A saved offer becomes an ad in one click.
 
 **New ad**
-- From a description of your offer to a finished lead ad in five short steps: the offer, the text, the picture, the
+- From a description of your offer to a finished ad in five short steps: the offer, the text, the picture, the
   budget, the summary. Every step is saved, so you can stop and come back.
-- The AI writes three texts to choose from and an Instant Form, from the offer alone or on the model of one of your
+- Choose what the ad should bring: leads from a form, website visits, sales on a website (counted by your Meta pixel) or
+  messages in Messenger, on Instagram or on WhatsApp, with a greeting and ready questions.
+- The AI writes three texts to choose from (for leads also an Instant Form), from the offer alone or on the model of one of your
   winning ads. Pictures come from [Runware](https://runware.ai), within a monthly budget you set; you can also use your
   own photo or one from another ad. Without an AI key you write the text yourself.
 - The Page, the audience, the form and the daily budget are filled in from your last campaign and your lead goal.
+- Campaigns for another goal than leads are not judged by the cost per lead: no verdict and no proposal to pause them.
 - The ad is created in Meta paused. It spends nothing until you turn it on.
 
 **Team**

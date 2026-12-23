@@ -20,15 +20,18 @@ import {
   CAMPAIGN_SETUP_FIELDS,
   CAMPAIGN_TREE_FIELDS,
   type HttpResult,
+  DSA_FIELDS,
   LOCATION_TYPES,
   MEMBER_TIMEOUT_MS,
+  PAGE_CHAT_FIELDS,
+  PIXEL_FIELDS,
   type SEARCH_LOCALES,
   VIDEO_FIELDS,
   waitFor,
 } from "@/lib/ads-http";
 import { type CreativeRead, graphPreviewHtml, parseGraphCreative, type PreviewFormat, previewSrc } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { type AdAccountInfo, type AdInfo, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type Outcome, ownStatus, type ProviderError, type ReachById, type ReachLevel, type Window } from "@/lib/ads-types";
+import { type AdAccountInfo, type AdInfo, type AdPixel, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type Outcome, ownStatus, type ProviderError, type ReachById, type ReachLevel, type Window } from "@/lib/ads-types";
 import { type FormStatus, formStatus, LIVE_FORM_FIELDS, type LiveForm, readLiveForm } from "@/lib/lead-form";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows } from "@/lib/meta-insights";
@@ -741,6 +744,42 @@ export async function publishPages(credentials: NativeCredentials, options: Opti
       instagram: p.instagram_business_account ? { id: p.instagram_business_account.id, username: toStorable(p.instagram_business_account.username ?? p.instagram_business_account.id) } : null,
     })),
   };
+}
+
+/** The pixels an ad account can count sales by, without the ones Meta calls unavailable. */
+export async function adPixels(credentials: NativeCredentials, accountId: string, options: Options = {}): Promise<Outcome<AdPixel[]>> {
+  const pixels: AdPixel[] = [];
+  let after: string | undefined;
+  for (let n = 0; n < MAX_PAGES; n++) {
+    const result = await adsRequest("meta", "GET", `/act_${accountId}/adspixels`, {
+      bearer: credentials.token,
+      query: { fields: PIXEL_FIELDS, limit: "100", appsecret_proof: appsecretProof(credentials.token, credentials.appSecret), ...(after && { after }) },
+      timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
+    });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
+    const parsed = page(z.object({ id: GRAPH_ID, name: z.string().optional(), last_fired_time: z.string().max(40).nullish(), is_unavailable: z.boolean().nullish() })).safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    for (const p of parsed.data.data) if (!p.is_unavailable) pixels.push({ id: p.id, name: toStorable(p.name || p.id), lastFiredAt: p.last_fired_time ?? null });
+    after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
+    if (!after) return { ok: true, value: pixels };
+  }
+  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+/** Whether an ad account says whom its ads are for and who pays, which Meta requires of every ad set in the EU; it keeps both or neither. */
+export async function dsaDefaults(credentials: NativeCredentials, accountId: string): Promise<Outcome<boolean>> {
+  const result = await adsRequest("meta", "GET", `/act_${accountId}`, { bearer: credentials.token, query: { fields: DSA_FIELDS, appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) }, timeoutMs: MEMBER_TIMEOUT_MS });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
+  const parsed = z.object({ id: z.literal(`act_${accountId}`), default_dsa_beneficiary: z.string().nullish(), default_dsa_payor: z.string().nullish() }).safeParse(result.body);
+  return parsed.success ? { ok: true, value: Boolean(parsed.data.default_dsa_beneficiary && parsed.data.default_dsa_payor) } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
+/** Whether a WhatsApp Business number is linked to a Page, which an ad that opens a chat there needs; read with the Page's token. */
+export async function pageWhatsapp(appSecret: string, pageToken: string, pageId: string): Promise<Outcome<boolean>> {
+  const result = await adsRequest("meta", "GET", `/${pageId}`, { bearer: pageToken, query: { fields: PAGE_CHAT_FIELDS, appsecret_proof: appsecretProof(pageToken, appSecret) }, timeoutMs: MEMBER_TIMEOUT_MS });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
+  const parsed = z.object({ id: z.literal(pageId), has_whatsapp_business_number: z.boolean().optional() }).safeParse(result.body);
+  return parsed.success ? { ok: true, value: parsed.data.has_whatsapp_business_number === true } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
 /** Meta's rendering of a creative that does not exist yet (`generatepreviews`): the iframe address, or null. */

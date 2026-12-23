@@ -45,6 +45,8 @@ export const DEFAULT_MANAGER_RULES: ManagerRules = managerRulesSchema.parse({});
 export type AdFact = {
   id: string;
   name: string;
+  /** Its campaign is for something else than leads: no proposal by their cost. */
+  otherGoal?: boolean;
   adsetId: string | null;
   active: boolean;
   /** Meta rejected it, and neither it nor anything above it is switched off. */
@@ -72,6 +74,7 @@ export type AdFact = {
 export type AdsetFact = {
   id: string;
   name: string;
+  otherGoal?: boolean;
   campaignId: string;
   spend: number;
   leads: number;
@@ -87,6 +90,7 @@ export type BudgetFact = {
   type: "campaign" | "adset";
   id: string;
   name: string;
+  otherGoal?: boolean;
   daily: number;
   spend7: number;
   /** Days of the 7 with spend. */
@@ -266,8 +270,8 @@ export function nextVariable(start: Variable, failed: Partial<Record<Variable, n
 
 /**
  * The account's recommendations in the engine's order. The rules about cost work against `costBasis` and stay silent
- * without one; those that would spend more money (scale, more ads) need a real target. One object gets one card, and
- * an ad set to pause takes its ads' and its own budget's cards with it.
+ * without one, and for campaigns that are not for leads; those that would spend more money (scale, more ads) need a real
+ * target. One object gets one card, and an ad set to pause takes its ads' and its own budget's cards with it.
  */
 export function recommend(accountId: string, f: AccountFacts, rules: ManagerRules = DEFAULT_MANAGER_RULES): Recommendation[] {
   const cost = costBasis(f);
@@ -277,8 +281,8 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
   const saves = (amount: number) => (about(amount) > 0 && { effect: { kind: "saves" as const, amount: about(amount) } });
 
   /** Why an ad, or an ad set's ads together, spent the test budget without paying back; null: it did not. */
-  const losing = (o: Pick<AdFact, "spend" | "leads" | "deliveryDays">, changedDaysAgo: number | null) => {
-    if (!cost || o.deliveryDays < rules.minDeliveryDays || (changedDaysAgo !== null && changedDaysAgo < rules.quietDays)) return null;
+  const losing = (o: Pick<AdFact, "otherGoal" | "spend" | "leads" | "deliveryDays">, changedDaysAgo: number | null) => {
+    if (!cost || o.otherGoal || o.deliveryDays < rules.minDeliveryDays || (changedDaysAgo !== null && changedDaysAgo < rules.quietDays)) return null;
     const cpl = cplOf(o.spend, o.leads);
     if (cpl === null) return atLeast(o.spend, rules.pauseNoLeadsSpend * cost.cpl) ? "no_leads" : null;
     return atLeast(o.spend, rules.pauseHighSpend * cost.cpl) && atLeast(cpl, rules.pauseHighCpl * cost.cpl) ? "cpl_high" : null;
@@ -318,7 +322,7 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
 
   const ceiling = f.weeklyCap !== null && atLeast(f.weekSpend, rules.ceilingShare * f.weeklyCap);
   for (const b of f.budgets) {
-    if (!cost || stopped.has(b.id)) continue;
+    if (!cost || b.otherGoal || stopped.has(b.id)) continue;
     const cpl = cplOf(b.spend7, b.leads7);
     const figures = { ...base, window: 7, spend: round2(b.spend7), leads: b.leads7, cpl: cpl === null ? null : round2(cpl), budgetBefore: b.daily, stepPct: rules.stepPct, budgetsTotal: round2(f.budgetsTotal), dailyCap: f.dailyCap };
     if ((cpl === null || atLeast(cpl, rules.cutCpl * cost.cpl)) && atLeast(b.spend7, rules.cutSpend * cost.cpl)) {
@@ -386,10 +390,11 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
   }
 
   const phase = accountPhase(f);
-  const activeAds = f.ads.filter((a) => a.active).length;
-  const spendingAds = f.ads.filter((a) => a.active && a.spend > 0).length;
+  const leadAds = f.ads.filter((a) => a.active && !a.otherGoal);
+  const activeAds = leadAds.length;
+  const spendingAds = leadAds.filter((a) => a.spend > 0).length;
   if (phase === "print" && spendingAds < rules.moreAdsMin) {
-    out.push({ kind: "more_ads", level: "account", objectId: accountId, objectName: "", snapshot: { ...base, activeAds: spendingAds, reasons: ["print_few_ads"] }, proposed: { type: "link", href: `/generator/new?account=${accountId}` } });
+    out.push({ kind: "more_ads", level: "account", objectId: accountId, objectName: "", snapshot: { ...base, activeAds: spendingAds, reasons: ["print_few_ads"] }, proposed: { type: "link", href: `/generator/new?account=${accountId}&goal=leads` } });
   }
 
   // A test is decided by its cost per lead, so it waits for something to compare with.

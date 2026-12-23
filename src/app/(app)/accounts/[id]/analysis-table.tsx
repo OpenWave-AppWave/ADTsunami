@@ -161,7 +161,7 @@ export function AnalysisTable({ accountId, level, currency, rows, sort, dir, sor
                   </span>
                 </TableCell>
                 <TableCell>
-                  <LaneBadge lane={r.verdict.lane} />
+                  <LaneBadge verdict={r.verdict} />
                 </TableCell>
                 {level !== "adset" && <TableCell className="text-xs text-text-secondary">{statusText(r.status) ?? "—"}</TableCell>}
                 {COLUMNS.map(([key, kind]) => {

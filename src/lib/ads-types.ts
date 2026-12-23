@@ -90,6 +90,9 @@ export type ProviderError =
   /** A refused request or a response that does not parse. */
   | { kind: "invalid"; code: string };
 
+/** A Meta pixel (dataset) of an ad account: when it last heard from its website, null when it never did. */
+export type AdPixel = { id: string; name: string; lastFiredAt: string | null };
+
 export type Outcome<T> = { ok: true; value: T } | { ok: false; error: ProviderError };
 
 /** A synced window: its rows, and whether the source signalled usage close to its limits (pause the account or connection). */

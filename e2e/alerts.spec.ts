@@ -7,8 +7,9 @@ import { compose, decodedBody, inbox, sql } from "./mail";
 // Alerts and reports (feature 010) against the fake Meta (compose.dev.yaml, service fake-ads). Sklep Online (act_1001,
 // native) is tracked and synced: the fake reports PLN 120.50 on the day before the sync window's end and PLN 109.50 on
 // its last day (e2e/fake-ads/server.mjs, AD_DAYS), PLN 230.00 in total. Two leads of ad 7101 are stored here, one each
-// day: cost per lead over the last 3 days PLN 115.00, yesterday PLN 120.50. A "cost per lead above PLN 50" rule opens an
-// alert, emailed by the worker; the daily digest is sent through the CLI helper. Runs in the shared ads chain.
+// day: cost per lead over the last 3 days PLN 100.00 (Brand awareness spent PLN 30.00 of it, not for leads), in the
+// digest of yesterday PLN 120.50. A "cost per lead above PLN 50" rule opens an alert, emailed by the worker; the daily
+// digest is sent through the CLI helper. Runs in the shared ads chain.
 test.describe.configure({ mode: "serial" });
 
 const FAKE = "http://127.0.0.1:3002";
@@ -134,7 +135,7 @@ test("a cost-per-lead rule opens an alert shown on the Alerts page and emailed t
   const open = page.getByRole("region", { name: t.open.title });
   const alertRow = open.getByRole("row").filter({ hasText: t.kinds.cpl_above.name });
   await expect(alertRow).toContainText("Sklep Online");
-  await expect(alertRow).toContainText("PLN 115.00");
+  await expect(alertRow).toContainText("PLN 100.00");
   await expect(alertRow).toContainText("PLN 50.00");
   await expect(alertRow.getByRole("link", { name: t.scope.account.replace("{name}", "Sklep Online") })).toHaveAttribute("href", "/accounts/1001");
   // Evaluating again changes nothing: one alert per rule and subject.
@@ -152,7 +153,7 @@ test("a cost-per-lead rule opens an alert shown on the Alerts page and emailed t
   await expect.poll(async () => (await mails(member.email, subject)).length, WORKER_TICK).toBe(1);
   const [mail] = await mails(member.email, subject);
   const body = plain(decodedBody(mail.source));
-  expect(body).toContain("PLN 115.00");
+  expect(body).toContain("PLN 100.00");
   expect(body).toContain("/alerts");
   expect(body).not.toContain(LEADS[0].email);
   await audit("/alerts");
@@ -182,7 +183,7 @@ test("a rule is edited and turned off, which resolves its alert", async () => {
   await page.reload();
   await expect(page.getByText(t.open.emptyTitle).first()).toBeVisible();
   await page.locator("#resolved summary").click();
-  await expect(page.getByRole("region", { name: t.resolved.title }).getByRole("row").filter({ hasText: t.kinds.cpl_above.name })).toContainText("PLN 115.00");
+  await expect(page.getByRole("region", { name: t.resolved.title }).getByRole("row").filter({ hasText: t.kinds.cpl_above.name })).toContainText("PLN 100.00");
 });
 
 test("team report settings and a member's digest choice are saved", async () => {

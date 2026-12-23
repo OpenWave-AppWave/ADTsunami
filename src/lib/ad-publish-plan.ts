@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { cut } from "@/lib/ad-generator/enforce";
-import type { CopyPackage } from "@/lib/ad-generator/schema";
-import { type ContactField, FORM_LIMITS, isHttpsUrl, type LeadForm, nativeFormBody, zernioFormBody } from "@/lib/lead-form";
+import type { CopyPackage, FormProposal } from "@/lib/ad-generator/schema";
+import { type Goal, GOALS, OBJECTIVES } from "@/lib/ad-goals";
+import { type ContactField, FORM_LIMITS, formTexts, isHttpsUrl, type LeadForm, nativeFormBody, zernioFormBody } from "@/lib/lead-form";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 
-// Feature 015, pure and client-safe: what a publish of a generated ad creates (the plan a member confirms) and the exact
-// request bodies of each step, natively and through Zernio. Everything is created paused.
+// Features 015 and 022 (slice E), pure and client-safe: what a publish of a generated ad creates (the plan a member
+// confirms) and the exact request bodies of each step for the ad's goal, natively and through Zernio, by Meta's v27
+// table of objectives, destinations and optimisation goals. Everything is created paused.
 
 export const PUBLISH_STEPS = ["image", "form", "campaign", "adset", "creative", "ad"] as const;
 export type PublishStep = (typeof PUBLISH_STEPS)[number];
@@ -15,11 +17,32 @@ export type Progress = Partial<Record<PublishStep, StepProgress>>;
 
 /** The buttons Meta runs on an instant form (the first is the default). */
 export const LEAD_CTAS = ["SIGN_UP", "APPLY_NOW", "BOOK_TRAVEL", "DOWNLOAD", "GET_OFFER", "GET_QUOTE", "LEARN_MORE", "SEE_DETAILS", "SUBSCRIBE"] as const;
-export type LeadCta = (typeof LEAD_CTAS)[number];
+/** Meta's buttons for an ad that opens a link (v27); an ad that opens an instant form takes `LEAD_CTAS`. */
+export const LINK_CTAS = ["LEARN_MORE", "SIGN_UP", "APPLY_NOW", "CONTACT_US", "GET_QUOTE", "SUBSCRIBE", "DOWNLOAD", "BOOK_TRAVEL", "SHOP_NOW", "ORDER_NOW", "GET_OFFER"] as const;
+
+/** The apps a chat can open in: Meta's button, its name for the destination (of the ad set and the button) and the link the ad needs. */
+export const CHAT_APPS = {
+  messenger: { cta: "MESSAGE_PAGE", destination: "MESSENGER", link: (pageId: string) => `https://www.facebook.com/${pageId}` },
+  instagram: { cta: "INSTAGRAM_MESSAGE", destination: "INSTAGRAM_DIRECT", link: () => "https://www.instagram.com" },
+  whatsapp: { cta: "WHATSAPP_MESSAGE", destination: "WHATSAPP", link: () => "https://api.whatsapp.com/send" },
+} as const;
+export type ChatApp = keyof typeof CHAT_APPS;
+const CHAT_APP_NAMES = Object.keys(CHAT_APPS) as [ChatApp, ...ChatApp[]];
+/** The greeting, the ready questions and their longest texts: Meta's own limit, and Zernio's for its quick replies. */
+export const CHAT_LIMITS = { greeting: 300, questions: 3, question: { native: 80, zernio: 20 } } as const;
+
+const AD_CTAS = [...LEAD_CTAS, ...LINK_CTAS, CHAT_APPS.messenger.cta, CHAT_APPS.instagram.cta, CHAT_APPS.whatsapp.cta] as const;
+export type AdCta = (typeof AD_CTAS)[number];
+
+/** Where Meta may refuse an ad set of an account that does not say whom its ads are for and who pays (the DSA). */
+export const EU_COUNTRIES = "AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK".split(" ");
+
+/** What a sale can be counted by (Meta's events of a website sale that Zernio takes too), the default one first. */
+export const SALE_EVENTS = ["PURCHASE", "INITIATED_CHECKOUT", "ADD_TO_CART", "ADD_PAYMENT_INFO", "COMPLETE_REGISTRATION", "SUBSCRIBE", "START_TRIAL", "CONTENT_VIEW"] as const;
 /** Custom questions a form takes besides Meta's standard (prefilled) ones. */
 export const MAX_CUSTOM_QUESTIONS = 3;
 
-type CustomQuestion = CopyPackage["form"]["questions"][number];
+type CustomQuestion = FormProposal["questions"][number];
 export type NewForm = {
   kind: "new";
   name: string;
@@ -35,6 +58,8 @@ export type NewForm = {
 
 /** What a member confirmed: never changed once the publish starts. Budget in Meta's offset units, start in unix seconds. */
 export type PublishPlan = {
+  /** Plans from before the choice have none and are for leads. */
+  goal?: Goal;
   source: "native" | "zernio";
   adAccountId: string;
   currency: string;
@@ -51,15 +76,26 @@ export type PublishPlan = {
   primaryText: string;
   headline: string;
   description: string;
-  cta: LeadCta;
+  cta: AdCta;
   websiteUrl: string;
   imageId: string;
-  form: NewForm | { kind: "existing"; id: string; name: string };
+  /** Each goal has a part of its own: leads the form, sales the pixel, messages the chat. */
+  form?: NewForm | { kind: "existing"; id: string; name: string };
+  pixel?: Pixel & { name: string };
+  chat?: Chat;
 };
 
 const GRAPH_ID = z.string().regex(/^\d{1,32}$/);
 const text = (min: number, max: number) => z.string().trim().min(min).max(max);
 const httpsUrl = z.string().trim().max(2000).refine(isHttpsUrl);
+
+const pixelShape = z.object({ id: GRAPH_ID, event: z.enum(SALE_EVENTS) });
+export type Pixel = z.infer<typeof pixelShape>;
+const chatShape = z
+  .object({ app: z.enum(CHAT_APP_NAMES), greeting: text(0, CHAT_LIMITS.greeting), questions: z.array(text(1, CHAT_LIMITS.question.native)).max(CHAT_LIMITS.questions) })
+  // Zernio takes a greeting only with something to tap or send; without both Meta greets by itself.
+  .refine((c) => Boolean(c.greeting) === c.questions.length > 0);
+export type Chat = z.infer<typeof chatShape>;
 
 /** Where an ad goes and for how much: the member's choices of one step, kept with the ad (feature 024). */
 const placeShape = {
@@ -75,8 +111,16 @@ const placeShape = {
   form: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("new"), name: text(1, 200), privacyUrl: httpsUrl, questions: z.array(z.number().int().min(0).max(4)).max(MAX_CUSTOM_QUESTIONS) }),
     z.object({ kind: z.literal("existing"), id: GRAPH_ID }),
-  ]),
+  ]).optional(),
+  pixel: pixelShape.optional(),
+  chat: chatShape.optional(),
 };
+/** Whether a place has what its goal needs, and what the goal's app needs with it. */
+export function completeFor(goal: Goal, { form, pixel, chat, instagramId }: Pick<Place, "form" | "pixel" | "chat" | "instagramId">): boolean {
+  if (goal === "leads") return Boolean(form);
+  if (goal === "sales") return Boolean(pixel);
+  return goal !== "messages" || (Boolean(chat) && (chat?.app !== "instagram" || instagramId !== null));
+}
 const agesInOrder = (i: { ageMin: number; ageMax: number }) => i.ageMin <= i.ageMax;
 export const placeInput = z.strictObject({ ...placeShape, /** Shown in the previews only. */ pageName: text(0, 200) }).refine(agesInOrder);
 export type Place = z.infer<typeof placeInput>;
@@ -85,11 +129,12 @@ export type Place = z.infer<typeof placeInput>;
 export const publishInput = z
   .object({
     ...placeShape,
+    goal: z.enum(GOALS),
     adAccountId: GRAPH_ID,
     primaryText: text(1, 3000),
     headline: text(1, 255),
     description: text(0, 255),
-    cta: z.enum(LEAD_CTAS),
+    cta: z.enum(AD_CTAS),
     // The key of the shown summary: a double click or a retried request starts one publish.
     key: z.uuid(),
     versionId: z.uuid(),
@@ -134,12 +179,29 @@ type PlanContext = {
   language: "pl" | "en";
   existingCampaign: { id: string; name: string } | null;
   existingForm: { id: string; name: string } | null;
+  /** The chosen pixel as the ad account has it now. */
+  pixel: { id: string; name: string } | null;
 };
 
 const PRIVACY_LINK_TEXT = { pl: "Polityka prywatności", en: "Privacy policy" } as const;
 
+/** The form proposed with a text; for one written without a form (by a member, or for another goal) a simple one with the ad's own words. */
+export function proposalOf({ form }: Pick<CopyPackage, "form">, ad: { headline: string; primaryText: string }, language: "pl" | "en"): FormProposal {
+  if (form) return form;
+  const { thankYou } = formTexts(language === "pl" ? "PL_PL" : "EN_US");
+  return {
+    type: "more_volume",
+    reason: "",
+    intro: { headline: ad.headline, text: cut(ad.primaryText, 300) },
+    prefill: ["full_name", "phone_number", "email"],
+    questions: [],
+    privacyNote: "",
+    thankYou: { headline: thankYou.headline, text: thankYou.text, cta: thankYou.buttonText },
+  };
+}
+
 /** The new form made of a package's proposal, or null when a picked question is not one of its. */
-export function newFormOf(proposal: CopyPackage["form"], language: "pl" | "en", chosen: { name: string; privacyUrl: string; questions: number[] }): NewForm | null {
+export function newFormOf(proposal: FormProposal, language: "pl" | "en", chosen: { name: string; privacyUrl: string; questions: number[] }): NewForm | null {
   const questions = [...new Set(chosen.questions)].sort((a, b) => a - b).map((i) => proposal.questions[i]);
   if (questions.some((q) => !q)) return null;
   const { intro, thankYou } = proposal;
@@ -158,6 +220,23 @@ export function newFormOf(proposal: CopyPackage["form"], language: "pl" | "en", 
   };
 }
 
+/** Whether an ad of a goal may carry a button of Meta's: a form, a link and each chat app take their own. */
+const ctaFits = ({ goal, cta, chat }: Pick<PublishInput, "goal" | "cta" | "chat">) =>
+  goal === "messages" ? chat !== undefined && CHAT_APPS[chat.app].cta === cta : (goal === "leads" ? LEAD_CTAS : LINK_CTAS).some((c) => c === cta);
+
+/** What only the ad's goal has in its plan: the form, the pixel or the chat; an error code when it is not there (any more). */
+function goalPart(input: PublishInput, ctx: PlanContext, ad: CopyPackage["ads"][number]): Pick<PublishPlan, "form" | "pixel" | "chat"> | { error: string } {
+  if (!completeFor(input.goal, input) || !ctaFits(input)) return { error: "invalid" };
+  if (input.goal === "leads" && input.form) {
+    if (input.form.kind === "existing") return ctx.existingForm?.id === input.form.id ? { form: { kind: "existing", ...ctx.existingForm } } : { error: "not_found" };
+    const form = newFormOf(proposalOf(ctx.pkg, ad, ctx.language), ctx.language, input.form);
+    return form ? { form } : { error: "invalid" };
+  }
+  if (input.goal === "sales" && input.pixel) return ctx.pixel?.id === input.pixel.id ? { pixel: { ...input.pixel, name: ctx.pixel.name } } : { error: "not_found" };
+  if (input.goal === "messages" && input.chat) return input.chat.questions.some((q) => q.length > CHAT_LIMITS.question[ctx.source]) ? { error: "invalid" } : { chat: input.chat };
+  return {};
+}
+
 /**
  * The plan of a publish from its input and the package: amounts in Meta's offset units, the start at midnight
  * of the account's time zone, the form from the package's proposal (standard questions plus up to 3 custom ones).
@@ -171,14 +250,14 @@ export function buildPlan(input: PublishInput, ctx: PlanContext): { ok: true; pl
   if (budget === null) return { ok: false, error: "budget_invalid" };
   if (input.startDate < ctx.today) return { ok: false, error: "start_in_past" };
   if (input.campaign.kind === "existing" && ctx.existingCampaign?.id !== input.campaign.id) return { ok: false, error: "not_found" };
-  if (input.form.kind === "existing" && ctx.existingForm?.id !== input.form.id) return { ok: false, error: "not_found" };
+  const part = goalPart(input, ctx, ad);
+  if ("error" in part) return { ok: false, error: part.error };
   const campaign = input.campaign.kind === "new" ? { kind: "new" as const, name: input.campaign.name } : { kind: "existing" as const, ...(ctx.existingCampaign as { id: string; name: string }) };
-  const form = input.form.kind === "new" ? newFormOf(ctx.pkg.form, ctx.language, input.form) : { kind: "existing" as const, ...(ctx.existingForm as { id: string; name: string }) };
-  if (!form) return { ok: false, error: "invalid" };
   const base = campaign.name;
   return {
     ok: true,
     plan: {
+      goal: input.goal,
       source: ctx.source,
       adAccountId: input.adAccountId,
       currency: ctx.currency,
@@ -198,7 +277,7 @@ export function buildPlan(input: PublishInput, ctx: PlanContext): { ok: true; pl
       cta: input.cta,
       websiteUrl: input.websiteUrl,
       imageId: input.imageId,
-      form,
+      ...part,
     },
   };
 }
@@ -206,7 +285,7 @@ export function buildPlan(input: PublishInput, ctx: PlanContext): { ok: true; pl
 /** The steps of a publish in the order they run: natively one object per step, through Zernio the ad builds the rest. */
 export function publishSteps(plan: Pick<PublishPlan, "source" | "campaign" | "form">): PublishStep[] {
   const steps: PublishStep[] = plan.source === "native" ? ["image", "form", "campaign", "adset", "creative", "ad"] : ["image", "form", "ad"];
-  return steps.filter((s) => !(s === "form" && plan.form.kind === "existing") && !(s === "campaign" && plan.campaign.kind === "existing"));
+  return steps.filter((s) => !(s === "form" && plan.form?.kind !== "new") && !(s === "campaign" && plan.campaign.kind === "existing"));
 }
 
 /** The new form as the form builder has it (`lead-form.ts`), its button opening the ad's website. */
@@ -225,24 +304,54 @@ export function builtForm({ form, websiteUrl }: { form: NewForm; websiteUrl: str
   };
 }
 
-/** The ad's link post: the Page (and Instagram account), the text and the button that opens the form (or the site, in a preview). */
-export function storySpec(p: Pick<PublishPlan, "pageId" | "instagramId" | "websiteUrl" | "primaryText" | "headline" | "description" | "cta">, opens: { imageHash: string; formId: string } | null) {
+/** What a chat opens with, as Meta's message editor writes it (Messenger, Instagram and WhatsApp alike); the questions are its "ice breakers". */
+const welcomeMessage = ({ greeting, questions }: Chat) =>
+  JSON.stringify({
+    type: "VISUAL_EDITOR",
+    version: 2,
+    landing_screen_type: "welcome_message",
+    media_type: "text",
+    text_format: { customer_action_type: "ice_breakers", message: { text: greeting, ice_breakers: questions.map((title) => ({ title })) } },
+  });
+
+/**
+ * The ad's link post: the Page (and Instagram account), the text and the button that opens the form, the site or the
+ * chat. `opens`: the uploaded picture and the form; null in a preview, where a lead ad's button opens the site.
+ */
+export function storySpec(p: Pick<PublishPlan, "goal" | "chat" | "pageId" | "instagramId" | "websiteUrl" | "primaryText" | "headline" | "description" | "cta">, opens: { imageHash: string; formId: string } | null) {
+  const app = p.chat && CHAT_APPS[p.chat.app];
+  const leads = (p.goal ?? "leads") === "leads";
   return {
     page_id: p.pageId,
     ...(p.instagramId && { instagram_user_id: p.instagramId }),
     link_data: {
       ...(opens && { image_hash: opens.imageHash }),
-      link: p.websiteUrl,
+      link: app ? app.link(p.pageId) : p.websiteUrl,
       message: p.primaryText,
       name: p.headline,
       ...(p.description && { description: p.description }),
-      call_to_action: { type: p.cta, value: opens ? { lead_gen_form_id: opens.formId } : { link: p.websiteUrl } },
+      ...(p.chat?.greeting && { page_welcome_message: welcomeMessage(p.chat) }),
+      call_to_action: { type: p.cta, value: app ? { app_destination: app.destination } : leads && opens ? { lead_gen_form_id: opens.formId } : { link: p.websiteUrl } },
     },
   };
 }
 
 // The form the ad opens: the chosen one or the one this publish created.
-export const formId = (plan: PublishPlan, progress: Progress) => (plan.form.kind === "existing" ? plan.form.id : (progress.form?.id ?? ""));
+export const formId = (plan: PublishPlan, progress: Progress) => (plan.form?.kind === "existing" ? plan.form.id : (progress.form?.id ?? ""));
+
+/** What an ad set is optimised for, where its ads lead and what it promotes, for the plan's goal. A visit needs nothing to promote. */
+function delivery({ goal = "leads", pageId, pixel, chat }: PublishPlan): Record<string, string> {
+  switch (goal) {
+    case "leads":
+      return { optimization_goal: "LEAD_GENERATION", destination_type: "ON_AD", promoted_object: JSON.stringify({ page_id: pageId }) };
+    case "traffic":
+      return { optimization_goal: "LINK_CLICKS", destination_type: "WEBSITE" };
+    case "sales":
+      return { optimization_goal: "OFFSITE_CONVERSIONS", destination_type: "WEBSITE", promoted_object: JSON.stringify({ pixel_id: pixel?.id, custom_event_type: pixel?.event }) };
+    case "messages":
+      return { optimization_goal: "CONVERSATIONS", destination_type: chat ? CHAT_APPS[chat.app].destination : "", promoted_object: JSON.stringify({ page_id: pageId }) };
+  }
+}
 
 /**
  * The body of one native step, as form fields (nested values as JSON). The image step names the stored image; `adsWrite`
@@ -256,17 +365,15 @@ export function nativeBody(step: PublishStep, plan: PublishPlan, progress: Progr
     case "form":
       return nativeFormBody(builtForm({ form: plan.form as NewForm, websiteUrl: plan.websiteUrl }), plan.pageId);
     case "campaign":
-      return { name: plan.campaign.name, objective: "OUTCOME_LEADS", status: "PAUSED", special_ad_categories: "[]", is_adset_budget_sharing_enabled: "false" };
+      return { name: plan.campaign.name, objective: OBJECTIVES[plan.goal ?? "leads"][0], status: "PAUSED", special_ad_categories: "[]", is_adset_budget_sharing_enabled: "false" };
     case "adset":
       return {
         name: plan.adsetName,
         campaign_id: plan.campaign.kind === "existing" ? plan.campaign.id : (progress.campaign?.id ?? ""),
         daily_budget: plan.dailyBudget,
         billing_event: "IMPRESSIONS",
-        optimization_goal: "LEAD_GENERATION",
+        ...delivery(plan),
         bid_strategy: "LOWEST_COST_WITHOUT_CAP",
-        destination_type: "ON_AD",
-        promoted_object: json({ page_id: plan.pageId }),
         targeting: json({ geo_locations: { countries: plan.countries }, age_min: plan.ageMin, age_max: plan.ageMax, targeting_automation: { advantage_audience: 0 } }),
         start_time: String(plan.startTime),
         status: "PAUSED",
@@ -276,6 +383,17 @@ export function nativeBody(step: PublishStep, plan: PublishPlan, progress: Progr
     case "ad":
       return { name: plan.adName, adset_id: progress.adset?.id ?? "", creative: json({ creative_id: progress.creative?.id ?? "" }), status: "PAUSED" };
   }
+}
+
+/** What Zernio's ad call says for the plan's goal; its messaging call (`destinations`) picks the button and the link itself. */
+function zernioGoal(plan: PublishPlan, progress: Progress): Record<string, unknown> {
+  const { goal = "leads", pixel, chat } = plan;
+  if (goal === "messages") {
+    return { destinations: [chat?.app], ...(chat?.greeting && { welcomeMessage: { text: chat.greeting, quickReplies: chat.questions.map((title) => ({ title, payload: title })) } }) };
+  }
+  const opens = { callToAction: plan.cta, linkUrl: plan.websiteUrl };
+  if (goal === "leads") return { goal: "lead_generation", ...opens, leadGenFormId: formId(plan, progress) };
+  return goal === "sales" ? { goal: "conversions", ...opens, promotedObject: { pixelId: pixel?.id, customEventType: pixel?.event } } : { goal: "traffic", ...opens };
 }
 
 /**
@@ -290,7 +408,7 @@ export function zernioBody(step: PublishStep, plan: PublishPlan, progress: Progr
     name: plan.adName,
     ...(plan.campaign.kind === "new" ? { campaignName: plan.campaign.name } : { existingCampaignId: plan.campaign.id }),
     adSetName: plan.adsetName,
-    goal: "lead_generation",
+    ...zernioGoal(plan, progress),
     status: "PAUSED",
     budgetAmount: Number(metaAmountToMajor(BigInt(plan.dailyBudget), plan.currency)),
     budgetType: "daily",
@@ -302,9 +420,6 @@ export function zernioBody(step: PublishStep, plan: PublishPlan, progress: Progr
     body: plan.primaryText,
     headline: plan.headline,
     ...(plan.description && { description: plan.description }),
-    callToAction: plan.cta,
-    linkUrl: plan.websiteUrl,
-    leadGenFormId: formId(plan, progress),
     pageId: plan.pageId,
     ...(plan.instagramId && { instagramAccountId: plan.instagramId }),
   };

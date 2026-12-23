@@ -8,6 +8,7 @@ import { aiJson } from "@/lib/ai-text";
 import { db } from "@/lib/db";
 import { managerDigest } from "@/lib/digest";
 import { runAutopilot } from "@/lib/manager/autopilot";
+import { suggestedBudget } from "@/lib/manager/builder";
 import { DEFAULT_MANAGER_RULES, explanationSchema, KIND_ORDER, type Proposed, type Snapshot } from "@/lib/manager/engine";
 import { dueAccounts, loadFacts, runPlan } from "@/lib/manager/plan";
 import { planDay, saveAutopilot, saveGoal, setAutopilotAllowed } from "@/lib/manager/settings";
@@ -138,6 +139,12 @@ describe("runPlan", () => {
     const old = await db.select({ status: managerRecommendation.status }).from(managerRecommendation).where(inArray(managerRecommendation.id, rows.map((r) => r.id)));
     expect(old.every((r) => r.status === "superseded")).toBe(true);
     expect(await open()).toHaveLength(3);
+  });
+
+  it("proposes no pause and no budget change for a campaign that is not for leads, though it has none", async () => {
+    await db.update(campaign).set({ objective: "OUTCOME_SALES" }).where(eq(campaign.id, CAMPAIGN));
+    await runPlan(ACCOUNT, { ai: false, memberId: null });
+    expect(await open()).toEqual([]);
   });
 
   it("a recommendation decided today is not proposed again the same day", async () => {
@@ -304,6 +311,18 @@ describe("feature 023: ad sets, replacements, rejected ads, the account's own av
     await plan();
     expect((await byKind("pause_ad"))?.snapshot).toMatchObject({ basis: "average", average: 42, target: null, spend: 120 });
     expect(await dueAccounts("daily")).toEqual([ACCOUNT]);
+  });
+
+  it("judges by the cost of a lead in lead campaigns alone, and suggests a budget from it", async () => {
+    await db.delete(adAccountGoal);
+    await leads(5);
+    const other = `${CAMPAIGN}9`;
+    await db.insert(campaign).values({ id: other, adAccountId: ACCOUNT, name: "Ruch", status: "paused", objective: "OUTCOME_TRAFFIC" });
+    await db.insert(adDay).values({ adId: `${CAMPAIGN}8`, day: today, adAccountId: ACCOUNT, campaignId: other, spend: "1000", impressions: BigInt(100), clicks: BigInt(100) });
+    // 210 over 5 leads; the 1,000 of the campaign for visits bought none and is not in it.
+    expect((await managerAccounts()).find((a) => a.id === ACCOUNT)).toMatchObject({ average30: 42 });
+    expect(await suggestedBudget(ACCOUNT)).toMatchObject({ cpl: 42 });
+    expect(await loadFacts({ id: ACCOUNT, name: NAME, currency: "PLN", timeZone: "Europe/Warsaw" }, DEFAULT_MANAGER_RULES, new Date())).toMatchObject({ spend30: 210, leads30: 5, weekSpend: 1210 });
   });
 
   it("autopilot refuses the new kinds, even when its stored policy names them", async () => {

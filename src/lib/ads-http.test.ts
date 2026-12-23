@@ -19,6 +19,7 @@ import {
   CAMPAIGN_SETUP_FIELDS,
   CAMPAIGN_TREE_FIELDS,
   CREATIVE_EDIT_FIELDS,
+  DSA_FIELDS,
   fetchThumbnail,
   ForbiddenCall,
   isHostedLoginUrl,
@@ -203,6 +204,16 @@ describe("writes (feature 014): only what one change row says, only on WRITE_ROU
   const change = { source: "native", objectType: "campaign", objectId: "123", field: "status", after: "paused", currency: null, idempotencyKey: "4f1c0b6e-8d4a-4f6e-9a51-2b3c4d5e6f70", adAccountId: "1001" } as const;
   const proof = "a".repeat(64);
 
+  it("builds a new chat ad only with the app's own link, and none in the looser shape an edit may have", () => {
+    const post = (link: string, extra: object = {}) => {
+      const story = { page_id: "5001", link_data: { image_hash: "0123456789abcdef", link, message: "Napisz do nas", name: "Ogród", call_to_action: { type: "MESSAGE_PAGE", value: { app_destination: "MESSENGER" } }, ...extra } };
+      return () => writeRequest({ ...change, objectType: "creative", field: "create", after: JSON.stringify({ name: "Zima", object_story_spec: JSON.stringify(story) }) }, { appsecretProof: proof });
+    };
+    expect(post("https://www.facebook.com/5001")()).toMatchObject({ path: "/act_1001/adcreatives" });
+    for (const link of ["https://www.facebook.com/5002", "https://www.instagram.com", "https://evil.example"]) expect(post(link), link).toThrow(ForbiddenCall);
+    expect(post("https://www.facebook.com/5001", { caption: "evil.example" })).toThrow(ForbiddenCall);
+  });
+
   it("builds the native write: POST /{id} with exactly the field and the proof", () => {
     expect(writeRequest(change, { appsecretProof: proof })).toEqual({ service: "meta", method: "POST", path: "/123", body: { status: "PAUSED", appsecret_proof: proof }, headers: {} });
     expect(writeRequest({ ...change, field: "daily_budget", after: "22500", currency: "PLN" }, { appsecretProof: proof }).body).toEqual({ daily_budget: "22500", appsecret_proof: proof });
@@ -264,6 +275,19 @@ describe("publishing (feature 015): paused creates and deleting what a publish m
     expect(() => assertAllowed("meta", "POST", "/act_1001/campaigns", {})).toThrow(ForbiddenCall);
   });
 
+  it("lets the reads for sales and messages through (feature 022), with fixed fields", () => {
+    expect(() => assertAllowed("meta", "GET", "/act_1001/adspixels", { fields: "id,name,last_fired_time,is_unavailable", limit: "100", appsecret_proof: "p" })).not.toThrow();
+    expect(() => assertAllowed("meta", "GET", "/act_1001/adspixels", { fields: "id,code", appsecret_proof: "p" })).toThrow(ForbiddenCall);
+    expect(() => assertAllowed("meta", "GET", "/5001", { fields: "id,has_whatsapp_business_number", appsecret_proof: "p" })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/tracking/tags", { adAccountId: "za_1", connectionId: "zacc_1", limit: "100" })).not.toThrow();
+    expect(() => assertAllowed("zernio", "POST", "/tracking/tags", {})).toThrow(ForbiddenCall);
+    expect(() => assertAllowed("meta", "GET", "/act_1001", { fields: DSA_FIELDS, appsecret_proof: "p" })).not.toThrow();
+    expect(() => assertAllowed("meta", "GET", "/act_1001", { fields: "id,funding_source_details", appsecret_proof: "p" })).toThrow(ForbiddenCall);
+    expect(() => assertAllowed("zernio", "GET", "/ad-accounts/act_2001/dsa-defaults", { connectionId: "zacc_1" })).not.toThrow();
+    expect(() => assertAllowed("zernio", "PATCH", "/ad-accounts/act_2001/dsa-defaults", { connectionId: "zacc_1" })).toThrow(ForbiddenCall);
+    expect(() => assertAllowed("zernio", "GET", "/ad-accounts/act_1001/presets", { connectionId: "zacc_1", pageId: "5001" })).not.toThrow();
+  });
+
   it("deletes natively by status DELETED and through Zernio by deleting the ad", () => {
     expect(writeRequest(created, { appsecretProof: proof })).toEqual({ service: "meta", method: "POST", path: "/123", body: { status: "DELETED", appsecret_proof: proof }, headers: {} });
     const zernio = writeRequest({ ...created, source: "zernio", objectType: "ad" });
@@ -300,7 +324,7 @@ describe("publishing (feature 015): paused creates and deleting what a publish m
   });
   it.each([
     ["an active campaign", meta("/act_1001/campaigns", { ...campaign, status: "ACTIVE" })],
-    ["another objective", meta("/act_1001/campaigns", { ...campaign, objective: "OUTCOME_SALES" })],
+    ["another objective", meta("/act_1001/campaigns", { ...campaign, objective: "OUTCOME_AWARENESS" })],
     ["a special ad category", meta("/act_1001/campaigns", { ...campaign, special_ad_categories: '["HOUSING"]' })],
     ["an extra field", meta("/act_1001/campaigns", { ...campaign, spend_cap: "100" })],
     ["no proof", meta("/act_1001/campaigns", { ...campaign, appsecret_proof: undefined })],
@@ -310,7 +334,9 @@ describe("publishing (feature 015): paused creates and deleting what a publish m
     ["a form on an ad account", meta("/act_1001/leadgen_forms", { name: "F", appsecret_proof: proof })],
     ["an active Zernio ad", zernio({ ...zernioAd, status: "ACTIVE" })],
     ["a Zernio ad without status (live)", zernio({ ...zernioAd, status: undefined })],
-    ["a Zernio ad that is not a lead ad", zernio({ ...zernioAd, goal: "conversions" })],
+    ["a Zernio ad of another goal with a form", zernio({ ...zernioAd, goal: "conversions" })],
+    ["a Zernio ad for a goal the app has not", zernio({ ...zernioAd, goal: "engagement" })],
+    ["a lead ad on Zernio's messaging path", zernio(zernioAd, "/ad-accounts/act_1001/messaging-ads")],
     ["a Zernio ad staged", zernio({ ...zernioAd, stage: true })],
     ["a Zernio ad with both a new and an existing campaign", zernio({ ...zernioAd, existingCampaignId: "9001" })],
     ["a Zernio ad through another query", zernio(zernioAd, "/ad-accounts/act_1001/ads", { connectionId: "zacc_1", stage: "true" })],

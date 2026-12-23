@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { ad, adAccount, adBrief, adChange, adCopyVersion, adImage, adPublish, adset, appSetting, campaign, changePreview, metaConnection } from "@/db/schema";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import { applyChange, previewChange } from "@/lib/ad-changes";
-import { continuePublish, deleteCreated, previewPublish, startPublish } from "@/lib/ad-publish";
+import { continuePublish, deleteCreated, previewPublish, publishTargets, startPublish } from "@/lib/ad-publish";
 import type { PublishInput } from "@/lib/ad-publish-plan";
 import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
 import { db } from "@/lib/db";
@@ -36,12 +36,27 @@ let children: Map<string, string[]>;
 /** The account Zernio's live read puts the job's ad set in, and the currency Zernio reports for the account. */
 let jobAdsetAccount: string;
 let zernioCurrency: string | null;
+/** Whether the Page has a WhatsApp number an ad can open a chat with. */
+let hasWhatsapp: boolean;
+/** The Page's Instagram account, the Pages the native account may promote, whether the accounts say whom their ads are for, and a read that fails. */
+let instagram: { id: string; username: string } | null;
+let promotable: string[];
+let named: boolean;
+let unread: string | null;
 const BUDGETED = "95001";
 let next: number;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 function meta(method: string, path: string, body: string) {
-  if (method === "GET" && path === "/me/accounts") return json({ data: [{ id: PAGE, name: "Strona testowa", access_token: pageToken }] });
+  if (method === "GET" && unread && path.endsWith(unread)) return json({ error: { message: "later", type: "OAuthException", code: 2 } }, 500);
+  if (method === "GET" && path === "/me/accounts") return json({ data: [{ id: PAGE, name: "Strona testowa", access_token: pageToken, ...(instagram && { instagram_business_account: instagram }) }] });
+  if (method === "GET" && path === `/act_${NATIVE}/promote_pages`) return json({ data: promotable.map((id) => ({ id })) });
+  if (method === "GET" && path === `/act_${NATIVE}`) return json({ id: `act_${NATIVE}`, ...(named && { default_dsa_beneficiary: "Ogrody", default_dsa_payor: "Ogrody" }) });
+  if (method === "GET" && path === `/act_${NATIVE}/adspixels`) {
+    return json({ data: [{ id: "776", name: "Cichy" }, { id: "777", name: "Sklep", last_fired_time: "2026-12-01T10:00:00+0000" }, { id: "775", name: "Zablokowany", is_unavailable: true }] });
+  }
+  if (method === "GET" && path === `/${PAGE}`) return json({ id: PAGE, has_whatsapp_business_number: hasWhatsapp });
+  if (method === "GET" && path === `/${PAGE}/leadgen_forms`) return json({ data: [] });
   if (method === "GET") {
     const id = path.slice(1);
     const held = { data: (children.get(id) ?? []).map((c) => ({ id: c })) };
@@ -64,7 +79,14 @@ function meta(method: string, path: string, body: string) {
 function zernio(method: string, path: string) {
   if (method === "POST" && path.endsWith("/images")) return json({ image: { hash: "0123456789abcdef0123456789abcdef", url: "https://scontent.example.fbcdn.net/z.jpg" } }, 201);
   if (method === "POST" && path.endsWith("/lead-forms")) return json({ id: String(next++), name: "F", platform: "meta", pageId: PAGE, adAccountId: null }, 201);
-  if (method === "POST" && path.endsWith("/ads")) return json({ id: "job_1", type: "ad_create", status: "queued" }, 202);
+  if (method === "GET" && unread && path.endsWith(unread)) return json({ error: { code: "internal_error" } }, 500);
+  if (path.endsWith("/instagram-identities")) return json({ pages: [{ pageId: PAGE, name: "Strona testowa", ...(instagram && { instagramBusinessAccount: { igUserId: instagram.id, username: instagram.username } }) }] });
+  if (path.endsWith("/dsa-defaults")) return json(named ? { beneficiary: "Ogrody", payor: "Ogrody" } : { beneficiary: null, payor: null });
+  if (path === "/tracking/tags") {
+    return json({ data: [["776", null, false], ["777", "2026-12-01T10:00:00.000Z", false], ["775", null, true]].map(([id, lastFiredAt, unavailable]) => ({ id, name: `Piksel ${id}`, lastFiredAt, unavailable })), pagination: { nextCursor: null, hasMore: false } });
+  }
+  if (path.endsWith("/presets")) return json({ data: hasWhatsapp ? [{ preset: "click_to_whatsapp", destination: "whatsapp", linkedBy: "page" }] : [{ preset: "click_to_whatsapp", destination: "whatsapp", linkedBy: "business" }] });
+  if (method === "POST" && /\/(messaging-)?ads$/.test(path)) return json({ id: "job_1", type: "ad_create", status: "queued" }, 202);
   if (path === "/jobs/job_1") return json({ id: "job_1", status: "succeeded", result: { ads: [{ adId: "zad_1", platformAdId: "88003" }], campaignId: null, platformCampaignId: "88001", adSetId: null, platformAdSetId: "88002" }, errors: [] });
   if (method === "DELETE") {
     switches.set(path.split("/").at(-1) as string, "DELETED");
@@ -103,6 +125,7 @@ const pkg: CopyPackage = {
 
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date());
 const input = (adAccountId = NATIVE): PublishInput => ({
+  goal: "leads",
   key: randomUUID(),
   versionId,
   adIndex: 0,
@@ -181,6 +204,11 @@ beforeEach(() => {
   children = new Map();
   jobAdsetAccount = ZERNIO;
   zernioCurrency = "PLN";
+  hasWhatsapp = true;
+  instagram = null;
+  promotable = [PAGE];
+  named = true;
+  unread = null;
   next = 70_000 + Math.floor(Math.random() * 1_000_000) * 100;
   vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
     const url = new URL(input);
@@ -290,6 +318,41 @@ describe("publishing natively", () => {
     expect(await published(second)).toEqual({ ok: true, id: second.key });
   });
 
+  it("goes only on a Page the account may promote now, as that Page's own Instagram account", async () => {
+    instagram = { id: "17841", username: "ogrody" };
+    for (const account of [NATIVE, ZERNIO]) {
+      const request = input(account);
+      expect(await previewPublish(memberId, { ...request, pageId: "5199" })).toEqual({ ok: false, error: "not_found" });
+      expect(await previewPublish(memberId, { ...request, instagramId: "17842" })).toEqual({ ok: false, error: "not_found" });
+      expect(await previewPublish(memberId, { ...request, instagramId: "17841" })).toMatchObject({ ok: true, pageName: "Strona testowa", instagram: "ogrody" });
+      // Zernio runs it as the linked account also when none was chosen, so the summary says so.
+      expect(await previewPublish(memberId, { ...request, instagramId: null })).toMatchObject({ ok: true, plan: { instagramId: null }, instagram: account === ZERNIO ? "ogrody" : null });
+    }
+    promotable = ["5199"];
+    expect(await previewPublish(memberId, input())).toEqual({ ok: false, error: "not_found" });
+    expect(await publishTargets(NATIVE)).toMatchObject({ ok: true, pages: [] });
+    // Never the login's other Pages in its place.
+    unread = "/promote_pages";
+    expect((await publishTargets(NATIVE)).ok).toBe(false);
+    expect(writes).toEqual([]);
+  });
+
+  it("warns, and stops nothing, when an ad is for the EU and the account does not say whom its ads are for", async () => {
+    named = false;
+    for (const account of [NATIVE, ZERNIO]) {
+      const request = { ...input(account), countries: ["US", "PL"] };
+      expect(await previewPublish(memberId, request)).toMatchObject({ ok: true, dsaMissing: true });
+      expect(await startPublish(memberId, request)).toEqual({ ok: true, id: request.key });
+      expect((await publish(request.key)).state).toBe("created");
+      expect(await previewPublish(memberId, { ...input(account), countries: ["US"] })).toMatchObject({ ok: true, dsaMissing: false });
+      unread = account === NATIVE ? `/act_${NATIVE}` : "/dsa-defaults";
+      expect(await previewPublish(memberId, input(account))).toMatchObject({ ok: true, dsaMissing: false });
+      unread = null;
+    }
+    named = true;
+    expect(await previewPublish(memberId, input())).toMatchObject({ ok: true, dsaMissing: false });
+  });
+
   it("takes any finished picture of the same ad, and none of another", async () => {
     const [mine] = await db.select({ briefId: adCopyVersion.briefId }).from(adCopyVersion).where(eq(adCopyVersion.id, versionId));
     const [corrected] = await db.insert(adCopyVersion).values({ briefId: mine.briefId, n: 9, content: pkg, model: "test", edited: true }).returning({ id: adCopyVersion.id });
@@ -312,6 +375,83 @@ describe("publishing natively", () => {
     expect(await startPublish(memberId, request)).toEqual({ ok: false, error: "preview_expired" });
     expect(writes).toEqual([]);
     expect(await publish(request.key)).toBeUndefined();
+  });
+});
+
+describe("an ad for another goal (feature 022)", () => {
+  const chat = { app: "messenger" as const, greeting: "Dzień dobry!", questions: ["Ile to kosztuje?"] };
+  const parts = {
+    traffic: { goal: "traffic", cta: "LEARN_MORE" },
+    sales: { goal: "sales", cta: "SHOP_NOW", pixel: { id: "777", event: "PURCHASE" } },
+    messages: { goal: "messages", cta: "MESSAGE_PAGE", chat },
+  } satisfies Record<string, Partial<PublishInput>>;
+  const other = (goal: keyof typeof parts, account = NATIVE): PublishInput => ({ ...input(account), form: undefined, ...parts[goal] });
+  const objectives = { traffic: "OUTCOME_TRAFFIC", sales: "OUTCOME_SALES", messages: "OUTCOME_ENGAGEMENT" };
+
+  it.each(["traffic", "sales", "messages"] as const)("is made paused without a form, continued after a refusal, joined by a next one and deleted: %s", async (goal) => {
+    const request = other(goal);
+    failing = { edge: "adsets", how: "refuse" };
+    expect(await published(request)).toEqual({ ok: true, id: request.key });
+    expect((await publish(request.key)).state).toBe("failed");
+    failing = null;
+    expect(await continuePublish(memberId, request.key)).toEqual({ ok: true });
+    expect(edges()).toEqual(["adimages", "campaigns", "adsets", "adsets", "adcreatives", "ads"]);
+    const row = await publish(request.key);
+    expect(row).toMatchObject({ state: "created", plan: { goal } });
+    const [made] = await db.select({ objective: campaign.objective, status: campaign.status }).from(campaign).where(eq(campaign.id, row.progress.campaign?.id ?? ""));
+    expect(made).toEqual({ objective: objectives[goal], status: "paused" });
+    expect((await db.select({ creative: ad.creative }).from(ad).where(eq(ad.id, row.progress.ad?.id ?? "")))[0].creative).toMatchObject({ cta: parts[goal].cta, leadFormId: null });
+
+    // Its campaign takes a next ad of the same goal, and none of another.
+    const joining = { campaign: { kind: "existing" as const, id: row.progress.campaign?.id ?? "" } };
+    expect((await previewPublish(memberId, { ...other(goal), ...joining })).ok).toBe(true);
+    expect(await previewPublish(memberId, { ...input(), ...joining })).toEqual({ ok: false, error: "not_found" });
+
+    writes = [];
+    expect(await deleteCreated(memberId, request.key)).toEqual({ ok: true });
+    expect(writes.map((w) => w.path)).toEqual([`/${row.progress.campaign?.id}`]);
+  });
+
+  it.each(["traffic", "sales", "messages"] as const)("through Zernio is one paused job: %s", async (goal) => {
+    const request = other(goal, ZERNIO);
+    await published(request);
+    expect(await publish(request.key)).toMatchObject({ state: "created", progress: { ad: { id: "88003" }, campaign: { id: "88001" } } });
+    expect(writes.map((w) => [w.path, w.key])).toEqual([
+      [`/ad-accounts/act_${ZERNIO}/images`, `${request.key}:image`],
+      [`/ad-accounts/act_${ZERNIO}/${goal === "messages" ? "messaging-ads" : "ads"}`, `${request.key}:ad`],
+    ]);
+    expect(JSON.parse(writes[1].body)).toMatchObject({ status: "PAUSED", ...(goal === "messages" ? { destinations: ["messenger"] } : { goal: goal === "sales" ? "conversions" : "traffic" }) });
+  });
+
+  it("is refused before anything is made when the pixel or the chat's app is gone", async () => {
+    for (const account of [NATIVE, ZERNIO]) {
+      expect(await previewPublish(memberId, { ...other("sales", account), pixel: { id: "778", event: "PURCHASE" } })).toEqual({ ok: false, error: "not_found" });
+      const whatsapp = { ...other("messages", account), cta: "WHATSAPP_MESSAGE" as const, chat: { ...chat, app: "whatsapp" as const } };
+      expect((await previewPublish(memberId, whatsapp)).ok).toBe(true);
+      hasWhatsapp = false;
+      expect(await previewPublish(memberId, whatsapp)).toEqual({ ok: false, error: "not_found" });
+      hasWhatsapp = true;
+      // A read that failed is not a number that is gone.
+      unread = account === NATIVE ? `/${PAGE}` : "/presets";
+      const failed = await previewPublish(memberId, whatsapp);
+      expect(!failed.ok && failed.error).not.toBe("not_found");
+      expect(failed.ok).toBe(false);
+      expect((await previewPublish(memberId, other("messages", account))).ok).toBe(true);
+      unread = null;
+      expect(await previewPublish(memberId, { ...other("messages", account), instagramId: "17841", cta: "INSTAGRAM_MESSAGE", chat: { ...chat, app: "instagram" } })).toEqual({ ok: false, error: "not_found" });
+    }
+    expect(writes).toEqual([]);
+  });
+
+  it("offers the pixels that can count, the one that heard from its website last first, only for sales", async () => {
+    for (const account of [NATIVE, ZERNIO]) {
+      const sales = await publishTargets(account, "sales");
+      expect(sales.ok && sales.pixels.map((p) => p.id)).toEqual(["777", "776"]);
+      const traffic = await publishTargets(account, "traffic");
+      expect(traffic.ok && traffic.pixels).toEqual([]);
+      const messages = await publishTargets(account, "messages");
+      expect(messages.ok && messages.pages).toEqual([expect.objectContaining({ id: PAGE, whatsapp: true, forms: [] })]);
+    }
   });
 });
 

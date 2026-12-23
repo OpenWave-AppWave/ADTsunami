@@ -71,12 +71,15 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   kliknięciem zrobisz reklamę.
 
 **Nowa reklama**
-- Od opisu oferty do gotowej reklamy leadowej w pięciu krótkich krokach: oferta, tekst, obraz, budżet, podsumowanie.
+- Od opisu oferty do gotowej reklamy w pięciu krótkich krokach: oferta, tekst, obraz, budżet, podsumowanie.
   Każdy krok się zapisuje, więc możesz przerwać i wrócić.
-- AI pisze trzy teksty do wyboru i formularz błyskawiczny, z samej oferty albo na wzór Twojej zwycięskiej reklamy.
+- Wybierasz, co ma dać reklama: leady z formularza, wejścia na stronę, sprzedaż na stronie (liczoną przez Twój piksel
+  Meta) albo wiadomości w Messengerze, na Instagramie lub w WhatsAppie, z powitaniem i gotowymi pytaniami.
+- AI pisze trzy teksty do wyboru (dla leadów też formularz błyskawiczny), z samej oferty albo na wzór Twojej zwycięskiej reklamy.
   Obrazy pochodzą z [Runware](https://runware.ai), w ramach ustawionego przez Ciebie miesięcznego budżetu; możesz też
   użyć własnego zdjęcia albo obrazu z innej reklamy. Bez klucza AI tekst napiszesz samodzielnie.
 - Strona, odbiorcy, formularz i budżet dzienny są już wypełnione na podstawie ostatniej kampanii i celu leadów.
+- Kampanii o innym celu niż leady nie oceniamy po koszcie leada: nie mają werdyktu ani propozycji wstrzymania.
 - Reklama powstaje w Meta wstrzymana. Nie wydaje pieniędzy, dopóki jej nie włączysz.
 
 **Zespół**

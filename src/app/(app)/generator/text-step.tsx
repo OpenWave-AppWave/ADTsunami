@@ -14,8 +14,9 @@ import { Radio } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { COPY_ESTIMATE_USD } from "@/lib/ad-generator/constants";
 import { LIMITS } from "@/lib/ad-generator/enforce";
-import { type CopyPackage, CTAS } from "@/lib/ad-generator/schema";
+import type { CopyPackage } from "@/lib/ad-generator/schema";
 import type { AdText } from "@/lib/ad-generator/steps";
+import { fittingCta, type Goal, GOAL_CTAS } from "@/lib/ad-goals";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
@@ -24,11 +25,9 @@ import { type AiBlock, AiNotice, NoteText, StepBar, useGo } from "./parts";
 import { textsAsked, textsTaken } from "./write-next";
 
 type Ad = CopyPackage["ads"][number];
-const EMPTY: AdText = { primaryText: "", headline: "", description: "", cta: "learn_more" };
-const textOf = ({ primaryText, headline, description, cta }: Ad): AdText => ({ primaryText, headline, description, cta });
 
-/** The four texts of an ad as fields. */
-function TextFields({ value, onChange }: { value: AdText; onChange: (change: Partial<AdText>) => void }) {
+/** The texts of an ad as fields, with its button; an ad that opens a chat has the app's own. */
+function TextFields({ goal, value, onChange }: { goal: Goal; value: AdText; onChange: (change: Partial<AdText>) => void }) {
   const t = useTranslations("newAd.text");
   const tg = useTranslations("generator");
   return (
@@ -36,15 +35,18 @@ function TextFields({ value, onChange }: { value: AdText; onChange: (change: Par
       <Textarea id="ad-primary" label={t("primaryText")} rows={7} required maxLength={3000} value={value.primaryText} onChange={(e) => onChange({ primaryText: e.target.value })} />
       <Field id="ad-headline" label={t("headline")} help={t("upTo", { max: LIMITS.headline })} required maxLength={LIMITS.headline} autoComplete="off" value={value.headline} onChange={(e) => onChange({ headline: e.target.value })} />
       <Field id="ad-description" label={t("description")} help={t("upTo", { max: LIMITS.description })} maxLength={LIMITS.description} autoComplete="off" value={value.description} onChange={(e) => onChange({ description: e.target.value })} />
-      <Control id="ad-cta" label={t("button")}>
-        <Select id="ad-cta" value={value.cta} onValueChange={(cta) => onChange({ cta: cta as AdText["cta"] })} options={CTAS.map((c) => ({ value: c, label: tg(`ctas.${c}`) }))} />
-      </Control>
+      {GOAL_CTAS[goal].length > 1 && (
+        <Control id="ad-cta" label={t("button")}>
+          <Select id="ad-cta" value={value.cta} onValueChange={(cta) => onChange({ cta: cta as AdText["cta"] })} options={GOAL_CTAS[goal].map((c) => ({ value: c, label: tg(`ctas.${c}`) }))} />
+        </Control>
+      )}
     </>
   );
 }
 
 type Props = {
   id: string;
+  goal: Goal;
   /** The version on screen; null while nothing is written yet. */
   versionId: string | null;
   ads: Ad[];
@@ -57,16 +59,17 @@ type Props = {
 };
 
 /** Step 2: the written versions as ads; one is picked and corrected in place. Without the AI the member writes the text. */
-export function TextStep({ id, versionId, ads, picked, hint: kept, blocked, more }: Props) {
+export function TextStep({ id, goal, versionId, ads, picked, hint: kept, blocked, more }: Props) {
   const t = useTranslations("newAd.text");
   const tg = useTranslations("generator");
   const errorText = useErrorText("newAd");
   const format = useFormatter();
   const router = useRouter();
   const [index, setIndex] = useState(picked ?? 0);
-  const [texts, setTexts] = useState(ads.map(textOf));
+  // Texts written for another goal may have a button this one does not take.
+  const [texts, setTexts] = useState(ads.map(({ primaryText, headline, description, cta }): AdText => ({ primaryText, headline, description, cta: fittingCta(goal, cta) })));
   const [editing, setEditing] = useState(false);
-  const [own, setOwn] = useState(EMPTY);
+  const [own, setOwn] = useState<AdText>({ primaryText: "", headline: "", description: "", cta: goal === "leads" ? "learn_more" : GOAL_CTAS[goal][0] });
   // Without texts and without the AI the member writes; with the AI it is their choice.
   const [alone, setAlone] = useState(versionId === null && blocked !== null);
   const [asking, setAsking] = useState(false);
@@ -134,7 +137,7 @@ export function TextStep({ id, versionId, ads, picked, hint: kept, blocked, more
         {!busy && versionId === null && alone && (
           <div className="grid max-w-xl gap-5">
             {blocked && <AiNotice blocked={blocked} />}
-            <TextFields value={own} onChange={(part) => setOwn((v) => ({ ...v, ...part }))} />
+            <TextFields goal={goal} value={own} onChange={(part) => setOwn((v) => ({ ...v, ...part }))} />
           </div>
         )}
 
@@ -165,7 +168,7 @@ export function TextStep({ id, versionId, ads, picked, hint: kept, blocked, more
                     </label>
                     {open ? (
                       <div className="grid gap-4 px-4 pt-1 pb-4">
-                        <TextFields value={text} onChange={change} />
+                        <TextFields goal={goal} value={text} onChange={change} />
                       </div>
                     ) : (
                       <>

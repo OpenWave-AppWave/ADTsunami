@@ -198,7 +198,8 @@ test.describe("phase B", () => {
     await expect(lane(ta.lanes.stop)).toContainText("Zima - wideo");
     await expect(lane(ta.lanes.unknown)).toContainText("Marka - film");
     await expect(lane(ta.lanes.stop)).toContainText("+178% vs basis");
-    await expect(lane(ta.lanes.unknown)).toContainText("PLN 30.00 and 0 leads so far; needs PLN 40.00 or 5 leads");
+    // Its campaign is for awareness: no verdict by leads, whatever it spends.
+    await expect(lane(ta.lanes.unknown)).toContainText(ta.reasons.otherGoal);
     await expect(analysis().getByRole("img", { name: ta.quadrant.title })).toBeVisible();
     await audit();
 

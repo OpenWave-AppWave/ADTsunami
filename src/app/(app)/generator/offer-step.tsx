@@ -3,13 +3,14 @@
 import { useFormatter, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { cn } from "cn";
 import { AdImage } from "@/components/ad-parts";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { Control } from "@/components/picture-choice";
 import { Textarea } from "@/components/textarea";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Checkbox, Radio } from "@/components/ui/checkbox";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -17,6 +18,7 @@ import { COPY_ESTIMATE_USD } from "@/lib/ad-generator/constants";
 import type { Brief } from "@/lib/ad-generator/schema";
 import type { BriefInput } from "@/lib/ad-generator/service";
 import { DETAILS } from "@/lib/ad-generator/steps";
+import { type Goal, GOALS } from "@/lib/ad-goals";
 import { useErrorText } from "@/lib/error-text";
 import { useLongTask } from "@/lib/use-long-task";
 import { saveBriefAction } from "./actions";
@@ -27,11 +29,11 @@ const MAX_UPLOAD = 10 * 1024 * 1024;
 const SHORT: Partial<Record<(typeof DETAILS)[number], number>> = { offerName: 200, timeToResult: 300, ctaGoal: 300 };
 const maxOf = (key: (typeof DETAILS)[number]) => SHORT[key] ?? (key === "proof" ? 2000 : 1000);
 
-export type OfferStart = Omit<BriefInput, "brief" | "dropUpload"> & { brief: Brief };
+export type OfferStart = Omit<BriefInput, "brief" | "goal" | "dropUpload"> & { brief: Brief; goal: Goal };
 type Props = {
   id?: string;
   start: OfferStart;
-  accounts: { id: string; name: string; currency: string; language: Brief["language"] }[];
+  accounts: { id: string; name: string; currency: string; language: Brief["language"]; goal: Goal }[];
   /** The name of the account this ad was meant for, when it takes no ads now: the member chooses another. */
   unavailable: string | null;
   /** Ads to start from, the best ones first. */
@@ -42,12 +44,14 @@ type Props = {
   savedOffer?: { id: string; name: string } | null;
   /** Something to start from came with the address: its fold is open and says so. */
   handoff?: "winner" | "refresh" | null;
+  /** What the ad is for came with the address: another account does not change it. */
+  goalGiven?: boolean;
   hasTexts?: boolean;
   blocked: AiBlock;
 };
 
-/** Step 1: the offer in the member's own words, and the account. Everything else has a value and sits folded. */
-export function OfferStep({ id, start, accounts, unavailable, ads, hasUpload = false, savedOffer, handoff, hasTexts = false, blocked }: Props) {
+/** Step 1: the offer in the member's own words, the account, and what the ad should bring. Everything else has a value and sits folded. */
+export function OfferStep({ id, start, accounts, unavailable, ads, hasUpload = false, savedOffer, handoff, goalGiven = false, hasTexts = false, blocked }: Props) {
   const t = useTranslations("newAd.offer");
   const tg = useTranslations("generator");
   const errorText = useErrorText("newAd");
@@ -63,10 +67,11 @@ export function OfferStep({ id, start, accounts, unavailable, ads, hasUpload = f
   const { brief } = values;
   const setBrief = (change: Partial<Brief>) => setValues((v) => ({ ...v, brief: { ...v.brief, ...change } }));
   const languageOf = (accountId: string | null) => accounts.find((a) => a.id === accountId)?.language ?? start.brief.language;
+  const goalOf = (accountId: string | null) => accounts.find((a) => a.id === accountId)?.goal ?? "leads";
   // The language is asked for only while it is not the account's usual one; it stays where it was opened.
   const [foreign] = useState(brief.language !== languageOf(values.accountId));
   // Another account or name in the list does not ask for other texts.
-  const written = (v: OfferStart) => JSON.stringify([v.brief, v.referenceAdId, v.referenceCopy]);
+  const written = (v: OfferStart) => JSON.stringify([v.goal, v.brief, v.referenceAdId, v.referenceCopy]);
   const dirty = file !== null || dropUpload || written(values) !== written(start);
   const accountMissing = accounts.length > 0 && !values.accountId;
   const writes = !blocked && (!hasTexts || dirty);
@@ -137,7 +142,9 @@ export function OfferStep({ id, start, accounts, unavailable, ads, hasUpload = f
                 value={values.accountId ?? ""}
                 onValueChange={(accountId) => {
                   const own = brief.language === languageOf(values.accountId);
-                  setValues((v) => ({ ...v, accountId, ...(own && { brief: { ...v.brief, language: languageOf(accountId) } }) }));
+                  // An ad that is kept already has its goal; a new one takes the account's until a member picks another.
+                  const usual = !id && !goalGiven && values.goal === goalOf(values.accountId);
+                  setValues((v) => ({ ...v, accountId, ...(own && { brief: { ...v.brief, language: languageOf(accountId) } }), ...(usual && { goal: goalOf(accountId) }) }));
                 }}
                 options={accounts.map((a) => ({ value: a.id, label: a.name, hint: a.currency, text: `${a.name} (${a.currency})` }))}
               />
@@ -158,6 +165,28 @@ export function OfferStep({ id, start, accounts, unavailable, ads, hasUpload = f
             </Link>
           </p>
         )}
+        <fieldset>
+          <legend className="mb-2 text-sm font-medium">{t("goal")}</legend>
+          <div className="grid gap-3 @xl/main:grid-cols-2">
+            {GOALS.map((goal) => (
+              <label
+                key={goal}
+                className={cn(
+                  "flex min-h-11 cursor-pointer items-start gap-3 rounded-sm p-3 text-sm",
+                  values.goal === goal ? "shadow-[inset_0_0_0_2px_var(--foreground)]" : "shadow-[inset_0_0_0_1px_var(--border)] hover:shadow-[inset_0_0_0_1px_var(--input)]",
+                )}
+              >
+                <Radio name="ad-goal" className="mt-0.5" aria-label={t(`goals.${goal}`)} aria-describedby={`ad-goal-${goal}`} checked={values.goal === goal} onChange={() => setValues((v) => ({ ...v, goal }))} />
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="font-medium">{t(`goals.${goal}`)}</span>
+                  <span id={`ad-goal-${goal}`} className="text-text-secondary">
+                    {t(`goalHelp.${goal}`)}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         {blocked && <AiNotice blocked={blocked} />}
 
         <div>

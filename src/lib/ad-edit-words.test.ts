@@ -3,10 +3,9 @@ import { describe, expect, it } from "vitest";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
 import type { ChangeT } from "./ad-change-text";
-import { LINK_CTAS } from "./ad-content";
 import { BID_STRATEGIES, type EditChange, type Place, PLACEMENTS } from "./ad-edit-text";
 import { buttonText, changeLines, placementsText, rowChanges, type Words } from "./ad-edit-words";
-import { LEAD_CTAS } from "./ad-publish-plan";
+import { LEAD_CTAS, LINK_CTAS } from "./ad-publish-plan";
 
 const words = (locale: "pl" | "en"): Words => ({
   t: createTranslator({ locale, messages: locale === "pl" ? pl : en, namespace: "changes" }) as unknown as ChangeT,

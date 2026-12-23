@@ -3,7 +3,7 @@ import { ad, adAccount, adAccountGoal, adChange, managerAutopilot, managerRecomm
 import { accessFor, applyChange, type ChangeAccess, type ChangeOutcome, type ChangeRequest } from "@/lib/ad-changes";
 import { compareObject, sideFigures } from "@/lib/compare";
 import { significance, type SideTotals, type Test } from "@/lib/compare-view";
-import { counted } from "@/lib/counted";
+import { counted, forLeads } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { byStake, costBasis, FAILED_TESTS_TO_MOVE, nextVariable, type Variable } from "@/lib/manager/engine";
 import { latestRuns, type PlanRun } from "@/lib/manager/plan";
@@ -42,8 +42,8 @@ export async function managerAccounts(): Promise<ManagerAccount[]> {
     accounts.map(async (a) => {
       const { rows } = await db.execute<Record<string, string | null>>(sql`
         with t as (select time_zone tz from ad_account where id = ${a.id}), today as (select (now() at time zone 'UTC' at time zone (select tz from t))::date d)
-        select (select coalesce(sum(spend), 0) from ad_day where ad_account_id = ${a.id} and day > (select d from today) - 30) spend30, count(*) leads30
-        from lead l where l.ad_account_id = ${a.id} and ${counted} and l.created_time > now() - interval '31 days'
+        select (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${a.id} and d.day > (select today.d from today) - 30 and ${forLeads("d")}) spend30, count(*) leads30
+        from lead l where l.ad_account_id = ${a.id} and ${counted} and ${forLeads("l")} and l.created_time > now() - interval '31 days'
           and (l.created_time at time zone 'UTC' at time zone (select tz from t))::date > (select d from today) - 30`);
       return {
         ...a,

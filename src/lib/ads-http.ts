@@ -2,8 +2,8 @@
  * The only way ADTsunami talks to Meta and Zernio. Fixed hosts, credentials in the Authorization header, bounded time
  * and size. `adsRequest` sends only the calls on its allow-list (`ROUTES`), checked before anything is sent: reads, and
  * writes that manage ADTsunami's own Zernio profile, logins and webhook; it never changes an ad account. Changes to ad
- * accounts (feature 014: a status between active and paused, a daily or lifetime budget; feature 015: a paused lead ad
- * created from the generator with its campaign, ad set, creative, image and form, and deleting what a publish created;
+ * accounts (feature 014: a status between active and paused, a daily or lifetime budget; feature 015: a paused ad for
+ * leads, visits, sales or messages created from the generator with its campaign, ad set, creative, image and form, and deleting what a publish created;
  * feature 022: a member's edit, paused copy, archiving or deletion of a campaign, ad set or ad, with the picture and the
  * creative an edited ad needs, a lead form created or archived by itself) go only through `adsWrite`, which sends exactly what one confirmed, still pending
  * `ad_change` row says, on its own list (`WRITE_ROUTES`). `validateEdit` asks Meta whether it would take an edit and can
@@ -17,7 +17,8 @@ import { CREATIVE_PARTS, KEPT_SPECS, KEPT_VALUES, LINK_KEYS, MAX_CONTENT, rebuil
 import { BID_STRATEGIES, canonical, GEO_KEYS, PLACEMENTS, type Recorded, type Targeting } from "@/lib/ad-edit-text";
 import { MAX_TARGETING } from "@/lib/ad-object";
 import { PREVIEW_FORMATS } from "@/lib/ad-preview";
-import { LEAD_CTAS } from "@/lib/ad-publish-plan";
+import { GOALS, OBJECTIVES } from "@/lib/ad-goals";
+import { CHAT_APPS, CHAT_LIMITS, type ChatApp, LEAD_CTAS, LINK_CTAS, SALE_EVENTS } from "@/lib/ad-publish-plan";
 import { db } from "@/lib/db";
 import { CONTACT_FIELDS, CONTACT_TYPES, FORM_LIMITS, FORM_LOCALES, isHttpsUrl, LIVE_FORM_FIELDS } from "@/lib/lead-form";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
@@ -91,6 +92,11 @@ export const SEARCH_LOCALES = ["pl_PL", "en_US"] as const;
 export const ADSET_LIST_FIELDS = "id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget";
 export const AD_LIST_FIELDS = "id,name,adset_id,campaign_id,status,effective_status";
 
+/** What an ad for sales or messages needs (feature 022): the account's pixels, and whether a Page's WhatsApp number takes ads. */
+export const PIXEL_FIELDS = "id,name,last_fired_time,is_unavailable";
+export const PAGE_CHAT_FIELDS = "id,has_whatsapp_business_number";
+export const DSA_FIELDS = "default_dsa_beneficiary,default_dsa_payor";
+
 /** Breakdowns of insights (feature 020): placement, age, gender; never the opt-in ones (impression_device, frequency_value). */
 export const BREAKDOWN_VALUES = ["publisher_platform,platform_position", "age", "gender"] as const;
 
@@ -123,8 +129,12 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
     method: "GET",
     path: /^\/\d{1,32}$/,
     query: ["fields", "thumbnail_width", "thumbnail_height", "appsecret_proof"],
-    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS, CAMPAIGN_SETUP_FIELDS, ADSET_SETUP_FIELDS, CAMPAIGN_EDIT_FIELDS, ADSET_EDIT_FIELDS, AD_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS, ADSET_TREE_FIELDS, LIVE_FORM_FIELDS] },
+    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS, CAMPAIGN_SETUP_FIELDS, ADSET_SETUP_FIELDS, CAMPAIGN_EDIT_FIELDS, ADSET_EDIT_FIELDS, AD_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS, ADSET_TREE_FIELDS, LIVE_FORM_FIELDS, PAGE_CHAT_FIELDS] },
   },
+  // The pixels an ad for sales can be counted by (feature 022).
+  { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/adspixels$/, query: ["fields", "limit", "after", "appsecret_proof"], fixed: { fields: [PIXEL_FIELDS] } },
+  // Whom the ads of an account are shown to be for and paid by in the EU, which Meta wants before it takes an ad set there.
+  { service: "meta", method: "GET", path: /^\/act_\d{1,32}$/, query: ["fields", "appsecret_proof"], fixed: { fields: [DSA_FIELDS] } },
   { service: "meta", method: "GET", path: /^\/search$/, query: ["type", "location_types", "q", "limit", "locale", "appsecret_proof"], fixed: { type: ["adgeolocation"], location_types: [LOCATION_TYPES], locale: SEARCH_LOCALES } },
   // Ad previews (feature 008): Meta's own rendering of an ad, one format per call.
   { service: "meta", method: "GET", path: /^\/\d{1,32}\/previews$/, query: ["ad_format", "appsecret_proof"], fixed: { ad_format: PREVIEW_FORMATS } },
@@ -157,6 +167,10 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/generatepreviews$/, query: ["creative", "ad_format", "appsecret_proof"], fixed: { ad_format: PREVIEW_FORMATS } },
   { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/previews$/, query: ["connectionId"] },
   { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/instagram-identities$/, query: ["connectionId"] },
+  { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/dsa-defaults$/, query: ["connectionId"] },
+  // The account's pixels (by Zernio's own id of the account), and whether a WhatsApp number is linked to a Page (feature 022).
+  { service: "zernio", method: "GET", path: /^\/tracking\/tags$/, query: ["adAccountId", "connectionId", "limit", "cursor"] },
+  { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/presets$/, query: ["connectionId", "pageId"] },
   { service: "zernio", method: "GET", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}\/lead-forms$/, query: ["pageId", "limit", "cursor"] },
   { service: "zernio", method: "GET", path: /^\/lead-forms\/\d{1,32}$/, query: ["accountId", "pageId", "fields"], fixed: { fields: [LIVE_FORM_FIELDS] } },
   { service: "zernio", method: "GET", path: /^\/jobs\/[A-Za-z0-9_-]{1,64}$/, query: [] },
@@ -233,7 +247,8 @@ const NATIVE_EDGES = { campaign: "campaigns", adset: "adsets", creative: "adcrea
  * secret proof (status in Meta's capitals, budgets in Meta's offset units); through Zernio a `PATCH` of the object with
  * `status` or `budget` (whole units, Zernio's shape) and the dialog's key as `Idempotency-Key`. Feature 015: a create
  * sends the body stored in the row to the object's edge of the account (a form to its Page; an image with the stored
- * bytes), through Zernio with the publish step as its key, so a retried step returns what it made. Feature 022: a
+ * bytes), through Zernio with the publish step as its key, so a retried step returns what it made; an ad that opens a
+ * chat (`destinations`) has a call of its own there. Feature 022: a
  * removal sets `status` to DELETED or ARCHIVED natively and deletes the object through Zernio (no archive there, except of
  * a lead form, which Zernio's delete archives); an edit and a copy are built by `editRequest` and `copyRequest`.
  * Exported for its test.
@@ -252,11 +267,14 @@ export function writeRequest(change: ChangeRow, context: WriteContext = {}): Wri
         const { page_id: page, ...form } = fields;
         return meta(`/${page}/leadgen_forms`, form);
       }
-      return meta(`/${account}/${NATIVE_EDGES[change.objectType as keyof typeof NATIVE_EDGES]}`, fields);
+      const request = meta(`/${account}/${NATIVE_EDGES[change.objectType as keyof typeof NATIVE_EDGES]}`, fields);
+      // Its address also takes an edit's creative, which carries parts of a live ad; a new one has none.
+      if (change.objectType === "creative" && !NATIVE_CREATES.creative.safeParse(request.body).success) throw new ForbiddenCall("a new creative is only what the publish builds");
+      return request;
     }
     const zernio = (path: string, body: Record<string, unknown>, query?: Record<string, string>): WriteRequest => ({ service: "zernio", method: "POST", path, ...(query && { query }), body, headers: { "Idempotency-Key": change.objectId } });
     if (change.objectType === "form") return zernio(`/accounts/${zernioAccountId}/lead-forms`, fields);
-    return zernio(`/ad-accounts/${account}/ads`, fields, { connectionId: zernioAccountId });
+    return zernio(`/ad-accounts/${account}/${"destinations" in fields ? "messaging-ads" : "ads"}`, fields, { connectionId: zernioAccountId });
   }
   if (change.field === "delete" && change.objectType === "form") {
     if (change.after !== "archived") throw new ForbiddenCall("a lead form is only archived");
@@ -432,7 +450,7 @@ const zernioBudget: Check = (v) => {
   return Object.keys(rest).length === 0 && typeof amount === "number" && Number.isFinite(amount) && amount > 0 && (type === "daily" || type === "lifetime");
 };
 
-// The exact bodies of a publish (feature 015): every create is paused, a lead ad on its Page, nothing else.
+// The exact bodies of a publish (feature 015, for each goal since 022): every create is paused, for one goal, nothing else.
 const metaId = z.string().regex(/^\d{1,32}$/);
 const words = (max: number) => z.string().min(1).max(max);
 const https = z.string().max(2000).refine(isHttpsUrl);
@@ -463,31 +481,59 @@ const country = z.string().regex(/^[A-Z]{2}$/);
 const paragraph = { title: heading, style: z.literal("PARAGRAPH_STYLE"), content: z.array(words(FORM_LIMITS.text)).length(1) };
 const nativeEnding = { title: heading, body: words(FORM_LIMITS.text).optional() };
 const zernioEnding = { thankYouTitle: heading, thankYouBody: words(FORM_LIMITS.text).optional() };
-const leadCta = z.enum(LEAD_CTAS);
 const locale = z.enum(FORM_LOCALES);
+// What a new ad set is optimised for: a lead on the ad's form, a click to a website, a pixel's event there, or a chat in one app.
+const onPage = jsonOf(z.strictObject({ page_id: metaId }));
+const ADSET_GOALS = [
+  { optimization_goal: z.literal("LEAD_GENERATION"), destination_type: z.literal("ON_AD"), promoted_object: onPage },
+  { optimization_goal: z.literal("LINK_CLICKS"), destination_type: z.literal("WEBSITE") },
+  { optimization_goal: z.literal("OFFSITE_CONVERSIONS"), destination_type: z.literal("WEBSITE"), promoted_object: jsonOf(z.strictObject({ pixel_id: metaId, custom_event_type: z.enum(SALE_EVENTS) })) },
+  { optimization_goal: z.literal("CONVERSATIONS"), destination_type: z.enum(Object.values(CHAT_APPS).map((app) => app.destination)), promoted_object: onPage },
+];
+const welcome = z.strictObject({
+  type: z.literal("VISUAL_EDITOR"),
+  version: z.literal(2),
+  landing_screen_type: z.literal("welcome_message"),
+  media_type: z.literal("text"),
+  text_format: z.strictObject({
+    customer_action_type: z.literal("ice_breakers"),
+    message: z.strictObject({ text: words(CHAT_LIMITS.greeting), ice_breakers: z.array(z.strictObject({ title: words(CHAT_LIMITS.question.native) })).min(1).max(CHAT_LIMITS.questions) }),
+  }),
+});
+const linkPost = { image_hash: z.string().regex(/^[0-9a-f]{16,64}$/), message: words(3000), name: words(255), description: words(255).optional() };
+// The post of a new ad: its button opens a form, the ad's own link, or a chat in one app with that app's button.
+const newPost = z.union([
+  z.strictObject({ ...linkPost, link: https, call_to_action: z.strictObject({ type: z.enum(LEAD_CTAS), value: z.strictObject({ lead_gen_form_id: metaId }) }) }),
+  z.strictObject({ ...linkPost, link: https, call_to_action: z.strictObject({ type: z.enum(LINK_CTAS), value: z.strictObject({ link: https }) }) }).refine((post) => post.call_to_action.value.link === post.link),
+  ...Object.values(CHAT_APPS).map(({ cta, destination }) =>
+    z.strictObject({ ...linkPost, link: https, page_welcome_message: jsonOf(welcome).optional(), call_to_action: z.strictObject({ type: z.literal(cta), value: z.strictObject({ app_destination: z.literal(destination) }) }) }),
+  ),
+]);
 const NATIVE_CREATES = {
-  campaign: z.strictObject({ name: words(255), objective: z.literal("OUTCOME_LEADS"), status: z.literal("PAUSED"), special_ad_categories: z.literal("[]"), is_adset_budget_sharing_enabled: z.literal("false"), ...signed }),
-  adset: z.strictObject({
-    name: words(255),
-    campaign_id: metaId,
-    daily_budget: z.string().regex(/^[1-9]\d{0,17}$/),
-    billing_event: z.literal("IMPRESSIONS"),
-    optimization_goal: z.literal("LEAD_GENERATION"),
-    bid_strategy: z.literal("LOWEST_COST_WITHOUT_CAP"),
-    destination_type: z.literal("ON_AD"),
-    promoted_object: jsonOf(z.strictObject({ page_id: metaId })),
-    targeting: jsonOf(
+  campaign: z.strictObject({ name: words(255), objective: z.enum(GOALS.map((goal) => OBJECTIVES[goal][0])), status: z.literal("PAUSED"), special_ad_categories: z.literal("[]"), is_adset_budget_sharing_enabled: z.literal("false"), ...signed }),
+  adset: z.union(
+    ADSET_GOALS.map((goal) =>
       z.strictObject({
-        geo_locations: z.strictObject({ countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(25) }),
-        age_min: z.number().int().min(18).max(65),
-        age_max: z.number().int().min(18).max(65),
-        targeting_automation: z.strictObject({ advantage_audience: z.literal(0) }),
+        name: words(255),
+        campaign_id: metaId,
+        daily_budget: z.string().regex(/^[1-9]\d{0,17}$/),
+        billing_event: z.literal("IMPRESSIONS"),
+        ...goal,
+        bid_strategy: z.literal("LOWEST_COST_WITHOUT_CAP"),
+        targeting: jsonOf(
+          z.strictObject({
+            geo_locations: z.strictObject({ countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(25) }),
+            age_min: z.number().int().min(18).max(65),
+            age_max: z.number().int().min(18).max(65),
+            targeting_automation: z.strictObject({ advantage_audience: z.literal(0) }),
+          }),
+        ),
+        start_time: z.string().regex(/^\d{9,11}$/),
+        status: z.literal("PAUSED"),
+        ...signed,
       }),
     ),
-    start_time: z.string().regex(/^\d{9,11}$/),
-    status: z.literal("PAUSED"),
-    ...signed,
-  }),
+  ),
   image: z.strictObject({ bytes: z.base64().min(4), ...signed }),
   form: z.strictObject({
     name: words(FORM_LIMITS.name),
@@ -516,23 +562,36 @@ const NATIVE_CREATES = {
   creative: z.strictObject({
     name: words(255),
     object_story_spec: jsonOf(
-      z.strictObject({
-        page_id: metaId,
-        instagram_user_id: metaId.optional(),
-        link_data: z.strictObject({
-          image_hash: z.string().regex(/^[0-9a-f]{16,64}$/),
-          link: https,
-          message: words(3000),
-          name: words(255),
-          description: words(255).optional(),
-          call_to_action: z.strictObject({ type: leadCta, value: z.strictObject({ lead_gen_form_id: metaId }) }),
-        }),
-      }),
+      z
+        .strictObject({ page_id: metaId, instagram_user_id: metaId.optional(), link_data: newPost })
+        // Whoever taps a chat's button lands in the app; whoever taps the post must not land anywhere else.
+        .refine(({ page_id: page, link_data: post }) => Object.values(CHAT_APPS).every(({ cta, link }) => post.call_to_action.type !== cta || post.link === link(page))),
     ),
     ...signed,
   }),
   ad: z.strictObject({ name: words(255), adset_id: metaId, creative: jsonOf(z.strictObject({ creative_id: metaId })), status: z.literal("PAUSED"), ...signed }),
 };
+/** What every ad Zernio makes in one job has; the campaign is a new or an existing one, never both. */
+const zernioJob = {
+  name: words(255),
+  campaignName: words(255).optional(),
+  existingCampaignId: metaId.optional(),
+  adSetName: words(255),
+  status: z.literal("PAUSED"),
+  budgetAmount: z.number().positive().finite(),
+  budgetType: z.literal("daily"),
+  countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(25),
+  ageMin: z.number().int().min(18).max(65),
+  ageMax: z.number().int().min(18).max(65),
+  startDate: z.iso.datetime(),
+  imageUrl: https,
+  body: words(3000),
+  headline: words(255),
+  description: words(255).optional(),
+  pageId: metaId,
+  instagramAccountId: metaId.optional(),
+};
+const oneCampaign = (body: { campaignName?: string; existingCampaignId?: string }) => (body.campaignName === undefined) !== (body.existingCampaignId === undefined);
 const ZERNIO_CREATES = {
   image: z.strictObject({ imageBase64: z.string().max(4_485_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/), filename: words(255) }),
   form: z.union(
@@ -564,30 +623,21 @@ const ZERNIO_CREATES = {
     ),
   ),
   ad: z
+    .union([
+      z.strictObject({ ...zernioJob, goal: z.literal("lead_generation"), callToAction: z.enum(LEAD_CTAS), linkUrl: https, leadGenFormId: metaId }),
+      z.strictObject({ ...zernioJob, goal: z.literal("traffic"), callToAction: z.enum(LINK_CTAS), linkUrl: https }),
+      z.strictObject({ ...zernioJob, goal: z.literal("conversions"), callToAction: z.enum(LINK_CTAS), linkUrl: https, promotedObject: z.strictObject({ pixelId: metaId, customEventType: z.enum(SALE_EVENTS) }) }),
+    ])
+    .refine(oneCampaign),
+  messagingAd: z
     .strictObject({
-      name: words(255),
-      campaignName: words(255).optional(),
-      existingCampaignId: metaId.optional(),
-      adSetName: words(255),
-      goal: z.literal("lead_generation"),
-      status: z.literal("PAUSED"),
-      budgetAmount: z.number().positive().finite(),
-      budgetType: z.literal("daily"),
-      countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(25),
-      ageMin: z.number().int().min(18).max(65),
-      ageMax: z.number().int().min(18).max(65),
-      startDate: z.iso.datetime(),
-      imageUrl: https,
-      body: words(3000),
-      headline: words(255),
-      description: words(255).optional(),
-      callToAction: leadCta,
-      linkUrl: https,
-      leadGenFormId: metaId,
-      pageId: metaId,
-      instagramAccountId: metaId.optional(),
+      ...zernioJob,
+      destinations: z.array(z.enum(Object.keys(CHAT_APPS) as [ChatApp, ...ChatApp[]])).length(1),
+      welcomeMessage: z
+        .strictObject({ text: words(CHAT_LIMITS.greeting), quickReplies: z.array(z.strictObject({ title: words(CHAT_LIMITS.question.zernio), payload: words(CHAT_LIMITS.question.zernio) })).min(1).max(CHAT_LIMITS.questions) })
+        .optional(),
     })
-    .refine((b) => (b.campaignName === undefined) !== (b.existingCampaignId === undefined)),
+    .refine(oneCampaign),
 };
 // The exact bodies of an edit (feature 022): at least one of the settings the form has, every value bounded.
 const geoEntry = z.looseObject({ key: z.union([words(64), z.number().int()]), radius: z.number().min(0).max(100).optional(), distance_unit: z.enum(["mile", "kilometer"]).optional() });
@@ -682,7 +732,7 @@ const zernioLogin: Check = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}
 /**
  * Every change ADTsunami may make to an ad account, and the exact bodies each may carry (nothing else is ever sent):
  * a status (active or paused) of a campaign, ad set or ad, or the daily or lifetime budget of a campaign or ad set
- * (feature 014); a paused lead ad with its campaign, ad set, creative, image and form (feature 015); a member's edit,
+ * (feature 014); a paused ad for one goal with its campaign, ad set, creative, image and form (feature 015); a member's edit,
  * paused copy (and the copy's name), archiving or deletion of a campaign, ad set or ad, and the picture and creative an
  * edited ad gets, and a lead form's creation or archiving (feature 022). A body is either exact fields with their checks or an exact schema.
  */
@@ -715,6 +765,7 @@ const WRITE_ROUTES: { service: Service; method: Method; path: RegExp; query?: Re
   { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/images$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.image] },
   { service: "zernio", method: "POST", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}\/lead-forms$/, bodies: [ZERNIO_CREATES.form] },
   { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/ads$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.ad] },
+  { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/messaging-ads$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.messagingAd] },
   { service: "zernio", method: "DELETE", path: /^\/(campaigns|ad-sets|ads)\/\d{1,32}$/, bodies: [{}] },
   { service: "zernio", method: "DELETE", path: /^\/lead-forms\/\d{1,32}$/, query: { accountId: zernioLogin, pageId: (v) => metaId.safeParse(v).success }, bodies: [{}] },
 ];

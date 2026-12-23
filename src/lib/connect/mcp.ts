@@ -109,7 +109,7 @@ const tools: Tool[] = [
   fromRoute("/ad-accounts/{id}/analysis", {
     name: "get_ad_analysis",
     title: "Ad analysis with verdicts",
-    description: `One ad account (id) judged by the team's own rules: lane scale, watch, stop or unknown (not enough data), with the reasons and the cost per lead they compare with. ${PERIOD} ${MONEY}`,
+    description: `One ad account (id) judged by the team's own rules: lane scale, watch, stop or unknown (not enough data, or reason otherGoal: a campaign that is not for leads), with the reasons and the cost per lead they compare with. ${PERIOD} ${MONEY}`,
   }),
   fromRoute("/alerts", { name: "list_alerts", title: "Open alerts", description: "Alerts of the team's rules that are open now, with the value and the threshold." }),
   fromRoute(
