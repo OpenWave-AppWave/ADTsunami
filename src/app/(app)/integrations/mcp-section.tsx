@@ -26,7 +26,7 @@ export function McpSection({ address, assistants, signIn }: { address: string; a
 
   return (
     <>
-      <section aria-labelledby="mcp-title" className="grid gap-4 border-t border-border pt-5">
+      <section aria-labelledby="mcp-title" className="grid gap-4">
         <h3 id="mcp-title" className="text-sm font-medium">
           {t("mcp.title")}
         </h3>

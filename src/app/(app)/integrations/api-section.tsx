@@ -88,7 +88,7 @@ export function ApiSection({ keys }: { keys: KeyRow[] }) {
       )}
 
       <form
-        className="grid gap-4"
+        className="grid max-w-3xl gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           start(async () => {

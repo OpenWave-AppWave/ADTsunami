@@ -281,6 +281,17 @@
   "integrations": {
     "title": "Integrations",
     "intro": "Services ADTsunami connects to.",
+    "groups": {
+      "nav": "Groups of integrations",
+      "ads": {
+        "title": "Ads",
+        "intro": "Where ad accounts, their results and leads come from. One of the two is enough."
+      },
+      "ai": {
+        "title": "AI",
+        "intro": "Services that write texts, draw ad images and transcribe calls. Each bills the account its key belongs to."
+      }
+    },
     "changed": "Changed by {name}, {date}",
     "system": "system",
     "ocean": {
@@ -552,7 +563,6 @@
         "budget": "Monthly budget (USD)"
       },
       "keyHelp": "An API key from Runware's dashboard. It is checked with Runware before saving.",
-      "keyHelpSaved": "Leave empty to keep the saved key.",
       "budgetHelp": "New generations stop once this month's cost reaches it. 0 stops them now.",
       "save": "Check and save",
       "saveBudget": "Save budget",
@@ -654,7 +664,6 @@
         "budget": "Monthly AI budget (USD)"
       },
       "keyHelp": "An API key from OpenRouter's settings. It is checked with OpenRouter before saving.",
-      "keyHelpSaved": "Enter a new key to replace the saved one.",
       "sttHelp": "Default {model} (labels speakers).",
       "llmHelp": "Default {model}.",
       "save": "Check and save",
@@ -4043,5 +4052,10 @@
     "home": "Go to ADTsunami",
     "onlyYours": "Connect only if you started this yourself in {client} just now. If someone sent you this link, cancel.",
     "untilHour": "It works for about an hour. It never touches campaigns, budgets or settings."
+  },
+  "replaceable": {
+    "change": "Change",
+    "changeFor": "Change: {name}",
+    "cancel": "Cancel"
   }
 }

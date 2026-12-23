@@ -281,6 +281,17 @@
   "integrations": {
     "title": "Integracje",
     "intro": "Usługi, z którymi łączy się ADTsunami.",
+    "groups": {
+      "nav": "Grupy integracji",
+      "ads": {
+        "title": "Reklamy",
+        "intro": "Stąd pochodzą konta reklamowe, ich wyniki i leady. Wystarczy jedno z dwóch połączeń."
+      },
+      "ai": {
+        "title": "AI",
+        "intro": "Usługi, które piszą teksty, rysują grafiki do reklam i przepisują rozmowy. Każda rozlicza konto, z którego pochodzi klucz."
+      }
+    },
     "changed": "Ostatnia zmiana: {name}, {date}",
     "system": "system",
     "ocean": {
@@ -552,7 +563,6 @@
         "budget": "Budżet miesięczny (USD)"
       },
       "keyHelp": "Klucz API z panelu Runware. Przed zapisem sprawdzamy go w Runware.",
-      "keyHelpSaved": "Zostaw puste, aby zachować zapisany klucz.",
       "budgetHelp": "Nowe generowanie zatrzymuje się, gdy koszt w tym miesiącu go osiągnie. 0 zatrzymuje je od razu.",
       "save": "Sprawdź i zapisz",
       "saveBudget": "Zapisz budżet",
@@ -654,7 +664,6 @@
         "budget": "Budżet AI miesięcznie (USD)"
       },
       "keyHelp": "Klucz API z ustawień OpenRouter. Przed zapisem sprawdzamy go w OpenRouter.",
-      "keyHelpSaved": "Wpisz nowy klucz, aby zastąpić zapisany.",
       "sttHelp": "Domyślnie {model} (rozpoznaje rozmówców).",
       "llmHelp": "Domyślnie {model}.",
       "save": "Sprawdź i zapisz",
@@ -4043,5 +4052,10 @@
     "home": "Przejdź do ADTsunami",
     "onlyYours": "Połącz tylko wtedy, gdy łączenie zostało przed chwilą rozpoczęte przez Ciebie w {client}. Jeśli ktoś przysłał Ci ten link, anuluj.",
     "untilHour": "Działa przez około godzinę. Nigdy nie rusza kampanii, budżetów ani ustawień."
+  },
+  "replaceable": {
+    "change": "Zmień",
+    "changeFor": "Zmień: {name}",
+    "cancel": "Anuluj"
   }
 }
