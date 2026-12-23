@@ -64,16 +64,18 @@ afterAll(async () => {
 
 describe("proposals", () => {
   it("one whose values make it longer than a note is refused at once, without reading it through", async () => {
-    const answer = "długa odpowiedź z formularza ".repeat(65).trim();
-    const row = await addLead({ answers: [{ key: "Uwagi", answer }] as never });
+    // Eighteen long personal answers, no two words alike: every word would be looked for in all of the text.
+    const word = (n: number) => `s${n.toString(26).replace(/\d/g, (d) => "qrstuvwxyz"[Number(d)])}ło`;
+    const row = await addLead({ answers: Array.from({ length: 18 }, (_, a) => ({ key: `ulica ${a}`, question: "ulica i numer", answer: Array.from({ length: 300 }, (_, i) => word(1000 + a * 300 + i)).join(" ") })) });
     const { answers } = await call("get_lead", { id: row.id });
-    const token = /\[[A-Z]+_[^\]]+\]/.exec(JSON.stringify(answers))?.[0];
-    if (!token) throw new Error("no token");
-    for (let i = 0; i < 10; i++) expect((await call("propose_note", { id: row.id, text: Array(18).fill(token).join(" ") })).status).toBe("pending");
+    const text = [...new Set(JSON.stringify(answers).match(/\[ADRES_\w{6}\]/g))].join(" ");
+    for (let i = 0; i < 40; i++) expect((await call("propose_note", { id: row.id, text })).status).toBe("pending");
     const started = performance.now();
     const { items } = await listProposals();
-    expect(items.map((i) => i.blocked)).toEqual(Array(10).fill("invalid"));
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(items.map((i) => i.blocked)).toEqual(Array(40).fill("invalid"));
+    // Some 0.4 s; reading them all through took 1.8 s.
+    const took = performance.now() - started;
+    expect(took).toBeLessThan(1200);
   });
 
 

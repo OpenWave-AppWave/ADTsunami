@@ -134,7 +134,7 @@ describe("native connection", () => {
     expect(await saveNativeConnection({ appId: "55555555", appSecret: "", token: "" }, await signedIn(memberId), { debug: debugOk(), list: listOk([]) })).toEqual({ ok: false, error: "meta_secret_required" });
 
     const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(eq(accountEvent.actorId, memberId));
-    expect(events.filter((e) => e.type === "meta_connection_saved")).toHaveLength(3);
+    expect(events.filter((e) => e.type === "meta_connection_saved")).toHaveLength(4);
     expect(JSON.stringify(events)).not.toContain(newToken);
   });
 });
