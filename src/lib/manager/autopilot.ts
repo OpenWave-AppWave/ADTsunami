@@ -4,6 +4,7 @@ import { accessFor, applyAutopilotChange, STALE } from "@/lib/ad-changes";
 import { db } from "@/lib/db";
 import { activeDailyBudgets, weekSoFar } from "@/lib/manager/budgets";
 import { budgetStep, weekRoom } from "@/lib/manager/engine";
+import { leadsProblem } from "@/lib/manager/leads-known";
 import { managerRules, MANAGER_TIME_ZONE, planDay } from "@/lib/manager/settings";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import type { Tx } from "@/lib/team";
@@ -14,7 +15,7 @@ import type { Tx } from "@/lib/team";
 // account's autopilot for the rest of the day.
 
 /** Refusals by a cap: the row waits (open, with the code), autopilot goes on with the next one. */
-const CAP_CODES: Record<string, true> = { action_off: true, change_in_progress: true, cooldown: true, step_too_large: true, daily_cap: true, budgets_unknown: true, weekly_cap: true, spend_unknown: true, already_set: true, not_open: true };
+const CAP_CODES: Record<string, true> = { action_off: true, change_in_progress: true, cooldown: true, step_too_large: true, daily_cap: true, budgets_unknown: true, weekly_cap: true, spend_unknown: true, already_set: true, not_open: true, leads_unknown: true, leads_newer: true, site_leads: true };
 const STOP_CODES: Record<string, true> = { autopilot_off: true, autopilot_daily_limit: true };
 
 export type AutopilotSummary = { applied: number; refused: number; stopped: string | null };
@@ -112,6 +113,8 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
       if (!caps.policy.actions.includes(row.kind as AutopilotAction)) return "action_off";
       const [current] = await tx.select({ status: managerRecommendation.status }).from(managerRecommendation).where(eq(managerRecommendation.id, row.id)).for("update");
       if (current?.status !== "open") return "not_open";
+      const unsure = await leadsProblem(tx, accountId, { type: p.objectType, id: row.objectId }, { at: row.createdAt, leads: row.snapshot.leads, window: row.snapshot.window }, clock());
+      if (unsure) return unsure;
       if (p.type === "pause") return null;
       const [b, a] = [toMajor(before), toMajor(after)];
       if (Math.abs(a - b) > (b * caps.policy.maxStepPct) / 100 + 1e-9) return "step_too_large";

@@ -182,6 +182,10 @@ test("Apply pauses through the live preview dialog; Dismiss takes a reason; both
 });
 
 test("autopilot: turned on with its caps, held by the team's switch, then cuts the budget as Autopilot", async () => {
+  // Autopilot acts only while every lead of the ads' form is known: one read whole a moment ago.
+  const read = Date.now();
+  sql(`update ad set creative = coalesce(creative, '{"format":"image"}') || '{"leadFormId":"6001"}' where id in ('${adA}', '${adB}');
+    insert into app_setting (name, value) values ('leads_cursor_native', '${JSON.stringify({ v: 2, polledAt: read, forms: { 6001: 1 }, readAt: { 6001: read } })}') on conflict (name) do update set value = excluded.value;`);
   await page.goto("/manager?tab=settings&account=1001");
   const pilot = page.getByRole("form", { name: t.settings.autopilot.title });
   await pilot.getByLabel(t.kinds.pause_ad.title).uncheck();

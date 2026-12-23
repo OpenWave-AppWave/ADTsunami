@@ -4076,7 +4076,10 @@
       "not_open": "This proposal is already closed.",
       "action_off": "Autopilot no longer has this action in its settings.",
       "budgets_unknown": "Not every budget on the account could be read (or one is a lifetime budget), so autopilot raises nothing. You can still apply this yourself.",
-      "spend_unknown": "This account’s results were not synced today yet, so autopilot raises nothing."
+      "spend_unknown": "This account’s results were not synced today yet, so autopilot raises nothing.",
+      "leads_unknown": "We cannot be sure that all leads of this account were read, so autopilot changes nothing on it. Check the number of leads in Ads Manager before you apply this proposal.",
+      "leads_newer": "A new lead came in since this proposal was made. Autopilot waits for a new plan.",
+      "site_leads": "Meta counts results here from outside its own forms, for example leads on a website, and we do not see them. Autopilot leaves this alone."
     },
     "tests": {
       "title": "Tests: {name}",
