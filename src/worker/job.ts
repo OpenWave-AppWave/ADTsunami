@@ -1,4 +1,5 @@
 import { writeFile } from "node:fs/promises";
+import { safely } from "@/worker/safely";
 
 /** The compose healthcheck reads this file's age (compose.yaml). */
 export const HEARTBEAT_FILE = "/tmp/worker-heartbeat";
@@ -25,8 +26,8 @@ export async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
  * queue's expireInSeconds passes or the worker stops). Runs stop between iterations by throwing `signal.reason`.
  */
 export function beating(run: (signal: AbortSignal) => Promise<void>, onBeat: () => unknown = beat) {
-  return async ([job]: { signal: AbortSignal }[]) => {
+  return safely(async ([job]: { signal: AbortSignal }[]) => {
     void onBeat();
     await run(job.signal);
-  };
+  });
 }

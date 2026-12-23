@@ -75,6 +75,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
   `notifications` tick).
+  Every handler runs through `safely()` (`beating` does it): pg-boss keeps the errors of failed jobs in its own tables,
+  so only the kind of error, its code and the places in our code get there. `erasure.db.test.ts` scans every schema.
 - `src/components`: app components; `src/components/ui`: shadcn components adapted to DESIGN.md (copied from
   `../design-system/components`).
 - `messages/{pl,en}.json`: every UI string; both files keep the same keys.
