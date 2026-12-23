@@ -77,7 +77,7 @@ test.beforeAll(async ({ browser }) => {
   await zernio.getByLabel("Zernio API key").fill("zernio-good-key-0001");
   await zernio.getByLabel("Your ADTsunami password").fill(member.password);
   await zernio.getByRole("button", { name: "Check and save" }).click();
-  await expect(zernio.getByText(/…0001/)).toBeVisible();
+  await expect(zernio.getByText(/••••0001/)).toBeVisible();
   await zernio.getByRole("button", { name: "Connect a business account" }).click();
   await page.getByRole("link", { name: "Allow" }).click();
   await expect(page).toHaveURL(/\/integrations\?zernio=ok/);
