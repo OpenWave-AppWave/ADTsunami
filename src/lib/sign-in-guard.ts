@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { deviceCookie, knownDevice, newDevice } from "@/lib/known-device";
@@ -33,6 +34,22 @@ function failKeys(ctx: SignIn): [key: string, limit: number][] {
 export const wrongPassword = () => new APIError("UNAUTHORIZED", { message: "Invalid email or password", code: "INVALID_EMAIL_OR_PASSWORD" });
 
 const isSignIn = (ctx: { path?: string }) => ctx.path === "/sign-in/email";
+/** The counts this request was added to. */
+const counted = new AsyncLocalStorage<string[]>();
+
+/** A sign-in that ended in an error of ours says nothing about the password: a database that is down locks nobody out. */
+export const countFairly = (handler: (request: Request) => Promise<Response>) => async (request: Request) => {
+  const keys: string[] = [];
+  let answered = false;
+  try {
+    const response = await counted.run(keys, () => handler(request));
+    answered = response.status < 500;
+    return response;
+  } finally {
+    if (!answered) keys.forEach(giveBack);
+  }
+};
+
 /** Sign-ins going on under their browser's own count, by the call's context (one object for both hooks). */
 const byDevice = new WeakSet<object>();
 
@@ -53,12 +70,18 @@ export const signInGuard = {
         handler: createAuthMiddleware(async (ctx) => {
           const device = await knownDevice(ctx.headers, addressOf(ctx));
           // Counted before the password is looked at, here and below: many at once get no more than one by one.
-          if (device && allow(`signin-device:${device}`, TRIES_PER_DEVICE, WINDOW_MS)) return void byDevice.add(ctx.context);
+          if (device && allow(`signin-device:${device}`, TRIES_PER_DEVICE, WINDOW_MS)) {
+            counted.getStore()?.push(`signin-device:${device}`);
+            return void byDevice.add(ctx.context);
+          }
           const keys = failKeys(ctx);
           const full = keys.find(([key, limit]) => used(key) >= limit);
           // Same status and message as better-auth's IP limiter, so the sign-in form shows its rate-limit message.
           if (full) throw new APIError("TOO_MANY_REQUESTS", { message: "Too many requests. Please try again later." }, { "X-Retry-After": String(secondsLeft(full[0])) });
-          for (const [key, limit] of keys) allow(key, limit, WINDOW_MS);
+          for (const [key, limit] of keys) {
+            allow(key, limit, WINDOW_MS);
+            counted.getStore()?.push(key);
+          }
         }),
       },
     ],
