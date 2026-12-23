@@ -183,16 +183,28 @@ const SHIFTS: [RegExp, string][] = [
   [/([sc])ki$/, "$1c"],
 ];
 
+/** What finds the places of one value in a text. */
+type Places = (text: Folded) => Iterable<{ start: number; end: number }>;
+/** The same, for a pattern of the text as it is. */
+const matching = (pattern: RegExp): Places => ({ text }) => places(text, pattern);
+const places = (source: string, pattern: RegExp) => [...source.matchAll(pattern)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+
 /**
- * A pattern for whole words of a folded text. Mostly plain a-z: with `\p{L}` each new pattern takes milliseconds to
- * compile, and every person has their own. A letter of another alphabet beside the word then only hides more.
+ * Whole words of a folded text. Mostly plain a-z; a letter of another alphabet beside the word then only hides more.
+ * Never `\p{L}`: with it each new pattern takes milliseconds to compile, and every person has their own, with a name a
+ * stranger may have written. In `words` everything past ASCII is a letter or a digit, so a plain range says the same.
  */
-const wholeWords = (words: string, body: (letter: string) => string) =>
-  /^[\x00-\x7f]*$/.test(words) ? new RegExp(`(?<![a-z0-9])(?:${body("[a-z]")})(?![a-z0-9])`, "gi") : new RegExp(`(?<![\\p{L}\\p{N}])(?:${body("\\p{L}")})(?![\\p{L}\\p{N}])`, "giu");
+function wholeWords(words: string, body: (letter: string) => string): Places {
+  const plain = /^[\x00-\x7f]*$/.test(words);
+  const letter = plain ? "a-z" : "a-z\\u0080-\\uffff";
+  const pattern = new RegExp(`(?<![${letter}0-9])(?:${body(`[${letter}]`)})(?![${letter}0-9])`, plain ? "gi" : "g");
+  return (text) => places(plain ? text.text : text.words, pattern);
+}
 
 /** What every case form of a part of a name starts with. */
 function stemsOf(part: string): string[] {
-  const stems = new Set([part.replace(/[aeiouy]$/, "")]);
+  // The Cyrillic ones as `fold` leaves them ("й" is "и").
+  const stems = new Set([part.replace(/[aeiouyаеиоуыэюяь]$/, "")]);
   for (const [from, to] of SHIFTS) if (from.test(part)) stems.add(part.replace(from, to));
   return [...stems];
 }
@@ -200,18 +212,37 @@ function stemsOf(part: string): string[] {
 /** A pattern for one part of a name in any case form; masking a word too many is fine, a name too few is not. */
 function inflected(part: string, letter: string): string {
   // A short stem takes only real endings, or "Jan" would swallow "January".
-  const ending = part.length > 4 ? `${letter}{0,4}` : "(?:a|e|i|o|u|y|ia|iu|em|ie|iem|iowi|om|ow|owi|owie|ami|ach|ego|emu|im|ym|ych|ymi|ej)?";
+  // They are Polish: in another alphabet it takes any two letters ("Иван", "Ивану"; "Анна", "Анной").
+  const ending = part.length > 4 ? `${letter}{0,4}` : /[^\x00-\x7f]/.test(part) ? `${letter}{0,2}` : "(?:a|e|i|o|u|y|ia|iu|em|ie|iem|iowi|om|ow|owi|owie|ami|ach|ego|emu|im|ym|ych|ymi|ej)?";
   return `(?:${stemsOf(part).map((stem) => stem + ending).join("|")})`;
 }
 
 /** A person's data to look for. `might` is a cheap test that is true wherever `pattern` could match, made only then. */
-type Look = { might: (text: Folded) => boolean; pattern: () => RegExp };
-/** A text without diacritics (`fold` keeps every position), its small letters, its digits, its letters and digits. */
-type Folded = { text: string; lower: string; digits: string; bare: string };
+type Look = { might: (text: Folded) => boolean; pattern: () => Places };
+/**
+ * A text without diacritics (`fold` keeps every position), its small letters, its digits, its letters and digits.
+ * `words`: small letters at the same positions, with a space for everything past ASCII that is no letter or digit.
+ * `pairs`: where its words of two letters stand, found once however many people have such a name.
+ */
+type Folded = { text: string; lower: string; digits: string; bare: string; words: string; pairs: () => Map<string, number[]> };
 const foldedOf = (source: string): Folded => {
   const text = fold(source);
   const lower = text.toLowerCase();
-  return { text, lower, digits: digitsOf(lower), bare: lower.replace(/[^\p{L}\p{N}]/gu, "") };
+  // A few capitals have small letters of another length: those stay as they are.
+  const small = lower.length === text.length ? lower : text.replace(/[^\x00-\x7f]|[A-Z]/gu, (c) => (c.toLowerCase().length === c.length ? c.toLowerCase() : c));
+  const words = small.replace(/[^\p{L}\p{N}\x00-\x7f]/gu, (c) => " ".repeat(c.length));
+  let found: Map<string, number[]> | undefined;
+  const pairs = () => {
+    if (found) return found;
+    found = new Map();
+    for (const { 0: pair, index } of words.matchAll(/(?<![a-z0-9\u0080-\uffff])[a-z\u0080-\uffff]{2}(?![a-z0-9\u0080-\uffff])/g)) {
+      const at = found.get(pair);
+      if (at) at.push(index);
+      else found.set(pair, [index]);
+    }
+    return found;
+  };
+  return { text, lower, digits: digitsOf(lower), bare: lower.replace(/[^\p{L}\p{N}]/gu, ""), words, pairs };
 };
 
 function nameMatcher(name: string): Look | null {
@@ -223,12 +254,19 @@ function nameMatcher(name: string): Look | null {
   const stems = [...new Set(parts.flatMap(stemsOf))];
   return {
     might: ({ lower }) => stems.some((stem) => lower.includes(stem)),
-    pattern: () =>
-      wholeWords(parts.join(""), (letter) => {
-        const any = `(?:${[...new Set(parts)].map((part) => inflected(part, letter)).join("|")})`;
-        // Neighbouring parts are one mention: "Janem Kowalskim" is one token, not two.
-        return `${any}(?:[ .-]{1,3}${any}){0,3}`;
-      }),
+    pattern: () => {
+      const words = wholeWords(parts.join(""), (letter) => [...new Set(parts)].map((part) => inflected(part, letter)).join("|"));
+      // Neighbouring parts, up to four, are one mention: "Janem Kowalskim" is one token, not two.
+      return (text) => {
+        const mentions: { start: number; end: number; parts: number }[] = [];
+        for (const { start, end } of words(text)) {
+          const last = mentions.at(-1);
+          if (last && last.parts < 4 && /^[ .-]{1,3}$/.test(text.text.slice(last.end, start))) Object.assign(last, { end, parts: last.parts + 1 });
+          else mentions.push({ start, end, parts: 1 });
+        }
+        return mentions.map(({ start, end }) => ({ start, end }));
+      };
+    },
   };
 }
 
@@ -240,12 +278,11 @@ function hiddenNames(name: string): (folded: Folded) => { start: number; end: nu
   const parts = [...new Set(fold(readable(name)).split(/[^\p{L}]+/u))];
   const short = parts.filter((part) => part.length === 2);
   const long = parts.filter((part) => part.length >= 5).map((part) => part.toLowerCase());
-  return ({ text, lower }) => {
+  return ({ text, lower, pairs }) => {
     const found: { start: number; end: number }[] = [];
     for (const part of short) {
-      if (!lower.includes(part.toLowerCase())) continue;
-      const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${part[0].toUpperCase()}(?:${part[1]}|${part[1].toUpperCase()})(?![\\p{L}\\p{N}])`, "gu");
-      for (const m of text.matchAll(pattern)) found.push({ start: m.index, end: m.index + 2 });
+      // Written with a capital, or it is a word like any other ("li").
+      for (const at of pairs().get(part.toLowerCase()) ?? []) if (text[at] === part[0].toUpperCase()) found.push({ start: at, end: at + 2 });
     }
     for (const part of long) {
       if (!lower.includes(part)) continue;
@@ -270,7 +307,7 @@ function hiddenNames(name: string): (folded: Folded) => { start: number; end: nu
 /** The streets of an address with their numbers, also inflected and without the rest: "Lipowa 7" as in "na Lipowej 7". */
 function streetMatchers(address: string): Look[] {
   const written = fold(readable(address)).toLowerCase();
-  const look = (words: string[], pattern: () => RegExp): Look => ({ might: ({ lower }) => words.some((part) => lower.includes(part)), pattern });
+  const look = (words: string[], pattern: () => Places): Look => ({ might: ({ lower }) => words.some((part) => lower.includes(part)), pattern });
   // Every word with a number after it, "Gdańsk 80-180, Lipowa 7" has two. "Jana Pawła II 12": a short word may stand between.
   const named = [...written.matchAll(/(?<!\p{L})(\p{L}{3,60})(?:\s{1,3}\p{L}{1,3})?\s{1,3}(\d{1,4})(?!\d)/gu)].slice(0, 4).map(([, street, number]) =>
     look(stemsOf(street), () => wholeWords(street, (letter) => `${inflected(street, letter)}(?:\\s{1,3}${letter}{1,3})?\\s{1,3}${number}(?:\\s?[a-z])?(?:\\s?/\\s?\\d{1,4})?`)),
@@ -289,10 +326,10 @@ const APART = "[^a-z\\d]{0,3}";
 type Finder = (text: Folded) => Hit[];
 /** What finds one person's data in a text. */
 function finderOf(subject: Subject): Finder {
-  const all: { look: Look; kind: Kind; value: string; made?: RegExp }[] = [];
+  const all: { look: Look; kind: Kind; value: string; made?: Places }[] = [];
   const literal = (kind: Kind, value: string | null | undefined) => {
     const plain = value ? fold(readable(value.trim())) : "";
-    if (value && plain) all.push({ look: { might: ({ lower }) => lower.includes(plain.toLowerCase()), pattern: () => new RegExp(escaped(plain), "gi") }, kind, value: value.trim() });
+    if (value && plain) all.push({ look: { might: ({ lower }) => lower.includes(plain.toLowerCase()), pattern: () => matching(new RegExp(escaped(plain), "gi")) }, kind, value: value.trim() });
   };
   const { name, phone, address } = subject;
   const matcher = name ? nameMatcher(name) : null;
@@ -304,7 +341,7 @@ function finderOf(subject: Subject): Finder {
   const digits = phone ? normalised("TELEFON", phone) : "";
   if (phone && /^\d{6}/.test(digits)) {
     const last = digits.slice(-9);
-    all.push({ look: { might: (text) => text.digits.includes(last), pattern: () => new RegExp(`(?<!\\d)(?:(?:\\+|00)?\\d{1,3}${APART})?0?${[...last].join(APART)}(?!\\d)`, "gi") }, kind: "TELEFON", value: phone });
+    all.push({ look: { might: (text) => text.digits.includes(last), pattern: () => matching(new RegExp(`(?<!\\d)(?:(?:\\+|00)?\\d{1,3}${APART})?0?${[...last].join(APART)}(?!\\d)`, "gi")) }, kind: "TELEFON", value: phone });
   } else literal("TELEFON", phone);
   literal("ADRES", address);
   if (address) for (const look of streetMatchers(address)) all.push({ look, kind: "ADRES", value: address });
@@ -322,7 +359,7 @@ function finderOf(subject: Subject): Finder {
     for (const one of all) {
       if (!one.look.might(text)) continue;
       one.made ??= one.look.pattern();
-      for (const m of text.text.matchAll(one.made)) hits.push({ start: m.index, end: m.index + m[0].length, kind: one.kind, value: one.value });
+      for (const place of one.made(text)) hits.push({ ...place, kind: one.kind, value: one.value });
     }
     return hits;
   };

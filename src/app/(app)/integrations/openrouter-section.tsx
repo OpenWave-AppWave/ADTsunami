@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { Gauge } from "@/components/gauge";
+import { OwnPasswordField } from "@/components/own-password-field";
 import { useToast } from "@/components/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,7 @@ export function OpenRouterSection({ saved, defaults }: { saved: OpenRouterView; 
   const toast = useToast();
   const router = useRouter();
   const [key, setKey] = useState("");
+  const [own, setOwn] = useState("");
   const [sttModel, setSttModel] = useState(saved?.sttModel ?? defaults.sttModel);
   const [llmModel, setLlmModel] = useState(saved?.llmModel ?? defaults.llmModel);
   const [keyMessage, setKeyMessage] = useState<{ error?: string; success?: string }>({});
@@ -62,7 +64,8 @@ export function OpenRouterSection({ saved, defaults }: { saved: OpenRouterView; 
             e.preventDefault();
             startSave(async () => {
               setKeyMessage({});
-              const result = await runLong("saveOpenRouterKey", key);
+              const result = await runLong("saveOpenRouterKey", key, own);
+              setOwn("");
               if (!result.ok) return setKeyMessage({ error: errorText(result.error) });
               setKey("");
               setKeyMessage({ success: t("saved") });
@@ -81,6 +84,7 @@ export function OpenRouterSection({ saved, defaults }: { saved: OpenRouterView; 
             onChange={(e) => setKey(e.target.value)}
             autoComplete="new-password"
           />
+          <OwnPasswordField id="openrouter-own-password" value={own} onChange={setOwn} />
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" pending={saving} disabled={!key.trim() || (busy && !saving)}>
               {t("save")}

@@ -38,12 +38,14 @@ async function audit() {
   expect(violations, violations.map((v) => `${v.id} (${v.nodes.length})`).join(", ")).toEqual([]);
 }
 
+let member: ReturnType<typeof createMember>;
 test.beforeAll(async ({ browser }) => {
   sql("delete from app_setting where name = 'openrouter';");
   leadId = value(`insert into lead (meta_lead_id, source, organic, created_time, full_name, intake_at) values ('e2e-recording-${run}', 'native', true, now(), 'Ewa Nagranie', now()) returning id;`);
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.218.0.1" } });
   page = await context.newPage();
-  await signIn(page, createMember("recordings"));
+  member = createMember("recordings");
+  await signIn(page, member);
 });
 
 test.afterAll(() => {
@@ -56,9 +58,11 @@ test("OpenRouter key: a wrong key is refused, the good one is saved, tested and 
 
   await page.goto("/integrations");
   await openRouter().getByLabel(tr.fields.key).fill("sk-or-v1-wrong-key-0002");
+  await openRouter().getByLabel("Your ADTsunami password").fill(member.password);
   await openRouter().getByRole("button", { name: tr.save }).click();
   await expect(openRouter().getByText(en.errors.openrouter_key_refused)).toBeVisible();
   await openRouter().getByLabel(tr.fields.key).fill(GOOD_KEY);
+  await openRouter().getByLabel("Your ADTsunami password").fill(member.password);
   await openRouter().getByRole("button", { name: tr.save }).click();
   await expect(openRouter().getByText(tr.saved)).toBeVisible();
   await expect(openRouter().getByText("API key …0001")).toBeVisible();

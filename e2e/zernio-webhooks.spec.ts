@@ -69,6 +69,7 @@ const zernio = () => page.getByRole("region", { name: "Zernio" });
 test("saving the Zernio key sets the webhook up without another click", async () => {
   await page.goto("/integrations");
   await zernio().getByLabel("Zernio API key").fill(GOOD_KEY);
+  await zernio().getByLabel("Your ADTsunami password").fill(member.password);
   await zernio().getByRole("button", { name: "Check and save" }).click();
   await expect(zernio().getByText(/…0001/)).toBeVisible();
   await expect(zernio().getByText(t.state.active, { exact: true })).toBeVisible();

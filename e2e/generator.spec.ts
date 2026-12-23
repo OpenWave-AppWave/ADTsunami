@@ -18,11 +18,13 @@ const EDITED = "Ogród bez pracy w weekend";
 let page: Page;
 let briefPath: string;
 
+let member: ReturnType<typeof createMember>;
 test.beforeAll(async ({ browser }) => {
   sql("delete from app_setting where name = 'runware';");
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.206.0.1" } });
   page = await context.newPage();
-  await signIn(page, createMember("generator"));
+  member = createMember("generator");
+  await signIn(page, member);
 });
 
 const runware = () => page.getByRole("region", { name: tr.title });
@@ -39,9 +41,11 @@ test("Runware key: a wrong key is refused, the good one is saved with a budget a
   await page.goto("/integrations");
   await runware().getByLabel(tr.fields.key).fill("runware-wrong-key-0002");
   await runware().getByLabel(tr.fields.budget).fill("20");
+  await runware().getByLabel("Your ADTsunami password").fill(member.password);
   await runware().getByRole("button", { name: tr.save }).click();
   await expect(runware().getByText(en.errors.runware_key_refused)).toBeVisible();
   await runware().getByLabel(tr.fields.key).fill(GOOD_KEY);
+  await runware().getByLabel("Your ADTsunami password").fill(member.password);
   await runware().getByRole("button", { name: tr.save }).click();
   await expect(runware().getByText(tr.saved)).toBeVisible();
   await page.reload();

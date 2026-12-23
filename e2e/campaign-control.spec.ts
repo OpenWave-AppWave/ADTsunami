@@ -65,6 +65,7 @@ async function saveNative(token: string) {
   await meta().getByLabel("App ID", { exact: true }).fill("1234567890");
   await meta().getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta().getByLabel("Access token", { exact: true }).fill(token);
+  await meta().getByLabel("Your ADTsunami password").fill(member.password);
   await meta().getByRole("button", { name: "Check and save" }).click();
 }
 
@@ -163,6 +164,7 @@ test("through Zernio, a refused change is recorded as failed; a paused campaign 
   const zernio = page.getByRole("region", { name: "Zernio" });
   await page.goto("/integrations");
   await zernio.getByLabel("Zernio API key").fill("zernio-good-key-0001");
+  await zernio.getByLabel("Your ADTsunami password").fill(member.password);
   await zernio.getByRole("button", { name: "Check and save" }).click();
   await expect(zernio.getByText(/…0001/)).toBeVisible();
   await zernio.getByRole("button", { name: "Connect a business account" }).click();

@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
   // The proxy keeps request bodies in memory before anybody is asked who they are: what takes more skips it (src/proxy.ts).
   experimental: { proxyClientMaxBodySize: "1mb" },
   poweredByHeader: false,
+  // No page uses next/image: the optimizer would decode images for anybody who asks, also without a session.
+  images: { unoptimized: true },
   async headers() {
     return [
       // Pages get their full policy from src/proxy.ts (it replaces this one); this covers what the proxy skips.

@@ -61,6 +61,7 @@ test.beforeAll(async ({ browser }) => {
   await expect(smtp.getByText("Signed in to the server and saved.")).toBeVisible();
   const zernio = page.getByRole("region", { name: "Zernio" });
   await zernio.getByLabel("Zernio API key").fill(GOOD_KEY);
+  await zernio.getByLabel("Your ADTsunami password").fill(member.password);
   await zernio.getByRole("button", { name: "Check and save" }).click();
   await expect(zernio.getByText(en.integrations.webhooks.state.active, { exact: true })).toBeVisible();
   await zernio.getByRole("button", { name: "Connect a business account" }).click();
@@ -96,9 +97,11 @@ test("the lead handling page sets the rotation and a Slack webhook that gets a t
 
   const slack = page.getByRole("region", { name: s.slack.title });
   await slack.getByLabel(s.slack.url).fill("https://hooks.slack.com.evil.test/services/T/B/x");
+  await slack.getByLabel("Your ADTsunami password").fill(member.password);
   await slack.getByRole("button", { name: s.slack.save }).click();
   await expect(slack.getByRole("alert")).toHaveText(en.errors.slack_url_invalid);
   await slack.getByLabel(s.slack.url).fill(SLACK_URL);
+  await slack.getByLabel("Your ADTsunami password").fill(member.password);
   await slack.getByRole("button", { name: s.slack.save }).click();
   await expect(slack.getByText(s.slack.saved.replace("{last4}", run.slice(-4)))).toBeVisible();
   await slack.getByRole("button", { name: s.slack.test }).click();

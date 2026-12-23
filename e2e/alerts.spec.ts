@@ -69,6 +69,7 @@ test.beforeAll(async ({ browser }) => {
   await meta.getByLabel("App ID", { exact: true }).fill(APP_ID);
   await meta.getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
+  await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
   await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
   await page.goto("/accounts");

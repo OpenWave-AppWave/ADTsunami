@@ -6,6 +6,7 @@ import { useState } from "react";
 import { CopyField } from "@/components/copy-field";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
+import { OwnPasswordField } from "@/components/own-password-field";
 import { useToast } from "@/components/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -103,7 +104,6 @@ function Connected({ name, connection, stages }: { name: string; connection: Con
 
 function Connect({ app, name }: { app: PeerApp; name: string }) {
   const t = useTranslations("integrations.ocean");
-  const tTeam = useTranslations("team");
   const format = useFormatter();
   const errorText = useErrorText("integrations.ocean");
   const toast = useToast();
@@ -120,7 +120,7 @@ function Connect({ app, name }: { app: PeerApp; name: string }) {
     <div className="grid gap-5">
       {/* Both ways need these: a code works only for the app at this address, and a session alone connects nothing. */}
       <Field id={`ocean-${app}-address`} label={t("theirAddress", { name })} type="url" inputMode="url" placeholder="https://" autoComplete="off" value={address} onChange={(e) => setAddress(e.target.value)} />
-      <Field id={`ocean-${app}-own-password`} type="password" label={tTeam("ownPassword")} maxLength={1024} value={own} onChange={(e) => setOwn(e.target.value)} autoComplete="current-password" />
+      <OwnPasswordField id={`ocean-${app}-own-password`} value={own} onChange={setOwn} required={false} />
       <div className="grid gap-3">
         <p className="max-w-prose text-sm text-text-secondary">{t("give", { name })}</p>
         <div>

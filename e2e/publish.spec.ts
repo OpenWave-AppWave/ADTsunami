@@ -71,6 +71,7 @@ test("a generated package: Runware key, a brief, its copy and one image", async 
   await page.goto("/integrations");
   if (!(await runware.getByText(/…0001/).isVisible())) {
     await runware.getByLabel(en.integrations.runware.fields.key).fill("runware-good-key-0001");
+    await runware.getByLabel("Your ADTsunami password").fill(member.password);
     await runware.getByRole("button", { name: en.integrations.runware.save }).click();
     await expect(runware.getByText(en.integrations.runware.saved)).toBeVisible();
   }
@@ -98,6 +99,7 @@ test("natively: the wizard previews the ad, waits for the compliance ticks and c
   await meta.getByLabel("App ID", { exact: true }).fill("1234567890");
   await meta.getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
+  await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
   await expect(meta.getByText(en.integrations.meta.changes.ok)).toBeVisible();
   await page.goto("/accounts");
@@ -223,6 +225,7 @@ test("through Zernio: one image, one form and one paused ad job, each with its s
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/integrations");
   await zernio.getByLabel("Zernio API key").fill("zernio-good-key-0001");
+  await zernio.getByLabel("Your ADTsunami password").fill(member.password);
   await zernio.getByRole("button", { name: "Check and save" }).click();
   await expect(zernio.getByText(/…0001/)).toBeVisible();
   await zernio.getByRole("button", { name: "Connect a business account" }).click();

@@ -17,12 +17,14 @@ const GOOD_TOKEN = "EAABfakeGoodToken0000000000000001";
 
 let page: Page;
 
+let member: ReturnType<typeof createMember>;
 test.beforeAll(async ({ browser }) => {
   sql("delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from app_setting where name = 'zernio';");
   await fake("/__reset", {});
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.200.0.1" } });
   page = await context.newPage();
-  await signIn(page, createMember("ads"));
+  member = createMember("ads");
+  await signIn(page, member);
 });
 
 const meta = () => page.getByRole("region", { name: "Meta Ads (native)" });
@@ -32,6 +34,7 @@ async function saveNative(secret: string, token: string) {
   await meta().getByLabel("App ID", { exact: true }).fill(APP_ID);
   await meta().getByLabel("App secret", { exact: true }).fill(secret);
   await meta().getByLabel("Access token", { exact: true }).fill(token);
+  await meta().getByLabel("Your ADTsunami password").fill(member.password);
   await meta().getByRole("button", { name: "Check and save" }).click();
 }
 
@@ -77,9 +80,11 @@ test("ad accounts are listed untracked; tracking one syncs its 30-day campaign r
 test("Zernio: a read-only key is refused; the hosted login connects and its ad accounts appear", async () => {
   await page.goto("/integrations");
   await zernio().getByLabel("Zernio API key").fill("zernio-read-only-0002");
+  await zernio().getByLabel("Your ADTsunami password").fill(member.password);
   await zernio().getByRole("button", { name: "Check and save" }).click();
   await expect(zernio().getByText(en.errors.zernio_key_read_only)).toBeVisible();
   await zernio().getByLabel("Zernio API key").fill("zernio-good-key-0001");
+  await zernio().getByLabel("Your ADTsunami password").fill(member.password);
   await zernio().getByRole("button", { name: "Check and save" }).click();
   await expect(zernio().getByText(/…0001/)).toBeVisible();
 

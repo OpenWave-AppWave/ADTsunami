@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { Gauge } from "@/components/gauge";
+import { OwnPasswordField } from "@/components/own-password-field";
 import { useToast } from "@/components/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,7 @@ export function RunwareSection({ saved, defaultBudget }: { saved: RunwareView; d
   const toast = useToast();
   const router = useRouter();
   const [key, setKey] = useState("");
+  const [own, setOwn] = useState("");
   const [budget, setBudget] = useState(String(saved?.budgetUsd ?? defaultBudget));
   const [message, setMessage] = useState<{ error?: string; success?: string }>({});
   const [pending, startTransition] = useLongTask();
@@ -59,7 +61,8 @@ export function RunwareSection({ saved, defaultBudget }: { saved: RunwareView; d
             setMessage({});
             const budgetUsd = Number(budget);
             // With a key saved and the key field empty, only the budget changes.
-            const result = key.trim() || !saved ? await runLong("saveRunwareKey", key, budgetUsd) : await setRunwareBudgetAction(budgetUsd);
+            const result = key.trim() || !saved ? await runLong("saveRunwareKey", key, budgetUsd, own) : await setRunwareBudgetAction(budgetUsd);
+            setOwn("");
             if (!result.ok) return setMessage({ error: errorText(result.error) });
             setKey("");
             setMessage({ success: key.trim() || !saved ? t("runware.saved") : t("runware.budgetSaved") });
@@ -92,6 +95,8 @@ export function RunwareSection({ saved, defaultBudget }: { saved: RunwareView; d
           onChange={(e) => setBudget(e.target.value)}
           className="max-w-40"
         />
+        {/* Another key only: the budget alone sends nothing anywhere else. */}
+        {(key.trim() || !saved) && <OwnPasswordField id="runware-own-password" value={own} onChange={setOwn} />}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" pending={pending}>
             {key.trim() || !saved ? t("runware.save") : t("runware.saveBudget")}

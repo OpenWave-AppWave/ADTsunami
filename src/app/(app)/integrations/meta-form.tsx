@@ -6,6 +6,7 @@ import { type ReactNode, useState } from "react";
 import { problemKey } from "@/app/(app)/accounts/problems";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
+import { OwnPasswordField } from "@/components/own-password-field";
 import { useToast } from "@/components/toast";
 import {
   AlertDialog,
@@ -183,6 +184,7 @@ export function MetaForm({ saved, expiresSoon, leadScopes }: { saved: Connection
   const toast = useToast();
   const router = useRouter();
   const [values, setValues] = useState({ appId: saved?.appId ?? "", appSecret: "", token: "" });
+  const [own, setOwn] = useState("");
   const [message, setMessage] = useState<{ error?: string; success?: string }>({});
   const [pending, startTransition] = useLongTask();
   const set = (key: keyof typeof values) => (e: { target: { value: string } }) => setValues({ ...values, [key]: e.target.value });
@@ -239,7 +241,8 @@ export function MetaForm({ saved, expiresSoon, leadScopes }: { saved: Connection
           e.preventDefault();
           startTransition(async () => {
             setMessage({});
-            const result = await runLong("saveNativeConnection", values);
+            const result = await runLong("saveNativeConnection", values, own);
+            setOwn("");
             if (!result.ok) return setMessage({ error: errorText(result.error) });
             setValues({ ...values, appSecret: "", token: "" });
             setMessage({ success: t("meta.saved", { count: result.accounts }) });
@@ -272,6 +275,7 @@ export function MetaForm({ saved, expiresSoon, leadScopes }: { saved: Connection
           onChange={set("token")}
           autoComplete="new-password"
         />
+        <OwnPasswordField id="meta-own-password" value={own} onChange={setOwn} />
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" pending={pending}>
             {t("meta.save")}

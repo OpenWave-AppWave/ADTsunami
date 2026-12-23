@@ -30,6 +30,7 @@ const HEADLINES = ["Ogród bez pracy w 1 dzień", "400 ogrodów bez kosiarki", "
 
 let page: Page;
 
+let member: ReturnType<typeof createMember>;
 test.beforeAll(async ({ browser }) => {
   sql(
     "delete from manager_build; delete from manager_offer_audit; delete from manager_offer; delete from ad_publish; delete from manager_recommendation; delete from manager_run; delete from manager_test; delete from manager_autopilot; delete from ad_account_goal; " +
@@ -40,7 +41,8 @@ test.beforeAll(async ({ browser }) => {
   await fake("/__scenario", { scenario: "ok" });
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.220.0.1" } });
   page = await context.newPage();
-  await signIn(page, createMember("builder"));
+  member = createMember("builder");
+  await signIn(page, member);
 });
 
 async function audit() {
@@ -66,17 +68,20 @@ test("set up: the native connection, Sklep Online tracked with goals, OpenRouter
   await meta.getByLabel("App ID", { exact: true }).fill("1234567890");
   await meta.getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
+  await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
   await expect(meta.getByText(en.integrations.meta.changes.ok)).toBeVisible();
   const openRouter = page.getByRole("region", { name: en.integrations.openrouter.title });
   if (!(await openRouter.getByText(/…0001/).isVisible())) {
     await openRouter.getByLabel(en.integrations.openrouter.fields.key).fill(OPENROUTER_KEY);
+    await openRouter.getByLabel("Your ADTsunami password").fill(member.password);
     await openRouter.getByRole("button", { name: en.integrations.openrouter.save }).click();
     await expect(openRouter.getByText(en.integrations.openrouter.saved)).toBeVisible();
   }
   const runware = page.getByRole("region", { name: en.integrations.runware.title });
   if (!(await runware.getByText(/…0001/).isVisible())) {
     await runware.getByLabel(en.integrations.runware.fields.key).fill("runware-good-key-0001");
+    await runware.getByLabel("Your ADTsunami password").fill(member.password);
     await runware.getByRole("button", { name: en.integrations.runware.save }).click();
     await expect(runware.getByText(en.integrations.runware.saved)).toBeVisible();
   }

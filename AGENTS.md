@@ -118,7 +118,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   an active member answers for it: `distrustMailServerOf` (`team.ts`) stops it when that member loses access or changes
   their password, and `confirmSmtp` starts it again. Saving and confirming take the member's own password
   (`provePassword`), and so does everything that lets somebody in, puts somebody
-  out or outlives a session (`withOwnPassword`): invites, member actions, API keys, connecting an Ocean app. Public actions rate-limit by
+  out or outlives a session (`withOwnPassword`): invites, member actions, API keys, connecting an Ocean app.
+  The same for every place data goes out to: the keys of Meta, Zernio, Runware and OpenRouter and the Slack address (not
+  for removing one, a budget or a model). Public actions rate-limit by
   `clientIp` (rightmost X-Forwarded-For, IPv6 per /64).
 - OAuth for `/api/mcp` (contract K41): `src/lib/oauth.ts` holds the settings of `@better-auth/mcp` and the doors:
   `/api/auth/*` answers only the routes given to `authRoute`, everything else is 404, so a new better-auth endpoint must

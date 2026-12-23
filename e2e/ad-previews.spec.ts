@@ -27,6 +27,7 @@ type LogEntry = { method: string; path: string; query: string[]; range?: string 
 let page: Page;
 let leadId: string;
 
+let member: ReturnType<typeof createMember>;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
   sql(
@@ -37,7 +38,8 @@ test.beforeAll(async ({ browser }) => {
   page = await context.newPage();
   // Meta's preview is an iframe from facebook.com: the test never leaves the machine.
   await page.route(/^https:\/\/(www|business)\.facebook\.com\//, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Meta preview</title>" }));
-  await signIn(page, createMember("previews"));
+  member = createMember("previews");
+  await signIn(page, member);
 
   // Native: Sklep Online tracked and synced.
   await page.goto("/integrations");
@@ -45,11 +47,13 @@ test.beforeAll(async ({ browser }) => {
   await meta.getByLabel("App ID", { exact: true }).fill(APP_ID);
   await meta.getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
+  await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
   await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
   // Zernio: the key, the hosted login, Zernio Shop tracked and synced.
   const zernio = page.getByRole("region", { name: "Zernio" });
   await zernio.getByLabel("Zernio API key").fill(GOOD_KEY);
+  await zernio.getByLabel("Your ADTsunami password").fill(member.password);
   await zernio.getByRole("button", { name: "Check and save" }).click();
   await expect(zernio.getByText(en.integrations.webhooks.state.active, { exact: true })).toBeVisible();
   await zernio.getByRole("button", { name: "Connect a business account" }).click();

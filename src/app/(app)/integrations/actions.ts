@@ -175,12 +175,12 @@ const nativeInput = z.object({
 const NATIVE_FIELD_ERRORS: Record<string, string> = { appId: "invalid_app_id", appSecret: "invalid_app_secret", token: "invalid_token" };
 
 /** Checks the app and token with Meta, then saves the native connection and lists its ad accounts. */
-export async function saveNativeConnectionAction(input: z.input<typeof nativeInput>) {
-  const { user, session } = await requireMember();
+export async function saveNativeConnectionAction(input: z.input<typeof nativeInput>, ownPassword: string) {
+  const { user } = await requireMember();
   if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
   const parsed = nativeInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: NATIVE_FIELD_ERRORS[String(parsed.error.issues[0]?.path[0])] ?? "invalid_token" } as const;
-  const result = await withoutQueryValues(saveNativeConnection(parsed.data, { id: user.id, sessionId: session.id }));
+  const result = await withOwnPassword(ownPassword, (by) => saveNativeConnection(parsed.data, by));
   revalidatePath("/", "layout");
   return result;
 }
@@ -198,12 +198,12 @@ export async function removeConnectionAction(connectionId: string) {
  * Checks the Zernio key (read-write, ads allowed, this deployment's profile), saves it and sets the webhook up.
  * `webhook` is "set_up" or the error code of the setup; the key is saved either way.
  */
-export async function saveZernioKeyAction(key: string) {
-  const { user, session } = await requireMember();
+export async function saveZernioKeyAction(key: string, ownPassword: string) {
+  const { user } = await requireMember();
   if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
   const parsed = z.string().trim().regex(ZERNIO_KEY).safeParse(key);
   if (!parsed.success) return { ok: false, error: "zernio_key_refused" } as const;
-  const result = await withoutQueryValues(saveKeyWithWebhook(parsed.data, { id: user.id, sessionId: session.id }));
+  const result = await withOwnPassword(ownPassword, (by) => saveKeyWithWebhook(parsed.data, by));
   revalidatePath("/", "layout");
   return result;
 }
@@ -247,12 +247,12 @@ export async function removeWebhookAction() {
 const budget = z.number().min(0).max(10_000);
 
 /** Checks the Runware key with Runware, then saves it with the monthly budget (USD). */
-export async function saveRunwareKeyAction(key: string, budgetUsd: number) {
-  const { user, session } = await requireMember();
+export async function saveRunwareKeyAction(key: string, budgetUsd: number, ownPassword: string) {
+  const { user } = await requireMember();
   if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
   const parsed = z.object({ key: z.string().trim().min(8).max(500).regex(/^[^\s\p{Cc}]+$/u), budgetUsd: budget }).safeParse({ key, budgetUsd });
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.path[0] === "key" ? "runware_key_refused" : "invalid" } as const;
-  const result = await withoutQueryValues(saveRunwareKey(parsed.data.key, parsed.data.budgetUsd, { id: user.id, sessionId: session.id }));
+  const result = await withOwnPassword(ownPassword, (by) => saveRunwareKey(parsed.data.key, parsed.data.budgetUsd, by));
   revalidatePath("/", "layout");
   return result;
 }
@@ -277,12 +277,12 @@ export async function removeRunwareKeyAction() {
 // ---- OpenRouter (feature 018: call recordings)
 
 /** Checks the OpenRouter key with OpenRouter, then saves it encrypted. */
-export async function saveOpenRouterKeyAction(key: string) {
-  const { user, session } = await requireMember();
+export async function saveOpenRouterKeyAction(key: string, ownPassword: string) {
+  const { user } = await requireMember();
   if (!allow(`ads-save:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
   const parsed = z.string().trim().min(8).max(500).regex(/^[^\s\p{Cc}]+$/u).safeParse(key);
   if (!parsed.success) return { ok: false, error: "openrouter_key_refused" } as const;
-  const result = await withoutQueryValues(saveOpenRouterKey(parsed.data, { id: user.id, sessionId: session.id }));
+  const result = await withOwnPassword(ownPassword, (by) => saveOpenRouterKey(parsed.data, by));
   revalidatePath("/", "layout");
   return result;
 }
