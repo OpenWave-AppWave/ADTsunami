@@ -22,6 +22,8 @@ import {
   waitFor,
 } from "@/lib/ads-http";
 import { type AdAccountInfo, type AdInfo, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type ListedAd, type Outcome, ownStatus, type ProviderError, type ReachById, type ReachLevel, type Window } from "@/lib/ads-types";
+import { LIVE_FORM_FIELDS, type LiveForm, readLiveForm } from "@/lib/lead-form";
+import { formItem, type ListedForm, listedForm } from "@/lib/meta-graph";
 import { BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows } from "@/lib/meta-insights";
 import { allow } from "@/lib/rate-limit";
 import { isTimeZone } from "@/lib/report-period";
@@ -896,13 +898,28 @@ export async function adIdentities(key: string, accountId: string, adAccountId: 
   };
 }
 
-/** The lead forms of one Page (the first 100), read live through Zernio. */
-export async function pageLeadForms(key: string, accountId: string, pageId: string, options: Options = {}): Promise<Outcome<{ id: string; name: string }[]>> {
-  const result = await adsRequest("zernio", "GET", `/accounts/${accountId}/lead-forms`, { bearer: key, query: { pageId, limit: "100" }, timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS });
+/** The lead forms of one Page, archived ones too, read live through Zernio. */
+export async function pageLeadForms(key: string, accountId: string, pageId: string, options: Options = {}): Promise<Outcome<ListedForm[]>> {
+  const forms: ListedForm[] = [];
+  let cursor: string | undefined;
+  for (let n = 0; n < 20; n++) {
+    const result = await adsRequest("zernio", "GET", `/accounts/${accountId}/lead-forms`, { bearer: key, query: { pageId, limit: "100", ...(cursor && { cursor }) }, timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+    const parsed = z.object({ data: z.array(formItem), pagination: z.object({ nextCursor: z.string().max(2000).nullish(), hasMore: z.boolean().optional() }).optional() }).safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    forms.push(...parsed.data.data.map(listedForm));
+    cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
+    if (!cursor) return { ok: true, value: forms };
+  }
+  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+/** One lead form with everything Meta tells of it (feature 022), read live through Zernio; a form of another Page is not found. */
+export async function readForm(key: string, accountId: string, pageId: string, formId: string, options: Options = {}): Promise<Outcome<LiveForm>> {
+  const result = await adsRequest("zernio", "GET", `/lead-forms/${formId}`, { bearer: key, query: { accountId, pageId, fields: LIVE_FORM_FIELDS }, timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS });
   if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
-  const parsed = z.object({ data: z.array(z.object({ id: z.string().regex(/^\d{1,32}$/), name: z.string().optional() })) }).safeParse(result.body);
-  if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
-  return { ok: true, value: parsed.data.data.map((f) => ({ id: f.id, name: toStorable(f.name ?? f.id) })) };
+  const form = readLiveForm(result.body);
+  return form ? { ok: true, value: form } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
 /** Meta's rendering of a creative that does not exist yet, through Zernio (a read sent as POST): the iframe address, or null. */

@@ -1,5 +1,5 @@
 import type { DateTimeFormatOptions } from "next-intl";
-import type { AdChangeField } from "@/db/schema";
+import type { AdChangeField, AdChangeObject } from "@/db/schema";
 import { type ChangeFormat, type ChangeT, changeValue } from "@/lib/ad-change-text";
 import { LINK_CTAS } from "@/lib/ad-content";
 import { type Bid, type EditChange, type Place, PLACEMENTS, recordedChanges } from "@/lib/ad-edit-text";
@@ -102,14 +102,15 @@ const TEXT_SHOWN = 200;
 const short = (value: string) => (value.length > TEXT_SHOWN ? `${value.slice(0, TEXT_SHOWN - 1).trimEnd()}…` : value);
 
 /** What one history row changed, as short sentences without a full stop: one per setting of an edit, else one. */
-export function rowChanges(words: Words, row: { field: AdChangeField; before: string; after: string; currency: string | null }): string[] {
+export function rowChanges(words: Words, row: { objectType: AdChangeObject; field: AdChangeField; before: string; after: string; currency: string | null }): string[] {
   const { t, format } = words;
   const changed = (label: string, before: string, after: string) => t("list.changed", { label, before, after });
   switch (row.field) {
     case "create":
-      return [t("fields.create")];
+      // A form runs nothing by itself, so it is not made paused.
+      return [t(row.objectType === "form" ? "fields.createForm" : "fields.create")];
     case "delete":
-      return [t(row.after === "archived" ? "values.archived" : "fields.delete")];
+      return [t(row.objectType === "form" ? "fields.archiveForm" : row.after === "archived" ? "values.archived" : "fields.delete")];
     case "copy":
       return [t("list.copied", { name: row.after })];
     case "edit": {

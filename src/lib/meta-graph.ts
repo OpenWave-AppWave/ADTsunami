@@ -29,6 +29,7 @@ import {
 import { type CreativeRead, graphPreviewHtml, parseGraphCreative, type PreviewFormat, previewSrc } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
 import { type AdAccountInfo, type AdInfo, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type Outcome, ownStatus, type ProviderError, type ReachById, type ReachLevel, type Window } from "@/lib/ads-types";
+import { type FormStatus, formStatus, LIVE_FORM_FIELDS, type LiveForm, readLiveForm } from "@/lib/lead-form";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows } from "@/lib/meta-insights";
 import { isTimeZone } from "@/lib/report-period";
@@ -41,7 +42,7 @@ type Options = { timeoutMs?: number; deadline?: number };
 export const appsecretProof = (token: string, appSecret: string) => createHmac("sha256", appSecret).update(token).digest("hex");
 
 const graphError = z.object({ error: z.object({ code: z.number(), error_subcode: z.number().optional(), is_transient: z.boolean().optional() }) });
-const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80000, 80003, 80004, 80014]);
+const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80000, 80003, 80004, 80005, 80014]);
 
 const pct = z.number().optional();
 const HEADERS = {
@@ -360,25 +361,42 @@ export async function listPages(credentials: NativeCredentials, options: Options
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
 }
 
-/** The lead forms of one Page, read with the Page token (the proof is computed with that token). */
-export async function leadForms(appSecret: string, pageToken: string, pageId: string, options: Options = {}): Promise<Outcome<{ id: string; name: string }[]>> {
-  const forms: { id: string; name: string }[] = [];
+/** One row of a Page's lead forms, the same natively and through Zernio, which passes on Meta's. */
+export const formItem = z.object({ id: GRAPH_ID, name: z.string().optional(), status: z.string().max(40).optional(), created_time: z.string().max(40).optional() });
+/** `created` is null when Meta's time cannot be read. */
+export type ListedForm = { id: string; name: string; status?: FormStatus; created?: string | null };
+export const listedForm = (f: z.infer<typeof formItem>): ListedForm => {
+  const created = Date.parse(f.created_time ?? "");
+  return { id: f.id, name: toStorable(f.name || f.id), status: formStatus(f.status), created: Number.isNaN(created) ? null : new Date(created).toISOString() };
+};
+
+/** The lead forms of one Page, archived ones too, read with the Page token (the proof is computed with that token). */
+export async function leadForms(appSecret: string, pageToken: string, pageId: string, options: Options = {}): Promise<Outcome<ListedForm[]>> {
+  const forms: ListedForm[] = [];
   let after: string | undefined;
   for (let n = 0; n < MAX_PAGES; n++) {
     if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("meta", "GET", `/${pageId}/leadgen_forms`, {
       bearer: pageToken,
-      query: { fields: "id,name,status", limit: "100", appsecret_proof: appsecretProof(pageToken, appSecret), ...(after && { after }) },
+      query: { fields: "id,name,status,created_time", limit: "100", appsecret_proof: appsecretProof(pageToken, appSecret), ...(after && { after }) },
       timeoutMs: options.timeoutMs,
     });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
-    const parsed = page(z.object({ id: GRAPH_ID, name: z.string().optional() })).safeParse(result.body);
+    const parsed = page(formItem).safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
-    for (const f of parsed.data.data) forms.push({ id: f.id, name: toStorable(f.name ?? f.id) });
+    forms.push(...parsed.data.data.map(listedForm));
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
     if (!after) return { ok: true, value: forms };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+/** One lead form with everything Meta tells of it (feature 022), read with its Page's token. */
+export async function readForm(appSecret: string, pageToken: string, formId: string, options: Options = {}): Promise<Outcome<LiveForm>> {
+  const result = await adsRequest("meta", "GET", `/${formId}`, { bearer: pageToken, query: { fields: LIVE_FORM_FIELDS, appsecret_proof: appsecretProof(pageToken, appSecret) }, timeoutMs: options.timeoutMs });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+  const form = readLiveForm(result.body);
+  return form ? { ok: true, value: form } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
 const LEAD_FIELDS = "id,created_time,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,field_data,custom_disclaimer_responses,is_organic,platform";

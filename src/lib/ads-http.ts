@@ -5,7 +5,7 @@
  * accounts (feature 014: a status between active and paused, a daily or lifetime budget; feature 015: a paused lead ad
  * created from the generator with its campaign, ad set, creative, image and form, and deleting what a publish created;
  * feature 022: a member's edit, paused copy, archiving or deletion of a campaign, ad set or ad, with the picture and the
- * creative an edited ad needs) go only through `adsWrite`, which sends exactly what one confirmed, still pending
+ * creative an edited ad needs, a lead form created or archived by itself) go only through `adsWrite`, which sends exactly what one confirmed, still pending
  * `ad_change` row says, on its own list (`WRITE_ROUTES`). `validateEdit` asks Meta whether it would take an edit and can
  * send nothing that changes anything.
  */
@@ -17,8 +17,9 @@ import { CREATIVE_PARTS, KEPT_SPECS, KEPT_VALUES, LINK_KEYS, MAX_CONTENT, rebuil
 import { BID_STRATEGIES, canonical, GEO_KEYS, PLACEMENTS, type Recorded, type Targeting } from "@/lib/ad-edit-text";
 import { MAX_TARGETING } from "@/lib/ad-object";
 import { PREVIEW_FORMATS } from "@/lib/ad-preview";
-import { isHttpsUrl, LEAD_CTAS } from "@/lib/ad-publish-plan";
+import { LEAD_CTAS } from "@/lib/ad-publish-plan";
 import { db } from "@/lib/db";
+import { CONTACT_FIELDS, CONTACT_TYPES, FORM_LIMITS, FORM_LOCALES, isHttpsUrl, LIVE_FORM_FIELDS } from "@/lib/lead-form";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import { readCapped } from "@/lib/read-capped";
 
@@ -120,7 +121,7 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
     method: "GET",
     path: /^\/\d{1,32}$/,
     query: ["fields", "thumbnail_width", "thumbnail_height", "appsecret_proof"],
-    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS, CAMPAIGN_SETUP_FIELDS, ADSET_SETUP_FIELDS, CAMPAIGN_EDIT_FIELDS, ADSET_EDIT_FIELDS, AD_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS, ADSET_TREE_FIELDS] },
+    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS, CAMPAIGN_SETUP_FIELDS, ADSET_SETUP_FIELDS, CAMPAIGN_EDIT_FIELDS, ADSET_EDIT_FIELDS, AD_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS, ADSET_TREE_FIELDS, LIVE_FORM_FIELDS] },
   },
   { service: "meta", method: "GET", path: /^\/search$/, query: ["type", "location_types", "q", "limit", "locale", "appsecret_proof"], fixed: { type: ["adgeolocation"], location_types: [LOCATION_TYPES], locale: SEARCH_LOCALES } },
   // Ad previews (feature 008): Meta's own rendering of an ad, one format per call.
@@ -155,6 +156,7 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/previews$/, query: ["connectionId"] },
   { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/instagram-identities$/, query: ["connectionId"] },
   { service: "zernio", method: "GET", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}\/lead-forms$/, query: ["pageId", "limit", "cursor"] },
+  { service: "zernio", method: "GET", path: /^\/lead-forms\/\d{1,32}$/, query: ["accountId", "pageId", "fields"], fixed: { fields: [LIVE_FORM_FIELDS] } },
   { service: "zernio", method: "GET", path: /^\/jobs\/[A-Za-z0-9_-]{1,64}$/, query: [] },
   // Campaign control (feature 014): live reads before a change and after it; the comparison (feature 016): setup.
   { service: "zernio", method: "GET", path: /^\/campaigns\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [CAMPAIGN_FIELDS, CAMPAIGN_SETUP_FIELDS, CAMPAIGN_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS] } },
@@ -230,8 +232,9 @@ const NATIVE_EDGES = { campaign: "campaigns", adset: "adsets", creative: "adcrea
  * `status` or `budget` (whole units, Zernio's shape) and the dialog's key as `Idempotency-Key`. Feature 015: a create
  * sends the body stored in the row to the object's edge of the account (a form to its Page; an image with the stored
  * bytes), through Zernio with the publish step as its key, so a retried step returns what it made. Feature 022: a
- * removal sets `status` to DELETED or ARCHIVED natively and deletes the object through Zernio (no archive there); an edit
- * and a copy are built by `editRequest` and `copyRequest`. Exported for its test.
+ * removal sets `status` to DELETED or ARCHIVED natively and deletes the object through Zernio (no archive there, except of
+ * a lead form, which Zernio's delete archives); an edit and a copy are built by `editRequest` and `copyRequest`.
+ * Exported for its test.
  */
 export function writeRequest(change: ChangeRow, context: WriteContext = {}): WriteRequest {
   const { appsecretProof = "", zernioAccountId = "", step, made } = context;
@@ -252,6 +255,12 @@ export function writeRequest(change: ChangeRow, context: WriteContext = {}): Wri
     const zernio = (path: string, body: Record<string, unknown>, query?: Record<string, string>): WriteRequest => ({ service: "zernio", method: "POST", path, ...(query && { query }), body, headers: { "Idempotency-Key": change.objectId } });
     if (change.objectType === "form") return zernio(`/accounts/${zernioAccountId}/lead-forms`, fields);
     return zernio(`/ad-accounts/${account}/ads`, fields, { connectionId: zernioAccountId });
+  }
+  if (change.field === "delete" && change.objectType === "form") {
+    if (change.after !== "archived") throw new ForbiddenCall("a lead form is only archived");
+    if (change.source === "native") return { service: "meta", method: "POST", path: `/${change.objectId}`, body: { status: "ARCHIVED", appsecret_proof: appsecretProof }, headers: {} };
+    const { page_id } = JSON.parse(change.before ?? "{}") as { page_id: string };
+    return { service: "zernio", method: "DELETE", path: `/lead-forms/${change.objectId}`, query: { accountId: zernioAccountId, pageId: page_id }, body: {}, headers: {} };
   }
   if (change.field === "delete") {
     if (change.source === "zernio" && change.after !== "deleted") throw new ForbiddenCall("Zernio cannot archive");
@@ -434,19 +443,26 @@ const jsonOf = (schema: z.ZodType) =>
     }
   });
 const signed = { appsecret_proof: z.string().regex(/^[0-9a-f]{64}$/) };
+// A lead form (features 015 and 022), always whole: the questions, then only the parts it has. The generator's older
+// plans may hold longer headlines than the form builder allows.
+const formKey = z.string().regex(/^[a-z0-9_]{1,80}$/);
 const questions = z
   .array(
-    z.strictObject({
-      type: z.string().regex(/^[A-Z_]{2,40}$/),
-      key: z.string().regex(/^q\d$/).optional(),
-      label: words(300).optional(),
-      options: z.array(z.strictObject({ key: z.string().regex(/^q\d_\d$/), value: words(80) })).max(8).optional(),
-    }),
+    z.union([
+      z.strictObject({ type: z.enum(Object.values(CONTACT_TYPES)) }),
+      z.strictObject({ type: z.literal("CUSTOM"), key: formKey, label: words(FORM_LIMITS.question), options: z.array(z.strictObject({ key: formKey, value: words(FORM_LIMITS.option) })).min(1).max(FORM_LIMITS.options).optional() }),
+    ]),
   )
   .min(1)
-  .max(15);
+  .max(CONTACT_FIELDS.length + FORM_LIMITS.questions);
+const heading = words(120);
+const callable = z.string().regex(/^\+[1-9]\d{6,14}$/);
+const country = z.string().regex(/^[A-Z]{2}$/);
+const paragraph = { title: heading, style: z.literal("PARAGRAPH_STYLE"), content: z.array(words(FORM_LIMITS.text)).length(1) };
+const nativeEnding = { title: heading, body: words(FORM_LIMITS.text).optional() };
+const zernioEnding = { thankYouTitle: heading, thankYouBody: words(FORM_LIMITS.text).optional() };
 const leadCta = z.enum(LEAD_CTAS);
-const locale = z.enum(["PL_PL", "EN_US"]);
+const locale = z.enum(FORM_LOCALES);
 const NATIVE_CREATES = {
   campaign: z.strictObject({ name: words(255), objective: z.literal("OUTCOME_LEADS"), status: z.literal("PAUSED"), special_ad_categories: z.literal("[]"), is_adset_budget_sharing_enabled: z.literal("false"), ...signed }),
   adset: z.strictObject({
@@ -472,12 +488,25 @@ const NATIVE_CREATES = {
   }),
   image: z.strictObject({ bytes: z.base64().min(4), ...signed }),
   form: z.strictObject({
-    name: words(200),
+    name: words(FORM_LIMITS.name),
     questions: jsonOf(questions),
-    privacy_policy: jsonOf(z.strictObject({ url: https, link_text: words(70) })),
-    follow_up_action_url: https,
-    context_card: jsonOf(z.strictObject({ title: words(120), style: z.literal("PARAGRAPH_STYLE"), content: z.array(words(600)).length(1) })),
-    thank_you_page: jsonOf(z.strictObject({ title: words(120), body: words(600), button_type: z.literal("VIEW_WEBSITE"), button_text: words(60), website_url: https })),
+    privacy_policy: jsonOf(z.strictObject({ url: https, link_text: words(FORM_LIMITS.linkText) })),
+    follow_up_action_url: https.optional(),
+    context_card: jsonOf(z.strictObject(paragraph)).optional(),
+    custom_disclaimer: jsonOf(
+      z.strictObject({
+        title: heading,
+        body: z.strictObject({ text: words(FORM_LIMITS.notice) }),
+        checkboxes: z.array(z.strictObject({ key: formKey, text: words(FORM_LIMITS.consent), is_required: z.boolean(), is_checked_by_default: z.literal(false) })).min(1).max(FORM_LIMITS.consents),
+      }),
+    ).optional(),
+    thank_you_page: jsonOf(
+      z.union([
+        z.strictObject({ ...nativeEnding, button_type: z.literal("VIEW_WEBSITE"), button_text: words(FORM_LIMITS.button), website_url: https }),
+        z.strictObject({ ...nativeEnding, button_type: z.literal("CALL_BUSINESS"), button_text: words(FORM_LIMITS.button), business_phone_number: callable, country_code: country }),
+        z.strictObject({ ...nativeEnding, button_type: z.literal("NONE") }),
+      ]),
+    ),
     locale,
     is_optimized_for_quality: z.enum(["true", "false"]),
     ...signed,
@@ -504,22 +533,34 @@ const NATIVE_CREATES = {
 };
 const ZERNIO_CREATES = {
   image: z.strictObject({ imageBase64: z.string().max(4_485_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/), filename: words(255) }),
-  form: z.strictObject({
-    platform: z.literal("meta"),
-    name: words(200),
-    pageId: metaId,
-    privacyPolicyUrl: https,
-    privacyPolicyLinkText: words(70),
-    questions,
-    locale,
-    contextCard: z.strictObject({ title: words(120), content: z.array(words(600)).length(1), style: z.literal("PARAGRAPH_STYLE") }),
-    thankYouTitle: words(120),
-    thankYouBody: words(600),
-    thankYouButtonText: words(60),
-    thankYouButtonType: z.literal("VIEW_WEBSITE"),
-    thankYouWebsiteUrl: https,
-    isOptimizedForQuality: z.boolean(),
-  }),
+  form: z.union(
+    [
+      { thankYouButtonType: z.literal("VIEW_WEBSITE"), thankYouButtonText: words(FORM_LIMITS.button), thankYouWebsiteUrl: https },
+      { thankYouButtonType: z.literal("CALL_BUSINESS"), thankYouButtonText: words(FORM_LIMITS.button), businessPhoneNumber: callable, countryCode: country },
+      { thankYouButtonType: z.literal("NONE") },
+    ].map((button) =>
+      z.strictObject({
+        platform: z.literal("meta"),
+        name: words(FORM_LIMITS.name),
+        pageId: metaId,
+        privacyPolicyUrl: https,
+        privacyPolicyLinkText: words(FORM_LIMITS.linkText),
+        questions,
+        locale,
+        contextCard: z.strictObject(paragraph).optional(),
+        customDisclaimer: z
+          .strictObject({
+            title: heading,
+            body: words(FORM_LIMITS.notice),
+            checkboxes: z.array(z.strictObject({ key: formKey, text: words(FORM_LIMITS.consent), isRequired: z.boolean(), isCheckedByDefault: z.literal(false) })).min(1).max(FORM_LIMITS.consents),
+          })
+          .optional(),
+        ...zernioEnding,
+        ...button,
+        isOptimizedForQuality: z.boolean(),
+      }),
+    ),
+  ),
   ad: z
     .strictObject({
       name: words(255),
@@ -641,7 +682,7 @@ const zernioLogin: Check = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}
  * a status (active or paused) of a campaign, ad set or ad, or the daily or lifetime budget of a campaign or ad set
  * (feature 014); a paused lead ad with its campaign, ad set, creative, image and form (feature 015); a member's edit,
  * paused copy (and the copy's name), archiving or deletion of a campaign, ad set or ad, and the picture and creative an
- * edited ad gets (feature 022). A body is either exact fields with their checks or an exact schema.
+ * edited ad gets, and a lead form's creation or archiving (feature 022). A body is either exact fields with their checks or an exact schema.
  */
 const WRITE_ROUTES: { service: Service; method: Method; path: RegExp; query?: Record<string, Check>; bodies: (Record<string, Check> | z.ZodType)[] }[] = [
   {
@@ -673,6 +714,7 @@ const WRITE_ROUTES: { service: Service; method: Method; path: RegExp; query?: Re
   { service: "zernio", method: "POST", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}\/lead-forms$/, bodies: [ZERNIO_CREATES.form] },
   { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/ads$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.ad] },
   { service: "zernio", method: "DELETE", path: /^\/(campaigns|ad-sets|ads)\/\d{1,32}$/, bodies: [{}] },
+  { service: "zernio", method: "DELETE", path: /^\/lead-forms\/\d{1,32}$/, query: { accountId: zernioLogin, pageId: (v) => metaId.safeParse(v).success }, bodies: [{}] },
 ];
 
 export type WriteAuth = { bearer: string; appsecretProof?: string };
@@ -726,7 +768,7 @@ export async function adsWrite(changeId: string, { bearer, appsecretProof, step 
     if (!shown && !(created && change.after === "deleted")) throw new ForbiddenCall("only an object a publish created, or one its member was shown, may be removed");
   }
   const context: WriteContext = { appsecretProof, step, made: change.made };
-  if ((change.field === "create" || step === "image") && change.source === "zernio") {
+  if (change.source === "zernio" && (change.field === "create" || change.objectType === "form" || step === "image")) {
     const [login] = await db.select({ id: metaConnection.zernioAccountId }).from(metaConnection).where(eq(metaConnection.id, change.connectionId));
     context.zernioAccountId = login?.id ?? "";
   }

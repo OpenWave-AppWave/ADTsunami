@@ -25,6 +25,8 @@ function pages() {
     ...detail("/leads/:id", lead),
     "/campaigns",
     "/campaigns?level=ad",
+    "/campaigns/forms",
+    "/campaigns/forms/new",
     "/accounts",
     // The ad analysis (feature 020): lanes, quadrant and the table by default; the same ads as cards.
     ...detail("/accounts/:id", account),

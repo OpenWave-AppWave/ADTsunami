@@ -299,7 +299,7 @@ describe("editing an ad through Zernio", () => {
     const edit = await editOf("211", { text: "refuse" });
     expect(await applyAdEdit(memberId, edit.request)).toEqual({ ok: false, error: "edit_refused", detail: "Not allowed words" });
     expect(ads.get("211")?.creative).toBe("901");
-    expect(await previewAdEdit(memberId, "211", await valuesOf("211", { form: "7777" }))).toEqual({ ok: false, error: "form_unknown" });
+    expect(await previewAdEdit(memberId, "211", await valuesOf("211", { form: "7777" }))).toEqual({ ok: false, error: "form_gone" });
     expect(await previewAdEdit(memberId, "211", await valuesOf("211", { picture: randomUUID() }))).toEqual({ ok: false, error: "picture_gone" });
   });
 });

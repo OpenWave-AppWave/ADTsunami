@@ -62,7 +62,7 @@ describe("an ad's content", () => {
 
   it("cuts a long text in the history, email and Slack, not in the review", () => {
     const sides = { before: JSON.stringify({ text: "a".repeat(900) }), after: JSON.stringify({ text: "b" }) };
-    expect(rowChanges(words("en"), { field: "edit", currency: "PLN", ...sides })[0].length).toBeLessThan(260);
+    expect(rowChanges(words("en"), { objectType: "ad", field: "edit", currency: "PLN", ...sides })[0].length).toBeLessThan(260);
     expect(one("en", { field: "text", before: "a".repeat(900), after: "b" })[1]).toHaveLength(900);
   });
 });
@@ -87,11 +87,18 @@ describe("placementsText", () => {
 });
 
 describe("rowChanges", () => {
-  const row = { before: "", after: "", currency: "PLN" };
+  const row = { objectType: "adset", before: "", after: "", currency: "PLN" } as const;
   it("tells archived from deleted and names a copy", () => {
     expect(rowChanges(words("en"), { ...row, field: "delete", before: "paused", after: "deleted" })).toEqual(["Deleted"]);
     expect(rowChanges(words("pl"), { ...row, field: "delete", before: "active", after: "archived" })).toEqual(["Zarchiwizowane"]);
     expect(rowChanges(words("en"), { ...row, field: "copy", before: '{"adsets":["1"],"ads":[]}', after: "Winter – copy" })).toEqual(["Copy named “Winter – copy”"]);
+  });
+
+  it("says that a lead form was created, not that it is paused, and that it was archived", () => {
+    const form = { ...row, objectType: "form" } as const;
+    expect(rowChanges(words("pl"), { ...form, field: "create", after: "{}" })).toEqual(["Utworzony"]);
+    expect(rowChanges(words("en"), { ...row, field: "create", after: "{}" })).toEqual(["Created, paused"]);
+    expect(rowChanges(words("pl"), { ...form, field: "delete", before: '{"page_id":"1","status":"active"}', after: "archived" })).toEqual(["Zarchiwizowany"]);
   });
 
   it("keeps an edit it cannot read out of the text", () => {

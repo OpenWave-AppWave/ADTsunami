@@ -44,7 +44,10 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   URL, rows per level), `ad-verdict.ts` (pure: Scale / Watch / Stop lanes from the "Ad scoring" rules against the target
   CPL or the period's average) and `analysis-views.ts` (views saved for the team); changes to
   campaigns, ad sets and ads (feature 014): `ad-changes.ts`; the campaigns view `/campaigns` (feature 022): `ads-tree.ts`
-  (every campaign, ad set or ad of an account with its switch, budget, figures and verdict; filters in the URL); publishing a generated ad (feature 015): `ad-publish.ts`
+  (every campaign, ad set or ad of an account with its switch, budget, figures and verdict; filters in the URL); lead forms
+  `/campaigns/forms` (feature 022): `lead-form.ts` (pure: the form as members edit it, Meta's limits, both request bodies
+  and the way back from a live form), `lead-forms.ts` (list, create, archive), `lead-form-proposal.ts` (the AI's draft);
+  publishing a generated ad (feature 015): `ad-publish.ts`
   (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body); editing what an ad shows (feature
   022): `ad-content.ts` (pure: what of an ad may change, the new creative) and `ad-content-edit.ts` (preview and apply).
 - `src/lib/ocean`: Ocean Connect, code shared by the three Ocean apps (events and their schemas, signatures, the client
@@ -161,7 +164,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   exactly what one confirmed, pending `ad_change` row says (`WRITE_ROUTES`: status active/paused, daily or lifetime
   budget; feature 015: paused creates of a lead ad's image, form, campaign, ad set, creative and ad, each an exact
   schema, and deleting an object a publish made; feature 022: edits of a campaign, ad set or ad, paused copies, archiving
-  and deleting), after a member confirmed a live preview (`ad-changes.ts`, `ad-publish.ts`, constitution IV). A new kind of change needs a `WRITE_ROUTES` entry with its exact body, a preview
+  and deleting, a lead form created or archived by itself), after a member confirmed a live preview (`ad-changes.ts`, `ad-publish.ts`, constitution IV). A new kind of change needs a `WRITE_ROUTES` entry with its exact body, a preview
   and the history row; never widen the lists otherwise. Responses are parsed with zod; text passes `toStorable`.
 - Editing, copying, removing (feature 022: `ad-edit.ts`, `ad-copy.ts`, `ad-remove.ts`): one `ad_change` row each (`edit`,
   `copy`, `delete`). An edit keeps every part of Meta's targeting the form does not show and is first checked by Meta
@@ -179,6 +182,11 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   brief when they are for a running ad. The bytes decide the type and metadata is removed; 3.3 MB at most, because Zernio
   takes no more per request (the browser makes larger ones smaller). The worker deletes those for running ads that
   nothing used within 7 days.
+- Lead forms belong to a Page: natively every call about one uses the Page's own token, through Zernio its `pageId`, and
+  the `ad_change` row names the first tracked account that reaches the Page (`create` with `object_id` `form:<key>`,
+  `delete` → `archived` with the Page in `before`). Meta cannot change a form, so "editing" starts a copy; what the builder
+  has no place for is a code of `LOST` and is named to the member, so a new setting of Meta's goes there or into the model.
+  The publish step uses the same bodies. Question, answer and consent keys are made of their words: leads carry them.
 - Publishing (`ad-publish.ts`): one `ad_publish` row per publish (the plan, never changed, and each step's progress);
   every step is one `ad_change` row (`field = create`, `object_id = <publish id>:<step>`, `read_back` = Meta's id) sent
   through `adsWrite`; a lease (`running_until`) keeps two runs apart; a retry starts after the last finished step.

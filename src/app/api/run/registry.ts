@@ -45,6 +45,15 @@ import {
   searchPlacesAction,
 } from "@/app/(app)/campaigns/actions";
 import {
+  applyArchiveFormAction,
+  applyFormAction,
+  formDefaultsAction,
+  loadFormAction,
+  previewArchiveFormAction,
+  previewFormAction,
+  proposeFormAction,
+} from "@/app/(app)/campaigns/forms/actions";
+import {
   applyRecommendationAction,
   auditOfferAction,
   createBuildAction,
@@ -97,6 +106,13 @@ export const LONG_ACTIONS = {
   applyCopy: applyCopyAction,
   previewRemove: previewRemoveAction,
   applyRemove: applyRemoveAction,
+  loadForm: loadFormAction,
+  formDefaults: formDefaultsAction,
+  proposeForm: proposeFormAction,
+  previewForm: previewFormAction,
+  applyForm: applyFormAction,
+  previewArchiveForm: previewArchiveFormAction,
+  applyArchiveForm: applyArchiveFormAction,
   publishTargets: publishTargetsAction,
   publishPreview: publishPreviewAction,
   publishSummary: publishSummaryAction,

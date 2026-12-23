@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { type CopyPackage, PREFILL_FIELDS } from "@/lib/ad-generator/schema";
+import type { CopyPackage } from "@/lib/ad-generator/schema";
+import { type ContactField, isHttpsUrl, type LeadForm, nativeFormBody, zernioFormBody } from "@/lib/lead-form";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 
 // Feature 015, pure and client-safe: what a publish of a generated ad creates (the plan a member confirms) and the exact
@@ -17,20 +18,6 @@ export type LeadCta = (typeof LEAD_CTAS)[number];
 /** Custom questions a form takes besides Meta's standard (prefilled) ones. */
 export const MAX_CUSTOM_QUESTIONS = 3;
 
-type PrefillField = (typeof PREFILL_FIELDS)[number];
-/** The generator's prefilled fields as Meta's standard question types. */
-export const QUESTION_TYPES: Record<PrefillField, string> = {
-  full_name: "FULL_NAME",
-  first_name: "FIRST_NAME",
-  last_name: "LAST_NAME",
-  email: "EMAIL",
-  phone_number: "PHONE",
-  city: "CITY",
-  zip_code: "ZIP",
-  company_name: "COMPANY_NAME",
-  job_title: "JOB_TITLE",
-};
-
 type CustomQuestion = CopyPackage["form"]["questions"][number];
 export type NewForm = {
   kind: "new";
@@ -39,7 +26,7 @@ export type NewForm = {
   privacyLinkText: string;
   locale: "PL_PL" | "EN_US";
   intro: { headline: string; text: string };
-  prefill: PrefillField[];
+  prefill: ContactField[];
   questions: Pick<CustomQuestion, "text" | "kind" | "options">[];
   higherIntent: boolean;
   thankYou: { headline: string; text: string; button: string };
@@ -71,14 +58,6 @@ export type PublishPlan = {
 
 const GRAPH_ID = z.string().regex(/^\d{1,32}$/);
 const text = (min: number, max: number) => z.string().trim().min(min).max(max);
-export const isHttpsUrl = (value: string) => {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password && url.hostname.includes(".");
-  } catch {
-    return false;
-  }
-};
 const httpsUrl = z.string().trim().max(2000).refine(isHttpsUrl);
 
 /** What the wizard's Meta preview needs (a read: nothing is created). */
@@ -222,17 +201,20 @@ export function publishSteps(plan: Pick<PublishPlan, "source" | "campaign" | "fo
   return steps.filter((s) => !(s === "form" && plan.form.kind === "existing") && !(s === "campaign" && plan.campaign.kind === "existing"));
 }
 
-/** A new form's questions as Meta takes them: the standard prefilled ones, then the custom ones with keyed options. */
-export function formQuestions(form: Pick<NewForm, "prefill" | "questions">) {
-  return [
-    ...form.prefill.map((field) => ({ type: QUESTION_TYPES[field] })),
-    ...form.questions.slice(0, MAX_CUSTOM_QUESTIONS).map((q, i) => ({
-      type: "CUSTOM",
-      key: `q${i + 1}`,
-      label: q.text,
-      ...(q.kind === "multiple_choice" && q.options.length > 0 && { options: q.options.map((value, j) => ({ key: `q${i + 1}_${j + 1}`, value })) }),
-    })),
-  ];
+/** The new form as the form builder has it (`lead-form.ts`), its button opening the ad's website. */
+function builtForm({ form, websiteUrl }: PublishPlan): LeadForm {
+  const { name, locale, higherIntent, intro, prefill, questions, privacyUrl, privacyLinkText, thankYou } = form as NewForm;
+  return {
+    name,
+    locale,
+    higherIntent,
+    intro,
+    contact: prefill,
+    questions: questions.slice(0, MAX_CUSTOM_QUESTIONS).map((q) => ({ text: q.text, kind: q.kind === "multiple_choice" && q.options.length > 0 ? "choice" : "open", options: q.options })),
+    privacy: { url: privacyUrl, text: privacyLinkText },
+    consents: { title: "", text: "", boxes: [] },
+    thankYou: { headline: thankYou.headline, text: thankYou.text, button: "website", buttonText: thankYou.button, website: websiteUrl, phone: "" },
+  };
 }
 
 /** The ad's link post: the Page (and Instagram account), the text and the button that opens the form (or the site, in a preview). */
@@ -263,20 +245,8 @@ export function nativeBody(step: PublishStep, plan: PublishPlan, progress: Progr
   switch (step) {
     case "image":
       return { image: plan.imageId };
-    case "form": {
-      const form = plan.form as NewForm;
-      return {
-        page_id: plan.pageId,
-        name: form.name,
-        questions: json(formQuestions(form)),
-        privacy_policy: json({ url: form.privacyUrl, link_text: form.privacyLinkText }),
-        follow_up_action_url: plan.websiteUrl,
-        context_card: json({ title: form.intro.headline, style: "PARAGRAPH_STYLE", content: [form.intro.text] }),
-        thank_you_page: json({ title: form.thankYou.headline, body: form.thankYou.text, button_type: "VIEW_WEBSITE", button_text: form.thankYou.button, website_url: plan.websiteUrl }),
-        locale: form.locale,
-        is_optimized_for_quality: String(form.higherIntent),
-      };
-    }
+    case "form":
+      return nativeFormBody(builtForm(plan), plan.pageId);
     case "campaign":
       return { name: plan.campaign.name, objective: "OUTCOME_LEADS", status: "PAUSED", special_ad_categories: "[]", is_adset_budget_sharing_enabled: "false" };
     case "adset":
@@ -306,25 +276,7 @@ export function nativeBody(step: PublishStep, plan: PublishPlan, progress: Progr
  */
 export function zernioBody(step: PublishStep, plan: PublishPlan, progress: Progress): Record<string, unknown> {
   if (step === "image") return { image: plan.imageId, filename: `adtsunami-${plan.imageId.slice(0, 8)}` };
-  if (step === "form") {
-    const form = plan.form as NewForm;
-    return {
-      platform: "meta",
-      name: form.name,
-      pageId: plan.pageId,
-      privacyPolicyUrl: form.privacyUrl,
-      privacyPolicyLinkText: form.privacyLinkText,
-      questions: formQuestions(form),
-      locale: form.locale,
-      contextCard: { title: form.intro.headline, content: [form.intro.text], style: "PARAGRAPH_STYLE" },
-      thankYouTitle: form.thankYou.headline,
-      thankYouBody: form.thankYou.text,
-      thankYouButtonText: form.thankYou.button,
-      thankYouButtonType: "VIEW_WEBSITE",
-      thankYouWebsiteUrl: plan.websiteUrl,
-      isOptimizedForQuality: form.higherIntent,
-    };
-  }
+  if (step === "form") return zernioFormBody(builtForm(plan), plan.pageId);
   if (step !== "ad") throw new Error(`no Zernio step ${step}`);
   return {
     name: plan.adName,

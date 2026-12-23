@@ -302,6 +302,13 @@
       "when": 1798028898801,
       "tag": "0042_manager_wider",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798032181422,
+      "tag": "0043_ad_content_and_forms",
+      "breakpoints": true
     }
   ]
 }

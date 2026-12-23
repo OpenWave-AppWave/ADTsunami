@@ -27,6 +27,7 @@ import type { Outcome } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import * as graph from "@/lib/meta-graph";
+import type { ListedForm } from "@/lib/meta-graph";
 import { isUniqueViolation, type Result } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
@@ -105,7 +106,10 @@ type PageChoice = { id: string; name: string; instagram: { id: string; username:
 /** A Page the wizard offers, with the addresses last used to publish on it. */
 export type PageTarget = PageChoice & { privacyUrl: string; websiteUrl: string };
 
-/** The Pages (with Instagram and lead forms) an account's connection reaches, read live; page tokens stay on the server. */
+// Meta refuses an ad with an archived form.
+const usable = (forms: ListedForm[]) => forms.filter((f) => f.status === "active" || f.status === "unknown").map(({ id, name }) => ({ id, name }));
+
+/** The Pages (with Instagram and usable lead forms) an account's connection reaches, read live; page tokens stay on the server. */
 async function livePages(source: Source, adAccountId: string): Promise<{ ok: true; pages: (PageChoice & { token: string | null })[] } | { ok: false; error: string }> {
   if (source.kind === "native") {
     const pages = await graph.publishPages(source.credentials);
@@ -113,7 +117,7 @@ async function livePages(source: Source, adAccountId: string): Promise<{ ok: tru
     const withForms = await Promise.all(
       pages.value.map(async (p) => {
         const forms = p.token ? await graph.leadForms(source.credentials.appSecret, p.token, p.id) : null;
-        return { ...p, forms: forms?.ok ? forms.value : [] };
+        return { ...p, forms: forms?.ok ? usable(forms.value) : [] };
       }),
     );
     return { ok: true, pages: withForms };
@@ -123,7 +127,7 @@ async function livePages(source: Source, adAccountId: string): Promise<{ ok: tru
   const withForms = await Promise.all(
     pages.value.map(async (p) => {
       const forms = await zernio.pageLeadForms(source.key, source.accountId, p.id);
-      return { ...p, token: null, forms: forms.ok ? forms.value : [] };
+      return { ...p, token: null, forms: forms.ok ? usable(forms.value) : [] };
     }),
   );
   return { ok: true, pages: withForms };

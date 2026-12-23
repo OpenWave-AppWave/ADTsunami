@@ -1,23 +1,25 @@
 import { useEffect, useState } from "react";
 import type { LongActions } from "@/app/api/run/registry";
-import type { AdObject } from "@/db/schema";
 import { runLong } from "@/lib/run-long";
 
-type Preview = "previewCopy" | "previewRemove";
+type Preview = "previewCopy" | "previewRemove" | "previewArchiveForm";
 
-/** What a dialog shows before its confirmation, read live when it opens (null until then); `again` reads it anew, with a new key. */
-export function usePreview<K extends Preview>(name: K, type: AdObject, id: string) {
+/**
+ * What a dialog shows before its confirmation, read live when it opens (null until then); `again` reads it anew, with a
+ * new key. `scope`: the kind of object, or a lead form's Page.
+ */
+export function usePreview<K extends Preview>(name: K, scope: string, id: string) {
   const [result, setResult] = useState<Awaited<ReturnType<LongActions[K]>> | null>(null);
   const [run, setRun] = useState(0);
   useEffect(() => {
     let stale = false;
-    void runLong<Preview>(name, type, id).then((r) => {
+    void runLong<Preview>(name, scope, id).then((r) => {
       if (!stale) setResult(r as Awaited<ReturnType<LongActions[K]>>);
     });
     return () => {
       stale = true;
     };
-  }, [name, type, id, run]);
+  }, [name, scope, id, run]);
   const again = () => {
     setResult(null);
     setRun((n) => n + 1);

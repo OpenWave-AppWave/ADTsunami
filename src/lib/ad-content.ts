@@ -1,5 +1,6 @@
 import { type AdContent, type RawCreative, record } from "@/lib/ad-edit-text";
-import { isHttpsUrl, LEAD_CTAS } from "@/lib/ad-publish-plan";
+import { LEAD_CTAS } from "@/lib/ad-publish-plan";
+import { isHttpsUrl } from "@/lib/lead-form";
 
 // Feature 022, slice D, pure and browser-safe: what of an ad a member may edit, decided from its live creative, and the
 // new creative an edit makes. Meta's creatives never change, so an edit builds one like the ad's own with only the
@@ -181,7 +182,7 @@ export function planContent(ad: { name: string | null; creative: RawCreative | n
   }
   if (values.form !== shown.form) {
     const chosen = forms.find((f) => f.id === values.form);
-    if (!can.form || !chosen) return { error: "form_unknown" };
+    if (!can.form || !chosen) return { error: "form_gone" };
     before.form = { id: shown.form as string, name: forms.find((f) => f.id === shown.form)?.name ?? (shown.form as string) };
     after.form = { id: chosen.id, name: chosen.name };
   }

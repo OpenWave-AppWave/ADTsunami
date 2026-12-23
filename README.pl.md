@@ -51,6 +51,9 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   reklamę (kopia startuje wstrzymana), a archiwizujesz albo usuwasz po wpisaniu nazwy.
 - W reklamie zmieniasz teksty, przycisk, link, formularz i zdjęcie (wygenerowany obraz albo własne zdjęcie), a obok
   widzisz podgląd. Zanim cokolwiek trafi do Meta, porównujesz starą i nową wersję.
+- Formularze: wszystkie formularze błyskawiczne Twoich stron i leady z nich. Nowy zbudujesz z pomocą AI albo
+  samodzielnie, z podglądem na żywo: wstęp, dane kontaktowe, własne pytania, zgody i podziękowanie. Istniejący poprawisz
+  jako kopię albo zarchiwizujesz.
 - Wstrzymujesz i wznawiasz kampanie, zestawy reklam i reklamy oraz zmieniasz budżety. Przed każdą zmianą widać
   aktualny podgląd z Meta. Zmiana wymaga potwierdzenia członka zespołu i trafia do historii zmian.
 

@@ -167,7 +167,8 @@
     "compare": "Porównanie",
     "manager": "Menedżer AI",
     "approvals": "Do potwierdzenia",
-    "approvalsWaiting": "{count, plural, one {# zmiana do potwierdzenia} few {# zmiany do potwierdzenia} many {# zmian do potwierdzenia} other {# zmiany do potwierdzenia}}"
+    "approvalsWaiting": "{count, plural, one {# zmiana do potwierdzenia} few {# zmiany do potwierdzenia} many {# zmian do potwierdzenia} other {# zmiany do potwierdzenia}}",
+    "forms": "Formularze"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -1250,7 +1251,7 @@
     "text_required": "Wpisz tekst główny.",
     "headline_required": "Wpisz nagłówek.",
     "link_invalid": "Podaj pełny adres, który zaczyna się od https://.",
-    "form_unknown": "Strona tej reklamy nie ma już takiego formularza. Wybierz inny.",
+    "form_gone": "Strona tej reklamy nie ma już takiego formularza. Wybierz inny.",
     "picture_gone": "Tego zdjęcia już nie ma. Wybierz inne.",
     "edit_in_two": "Przez Zernio nie da się zmienić naraz tekstu, nagłówka, przycisku, linku i zdjęcia. Zapisz najpierw samo zdjęcie, a potem resztę.",
     "creative_refused": "Meta nie przyjęła nowej wersji. Reklama jest bez zmian.",
@@ -1258,7 +1259,17 @@
     "creative_not_set": "Nowa wersja powstała, ale Meta nie ustawiła jej w reklamie. Reklama jest bez zmian. Spróbuj ponownie za kilka minut.",
     "photo_invalid": "Wgraj zdjęcie PNG albo JPEG.",
     "photo_too_small": "Zdjęcie jest za małe. Krótszy bok musi mieć co najmniej 600 px.",
-    "photo_too_large": "Zdjęcie jest za duże. Zmniejsz je albo wybierz inne."
+    "photo_too_large": "Zdjęcie jest za duże. Zmniejsz je albo wybierz inne.",
+    "form_name_taken": "Na tej stronie jest już formularz o tej nazwie. Wpisz inną.",
+    "form_refused": "Meta nie przyjęła formularza.",
+    "form_unknown": "Meta nie odpowiedziała, więc nie wiadomo, czy formularz powstał. Sprawdź listę formularzy, zanim spróbujesz ponownie.",
+    "form_not_found": "Nie ma takiego formularza na stronach, do których masz dostęp.",
+    "form_archived": "Ten formularz jest już zarchiwizowany.",
+    "page_not_granted": "Logowanie w Zernio nie obejmuje tej strony. Połącz się z Meta ponownie i zaznacz ją.",
+    "no_pages": "Połączenie z Meta nie daje dostępu do żadnej strony na Facebooku. Nadaj go w ustawieniach firmy w Meta.",
+    "offer_missing": "Napisz w kilku słowach, co oferujesz.",
+    "ai_not_configured": "Najpierw zapisz klucz Runware albo OpenRouter w Integracjach.",
+    "ai_invalid": "AI odpowiedziało w złym formacie. Spróbuj ponownie."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -3006,7 +3017,9 @@
       "create": "Utworzone, wstrzymane",
       "delete": "Usunięte",
       "edit": "Zmienione ustawienia",
-      "copy": "Kopia"
+      "copy": "Kopia",
+      "createForm": "Utworzony",
+      "archiveForm": "Zarchiwizowany"
     },
     "values": {
       "active": "Aktywne",
@@ -3210,6 +3223,7 @@
     "sections": {
       "label": "Kampanie i konta",
       "campaigns": "Kampanie",
+      "forms": "Formularze",
       "accounts": "Konta",
       "winners": "Zwycięzcy",
       "compare": "Porównanie",
@@ -4527,6 +4541,250 @@
       "saving": "Zapisuję w Meta…",
       "save": "Zapisz zmiany",
       "keepEditing": "Wróć do edycji"
+    }
+  },
+  "forms": {
+    "title": "Formularze",
+    "description": "Formularze błyskawiczne Twoich stron na Facebooku i leady, które z nich przyszły.",
+    "new": "Nowy formularz",
+    "reading": "Czytam formularze z Meta…",
+    "readingExpect": "Zwykle kilka sekund.",
+    "unread": "{page}: {why}",
+    "leads": "{count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}",
+    "qualified": "zakwalifikowane: {count}",
+    "columns": {
+      "name": "Nazwa",
+      "page": "Strona",
+      "state": "Stan",
+      "created": "Utworzony",
+      "leads": "Leady",
+      "qualified": "Zakwalifikowane",
+      "actions": "Działania"
+    },
+    "states": {
+      "active": "Aktywny",
+      "draft": "Szkic",
+      "archived": "Zarchiwizowany",
+      "deleted": "Usunięty",
+      "unknown": "Stan nieodczytany"
+    },
+    "filters": {
+      "label": "Filtry formularzy",
+      "allPages": "Wszystkie strony",
+      "states": {
+        "current": "Bez zarchiwizowanych",
+        "archived": "Zarchiwizowane",
+        "any": "Wszystkie"
+      },
+      "count": "{count, plural, one {# formularz} few {# formularze} many {# formularzy} other {# formularza}}",
+      "showAll": "Pokaż wszystkie"
+    },
+    "actions": {
+      "menu": "Działania: {name}",
+      "view": "Podgląd",
+      "copy": "Popraw jako kopię",
+      "archive": "Zarchiwizuj…"
+    },
+    "empty": {
+      "noAccountsBody": "Formularze należą do stron na Facebooku. Zacznij śledzić konto reklamowe, a pokażemy formularze jego stron.",
+      "title": "Nie ma jeszcze formularzy",
+      "body": "Utwórz pierwszy, a potem wybierz go w reklamie.",
+      "noPagesTitle": "Brak stron na Facebooku",
+      "noPagesBody": "Połączenie z Meta nie daje dostępu do żadnej strony. Nadaj go w ustawieniach firmy w Meta.",
+      "noMatchTitle": "Nic nie pasuje do filtrów",
+      "noMatchBody": "Wybierz inną stronę albo stan."
+    },
+    "view": {
+      "reading": "Czytam formularz z Meta…",
+      "notShown": "Czego nie widać w tym podglądzie",
+      "id": "ID w Meta:"
+    },
+    "lost": {
+      "withDetail": "{what}: {detail}",
+      "questions": "Pytania, których nie ma w tym kreatorze",
+      "conditions": "Pytania zależne od poprzedniej odpowiedzi",
+      "question_notes": "Dopiski pod pytaniami",
+      "question_headline": "Nagłówek nad pytaniami",
+      "intro_photo": "Zdjęcie we wstępie",
+      "intro_list": "Wstęp był listą, teraz jest zwykłym tekstem",
+      "intro_button": "Własny przycisk we wstępie",
+      "notice": "Klauzula bez zgód do zaznaczenia",
+      "notice_links": "Linki w treści klauzuli",
+      "ticked": "Zgody zaznaczone z góry: teraz zaznacza je dopiero osoba wypełniająca",
+      "thank_you_button": "Inny przycisk na ekranie podziękowania",
+      "messenger": "Rozmowa w Messengerze po wysłaniu",
+      "phone_country": "Kraj numeru telefonu rozpoznajemy po numerze kierunkowym, a nie po zapisanym kodzie",
+      "language": "Język formularza: wybierz go ponownie",
+      "organic": "Ukrycie formularza poza reklamami",
+      "tracking": "Parametry śledzenia",
+      "unread": "Meta nie mówi, czy formularz sprawdzał telefon SMS-em albo wymagał służbowego e-maila"
+    },
+    "problems": {
+      "required": "Wypełnij to pole.",
+      "too_long": "Za długie: najwyżej {max, plural, one {# znak} few {# znaki} many {# znaków} other {# znaku}}.",
+      "too_many": "Za dużo: najwyżej {max}.",
+      "characters": "Usuń znaki specjalne, na przykład nowe wiersze.",
+      "https": "Podaj pełny adres zaczynający się od https://.",
+      "intro_both": "Wypełnij nagłówek i tekst albo zostaw oba pola puste.",
+      "options_needed": "Wpisz co najmniej dwie odpowiedzi.",
+      "repeated": "To już jest w formularzu. Zmień albo usuń powtórzenie.",
+      "phone": "Wpisz numer z kierunkowym kraju, np. +48 22 123 45 67.",
+      "asks_nothing": "Zaznacz choć jedno pole kontaktowe albo dodaj pytanie."
+    },
+    "preview": {
+      "title": "Podgląd",
+      "screens": "Ekran podglądu",
+      "screen": "Podgląd: {name}",
+      "names": {
+        "intro": "Wstęp",
+        "questions": "Pytania",
+        "privacy": "Zgody",
+        "end": "Koniec"
+      },
+      "headline": "Nagłówek",
+      "text": "Tekst",
+      "question": "Treść pytania",
+      "link": "Polityka prywatności",
+      "consent": "Treść zgody",
+      "button": "Przycisk",
+      "noIntro": "Bez wstępu: formularz zaczyna się od pytań.",
+      "asksNothing": "Formularz jeszcze o nic nie pyta.",
+      "contact": "Meta podpowie te dane z profilu osoby.",
+      "review": "Tu osoba sprawdza swoje odpowiedzi, zanim je wyśle.",
+      "policy": "Wysyłając formularz, osoba akceptuje:",
+      "required": "(wymagana)",
+      "optional": "(nieobowiązkowa)",
+      "next": "Dalej",
+      "send": "Wyślij",
+      "note": "Podgląd jest przybliżony. Własne napisy Meta pokaże w języku formularza."
+    },
+    "archive": {
+      "title": "Zarchiwizować „{name}”?",
+      "description": "Reklamy z tym formularzem przestaną zbierać leady.",
+      "ads": "{ads, plural, =0 {Nie znamy żadnej reklamy z tym formularzem.} one {Używa go # reklama (aktywne: {running}).} few {Używają go # reklamy (aktywne: {running}).} many {Używa go # reklam (aktywne: {running}).} other {Używa go # reklamy (aktywne: {running}).}}",
+      "leads": "{count, plural, =0 {Nie przyszedł z niego jeszcze żaden lead.} one {# dotychczasowy lead zostaje w ADTsunami.} few {# dotychczasowe leady zostają w ADTsunami.} many {# dotychczasowych leadów zostaje w ADTsunami.} other {# dotychczasowego leada zostaje w ADTsunami.}}",
+      "reading": "Sprawdzam formularz w Meta…",
+      "archiving": "Archiwizuję w Meta…",
+      "confirmName": "Wpisz „{name}”, aby potwierdzić",
+      "confirm": "Zarchiwizuj formularz",
+      "done": "Zarchiwizowano: {name}."
+    },
+    "builder": {
+      "back": "Formularze",
+      "title": "Nowy formularz",
+      "titleCopy": "Poprawiona kopia formularza",
+      "description": "Formularz otwiera się w reklamie na Facebooku i Instagramie. Sam nic nie kosztuje.",
+      "whyCopy": "Meta nie pozwala zmienić opublikowanego formularza. Popraw kopię, a potem wybierz ją w reklamie.",
+      "reading": "Czytam Twoje strony z Meta…",
+      "readingCopy": "Czytam formularz z Meta…",
+      "copyName": "{name} – kopia",
+      "lost": "Czego nie będzie w kopii",
+      "headline": "Nagłówek",
+      "text": "Tekst",
+      "upTo": "Do {max} znaków.",
+      "ai": {
+        "title": "Pomoc AI",
+        "description": "Napisze wstęp, pytania i podziękowanie. Potem zmienisz, co chcesz.",
+        "offer": "Co oferujesz?",
+        "offerHelp": "Dla kogo to jest, co ta osoba dostanie i co się stanie po wysłaniu formularza.",
+        "propose": "Zaproponuj",
+        "writing": "AI pisze propozycję…",
+        "writingExpect": "Zwykle kilkanaście sekund. Możesz dalej wypełniać formularz.",
+        "filled": "Gotowe: wstęp, pytania i podziękowanie są wypełnione. Sprawdź je przed utworzeniem.",
+        "kept": "Twoje teksty zostały bez zmian: {parts}. Propozycję AI możesz wstawić sam.",
+        "proposed": "Propozycja: {part}",
+        "replace": "Zastąp moją wersję: {part}",
+        "parts": {
+          "intro": "wstęp",
+          "questions": "pytania",
+          "thankYou": "podziękowanie"
+        },
+        "off": "AI może napisać wstęp, pytania i podziękowanie, gdy w <link>Integracjach</link> jest klucz dostawcy AI. Bez niego wypełnisz formularz samodzielnie."
+      },
+      "basics": {
+        "title": "Nazwa i strona",
+        "name": "Nazwa formularza",
+        "nameHelp": "Widzi ją tylko Twój zespół. Na jednej stronie nazwy nie mogą się powtarzać.",
+        "page": "Strona na Facebooku",
+        "locale": "Język formularza"
+      },
+      "type": {
+        "legend": "Typ formularza",
+        "volume": "Więcej leadów",
+        "volumeHelp": "Formularz wysyła się od razu po wypełnieniu.",
+        "intent": "Lepsze leady",
+        "intentHelp": "Przed wysłaniem trzeba jeszcze sprawdzić i potwierdzić odpowiedzi. Zgłoszeń bywa mniej."
+      },
+      "intro": {
+        "title": "Wstęp",
+        "description": "Pierwszy ekran. Zostaw puste, a formularz zacznie się od pytań."
+      },
+      "contact": {
+        "title": "Dane kontaktowe",
+        "description": "Meta podpowiada je z profilu osoby.",
+        "unreachable": "Bez e-maila i telefonu nie skontaktujesz się z tą osobą."
+      },
+      "questions": {
+        "title": "Własne pytania",
+        "description": "Do {max} pytań. Meta nie pozwala pytać między innymi o zdrowie, finanse, poglądy i numery dokumentów.",
+        "number": "Pytanie {number}",
+        "text": "Treść pytania",
+        "kind": "Rodzaj odpowiedzi: pytanie {number}",
+        "kinds": {
+          "choice": "Do wyboru",
+          "open": "Własnymi słowami"
+        },
+        "options": "Odpowiedzi",
+        "optionsHelp": "Każda w osobnym wierszu.",
+        "add": "Dodaj pytanie",
+        "up": "Przenieś wyżej: pytanie {number}",
+        "down": "Przenieś niżej: pytanie {number}",
+        "remove": "Usuń pytanie {number}"
+      },
+      "privacy": {
+        "title": "Polityka prywatności",
+        "url": "Adres polityki prywatności",
+        "urlHelp": "Podpowiadamy adres z ostatniego formularza tej strony.",
+        "text": "Tekst linku"
+      },
+      "consents": {
+        "title": "Zgody",
+        "description": "Na przykład zgoda na kontakt telefoniczny (RODO). Nieobowiązkowe pola można zostawić bez zaznaczenia.",
+        "text": "Tekst nad zgodami",
+        "number": "Zgoda {number}",
+        "box": "Treść zgody",
+        "boxHelp": "Napisz, kto i jak będzie się kontaktować. Tekst sprawdź z osobą, która u Was odpowiada za RODO.",
+        "required": "Wymagana",
+        "requiredHelp": "Bez zaznaczenia nie da się wysłać formularza.",
+        "add": "Dodaj zgodę",
+        "remove": "Usuń zgodę {number}"
+      },
+      "end": {
+        "title": "Podziękowanie",
+        "button": "Przycisk",
+        "buttons": {
+          "website": "Otwiera stronę",
+          "call": "Dzwoni do Was",
+          "none": "Bez przycisku"
+        },
+        "buttonText": "Napis na przycisku",
+        "website": "Adres strony",
+        "phone": "Numer telefonu",
+        "phoneHelp": "Z kierunkowym kraju, np. +48 22 123 45 67."
+      },
+      "check": "Sprawdź i utwórz",
+      "checking": "Sprawdzam na stronie w Meta…",
+      "fix": "{count, plural, one {Popraw # zaznaczone pole.} few {Popraw # zaznaczone pola.} many {Popraw # zaznaczonych pól.} other {Popraw # zaznaczonego pola.}}",
+      "done": "Formularz gotowy: {name}. Możesz go wybrać w reklamie.",
+      "review": {
+        "title": "Utworzyć „{name}”?",
+        "description": "Po utworzeniu nie da się go zmienić, można tylko zrobić poprawioną kopię.",
+        "list": "Zawartość formularza",
+        "none": "Brak",
+        "keepEditing": "Wróć do edycji",
+        "create": "Utwórz formularz",
+        "creating": "Tworzę formularz w Meta…"
+      }
     }
   }
 }

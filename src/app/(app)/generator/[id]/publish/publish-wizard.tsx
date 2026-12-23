@@ -22,8 +22,9 @@ import { Select } from "@/components/ui/select";
 // Types only from the server module: it stays out of the browser bundle.
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import type { PageTarget, PublishAccount } from "@/lib/ad-publish";
-import { isHttpsUrl, LEAD_CTAS, type LeadCta, MAX_CUSTOM_QUESTIONS, missingAcknowledgements, type PreviewInput, publishSteps, type PublishInput } from "@/lib/ad-publish-plan";
+import { LEAD_CTAS, type LeadCta, MAX_CUSTOM_QUESTIONS, missingAcknowledgements, type PreviewInput, publishSteps, type PublishInput } from "@/lib/ad-publish-plan";
 import { TideProgress } from "@/components/tide-progress";
+import { isHttpsUrl } from "@/lib/lead-form";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";

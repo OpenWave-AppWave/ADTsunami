@@ -38,8 +38,8 @@ import * as zernio from "@/lib/zernio";
 
 // Feature 014 (constitution IV): pausing and resuming campaigns, ad sets and ads, and changing budgets, only after a
 // member confirmed a preview read live from Meta, with one append-only `ad_change` row per change. Edits (`ad-edit.ts`,
-// an ad's in `ad-content-edit.ts`), copies (`ad-copy.ts`) and removals (`ad-remove.ts`) of feature 022 run on the same
-// steps: `reachable`, `recordChange`, `send` and `finish`.
+// an ad's in `ad-content-edit.ts`), copies (`ad-copy.ts`), removals (`ad-remove.ts`) and lead forms
+// (`lead-forms.ts`) of feature 022 run on the same steps: `reachable`, `recordChange`, `send` and `finish`.
 
 export const CHANGES_PER_WINDOW = 20;
 const WINDOW = "10 minutes";
@@ -124,6 +124,8 @@ async function objectFor({ type, id }: ChangeTarget) {
   return { ...row, campaignId: row.campaignId, name: row.name ?? id, connection: row.connection as Connection | null };
 }
 export type Found = NonNullable<Awaited<ReturnType<typeof objectFor>>>;
+/** The ad account a change is recorded under and its connection; a lead form belongs to no campaign. */
+export type Home = Pick<Found, "adAccountId" | "currency" | "connection"> & { campaignId: string | null };
 
 /** How the object is read: its account's working connection; null when there is none. */
 export async function sourceOf(connection: Connection | null): Promise<Source | null> {
@@ -252,7 +254,7 @@ const outcome = (row: Pick<Row, "state" | "errorCode" | "readBack">): ChangeOutc
   row.state === "applied" ? { ok: true, readBack: row.readBack } : row.state === "failed" ? { ok: false, error: row.errorCode ?? "change_refused" } : { ok: false, error: "change_in_progress" };
 
 /** What was asked for: the change its row records. */
-export type Asked = { type: AdObject; id: string; field: AdChangeField; after: string };
+export type Asked = { type: AdChangeObject; id: string; field: AdChangeField; after: string };
 
 /** The change a dialog's key already made (a double click, a retry); "foreign" when the key was another change's. */
 export async function changeByKey(key: string, asked: Pick<Asked, "id" | "field"> & { after?: string }, memberId: string): Promise<Row | "foreign" | null> {
@@ -275,7 +277,7 @@ export async function currencyProblem(source: Source, found: Found): Promise<str
   return currency.value === found.currency ? null : "currency_unknown";
 }
 
-const REFUSED: Partial<Record<AdChangeField, string>> = { status: "change_refused", edit: "edit_refused", copy: "copy_refused", delete: "remove_refused" };
+const REFUSED: Partial<Record<AdChangeField, string>> = { status: "change_refused", edit: "edit_refused", copy: "copy_refused", delete: "remove_refused", create: "form_refused" };
 
 const platformError = z.object({ message: z.string().optional(), error_user_title: z.string().nullish(), error_user_msg: z.string().nullish() });
 const explained = z.object({ error: platformError.extend({ details: z.object({ platformError: platformError.optional() }).nullish().catch(undefined) }) });
@@ -304,7 +306,7 @@ export type Look = { object: LiveObject | null; value: string | null };
 
 /** One change on its way: `memberId` null for autopilot (feature 019), which always notifies the team. */
 export type Applied = {
-  found: Found;
+  found: Home;
   request: Asked;
   before: string;
   name: string;
@@ -333,7 +335,7 @@ async function lookAt(source: Source, request: ChangeRequest): Promise<Outcome<L
  */
 export async function recordChange(
   memberId: string,
-  { found, source, key, request, before, name, currency }: { found: Found; source: Source; key: string; request: Asked; before: string; name: string; currency: string | null },
+  { found, source, key, request, before, name, currency }: { found: Home; source: Source; key: string; request: Asked; before: string; name: string; currency: string | null },
   within?: (tx: Tx) => Promise<string | null>,
 ): Promise<{ id: string } | ChangeOutcome> {
   try {
@@ -510,9 +512,11 @@ export async function send(changeId: string, source: Source, applied: Applied, g
 const major = (units: bigint | null, currency: string) => (units === null ? null : metaAmountToMajor(units, currency));
 
 /** A change in the team history: never the values of an edit (they are in its row), only which settings it changed. */
-function inWords({ field, after }: Asked, before: string, currency: string): string {
+function inWords({ type, field, after }: Asked, before: string, currency: string): string {
   if (field === "edit") return `edit: ${recordedChanges(before, after).map((c) => c.field).join(", ")}`;
   if (field === "copy") return `copy: ${after.replace(/[\r\n]+/g, " ").slice(0, 120)}`;
+  if (field === "create") return field;
+  if (field === "delete" && type === "form") return `${field}: ${after}`;
   const shown = (value: string) => (field === "status" || field === "delete" ? value : `${metaAmountToMajor(BigInt(value), currency)} ${currency}`);
   return `${field}: ${shown(before)} → ${shown(after)}`;
 }

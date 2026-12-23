@@ -167,7 +167,8 @@
     "compare": "Comparison",
     "manager": "AI manager",
     "approvals": "To confirm",
-    "approvalsWaiting": "{count, plural, one {# change to confirm} other {# changes to confirm}}"
+    "approvalsWaiting": "{count, plural, one {# change to confirm} other {# changes to confirm}}",
+    "forms": "Forms"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -1250,7 +1251,7 @@
     "text_required": "Enter the primary text.",
     "headline_required": "Enter a headline.",
     "link_invalid": "Enter a full address that starts with https://.",
-    "form_unknown": "This ad's Page no longer has that form. Choose another one.",
+    "form_gone": "This ad's Page no longer has that form. Choose another one.",
     "picture_gone": "This picture is gone. Choose another one.",
     "edit_in_two": "Through Zernio the text, headline, button, link and picture cannot all change at once. Save the picture on its own first, then the rest.",
     "creative_refused": "Meta did not accept the new version. The ad is unchanged.",
@@ -1258,7 +1259,17 @@
     "creative_not_set": "The new version was made, but Meta did not put it in the ad. The ad is unchanged. Try again in a few minutes.",
     "photo_invalid": "Upload a PNG or JPEG photo.",
     "photo_too_small": "The photo is too small. Its shorter side needs at least 600 px.",
-    "photo_too_large": "The photo is too large. Shrink it or choose another one."
+    "photo_too_large": "The photo is too large. Shrink it or choose another one.",
+    "form_name_taken": "This Page already has a form with this name. Enter another one.",
+    "form_refused": "Meta did not accept the form.",
+    "form_unknown": "Meta did not answer, so it is not known whether the form was created. Check the list of forms before you try again.",
+    "form_not_found": "There is no such form on the Pages you have access to.",
+    "form_archived": "This form is already archived.",
+    "page_not_granted": "The Zernio login does not cover this Page. Connect to Meta again and tick it.",
+    "no_pages": "The Meta connection gives no access to any Facebook Page. Grant it in Meta's business settings.",
+    "offer_missing": "Say in a few words what you offer.",
+    "ai_not_configured": "Save a Runware or OpenRouter key in Integrations first.",
+    "ai_invalid": "The AI answered in the wrong format. Try again."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -3006,7 +3017,9 @@
       "create": "Created, paused",
       "delete": "Deleted",
       "edit": "Settings edited",
-      "copy": "Copy"
+      "copy": "Copy",
+      "createForm": "Created",
+      "archiveForm": "Archived"
     },
     "values": {
       "active": "Active",
@@ -3210,6 +3223,7 @@
     "sections": {
       "label": "Campaigns and accounts",
       "campaigns": "Campaigns",
+      "forms": "Forms",
       "accounts": "Accounts",
       "winners": "Winners",
       "compare": "Comparison",
@@ -4527,6 +4541,250 @@
       "saving": "Saving at Meta…",
       "save": "Save changes",
       "keepEditing": "Keep editing"
+    }
+  },
+  "forms": {
+    "title": "Forms",
+    "description": "The Instant Forms of your Facebook Pages and the leads that came from them.",
+    "new": "New form",
+    "reading": "Reading the forms from Meta…",
+    "readingExpect": "Usually a few seconds.",
+    "unread": "{page}: {why}",
+    "leads": "{count, plural, one {# lead} other {# leads}}",
+    "qualified": "qualified: {count}",
+    "columns": {
+      "name": "Name",
+      "page": "Page",
+      "state": "State",
+      "created": "Created",
+      "leads": "Leads",
+      "qualified": "Qualified",
+      "actions": "Actions"
+    },
+    "states": {
+      "active": "Active",
+      "draft": "Draft",
+      "archived": "Archived",
+      "deleted": "Deleted",
+      "unknown": "State not read"
+    },
+    "filters": {
+      "label": "Form filters",
+      "allPages": "All Pages",
+      "states": {
+        "current": "Without archived",
+        "archived": "Archived",
+        "any": "All"
+      },
+      "count": "{count, plural, one {# form} other {# forms}}",
+      "showAll": "Show all"
+    },
+    "actions": {
+      "menu": "Actions: {name}",
+      "view": "View",
+      "copy": "Correct as a copy",
+      "archive": "Archive…"
+    },
+    "empty": {
+      "noAccountsBody": "Forms belong to Facebook Pages. Track an ad account and the forms of its Pages appear here.",
+      "title": "No forms yet",
+      "body": "Create the first one, then pick it in an ad.",
+      "noPagesTitle": "No Facebook Pages",
+      "noPagesBody": "The Meta connection gives no access to any Page. Grant it in Meta's business settings.",
+      "noMatchTitle": "Nothing matches the filters",
+      "noMatchBody": "Pick another Page or state."
+    },
+    "view": {
+      "reading": "Reading the form from Meta…",
+      "notShown": "Not shown in this preview",
+      "id": "ID in Meta:"
+    },
+    "lost": {
+      "withDetail": "{what}: {detail}",
+      "questions": "Questions this builder does not have",
+      "conditions": "Questions that depend on an earlier answer",
+      "question_notes": "Notes under the questions",
+      "question_headline": "The headline above the questions",
+      "intro_photo": "The photo in the intro",
+      "intro_list": "The intro was a list and is now plain text",
+      "intro_button": "The intro's own button",
+      "notice": "A notice without consents to tick",
+      "notice_links": "Links inside the notice",
+      "ticked": "Consents ticked in advance: now only the person ticks them",
+      "thank_you_button": "Another kind of button on the thank-you screen",
+      "messenger": "A Messenger chat after sending",
+      "phone_country": "The phone number's country is taken from its calling code, not from the saved code",
+      "language": "The form's language: pick it again",
+      "organic": "Hiding the form outside ads",
+      "tracking": "Tracking parameters",
+      "unread": "Meta does not say whether the form checked the phone by SMS or required a work email"
+    },
+    "problems": {
+      "required": "Fill in this field.",
+      "too_long": "Too long: at most {max, plural, one {# character} other {# characters}}.",
+      "too_many": "Too many: at most {max}.",
+      "characters": "Remove special characters, such as line breaks.",
+      "https": "Enter a full address that starts with https://.",
+      "intro_both": "Fill in the headline and the text, or leave both empty.",
+      "options_needed": "Enter at least two answers.",
+      "repeated": "This is already in the form. Change or remove the repeat.",
+      "phone": "Enter the number with its country code, e.g. +48 22 123 45 67.",
+      "asks_nothing": "Tick at least one contact field or add a question."
+    },
+    "preview": {
+      "title": "Preview",
+      "screens": "Preview screen",
+      "screen": "Preview: {name}",
+      "names": {
+        "intro": "Intro",
+        "questions": "Questions",
+        "privacy": "Consents",
+        "end": "End"
+      },
+      "headline": "Headline",
+      "text": "Text",
+      "question": "The question",
+      "link": "Privacy policy",
+      "consent": "The consent",
+      "button": "Button",
+      "noIntro": "No intro: the form starts with its questions.",
+      "asksNothing": "The form asks nothing yet.",
+      "contact": "Meta suggests these from the person's profile.",
+      "review": "Here the person checks their answers before sending.",
+      "policy": "By sending the form, the person accepts:",
+      "required": "(required)",
+      "optional": "(optional)",
+      "next": "Next",
+      "send": "Send",
+      "note": "The preview is approximate. Meta shows its own labels in the form's language."
+    },
+    "archive": {
+      "title": "Archive “{name}”?",
+      "description": "Ads with this form will stop collecting leads.",
+      "ads": "{ads, plural, =0 {We know of no ad with this form.} one {# ad uses it (active: {running}).} other {# ads use it (active: {running}).}}",
+      "leads": "{count, plural, =0 {No lead has come from it yet.} one {Its # lead stays in ADTsunami.} other {Its # leads stay in ADTsunami.}}",
+      "reading": "Checking the form in Meta…",
+      "archiving": "Archiving in Meta…",
+      "confirmName": "Type “{name}” to confirm",
+      "confirm": "Archive form",
+      "done": "Archived: {name}."
+    },
+    "builder": {
+      "back": "Forms",
+      "title": "New form",
+      "titleCopy": "Corrected copy of a form",
+      "description": "The form opens in an ad on Facebook and Instagram. By itself it costs nothing.",
+      "whyCopy": "Meta does not let anyone change a published form. Correct a copy, then pick it in the ad.",
+      "reading": "Reading your Pages from Meta…",
+      "readingCopy": "Reading the form from Meta…",
+      "copyName": "{name} – copy",
+      "lost": "What the copy will not have",
+      "headline": "Headline",
+      "text": "Text",
+      "upTo": "Up to {max} characters.",
+      "ai": {
+        "title": "AI help",
+        "description": "Writes the intro, questions and thank-you. Then change what you like.",
+        "offer": "What is the offer?",
+        "offerHelp": "Who it is for, what the person gets and what happens after they send the form.",
+        "propose": "Propose",
+        "writing": "The AI is writing a proposal…",
+        "writingExpect": "Usually under 20 seconds. You can go on filling in the form.",
+        "filled": "Done: the intro, questions and thank-you are filled in. Check them before you create the form.",
+        "kept": "Your own texts were left as they are: {parts}. You can put in the AI's version yourself.",
+        "proposed": "Proposal: {part}",
+        "replace": "Replace my version: {part}",
+        "parts": {
+          "intro": "intro",
+          "questions": "questions",
+          "thankYou": "thank-you"
+        },
+        "off": "The AI can write the intro, questions and thank-you once <link>Integrations</link> has an AI provider's key. Without it you fill in the form yourself."
+      },
+      "basics": {
+        "title": "Name and Page",
+        "name": "Form name",
+        "nameHelp": "Only your team sees it. A name can be used once on a Page.",
+        "page": "Facebook Page",
+        "locale": "Form language"
+      },
+      "type": {
+        "legend": "Form type",
+        "volume": "More volume",
+        "volumeHelp": "The form is sent as soon as it is filled in.",
+        "intent": "Higher intent",
+        "intentHelp": "People check and confirm their answers before sending. Usually fewer enquiries."
+      },
+      "intro": {
+        "title": "Intro",
+        "description": "The first screen. Leave it empty and the form starts with its questions."
+      },
+      "contact": {
+        "title": "Contact details",
+        "description": "Meta suggests them from the person's profile.",
+        "unreachable": "Without an email or a phone number you cannot contact the person."
+      },
+      "questions": {
+        "title": "Your own questions",
+        "description": "Up to {max} questions. Meta does not allow questions about health, finances, beliefs, document numbers and similar.",
+        "number": "Question {number}",
+        "text": "The question",
+        "kind": "Kind of answer: question {number}",
+        "kinds": {
+          "choice": "Pick one",
+          "open": "In their own words"
+        },
+        "options": "Answers",
+        "optionsHelp": "One per line.",
+        "add": "Add a question",
+        "up": "Move up: question {number}",
+        "down": "Move down: question {number}",
+        "remove": "Remove question {number}"
+      },
+      "privacy": {
+        "title": "Privacy policy",
+        "url": "Privacy policy address",
+        "urlHelp": "Suggested from this Page's last form.",
+        "text": "Link text"
+      },
+      "consents": {
+        "title": "Consents",
+        "description": "For example a consent to be called (GDPR). Optional ones can be left unticked.",
+        "text": "Text above the consents",
+        "number": "Consent {number}",
+        "box": "The consent",
+        "boxHelp": "Say who will get in touch and how. Check the wording with whoever looks after GDPR in your team.",
+        "required": "Required",
+        "requiredHelp": "The form cannot be sent without it.",
+        "add": "Add a consent",
+        "remove": "Remove consent {number}"
+      },
+      "end": {
+        "title": "Thank-you screen",
+        "button": "Button",
+        "buttons": {
+          "website": "Opens a website",
+          "call": "Calls you",
+          "none": "No button"
+        },
+        "buttonText": "Button text",
+        "website": "Website address",
+        "phone": "Phone number",
+        "phoneHelp": "With the country code, e.g. +48 22 123 45 67."
+      },
+      "check": "Check and create",
+      "checking": "Checking the Page in Meta…",
+      "fix": "{count, plural, one {Correct # marked field.} other {Correct # marked fields.}}",
+      "done": "Form ready: {name}. You can pick it in an ad.",
+      "review": {
+        "title": "Create “{name}”?",
+        "description": "Once created it cannot be changed, only corrected as a copy.",
+        "list": "What the form holds",
+        "none": "None",
+        "keepEditing": "Keep editing",
+        "create": "Create form",
+        "creating": "Creating the form in Meta…"
+      }
     }
   }
 }

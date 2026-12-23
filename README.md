@@ -46,6 +46,9 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   paused), archive or delete it after typing its name.
 - Edit an ad's texts, button, link, form and picture (one of the generated images or your own photo) next to a live
   preview. The review shows the old and the new version before anything is sent to Meta.
+- Lead forms: every Instant Form of your Pages with its leads. Build one from an offer with the AI's help or by hand, with a
+  live preview: intro, contact details, your own questions, consents and a thank-you screen. Correct one as a copy, or
+  archive it.
 - Pause and resume campaigns, ad sets and ads, and change budgets. Every change shows a live preview from Meta first,
   needs a member's confirmation and is recorded in the change history.
 

@@ -19,7 +19,7 @@ import type { AdEditForm } from "@/lib/ad-content-edit";
 import type { EditChange } from "@/lib/ad-edit-text";
 import { buttonText, changeLines } from "@/lib/ad-edit-words";
 import type { AdCreative } from "@/lib/ad-preview";
-import { isHttpsUrl } from "@/lib/ad-publish-plan";
+import { isHttpsUrl } from "@/lib/lead-form";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
@@ -175,7 +175,7 @@ export function AdForm({ form, back }: { form: AdEditForm; back: string }) {
                     ))}
                 </div>
               )}
-              {wrong("form_unknown") && <p className="text-xs text-destructive">{wrong("form_unknown")}</p>}
+              {wrong("form_gone") && <p className="text-xs text-destructive">{wrong("form_gone")}</p>}
               {(kind === "video" || kind === "carousel") && <p className="max-w-prose text-xs text-muted-foreground">{t(`only.${kind}`)}</p>}
             </Panel>
           )}

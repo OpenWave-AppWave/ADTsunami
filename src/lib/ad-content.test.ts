@@ -156,7 +156,7 @@ describe("planContent", () => {
     [image, { text: "x".repeat(3001) }, "invalid"],
     [lead, { link: LINK }, "invalid"],
     [lead, { button: "SHOP_NOW" }, "invalid"],
-    [lead, { form: "7777" }, "form_unknown"],
+    [lead, { form: "7777" }, "form_gone"],
     [video, { picture: "4f1c0b6e-8d4a-4f6e-9a51-2b3c4d5e6f70" }, "invalid"],
     [carousel, { headline: "Nowy" }, "invalid"],
   ] as [RawCreative, Partial<AdValues>, string][])("refuses what cannot be written (%#)", (creative, change, error) => {

@@ -21,7 +21,8 @@ import { cut } from "@/lib/ad-generator/enforce";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 // Types only from server modules: they stay out of the browser bundle.
 import type { PageTarget } from "@/lib/ad-publish";
-import { isHttpsUrl, LEAD_CTAS, type LeadCta, MAX_CUSTOM_QUESTIONS, missingAcknowledgements } from "@/lib/ad-publish-plan";
+import { LEAD_CTAS, type LeadCta, MAX_CUSTOM_QUESTIONS, missingAcknowledgements } from "@/lib/ad-publish-plan";
+import { isHttpsUrl } from "@/lib/lead-form";
 import type { BuildDetail, BuildPublishInput } from "@/lib/manager/builder";
 import { adsetBudget, builderBudget, daysInMonth } from "@/lib/manager/offer-rules";
 import { runLong } from "@/lib/run-long";

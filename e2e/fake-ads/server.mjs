@@ -26,6 +26,8 @@
 // creative (Meta `/{ad}?fields=…creative{…}`, Zernio `/creatives/{id}`), a new one (`/act_{id}/adcreatives`, also as a
 // check) set by `POST /{ad}`, or Zernio's `PATCH /ads/{id}` with `creative`; every later read shows it. A text with
 // `refuse` is refused, natively at the check and through Zernio at the write. Ads without a look below are lead ads.
+// Lead forms (feature 022): the Page's one form and every created one are listed, read whole (Meta `/{form}`, Zernio
+// `/lead-forms/{id}`) and archived; a name with `refuse` is refused with Meta's words; the AI answers a form proposal.
 // Ocean apps (feature 021): plays Hydrophone or MailOcean, with its own signing so that a mistake in the app's library
 // cannot hide. POST /fake/ocean/expect { app, code } takes that code from the app; POST /fake/ocean/join { app, code }
 // connects with a code the app made; POST /fake/ocean/emit { type, data } sends a signed event; GET /fake/ocean/events
@@ -55,7 +57,21 @@ const ZERNIO_KEYS = { "zernio-good-key-0001": "read-write", "zernio-read-only-00
 
 // The one Page the good token manages, with its own token, and its one lead form.
 const PAGE = { id: "5001", name: "Sklep Online Page", access_token: "EAABfakePageToken0000000000000009" };
-const FORM = { id: "6001", name: "Formularz zimowy", status: "ACTIVE" };
+const FORM = {
+  id: "6001",
+  name: "Formularz zimowy",
+  status: "ACTIVE",
+  created_time: "2026-11-02T09:00:00+0000",
+  page_id: PAGE.id,
+  locale: "PL_PL",
+  is_optimized_for_quality: false,
+  // Neither has a place in the form builder, so a copy names them.
+  question_page_custom_headline: "Powiedz nam coś więcej",
+  questions: [{ key: "full_name", type: "FULL_NAME", label: "Imię i nazwisko" }, { key: "email", type: "EMAIL", label: "E-mail" }, { key: "date_of_birth", type: "DOB", label: "Data urodzenia" }, { key: "rozmiar", type: "CUSTOM", label: "Jaki rozmiar nosisz?", options: [{ key: "s", value: "S" }, { key: "m", value: "M" }, { key: "l", value: "L" }] }],
+  context_card: { title: "Zima -30%", style: "PARAGRAPH_STYLE", content: ["Zostaw kontakt, a wyślemy kod rabatowy."] },
+  legal_content: { privacy_policy: { url: "https://sklep.example/prywatnosc", link_text: "Polityka prywatności" }, custom_disclaimer: { title: "Zgody", body: { text: "Zaznacz, na co się zgadzasz." }, checkboxes: [{ key: "kontakt", text: "Zgadzam się na kontakt telefoniczny.", is_required: true, is_checked_by_default: false }] } },
+  thank_you_page: { title: "Dziękujemy", body: "Kod wyślemy e-mailem.", button_type: "VIEW_WEBSITE", button_text: "Zobacz sklep", website_url: "https://sklep.example" },
+};
 // The Page's Instagram account (feature 015), read with the Page list when asked for.
 const INSTAGRAM = { id: "17841400000000001", username: "sklep_online" };
 /**
@@ -231,7 +247,7 @@ function reset() {
     // Feature 022: edited settings by object id ({ name, bidStrategy, bidAmount, roasFloor, start, end, targeting }).
     edits: new Map(),
     // Feature 015: objects created through the API, by id, and Zernio's answers by Idempotency-Key.
-    created: { campaigns: new Map(), adsets: new Map(), ads: new Map(), creatives: new Map(), forms: new Map(), images: new Map(), jobs: new Map() },
+    created: { campaigns: new Map(), adsets: new Map(), ads: new Map(), creatives: new Map(), forms: new Map([[FORM.id, { ...FORM }]]), images: new Map(), jobs: new Map() },
     createKeys: new Map(),
     zernioLeads: [],
     nativeLeads: [],
@@ -695,6 +711,13 @@ const parseJson = (value) => {
   }
 };
 
+/** A new form as Meta then lists and reads it (feature 022): what it was created with, on the one Page. */
+function addForm(form) {
+  const id = newId();
+  state.created.forms.set(id, { id, status: "ACTIVE", created_time: new Date().toISOString(), page_id: PAGE.id, ...form });
+  return id;
+}
+
 /** Meta's create edges (feature 015): form fields as Graph takes them, each object made paused as asked. */
 async function metaCreate(req, res, path, [, accountId, edge, pageId]) {
   const entry = state.log.at(-1);
@@ -705,8 +728,17 @@ async function metaCreate(req, res, path, [, accountId, edge, pageId]) {
   if (pageId) {
     if (token !== PAGE.access_token || pageId !== PAGE.id) return graphError(res, 190);
     if (missing(fields, ["name", "questions", "privacy_policy"]) || !parseJson(fields.questions)?.length || !parseJson(fields.privacy_policy)?.url) return graphError(res, 100);
-    const id = newId();
-    state.created.forms.set(id, { id, name: fields.name });
+    if (refusesName(fields.name)) return send(res, 400, { error: REFUSAL });
+    const id = addForm({
+      name: fields.name,
+      locale: fields.locale,
+      is_optimized_for_quality: fields.is_optimized_for_quality === "true",
+      questions: parseJson(fields.questions),
+      context_card: parseJson(fields.context_card),
+      legal_content: { privacy_policy: parseJson(fields.privacy_policy), custom_disclaimer: parseJson(fields.custom_disclaimer) },
+      thank_you_page: parseJson(fields.thank_you_page),
+      follow_up_action_url: fields.follow_up_action_url,
+    });
     return send(res, 200, { id });
   }
   if (!TOKENS[token]?.scopes.includes("ads_management")) return graphError(res, 200);
@@ -755,6 +787,14 @@ async function meta(req, res, url) {
     const fields = Object.fromEntries(new URLSearchParams(await rawBody(req)));
     Object.assign(entry, { body: fields, contentType: req.headers["content-type"] ?? null });
     const token = bearer(req);
+    // A form is archived with its Page's token (feature 022).
+    const form = state.created.forms.get(write);
+    if (form) {
+      if (token !== PAGE.access_token || fields.appsecret_proof !== createHmac("sha256", APP_SECRET).update(token).digest("hex")) return graphError(res, 190);
+      if (!["ARCHIVED", "ACTIVE"].includes(fields.status)) return graphError(res, 100);
+      form.status = fields.status;
+      return send(res, 200, { success: true });
+    }
     if (!TOKENS[token] || fields.appsecret_proof !== createHmac("sha256", APP_SECRET).update(token).digest("hex")) return graphError(res, 190, 467);
     if (!TOKENS[token].scopes.includes("ads_management")) return graphError(res, 200);
     if (!graphObject(write, "1001")) return graphError(res, 100, 33);
@@ -796,7 +836,9 @@ async function meta(req, res, url) {
   if ((!TOKENS[token] && !pageToken) || url.searchParams.get("appsecret_proof") !== proof) return graphError(res, 190, 467);
   if (state.scenario === "revoked") return graphError(res, 190, 460);
   // Page edges answer only to the Page token; everything else only to a user token.
-  if (/^\/\d+\/(leadgen_forms|leads)$/.test(path) !== pageToken) return graphError(res, 190);
+  const form = state.created.forms.get(path.slice(1));
+  if ((Boolean(form) || /^\/\d+\/(leadgen_forms|leads)$/.test(path)) !== pageToken) return graphError(res, 190);
+  if (form) return send(res, 200, form);
   if (path === "/me/accounts") {
     const instagram = url.searchParams.get("fields")?.includes("instagram_business_account") && { instagram_business_account: INSTAGRAM };
     return send(res, 200, { data: [{ ...PAGE, ...instagram }], paging: { cursors: { before: "b", after: "a" } } });
@@ -808,13 +850,13 @@ async function meta(req, res, url) {
     return send(res, 200, { data: [{ body: previewHtml("new", format) }] });
   }
   // Forms a publish created are listed too, as Meta does (the builder's next ads join the form its first ad made).
-  if (path === `/${PAGE.id}/leadgen_forms`) return send(res, 200, { data: [FORM, ...[...state.created.forms.values()].map((f) => ({ ...f, status: "ACTIVE" }))], paging: { cursors: { before: "b", after: "a" } } });
+  if (path === `/${PAGE.id}/leadgen_forms`) return send(res, 200, { data: [...state.created.forms.values()].map(({ id, name, status, created_time }) => ({ id, name, status, created_time })), paging: { cursors: { before: "b", after: "a" } } });
   const formLeads = path.match(/^\/(\d+)\/leads$/);
   if (formLeads) {
-    if (formLeads[1] !== FORM.id) return graphError(res, 100, 33);
+    if (!state.created.forms.has(formLeads[1])) return graphError(res, 100, 33);
     const filters = JSON.parse(url.searchParams.get("filtering") ?? "[]");
     const after = filters.find((f) => f.field === "time_created" && f.operator === "GREATER_THAN")?.value ?? 0;
-    const matching = newestFirst(state.nativeLeads.filter((l) => unixSeconds(l.created_time) > Number(after)), (l) => l.created_time);
+    const matching = newestFirst(state.nativeLeads.filter((l) => l.form_id === formLeads[1] && unixSeconds(l.created_time) > Number(after)), (l) => l.created_time);
     const { items, next } = paginate(matching, url.searchParams.get("after"), url.searchParams.get("limit"));
     return send(res, 200, { data: items, paging: { cursors: { before: "0", ...(next && { after: next }) }, ...(next && { next: `${PUBLIC_URL}/meta${path}?after=${next}` }) } });
   }
@@ -1246,8 +1288,20 @@ async function zernioPublish(req, res, url, path) {
     }
     if (formEdge) {
       if (input.platform !== "meta" || !input.name || !input.privacyPolicyUrl || !input.questions?.length) return zernioError(res, 400, "missing_required_field");
-      const id = newId();
-      state.created.forms.set(id, { id, name: input.name });
+      if (refusesName(input.name)) return zernioRefusal(res);
+      const { customDisclaimer: disclaimer, contextCard: card } = input;
+      const id = addForm({
+        name: input.name,
+        locale: input.locale,
+        is_optimized_for_quality: input.isOptimizedForQuality ?? false,
+        questions: input.questions,
+        ...(card && { context_card: card }),
+        legal_content: {
+          privacy_policy: { url: input.privacyPolicyUrl, link_text: input.privacyPolicyLinkText },
+          ...(disclaimer && { custom_disclaimer: { title: disclaimer.title, body: { text: disclaimer.body }, checkboxes: disclaimer.checkboxes.map((b) => ({ key: b.key, text: b.text, is_required: b.isRequired, is_checked_by_default: b.isCheckedByDefault })) } }),
+        },
+        thank_you_page: { title: input.thankYouTitle, body: input.thankYouBody, button_type: input.thankYouButtonType, button_text: input.thankYouButtonText, website_url: input.thankYouWebsiteUrl, business_phone_number: input.businessPhoneNumber, country_code: input.countryCode },
+      });
       return remember(201, { id, name: input.name, platform: "meta", pageId: input.pageId ?? PAGE.id, adAccountId: null });
     }
     const required = ["name", "adSetName", "goal", "budgetAmount", "countries", "imageUrl", "body", "headline", "callToAction", "leadGenFormId", "pageId"];
@@ -1277,6 +1331,19 @@ async function zernioPublish(req, res, url, path) {
     res.writeHead(204);
     return res.end();
   }
+  // One form (feature 022): read whole, or archived, which is how Zernio deletes one.
+  const [, formId] = path.match(/^\/lead-forms\/(\d+)$/) ?? [];
+  if (formId) {
+    const [form, pageId] = [state.created.forms.get(formId), url.searchParams.get("pageId")];
+    if (!url.searchParams.get("accountId")) return zernioError(res, 400, "missing_required_field", "accountId");
+    if (!form || (pageId && pageId !== PAGE.id)) return zernioError(res, 404, "resource_not_found");
+    if (req.method === "GET") return send(res, 200, form);
+    if (req.method !== "DELETE") return zernioError(res, 404, "not_found");
+    if (state.scenario === "write_forbidden") return zernioError(res, 403, "ads_connection_read_only");
+    form.status = "ARCHIVED";
+    res.writeHead(204);
+    return res.end();
+  }
   if (req.method === "POST" && /^\/ad-accounts\/act_\d+\/previews$/.test(path)) {
     const input = await body(req);
     if (!input.creativeSpec?.object_story_spec || !input.formats?.every((f) => PREVIEW_FORMATS.includes(f))) return zernioError(res, 400, "invalid_field_value");
@@ -1289,7 +1356,7 @@ async function zernioPublish(req, res, url, path) {
   if (req.method === "GET" && /^\/accounts\/[\w-]+\/lead-forms$/.test(path)) {
     const pageId = url.searchParams.get("pageId");
     if (pageId && pageId !== PAGE.id) return zernioError(res, 400, "invalid_field_value", "pageId");
-    return send(res, 200, { data: [FORM, ...state.created.forms.values()], pagination: { nextCursor: null, hasMore: false }, meta: { platform: "meta", pageId: PAGE.id } });
+    return send(res, 200, { data: [...state.created.forms.values()].map(({ id, name, status, created_time }) => ({ id, name, status, created_time })), pagination: { nextCursor: null, hasMore: false }, meta: { platform: "meta", pageId: PAGE.id } });
   }
   return false;
 }
@@ -1451,6 +1518,13 @@ export function managerAnswer(userText) {
   };
 }
 
+/** Feature 022: the words of a lead form (the user message starts with `TASK: lead_form`). */
+export const FORM_PROPOSAL = {
+  intro: { headline: "Bezpłatna wycena ogrodu", text: "Odpowiedz na dwa pytania, a oddzwonimy z ceną." },
+  questions: [{ text: "Jak duży jest ogród?", options: ["Do 300 m²", "Ponad 300 m²"] }, { text: "Na czym najbardziej Ci zależy?", options: [] }],
+  thankYou: { headline: "Mamy Twoje zgłoszenie", text: "Zadzwonimy w ciągu jednego dnia roboczego.", button: "Zobacz ogrody" },
+};
+
 /** Feature 019 phase B: the offer audit's scorecard (the user message starts with `TASK: offer_audit`). */
 export const AUDIT = {
   scores: {
@@ -1482,6 +1556,7 @@ export function phaseBAnswer(userText) {
   const text = String(userText ?? "");
   if (text.startsWith("TASK: offer_audit")) return AUDIT;
   if (text.startsWith("TASK: campaign_concepts")) return CONCEPTS;
+  if (text.startsWith("TASK: lead_form")) return FORM_PROPOSAL;
   return null;
 }
 
