@@ -1,13 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, createMember, expect, posted, signIn, test, toasts } from "./fixtures";
+import { adWrites, createMember, expect, nextStep, signIn, step, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // The AI manager's phase B (feature 019) against the fake AI (OpenRouter), the fake Runware and the fake Meta
-// (e2e/fake-ads/server.mjs): the offer is saved and audited (the fake's scorecard), handed to the generator; the
-// builder works the budget back from the goal, shows three distinct concepts, gets an image for each from the
-// generator and publishes them through 015 as one paused campaign with one ad set and one ad per concept.
+// (e2e/fake-ads/server.mjs): the offer is saved and audited (the fake's scorecard), then becomes a new ad (feature 024),
+// whose budget is worked back from the goal; a second ad from the same texts joins its campaign and its form.
 test.describe.configure({ mode: "serial" });
 
 const FAKE = "http://127.0.0.1:3002";
@@ -19,14 +18,13 @@ const OPENROUTER_KEY = "sk-or-v1-fake-good-key-0001";
 const WEBSITE = "https://ogrody.example/oferta";
 const PRIVACY = "https://ogrody.example/prywatnosc";
 const t = en.manager;
-const tp = en.publish;
+const n = en.newAd;
 const tg = en.generator;
 
 const fake = (path: string, body?: object) =>
   fetch(`${FAKE}${path}`, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then((r) => r.json());
 const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-tAc", statement).trim();
 const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, " ");
-const HEADLINES = ["Ogród bez pracy w 1 dzień", "400 ogrodów bez kosiarki", "Nawadnianie, które myśli samo"];
 
 let page: Page;
 
@@ -59,8 +57,6 @@ async function shots(name: string) {
   }
   await page.setViewportSize({ width: 1280, height: 900 });
 }
-
-const dialog = () => page.getByRole("alertdialog");
 
 test("set up: the native connection, Sklep Online tracked with goals, OpenRouter as the AI, Runware for images", async () => {
   await page.goto("/integrations");
@@ -96,9 +92,18 @@ test("set up: the native connection, Sklep Online tracked with goals, OpenRouter
     "insert into ad_account_goal (ad_account_id, target_cpl, monthly_lead_goal, daily_spend_cap) values ('1001', 20, 150, 90); " +
       `insert into app_setting (name, value) values ('ai_text', '{"provider":"openrouter","model":"google/gemini-3.8-flash"}') on conflict (name) do update set value = excluded.value;`,
   );
+  // The suggested budget leaves room for running lead campaigns: once synced, the account's own one is off, so that the
+  // numbers below do not depend on when the worker got to it.
+  await expect
+    .poll(() => {
+      compose("exec", "-T", "web", "node", "cli.mjs", "ads-sync");
+      return value("select last_synced_at is not null and sync_requested_at is null from ad_account where id = '1001';").split("\n")[0];
+    })
+    .toBe("t");
+  sql("update campaign set status = 'paused', status_at = now() at time zone 'UTC' + interval '1 day' where id = '9001';");
 });
 
-test("Offer: saved per account, evaluated by the AI into a scorecard, handed to the generator", async () => {
+test("Offer: saved per account, evaluated by the AI into a scorecard, made into a new ad", async () => {
   await page.goto("/manager?tab=offer&account=1001");
   await expect(page.getByRole("heading", { name: "Offer: Sklep Online" })).toBeVisible();
   await expect(page.getByRole("region", { name: t.offer.audit.title }).getByText(t.offer.audit.needsSave)).toBeVisible();
@@ -130,74 +135,74 @@ test("Offer: saved per account, evaluated by the AI into a scorecard, handed to 
   await audit();
   await shots("offer");
 
-  await page.getByRole("link", { name: t.offer.useInGenerator }).click();
+  await page.getByRole("link", { name: t.offer.makeAd }).click();
   await expect(page).toHaveURL(/\/generator\/new\?offer=[0-9a-f-]{36}$/);
-  await expect(page.getByLabel(tg.fields.name, { exact: true })).toHaveValue("Ogród bez pracy");
+  await expect(page.getByLabel(n.offer.label, { exact: true })).toHaveValue("Automatyczne nawadnianie i robot koszący z montażem w jeden dzień.\n\nCena: 1900 zł");
+  await page.getByText(n.offer.details.title, { exact: true }).click();
   await expect(page.getByLabel(tg.fields.guarantee, { exact: true })).toHaveValue("Zielony trawnik w 30 dni albo zwrot pieniędzy.");
-  await expect(page.getByLabel(tg.fields.offer, { exact: true })).toHaveValue("Automatyczne nawadnianie i robot koszący z montażem w jeden dzień.\n\nCena: 1900 zł");
 });
 
-test("Builder: the budget from the goal, three distinct concepts, an image each, one paused campaign through 015", async () => {
-  test.setTimeout(300_000);
+test("the former builder's address leads to a new ad with the account's offer, and a draft's to its ad", async () => {
   await page.goto("/manager?tab=builder&account=1001");
-  const form = page.getByRole("form", { name: t.builder.new.title });
-  await expect(form.getByLabel(t.builder.new.leads)).toHaveValue("150");
-  await expect(form.getByLabel("Target CPL (PLN)")).toHaveValue("20");
-  await expect(form.getByLabel(t.builder.new.offer)).toContainText("Account offer: Ogród bez pracy");
-  // 150 × 20 × 1.2 / days in the month, capped by the daily cap of PLN 90.
+  await expect(page).toHaveURL(/\/generator\/new\?account=1001&offer=[0-9a-f-]{36}$/);
+  const briefId = value(`insert into ad_brief (name, brief) values ('Szkic kreatora', '{"offer":"Nawadnianie","language":"pl"}') returning id;`).split("\n")[0];
+  const buildId = value(`insert into manager_build (ad_account_id, inputs) values ('1001', '{"briefId":"${briefId}"}') returning id;`).split("\n")[0];
+  await page.goto(`/manager?tab=builder&build=${buildId}`);
+  await expect(page).toHaveURL(new RegExp(`/generator/${briefId}$`));
+  await expect(step(page, "text")).toBeVisible();
+  sql(`delete from manager_build where id = '${buildId}'; delete from ad_brief where id = '${briefId}';`);
+});
+
+test("a new ad from the offer: the budget from the goal, then a second ad in the same campaign, all paused", async () => {
+  test.setTimeout(300_000);
+  /** A picture for the picked text, then on to the fourth step. */
+  const drawn = async (name: string) => {
+    await page.getByRole("button", { name: "Generate a picture" }).click();
+    await expect(page.getByRole("radio", { name })).toBeChecked({ timeout: 90_000 });
+    await nextStep(page, "place");
+  };
+  const create = async () => {
+    await page.getByRole("form", { name: n.check.form }).getByRole("checkbox", { name: /Gwarancja wymaga jasnych warunków/ }).check();
+    await page.getByRole("button", { name: n.check.create }).click();
+    await expect(page).toHaveURL(/\/generator\/publish\/[0-9a-f-]{36}$/, { timeout: 60_000 });
+    await expect(page.getByText(en.publish.result.states.created, { exact: true })).toBeVisible();
+  };
+
+  await page.goto("/manager?tab=builder&account=1001");
+  await nextStep(page, "text", n.offer.write);
+  await expect(page.getByRole("radio").first()).toBeChecked({ timeout: 60_000 });
+  await nextStep(page, "image");
+  await drawn(n.image.generated.replace("{n}", "1"));
+
+  // 150 leads × PLN 20 × 1.2 a month is over the account's daily cap of PLN 90.
+  await expect(page.getByLabel(n.place.budget.replace("{currency}", "PLN"))).toHaveValue("90");
   await expect
-    .poll(async () => plain(await form.getByRole("status").first().innerText()).replace(/\s+/g, " "))
-    .toMatch(/^Daily budget: PLN 90\.00 150 leads × PLN 20\.00 × 1\.2 ÷ (28|29|30|31) days = PLN (117|120|125|129)\.00 a day \(rounded up\) Capped by the account.s daily spend cap: PLN 90\.00\.$/);
-  await expect(page.getByRole("heading", { name: t.builder.drafts.empty.title })).toBeVisible();
+    .poll(async () => plain(await page.getByRole("form", { name: n.place.label }).innerText()))
+    .toContain("Suggested: PLN 90. That is what 150 leads a month take at about PLN 20 each. Not more than the account's daily cap.");
+  await page.getByRole("button", { name: new RegExp(`^${n.change}\\W+${n.place.form.title}$`) }).click();
+  await page.getByLabel(n.place.form.privacy).fill(PRIVACY);
+  await page.getByText(n.place.more.title, { exact: true }).click();
+  await page.getByLabel(n.place.more.website).fill(WEBSITE);
   await audit();
-  await form.getByRole("button", { name: t.builder.new.submit }).click();
-  await expect(page).toHaveURL(/tab=builder&build=[0-9a-f-]{36}$/, { timeout: 30_000 });
-  expect(value("select provider || ' ' || kind from generation_cost order by created_at desc limit 1;")).toBe("openrouter builder");
-
-  const concepts = page.getByRole("article");
-  await expect(concepts).toHaveCount(3);
-  for (const [i, headline] of HEADLINES.entries()) await expect(concepts.nth(i).getByRole("heading", { name: `Concept ${i + 1}: ${headline}` })).toBeVisible();
-  await expect(concepts.nth(0)).toContainText("Callout: Question");
-  await expect(concepts.nth(1)).toContainText("Angle: Kto: sąsiedzi z zadbanymi ogrodami");
-  await expect(concepts.nth(2)).toContainText("Callout: Exclamation");
-  await expect.poll(async () => plain(await page.getByRole("region", { name: "Campaign draft: Sklep Online" }).innerText())).toContain("For each of the 3 ad sets (one per concept): PLN 30.00 a day.");
-
-  // An edit is saved as a new generator version before the images.
-  await concepts.nth(2).getByLabel(tp.fields.description).fill("Montaż w jeden dzień");
-  await expect(concepts.nth(0).getByRole("button", { name: tg.generateImages })).toBeDisabled();
-  await page.getByRole("button", { name: t.builder.concepts.save }).click();
-  await expect(page.getByText(t.builder.concepts.saved).first()).toBeVisible();
-  // All at once: the worker finishes images once a minute.
-  for (let i = 0; i < 3; i++) await concepts.nth(i).getByRole("button", { name: tg.generateImages }).click();
-  for (let i = 0; i < 3; i++) {
-    await expect(concepts.nth(i).getByRole("link", { name: tg.images.download })).toHaveCount(1, { timeout: 90_000 });
-  }
-  for (let i = 0; i < 3; i++) {
-    await expect(concepts.nth(i).getByRole("radio", { name: tp.fields.imageOption.replace("{n}", "1") })).toBeChecked();
-  }
-
-  const publish = page.getByRole("region", { name: t.builder.publish.title });
-  await expect(posted(publish, "build-page")).toHaveValue("5001");
-  await publish.getByLabel(tp.fields.website).fill(WEBSITE);
-  await publish.getByLabel(tp.fields.privacy).fill(PRIVACY);
-  await expect(concepts.nth(2).getByLabel(tp.fields.description)).toHaveValue("Montaż w jeden dzień");
-  // Every concept's compliance note must be ticked first.
-  await publish.getByRole("button", { name: t.builder.publish.create }).click();
-  await expect(publish.getByRole("alert")).toHaveText(tp.ticks);
-  for (let i = 0; i < 3; i++) await concepts.nth(i).getByRole("checkbox", { name: /Gwarancja wymaga jasnych warunków/ }).check();
-  await audit();
-  await shots("builder");
+  await shots("place");
+  await nextStep(page, "check");
   expect(adWrites(await fake("/__log"))).toEqual([]);
-  await publish.getByRole("button", { name: t.builder.publish.create }).click();
-  await expect(dialog().getByRole("heading", { name: "Create a campaign with 3 ads in Sklep Online?" })).toBeVisible();
-  await expect.poll(async () => plain(await dialog().innerText())).toMatch(/3 × PLN 30\.00 a day from [A-Z][a-z]{2} \d{1,2}, \d{4}, PL, age 18–65/);
-  await dialog().evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
-  await audit();
-  await dialog().getByRole("button", { name: tp.confirm.submit }).click();
-  // The toast and its screen reader announcement both carry the text.
-  await expect(page.getByText("Created 3 ads, all paused.").first()).toBeVisible({ timeout: 60_000 });
+  await create();
 
-  // One campaign, then per concept an ad set, a creative and an ad; one new form, reused by concepts 2 and 3.
+  // The second version of the texts, in the campaign and with the form that exist now.
+  await page.getByRole("link", { name: en.publish.result.again }).click();
+  await expect(step(page, "text")).toBeVisible();
+  await page.getByRole("radio", { name: /400 ogrodów bez kosiarki$/ }).check();
+  await nextStep(page, "image");
+  await drawn(n.image.generated.replace("{n}", "2"));
+  // It adds to the campaign, so the member says how much; what the campaign has stands beside the field.
+  const budget = page.getByLabel(n.place.budget.replace("{currency}", "PLN"));
+  await expect(budget).toHaveValue("");
+  await expect.poll(async () => plain(await page.getByRole("form", { name: n.place.label }).innerText())).toContain(`${n.place.why.joins} The campaign already has PLN 90 a day.`);
+  await budget.fill("30");
+  await nextStep(page, "check");
+  await create();
+
   const writes = adWrites(await fake("/__log"));
   expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual([
     "POST /meta/act_1001/adimages",
@@ -206,21 +211,15 @@ test("Builder: the budget from the goal, three distinct concepts, an image each,
     "POST /meta/act_1001/adsets",
     "POST /meta/act_1001/adcreatives",
     "POST /meta/act_1001/ads",
-    ...Array.from({ length: 2 }, () => ["POST /meta/act_1001/adimages", "POST /meta/act_1001/adsets", "POST /meta/act_1001/adcreatives", "POST /meta/act_1001/ads"]).flat(),
+    "POST /meta/act_1001/adimages",
+    "POST /meta/act_1001/adsets",
+    "POST /meta/act_1001/adcreatives",
+    "POST /meta/act_1001/ads",
   ]);
   const bodies = writes.map((w) => w.body as Record<string, string>);
   const campaignId = value("select progress->'campaign'->>'id' from ad_publish order by created_at limit 1;");
   expect(bodies[2]).toMatchObject({ status: "PAUSED", objective: "OUTCOME_LEADS" });
-  for (const n of [3, 7, 11]) expect(bodies[n]).toMatchObject({ campaign_id: campaignId, daily_budget: "3000", status: "PAUSED" });
-  for (const n of [5, 9, 13]) expect(bodies[n]).toMatchObject({ status: "PAUSED" });
-  expect(value("select string_agg(state, ' ' order by created_at) from ad_publish;")).toBe("created created created");
-  expect(value("select jsonb_array_length(publish_ids) from manager_build;")).toBe("3");
-  expect(value("select count(*) from account_event where type = 'build_published' and created_at > now() - interval '5 minutes';")).toBe("1");
-
-  const published = page.getByRole("region", { name: t.builder.published.title });
-  await expect(published.getByRole("link")).toHaveText(["Ogród bez pracy w 1 dzień", "400 ogrodów bez kosiarki", "Nawadnianie, które myśli samo"]);
-  await expect(published.getByText(t.builder.published.states.created)).toHaveCount(3);
-  await page.goto("/manager?tab=builder&account=1001");
-  await expect(page.getByRole("link", { name: "Sklep Online: 3 concepts" })).toBeVisible();
-  await expect(page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Sklep Online: 3 concepts" }) })).toContainText(t.builder.drafts.published);
+  for (const [i, daily] of [[3, "9000"], [7, "3000"]] as const) expect(bodies[i]).toMatchObject({ campaign_id: campaignId, daily_budget: daily, status: "PAUSED" });
+  for (const i of [5, 9]) expect(bodies[i]).toMatchObject({ status: "PAUSED" });
+  expect(value("select string_agg(state, ' ' order by created_at) from ad_publish;")).toBe("created created");
 });

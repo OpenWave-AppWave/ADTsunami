@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
-import { buildPlan, formQuestions, missingAcknowledgements, nativeBody, publishInput, type PublishInput, type PublishPlan, publishSteps, zernioBody, zonedMidnight } from "./ad-publish-plan";
+import { buildPlan, missingAcknowledgements, nativeBody, publishInput, type PublishInput, type PublishPlan, publishSteps, zernioBody, zonedMidnight } from "./ad-publish-plan";
 import { assertWriteAllowed, writeRequest } from "./ads-http";
 
 const note = { issue: "Gwarancja wymaga warunków.", severity: "warning" as const, fix: "Dodaj link do regulaminu." };
@@ -100,21 +100,25 @@ describe("buildPlan", () => {
   });
 });
 
-describe("form questions", () => {
-  it("maps prefilled fields to Meta's standard types and custom questions with keyed options", () => {
-    expect(formQuestions({ prefill: ["full_name", "phone_number", "zip_code", "job_title"], questions: pkg.form.questions })).toEqual([
+describe("the form step", () => {
+  it("sends the proposal whole, with keys that read as words in every lead, and its button to the ad's website", () => {
+    const body = nativeBody("form", plan(), {});
+    expect(body).toMatchObject({ page_id: "5001", name: "Ogrody · 2026-12-17", follow_up_action_url: "https://ogrody.example/oferta", locale: "PL_PL", is_optimized_for_quality: "true" });
+    expect(JSON.parse(body.questions)).toEqual([
       { type: "FULL_NAME" },
       { type: "PHONE" },
-      { type: "ZIP" },
-      { type: "JOB_TITLE" },
-      { type: "CUSTOM", key: "q1", label: "Jak duży jest ogród?", options: [{ key: "q1_1", value: "Do 300 m²" }, { key: "q1_2", value: "Ponad 300 m²" }] },
-      { type: "CUSTOM", key: "q2", label: "Kiedy zacząć?" },
+      { type: "EMAIL" },
+      { type: "CUSTOM", key: "jak_duzy_jest_ogrod", label: "Jak duży jest ogród?", options: [{ key: "do_300_m", value: "Do 300 m²" }, { key: "ponad_300_m", value: "Ponad 300 m²" }] },
+      { type: "CUSTOM", key: "kiedy_zaczac", label: "Kiedy zacząć?" },
     ]);
+    expect(JSON.parse(body.thank_you_page)).toEqual({ title: "Dziękujemy", body: "Oddzwonimy.", button_type: "VIEW_WEBSITE", button_text: "Zobacz realizacje", website_url: "https://ogrody.example/oferta" });
+    expect(zernioBody("form", plan({}, { source: "zernio" }), {})).toMatchObject({ pageId: "5001", questions: JSON.parse(body.questions), thankYouWebsiteUrl: "https://ogrody.example/oferta", isOptimizedForQuality: true });
   });
 
   it("keeps at most 3 custom questions", () => {
-    const four = Array.from({ length: 4 }, (_, i) => ({ text: `Q${i}`, kind: "short_answer" as const, options: [] }));
-    expect(formQuestions({ prefill: [], questions: four })).toHaveLength(3);
+    const p = plan();
+    const questions = Array.from({ length: 4 }, (_, i) => ({ text: `Q${i}`, kind: "short_answer" as const, options: [] }));
+    expect(JSON.parse(nativeBody("form", { ...p, form: { ...p.form, prefill: [], questions } as PublishPlan["form"] }, {}).questions)).toHaveLength(3);
   });
 });
 

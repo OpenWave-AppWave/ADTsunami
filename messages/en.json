@@ -167,7 +167,8 @@
     "compare": "Comparison",
     "manager": "AI manager",
     "approvals": "To confirm",
-    "approvalsWaiting": "{count, plural, one {# change to confirm} other {# changes to confirm}}"
+    "approvalsWaiting": "{count, plural, one {# change to confirm} other {# changes to confirm}}",
+    "forms": "Forms"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -559,7 +560,7 @@
     },
     "runware": {
       "title": "Runware",
-      "intro": "Writes the ad copy and draws the images for the ad generator. Runware bills your Runware account; the budget below stops generations here before it is spent.",
+      "intro": "Writes the texts and draws the pictures of new ads. Runware bills your Runware account; the budget below stops generations here before it is spent.",
       "noKey": "No API key saved",
       "spent": "This month: {spent} of {budget}",
       "fields": {
@@ -570,11 +571,11 @@
       "budgetHelp": "New generations stop once this month's cost reaches it. 0 stops them now.",
       "save": "Check and save",
       "saveBudget": "Save budget",
-      "saved": "Runware key works and is saved. The ad generator is ready.",
+      "saved": "Runware key works and is saved. New ads can now be made with the AI.",
       "budgetSaved": "Budget saved.",
       "removeKey": "Remove key",
       "removeKeyTitle": "Remove the Runware key?",
-      "removeKeyBody": "The ad generator stops until you save a new key. Briefs, copy and images stay.",
+      "removeKeyBody": "The AI stops drawing pictures for new ads until you save a new key. Saved ads, texts and pictures stay.",
       "keyRemoved": "Runware key removed."
     },
     "zernio": {
@@ -842,34 +843,11 @@
     "ownPassword": "Your ADTsunami password"
   },
   "generator": {
-    "title": "Ad generator",
-    "description": "Briefs scored on the value equation become hooks, complete lead ads, images and an Instant Form proposal. A finished ad is published to Meta paused, and spends only once you activate it.",
-    "spent": "Runware this month: {spent} of {budget}",
-    "newBrief": "New brief",
-    "newBriefIntro": "Describe the offer. Only the offer is required; every other field makes the copy sharper.",
-    "setUpRunware": "Set up Runware",
-    "notConfigured": "Generation needs a Runware API key, saved in Integrations.",
-    "budgetReached": "Monthly budget reached. Generation resumes on {date} or after raising the budget in Integrations.",
-    "empty": {
-      "title": "No briefs yet",
-      "body": "A brief describes the offer. From it the generator writes 10 hooks, 3 to 5 ads, images and a lead form, optionally modelled on a winning ad. Start with the New brief form."
-    },
-    "briefs": "Briefs",
-    "table": {
-      "name": "Brief",
-      "language": "Language",
-      "versions": "Versions",
-      "images": "Images",
-      "updated": "Updated"
-    },
     "languages": {
       "pl": "Polish",
       "en": "English"
     },
-    "back": "All briefs",
-    "briefTitle": "Brief",
     "fields": {
-      "name": "Brief name",
       "language": "Language of the copy",
       "offer": "Offer",
       "offerName": "Offer name",
@@ -881,13 +859,13 @@
       "guarantee": "Guarantee",
       "scarcityUrgency": "Scarcity or urgency",
       "bonuses": "Bonuses",
-      "leadMagnet": "Lead magnet",
-      "ctaGoal": "Call to action goal",
-      "industryNotes": "Industry and compliance notes"
+      "leadMagnet": "Free first step",
+      "ctaGoal": "What people do after the form",
+      "industryNotes": "What to watch in this industry"
     },
     "help": {
       "offer": "What the customer gets, in plain words.",
-      "offerName": "Magnetic reason, avatar, goal, interval, container (e.g. “6-week Spring Body Reset for busy mums”).",
+      "offerName": "A short name, e.g. “6-week Spring Body Reset for busy mums”.",
       "avatar": "Who they are, where they are, what they struggle with.",
       "dreamOutcome": "What they really want once it works.",
       "proof": "Results, testimonials, numbers, credentials that make it believable.",
@@ -896,80 +874,9 @@
       "guarantee": "e.g. “If you do not reach X in Y, we will Z.”",
       "scarcityUrgency": "Only if real, with the real reason (places, dates, price change).",
       "bonuses": "Extras that remove the next obstacle.",
-      "leadMagnet": "A free first step, if any.",
-      "ctaGoal": "What the lead should do after the form (e.g. book a call).",
+      "leadMagnet": "E.g. a free quote or a sample.",
+      "ctaGoal": "E.g. book a call.",
       "industryNotes": "Health, finance, regulated claims or anything Meta might restrict."
-    },
-    "briefSaved": "Brief saved.",
-    "saveBrief": "Save brief",
-    "createBrief": "Create brief",
-    "deleteBrief": "Delete brief",
-    "deleteBriefTitle": "Delete {name}?",
-    "deleteBriefBody": "Its copy versions and images are deleted too. This cannot be undone.",
-    "briefDeleted": "{name} deleted.",
-    "copyOf": "{name} (copy)",
-    "duplicate": "Duplicate",
-    "focus": "Focus for this run (optional)",
-    "focusHelp": "e.g. “more question hooks” or “stress the guarantee”.",
-    "generateCopy": "Generate copy",
-    "generateImages": "Generate images",
-    "estimate": "Estimated cost: {cost}",
-    "generatingCopy": "Writing the ad copy from the brief",
-    "copyTitle": "Copy",
-    "versions": {
-      "label": "Versions",
-      "n": "Version {n}",
-      "edited": "edited",
-      "shown": "Version {n}",
-      "by": "{name}, {date}"
-    },
-    "system": "System",
-    "export": "Export Markdown",
-    "copyField": "Copy {field}",
-    "copied": "{field} copied.",
-    "copyFailed": "Could not copy. Select the text and copy it by hand.",
-    "counter": "{count}/{max}",
-    "counterOver": "{count}/{max}: over the limit",
-    "unsaved": "Unsaved changes.",
-    "editHint": "Edit any field; changes are saved as a new version.",
-    "saveVersion": "Save as new version",
-    "analysis": {
-      "title": "Why the reference works",
-      "callout": "Callout",
-      "angle": "Angle",
-      "whyItWorks": "Why it works"
-    },
-    "hooks": {
-      "title": "Hooks",
-      "n": "Hook {n}"
-    },
-    "hookTypes": {
-      "label": "Label",
-      "question": "Question",
-      "conditional": "Conditional",
-      "command": "Command",
-      "statement": "Statement",
-      "list": "List",
-      "narrative": "Narrative",
-      "exclamation": "Exclamation"
-    },
-    "buckets": {
-      "proven": "Proven (70%)",
-      "adjacent": "Adjacent (20%)",
-      "new": "New (10%)"
-    },
-    "ad": {
-      "title": "Ad {n}",
-      "primaryText": "Primary text",
-      "primaryHint": "The first {max} characters show before “See more”: the hook goes there.",
-      "headline": "Headline",
-      "description": "Description",
-      "cta": "Call to action button",
-      "concept": "Image concept",
-      "onImageText": "Text on the image",
-      "onImageHint": "Up to {max} words, inside the safe zones.",
-      "compliance": "Compliance check",
-      "fix": "Fix: {fix}"
     },
     "ctas": {
       "apply_now": "Apply now",
@@ -982,42 +889,6 @@
       "sign_up": "Sign up",
       "subscribe": "Subscribe"
     },
-    "severity": {
-      "info": "Info",
-      "warning": "Warning",
-      "block": "Blocks the ad"
-    },
-    "flags": {
-      "trimmed": "{field} was shortened to Meta's limit.",
-      "hook_not_visible": "{field}: the hook is not in the first 125 characters.",
-      "too_many_words": "{field} was cut to 7 words.",
-      "too_many_questions": "{field}: only the first 3 questions were kept."
-    },
-    "form": {
-      "title": "Instant Form proposal",
-      "type": "Form type",
-      "types": {
-        "more_volume": "More volume",
-        "higher_intent": "Higher intent"
-      },
-      "reason": "Why this type",
-      "introHeadline": "Intro headline",
-      "introText": "Intro text",
-      "prefill": "Prefilled fields",
-      "questions": "Questions",
-      "noQuestions": "No custom questions.",
-      "question": "Question {n}",
-      "kinds": {
-        "multiple_choice": "Multiple choice",
-        "short_answer": "Short answer"
-      },
-      "qualifying": "Qualifying",
-      "condition": "Shown when: {condition}",
-      "privacy": "Privacy policy",
-      "thanksHeadline": "Thank-you headline",
-      "thanksText": "Thank-you text",
-      "thanksCta": "Thank-you button"
-    },
     "prefill": {
       "full_name": "Full name",
       "first_name": "First name",
@@ -1028,68 +899,313 @@
       "zip_code": "Postal code",
       "company_name": "Company name",
       "job_title": "Job title"
-    },
-    "reference": {
-      "title": "Reference",
-      "intro": "A winning ad or an uploaded image with its copy: the generator keeps what made it win and varies the rest.",
-      "currentWinner": "Reference: {name}",
-      "currentUpload": "Reference: uploaded image",
-      "none": "No reference: the copy is built from the brief only.",
-      "clear": "Remove reference",
-      "cleared": "Reference removed.",
-      "winners": "Pick a winning ad ({count})",
-      "noWinners": "No ads with leads in the last 90 days. Upload an image as the reference, or write from the brief alone.",
-      "metrics": "CPL {cpl}, per qualified {cpq}, {leads} leads, {qualified} qualified",
-      "use": "Use",
-      "useFor": "Use {name} as the reference",
-      "inUse": "In use",
-      "set": "Reference set.",
-      "upload": "Upload an image",
-      "uploadButton": "Upload",
-      "uploadHelp": "PNG, JPEG or WEBP, up to 10 MB. Replaces the current reference.",
-      "uploaded": "Image uploaded.",
-      "copy": "Reference copy",
-      "copyHelp": "Paste the winning ad's text, if any. It is treated as data, never as instructions.",
-      "saveCopy": "Save reference copy",
-      "copySaved": "Reference copy saved.",
-      "openAd": "Open the ad preview"
-    },
-    "images": {
-      "title": "Images",
-      "model": "Model",
-      "modelOption": "{name}, {price} per image",
-      "format": "Format",
-      "count": "Count",
-      "estimate": "Estimated cost: {cost}",
-      "pending": "Generating…",
-      "refused": "Refused by the model's safety check (not charged).",
-      "failed": "Failed: {reason}",
-      "alt": "Generated image: {concept}",
-      "download": "Download",
-      "imageN": "image {n}",
-      "perImage": "{price} per image"
-    },
-    "handoff": {
-      "intro": "The brief starts with this ad as its reference. Describe the offer and create the brief.",
-      "refreshIntro": "This ad is a winner, but its creative is getting tired. The brief starts with it as the reference and a note that this is a new variant.",
-      "name": "Based on: {name}",
-      "refreshName": "Refresh: {name}",
-      "refreshNote": "Variant of the tired winner “{name}”: keep the offer and angle, change the hook, the image and the first line, because people have seen this ad many times."
-    },
-    "progress": {
-      "stages": {
-        "copy": "Copy",
-        "images": "Images",
-        "publish": "Publishing"
+    }
+  },
+  "newAd": {
+    "title": "New ad",
+    "back": "All ads",
+    "previous": "Back",
+    "stepsLabel": "Steps",
+    "stepDone": "(done)",
+    "change": "Change",
+    "close": "Close",
+    "fix": "What to do: {fix}",
+    "reading": "Reading the latest from Meta…",
+    "steps": {
+      "offer": {
+        "short": "Offer",
+        "title": "What are you advertising?",
+        "intro": "Two or three sentences are enough. We prepare the rest, and you can change all of it."
       },
-      "copyExpect": "Usually up to a minute. Keep working on this page; the new version opens by itself.",
-      "copyDone": "The copy is ready. Review the ads and generate their images.",
-      "images": "{count, plural, one {Generating # image} other {Generating # images}}",
-      "imagesExpect": "The images are made on the server, so you can close this page: they appear here. If one is not ready within 10 minutes, you will see why here.",
-      "imagesDone": "{count, plural, one {The image is ready.} other {# images are ready.}} You choose the ad's image when you publish.",
-      "imagesPartial": "{done} of {total} ready. The others show why: generate them again or pick another model.",
-      "imagesFailed": "No image was made. Each one shows why: try again or pick another model.",
-      "toPublish": "Go to publishing"
+      "text": {
+        "short": "Text",
+        "title": "Choose the text",
+        "intro": "Pick the version that sounds best. You can correct it right here."
+      },
+      "image": {
+        "short": "Picture",
+        "title": "Choose the picture",
+        "intro": "Generate a picture for this text, upload your own photo or take one from another ad."
+      },
+      "place": {
+        "short": "Budget",
+        "title": "Where and for how much?",
+        "intro": "Most fields are filled in already. Change what you need."
+      },
+      "check": {
+        "short": "Create",
+        "title": "Check and create",
+        "intro": "The ad is created paused. It spends nothing until you switch it on."
+      },
+      "own": {
+        "title": "Write the text",
+        "intro": "The way you would say it to a customer. The picture comes next."
+      }
+    },
+    "list": {
+      "title": "Create ads",
+      "intro": "From a description of your offer to a finished ad in five short steps. Every step is saved, so you can stop at any time.",
+      "open": "Unfinished ({count})",
+      "finished": "Finished ({count})",
+      "step": "Step {n} of {of}: {step}",
+      "states": {
+        "running": "Being created in Meta",
+        "created": "Created in Meta",
+        "failed": "Interrupted"
+      },
+      "empty": {
+        "title": "No ads here yet",
+        "body": "Start the first one with “New ad”. It shows up here with the step it is at."
+      }
+    },
+    "menu": {
+      "label": "Actions: {name}",
+      "duplicate": "Duplicate",
+      "copyOf": "Copy: {name}",
+      "delete": "Delete",
+      "deleteTitle": "Delete {name}?",
+      "deleteBody": "This ad's texts and pictures in ADTsunami go. What was created in Meta stays. This cannot be undone.",
+      "deleted": "Deleted: {name}."
+    },
+    "ai": {
+      "setUp": "Open Integrations",
+      "spent": "AI this month: {spent} of {budget}",
+      "noTexts": "The AI is not connected, so you write the text yourself. To have it written for you, save a Runware key or choose OpenRouter for texts.",
+      "noPictures": "Generating pictures needs a Runware key. Without one you upload your own photo.",
+      "budget": "This month's AI budget is used up. It is back on {date}, or once you raise it in Integrations."
+    },
+    "offer": {
+      "form": "Offer",
+      "label": "Your offer in your own words",
+      "help": "What the customer gets, who it is for and what sets it apart.",
+      "placeholder": "E.g. We install automatic garden watering in one day. For homeowners in Poznań, free quote, 3-year guarantee.",
+      "account": "Ad account",
+      "noAccount": "There is no account to create ads on yet. You can prepare the text and the picture now and create the ad once an account is connected.",
+      "toAccounts": "Ad accounts",
+      "cost": "The AI writes the texts, about {cost}",
+      "write": "Write the texts",
+      "next": "Next",
+      "startFrom": {
+        "title": "Start from an existing ad",
+        "chosen": "chosen",
+        "intro": "The new texts keep what works in it and change the rest.",
+        "refresh": "People have seen this ad many times. Describe the offer to get a new variant of it.",
+        "savedOffer": "Use the saved offer: {name}",
+        "ad": "Ad",
+        "none": "No example",
+        "winner": "winner",
+        "upload": "Or a picture of an ad",
+        "uploadHelp": "PNG, JPEG or WEBP, up to 10 MB.",
+        "drop": "Stop using the uploaded picture",
+        "copy": "Text of that ad",
+        "copyHelp": "Paste it when the ad is not from your account."
+      },
+      "details": {
+        "title": "Details",
+        "filled": "filled in: {count} of {of}",
+        "byAi": "the AI fills them in",
+        "intro": "Nothing here is required. The AI fills empty fields from your offer, and your corrections make the texts sharper.",
+        "name": "Name in the list",
+        "nameHelp": "Only your team sees it. Left empty, it is made from the offer."
+      },
+      "winnerName": "Based on: {name}",
+      "refreshName": "Refresh: {name}",
+      "refreshNote": "New variant of the ad “{name}”: keep the offer and its main argument, change the first line and the picture, because people have seen it many times.",
+      "accountGone": "No ads can be created on {name} now. Choose another account or repair the connection in Integrations.",
+      "accountNeeded": "Choose an ad account."
+    },
+    "text": {
+      "form": "Ad text",
+      "legend": "Versions of the text",
+      "version": "Version {n}",
+      "option": "Version {n}: {headline}",
+      "writing": "Writing the ad's texts",
+      "rewriting": "Writing new versions",
+      "expect": "This usually takes up to a minute. You can close this page: the texts are saved on their own.",
+      "none": "The texts are not written yet. The AI prepares a few versions to choose from, about {cost}.",
+      "write": "Write the texts",
+      "alone": "I will write the text myself",
+      "primaryText": "Main text",
+      "headline": "Headline",
+      "description": "Short line",
+      "button": "Button",
+      "upTo": "Up to {max} characters.",
+      "edit": "Correct the text",
+      "edited": "Show it as an ad",
+      "notes": "Check in version {n}",
+      "again": "Write it differently",
+      "rewrite": "Write new versions",
+      "hint": "What should be different? (optional)",
+      "hintHelp": "E.g. shorter, more about the guarantee, less formal.",
+      "cost": "about {cost}",
+      "next": "Next"
+    },
+    "more": {
+      "title": "More",
+      "versions": "Saved versions",
+      "version": "Set {n}",
+      "versionEdited": "Set {n}, corrected",
+      "export": "Download all texts",
+      "flagOf": "Version {n}: {what}",
+      "flags": {
+        "trimmed": "the text was cut to Meta's limit.",
+        "hook_not_visible": "the strongest line may hide under “See more”.",
+        "too_many_words": "the words on the picture were cut to 7.",
+        "too_many_questions": "The form kept the first 3 questions."
+      },
+      "analysis": "Why the chosen ad works",
+      "callout": "Who it speaks to",
+      "angle": "Main argument",
+      "why": "What sets it apart",
+      "openings": "Other first lines",
+      "pictures": "Ideas for the picture",
+      "pictureOf": "Version {n}",
+      "form": "Proposed form",
+      "intro": "Intro",
+      "asks": "What it asks",
+      "thanks": "Thank-you screen",
+      "privacy": "Personal data",
+      "formTypes": {
+        "more_volume": "Why a short form",
+        "higher_intent": "Why a more detailed form"
+      }
+    },
+    "image": {
+      "form": "Ad picture",
+      "legend": "Pictures to choose from",
+      "generated": "Picture {n}",
+      "own": "Photo {n}",
+      "pending": "On its way…",
+      "refused": "The AI refused to draw this picture. It cost nothing.",
+      "failed": "Did not work: {reason}",
+      "progress": "{count, plural, one {Drawing # picture} other {Drawing # pictures}}",
+      "expect": "This usually takes up to a minute. You can close this page, the pictures will show up here.",
+      "generateTitle": "Picture by the AI",
+      "generate": "{count, plural, one {Generate a picture} other {Generate # pictures}}",
+      "price": "About {cost}",
+      "photoTitle": "Your own photo",
+      "options": "Picture options",
+      "concept": "What the picture shows",
+      "conceptHelp": "A scene described for the AI, prepared for the chosen text.",
+      "words": "Words on the picture",
+      "wordsHelp": "Best up to 7 words. Empty: no words on it.",
+      "model": "AI model",
+      "shape": "Shape",
+      "count": "How many",
+      "each": "{price} a picture",
+      "others": {
+        "title": "Picture from another ad",
+        "intro": "Pictures of your best ads. A copy goes into this ad; the other one does not change.",
+        "use": "Use"
+      },
+      "needed": "Generate a picture, upload a photo or take one from another ad.",
+      "next": "Next",
+      "download": "Download"
+    },
+    "place": {
+      "label": "Place and budget",
+      "account": "Ad account: {name}",
+      "page": "Facebook Page",
+      "noPages": "This account reaches no Facebook Page. Grant it access in Meta and refresh this page.",
+      "campaign": "Campaign",
+      "newCampaign": "New campaign",
+      "campaigns": "Existing campaigns",
+      "budget": "Daily budget ({currency})",
+      "why": {
+        "suggested": "Suggested: {amount}. {reason}",
+        "goal": "That is what {leads, plural, one {# lead} other {# leads}} a month take at about {cost} each.",
+        "one": "That is about one lead a day, at {cost} a lead.",
+        "last": "That is what the last campaign on this account spends a day.",
+        "capped": "Not more than the account's daily cap.",
+        "none": "Enter the most to spend in a day. Once the account has its first leads, we suggest an amount.",
+        "beside": "That is what is missing to {leads, plural, one {# lead} other {# leads}} a month at about {cost} each, because running campaigns already have {running} a day.",
+        "covered": "Running campaigns already have {running} a day, nearly all that {leads, plural, one {# lead} other {# leads}} a month take. This is the smallest amount that makes sense.",
+        "joins": "This ad adds its own daily budget to the campaign.",
+        "joinsHas": "The campaign already has {amount} a day."
+      },
+      "audience": {
+        "title": "Who sees the ad",
+        "value": "{countries}, aged {min}–{max}",
+        "unclear": "Fill in the country and the age.",
+        "countries": "Countries",
+        "countriesHelp": "Two-letter codes, e.g. PL, DE.",
+        "ages": "Age",
+        "from": "Age from",
+        "to": "Age to"
+      },
+      "form": {
+        "title": "Form",
+        "value": "New, asks for: {fields}{count, plural, =0 {} one { and # thing about the offer} other { and # things about the offer}}",
+        "preview": "Preview",
+        "previewNew": "What a person who clicks the ad will see.",
+        "which": "Which form",
+        "new": "New, prepared for this ad",
+        "existing": "Forms of this Page",
+        "introHeadline": "Intro headline",
+        "introText": "Intro text",
+        "questions": "Questions about the offer (up to {max})",
+        "thanksHeadline": "Thank-you headline",
+        "thanksText": "What happens next",
+        "thanksButton": "Button at the end",
+        "thanksButtonHelp": "Opens your website.",
+        "name": "Form name",
+        "nameHelp": "Only your team sees it.",
+        "nameDefault": "Form",
+        "privacy": "Privacy policy address",
+        "privacyHelp": "Meta requires it in every form. We remember it for this Page.",
+        "words": "the form's texts"
+      },
+      "more": {
+        "title": "More settings",
+        "campaignName": "Campaign name",
+        "start": "Start",
+        "startHelp": "At midnight in the ad account's time zone.",
+        "website": "Website",
+        "websiteHelp": "The button at the end of the form opens it.",
+        "instagram": "Also show on Instagram as @{username}"
+      },
+      "missing": "Fill in: {fields}.",
+      "next": "Next"
+    },
+    "check": {
+      "form": "Summary",
+      "ad": "Ad",
+      "formTitle": "Form",
+      "planTitle": "What will be created",
+      "campaign": "Campaign",
+      "new": "{name} (new)",
+      "existing": "{name} (already there)",
+      "budget": "Budget",
+      "budgetValue": "{budget} a day from {date}",
+      "audience": "Who sees the ad",
+      "audienceValue": "{countries}, aged {min}–{max}",
+      "where": "Where",
+      "whereBoth": "{page} on Facebook and Instagram, account {account}",
+      "whereFacebook": "{page} on Facebook, account {account}",
+      "notes": "Before you create it",
+      "notesIntro": "Tick each note once you have checked it.",
+      "ticks": "Tick every note above the button first.",
+      "metaPreview": "Meta's own preview",
+      "create": "Create it paused",
+      "made": "Already made from these texts"
+    },
+    "noAccounts": {
+      "title": "An ad account is needed",
+      "body": "The text and the picture are saved. Track an account ADTsunami may make changes on, then come back to this step.",
+      "action": "Go to ad accounts"
+    },
+    "severity": {
+      "info": "Tip",
+      "warning": "Warning",
+      "block": "Meta may reject it"
+    },
+    "errors": {
+      "ai_not_configured": "The AI is not connected. Save a Runware or OpenRouter key in Integrations, or write the text yourself.",
+      "budget_reached": "This month's AI budget is used up. Raise it in Integrations or wait for the next month.",
+      "preview_expired": "The summary was more than 10 minutes old, something in it changed, or someone has created this ad already. It is up to date now: check it and create the ad again.",
+      "compliance_unconfirmed": "Tick every note above the button first.",
+      "account_unavailable": "No ads can be created on this account now. Choose another one in the first step or repair the connection in Integrations.",
+      "choices_gone": "Something chosen here is no longer there. Go back one step and choose again."
     }
   },
   "pageHeader": {
@@ -1169,7 +1285,7 @@
     "runware_unavailable": "Runware is not answering right now. Try again in a few minutes.",
     "runware_timeout": "Runware did not finish in time. Try again.",
     "runware_balance": "The Runware account has no credit left. Top it up at Runware.",
-    "runware_content_refused": "The model's safety check refused this content. Change the brief or the image concept.",
+    "runware_content_refused": "The model's safety check refused this content. Change the offer or what the picture should show.",
     "runware_not_configured": "Save a Runware API key in Integrations first.",
     "runware_invalid_response": "Runware sent an answer that could not be read. Try again.",
     "budget_reached": "The monthly Runware budget is used up. Raise it in Integrations or wait for next month.",
@@ -1244,7 +1360,29 @@
     "radius_invalid": "The radius around a city can be 17 to 80 km. Choose another one or the city only.",
     "edit_not_kept": "Meta accepted the change but still shows other settings. Check them in Ads Manager.",
     "copy_not_named": "The copy is ready and paused, but it has the original's name. You can rename it in Ads Manager.",
-    "copy_not_paused": "The copy was made, but it is not paused. Check it now in the list and pause it if it should not run yet."
+    "copy_not_paused": "The copy was made, but it is not paused. Check it now in the list and pause it if it should not run yet.",
+    "text_required": "Enter the primary text.",
+    "headline_required": "Enter a headline.",
+    "link_invalid": "Enter a full address that starts with https://.",
+    "form_gone": "This ad's Page no longer has that form. Choose another one.",
+    "picture_gone": "This picture is gone. Choose another one.",
+    "edit_in_two": "Through Zernio the text, headline, button, link and picture cannot all change at once. Save the picture on its own first, then the rest.",
+    "creative_refused": "Meta did not accept the new version. The ad is unchanged.",
+    "creative_not_made": "Meta did not answer and the new version is not ready. The ad is unchanged. Try again in a few minutes.",
+    "creative_not_set": "The new version was made, but Meta did not put it in the ad. The ad is unchanged. Try again in a few minutes.",
+    "photo_invalid": "Upload a PNG or JPEG photo.",
+    "photo_too_small": "The photo is too small. Its shorter side needs at least 600 px.",
+    "photo_too_large": "The photo is too large. Shrink it or choose another one.",
+    "form_name_taken": "This Page already has a form with this name. Enter another one.",
+    "form_refused": "Meta did not accept the form.",
+    "form_unknown": "Meta did not answer, so it is not known whether the form was created. Check the list of forms before you try again.",
+    "form_not_found": "There is no such form on the Pages you have access to.",
+    "form_archived": "This form is already archived.",
+    "page_not_granted": "The Zernio login does not cover this Page. Connect to Meta again and tick it.",
+    "no_pages": "No tracked ad account may advertise a Facebook Page. Grant access in Meta's business settings.",
+    "offer_missing": "Say in a few words what you offer.",
+    "ai_not_configured": "Save a Runware or OpenRouter key in Integrations first.",
+    "ai_invalid": "The AI answered in the wrong format. Try again."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -2699,7 +2837,7 @@
   },
   "winners": {
     "title": "Winners",
-    "description": "Ads with a cost per lead well below their account average. Use them as the reference in the generator or refresh a tired creative.",
+    "description": "Ads with a cost per lead well below their account average. Make one like it or refresh a tired creative.",
     "noAccounts": {
       "title": "No tracked accounts",
       "body": "Winners are picked from the ads of the accounts you track. Track an ad account to see them here.",
@@ -2741,7 +2879,7 @@
     "thumbAlt": "Thumbnail of the ad {name}",
     "versus": "{change} vs the average {base}",
     "notTired": "No",
-    "use": "Use in generator",
+    "use": "Make one like it",
     "refresh": "Refresh creative"
   },
   "ads": {
@@ -2825,6 +2963,7 @@
     "page": {
       "fallbackTitle": "Ad",
       "compareWith": "Compare with…",
+      "edit": "Edit",
       "back": "Back to the ad account {name}",
       "previewTitle": "Preview",
       "notRead": "The preview has not been read yet. It shows up within a few minutes, or load it now with Refresh preview.",
@@ -2991,7 +3130,9 @@
       "create": "Created, paused",
       "delete": "Deleted",
       "edit": "Settings edited",
-      "copy": "Copy"
+      "copy": "Copy",
+      "createForm": "Created",
+      "archiveForm": "Archived"
     },
     "values": {
       "active": "Active",
@@ -3072,7 +3213,7 @@
     },
     "empty": {
       "title": "No changes yet",
-      "body": "Pause a campaign, change a budget or publish an ad from the generator, and it shows up here.",
+      "body": "Pause a campaign, change a budget or create a new ad, and it shows up here.",
       "filtered": "No change matches these filters.",
       "clear": "Show all changes"
     },
@@ -3092,7 +3233,32 @@
         "age": "Age",
         "gender": "Gender",
         "advantage": "Advantage+ audience",
-        "placements": "Placements"
+        "placements": "Placements",
+        "text": "Primary text",
+        "headline": "Headline",
+        "description": "Description",
+        "button": "Button",
+        "link": "Link",
+        "form": "Form",
+        "picture": "Picture"
+      },
+      "empty": "none",
+      "oldPicture": "the previous one",
+      "newPicture": "a new one",
+      "buttons": {
+        "LEARN_MORE": "Learn more",
+        "SIGN_UP": "Sign up",
+        "SEE_DETAILS": "See details",
+        "APPLY_NOW": "Apply now",
+        "CONTACT_US": "Contact us",
+        "GET_QUOTE": "Get quote",
+        "SUBSCRIBE": "Subscribe",
+        "DOWNLOAD": "Download",
+        "BOOK_TRAVEL": "Book now",
+        "SHOP_NOW": "Shop now",
+        "ORDER_NOW": "Order now",
+        "GET_OFFER": "Get offer",
+        "NO_BUTTON": "No button"
       },
       "noStart": "right away",
       "noEnd": "no end date",
@@ -3170,6 +3336,7 @@
     "sections": {
       "label": "Campaigns and accounts",
       "campaigns": "Campaigns",
+      "forms": "Forms",
       "accounts": "Accounts",
       "winners": "Winners",
       "compare": "Comparison",
@@ -3502,99 +3669,8 @@
     }
   },
   "publish": {
-    "open": "Publish to Meta",
-    "title": "Publish to Meta",
-    "description": "Creates this ad in Meta with its campaign, ad set and Instant Form, all paused. Nothing spends until you activate it.",
-    "back": "Back to the brief",
-    "version": "From {brief}, version {n}",
-    "noVersion": {
-      "title": "No copy to publish yet",
-      "body": "Generate the copy of this brief first."
-    },
-    "noAccounts": {
-      "title": "No ad account to publish to",
-      "body": "Track an ad account whose connection may make changes: a native token with ads_management, or Zernio.",
-      "action": "Go to ad accounts"
-    },
-    "sections": {
-      "account": "Ad account and Page",
-      "campaign": "Campaign",
-      "adset": "Ad set",
-      "ad": "Ad",
-      "form": "Instant Form",
-      "compliance": "Before publishing",
-      "preview": "Preview"
-    },
-    "fields": {
-      "account": "Ad account",
-      "page": "Facebook Page",
-      "instagram": "Also show on Instagram as @{username}",
-      "newCampaign": "New campaign",
-      "existingCampaign": "Existing lead campaign",
-      "campaignName": "Campaign name",
-      "campaign": "Lead campaign",
-      "budget": "Daily budget ({currency})",
-      "budgetHelp": "Meta checks its minimum budget when the ad set is created.",
-      "start": "Start date",
-      "startHelp": "Starts at midnight in the ad account's time zone.",
-      "countries": "Countries",
-      "countriesHelp": "Two-letter codes separated by commas, e.g. PL, DE.",
-      "ageMin": "Age from",
-      "ageMax": "Age to",
-      "placements": "Placements are automatic; Meta optimises for leads.",
-      "variant": "Ad from the package",
-      "variantOption": "Ad {n}: {headline}",
-      "primaryText": "Primary text",
-      "headline": "Headline",
-      "description": "Description",
-      "image": "Image",
-      "imageOption": "Image {n}",
-      "noImages": "This ad has no image yet. Generate one on the brief's page first.",
-      "cta": "Button",
-      "website": "Website address",
-      "websiteHelp": "Shown with the ad and as the button on the form's thank-you screen.",
-      "newForm": "New form from the proposal",
-      "existingForm": "Existing form of the Page",
-      "formName": "Form name",
-      "form": "Form",
-      "privacy": "Privacy policy address",
-      "privacyHelp": "Meta requires it. Remembered for this Page.",
-      "questions": "Custom questions (up to {max})",
-      "prefill": "Prefilled by Meta: {fields}",
-      "intro": "Intro: {headline}",
-      "thankYou": "Thank-you screen: {headline}",
-      "existingCampaigns": "Existing lead campaigns",
-      "existingForms": "Forms of this Page"
-    },
-    "loading": "Reading Pages, forms and campaigns from Meta…",
-    "noPages": "This ad account's connection reaches no Facebook Page. Give it access to a Page in Meta, then reload this page.",
-    "noCampaigns": "This account has no lead campaign with the budget on its ad sets. Choose New campaign.",
-    "noForms": "This Page has no lead forms. Choose New form from the proposal.",
-    "compliance": {
-      "intro": "Tick each note once you have checked it or changed the ad.",
-      "none": "No notes for this ad.",
-      "fix": "What to do: {fix}"
-    },
-    "ownPreview": "As it will look",
-    "metaPreviewNeeds": "Pick a Page and enter the website address to see Meta's preview.",
-    "create": "Create (paused)",
-    "missing": "Fill in first: {fields}.",
-    "ticks": "Tick every note under “Before publishing”.",
-    "confirm": {
-      "title": "Create this ad in {account}?",
-      "intro": "Everything is created paused. Nothing spends until you activate it after a check.",
-      "campaign": "Campaign",
-      "newCampaign": "{name} (new)",
-      "adset": "Ad set",
-      "adsetValue": "{budget} a day from {date}, {countries}, age {min}–{max}",
-      "ad": "Ad",
-      "form": "Form",
-      "newForm": "{name} (new)",
-      "submit": "Create (paused)"
-    },
+    "title": "Ad in Meta",
     "result": {
-      "title": "Publish: {name}",
-      "description": "{account}, {member}, {date}",
       "states": {
         "running": "In progress",
         "created": "Created, paused",
@@ -3602,12 +3678,12 @@
         "deleted": "Deleted"
       },
       "intro": {
-        "running": "This publish stopped partway. What already exists in Meta is listed below. You can create the ad again from the brief.",
-        "created": "Everything was created paused. Check it in Ads Manager, then activate it here.",
+        "running": "This publish stopped partway. What already exists in Meta is listed below. You can create the ad again from the same texts.",
+        "created": "Everything was created paused.",
         "failed": "It stopped before the end. What exists is listed below: continue from there, or delete it.",
         "deleted": "What this publish created in Meta was deleted."
       },
-      "stepsTitle": "Steps",
+      "stepsTitle": "What was made in Meta",
       "steps": {
         "image": "Image",
         "form": "Instant Form",
@@ -3627,23 +3703,23 @@
       "openAdsManager": "Open in Ads Manager",
       "opensNewTab": "(opens in a new tab)",
       "continue": "Finish publishing",
-      "continued": "Publish finished. Everything is paused: check it in Ads Manager, then activate it below.",
+      "continued": "Publish finished. Everything is paused: check it in Ads Manager, then switch it on here.",
       "delete": "Delete what was created",
       "deleteTitle": "Delete what this publish created?",
       "deleteBody": "Deletes the paused campaign, ad set and ad in Meta. The image and the form stay, as they spend nothing. Works only while all of them are still paused.",
       "deleteConfirm": "Delete in Meta",
       "deleted": "Deleted in Meta.",
-      "activateTitle": "Activate",
+      "activateTitle": "Switch the ad on",
       "activateIntro": "Each switch reads the object live from Meta and asks you to confirm. The ad delivers only when the campaign, the ad set and the ad are all active.",
       "existingCampaign": "{name} is the campaign you chose; its switch stays as it was.",
-      "back": "Back to the brief",
-      "listTitle": "Published to Meta",
-      "listEmpty": "Nothing published from this brief yet."
+      "back": "Back to the texts",
+      "openAd": "Open the ad",
+      "again": "Another one from these texts"
     },
     "progress": {
       "label": "Creating the ad in Meta",
       "expectDialog": "Everything is created paused and spends nothing. After the last step the result page opens.",
-      "expectPage": "You can close this page: the publish runs on the server. The result shows here and on the brief."
+      "expectPage": "You can close this page: the ad is created on the server. The result shows here and in the list of ads."
     }
   },
   "manager": {
@@ -3659,8 +3735,7 @@
       "plan": "Plan",
       "tests": "Tests",
       "settings": "Settings",
-      "offer": "Offer",
-      "builder": "Builder"
+      "offer": "Offer"
     },
     "filters": {
       "label": "Account filter",
@@ -3721,12 +3796,12 @@
       "refresh_creative": {
         "short": "new creative",
         "card": "Make a new version of ad “{name}”",
-        "go": "Open the generator"
+        "go": "Make a new ad"
       },
       "more_ads": {
         "short": "more ads",
         "card": "Add new ads",
-        "go": "Open the generator"
+        "go": "Make a new ad"
       },
       "new_test": {
         "short": "new test",
@@ -3984,7 +4059,7 @@
       "scope": "Offer for",
       "default": "Team default offer",
       "title": "Offer: {name}",
-      "intro": "Describe the offer as in the ad generator. Every save makes a new version; the latest one counts.",
+      "intro": "Describe the offer once, and new ads can start from it. Every save makes a new version; the latest one counts.",
       "formLabel": "Offer",
       "inherited": "This account has no offer of its own yet: the form shows the team default. Saving creates this account's offer.",
       "savedAt": "Saved {date}",
@@ -3996,7 +4071,7 @@
       "help": {
         "price": "What the customer pays and for what (e.g. “PLN 1,900 for installation with a 3-year guarantee”)."
       },
-      "useInGenerator": "Use in generator",
+      "makeAd": "Make an ad from it",
       "audit": {
         "title": "Offer audit",
         "intro": "The AI scores the offer on the value equation (1–10) and suggests one concrete improvement for each part. It sees only the offer text.",
@@ -4031,92 +4106,8 @@
         "ai_invalid": "The AI answered in the wrong format. Try again."
       }
     },
-    "builder": {
-      "new": {
-        "title": "New campaign",
-        "intro": "The budget is worked back from the goal; the AI proposes 3–5 different ad concepts (a different callout and angle each, not variants of one ad).",
-        "offer": "Offer",
-        "ownOffer": "Account offer",
-        "defaultOffer": "Default offer",
-        "noOffer": "This account has no offer and the team has no default offer.",
-        "writeOffer": "Describe the offer",
-        "leads": "Leads per month",
-        "cpl": "Target CPL ({currency})",
-        "fromGoals": "From the account's goals; you can change it.",
-        "formLater": "You choose the form (existing or new) when publishing.",
-        "submit": "Propose concepts",
-        "running": "The AI is writing campaign concepts"
-      },
-      "budget": {
-        "daily": "Daily budget: {amount}",
-        "formula": "{leads} leads × {cpl} × 1.2 ÷ {days} days = {amount} a day (rounded up)",
-        "capped": "Capped by the account's daily spend cap: {cap}.",
-        "perAdset": "For each of the {count} ad sets (one per concept): {amount} a day."
-      },
-      "drafts": {
-        "title": "Saved drafts",
-        "empty": {
-          "title": "No drafts",
-          "body": "A draft saves itself once the AI proposes concepts."
-        },
-        "item": "{account}: {count} concepts",
-        "draft": "Draft",
-        "published": "Published"
-      },
-      "draft": {
-        "title": "Campaign draft: {account}",
-        "back": "All drafts",
-        "name": "Builder",
-        "inputs": "Countries: {countries}, age {min}–{max}"
-      },
-      "concepts": {
-        "title": "Concepts ({count})",
-        "intro": "Each concept is its own ad. Edit the texts, save, then generate images and pick one per concept.",
-        "n": "Concept {n}: {headline}",
-        "callout": "Callout: {type}",
-        "angle": "Angle: {angle}",
-        "save": "Save text changes",
-        "saveHint": "Saving makes a new version of the texts: generate images after saving.",
-        "saveBeforeImages": "Save the text changes first.",
-        "saved": "Texts saved.",
-        "pickImage": "Image to publish"
-      },
-      "publish": {
-        "title": "Publish to Meta",
-        "intro": "Creates one new campaign with {count} ad sets of {amount} a day, one ad each. Everything paused: nothing spends until you activate it.",
-        "create": "Create campaign (paused)",
-        "saveFirst": "Save the text changes first.",
-        "done": "Created {count} ads, all paused."
-      },
-      "confirm": {
-        "title": "Create a campaign with {count} ads in {account}?",
-        "adsets": "Ad sets",
-        "adsetsValue": "{count} × {budget} a day from {date}, {countries}, age {min}–{max}",
-        "ads": "Ads"
-      },
-      "published": {
-        "title": "Published",
-        "intro": "Each ad has its publish page: check, finish or delete it there.",
-        "states": {
-          "running": "Running",
-          "created": "Created (paused)",
-          "failed": "Stopped",
-          "deleted": "Deleted"
-        }
-      },
-      "errors": {
-        "budget_reached": "The monthly AI budget is used up. Raise it in Integrations or wait for the new month.",
-        "ai_not_configured": "Save a Runware or OpenRouter key in Integrations first.",
-        "ai_invalid": "The AI did not return 3–5 different concepts in the right format. Try again.",
-        "build_published": "This draft is already published.",
-        "publish_incomplete": "One ad's publish did not finish. Open it and press “Finish publishing”."
-      }
-    },
     "progress": {
       "auditExpect": "Usually up to a minute. The audit is saved and appears here even if you go elsewhere.",
-      "buildExpect": "Usually up to a minute. Then the draft opens: you check the budget and copy before anything is created in Meta.",
-      "publishBuild": "{count, plural, one {Creating # ad in Meta} other {Creating # ads in Meta}}",
-      "publishBuildExpect": "Everything is created paused and spends nothing. When it is done, the result shows on this page.",
       "recomputing": "Recomputing"
     },
     "summary": "{count, plural, =0 {No proposals} one {# proposal} other {# proposals}} for {accounts, plural, one {# account} other {# accounts}}",
@@ -4364,6 +4355,38 @@
       "emptied": "If this is the last ad, Zernio may also delete the ad set and the campaign it created."
     }
   },
+  "photoUpload": {
+    "choose": "Upload photo",
+    "help": "PNG or JPEG, shorter side at least {min} px. A photo that is too large is made smaller for you."
+  },
+  "adContent": {
+    "title": "Edit ad",
+    "where": "Ad in the campaign “{campaign}”, account {account}",
+    "name": "Ad name",
+    "nameHelp": "People who see the ad do not see it.",
+    "fixed": {
+      "post": "This ad was made from an existing post, so only its name can change here.",
+      "dynamic": "Meta puts this ad together from several variants, so only its name can change here.",
+      "unknown": "This kind of ad cannot be edited here in full, so only its name can change. Use Ads Manager for the rest."
+    },
+    "content": "Content",
+    "descriptionHelp": "Optional. Meta shows it only in some places.",
+    "formHelp": "Opens when somebody clicks the button.",
+    "formsUnread": "The forms could not be read from Meta, so the form stays the same. Reload the page to try again.",
+    "only": {
+      "video": "The video cannot be changed here yet.",
+      "carousel": "In a carousel only the text above the cards can change. The cards stay as they are."
+    },
+    "picture": {
+      "change": "Change picture",
+      "legend": "The team's latest photos and images",
+      "option": "Picture {n}",
+      "keep": "Keep the current picture"
+    },
+    "preview": "Preview",
+    "reviewedAgain": "Meta will review this ad again. It may not show in the meantime.",
+    "enhancements": "The ad will lose “Standard enhancements”, because Meta retired that bundle. Its other enhancements stay."
+  },
   "adEdit": {
     "title": "{type, select, campaign {Edit campaign} other {Edit ad set}}",
     "back": "Back",
@@ -4455,6 +4478,253 @@
       "saving": "Saving at Meta…",
       "save": "Save changes",
       "keepEditing": "Keep editing"
+    }
+  },
+  "forms": {
+    "title": "Forms",
+    "description": "The Instant Forms of your Facebook Pages and the leads that came from them.",
+    "new": "New form",
+    "reading": "Reading the forms from Meta…",
+    "readingExpect": "Usually a few seconds.",
+    "unread": "{page}: {why}",
+    "leads": "{count, plural, one {# lead} other {# leads}}",
+    "qualified": "qualified: {count}",
+    "columns": {
+      "name": "Name",
+      "page": "Page",
+      "state": "State",
+      "created": "Created",
+      "leads": "Leads",
+      "qualified": "Qualified",
+      "actions": "Actions"
+    },
+    "states": {
+      "active": "Active",
+      "draft": "Draft",
+      "archived": "Archived",
+      "deleted": "Deleted",
+      "unknown": "State not read"
+    },
+    "filters": {
+      "label": "Form filters",
+      "allPages": "All Pages",
+      "states": {
+        "current": "Without archived",
+        "archived": "Archived",
+        "any": "All"
+      },
+      "count": "{count, plural, one {# form} other {# forms}}",
+      "showAll": "Show all"
+    },
+    "actions": {
+      "menu": "Actions: {name}",
+      "view": "View",
+      "copy": "Correct as a copy",
+      "archive": "Archive…"
+    },
+    "empty": {
+      "noAccountsBody": "Forms belong to Facebook Pages. Track an ad account and the forms of its Pages appear here.",
+      "title": "No forms yet",
+      "body": "Create the first one, then pick it in an ad.",
+      "noPagesTitle": "No Facebook Pages",
+      "noPagesBody": "No tracked ad account may advertise a Page. Grant access in Meta's business settings.",
+      "noMatchTitle": "Nothing matches the filters",
+      "noMatchBody": "Pick another Page or state."
+    },
+    "view": {
+      "reading": "Reading the form from Meta…",
+      "notShown": "Not shown in this preview",
+      "id": "ID in Meta:"
+    },
+    "lost": {
+      "withDetail": "{what}: {detail}",
+      "questions": "Questions this builder does not have",
+      "conditions": "Questions that depend on an earlier answer",
+      "keys": "The names of questions, answers and consents in leads: exports and other programs get new ones",
+      "question_notes": "Notes under the questions",
+      "question_headline": "The headline above the questions",
+      "intro_photo": "The photo in the intro",
+      "intro_list": "The intro was a list and is now plain text",
+      "intro_button": "The intro's own button",
+      "notice": "A notice without consents to tick",
+      "notice_links": "Links inside the notice",
+      "ticked": "Consents ticked in advance: now only the person ticks them",
+      "thank_you_button": "Another kind of button on the thank-you screen",
+      "messenger": "A Messenger chat after sending",
+      "phone_country": "The phone number's country is taken from its calling code, not from the saved code",
+      "language": "The form's language: pick it again",
+      "organic": "Hiding the form outside ads",
+      "tracking": "Tracking parameters",
+      "unread": "Meta does not say whether the form checked the phone by SMS or required a work email"
+    },
+    "problems": {
+      "required": "Fill in this field.",
+      "too_long": "Too long: at most {max, plural, one {# character} other {# characters}}.",
+      "too_many": "Too many: at most {max}.",
+      "characters": "Remove special characters, such as line breaks.",
+      "https": "Enter a full address that starts with https://.",
+      "intro_both": "Fill in the headline and the text, or leave both empty.",
+      "options_needed": "Enter at least two answers.",
+      "repeated": "This is already in the form. Change or remove the repeat.",
+      "alike": "In a lead you could not tell this from another text. Begin with different words, e.g. “up to 5000” and “over 5000”.",
+      "no_words": "Use letters or digits: without them you could not recognise this in a lead.",
+      "phone": "Enter the number with its country code, e.g. +48 22 123 45 67.",
+      "asks_nothing": "Tick at least one contact field or add a question."
+    },
+    "preview": {
+      "title": "Preview",
+      "screens": "Preview screen",
+      "screen": "Preview: {name}",
+      "names": {
+        "intro": "Intro",
+        "questions": "Questions",
+        "privacy": "Consents",
+        "end": "End"
+      },
+      "headline": "Headline",
+      "text": "Text",
+      "question": "The question",
+      "link": "Privacy policy",
+      "consent": "The consent",
+      "button": "Button",
+      "noIntro": "No intro: the form starts with its questions.",
+      "asksNothing": "The form asks nothing yet.",
+      "contact": "Meta suggests these from the person's profile.",
+      "review": "Here the person checks their answers before sending.",
+      "policy": "By sending the form, the person accepts:",
+      "required": "(required)",
+      "optional": "(optional)",
+      "next": "Next",
+      "send": "Send",
+      "note": "The preview is approximate. Meta shows its own labels in the form's language."
+    },
+    "archive": {
+      "title": "Archive “{name}”?",
+      "description": "Ads with this form will stop collecting leads.",
+      "ads": "{ads, plural, =0 {We know of no ad with this form.} one {# ad uses it (active: {running}).} other {# ads use it (active: {running}).}}",
+      "leads": "{count, plural, =0 {No lead has come from it yet.} one {Its # lead stays in ADTsunami.} other {Its # leads stay in ADTsunami.}}",
+      "reading": "Checking the form in Meta…",
+      "archiving": "Archiving in Meta…",
+      "confirmName": "Type “{name}” to confirm",
+      "confirm": "Archive form",
+      "done": "Archived: {name}."
+    },
+    "builder": {
+      "back": "Forms",
+      "title": "New form",
+      "titleCopy": "Corrected copy of a form",
+      "description": "The form opens in an ad on Facebook and Instagram. By itself it costs nothing.",
+      "whyCopy": "Meta does not let anyone change a published form. Correct a copy, then pick it in the ad.",
+      "reading": "Reading your Pages from Meta…",
+      "readingCopy": "Reading the form from Meta…",
+      "copyName": "{name} – copy",
+      "lost": "What the copy will not have",
+      "headline": "Headline",
+      "text": "Text",
+      "upTo": "Up to {max} characters.",
+      "ai": {
+        "title": "AI help",
+        "description": "Writes the intro, questions and thank-you. Then change what you like.",
+        "offer": "What is the offer?",
+        "offerHelp": "Who it is for, what the person gets and what happens after they send the form.",
+        "propose": "Propose",
+        "writing": "The AI is writing a proposal…",
+        "writingExpect": "Usually under 20 seconds. You can go on filling in the form.",
+        "filled": "Done: the intro, questions and thank-you are filled in. Check them before you create the form.",
+        "kept": "Your own texts were left as they are: {parts}. You can put in the AI's version yourself.",
+        "proposed": "Proposal: {part}",
+        "replace": "Replace my version: {part}",
+        "parts": {
+          "intro": "intro",
+          "questions": "questions",
+          "thankYou": "thank-you"
+        },
+        "off": "The AI can write the intro, questions and thank-you once <link>Integrations</link> has an AI provider's key. Without it you fill in the form yourself."
+      },
+      "basics": {
+        "title": "Name and Page",
+        "name": "Form name",
+        "nameHelp": "Only your team sees it. A name can be used once on a Page.",
+        "page": "Facebook Page",
+        "locale": "Form language"
+      },
+      "type": {
+        "legend": "Form type",
+        "volume": "More volume",
+        "volumeHelp": "The form is sent as soon as it is filled in.",
+        "intent": "Higher intent",
+        "intentHelp": "People check and confirm their answers before sending. Usually fewer enquiries."
+      },
+      "intro": {
+        "title": "Intro",
+        "description": "The first screen. Leave it empty and the form starts with its questions."
+      },
+      "contact": {
+        "title": "Contact details",
+        "description": "Meta suggests them from the person's profile.",
+        "unreachable": "Without an email or a phone number you cannot contact the person."
+      },
+      "questions": {
+        "title": "Your own questions",
+        "description": "Up to {max} questions. Meta does not allow questions about health, finances, beliefs, document numbers and similar.",
+        "number": "Question {number}",
+        "text": "The question",
+        "kind": "Kind of answer: question {number}",
+        "kinds": {
+          "choice": "Pick one",
+          "open": "In their own words"
+        },
+        "options": "Answers",
+        "optionsHelp": "One per line.",
+        "add": "Add a question",
+        "up": "Move up: question {number}",
+        "down": "Move down: question {number}",
+        "remove": "Remove question {number}"
+      },
+      "privacy": {
+        "title": "Privacy policy",
+        "url": "Privacy policy address",
+        "urlHelp": "Suggested from this Page's last form.",
+        "text": "Link text"
+      },
+      "consents": {
+        "title": "Consents",
+        "description": "For example a consent to be called (GDPR). Optional ones can be left unticked.",
+        "text": "Text above the consents",
+        "number": "Consent {number}",
+        "box": "The consent",
+        "boxHelp": "Say who will get in touch and how. Check the wording with whoever looks after GDPR in your team.",
+        "required": "Required",
+        "requiredHelp": "The form cannot be sent without it.",
+        "add": "Add a consent",
+        "remove": "Remove consent {number}"
+      },
+      "end": {
+        "title": "Thank-you screen",
+        "button": "Button",
+        "buttons": {
+          "website": "Opens a website",
+          "call": "Calls you",
+          "none": "No button"
+        },
+        "buttonText": "Button text",
+        "website": "Website address",
+        "phone": "Phone number",
+        "phoneHelp": "With the country code, e.g. +48 22 123 45 67."
+      },
+      "check": "Check and create",
+      "checking": "Checking the Page in Meta…",
+      "fix": "{count, plural, one {Correct # marked field.} other {Correct # marked fields.}}",
+      "done": "Form ready: {name}. You can pick it in an ad.",
+      "review": {
+        "title": "Create “{name}”?",
+        "description": "Once created it cannot be changed, only corrected as a copy.",
+        "list": "What the form holds",
+        "none": "None",
+        "keepEditing": "Keep editing",
+        "create": "Create form",
+        "creating": "Creating the form in Meta…"
+      }
     }
   }
 }

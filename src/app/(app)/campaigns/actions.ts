@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
 import { z } from "zod";
 import { applyBulkStatus, applyChange, BULK_MAX, bulkStatusRequest, changeRequest, previewBulkStatus, previewChange } from "@/lib/ad-changes";
+import type { AdValues } from "@/lib/ad-content";
+import { adEditRequest, adValues, applyAdEdit, previewAdEdit } from "@/lib/ad-content-edit";
 import { applyCopy, copyRequest, previewCopy } from "@/lib/ad-copy";
 import { applyEdit, editRequest, editValues, previewEdit, searchPlaces } from "@/lib/ad-edit";
 import type { EditValues } from "@/lib/ad-edit-text";
@@ -84,6 +86,25 @@ export async function applyEditAction(input: z.input<typeof editRequest>): Retur
   if (!parsed.success) return { ok: false, error: "invalid" };
   if (!changesLeft(user.id)) return { ok: false, error: "rate_limited" };
   const result = await withoutQueryValues(applyEdit(user.id, parsed.data));
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/** The same for what an ad shows: its texts, button, link, form and picture. */
+export async function previewAdEditAction(id: string, values: AdValues): ReturnType<typeof previewAdEdit> {
+  const { user } = await requireMember();
+  const parsed = z.object({ id: metaId, values: adValues }).safeParse({ id, values });
+  if (!parsed.success) return { ok: false, error: "invalid" };
+  if (!readsLeft(user.id)) return { ok: false, error: "rate_limited" };
+  return withoutQueryValues(previewAdEdit(user.id, parsed.data.id, parsed.data.values));
+}
+
+export async function applyAdEditAction(input: z.input<typeof adEditRequest>): ReturnType<typeof applyAdEdit> {
+  const { user } = await requireMember();
+  const parsed = adEditRequest.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "invalid" };
+  if (!changesLeft(user.id)) return { ok: false, error: "rate_limited" };
+  const result = await withoutQueryValues(applyAdEdit(user.id, parsed.data));
   if (result.ok) revalidatePath("/", "layout");
   return result;
 }

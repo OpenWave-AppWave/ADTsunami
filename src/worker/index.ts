@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { PgBoss } from "pg-boss";
-import { pollPendingImages } from "@/lib/ad-generator/service";
+import { deleteUnusedPhotos, pollPendingImages } from "@/lib/ad-generator/service";
 import { runBackfills } from "@/lib/ad-backfill";
 import { eachAlone } from "@/lib/each-alone";
 import { refreshCreatives } from "@/lib/ad-previews";
@@ -96,6 +96,13 @@ await boss.schedule("ad-images", "* * * * *", null, { tz: "UTC" });
 await boss.work("ad-images", beating(async (signal) => {
   const finished = await pollPendingImages(undefined, signal);
   if (finished) console.log(`ad-images: ${finished} finished`);
+}));
+// Daily: members' photos for running ads that were never used (feature 022).
+await boss.createQueue("photo-cleanup", { policy: "stately", expireInSeconds: 600 });
+await boss.schedule("photo-cleanup", "27 3 * * *", null, { tz: "UTC" });
+await boss.work("photo-cleanup", beating(async () => {
+  const deleted = await withoutQueryValues(deleteUnusedPhotos());
+  if (deleted) console.log(`photo-cleanup: ${deleted} unused photos removed`);
 }));
 // Every minute: what tracked accounts' ads look like (feature 008), up to 20 missing or day-old creatives with their images.
 await boss.createQueue("ad-previews", { expireInSeconds: 600 });

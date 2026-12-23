@@ -49,6 +49,11 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   budżetem, wydatkami, leadami, kosztem leada i werdyktem. Naraz można wstrzymać albo wznowić do 20 pozycji.
 - Edytujesz nazwę, daty, strategię stawek, odbiorców i umiejscowienia, duplikujesz kampanię, zestaw reklam albo
   reklamę (kopia startuje wstrzymana), a archiwizujesz albo usuwasz po wpisaniu nazwy.
+- W reklamie zmieniasz teksty, przycisk, link, formularz i zdjęcie (wygenerowany obraz albo własne zdjęcie), a obok
+  widzisz podgląd. Zanim cokolwiek trafi do Meta, porównujesz starą i nową wersję.
+- Formularze: wszystkie formularze błyskawiczne Twoich stron i leady z nich. Nowy zbudujesz z pomocą AI albo
+  samodzielnie, z podglądem na żywo: wstęp, dane kontaktowe, własne pytania, zgody i podziękowanie. Istniejący poprawisz
+  jako kopię albo zarchiwizujesz.
 - Wstrzymujesz i wznawiasz kampanie, zestawy reklam i reklamy oraz zmieniasz budżety. Przed każdą zmianą widać
   aktualny podgląd z Meta. Zmiana wymaga potwierdzenia członka zespołu i trafia do historii zmian.
 
@@ -62,14 +67,17 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   wybranego konta wstrzymuje przegrane reklamy i zmienia istniejące budżety w twardych limitach (krok, odstęp, liczba
   zmian dziennie, limit wydatków dziennych i tygodniowych), z wyłącznikiem i powiadomieniem o każdej zmianie. Budżet
   podnosi tylko wtedy, gdy może odczytać wszystkie aktywne budżety dzienne konta.
-- Dziennik testów A/B (jeden test tygodniowo), audyt oferty według równania wartości i kreator kampanii: budżet
-  liczony wstecz z celu leadów i 3–5 różnych koncepcji, publikowanych jako wstrzymane.
+- Dziennik testów A/B (jeden test tygodniowo) i audyt oferty według równania wartości. Z zapisanej oferty jednym
+  kliknięciem zrobisz reklamę.
 
-**Generator reklam**
-- Tworzy reklamy leadowe z oferty ocenionej według równania wartości albo na wzór Twojej zwycięskiej reklamy: hooki,
-  teksty, grafiki i propozycję formularza błyskawicznego. Teksty i grafiki pochodzą z [Runware](https://runware.ai),
-  w ramach ustawionego przez Ciebie miesięcznego budżetu.
-- Gotową reklamę możesz opublikować w Meta jako wstrzymaną. Nie wydaje pieniędzy, dopóki jej nie włączysz.
+**Nowa reklama**
+- Od opisu oferty do gotowej reklamy leadowej w pięciu krótkich krokach: oferta, tekst, obraz, budżet, podsumowanie.
+  Każdy krok się zapisuje, więc możesz przerwać i wrócić.
+- AI pisze trzy teksty do wyboru i formularz błyskawiczny, z samej oferty albo na wzór Twojej zwycięskiej reklamy.
+  Obrazy pochodzą z [Runware](https://runware.ai), w ramach ustawionego przez Ciebie miesięcznego budżetu; możesz też
+  użyć własnego zdjęcia albo obrazu z innej reklamy. Bez klucza AI tekst napiszesz samodzielnie.
+- Strona, odbiorcy, formularz i budżet dzienny są już wypełnione na podstawie ostatniej kampanii i celu leadów.
+- Reklama powstaje w Meta wstrzymana. Nie wydaje pieniędzy, dopóki jej nie włączysz.
 
 **Zespół**
 - Logowanie e-mailem i hasłem, zaproszenia, reset hasła e-mailem, hasła tymczasowe, dezaktywacja i dziennik zdarzeń.
@@ -114,7 +122,7 @@ Tailwind CSS 4 z shadcn/ui. Testy: Vitest i Playwright z axe.
 - Do podłączenia prawdziwych kont co najmniej jedno z:
   - aplikacja Meta typu Business z tokenem użytkownika systemowego,
   - konto Zernio.
-- Do generatora reklam: konto Runware.
+- Do tekstów i obrazów od AI w nowych reklamach: konto Runware (teksty może pisać też OpenRouter).
 
 ## Uruchomienie lokalne
 
@@ -198,7 +206,7 @@ Dla własnych kont reklamowych nie potrzebujesz weryfikacji aplikacji przez Meta
 2. W Ustawieniach firmy dodaj użytkownika systemowego z rolą **Pracownik** i przydziel mu konta reklamowe do analizy.
 3. Wygeneruj dla aplikacji token z tymi uprawnieniami:
    - `ads_read` do odczytu wyników,
-   - `ads_management` do wstrzymywania, zmiany budżetów i publikacji z generatora.
+   - `ads_management` do wstrzymywania, zmiany budżetów i tworzenia reklam.
 
    Dla leadów dodaj też `leads_retrieval`, `pages_show_list`, `pages_read_engagement` i `pages_manage_ads`,
    przydziel użytkownikowi systemowemu strony na Facebooku, z których idą reklamy leadowe, i przełącz aplikację w tryb
@@ -227,7 +235,7 @@ konta Zernio.
 Otwórz **Konta reklamowe** i zaznacz konta, które mają się synchronizować. Tam też usuniesz konto, którego już nie
 potrzebujesz.
 
-### Runware (generator reklam)
+### Runware (nowe reklamy)
 
 W **Integracje → Runware** zapisz klucz API Runware i miesięczny budżet w USD. Gdy budżet na dany miesiąc się
 wyczerpie, generowanie się zatrzymuje.

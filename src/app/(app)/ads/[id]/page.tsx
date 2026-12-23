@@ -103,6 +103,11 @@ export default async function AdPage({ params }: Props) {
               <Link href={`/compare?kind=ad&a=${found.id}`} className={buttonVariants({ variant: "secondary" })}>
                 {t("page.compareWith")}
               </Link>
+              {access === "ok" && found.status !== "other" && (
+                <Link href={`/campaigns/edit/ad/${found.id}?${new URLSearchParams({ from: `/ads/${found.id}` })}`} className={buttonVariants({ variant: "secondary" })}>
+                  {t("page.edit")}
+                </Link>
+              )}
               <RefreshPreview adId={found.id} />
               {access === "ok" && (found.status === "active" || found.status === "paused") && (
                 <ChangeControls type="ad" id={found.id} name={name} currency={found.currency} status={found.status} budget={null} size="default" />

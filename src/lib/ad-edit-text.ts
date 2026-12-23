@@ -1,6 +1,7 @@
-// Feature 022, pure and browser-safe: the settings of a campaign or an ad set a member may edit, and what one edit
-// changed. An `edit` row of `ad_change` holds only the changed settings, before and after (`Recorded`), and Meta's whole
-// targeting spec when any part of the audience or the placements changed.
+// Feature 022, pure and browser-safe: the settings of a campaign, an ad set or an ad a member may edit, and what one edit
+// changed. An `edit` row of `ad_change` holds only the changed settings, before and after (`Recorded`), Meta's whole
+// targeting spec when any part of the audience or the placements changed, and the ad's whole creative when any part of
+// what the ad shows changed.
 
 export const BID_STRATEGIES = ["LOWEST_COST_WITHOUT_CAP", "LOWEST_COST_WITH_BID_CAP", "COST_CAP", "LOWEST_COST_WITH_MIN_ROAS"] as const;
 /** `amount` in major units ("12.50"), `roas` as a multiplier ("2.5"). */
@@ -36,14 +37,23 @@ export type EditChange =
   | { field: "age"; before: [number, number]; after: [number, number] }
   | { field: "gender"; before: "all" | "men" | "women"; after: "all" | "men" | "women" }
   | { field: "advantage"; before: boolean; after: boolean }
-  | { field: "placements"; before: string[] | null; after: string[] | null };
+  | { field: "placements"; before: string[] | null; after: string[] | null }
+  | { field: "text" | "headline" | "description" | "button" | "link"; before: string | null; after: string | null }
+  | { field: "form"; before: LeadForm | null; after: LeadForm | null }
+  /** `after`: the id of the chosen `ad_image`. */
+  | { field: "picture"; before: null; after: string };
 
 /** Meta's targeting spec as it was read: only the keys named in this file are understood, the rest is carried along. */
 export type Targeting = Record<string, unknown>;
-/** One side of an `edit` row. Times are ISO texts in the ad account's offset; `limitOnly`: the campaign holds the strategy. */
-export type Recorded = { name?: string; start?: string | null; end?: string | null; bid?: Bid | null; limitOnly?: true; targeting?: Targeting };
+export type LeadForm = { id: string; name: string };
+/** What an ad shows, as far as the form changes it; `button` is Meta's code, `picture` the chosen `ad_image`. */
+export type AdContent = { text?: string | null; headline?: string | null; description?: string | null; button?: string | null; link?: string | null; form?: LeadForm; picture?: string };
+/** Meta's creative as it was read: only what `ad-content.ts` names is understood, the rest is carried along. */
+export type RawCreative = Record<string, unknown> & { id: string };
+/** One side of an `edit` row. Times are ISO texts in the ad account's offset; `limitOnly`: the campaign holds the strategy; `creative` only before. */
+export type Recorded = { name?: string; start?: string | null; end?: string | null; bid?: Bid | null; limitOnly?: true; targeting?: Targeting; creative?: RawCreative } & AdContent;
 
-const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+export const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const texts = (value: unknown) => list(value).filter((v): v is string => typeof v === "string");
 const text = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : null);
@@ -116,6 +126,11 @@ export function changesBetween(before: Recorded, after: Recorded): EditChange[] 
     const [placed, places] = [shownPlacements(before.targeting ?? {}), shownPlacements(after.targeting)];
     if (canonical(placed) !== canonical(places)) changes.push({ field: "placements", before: placed, after: places });
   }
+  for (const field of ["text", "headline", "description", "button", "link"] as const) {
+    if (after[field] !== undefined && (before[field] ?? null) !== after[field]) changes.push({ field, before: before[field] ?? null, after: after[field] });
+  }
+  if (after.form && before.form?.id !== after.form.id) changes.push({ field: "form", before: before.form ?? null, after: after.form });
+  if (after.picture) changes.push({ field: "picture", before: null, after: after.picture });
   return changes;
 }
 

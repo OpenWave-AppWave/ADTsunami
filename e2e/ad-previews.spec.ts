@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, signIn, test, toasts } from "./fixtures";
+import { choose, createMember, expect, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Ad previews (feature 008) against the fake Meta and Zernio (e2e/fake-ads/server.mjs, CREATIVES): Sklep Online
@@ -71,7 +71,7 @@ test.beforeAll(async ({ browser }) => {
     })
     .toBe("1");
   sql("insert into ad (id, ad_account_id, campaign_id, name) values ('7001', '2001', '9001', 'Zima -30% karuzela'), ('7005', '2001', '9002', 'Marka - film DE');");
-  // One lead of the carousel (the lead page and the generator's winners show it); no worker tick needed.
+  // One lead of the carousel (the lead page shows it); no worker tick needed.
   leadId = value(
     "insert into lead (meta_lead_id, source, ad_id, adset_id, campaign_id, ad_account_id, created_time, full_name) values ('e2e-preview-1', 'native', '7101', '8101', '9001', '1001', now(), 'Ewa Podgląd') returning id;",
   ).split("\n")[0];
@@ -210,19 +210,20 @@ test("the lead page shows the larger creative of its ad and links to the ad page
   await expect(page).toHaveURL(/\/ads\/7101$/);
 });
 
-test("the generator previews the winner ad picked as the reference", async () => {
+test("a new ad can start from an ad of the account, which it shows", async () => {
+  const n = en.newAd.offer;
   await page.goto("/generator/new");
-  await page.getByLabel(en.generator.fields.name, { exact: true }).fill(`Podgląd ${Date.now()}`);
-  await page.getByLabel(en.generator.fields.offer, { exact: true }).fill("Kurtki zimowe z rabatem 30%.");
-  await page.getByRole("button", { name: en.generator.createBrief }).click();
-  await expect(page).toHaveURL(/\/generator\/[0-9a-f-]{36}$/);
-  await page.getByText(/Pick a winning ad/).click();
-  await page.getByRole("button", { name: "Use Zima - karuzela as the reference" }).click();
-  // exact: the toaster also announces the text, prefixed with its region name, for screen readers.
-  await expect(page.getByText(en.generator.reference.set, { exact: true })).toBeVisible();
-  await expect(page.getByRole("article", { name: "Preview of the ad Zima - karuzela" })).toBeVisible();
-  await page.getByRole("link", { name: en.generator.reference.openAd }).click();
-  await expect(page).toHaveURL(/\/ads\/7101$/);
+  await page.getByLabel(n.label, { exact: true }).fill("Kurtki zimowe z rabatem 30%.");
+  await page.getByText(n.startFrom.title, { exact: true }).click();
+  await choose(page, n.startFrom.ad, "7101");
+  await expect(page.locator('main img[src*="/7101"]')).toBeVisible();
+  // "Next" without an AI key, which other specs may leave or not.
+  await page.locator('main button[type="submit"]').click();
+  await expect(page).toHaveURL(/\/generator\/[0-9a-f-]{36}\?step=text$/);
+  expect(value("select reference_ad_id from ad_brief order by created_at desc limit 1;")).toBe("7101");
+  // Kept when the step is opened again.
+  await page.goto(page.url().replace("step=text", "step=offer"));
+  await expect(page.getByText(n.startFrom.chosen, { exact: true })).toBeVisible();
 });
 
 test("the new pages pass axe at 390 and 1440 px, in light and dark", async () => {

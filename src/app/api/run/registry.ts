@@ -19,23 +19,23 @@ import {
 } from "@/app/(app)/integrations/actions";
 import {
   continuePublishAction,
+  createAdAction,
   deletePublishedAction,
-  generateCopyAction,
-  publishAction,
+  orderPicturesAction,
   publishPreviewAction,
-  publishSummaryAction,
-  publishTargetsAction,
-  startImagesAction,
+  writeTextsAction,
 } from "@/app/(app)/generator/actions";
 import { previewEnrolmentAction, previewSendAction } from "@/app/(app)/leads/actions";
 import { refreshAdPreviewAction } from "@/app/(app)/ads/actions";
 import {
   applyAdChangeAction,
+  applyAdEditAction,
   applyBulkStatusAction,
   applyCopyAction,
   applyEditAction,
   applyRemoveAction,
   previewAdChangeAction,
+  previewAdEditAction,
   previewBulkStatusAction,
   previewCopyAction,
   previewEditAction,
@@ -43,11 +43,17 @@ import {
   searchPlacesAction,
 } from "@/app/(app)/campaigns/actions";
 import {
+  applyArchiveFormAction,
+  applyFormAction,
+  formDefaultsAction,
+  loadFormAction,
+  previewArchiveFormAction,
+  previewFormAction,
+  proposeFormAction,
+} from "@/app/(app)/campaigns/forms/actions";
+import {
   applyRecommendationAction,
   auditOfferAction,
-  createBuildAction,
-  previewBuildPublishAction,
-  publishBuildAction,
   recomputePlanAction,
 } from "@/app/(app)/manager/actions";
 import { sendSlackTestAction } from "@/app/(app)/settings/leads/actions";
@@ -78,8 +84,8 @@ export const LONG_ACTIONS = {
   saveRunwareKey: saveRunwareKeyAction,
   saveOpenRouterKey: saveOpenRouterKeyAction,
   testOpenRouterKey: testOpenRouterKeyAction,
-  generateCopy: generateCopyAction,
-  startImages: startImagesAction,
+  writeTexts: writeTextsAction,
+  orderPictures: orderPicturesAction,
   refreshAdPreview: refreshAdPreviewAction,
   sendSlackTest: sendSlackTestAction,
   previewAdChange: previewAdChangeAction,
@@ -88,22 +94,26 @@ export const LONG_ACTIONS = {
   applyBulkStatus: applyBulkStatusAction,
   previewEdit: previewEditAction,
   applyEdit: applyEditAction,
+  previewAdEdit: previewAdEditAction,
+  applyAdEdit: applyAdEditAction,
   searchPlaces: searchPlacesAction,
   previewCopy: previewCopyAction,
   applyCopy: applyCopyAction,
   previewRemove: previewRemoveAction,
   applyRemove: applyRemoveAction,
-  publishTargets: publishTargetsAction,
+  loadForm: loadFormAction,
+  formDefaults: formDefaultsAction,
+  proposeForm: proposeFormAction,
+  previewForm: previewFormAction,
+  applyForm: applyFormAction,
+  previewArchiveForm: previewArchiveFormAction,
+  applyArchiveForm: applyArchiveFormAction,
   publishPreview: publishPreviewAction,
-  publishSummary: publishSummaryAction,
-  publish: publishAction,
+  createAd: createAdAction,
   continuePublish: continuePublishAction,
   deletePublished: deletePublishedAction,
   recomputePlan: recomputePlanAction,
   applyRecommendation: applyRecommendationAction,
   auditOffer: auditOfferAction,
-  createBuild: createBuildAction,
-  previewBuildPublish: previewBuildPublishAction,
-  publishBuild: publishBuildAction,
 };
 export type LongActions = typeof LONG_ACTIONS;

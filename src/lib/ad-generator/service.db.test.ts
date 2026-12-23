@@ -9,25 +9,21 @@ import type { RunwareOutcome } from "@/lib/runware";
 import { createMember } from "@/lib/team";
 import { samplePng, sampleWebp } from "@/test/media-samples";
 import {
-  createBrief,
+  type BriefInput,
   deleteBrief,
   exportMarkdown,
   generateCopy,
   getBrief,
-  listBriefs,
   imageFile,
   pollPendingImages,
   refreshImage,
   removeRunwareKey,
   runwareStatus,
-  saveEditedCopy,
+  saveBrief,
   saveRunwareKey,
-  setReferenceCopy,
   setRunwareBudget,
   setUploadReference,
-  setWinnerReference,
   startImages,
-  updateBrief,
   winnerAds,
 } from "./service";
 import type { CopyPackage } from "./schema";
@@ -72,8 +68,17 @@ async function clean() {
   await db.execute(sql`delete from lead_event; delete from lead; delete from ad_day; delete from ad; delete from campaign; delete from ad_account_reach; delete from ad_account`);
 }
 
-async function newBrief() {
-  const created = await createBrief({ name: "Salon", offer: "20 nowych klientek w 30 dni", avatar: "Właściciele salonów" }, memberId);
+const input = ({ brief, ...rest }: Partial<BriefInput> = {}): BriefInput => ({
+  name: "Salon",
+  brief: { offer: "20 nowych klientek w 30 dni", avatar: "Właściciele salonów", ...brief },
+  accountId: null,
+  referenceAdId: null,
+  referenceCopy: "",
+  dropUpload: false,
+  ...rest,
+});
+async function newBrief(change: Partial<BriefInput> = {}) {
+  const created = await saveBrief(null, input(change), memberId);
   if (!created.ok) throw new Error(created.error);
   return created.id;
 }
@@ -159,28 +164,39 @@ describe("Runware key and budget", () => {
 });
 
 describe("briefs", () => {
-  it("creates, updates, lists and deletes with versions and images", async () => {
-    expect(await createBrief({ name: "", offer: "x" }, memberId)).toEqual({ ok: false, error: "invalid" });
+  it("creates, updates and deletes with versions and images, and says when the texts would be written from something else", async () => {
+    expect(await saveBrief(null, input({ brief: { offer: "x" } }), memberId)).toEqual({ ok: false, error: "invalid" });
     const id = await newBrief();
-    expect(await updateBrief(id, { name: "Salon 2", offer: "Nowa oferta", language: "en" }, memberId)).toEqual({ ok: true });
-    const brief = await getBrief(id);
-    expect(brief).toMatchObject({ name: "Salon 2", brief: { offer: "Nowa oferta", language: "en", avatar: "" }, reference: null, referenceCopy: null, versions: [], images: [] });
+    expect(await saveBrief(id, input(), memberId)).toEqual({ ok: true, id, changed: false });
+    expect(await saveBrief(id, input({ name: "Salon 2" }), memberId)).toEqual({ ok: true, id, changed: false });
+    expect(await saveBrief(id, input({ name: "Salon 2", brief: { offer: "Nowa oferta", language: "en", avatar: "" } }), memberId)).toEqual({ ok: true, id, changed: true });
+    expect(await getBrief(id)).toMatchObject({ name: "Salon 2", brief: { offer: "Nowa oferta", language: "en", avatar: "" }, reference: null, referenceCopy: null, versions: [], images: [] });
     await newVersion(id);
     await newBrief();
     expect((await getBrief(id))?.versions).toHaveLength(1);
-    expect((await listBriefs()).map((b) => [b.id === id, b.versions])).toEqual(expect.arrayContaining([[true, 1], [false, 0]]));
     expect(await deleteBrief(id)).toEqual({ ok: true });
     expect(await getBrief(id)).toBeNull();
     expect(await db.select().from(adCopyVersion)).toEqual([]);
     expect(await deleteBrief(id)).toEqual({ ok: false, error: "not_found" });
+    expect(await saveBrief(id, input(), memberId)).toEqual({ ok: false, error: "not_found" });
     expect(await getBrief("not-a-uuid")).toBeNull();
+  });
+
+  it("names an ad after its offer until a member names it", async () => {
+    const id = await newBrief({ name: "" });
+    expect((await getBrief(id))?.name).toBe("20 nowych klientek w 30 dni");
+    await saveBrief(id, input({ name: "20 nowych klientek w 30 dni", brief: { offer: "Kurs strzyżenia" } }), memberId);
+    expect((await getBrief(id))?.name).toBe("Kurs strzyżenia");
+    await saveBrief(id, input({ name: "Mój kurs", brief: { offer: "Kurs strzyżenia" } }), memberId);
+    await saveBrief(id, input({ name: "Mój kurs", brief: { offer: "Kurs koloryzacji" } }), memberId);
+    expect((await getBrief(id))?.name).toBe("Mój kurs");
   });
 
   it("keeps one reference: a known ad or an uploaded image (checked by its bytes), plus pasted copy", async () => {
     const id = await newBrief();
     await db.insert(ad).values({ id: "777", name: "Winner", thumbnail: JPEG, thumbnailType: "image/jpeg" });
-    expect(await setWinnerReference(id, "778", memberId)).toEqual({ ok: false, error: "not_found" });
-    expect(await setWinnerReference(id, "777", memberId)).toEqual({ ok: true });
+    expect(await saveBrief(id, input({ referenceAdId: "778" }), memberId)).toEqual({ ok: false, error: "not_found" });
+    expect(await saveBrief(id, input({ referenceAdId: "777" }), memberId)).toEqual({ ok: true, id, changed: true });
     expect((await getBrief(id))?.reference).toEqual({ kind: "winner", adId: "777", adName: "Winner", hasThumbnail: true });
 
     expect(await setUploadReference(id, { bytes: Buffer.from("<svg onload=alert(1)>"), type: "image/png" }, memberId)).toEqual({ ok: false, error: "image_invalid" });
@@ -196,19 +212,19 @@ describe("briefs", () => {
     const [stored] = await db.select({ type: adBrief.referenceType, adId: adBrief.referenceAdId, image: adBrief.referenceImage }).from(adBrief).where(eq(adBrief.id, id));
     expect(stored).toEqual({ type: "image/png", adId: null, image: PNG });
 
-    expect(await setReferenceCopy(id, "x".repeat(5001), memberId)).toEqual({ ok: false, error: "invalid" });
-    expect(await setReferenceCopy(id, "  Zostaw kontakt  ", memberId)).toEqual({ ok: true });
-    expect((await getBrief(id))?.referenceCopy).toBe("Zostaw kontakt");
-    expect(await setWinnerReference(id, null, memberId)).toEqual({ ok: true });
+    expect(await saveBrief(id, input({ referenceCopy: "x".repeat(5001) }), memberId)).toEqual({ ok: false, error: "invalid" });
+    // Saving the step again keeps the picture until the member drops it.
+    expect(await saveBrief(id, input({ referenceCopy: "  Zostaw kontakt  " }), memberId)).toEqual({ ok: true, id, changed: true });
+    expect(await getBrief(id)).toMatchObject({ reference: { kind: "upload" }, referenceCopy: "Zostaw kontakt" });
+    expect(await saveBrief(id, input({ referenceCopy: "Zostaw kontakt", dropUpload: true }), memberId)).toEqual({ ok: true, id, changed: true });
     expect(await getBrief(id)).toMatchObject({ reference: null, referenceCopy: "Zostaw kontakt" });
   });
 });
 
 describe("copy", () => {
   it("sends the brief, the reference image and copy, then stores the limited package with its cost", async () => {
-    const id = await newBrief();
+    const id = await newBrief({ referenceCopy: "Stara reklama" });
     await setUploadReference(id, { bytes: PNG }, memberId);
-    await setReferenceCopy(id, "Stara reklama", memberId);
     const calls: { user: string; images?: string[]; model: string }[] = [];
     const long = "Pełny kalendarz w trzydzieści dni bez reklam i bez stresu";
     const result = await generateCopy(id, memberId, "więcej o gwarancji", {
@@ -256,15 +272,16 @@ describe("copy", () => {
     expect((await getBrief(id))?.versions).toHaveLength(1);
   });
 
-  it("saves an edit as a new version after validation and limits", async () => {
-    const id = await newBrief();
-    const versionId = await newVersion(id);
-    expect(await saveEditedCopy(versionId, { ...pkg(), ads: [] }, memberId)).toEqual({ ok: false, error: "invalid" });
-    const edited = await saveEditedCopy(versionId, pkg("Nagłówek, który jest zdecydowanie dłuższy niż czterdzieści znaków"), memberId);
-    expect(edited.ok).toBe(true);
-    const [latest, first] = (await getBrief(id))!.versions;
-    expect(latest).toMatchObject({ n: 2, edited: true, cost: 0, flags: [{ ad: 0, field: "headline", message: "trimmed" }] });
-    expect(first).toMatchObject({ id: versionId, n: 1, edited: false });
+  it("sends what a known ad says when nobody pasted its text", async () => {
+    const creative = { format: "image", title: "Zima -30%", body: "Kurtki od 199 zł.", description: null, cta: null, linkUrl: null, pageId: null, leadFormId: null, cards: [], videoId: null, bodies: [], titles: [] } as const;
+    await db.insert(ad).values({ id: "777", name: "Winner", creative: { ...creative, cards: [], bodies: [], titles: [] } });
+    const users: string[] = [];
+    const text = async (_key: string, { user }: { user: string }) => (users.push(user), ok({ text: JSON.stringify(pkg()), cost: 0.01 }));
+    await generateCopy(await newBrief({ referenceAdId: "777" }), memberId, undefined, { text });
+    await generateCopy(await newBrief({ referenceAdId: "777", referenceCopy: "Wklejony tekst" }), memberId, undefined, { text });
+    expect(users[0]).toContain(JSON.stringify("Zima -30%\nKurtki od 199 zł."));
+    expect(users[1]).toContain('"Wklejony tekst"');
+    expect(users[1]).not.toContain("Kurtki");
   });
 
   it("exports every text as Markdown", async () => {
@@ -281,9 +298,8 @@ describe("copy", () => {
 
 describe("images", () => {
   it("stores the task first, polls until done, downloads the bytes and records the cost", async () => {
-    const id = await newBrief();
     await db.insert(ad).values({ id: "777", name: "Winner", thumbnail: JPEG, thumbnailType: "image/jpeg" });
-    await setWinnerReference(id, "777", memberId);
+    const id = await newBrief({ referenceAdId: "777" });
     const versionId = await newVersion(id);
     const sent: { taskUUID: string; width: number; height: number; references: string[]; prompt: string }[] = [];
     const started = await startImages(versionId, 1, "bytedance:seedream@5.5", "portrait", 2, memberId, {

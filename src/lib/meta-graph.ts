@@ -1,9 +1,10 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import type { AdObject } from "@/db/schema";
-import { type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseLiveObject, parseSetup, parseTree } from "@/lib/ad-object";
+import { type EditableAd, type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseEditableAd, parseLiveObject, parseSetup, parseTree } from "@/lib/ad-object";
 import type { Place } from "@/lib/ad-edit-text";
 import {
+  AD_EDIT_FIELDS,
   AD_FIELDS,
   AD_LIST_FIELDS,
   AD_PREVIEW_FIELDS,
@@ -28,6 +29,7 @@ import {
 import { type CreativeRead, graphPreviewHtml, parseGraphCreative, type PreviewFormat, previewSrc } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
 import { type AdAccountInfo, type AdInfo, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type Outcome, ownStatus, type ProviderError, type ReachById, type ReachLevel, type Window } from "@/lib/ads-types";
+import { type FormStatus, formStatus, LIVE_FORM_FIELDS, type LiveForm, readLiveForm } from "@/lib/lead-form";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows } from "@/lib/meta-insights";
 import { isTimeZone } from "@/lib/report-period";
@@ -40,7 +42,7 @@ type Options = { timeoutMs?: number; deadline?: number };
 export const appsecretProof = (token: string, appSecret: string) => createHmac("sha256", appSecret).update(token).digest("hex");
 
 const graphError = z.object({ error: z.object({ code: z.number(), error_subcode: z.number().optional(), is_transient: z.boolean().optional() }) });
-const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80000, 80003, 80004, 80014]);
+const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80000, 80003, 80004, 80005, 80014]);
 
 const pct = z.number().optional();
 const HEADERS = {
@@ -182,8 +184,8 @@ const campaignItem = z.object({
 });
 // Meta reports a budget the campaign does not have as "0" (it lives on the ad sets).
 const budget = (value: string | undefined, currency: string) => (value === undefined || value === "0" ? null : metaAmountToMajor(BigInt(value), currency));
-// Without the filter Meta leaves archived and deleted campaigns out, and their stored status would go stale.
-const CAMPAIGN_EFFECTIVE_STATUSES = JSON.stringify(["ACTIVE", "PAUSED", "DELETED", "ARCHIVED", "IN_PROCESS", "WITH_ISSUES"]);
+// Without the filter Meta leaves archived campaigns out; a list that asks for deleted ones is refused.
+const CAMPAIGN_EFFECTIVE_STATUSES = JSON.stringify(["ACTIVE", "PAUSED", "ARCHIVED", "IN_PROCESS", "WITH_ISSUES"]);
 
 /** Every object on one edge of an ad account (campaigns, ad sets, ads): the whole list or an error, never part of it. */
 async function accountObjects<T extends z.ZodType>(credentials: NativeCredentials, accountId: string, edge: "campaigns" | "adsets" | "ads", fields: string, effectiveStatus: string, item: T, options: Options): Promise<Outcome<z.infer<T>[]>> {
@@ -214,7 +216,7 @@ async function accountObjects<T extends z.ZodType>(credentials: NativeCredential
 
 /**
  * Every campaign of an ad account with its status (`effective_status`) and its own budget (in Meta's offset units of
- * the account `currency`, returned in major units), archived and deleted ones included.
+ * the account `currency`, returned in major units), archived ones included. One no longer listed is deleted.
  */
 export async function campaigns(credentials: NativeCredentials, accountId: string, currency: string, options: Options = {}): Promise<Outcome<CampaignInfo[]>> {
   const fields = "id,name,objective,effective_status,daily_budget,lifetime_budget,budget_remaining";
@@ -359,25 +361,62 @@ export async function listPages(credentials: NativeCredentials, options: Options
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
 }
 
-/** The lead forms of one Page, read with the Page token (the proof is computed with that token). */
-export async function leadForms(appSecret: string, pageToken: string, pageId: string, options: Options = {}): Promise<Outcome<{ id: string; name: string }[]>> {
-  const forms: { id: string; name: string }[] = [];
+/** The Pages an ad account may advertise: the token may manage more, also of clients whose accounts are not tracked. */
+export async function promotablePages(credentials: NativeCredentials, accountId: string, options: Options = {}): Promise<Outcome<Set<string>>> {
+  const ids = new Set<string>();
+  let after: string | undefined;
+  for (let n = 0; n < MAX_PAGES; n++) {
+    const result = await adsRequest("meta", "GET", `/act_${accountId}/promote_pages`, {
+      bearer: credentials.token,
+      query: { fields: "id", limit: "100", appsecret_proof: appsecretProof(credentials.token, credentials.appSecret), ...(after && { after }) },
+      timeoutMs: options.timeoutMs,
+    });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+    const parsed = page(z.object({ id: GRAPH_ID })).safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    for (const { id } of parsed.data.data) ids.add(id);
+    after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
+    if (!after) return { ok: true, value: ids };
+  }
+  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+/** One row of a Page's lead forms, the same natively and through Zernio, which passes on Meta's. */
+export const formItem = z.object({ id: GRAPH_ID, name: z.string().optional(), status: z.string().max(40).optional(), created_time: z.string().max(40).optional() });
+/** `created` is null when Meta's time cannot be read. */
+export type ListedForm = { id: string; name: string; status?: FormStatus; created?: string | null };
+export const listedForm = (f: z.infer<typeof formItem>): ListedForm => {
+  const created = Date.parse(f.created_time ?? "");
+  return { id: f.id, name: toStorable(f.name || f.id), status: formStatus(f.status), created: Number.isNaN(created) ? null : new Date(created).toISOString() };
+};
+
+/** The lead forms of one Page, archived ones too, read with the Page token (the proof is computed with that token). */
+export async function leadForms(appSecret: string, pageToken: string, pageId: string, options: Options = {}): Promise<Outcome<ListedForm[]>> {
+  const forms: ListedForm[] = [];
   let after: string | undefined;
   for (let n = 0; n < MAX_PAGES; n++) {
     if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("meta", "GET", `/${pageId}/leadgen_forms`, {
       bearer: pageToken,
-      query: { fields: "id,name,status", limit: "100", appsecret_proof: appsecretProof(pageToken, appSecret), ...(after && { after }) },
+      query: { fields: "id,name,status,created_time", limit: "100", appsecret_proof: appsecretProof(pageToken, appSecret), ...(after && { after }) },
       timeoutMs: options.timeoutMs,
     });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
-    const parsed = page(z.object({ id: GRAPH_ID, name: z.string().optional() })).safeParse(result.body);
+    const parsed = page(formItem).safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
-    for (const f of parsed.data.data) forms.push({ id: f.id, name: toStorable(f.name ?? f.id) });
+    forms.push(...parsed.data.data.map(listedForm));
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
     if (!after) return { ok: true, value: forms };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+/** One lead form with everything Meta tells of it (feature 022), read with its Page's token. */
+export async function readForm(appSecret: string, pageToken: string, formId: string, options: Options = {}): Promise<Outcome<LiveForm>> {
+  const result = await adsRequest("meta", "GET", `/${formId}`, { bearer: pageToken, query: { fields: LIVE_FORM_FIELDS, appsecret_proof: appsecretProof(pageToken, appSecret) }, timeoutMs: options.timeoutMs });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+  const form = readLiveForm(result.body);
+  return form ? { ok: true, value: form } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
 const LEAD_FIELDS = "id,created_time,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,field_data,custom_disclaimer_responses,is_organic,platform";
@@ -536,6 +575,9 @@ export const readSetup = (credentials: NativeCredentials, type: "campaign" | "ad
 /** A campaign or an ad set with the settings a member may edit (feature 022). */
 export const readEditable = (credentials: NativeCredentials, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<EditableObject>> =>
   readNode(credentials, id, type === "campaign" ? CAMPAIGN_EDIT_FIELDS : ADSET_EDIT_FIELDS, parseEditable, options);
+
+/** An ad with its creative as an edit needs it (feature 022). */
+export const readEditableAd = (credentials: NativeCredentials, id: string, options: Options = {}): Promise<Outcome<EditableAd>> => readNode(credentials, id, AD_EDIT_FIELDS, parseEditableAd, options);
 
 /** What a campaign or an ad set holds (feature 022: a copy, a removal). */
 export const readTree = (credentials: NativeCredentials, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<ObjectTree>> =>

@@ -90,8 +90,8 @@ async function writeStep(changeId: string, source: Source, step: CopyStep): Prom
   return { error: !problem || problem.endsWith("_unavailable") ? "copy_unknown" : problem, ...(detail && { detail }) };
 }
 
-/** Keeps an object the copy made in its row, before the next one is asked for. */
-const remember = (changeId: string, from: string, id: string) =>
+/** Keeps what a change made in its row (a copied object, an edited ad's picture and creative), before the next write. */
+export const remember = (changeId: string, from: string, id: string) =>
   db
     .update(adChange)
     .set({ made: sql`coalesce(${adChange.made}, '{}'::jsonb) || ${JSON.stringify({ [from]: id })}::jsonb` })

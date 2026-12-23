@@ -2,11 +2,11 @@ import { createHmac } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, choose, createMember, expect, type FakeRequest, type Member, posted, signIn, test, toasts } from "./fixtures";
+import { adWrites, choose, createMember, expect, type FakeRequest, type Member, nextStep, posted, signIn, step, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
-// Publishing from the generator (feature 015) against the fake Runware, Meta and Zernio (e2e/fake-ads/server.mjs): a
-// package generated in the app is published from the wizard, natively and through Zernio; exactly the expected paused
+// A new ad from its offer to Meta (features 015 and 024) against the fake Runware, Meta and Zernio
+// (e2e/fake-ads/server.mjs): the texts and the picture made in the app are published, natively and through Zernio; exactly the expected paused
 // creates reach the fake, each one an `ad_change` row; activation goes through the 014 confirmation. Runs last in the
 // shared ads chain (it resets the fake and the ads tables, and needs the Runware key the generator spec leaves).
 test.describe.configure({ mode: "serial" });
@@ -20,7 +20,7 @@ const PAGE_TOKEN = "EAABfakePageToken0000000000000009";
 const WEBSITE = "https://ogrody.example/oferta";
 const PRIVACY = "https://ogrody.example/prywatnosc";
 const t = en.publish;
-const tg = en.generator;
+const n = en.newAd;
 
 const fake = (path: string, body?: object) =>
   fetch(`${FAKE}${path}`, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then((r) => r.json());
@@ -50,22 +50,27 @@ const dialog = () => page.getByRole("alertdialog");
 const section = (name: string) => page.getByRole("region", { name });
 
 async function audit(label: string) {
-  await page.waitForLoadState("networkidle");
   const { violations } = await new AxeBuilder({ page }).withTags(WCAG_21_AA).analyze();
   expect(violations, `${label}: ${violations.map((v) => `${v.id} (${v.nodes.length})`).join(", ")}`).toEqual([]);
 }
 
-/** The wizard filled for the first ad of the package, ready to create. */
-async function fillWizard(currency: string, budget: string) {
-  await expect(posted(page, "publish-page")).toHaveValue("5001");
-  await expect(page.getByLabel(t.fields.instagram.replace("{username}", "sklep_online"))).toBeChecked();
-  await page.getByLabel(t.fields.budget.replace("{currency}", currency)).fill(budget);
-  await expect(page.getByRole("radio", { name: t.fields.imageOption.replace("{n}", "1") })).toBeChecked();
-  await page.getByLabel(t.fields.website).fill(WEBSITE);
-  await page.getByLabel(t.fields.privacy).fill(PRIVACY);
+/** "Change" on one of the choices that stand as a line. */
+const change = (label: string) => page.getByRole("button", { name: new RegExp(`^${n.change}\\W+${label}$`) }).click();
+
+/** The fourth step with this spec's own budget, audience and addresses (the account may have a last campaign by now). */
+async function fillPlace(currency: string, budget: string) {
+  await expect(posted(page, "ad-page")).toHaveValue("5001");
+  await page.getByLabel(n.place.budget.replace("{currency}", currency)).fill(budget);
+  await change(n.place.audience.title);
+  await page.getByLabel(n.place.audience.countries).fill("PL");
+  await page.getByLabel(n.place.audience.from).fill("18");
+  await page.getByLabel(n.place.audience.to).fill("65");
+  await change(n.place.form.title);
+  await page.getByText(n.place.more.title, { exact: true }).click();
+  await expect(page.getByLabel(n.place.more.instagram.replace("{username}", "sklep_online"))).toBeChecked();
 }
 
-test("a generated package: Runware key, a brief, its copy and one image", async () => {
+test("the text and the picture: one description, the first version, one generated picture", async () => {
   test.setTimeout(180_000);
   const runware = page.getByRole("region", { name: en.integrations.runware.title });
   await page.goto("/integrations");
@@ -80,19 +85,22 @@ test("a generated package: Runware key, a brief, its copy and one image", async 
   await expect(runware.getByText(en.integrations.runware.budgetSaved)).toBeVisible();
 
   await page.goto("/generator/new");
-  await page.getByLabel(tg.fields.name, { exact: true }).fill(`Ogrody ${Date.now()}`);
-  await page.getByLabel(tg.fields.offer, { exact: true }).fill("Automatyczne nawadnianie i robot koszący z montażem w jeden dzień.");
-  await page.getByRole("button", { name: tg.createBrief }).click();
-  await expect(page).toHaveURL(/\/generator\/[0-9a-f-]{36}$/);
+  await page.getByLabel(n.offer.label, { exact: true }).fill("Automatyczne nawadnianie i robot koszący z montażem w jeden dzień.");
+  await page.getByText(n.offer.details.title, { exact: true }).click();
+  await page.getByLabel(n.offer.details.name, { exact: true }).fill(`Ogrody ${Date.now()}`);
+  await choose(page, en.generator.fields.language, "pl");
+  await nextStep(page, "text", n.offer.write);
   briefPath = new URL(page.url()).pathname;
-  await page.getByRole("button", { name: tg.generateCopy }).click();
-  const first = page.getByRole("region", { name: tg.ad.title.replace("{n}", "1") });
-  await expect(first).toBeVisible({ timeout: 60_000 });
-  await first.getByRole("button", { name: tg.generateImages }).click();
-  await expect(first.getByRole("link", { name: tg.images.download })).toHaveCount(1, { timeout: 90_000 });
+  await expect(page.getByRole("radio").first()).toBeChecked({ timeout: 60_000 });
+  await nextStep(page, "image");
+  await page.getByRole("button", { name: "Generate a picture" }).click();
+  await expect(page.getByRole("radio", { name: n.image.generated.replace("{n}", "1") })).toBeChecked({ timeout: 90_000 });
+  // Without an ad account the ad waits, saved, for one.
+  await nextStep(page, "place");
+  await expect(page.getByText(n.noAccounts.title)).toBeVisible();
 });
 
-test("natively: the wizard previews the ad, waits for the compliance ticks and creates exactly six paused objects", async () => {
+test("natively: the summary previews the ad, waits for the compliance ticks and creates exactly six paused objects", async () => {
   test.setTimeout(300_000);
   const meta = page.getByRole("region", { name: "Meta Ads (native)" });
   await page.goto("/integrations");
@@ -106,54 +114,53 @@ test("natively: the wizard previews the ad, waits for the compliance ticks and c
   await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
   await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
 
-  // A full load of the wizard (axe waits for the network to settle, which a client navigation does not report).
   await page.goto(briefPath);
-  await page.goto((await page.getByRole("link", { name: t.open }).getAttribute("href")) ?? "");
-  await expect(page.getByRole("heading", { name: t.title, level: 1 })).toBeVisible();
-  await fillWizard("PLN", "50");
-  await expect(page.getByLabel(t.fields.campaignName)).toHaveValue(/^ADTsunami · Ogrody \d+ · \d{4}-\d{2}-\d{2}$/);
-  const campaignName = await page.getByLabel(t.fields.campaignName).inputValue();
+  await expect(step(page, "place")).toBeVisible();
+  await fillPlace("PLN", "50");
+  await page.getByLabel(n.place.form.privacy).fill(PRIVACY);
+  await page.getByLabel(n.place.more.website).fill(WEBSITE);
+  await expect(page.getByLabel(n.place.more.campaignName)).toHaveValue(/^ADTsunami · Ogrody \d+ · \d{4}-\d{2}-\d{2}$/);
+  const campaignName = await page.getByLabel(n.place.more.campaignName).inputValue();
+  await nextStep(page, "check");
+  // A full load of the summary (axe waits for the network to settle, which a client navigation does not report).
+  await page.goto(briefPath);
+  await page.waitForLoadState("networkidle");
+  const summary = page.getByRole("form", { name: n.check.form });
+  await expect(summary).toContainText(n.check.new.replace("{name}", campaignName));
+  await expect(summary).toContainText(/PLN\s50\.00 a day from [A-Z][a-z]{2} \d{1,2}, \d{4}/);
+  await expect(summary).toContainText("Poland, aged 18–65");
 
   // Meta's preview of the ad before it exists: a read.
+  await page.getByText(n.check.metaPreview, { exact: true }).click();
   await page.getByRole("button", { name: en.ads.meta.show }).click();
   await expect(page.locator("iframe")).toHaveAttribute("src", /facebook\.com\/ads\/api\/preview_iframe\.php/);
   expect((await fake("/__log")).some((r: FakeRequest) => r.method === "GET" && r.path === "/meta/act_1001/generatepreviews")).toBe(true);
 
   // The compliance note must be ticked first.
-  await page.getByRole("button", { name: t.create }).click();
-  await expect(section(t.sections.compliance).getByRole("alert")).toHaveText(t.ticks);
-  await expect(dialog()).toBeHidden();
-  await section(t.sections.compliance).getByRole("checkbox", { name: /Gwarancja wymaga jasnych warunków/ }).check();
+  await page.getByRole("button", { name: n.check.create }).click();
+  await expect(summary.getByRole("alert")).toHaveText(n.check.ticks);
+  const note = summary.getByRole("checkbox", { name: /Gwarancja wymaga jasnych warunków/ });
+  await expect(note).toBeFocused();
+  await note.check();
 
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    await audit(`wizard ${scheme}`);
+    await audit(`summary ${scheme}`);
   }
   await page.emulateMedia({ colorScheme: "light" });
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `wizard at ${width}`).toBe(true);
-    await page.screenshot({ path: `${SHOTS}/015-wizard-${width}.png`, fullPage: width > 390 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `summary at ${width}`).toBe(true);
+    await page.screenshot({ path: `${SHOTS}/024-summary-${width}.png`, fullPage: true });
   }
-  // On a phone the preview and the checklist come after the form.
-  await page.setViewportSize({ width: 390, height: 900 });
-  await section(t.sections.compliance).screenshot({ path: `${SHOTS}/015-wizard-390-checklist.png` });
-  await page.setViewportSize({ width: 1440, height: 900 });
   expect(adWrites(await fake("/__log"))).toEqual([]);
 
-  await page.getByRole("button", { name: t.create }).click();
-  await expect(dialog().getByRole("heading", { name: t.confirm.title.replace("{account}", "Sklep Online") })).toBeVisible();
-  await expect(dialog()).toContainText(`${campaignName} (new)`);
-  await expect(dialog()).toContainText(/PLN\s50\.00 a day from [A-Z][a-z]{2} \d{1,2}, \d{4}, PL, age 18–65/);
-  // The dialog's entrance animation fades its colours: check them once it has settled.
-  await dialog().evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
-  await audit("confirmation");
-  await page.screenshot({ path: `${SHOTS}/015-confirm-1440.png` });
-  await dialog().getByRole("button", { name: t.confirm.submit }).click();
+  // The page is the summary: its one button creates the ad.
+  await page.getByRole("button", { name: n.check.create }).click();
 
   await expect(page).toHaveURL(/\/generator\/publish\/[0-9a-f-]{36}$/, { timeout: 30_000 });
   const publishId = page.url().split("/").at(-1) as string;
-  await expect(page.getByRole("heading", { name: `Publish: ${campaignName}`, level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ogród bez pracy w 1 dzień", level: 1 })).toBeVisible();
   await expect(page.getByText(t.result.states.created, { exact: true })).toBeVisible();
 
   const writes = adWrites(await fake("/__log"));
@@ -176,7 +183,7 @@ test("natively: the wizard previews the ad, waits for the compliance ticks and c
   expect(JSON.parse(creative.object_story_spec)).toMatchObject({
     page_id: "5001",
     instagram_user_id: "17841400000000001",
-    link_data: { image_hash: progress.image.hash, link: WEBSITE, name: "Ogród bez pracy w 1 dzień", call_to_action: { type: "SIGN_UP", value: { lead_gen_form_id: progress.form.id } } },
+    link_data: { image_hash: progress.image.hash, link: WEBSITE, name: "Ogród bez pracy w 1 dzień", call_to_action: { type: "GET_QUOTE", value: { lead_gen_form_id: progress.form.id } } },
   });
   expect(ad).toEqual({ name: expect.stringContaining(campaignName), adset_id: progress.adset.id, creative: JSON.stringify({ creative_id: progress.creative.id }), status: "PAUSED", appsecret_proof: proof(GOOD_TOKEN) });
   expect(value(`select string_agg(object_type || ':' || field || ':' || state, ' ' order by requested_at) from ad_change where requested_by = '${memberId}';`)).toBe(
@@ -235,18 +242,20 @@ test("through Zernio: one image, one form and one paused ad job, each with its s
   await page.getByRole("checkbox", { name: "Track Zernio Shop" }).check();
   await expect(page.getByRole("checkbox", { name: "Track Zernio Shop" })).toBeChecked();
 
-  await page.goto(briefPath);
-  await page.getByRole("link", { name: t.open }).click();
-  await choose(page, t.fields.account, "2001");
-  await expect(page.getByLabel(t.fields.account, { exact: true })).toHaveText("Zernio Shop");
-  await expect(posted(page, "publish-page")).toHaveValue("5001");
+  // The same ad for another account: the text and the picture stay, the place starts anew.
+  await page.goto(`${briefPath}?step=offer`);
+  await choose(page, n.offer.account, "2001");
+  await nextStep(page, "text");
+  await nextStep(page, "image");
+  await nextStep(page, "place");
+  await fillPlace("EUR", "40");
   // Remembered for the Page from the native publish.
-  await expect(page.getByLabel(t.fields.privacy)).toHaveValue(PRIVACY);
-  await expect(page.getByLabel(t.fields.website)).toHaveValue(WEBSITE);
-  await page.getByLabel(t.fields.budget.replace("{currency}", "EUR")).fill("40");
-  await section(t.sections.compliance).getByRole("checkbox").check();
-  await page.getByRole("button", { name: t.create }).click();
-  await dialog().getByRole("button", { name: t.confirm.submit }).click();
+  await expect(page.getByLabel(n.place.form.privacy)).toHaveValue(PRIVACY);
+  await expect(page.getByLabel(n.place.more.website)).toHaveValue(WEBSITE);
+  await nextStep(page, "check");
+  await expect(page.getByRole("link", { name: "Ogród bez pracy w 1 dzień" })).toHaveAttribute("href", /^\/generator\/publish\//);
+  await page.getByRole("form", { name: n.check.form }).getByRole("checkbox").check();
+  await page.getByRole("button", { name: n.check.create }).click();
   await expect(page).toHaveURL(/\/generator\/publish\/[0-9a-f-]{36}$/, { timeout: 30_000 });
   const publishId = page.url().split("/").at(-1) as string;
   await expect(page.getByText(t.result.states.created, { exact: true })).toBeVisible();
@@ -272,7 +281,7 @@ test("through Zernio: one image, one form and one paused ad job, each with its s
     imageUrl: expect.stringMatching(/^https:\/\//),
     pageId: "5001",
     instagramAccountId: "17841400000000001",
-    callToAction: "SIGN_UP",
+    callToAction: "GET_QUOTE",
   });
 
   // The ad switched on through Zernio, after the 014 confirmation.
@@ -293,7 +302,8 @@ test("every write that reached Meta or Zernio is a change a member confirmed (SR
 
   await page.goto("/changes");
   await choose(page, en.changes.filters.member, memberId);
-  await expect(page.getByRole("table").getByRole("row").filter({ hasText: en.changes.fields.create })).toHaveCount(9);
+  // A form says only "Created": it has nothing to pause.
+  await expect(page.getByRole("table").getByRole("row").filter({ hasText: en.changes.fields.createForm })).toHaveCount(9);
   await page.getByRole("table").getByRole("row").filter({ hasText: en.changes.fields.create }).first().getByRole("link").click();
   await expect(page).toHaveURL(/\/generator\/publish\/[0-9a-f-]{36}$/);
 });

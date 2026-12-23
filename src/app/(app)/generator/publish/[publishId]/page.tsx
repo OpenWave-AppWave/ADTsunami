@@ -9,10 +9,12 @@ import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { TideProgress } from "@/components/tide-progress";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { publishForPage } from "@/lib/ad-publish";
 import { adsManagerUrl } from "@/lib/ad-publish-plan";
 import { withoutQueryValues } from "@/lib/db";
 import { requireMember } from "@/lib/session";
+import { Fold } from "../../parts";
 import { PublishActions } from "./publish-actions";
 
 type Props = { params: Promise<{ publishId: string }> };
@@ -29,7 +31,7 @@ const linkClass = "w-fit text-sm text-text-secondary underline-offset-4 hover:te
 export default async function PublishResultPage({ params }: Props) {
   await requireMember();
   const { publishId } = await params;
-  const [detail, t, tAll, format] = await Promise.all([withoutQueryValues(publishForPage(publishId)), getTranslations("publish"), getTranslations(), getFormatter()]);
+  const [detail, t, tAll, tn, format] = await Promise.all([withoutQueryValues(publishForPage(publishId)), getTranslations("publish"), getTranslations(), getTranslations("newAd"), getFormatter()]);
   if (!detail) notFound();
   const { plan } = detail;
   const reason = detail.errorCode && errorText(tAll, detail.errorCode);
@@ -37,18 +39,66 @@ export default async function PublishResultPage({ params }: Props) {
   // A run holds a lease while it works; a running publish whose lease ran out is not moving, so it gets no water.
   const live = detail.state === "running" && detail.runningUntil !== null && detail.runningUntil > new Date();
   const done = detail.steps.filter((s) => s.id).length;
+  const adId = detail.state === "created" ? objects.find((o) => o.type === "ad")?.id : undefined;
   const linkable = (step: string): step is "campaign" | "adset" | "ad" => step === "campaign" || step === "adset" || step === "ad";
+
+  const progress = (
+    <>
+      {live ? (
+        <>
+          {/* Steps done of the plan's steps: a real denominator. The page re-renders until the run ends. */}
+          <AutoRefresh everyMs={3000} />
+          <TideProgress
+            label={t("progress.label")}
+            value={done}
+            of={detail.steps.length}
+            stages={detail.steps.map((s) => ({ key: s.step, label: t(`result.steps.${s.step}`) }))}
+            current={detail.steps.find((s) => !s.id)?.step}
+            expect={t("progress.expectPage")}
+          />
+        </>
+      ) : (
+        <p className="max-w-prose text-sm text-text-secondary">{t(`result.intro.${detail.state}`)}</p>
+      )}
+      {reason && detail.state === "failed" && (
+        <p role="alert" className="text-sm text-destructive">
+          {reason}
+        </p>
+      )}
+      <ol className="grid gap-4 text-sm">
+        {detail.steps.map((s) => (
+          <li key={s.step} className="grid gap-x-6 gap-y-1.5 @xl/main:grid-cols-[minmax(0,1fr)_auto] @xl/main:items-start">
+            <span className="grid min-w-0 gap-0.5">
+              <span className="font-medium">{t(`result.steps.${s.step}`)}</span>
+              {s.id && <span className="text-xs break-all text-text-secondary">{t.rich("result.id", { id: s.id, code: (chunks) => <code className="font-mono">{chunks}</code> })}</span>}
+              {s.state === "failed" && s.errorCode && <span className="text-xs text-destructive">{errorText(tAll, s.errorCode)}</span>}
+            </span>
+            <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <Badge variant={s.state ? STEP_TONE[s.state] : "neutral"}>{t(`result.stepStates.${s.state ?? "notYet"}`)}</Badge>
+              {s.id && linkable(s.step) && detail.state !== "deleted" && (
+                <a href={adsManagerUrl(detail.adAccountId, s.step, s.id)} target="_blank" rel="noopener noreferrer" className="text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline">
+                  {t("result.openAdsManager")}
+                  <span className="sr-only">
+                    : {t(`result.steps.${s.step}`)} {t("result.opensNewTab")}
+                  </span>
+                </a>
+              )}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <PublishActions id={detail.id} canContinue={detail.state === "failed" && detail.errorCode !== "outcome_unknown"} canDelete={(detail.state === "failed" || detail.state === "created") && objects.length > 0} />
+    </>
+  );
 
   return (
     <div className="grid gap-10">
       <div className="grid gap-3">
-        {detail.briefId && (
-          <Link href={`/generator/${detail.briefId}`} className={linkClass}>
-            {t("result.back")}
-          </Link>
-        )}
+        <Link href="/generator" className={linkClass}>
+          {tn("back")}
+        </Link>
         <PageHeader
-          title={<span className="break-words">{t("result.title", { name: plan.campaign.name.replaceAll(" · ", "\u00a0· ") })}</span>}
+          title={<span className="break-words">{plan.headline}</span>}
           description={
             <span className="flex flex-wrap gap-x-4 gap-y-0.5">
               <span>{detail.accountName}</span>
@@ -59,60 +109,25 @@ export default async function PublishResultPage({ params }: Props) {
             </span>
           }
         />
+        {/* What to do next: look at the ad, or make another one from the same texts or from nothing. */}
+        <div className="flex flex-wrap gap-2 pt-2">
+          {adId && (
+            <Link href={`/ads/${adId}`} className={buttonVariants({ variant: "secondary" })}>
+              {t("result.openAd")}
+            </Link>
+          )}
+          {detail.briefId && (
+            <Link href={`/generator/${detail.briefId}?step=text`} className={buttonVariants({ variant: "secondary" })}>
+              {t(detail.state === "created" ? "result.again" : "result.back")}
+            </Link>
+          )}
+          {detail.state === "created" && (
+            <Link href={`/generator/new?account=${detail.adAccountId}`} className={buttonVariants({ variant: "secondary" })}>
+              {tn("title")}
+            </Link>
+          )}
+        </div>
       </div>
-
-      <Panel
-        variant="plain"
-        aria-labelledby="publish-state-title"
-        title={<span id="publish-state-title">{t("result.stepsTitle")}</span>}
-        action={<Badge variant={STATE_TONE[detail.state]}>{t(`result.states.${detail.state}`)}</Badge>}
-        bodyClassName="grid gap-5"
-      >
-        {live ? (
-          <>
-            {/* Steps done of the plan's steps: a real denominator. The page re-renders until the run ends. */}
-            <AutoRefresh everyMs={3000} />
-            <TideProgress
-              label={t("progress.label")}
-              value={done}
-              of={detail.steps.length}
-              stages={detail.steps.map((s) => ({ key: s.step, label: t(`result.steps.${s.step}`) }))}
-              current={detail.steps.find((s) => !s.id)?.step}
-              expect={t("progress.expectPage")}
-            />
-          </>
-        ) : (
-          <p className="max-w-prose text-sm text-text-secondary">{t(`result.intro.${detail.state}`)}</p>
-        )}
-        {reason && detail.state === "failed" && (
-          <p role="alert" className="text-sm text-destructive">
-            {reason}
-          </p>
-        )}
-        <ol className="grid gap-4 text-sm">
-          {detail.steps.map((s) => (
-            <li key={s.step} className="grid gap-x-6 gap-y-1.5 @xl/main:grid-cols-[minmax(0,1fr)_auto] @xl/main:items-start">
-              <span className="grid min-w-0 gap-0.5">
-                <span className="font-medium">{t(`result.steps.${s.step}`)}</span>
-                {s.id && <span className="text-xs break-all text-text-secondary">{t.rich("result.id", { id: s.id, code: (chunks) => <code className="font-mono">{chunks}</code> })}</span>}
-                {s.state === "failed" && s.errorCode && <span className="text-xs text-destructive">{errorText(tAll, s.errorCode)}</span>}
-              </span>
-              <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <Badge variant={s.state ? STEP_TONE[s.state] : "neutral"}>{t(`result.stepStates.${s.state ?? "notYet"}`)}</Badge>
-                {s.id && linkable(s.step) && detail.state !== "deleted" && (
-                  <a href={adsManagerUrl(detail.adAccountId, s.step, s.id)} target="_blank" rel="noopener noreferrer" className="text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline">
-                    {t("result.openAdsManager")}
-                    <span className="sr-only">
-                      : {t(`result.steps.${s.step}`)} {t("result.opensNewTab")}
-                    </span>
-                  </a>
-                )}
-              </span>
-            </li>
-          ))}
-        </ol>
-        <PublishActions id={detail.id} canContinue={detail.state === "failed" && detail.errorCode !== "outcome_unknown"} canDelete={(detail.state === "failed" || detail.state === "created") && objects.length > 0} />
-      </Panel>
 
       {detail.state === "created" && (
         <Panel variant="plain" aria-labelledby="publish-activate-title" title={<span id="publish-activate-title">{t("result.activateTitle")}</span>} bodyClassName="grid gap-5">
@@ -138,6 +153,25 @@ export default async function PublishResultPage({ params }: Props) {
           ) : (
             <ChangeNotice access={detail.access} />
           )}
+        </Panel>
+      )}
+
+      {detail.state === "created" ? (
+        // Done: what matters now is above; the ids are for whoever looks for them.
+        <div>
+          <Fold title={t("result.stepsTitle")} hint={t("result.states.created")}>
+            {progress}
+          </Fold>
+        </div>
+      ) : (
+        <Panel
+          variant="plain"
+          aria-labelledby="publish-state-title"
+          title={<span id="publish-state-title">{t("result.stepsTitle")}</span>}
+          action={<Badge variant={STATE_TONE[detail.state]}>{t(`result.states.${detail.state}`)}</Badge>}
+          bodyClassName="grid gap-5"
+        >
+          {progress}
         </Panel>
       )}
     </div>

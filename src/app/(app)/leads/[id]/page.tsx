@@ -14,8 +14,8 @@ import { AdScoreBadges } from "@/components/ad-score-badges";
 import { adForTeam, mediaPositions } from "@/lib/ad-previews";
 import { scoresFor } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
+import { answerInWords, formWords } from "@/lib/form-words";
 import { leadDetail, type LeadHistoryEntry, leadOwners, meetingOutcomeDue } from "@/lib/leads";
-import { humaniseAnswer } from "@/lib/lead-fields";
 import { linkify } from "@/lib/linkify";
 import { listRecordings, openRouterStatus } from "@/lib/recordings";
 import { APP_NAMES } from "@/lib/ocean-apps";
@@ -66,7 +66,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
   if (!detail) notFound();
   const { lead, ad, adAccount, history } = detail;
   // The lead's ad as it looks (feature 008), when it is an ad of an ad account the team has.
-  const preview = lead.adId && adAccount ? await withoutQueryValues(adForTeam(lead.adId)) : null;
+  const [preview, words] = await Promise.all([lead.adId && adAccount ? withoutQueryValues(adForTeam(lead.adId)) : null, formWords(lead.formId)]);
   const [media, scores] = await Promise.all([preview?.creative ? mediaPositions(preview.id) : [], scoresFor(preview ? [preview.id] : [])]);
   const score = preview ? scores.get(preview.id) : undefined;
   const erased = lead.erasedAt !== null;
@@ -149,14 +149,19 @@ export default async function LeadPage({ params, searchParams }: Props) {
               {lead.answers.length === 0 ? (
                 <p className="text-sm text-text-secondary">{t("detail.noAnswers")}</p>
               ) : (
-                <Facts items={lead.answers.map((a, i) => ({ key: `${a.key}-${i}`, label: a.question || a.key, value: <span className="whitespace-pre-wrap" title={humaniseAnswer(a.answer) === a.answer ? undefined : a.answer}>{humaniseAnswer(a.answer)}</span>, wide: a.answer.length > 60 }))} />
+                <Facts
+                  items={lead.answers.map((a, i) => {
+                    const { question, answer } = answerInWords(words, a);
+                    return { key: `${a.key}-${i}`, label: question, value: <span className="whitespace-pre-wrap" title={answer === a.answer ? undefined : a.answer}>{answer}</span>, wide: answer.length > 60 };
+                  })}
+                />
               )}
             </Section>
           )}
 
           {lead.consents && lead.consents.length > 0 && (
             <Section surface id="lead-consents" title={t("detail.consentsTitle")}>
-              <Facts items={lead.consents.map((c, i) => ({ key: `${c.key}-${i}`, label: c.key, value: c.checked ? t("detail.consentGiven") : t("detail.consentNotGiven"), wide: true }))} />
+              <Facts items={lead.consents.map((c, i) => ({ key: `${c.key}-${i}`, label: words?.consents.get(c.key) ?? c.key, value: c.checked ? t("detail.consentGiven") : t("detail.consentNotGiven"), wide: true }))} />
             </Section>
           )}
 

@@ -27,6 +27,7 @@ export const NAV_GROUPS = [
 
 /** Pages under the menu's "Campaigns", reached by its tabs (`CampaignTabs`) and the command palette. */
 export const CAMPAIGN_PAGES = [
+  { href: "/campaigns/forms", key: "forms" },
   { href: "/accounts", key: "accounts" },
   { href: "/winners", key: "winners" },
   { href: "/compare", key: "compare" },

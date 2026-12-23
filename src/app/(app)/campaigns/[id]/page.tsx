@@ -189,7 +189,7 @@ export default async function CampaignPage({ params }: Props) {
                   <TableCell>
                     <Link
                       href={`/ads/${a.id}`}
-                      className="block max-w-[min(16rem,100cqw_-_6rem)] truncate font-medium underline-offset-4 hover:underline @md:max-w-[min(16rem,100cqw_-_14rem)] @xl:max-w-[min(16rem,100cqw_-_20rem)]"
+                      className="block max-w-[min(16rem,100cqw_-_8.5rem)] truncate font-medium underline-offset-4 hover:underline @md:max-w-[min(16rem,100cqw_-_16.5rem)] @xl:max-w-[min(16rem,100cqw_-_22.5rem)]"
                     >
                       {a.name ?? a.id}
                     </Link>
@@ -201,6 +201,15 @@ export default async function CampaignPage({ params }: Props) {
                     <TableCell className={stickyActionCell}>
                       <div className={`flex justify-end gap-1.5 *:flex-nowrap ${actionLabelsFrom.xl}`}>
                         <ChangeControls type="ad" id={a.id} name={a.name ?? a.id} currency={found.currency} status={a.status === "active" || a.status === "paused" ? a.status : null} budget={null} />
+                        <ObjectMenu
+                          type="ad"
+                          id={a.id}
+                          name={a.name ?? a.id}
+                          accountId={found.adAccountId}
+                          editable={a.status !== "other"}
+                          details={`/ads/${a.id}`}
+                          edit={`/campaigns/edit/ad/${a.id}?${new URLSearchParams({ from: `/campaigns/${found.id}` })}`}
+                        />
                       </div>
                     </TableCell>
                   )}

@@ -22,7 +22,12 @@
 // what they hold; edits, native copies (`POST /{id}/copies`, one level), Zernio copies (a finished job) and removals show
 // in every later read and list. Checks without a write (`execution_options=["validate_only"]`, Zernio's
 // `/ad-sets/{id}/validations`) and edits are refused with Meta's words when the name contains `refuse`. Locations:
-// Meta's `/search?type=adgeolocation`, Zernio's `/ad-accounts/{act}/targeting/search`.
+// Meta's `/search?type=adgeolocation`, Zernio's `/ad-accounts/{act}/targeting/search`. An ad's content: its whole
+// creative (Meta `/{ad}?fields=…creative{…}`, Zernio `/creatives/{id}`), a new one (`/act_{id}/adcreatives`, also as a
+// check) set by `POST /{ad}`, or Zernio's `PATCH /ads/{id}` with `creative`; every later read shows it. A text with
+// `refuse` is refused, natively at the check and through Zernio at the write. Ads without a look below are lead ads.
+// Lead forms (feature 022): the Page's one form and every created one are listed, read whole (Meta `/{form}`, Zernio
+// `/lead-forms/{id}`) and archived; a name with `refuse` is refused with Meta's words; the AI answers a form proposal.
 // Ocean apps (feature 021): plays Hydrophone or MailOcean, with its own signing so that a mistake in the app's library
 // cannot hide. POST /fake/ocean/expect { app, code } takes that code from the app; POST /fake/ocean/join { app, code }
 // connects with a code the app made; POST /fake/ocean/emit { type, data } sends a signed event; GET /fake/ocean/events
@@ -52,7 +57,21 @@ const ZERNIO_KEYS = { "zernio-good-key-0001": "read-write", "zernio-read-only-00
 
 // The one Page the good token manages, with its own token, and its one lead form.
 const PAGE = { id: "5001", name: "Sklep Online Page", access_token: "EAABfakePageToken0000000000000009" };
-const FORM = { id: "6001", name: "Formularz zimowy", status: "ACTIVE" };
+const FORM = {
+  id: "6001",
+  name: "Formularz zimowy",
+  status: "ACTIVE",
+  created_time: "2026-11-02T09:00:00+0000",
+  page_id: PAGE.id,
+  locale: "PL_PL",
+  is_optimized_for_quality: false,
+  // Neither has a place in the form builder, so a copy names them.
+  question_page_custom_headline: "Powiedz nam coś więcej",
+  questions: [{ key: "full_name", type: "FULL_NAME", label: "Imię i nazwisko" }, { key: "email", type: "EMAIL", label: "E-mail" }, { key: "date_of_birth", type: "DOB", label: "Data urodzenia" }, { key: "rozmiar", type: "CUSTOM", label: "Jaki rozmiar nosisz?", options: [{ key: "s", value: "S" }, { key: "m", value: "M" }, { key: "l", value: "L" }] }],
+  context_card: { title: "Zima -30%", style: "PARAGRAPH_STYLE", content: ["Zostaw kontakt, a wyślemy kod rabatowy."] },
+  legal_content: { privacy_policy: { url: "https://sklep.example/prywatnosc", link_text: "Polityka prywatności" }, custom_disclaimer: { title: "Zgody", body: { text: "Zaznacz, na co się zgadzasz." }, checkboxes: [{ key: "kontakt", text: "Zgadzam się na kontakt telefoniczny.", is_required: true, is_checked_by_default: false }] } },
+  thank_you_page: { title: "Dziękujemy", body: "Kod wyślemy e-mailem.", button_type: "VIEW_WEBSITE", button_text: "Zobacz sklep", website_url: "https://sklep.example" },
+};
 // The Page's Instagram account (feature 015), read with the Page list when asked for.
 const INSTAGRAM = { id: "17841400000000001", username: "sklep_online" };
 /**
@@ -71,7 +90,7 @@ const ADS = {
   "7103": { name: "Zima - remarketing", accountId: "1001", adsetId: "8102", adsetName: "Remarketing", campaignId: "9001", campaignName: "Zimowa wyprzedaż" },
   "7104": { name: "Marka - film", accountId: "1001", adsetId: "8103", adsetName: "Szeroka", campaignId: "9002", campaignName: "Brand awareness" },
 };
-const creativeId = (adId) => ADS[adId].creativeId ?? `1${adId}`;
+const creativeId = (adId) => adOf(adId)?.creativeId ?? `1${adId}`;
 const thumbnailUrl = (adId) => `${ASSET_URL}/assets/thumbnails/${adId}.png`;
 /**
  * What the ads look like (feature 008), for both Meta's `/{ad-id}?fields=…creative{…}` and Zernio's `/ads/{id}`
@@ -97,17 +116,39 @@ const PREVIEW_FORMATS = ["MOBILE_FEED_STANDARD", "DESKTOP_FEED_STANDARD", "INSTA
 // Graph answers www.facebook.com; Zernio's previews come from business.facebook.com, as the real APIs do.
 const previewHtml = (adId, format, host = "www") => `<iframe src="https://${host}.facebook.com/ads/api/preview_iframe.php?d=fake_${adId}&amp;t=${format}" width="540" height="690" scrolling="yes" style="border:none;"></iframe>`;
 
-/** Graph's creative of an ad as AD_PREVIEW_FIELDS asks for it. */
-function graphCreative(adId) {
+const adImageHash = (adId) => createHash("md5").update(`ad ${adId}`).digest("hex");
+const adImageUrl = (adId) => (CREATIVES[adId] ? creativeImage(adId, 0) : thumbnailUrl(adId));
+/** An ad's whole creative in Meta's own shape (feature 022): the one an edit made, else the fake's own. */
+function rawCreative(adId) {
+  const id = creativeId(adId);
+  const made = state.created.creatives.get(id);
+  if (made) return made;
   const c = CREATIVES[adId];
-  const base = { id: creativeId(adId), thumbnail_url: thumbnailUrl(adId), call_to_action_type: c.cta };
+  const image_hash = adImageHash(adId);
+  const story = (data) => ({ id, name: `Kreacja ${adId}`, object_story_spec: { page_id: PAGE.id, ...data } });
+  if (!c) return story({ link_data: { message: "Zimowa wyprzedaż: -30% na wszystko", name: "Zostaw kontakt", link: "http://fb.me/", image_hash, call_to_action: { type: "SIGN_UP", value: { lead_gen_form_id: FORM.id } } } });
   const cta = { type: c.cta, value: { link: LINK } };
-  if (c.format === "video") {
-    return { ...base, video_id: videoId(adId), object_story_spec: { page_id: PAGE.id, video_data: { message: c.body, title: c.title, link_description: c.description ?? undefined, image_url: creativeImage(adId, 0), video_id: videoId(adId), call_to_action: cta } } };
-  }
-  const children = c.cards?.map(([name, description], i) => ({ link: LINK, name, description, picture: creativeImage(adId, i + 1), call_to_action: cta }));
-  return { ...base, image_url: creativeImage(adId, 0), object_story_spec: { page_id: PAGE.id, link_data: { message: c.body, name: c.title, description: c.description ?? undefined, link: LINK, picture: creativeImage(adId, 0), call_to_action: cta, ...(children && { child_attachments: children }) } } };
+  const description = c.description ?? undefined;
+  if (c.format === "video") return story({ video_data: { message: c.body, title: c.title, link_description: description, image_hash, video_id: videoId(adId), call_to_action: cta } });
+  const children = c.cards?.map(([name, text]) => ({ link: LINK, name, description: text, image_hash, call_to_action: cta }));
+  return {
+    ...story({ link_data: { message: c.body, name: c.title, description, link: LINK, image_hash, call_to_action: cta, ...(children && { child_attachments: children }) } }),
+    url_tags: "utm_campaign=zima",
+    adlabels: [{ id: "31001", name: "Zima" }],
+    // What Meta still answers for older ads and refuses to take back.
+    degrees_of_freedom_spec: { creative_features_spec: { standard_enhancements: { enroll_status: "OPT_IN" }, image_touchups: { enroll_status: "OPT_OUT" } } },
+  };
 }
+/** Graph's creative of an ad as AD_PREVIEW_FIELDS asks for it, with addresses of its images. */
+function graphCreative(adId) {
+  const { id, object_story_spec: { link_data: link, video_data: video, ...page } } = rawCreative(adId);
+  const base = { id, thumbnail_url: thumbnailUrl(adId), call_to_action_type: (link ?? video).call_to_action.type };
+  if (video) return { ...base, video_id: video.video_id, object_story_spec: { ...page, video_data: { ...video, image_url: creativeImage(adId, 0) } } };
+  const children = link.child_attachments?.map((card, i) => ({ ...card, picture: creativeImage(adId, i + 1) }));
+  return { ...base, image_url: adImageUrl(adId), object_story_spec: { ...page, link_data: { ...link, picture: adImageUrl(adId), ...(children && { child_attachments: children }) } } };
+}
+/** Whether an ad's look is known: from the list above, or from the edit that made it. */
+const hasLook = (adId) => Boolean(CREATIVES[adId]) || state.created.creatives.has(creativeId(adId));
 
 /** Zernio's `/ads/{id}/media`: fresh links, carousel cards with their index, the video with its poster. */
 function zernioMedia(adId) {
@@ -206,7 +247,7 @@ function reset() {
     // Feature 022: edited settings by object id ({ name, bidStrategy, bidAmount, roasFloor, start, end, targeting }).
     edits: new Map(),
     // Feature 015: objects created through the API, by id, and Zernio's answers by Idempotency-Key.
-    created: { campaigns: new Map(), adsets: new Map(), ads: new Map(), creatives: new Map(), forms: new Map(), images: new Map(), jobs: new Map() },
+    created: { campaigns: new Map(), adsets: new Map(), ads: new Map(), creatives: new Map(), forms: new Map([[FORM.id, { ...FORM }]]), images: new Map(), jobs: new Map() },
     createKeys: new Map(),
     zernioLeads: [],
     nativeLeads: [],
@@ -275,8 +316,8 @@ function adOf(id) {
   const ad = edited(id, ADS[id] ?? state.created.ads.get(id) ?? state.manager?.ads[id]);
   return ad && { ...ad, adsetName: state.edits.get(ad.adsetId)?.name ?? ad.adsetName, campaignName: state.edits.get(ad.campaignId)?.name ?? ad.campaignName };
 }
-/** The campaigns of an ad account's lists: the fake's own, and copies made there (feature 022). */
-const listedCampaigns = (accountId) => [...CAMPAIGNS, ...[...state.created.campaigns.values()].filter((c) => c.copied && c.accountId === accountId)].map((c) => withBudget(edited(c.id, c)));
+/** The campaigns of an ad account's lists: the fake's own, and every one made there. */
+const listedCampaigns = (accountId) => [...CAMPAIGNS, ...[...state.created.campaigns.values()].filter((c) => c.accountId === accountId)].map((c) => withBudget(edited(c.id, c)));
 function graphObject(id, accountId) {
   const campaign = campaignOf(id);
   if (campaign) {
@@ -367,6 +408,10 @@ function liveObject(id, accountId, fields) {
     const ads = accountObjects("ads", object.account_id).filter((a) => !a.deleted && (a.adset_id === id || a.campaign_id === id));
     return { ...object, ads: { data: ads.map((a) => ({ id: a.id, adset_id: a.adset_id, status: a.status })) } };
   }
+  if (fields.includes("object_story_spec")) {
+    const ad = adOf(id);
+    return { ...object, campaign: { id: ad.campaignId, name: ad.campaignName }, adset: { id: ad.adsetId, name: ad.adsetName }, creative: rawCreative(id) };
+  }
   if (!fields.includes("bid_strategy")) return object;
   const setup = setupObject(id, accountId);
   const adset = adsetOf(id);
@@ -391,6 +436,7 @@ const applyEdit = (id, settings) => state.edits.set(id, { ...state.edits.get(id)
 /** Meta's words for people about an edit it would not take. */
 const REFUSAL = { message: "Invalid parameter", type: "OAuthException", code: 100, error_subcode: 1885183, error_user_title: "This name cannot be used", error_user_msg: "Meta refuses this name. Choose another one.", fbtrace_id: "fake" };
 const refusesName = (name) => String(name ?? "").includes("refuse");
+const TEXT_REFUSAL = { ...REFUSAL, error_user_title: "This text cannot be used", error_user_msg: "Meta refuses this text. Choose another one." };
 
 /** A paused copy of one object, into another parent when named: the new id, or null when the source is not there. */
 function copyObject(id, accountId, { campaignId, adsetId, name } = {}) {
@@ -665,6 +711,13 @@ const parseJson = (value) => {
   }
 };
 
+/** A new form as Meta then lists and reads it (feature 022): what it was created with, on the one Page. */
+function addForm(form) {
+  const id = newId();
+  state.created.forms.set(id, { id, status: "ACTIVE", created_time: new Date().toISOString(), page_id: PAGE.id, ...form });
+  return id;
+}
+
 /** Meta's create edges (feature 015): form fields as Graph takes them, each object made paused as asked. */
 async function metaCreate(req, res, path, [, accountId, edge, pageId]) {
   const entry = state.log.at(-1);
@@ -675,8 +728,17 @@ async function metaCreate(req, res, path, [, accountId, edge, pageId]) {
   if (pageId) {
     if (token !== PAGE.access_token || pageId !== PAGE.id) return graphError(res, 190);
     if (missing(fields, ["name", "questions", "privacy_policy"]) || !parseJson(fields.questions)?.length || !parseJson(fields.privacy_policy)?.url) return graphError(res, 100);
-    const id = newId();
-    state.created.forms.set(id, { id, name: fields.name });
+    if (refusesName(fields.name)) return send(res, 400, { error: REFUSAL });
+    const id = addForm({
+      name: fields.name,
+      locale: fields.locale,
+      is_optimized_for_quality: fields.is_optimized_for_quality === "true",
+      questions: parseJson(fields.questions),
+      context_card: parseJson(fields.context_card),
+      legal_content: { privacy_policy: parseJson(fields.privacy_policy), custom_disclaimer: parseJson(fields.custom_disclaimer) },
+      thank_you_page: parseJson(fields.thank_you_page),
+      follow_up_action_url: fields.follow_up_action_url,
+    });
     return send(res, 200, { id });
   }
   if (!TOKENS[token]?.scopes.includes("ads_management")) return graphError(res, 200);
@@ -696,13 +758,20 @@ async function metaCreate(req, res, path, [, accountId, edge, pageId]) {
     if (Number(fields.daily_budget) < 500) return graphError(res, 100, 1885272);
     state.created.adsets.set(id, { id, name: fields.name, campaignId: fields.campaign_id, accountId, status: fields.status, dailyBudget: fields.daily_budget });
   } else if (edge === "adcreatives") {
-    const link = parseJson(fields.object_story_spec ?? "")?.link_data;
-    if (!state.created.images.has(link?.image_hash) || !link?.call_to_action?.value?.lead_gen_form_id) return graphError(res, 100);
-    state.created.creatives.set(id, { id, name: fields.name });
+    const parts = Object.entries(fields).filter(([key]) => key !== "appsecret_proof" && key !== "execution_options");
+    const creative = Object.fromEntries(parts.map(([key, value]) => [key, (/^[{[]/.test(value) && parseJson(value)) || value]));
+    const data = creative.object_story_spec?.link_data ?? creative.object_story_spec?.video_data;
+    const target = data?.call_to_action?.value;
+    const known = state.created.images.has(data?.image_hash) || Object.keys(ADS).some((adId) => adImageHash(adId) === data?.image_hash);
+    if (!known || !(target?.lead_gen_form_id || target?.link || data.link)) return graphError(res, 100);
+    if (creative.degrees_of_freedom_spec?.creative_features_spec?.standard_enhancements) return graphError(res, 100, 3858504);
+    if (refusesName(fields.object_story_spec)) return send(res, 400, { error: TEXT_REFUSAL });
+    if (fields.execution_options) return send(res, 200, { success: true });
+    state.created.creatives.set(id, { id, ...creative });
   } else {
     const adset = adsetOf(fields.adset_id);
     if (missing(fields, ["name", "adset_id", "creative", "status"]) || !adset || !state.created.creatives.has(parseJson(fields.creative)?.creative_id)) return graphError(res, 100);
-    state.created.ads.set(id, { id, name: fields.name, accountId, adsetId: adset.id, adsetName: adset.name, campaignId: adset.campaignId, status: fields.status });
+    state.created.ads.set(id, { id, name: fields.name, accountId, adsetId: adset.id, adsetName: adset.name, campaignId: adset.campaignId, status: fields.status, creativeId: parseJson(fields.creative).creative_id });
   }
   return send(res, 200, { id });
 }
@@ -718,6 +787,14 @@ async function meta(req, res, url) {
     const fields = Object.fromEntries(new URLSearchParams(await rawBody(req)));
     Object.assign(entry, { body: fields, contentType: req.headers["content-type"] ?? null });
     const token = bearer(req);
+    // A form is archived with its Page's token (feature 022).
+    const form = state.created.forms.get(write);
+    if (form) {
+      if (token !== PAGE.access_token || fields.appsecret_proof !== createHmac("sha256", APP_SECRET).update(token).digest("hex")) return graphError(res, 190);
+      if (!["ARCHIVED", "ACTIVE"].includes(fields.status)) return graphError(res, 100);
+      form.status = fields.status;
+      return send(res, 200, { success: true });
+    }
     if (!TOKENS[token] || fields.appsecret_proof !== createHmac("sha256", APP_SECRET).update(token).digest("hex")) return graphError(res, 190, 467);
     if (!TOKENS[token].scopes.includes("ads_management")) return graphError(res, 200);
     if (!graphObject(write, "1001")) return graphError(res, 100, 33);
@@ -726,10 +803,13 @@ async function meta(req, res, url) {
       const kind = campaignOf(write) ? "campaign" : adsetOf(write) ? "adset" : "ad";
       return send(res, 200, { [`copied_${kind}_id`]: copyObject(write, "1001", { campaignId: fields.campaign_id, adsetId: fields.adset_id }) });
     }
+    const newCreative = fields.creative && parseJson(fields.creative)?.creative_id;
+    if (fields.creative && (!adOf(write) || !state.created.creatives.has(newCreative))) return graphError(res, 100);
     if (refusesName(fields.name)) return send(res, 400, { error: REFUSAL });
     if (parseJson(fields.execution_options ?? "")?.includes("validate_only")) return send(res, 200, { success: true });
     applyEdit(write, {
       name: fields.name,
+      creativeId: newCreative,
       bidStrategy: fields.bid_strategy,
       bidAmount: fields.bid_amount && Number(fields.bid_amount),
       roasFloor: fields.bid_constraints && (parseJson(fields.bid_constraints)?.roas_average_floor ?? null),
@@ -756,25 +836,30 @@ async function meta(req, res, url) {
   if ((!TOKENS[token] && !pageToken) || url.searchParams.get("appsecret_proof") !== proof) return graphError(res, 190, 467);
   if (state.scenario === "revoked") return graphError(res, 190, 460);
   // Page edges answer only to the Page token; everything else only to a user token.
-  if (/^\/\d+\/(leadgen_forms|leads)$/.test(path) !== pageToken) return graphError(res, 190);
+  const form = state.created.forms.get(path.slice(1));
+  if ((Boolean(form) || /^\/\d+\/(leadgen_forms|leads)$/.test(path)) !== pageToken) return graphError(res, 190);
+  if (form) return send(res, 200, form);
   if (path === "/me/accounts") {
     const instagram = url.searchParams.get("fields")?.includes("instagram_business_account") && { instagram_business_account: INSTAGRAM };
     return send(res, 200, { data: [{ ...PAGE, ...instagram }], paging: { cursors: { before: "b", after: "a" } } });
   }
+  // The Pages an ad account may advertise: the one Page, for the native account only.
+  const promoted = path.match(/^\/act_(\d+)\/promote_pages$/);
+  if (promoted) return send(res, 200, { data: promoted[1] === "1001" ? [{ id: PAGE.id }] : [] });
   const generated = path.match(/^\/act_\d+\/generatepreviews$/);
   if (generated) {
     const format = url.searchParams.get("ad_format");
     if (!PREVIEW_FORMATS.includes(format) || !parseJson(url.searchParams.get("creative") ?? "")?.object_story_spec) return graphError(res, 100);
     return send(res, 200, { data: [{ body: previewHtml("new", format) }] });
   }
-  // Forms a publish created are listed too, as Meta does (the builder's next ads join the form its first ad made).
-  if (path === `/${PAGE.id}/leadgen_forms`) return send(res, 200, { data: [FORM, ...[...state.created.forms.values()].map((f) => ({ ...f, status: "ACTIVE" }))], paging: { cursors: { before: "b", after: "a" } } });
+  // Forms a publish created are listed too, as Meta does (the next ad of the same texts joins the form the first one made).
+  if (path === `/${PAGE.id}/leadgen_forms`) return send(res, 200, { data: [...state.created.forms.values()].map(({ id, name, status, created_time }) => ({ id, name, status, created_time })), paging: { cursors: { before: "b", after: "a" } } });
   const formLeads = path.match(/^\/(\d+)\/leads$/);
   if (formLeads) {
-    if (formLeads[1] !== FORM.id) return graphError(res, 100, 33);
+    if (!state.created.forms.has(formLeads[1])) return graphError(res, 100, 33);
     const filters = JSON.parse(url.searchParams.get("filtering") ?? "[]");
     const after = filters.find((f) => f.field === "time_created" && f.operator === "GREATER_THAN")?.value ?? 0;
-    const matching = newestFirst(state.nativeLeads.filter((l) => unixSeconds(l.created_time) > Number(after)), (l) => l.created_time);
+    const matching = newestFirst(state.nativeLeads.filter((l) => l.form_id === formLeads[1] && unixSeconds(l.created_time) > Number(after)), (l) => l.created_time);
     const { items, next } = paginate(matching, url.searchParams.get("after"), url.searchParams.get("limit"));
     return send(res, 200, { data: items, paging: { cursors: { before: "0", ...(next && { after: next }) }, ...(next && { next: `${PUBLIC_URL}/meta${path}?after=${next}` }) } });
   }
@@ -793,6 +878,7 @@ async function meta(req, res, url) {
     return send(res, 200, { data: findLocations(url.searchParams.get("q")).filter((l) => types.includes(l.type)) });
   }
   if (/^\/act_\d+\/campaigns$/.test(path)) {
+    if ((url.searchParams.get("effective_status") ?? "").includes("DELETED")) return graphError(res, 100, 1815001);
     const extra = state.manager && path === "/act_1001/campaigns" ? [state.manager.campaign] : [];
     return send(res, 200, {
       data: [...listedCampaigns(path.match(/\d+/)[0]), ...extra.map(withBudget)].map((c) => ({
@@ -865,11 +951,10 @@ async function meta(req, res, url) {
     return send(res, 200, { id: adId, source: videoUrl(adId), picture: creativeImage(ad, 0) });
   }
   if (adId) {
-    const found = ADS[adId];
+    const found = ADS[adId] && adOf(adId);
     if (!found) return graphError(res, 100, 33);
     if (url.searchParams.get("fields")?.startsWith("id,effective_status,")) {
-      const c = CREATIVES[adId];
-      return send(res, 200, { id: adId, effective_status: c?.status ?? "ACTIVE", creative: c ? graphCreative(adId) : { id: creativeId(adId), thumbnail_url: thumbnailUrl(adId), image_url: thumbnailUrl(adId) } });
+      return send(res, 200, { id: adId, effective_status: CREATIVES[adId]?.status ?? "ACTIVE", creative: hasLook(adId) ? graphCreative(adId) : { id: creativeId(adId), thumbnail_url: thumbnailUrl(adId), image_url: thumbnailUrl(adId) } });
     }
     return send(res, 200, {
       id: adId,
@@ -887,7 +972,26 @@ async function meta(req, res, url) {
 
 // The settings of an ad set an edit through Zernio may name (feature 022).
 const ADSET_EDITS = ["name", "bidStrategy", "bidAmount", "roasAverageFloor", "platformSpecificData", "rawTargeting", "placements", "targeting"];
-const zernioRefusal = (res) => send(res, 400, { error: { code: "platform_api_error", type: "platform_error", message: REFUSAL.message, retryable: false, requestId: "fake", details: { platformError: REFUSAL } } });
+const zernioRefusal = (res, platformError = REFUSAL) => send(res, 400, { error: { code: "platform_api_error", type: "platform_error", message: REFUSAL.message, retryable: false, requestId: "fake", details: { platformError } } });
+const CREATIVE_EDITS = ["body", "headline", "description", "callToAction", "linkUrl", "imageUrl", "leadGenFormId"];
+/** A new creative of an ad through Zernio (feature 022): Meta's own with only the named parts changed; its id. */
+function zernioCreative(adId, { body, headline, description, callToAction, linkUrl, imageUrl, leadGenFormId }) {
+  const { object_story_spec: { link_data: link, video_data: video, ...page }, ...rest } = rawCreative(adId);
+  const { type, value } = (link ?? video).call_to_action;
+  const image = [...state.created.images.values()].find((i) => i.url === imageUrl);
+  const data = {
+    ...(link ?? video),
+    ...(body && { message: body }),
+    ...(headline && { [video ? "title" : "name"]: headline }),
+    ...(description !== undefined && { [video ? "link_description" : "description"]: description || undefined }),
+    ...(linkUrl && link && { link: linkUrl }),
+    ...(image && { image_hash: image.hash }),
+    call_to_action: { type: callToAction ?? type, value: { ...value, ...(linkUrl && { link: linkUrl }), ...(leadGenFormId && { lead_gen_form_id: leadGenFormId }) } },
+  };
+  const id = newId();
+  state.created.creatives.set(id, { ...rest, id, object_story_spec: { ...page, [video ? "video_data" : "link_data"]: data } });
+  return id;
+}
 /** An edit through Zernio (feature 022): the spec replaces Meta's, placements and gender only when named, as Zernio does. */
 function zernioEdit(id, { name, bidStrategy, bidAmount, roasAverageFloor, platformSpecificData, rawTargeting }) {
   applyEdit(id, {
@@ -958,6 +1062,7 @@ async function zernio(req, res, url) {
   }
   const zernioAdAccount = path.match(/^\/ad-accounts\/(act_\d+)$/);
   if (zernioAdAccount) return send(res, 200, { id: "za_1", platform: "facebook", platformAdAccountId: zernioAdAccount[1], name: "Zernio Shop", currency: "EUR", timezone: "Europe/Berlin", status: "ACTIVE" });
+  if (/^\/ad-accounts\/act_\d+\/(live-campaigns|live-ad-sets)$/.test(path) && (url.searchParams.get("status") ?? "").includes("DELETED")) return zernioError(res, 400, "invalid_field_value");
   if (/^\/ad-accounts\/act_\d+\/live-campaigns$/.test(path)) {
     return send(res, 200, {
       data: listedCampaigns(path.match(/act_(\d+)/)[1]).map((c) => ({
@@ -1033,22 +1138,31 @@ async function zernio(req, res, url) {
     Object.assign(entry, { body: input, idempotencyKey: req.headers["idempotency-key"] ?? null });
     if (state.scenario === "write_forbidden") return zernioError(res, 403, "ads_connection_read_only");
     if (!graphObject(writeId, "2001")) return zernioError(res, 404, "resource_not_found");
-    const known = { campaigns: ["status", "budget", "name", "bidStrategy"], ads: ["status", "budget", "name"] }[writeKind] ?? ["status", "budget", ...ADSET_EDITS];
+    const known = { campaigns: ["status", "budget", "name", "bidStrategy"], ads: ["status", "budget", "name", "creative"] }[writeKind] ?? ["status", "budget", ...ADSET_EDITS];
     if (!Object.keys(input).length || Object.keys(input).some((key) => !known.includes(key))) return zernioError(res, 400, "unknown_field");
+    if (Object.keys(input.creative ?? {}).some((key) => !CREATIVE_EDITS.includes(key))) return zernioError(res, 400, "unknown_field");
     if (refusesName(input.name)) return zernioRefusal(res);
+    if (refusesName(input.creative && JSON.stringify(input.creative))) return zernioRefusal(res, TEXT_REFUSAL);
     zernioEdit(writeId, input);
+    if (input.creative) applyEdit(writeId, { creativeId: zernioCreative(writeId, input.creative) });
     if (input.status) applyWrite(writeId, { status: input.status });
     if (input.budget) applyWrite(writeId, { [input.budget.type === "daily" ? "dailyBudget" : "lifetimeBudget"]: Math.round(input.budget.amount * 100) });
     return send(res, 200, { id: `z_${writeId}`, status: input.status ?? "active" });
   }
   // Feature 022: a check that changes nothing, and copies as a job.
-  const [, checkId] = (req.method === "POST" && path.match(/^\/ad-sets\/(\d+)\/validations$/)) || [];
+  const [, checkKind, checkId] = (req.method === "POST" && path.match(/^\/(ad-sets|ads)\/(\d+)\/validations$/)) || [];
   if (checkId) {
     const input = await body(req);
     Object.assign(state.log.at(-1), { body: input });
     if (!graphObject(checkId, "2001")) return zernioError(res, 404, "resource_not_found");
-    if (Object.keys(input).some((key) => !ADSET_EDITS.includes(key))) return zernioError(res, 400, "unknown_field");
-    return refusesName(input.name) ? zernioRefusal(res) : send(res, 200, { validateOnly: true, results: [{ node: "adSet", status: "validated" }], message: "Meta validated every write of this update; nothing was changed on Meta or in Zernio." });
+    if (Object.keys(input).some((key) => !(checkKind === "ads" ? ["name"] : ADSET_EDITS).includes(key))) return zernioError(res, 400, "unknown_field");
+    return refusesName(input.name) ? zernioRefusal(res) : send(res, 200, { validateOnly: true, results: [{ node: checkKind === "ads" ? "ad" : "adSet", status: "validated" }], message: "Meta validated every write of this update; nothing was changed on Meta or in Zernio." });
+  }
+  const readCreative = req.method === "GET" && path.match(/^\/creatives\/(\d+)$/)?.[1];
+  if (readCreative) {
+    if (!url.searchParams.get("accountId") || !url.searchParams.get("fields")) return zernioError(res, 400, "invalid_field_value");
+    const owner = [...Object.keys(ADS), ...state.created.ads.keys()].find((adId) => creativeId(adId) === readCreative);
+    return owner ? send(res, 200, rawCreative(owner)) : zernioError(res, 404, "resource_not_found");
   }
   const [, copyKind, copyId] = (req.method === "POST" && path.match(/^\/(campaigns|ad-sets|ads)\/(\d+)\/copies$/)) || [];
   if (copyKind) {
@@ -1098,9 +1212,11 @@ async function zernio(req, res, url) {
   }
   const zernioAd = path.match(/^\/ads\/(\d+)$/)?.[1];
   if (zernioAd) {
-    const found = ADS[zernioAd];
+    const found = ADS[zernioAd] && adOf(zernioAd);
     if (!found) return zernioError(res, 404, "not_found");
     const c = CREATIVES[zernioAd];
+    const { link_data: link, video_data: video } = rawCreative(zernioAd).object_story_spec;
+    const data = link ?? video;
     return send(res, 200, {
       id: `zad_${zernioAd}`,
       platform: "metaads",
@@ -1119,7 +1235,7 @@ async function zernio(req, res, url) {
       ...(url.searchParams.get("include") === "details" && {
         details: {
           creative: c
-            ? { body: c.body, headline: c.title, description: c.description, callToAction: c.cta, linkUrl: LINK, imageUrl: creativeImage(zernioAd, 0), thumbnailUrl: creativeImage(zernioAd, 0), pageId: PAGE.id, ...(c.format === "video" && { videoId: videoId(zernioAd) }), ...(c.cards && { mediaUrls: c.cards.map((_, i) => creativeImage(zernioAd, i + 1)) }) }
+            ? { body: data.message, headline: data.title ?? data.name, description: data.link_description ?? data.description ?? null, callToAction: data.call_to_action.type, linkUrl: data.call_to_action.value.link, imageUrl: creativeImage(zernioAd, 0), thumbnailUrl: creativeImage(zernioAd, 0), pageId: PAGE.id, ...(c.format === "video" && { videoId: videoId(zernioAd) }), ...(c.cards && { mediaUrls: c.cards.map((_, i) => creativeImage(zernioAd, i + 1)) }) }
             : { imageUrl: thumbnailUrl(zernioAd), thumbnailUrl: thumbnailUrl(zernioAd), body: "Zimowa wyprzedaż: -30% na wszystko" },
         },
       }),
@@ -1177,8 +1293,20 @@ async function zernioPublish(req, res, url, path) {
     }
     if (formEdge) {
       if (input.platform !== "meta" || !input.name || !input.privacyPolicyUrl || !input.questions?.length) return zernioError(res, 400, "missing_required_field");
-      const id = newId();
-      state.created.forms.set(id, { id, name: input.name });
+      if (refusesName(input.name)) return zernioRefusal(res);
+      const { customDisclaimer: disclaimer, contextCard: card } = input;
+      const id = addForm({
+        name: input.name,
+        locale: input.locale,
+        is_optimized_for_quality: input.isOptimizedForQuality ?? false,
+        questions: input.questions,
+        ...(card && { context_card: card }),
+        legal_content: {
+          privacy_policy: { url: input.privacyPolicyUrl, link_text: input.privacyPolicyLinkText },
+          ...(disclaimer && { custom_disclaimer: { title: disclaimer.title, body: { text: disclaimer.body }, checkboxes: disclaimer.checkboxes.map((b) => ({ key: b.key, text: b.text, is_required: b.isRequired, is_checked_by_default: b.isCheckedByDefault })) } }),
+        },
+        thank_you_page: { title: input.thankYouTitle, body: input.thankYouBody, button_type: input.thankYouButtonType, button_text: input.thankYouButtonText, website_url: input.thankYouWebsiteUrl, business_phone_number: input.businessPhoneNumber, country_code: input.countryCode },
+      });
       return remember(201, { id, name: input.name, platform: "meta", pageId: input.pageId ?? PAGE.id, adAccountId: null });
     }
     const required = ["name", "adSetName", "goal", "budgetAmount", "countries", "imageUrl", "body", "headline", "callToAction", "leadGenFormId", "pageId"];
@@ -1208,6 +1336,19 @@ async function zernioPublish(req, res, url, path) {
     res.writeHead(204);
     return res.end();
   }
+  // One form (feature 022): read whole, or archived, which is how Zernio deletes one.
+  const [, formId] = path.match(/^\/lead-forms\/(\d+)$/) ?? [];
+  if (formId) {
+    const [form, pageId] = [state.created.forms.get(formId), url.searchParams.get("pageId")];
+    if (!url.searchParams.get("accountId")) return zernioError(res, 400, "missing_required_field", "accountId");
+    if (!form || (pageId && pageId !== PAGE.id)) return zernioError(res, 404, "resource_not_found");
+    if (req.method === "GET") return send(res, 200, form);
+    if (req.method !== "DELETE") return zernioError(res, 404, "not_found");
+    if (state.scenario === "write_forbidden") return zernioError(res, 403, "ads_connection_read_only");
+    form.status = "ARCHIVED";
+    res.writeHead(204);
+    return res.end();
+  }
   if (req.method === "POST" && /^\/ad-accounts\/act_\d+\/previews$/.test(path)) {
     const input = await body(req);
     if (!input.creativeSpec?.object_story_spec || !input.formats?.every((f) => PREVIEW_FORMATS.includes(f))) return zernioError(res, 400, "invalid_field_value");
@@ -1220,7 +1361,7 @@ async function zernioPublish(req, res, url, path) {
   if (req.method === "GET" && /^\/accounts\/[\w-]+\/lead-forms$/.test(path)) {
     const pageId = url.searchParams.get("pageId");
     if (pageId && pageId !== PAGE.id) return zernioError(res, 400, "invalid_field_value", "pageId");
-    return send(res, 200, { data: [FORM, ...state.created.forms.values()], pagination: { nextCursor: null, hasMore: false }, meta: { platform: "meta", pageId: PAGE.id } });
+    return send(res, 200, { data: [...state.created.forms.values()].map(({ id, name, status, created_time }) => ({ id, name, status, created_time })), pagination: { nextCursor: null, hasMore: false }, meta: { platform: "meta", pageId: PAGE.id } });
   }
   return false;
 }
@@ -1366,7 +1507,7 @@ async function control(req, res, url) {
 
 /**
  * Feature 019: the AI manager's answer for the recommendations a user message lists (JSON with `recommendations`),
- * the same from Runware and OpenRouter; null for any other prompt (the generator's copy, a recording summary).
+ * the same from Runware and OpenRouter; null for any other prompt (an ad's texts by Runware, a recording summary).
  */
 export function managerAnswer(userText) {
   let input;
@@ -1381,6 +1522,13 @@ export function managerAnswer(userText) {
     items: input.recommendations.map((r) => ({ id: String(r.id), text: `Wyjaśnienie AI (${r.kind}).` })),
   };
 }
+
+/** Feature 022: the words of a lead form (the user message starts with `TASK: lead_form`). */
+export const FORM_PROPOSAL = {
+  intro: { headline: "Bezpłatna wycena ogrodu", text: "Odpowiedz na dwa pytania, a oddzwonimy z ceną." },
+  questions: [{ text: "Jak duży jest ogród?", options: ["Do 300 m²", "Ponad 300 m²"] }, { text: "Na czym najbardziej Ci zależy?", options: [] }],
+  thankYou: { headline: "Mamy Twoje zgłoszenie", text: "Zadzwonimy w ciągu jednego dnia roboczego.", button: "Zobacz ogrody" },
+};
 
 /** Feature 019 phase B: the offer audit's scorecard (the user message starts with `TASK: offer_audit`). */
 export const AUDIT = {
@@ -1398,21 +1546,29 @@ export const AUDIT = {
   callouts: ["Właściciele domów z ogrodem: to dla was.", "Chcesz zielony trawnik bez weekendów z kosiarką?", "Koniec z podlewaniem o 6 rano!"],
 };
 
-/** Feature 019 phase B: three distinct concepts (callout type and angle differ) for `TASK: campaign_concepts`. */
-export const CONCEPTS = {
-  ...COPY_PACKAGE,
-  ads: COPY_PACKAGE.ads.map((a, i) => ({
-    ...a,
-    callout: ["question", "label", "exclamation"][i],
-    angle: ["Co: efekt bez wysiłku", "Kto: sąsiedzi z zadbanymi ogrodami", "Kiedy: koniec porannego podlewania"][i],
-  })),
+/** Feature 024: an offer's details (`TASK: offer_details`); what the offer does not say stays empty. */
+export const OFFER_DETAILS = {
+  offerName: "Ogród bez pracy",
+  avatar: "Właściciele domów z ogrodem, którzy nie mają czasu na podlewanie i koszenie.",
+  dreamOutcome: "Zielony, równy trawnik bez weekendów z kosiarką.",
+  proof: "",
+  timeToResult: "Montaż w jeden dzień.",
+  effortRemoved: "Koniec z podlewaniem, koszeniem i pilnowaniem pogody.",
+  guarantee: "",
+  scarcityUrgency: "",
+  bonuses: "",
+  leadMagnet: "",
+  ctaGoal: "Umówić bezpłatną wycenę.",
+  industryNotes: "",
 };
 
-/** The answer for a phase B task marker in a user message, else null. */
-export function phaseBAnswer(userText) {
+/** The answer for a task marker at the start of a user message, else null. */
+export function taskAnswer(userText) {
   const text = String(userText ?? "");
   if (text.startsWith("TASK: offer_audit")) return AUDIT;
-  if (text.startsWith("TASK: campaign_concepts")) return CONCEPTS;
+  if (text.startsWith("TASK: offer_details")) return OFFER_DETAILS;
+  if (text.startsWith("TASK: ad_copy")) return COPY_PACKAGE;
+  if (text.startsWith("TASK: lead_form")) return FORM_PROPOSAL;
   return null;
 }
 
@@ -1429,7 +1585,7 @@ async function runware(req, res) {
     const { taskType, taskUUID } = task;
     if (taskType === "authentication") data.push({ taskType, connectionSessionUUID: "fake-session" });
     else if (taskType === "textInference") {
-      const answer = managerAnswer(task.messages?.[0]?.content) ?? phaseBAnswer(task.messages?.[0]?.content) ?? COPY_PACKAGE;
+      const answer = managerAnswer(task.messages?.[0]?.content) ?? taskAnswer(task.messages?.[0]?.content) ?? COPY_PACKAGE;
       // Async like the live API: acknowledged now, the text read back with getResponse after one "processing".
       if (task.deliveryMethod === "async") {
         runwareTasks.set(taskUUID, { polls: 0, text: true, answer });
@@ -1488,7 +1644,7 @@ async function openrouter(req, res, url) {
   if (path === "/chat/completions") {
     Object.assign(entry, { body: { model: input.model, response_format: input.response_format ?? null, provider: input.provider ?? null, messages: input.messages?.length ?? 0 } });
     if (!input.model || !Array.isArray(input.messages)) return send(res, 400, { error: { code: 400, message: "messages required" } });
-    const manager = managerAnswer(input.messages.at(-1)?.content) ?? phaseBAnswer(input.messages.at(-1)?.content);
+    const manager = managerAnswer(input.messages.at(-1)?.content) ?? taskAnswer(input.messages.at(-1)?.content);
     if (manager) return send(res, 200, { id: "gen-fake", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(manager) } }], usage: { total_tokens: 100, cost: 0.002 } });
     return send(res, 200, { id: "gen-fake", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(SUMMARY) } }], usage: { total_tokens: 100 } });
   }

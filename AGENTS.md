@@ -44,8 +44,15 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   URL, rows per level), `ad-verdict.ts` (pure: Scale / Watch / Stop lanes from the "Ad scoring" rules against the target
   CPL or the period's average) and `analysis-views.ts` (views saved for the team); changes to
   campaigns, ad sets and ads (feature 014): `ad-changes.ts`; the campaigns view `/campaigns` (feature 022): `ads-tree.ts`
-  (every campaign, ad set or ad of an account with its switch, budget, figures and verdict; filters in the URL); publishing a generated ad (feature 015): `ad-publish.ts`
-  (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body).
+  (every campaign, ad set or ad of an account with its switch, budget, figures and verdict; filters in the URL); lead forms
+  `/campaigns/forms` (feature 022): `lead-form.ts` (pure: the form as members edit it, Meta's limits, both request bodies
+  and the way back from a live form), `lead-forms.ts` (list, create, archive), `lead-form-proposal.ts` (the AI's draft),
+  `form-words.ts` (what a lead's keys said, for forms made here);
+  a new ad `/generator` (feature 024: offer, text, picture, place, summary): `ad-generator/steps.ts` (pure: the steps, what
+  `ad_brief.flow` keeps of each and which one an ad has reached), `ad-generator/flow.ts` (what every step does, its
+  defaults, the summary and the creation), `ad-generator/service.ts` (texts, pictures, Runware's key and budget),
+  `manager/builder.ts` (the suggested budget, less what running lead campaigns have); publishing it (feature 015): `ad-publish.ts` (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body); editing what an ad shows (feature
+  022): `ad-content.ts` (pure: what of an ad may change, the new creative) and `ad-content-edit.ts` (preview and apply).
 - `src/lib/ocean`: Ocean Connect, code shared by the three Ocean apps (events and their schemas, signatures, the client
   for another app's address, retries, API keys, REST and OpenAPI, tokens for personal data). The same files live in
   every app: change them here first, keep imports relative (`node:*` and `zod` only, `@modelcontextprotocol/server` in
@@ -159,20 +166,46 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   of read calls; it refuses every write to ad objects. Changes to an ad account go only through `adsWrite`, which sends
   exactly what one confirmed, pending `ad_change` row says (`WRITE_ROUTES`: status active/paused, daily or lifetime
   budget; feature 015: paused creates of a lead ad's image, form, campaign, ad set, creative and ad, each an exact
-  schema, and deleting an object a publish made; feature 022: edits of a campaign or ad set, paused copies, archiving
-  and deleting), after a member confirmed a live preview (`ad-changes.ts`, `ad-publish.ts`, constitution IV). A new kind of change needs a `WRITE_ROUTES` entry with its exact body, a preview
+  schema, and deleting an object a publish made; feature 022: edits of a campaign, ad set or ad, paused copies, archiving
+  and deleting, a lead form created or archived by itself), after a member confirmed a live preview (`ad-changes.ts`, `ad-publish.ts`, constitution IV). A new kind of change needs a `WRITE_ROUTES` entry with its exact body, a preview
   and the history row; never widen the lists otherwise. Responses are parsed with zod; text passes `toStorable`.
 - Editing, copying, removing (feature 022: `ad-edit.ts`, `ad-copy.ts`, `ad-remove.ts`): one `ad_change` row each (`edit`,
   `copy`, `delete`). An edit keeps every part of Meta's targeting the form does not show and is first checked by Meta
   without applying (`validateEdit`, always `validate_only`); a copy goes only into objects its own row made
   (`ad_change.made`) and is never repeated on its own; removing needs the typed name, 5 per member per 10 minutes.
   Autopilot and the Ocean assistants cannot create these rows (database check).
+- Editing an ad (`ad-content-edit.ts`): Meta's creatives never change, so an edit makes a new one from the live one in
+  the row's `before` with only the member's changes (`rebuiltCreative`) and sets it on the ad. The picture, the creative
+  and the ad are three writes of one row, the first two kept in `ad_change.made`; when one fails, the ad keeps its old
+  creative and the row says how far it got (`creative_refused`, `creative_not_made`, `creative_not_set`). Zernio makes
+  the creative itself from the changed parts. An ad made from a post, a dynamic one or a story with a key not in
+  `LINK_KEYS`/`VIDEO_KEYS` offers only its name; add a key there only when Meta takes it back unchanged. The rest of a
+  creative is carried (`KEPT_VALUES`, `KEPT_SPECS`) or, when Meta does not take it back, blocks the edit (`LOST_PARTS`).
+- Own photos (`storePhoto`, `POST /api/uploads/photos`): rows of `ad_image` with model and format `upload`, without a
+  brief when they are for a running ad. The bytes decide the type and metadata is removed; 3.3 MB at most, because Zernio
+  takes no more per request (the browser makes larger ones smaller). The worker deletes those for running ads that
+  nothing used within 7 days.
+- Lead forms belong to a Page: natively every call about one uses the Page's own token, through Zernio its `pageId`. Only
+  Pages that a tracked account may advertise are opened (natively `promote_pages`: the token may manage other clients'
+  Pages too), and the `ad_change` row names that account (`create` with `object_id` `form:<key>`, `delete` → `archived`
+  with the Page in `before`). A create the server did not live to finish is closed by its name on the Page, with the next
+  form or a retry (`settleInterrupted`). Meta cannot change a form, so "editing" starts a copy; what the builder
+  has no place for is a code of `LOST` and is named to the member, so a new setting of Meta's goes there or into the model.
+  The publish step uses the same bodies. Question, answer and consent keys are made of their words, because leads carry
+  only them; the builder refuses texts whose keys would look alike. The lead page and the MailOcean dialog show the texts
+  themselves for forms made here; `campaign.enroll` still carries Meta's key, and its `print` covers the texts shown.
+- A new ad (feature 024) saves every step in `ad_brief.flow`; the page opens the step it has reached, and a brief from
+  before (`flow` null) gets its choices read from its pictures, publishes and builder draft (`flowOf`). A version of the
+  texts never changes: a correction is a new version, and the picture stays with the same ad. What is published is put
+  together on the server from what is kept (`publishable`), never from the browser; a publish then points the place at the
+  campaign and form it made (`placeAfter`), with no budget. A summary counts only until another publish of the ad starts. A visible field needs a reason: what
+  can be read (last campaign, the Page's last form, the goal) is a default, the rest waits in a `Fold`.
 - Publishing (`ad-publish.ts`): one `ad_publish` row per publish (the plan, never changed, and each step's progress);
   every step is one `ad_change` row (`field = create`, `object_id = <publish id>:<step>`, `read_back` = Meta's id) sent
   through `adsWrite`; a lease (`running_until`) keeps two runs apart; a retry starts after the last finished step.
   Zernio creates carry the step as `Idempotency-Key`; native campaigns, ad sets and ads with an unknown outcome are never
   sent again. Everything is created `PAUSED`; activation is the 014 status change. A publish starts only with the
-  summary the member was shown (`publishSummaryAction` records it), and continues or deletes only on the connection
+  summary the member was shown (`previewPublish` records it), and continues or deletes only on the connection
   it ran on. "Delete created" removes the highest object that holds nothing else (campaign, else our ad set, else our
   ad) and refuses (`not_only_ours`) otherwise.
 - A change (014) applies only with a preview the member saw (`change_preview`, 10 min, same key, object and value).

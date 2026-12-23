@@ -29,6 +29,14 @@ export const posted = (scope: Page | Locator, name: string) => scope.locator(`in
  */
 export const toasts = (page: Page) => page.getByRole("region", { name: `${en.toast.label} (F8)`, exact: true });
 
+/** The question of a step of a new ad (feature 024). */
+export const step = (page: Page, key: keyof typeof en.newAd.steps) => page.getByRole("heading", { level: 1, name: en.newAd.steps[key].title, exact: true });
+/** On to the next step of a new ad: the main button at the bottom, which saves the one on screen. */
+export async function nextStep(page: Page, to: keyof typeof en.newAd.steps, button = "Next") {
+  await page.getByRole("button", { name: button, exact: true }).click();
+  await expect(step(page, to)).toBeVisible({ timeout: 15_000 });
+}
+
 /** On Integrations: "Change", when the service is saved already (its fields show only then or while there is none). */
 export async function openFields(service: Locator) {
   await service.waitFor();

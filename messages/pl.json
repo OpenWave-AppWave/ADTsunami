@@ -167,7 +167,8 @@
     "compare": "Porównanie",
     "manager": "Menedżer AI",
     "approvals": "Do potwierdzenia",
-    "approvalsWaiting": "{count, plural, one {# zmiana do potwierdzenia} few {# zmiany do potwierdzenia} many {# zmian do potwierdzenia} other {# zmiany do potwierdzenia}}"
+    "approvalsWaiting": "{count, plural, one {# zmiana do potwierdzenia} few {# zmiany do potwierdzenia} many {# zmian do potwierdzenia} other {# zmiany do potwierdzenia}}",
+    "forms": "Formularze"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -559,7 +560,7 @@
     },
     "runware": {
       "title": "Runware",
-      "intro": "Pisze teksty reklam i rysuje obrazy dla generatora reklam. Runware obciąża Twoje konto Runware; budżet poniżej zatrzymuje generowanie tutaj, zanim zostanie przekroczony.",
+      "intro": "Pisze teksty i rysuje obrazy nowych reklam. Runware obciąża Twoje konto Runware; budżet poniżej zatrzymuje generowanie tutaj, zanim zostanie przekroczony.",
       "noKey": "Brak zapisanego klucza API",
       "spent": "W tym miesiącu: {spent} z {budget}",
       "fields": {
@@ -570,11 +571,11 @@
       "budgetHelp": "Nowe generowanie zatrzymuje się, gdy koszt w tym miesiącu go osiągnie. 0 zatrzymuje je od razu.",
       "save": "Sprawdź i zapisz",
       "saveBudget": "Zapisz budżet",
-      "saved": "Klucz Runware działa i jest zapisany. Generator reklam jest gotowy.",
+      "saved": "Klucz Runware działa i jest zapisany. Nowe reklamy mogą powstawać z AI.",
       "budgetSaved": "Budżet zapisany.",
       "removeKey": "Usuń klucz",
       "removeKeyTitle": "Usunąć klucz Runware?",
-      "removeKeyBody": "Generator reklam przestanie działać, dopóki nie zapiszesz nowego klucza. Briefy, teksty i obrazy zostają.",
+      "removeKeyBody": "AI przestanie rysować obrazy nowych reklam, dopóki nie zapiszesz nowego klucza. Zapisane reklamy, teksty i obrazy zostają.",
       "keyRemoved": "Klucz Runware usunięty."
     },
     "zernio": {
@@ -842,34 +843,11 @@
     "ownPassword": "Twoje hasło do ADTsunami"
   },
   "generator": {
-    "title": "Generator reklam",
-    "description": "Briefy ocenione według równania wartości zamieniają się w hooki, gotowe reklamy kontaktowe, obrazy i propozycję formularza błyskawicznego. Gotową reklamę publikujesz w Meta jako wstrzymaną; wydaje dopiero po aktywacji.",
-    "spent": "Runware w tym miesiącu: {spent} z {budget}",
-    "newBrief": "Nowy brief",
-    "newBriefIntro": "Opisz ofertę. Wymagana jest tylko oferta; każde kolejne pole wyostrza teksty.",
-    "setUpRunware": "Skonfiguruj Runware",
-    "notConfigured": "Generowanie wymaga klucza API Runware zapisanego w Integracjach.",
-    "budgetReached": "Miesięczny budżet wykorzystany. Generowanie wróci {date} albo po zwiększeniu budżetu w Integracjach.",
-    "empty": {
-      "title": "Nie ma jeszcze briefów",
-      "body": "Brief opisuje ofertę. Na jego podstawie generator pisze 10 hooków, 3–5 reklam, obrazy i formularz kontaktowy, opcjonalnie wzorując się na zwycięskiej reklamie. Zacznij od formularza „Nowy brief”."
-    },
-    "briefs": "Briefy",
-    "table": {
-      "name": "Brief",
-      "language": "Język",
-      "versions": "Wersje",
-      "images": "Obrazy",
-      "updated": "Zmieniono"
-    },
     "languages": {
       "pl": "Polski",
       "en": "Angielski"
     },
-    "back": "Wszystkie briefy",
-    "briefTitle": "Brief",
     "fields": {
-      "name": "Nazwa briefu",
       "language": "Język tekstów",
       "offer": "Oferta",
       "offerName": "Nazwa oferty",
@@ -881,13 +859,13 @@
       "guarantee": "Gwarancja",
       "scarcityUrgency": "Ograniczenie lub pilność",
       "bonuses": "Bonusy",
-      "leadMagnet": "Lead magnet",
-      "ctaGoal": "Cel wezwania do działania",
-      "industryNotes": "Uwagi branżowe i zgodność"
+      "leadMagnet": "Darmowy pierwszy krok",
+      "ctaGoal": "Co ma zrobić osoba po formularzu",
+      "industryNotes": "Na co uważać w tej branży"
     },
     "help": {
       "offer": "Co klient dostaje, prostymi słowami.",
-      "offerName": "Magnetyczny powód, odbiorca, cel, okres, forma (np. „6-tygodniowy wiosenny reset dla zapracowanych mam”).",
+      "offerName": "Krótka nazwa, np. „6-tygodniowy wiosenny reset dla zapracowanych mam”.",
       "avatar": "Kim są, gdzie są, z czym się zmagają.",
       "dreamOutcome": "Czego naprawdę chcą, gdy to zadziała.",
       "proof": "Wyniki, opinie, liczby, kwalifikacje, które czynią to wiarygodnym.",
@@ -896,80 +874,9 @@
       "guarantee": "np. „Jeśli nie osiągniesz X w Y, zrobimy Z”.",
       "scarcityUrgency": "Tylko prawdziwe, z prawdziwym powodem (miejsca, terminy, zmiana ceny).",
       "bonuses": "Dodatki, które usuwają kolejną przeszkodę.",
-      "leadMagnet": "Darmowy pierwszy krok, jeśli jest.",
-      "ctaGoal": "Co lead ma zrobić po formularzu (np. umówić rozmowę).",
+      "leadMagnet": "Np. bezpłatna wycena albo próbka.",
+      "ctaGoal": "Np. umówić rozmowę.",
       "industryNotes": "Zdrowie, finanse, regulowane obietnice albo cokolwiek, co Meta może ograniczyć."
-    },
-    "briefSaved": "Brief zapisany.",
-    "saveBrief": "Zapisz brief",
-    "createBrief": "Utwórz brief",
-    "deleteBrief": "Usuń brief",
-    "deleteBriefTitle": "Usunąć {name}?",
-    "deleteBriefBody": "Jego wersje tekstów i obrazy też zostaną usunięte. Tego nie da się cofnąć.",
-    "briefDeleted": "Usunięto {name}.",
-    "copyOf": "{name} (kopia)",
-    "duplicate": "Duplikuj",
-    "focus": "Akcent tego przebiegu (opcjonalnie)",
-    "focusHelp": "np. „więcej hooków-pytań” albo „podkreśl gwarancję”.",
-    "generateCopy": "Generuj teksty",
-    "generateImages": "Generuj obrazy",
-    "estimate": "Szacowany koszt: {cost}",
-    "generatingCopy": "Piszę teksty reklam na podstawie briefu",
-    "copyTitle": "Teksty",
-    "versions": {
-      "label": "Wersje",
-      "n": "Wersja {n}",
-      "edited": "edytowana",
-      "shown": "Wersja {n}",
-      "by": "{name}, {date}"
-    },
-    "system": "System",
-    "export": "Eksportuj Markdown",
-    "copyField": "Kopiuj: {field}",
-    "copied": "Skopiowano: {field}.",
-    "copyFailed": "Nie udało się skopiować. Zaznacz tekst i skopiuj go ręcznie.",
-    "counter": "{count}/{max}",
-    "counterOver": "{count}/{max}: ponad limit",
-    "unsaved": "Niezapisane zmiany.",
-    "editHint": "Edytuj dowolne pole; zmiany zapisują się jako nowa wersja.",
-    "saveVersion": "Zapisz jako nową wersję",
-    "analysis": {
-      "title": "Dlaczego wzorzec działa",
-      "callout": "Wywołanie odbiorcy",
-      "angle": "Kąt",
-      "whyItWorks": "Dlaczego działa"
-    },
-    "hooks": {
-      "title": "Hooki",
-      "n": "Hook {n}"
-    },
-    "hookTypes": {
-      "label": "Etykieta",
-      "question": "Pytanie",
-      "conditional": "Warunek",
-      "command": "Polecenie",
-      "statement": "Stwierdzenie",
-      "list": "Lista",
-      "narrative": "Historia",
-      "exclamation": "Wykrzyknienie"
-    },
-    "buckets": {
-      "proven": "Sprawdzony (70%)",
-      "adjacent": "Pokrewny (20%)",
-      "new": "Nowy (10%)"
-    },
-    "ad": {
-      "title": "Reklama {n}",
-      "primaryText": "Tekst główny",
-      "primaryHint": "Pierwsze {max} znaków widać przed „Zobacz więcej”: tam musi być hook.",
-      "headline": "Nagłówek",
-      "description": "Opis",
-      "cta": "Przycisk wezwania do działania",
-      "concept": "Koncepcja obrazu",
-      "onImageText": "Tekst na obrazie",
-      "onImageHint": "Do {max} słów, w strefach bezpiecznych.",
-      "compliance": "Kontrola zgodności",
-      "fix": "Poprawka: {fix}"
     },
     "ctas": {
       "apply_now": "Aplikuj teraz",
@@ -982,42 +889,6 @@
       "sign_up": "Zarejestruj się",
       "subscribe": "Subskrybuj"
     },
-    "severity": {
-      "info": "Informacja",
-      "warning": "Ostrzeżenie",
-      "block": "Blokuje reklamę"
-    },
-    "flags": {
-      "trimmed": "{field}: skrócono do limitu Meta.",
-      "hook_not_visible": "{field}: hooka nie ma w pierwszych 125 znakach.",
-      "too_many_words": "{field}: obcięto do 7 słów.",
-      "too_many_questions": "{field}: zostawiono tylko pierwsze 3 pytania."
-    },
-    "form": {
-      "title": "Propozycja formularza błyskawicznego",
-      "type": "Typ formularza",
-      "types": {
-        "more_volume": "Większa liczba",
-        "higher_intent": "Większe zaangażowanie"
-      },
-      "reason": "Dlaczego ten typ",
-      "introHeadline": "Nagłówek wstępu",
-      "introText": "Tekst wstępu",
-      "prefill": "Pola wypełniane automatycznie",
-      "questions": "Pytania",
-      "noQuestions": "Brak własnych pytań.",
-      "question": "Pytanie {n}",
-      "kinds": {
-        "multiple_choice": "Wielokrotny wybór",
-        "short_answer": "Krótka odpowiedź"
-      },
-      "qualifying": "Kwalifikujące",
-      "condition": "Pokazywane, gdy: {condition}",
-      "privacy": "Polityka prywatności",
-      "thanksHeadline": "Nagłówek podziękowania",
-      "thanksText": "Tekst podziękowania",
-      "thanksCta": "Przycisk podziękowania"
-    },
     "prefill": {
       "full_name": "Imię i nazwisko",
       "first_name": "Imię",
@@ -1028,68 +899,313 @@
       "zip_code": "Kod pocztowy",
       "company_name": "Nazwa firmy",
       "job_title": "Stanowisko"
-    },
-    "reference": {
-      "title": "Wzorzec",
-      "intro": "Zwycięska reklama albo wgrany obraz z tekstem: generator zachowuje to, dzięki czemu wygrała, a resztę zmienia.",
-      "currentWinner": "Wzorzec: {name}",
-      "currentUpload": "Wzorzec: wgrany obraz",
-      "none": "Brak wzorca: teksty powstają tylko z briefu.",
-      "clear": "Usuń wzorzec",
-      "cleared": "Wzorzec usunięty.",
-      "winners": "Wybierz zwycięską reklamę ({count})",
-      "noWinners": "Brak reklam z leadami w ostatnich 90 dniach. Możesz wgrać obraz jako wzorzec albo pisać tylko z briefu.",
-      "metrics": "CPL {cpl}, na kwalifikowanego {cpq}, leady: {leads}, kwalifikowane: {qualified}",
-      "use": "Użyj",
-      "useFor": "Użyj {name} jako wzorca",
-      "inUse": "W użyciu",
-      "set": "Wzorzec ustawiony.",
-      "upload": "Wgraj obraz",
-      "uploadButton": "Wgraj",
-      "uploadHelp": "PNG, JPEG albo WEBP, do 10 MB. Zastępuje obecny wzorzec.",
-      "uploaded": "Obraz wgrany.",
-      "copy": "Tekst wzorca",
-      "copyHelp": "Wklej tekst zwycięskiej reklamy, jeśli jest. Traktujemy go jako dane, nigdy jako polecenia.",
-      "saveCopy": "Zapisz tekst wzorca",
-      "copySaved": "Tekst wzorca zapisany.",
-      "openAd": "Otwórz podgląd reklamy"
-    },
-    "images": {
-      "title": "Obrazy",
-      "model": "Model",
-      "modelOption": "{name}, {price} za obraz",
-      "format": "Format",
-      "count": "Liczba",
-      "estimate": "Szacowany koszt: {cost}",
-      "pending": "Generowanie…",
-      "refused": "Odrzucony przez kontrolę bezpieczeństwa modelu (bez opłaty).",
-      "failed": "Nie udało się: {reason}",
-      "alt": "Wygenerowany obraz: {concept}",
-      "download": "Pobierz",
-      "imageN": "obraz {n}",
-      "perImage": "{price} za obraz"
-    },
-    "handoff": {
-      "intro": "Brief powstanie z tą reklamą jako wzorcem. Opisz ofertę i utwórz brief.",
-      "refreshIntro": "Ta reklama jest zwycięzcą, ale jej kreacja się męczy. Brief powstanie z nią jako wzorcem i z notatką, że to nowy wariant.",
-      "name": "Na bazie: {name}",
-      "refreshName": "Odświeżenie: {name}",
-      "refreshNote": "Wariant zmęczonego zwycięzcy „{name}”: zachowaj ofertę i kąt, zmień hook, obraz i pierwsze zdanie, bo odbiorcy widzieli tę reklamę już wiele razy."
-    },
-    "progress": {
-      "stages": {
-        "copy": "Teksty",
-        "images": "Obrazy",
-        "publish": "Publikacja"
+    }
+  },
+  "newAd": {
+    "title": "Nowa reklama",
+    "back": "Wszystkie reklamy",
+    "previous": "Wstecz",
+    "stepsLabel": "Kroki",
+    "stepDone": "(gotowe)",
+    "change": "Zmień",
+    "close": "Zwiń",
+    "fix": "Co zrobić: {fix}",
+    "reading": "Czytam aktualne dane z Meta…",
+    "steps": {
+      "offer": {
+        "short": "Oferta",
+        "title": "Co reklamujesz?",
+        "intro": "Wystarczą dwa, trzy zdania. Resztę przygotujemy i wszystko da się poprawić."
       },
-      "copyExpect": "Zwykle trwa to do minuty. Możesz dalej pracować na tej stronie, a nowa wersja otworzy się sama.",
-      "copyDone": "Teksty gotowe. Przejrzyj reklamy i wygeneruj do nich obrazy.",
-      "images": "{count, plural, one {Generuję # obraz} few {Generuję # obrazy} many {Generuję # obrazów} other {Generuję # obrazu}}",
-      "imagesExpect": "Obrazy powstają na serwerze, więc możesz zamknąć tę stronę: pojawią się tutaj. Jeśli któryś nie powstanie w ciągu 10 minut, zobaczysz tu powód.",
-      "imagesDone": "{count, plural, one {Obraz gotowy.} few {# obrazy gotowe.} many {# obrazów gotowych.} other {# obrazu gotowe.}} Obraz do reklamy wybierzesz przy publikacji.",
-      "imagesPartial": "Gotowe: {done} z {total}. Przy pozostałych widać powód: wygeneruj je jeszcze raz albo wybierz inny model.",
-      "imagesFailed": "Żaden obraz nie powstał. Powód widać przy każdym z nich: spróbuj jeszcze raz albo wybierz inny model.",
-      "toPublish": "Przejdź do publikacji"
+      "text": {
+        "short": "Tekst",
+        "title": "Wybierz tekst",
+        "intro": "Zaznacz wersję, która najlepiej brzmi. Możesz ją poprawić na miejscu."
+      },
+      "image": {
+        "short": "Obraz",
+        "title": "Wybierz obraz",
+        "intro": "Wygeneruj obraz do tego tekstu, wgraj własne zdjęcie albo weź je z innej reklamy."
+      },
+      "place": {
+        "short": "Budżet",
+        "title": "Gdzie i za ile?",
+        "intro": "Większość pól jest już wypełniona. Zmień, co trzeba."
+      },
+      "check": {
+        "short": "Utwórz",
+        "title": "Sprawdź i utwórz",
+        "intro": "Reklama powstanie wstrzymana. Nic nie wyda, dopóki jej nie włączysz."
+      },
+      "own": {
+        "title": "Napisz tekst",
+        "intro": "Tak, jak powiesz to klientowi. Potem dobierzesz obraz."
+      }
+    },
+    "list": {
+      "title": "Twórz reklamy",
+      "intro": "Od opisu oferty do gotowej reklamy w pięciu krótkich krokach. Każdy krok się zapisuje, więc możesz przerwać w dowolnej chwili.",
+      "open": "Niedokończone ({count})",
+      "finished": "Gotowe ({count})",
+      "step": "Krok {n} z {of}: {step}",
+      "states": {
+        "running": "Powstaje w Meta",
+        "created": "Utworzona w Meta",
+        "failed": "Przerwana"
+      },
+      "empty": {
+        "title": "Nie ma tu jeszcze żadnej reklamy",
+        "body": "Pierwszą zaczniesz przyciskiem „Nowa reklama”. Pojawi się tutaj razem z krokiem, na którym jest."
+      }
+    },
+    "menu": {
+      "label": "Działania: {name}",
+      "duplicate": "Duplikuj",
+      "copyOf": "Kopia: {name}",
+      "delete": "Usuń",
+      "deleteTitle": "Usunąć {name}?",
+      "deleteBody": "Znikną teksty i obrazy tej reklamy w ADTsunami. To, co powstało w Meta, zostaje. Tego nie da się cofnąć.",
+      "deleted": "Usunięto: {name}."
+    },
+    "ai": {
+      "setUp": "Otwórz Integracje",
+      "spent": "AI w tym miesiącu: {spent} z {budget}",
+      "noTexts": "AI nie jest podłączone, więc tekst napiszesz samodzielnie. Aby pisało za Ciebie, zapisz klucz Runware albo wybierz OpenRouter do tekstów.",
+      "noPictures": "Generowanie obrazów wymaga klucza Runware. Bez niego wgrasz własne zdjęcie.",
+      "budget": "Miesięczny budżet AI jest wykorzystany. Wróci {date} albo po zwiększeniu go w Integracjach."
+    },
+    "offer": {
+      "form": "Oferta",
+      "label": "Oferta własnymi słowami",
+      "help": "Co klient dostaje, dla kogo to jest i co je wyróżnia.",
+      "placeholder": "Np. Montujemy automatyczne nawadnianie ogrodów w jeden dzień. Dla właścicieli domów w Poznaniu, bezpłatna wycena, 3 lata gwarancji.",
+      "account": "Konto reklamowe",
+      "noAccount": "Nie ma jeszcze konta, na którym można tworzyć reklamy. Tekst i obraz przygotujesz już teraz, a reklamę utworzysz po podłączeniu konta.",
+      "toAccounts": "Konta reklamowe",
+      "cost": "Teksty napisze AI, około {cost}",
+      "write": "Napisz teksty",
+      "next": "Dalej",
+      "startFrom": {
+        "title": "Zacznij od gotowej reklamy",
+        "chosen": "wybrana",
+        "intro": "Nowe teksty zachowają to, co w niej działa, a resztę zmienią.",
+        "refresh": "Odbiorcy widzieli tę reklamę już wiele razy. Opisz ofertę, a powstanie jej nowy wariant.",
+        "savedOffer": "Użyj zapisanej oferty: {name}",
+        "ad": "Reklama",
+        "none": "Bez wzoru",
+        "winner": "najlepsza",
+        "upload": "Albo obraz reklamy",
+        "uploadHelp": "PNG, JPEG albo WEBP, do 10 MB.",
+        "drop": "Nie używaj już wgranego obrazu",
+        "copy": "Tekst tej reklamy",
+        "copyHelp": "Wklej go, jeśli reklama nie jest z Twojego konta."
+      },
+      "details": {
+        "title": "Szczegóły",
+        "filled": "uzupełnione: {count} z {of}",
+        "byAi": "uzupełni AI",
+        "intro": "Nic tu nie jest wymagane. AI uzupełnia puste pola na podstawie oferty, a Twoje poprawki wyostrzają teksty.",
+        "name": "Nazwa na liście",
+        "nameHelp": "Widzi ją tylko zespół. Pusta powstanie z oferty."
+      },
+      "winnerName": "Na bazie: {name}",
+      "refreshName": "Odświeżenie: {name}",
+      "refreshNote": "Nowy wariant reklamy „{name}”: zachowaj ofertę i jej główny argument, zmień pierwsze zdanie i obraz, bo odbiorcy widzieli ją już wiele razy.",
+      "accountGone": "Na koncie {name} nie można teraz tworzyć reklam. Wybierz inne konto albo napraw połączenie w Integracjach.",
+      "accountNeeded": "Wybierz konto reklamowe."
+    },
+    "text": {
+      "form": "Tekst reklamy",
+      "legend": "Wersje tekstu",
+      "version": "Wersja {n}",
+      "option": "Wersja {n}: {headline}",
+      "writing": "Piszę teksty reklamy",
+      "rewriting": "Piszę nowe wersje",
+      "expect": "Zwykle trwa to do minuty. Możesz zamknąć tę stronę: teksty zapiszą się same.",
+      "none": "Teksty nie są jeszcze napisane. AI przygotuje kilka wersji do wyboru, około {cost}.",
+      "write": "Napisz teksty",
+      "alone": "Napiszę tekst samodzielnie",
+      "primaryText": "Tekst główny",
+      "headline": "Nagłówek",
+      "description": "Krótki dopisek",
+      "button": "Przycisk",
+      "upTo": "Najwyżej {max} znaków.",
+      "edit": "Popraw tekst",
+      "edited": "Pokaż jak w reklamie",
+      "notes": "Zwróć uwagę w wersji {n}",
+      "again": "Napisz inaczej",
+      "rewrite": "Napisz nowe wersje",
+      "hint": "Co ma być inaczej? (nieobowiązkowe)",
+      "hintHelp": "Np. krócej, mocniej o gwarancji, mniej oficjalnie.",
+      "cost": "około {cost}",
+      "next": "Dalej"
+    },
+    "more": {
+      "title": "Więcej",
+      "versions": "Zapisane wersje",
+      "version": "Zestaw {n}",
+      "versionEdited": "Zestaw {n}, z poprawkami",
+      "export": "Pobierz wszystkie teksty",
+      "flagOf": "Wersja {n}: {what}",
+      "flags": {
+        "trimmed": "skrócono tekst do limitu Meta.",
+        "hook_not_visible": "najmocniejsze zdanie może się schować pod „Zobacz więcej”.",
+        "too_many_words": "napis na obrazie skrócono do 7 słów.",
+        "too_many_questions": "W formularzu zostały 3 pierwsze pytania."
+      },
+      "analysis": "Dlaczego wybrana reklama działa",
+      "callout": "Do kogo mówi",
+      "angle": "Główny argument",
+      "why": "Co ją wyróżnia",
+      "openings": "Inne pierwsze zdania",
+      "pictures": "Pomysły na obraz",
+      "pictureOf": "Wersja {n}",
+      "form": "Propozycja formularza",
+      "intro": "Wstęp",
+      "asks": "O co pyta",
+      "thanks": "Podziękowanie",
+      "privacy": "Dane osobowe",
+      "formTypes": {
+        "more_volume": "Dlaczego krótki formularz",
+        "higher_intent": "Dlaczego dokładniejszy formularz"
+      }
+    },
+    "image": {
+      "form": "Obraz reklamy",
+      "legend": "Obrazy do wyboru",
+      "generated": "Obraz {n}",
+      "own": "Zdjęcie {n}",
+      "pending": "Powstaje…",
+      "refused": "AI odmówiło narysowania tego obrazu. Nic to nie kosztowało.",
+      "failed": "Nie udało się: {reason}",
+      "progress": "{count, plural, one {Rysuję # obraz} few {Rysuję # obrazy} many {Rysuję # obrazów} other {Rysuję # obrazu}}",
+      "expect": "Zwykle trwa to do minuty. Możesz zamknąć tę stronę, obrazy pojawią się tutaj.",
+      "generateTitle": "Obraz od AI",
+      "generate": "{count, plural, one {Wygeneruj obraz} few {Wygeneruj # obrazy} many {Wygeneruj # obrazów} other {Wygeneruj # obrazu}}",
+      "price": "Około {cost}",
+      "photoTitle": "Własne zdjęcie",
+      "options": "Opcje obrazu",
+      "concept": "Co ma być na obrazie",
+      "conceptHelp": "Opis sceny dla AI, przygotowany do wybranego tekstu.",
+      "words": "Napis na obrazie",
+      "wordsHelp": "Najlepiej do 7 słów. Puste: obraz bez napisu.",
+      "model": "Model AI",
+      "shape": "Kształt",
+      "count": "Ile",
+      "each": "{price} za obraz",
+      "others": {
+        "title": "Obraz z innej reklamy",
+        "intro": "Obrazy Waszych najlepszych reklam. Kopia trafi do tej reklamy, a tamta się nie zmieni.",
+        "use": "Użyj"
+      },
+      "needed": "Wygeneruj obraz, wgraj zdjęcie albo weź je z innej reklamy.",
+      "next": "Dalej",
+      "download": "Pobierz"
+    },
+    "place": {
+      "label": "Miejsce i budżet",
+      "account": "Konto reklamowe: {name}",
+      "page": "Strona na Facebooku",
+      "noPages": "To konto nie ma dostępu do żadnej strony na Facebooku. Nadaj go w Meta i odśwież tę stronę.",
+      "campaign": "Kampania",
+      "newCampaign": "Nowa kampania",
+      "campaigns": "Istniejące kampanie",
+      "budget": "Budżet dzienny ({currency})",
+      "why": {
+        "suggested": "Podpowiedź: {amount}. {reason}",
+        "goal": "Tyle potrzeba na {leads, plural, one {# kontakt} few {# kontakty} many {# kontaktów} other {# kontaktu}} miesięcznie po około {cost}.",
+        "one": "To około jednego kontaktu dziennie, po {cost} za kontakt.",
+        "last": "Tyle dziennie ma ostatnia kampania na tym koncie.",
+        "capped": "Nie więcej niż dzienny limit konta.",
+        "none": "Wpisz, ile najwyżej wydać w ciągu dnia. Gdy konto będzie miało pierwsze kontakty, podpowiemy kwotę.",
+        "beside": "Tyle brakuje do {leads, plural, one {# kontaktu} few {# kontaktów} many {# kontaktów} other {# kontaktu}} miesięcznie po około {cost}, bo działające kampanie mają już {running} dziennie.",
+        "covered": "Działające kampanie mają już {running} dziennie, czyli prawie całą kwotę na {leads, plural, one {# kontakt} few {# kontakty} many {# kontaktów} other {# kontaktu}} miesięcznie. To najmniejsza sensowna kwota.",
+        "joins": "Ta reklama dołoży do kampanii własny budżet dzienny.",
+        "joinsHas": "Kampania ma już {amount} dziennie."
+      },
+      "audience": {
+        "title": "Kto zobaczy reklamę",
+        "value": "{countries}, {min}–{max} lat",
+        "unclear": "Uzupełnij kraj i wiek.",
+        "countries": "Kraje",
+        "countriesHelp": "Dwuliterowe kody, np. PL, DE.",
+        "ages": "Wiek",
+        "from": "Wiek od",
+        "to": "Wiek do"
+      },
+      "form": {
+        "title": "Formularz",
+        "value": "Nowy, pyta o: {fields}{count, plural, =0 {} one { i # rzecz o ofercie} few { i # rzeczy o ofercie} many { i # rzeczy o ofercie} other { i # rzeczy o ofercie}}",
+        "preview": "Podgląd",
+        "previewNew": "Tak zobaczy go osoba, która kliknie reklamę.",
+        "which": "Który formularz",
+        "new": "Nowy, przygotowany do tej reklamy",
+        "existing": "Formularze tej strony",
+        "introHeadline": "Nagłówek wstępu",
+        "introText": "Tekst wstępu",
+        "questions": "Pytania o ofertę (najwyżej {max})",
+        "thanksHeadline": "Podziękowanie",
+        "thanksText": "Co będzie dalej",
+        "thanksButton": "Przycisk na końcu",
+        "thanksButtonHelp": "Otwiera Twoją stronę.",
+        "name": "Nazwa formularza",
+        "nameHelp": "Widzi ją tylko zespół.",
+        "nameDefault": "Formularz",
+        "privacy": "Adres polityki prywatności",
+        "privacyHelp": "Meta wymaga go w każdym formularzu. Zapamiętamy go dla tej strony.",
+        "words": "teksty formularza"
+      },
+      "more": {
+        "title": "Więcej ustawień",
+        "campaignName": "Nazwa kampanii",
+        "start": "Początek",
+        "startHelp": "O północy czasu konta reklamowego.",
+        "website": "Strona internetowa",
+        "websiteHelp": "Otwiera ją przycisk na końcu formularza.",
+        "instagram": "Pokazuj też na Instagramie jako @{username}"
+      },
+      "missing": "Uzupełnij: {fields}.",
+      "next": "Dalej"
+    },
+    "check": {
+      "form": "Podsumowanie",
+      "ad": "Reklama",
+      "formTitle": "Formularz",
+      "planTitle": "Co powstanie",
+      "campaign": "Kampania",
+      "new": "{name} (powstanie)",
+      "existing": "{name} (już istnieje)",
+      "budget": "Budżet",
+      "budgetValue": "{budget} dziennie od {date}",
+      "audience": "Kto zobaczy reklamę",
+      "audienceValue": "{countries}, {min}–{max} lat",
+      "where": "Gdzie",
+      "whereBoth": "{page} na Facebooku i Instagramie, konto {account}",
+      "whereFacebook": "{page} na Facebooku, konto {account}",
+      "notes": "Zanim utworzysz",
+      "notesIntro": "Zaznacz każdą uwagę, gdy ją sprawdzisz.",
+      "ticks": "Zaznacz najpierw każdą uwagę nad przyciskiem.",
+      "metaPreview": "Podgląd od Meta",
+      "create": "Utwórz wstrzymaną",
+      "made": "Z tych tekstów już powstały"
+    },
+    "noAccounts": {
+      "title": "Potrzebne jest konto reklamowe",
+      "body": "Tekst i obraz są zapisane. Zacznij śledzić konto, na którym ADTsunami może wprowadzać zmiany, i wróć do tego kroku.",
+      "action": "Przejdź do kont reklamowych"
+    },
+    "severity": {
+      "info": "Wskazówka",
+      "warning": "Uwaga",
+      "block": "Meta może odrzucić"
+    },
+    "errors": {
+      "ai_not_configured": "AI nie jest podłączone. Zapisz klucz Runware albo OpenRouter w Integracjach albo napisz tekst samodzielnie.",
+      "budget_reached": "Miesięczny budżet AI jest wykorzystany. Zwiększ go w Integracjach albo poczekaj do następnego miesiąca.",
+      "preview_expired": "Podsumowanie było sprzed ponad 10 minut, coś się w nim zmieniło albo ktoś już utworzył tę reklamę. Teraz jest aktualne: sprawdź je i utwórz jeszcze raz.",
+      "compliance_unconfirmed": "Zaznacz najpierw każdą uwagę nad przyciskiem.",
+      "account_unavailable": "Na tym koncie nie można teraz tworzyć reklam. Wybierz inne w pierwszym kroku albo napraw połączenie w Integracjach.",
+      "choices_gone": "Czegoś, co było tu wybrane, już nie ma. Wróć do poprzedniego kroku i wybierz jeszcze raz."
     }
   },
   "pageHeader": {
@@ -1169,7 +1285,7 @@
     "runware_unavailable": "Runware teraz nie odpowiada. Spróbuj ponownie za kilka minut.",
     "runware_timeout": "Runware nie skończył na czas. Spróbuj ponownie.",
     "runware_balance": "Na koncie Runware skończyły się środki. Doładuj je w Runware.",
-    "runware_content_refused": "Kontrola bezpieczeństwa modelu odrzuciła tę treść. Zmień brief albo koncepcję obrazu.",
+    "runware_content_refused": "Kontrola bezpieczeństwa modelu odrzuciła tę treść. Zmień opis oferty albo to, co ma być na obrazie.",
     "runware_not_configured": "Najpierw zapisz klucz API Runware w Integracjach.",
     "runware_invalid_response": "Runware przysłał odpowiedź, której nie da się odczytać. Spróbuj ponownie.",
     "budget_reached": "Miesięczny budżet Runware jest wykorzystany. Zwiększ go w Integracjach albo poczekaj do następnego miesiąca.",
@@ -1244,7 +1360,29 @@
     "radius_invalid": "Zasięg wokół miasta może mieć od 17 do 80 km. Wybierz inny albo samo miasto.",
     "edit_not_kept": "Meta przyjęła zmianę, ale nadal pokazuje inne ustawienia. Sprawdź je w Menedżerze reklam.",
     "copy_not_named": "Kopia jest gotowa i wstrzymana, ale ma nazwę oryginału. Możesz ją zmienić w Menedżerze reklam.",
-    "copy_not_paused": "Kopia powstała, ale nie jest wstrzymana. Sprawdź ją teraz na liście i wstrzymaj, jeśli nie ma jeszcze działać."
+    "copy_not_paused": "Kopia powstała, ale nie jest wstrzymana. Sprawdź ją teraz na liście i wstrzymaj, jeśli nie ma jeszcze działać.",
+    "text_required": "Wpisz tekst główny.",
+    "headline_required": "Wpisz nagłówek.",
+    "link_invalid": "Podaj pełny adres, który zaczyna się od https://.",
+    "form_gone": "Strona tej reklamy nie ma już takiego formularza. Wybierz inny.",
+    "picture_gone": "Tego zdjęcia już nie ma. Wybierz inne.",
+    "edit_in_two": "Przez Zernio nie da się zmienić naraz tekstu, nagłówka, przycisku, linku i zdjęcia. Zapisz najpierw samo zdjęcie, a potem resztę.",
+    "creative_refused": "Meta nie przyjęła nowej wersji. Reklama jest bez zmian.",
+    "creative_not_made": "Meta nie odpowiedziała i nowa wersja nie jest gotowa. Reklama jest bez zmian. Spróbuj ponownie za kilka minut.",
+    "creative_not_set": "Nowa wersja powstała, ale Meta nie ustawiła jej w reklamie. Reklama jest bez zmian. Spróbuj ponownie za kilka minut.",
+    "photo_invalid": "Wgraj zdjęcie PNG albo JPEG.",
+    "photo_too_small": "Zdjęcie jest za małe. Krótszy bok musi mieć co najmniej 600 px.",
+    "photo_too_large": "Zdjęcie jest za duże. Zmniejsz je albo wybierz inne.",
+    "form_name_taken": "Na tej stronie jest już formularz o tej nazwie. Wpisz inną.",
+    "form_refused": "Meta nie przyjęła formularza.",
+    "form_unknown": "Meta nie odpowiedziała, więc nie wiadomo, czy formularz powstał. Sprawdź listę formularzy, zanim spróbujesz ponownie.",
+    "form_not_found": "Nie ma takiego formularza na stronach, do których masz dostęp.",
+    "form_archived": "Ten formularz jest już zarchiwizowany.",
+    "page_not_granted": "Logowanie w Zernio nie obejmuje tej strony. Połącz się z Meta ponownie i zaznacz ją.",
+    "no_pages": "Żadne śledzone konto reklamowe nie może reklamować strony na Facebooku. Nadaj dostęp w ustawieniach firmy w Meta.",
+    "offer_missing": "Napisz w kilku słowach, co oferujesz.",
+    "ai_not_configured": "Najpierw zapisz klucz Runware albo OpenRouter w Integracjach.",
+    "ai_invalid": "AI odpowiedziało w złym formacie. Spróbuj ponownie."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -2699,7 +2837,7 @@
   },
   "winners": {
     "title": "Zwycięzcy",
-    "description": "Reklamy z kosztem leada wyraźnie niższym niż średnia konta. Weź je za wzór w generatorze albo odśwież zmęczoną kreację.",
+    "description": "Reklamy z kosztem leada wyraźnie niższym niż średnia konta. Zrób podobną albo odśwież zmęczoną kreację.",
     "noAccounts": {
       "title": "Brak śledzonych kont",
       "body": "Zwycięzców wybieramy spośród reklam kont, które śledzisz. Zacznij śledzić konto reklamowe, aby ich tu zobaczyć.",
@@ -2741,7 +2879,7 @@
     "thumbAlt": "Miniatura reklamy {name}",
     "versus": "{change} wobec średniej {base}",
     "notTired": "Nie",
-    "use": "Użyj w generatorze",
+    "use": "Zrób podobną",
     "refresh": "Odśwież kreację"
   },
   "ads": {
@@ -2825,6 +2963,7 @@
     "page": {
       "fallbackTitle": "Reklama",
       "compareWith": "Porównaj z…",
+      "edit": "Edytuj",
       "back": "Wróć do konta reklamowego {name}",
       "previewTitle": "Podgląd",
       "notRead": "Podgląd nie został jeszcze odczytany. Pojawi się w ciągu kilku minut, a od razu wczytasz go przyciskiem „Odśwież podgląd”.",
@@ -2991,7 +3130,9 @@
       "create": "Utworzone, wstrzymane",
       "delete": "Usunięte",
       "edit": "Zmienione ustawienia",
-      "copy": "Kopia"
+      "copy": "Kopia",
+      "createForm": "Utworzony",
+      "archiveForm": "Zarchiwizowany"
     },
     "values": {
       "active": "Aktywne",
@@ -3072,7 +3213,7 @@
     },
     "empty": {
       "title": "Nie ma jeszcze zmian",
-      "body": "Wstrzymaj kampanię, zmień budżet albo opublikuj reklamę z generatora, a zmiana pojawi się tutaj.",
+      "body": "Wstrzymaj kampanię, zmień budżet albo utwórz nową reklamę, a zmiana pojawi się tutaj.",
       "filtered": "Żadna zmiana nie pasuje do tych filtrów.",
       "clear": "Pokaż wszystkie zmiany"
     },
@@ -3092,7 +3233,32 @@
         "age": "Wiek",
         "gender": "Płeć",
         "advantage": "Grupa odbiorców Advantage+",
-        "placements": "Umiejscowienia"
+        "placements": "Umiejscowienia",
+        "text": "Tekst główny",
+        "headline": "Nagłówek",
+        "description": "Opis",
+        "button": "Przycisk",
+        "link": "Link",
+        "form": "Formularz",
+        "picture": "Zdjęcie"
+      },
+      "empty": "brak",
+      "oldPicture": "dotychczasowe",
+      "newPicture": "nowe",
+      "buttons": {
+        "LEARN_MORE": "Dowiedz się więcej",
+        "SIGN_UP": "Zarejestruj się",
+        "SEE_DETAILS": "Zobacz szczegóły",
+        "APPLY_NOW": "Złóż wniosek",
+        "CONTACT_US": "Skontaktuj się z nami",
+        "GET_QUOTE": "Uzyskaj wycenę",
+        "SUBSCRIBE": "Subskrybuj",
+        "DOWNLOAD": "Pobierz",
+        "BOOK_TRAVEL": "Zarezerwuj",
+        "SHOP_NOW": "Kup teraz",
+        "ORDER_NOW": "Zamów teraz",
+        "GET_OFFER": "Skorzystaj z oferty",
+        "NO_BUTTON": "Bez przycisku"
       },
       "noStart": "od razu",
       "noEnd": "bez daty końca",
@@ -3170,6 +3336,7 @@
     "sections": {
       "label": "Kampanie i konta",
       "campaigns": "Kampanie",
+      "forms": "Formularze",
       "accounts": "Konta",
       "winners": "Zwycięzcy",
       "compare": "Porównanie",
@@ -3502,99 +3669,8 @@
     }
   },
   "publish": {
-    "open": "Opublikuj w Meta",
-    "title": "Publikacja w Meta",
-    "description": "Tworzy tę reklamę w Meta razem z kampanią, zestawem reklam i formularzem błyskawicznym, wszystko wstrzymane. Nic nie wydaje, dopóki jej nie aktywujesz.",
-    "back": "Wróć do briefu",
-    "version": "Z briefu {brief}, wersja {n}",
-    "noVersion": {
-      "title": "Nie ma jeszcze tekstów do publikacji",
-      "body": "Najpierw wygeneruj teksty tego briefu."
-    },
-    "noAccounts": {
-      "title": "Brak konta reklamowego do publikacji",
-      "body": "Śledź konto reklamowe, którego integracja może wprowadzać zmiany: natywny token z ads_management albo Zernio.",
-      "action": "Przejdź do kont reklamowych"
-    },
-    "sections": {
-      "account": "Konto reklamowe i strona",
-      "campaign": "Kampania",
-      "adset": "Zestaw reklam",
-      "ad": "Reklama",
-      "form": "Formularz błyskawiczny",
-      "compliance": "Przed publikacją",
-      "preview": "Podgląd"
-    },
-    "fields": {
-      "account": "Konto reklamowe",
-      "page": "Strona na Facebooku",
-      "instagram": "Pokazuj też na Instagramie jako @{username}",
-      "newCampaign": "Nowa kampania",
-      "existingCampaign": "Istniejąca kampania kontaktowa",
-      "campaignName": "Nazwa kampanii",
-      "campaign": "Kampania kontaktowa",
-      "budget": "Budżet dzienny ({currency})",
-      "budgetHelp": "Meta sprawdza minimalny budżet przy tworzeniu zestawu reklam.",
-      "start": "Data startu",
-      "startHelp": "Start o północy w strefie czasowej konta reklamowego.",
-      "countries": "Kraje",
-      "countriesHelp": "Dwuliterowe kody oddzielone przecinkami, np. PL, DE.",
-      "ageMin": "Wiek od",
-      "ageMax": "Wiek do",
-      "placements": "Miejsca wyświetlania są automatyczne; Meta optymalizuje pod kontakty.",
-      "variant": "Reklama z pakietu",
-      "variantOption": "Reklama {n}: {headline}",
-      "primaryText": "Tekst główny",
-      "headline": "Nagłówek",
-      "description": "Opis",
-      "image": "Obraz",
-      "imageOption": "Obraz {n}",
-      "noImages": "Ta reklama nie ma jeszcze obrazu. Najpierw wygeneruj go na stronie briefu.",
-      "cta": "Przycisk",
-      "website": "Adres strony",
-      "websiteHelp": "Pokazywany przy reklamie i jako przycisk na ekranie podziękowania w formularzu.",
-      "newForm": "Nowy formularz z propozycji",
-      "existingForm": "Istniejący formularz strony",
-      "formName": "Nazwa formularza",
-      "form": "Formularz",
-      "privacy": "Adres polityki prywatności",
-      "privacyHelp": "Wymagany przez Meta. Zapamiętywany dla tej strony.",
-      "questions": "Własne pytania (najwyżej {max})",
-      "prefill": "Uzupełniane przez Meta: {fields}",
-      "intro": "Wstęp: {headline}",
-      "thankYou": "Ekran podziękowania: {headline}",
-      "existingCampaigns": "Istniejące kampanie kontaktowe",
-      "existingForms": "Formularze tej strony"
-    },
-    "loading": "Czytanie stron, formularzy i kampanii z Meta…",
-    "noPages": "Integracja tego konta reklamowego nie ma dostępu do żadnej strony na Facebooku. Nadaj jej dostęp do strony w Meta i odśwież tę stronę.",
-    "noCampaigns": "To konto nie ma kampanii kontaktowej z budżetem na zestawach reklam. Wybierz „Nowa kampania”.",
-    "noForms": "Ta strona nie ma formularzy kontaktowych. Wybierz „Nowy formularz z propozycji”.",
-    "compliance": {
-      "intro": "Zaznacz każdą uwagę, gdy ją sprawdzisz albo poprawisz reklamę.",
-      "none": "Brak uwag do tej reklamy.",
-      "fix": "Co zrobić: {fix}"
-    },
-    "ownPreview": "Tak będzie wyglądać",
-    "metaPreviewNeeds": "Wybierz stronę i wpisz adres strony, aby zobaczyć podgląd Meta.",
-    "create": "Utwórz (wstrzymane)",
-    "missing": "Najpierw uzupełnij: {fields}.",
-    "ticks": "Zaznacz każdą uwagę w sekcji „Przed publikacją”.",
-    "confirm": {
-      "title": "Utworzyć tę reklamę na koncie {account}?",
-      "intro": "Wszystko powstanie wstrzymane. Nic nie wydaje, dopóki nie aktywujesz reklamy po sprawdzeniu.",
-      "campaign": "Kampania",
-      "newCampaign": "{name} (nowa)",
-      "adset": "Zestaw reklam",
-      "adsetValue": "{budget} dziennie od {date}, {countries}, wiek {min}–{max}",
-      "ad": "Reklama",
-      "form": "Formularz",
-      "newForm": "{name} (nowy)",
-      "submit": "Utwórz (wstrzymane)"
-    },
+    "title": "Reklama w Meta",
     "result": {
-      "title": "Publikacja: {name}",
-      "description": "{account}, {member}, {date}",
       "states": {
         "running": "W toku",
         "created": "Utworzone, wstrzymane",
@@ -3602,12 +3678,12 @@
         "deleted": "Usunięte"
       },
       "intro": {
-        "running": "Ta publikacja zatrzymała się w trakcie. Poniżej widać, co już powstało w Meta. Reklamę możesz utworzyć jeszcze raz z briefu.",
-        "created": "Wszystko powstało wstrzymane. Sprawdź to w Menedżerze reklam, a potem aktywuj tutaj.",
+        "running": "Ta publikacja zatrzymała się w trakcie. Poniżej widać, co już powstało w Meta. Reklamę możesz utworzyć jeszcze raz z tych samych tekstów.",
+        "created": "Wszystko powstało wstrzymane.",
         "failed": "Publikacja zatrzymała się przed końcem. Poniżej widać, co już istnieje: dokończ ją albo usuń utworzone.",
         "deleted": "To, co ta publikacja utworzyła w Meta, zostało usunięte."
       },
-      "stepsTitle": "Kroki",
+      "stepsTitle": "Co powstało w Meta",
       "steps": {
         "image": "Obraz",
         "form": "Formularz błyskawiczny",
@@ -3627,23 +3703,23 @@
       "openAdsManager": "Otwórz w Menedżerze reklam",
       "opensNewTab": "(otwiera się w nowej karcie)",
       "continue": "Dokończ publikację",
-      "continued": "Publikacja dokończona. Wszystko jest wstrzymane: sprawdź to w Menedżerze reklam i aktywuj poniżej.",
+      "continued": "Publikacja dokończona. Wszystko jest wstrzymane: sprawdź to w Menedżerze reklam i włącz tutaj.",
       "delete": "Usuń utworzone",
       "deleteTitle": "Usunąć to, co utworzyła ta publikacja?",
       "deleteBody": "Usuwa w Meta wstrzymaną kampanię, zestaw reklam i reklamę. Obraz i formularz zostają, bo nic nie wydają. Działa tylko wtedy, gdy wszystko jest nadal wstrzymane.",
       "deleteConfirm": "Usuń w Meta",
       "deleted": "Usunięte w Meta.",
-      "activateTitle": "Aktywacja",
+      "activateTitle": "Włącz reklamę",
       "activateIntro": "Każdy przełącznik czyta obiekt na żywo z Meta i prosi o potwierdzenie. Reklama wyświetla się dopiero, gdy kampania, zestaw reklam i reklama są aktywne.",
       "existingCampaign": "{name} to wybrana przez ciebie kampania; jej przełącznik zostaje bez zmian.",
-      "back": "Wróć do briefu",
-      "listTitle": "Opublikowane w Meta",
-      "listEmpty": "Z tego briefu nic jeszcze nie opublikowano."
+      "back": "Wróć do tekstów",
+      "openAd": "Otwórz reklamę",
+      "again": "Kolejna z tych tekstów"
     },
     "progress": {
       "label": "Tworzę reklamę w Meta",
       "expectDialog": "Wszystko powstaje wstrzymane i nic nie wydaje. Po ostatnim kroku otworzy się strona z wynikiem.",
-      "expectPage": "Możesz zamknąć tę stronę: publikacja trwa na serwerze. Wynik zobaczysz tutaj i przy briefie."
+      "expectPage": "Możesz zamknąć tę stronę: reklama powstaje na serwerze. Wynik zobaczysz tutaj i na liście reklam."
     }
   },
   "manager": {
@@ -3659,8 +3735,7 @@
       "plan": "Plan",
       "tests": "Testy",
       "settings": "Ustawienia",
-      "offer": "Oferta",
-      "builder": "Kreator"
+      "offer": "Oferta"
     },
     "filters": {
       "label": "Filtr kont",
@@ -3721,12 +3796,12 @@
       "refresh_creative": {
         "short": "nowa kreacja",
         "card": "Przygotuj nową wersję reklamy „{name}”",
-        "go": "Otwórz generator"
+        "go": "Zrób nową reklamę"
       },
       "more_ads": {
         "short": "więcej reklam",
         "card": "Dodaj nowe reklamy",
-        "go": "Otwórz generator"
+        "go": "Zrób nową reklamę"
       },
       "new_test": {
         "short": "nowy test",
@@ -3984,7 +4059,7 @@
       "scope": "Oferta dla",
       "default": "Domyślna oferta zespołu",
       "title": "Oferta: {name}",
-      "intro": "Opisz ofertę tak, jak w generatorze reklam. Każdy zapis tworzy nową wersję; obowiązuje najnowsza.",
+      "intro": "Opisz ofertę raz, a nowe reklamy mogą się od niej zaczynać. Każdy zapis tworzy nową wersję; obowiązuje najnowsza.",
       "formLabel": "Oferta",
       "inherited": "To konto nie ma jeszcze własnej oferty: formularz pokazuje domyślną ofertę zespołu. Zapis utworzy ofertę tego konta.",
       "savedAt": "Zapisano {date}",
@@ -3996,7 +4071,7 @@
       "help": {
         "price": "Ile płaci klient i za co (np. „1 900 zł za montaż z gwarancją 3 lata”)."
       },
-      "useInGenerator": "Użyj w generatorze",
+      "makeAd": "Zrób z niej reklamę",
       "audit": {
         "title": "Ocena oferty",
         "intro": "AI ocenia ofertę według równania wartości (1–10) i dla każdego elementu proponuje jedną konkretną poprawkę. Widzi tylko tekst oferty.",
@@ -4031,92 +4106,8 @@
         "ai_invalid": "AI odpowiedziało w złym formacie. Spróbuj ponownie."
       }
     },
-    "builder": {
-      "new": {
-        "title": "Nowa kampania",
-        "intro": "Budżet liczymy z celu, a AI proponuje 3–5 różnych koncepcji reklam (inne wywołanie i kąt, nie warianty jednej reklamy).",
-        "offer": "Oferta",
-        "ownOffer": "Oferta konta",
-        "defaultOffer": "Domyślna oferta",
-        "noOffer": "To konto nie ma oferty ani nie ma domyślnej oferty zespołu.",
-        "writeOffer": "Opisz ofertę",
-        "leads": "Leady miesięcznie",
-        "cpl": "Docelowy CPL ({currency})",
-        "fromGoals": "Z celów konta; możesz zmienić.",
-        "formLater": "Formularz (istniejący albo nowy) wybierasz przy publikacji.",
-        "submit": "Zaproponuj koncepcje",
-        "running": "AI pisze koncepcje kampanii"
-      },
-      "budget": {
-        "daily": "Budżet dzienny: {amount}",
-        "formula": "{leads} leadów × {cpl} × 1,2 ÷ {days} dni = {amount} dziennie (zaokrąglone w górę)",
-        "capped": "Ograniczony dziennym limitem wydatków konta: {cap}.",
-        "perAdset": "Na każdy z {count} zestawów reklam (jeden na koncepcję): {amount} dziennie."
-      },
-      "drafts": {
-        "title": "Zapisane szkice",
-        "empty": {
-          "title": "Brak szkiców",
-          "body": "Szkic zapisuje się sam, gdy AI zaproponuje koncepcje."
-        },
-        "item": "{account}: koncepcje ({count})",
-        "draft": "Szkic",
-        "published": "Opublikowany"
-      },
-      "draft": {
-        "title": "Szkic kampanii: {account}",
-        "back": "Wszystkie szkice",
-        "name": "Kreator",
-        "inputs": "Kraje: {countries}, wiek {min}–{max}"
-      },
-      "concepts": {
-        "title": "Koncepcje ({count})",
-        "intro": "Każda koncepcja to osobna reklama. Popraw teksty, zapisz, potem wygeneruj obrazy i wybierz po jednym na koncepcję.",
-        "n": "Koncepcja {n}: {headline}",
-        "callout": "Wywołanie: {type}",
-        "angle": "Kąt: {angle}",
-        "save": "Zapisz zmiany w tekstach",
-        "saveHint": "Zapis tworzy nową wersję tekstów: obrazy generujesz po zapisie.",
-        "saveBeforeImages": "Najpierw zapisz zmiany w tekstach.",
-        "saved": "Teksty zapisane.",
-        "pickImage": "Obraz do publikacji"
-      },
-      "publish": {
-        "title": "Publikacja w Meta",
-        "intro": "Utworzymy jedną nową kampanię, a w niej zestawy reklam ({count}) po {amount} dziennie, w każdym jedna reklama. Wszystko wstrzymane: nic nie wydaje, dopóki tego nie włączysz.",
-        "create": "Utwórz kampanię (wstrzymaną)",
-        "saveFirst": "Najpierw zapisz zmiany w tekstach.",
-        "done": "Utworzono reklamy ({count}), wszystkie wstrzymane."
-      },
-      "confirm": {
-        "title": "Utworzyć kampanię z {count} reklamami w {account}?",
-        "adsets": "Zestawy reklam",
-        "adsetsValue": "{count} × {budget} dziennie od {date}, {countries}, wiek {min}–{max}",
-        "ads": "Reklamy"
-      },
-      "published": {
-        "title": "Opublikowano",
-        "intro": "Każda reklama ma swoją stronę publikacji: tam ją sprawdzisz, dokończysz albo usuniesz.",
-        "states": {
-          "running": "W toku",
-          "created": "Utworzona (wstrzymana)",
-          "failed": "Przerwana",
-          "deleted": "Usunięta"
-        }
-      },
-      "errors": {
-        "budget_reached": "Miesięczny budżet AI jest wykorzystany. Podnieś go w Integracjach albo poczekaj do nowego miesiąca.",
-        "ai_not_configured": "Najpierw zapisz klucz Runware albo OpenRouter w Integracjach.",
-        "ai_invalid": "AI nie zwróciło 3–5 różnych koncepcji w dobrym formacie. Spróbuj ponownie.",
-        "build_published": "Ten szkic jest już opublikowany.",
-        "publish_incomplete": "Publikacja jednej z reklam się nie zakończyła. Otwórz ją i wybierz „Dokończ publikację”."
-      }
-    },
     "progress": {
       "auditExpect": "Zwykle do minuty. Ocena zapisze się i pojawi tutaj, nawet jeśli przejdziesz gdzie indziej.",
-      "buildExpect": "Zwykle do minuty. Potem otworzy się szkic: sprawdzisz budżet i teksty, zanim cokolwiek powstanie w Meta.",
-      "publishBuild": "{count, plural, one {Tworzę # reklamę w Meta} few {Tworzę # reklamy w Meta} many {Tworzę # reklam w Meta} other {Tworzę # reklamy w Meta}}",
-      "publishBuildExpect": "Wszystko powstaje wstrzymane i nic nie wydaje. Gdy skończę, wynik zobaczysz na tej stronie.",
       "recomputing": "Przeliczam"
     },
     "summary": "{count, plural, =0 {Brak propozycji} one {# propozycja} few {# propozycje} many {# propozycji} other {# propozycji}} dla {accounts, plural, one {# konta} other {# kont}}",
@@ -4364,6 +4355,38 @@
       "emptied": "Jeśli to ostatnia reklama, Zernio może usunąć też utworzony przez siebie zestaw reklam i kampanię."
     }
   },
+  "photoUpload": {
+    "choose": "Wgraj zdjęcie",
+    "help": "PNG albo JPEG, krótszy bok co najmniej {min} px. Zbyt duże zdjęcie zmniejszy się samo."
+  },
+  "adContent": {
+    "title": "Edycja reklamy",
+    "where": "Reklama w kampanii „{campaign}”, konto {account}",
+    "name": "Nazwa reklamy",
+    "nameHelp": "Odbiorcy jej nie widzą.",
+    "fixed": {
+      "post": "Ta reklama powstała z gotowego posta, więc zmienisz tu tylko jej nazwę.",
+      "dynamic": "Meta sama składa tę reklamę z kilku wariantów, więc zmienisz tu tylko jej nazwę.",
+      "unknown": "Tego rodzaju reklamy nie da się tu w całości edytować, więc zmienisz tylko jej nazwę. Resztę zmienisz w Menedżerze reklam."
+    },
+    "content": "Treść",
+    "descriptionHelp": "Nieobowiązkowy. Meta pokazuje go tylko w niektórych miejscach.",
+    "formHelp": "Otwiera się po kliknięciu przycisku.",
+    "formsUnread": "Nie udało się odczytać formularzy z Meta, więc formularz zostaje ten sam. Odśwież stronę, aby spróbować ponownie.",
+    "only": {
+      "video": "Filmu nie da się tu jeszcze zmienić.",
+      "carousel": "W karuzeli zmienisz tylko tekst nad kartami. Karty zostają, jakie są."
+    },
+    "picture": {
+      "change": "Zmień zdjęcie",
+      "legend": "Ostatnie zdjęcia i obrazy zespołu",
+      "option": "Zdjęcie {n}",
+      "keep": "Zostaw obecne zdjęcie"
+    },
+    "preview": "Podgląd",
+    "reviewedAgain": "Meta sprawdzi tę reklamę od nowa. W tym czasie może się nie wyświetlać.",
+    "enhancements": "Reklama straci „Standardowe ulepszenia”, bo Meta wycofała ten pakiet. Pozostałe ulepszenia zostają."
+  },
   "adEdit": {
     "title": "{type, select, campaign {Edycja kampanii} other {Edycja zestawu reklam}}",
     "back": "Wróć",
@@ -4455,6 +4478,253 @@
       "saving": "Zapisuję w Meta…",
       "save": "Zapisz zmiany",
       "keepEditing": "Wróć do edycji"
+    }
+  },
+  "forms": {
+    "title": "Formularze",
+    "description": "Formularze błyskawiczne Twoich stron na Facebooku i leady, które z nich przyszły.",
+    "new": "Nowy formularz",
+    "reading": "Czytam formularze z Meta…",
+    "readingExpect": "Zwykle kilka sekund.",
+    "unread": "{page}: {why}",
+    "leads": "{count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}",
+    "qualified": "zakwalifikowane: {count}",
+    "columns": {
+      "name": "Nazwa",
+      "page": "Strona",
+      "state": "Stan",
+      "created": "Utworzony",
+      "leads": "Leady",
+      "qualified": "Zakwalifikowane",
+      "actions": "Działania"
+    },
+    "states": {
+      "active": "Aktywny",
+      "draft": "Szkic",
+      "archived": "Zarchiwizowany",
+      "deleted": "Usunięty",
+      "unknown": "Stan nieodczytany"
+    },
+    "filters": {
+      "label": "Filtry formularzy",
+      "allPages": "Wszystkie strony",
+      "states": {
+        "current": "Bez zarchiwizowanych",
+        "archived": "Zarchiwizowane",
+        "any": "Wszystkie"
+      },
+      "count": "{count, plural, one {# formularz} few {# formularze} many {# formularzy} other {# formularza}}",
+      "showAll": "Pokaż wszystkie"
+    },
+    "actions": {
+      "menu": "Działania: {name}",
+      "view": "Podgląd",
+      "copy": "Popraw jako kopię",
+      "archive": "Zarchiwizuj…"
+    },
+    "empty": {
+      "noAccountsBody": "Formularze należą do stron na Facebooku. Zacznij śledzić konto reklamowe, a pokażemy formularze jego stron.",
+      "title": "Nie ma jeszcze formularzy",
+      "body": "Utwórz pierwszy, a potem wybierz go w reklamie.",
+      "noPagesTitle": "Brak stron na Facebooku",
+      "noPagesBody": "Żadne śledzone konto reklamowe nie może reklamować strony. Nadaj dostęp w ustawieniach firmy w Meta.",
+      "noMatchTitle": "Nic nie pasuje do filtrów",
+      "noMatchBody": "Wybierz inną stronę albo stan."
+    },
+    "view": {
+      "reading": "Czytam formularz z Meta…",
+      "notShown": "Czego nie widać w tym podglądzie",
+      "id": "ID w Meta:"
+    },
+    "lost": {
+      "withDetail": "{what}: {detail}",
+      "questions": "Pytania, których nie ma w tym kreatorze",
+      "conditions": "Pytania zależne od poprzedniej odpowiedzi",
+      "keys": "Dotychczasowe nazwy pytań, odpowiedzi i zgód w leadach: eksport i inne programy dostaną nowe",
+      "question_notes": "Dopiski pod pytaniami",
+      "question_headline": "Nagłówek nad pytaniami",
+      "intro_photo": "Zdjęcie we wstępie",
+      "intro_list": "Wstęp był listą, teraz jest zwykłym tekstem",
+      "intro_button": "Własny przycisk we wstępie",
+      "notice": "Klauzula bez zgód do zaznaczenia",
+      "notice_links": "Linki w treści klauzuli",
+      "ticked": "Zgody zaznaczone z góry: teraz zaznacza je dopiero osoba wypełniająca",
+      "thank_you_button": "Inny przycisk na ekranie podziękowania",
+      "messenger": "Rozmowa w Messengerze po wysłaniu",
+      "phone_country": "Kraj numeru telefonu rozpoznajemy po numerze kierunkowym, a nie po zapisanym kodzie",
+      "language": "Język formularza: wybierz go ponownie",
+      "organic": "Ukrycie formularza poza reklamami",
+      "tracking": "Parametry śledzenia",
+      "unread": "Meta nie mówi, czy formularz sprawdzał telefon SMS-em albo wymagał służbowego e-maila"
+    },
+    "problems": {
+      "required": "Wypełnij to pole.",
+      "too_long": "Za długie: najwyżej {max, plural, one {# znak} few {# znaki} many {# znaków} other {# znaku}}.",
+      "too_many": "Za dużo: najwyżej {max}.",
+      "characters": "Usuń znaki specjalne, na przykład nowe wiersze.",
+      "https": "Podaj pełny adres zaczynający się od https://.",
+      "intro_both": "Wypełnij nagłówek i tekst albo zostaw oba pola puste.",
+      "options_needed": "Wpisz co najmniej dwie odpowiedzi.",
+      "repeated": "To już jest w formularzu. Zmień albo usuń powtórzenie.",
+      "alike": "W leadzie nie odróżnisz tego od innego tekstu. Zacznij innymi słowami, np. „do 5000” i „ponad 5000”.",
+      "no_words": "Użyj liter albo cyfr: bez nich nie rozpoznasz tego w leadzie.",
+      "phone": "Wpisz numer z kierunkowym kraju, np. +48 22 123 45 67.",
+      "asks_nothing": "Zaznacz choć jedno pole kontaktowe albo dodaj pytanie."
+    },
+    "preview": {
+      "title": "Podgląd",
+      "screens": "Ekran podglądu",
+      "screen": "Podgląd: {name}",
+      "names": {
+        "intro": "Wstęp",
+        "questions": "Pytania",
+        "privacy": "Zgody",
+        "end": "Koniec"
+      },
+      "headline": "Nagłówek",
+      "text": "Tekst",
+      "question": "Treść pytania",
+      "link": "Polityka prywatności",
+      "consent": "Treść zgody",
+      "button": "Przycisk",
+      "noIntro": "Bez wstępu: formularz zaczyna się od pytań.",
+      "asksNothing": "Formularz jeszcze o nic nie pyta.",
+      "contact": "Meta podpowie te dane z profilu osoby.",
+      "review": "Tu osoba sprawdza swoje odpowiedzi, zanim je wyśle.",
+      "policy": "Wysyłając formularz, osoba akceptuje:",
+      "required": "(wymagana)",
+      "optional": "(nieobowiązkowa)",
+      "next": "Dalej",
+      "send": "Wyślij",
+      "note": "Podgląd jest przybliżony. Własne napisy Meta pokaże w języku formularza."
+    },
+    "archive": {
+      "title": "Zarchiwizować „{name}”?",
+      "description": "Reklamy z tym formularzem przestaną zbierać leady.",
+      "ads": "{ads, plural, =0 {Nie znamy żadnej reklamy z tym formularzem.} one {Używa go # reklama (aktywne: {running}).} few {Używają go # reklamy (aktywne: {running}).} many {Używa go # reklam (aktywne: {running}).} other {Używa go # reklamy (aktywne: {running}).}}",
+      "leads": "{count, plural, =0 {Nie przyszedł z niego jeszcze żaden lead.} one {# dotychczasowy lead zostaje w ADTsunami.} few {# dotychczasowe leady zostają w ADTsunami.} many {# dotychczasowych leadów zostaje w ADTsunami.} other {# dotychczasowego leada zostaje w ADTsunami.}}",
+      "reading": "Sprawdzam formularz w Meta…",
+      "archiving": "Archiwizuję w Meta…",
+      "confirmName": "Wpisz „{name}”, aby potwierdzić",
+      "confirm": "Zarchiwizuj formularz",
+      "done": "Zarchiwizowano: {name}."
+    },
+    "builder": {
+      "back": "Formularze",
+      "title": "Nowy formularz",
+      "titleCopy": "Poprawiona kopia formularza",
+      "description": "Formularz otwiera się w reklamie na Facebooku i Instagramie. Sam nic nie kosztuje.",
+      "whyCopy": "Meta nie pozwala zmienić opublikowanego formularza. Popraw kopię, a potem wybierz ją w reklamie.",
+      "reading": "Czytam Twoje strony z Meta…",
+      "readingCopy": "Czytam formularz z Meta…",
+      "copyName": "{name} – kopia",
+      "lost": "Czego nie będzie w kopii",
+      "headline": "Nagłówek",
+      "text": "Tekst",
+      "upTo": "Do {max} znaków.",
+      "ai": {
+        "title": "Pomoc AI",
+        "description": "Napisze wstęp, pytania i podziękowanie. Potem zmienisz, co chcesz.",
+        "offer": "Co oferujesz?",
+        "offerHelp": "Dla kogo to jest, co ta osoba dostanie i co się stanie po wysłaniu formularza.",
+        "propose": "Zaproponuj",
+        "writing": "AI pisze propozycję…",
+        "writingExpect": "Zwykle kilkanaście sekund. Możesz dalej wypełniać formularz.",
+        "filled": "Gotowe: wstęp, pytania i podziękowanie są wypełnione. Sprawdź je przed utworzeniem.",
+        "kept": "Twoje teksty zostały bez zmian: {parts}. Propozycję AI możesz wstawić sam.",
+        "proposed": "Propozycja: {part}",
+        "replace": "Zastąp moją wersję: {part}",
+        "parts": {
+          "intro": "wstęp",
+          "questions": "pytania",
+          "thankYou": "podziękowanie"
+        },
+        "off": "AI może napisać wstęp, pytania i podziękowanie, gdy w <link>Integracjach</link> jest klucz dostawcy AI. Bez niego wypełnisz formularz samodzielnie."
+      },
+      "basics": {
+        "title": "Nazwa i strona",
+        "name": "Nazwa formularza",
+        "nameHelp": "Widzi ją tylko Twój zespół. Na jednej stronie nazwy nie mogą się powtarzać.",
+        "page": "Strona na Facebooku",
+        "locale": "Język formularza"
+      },
+      "type": {
+        "legend": "Typ formularza",
+        "volume": "Więcej leadów",
+        "volumeHelp": "Formularz wysyła się od razu po wypełnieniu.",
+        "intent": "Lepsze leady",
+        "intentHelp": "Przed wysłaniem trzeba jeszcze sprawdzić i potwierdzić odpowiedzi. Zgłoszeń bywa mniej."
+      },
+      "intro": {
+        "title": "Wstęp",
+        "description": "Pierwszy ekran. Zostaw puste, a formularz zacznie się od pytań."
+      },
+      "contact": {
+        "title": "Dane kontaktowe",
+        "description": "Meta podpowiada je z profilu osoby.",
+        "unreachable": "Bez e-maila i telefonu nie skontaktujesz się z tą osobą."
+      },
+      "questions": {
+        "title": "Własne pytania",
+        "description": "Do {max} pytań. Meta nie pozwala pytać między innymi o zdrowie, finanse, poglądy i numery dokumentów.",
+        "number": "Pytanie {number}",
+        "text": "Treść pytania",
+        "kind": "Rodzaj odpowiedzi: pytanie {number}",
+        "kinds": {
+          "choice": "Do wyboru",
+          "open": "Własnymi słowami"
+        },
+        "options": "Odpowiedzi",
+        "optionsHelp": "Każda w osobnym wierszu.",
+        "add": "Dodaj pytanie",
+        "up": "Przenieś wyżej: pytanie {number}",
+        "down": "Przenieś niżej: pytanie {number}",
+        "remove": "Usuń pytanie {number}"
+      },
+      "privacy": {
+        "title": "Polityka prywatności",
+        "url": "Adres polityki prywatności",
+        "urlHelp": "Podpowiadamy adres z ostatniego formularza tej strony.",
+        "text": "Tekst linku"
+      },
+      "consents": {
+        "title": "Zgody",
+        "description": "Na przykład zgoda na kontakt telefoniczny (RODO). Nieobowiązkowe pola można zostawić bez zaznaczenia.",
+        "text": "Tekst nad zgodami",
+        "number": "Zgoda {number}",
+        "box": "Treść zgody",
+        "boxHelp": "Napisz, kto i jak będzie się kontaktować. Tekst sprawdź z osobą, która u Was odpowiada za RODO.",
+        "required": "Wymagana",
+        "requiredHelp": "Bez zaznaczenia nie da się wysłać formularza.",
+        "add": "Dodaj zgodę",
+        "remove": "Usuń zgodę {number}"
+      },
+      "end": {
+        "title": "Podziękowanie",
+        "button": "Przycisk",
+        "buttons": {
+          "website": "Otwiera stronę",
+          "call": "Dzwoni do Was",
+          "none": "Bez przycisku"
+        },
+        "buttonText": "Napis na przycisku",
+        "website": "Adres strony",
+        "phone": "Numer telefonu",
+        "phoneHelp": "Z kierunkowym kraju, np. +48 22 123 45 67."
+      },
+      "check": "Sprawdź i utwórz",
+      "checking": "Sprawdzam na stronie w Meta…",
+      "fix": "{count, plural, one {Popraw # zaznaczone pole.} few {Popraw # zaznaczone pola.} many {Popraw # zaznaczonych pól.} other {Popraw # zaznaczonego pola.}}",
+      "done": "Formularz gotowy: {name}. Możesz go wybrać w reklamie.",
+      "review": {
+        "title": "Utworzyć „{name}”?",
+        "description": "Po utworzeniu nie da się go zmienić, można tylko zrobić poprawioną kopię.",
+        "list": "Zawartość formularza",
+        "none": "Brak",
+        "keepEditing": "Wróć do edycji",
+        "create": "Utwórz formularz",
+        "creating": "Tworzę formularz w Meta…"
+      }
     }
   }
 }

@@ -17,7 +17,7 @@ const subhead = "text-xs text-muted-foreground";
 
 /**
  * "Oferta" (B1): the offer of one scope (the team's default or an account, which starts from the default until it has
- * its own), the AI's value-equation scorecard of the saved offer, and "Użyj w generatorze".
+ * its own), the AI's value-equation scorecard of the saved offer, and a new ad made from it.
  */
 export async function OfferTab({ accounts, scope }: { accounts: ManagerAccount[]; scope: string | null }) {
   const [t, format] = await Promise.all([getTranslations("manager.offer"), getFormatter()]);
@@ -51,7 +51,7 @@ export async function OfferTab({ accounts, scope }: { accounts: ManagerAccount[]
         action={
           own && (
             <Link href={`/generator/new?offer=${own.id}`} className={buttonVariants({ variant: "secondary" })}>
-              {t("useInGenerator")}
+              {t("makeAd")}
             </Link>
           )
         }

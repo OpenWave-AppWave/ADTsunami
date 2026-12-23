@@ -93,7 +93,7 @@ function EnrolDialog({ leadId, preview, onDone }: { leadId: string; preview: Enr
             <Facts items={facts.flatMap(([label, value]) => (value ? [{ key: label as string, label, value }] : []))} />
             <div className="grid gap-2 text-sm">
               <p className="font-medium">{t("consents")}</p>
-              {consents.length ? <Facts items={consents.map((c, i) => ({ key: `${i}`, label: c.key, value: t(c.checked ? "given" : "notGiven"), wide: true }))} /> : <p className="text-text-secondary">{t("noConsents")}</p>}
+              {consents.length ? <Facts items={consents.map((c, i) => ({ key: `${i}`, label: <span className="whitespace-pre-line [overflow-wrap:anywhere]">{c.text}</span>, value: t(c.checked ? "given" : "notGiven"), wide: true }))} /> : <p className="text-text-secondary">{t("noConsents")}</p>}
             </div>
           </>
         )}

@@ -1,0 +1,544 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { eq, inArray, sql } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ad, adAccount, adAccountGoal, adAccountReach, adBrief, adCopyVersion, adDay, adImage, adMedia, adPublish, adset, appSetting, campaign, lead, managerBuild, metaConnection } from "@/db/schema";
+import type { AiJsonInput, aiJson } from "@/lib/ai-text";
+import { continuePublish } from "@/lib/ad-publish";
+import { db } from "@/lib/db";
+import { suggestedBudget } from "@/lib/manager/builder";
+import { encryptSecret } from "@/lib/secrets";
+import { createMember } from "@/lib/team";
+import { samplePng } from "@/test/media-samples";
+import { signedIn } from "@/test/signed-in";
+import { accountChoices, adPictures, choosePicture, chooseText, createAd, fillDetails, listAds, orderPictures, placeChoice, placeStart, savePlace, startAccount, summaryOf, takeAdPicture, writeTexts } from "./flow";
+import type { CopyPackage } from "./schema";
+import { type BriefInput, duplicateBrief, getBrief, saveBrief, saveRunwareKey, setUploadReference } from "./service";
+import { openStep, reachedStep } from "./steps";
+
+// Feature 024. Meta is a stubbed fetch holding one Page with one form, one ad set and whatever a publish creates; the AI
+// is a stub passed in. These tests own the ad account 4241 and every brief.
+const ACCOUNT = "4241";
+const PAGE = "5241";
+const OTHER_PAGE = "5240";
+const appSecret = "a".repeat(32);
+const OFFER = "Montujemy automatyczne nawadnianie ogrodów";
+const PNG = samplePng(800, 800);
+let memberId: string;
+let connectionId: string;
+type Write = { edge: string; fields: URLSearchParams };
+let writes: Write[];
+/** Whether the Page has a form a member made earlier. */
+let hasForm: boolean;
+/** The edge Meta refuses, until cleared, and what happens while it creates a campaign. */
+let refused: string | null;
+let meanwhile: (() => Promise<unknown>) | null;
+let next: number;
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+function meta(method: string, path: string, body: string) {
+  const [, id, edge] = path.split("/");
+  if (method !== "GET") {
+    const fields = new URLSearchParams(body);
+    if (edge === refused) return json({ error: { message: "no", type: "OAuthException", code: 100 } }, 400);
+    writes.push({ edge, fields });
+    if (edge === "adimages") return json({ images: { bytes: { hash: "0123456789abcdef0123456789abcdef", url: "https://scontent.example.fbcdn.net/i.jpg" } } });
+    return json({ id: String(next++) });
+  }
+  if (path === "/me/accounts") {
+    return json({
+      data: [
+        { id: OTHER_PAGE, name: "Baseny", access_token: "EAABother" },
+        { id: PAGE, name: "Ogrody", access_token: "EAABpage", instagram_business_account: { id: "17841", username: "ogrody" } },
+      ],
+    });
+  }
+  if (edge === "promote_pages") return json({ data: [{ id: OTHER_PAGE }, { id: PAGE }] });
+  if (edge === "leadgen_forms") return json({ data: hasForm && id === PAGE ? [{ id: "6241", name: "Wycena", status: "ACTIVE", created_time: "2026-12-01T10:00:00+0000" }] : [] });
+  if (id === "6241") {
+    return json({
+      id,
+      name: "Wycena",
+      status: "ACTIVE",
+      locale: "pl_PL",
+      questions: [{ type: "EMAIL", key: "email" }],
+      legal_content: { privacy_policy: { url: "https://ogrody.example/prywatnosc", link_text: "Prywatność" } },
+      thank_you_page: { title: "Dziękujemy", body: "Oddzwonimy", button_type: "VIEW_WEBSITE", button_text: "Strona", website_url: "https://ogrody.example" },
+    });
+  }
+  return json({ id, account_id: ACCOUNT, targeting: { geo_locations: { countries: ["PL"] }, age_min: 30, age_max: 55 } });
+}
+
+const pkg = (compliance: CopyPackage["ads"][number]["compliance"] = []): CopyPackage => ({
+  analysis: null,
+  hooks: Array.from({ length: 8 }, (_, i) => ({ type: "label" as const, text: `Hook ${i}`, bucket: "new" as const })),
+  ads: [1, 2, 3].map((n) => ({ angle: "a", hook: `Hook ${n}`, primaryText: `Tekst ${n}: zielony trawnik bez pracy.`, headline: `Nagłówek ${n}`, description: "Wycena", cta: "get_quote" as const, image: { concept: `Ogród ${n} o zachodzie`, onImageText: "Bez pracy", style: "" }, compliance })),
+  form: {
+    type: "higher_intent",
+    reason: "r",
+    intro: { headline: "Wycena", text: "Dwa pytania." },
+    prefill: ["full_name", "phone_number"],
+    questions: [{ text: "Jak duży jest ogród?", kind: "short_answer", options: [], qualifying: false, condition: "" }],
+    privacyNote: "",
+    thankYou: { headline: "Dziękujemy", text: "Oddzwonimy.", cta: "Strona" },
+  },
+});
+const NOTE = { severity: "warning" as const, issue: "Gwarancja wymaga warunków.", fix: "Dodaj regulamin." };
+
+const input = ({ brief, ...rest }: Partial<BriefInput> = {}): BriefInput => ({ name: "", brief: { offer: OFFER, ...brief }, accountId: ACCOUNT, referenceAdId: null, referenceCopy: "", dropUpload: false, ...rest });
+async function newAd(change: Partial<BriefInput> = {}) {
+  const made = await saveBrief(null, input(change), memberId);
+  if (!made.ok) throw new Error(made.error);
+  return made.id;
+}
+/** A brief as it stood before feature 024: nothing kept of its steps. */
+async function oldBrief(versions = 0) {
+  const [{ id }] = await db.insert(adBrief).values({ name: "Stary brief", brief: { offer: OFFER, language: "pl" } as never, createdById: memberId, updatedById: memberId }).returning({ id: adBrief.id });
+  const ids = [];
+  for (let n = 1; n <= versions; n++) ids.push((await db.insert(adCopyVersion).values({ briefId: id, n, content: pkg(), model: "old", createdById: memberId }).returning({ id: adCopyVersion.id }))[0].id);
+  return { id, versions: ids };
+}
+const picture = async (briefId: string, versionId: string, adIndex: number) =>
+  (await db.insert(adImage).values({ briefId, copyVersionId: versionId, adIndex, model: "m", format: "square", width: 1080, height: 1080, prompt: "p", taskUuid: randomUUID(), status: "done", image: PNG, imageType: "image/png" }).returning({ id: adImage.id }))[0].id;
+const opened = async (id: string) => {
+  const found = await getBrief(id);
+  if (!found) throw new Error("gone");
+  return { ...found, step: reachedStep(found.flow) };
+};
+
+/** The team's text AI: answers each task with its JSON, and records what it was sent. */
+function ai(answers: Record<string, unknown>) {
+  const sent: string[] = [];
+  const ask = async <T,>({ user, schema }: AiJsonInput<T>) => {
+    sent.push(user);
+    const answer = answers[user.split("\n")[0].replace("TASK: ", "")];
+    return answer ? { ok: true as const, data: schema.parse(answer), provider: "openrouter" as const, model: "google/x", costUsd: 0.004 } : { ok: false as const, error: "provider_unavailable" };
+  };
+  return { ask: ask as typeof aiJson, sent };
+}
+const runware = (content: CopyPackage) => async () => ({ ok: true as const, value: { text: JSON.stringify(content), cost: 0.02 } });
+const FILLED = { offerName: "Ogród bez pracy", avatar: "Właściciele domów", proof: "", ctaGoal: "x".repeat(300) };
+
+/** An ad with its text and picture chosen. */
+async function withPicture(compliance: CopyPackage["ads"][number]["compliance"] = []) {
+  const id = await newAd();
+  const written = await writeTexts(id, memberId, undefined, { ...ai({ offer_details: FILLED }), text: runware(pkg(compliance)) });
+  if (!written.ok) throw new Error(written.error);
+  const { primaryText, headline, description, cta } = pkg().ads[1];
+  await chooseText(id, memberId, { versionId: written.versionId, adIndex: 1, text: { primaryText, headline, description, cta } });
+  const imageId = await picture(id, written.versionId, 1);
+  await choosePicture(id, memberId, imageId);
+  return { id, imageId, versionId: written.versionId };
+}
+
+async function clean() {
+  await db.execute(sql`delete from ad_publish; delete from ad_image; delete from ad_copy_version; delete from ad_brief; delete from manager_build; delete from ad_media; delete from lead_event; delete from lead; delete from ad_day; delete from ad; delete from adset; delete from campaign; delete from ad_account_reach`);
+  await db.delete(adAccount).where(inArray(adAccount.id, [ACCOUNT, "4242"]));
+  await db.delete(appSetting).where(inArray(appSetting.name, ["runware", "openrouter", "ai_text", "publish_pages"]));
+}
+
+beforeAll(async () => {
+  await clean();
+  // One native connection per deployment: these tests bring their own.
+  await db.delete(metaConnection).where(eq(metaConnection.kind, "native"));
+});
+
+beforeEach(async () => {
+  await clean();
+  // A member of its own per test: the hourly limits count per member.
+  const member = await createMember(`flow.${randomBytes(4).toString("hex")}@db-test.example`, "Flow Tester", "db-test-password-1234");
+  if (!member.ok) throw new Error("member");
+  memberId = member.userId;
+  connectionId = randomUUID();
+  const secret = encryptSecret(JSON.stringify({ appSecret, token: "EAABtoken" }), `meta_connection:${connectionId}:secret`);
+  await db.insert(metaConnection).values({ id: connectionId, kind: "native", label: "Meta app (flow)", appId: "1234567890", secret, canWrite: true });
+  await db.insert(adAccount).values({ id: ACCOUNT, name: "Ogrody", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId });
+  await db.insert(adAccountReach).values({ adAccountId: ACCOUNT, connectionId }).onConflictDoNothing();
+  expect(await saveRunwareKey("runware-test-key-0001", 20, await signedIn(memberId), async () => ({ ok: true, value: null }))).toEqual({ ok: true });
+  writes = [];
+  hasForm = true;
+  refused = null;
+  meanwhile = null;
+  next = 80_000 + Math.floor(Math.random() * 1_000_000) * 100;
+  vi.stubGlobal("fetch", async (address: URL, init: RequestInit) => {
+    const url = new URL(address);
+    expect(url.hostname).toBe("graph.facebook.com");
+    if (init.method === "POST" && url.pathname.endsWith("/campaigns")) await meanwhile?.();
+    return meta(init.method ?? "GET", url.pathname.replace(/^\/v[\d.]+/, ""), String(init.body ?? ""));
+  });
+});
+
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await clean();
+  await db.delete(metaConnection).where(eq(metaConnection.id, connectionId));
+});
+afterAll(() => db.$client.end());
+
+describe("the texts", () => {
+  it("come from the offer alone, with the details filled in beside them", async () => {
+    const id = await newAd();
+    const { ask, sent } = ai({ offer_details: FILLED });
+    expect((await writeTexts(id, memberId, "krócej", { ask, text: runware(pkg()) })).ok).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(OFFER);
+    const found = await opened(id);
+    expect(found).toMatchObject({ name: "Ogród bez pracy", step: "text", brief: { offer: OFFER, offerName: "Ogród bez pracy", avatar: "Właściciele domów", proof: "" }, flow: { hint: "krócej", pick: null } });
+    expect(found.brief.ctaGoal.length).toBeLessThanOrEqual(200);
+    expect(found.versions).toHaveLength(1);
+  });
+
+  it("do not wait for details nobody could write", async () => {
+    const id = await newAd();
+    expect((await writeTexts(id, memberId, undefined, { ...ai({}), text: runware(pkg()) })).ok).toBe(true);
+    expect((await opened(id)).brief.avatar).toBe("");
+  });
+
+  it("are written by OpenRouter for a team that chose it and has no Runware key, and by nobody without any", async () => {
+    const id = await newAd();
+    await db.delete(appSetting).where(eq(appSetting.name, "runware"));
+    const { ask, sent } = ai({ ad_copy: pkg(), offer_details: FILLED });
+    expect(await writeTexts(id, memberId, undefined, { ask })).toEqual({ ok: false, error: "ai_not_configured" });
+    await db.insert(appSetting).values([
+      { name: "openrouter", value: "{}" },
+      { name: "ai_text", value: JSON.stringify({ provider: "openrouter", model: "google/x" }) },
+    ]);
+    expect((await writeTexts(id, memberId, undefined, { ask })).ok).toBe(true);
+    expect(sent.some((user) => user.startsWith("TASK: ad_copy") && user.includes(OFFER))).toBe(true);
+    expect((await opened(id)).versions[0]).toMatchObject({ cost: 0.004, pkg: { ads: [{ headline: "Nagłówek 1" }, {}, {}] } });
+  });
+
+  it("lose the AI's details with the offer they came from, but keep what a member wrote", async () => {
+    const id = await newAd();
+    await fillDetails(id, memberId, ai({ offer_details: FILLED }));
+    const { brief } = await opened(id);
+    const { sent, ask } = ai({ offer_details: { offerName: "Basen" } });
+    // Described already: nothing to ask.
+    await fillDetails(id, memberId, { ask });
+    expect(sent).toEqual([]);
+    await saveBrief(id, input({ brief: { ...brief, offer: "Budujemy baseny", avatar: "Hotele" } }), memberId);
+    expect((await opened(id)).brief).toMatchObject({ offerName: "", ctaGoal: "", avatar: "Hotele" });
+  });
+
+  it("are picked as they are, or corrected as a new version; another text drops the picture", async () => {
+    const { id, versionId, imageId } = await withPicture();
+    expect((await opened(id)).versions).toHaveLength(1);
+    const text = { primaryText: "Tekst 2: zielony trawnik bez pracy.", headline: "Mój nagłówek", description: "Wycena", cta: "book_now" as const };
+    expect(await chooseText(id, memberId, { versionId, adIndex: 1, text })).toEqual({ ok: true });
+    const corrected = await opened(id);
+    expect(corrected.versions.map((v) => [v.n, v.edited])).toEqual([[2, true], [1, false]]);
+    expect(corrected.versions[0].pkg.ads[1]).toMatchObject({ headline: "Mój nagłówek", cta: "book_now", image: { concept: "Ogród 2 o zachodzie" } });
+    // The same ad with better words keeps its picture.
+    expect(corrected.flow).toMatchObject({ pick: { versionId: corrected.versions[0].id, adIndex: 1 }, imageId });
+    await chooseText(id, memberId, { versionId, adIndex: 0, text: { ...text, primaryText: "Tekst 1: zielony trawnik bez pracy.", headline: "Nagłówek 1", cta: "get_quote" } });
+    expect((await opened(id)).flow.imageId).toBeNull();
+    const other = await newAd();
+    expect(await chooseText(other, memberId, { versionId, adIndex: 0, text })).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("can be a member's own, without any AI", async () => {
+    const id = await newAd();
+    const text = { primaryText: "Zielony trawnik.", headline: "Ogród bez pracy", description: "", cta: "sign_up" as const };
+    expect(await chooseText(id, memberId, { versionId: null, adIndex: 0, text })).toEqual({ ok: true });
+    const { versions, step } = await opened(id);
+    expect(step).toBe("image");
+    expect(versions[0].pkg.ads).toHaveLength(1);
+    expect(versions[0].pkg.ads[0]).toMatchObject(text);
+  });
+});
+
+describe("the picture", () => {
+  it("is ordered for the picked text; another idea for it is kept with the text", async () => {
+    const { id } = await withPicture();
+    const prompts: string[] = [];
+    const start = async (_key: string, { prompt }: { prompt: string }) => (prompts.push(prompt), { ok: true as const, value: null });
+    const order = { modelId: "google:gemini-nano-banana@3", format: "square" as const, count: 1, concept: "Ogród 2 o zachodzie", onImageText: "Bez pracy" };
+    expect((await orderPictures(id, memberId, order, { start })).ok).toBe(true);
+    expect((await opened(id)).versions).toHaveLength(1);
+    expect((await orderPictures(id, memberId, { ...order, concept: "Taras o świcie" }, { start })).ok).toBe(true);
+    expect(prompts[1]).toContain("Taras o świcie");
+    const found = await opened(id);
+    expect(found.versions[0].pkg.ads[1].image.concept).toBe("Taras o świcie");
+    expect(found.flow.pick?.versionId).toBe(found.versions[0].id);
+  });
+
+  it("can be a stored one of another ad, when it is large enough; never one of another brief", async () => {
+    const { id } = await withPicture();
+    await db.insert(ad).values([
+      { id: "8001", name: "Duży", adAccountId: ACCOUNT },
+      { id: "8002", name: "Mały", adAccountId: ACCOUNT },
+    ]);
+    await db.insert(adMedia).values([
+      { adId: "8001", position: 0, bytes: PNG, type: "image/png" },
+      { adId: "8002", position: 0, bytes: samplePng(200, 200), type: "image/png" },
+    ]);
+    expect(await adPictures("8001")).toEqual([{ id: "8001", name: "Duży" }]);
+    expect(await adPictures("8002")).toEqual([]);
+    const taken = await takeAdPicture(id, memberId, "8001");
+    if (!taken.ok) throw new Error(taken.error);
+    expect(await choosePicture(id, memberId, taken.id)).toEqual({ ok: true });
+    const other = await newAd();
+    expect(await choosePicture(other, memberId, taken.id)).toEqual({ ok: false, error: "not_found" });
+  });
+});
+
+describe("where and for how much", () => {
+  /** A finished campaign in the account: an ad on the Page, its ad set and a spend of 200 for 10 leads. */
+  async function history() {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date());
+    await db.insert(campaign).values({ id: "7001", name: "Wiosna", adAccountId: ACCOUNT, objective: "OUTCOME_LEADS", status: "active" });
+    await db.insert(adset).values({ id: "7101", name: "PL", campaignId: "7001", adAccountId: ACCOUNT, dailyBudget: "45.00", ownStatus: "active" });
+    const creative = { format: "image" as const, title: null, body: null, description: null, cta: null, linkUrl: null, pageId: PAGE, leadFormId: null, cards: [], videoId: null, bodies: [], titles: [] };
+    await db.insert(ad).values({ id: "7201", name: "Reklama", adAccountId: ACCOUNT, adsetId: "7101", campaignId: "7001", creative });
+    return async () => {
+      await db.insert(adDay).values({ adId: "7201", adAccountId: ACCOUNT, day: today, campaignId: "7001", spend: "200", impressions: BigInt(1), clicks: BigInt(1) });
+      await db.insert(lead).values(Array.from({ length: 10 }, (_, i) => ({ metaLeadId: `flow-${i}`, source: "native" as const, adId: "7201", adAccountId: ACCOUNT, createdTime: new Date(Date.now() - 60_000) })) as (typeof lead.$inferInsert)[]);
+    };
+  }
+
+  it("starts from the account's last campaign and the Page's last form", async () => {
+    await history();
+    const { id } = await withPicture();
+    const start = await placeStart(memberId, id);
+    if (!start.ok) throw new Error(start.error);
+    expect(start.draft).toMatchObject({
+      pageId: PAGE,
+      pageName: "Ogrody",
+      instagramId: "17841",
+      websiteUrl: "https://ogrody.example",
+      dailyBudget: "45",
+      countries: ["PL"],
+      ageMin: 30,
+      ageMax: 55,
+      campaign: { kind: "new" },
+      startDate: start.account.tomorrow,
+      form: { kind: "new", privacyUrl: "https://ogrody.example/prywatnosc", questions: [0] },
+    });
+    expect(start.suggestion).toEqual({ amount: 45, capped: false, why: "last" });
+    expect(start.campaigns).toEqual([{ id: "7001", name: "Wiosna", daily: 45 }]);
+  });
+
+  it("asks only for what nobody knows on a new account", async () => {
+    hasForm = false;
+    const { id } = await withPicture();
+    const start = await placeStart(memberId, id);
+    if (!start.ok) throw new Error(start.error);
+    expect(start.draft).toMatchObject({ pageId: OTHER_PAGE, dailyBudget: "", countries: ["PL"], ageMin: 18, ageMax: 65, websiteUrl: `https://www.facebook.com/${OTHER_PAGE}`, form: { privacyUrl: "" } });
+    expect(start.suggestion).toBeNull();
+  });
+
+  it("works the budget back from the goal, else from the account's own cost, never above the cap", async () => {
+    const spent = await history();
+    await spent();
+    expect(await suggestedBudget(ACCOUNT)).toMatchObject({ why: "one", cpl: 20, basis: "average" });
+    const at = new Date("2026-06-15T10:00:00Z");
+    await db.insert(adAccountGoal).values({ adAccountId: ACCOUNT, targetCpl: "30", monthlyLeadGoal: 100 });
+    // 100 leads at 30 with a fifth to spare, over June's 30 days, less the 45 the running campaign has.
+    expect(await suggestedBudget(ACCOUNT, at)).toEqual({ amount: 75, capped: false, why: "goal", leads: 100, running: 45, covered: false, cpl: 30, basis: "target" });
+    await db.update(adset).set({ ownStatus: "paused" }).where(eq(adset.id, "7101"));
+    expect(await suggestedBudget(ACCOUNT, at)).toMatchObject({ amount: 120, running: 0 });
+    await db.update(adAccountGoal).set({ dailySpendCap: "80" }).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+    expect(await suggestedBudget(ACCOUNT, at)).toMatchObject({ amount: 80, capped: true });
+    // The cap is for the whole account; what little is left still pays for about one lead a day.
+    await db.update(campaign).set({ dailyBudget: "40" }).where(eq(campaign.id, "7001"));
+    expect(await suggestedBudget(ACCOUNT, at)).toMatchObject({ amount: 40, running: 40, capped: true, covered: false });
+    await db.update(campaign).set({ dailyBudget: "79" }).where(eq(campaign.id, "7001"));
+    expect(await suggestedBudget(ACCOUNT, at)).toMatchObject({ amount: 30, running: 79, capped: false, covered: true });
+    expect(await suggestedBudget("999")).toBeNull();
+  });
+
+  it("keeps the member's choices, and other words of the form as a new version", async () => {
+    const { id, imageId } = await withPicture();
+    const start = await placeStart(memberId, id);
+    if (!start.ok) throw new Error(start.error);
+    const place = { ...start.draft, dailyBudget: "33", form: { kind: "existing" as const, id: "6241" } };
+    const words = { introHeadline: "Wycena", introText: "Dwa pytania.", thanksHeadline: "Dziękujemy", thanksText: "Oddzwonimy.", thanksButton: "Strona" };
+    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place, words })).toEqual({ ok: true });
+    expect((await opened(id)).versions).toHaveLength(1);
+    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place, words: { ...words, thanksHeadline: "Super!" } })).toEqual({ ok: true });
+    const found = await opened(id);
+    expect(found).toMatchObject({ step: "check", flow: { imageId, place: { dailyBudget: "33" } } });
+    expect(found.versions[0].pkg.form.thankYou.headline).toBe("Super!");
+    expect(await placeStart(memberId, id)).toMatchObject({ ok: true, draft: { dailyBudget: "33" } });
+  });
+});
+
+describe("a place kept from before", () => {
+  /** An ad with a place of its own, on the Page with a form. */
+  async function placed(form: Record<string, unknown>) {
+    const made = await withPicture();
+    const start = await placeStart(memberId, made.id);
+    if (!start.ok) throw new Error(start.error);
+    const place = { ...start.draft, pageId: PAGE, pageName: "Ogrody", dailyBudget: "33", form } as never;
+    await savePlace(made.id, memberId, { accountId: ACCOUNT, place, words: null });
+    return made;
+  }
+  const newForm = { kind: "new", name: "Nowy", privacyUrl: "https://ogrody.example/prywatnosc" };
+
+  it("drops the questions other texts no longer propose, in the step and in the summary", async () => {
+    const { id } = await placed({ ...newForm, questions: [0, 1, 2] });
+    expect(await placeStart(memberId, id)).toMatchObject({ ok: true, draft: { dailyBudget: "33", form: { name: "Nowy", questions: [0] } } });
+    expect(await summaryOf(id, memberId)).toMatchObject({ ok: true, plan: { form: { questions: [{ text: "Jak duży jest ogród?" }] } } });
+  });
+
+  it("gets a new form when the kept one was archived in Meta, and keeps the rest", async () => {
+    const { id } = await placed({ kind: "existing", id: "6241" });
+    expect(await placeStart(memberId, id)).toMatchObject({ ok: true, draft: { form: { kind: "existing", id: "6241" } } });
+    hasForm = false;
+    expect(await placeStart(memberId, id)).toMatchObject({ ok: true, draft: { dailyBudget: "33", pageId: PAGE, form: { kind: "new", questions: [0] } } });
+  });
+
+  it("opens with form headlines Meta takes when the AI wrote longer ones", async () => {
+    const id = await newAd();
+    const long = pkg();
+    long.form.intro.headline = "Bezpłatna wycena nawadniania dla właścicieli domów z dużym ogrodem w Poznaniu";
+    long.form.thankYou.headline = long.form.intro.headline;
+    const written = await writeTexts(id, memberId, undefined, { ...ai({}), text: runware(long) });
+    if (!written.ok) throw new Error(written.error);
+    await chooseText(id, memberId, { versionId: written.versionId, adIndex: 0, text: { primaryText: "Tekst 1: zielony trawnik bez pracy.", headline: "Nagłówek 1", description: "Wycena", cta: "get_quote" } });
+    const start = await placeStart(memberId, id);
+    if (!start.ok) throw new Error(start.error);
+    expect(placeChoice.safeParse({ accountId: ACCOUNT, place: { ...start.draft, dailyBudget: "33", form: { kind: "new", name: "F", privacyUrl: "https://ogrody.example/p", questions: [] } }, words: start.words }).success).toBe(true);
+    expect(start.words.introHeadline).toMatch(/^Bezpłatna wycena .*…$/);
+  });
+});
+
+describe("the account", () => {
+  it("is never replaced on the quiet: one that takes no ads now is named and another must be chosen", async () => {
+    const { accounts, usual } = await accountChoices(memberId, "pl");
+    const choices = { accounts, usual };
+    expect(usual).toBe(ACCOUNT);
+    await db.insert(adAccount).values({ id: "4242", name: "Tylko odczyt", status: 1, currency: "EUR", timeZone: "Europe/Warsaw", tracked: true });
+    expect(await startAccount("4242", choices)).toEqual({ accountId: null, unavailable: "Tylko odczyt" });
+    expect(await startAccount("4242", { accounts: [], usual: null })).toEqual({ accountId: "4242", unavailable: "Tylko odczyt" });
+    expect(await startAccount(null, choices)).toEqual({ accountId: ACCOUNT, unavailable: null });
+    expect(await startAccount("999", choices)).toEqual({ accountId: ACCOUNT, unavailable: null });
+  });
+
+  it("takes the place and the former draft's budget with it when it changes", async () => {
+    const { id, versions } = await oldBrief(1);
+    await picture(id, versions[0], 0);
+    await db.insert(managerBuild).values({ adAccountId: ACCOUNT, inputs: { briefId: id, budget: { daily: 80 }, countries: ["PL"], ageMin: 20, ageMax: 60 }, createdById: memberId } as typeof managerBuild.$inferInsert);
+    await saveBrief(id, input({ name: "Stary brief" }), memberId);
+    expect((await opened(id)).flow.start).toMatchObject({ dailyBudget: "80" });
+    await saveBrief(id, input({ name: "Stary brief", accountId: "4242" }), memberId);
+    expect((await opened(id)).flow).toMatchObject({ accountId: "4242", start: null, place: null });
+  });
+});
+
+describe("creating the ad", () => {
+  async function ready(compliance: CopyPackage["ads"][number]["compliance"] = []) {
+    const made = await withPicture(compliance);
+    const start = await placeStart(memberId, made.id);
+    if (!start.ok) throw new Error(start.error);
+    const page = { pageId: PAGE, pageName: "Ogrody", instagramId: null };
+    const form = { kind: "new" as const, name: "Nowy formularz", privacyUrl: "https://ogrody.example/prywatnosc", questions: [0] };
+    await savePlace(made.id, memberId, { accountId: ACCOUNT, place: { ...start.draft, ...page, form, websiteUrl: "https://ogrody.example", dailyBudget: "50" }, words: null });
+    return made.id;
+  }
+
+  it("publishes exactly what the steps kept, paused, after every note is ticked", async () => {
+    const id = await ready([NOTE]);
+    const shown = await summaryOf(id, memberId);
+    if (!shown.ok) throw new Error(shown.error);
+    expect(shown.compliance).toEqual([NOTE]);
+    expect(await createAd(id, memberId, shown.key, [])).toEqual({ ok: false, error: "compliance_unconfirmed" });
+    expect(await createAd(id, memberId, randomUUID(), [0])).toEqual({ ok: false, error: "preview_expired" });
+    expect(writes).toEqual([]);
+    expect(await createAd(id, memberId, shown.key, [0])).toEqual({ ok: true, id: shown.key });
+    expect(writes.map((w) => w.edge)).toEqual(["adimages", "leadgen_forms", "campaigns", "adsets", "adcreatives", "ads"]);
+    for (const { fields } of writes.filter((w) => ["campaigns", "adsets", "ads"].includes(w.edge))) expect(fields.get("status")).toBe("PAUSED");
+    expect(writes[3].fields.get("daily_budget")).toBe("5000");
+    const [{ plan }] = await db.select({ plan: adPublish.plan }).from(adPublish).where(eq(adPublish.id, shown.key));
+    expect(plan).toMatchObject({ primaryText: "Tekst 2: zielony trawnik bez pracy.", headline: "Nagłówek 2", cta: "GET_QUOTE", pageId: PAGE });
+
+    // The next ad from the same texts joins the campaign and the form, and needs a budget of its own.
+    const { flow, step } = await opened(id);
+    expect(flow.place).toMatchObject({ form: { kind: "existing" }, campaign: { kind: "existing" }, dailyBudget: "" });
+    expect(step).toBe("place");
+    const next = await placeStart(memberId, id);
+    expect(next.ok && next.campaigns).toEqual([expect.objectContaining({ daily: 50 })]);
+    expect((await listAds()).find((a) => a.id === id)?.publish).toMatchObject({ id: shown.key, state: "created" });
+    // Working on it again makes it an unfinished one.
+    await savePlace(id, memberId, { accountId: ACCOUNT, place: flow.place!, words: null });
+    expect((await listAds()).find((a) => a.id === id)).toMatchObject({ publish: null, step: "place" });
+  });
+
+  it("is created once from two open summaries, also when the first one is done", async () => {
+    const id = await ready();
+    const [mine, theirs] = [await summaryOf(id, memberId), await summaryOf(id, memberId)];
+    if (!mine.ok || !theirs.ok) throw new Error("summary");
+    const both = await Promise.all([createAd(id, memberId, mine.key, []), createAd(id, memberId, theirs.key, [])]);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both).toContainEqual({ ok: false, error: "preview_expired" });
+    expect(writes.filter((w) => w.edge === "ads")).toHaveLength(1);
+  });
+
+  it("joins the next ad to the campaign also when the publish was finished on a second try", async () => {
+    const id = await ready();
+    const shown = await summaryOf(id, memberId);
+    if (!shown.ok) throw new Error(shown.error);
+    refused = "ads";
+    await createAd(id, memberId, shown.key, []);
+    // The form exists; the campaign holds no ad yet.
+    expect((await opened(id)).flow.place).toMatchObject({ form: { kind: "existing" }, campaign: { kind: "new" }, dailyBudget: "50" });
+    refused = null;
+    expect(await continuePublish(memberId, shown.key)).toEqual({ ok: true });
+    expect((await opened(id)).flow.place).toMatchObject({ campaign: { kind: "existing" }, dailyBudget: "" });
+  });
+
+  it("keeps what somebody changed in the place while it was being created", async () => {
+    const id = await ready();
+    const shown = await summaryOf(id, memberId);
+    if (!shown.ok) throw new Error(shown.error);
+    const { place } = (await opened(id)).flow;
+    meanwhile = () => savePlace(id, memberId, { accountId: ACCOUNT, place: { ...place!, dailyBudget: "70", ageMax: 40 }, words: null });
+    expect((await createAd(id, memberId, shown.key, [])).ok).toBe(true);
+    expect((await opened(id)).flow.place).toMatchObject({ dailyBudget: "70", ageMax: 40, campaign: { kind: "existing" } });
+  });
+
+  it("asks to look again when a choice changed after the summary, and moves a start that has passed", async () => {
+    const id = await ready();
+    const shown = await summaryOf(id, memberId);
+    if (!shown.ok) throw new Error(shown.error);
+    const place = (await opened(id)).flow.place!;
+    await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...place, dailyBudget: "500", startDate: "2026-01-05" }, words: null });
+    expect(await createAd(id, memberId, shown.key, [])).toEqual({ ok: false, error: "preview_expired" });
+    const again = await summaryOf(id, memberId);
+    expect(again.ok && again.startDate > "2026-01-05").toBe(true);
+    expect(await summaryOf(await newAd(), memberId)).toEqual({ ok: false, error: "invalid" });
+  });
+});
+
+describe("a duplicate", () => {
+  it("is the same offer without texts, pictures or a place", async () => {
+    const { id } = await withPicture();
+    await setUploadReference(id, { bytes: PNG }, memberId);
+    const copy = await duplicateBrief(id, (name) => `Kopia: ${name}`, memberId);
+    if (!copy.ok) throw new Error(copy.error);
+    expect(await opened(copy.id)).toMatchObject({ name: "Kopia: Ogród bez pracy", step: "text", versions: [], images: [], reference: { kind: "upload" }, brief: { offer: OFFER, avatar: "Właściciele domów" }, flow: { accountId: ACCOUNT, pick: null, imageId: null, place: null } });
+    expect(await duplicateBrief(randomUUID(), String, memberId)).toEqual({ ok: false, error: "not_found" });
+  });
+});
+
+describe("briefs from before the flow", () => {
+  it("open at the first step that has no choice", async () => {
+    const empty = await oldBrief();
+    const written = await oldBrief(1);
+    const drawn = await oldBrief(2);
+    await picture(drawn.id, drawn.versions[0], 2);
+    expect((await opened(empty.id)).step).toBe("text");
+    expect((await opened(written.id)).step).toBe("text");
+    expect(await opened(drawn.id)).toMatchObject({ step: "image", flow: { pick: { versionId: drawn.versions[0], adIndex: 2 }, imageId: null }, versions: [{ n: 2 }, { n: 1 }], images: [{ adIndex: 2 }] });
+    expect(openStep("offer", "image")).toBe("offer");
+    expect((await listAds()).map((a) => [a.id, a.step])).toEqual(expect.arrayContaining([[empty.id, "text"], [written.id, "text"], [drawn.id, "image"]]));
+  });
+
+  it("take the account and the numbers of the campaign draft they came from", async () => {
+    const { id, versions } = await oldBrief(1);
+    await picture(id, versions[0], 0);
+    const inputs = { briefId: id, budget: { daily: 70 }, countries: ["DE"], ageMin: 40, ageMax: 60 };
+    await db.insert(managerBuild).values({ adAccountId: ACCOUNT, inputs, createdById: memberId } as typeof managerBuild.$inferInsert);
+    expect((await opened(id)).flow.accountId).toBe(ACCOUNT);
+    expect(await placeStart(memberId, id)).toMatchObject({ ok: true, draft: { dailyBudget: "70", countries: ["DE"], ageMin: 40, ageMax: 60 } });
+  });
+});

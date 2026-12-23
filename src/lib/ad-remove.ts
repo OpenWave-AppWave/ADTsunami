@@ -25,6 +25,18 @@ export const removeRequest = z.strictObject({
   confirmName: z.string().max(500),
 });
 
+/** Checked with the limit of changes when a removal is recorded: the member's removals, and that its preview stays valid. */
+export const removalsLeft = (memberId: string, key: string) => async (tx: Tx) => {
+  const [{ n }] = await tx
+    .select({ n: count() })
+    .from(adChange)
+    .where(and(eq(adChange.requestedBy, memberId), eq(adChange.field, "delete"), sql`${adChange.requestedAt} > now() - interval '10 minutes'`));
+  if (n >= REMOVALS_PER_WINDOW) return "remove_limit";
+  // `adsWrite` asks for this preview: it may not run out between here and the write.
+  await tx.update(changePreview).set({ expiresAt: sql`now() + interval '10 minutes'` }).where(and(eq(changePreview.key, key), eq(changePreview.field, "delete")));
+  return null;
+};
+
 /** Our ad sets or ads under an object that still exist. */
 const inside = (table: typeof adset | typeof ad, under: SQL) => and(under, notInArray(sql`coalesce(${table.ownStatus}, '')`, ["archived", "deleted"]));
 
@@ -104,16 +116,7 @@ export async function applyRemove(memberId: string, { key, type, id, how, confir
   const { found, source } = reached;
   if (how === "archived" && source.kind === "zernio") return { ok: false, error: "archive_unavailable" };
   const { status: before, digest } = JSON.parse(shown.value) as ShownRemoval;
-  const recorded = await recordChange(memberId, { found, source, key, request, before, name, currency: null }, async (tx) => {
-    const [{ n }] = await tx
-      .select({ n: count() })
-      .from(adChange)
-      .where(and(eq(adChange.requestedBy, memberId), eq(adChange.field, "delete"), sql`${adChange.requestedAt} > now() - interval '10 minutes'`));
-    if (n >= REMOVALS_PER_WINDOW) return "remove_limit";
-    // `adsWrite` asks for this preview: it may not run out between here and the write.
-    await tx.update(changePreview).set({ expiresAt: sql`now() + interval '10 minutes'` }).where(and(eq(changePreview.key, key), eq(changePreview.field, "delete")));
-    return null;
-  });
+  const recorded = await recordChange(memberId, { found, source, key, request, before, name, currency: null }, removalsLeft(memberId, key));
   if ("ok" in recorded) return recorded;
   // Read again right before the write: nothing goes that was put in since the member saw the list.
   const unchanged = async () => {

@@ -227,7 +227,9 @@ describe("account-level kinds", () => {
   it("more_ads only in the print phase with fewer than 3 spending ads", () => {
     const spending = [ad({ id: "1", spend: 10, leads: 1 }), ad({ id: "2", spend: 10, leads: 1 })];
     const print = { spend14: 400, leads14: 10 };
-    expect(only(facts({ ...print, ads: spending }), "more_ads")).toHaveLength(1);
+    const [more, ...rest] = only(facts({ ...print, ads: spending }), "more_ads");
+    expect(rest).toEqual([]);
+    expect(more.proposed).toEqual({ type: "link", href: `/generator/new?account=${more.objectId}` });
     expect(only(facts({ ...print, ads: [...spending, ad({ id: "3", spend: 5, leads: 1 })] }), "more_ads")).toHaveLength(0);
     expect(only(facts({ ...print, ads: spending, spend14: 600 }), "more_ads")).toHaveLength(0);
   });

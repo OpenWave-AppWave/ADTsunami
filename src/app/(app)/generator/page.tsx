@@ -2,98 +2,90 @@ import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { EmptyState } from "@/components/empty-state";
+import { Gauge } from "@/components/gauge";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
+import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { listBriefs, runwareStatus } from "@/lib/ad-generator/service";
+import { type AdRow, listAds } from "@/lib/ad-generator/flow";
+import { runwareStatus } from "@/lib/ad-generator/service";
+import { STEPS } from "@/lib/ad-generator/steps";
 import { requireMember } from "@/lib/session";
-import { RunwareSpend } from "./runware-spend";
+import { AdMenu } from "./ad-menu";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: (await getTranslations("generator"))("title") };
+  return { title: (await getTranslations("newAd"))("title") };
 }
 
-export default async function GeneratorPage() {
+/** Where new ads start (feature 024): the unfinished ones with the step they are at, then the ones made in Meta. */
+export default async function NewAdsPage() {
   await requireMember();
-  const [briefs, runware, t, format] = await Promise.all([listBriefs(), runwareStatus(), getTranslations("generator"), getFormatter()]);
-  const newBrief = (
-    <Link href="/generator/new" className={buttonVariants()}>
-      {t("newBrief")}
+  const [ads, runware, t, format] = await Promise.all([listAds(), runwareStatus(), getTranslations("newAd"), getFormatter()]);
+  const usd = (value: number) => format.number(value, { style: "currency", currency: "USD" });
+  const start = (
+    <Link href="/generator/new" className={buttonVariants({ size: "lg" })}>
+      {t("title")}
     </Link>
   );
-  const setup = (
-    <Link href="/integrations#runware" className={buttonVariants({ variant: briefs.length ? "secondary" : "default" })}>
-      {t("setUpRunware")}
-    </Link>
-  );
+  const finished = ads.filter((ad) => ad.publish?.state === "created");
+  const open = ads.filter((ad) => ad.publish?.state !== "created");
 
-  if (briefs.length === 0) {
-    return (
-      <div className="grid gap-10">
-        <PageHeader title={t("title")} />
-        <EmptyState
-          title={t("empty.title")}
-          description={runware ? t("empty.body") : `${t("empty.body")} ${t("notConfigured")}`}
-          action={
-            <>
-              {newBrief}
-              {!runware && setup}
-            </>
-          }
-        />
-      </div>
+  const list = (key: "open" | "finished", rows: AdRow[]) =>
+    rows.length > 0 && (
+      <Panel variant="plain" aria-labelledby={`ads-${key}`} title={<span id={`ads-${key}`}>{t(`list.${key}`, { count: rows.length })}</span>}>
+        <ul className="grid">
+          {rows.map((ad) => (
+            <li key={ad.id} className="relative flex min-w-0 items-center gap-3 border-b border-border py-2.5 hover:bg-accent">
+              <div className="grid min-w-0 flex-1 gap-0.5 pl-2 @xl/main:grid-cols-[minmax(0,1fr)_12rem_9rem] @xl/main:items-center @xl/main:gap-x-6">
+                <div className="grid min-w-0 gap-0.5">
+                  {/* The link covers the row; the menu stands above it. */}
+                  <Link href={ad.publish ? `/generator/publish/${ad.publish.id}` : `/generator/${ad.id}`} className="truncate text-sm font-medium underline-offset-4 after:absolute after:inset-0 hover:underline">
+                    {ad.name}
+                  </Link>
+                  <p className="truncate text-xs text-muted-foreground">{ad.offer}</p>
+                </div>
+                <p className="text-sm text-text-secondary">
+                  {ad.publish ? (
+                    <Badge variant={ad.publish.state === "created" ? "success" : ad.publish.state === "failed" ? "danger" : "neutral"}>{t(`list.states.${ad.publish.state}`)}</Badge>
+                  ) : (
+                    t("list.step", { n: STEPS.indexOf(ad.step) + 1, of: STEPS.length, step: t(`steps.${ad.step}.short`) })
+                  )}
+                </p>
+                <time dateTime={ad.updatedAt.toISOString()} className="text-xs text-muted-foreground tabular-nums">
+                  {format.dateTime(ad.updatedAt, { dateStyle: "medium", timeStyle: "short" })}
+                </time>
+              </div>
+              <div className="relative shrink-0 pr-1">
+                <AdMenu id={ad.id} name={ad.name} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Panel>
     );
-  }
 
   return (
-    <div className="grid gap-10">
-      <div className="grid gap-5">
-        <PageHeader title={t("title")} actions={newBrief} />
+    <div className="grid max-w-work gap-10">
+      <PageHeader title={t("list.title")} description={t("list.intro")} />
+      <div className="grid justify-items-start gap-5">
+        {start}
         {runware ? (
-          <RunwareSpend spent={runware.monthSpentUsd} budget={runware.budgetUsd} />
-        ) : (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <p className="text-sm text-text-secondary">{t("notConfigured")}</p>
-            {setup}
+          <div className="grid w-full max-w-xs gap-1.5">
+            <p className="text-xs text-muted-foreground tabular-nums">{t("ai.spent", { spent: usd(runware.monthSpentUsd), budget: usd(runware.budgetUsd) })}</p>
+            <Gauge value={runware.monthSpentUsd} of={runware.budgetUsd} />
           </div>
+        ) : (
+          <p className="max-w-prose text-sm text-text-secondary">
+            {t("ai.noPictures")}{" "}
+            <Link href="/integrations#runware" className="text-foreground underline underline-offset-4">
+              {t("ai.setUp")}
+            </Link>
+          </p>
         )}
       </div>
-
-      <Panel variant="plain" aria-labelledby="briefs-title" title={<span id="briefs-title">{t("briefs")}</span>}>
-        <Table aria-labelledby="briefs-title">
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t("table.name")}</TableHead>
-              <TableHead className="hidden @xl:table-cell">{t("table.language")}</TableHead>
-              <TableHead className="hidden text-right @md:table-cell">{t("table.versions")}</TableHead>
-              <TableHead className="hidden text-right @xl:table-cell">{t("table.images")}</TableHead>
-              <TableHead className="text-right">{t("table.updated")}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {briefs.map((brief) => (
-              <TableRow key={brief.id} className="relative">
-                <TableCell>
-                  <div className="max-w-[min(24rem,100cqw_-_12rem)]">
-                    {/* The link covers the whole row; the row's other cells hold no controls. */}
-                    <Link href={`/generator/${brief.id}`} className="block truncate font-medium underline-offset-4 after:absolute after:inset-0 hover:underline">
-                      {brief.name}
-                    </Link>
-                    <div className="truncate text-xs text-muted-foreground">{brief.offer}</div>
-                  </div>
-                </TableCell>
-                <TableCell className="hidden text-text-secondary @xl:table-cell">{t(`languages.${brief.language}`)}</TableCell>
-                <TableCell className="hidden text-right tabular-nums @md:table-cell">{format.number(brief.versions)}</TableCell>
-                <TableCell className="hidden text-right tabular-nums @xl:table-cell">{format.number(brief.images)}</TableCell>
-                <TableCell className="text-right whitespace-nowrap text-text-secondary tabular-nums">
-                  <time dateTime={brief.updatedAt.toISOString()}>{format.dateTime(brief.updatedAt, { dateStyle: "medium", timeStyle: "short" })}</time>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Panel>
+      {ads.length === 0 && <EmptyState title={t("list.empty.title")} description={t("list.empty.body")} />}
+      {list("open", open)}
+      {list("finished", finished)}
     </div>
   );
 }

@@ -1,0 +1,115 @@
+import { z } from "zod";
+import { type LeadCta, type Place, placeInput, type Progress, type PublishPlan } from "@/lib/ad-publish-plan";
+import { majorToMetaAmount } from "@/lib/meta-currency";
+import { cut, LIMITS } from "./enforce";
+import { type Brief, type CopyPackage, CTAS } from "./schema";
+
+// Feature 024, pure and client-safe: the steps of a new ad and what is kept of each one (`ad_brief.flow`).
+
+export const STEPS = ["offer", "text", "image", "place", "check"] as const;
+export type Step = (typeof STEPS)[number];
+
+const GRAPH_ID = z.string().regex(/^\d{1,32}$/);
+const kept = <T extends z.ZodType>(schema: T) => schema.nullable().default(null).catch(null);
+
+/** What a member chose on the way. A part that no longer fits its shape is as good as not chosen. */
+export const flowSchema = z.object({
+  accountId: kept(GRAPH_ID),
+  /** What the next texts should be like (from an offer's audit, then the member's own words). */
+  hint: kept(z.string().max(500)),
+  /** The details the AI wrote from the offer: replaced when the offer changes, unless a member changed them. */
+  filled: kept(z.record(z.string(), z.string())),
+  pick: kept(z.object({ versionId: z.uuid(), adIndex: z.number().int().min(0).max(4) })),
+  imageId: kept(z.uuid()),
+  place: kept(placeInput),
+  /** A budget and an audience to start from (a draft of the former campaign builder). */
+  start: kept(z.object({ dailyBudget: z.string(), countries: z.array(z.string()), ageMin: z.number(), ageMax: z.number() })),
+});
+export type Flow = z.infer<typeof flowSchema>;
+export const NO_FLOW: Flow = flowSchema.parse({});
+
+/** The first step that still waits for a choice. */
+export function reachedStep(flow: Pick<Flow, "pick" | "imageId" | "place">): Step {
+  if (!flow.pick) return "text";
+  if (!flow.imageId) return "image";
+  // The next ad of a campaign has its place, but no budget yet.
+  return flow.place?.dailyBudget ? "check" : "place";
+}
+
+/**
+ * The place of the next ad from the same texts after a publish: the campaign (once all of it is created) and the form it
+ * made, and no budget, because the next ad set adds its own to the campaign. What a member chose anew meanwhile stays.
+ */
+export function placeAfter(flow: Pick<Flow, "accountId" | "place">, { adAccountId, plan, progress, created }: { adAccountId: string; plan: PublishPlan; progress: Progress; created: boolean }): Place | null {
+  const { place } = flow;
+  if (!place || flow.accountId !== adAccountId || place.pageId !== plan.pageId) return place;
+  const { campaign, form } = place;
+  const next = { ...place };
+  if (progress.form?.id && form.kind === "new" && plan.form.kind === "new" && form.name === plan.form.name) next.form = { kind: "existing", id: progress.form.id };
+  const campaignId = plan.campaign.kind === "existing" ? plan.campaign.id : progress.campaign?.id;
+  const same = campaign.kind === "existing" ? campaign.id === campaignId : plan.campaign.kind === "new" && campaign.name === plan.campaign.name;
+  if (created && campaignId && same) {
+    next.campaign = { kind: "existing", id: campaignId };
+    if (majorToMetaAmount(place.dailyBudget, plan.currency)?.toString() === plan.dailyBudget) next.dailyBudget = "";
+  }
+  return next;
+}
+
+/** What came out of an ad, unless somebody worked on its texts since: then it is a next ad, at the step it has reached. */
+export function outcomeOf<T extends { state: string; createdAt: Date }>(last: T | undefined, workedOn: Date): (T & { state: "running" | "created" | "failed" }) | null {
+  return last && last.state !== "deleted" && last.createdAt >= workedOn ? (last as T & { state: "running" | "created" | "failed" }) : null;
+}
+
+/** The step to show: the asked one when it is done or next, else the one the ad has reached. */
+export function openStep(asked: unknown, reached: Step): Step {
+  const step = STEPS.find((s) => s === asked);
+  return step && STEPS.indexOf(step) <= STEPS.indexOf(reached) ? step : reached;
+}
+
+/** The details the AI fills in from the offer. */
+export const DETAILS = ["offerName", "avatar", "dreamOutcome", "proof", "timeToResult", "effortRemoved", "guarantee", "scarcityUrgency", "bonuses", "leadMagnet", "ctaGoal", "industryNotes"] as const satisfies (keyof Brief)[];
+
+/** The name an ad gets by itself: its offer's name, else the first words of the offer. */
+export function autoName({ offer, offerName }: Pick<Brief, "offer" | "offerName">): string {
+  return cut(offerName || offer.split("\n")[0].trim(), 40);
+}
+
+/** The texts of one ad as a member changes or writes them. */
+export const adText = z.strictObject({
+  primaryText: z.string().trim().min(1).max(3000),
+  headline: z.string().trim().min(1).max(LIMITS.headline),
+  description: z.string().trim().max(LIMITS.description),
+  cta: z.enum(CTAS),
+});
+export type AdText = z.infer<typeof adText>;
+
+/** The button of a generated ad as Meta names it. */
+export const CTA_CODES: Record<(typeof CTAS)[number], LeadCta> = {
+  apply_now: "APPLY_NOW",
+  book_now: "BOOK_TRAVEL",
+  download: "DOWNLOAD",
+  get_offer: "GET_OFFER",
+  get_quote: "GET_QUOTE",
+  learn_more: "LEARN_MORE",
+  see_details: "SEE_DETAILS",
+  sign_up: "SIGN_UP",
+  subscribe: "SUBSCRIBE",
+};
+
+/** The two addresses an ad and its form need: remembered for the Page, else its newest form's; the site may be the Page itself. */
+export function addressesOf(page: { id: string; websiteUrl: string; privacyUrl: string }, newest: { privacy: { url: string } | null; website: string } | null) {
+  return { websiteUrl: page.websiteUrl || newest?.website || `https://www.facebook.com/${page.id}`, privacyUrl: page.privacyUrl || newest?.privacy?.url || "" };
+}
+
+/** `name`, or the first "name 2", "name 3"… that is free: Meta refuses two forms of one name on a Page. */
+export function freeName(name: string, taken: string[]): string {
+  let free = name;
+  for (let n = 2; taken.includes(free); n++) free = `${name} ${n}`;
+  return free;
+}
+
+type Note = CopyPackage["ads"][number]["compliance"][number];
+/** A note as a tick remembers it: by what it says, so that a tick never passes to another note at the same place. */
+export const noteKey = (note: Note) => JSON.stringify([note.severity, note.issue, note.fix]);
+/** Which of the notes on screen (by index) the member has ticked. */
+export const tickedNotes = (notes: Note[], ticked: string[]) => notes.flatMap((note, i) => (ticked.includes(noteKey(note)) ? [i] : []));

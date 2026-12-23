@@ -11,7 +11,6 @@ import { Panel } from "@/components/panel";
 import { SegmentedControl } from "@/components/segmented-control";
 import { TideProgress } from "@/components/tide-progress";
 import { useToast } from "@/components/toast";
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox, Radio, Switch } from "@/components/ui/checkbox";
 import { hitClass } from "@/components/ui/control";
@@ -26,6 +25,7 @@ import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { Refusal, type Refused } from "../../../refusal";
 import { unanswered } from "../../../use-preview";
+import { ReviewDialog } from "../../review-dialog";
 import { placeKey, PlaceSearch } from "./place-search";
 
 type Strategy = Bid["strategy"];
@@ -400,56 +400,20 @@ export function EditForm({ form, back }: { form: Form; back: string }) {
         </div>
       </div>
 
-      <AlertDialog
+      <ReviewDialog
         open={open}
-        onOpenChange={(next) => {
-          if (next || saving) return;
+        name={review?.name ?? name}
+        lines={lines}
+        warnings={review?.learning ? [t("review.learning")] : []}
+        saving={saving}
+        refused={refused}
+        onSave={save}
+        onClose={() => {
           setOpen(false);
           setRefused(null);
         }}
-      >
-        <AlertDialogContent
-          className="max-h-[calc(100dvh-2rem)] overflow-y-auto data-[size=default]:sm:max-w-2xl"
-          onCloseAutoFocus={(e) => {
-            e.preventDefault();
-            submit.current?.focus();
-          }}
-        >
-          <AlertDialogHeader>
-            <AlertDialogTitle className="[overflow-wrap:anywhere]">{t("review.title", { name: review?.name ?? name })}</AlertDialogTitle>
-            <AlertDialogDescription>{t("review.description", { count: lines.length })}</AlertDialogDescription>
-          </AlertDialogHeader>
-          {/* Focusable so that a long list scrolls from the keyboard. */}
-          <div role="group" aria-label={t("review.list")} tabIndex={0} className="grid max-h-[max(12rem,100dvh-24rem)] gap-5 overflow-y-auto">
-            {lines.map((line) => (
-              <section key={line.label} aria-label={line.label} className="grid gap-1.5 text-sm">
-                <h3 className="font-medium">{line.label}</h3>
-                <dl className="grid grid-cols-2 gap-x-6">
-                  <div className="grid min-w-0 content-start gap-0.5">
-                    <dt className="text-xs text-muted-foreground">{t("review.before")}</dt>
-                    <dd className="[overflow-wrap:anywhere] text-text-secondary tabular-nums">{line.before}</dd>
-                  </div>
-                  <div className="grid min-w-0 content-start gap-0.5">
-                    <dt className="text-xs text-muted-foreground">{t("review.after")}</dt>
-                    <dd className="[overflow-wrap:anywhere] tabular-nums">{line.after}</dd>
-                  </div>
-                </dl>
-              </section>
-            ))}
-          </div>
-          {review?.learning && <p className="text-sm text-warning">{t("review.learning")}</p>}
-          <TideProgress active={saving} label={t("review.saving")} />
-          <Refusal refused={refused} />
-          <AlertDialogFooter>
-            <AlertDialogCancel type="button" disabled={saving}>
-              {t("review.keepEditing")}
-            </AlertDialogCancel>
-            <Button type="button" pending={saving} onClick={save}>
-              {t("review.save")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        opener={submit}
+      />
     </form>
   );
 }

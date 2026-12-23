@@ -9,6 +9,7 @@ import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import * as graph from "@/lib/meta-graph";
 import { allow } from "@/lib/rate-limit";
+import { toStorable } from "@/lib/storable";
 import * as zernio from "@/lib/zernio";
 
 /**
@@ -127,6 +128,7 @@ export async function adForTeam(adId: string) {
       adsetName: ad.adsetName,
       status: ad.status,
       creative: ad.creative,
+      creativeId: ad.creativeId,
       creativeFetchedAt: ad.creativeFetchedAt,
       hasThumbnail: sql<boolean>`${ad.thumbnail} is not null`,
       connectionKind: metaConnection.kind,
@@ -172,6 +174,40 @@ export async function refreshCreativeNow(adId: string, memberId: string, deps: P
   if (!result.ok || !result.value) return { ok: false, error: "meta_unavailable" };
   await store(adId, result.value, new Date(), deps.image ?? fetchImage);
   return { ok: true };
+}
+
+/**
+ * Reads what an ad looks like and its thumbnail again because it has another creative now (feature 022: an edit here or
+ * in Ads Manager), so that every list shows it. `picture`: the image just put into the ad, which Meta may not serve yet.
+ * What cannot be read now is due for the worker's next tick.
+ */
+export async function lookAgain(adId: string, creativeId: string | null, picture: Image = null) {
+  const found = await adForTeam(adId);
+  const source = found && (await sourceFor(found.adAccountId));
+  if (!source) return;
+  const [look, info] = await Promise.all([
+    readCreative(source, adId, MEMBER_TIMEOUT_MS),
+    source.kind === "native" ? graph.readAd(source.credentials, adId) : zernio.readAd(source.key, adId, source.accountId),
+  ]);
+  const now = new Date();
+  if (look.ok && look.value) await store(adId, look.value, now, fetchImage);
+  else await db.update(ad).set({ creativeFetchedAt: null, creativeRetryAt: null }).where(eq(ad.id, adId));
+  if (picture) {
+    const image = { bytes: picture.bytes, type: picture.type, fetchedAt: now };
+    await db.insert(adMedia).values({ adId, position: 0, ...image }).onConflictDoUpdate({ target: [adMedia.adId, adMedia.position], set: image });
+  }
+  const url = info.ok ? info.value?.thumbnailUrl : null;
+  const thumbnail = url ? await fetchThumbnail(url) : null;
+  await db
+    .update(ad)
+    .set({
+      creativeId,
+      ...(url && { thumbnailUrl: toStorable(url, 4000) }),
+      // An old thumbnail goes with the picture it shows; the lists then take the image stored above.
+      ...((thumbnail || picture) && { thumbnail: thumbnail?.bytes ?? null, thumbnailType: thumbnail?.type ?? null, thumbnailFetchedAt: now }),
+      updatedAt: now,
+    })
+    .where(eq(ad.id, adId));
 }
 
 // A video plays as many range requests: the source address read at Play is reused for 5 minutes (in memory only); a

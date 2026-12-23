@@ -125,7 +125,7 @@ const input = (adAccountId = NATIVE): PublishInput => ({
   acknowledged: [],
 });
 const publish = async (id: string) => (await db.select().from(adPublish).where(eq(adPublish.id, id)))[0];
-/** The wizard's flow: the summary the member confirms is recorded, then the publish starts. */
+/** As a member does it: the summary they confirm is recorded, then the publish starts. */
 async function published(request: PublishInput) {
   const summary = await previewPublish(memberId, request);
   if (!summary.ok) throw new Error(summary.error);
@@ -228,7 +228,7 @@ describe("publishing natively", () => {
     expect(await db.select({ id: adset.id }).from(adset).where(eq(adset.id, row.progress.adset?.id ?? ""))).toHaveLength(1);
     expect((await db.select({ status: ad.status }).from(ad).where(eq(ad.id, row.progress.ad?.id ?? "")))[0].status).toBe("paused");
 
-    // The same wizard key again: the same publish, nothing sent.
+    // The same key again: the same publish, nothing sent.
     expect(await startPublish(memberId, request)).toEqual({ ok: true, id: request.key });
     expect(writes).toHaveLength(6);
   });
@@ -269,12 +269,34 @@ describe("publishing natively", () => {
     await db.update(adImage).set({ copyVersionId: other.id }).where(eq(adImage.id, imageId));
     try {
       const unticked = { ...input(), versionId: other.id };
-      expect(await previewPublish(memberId, unticked)).toEqual({ ok: false, error: "compliance_unconfirmed" });
-      expect(await startPublish(memberId, unticked)).toEqual({ ok: false, error: "preview_expired" });
+      // The summary shows the note; the tick comes with the confirmation.
+      expect((await previewPublish(memberId, unticked)).ok).toBe(true);
+      expect(await startPublish(memberId, unticked)).toEqual({ ok: false, error: "compliance_unconfirmed" });
       expect(writes).toEqual([]);
+      expect(await startPublish(memberId, { ...unticked, acknowledged: [0] })).toEqual({ ok: true, id: unticked.key });
     } finally {
       await db.update(adImage).set({ copyVersionId: versionId }).where(eq(adImage.id, imageId));
     }
+  });
+
+  it("starts from a summary only while no other publish of the ad started since it was shown", async () => {
+    const [first, second] = [input(), input()];
+    for (const request of [first, second]) expect((await previewPublish(memberId, request)).ok).toBe(true);
+    expect(await startPublish(memberId, first)).toEqual({ ok: true, id: first.key });
+    const sent = writes.length;
+    expect(await startPublish(memberId, second)).toEqual({ ok: false, error: "preview_expired" });
+    expect(writes).toHaveLength(sent);
+    // Shown anew, it is a second ad on purpose.
+    expect(await published(second)).toEqual({ ok: true, id: second.key });
+  });
+
+  it("takes any finished picture of the same ad, and none of another", async () => {
+    const [mine] = await db.select({ briefId: adCopyVersion.briefId }).from(adCopyVersion).where(eq(adCopyVersion.id, versionId));
+    const [corrected] = await db.insert(adCopyVersion).values({ briefId: mine.briefId, n: 9, content: pkg, model: "test", edited: true }).returning({ id: adCopyVersion.id });
+    expect((await previewPublish(memberId, { ...input(), versionId: corrected.id, adIndex: 1 })).ok).toBe(true);
+    const [brief] = await db.insert(adBrief).values({ name: "Inna", brief: { offer: "Baseny", language: "pl" } as never }).returning({ id: adBrief.id });
+    const [foreign] = await db.insert(adCopyVersion).values({ briefId: brief.id, n: 1, content: pkg, model: "test" }).returning({ id: adCopyVersion.id });
+    expect(await previewPublish(memberId, { ...input(), versionId: foreign.id })).toEqual({ ok: false, error: "not_found" });
   });
 
   it("publishes only the summary this member was shown, within 10 minutes", async () => {

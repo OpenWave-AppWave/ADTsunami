@@ -1,0 +1,154 @@
+"use client";
+
+import { useFormatter, useLocale, useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { FormPreview, type Screen } from "@/app/(app)/campaigns/forms/form-preview";
+import { AdPreview } from "@/components/ad-preview";
+import { Facts } from "@/components/facts";
+import { FormMessage } from "@/components/form-message";
+import { MetaPreview } from "@/components/meta-preview";
+import { TideProgress } from "@/components/tide-progress";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import type { Summary } from "@/lib/ad-generator/flow";
+import { noteKey, tickedNotes } from "@/lib/ad-generator/steps";
+import { builtForm, missingAcknowledgements, publishSteps } from "@/lib/ad-publish-plan";
+import { useErrorText } from "@/lib/error-text";
+import { metaAmountToMajor } from "@/lib/meta-currency";
+import { runLong } from "@/lib/run-long";
+import { useLongTask } from "@/lib/use-long-task";
+import { FormLook } from "./form-look";
+import { Fold, NoteText, StepBar, useGo } from "./parts";
+
+/** Step 5: the ad and its form as people see them, what will be created, the notes to tick, and the one button that creates it all paused. */
+export function CheckStep({ id, account, summary }: { id: string; account: string; summary: Summary }) {
+  const { key, plan, startDate, compliance, pageName } = summary;
+  const t = useTranslations("newAd.check");
+  const tp = useTranslations("publish");
+  const errorText = useErrorText("newAd");
+  const format = useFormatter();
+  const locale = useLocale();
+  const router = useRouter();
+  // By what they say: a summary that comes back with other notes comes back unticked.
+  const [ticked, setTicked] = useState<string[]>([]);
+  const acknowledged = tickedNotes(compliance, ticked);
+  const [screen, setScreen] = useState<Screen>("intro");
+  const [error, setError] = useState<string | null>(null);
+  const [creating, startCreating] = useLongTask();
+  const [going, go] = useGo();
+  const names = new Intl.DisplayNames(locale, { type: "region", fallback: "code" });
+  const money = format.number(Number(metaAmountToMajor(BigInt(plan.dailyBudget), plan.currency)), { style: "currency", currency: plan.currency });
+  const day = format.dateTime(new Date(`${startDate}T00:00:00Z`), { dateStyle: "medium", timeZone: "UTC" });
+  const page = { id: plan.pageId, name: pageName };
+
+  const create = () =>
+    startCreating(async () => {
+      const [unread] = missingAcknowledgements(compliance, acknowledged);
+      if (unread !== undefined) {
+        document.getElementById(`ad-note-${unread}`)?.focus();
+        return setError(t("ticks"));
+      }
+      setError(null);
+      const result = await runLong("createAd", id, key, acknowledged);
+      if (result.ok) return go(`/generator/publish/${result.id}`);
+      setError(errorText(result.error));
+      // What was shown is over: the page shows it anew, under a new key.
+      if (result.error === "preview_expired") router.refresh();
+    });
+
+  return (
+    <form
+      aria-label={t("form")}
+      className="grid grid-cols-1 grid-rows-[minmax(0,1fr)_auto] gap-8"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!creating && !going) create();
+      }}
+    >
+      <div className="grid content-start gap-10">
+        <div className="grid items-start gap-x-10 gap-y-8 @2xl/main:grid-cols-2">
+          <section aria-labelledby="ad-look" className="grid min-w-0 gap-3">
+            <h2 id="ad-look" className="text-base font-medium">
+              {t("ad")}
+            </h2>
+            <AdPreview
+              adId={id}
+              name={plan.headline}
+              advertiser={pageName || account}
+              creative={{ format: "image", title: plan.headline, body: plan.primaryText, description: plan.description || null, cta: plan.cta, linkUrl: plan.websiteUrl, pageId: null, leadFormId: null, cards: [], videoId: null, bodies: [], titles: [] }}
+              media={[]}
+              hasThumbnail={false}
+              imageSrc={`/api/generator/images/${plan.imageId}`}
+              className="max-w-sm"
+            />
+          </section>
+          <section aria-labelledby="ad-form-look" className="grid min-w-0 gap-3">
+            <h2 id="ad-form-look" className="text-base font-medium">
+              {t("formTitle")}
+            </h2>
+            {plan.form.kind === "new" ? (
+              <FormPreview form={builtForm({ form: plan.form, websiteUrl: plan.websiteUrl })} page={pageName} screen={screen} onScreen={setScreen} />
+            ) : (
+              <div className="grid justify-items-start gap-3 text-sm">
+                <p className="[overflow-wrap:anywhere]">{plan.form.name}</p>
+                <FormLook page={page} form={null} existing={plan.form} />
+              </div>
+            )}
+          </section>
+        </div>
+
+        <section aria-labelledby="ad-plan" className="grid gap-4">
+          <h2 id="ad-plan" className="text-base font-medium">
+            {t("planTitle")}
+          </h2>
+          <Facts
+            items={[
+              { key: "campaign", label: t("campaign"), value: t(plan.campaign.kind === "new" ? "new" : "existing", { name: plan.campaign.name }) },
+              { key: "budget", label: t("budget"), value: t("budgetValue", { budget: money, date: day }) },
+              { key: "audience", label: t("audience"), value: t("audienceValue", { countries: format.list(plan.countries.map((c) => names.of(c) ?? c)), min: plan.ageMin, max: plan.ageMax }) },
+              { key: "form", label: t("formTitle"), value: t(plan.form.kind === "new" ? "new" : "existing", { name: plan.form.name }) },
+              { key: "where", label: t("where"), value: t(plan.instagramId ? "whereBoth" : "whereFacebook", { page: pageName, account }) },
+            ]}
+          />
+        </section>
+
+        {compliance.length > 0 && (
+          <fieldset className="grid gap-4">
+            <legend className="mb-1 text-base font-medium">{t("notes")}</legend>
+            <p className="text-sm text-text-secondary">{t("notesIntro")}</p>
+            {compliance.map((note, i) => (
+              <label key={i} className="flex max-w-prose cursor-pointer items-start gap-3">
+                <Checkbox
+                  id={`ad-note-${i}`}
+                  className="mt-0.5"
+                  checked={acknowledged.includes(i)}
+                  onChange={(e) => {
+                    setTicked(e.target.checked ? [...ticked, noteKey(note)] : ticked.filter((k) => k !== noteKey(note)));
+                    setError(null);
+                  }}
+                />
+                <NoteText note={note} />
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <div>
+          <Fold title={t("metaPreview")}>
+            <MetaPreview load={(f) => runLong("publishPreview", id, f)} />
+          </Fold>
+        </div>
+        <div className="grid gap-4">
+          {/* The steps Meta is asked for, in order (one request: which one runs now is not known here). */}
+          <TideProgress active={creating || going} label={tp("progress.label")} stages={publishSteps(plan).map((s) => ({ key: s, label: tp(`result.steps.${s}`) }))} expect={tp("progress.expectDialog")} />
+          <FormMessage error={error} />
+        </div>
+      </div>
+      <StepBar back={`/generator/${id}?step=place`}>
+        <Button type="submit" size="lg" pending={creating || going}>
+          {t("create")}
+        </Button>
+      </StepBar>
+    </form>
+  );
+}

@@ -31,7 +31,7 @@ export async function latestOffer(accountId: string | null): Promise<SavedOffer 
   return offer.success ? { ...row, offer: offer.data } : null;
 }
 
-/** One saved offer by id (the generator's "Użyj w generatorze" prefill); null when unknown. */
+/** One saved offer by id (a new ad starts from it); null when unknown. */
 export async function offerById(id: string): Promise<SavedOffer | null> {
   if (!z.uuid().safeParse(id).success) return null;
   const [row] = await db.select({ id: managerOffer.id, adAccountId: managerOffer.adAccountId, offer: managerOffer.offer, createdAt: managerOffer.createdAt }).from(managerOffer).where(eq(managerOffer.id, id));
@@ -39,7 +39,7 @@ export async function offerById(id: string): Promise<SavedOffer | null> {
   return row && offer?.success ? { ...row, offer: offer.data } : null;
 }
 
-/** An account's offer, else the team's default (what the builder and the audit start from). */
+/** An account's offer, else the team's default (what a new ad starts from). */
 export async function offerFor(accountId: string): Promise<SavedOffer | null> {
   return (await latestOffer(accountId)) ?? latestOffer(null);
 }
@@ -91,10 +91,4 @@ export async function auditOffer(memberId: string, offerId: unknown, deps: { ask
     await tx.insert(accountEvent).values({ type: "offer_audited", actorId: memberId, detail: `${row.adAccountId ?? "default"} · ${answer.provider} ${answer.model}` });
     return { ok: true as const, id: saved.id };
   });
-}
-
-/** The latest offer of the team's default and of each account (the builder's choice). */
-export async function latestOffers(accountIds: string[]): Promise<SavedOffer[]> {
-  const rows = await Promise.all([null, ...accountIds].map((id) => latestOffer(id)));
-  return rows.filter((r): r is SavedOffer => r !== null);
 }
