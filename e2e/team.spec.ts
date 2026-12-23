@@ -61,6 +61,7 @@ test("deactivation signs the member out everywhere and reactivation restores acc
   await expect(targetPage.getByRole("button", { name: `Account menu: ${target.name}` })).toBeVisible();
 
   await memberAction(page, target.name, "Deactivate");
+  await page.getByLabel("Your ADTsunami password").fill(owner.password);
   await page.getByRole("button", { name: "Deactivate" }).click();
   await expect(page.getByRole("row", { name: new RegExp(target.name) }).getByText("Deactivated", { exact: true })).toBeVisible();
 

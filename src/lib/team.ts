@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { account, accountEvent, adAccount, apiKey, appConnection, appSetting, connectionCode, invite, managerAutopilot, metaConnection, oauthGrant, oceanProposal, passwordReset, session, user } from "@/db/schema";
@@ -283,19 +283,19 @@ async function distrustMailServerOf(tx: Tx, memberId: string, actorId: string) {
     .update(appSetting)
     .set({ value: sql`jsonb_set(${appSetting.value}::jsonb, '{trusted}', 'false')::text` })
     .where(and(eq(appSetting.name, "system_smtp"), eq(appSetting.updatedById, memberId), sql`${appSetting.value}::jsonb->>'trusted' = 'true'`))
-    .returning({ since: appSetting.updatedAt, host: sql<string>`${appSetting.value}::jsonb->>'host'` });
+    .returning({ host: sql<string>`${appSetting.value}::jsonb->>'host'` });
   if (!server) return;
   await tx.insert(accountEvent).values({ type: "smtp_unconfirmed", actorId, targetUserId: memberId, detail: server.host });
-  await endMailedLinks(tx, server.since, actorId);
+  await endMailedLinks(tx, actorId);
 }
 
-/** Ends every reset link, and the open invites made since `since`: a mail server the team no longer uses may have carried them. */
-export async function endMailedLinks(tx: Tx, since: Date, actorId: string) {
+/** Ends every reset link and open invite: a mail server or mailbox the team no longer uses may have carried them. */
+export async function endMailedLinks(tx: Tx, actorId: string) {
   await tx.delete(passwordReset);
   const revoked = await tx
     .update(invite)
     .set({ revokedAt: new Date(), revokedById: actorId })
-    .where(and(isNull(invite.acceptedAt), isNull(invite.revokedAt), gte(invite.createdAt, since)))
+    .where(and(isNull(invite.acceptedAt), isNull(invite.revokedAt)))
     .returning({ id: invite.id, email: invite.email });
   if (revoked.length) await tx.insert(accountEvent).values(revoked.map((r) => ({ type: "invite_revoked" as const, actorId, inviteId: r.id, email: r.email })));
 }
@@ -399,12 +399,12 @@ export async function setTemporaryPassword(actorId: string, targetId: string, al
   });
 }
 
-export async function deactivateMember(actorId: string, targetId: string): Promise<Result> {
+export async function deactivateMember(actorId: string, targetId: string, allowed: Allowed = (tx) => actorIsActive(tx, actorId)): Promise<Result> {
   if (actorId === targetId) return { ok: false, error: "self" };
   return db.transaction(async (tx) => {
     await lockAccess(tx);
     // The actor stays active and is not the target, so at least one active member always remains.
-    if (!(await actorIsActive(tx, actorId))) return { ok: false, error: "unauthorized" };
+    if (!(await allowed(tx))) return { ok: false, error: "unauthorized" };
     const [target] = await tx
       .update(user)
       .set({ deactivatedAt: new Date() })

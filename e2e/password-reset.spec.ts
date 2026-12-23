@@ -26,6 +26,7 @@ test("a member who forgot the password gets a one-time link over the system SMTP
   const invitee = `invitee.${Date.now()}@example.com`;
   await page.goto("/team");
   await page.getByLabel("Email").fill(invitee);
+  await page.getByLabel("Your ADTsunami password").fill(admin.password);
   await page.getByRole("button", { name: "Send invite" }).click();
   await expect(page.getByText(`Invite emailed to ${invitee}.`)).toBeVisible({ timeout: 20_000 });
   const inviteMail = async () => (await inbox(invitee).catch(() => [])).find((m) => /invited you to ADTsunami$/.test(m.subject));
