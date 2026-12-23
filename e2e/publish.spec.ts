@@ -70,7 +70,7 @@ test("a generated package: Runware key, a brief, its copy and one image", async 
   const runware = page.getByRole("region", { name: en.integrations.runware.title });
   await page.goto("/integrations");
   if (!(await runware.getByText(/…0001/).isVisible())) {
-    await runware.getByLabel(en.integrations.runware.fields.key).fill("runware-good-key-0001");
+    await runware.getByLabel(en.integrations.runware.fields.key, { exact: true }).fill("runware-good-key-0001");
     await runware.getByLabel("Your ADTsunami password").fill(member.password);
     await runware.getByRole("button", { name: en.integrations.runware.save }).click();
     await expect(toasts(page).getByText(en.integrations.runware.saved)).toBeVisible();

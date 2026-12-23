@@ -47,21 +47,23 @@ export function OpenRouterSection({ saved, defaults }: { saved: OpenRouterView; 
         summary={saved && <KeyFacts saved={saved} />}
         actions={
           <>
-            <Button
-              type="button"
-              variant="secondary"
-              pending={testing}
-              disabled={busy && !testing}
-              onClick={() =>
-                startTest(async () => {
-                  const result = await runLong("testOpenRouterKey");
-                  if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
-                  toast({ title: result.limit === null ? t("testOkNoLimit", { usage: usd(result.usage) }) : t("testOk", { usage: usd(result.usage), limit: usd(result.limit) }) });
-                })
-              }
-            >
-              {t("test")}
-            </Button>
+            {saved?.readable && (
+              <Button
+                type="button"
+                variant="secondary"
+                pending={testing}
+                disabled={busy && !testing}
+                onClick={() =>
+                  startTest(async () => {
+                    const result = await runLong("testOpenRouterKey");
+                    if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
+                    toast({ title: result.limit === null ? t("testOkNoLimit", { usage: usd(result.usage) }) : t("testOk", { usage: usd(result.usage), limit: usd(result.limit) }) });
+                  })
+                }
+              >
+                {t("test")}
+              </Button>
+            )}
             <ConfirmRemove
               label={t("removeKey")}
               title={t("removeKeyTitle")}

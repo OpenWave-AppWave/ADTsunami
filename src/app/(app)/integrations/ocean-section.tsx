@@ -32,7 +32,7 @@ export function OceanSection({ apps, connections, stages }: { apps: readonly Pee
           <li key={app} className="surface-panel p-4">
             <section aria-labelledby={`ocean-${app}`} className="grid gap-4">
               <div className="grid gap-1">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                   <h3 id={`ocean-${app}`} className="text-base font-medium">
                     {APP_NAMES[app]}
                   </h3>

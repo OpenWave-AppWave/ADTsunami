@@ -53,26 +53,26 @@ test("OpenRouter key: a wrong key is refused, the good one is saved, tested and 
   await expect(conversations().getByRole("link", { name: /OpenRouter API key/ })).toHaveAttribute("href", "/integrations#openrouter");
 
   await page.goto("/integrations");
-  await openRouter().getByLabel(tr.fields.key).fill("sk-or-v1-wrong-key-0002");
+  await openRouter().getByLabel(tr.fields.key, { exact: true }).fill("sk-or-v1-wrong-key-0002");
   await openRouter().getByLabel("Your ADTsunami password").fill(member.password);
   await openRouter().getByRole("button", { name: tr.save }).click();
   await expect(openRouter().getByText(en.errors.openrouter_key_refused)).toBeVisible();
-  await openRouter().getByLabel(tr.fields.key).fill(GOOD_KEY);
+  await openRouter().getByLabel(tr.fields.key, { exact: true }).fill(GOOD_KEY);
   await openRouter().getByLabel("Your ADTsunami password").fill(member.password);
   await openRouter().getByRole("button", { name: tr.save }).click();
   await expect(toasts(page).getByText(tr.saved)).toBeVisible();
   await expect(openRouter().getByText("API key …0001")).toBeVisible();
   // Saved: no field to fill in. "Change" opens one with the focus in it, "Cancel" drops what was typed.
-  await expect(openRouter().getByLabel(tr.fields.key)).toHaveCount(0);
+  await expect(openRouter().getByLabel(tr.fields.key, { exact: true })).toHaveCount(0);
   await expect(openRouter().getByLabel("Your ADTsunami password")).toHaveCount(0);
   const change = openRouter().getByRole("button", { name: `Change: ${tr.fields.key}` });
   await change.click();
-  await expect(openRouter().getByLabel(tr.fields.key)).toBeFocused();
-  await openRouter().getByLabel(tr.fields.key).fill("sk-or-v1-typed-by-mistake");
+  await expect(openRouter().getByLabel(tr.fields.key, { exact: true })).toBeFocused();
+  await openRouter().getByLabel(tr.fields.key, { exact: true }).fill("sk-or-v1-typed-by-mistake");
   await openRouter().getByRole("button", { name: en.replaceable.cancel }).click();
   await expect(change).toBeFocused();
   await change.click();
-  await expect(openRouter().getByLabel(tr.fields.key)).toHaveValue("");
+  await expect(openRouter().getByLabel(tr.fields.key, { exact: true })).toHaveValue("");
   await openRouter().getByRole("button", { name: en.replaceable.cancel }).click();
   expect(await page.content()).not.toContain(GOOD_KEY);
 
