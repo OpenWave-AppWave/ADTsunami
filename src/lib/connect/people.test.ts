@@ -10,6 +10,13 @@ describe("a lead's answers", () => {
     expect(companyIn([{ question: "Nazwa firmy", answer: "tak" }, { question: "Nazwa firmy", answer: "Ogrody" }])).toBe("Ogrody");
   });
 
+  it("takes a company only from a question that asks for its name", () => {
+    const named = (question: string) => companyIn([{ question, answer: "Ogrody Zawadzka" }]) !== null;
+    for (const question of ["company name", "Company", "nazwa firmy", "Nazwa Twojej firmy", "nazwa dzialalnosci", "Firma:", "What is your company's name?"]) expect([question, named(question)]).toEqual([question, true]);
+    for (const question of ["ile osob zatrudnia twoja firma", "Czym zajmuje się Twoja firma?", "company size", "business type", "Od kiedy prowadzisz działalność?"]) expect([question, named(question)]).toEqual([question, false]);
+    expect(companyIn([{ question: "ile osob zatrudnia twoja firma", answer: "1_5" }, { question: "company name", answer: "Ogrody" }])).toBe("Ogrody");
+  });
+
   it("takes no longer for an answer made to keep the server busy", () => {
     const started = performance.now();
     for (const hostile of ["!".repeat(60_000), `${"!".repeat(60_000)}ab`, `tak${"! ".repeat(30_000)}ab`, " ".repeat(60_000), "a!".repeat(30_000), "Aa ".repeat(20_000), "1.1.".repeat(15_000)])

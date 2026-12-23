@@ -14,7 +14,7 @@ vi.hoisted(() => {
 });
 // The worker's queue is not needed: the tests run the outbox themselves.
 vi.mock("@/lib/jobs", () => ({ queueOceanEvents: async () => {} }));
-const { appConnection, erasureRequest, externalRef, lead, leadEvent, leadRecording, oceanInbox, oceanOutbox } = await import("@/db/schema");
+const { adChange, appConnection, erasureRequest, externalRef, lead, leadEvent, leadRecording, oceanInbox, oceanOutbox } = await import("@/db/schema");
 const { disconnect } = await import("@/lib/connect/connections");
 const { eventRoute, fileRoute } = await import("@/lib/connect/events");
 const { erasureNotices, listErasures, resendErasure, waitingErasures } = await import("@/lib/connect/erasure");
@@ -460,6 +460,23 @@ describe("adding a lead to a campaign in MailOcean", () => {
     expect((await db.select().from(leadEvent).where(eq(leadEvent.leadId, l.id)))).toMatchObject([{ type: "sent", actorId: memberId, toValue: "mailocean", body: "Zimowa oferta" }]);
     // MailOcean does not keep the lead's stage.
     expect(await updateLead(l.id, memberId, l.version, { stage: "contacted" })).toMatchObject({ ok: true });
+  });
+
+  it("shows and sends a consent as the person read it, when the form was made here", async () => {
+    const text = `Zgadzam się na e-maile o ofertach. ${"Bardzo długa klauzula. ".repeat(20)}`;
+    const formId = String(Math.floor(1e15 + Math.random() * 8e15));
+    const body = { custom_disclaimer: JSON.stringify({ checkboxes: [{ key: "zgadzam_sie_na_e_maile", text }] }), questions: "[]" };
+    const [change] = await db
+      .insert(adChange)
+      .values({ connectionId: randomUUID(), source: "native", adAccountId: "1001", objectType: "form", objectId: `form:${randomUUID()}`, objectName: "F", field: "create", before: "", after: JSON.stringify(body), requestedBy: memberId, idempotencyKey: randomUUID() })
+      .returning({ id: adChange.id });
+    await db.update(adChange).set({ state: "applied", appliedAt: new Date(), readBack: formId }).where(eq(adChange.id, change.id));
+    const l = await addLead({ formId, consents: [{ key: "zgadzam_sie_na_e_maile", checked: true }, { key: "partners", checked: false }] });
+    const { preview, input } = await confirm(l.id);
+    expect(preview.consents).toEqual([{ key: text.slice(0, 300).trim(), checked: true }, { key: "partners", checked: false }]);
+    expect(await enrolLead(memberId, input)).toEqual({ ok: true });
+    await runOutbox();
+    expect(got.filter((e) => e.type === "campaign.enroll")[0].data).toMatchObject({ consents: preview.consents });
   });
 
   it("sends nothing without the statement, an email, the same data or the same connection", async () => {

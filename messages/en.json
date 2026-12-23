@@ -1266,7 +1266,7 @@
     "form_not_found": "There is no such form on the Pages you have access to.",
     "form_archived": "This form is already archived.",
     "page_not_granted": "The Zernio login does not cover this Page. Connect to Meta again and tick it.",
-    "no_pages": "The Meta connection gives no access to any Facebook Page. Grant it in Meta's business settings.",
+    "no_pages": "No tracked ad account may advertise a Facebook Page. Grant access in Meta's business settings.",
     "offer_missing": "Say in a few words what you offer.",
     "ai_not_configured": "Save a Runware or OpenRouter key in Integrations first.",
     "ai_invalid": "The AI answered in the wrong format. Try again."
@@ -4590,7 +4590,7 @@
       "title": "No forms yet",
       "body": "Create the first one, then pick it in an ad.",
       "noPagesTitle": "No Facebook Pages",
-      "noPagesBody": "The Meta connection gives no access to any Page. Grant it in Meta's business settings.",
+      "noPagesBody": "No tracked ad account may advertise a Page. Grant access in Meta's business settings.",
       "noMatchTitle": "Nothing matches the filters",
       "noMatchBody": "Pick another Page or state."
     },
@@ -4603,6 +4603,7 @@
       "withDetail": "{what}: {detail}",
       "questions": "Questions this builder does not have",
       "conditions": "Questions that depend on an earlier answer",
+      "keys": "The names of questions, answers and consents in leads: exports and other programs get new ones",
       "question_notes": "Notes under the questions",
       "question_headline": "The headline above the questions",
       "intro_photo": "The photo in the intro",
@@ -4628,6 +4629,8 @@
       "intro_both": "Fill in the headline and the text, or leave both empty.",
       "options_needed": "Enter at least two answers.",
       "repeated": "This is already in the form. Change or remove the repeat.",
+      "alike": "In a lead you could not tell this from another text. Begin with different words, e.g. “up to 5000” and “over 5000”.",
+      "no_words": "Use letters or digits: without them you could not recognise this in a lead.",
       "phone": "Enter the number with its country code, e.g. +48 22 123 45 67.",
       "asks_nothing": "Tick at least one contact field or add a question."
     },

@@ -361,6 +361,26 @@ export async function listPages(credentials: NativeCredentials, options: Options
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
 }
 
+/** The Pages an ad account may advertise: the token may manage more, also of clients whose accounts are not tracked. */
+export async function promotablePages(credentials: NativeCredentials, accountId: string, options: Options = {}): Promise<Outcome<Set<string>>> {
+  const ids = new Set<string>();
+  let after: string | undefined;
+  for (let n = 0; n < MAX_PAGES; n++) {
+    const result = await adsRequest("meta", "GET", `/act_${accountId}/promote_pages`, {
+      bearer: credentials.token,
+      query: { fields: "id", limit: "100", appsecret_proof: appsecretProof(credentials.token, credentials.appSecret), ...(after && { after }) },
+      timeoutMs: options.timeoutMs,
+    });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
+    const parsed = page(z.object({ id: GRAPH_ID })).safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    for (const { id } of parsed.data.data) ids.add(id);
+    after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
+    if (!after) return { ok: true, value: ids };
+  }
+  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
 /** One row of a Page's lead forms, the same natively and through Zernio, which passes on Meta's. */
 export const formItem = z.object({ id: GRAPH_ID, name: z.string().optional(), status: z.string().max(40).optional(), created_time: z.string().max(40).optional() });
 /** `created` is null when Meta's time cannot be read. */

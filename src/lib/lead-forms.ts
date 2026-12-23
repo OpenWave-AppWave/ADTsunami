@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, like, sql } from "drizzle-orm";
 import { z } from "zod";
-import { ad, adAccount, metaConnection } from "@/db/schema";
-import { type Applied, byKey, changeAccess, type ChangeOutcome, type Connection, connectionColumns, finish, type Home, readError, recordChange, recordPreview, type Refused, refusalDetail, send, shownPreview, type Source, sourceOf, writeAuth, writeError } from "@/lib/ad-changes";
+import { ad, adAccount, adChange, metaConnection } from "@/db/schema";
+import { type Applied, byKey, changeAccess, type ChangeOutcome, type Connection, connectionColumns, finish, type Home, readError, recordChange, recordPreview, type Refused, refusalDetail, send, shownPreview, type Source, sourceOf, STALE, writeAuth, writeError } from "@/lib/ad-changes";
 import { sameName } from "@/lib/ad-change-text";
 import { canonical } from "@/lib/ad-edit-text";
 import { removalsLeft } from "@/lib/ad-remove";
@@ -17,8 +17,8 @@ import { allow } from "@/lib/rate-limit";
 import type { Result } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
-// Feature 022: lead forms (Meta's Instant Forms) of the Pages that the connections of tracked ad accounts reach. A form
-// belongs to a Page, not to an ad account, so a change to one is recorded under the first account that reaches the Page.
+// Feature 022: lead forms (Meta's Instant Forms) of the Pages that tracked ad accounts may advertise. A form belongs to a
+// Page, not to an ad account, so a change to one is recorded under the first of these accounts.
 // Meta has no way to change a form: one is created, and archived.
 
 /** One way to a Page: natively with the Page's own token, which reads and changes its forms, through Zernio with the login. */
@@ -29,7 +29,7 @@ const isId = z.string().regex(/^\d{1,32}$/);
 export const formRef = z.strictObject({ pageId: isId, id: isId });
 export type FormRef = z.infer<typeof formRef>;
 
-/** Every Page the working connections of tracked accounts reach, and the codes of the connections that did not answer. */
+/** Every Page the tracked accounts may advertise, and the codes of the connections that did not answer. */
 async function reachedPages(): Promise<{ accounts: number; pages: FormPage[]; problems: string[] }> {
   const accounts = await db
     .select({ adAccountId: adAccount.id, currency: adAccount.currency, connection: connectionColumns })
@@ -37,10 +37,10 @@ async function reachedPages(): Promise<{ accounts: number; pages: FormPage[]; pr
     .innerJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId))
     .where(eq(adAccount.tracked, true))
     .orderBy(asc(metaConnection.kind), asc(adAccount.name));
-  // Natively the Pages are the token's, so one account of the connection is enough; Zernio names those of each account.
-  const asked = accounts.filter((a, i) => a.connection.kind === "zernio" || accounts.findIndex((b) => b.connection.id === a.connection.id) === i);
+  // Natively the Page tokens come with the connection, the Pages of an account with the account; Zernio names both at once.
+  const tokens = new Map<string, Promise<Outcome<graph.PageToken[]>>>();
   const answers = await Promise.all(
-    asked.map(async ({ connection: columns, ...account }): Promise<{ routes: Route[] } | { error: string }> => {
+    accounts.map(async ({ connection: columns, ...account }): Promise<{ routes: Route[] } | { error: string }> => {
       const connection = columns as Connection;
       const source = await sourceOf(connection);
       if (!source) return { error: "reconnect_required" };
@@ -49,9 +49,12 @@ async function reachedPages(): Promise<{ accounts: number; pages: FormPage[]; pr
         const pages = await zernio.adIdentities(source.key, source.accountId, account.adAccountId);
         return pages.ok ? { routes: pages.value.map(({ id, name }) => ({ ...route, page: { id, name }, source })) } : { error: readError(pages.error, source.kind) };
       }
-      const pages = await graph.listPages(source.credentials);
+      const listing = tokens.get(connection.id) ?? graph.listPages(source.credentials);
+      tokens.set(connection.id, listing);
+      const [pages, allowed] = await Promise.all([listing, graph.promotablePages(source.credentials, account.adAccountId)]);
       if (!pages.ok) return { error: readError(pages.error, source.kind) };
-      return { routes: pages.value.flatMap(({ id, name, token }) => (token ? [{ ...route, page: { id, name }, source: { ...source, credentials: { ...source.credentials, token } } }] : [])) };
+      if (!allowed.ok) return { error: readError(allowed.error, source.kind) };
+      return { routes: pages.value.flatMap(({ id, name, token }) => (token && allowed.value.has(id) ? [{ ...route, page: { id, name }, source: { ...source, credentials: { ...source.credentials, token } } }] : [])) };
     }),
   );
   const pages = new Map<string, FormPage>();
@@ -212,10 +215,33 @@ const createdId = (body: unknown) => z.object({ id: isId }).safeParse(body).data
 // Meta refuses a second form of the same name on a Page.
 const named = (forms: ListedForm[], name: string) => forms.find((f) => sameName(f.name, name));
 
+/**
+ * Closes the creates whose server stopped before Meta answered, by what their Page has now: nothing else would, and the
+ * history would call them "in progress" for ever. Nothing is sent again. A Page that cannot be read now is left for later.
+ */
+async function settleInterrupted() {
+  const rows = await db
+    .select()
+    .from(adChange)
+    .where(and(eq(adChange.state, "pending"), eq(adChange.objectType, "form"), eq(adChange.field, "create"), like(adChange.objectId, formObject("%")), sql`${adChange.requestedAt} < now() - ${STALE}::interval`));
+  for (const row of rows) {
+    const { page_id, pageId = page_id } = JSON.parse(row.after) as { page_id?: string; pageId?: string };
+    const page = await openPage(String(pageId));
+    const listed = "error" in page ? page : await through(page.routes, formsOf);
+    if ("error" in listed && listed.error !== "page_not_found") continue;
+    const made = ("value" in listed && named(listed.value, row.objectName ?? "")?.id) || null;
+    const request = { type: "form" as const, id: row.objectId, field: "create" as const, after: row.after };
+    // Its account may be tracked no more, and a form has no amounts: the row's own words are enough.
+    const found: Home = { adAccountId: row.adAccountId, currency: "", connection: null, campaignId: null };
+    await finish(row.id, made ? null : "form_unknown", made, null, { found, request, before: "", name: row.objectName ?? "", memberId: row.requestedBy });
+  }
+}
+
 /** Checks a new form against its Page as Meta has it now and keeps exactly what would be sent, for 10 minutes. */
 export async function previewForm(memberId: string, { pageId, form }: z.infer<typeof newForm>): Promise<{ ok: true; key: string; page: string } | Refused> {
   const checked = checkForm(form);
   if (!checked.ok) return { ok: false, error: "invalid" };
+  await settleInterrupted();
   const page = await openPage(pageId, true);
   if ("error" in page) return { ok: false, error: page.error };
   const listed = await through(page.routes, formsOf);
@@ -232,7 +258,11 @@ export async function previewForm(memberId: string, { pageId, form }: z.infer<ty
 export async function applyForm(memberId: string, key: string): Promise<ChangeOutcome> {
   const id = formObject(key);
   const known = await byKey(key, { id, field: "create" }, memberId);
-  if (known) return known;
+  if (known && (known.ok || known.error !== "change_in_progress")) return known;
+  if (known) {
+    await settleInterrupted();
+    return (await byKey(key, { id, field: "create" }, memberId)) ?? known;
+  }
   const preview = await shownPreview(key, "create", memberId, "form", id);
   if (!preview?.value) return { ok: false, error: "preview_expired" };
   const shown = JSON.parse(preview.value) as ShownForm;

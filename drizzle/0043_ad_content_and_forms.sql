@@ -5,7 +5,7 @@ ALTER TABLE "ad_image" ALTER COLUMN "copy_version_id" DROP NOT NULL;--> statemen
 ALTER TABLE "ad_image" ALTER COLUMN "ad_index" DROP NOT NULL;--> statement-breakpoint
 ALTER TABLE "ad_change" ADD CONSTRAINT "ad_change_value_check" CHECK (case "ad_change"."field"
         when 'status' then "ad_change"."object_type" in ('campaign', 'adset', 'ad') and "ad_change"."after" in ('active', 'paused')
-        when 'create' then "ad_change"."before" = '' and "ad_change"."after" like '{%}'
+        when 'create' then "ad_change"."before" = '' and "ad_change"."after" like '{%}' and "ad_change"."actor" = 'member'
         when 'delete' then (("ad_change"."object_type" in ('campaign', 'adset', 'ad') and "ad_change"."before" in ('active', 'paused') and "ad_change"."after" in ('deleted', 'archived')) or ("ad_change"."object_type" = 'form' and "ad_change"."before" like '{%}' and "ad_change"."after" = 'archived')) and "ad_change"."actor" = 'member'
         when 'edit' then "ad_change"."object_type" in ('campaign', 'adset', 'ad') and "ad_change"."before" like '{%}' and "ad_change"."after" like '{%}' and "ad_change"."currency" is not null and "ad_change"."actor" = 'member'
         when 'copy' then "ad_change"."object_type" in ('campaign', 'adset', 'ad') and "ad_change"."before" like '{%}' and length("ad_change"."after") between 1 and 200 and "ad_change"."actor" = 'member'

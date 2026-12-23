@@ -4,6 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { appConnection, externalRef, lead, leadEvent, oceanOutbox, user } from "@/db/schema";
 import { db } from "@/lib/db";
+import { formWords } from "@/lib/form-words";
 import { queueOceanEvents } from "@/lib/jobs";
 import { DATA, type EventData, type EventResult } from "@/lib/ocean/contract";
 import { fingerprint } from "@/lib/ocean/signature";
@@ -24,9 +25,11 @@ async function personOf(leadId: string, conn: Tx | typeof db = db): Promise<{ ok
   if (!composed) return { ok: false, error: "not_found" };
   const { name, email, phone, company } = composed.person;
   if (!email) return { ok: false, error: "no_email" };
-  const [row] = await conn.select({ consents: lead.consents }).from(lead).where(and(eq(lead.id, leadId), isNull(lead.erasedAt)));
+  const [row] = await conn.select({ consents: lead.consents, formId: lead.formId }).from(lead).where(and(eq(lead.id, leadId), isNull(lead.erasedAt)));
   if (!row) return { ok: false, error: "not_found" };
-  const consents = (row.consents ?? []).slice(0, 50).map((c) => ({ key: line(c.key, 300) ?? "—", checked: c.checked }));
+  // The consent as the person read it, when the form was made here; Meta tells only its key.
+  const words = row.consents && (await formWords(row.formId, conn));
+  const consents = (row.consents ?? []).slice(0, 50).map((c) => ({ key: line(words?.consents.get(c.key) ?? c.key, 300) ?? "—", checked: c.checked }));
   return { ok: true, shown: { ref: composed.ref, url: composed.url, person: { name, email, phone, company }, consents } };
 }
 const printsOf = (shown: Shown) => derivedKeys("ocean_outbox").map((key) => fingerprint(key, shown));

@@ -1,5 +1,5 @@
 {
-  "id": "bc949da9-ca7f-4261-a774-9bc6026ae9ca",
+  "id": "be7d734a-d40f-4b70-8f8a-c493bb5bdf86",
   "prevId": "5e75831a-6a0d-4f71-882c-4e4d7e6343c1",
   "version": "7",
   "dialect": "postgresql",
@@ -1215,7 +1215,7 @@
         },
         "ad_change_value_check": {
           "name": "ad_change_value_check",
-          "value": "case \"ad_change\".\"field\"\n        when 'status' then \"ad_change\".\"object_type\" in ('campaign', 'adset', 'ad') and \"ad_change\".\"after\" in ('active', 'paused')\n        when 'create' then \"ad_change\".\"before\" = '' and \"ad_change\".\"after\" like '{%}'\n        when 'delete' then ((\"ad_change\".\"object_type\" in ('campaign', 'adset', 'ad') and \"ad_change\".\"before\" in ('active', 'paused') and \"ad_change\".\"after\" in ('deleted', 'archived')) or (\"ad_change\".\"object_type\" = 'form' and \"ad_change\".\"before\" like '{%}' and \"ad_change\".\"after\" = 'archived')) and \"ad_change\".\"actor\" = 'member'\n        when 'edit' then \"ad_change\".\"object_type\" in ('campaign', 'adset', 'ad') and \"ad_change\".\"before\" like '{%}' and \"ad_change\".\"after\" like '{%}' and \"ad_change\".\"currency\" is not null and \"ad_change\".\"actor\" = 'member'\n        when 'copy' then \"ad_change\".\"object_type\" in ('campaign', 'adset', 'ad') and \"ad_change\".\"before\" like '{%}' and length(\"ad_change\".\"after\") between 1 and 200 and \"ad_change\".\"actor\" = 'member'\n        else \"ad_change\".\"object_type\" in ('campaign', 'adset') and \"ad_change\".\"after\" ~ '^[1-9][0-9]{0,17}$' and \"ad_change\".\"currency\" is not null end"
+          "value": "case \"ad_change\".\"field\"\n        when 'status' then \"ad_change\".\"object_type\" in ('campaign', 'adset', 'ad') and \"ad_change\".\"after\" in ('active', 'paused')\n        when 'create' then \"ad_change\".\"before\" = '' and \"ad_change\".\"after\" like '{%}' and \"ad_change\".\"actor\" = 'member'\n        when 'delete' then ((\"ad_change\".\"object_type\" in ('campaign', 'adset', 'ad') and \"ad_change\".\"before\" in ('active', 'paused') and \"ad_change\".\"after\" in ('deleted', 'archived')) or (\"ad_change\".\"object_type\" = 'form' and \"ad_change\".\"before\" like '{%}' and \"ad_change\".\"after\" = 'archived')) and \"ad_change\".\"actor\" = 'member'\n        when 'edit' then \"ad_change\".\"object_type\" in ('campaign', 'adset', 'ad') and \"ad_change\".\"before\" like '{%}' and \"ad_change\".\"after\" like '{%}' and \"ad_change\".\"currency\" is not null and \"ad_change\".\"actor\" = 'member'\n        when 'copy' then \"ad_change\".\"object_type\" in ('campaign', 'adset', 'ad') and \"ad_change\".\"before\" like '{%}' and length(\"ad_change\".\"after\") between 1 and 200 and \"ad_change\".\"actor\" = 'member'\n        else \"ad_change\".\"object_type\" in ('campaign', 'adset') and \"ad_change\".\"after\" ~ '^[1-9][0-9]{0,17}$' and \"ad_change\".\"currency\" is not null end"
         }
       },
       "isRLSEnabled": false

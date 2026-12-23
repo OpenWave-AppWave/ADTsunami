@@ -843,6 +843,9 @@ async function meta(req, res, url) {
     const instagram = url.searchParams.get("fields")?.includes("instagram_business_account") && { instagram_business_account: INSTAGRAM };
     return send(res, 200, { data: [{ ...PAGE, ...instagram }], paging: { cursors: { before: "b", after: "a" } } });
   }
+  // The Pages an ad account may advertise: the one Page, for the native account only.
+  const promoted = path.match(/^\/act_(\d+)\/promote_pages$/);
+  if (promoted) return send(res, 200, { data: promoted[1] === "1001" ? [{ id: PAGE.id }] : [] });
   const generated = path.match(/^\/act_\d+\/generatepreviews$/);
   if (generated) {
     const format = url.searchParams.get("ad_format");

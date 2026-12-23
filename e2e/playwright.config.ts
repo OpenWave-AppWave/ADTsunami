@@ -22,6 +22,8 @@ const SHARED_ADS_STATE = [
   "campaigns.spec.ts",
   // Editing what an ad shows (feature 022), native and through Zernio, with connections of its own.
   "ad-edit.spec.ts",
+  // Lead forms (feature 022) with their own native connection; the AI's setting is taken away again.
+  "lead-forms.spec.ts",
   "generator.spec.ts",
   "publish.spec.ts",
   "compare.spec.ts",

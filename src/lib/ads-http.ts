@@ -114,6 +114,8 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/ads$/, query: ["fields", "effective_status", "limit", "after", "appsecret_proof"], fixed: { fields: [AD_LIST_FIELDS] } },
   // Leads (feature 004): Pages with their tokens, their lead forms, the forms' leads, and one ad.
   { service: "meta", method: "GET", path: /^\/me\/accounts$/, query: ["fields", "limit", "after", "appsecret_proof"] },
+  // The Pages an ad account may advertise (feature 022): only their forms are ours to read and change.
+  { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/promote_pages$/, query: ["fields", "limit", "after", "appsecret_proof"], fixed: { fields: ["id"] } },
   { service: "meta", method: "GET", path: /^\/\d{1,32}\/leadgen_forms$/, query: ["fields", "limit", "after", "appsecret_proof"] },
   { service: "meta", method: "GET", path: /^\/\d{1,32}\/leads$/, query: ["fields", "filtering", "limit", "after", "appsecret_proof"] },
   {
@@ -445,7 +447,7 @@ const jsonOf = (schema: z.ZodType) =>
 const signed = { appsecret_proof: z.string().regex(/^[0-9a-f]{64}$/) };
 // A lead form (features 015 and 022), always whole: the questions, then only the parts it has. The generator's older
 // plans may hold longer headlines than the form builder allows.
-const formKey = z.string().regex(/^[a-z0-9_]{1,80}$/);
+const formKey = z.string().regex(/^[\p{L}\p{M}\p{Nd}_]{1,80}$/u);
 const questions = z
   .array(
     z.union([

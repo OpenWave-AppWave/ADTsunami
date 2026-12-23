@@ -985,7 +985,7 @@ export const adChange = pgTable(
       "ad_change_value_check",
       sql`case ${table.field}
         when 'status' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.after} in ('active', 'paused')
-        when 'create' then ${table.before} = '' and ${table.after} like '{%}'
+        when 'create' then ${table.before} = '' and ${table.after} like '{%}' and ${table.actor} = 'member'
         when 'delete' then ((${table.objectType} in ('campaign', 'adset', 'ad') and ${table.before} in ('active', 'paused') and ${table.after} in ('deleted', 'archived')) or (${table.objectType} = 'form' and ${table.before} like '{%}' and ${table.after} = 'archived')) and ${table.actor} = 'member'
         when 'edit' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.before} like '{%}' and ${table.after} like '{%}' and ${table.currency} is not null and ${table.actor} = 'member'
         when 'copy' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.before} like '{%}' and length(${table.after}) between 1 and 200 and ${table.actor} = 'member'

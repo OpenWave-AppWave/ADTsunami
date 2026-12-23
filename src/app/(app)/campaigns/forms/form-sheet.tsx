@@ -45,7 +45,8 @@ export function FormSheet({ form, open, onClose, opener }: FormDialogProps) {
           {read?.ok && (
             <>
               <FormPreview form={read.form} page={form.pageName} screen={screen} onScreen={setScreen} />
-              <LostList title={t("view.notShown")} lost={read.lost} />
+              {/* New names concern only a copy. */}
+              <LostList title={t("view.notShown")} lost={read.lost.filter((l) => l.code !== "keys")} />
             </>
           )}
           <p className="text-xs text-muted-foreground">

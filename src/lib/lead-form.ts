@@ -56,9 +56,11 @@ export function formTexts(locale: FormLocale) {
 }
 
 export const isHttpsUrl = (value: string) => {
+  // `new URL` repairs "https:a.pl" and "https:\\a.pl", but what is sent is the text itself.
+  if (!/^https:\/\/[^\s\\/\p{Cc}][^\s\\\p{Cc}]*$/iu.test(value)) return false;
   try {
     const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password && url.hostname.includes(".");
+    return !url.username && !url.password && url.hostname.includes(".");
   } catch {
     return false;
   }
@@ -86,6 +88,22 @@ const text = (max: number) => z.string().trim().max(max, "too_long").refine((v) 
 const https = needed(FORM_LIMITS.url).refine((v) => !v || isHttpsUrl(v), "https");
 const fold = (v: string) => v.trim().toLocaleLowerCase();
 const repeated = (all: string[], i: number) => all.findIndex((v) => fold(v) === fold(all[i])) < i;
+/**
+ * The words of a text as the key Meta stores with it: accents of Latin letters go, other scripts stay as they are. Empty
+ * when the text has no letter or digit.
+ */
+function keyWords(words: string) {
+  const plain = words.toLowerCase().replace(/ł/g, "l").replace(/[\ufe00-\ufe0f\u20e3]/g, "").normalize("NFD").replace(/(?<=\p{Script=Latin}\p{M}*)\p{M}/gu, "").normalize("NFC");
+  const key = [...plain.replace(/[^\p{L}\p{M}\p{Nd}]+/gu, "_")].slice(0, 60).join("").replace(/^_+|_+$/g, "");
+  return /[\p{L}\p{Nd}]/u.test(key) ? key : "";
+}
+/** Why one of the texts that come back with a lead only as their keys could not be told from the others there. */
+function unclear(all: string[], i: number) {
+  if (!all[i].trim()) return null;
+  if (repeated(all, i)) return "repeated";
+  const key = keyWords(all[i]);
+  return !key ? "no_words" : all.findIndex((v) => keyWords(v) === key) < i ? "alike" : null;
+}
 
 export const leadForm = z.strictObject({
   name: needed(FORM_LIMITS.name),
@@ -99,13 +117,17 @@ export const leadForm = z.strictObject({
     .array(
       z.strictObject({ text: needed(FORM_LIMITS.question), kind: z.enum(["open", "choice"]), options: z.array(needed(FORM_LIMITS.option)).max(FORM_LIMITS.options, "too_many") }).superRefine((q, ctx) => {
         if (q.kind === "choice" && q.options.length < 2) ctx.addIssue({ code: "custom", path: ["options"], message: "options_needed" });
-        if (q.kind === "choice" && q.options.some((_, i) => repeated(q.options, i))) ctx.addIssue({ code: "custom", path: ["options"], message: "repeated" });
+        const message = q.kind === "choice" && q.options.map((_, i) => unclear(q.options, i)).find(Boolean);
+        if (message) ctx.addIssue({ code: "custom", path: ["options"], message });
       }),
     )
     .max(FORM_LIMITS.questions, "too_many")
     .superRefine((questions, ctx) => {
       const texts = questions.map((q) => q.text);
-      texts.forEach((_, i) => repeated(texts, i) && ctx.addIssue({ code: "custom", path: [i, "text"], message: "repeated" }));
+      texts.forEach((_, i) => {
+        const message = unclear(texts, i);
+        if (message) ctx.addIssue({ code: "custom", path: [i, "text"], message });
+      });
     }),
   privacy: z.strictObject({ url: https, text: needed(FORM_LIMITS.linkText) }),
   consents: z
@@ -113,7 +135,10 @@ export const leadForm = z.strictObject({
     .superRefine((consents, ctx) => {
       if (consents.boxes.length) for (const key of ["title", "text"] as const) if (!consents[key]) ctx.addIssue({ code: "custom", path: [key], message: "required" });
       const texts = consents.boxes.map((b) => b.text);
-      texts.forEach((_, i) => repeated(texts, i) && ctx.addIssue({ code: "custom", path: ["boxes", i, "text"], message: "repeated" }));
+      texts.forEach((_, i) => {
+        const message = unclear(texts, i);
+        if (message) ctx.addIssue({ code: "custom", path: ["boxes", i, "text"], message });
+      });
     }),
   thankYou: z
     .strictObject({ headline: needed(FORM_LIMITS.headline), text: text(FORM_LIMITS.text), button: z.enum(["website", "call", "none"]), buttonText: line(FORM_LIMITS.button), website: z.string().trim().max(FORM_LIMITS.url, "too_long"), phone: line(40) })
@@ -149,7 +174,7 @@ export function checkForm(form: LeadForm): { ok: true; form: LeadForm } | { ok: 
  */
 function keyed(taken: Set<string>) {
   return (words: string) => {
-    const plain = words.toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "_").slice(0, 60).replace(/^_+|_+$/g, "") || "question";
+    const plain = keyWords(words) || "question";
     let key = plain;
     for (let n = 2; taken.has(key); n++) key = `${plain}_${n}`;
     taken.add(key);
@@ -231,6 +256,19 @@ export function zernioFormBody(form: LeadForm, pageId: string): Record<string, u
   };
 }
 
+/** The texts of a created form by the keys its leads carry; a question also with its answers. */
+export type FormWords = { questions: Map<string, { text: string; options: Map<string, string> }>; consents: Map<string, string> };
+/** Reads them from the body that created the form, natively or through Zernio (`ad_change.after`). */
+export function wordsOf(body: string): FormWords {
+  const sent = JSON.parse(body) as { questions: string | SentQuestion[]; custom_disclaimer?: string; customDisclaimer?: { checkboxes: { key: string; text: string }[] } };
+  const questions = typeof sent.questions === "string" ? (JSON.parse(sent.questions) as SentQuestion[]) : sent.questions;
+  const disclaimer = sent.custom_disclaimer ? (JSON.parse(sent.custom_disclaimer) as typeof sent.customDisclaimer) : sent.customDisclaimer;
+  return {
+    questions: new Map(questions.flatMap(({ key, label, options }) => (key && label ? [[key, { text: label, options: new Map(options?.map((o) => [o.key, o.value])) }] as const] : []))),
+    consents: new Map(disclaimer?.checkboxes.map((b) => [b.key, b.text])),
+  };
+}
+
 // ---- A form Meta has
 
 /** What a live form is read with: every setting that Meta tells, also the ones the form builder does not have. */
@@ -242,7 +280,7 @@ export const formStatus = (status: unknown): FormStatus => (["active", "archived
 
 /** What the form builder has no place for, so that a copy does not have it; `detail` names it. */
 export const LOST = [
-  "questions", "conditions", "question_notes", "question_headline", "intro_photo", "intro_list", "intro_button", "notice", "notice_links", "ticked", "thank_you_button", "messenger", "phone_country", "language", "organic", "tracking", "unread",
+  "questions", "conditions", "keys", "question_notes", "question_headline", "intro_photo", "intro_list", "intro_button", "notice", "notice_links", "ticked", "thank_you_button", "messenger", "phone_country", "language", "organic", "tracking", "unread",
 ] as const;
 export type Lost = { code: (typeof LOST)[number]; detail?: string };
 export type LiveForm = { id: string; name: string; status: FormStatus; pageId: string | null; form: LeadForm; lost: Lost[] };
@@ -251,7 +289,7 @@ const outside = z.string().transform((v) => toStorable(v, 5000));
 const optional = outside.nullish().catch(null);
 const flag = z.boolean().nullish().catch(null);
 const id = z.string().regex(/^\d{1,32}$/);
-const checkbox = z.object({ text: outside, is_required: flag, is_checked_by_default: flag });
+const checkbox = z.object({ key: optional, text: outside, is_required: flag, is_checked_by_default: flag });
 const liveForm = z.object({
   id,
   name: optional,
@@ -259,7 +297,7 @@ const liveForm = z.object({
   locale: z.string().nullish(),
   page_id: id.nullish(),
   questions: z
-    .array(z.object({ type: z.string().max(100), label: optional, options: z.array(z.object({ value: optional, key: optional })).nullish(), inline_context: optional, conditional_questions_group_id: z.unknown().optional(), conditional_questions_choices: z.unknown().optional() }))
+    .array(z.object({ type: z.string().max(100), key: optional, label: optional, options: z.array(z.object({ value: optional, key: optional })).nullish(), inline_context: optional, conditional_questions_group_id: z.unknown().optional(), conditional_questions_choices: z.unknown().optional() }))
     .max(200)
     .nullish(),
   context_card: z.object({ title: optional, style: optional, content: z.array(outside).nullish(), button_text: optional, cover_photo: z.unknown().optional() }).nullish(),
@@ -323,6 +361,18 @@ export function readLiveForm(body: unknown): LiveForm | null {
   // Meta takes these two on a create and never tells them afterwards.
   lose("unread", contact.includes("phone_number") || others.some((q) => q.type === "WORK_EMAIL"));
 
+  const own = all.filter((q) => q.type === "CUSTOM");
+  const questions = own.map((q): FormQuestion => {
+    const options = (q.options ?? []).flatMap((o) => o.value || o.key || []);
+    return { text: q.label ?? "", kind: options.length ? "choice" : "open", options };
+  });
+  // Leads carry the keys, and what reads leads by them (an export, a CRM) will not know the copy's.
+  const copied = formQuestions({ contact: [], questions });
+  const consentKeys = boxes({ title: "", text: "", boxes: checkboxes.map((b) => ({ text: b.text, required: true })) });
+  const renamed = [...own, ...checkboxes].flatMap(({ key }, i) => (key && key !== [...copied, ...consentKeys][i].key ? [key] : []));
+  const answers = own.some((q, i) => (q.options ?? []).filter((o) => o.value || o.key).some((o, n) => o.key && o.key !== copied[i].options?.[n].key));
+  lose("keys", renamed.length || answers, renamed.join(", "));
+
   const texts = formTexts(locale ?? "EN_US");
   return {
     id: live.id,
@@ -336,12 +386,7 @@ export function readLiveForm(body: unknown): LiveForm | null {
       higherIntent: live.is_optimized_for_quality === true,
       intro: { headline: card?.title ?? "", text: (card?.content ?? []).join("\n") },
       contact,
-      questions: all
-        .filter((q) => q.type === "CUSTOM")
-        .map((q) => {
-          const options = (q.options ?? []).flatMap((o) => o.value || o.key || []);
-          return { text: q.label ?? "", kind: options.length ? "choice" : "open", options };
-        }),
+      questions,
       privacy: { url: live.legal_content?.privacy_policy?.url ?? "", text: live.legal_content?.privacy_policy?.link_text || texts.privacy },
       consents: checkboxes.length
         ? { title: disclaimer?.title || texts.consents.title, text: disclaimer?.body?.text || texts.consents.text, boxes: checkboxes.map((b) => ({ text: b.text, required: b.is_required !== false })) }

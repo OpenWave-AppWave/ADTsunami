@@ -6,6 +6,7 @@ import { REMOVALS_PER_WINDOW } from "@/lib/ad-remove";
 import { publishTargets } from "@/lib/ad-publish";
 import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
 import { db } from "@/lib/db";
+import { answerInWords, formWords } from "@/lib/form-words";
 import type { LeadForm } from "@/lib/lead-form";
 import { proposeForm } from "@/lib/lead-form-proposal";
 import { applyArchive, applyForm, formLeads, listForms, loadBuilder, loadForm, pageDefaults, previewArchive, previewForm } from "@/lib/lead-forms";
@@ -16,6 +17,7 @@ import { createMember } from "@/lib/team";
 // Feature 022, lead forms. These tests own the Meta tables; Meta and Zernio are one stubbed world of forms on Pages: the
 // native token manages NATIVE_PAGE, the Zernio login ZERNIO_PAGE and (not granted) UNGRANTED.
 const NATIVE = "4101";
+const SECOND = "4103";
 const ZERNIO = "4102";
 const NATIVE_PAGE = "5101";
 const ZERNIO_PAGE = "5102";
@@ -29,6 +31,9 @@ let nativeId: string;
 let forms: Map<string, Form>;
 let sent: Sent[];
 let answer: ((call: Sent) => Response | null) | null;
+/** The Pages each native ad account may advertise; the token manages one more, a client's. */
+let promoted: Record<string, string[]>;
+const CLIENT_PAGE = "5104";
 let next: number;
 
 const json = (body: unknown, status = 200) => new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -45,7 +50,8 @@ function add(form: { page: string; name: string; [field: string]: unknown }) {
 
 function meta(call: Sent): Response {
   const [, id, edge] = call.path.split("/");
-  if (call.path === "/me/accounts") return json({ data: [{ id: NATIVE_PAGE, name: "Ogrody", access_token: pageToken }] });
+  if (call.path === "/me/accounts") return json({ data: [{ id: NATIVE_PAGE, name: "Ogrody", access_token: pageToken }, { id: CLIENT_PAGE, name: "Klient", access_token: pageToken }] });
+  if (edge === "promote_pages") return json({ data: promoted[id.slice(4)].map((page) => ({ id: page })) });
   // Everything about forms needs the Page's own token.
   if (call.bearer !== pageToken) return json({ error: { code: 190 } }, 400);
   if (call.method === "GET") return edge ? json({ data: listed(id) }) : forms.has(id) ? json(graphForm(id)) : json({ error: { code: 100, error_subcode: 33 } }, 400);
@@ -106,6 +112,7 @@ beforeAll(async () => {
   await db.insert(adAccount).values([
     { id: NATIVE, name: "Konto Meta", ...account, connectionId: nativeId },
     { id: ZERNIO, name: "Konto Zernio", ...account, connectionId: zernioId },
+    { id: SECOND, name: "Zimowe konto", ...account, connectionId: nativeId },
   ]);
 });
 
@@ -116,6 +123,7 @@ beforeEach(async () => {
   await db.update(adAccount).set({ tracked: true });
   await db.update(metaConnection).set({ canWrite: true }).where(eq(metaConnection.id, nativeId));
   forms = new Map();
+  promoted = { [NATIVE]: [NATIVE_PAGE], [SECOND]: [] };
   next = Date.now();
   sent = [];
   answer = null;
@@ -175,11 +183,29 @@ describe("the list", () => {
     // The Page's token never leaves the server.
     expect(JSON.stringify(list)).not.toContain(pageToken);
 
-    await db.update(adAccount).set({ tracked: false }).where(eq(adAccount.id, NATIVE));
+    await db.update(adAccount).set({ tracked: false }).where(sql`${adAccount.id} <> ${ZERNIO}`);
     const fewer = await listForms(memberId);
     expect(fewer.ok && fewer.forms.map((f) => f.name)).toEqual(["B"]);
     await db.update(adAccount).set({ tracked: false });
     expect(await listForms(memberId)).toEqual({ ok: true, accounts: 0, pages: [], forms: [], unread: [] });
+  });
+
+  it("natively has only the Pages a tracked account may advertise, and records a change under that account", async () => {
+    const id = add({ page: CLIENT_PAGE, name: "Cudzy" });
+    const list = await listForms(memberId);
+    expect(list.ok && [list.pages.map((p) => p.name), list.forms]).toEqual([["Baseny", "Cudza", "Ogrody"], []]);
+    expect(await loadForm({ pageId: CLIENT_PAGE, id })).toEqual({ ok: false, error: "page_not_found" });
+    expect(await previewForm(memberId, { pageId: CLIENT_PAGE, form: newForm() })).toEqual({ ok: false, error: "page_not_found" });
+    expect(await previewArchive(memberId, { pageId: CLIENT_PAGE, id })).toEqual({ ok: false, error: "page_not_found" });
+    promoted[SECOND] = [CLIENT_PAGE];
+    const key = await previewed(CLIENT_PAGE);
+    expect(await applyForm(memberId, key)).toMatchObject({ ok: true });
+    expect(await rowOf(key)).toMatchObject({ adAccountId: SECOND, state: "applied" });
+    // An account whose Pages cannot be read opens none.
+    answer = (call) => (call.path === `/act_${SECOND}/promote_pages` ? json({ error: { code: 200 } }, 403) : null);
+    const less = await listForms(memberId);
+    expect(less.ok && less.pages.map((p) => p.name)).toEqual(["Baseny", "Cudza", "Ogrody"]);
+    expect(less.ok && less.unread).toContainEqual({ page: null, error: expect.any(String) });
   });
 
   it("shows the forms of a read-only connection and lets nobody change them", async () => {
@@ -243,6 +269,50 @@ describe("creating", () => {
     expect(await applyForm(memberId, key)).toEqual({ ok: false, error: "form_unknown" });
     expect(await rowOf(key)).toMatchObject({ state: "failed", errorCode: "form_unknown" });
     expect(sent).toHaveLength(2);
+  });
+
+  it("closes a create the server did not live to finish, by what the Page has, and never sends it again", async () => {
+    /** A create that stopped before its answer, ten minutes ago. */
+    const interrupted = async (pageId: string, name: string, requestedAt = new Date(Date.now() - 600_000)) => {
+      const key = randomUUID();
+      const native = pageId === NATIVE_PAGE;
+      await db.insert(adChange).values({ connectionId: native ? nativeId : randomUUID(), source: native ? "native" : "zernio", adAccountId: native ? NATIVE : ZERNIO, objectType: "form", objectId: `form:${key}`, objectName: name, field: "create", before: "", after: JSON.stringify(native ? { page_id: pageId } : { pageId }), requestedBy: memberId, requestedAt, idempotencyKey: key });
+      return key;
+    };
+    const running = await interrupted(NATIVE_PAGE, "Trwa", new Date());
+    expect(await applyForm(memberId, running)).toEqual({ ok: false, error: "change_in_progress" });
+    expect((await rowOf(running)).state).toBe("pending");
+
+    const made = add({ page: NATIVE_PAGE, name: "Powstał" });
+    const key = await interrupted(NATIVE_PAGE, "Powstał");
+    // Meta does not answer now either: still open.
+    answer = (call) => (call.path.endsWith("/leadgen_forms") ? json({ error: { code: 2 } }, 500) : null);
+    expect(await applyForm(memberId, key)).toEqual({ ok: false, error: "change_in_progress" });
+    answer = null;
+    expect(await applyForm(memberId, key)).toEqual({ ok: true, readBack: made });
+    expect(await rowOf(key)).toMatchObject({ state: "applied", readBack: made });
+
+    // Also without a retry: with the next form anybody makes.
+    const lost = await interrupted(ZERNIO_PAGE, "Nie powstał");
+    const gone = await interrupted("999", "Strona bez dostępu");
+    await previewed(NATIVE_PAGE, newForm({ name: "Następny" }), await newMember());
+    for (const k of [lost, gone]) expect(await rowOf(k)).toMatchObject({ state: "failed", errorCode: "form_unknown", readBack: null });
+    expect(sent).toEqual([]);
+    await db.update(adChange).set({ state: "failed", errorCode: "form_unknown" }).where(eq(adChange.idempotencyKey, running));
+  });
+
+  it("keeps the texts its leads carry only as keys", async () => {
+    const consents = { title: "Zgody", text: "Zaznacz.", boxes: [{ text: "Zgadzam się na telefon.", required: true }] };
+    const made = await applyForm(memberId, await previewed(ZERNIO_PAGE, newForm({ consents })));
+    const words = await formWords(made.ok ? made.readBack : null);
+    expect(words?.consents.get("zgadzam_sie_na_telefon")).toBe("Zgadzam się na telefon.");
+    expect(answerInWords(words, { key: "kiedy_zaczac", question: "kiedy zaczac", answer: "wiosna" })).toEqual({ question: "Kiedy zacząć?", answer: "Wiosną" });
+    expect([await formWords(null), await formWords("123")]).toEqual([null, null]);
+  });
+
+  it("is only a member's: the database takes no form, and nothing else, created by autopilot", async () => {
+    const values = { connectionId: nativeId, source: "native" as const, adAccountId: NATIVE, objectType: "form" as const, objectId: `form:${randomUUID()}`, objectName: "F", field: "create" as const, before: "", after: "{}", actor: "autopilot" as const, requestedBy: null };
+    await expect(db.insert(adChange).values({ ...values, idempotencyKey: randomUUID() })).rejects.toMatchObject({ cause: { constraint: "ad_change_value_check" } });
   });
 
   it("refuses a foreign Page, a name in use and anything but the member's own fresh preview", async () => {

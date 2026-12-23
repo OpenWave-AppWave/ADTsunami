@@ -46,7 +46,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   campaigns, ad sets and ads (feature 014): `ad-changes.ts`; the campaigns view `/campaigns` (feature 022): `ads-tree.ts`
   (every campaign, ad set or ad of an account with its switch, budget, figures and verdict; filters in the URL); lead forms
   `/campaigns/forms` (feature 022): `lead-form.ts` (pure: the form as members edit it, Meta's limits, both request bodies
-  and the way back from a live form), `lead-forms.ts` (list, create, archive), `lead-form-proposal.ts` (the AI's draft);
+  and the way back from a live form), `lead-forms.ts` (list, create, archive), `lead-form-proposal.ts` (the AI's draft),
+  `form-words.ts` (what a lead's keys said, for forms made here);
   publishing a generated ad (feature 015): `ad-publish.ts`
   (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body); editing what an ad shows (feature
   022): `ad-content.ts` (pure: what of an ad may change, the new creative) and `ad-content-edit.ts` (preview and apply).
@@ -182,11 +183,15 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   brief when they are for a running ad. The bytes decide the type and metadata is removed; 3.3 MB at most, because Zernio
   takes no more per request (the browser makes larger ones smaller). The worker deletes those for running ads that
   nothing used within 7 days.
-- Lead forms belong to a Page: natively every call about one uses the Page's own token, through Zernio its `pageId`, and
-  the `ad_change` row names the first tracked account that reaches the Page (`create` with `object_id` `form:<key>`,
-  `delete` → `archived` with the Page in `before`). Meta cannot change a form, so "editing" starts a copy; what the builder
+- Lead forms belong to a Page: natively every call about one uses the Page's own token, through Zernio its `pageId`. Only
+  Pages that a tracked account may advertise are opened (natively `promote_pages`: the token may manage other clients'
+  Pages too), and the `ad_change` row names that account (`create` with `object_id` `form:<key>`, `delete` → `archived`
+  with the Page in `before`). A create the server did not live to finish is closed by its name on the Page, with the next
+  form or a retry (`settleInterrupted`). Meta cannot change a form, so "editing" starts a copy; what the builder
   has no place for is a code of `LOST` and is named to the member, so a new setting of Meta's goes there or into the model.
-  The publish step uses the same bodies. Question, answer and consent keys are made of their words: leads carry them.
+  The publish step uses the same bodies. Question, answer and consent keys are made of their words, because leads carry
+  only them; the builder refuses texts whose keys would look alike. The lead page and the MailOcean dialog show the texts
+  themselves for forms made here.
 - Publishing (`ad-publish.ts`): one `ad_publish` row per publish (the plan, never changed, and each step's progress);
   every step is one `ad_change` row (`field = create`, `object_id = <publish id>:<step>`, `read_back` = Meta's id) sent
   through `adsWrite`; a lease (`running_until`) keeps two runs apart; a retry starts after the last finished step.

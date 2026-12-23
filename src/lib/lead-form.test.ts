@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
 import { assertAllowed, assertWriteAllowed, ForbiddenCall, type WriteRequest, writeRequest } from "./ads-http";
-import { callNumber, checkForm, CONTACT_FIELDS, type LeadForm, LIVE_FORM_FIELDS, LOST, nativeFormBody, readLiveForm, zernioFormBody } from "./lead-form";
+import { answerInWords } from "./form-words";
+import { callNumber, checkForm, CONTACT_FIELDS, isHttpsUrl, type LeadForm, LIVE_FORM_FIELDS, LOST, nativeFormBody, readLiveForm, wordsOf, zernioFormBody } from "./lead-form";
 
 const form = (change: Partial<LeadForm> = {}): LeadForm => ({
   name: "Ogrody 2027",
@@ -75,9 +76,29 @@ describe("the bodies that create a form", () => {
   });
 
   it("give every question and answer a key of its own, never a contact field's", () => {
-    const asked = ["Email", "Budżet?", "budzet", "Ціна"].map((text) => ({ text, kind: "open" as const, options: [] }));
+    const asked = ["Email", "Budżet?", "budzet", "👍️"].map((text) => ({ text, kind: "open" as const, options: [] }));
     const questions = JSON.parse(nativeFormBody(form({ contact: [], questions: asked }), "5001").questions) as { key: string }[];
     expect(questions.map((q) => q.key)).toEqual(["email_2", "budzet", "budzet_2", "question"]);
+  });
+
+  it("keep the words of other scripts in the keys, in a body WRITE_ROUTES takes", () => {
+    const texts = ["Який у вас бюджет?", "Йогурт", "ご予算は？", "예산은 얼마입니까?", "ما هي ميزانيتك؟", "आपका बजट क्या है?", "งบประมาณเท่าไหร่"];
+    const f = form({ questions: texts.map((text) => ({ text, kind: "open" as const, options: [] })) });
+    expect(checkForm(f).ok).toBe(true);
+    const keys = (JSON.parse(nativeFormBody(f, "5001").questions) as { key?: string }[]).flatMap((q) => q.key ?? []);
+    expect(keys).toEqual(["який_у_вас_бюджет", "йогурт", "ご予算は", "예산은_얼마입니까", "ما_هي_ميزانيتك", "आपका_बजट_क्या_है", "งบประมาณเท่าไหร่"]);
+    for (const request of [nativeWrite(f), zernioWrite(f)]) expect(() => assertWriteAllowed(request)).not.toThrow();
+  });
+
+  it.each([["natively", nativeFormBody], ["through Zernio", zernioFormBody]])("tell the texts of a lead's keys, %s", (_, body) => {
+    const words = wordsOf(JSON.stringify(body(form(), "5001")));
+    expect([...words.consents]).toEqual([["zgadzam_sie_na_telefon", "Zgadzam się na telefon."], ["chce_newsletter", "Chcę newsletter."]]);
+    const said = (key: string, answer: string) => answerInWords(words, { key, question: key.replace(/_/g, " "), answer });
+    expect(said("jak_duzy_jest_ogrod", "ponad_300_m")).toEqual({ question: "Jak duży jest ogród?", answer: "Ponad 300 m²" });
+    expect(said("jak_duzy_jest_ogrod", "do_300_m, ponad_300_m").answer).toBe("Do 300 m², Ponad 300 m²");
+    expect(said("kiedy_zaczac", "od_razu")).toEqual({ question: "Kiedy zacząć?", answer: "od razu" });
+    expect(said("inne_pytanie", "Tak, od_razu")).toEqual({ question: "inne pytanie", answer: "Tak, od razu" });
+    expect(wordsOf(JSON.stringify(body(VARIANTS[2][1], "5001")))).toEqual({ questions: new Map(), consents: new Map() });
   });
 
   const changed = (request: WriteRequest, change: Record<string, unknown>): WriteRequest => ({ ...request, body: { ...request.body, ...change } });
@@ -137,7 +158,7 @@ describe("a form Meta has, back in the builder", () => {
     const read = readLiveForm({
       ...base,
       locale: "XX_XX",
-      questions: [...base.questions, { type: "DOB", label: "Data urodzenia" }, { type: "CUSTOM", label: "Model", inline_context: "np. X1", conditional_questions_group_id: "9" }],
+      questions: [...base.questions, { type: "DOB", label: "Data urodzenia" }, { type: "CUSTOM", key: "q9", label: "Model", inline_context: "np. X1", conditional_questions_group_id: "9" }],
       question_page_custom_headline: "Kilka pytań",
       context_card: { ...base.context_card, style: "LIST_STYLE", content: ["Szybko", "Tanio"], button_text: "Start", cover_photo: { id: "1" } },
       legal_content: { ...base.legal_content, custom_disclaimer: { ...consents, body: { ...consents.body, url_entities: [{ url: "https://x.example" }] }, checkboxes: consents.checkboxes.map((b: object) => ({ ...b, is_checked_by_default: true })) } },
@@ -147,10 +168,19 @@ describe("a form Meta has, back in the builder", () => {
     });
     expect(read?.lost.map((l) => l.code).sort()).toEqual([...LOST].filter((code) => code !== "notice" && code !== "thank_you_button").sort());
     expect(read?.lost.find((l) => l.code === "questions")?.detail).toBe("Data urodzenia");
+    expect(read?.lost.find((l) => l.code === "keys")?.detail).toBe("q9");
     expect(read?.form.intro.text).toBe("Szybko\nTanio");
     const other = readLiveForm({ ...live(form({ contact: ["email"] })), legal_content: { custom_disclaimer: { title: "RODO", body: { text: "Administratorem jest…" } } }, thank_you_page: { title: "T", button_type: "WHATSAPP", button_text: "Napisz" } });
     expect(other?.lost).toEqual([{ code: "notice", detail: "RODO" }, { code: "thank_you_button", detail: "Napisz" }]);
     expect(other?.form.thankYou.button).toBe("none");
+  });
+
+  it("says when leads of a copy would name an answer or a consent differently", () => {
+    const base = live(form({ contact: ["email"] }));
+    const renamed = (from: string, to: string) => readLiveForm(JSON.parse(JSON.stringify(base).replace(`"key":"${from}"`, `"key":"${to}"`)))?.lost;
+    expect(renamed("do_300_m", "small")).toEqual([{ code: "keys" }]);
+    expect(renamed("chce_newsletter", "rodo_1")).toEqual([{ code: "keys", detail: "rodo_1" }]);
+    expect(renamed("jak_duzy_jest_ogrod", "q1")).toEqual([{ code: "keys", detail: "q1" }]);
   });
 
   it("takes Meta's second type of postcode and refuses an answer that is no form", () => {
@@ -199,6 +229,25 @@ describe("checkForm", () => {
     expect(problems(form(end({ button: "none", buttonText: "", website: "", phone: "x" })))).toEqual({});
   });
 
+  it("refuses texts that a lead's keys could not tell apart", () => {
+    const start = "Wyrażam zgodę na przetwarzanie moich danych osobowych w celu ";
+    const boxes = (...texts: string[]) => form({ consents: { title: "Zgody", text: "Zaznacz.", boxes: texts.map((text) => ({ text, required: false })) } });
+    const choice = (...options: string[]) => form({ questions: [{ text: "Budżet", kind: "choice", options }] });
+    const open = (...texts: string[]) => form({ questions: texts.map((text) => ({ text, kind: "open", options: [] })) });
+    expect(problems(boxes(`${start}kontaktu.`, `${start}marketingu.`))).toEqual({ "consents.boxes.1.text": { code: "alike" } });
+    expect(problems(boxes(`Kontakt: ${start}kontaktu.`, `Marketing: ${start}marketingu.`))).toEqual({});
+    expect(problems(choice("< 5 000 zł", "> 5 000 zł"))).toEqual({ "questions.0.options": { code: "alike" } });
+    expect(problems(choice("👍", "Nie"))).toEqual({ "questions.0.options": { code: "no_words" } });
+    expect(problems(open("Budżet?", "budzet", "???"))).toEqual({ "questions.1.text": { code: "alike" }, "questions.2.text": { code: "no_words" } });
+    expect(problems(choice("до 5000", "понад 5000"))).toEqual({});
+  });
+
+  it("takes only an address that is clean as it stands", () => {
+    for (const url of ["https://firma.pl", "HTTPS://firma.pl/a?b=1#c", "https://żółw.pl/ścieżka"]) expect([url, isHttpsUrl(url)]).toEqual([url, true]);
+    for (const url of ["http://firma.pl", "https:firma.pl/x", "https:\\\\firma.pl", "https:///firma.pl", "https://firma.pl\\x", "https://firma.pl/a b", "https://firma.pl/\nx", " https://firma.pl", "https://firma.pl/\u0001", "https://a:b@firma.pl", "https://localhost", "javascript:alert(1)"]) expect([url, isHttpsUrl(url)]).toEqual([url, false]);
+    expect(problems(form(end({ website: "https://ogrody.example/\nx" })))).toEqual({ "thankYou.website": { code: "https" } });
+  });
+
   it("knows a number's country by its calling code", () => {
     expect(callNumber("+48 22 123 45 67")).toEqual({ phone: "+48221234567", country: "PL" });
     expect(callNumber("+420 224 000 000")?.country).toBe("CZ");
@@ -209,6 +258,6 @@ describe("checkForm", () => {
 it("has words for every problem and everything a copy loses, in both languages", () => {
   for (const { forms } of [pl, en]) {
     expect(Object.keys(forms.lost).filter((k) => k !== "withDetail").sort()).toEqual([...LOST].sort());
-    for (const code of ["required", "too_long", "too_many", "characters", "https", "intro_both", "options_needed", "repeated", "phone", "asks_nothing"]) expect(forms.problems).toHaveProperty(code);
+    for (const code of ["required", "too_long", "too_many", "characters", "https", "intro_both", "options_needed", "repeated", "alike", "no_words", "phone", "asks_nothing"]) expect(forms.problems).toHaveProperty(code);
   }
 });

@@ -1266,7 +1266,7 @@
     "form_not_found": "Nie ma takiego formularza na stronach, do których masz dostęp.",
     "form_archived": "Ten formularz jest już zarchiwizowany.",
     "page_not_granted": "Logowanie w Zernio nie obejmuje tej strony. Połącz się z Meta ponownie i zaznacz ją.",
-    "no_pages": "Połączenie z Meta nie daje dostępu do żadnej strony na Facebooku. Nadaj go w ustawieniach firmy w Meta.",
+    "no_pages": "Żadne śledzone konto reklamowe nie może reklamować strony na Facebooku. Nadaj dostęp w ustawieniach firmy w Meta.",
     "offer_missing": "Napisz w kilku słowach, co oferujesz.",
     "ai_not_configured": "Najpierw zapisz klucz Runware albo OpenRouter w Integracjach.",
     "ai_invalid": "AI odpowiedziało w złym formacie. Spróbuj ponownie."
@@ -4590,7 +4590,7 @@
       "title": "Nie ma jeszcze formularzy",
       "body": "Utwórz pierwszy, a potem wybierz go w reklamie.",
       "noPagesTitle": "Brak stron na Facebooku",
-      "noPagesBody": "Połączenie z Meta nie daje dostępu do żadnej strony. Nadaj go w ustawieniach firmy w Meta.",
+      "noPagesBody": "Żadne śledzone konto reklamowe nie może reklamować strony. Nadaj dostęp w ustawieniach firmy w Meta.",
       "noMatchTitle": "Nic nie pasuje do filtrów",
       "noMatchBody": "Wybierz inną stronę albo stan."
     },
@@ -4603,6 +4603,7 @@
       "withDetail": "{what}: {detail}",
       "questions": "Pytania, których nie ma w tym kreatorze",
       "conditions": "Pytania zależne od poprzedniej odpowiedzi",
+      "keys": "Dotychczasowe nazwy pytań, odpowiedzi i zgód w leadach: eksport i inne programy dostaną nowe",
       "question_notes": "Dopiski pod pytaniami",
       "question_headline": "Nagłówek nad pytaniami",
       "intro_photo": "Zdjęcie we wstępie",
@@ -4628,6 +4629,8 @@
       "intro_both": "Wypełnij nagłówek i tekst albo zostaw oba pola puste.",
       "options_needed": "Wpisz co najmniej dwie odpowiedzi.",
       "repeated": "To już jest w formularzu. Zmień albo usuń powtórzenie.",
+      "alike": "W leadzie nie odróżnisz tego od innego tekstu. Zacznij innymi słowami, np. „do 5000” i „ponad 5000”.",
+      "no_words": "Użyj liter albo cyfr: bez nich nie rozpoznasz tego w leadzie.",
       "phone": "Wpisz numer z kierunkowym kraju, np. +48 22 123 45 67.",
       "asks_nothing": "Zaznacz choć jedno pole kontaktowe albo dodaj pytanie."
     },

@@ -13,8 +13,10 @@ export function leadSubjects(l: { id: string; name: string | null; email: string
   return [{ id: l.id, name: l.name, email: l.email, phone: l.phone }, ...answerSubjects(l.id, l.answers, l.name !== null)];
 }
 
-/** The company a lead named, when the form asked for nothing else in the same question. */
-export const companyIn = (answers: Answer[]): string | null => answers.find((a) => kindsOf(a).join() === "FIRMA")?.answer ?? null;
+// "How many work in your company?" is about a company too, but its answer is no name.
+const ASKS_COMPANY_NAME = /(?:nazw\p{L}{1,2}|name of)(?:[ _]\p{L}+)?[ _](?:firm|company|business|działalno|dzialalno)|(?:company|business)(?:'s)?[ _]name|nazywa[ _](?:si[eę][ _])?(?:\p{L}+[ _])?firm|^\P{L}*(?:firma|company)\P{L}*$/iu;
+/** The company a lead named, when the form asked for its name and nothing else in the same question. */
+export const companyIn = (answers: Answer[]): string | null => answers.find((a) => ASKS_COMPANY_NAME.test(a.question) && kindsOf(a).join() === "FIRMA")?.answer ?? null;
 
 /** The team: members' names stand in notes and in the names of companies too. After the lead, whose own Jan is meant first. */
 export const teamSubjects = async (): Promise<Subject[]> => (await db.select({ id: user.id, name: user.name }).from(user)).map((m) => ({ id: `member:${m.id}`, name: m.name }));
