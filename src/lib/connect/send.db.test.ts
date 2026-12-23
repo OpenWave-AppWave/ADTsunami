@@ -449,7 +449,7 @@ describe("adding a lead to a campaign in MailOcean", () => {
   it("sends exactly what the member saw, with the state they saw, their name and their statement", async () => {
     const l = await addLead({ consents });
     const { preview, input } = await confirm(l.id);
-    expect(preview).toMatchObject({ accepts: true, campaigns, person: { name: "Celina Zawadzka", email: "celina@klient.example", company: "Zawadzka Ogrody" }, consents });
+    expect(preview).toMatchObject({ accepts: true, campaigns, person: { name: "Celina Zawadzka", email: "celina@klient.example", company: "Zawadzka Ogrody" }, consents: consents.map(({ key, checked }) => ({ text: key, checked })) });
     expect(await enrolLead(memberId, input)).toEqual({ ok: true });
     expect(await enrolLead(memberId, input)).toEqual({ ok: false, error: "already_sending" });
     expect(JSON.stringify(await outbox(l.id))).not.toMatch(/Celina|celina|501 502|marketing/);
@@ -462,21 +462,41 @@ describe("adding a lead to a campaign in MailOcean", () => {
     expect(await updateLead(l.id, memberId, l.version, { stage: "contacted" })).toMatchObject({ ok: true });
   });
 
-  it("shows and sends a consent as the person read it, when the form was made here", async () => {
-    const text = `Zgadzam się na e-maile o ofertach. ${"Bardzo długa klauzula. ".repeat(20)}`;
-    const formId = String(Math.floor(1e15 + Math.random() * 8e15));
-    const body = { custom_disclaimer: JSON.stringify({ checkboxes: [{ key: "zgadzam_sie_na_e_maile", text }] }), questions: "[]" };
-    const [change] = await db
-      .insert(adChange)
-      .values({ connectionId: randomUUID(), source: "native", adAccountId: "1001", objectType: "form", objectId: `form:${randomUUID()}`, objectName: "F", field: "create", before: "", after: JSON.stringify(body), requestedBy: memberId, idempotencyKey: randomUUID() })
-      .returning({ id: adChange.id });
-    await db.update(adChange).set({ state: "applied", appliedAt: new Date(), readBack: formId }).where(eq(adChange.id, change.id));
-    const l = await addLead({ formId, consents: [{ key: "zgadzam_sie_na_e_maile", checked: true }, { key: "partners", checked: false }] });
+  it("shows a consent as the person read it on their own form, sends Meta's key, and asks again when the text is another", async () => {
+    const key = "zgadzam_sie_na_e_maile";
+    /** A form made here whose consent has this text. */
+    const formWith = async (text: string) => {
+      const formId = String(Math.floor(1e15 + Math.random() * 8e15));
+      const [change] = await db
+        .insert(adChange)
+        .values({ connectionId: randomUUID(), source: "native", adAccountId: "1001", objectType: "form", objectId: `form:${randomUUID()}`, objectName: "F", field: "create", before: "", after: JSON.stringify({ custom_disclaimer: JSON.stringify({ checkboxes: [{ key, text }] }), questions: "[]" }), requestedBy: memberId, idempotencyKey: randomUUID() })
+        .returning({ id: adChange.id });
+      await db.update(adChange).set({ state: "applied", appliedAt: new Date(), readBack: formId }).where(eq(adChange.id, change.id));
+      return formId;
+    };
+    const text = `Zgadzam się na e-maile o ofertach.\n${"Bardzo długa klauzula. ".repeat(20)}Koniec.`;
+    const [formId, consents] = [await formWith(text), [{ key, checked: true }, { key: "partners", checked: false }]];
+    const [l, other] = [await addLead({ formId, consents }), await addLead({ formId, consents })];
+    // A copy corrected later has the same key and another text: the older leads keep theirs.
+    const copyId = await formWith("Zgadzam się na e-maile partnerów.");
     const { preview, input } = await confirm(l.id);
-    expect(preview.consents).toEqual([{ key: text.slice(0, 300).trim(), checked: true }, { key: "partners", checked: false }]);
+    expect(preview.consents).toEqual([{ text, checked: true }, { text: "partners", checked: false }]);
+    expect((await confirm((await addLead({ formId: copyId, consents })).id)).preview.consents[0].text).toBe("Zgadzam się na e-maile partnerów.");
+
     expect(await enrolLead(memberId, input)).toEqual({ ok: true });
     await runOutbox();
-    expect(got.filter((e) => e.type === "campaign.enroll")[0].data).toMatchObject({ consents: preview.consents });
+    const [event] = got.filter((e) => e.type === "campaign.enroll");
+    expect(event.data.consents).toEqual(consents);
+    expect(JSON.stringify(event)).not.toContain("klauzula");
+
+    // The same keys and ticks under another text: what was confirmed no longer holds, before and after it is queued.
+    const seen = await confirm(other.id);
+    await db.update(lead).set({ formId: copyId }).where(eq(lead.id, other.id));
+    expect(await enrolLead(memberId, seen.input)).toEqual({ ok: false, error: "changed_since" });
+    expect(await enrolLead(memberId, (await confirm(other.id)).input)).toEqual({ ok: true });
+    await db.update(lead).set({ formId }).where(eq(lead.id, other.id));
+    await runOutbox();
+    expect(await outbox(other.id)).toMatchObject({ errorCode: "changed_since" });
   });
 
   it("sends nothing without the statement, an email, the same data or the same connection", async () => {

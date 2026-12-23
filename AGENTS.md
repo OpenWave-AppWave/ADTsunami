@@ -191,7 +191,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   has no place for is a code of `LOST` and is named to the member, so a new setting of Meta's goes there or into the model.
   The publish step uses the same bodies. Question, answer and consent keys are made of their words, because leads carry
   only them; the builder refuses texts whose keys would look alike. The lead page and the MailOcean dialog show the texts
-  themselves for forms made here.
+  themselves for forms made here; `campaign.enroll` still carries Meta's key, and its `print` covers the texts shown.
 - Publishing (`ad-publish.ts`): one `ad_publish` row per publish (the plan, never changed, and each step's progress);
   every step is one `ad_change` row (`field = create`, `object_id = <publish id>:<step>`, `read_back` = Meta's id) sent
   through `adsWrite`; a lease (`running_until`) keeps two runs apart; a retry starts after the last finished step.

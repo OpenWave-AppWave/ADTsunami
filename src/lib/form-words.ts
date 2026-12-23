@@ -9,6 +9,7 @@ import type { Tx } from "@/lib/team";
 
 export async function formWords(formId: string | null, conn: Tx | typeof db = db): Promise<FormWords | null> {
   if (!formId) return null;
+  // The texts the lead's person read: a form in Meta never changes, nor does this row; a corrected copy has its own id.
   const [made] = await conn
     .select({ body: adChange.after })
     .from(adChange)

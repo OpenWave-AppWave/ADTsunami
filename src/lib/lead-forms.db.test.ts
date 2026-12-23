@@ -308,6 +308,10 @@ describe("creating", () => {
     expect(words?.consents.get("zgadzam_sie_na_telefon")).toBe("Zgadzam się na telefon.");
     expect(answerInWords(words, { key: "kiedy_zaczac", question: "kiedy zaczac", answer: "wiosna" })).toEqual({ question: "Kiedy zacząć?", answer: "Wiosną" });
     expect([await formWords(null), await formWords("123")]).toEqual([null, null]);
+    // A corrected copy whose consent has the same key: leads of the first form keep the text they were sent in with.
+    const copy = await applyForm(memberId, await previewed(ZERNIO_PAGE, newForm({ name: "Wycena 2", consents: { ...consents, boxes: [{ text: "Zgadzam się na telefon!", required: false }] } })));
+    const textOf = async (id: string | null) => (await formWords(id))?.consents.get("zgadzam_sie_na_telefon");
+    expect([await textOf(made.ok ? made.readBack : null), await textOf(copy.ok ? copy.readBack : null)]).toEqual(["Zgadzam się na telefon.", "Zgadzam się na telefon!"]);
   });
 
   it("is only a member's: the database takes no form, and nothing else, created by autopilot", async () => {
