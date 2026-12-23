@@ -127,7 +127,8 @@ describe("tools", () => {
     const row = await addLead({ fullName: null, email: null, phone: null, answers });
     await db.insert(leadEvent).values({ leadId: row.id, type: "note", actorId: memberId, body: "Pani Zawadzka, spotkanie na Lipowej 7, tel. 501 502 503" });
     const { raw, value } = await call("get_lead", { id: row.id });
-    for (const secret of ["Celina", "Zawadzk", "celina@", "501", "Lipow", "ABC123456", "Długa"]) expect([secret, raw.includes(secret)]).toEqual([secret, false]);
+    // The phone as people write it: "501" alone also turns up in random ids.
+    for (const secret of ["Celina", "Zawadzk", "celina@", "501-502", "501 502", "501502", "Lipow", "ABC123456", "Długa"]) expect([secret, raw.includes(secret)]).toEqual([secret, false]);
     const said = Object.fromEntries(value.answers.map((a: { question: string; answer: string }) => [a.question, a.answer.replace(/_\w{6}\]/g, "]")]));
     expect(said).toEqual({ "imię i nazwisko": "[OSOBA]", "adres e-mail": "[EMAIL]", "Numer telefonu do kontaktu": "[TELEFON]", "ulica i numer": "[ADRES]", "nazwa firmy": "[OSOBA] Ogrody Sp. z o.o.", "dowód osobisty": "[ID]", "gdzie ma powstać ogród?": "[ADRES]", "czy możemy zadzwonić na telefon?": "tak", budżet: "5000" });
     expect(await eraseLead(row.id, memberId)).toEqual({ ok: true });
