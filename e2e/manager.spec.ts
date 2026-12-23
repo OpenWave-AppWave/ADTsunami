@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, choose, createMember, expect, signIn, test } from "./fixtures";
+import { adWrites, choose, createMember, expect, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // The AI campaign manager (feature 019) against the fake Meta and the fake AI (e2e/fake-ads/server.mjs, scenario
@@ -82,7 +82,7 @@ test("set up: the native connection, Sklep Online tracked and synced, OpenRouter
   await openRouter.getByLabel(en.integrations.openrouter.fields.key).fill(OPENROUTER_KEY);
   await openRouter.getByLabel("Your ADTsunami password").fill(member.password);
   await openRouter.getByRole("button", { name: en.integrations.openrouter.save }).click();
-  await expect(openRouter.getByText(en.integrations.openrouter.saved)).toBeVisible();
+  await expect(toasts(page).getByText(en.integrations.openrouter.saved)).toBeVisible();
   await expect(openRouter.getByLabel(en.integrations.openrouter.fields.budget)).toHaveValue("10");
 
   await page.goto("/accounts");

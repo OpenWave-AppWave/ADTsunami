@@ -8,22 +8,20 @@ import { FormMessage } from "@/components/form-message";
 import { Gauge } from "@/components/gauge";
 import { Replaceable } from "@/components/replaceable";
 import { useToast } from "@/components/toast";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { removeOpenRouterKeyAction, setOpenRouterBudgetAction, setOpenRouterModelsAction } from "./actions";
-import { KeyForm } from "./key-form";
+import { KeyFacts, KeyForm } from "./key-form";
 import { ConfirmRemove } from "./meta-form";
 
-type OpenRouterView = { last4: string; sttModel: string; llmModel: string; budgetUsd: number; monthSpentUsd: number; updatedAt: Date; updatedBy: string | null } | null;
+type OpenRouterView = { last4: string; sttModel: string; llmModel: string; budgetUsd: number; monthSpentUsd: number; updatedAt: Date; updatedBy: string | null; readable: boolean } | null;
 const MODEL_PATTERN = "[a-z0-9._\\-]+/[a-z0-9._:\\-]+";
 
 /** OpenRouter: the team's API key (transcripts and summaries of call recordings) and the two models it uses. */
 export function OpenRouterSection({ saved, defaults }: { saved: OpenRouterView; defaults: { sttModel: string; llmModel: string } }) {
   const t = useTranslations("integrations.openrouter");
-  const tc = useTranslations("integrations");
   const errorText = useErrorText();
   const format = useFormatter();
   const toast = useToast();
@@ -42,73 +40,61 @@ export function OpenRouterSection({ saved, defaults }: { saved: OpenRouterView; 
 
   return (
     <div className="grid gap-8">
-      <div className="grid gap-5">
-        <div className="grid gap-1.5 text-sm">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {saved ? <Badge variant="success">{tc("status.on")}</Badge> : <Badge variant="neutral">{tc("status.off")}</Badge>}
-            {saved && <span className="font-medium">{t("keyLast4", { last4: saved.last4 })}</span>}
-          </div>
-          {saved && (
-            <p className="text-xs text-muted-foreground">
-              {tc("changed", { name: saved.updatedBy ?? tc("system"), date: format.dateTime(saved.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}
-            </p>
-          )}
-        </div>
-
-        <Replaceable
-          name={t("fields.key")}
-          saved={Boolean(saved)}
-          actions={
-            <>
-              <Button
-                type="button"
-                variant="secondary"
-                pending={testing}
-                disabled={busy && !testing}
-                onClick={() =>
-                  startTest(async () => {
-                    const result = await runLong("testOpenRouterKey");
-                    if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
-                    toast({ title: result.limit === null ? t("testOkNoLimit", { usage: usd(result.usage) }) : t("testOk", { usage: usd(result.usage), limit: usd(result.limit) }) });
-                  })
-                }
-              >
-                {t("test")}
-              </Button>
-              <ConfirmRemove
-                label={t("removeKey")}
-                title={t("removeKeyTitle")}
-                body={t("removeKeyBody")}
-                confirm={t("removeKey")}
-                disabled={busy}
-                onConfirm={async () => {
-                  const result = await removeOpenRouterKeyAction();
+      <Replaceable
+        name={t("fields.key")}
+        saved={Boolean(saved)}
+        attention={saved?.readable === false}
+        summary={saved && <KeyFacts saved={saved} />}
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              pending={testing}
+              disabled={busy && !testing}
+              onClick={() =>
+                startTest(async () => {
+                  const result = await runLong("testOpenRouterKey");
                   if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
-                  toast({ title: t("keyRemoved") });
-                  router.refresh();
-                }}
-              />
-            </>
-          }
-        >
-          {(form) => (
-            <KeyForm
-              id="openrouter"
-              label={t("fields.key")}
-              help={t("keyHelp")}
-              submit={t("save")}
-              cancel={form.cancel}
-              save={async (key, own) => {
-                const result = await runLong("saveOpenRouterKey", key, own);
-                if (!result.ok) return errorText(result.error);
-                toast({ title: t("saved") });
+                  toast({ title: result.limit === null ? t("testOkNoLimit", { usage: usd(result.usage) }) : t("testOk", { usage: usd(result.usage), limit: usd(result.limit) }) });
+                })
+              }
+            >
+              {t("test")}
+            </Button>
+            <ConfirmRemove
+              label={t("removeKey")}
+              title={t("removeKeyTitle")}
+              body={t("removeKeyBody")}
+              confirm={t("removeKey")}
+              disabled={busy}
+              onConfirm={async () => {
+                const result = await removeOpenRouterKeyAction();
+                if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
+                toast({ title: t("keyRemoved") });
                 router.refresh();
-                form.done();
               }}
             />
-          )}
-        </Replaceable>
-      </div>
+          </>
+        }
+      >
+        {(form) => (
+          <KeyForm
+            id="openrouter"
+            label={t("fields.key")}
+            help={t("keyHelp")}
+            submit={t("save")}
+            cancel={form.cancel}
+            save={async (key, own) => {
+              const result = await runLong("saveOpenRouterKey", key, own);
+              if (!result.ok) return errorText(result.error);
+              toast({ title: t("saved") });
+              router.refresh();
+              form.done();
+            }}
+          />
+        )}
+      </Replaceable>
 
       {saved && (
         <form

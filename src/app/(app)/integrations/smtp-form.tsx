@@ -15,7 +15,7 @@ import { confirmSmtpAction, type SmtpInput } from "./actions";
 import type { ReplaceableForm } from "./key-form";
 import { ConfirmRemove } from "./meta-form";
 
-type Saved = { host: string; port: number; username: string; fromEmail: string; fromName: string } | null;
+type Saved = { host: string; port: number; username: string; fromEmail: string; fromName: string; trusted: boolean; readable: boolean } | null;
 
 /** Shown while nobody answers for the server: the one who did lost access or changed their password. */
 export function SmtpConfirm({ host, seen }: { host: string; seen: string }) {
@@ -50,7 +50,7 @@ export function SmtpConfirm({ host, seen }: { host: string; seen: string }) {
 }
 
 /** The SMTP server ADTsunami sends its own mail through (password reset links, invites): the test and remove, the fields behind "Change". */
-export function SmtpSection({ saved, trusted }: { saved: Saved; trusted: boolean }) {
+export function SmtpSection({ saved }: { saved: Saved }) {
   const t = useTranslations();
   const errorText = useErrorText();
   const toast = useToast();
@@ -60,9 +60,10 @@ export function SmtpSection({ saved, trusted }: { saved: Saved; trusted: boolean
     <Replaceable
       name={t("integrations.smtp.title")}
       saved={Boolean(saved)}
+      attention={saved?.readable === false}
       actions={
         <>
-          {trusted && (
+          {saved?.trusted && saved.readable && (
             <Button
               type="button"
               variant="secondary"
@@ -146,8 +147,8 @@ function SmtpForm({ saved, done, cancel }: { saved: Saved } & ReplaceableForm) {
           id="smtp-password"
           type="password"
           label={t("integrations.smtp.fields.password")}
-          help={saved ? t("integrations.smtp.passwordKeep") : undefined}
-          required={!saved}
+          help={saved?.readable ? t("integrations.smtp.passwordKeep") : undefined}
+          required={!saved?.readable}
           maxLength={500}
           value={values.password}
           onChange={set("password")}

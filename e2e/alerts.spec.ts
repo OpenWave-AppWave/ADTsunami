@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { choose, createMember, expect, type Member, posted, signIn, test } from "./fixtures";
+import { choose, createMember, expect, type Member, openFields, posted, signIn, test, toasts } from "./fixtures";
 import { compose, decodedBody, inbox, sql } from "./mail";
 
 // Alerts and reports (feature 010) against the fake Meta (compose.dev.yaml, service fake-ads). Sklep Online (act_1001,
@@ -57,6 +57,7 @@ test.beforeAll(async ({ browser }) => {
 
   await page.goto("/integrations");
   const smtp = page.getByRole("region", { name: "System mail (SMTP)" });
+  await openFields(smtp);
   await smtp.getByLabel("SMTP server").fill("greenmail");
   await smtp.getByLabel("Port").fill("3465");
   await smtp.getByLabel("Login").fill("jan");
@@ -64,14 +65,14 @@ test.beforeAll(async ({ browser }) => {
   await smtp.getByLabel("Your ADTsunami password").fill(member.password);
   await smtp.getByLabel("Sender address").fill("no-reply@adtsunami.test");
   await smtp.getByRole("button", { name: "Test and save" }).click();
-  await expect(smtp.getByText("Signed in to the server and saved.")).toBeVisible();
+  await expect(toasts(page).getByText("Signed in to the server and saved.").first()).toBeVisible();
   const meta = page.getByRole("region", { name: "Meta Ads (native)" });
   await meta.getByLabel("App ID", { exact: true }).fill(APP_ID);
   await meta.getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
   await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
-  await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
+  await expect(toasts(page).getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.").first()).toBeVisible();
   await page.goto("/accounts");
   await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
   await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();

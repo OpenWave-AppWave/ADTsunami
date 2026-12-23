@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { choose, createMember, expect, type Member, signIn, test } from "./fixtures";
+import { choose, createMember, expect, type Member, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Leads (feature 004) against the fake Zernio and Meta (compose.dev.yaml, service fake-ads on 127.0.0.1:3002): a
@@ -73,7 +73,7 @@ test.beforeAll(async ({ browser }) => {
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
   await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
-  await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
+  await expect(toasts(page).getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.").first()).toBeVisible();
 });
 
 const leadRow = (text: string) => page.getByRole("main").getByRole("row").filter({ hasText: text });

@@ -188,13 +188,10 @@ export function MetaSection({ saved, expiresSoon, leadScopes }: { saved: Connect
 
   return (
     <div className="grid gap-5">
-      {saved ? (
+      {saved && (
         <>
           <div className="grid gap-1.5 text-sm">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <ConnectionStatus connection={saved} />
-              <span className="min-w-0 font-medium">{saved.label}</span>
-            </div>
+            <p className="font-medium">{saved.label}</p>
             <ConnectionProblem connection={saved} />
             {/* Separate facts, spaced apart (no middot chain): the token, when it expires, what it reaches. */}
             <ul className="flex flex-wrap gap-x-6 gap-y-1 text-text-secondary">
@@ -214,8 +211,6 @@ export function MetaSection({ saved, expiresSoon, leadScopes }: { saved: Connect
           </div>
           <LeadAccess connection={saved} leadScopes={leadScopes} />
         </>
-      ) : (
-        <Badge variant="neutral">{t("status.off")}</Badge>
       )}
       <Replaceable
         name={t("meta.title")}

@@ -15,7 +15,7 @@ import { queueErasures } from "@/lib/connect/erasure-out";
 import { queueOceanEvents, queueRecording } from "@/lib/jobs";
 import { monthSpent } from "@/lib/ad-generator/service";
 import * as openrouter from "@/lib/openrouter";
-import { decryptSecret, encryptSecret } from "@/lib/secrets";
+import { decryptSecret, encryptSecret, readable } from "@/lib/secrets";
 import { type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
 
 // ---- OpenRouter key and models (Integrations)
@@ -106,8 +106,8 @@ export async function openRouterStatus() {
     .leftJoin(user, eq(user.id, appSetting.updatedById))
     .where(eq(appSetting.name, "openrouter"));
   if (!row) return null;
-  const { last4, sttModel, llmModel, budgetUsd } = stored.parse(JSON.parse(row.value));
-  return { last4, sttModel, llmModel, budgetUsd, monthSpentUsd: await monthSpent(db, "openrouter"), updatedAt: row.updatedAt, updatedBy: row.updatedBy };
+  const { last4, sttModel, llmModel, budgetUsd, key } = stored.parse(JSON.parse(row.value));
+  return { last4, readable: readable(key, OPENROUTER_AAD), sttModel, llmModel, budgetUsd, monthSpentUsd: await monthSpent(db, "openrouter"), updatedAt: row.updatedAt, updatedBy: row.updatedBy };
 }
 
 /** Asks OpenRouter about the saved key: its credit limit (null: none) and what it has used, in USD. */

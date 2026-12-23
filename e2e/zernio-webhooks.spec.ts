@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, type Member, signIn, test } from "./fixtures";
+import { createMember, expect, type Member, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, inbox, sql } from "./mail";
 
 // Zernio webhooks against the fake Zernio (compose.dev.yaml, service fake-ads on 127.0.0.1:3002), which keeps the
@@ -54,6 +54,7 @@ test.beforeAll(async ({ browser }) => {
   // System mail on GreenMail, as password-reset.spec.ts sets it up: the notification emails go out through it.
   await page.goto("/integrations");
   const smtp = page.getByRole("region", { name: "System mail (SMTP)" });
+  await openFields(smtp);
   await smtp.getByLabel("SMTP server").fill("greenmail");
   await smtp.getByLabel("Port").fill("3465");
   await smtp.getByLabel("Login").fill("jan");
@@ -61,7 +62,7 @@ test.beforeAll(async ({ browser }) => {
   await smtp.getByLabel("Your ADTsunami password").fill(member.password);
   await smtp.getByLabel("Sender address").fill("no-reply@adtsunami.test");
   await smtp.getByRole("button", { name: "Test and save" }).click();
-  await expect(smtp.getByText("Signed in to the server and saved.")).toBeVisible();
+  await expect(toasts(page).getByText("Signed in to the server and saved.").first()).toBeVisible();
 });
 
 const zernio = () => page.getByRole("region", { name: "Zernio" });

@@ -11,11 +11,11 @@ import { Button } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { removeConnectionAction } from "./actions";
-import { KeyForm } from "./key-form";
+import { KeyFacts, KeyForm } from "./key-form";
 import { ConfirmRemove, ConnectionProblem, ConnectionStatus, type ConnectionView, RefreshAccountsButton } from "./meta-form";
 import { useErrorText } from "@/lib/error-text";
 
-type KeyView = { last4: string; updatedAt: Date; updatedBy: string | null } | null;
+type KeyView = { last4: string; updatedAt: Date; updatedBy: string | null; readable: boolean } | null;
 type Message = { error?: string; success?: string };
 
 /** The Pages a login's lead ads collect on; a Page the login was not granted brings no leads, and says how to fix it. */
@@ -79,55 +79,47 @@ export function ZernioSection({
 
   return (
     <div className="grid gap-8">
-      <div className="grid gap-5">
-        <div className="grid gap-1.5 text-sm">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {zernioKey ? <Badge variant="success">{t("status.on")}</Badge> : <Badge variant="neutral">{t("status.off")}</Badge>}
-            {zernioKey && <span className="font-medium">{t("zernio.keyLast4", { last4: zernioKey.last4 })}</span>}
-          </div>
-          {zernioKey && <p className="text-xs text-muted-foreground">{changed(zernioKey.updatedBy, zernioKey.updatedAt)}</p>}
-        </div>
-
-        <Replaceable
-          name={t("zernio.fields.key")}
-          saved={Boolean(zernioKey)}
-          actions={
-            <ConfirmRemove
-              label={t("zernio.removeKey")}
-              title={t("zernio.removeKeyTitle")}
-              body={t("zernio.removeKeyBody")}
-              confirm={t("zernio.removeKey")}
-              disabled={busy}
-              onConfirm={async () => {
-                const result = await runLong("removeZernioKey");
-                if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
-                setConnectMessage({});
-                toast({ title: t("zernio.keyRemoved") });
-                router.refresh();
-              }}
-            />
-          }
-        >
-          {(form) => (
-            <KeyForm
-              id="zernio"
-              label={t("zernio.fields.key")}
-              help={t("zernio.keyHelp")}
-              submit={t("zernio.save")}
-              cancel={form.cancel}
-              save={async (key, own) => {
-                const result = await runLong("saveZernioKey", key, own);
-                if (!result.ok) return errorText(result.error);
-                toast({ title: t("zernio.saved") });
-                // The key is saved either way; the webhook's own state stands below.
-                if (result.webhook !== "set_up") toast({ title: t("zernio.webhookFailed", { reason: errorText(result.webhook) }), variant: "error" });
-                router.refresh();
-                form.done();
-              }}
-            />
-          )}
-        </Replaceable>
-      </div>
+      <Replaceable
+        name={t("zernio.fields.key")}
+        saved={Boolean(zernioKey)}
+        attention={zernioKey?.readable === false}
+        summary={zernioKey && <KeyFacts saved={zernioKey} />}
+        actions={
+          <ConfirmRemove
+            label={t("zernio.removeKey")}
+            title={t("zernio.removeKeyTitle")}
+            body={t("zernio.removeKeyBody")}
+            confirm={t("zernio.removeKey")}
+            disabled={busy}
+            onConfirm={async () => {
+              const result = await runLong("removeZernioKey");
+              if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
+              setConnectMessage({});
+              toast({ title: t("zernio.keyRemoved") });
+              router.refresh();
+            }}
+          />
+        }
+      >
+        {(form) => (
+          <KeyForm
+            id="zernio"
+            label={t("zernio.fields.key")}
+            help={t("zernio.keyHelp")}
+            submit={t("zernio.save")}
+            cancel={form.cancel}
+            save={async (key, own) => {
+              const result = await runLong("saveZernioKey", key, own);
+              if (!result.ok) return errorText(result.error);
+              toast({ title: t("zernio.saved") });
+              // The key is saved either way; the webhook's own state stands below.
+              if (result.webhook !== "set_up") toast({ title: t("zernio.webhookFailed", { reason: errorText(result.webhook) }), variant: "error" });
+              router.refresh();
+              form.done();
+            }}
+          />
+        )}
+      </Replaceable>
 
       {webhooks}
 

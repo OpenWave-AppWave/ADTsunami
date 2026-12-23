@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
+import en from "../messages/en.json" with { type: "json" };
 import { type Browser, type BrowserContextOptions, test as base, expect, type Locator, type Page } from "@playwright/test";
 
 export { expect };
@@ -21,6 +22,25 @@ export async function choose(scope: Page | Locator, label: string, value: string
 
 /** The value an Ocean Select or DateField posts: its named hidden input. */
 export const posted = (scope: Page | Locator, name: string) => scope.locator(`input[name="${name}"]`);
+
+/**
+ * The toasts' own region (Radix names it "{label} (F8)"). Radix also announces each toast once in a separate live region
+ * for screen readers, so the same words are on the page twice for a moment: read them where they are shown.
+ */
+export const toasts = (page: Page) => page.getByRole("region", { name: `${en.toast.label} (F8)`, exact: true });
+
+/** On Integrations: "Change", when the service is saved already (its fields show only then or while there is none). */
+export async function openFields(service: Locator) {
+  await service.waitFor();
+  const change = service.getByRole("button", { name: /^Change: / });
+  if (await change.count()) {
+    // A click before hydration does nothing: again until the fields are there.
+    await expect(async () => {
+      if (await change.count()) await change.click();
+      await expect(change).toHaveCount(0, { timeout: 1_000 });
+    }).toPass();
+  }
+}
 
 // Locally there is no proxy, so each browser context gets its own client address for the sign-in rate limiter.
 const clientIp = () => `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;

@@ -1,4 +1,4 @@
-import { createMember, expect, newPassword, newUserPage, signIn, test } from "./fixtures";
+import { createMember, expect, newPassword, newUserPage, openFields, signIn, test, toasts } from "./fixtures";
 import { inbox, sql } from "./mail";
 
 test("the mail server stops with the password of whoever set it, until somebody confirms it", async ({ page, browser }) => {
@@ -9,6 +9,7 @@ test("the mail server stops with the password of whoever set it, until somebody 
   await page.goto("/integrations");
   const smtp = page.getByRole("region", { name: "System mail (SMTP)" });
   const save = async (from: string) => {
+    await openFields(smtp);
     await smtp.getByLabel("SMTP server").fill("greenmail");
     await smtp.getByLabel("Port").fill("3465");
     await smtp.getByLabel("Login").fill("jan");
@@ -16,7 +17,7 @@ test("the mail server stops with the password of whoever set it, until somebody 
     await smtp.getByLabel("Sender address").fill(from);
     await smtp.getByLabel("Your ADTsunami password").fill(setter.password);
     await smtp.getByRole("button", { name: "Test and save" }).click();
-    await expect(smtp.getByText("Signed in to the server and saved.")).toBeVisible({ timeout: 40_000 });
+    await expect(toasts(page).getByText("Signed in to the server and saved.").first()).toBeVisible({ timeout: 40_000 });
   };
   await save("no-reply@adtsunami.test");
   await expect(smtp.getByText("Set up", { exact: true })).toBeVisible();

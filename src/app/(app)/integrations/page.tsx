@@ -19,7 +19,8 @@ import { smtpStatus } from "@/lib/system-mail";
 import { webhookPanel } from "@/lib/zernio-webhooks";
 import { ApiSection } from "./api-section";
 import { McpSection } from "./mcp-section";
-import { MetaSection } from "./meta-form";
+import { Unreadable } from "./key-form";
+import { ConnectionStatus, MetaSection } from "./meta-form";
 import { OceanSection } from "./ocean-section";
 import { OpenRouterSection } from "./openrouter-section";
 import { RunwareSection } from "./runware-section";
@@ -36,13 +37,16 @@ export async function generateMetadata(): Promise<Metadata> {
 const GROUPS = ["ads", "ai", "mail", "ocean", "api"] as const;
 type GroupId = (typeof GROUPS)[number];
 
-function Group({ id, title, intro, children }: { id: GroupId; title: string; intro: ReactNode; children: ReactNode }) {
+function Group({ id, title, intro, status, children }: { id: GroupId; title: string; intro: ReactNode; status?: ReactNode; children: ReactNode }) {
   return (
     <section id={id} aria-labelledby={`${id}-title`} className="grid scroll-mt-6 gap-3">
       <div className="grid gap-1">
-        <h2 id={`${id}-title`} className="text-base font-medium">
-          {title}
-        </h2>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 id={`${id}-title`} className="text-base font-medium">
+            {title}
+          </h2>
+          {status}
+        </div>
         <p className="max-w-prose text-sm text-text-secondary">{intro}</p>
       </div>
       {children}
@@ -51,9 +55,9 @@ function Group({ id, title, intro, children }: { id: GroupId; title: string; int
 }
 
 /** One service: what it does, its state, then its form or "Change". */
-function Card({ id, title, intro, children }: { id: string; title: string; intro: ReactNode; children: ReactNode }) {
+function Card({ id, title, intro, status, children }: { id: string; title: string; intro: ReactNode; status: ReactNode; children: ReactNode }) {
   return (
-    <Panel id={id} headingLevel={3} aria-labelledby={`${id}-title`} title={<span id={`${id}-title`}>{title}</span>} className="scroll-mt-6" bodyClassName="grid gap-5 pt-1">
+    <Panel id={id} headingLevel={3} aria-labelledby={`${id}-title`} title={<span id={`${id}-title`}>{title}</span>} action={status} className="scroll-mt-6" bodyClassName="grid gap-5 pt-1">
       <p className="max-w-prose text-sm text-text-secondary">{intro}</p>
       {children}
     </Panel>
@@ -78,6 +82,8 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const native = connections.find((c) => c.kind === "native") ?? null;
   const callback = typeof query.zernio === "string" ? query.zernio : null;
 
+  const off = <Badge variant="neutral">{t("status.off")}</Badge>;
+  const key = (saved: { last4: string; readable: boolean } | null) => (saved ? <Badge variant={saved.readable ? "success" : "warning"}>{t("status.key", { last4: saved.last4 })}</Badge> : off);
   const titles: Record<GroupId, string> = { ads: t("groups.ads.title"), ai: t("groups.ai.title"), mail: t("smtp.title"), ocean: t("ocean.title"), api: t("api.title") };
 
   return (
@@ -98,10 +104,10 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       </div>
 
       <Group id="ads" title={titles.ads} intro={t("groups.ads.intro")}>
-        <Card id="meta" title={t("meta.title")} intro={t("meta.intro")}>
+        <Card id="meta" title={t("meta.title")} intro={t("meta.intro")} status={native ? <ConnectionStatus connection={native} /> : off}>
           <MetaSection saved={native} expiresSoon={native?.status === "ok" && native.expiresSoon} leadScopes={LEAD_SCOPES} />
         </Card>
-        <Card id="zernio" title={t("zernio.title")} intro={t("zernio.intro")}>
+        <Card id="zernio" title={t("zernio.title")} intro={t("zernio.intro")} status={key(zernioKey)}>
           <ZernioSection
             zernioKey={zernioKey}
             connections={connections.filter((c) => c.kind === "zernio")}
@@ -118,30 +124,33 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       </Group>
 
       <Group id="ai" title={titles.ai} intro={t("groups.ai.intro")}>
-        <Card id="openrouter" title={t("openrouter.title")} intro={t("openrouter.intro")}>
+        <Card id="openrouter" title={t("openrouter.title")} intro={t("openrouter.intro")} status={key(openRouter)}>
           <OpenRouterSection saved={openRouter} defaults={{ sttModel: DEFAULT_STT_MODEL, llmModel: DEFAULT_LLM_MODEL }} />
         </Card>
-        <Card id="runware" title={t("runware.title")} intro={t("runware.intro")}>
+        <Card id="runware" title={t("runware.title")} intro={t("runware.intro")} status={key(runware)}>
           <RunwareSection saved={runware} defaultBudget={DEFAULT_BUDGET_USD} />
         </Card>
       </Group>
 
-      <Group id="mail" title={titles.mail} intro={t("smtp.intro")}>
+      <Group
+        id="mail"
+        title={titles.mail}
+        intro={t("smtp.intro")}
+        status={!smtp ? off : !smtp.readable ? <Badge variant="warning">{t("status.broken")}</Badge> : smtp.trusted ? <Badge variant="success">{t("status.on")}</Badge> : <Badge variant="warning">{t("smtp.confirm.badge")}</Badge>}
+      >
         <div className="surface-panel grid gap-5 p-4">
-          <div className="grid gap-1.5 text-sm">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              {!smtp ? <Badge variant="neutral">{t("status.off")}</Badge> : smtp.trusted ? <Badge variant="success">{t("status.on")}</Badge> : <Badge variant="warning">{t("smtp.confirm.badge")}</Badge>}
-              {smtp ? <span className="font-medium">{smtp.host}</span> : <span className="text-text-secondary">{t("smtp.off")}</span>}
+          {smtp ? (
+            <div className="grid gap-1 text-sm">
+              <p className="font-medium [overflow-wrap:anywhere]">{`${smtp.host}:${smtp.port}`}</p>
+              <p className="text-text-secondary [overflow-wrap:anywhere]">{t("smtp.sender", { login: smtp.username, sender: `${smtp.fromName} <${smtp.fromEmail}>` })}</p>
+              <p className="text-xs text-muted-foreground">{t("changed", { name: smtp.updatedBy ?? t("system"), date: format.dateTime(smtp.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}</p>
             </div>
-            {smtp && <p className="text-text-secondary [overflow-wrap:anywhere]">{`${smtp.fromName} <${smtp.fromEmail}>`}</p>}
-            {smtp?.updatedAt && (
-              <p className="text-xs text-muted-foreground">
-                {t("changed", { name: smtp.updatedBy ?? t("system"), date: format.dateTime(smtp.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}
-              </p>
-            )}
-          </div>
-          {smtp && !smtp.trusted && <SmtpConfirm host={smtp.host} seen={smtp.updatedAt.toISOString()} />}
-          <SmtpSection trusted={smtp?.trusted === true} saved={smtp && { host: smtp.host, port: smtp.port, username: smtp.username, fromEmail: smtp.fromEmail, fromName: smtp.fromName }} />
+          ) : (
+            <p className="text-sm text-text-secondary">{t("smtp.off")}</p>
+          )}
+          {smtp && !smtp.readable && <Unreadable>{t("smtp.unreadable")}</Unreadable>}
+          {smtp && smtp.readable && !smtp.trusted && <SmtpConfirm host={smtp.host} seen={smtp.updatedAt.toISOString()} />}
+          <SmtpSection saved={smtp && { host: smtp.host, port: smtp.port, username: smtp.username, fromEmail: smtp.fromEmail, fromName: smtp.fromName, trusted: smtp.trusted, readable: smtp.readable }} />
         </div>
       </Group>
 

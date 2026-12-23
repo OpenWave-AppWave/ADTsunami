@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, choose, createMember, expect, type FakeRequest, type Member, posted, signIn, test } from "./fixtures";
+import { adWrites, choose, createMember, expect, type FakeRequest, type Member, posted, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Publishing from the generator (feature 015) against the fake Runware, Meta and Zernio (e2e/fake-ads/server.mjs): a
@@ -73,7 +73,7 @@ test("a generated package: Runware key, a brief, its copy and one image", async 
     await runware.getByLabel(en.integrations.runware.fields.key).fill("runware-good-key-0001");
     await runware.getByLabel("Your ADTsunami password").fill(member.password);
     await runware.getByRole("button", { name: en.integrations.runware.save }).click();
-    await expect(runware.getByText(en.integrations.runware.saved)).toBeVisible();
+    await expect(toasts(page).getByText(en.integrations.runware.saved)).toBeVisible();
   }
   await runware.getByLabel(en.integrations.runware.fields.budget).fill("20");
   await runware.getByRole("button", { name: en.integrations.runware.saveBudget }).click();

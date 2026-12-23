@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, createMember, expect, posted, signIn, test } from "./fixtures";
+import { adWrites, createMember, expect, posted, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // The AI manager's phase B (feature 019) against the fake AI (OpenRouter), the fake Runware and the fake Meta
@@ -76,14 +76,14 @@ test("set up: the native connection, Sklep Online tracked with goals, OpenRouter
     await openRouter.getByLabel(en.integrations.openrouter.fields.key).fill(OPENROUTER_KEY);
     await openRouter.getByLabel("Your ADTsunami password").fill(member.password);
     await openRouter.getByRole("button", { name: en.integrations.openrouter.save }).click();
-    await expect(openRouter.getByText(en.integrations.openrouter.saved)).toBeVisible();
+    await expect(toasts(page).getByText(en.integrations.openrouter.saved)).toBeVisible();
   }
   const runware = page.getByRole("region", { name: en.integrations.runware.title });
   if (!(await runware.getByText(/…0001/).isVisible())) {
     await runware.getByLabel(en.integrations.runware.fields.key).fill("runware-good-key-0001");
     await runware.getByLabel("Your ADTsunami password").fill(member.password);
     await runware.getByRole("button", { name: en.integrations.runware.save }).click();
-    await expect(runware.getByText(en.integrations.runware.saved)).toBeVisible();
+    await expect(toasts(page).getByText(en.integrations.runware.saved)).toBeVisible();
   }
   await runware.getByLabel(en.integrations.runware.fields.budget).fill("20");
   await runware.getByRole("button", { name: en.integrations.runware.saveBudget }).click();

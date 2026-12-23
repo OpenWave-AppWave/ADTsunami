@@ -42,6 +42,16 @@ export function encryptSecret(plaintext: string, aad: string): string {
   return [FORMAT, id, iv.toString("base64url"), ciphertext.toString("base64url"), cipher.getAuthTag().toString("base64url")].join(".");
 }
 
+/** Whether a stored secret still opens (its key may be gone from ENCRYPTION_KEYS), for the page that offers to replace it. */
+export function readable(stored: string, aad: string): boolean {
+  try {
+    decryptSecret(stored, aad);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function decryptSecret(stored: string, aad: string): string {
   const [format, id, iv, ciphertext, tag] = stored.split(".");
   if (format !== FORMAT || !iv || !ciphertext || !tag) throw new Error("unsupported secret format");

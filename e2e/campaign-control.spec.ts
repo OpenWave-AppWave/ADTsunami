@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, choose, createMember, expect, type FakeRequest, type Member, signIn, test } from "./fixtures";
+import { adWrites, choose, createMember, expect, type FakeRequest, type Member, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Campaign control (feature 014) against the fake Meta and Zernio (e2e/fake-ads/server.mjs): a read-only token shows
@@ -62,6 +62,7 @@ const dialog = () => page.getByRole("alertdialog");
 
 async function saveNative(token: string) {
   await page.goto("/integrations");
+  await openFields(meta());
   await meta().getByLabel("App ID", { exact: true }).fill("1234567890");
   await meta().getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta().getByLabel("Access token", { exact: true }).fill(token);
@@ -77,7 +78,7 @@ async function audit() {
 
 test("a token without ads_management connects read-only: pages show the notice instead of the controls", async () => {
   await saveNative(READ_ONLY_TOKEN);
-  await expect(meta().getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
+  await expect(toasts(page).getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.").first()).toBeVisible();
   await expect(meta().getByText(en.integrations.meta.changes.readOnly)).toBeVisible();
   await page.goto("/accounts");
   await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();

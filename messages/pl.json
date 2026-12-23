@@ -493,13 +493,17 @@
         "check": "Przez ten serwer idą linki do zmiany hasła i zaproszenia. Jeśli zespół nie planował tej zmiany, sprawdź ją teraz i zmień hasła osób, których dotyczy.",
         "button": "Otwórz Integracje",
         "footer": "Wysłane do wszystkich aktywnych osób w zespole przez poprzedni serwer poczty."
-      }
+      },
+      "unreadable": "Zapisanego hasła nie da się odczytać, więc poczta systemowa nie wychodzi. Wpisz je jeszcze raz.",
+      "sender": "Login: {login}. Nadawca: {sender}"
     },
     "status": {
       "ok": "Działa",
       "needs_reconnect": "Wymaga ponownego połączenia",
       "off": "Nieskonfigurowane",
-      "on": "Skonfigurowane"
+      "on": "Skonfigurowane",
+      "key": "Klucz API …{last4}",
+      "broken": "Nie działa"
     },
     "accounts": "Dostępne konta reklamowe: {count, number}",
     "refreshAccounts": "Odśwież konta",
@@ -556,7 +560,6 @@
       "title": "Runware",
       "intro": "Pisze teksty reklam i rysuje obrazy dla generatora reklam. Runware obciąża Twoje konto Runware; budżet poniżej zatrzymuje generowanie tutaj, zanim zostanie przekroczony.",
       "noKey": "Brak zapisanego klucza API",
-      "keyLast4": "Klucz API …{last4}",
       "spent": "W tym miesiącu: {spent} z {budget}",
       "fields": {
         "key": "Klucz API Runware",
@@ -577,7 +580,6 @@
       "title": "Zernio",
       "intro": "Łączy przez aplikację Meta należącą do Zernio: nie potrzebujesz własnej aplikacji ani weryfikacji w Meta. Po wyczerpaniu darmowego limitu Zernio pobiera opłaty i przechowuje pobrane dane reklamowe.",
       "noKey": "Brak zapisanego klucza API",
-      "keyLast4": "Klucz API …{last4}",
       "fields": {
         "key": "Klucz API Zernio"
       },
@@ -656,7 +658,6 @@
       "title": "OpenRouter",
       "intro": "Transkrybuje nagrania rozmów dodane do leadów (z podziałem na rozmówców) i je podsumowuje. OpenRouter obciąża Twoje konto OpenRouter; dostawców prosimy, by nie przechowywali nagrań ani tekstów.",
       "noKey": "Brak zapisanego klucza API",
-      "keyLast4": "Klucz API …{last4}",
       "fields": {
         "key": "Klucz API OpenRouter",
         "sttModel": "Model transkrypcji",
@@ -683,7 +684,8 @@
       "budgetSaved": "Budżet zapisany.",
       "modelsTitle": "Modele",
       "budgetTitle": "Menedżer AI"
-    }
+    },
+    "keyUnreadable": "Zapisanego klucza nie da się odczytać, więc nie działa. Zapisz go jeszcze raz."
   },
   "connection": {
     "wrong_password": "nieprawidłowy login lub hasło (dla Google użyj hasła aplikacji)",

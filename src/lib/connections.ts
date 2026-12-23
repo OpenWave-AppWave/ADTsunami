@@ -9,7 +9,7 @@ import { checkLeadPagesSoon } from "@/lib/lead-cursors";
 import * as graph from "@/lib/meta-graph";
 import type { NativeCredentials } from "@/lib/meta-graph";
 import { queueNotification } from "@/lib/notifications";
-import { decryptSecret, encryptSecret } from "@/lib/secrets";
+import { decryptSecret, encryptSecret, readable } from "@/lib/secrets";
 import { actorIsActive, type Allowed, isUniqueViolation, type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
@@ -199,7 +199,8 @@ export async function zernioStatus() {
     .leftJoin(user, eq(user.id, appSetting.updatedById))
     .where(eq(appSetting.name, "zernio"));
   if (!row) return null;
-  return { last4: zernioStored.parse(JSON.parse(row.value)).last4, updatedAt: row.updatedAt, updatedBy: row.updatedBy };
+  const { last4, key } = zernioStored.parse(JSON.parse(row.value));
+  return { last4, readable: readable(key, ZERNIO_AAD), updatedAt: row.updatedAt, updatedBy: row.updatedBy };
 }
 
 /** This deployment's id (names its Zernio profile); generated once and kept when the Zernio key changes. */

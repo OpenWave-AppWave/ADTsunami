@@ -2,12 +2,8 @@ import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, signIn, test } from "./fixtures";
+import { createMember, expect, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
-
-// The toasts' own region (Radix names it "{label} (F8)"). Radix also announces each toast once in a separate live
-// region for screen readers, so the same words are on the page twice for a moment: read them where they are shown.
-const toasts = (page: Page) => page.getByRole("region", { name: `${en.toast.label} (F8)`, exact: true });
 
 // Call recordings (feature 018) against the fake OpenRouter (compose.dev.yaml: OPENROUTER_API_URL on fake-ads): the key in
 // Integrations, a 2-second audio file uploaded to a lead, transcribed by the worker with two speakers and summarised,
@@ -64,13 +60,24 @@ test("OpenRouter key: a wrong key is refused, the good one is saved, tested and 
   await openRouter().getByLabel(tr.fields.key).fill(GOOD_KEY);
   await openRouter().getByLabel("Your ADTsunami password").fill(member.password);
   await openRouter().getByRole("button", { name: tr.save }).click();
-  await expect(openRouter().getByText(tr.saved)).toBeVisible();
+  await expect(toasts(page).getByText(tr.saved)).toBeVisible();
   await expect(openRouter().getByText("API key …0001")).toBeVisible();
+  // Saved: no field to fill in. "Change" opens one with the focus in it, "Cancel" drops what was typed.
+  await expect(openRouter().getByLabel(tr.fields.key)).toHaveCount(0);
+  await expect(openRouter().getByLabel("Your ADTsunami password")).toHaveCount(0);
+  const change = openRouter().getByRole("button", { name: `Change: ${tr.fields.key}` });
+  await change.click();
+  await expect(openRouter().getByLabel(tr.fields.key)).toBeFocused();
+  await openRouter().getByLabel(tr.fields.key).fill("sk-or-v1-typed-by-mistake");
+  await openRouter().getByRole("button", { name: en.replaceable.cancel }).click();
+  await expect(change).toBeFocused();
+  await change.click();
   await expect(openRouter().getByLabel(tr.fields.key)).toHaveValue("");
+  await openRouter().getByRole("button", { name: en.replaceable.cancel }).click();
   expect(await page.content()).not.toContain(GOOD_KEY);
 
   await openRouter().getByRole("button", { name: tr.test }).click();
-  await expect(openRouter().getByText("The key works. Used $0.25 of its $10.00 limit.")).toBeVisible();
+  await expect(toasts(page).getByText("The key works. Used $0.25 of its $10.00 limit.")).toBeVisible();
   await expect(openRouter().getByLabel(tr.fields.sttModel)).toHaveValue("elevenlabs/scribe-v2");
   await audit();
   await page.setViewportSize({ width: 1440, height: 900 });

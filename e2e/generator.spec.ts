@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { choose, createMember, expect, signIn, test } from "./fixtures";
+import { choose, createMember, expect, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // The ad generator (feature 006) against the fake Runware (compose.dev.yaml, service fake-ads: POST /runware). Every
@@ -40,16 +40,17 @@ async function setBudget(usd: string) {
 test("Runware key: a wrong key is refused, the good one is saved with a budget and never shown again", async () => {
   await page.goto("/integrations");
   await runware().getByLabel(tr.fields.key).fill("runware-wrong-key-0002");
-  await runware().getByLabel(tr.fields.budget).fill("20");
   await runware().getByLabel("Your ADTsunami password").fill(member.password);
   await runware().getByRole("button", { name: tr.save }).click();
   await expect(runware().getByText(en.errors.runware_key_refused)).toBeVisible();
   await runware().getByLabel(tr.fields.key).fill(GOOD_KEY);
   await runware().getByLabel("Your ADTsunami password").fill(member.password);
   await runware().getByRole("button", { name: tr.save }).click();
-  await expect(runware().getByText(tr.saved)).toBeVisible();
+  await expect(toasts(page).getByText(tr.saved)).toBeVisible();
+  await setBudget("20");
   await page.reload();
   await expect(runware().getByText(/…0001/)).toBeVisible();
+  await expect(runware().getByLabel(tr.fields.key)).toHaveCount(0);
   expect(await page.content()).not.toContain(GOOD_KEY);
 });
 
