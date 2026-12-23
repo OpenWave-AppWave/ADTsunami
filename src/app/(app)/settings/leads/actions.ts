@@ -9,6 +9,7 @@ import { withoutQueryValues } from "@/lib/db";
 import { saveReportSettings } from "@/lib/digest";
 import { removeSlack, saveAlertSettings, saveRouting, saveSlack, sendSlackTest } from "@/lib/lead-alerts";
 import { isLocale } from "@/lib/locale";
+import { withOwnPassword } from "@/lib/own-password";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
 import { stillSignedIn } from "@/lib/team";
@@ -35,11 +36,11 @@ export async function saveAlertSettingsAction(slaMinutes: number, includeContact
 }
 
 /** Stores the Slack webhook (validated, encrypted); alerts to Slack use the language the member uses now. */
-export async function saveSlackAction(url: string) {
-  const { user, session } = await requireMember();
+export async function saveSlackAction(url: string, ownPassword: string) {
+  await requireMember();
   if (typeof url !== "string" || url.length > 500) return { ok: false, error: "slack_url_invalid" } as const;
   const locale = await getLocale();
-  const result = await withoutQueryValues(saveSlack(user.id, url, isLocale(locale) ? locale : "pl", (tx) => stillSignedIn(tx, user.id, session.id)));
+  const result = await withOwnPassword(ownPassword, (by, allowed) => saveSlack(by.id, url, isLocale(locale) ? locale : "pl", allowed));
   if (result.ok) refresh();
   return result;
 }

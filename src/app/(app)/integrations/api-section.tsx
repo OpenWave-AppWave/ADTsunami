@@ -5,6 +5,7 @@ import { useState } from "react";
 import { CopyField } from "@/components/copy-field";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
+import { OwnPasswordField } from "@/components/own-password-field";
 import { useToast } from "@/components/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,6 @@ const DAYS = ["30", "90", "365", "never"] as const;
 /** API keys: the working ones with what they may do, and a form for a new one. The key itself is shown once. */
 export function ApiSection({ keys }: { keys: KeyRow[] }) {
   const t = useTranslations("integrations.api");
-  const tTeam = useTranslations("team");
   const format = useFormatter();
   const errorText = useErrorText();
   const toast = useToast();
@@ -151,7 +151,7 @@ export function ApiSection({ keys }: { keys: KeyRow[] }) {
           <Label htmlFor="api-key-days">{t("expiry")}</Label>
           <Select id="api-key-days" value={days} onValueChange={setDays} options={DAYS.map((d) => ({ value: d, label: d === "never" ? t("never") : t("days", { days: Number(d) }) }))} />
         </div>
-        <Field id="api-key-own-password" type="password" label={tTeam("ownPassword")} required maxLength={1024} value={own} onChange={(e) => setOwn(e.target.value)} autoComplete="current-password" />
+        <OwnPasswordField id="api-key-own-password" value={own} onChange={setOwn} />
         <div>
           <Button type="submit" pending={pending}>
             {t("create")}

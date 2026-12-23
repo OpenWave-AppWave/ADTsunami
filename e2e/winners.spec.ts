@@ -46,6 +46,7 @@ async function reasonsOnFocus(badge: Locator) {
   return text;
 }
 
+let member: ReturnType<typeof createMember>;
 test.beforeAll(async ({ browser }) => {
   sql(
     "delete from alert_rule; delete from ad_score; delete from ad_window; delete from lead; delete from ad; delete from adset; delete from reach_cache; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from zernio_delivery; delete from app_setting where name in ('zernio', 'zernio_webhook', 'leads_cursor_zernio', 'leads_cursor_native', 'ad_scoring'); update notification set sent_at = now() where sent_at is null;",
@@ -54,7 +55,8 @@ test.beforeAll(async ({ browser }) => {
   await fetch(`${FAKE}/__scenario`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scenario: "winners" }) });
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.212.0.1" } });
   page = await context.newPage();
-  await signIn(page, createMember("winners"));
+  member = createMember("winners");
+  await signIn(page, member);
 });
 
 test.afterAll(async () => {
@@ -69,6 +71,7 @@ test("after a sync the worker scores the ads: a winner, a tired winner, a loser 
   await meta.getByLabel("App ID", { exact: true }).fill("1234567890");
   await meta.getByLabel("App secret", { exact: true }).fill("0123456789abcdef0123456789abcdef");
   await meta.getByLabel("Access token", { exact: true }).fill("EAABfakeGoodToken0000000000000001");
+  await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
   await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
 

@@ -7,6 +7,7 @@ import { ConfirmRemove } from "@/app/(app)/integrations/meta-form";
 import { useErrorText } from "@/lib/error-text";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
+import { OwnPasswordField } from "@/components/own-password-field";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -156,6 +157,7 @@ export function SlackSection({ saved }: { saved: { last4: string; updatedAt: Dat
   const toast = useToast();
   const router = useRouter();
   const [url, setUrl] = useState("");
+  const [own, setOwn] = useState("");
   const [message, setMessage] = useState<Message>({});
   const [pending, startTransition] = useLongTask();
   return (
@@ -174,7 +176,8 @@ export function SlackSection({ saved }: { saved: { last4: string; updatedAt: Dat
           e.preventDefault();
           startTransition(async () => {
             setMessage({});
-            const result = await saveSlackAction(url);
+            const result = await saveSlackAction(url, own);
+            setOwn("");
             if (!result.ok) return setMessage({ error: errorText(result.error) });
             setUrl("");
             setMessage({ success: t("slack.savedToast") });
@@ -194,6 +197,7 @@ export function SlackSection({ saved }: { saved: { last4: string; updatedAt: Dat
           autoComplete="off"
           spellCheck={false}
         />
+        <OwnPasswordField id="slack-own-password" value={own} onChange={setOwn} />
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" pending={pending}>
             {t("slack.save")}

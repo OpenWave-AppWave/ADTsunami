@@ -30,6 +30,7 @@ let campaignId: string;
 let adA: string;
 let adB: string;
 
+let member: ReturnType<typeof createMember>;
 test.beforeAll(async ({ browser }) => {
   sql(
     "delete from manager_recommendation; delete from manager_run; delete from manager_test; delete from manager_autopilot; delete from ad_account_goal; " +
@@ -42,7 +43,8 @@ test.beforeAll(async ({ browser }) => {
   [adA, adB] = scenario.adIds;
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.219.0.1" } });
   page = await context.newPage();
-  await signIn(page, createMember("manager"));
+  member = createMember("manager");
+  await signIn(page, member);
 });
 
 test.afterAll(async () => {
@@ -73,10 +75,12 @@ test("set up: the native connection, Sklep Online tracked and synced, OpenRouter
   await meta.getByLabel("App ID", { exact: true }).fill("1234567890");
   await meta.getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
+  await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
   await expect(meta.getByText(en.integrations.meta.changes.ok)).toBeVisible();
   const openRouter = page.getByRole("region", { name: en.integrations.openrouter.title });
   await openRouter.getByLabel(en.integrations.openrouter.fields.key).fill(OPENROUTER_KEY);
+  await openRouter.getByLabel("Your ADTsunami password").fill(member.password);
   await openRouter.getByRole("button", { name: en.integrations.openrouter.save }).click();
   await expect(openRouter.getByText(en.integrations.openrouter.saved)).toBeVisible();
   await expect(openRouter.getByLabel(en.integrations.openrouter.fields.budget)).toHaveValue("10");

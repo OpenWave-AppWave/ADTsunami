@@ -46,6 +46,7 @@ let since: string;
 let until: string;
 let campaigns: string;
 
+let member: ReturnType<typeof createMember>;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
   sql(
@@ -55,13 +56,15 @@ test.beforeAll(async ({ browser }) => {
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.216.0.1" }, acceptDownloads: true });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   page = await context.newPage();
-  await signIn(page, createMember("compare"));
+  member = createMember("compare");
+  await signIn(page, member);
 
   await page.goto("/integrations");
   const meta = page.getByRole("region", { name: "Meta Ads (native)" });
   await meta.getByLabel("App ID", { exact: true }).fill("1234567890");
   await meta.getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
+  await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
   await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
   await page.goto("/accounts");
@@ -72,6 +75,7 @@ test.beforeAll(async ({ browser }) => {
   const zernio = page.getByRole("region", { name: "Zernio" });
   await page.goto("/integrations");
   await zernio.getByLabel("Zernio API key").fill("zernio-good-key-0001");
+  await zernio.getByLabel("Your ADTsunami password").fill(member.password);
   await zernio.getByRole("button", { name: "Check and save" }).click();
   await expect(zernio.getByText(/…0001/)).toBeVisible();
   await zernio.getByRole("button", { name: "Connect a business account" }).click();

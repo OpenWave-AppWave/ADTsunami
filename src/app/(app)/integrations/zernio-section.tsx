@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
+import { OwnPasswordField } from "@/components/own-password-field";
 import { useToast } from "@/components/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,7 @@ export function ZernioSection({
   const toast = useToast();
   const router = useRouter();
   const [key, setKey] = useState("");
+  const [own, setOwn] = useState("");
   // Each result stands under the action that produced it: saving the key (with the webhook it set up, or why not; the
   // key is saved either way) under the key form, the return from Zernio (?zernio=ok|<code>) and connect errors under
   // the connect buttons.
@@ -98,7 +100,8 @@ export function ZernioSection({
             e.preventDefault();
             startTransition(async () => {
               setKeyMessage({});
-              const result = await runLong("saveZernioKey", key);
+              const result = await runLong("saveZernioKey", key, own);
+              setOwn("");
               if (!result.ok) return setKeyMessage({ error: errorText(result.error) });
               setKey("");
               setKeyMessage({
@@ -123,6 +126,7 @@ export function ZernioSection({
             onChange={(e) => setKey(e.target.value)}
             autoComplete="new-password"
           />
+          <OwnPasswordField id="zernio-own-password" value={own} onChange={setOwn} />
           <div className="flex flex-wrap items-center gap-2">
             {/* With a key saved, the next step is connecting, so saving another key steps back to secondary. */}
             <Button type="submit" variant={zernioKey ? "secondary" : "default"} pending={pending}>

@@ -50,6 +50,7 @@ let statsPath: string;
 let since: string;
 let until: string;
 
+let member: ReturnType<typeof createMember>;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(240_000);
   sql(
@@ -58,7 +59,8 @@ test.beforeAll(async ({ browser }) => {
   await fake("/__reset", {});
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.203.0.1" }, acceptDownloads: true });
   page = await context.newPage();
-  await signIn(page, createMember("stats"));
+  member = createMember("stats");
+  await signIn(page, member);
 
   // Native, as meta-connection.spec.ts saves it; Sklep Online tracked and synced at ad level.
   await page.goto("/integrations");
@@ -66,6 +68,7 @@ test.beforeAll(async ({ browser }) => {
   await meta.getByLabel("App ID", { exact: true }).fill(APP_ID);
   await meta.getByLabel("App secret", { exact: true }).fill(APP_SECRET);
   await meta.getByLabel("Access token", { exact: true }).fill(GOOD_TOKEN);
+  await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
   await expect(meta.getByText("Connected to Meta: 2 ad accounts. Pick the ones to track in Ad accounts.")).toBeVisible();
   await page.goto("/accounts");
