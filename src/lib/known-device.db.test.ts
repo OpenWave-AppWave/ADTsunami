@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { account } from "@/db/schema";
-import { auth } from "@/lib/auth";
+import { POST } from "@/app/api/auth/[...all]/route";
 import { db } from "@/lib/db";
 import { deviceCookie, knownDevice, newDevice } from "@/lib/known-device";
 import { allow, used } from "@/lib/rate-limit";
@@ -15,7 +15,7 @@ let visitor = 0;
 const somewhere = () => `198.18.${Math.floor(++visitor / 250)}.${visitor % 250}`;
 
 async function signIn(given: { email?: string; password?: string; device?: string | null; ip?: string } = {}) {
-  const response = await auth.handler(
+  const response = await POST(
     new Request(new URL("/api/auth/sign-in/email", process.env.BETTER_AUTH_URL), {
       method: "POST",
       headers: { "Content-Type": "application/json", origin: new URL(process.env.BETTER_AUTH_URL!).origin, "x-forwarded-for": given.ip ?? somewhere(), ...(given.device && { cookie: `a=b; ${deviceCookie().name}=${given.device}` }) },
@@ -61,6 +61,33 @@ it("a known browser has 10 tries of its own, then the usual limits, and leaves t
   for (let i = 0; i < 10; i++) expect((await signIn({ device, ip, password: "wrong-password-1" })).status).toBe(401);
   expect((await signIn({ device, ip })).status).toBe(429);
   expect(used(`signin-fail:all:${address}`)).toBe(10);
+});
+
+it("many wrong passwords at once from a browser not known get no more tries than one by one, and the right one costs none", async () => {
+  const ip = somewhere();
+  for (let i = 0; i < 3; i++) expect((await signIn({ ip })).status).toBe(200);
+  expect(used(`signin-fail:all:${address}`)).toBe(0);
+  const at = await Promise.all(Array.from({ length: 25 }, () => signIn({ ip, password: "wrong-password-1" })));
+  expect(at.filter((r) => r.status === 401)).toHaveLength(10);
+  expect(at.filter((r) => r.status === 429)).toHaveLength(15);
+});
+
+it("a database that is down uses up nobody's tries, from a new browser and from a known one", async () => {
+  const { device } = await signIn();
+  const ip = somewhere();
+  const down = vi.spyOn(db, "insert").mockImplementation(() => {
+    throw new Error("connection refused");
+  });
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    for (const from of [null, device]) for (let i = 0; i < 12; i++) expect((await signIn({ ip, device: from })).status).toBe(500);
+  } finally {
+    down.mockRestore();
+    quiet.mockRestore();
+  }
+  expect(used(`signin-fail:all:${address}`)).toBe(0);
+  expect(used(`signin-device:${device?.split(".")[0]}`)).toBe(0);
+  expect((await signIn({ ip })).status).toBe(200);
 });
 
 it("a cookie works only for its address, its password, its time and as it was made", async () => {

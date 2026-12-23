@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo, connect } from "node:net";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
@@ -6,9 +7,12 @@ import { MAX_FORM_BYTES, MAX_PARAMETERS } from "./limit-requests.cjs";
 let server: Server;
 let base = "";
 const seen: (string | undefined)[] = [];
+// The port was somebody else's a moment ago, and their health checks may still arrive: only our own requests count.
+const MINE = randomUUID();
+const fetch = (url: string, init?: RequestInit) => globalThis.fetch(url, { ...init, headers: { ...(init?.headers as Record<string, string>), "x-test": MINE } });
 beforeAll(async () => {
   server = createServer(async (request, response) => {
-    seen.push(request.url);
+    if (request.headers["x-test"] === MINE) seen.push(request.url);
     let size = 0;
     try {
       for await (const chunk of request) size += chunk.length;
