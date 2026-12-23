@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResult } from "./ads-http";
-import { appsecretProof, campaignDays, campaigns, classifyGraphError, debugToken, formLeads, listAdAccounts, rateLimitWait, readAd, splitRange, usagePressure } from "./meta-graph";
+import { ads, adsets, appsecretProof, campaignDays, campaigns, classifyGraphError, debugToken, formLeads, listAdAccounts, rateLimitWait, readAd, splitRange, usagePressure } from "./meta-graph";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -204,5 +204,37 @@ describe("campaigns", () => {
     vi.stubGlobal("fetch", async () => json({ data: [{ id: "1", name: "Yen", lifetime_budget: "50000", budget_remaining: "1200" }] }));
     const yen = await campaigns(credentials, "1002", "JPY");
     expect(yen.ok && [yen.value[0].lifetimeBudget, yen.value[0].budgetRemaining]).toEqual(["50000", "1200"]);
+  });
+});
+
+describe("adsets and ads (feature 022)", () => {
+  it("reads every page with the own switch, Meta's word and the budget; asks for archived ones, not for deleted ones", async () => {
+    const asked: URL[] = [];
+    vi.stubGlobal("fetch", async (url: URL) => {
+      asked.push(new URL(url));
+      return asked.length === 1
+        ? json({ data: [{ id: "1", name: "Pol\u0000ska", campaign_id: "9", status: "ACTIVE", effective_status: "campaign_paused", daily_budget: "5000", lifetime_budget: "0" }], paging: { cursors: { after: "c" }, next: "https://x" } })
+        : json({ data: [{ id: "2", name: "Niemcy", campaign_id: "9", status: "ARCHIVED", effective_status: "ARCHIVED" }] });
+    });
+    expect(await adsets(credentials, "42", "PLN")).toEqual({
+      ok: true,
+      value: [
+        { id: "1", name: "Polska", campaignId: "9", ownStatus: "active", effectiveStatus: "CAMPAIGN_PAUSED", dailyBudget: "50.00", lifetimeBudget: null },
+        { id: "2", name: "Niemcy", campaignId: "9", ownStatus: "archived", effectiveStatus: "ARCHIVED", dailyBudget: null, lifetimeBudget: null },
+      ],
+    });
+    expect(asked[1].searchParams.get("after")).toBe("c");
+    const statuses = JSON.parse(asked[0].searchParams.get("effective_status") as string);
+    expect([statuses.includes("ARCHIVED"), statuses.includes("DELETED")]).toEqual([true, false]);
+  });
+
+  it("lists ads completely or not at all", async () => {
+    const item = { id: "7", name: "Ad", adset_id: "1", campaign_id: "9", status: "PAUSED", effective_status: "PAUSED" };
+    vi.stubGlobal("fetch", async () => json({ data: [item] }));
+    expect(await ads(credentials, "42")).toEqual({ ok: true, value: { complete: true, ads: [{ id: "7", name: "Ad", adsetId: "1", campaignId: "9", ownStatus: "paused", effectiveStatus: "PAUSED", readAt: null }] } });
+    vi.stubGlobal("fetch", async () => json({ data: [item, { ...item, id: "7/x" }] }));
+    expect(await ads(credentials, "42")).toEqual({ ok: false, error: { kind: "invalid", code: "invalid_response" } });
+    vi.stubGlobal("fetch", async () => json({ data: [item], paging: { cursors: { after: "c" }, next: "https://x" } }));
+    expect(await ads(credentials, "42")).toEqual({ ok: false, error: { kind: "invalid", code: "too_many_pages" } });
   });
 });

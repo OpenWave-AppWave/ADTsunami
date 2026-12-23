@@ -4,7 +4,8 @@ import { createFormatter, createTranslator } from "next-intl";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
 import { ad, adAccount, adChange, campaign, lead, type LeadAlertPreference, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, oceanInbox, oceanProposal, user, zernioDelivery } from "@/db/schema";
-import { changeValue, type ChangeT } from "@/lib/ad-change-text";
+import type { ChangeT } from "@/lib/ad-change-text";
+import { rowChanges } from "@/lib/ad-edit-words";
 import { db } from "@/lib/db";
 import { alertMail, alertSlack } from "@/lib/alert-messages";
 import { alertToNotify } from "@/lib/alerts";
@@ -111,24 +112,24 @@ async function prepare(row: Row, members: Member[], team: () => Promise<Team>): 
   }
   if (row.kind === "ad_change") {
     const [c] = await db
-      .select({ type: adChange.objectType, name: adChange.objectName, field: adChange.field, before: adChange.before, after: adChange.after, currency: adChange.currency, account: adAccount.name, member: user.name })
+      .select({ type: adChange.objectType, name: adChange.objectName, field: adChange.field, before: adChange.before, after: adChange.after, currency: adChange.currency, errorCode: adChange.errorCode, account: adAccount.name, member: user.name })
       .from(adChange)
       .leftJoin(user, eq(user.id, adChange.requestedBy))
       .leftJoin(adAccount, eq(adAccount.id, adChange.adAccountId))
-      .where(and(sql`${adChange.id}::text = ${row.subject_id}`, eq(adChange.state, "applied")));
+      .where(and(sql`${adChange.id}::text = ${row.subject_id}`, or(eq(adChange.state, "applied"), eq(adChange.errorCode, "edit_not_kept"))));
     if (!c) return null;
     const url = new URL("/changes", base).toString();
     const values = (locale: Locale) => {
       const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "changes" }) as unknown as ChangeT;
       const format = createFormatter({ locale, timeZone: TIME_ZONE });
-      const shown = (value: string) => changeValue(t, format, c.field, value, c.currency);
+      // What was asked for, and that Meta shows something else; the text around it adds the full stop.
+      const said = [...(c.errorCode === "edit_not_kept" ? [translator(locale)("errors.edit_not_kept").replace(/\.$/, "")] : []), ...rowChanges({ t, format, locale }, c)];
       return {
         object: t(`objects.${c.type}`),
         name: oneLine(c.name),
         account: oneLine(c.account ?? ""),
-        field: t(`fields.${c.field}`),
-        before: shown(c.before),
-        after: shown(c.after),
+        // An edit may change several settings, each with a name or a list of places in it.
+        change: said.join("; ").replace(/[\r\n]+/g, " ").slice(0, 1000),
         // No member: the account's autopilot made it (feature 019).
         member: oneLine(c.member ?? t("autopilot")),
         url,
@@ -153,7 +154,7 @@ async function prepare(row: Row, members: Member[], team: () => Promise<Team>): 
       },
       slack: (locale) => {
         const v = values(locale);
-        return translator(locale)("notifications.adChange.slack", { ...v, name: slackEscape(v.name), account: slackEscape(v.account), member: slackEscape(v.member) });
+        return translator(locale)("notifications.adChange.slack", { ...v, name: slackEscape(v.name), change: slackEscape(v.change), account: slackEscape(v.account), member: slackEscape(v.member) });
       },
     };
   }

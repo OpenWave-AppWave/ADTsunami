@@ -303,6 +303,10 @@ export const adAccountReach = pgTable(
 export const CAMPAIGN_STATUSES = ["active", "paused", "in_process", "with_issues", "archived", "deleted"] as const;
 export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
 
+/** The own switch of an ad set or an ad (Meta's `status`, not what stands above it). */
+export const OWN_STATUSES = ["active", "paused", "archived", "deleted"] as const;
+export type OwnStatus = (typeof OWN_STATUSES)[number];
+
 export const campaign = pgTable(
   "campaign",
   {
@@ -431,9 +435,17 @@ export const ad = pgTable(
     creativeFetchedAt: timestamp("creative_fetched_at"),
     creativeFailures: integer("creative_failures").notNull().default(0),
     creativeRetryAt: timestamp("creative_retry_at"),
+    // Feature 022: its own switch and Meta's effective_status (upper case), null until read; statusAt as on campaign.
+    ownStatus: text("own_status", { enum: OWN_STATUSES }),
+    effectiveStatus: text("effective_status"),
+    statusAt: timestamp("status_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
-  (table) => [index("ad_pending_idx").on(table.retryAt).where(sql`fetched_at is null`), index("ad_account_idx").on(table.adAccountId)],
+  (table) => [
+    index("ad_pending_idx").on(table.retryAt).where(sql`fetched_at is null`),
+    index("ad_account_idx").on(table.adAccountId),
+    check("ad_own_status_check", sql`${table.ownStatus} in (${inList(OWN_STATUSES)})`),
+  ],
 );
 
 /** An ad's creative images (feature 008): position 0 the main image or video poster, 1..10 carousel cards. */
@@ -663,13 +675,24 @@ export const adDay = pgTable(
   ],
 );
 
-export const adset = pgTable("adset", {
-  id: text("id").primaryKey(),
-  campaignId: text("campaign_id").notNull(),
-  adAccountId: text("ad_account_id").notNull(),
-  name: text("name").notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+export const adset = pgTable(
+  "adset",
+  {
+    id: text("id").primaryKey(),
+    campaignId: text("campaign_id").notNull(),
+    adAccountId: text("ad_account_id").notNull(),
+    name: text("name").notNull(),
+    // Feature 022: its own switch and Meta's effective_status (upper case), null until read; statusAt as on campaign.
+    ownStatus: text("own_status", { enum: OWN_STATUSES }),
+    effectiveStatus: text("effective_status"),
+    statusAt: timestamp("status_at"),
+    // Major units of the account currency; null when the campaign holds the budget.
+    dailyBudget: numeric("daily_budget", { precision: 20, scale: 2 }),
+    lifetimeBudget: numeric("lifetime_budget", { precision: 20, scale: 2 }),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("adset_account_idx").on(table.adAccountId), check("adset_own_status_check", sql`${table.ownStatus} in (${inList(OWN_STATUSES)})`)],
+);
 
 /** Reach of one ad account for one period, read live from Meta (not additive over days), kept 6 hours. */
 export const reachCache = pgTable("reach_cache", {
@@ -903,7 +926,7 @@ export const AD_OBJECTS = ["campaign", "adset", "ad"] as const;
 export type AdObject = (typeof AD_OBJECTS)[number];
 export const AD_CHANGE_OBJECTS = [...AD_OBJECTS, "creative", "form", "image"] as const;
 export type AdChangeObject = (typeof AD_CHANGE_OBJECTS)[number];
-export const AD_CHANGE_FIELDS = ["status", "daily_budget", "lifetime_budget", "create", "delete"] as const;
+export const AD_CHANGE_FIELDS = ["status", "daily_budget", "lifetime_budget", "create", "delete", "edit", "copy"] as const;
 export type AdChangeField = (typeof AD_CHANGE_FIELDS)[number];
 export const AD_CHANGE_STATES = ["pending", "applied", "failed"] as const;
 /** Who asked for a change: a member (`requested_by`) or an account's autopilot policy (feature 019, no member). */
@@ -913,10 +936,14 @@ export const AD_CHANGE_ACTORS = ["member", "autopilot"] as const;
  * Every change made to a live ad account (constitution IV): who asked, what, the value before (read live just before)
  * and after. Status values are `active`/`paused`; budgets are Meta's offset units of `currency` (what Meta stores).
  * Feature 015: `create` (before empty, after the exact body sent as JSON, `object_id` the publish step
- * `<publish id>:<step>`, `read_back` the id Meta gave it) and `delete` (an object a publish created, paused → deleted);
+ * `<publish id>:<step>`, `read_back` the id Meta gave it) and `delete` (its switch → deleted or archived);
  * `campaign_id` is null for what was created before its campaign existed.
+ * Feature 022, members only: `edit` (before and after the changed settings as JSON, `Recorded` in `ad-edit-text.ts`) and
+ * `copy` (before what is copied as JSON, after the copy's name, `made` the new id of every object copied so far by the
+ * id it was copied from, `read_back` the new top object's id).
  * Append-only: a trigger in the migration only lets a row start `pending` and move once to `applied` or `failed`
- * (with `applied_at`, `error_code` and `read_back`, the live value read after the write). The idempotency key comes
+ * (with `applied_at`, `error_code` and `read_back`, the live value read after the write); while it is pending only
+ * `made` of a copy grows. The idempotency key comes
  * from the confirmation dialog, so a double click or a retry finds the row instead of writing again; at most one
  * pending change per object. No foreign keys to accounts or connections: the history outlives them.
  */
@@ -943,6 +970,7 @@ export const adChange = pgTable(
     appliedAt: timestamp("applied_at"),
     errorCode: text("error_code"),
     readBack: text("read_back"),
+    made: jsonb("made").$type<Record<string, string>>(),
   },
   (table) => [
     check("ad_change_object_type_check", sql`${table.objectType} in (${inList(AD_CHANGE_OBJECTS)})`),
@@ -951,13 +979,15 @@ export const adChange = pgTable(
     check("ad_change_source_check", sql`${table.source} in (${inList(CONNECTION_KINDS)})`),
     check("ad_change_actor_check", sql`${table.actor} in (${inList(AD_CHANGE_ACTORS)}) and (${table.actor} = 'member') = (${table.requestedBy} is not null)`),
     // Statuses switch between active and paused only; budgets are whole offset units of a campaign or ad set; a create
-    // starts from nothing with its body; only a paused campaign, ad set or ad is deleted.
+    // starts from nothing with its body; only a member edits, copies, archives or deletes, never autopilot.
     check(
       "ad_change_value_check",
       sql`case ${table.field}
         when 'status' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.after} in ('active', 'paused')
         when 'create' then ${table.before} = '' and ${table.after} like '{%}'
-        when 'delete' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.before} = 'paused' and ${table.after} = 'deleted'
+        when 'delete' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.before} in ('active', 'paused') and ${table.after} in ('deleted', 'archived') and ${table.actor} = 'member'
+        when 'edit' then ${table.objectType} in ('campaign', 'adset') and ${table.before} like '{%}' and ${table.after} like '{%}' and ${table.currency} is not null and ${table.actor} = 'member'
+        when 'copy' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.before} like '{%}' and length(${table.after}) between 1 and 200 and ${table.actor} = 'member'
         else ${table.objectType} in ('campaign', 'adset') and ${table.after} ~ '^[1-9][0-9]{0,17}$' and ${table.currency} is not null end`,
     ),
     uniqueIndex("ad_change_one_pending_idx").on(table.objectId).where(sql`state = 'pending'`),
@@ -970,9 +1000,11 @@ export const adChange = pgTable(
 
 /**
  * What a member was shown before confirming a change (constitution IV, enforced on the server): the change dialog's live
- * values per field (`status`, `daily_budget`, `lifetime_budget`; null when the object holds none) or the publish
- * summary (`publish`, the digest of what it showed). `applyChange` and `startPublish` need a matching row less than
- * 10 minutes old with the same key and member.
+ * values per field (`status`, `daily_budget`, `lifetime_budget`; null when the object holds none), the publish
+ * summary (`publish`, the digest of what it showed), or feature 022's `edit` (both sides of the edit, exactly as they
+ * will be written), `copy` (what will be copied), `delete` (its switch and a digest of what it holds) and
+ * `place:<kind>:<key>` (a location the member's own search found, kept a day). `applyChange` and `startPublish` need a
+ * matching row less than 10 minutes old with the same key and member.
  */
 export const changePreview = pgTable(
   "change_preview",

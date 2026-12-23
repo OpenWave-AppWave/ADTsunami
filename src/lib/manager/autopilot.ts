@@ -21,8 +21,8 @@ export type AutopilotSummary = { applied: number; refused: number; stopped: stri
 
 // A read of the account's budgets older than this is made again before the next increase.
 const BUDGETS_FRESH_MS = 2 * 60_000;
-/** A write whose outcome nobody knows counts like one that landed. */
-const MAY_HAVE_LANDED = sql`(${adChange.state} <> 'failed' or ${adChange.errorCode} like '%\\_unavailable' or ${adChange.errorCode} = 'interrupted')`;
+/** A write whose outcome nobody knows counts like one that landed, and so does an edit Meta took but did not keep whole. */
+const MAY_HAVE_LANDED = sql`(${adChange.state} <> 'failed' or ${adChange.errorCode} like '%\\_unavailable' or ${adChange.errorCode} in ('interrupted', 'edit_not_kept'))`;
 
 /** The switches, the policy and the goal's caps as they are now; null when autopilot may not act (kill switch: stops at once). */
 async function stillAllowed(tx: Tx | typeof db, accountId: string, today: string) {

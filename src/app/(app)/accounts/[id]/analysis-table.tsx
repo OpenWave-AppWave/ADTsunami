@@ -6,20 +6,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { cn } from "cn";
-import { TideProgress } from "@/components/tide-progress";
-import { useToast } from "@/components/toast";
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 // Types only: the server modules stay out of the browser bundle.
 import type { AnalysisLevel, AnalysisRow, SortKey } from "@/lib/ad-analysis";
-import type { BulkPreviewAd } from "@/lib/ad-changes";
-import { useErrorText } from "@/lib/error-text";
-import { runLong } from "@/lib/run-long";
-import { useLongTask } from "@/lib/use-long-task";
+import { BulkStatus } from "../../campaigns/bulk-status";
 import { ChangeControls } from "../../campaigns/change-controls";
-import { actionLabelsFrom, stickyActionCell, stickyActionHead } from "../../campaigns/sticky-actions";
+import { actionLabelsFrom, stickyActionCell, stickyActionHead, stickyNameCell } from "../../campaigns/sticky-actions";
 import { LaneBadge } from "./analysis-parts";
 
 type Props = {
@@ -110,10 +104,6 @@ export function AnalysisTable({ accountId, level, currency, rows, sort, dir, sor
   };
   const href = (key: string) => (level === "ad" ? `/ads/${key}` : level === "campaign" ? `/campaigns/${key}` : null);
   const statusText = (value: string | null) => (value === null ? null : level === "ad" ? status(status.has(value) ? value : "other") : campaignStatus.has(value) ? campaignStatus(value) : value);
-  // The name stays in view while the figures scroll under it: an opaque cell that repeats the row's own states, with a
-  // hairline at its trailing edge (the same recipe as the pinned actions on the right).
-  const sticky =
-    "@md:sticky @md:left-0 @md:z-[1] @md:bg-card @md:shadow-[inset_-1px_0_0_var(--border)] @md:[tr:hover>&]:bg-accent @md:[tr:has(:focus-visible)>&]:bg-accent @md:[tr[data-state=selected]>&]:bg-muted";
   // A 16 px box in a 40 px label that fills the cell, so the whole cell ticks it.
   const tick = "-mx-3 -my-1.5 flex h-10 w-10 cursor-pointer items-center justify-center";
 
@@ -134,7 +124,7 @@ export function AnalysisTable({ accountId, level, currency, rows, sort, dir, sor
                 </label>
               </TableHead>
             )}
-            {head("name", t("columns.name"), sticky)}
+            {head("name", t("columns.name"), stickyNameCell)}
             <TableHead>{t("columns.verdict")}</TableHead>
             {level !== "adset" && <TableHead>{t("columns.status")}</TableHead>}
             {COLUMNS.map(([key]) => head(key, t(`columns.${key}`), "text-right [&>button]:justify-end"))}
@@ -158,7 +148,7 @@ export function AnalysisTable({ accountId, level, currency, rows, sort, dir, sor
                     </label>
                   </TableCell>
                 )}
-                <TableCell className={sticky}>
+                <TableCell className={stickyNameCell}>
                   <span className="grid w-[min(14rem,40cqw)]">
                     {link ? (
                       <Link href={link} className="truncate font-medium underline-offset-4 hover:underline">
@@ -205,9 +195,12 @@ export function AnalysisTable({ accountId, level, currency, rows, sort, dir, sor
             <Button type="button" variant="ghost" onClick={() => setSelected(new Set())}>
               {t("clearSelection")}
             </Button>
-            <BulkPause
+            <BulkStatus
               accountId={accountId}
-              ads={shown.map((r) => r.key)}
+              type="ad"
+              after="paused"
+              ids={shown.map((r) => r.key)}
+              label={t("pauseSelected")}
               disabled={shown.length > maxBulk}
               onChanged={() => {
                 setSelected(new Set());
@@ -218,138 +211,5 @@ export function AnalysisTable({ accountId, level, currency, rows, sort, dir, sor
         </div>
       )}
     </div>
-  );
-}
-
-type Outcome = { id: string; outcome: { ok: true } | { ok: false; error: string } };
-
-/** "Pause selected" and its one confirmation: every ad read live now, active ones listed to pause, the rest left out and said so. */
-function BulkPause({ accountId, ads, disabled, onChanged }: { accountId: string; ads: string[]; disabled: boolean; onChanged: () => void }) {
-  const t = useTranslations("adAccount.analysis.bulk");
-  const label = useTranslations("adAccount.analysis.results");
-  const common = useTranslations("common");
-  const status = useTranslations("ads.status");
-  const errorText = useErrorText("adAccount.analysis.bulk");
-  const toast = useToast();
-  const [preview, setPreview] = useState<BulkPreviewAd[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [results, setResults] = useState<Outcome[] | null>(null);
-  const [loading, startLoading] = useLongTask();
-  const [pending, startPending] = useLongTask();
-  const [open, setOpen] = useState(false);
-  const [count, setCount] = useState(0);
-
-  const start = () => {
-    setOpen(true);
-    setPreview(null);
-    setResults(null);
-    setError(null);
-    setCount(ads.length);
-    startLoading(async () => {
-      const result = await runLong("previewBulkPause", accountId, ads);
-      if (result.ok) setPreview(result.ads);
-      else setError(errorText(result.error));
-    });
-  };
-  const close = () => {
-    setOpen(false);
-    if (results?.some((r) => r.outcome.ok)) onChanged();
-  };
-
-  const active = preview?.filter((a) => a.status === "active" && a.key) ?? [];
-  const paused = preview?.filter((a) => a.status === "paused") ?? [];
-  const other = preview?.filter((a) => a.status === "other") ?? [];
-  const unreadable = preview?.filter((a) => a.error) ?? [];
-  const names = new Map(preview?.map((a) => [a.id, a.name]));
-
-  const confirm = () =>
-    startPending(async () => {
-      const result = await runLong("applyBulkPause", active.map((a) => ({ key: a.key as string, id: a.id })));
-      if (!result.ok) return setError(errorText(result.error));
-      setResults(result.results);
-      const done = result.results.filter((r) => r.outcome.ok).length;
-      if (done === result.results.length) toast({ title: t("done", { count: done }) });
-      else toast({ title: t("partial", { paused: done, count: result.results.length }), variant: "error" });
-    });
-
-  const group = (title: string, list: BulkPreviewAd[], line: (a: BulkPreviewAd) => string | null) =>
-    list.length > 0 && (
-      <div className="grid gap-1">
-        <h3 className="text-sm font-medium">{title}</h3>
-        <ul className="grid gap-1 text-sm">
-          {list.map((a) => (
-            <li key={a.id} className="flex min-w-0 flex-wrap justify-between gap-x-3">
-              <span className="min-w-0 break-words">{a.name}</span>
-              {line(a) && <span className="figure text-text-secondary">{line(a)}</span>}
-            </li>
-          ))}
-        </ul>
-      </div>
-    );
-
-  return (
-    <>
-    <Button type="button" disabled={disabled} onClick={start}>
-      {label("pauseSelected")}
-    </Button>
-    <AlertDialog open={open} onOpenChange={(next) => !next && !pending && close()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t("title", { count })}</AlertDialogTitle>
-          <AlertDialogDescription>{results ? t("resultsIntro") : t("description")}</AlertDialogDescription>
-        </AlertDialogHeader>
-        {/* The run as stages: read every ad live, the member confirms, each is paused on its own. Mounted for the whole
-            dialog so the status line exists before its words arrive; the water shows only while Meta is working.
-            The phase follows the preview, not `pending`, so the words do not flip back during the water's short hold. */}
-        <TideProgress
-          active={loading || pending}
-          label={preview ? t("pausing", { count: active.length }) : t("reading")}
-          expect={preview ? t("pausingExpect") : t("readingExpect")}
-          stages={(["read", "confirm", "pause"] as const).map((key) => ({ key, label: t(`stages.${key}`) }))}
-          current={preview ? "pause" : "read"}
-        />
-        <div className="grid max-h-[50dvh] gap-4 overflow-y-auto">
-          {results ? (
-            <>
-              <ul aria-label={t("results")} className="grid gap-1 text-sm">
-                {results.map((r) => (
-                  <li key={r.id} className="flex min-w-0 flex-wrap justify-between gap-x-3">
-                    <span className="min-w-0 break-words">{names.get(r.id) ?? r.id}</span>
-                    <span className={r.outcome.ok ? "text-success" : "text-destructive"}>{r.outcome.ok ? t("paused") : errorText(r.outcome.error)}</span>
-                  </li>
-                ))}
-              </ul>
-              {results.some((r) => r.outcome.ok) && <p className="text-xs text-muted-foreground">{t("next")}</p>}
-            </>
-          ) : (
-            preview && (
-              <>
-                {group(t("toPause"), active, () => t("now", { status: status("active") }))}
-                {group(t("alreadyPaused"), paused, () => null)}
-                {group(t("notChangeable"), other, () => null)}
-                {group(t("unreadable"), unreadable, (a) => errorText(a.error as string))}
-                {active.length === 0 && <p className="text-sm text-text-secondary">{t("nothing")}</p>}
-              </>
-            )
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-        </div>
-        <AlertDialogFooter>
-          <AlertDialogCancel type="button" disabled={pending}>
-            {results || !active.length ? t("close") : common("cancel")}
-          </AlertDialogCancel>
-          {!results && active.length > 0 && (
-            <Button type="button" pending={pending} onClick={confirm}>
-              {t("confirm", { count: active.length })}
-            </Button>
-          )}
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-    </>
   );
 }

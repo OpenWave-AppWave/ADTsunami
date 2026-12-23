@@ -73,13 +73,17 @@ export async function applyAd(info: AdInfo, now = new Date()) {
   });
 }
 
-/** One tick: reads up to 20 unknown ads (failures back off 5 min … 6 h), then downloads their missing thumbnails. */
+/**
+ * One tick: reads up to 20 unknown ads with a lead or results (failures back off 5 min … 6 h; those with a lead first,
+ * because the lead waits for the answer), then downloads their missing thumbnails.
+ */
 export async function resolveAds(now = new Date(), deps: CreativeDeps = {}) {
+  const hasLead = sql`exists (select 1 from lead l where l.ad_id = "ad"."id")`;
   const pending = await db
     .select({ id: ad.id, failures: ad.failures })
     .from(ad)
-    .where(and(isNull(ad.fetchedAt), or(isNull(ad.retryAt), lt(ad.retryAt, now))))
-    .orderBy(asc(ad.updatedAt))
+    .where(and(isNull(ad.fetchedAt), or(isNull(ad.retryAt), lt(ad.retryAt, now)), sql`(${hasLead} or exists (select 1 from ad_day d where d.ad_id = "ad"."id"))`))
+    .orderBy(sql`${hasLead} desc`, asc(ad.updatedAt))
     .limit(ADS_PER_TICK);
   const readers = pending.length ? (deps.readers ?? (await adReaders())) : [];
   let resolved = 0;

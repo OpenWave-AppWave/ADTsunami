@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedIn } from "@/test/signed-in";
-import { ad, adAccount, appSetting, campaign, lead, leadEvent, metaConnection, user } from "@/db/schema";
+import { ad, adAccount, adDay, appSetting, campaign, lead, leadEvent, metaConnection, user } from "@/db/schema";
 import { resolveAds } from "@/lib/ad-creatives";
 import { applyListing } from "@/lib/ad-accounts";
 import type { AdAccountInfo, AdInfo, Outcome } from "@/lib/ads-types";
@@ -182,6 +182,19 @@ describe("import", () => {
     expect(await row(bad)).toMatchObject({ failures: 1, fetchedAt: null });
     expect((await row(nul)).thumbnailUrl).toBe("https://x/a");
     expect((await row(good)).fetchedAt).not.toBeNull();
+  });
+
+  it("reads unknown ads with a lead first, then those with results, and never ones that are only listed (feature 022)", async () => {
+    await db.delete(ad);
+    const [listed, withDay, withLead] = [digits(), digits(), digits()];
+    const long = new Date(Date.now() - 3_600_000);
+    await db.insert(ad).values([listed, withDay].map((id) => ({ id, adAccountId: OURS, campaignId: "51", updatedAt: long })));
+    await db.insert(adDay).values({ adId: withDay, day: "2026-12-10", adAccountId: OURS, campaignId: "51", spend: "1", impressions: BigInt(1), clicks: BigInt(0) });
+    await tx((t) => importZernioLead(t, zLead({ adId: withLead })));
+    const read: string[] = [];
+    await resolveAds(new Date(), { readers: [async (id) => (read.push(id), { ok: true, value: adInfo(id, OURS) })], thumbnail: async () => null });
+    expect(read).toEqual([withLead, withDay]);
+    await db.delete(adDay);
   });
 
   it("backs off an ad no source can read", async () => {

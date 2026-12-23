@@ -336,14 +336,15 @@ describe("autopilot", () => {
       }
     });
 
-    it("a write nobody knows the outcome of counts for the cooldown and the day's limit", async () => {
+    it.each(["meta_unavailable", "edit_not_kept"])("a write nobody knows the outcome of counts for the cooldown and the day's limit (%s)", async (errorCode) => {
       await turnOn(["scale_budget"], { maxChangesPerDay: 1 });
-      const failed = async (errorCode: string, objectId: string) => {
+      const failed = async (code: string, objectId: string) => {
         const [row] = await change({ objectId, actor: "autopilot", requestedBy: null });
-        await db.update(adChange).set({ state: "failed", errorCode }).where(eq(adChange.id, row.id));
+        await db.update(adChange).set({ state: "failed", errorCode: code }).where(eq(adChange.id, row.id));
       };
       await failed("meta_refused", CAMPAIGN);
-      await failed("meta_unavailable", third());
+      // An edit Meta took but did not keep whole counts as well.
+      await failed(errorCode, third());
       const row = await scaleRow();
       live[third()] = { status: "PAUSED", daily: 100 };
       vi.useFakeTimers({ now: Date.now() + 1000, toFake: ["Date"] });

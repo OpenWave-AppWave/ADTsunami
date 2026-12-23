@@ -235,6 +235,31 @@ describe("reading", () => {
     }
   });
 
+  it("tells what an edit changed and what a copy is called, never the targeting spec or the ids behind them", async () => {
+    const changed = objectId();
+    const spec = { geo_locations: { countries: ["PL"], cities: [{ key: "2657001", name: "Poznań", radius: 20, distance_unit: "kilometer" }] }, custom_audiences: [{ id: "238555", name: "Klienci VIP" }], excluded_custom_audiences: [{ id: "238556" }] };
+    const cities = Array.from({ length: 60 }, (_, i) => ({ key: `${i}`, name: `City ${i}` }));
+    const row = { connectionId: randomUUID(), source: "native" as const, adAccountId: "901", objectType: "adset" as const, objectId: changed, objectName: "Set", requestedBy: memberId };
+    const sides = [
+      { field: "edit" as const, currency: "PLN", before: JSON.stringify({ name: "A", targeting: spec }), after: JSON.stringify({ name: "B", targeting: { ...spec, geo_locations: { cities } } }) },
+      { field: "copy" as const, before: JSON.stringify({ name: "Set", adsets: [], ads: [["7777001", changed]] }), after: "Set copy" },
+    ];
+    for (const side of sides) {
+      const [{ id }] = await db.insert(adChange).values({ ...row, ...side, idempotencyKey: randomUUID() }).returning({ id: adChange.id });
+      await db.update(adChange).set({ state: "failed", errorCode: "edit_not_kept", readBack: JSON.stringify({ targeting: spec }) }).where(eq(adChange.id, id));
+    }
+    const { status, body } = await call(keys.read, `/changes?objectId=${changed}`);
+    expect(status).toBe(200);
+    const [copy, edit] = body.items;
+    expect(copy).toMatchObject({ field: "copy", before: "", after: "Set copy" });
+    expect(JSON.parse(edit.before)).toEqual({ name: "A", places: ["PL", "Poznań (+20 km)"] });
+    const after = JSON.parse(edit.after);
+    expect([after.name, after.places.length, after.places.at(-1)]).toEqual(["B", 51, "and 10 more"]);
+    expect(JSON.stringify(body)).not.toMatch(/238555|Klienci|238556|7777001|geo_locations/);
+    // The same fields as for every kind of change (memberName only for a key that may see names).
+    expect(Object.keys(edit).sort()).toEqual(["actor", "adAccountId", "after", "before", "currency", "errorCode", "field", "id", "objectId", "objectName", "objectType", "requestedAt", "state"]);
+  });
+
   it("finds what changed since, and hides leads not known to be ours", async () => {
     const old = await addLead();
     await db.execute(sql`alter table lead disable trigger lead_touch`);

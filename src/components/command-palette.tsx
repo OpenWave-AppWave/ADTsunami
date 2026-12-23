@@ -4,11 +4,11 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { PaletteDialog, PaletteGroup, PaletteItem, PaletteNote, PaletteTrigger } from "@/components/command-palette-frame";
-import { NAV_GROUPS } from "@/components/nav-links";
+import { CAMPAIGN_PAGES, NAV_GROUPS } from "@/components/nav-links";
 
 // Pages by name only: the palette draws no icons (an icon beside a word that already says it is decoration).
-type Page = { href: string; key: (typeof NAV_GROUPS)[number]["items"][number]["key"] | "account" };
-const PAGES: Page[] = [...NAV_GROUPS.flatMap((g): readonly Page[] => g.items), { href: "/account", key: "account" }];
+type Page = { href: string; key: (typeof NAV_GROUPS)[number]["items"][number]["key"] | (typeof CAMPAIGN_PAGES)[number]["key"] | "account" };
+const PAGES: Page[] = [...NAV_GROUPS.flatMap((g): readonly Page[] => g.items), ...CAMPAIGN_PAGES, { href: "/account", key: "account" }];
 
 const fold = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 const noSubscribe = () => () => {};

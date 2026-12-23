@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
+import { CampaignTabs } from "@/components/campaign-tabs";
 import { EmptyState } from "@/components/empty-state";
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { PageHeader } from "@/components/page-header";
@@ -32,7 +33,12 @@ export default async function ChangesPage({ searchParams }: { searchParams: Prom
   const objectType = (AD_CHANGE_OBJECTS as readonly string[]).includes(one("object")) ? (one("object") as AdChangeObject) : undefined;
   const filtered = Boolean(accountId || memberId || objectType);
   const rows = await withoutQueryValues(changeHistory({ accountId, memberId, objectType }));
-  const header = <PageHeader title={t("title")} description={t("description")} />;
+  const header = (
+    <div className="grid gap-5">
+      <PageHeader title={t("title")} description={t("description")} />
+      <CampaignTabs />
+    </div>
+  );
 
   if (!filtered && rows.length === 0) {
     return (

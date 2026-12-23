@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
+import { CampaignTabs } from "@/components/campaign-tabs";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
@@ -24,7 +25,10 @@ export default async function AccountsPage() {
 
   return (
     <div className="grid gap-10">
-      <PageHeader title={t("title")} description={accounts.length > 0 ? t("trackedCount", { tracked: accounts.filter((a) => a.tracked).length, count: accounts.length }) : undefined} />
+      <div className="grid gap-5">
+        <PageHeader title={t("title")} description={accounts.length > 0 ? t("trackedCount", { tracked: accounts.filter((a) => a.tracked).length, count: accounts.length }) : undefined} />
+        <CampaignTabs />
+      </div>
       {accounts.length === 0 ? (
         <EmptyState
           title={t("emptyTitle")}

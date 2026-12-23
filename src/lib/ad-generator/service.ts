@@ -151,8 +151,9 @@ export async function listBriefs() {
       name: adBrief.name,
       offer: sql<string>`${adBrief.brief}->>'offer'`,
       language: sql<Brief["language"]>`${adBrief.brief}->>'language'`,
-      versions: sql<number>`(select count(*)::int from ad_copy_version v where v.brief_id = ${adBrief.id})`,
-      images: sql<number>`(select count(*)::int from ad_image i where i.brief_id = ${adBrief.id})`,
+      // Drizzle writes ${adBrief.id} without its table here, and "id" alone is the inner table's own.
+      versions: sql<number>`(select count(*)::int from ad_copy_version v where v.brief_id = "ad_brief"."id")`,
+      images: sql<number>`(select count(*)::int from ad_image i where i.brief_id = "ad_brief"."id")`,
       updatedAt: adBrief.updatedAt,
     })
     .from(adBrief)

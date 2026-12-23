@@ -146,7 +146,8 @@ test("natively, a large budget change needs the campaign's name; the history lis
   // The history outlives test runs: this run's member made two of them.
   await expect(recent.getByRole("listitem").filter({ hasText: member.name })).toHaveCount(2);
 
-  await page.getByRole("navigation", { name: en.nav.label }).getByRole("link", { name: en.nav.changes }).click();
+  await page.getByRole("navigation", { name: en.nav.label }).getByRole("link", { name: en.nav.campaigns }).click();
+  await page.getByRole("navigation", { name: en.campaigns.sections.label }).getByRole("link", { name: en.campaigns.sections.changes }).click();
   await expect(page.getByRole("heading", { name: t.title, level: 1 })).toBeVisible();
   await choose(page, t.filters.member, memberId);
   const history = page.getByRole("table");

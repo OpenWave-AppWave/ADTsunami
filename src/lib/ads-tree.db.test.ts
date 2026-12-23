@@ -1,0 +1,161 @@
+import { randomBytes } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ad, adAccount, adAccountGoal, adDay, adset, campaign, lead } from "@/db/schema";
+import { analysisRows } from "@/lib/ad-analysis";
+import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
+import { adsTree, parseTreeFilters, TREE_LEVELS, TREE_PAGE, type TreeLevel } from "@/lib/ads-tree";
+import { db } from "@/lib/db";
+import { addDays } from "@/lib/report-period";
+
+// Feature 022. These tests own the ads and lead tables (they start clean).
+const TODAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date());
+const account = { id: "2201", timeZone: "Europe/Warsaw", currency: "PLN" };
+const tree = (params: Record<string, string> = {}, of = account) => adsTree(of, parseTreeFilters(params, TODAY), DEFAULT_SCORE_RULES);
+const row = async (id: string, params: Record<string, string>) => (await tree(params)).rows.find((r) => r.id === id);
+
+async function clean() {
+  await db.execute(sql`delete from lead_event; delete from lead; delete from ad_score; delete from ad_day; delete from adset; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_goal; delete from ad_account_reach; delete from ad_account`);
+}
+
+beforeAll(async () => {
+  await clean();
+  await db.insert(adAccount).values([account, { id: "2202", timeZone: "Asia/Tokyo", currency: "JPY" }].map((a) => ({ ...a, name: `Konto ${a.id}`, status: 1, tracked: true })));
+  await db.insert(campaign).values([
+    { id: "11", adAccountId: "2201", name: "Zima", status: "active" },
+    { id: "12", adAccountId: "2201", name: "Lato", status: "paused", lifetimeBudget: "1000" },
+    { id: "13", adAccountId: "2201", name: "Stara", status: "archived" },
+    { id: "14", adAccountId: "2201", name: "Nowa", status: "with_issues", dailyBudget: "150.50" },
+    { id: "19", adAccountId: "2202", name: "Obca", status: "active", dailyBudget: "500" },
+  ]);
+  const active = { ownStatus: "active", effectiveStatus: "ACTIVE" } as const;
+  await db.insert(adset).values([
+    { id: "21", campaignId: "11", adAccountId: "2201", name: "Polska", ...active, dailyBudget: "50" },
+    { id: "22", campaignId: "12", adAccountId: "2201", name: "Niemcy", ...active },
+    { id: "23", campaignId: "11", adAccountId: "2201", name: "Usunięty", ownStatus: "deleted", effectiveStatus: "DELETED" },
+    { id: "24", campaignId: "11", adAccountId: "2201", name: "Wyłączony", ownStatus: "paused", effectiveStatus: "PAUSED" },
+    { id: "25", campaignId: "13", adAccountId: "2201", name: "W archiwalnej", ...active },
+    { id: "29", campaignId: "19", adAccountId: "2202", name: "Obcy", ...active },
+  ]);
+  const inside = { adAccountId: "2201", campaignId: "11", adsetId: "21" };
+  await db.insert(ad).values([
+    { id: "31", ...inside, name: "Karuzela", ...active },
+    { id: "32", ...inside, name: "100% ŻÓŁTA", ownStatus: "active", effectiveStatus: "PENDING_REVIEW" },
+    { id: "33", adAccountId: "2201", campaignId: "12", adsetId: "22", name: "Lato", ...active },
+    { id: "34", ...inside, name: "Archiwalna", ownStatus: "archived", effectiveStatus: "ARCHIVED" },
+    { id: "35", ...inside, name: "Karuzela", ownStatus: "active", effectiveStatus: "DISAPPROVED" },
+    // Read before its ad set was paused, and before its campaign was resumed.
+    { id: "36", ...inside, adsetId: "24", name: "Pod wyłączonym", ...active },
+    { id: "37", ...inside, name: "Wznowiona", ownStatus: "active", effectiveStatus: "CAMPAIGN_PAUSED" },
+    { id: "38", ...inside, name: "Nieznana" },
+    { id: "39", adAccountId: "2202", campaignId: "19", adsetId: "29", name: "Obca", ...active },
+  ]);
+  const day = (adId: string, back: number, spend: string, results: string | null, parents: { adAccountId: string; campaignId: string; adsetId: string } = inside) => ({ adId, day: addDays(TODAY, -back), ...parents, spend, impressions: BigInt(1000), clicks: BigInt(20), results, resultType: results && "lead" });
+  await db.insert(adDay).values([
+    day("31", 0, "60", "2"),
+    day("31", 3, "40", null),
+    day("31", 45, "999", "9"),
+    day("33", 1, "30", null, { ...inside, campaignId: "12", adsetId: "22" }),
+    day("34", 2, "25", "1"),
+    day("39", 1, "777", "7", { adAccountId: "2202", campaignId: "19", adsetId: "29" }),
+  ]);
+  const lead0 = { source: "zernio" as const, ...inside, createdTime: new Date(), intakeAt: new Date() };
+  const id = () => randomBytes(6).toString("hex");
+  await db.insert(lead).values([
+    { ...lead0, metaLeadId: id(), adId: "31", qualifiedAt: new Date() },
+    { ...lead0, metaLeadId: id(), adId: "31" },
+    { ...lead0, metaLeadId: id(), adId: "31", excludedAt: new Date() },
+    { ...lead0, metaLeadId: id(), adId: "34" },
+  ]);
+});
+
+afterAll(async () => {
+  await clean();
+  await db.$client.end();
+});
+
+describe("adsTree", () => {
+  it("lists every object, also without spend, with its switch, budget in offset units and figures; an excluded lead does not count", async () => {
+    const campaigns = await tree();
+    expect(campaigns.rows.map((r) => [r.id, r.on, r.delivery, r.budget, r.spend, r.leads, r.children])).toEqual([
+      ["11", true, "active", null, 125, 3, 2],
+      ["12", false, "off", { field: "lifetime_budget", units: "100000" }, 30, 0, 1],
+      ["14", true, "issues", { field: "daily_budget", units: "15050" }, 0, 0, 0],
+    ]);
+    expect(await row("31", { level: "ad" })).toMatchObject({ campaign: { id: "11", name: "Zima" }, adset: { id: "21", name: "Polska" }, spend: 100, impressions: 2000, clicks: 40, ctr: 0.02, results: 2, resultType: "lead", leads: 2, qualified: 1, cpl: 50, children: 0 });
+    expect(await row("21", { level: "adset" })).toMatchObject({ budget: { field: "daily_budget", units: "5000" }, children: 5 });
+    expect((await tree({}, { id: "2202", timeZone: "Asia/Tokyo", currency: "JPY" })).rows[0].budget).toEqual({ field: "daily_budget", units: "500" });
+  });
+
+  it("says what Meta does with each ad now, from its own switch, Meta's word and the switches above", async () => {
+    const { rows } = await tree({ level: "ad", sort: "name", dir: "asc" });
+    expect(Object.fromEntries(rows.map((r) => [r.id, [r.on, r.delivery]]))).toEqual({
+      "31": [true, "active"],
+      "32": [true, "review"],
+      "33": [true, "parent_off"],
+      "35": [true, "rejected"],
+      "36": [true, "parent_off"],
+      "37": [true, "active"],
+      "38": [null, "unknown"],
+    });
+    expect(await row("22", { level: "adset" })).toMatchObject({ on: true, delivery: "parent_off" });
+  });
+
+  it("hides archived and deleted objects, and those under an archived campaign, until asked for", async () => {
+    const ids = async (params: Record<string, string>) => (await tree({ level: "adset", sort: "name", dir: "asc", ...params })).rows.map((r) => [r.id, r.on, r.delivery]);
+    expect((await ids({})).map(([id]) => id).sort()).toEqual(["21", "22", "24"]);
+    expect((await ids({ state: "archived" })).sort()).toEqual([["23", null, "deleted"], ["25", null, "archived"]]);
+    expect((await ids({ state: "on" })).map(([id]) => id).sort()).toEqual(["21", "22"]);
+    expect(await ids({ state: "off" })).toEqual([["24", false, "off"]]);
+  });
+
+  it("adds up at every level to the analysis of the same period", async () => {
+    const f = { period: parseTreeFilters({}, TODAY).period, campaign: null, adset: null, status: null, format: null, tired: false };
+    const figures = (r: { spend: number; impressions: number; clicks: number; results: number | null; leads: number; qualified: number }) => [r.spend, r.impressions, r.clicks, r.results, r.leads, r.qualified];
+    for (const level of TREE_LEVELS) {
+      const rows = [...(await tree({ level })).rows, ...(await tree({ level, state: "archived" })).rows].filter((r) => r.spend || r.leads);
+      const analysis = await analysisRows(account, { ...f, level });
+      expect(Object.fromEntries(rows.map((r) => [r.id, figures(r)])), level).toEqual(Object.fromEntries(analysis.map((r) => [r.key, figures(r)])));
+    }
+  });
+
+  it("opens a campaign or an ad set of the account, with the counts and totals of that scope", async () => {
+    await db.insert(adAccountGoal).values({ adAccountId: "2201", targetCpl: "40" });
+    expect((await tree()).totals).toEqual({ spend: 155, leads: 3, cpl: 155 / 3, target: 40 });
+    const open = await tree({ level: "ad", campaign: "12" });
+    expect(open).toMatchObject({ total: 1, counts: { campaign: 1, adset: 1, ad: 1 }, campaign: { id: "12", name: "Lato" }, adset: null, totals: { spend: 30, leads: 0, cpl: null, target: 40 } });
+    expect(open.rows.map((r) => r.id)).toEqual(["33"]);
+    const inAdset = await tree({ level: "ad", adset: "24" });
+    expect(inAdset).toMatchObject({ campaign: { id: "11", name: "Zima" }, adset: { id: "24", name: "Wyłączony" }, counts: { campaign: 1, adset: 1, ad: 1 }, totals: { spend: 0, leads: 0 } });
+    expect(inAdset.rows.map((r) => r.id)).toEqual(["36"]);
+  });
+
+  it("answers an empty scope for ids of another account, or an ad set of another campaign", async () => {
+    for (const scope of [{ campaign: "19" }, { adset: "29" }, { campaign: "11", adset: "29" }, { campaign: "12", adset: "21" }, { campaign: "404" }] as Record<string, string>[]) {
+      for (const level of TREE_LEVELS) {
+        const answer = await tree({ ...scope, level });
+        expect(answer, JSON.stringify(scope)).toMatchObject({ rows: [], total: 0, counts: { campaign: 0, adset: 0, ad: 0 }, campaign: null, adset: null, totals: { spend: 0, leads: 0, cpl: null } });
+      }
+    }
+  });
+
+  it("searches names without regard to case, with % and _ as letters, on every tab", async () => {
+    const found = await tree({ level: "ad", q: "100% żó" });
+    expect(found.rows.map((r) => r.id)).toEqual(["32"]);
+    expect(found.counts).toEqual({ campaign: 0, adset: 0, ad: 1 });
+    expect((await tree({ level: "ad", q: "%" })).total).toBe(1);
+    expect((await tree({ level: "ad", q: "_" })).total).toBe(0);
+  });
+
+  it("sorts rows without the figure last either way, equal names by id, and pages the rest", async () => {
+    const order = async (params: Record<string, string>, level: TreeLevel = "ad") => (await tree({ level, ...params })).rows.map((r) => r.id);
+    expect((await order({ sort: "ctr", dir: "asc" })).slice(0, 2).sort()).toEqual(["31", "33"]);
+    expect((await order({ sort: "cpl", dir: "asc" }))[0]).toBe("31");
+    expect((await order({ sort: "cpl", dir: "desc" }))[0]).toBe("31");
+    expect(await order({ q: "karuzela", sort: "name", dir: "desc" })).toEqual(["31", "35"]);
+    expect(await order({ sort: "budget", dir: "desc" }, "campaign")).toEqual(["12", "14", "11"]);
+    await db.insert(ad).values(Array.from({ length: TREE_PAGE + 3 }, (_, i) => ({ id: `5${String(i).padStart(3, "0")}`, adAccountId: "2201", campaignId: "14", name: "Seria", ownStatus: "paused" as const, effectiveStatus: "PAUSED" })));
+    const [first, second] = [await tree({ level: "ad", q: "seria" }), await tree({ level: "ad", q: "seria", page: "2" })];
+    expect([first.rows.length, first.total, second.rows.map((r) => r.id)]).toEqual([TREE_PAGE, TREE_PAGE + 3, ["5050", "5051", "5052"]]);
+  });
+});

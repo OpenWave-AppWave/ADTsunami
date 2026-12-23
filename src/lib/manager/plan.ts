@@ -34,7 +34,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
   const { monday } = planDay(now);
   const leadDay = sql`(l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date`;
   const changedDaysAgo = (ids: SQL) =>
-    sql`(select extract(epoch from now() - max(c.applied_at)) / 86400 from ad_change c where c.state = 'applied' and c.field <> 'create' and c.object_id in (${ids}))`;
+    sql`(select extract(epoch from now() - max(c.applied_at)) / 86400 from ad_change c where c.state = 'applied' and c.field not in ('create', 'copy') and c.object_id in (${ids}))`;
 
   const [goal, access, week, ads, totals, nurture, tests, campaigns] = await Promise.all([
     db.select().from(adAccountGoal).where(eq(adAccountGoal.adAccountId, account.id)).then((r) => r[0] ?? null),

@@ -1,4 +1,4 @@
-import { BellRing, BrainCircuit, ChartColumn, ChartLine, ClipboardCheck, GitCompare, History, House, Inbox, Plug, Timer, Trophy, Users, WandSparkles } from "lucide-react";
+import { BellRing, BrainCircuit, ChartLine, ClipboardCheck, House, Inbox, Megaphone, Plug, Timer, Users, WandSparkles } from "lucide-react";
 
 /** The navigation by work stage; settings sit at the bottom. */
 export const NAV_GROUPS = [
@@ -8,14 +8,11 @@ export const NAV_GROUPS = [
     items: [
       { href: "/leads", key: "leads", icon: Inbox },
       { href: "/approvals", key: "approvals", icon: ClipboardCheck },
-      { href: "/accounts", key: "accounts", icon: ChartColumn },
-      { href: "/stats", key: "stats", icon: ChartLine },
-      { href: "/manager", key: "manager", icon: BrainCircuit },
-      { href: "/compare", key: "compare", icon: GitCompare },
-      { href: "/winners", key: "winners", icon: Trophy },
-      { href: "/alerts", key: "alerts", icon: BellRing },
-      { href: "/changes", key: "changes", icon: History },
+      { href: "/campaigns", key: "campaigns", icon: Megaphone },
       { href: "/generator", key: "generator", icon: WandSparkles },
+      { href: "/manager", key: "manager", icon: BrainCircuit },
+      { href: "/stats", key: "stats", icon: ChartLine },
+      { href: "/alerts", key: "alerts", icon: BellRing },
     ],
   },
   {
@@ -26,4 +23,12 @@ export const NAV_GROUPS = [
       { href: "/team", key: "team", icon: Users },
     ],
   },
+] as const;
+
+/** Pages under the menu's "Campaigns", reached by its tabs (`CampaignTabs`) and the command palette. */
+export const CAMPAIGN_PAGES = [
+  { href: "/accounts", key: "accounts" },
+  { href: "/winners", key: "winners" },
+  { href: "/compare", key: "compare" },
+  { href: "/changes", key: "changes" },
 ] as const;

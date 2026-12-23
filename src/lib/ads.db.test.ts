@@ -60,6 +60,7 @@ const dayRow = (campaignId: string, day: string, spend: string, adId = `${campai
   thruplays: BigInt(0),
 });
 const noCampaigns = async () => ({ ok: true as const, value: [] });
+const notRead = async () => ({ ok: false as const, error: { kind: "transient" as const, code: "timeout" } });
 const noReach = async () => ({ ok: true as const, value: null });
 const noCampaignReach = async () => ({ ok: true as const, value: {} });
 const noBreakdown = async () => ({ ok: true as const, value: { segments: [], resultType: null } });
@@ -67,6 +68,8 @@ const provider = (days: Outcome<Window>, campaigns: () => Promise<Outcome<Campai
   list: listOk([]),
   days: async () => days,
   campaigns,
+  adsets: notRead,
+  ads: notRead,
   reach: noReach,
   campaignReach: noCampaignReach,
   adsetReach: noCampaignReach,
@@ -254,6 +257,8 @@ describe("tracking and sync", () => {
         return tokenRefused;
       },
       campaigns: noCampaigns,
+      adsets: notRead,
+      ads: notRead,
       reach: noReach,
       campaignReach: noCampaignReach,
       adsetReach: noCampaignReach,

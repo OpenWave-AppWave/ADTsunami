@@ -154,12 +154,13 @@
       "settings": "Settings",
       "ads": "Meta Ads"
     },
+    "campaigns": "Campaigns",
     "accounts": "Ad accounts",
     "leads": "Leads",
     "leadsNew": "{count, plural, one {# new lead} other {# new leads}}",
     "stats": "Statistics",
     "winners": "Winners",
-    "generator": "Ad generator",
+    "generator": "New ad",
     "leadSettings": "Lead handling",
     "alerts": "Alerts",
     "changes": "Change history",
@@ -1203,7 +1204,7 @@
     "publish_refused": "Meta did not accept this step. Check the fields, or the ad account in Ads Manager.",
     "outcome_unknown": "Meta did not answer in time, so it is not known whether this object was created. Check Ads Manager before anything else; to avoid duplicates it is not sent again.",
     "compliance_unconfirmed": "Tick every compliance note before publishing.",
-    "start_in_past": "The start date is in the past. Pick today or a later day.",
+    "start_in_past": "Choose a start in the future.",
     "page_not_found": "The token no longer manages this Facebook Page. Pick another Page or restore access in Meta's business settings.",
     "not_paused": "Something this publish created is no longer paused, so nothing was deleted. Pause it first.",
     "delete_refused": "Meta did not accept the deletion. Check the objects in Ads Manager.",
@@ -1216,7 +1217,34 @@
     "invalid_model": "Enter model ids as OpenRouter writes them, e.g. vendor/model.",
     "managed_elsewhere": "Hydrophone keeps this lead's stage, value and CRM link. Change them there.",
     "smtp_changed": "Somebody changed the server meanwhile. Check what is saved now and confirm again.",
-    "temporary_expired": "This temporary password has expired. Ask a teammate to set a new one."
+    "temporary_expired": "This temporary password has expired. Ask a teammate to set a new one.",
+    "nothing_changed": "Nothing changed: Meta already has exactly this.",
+    "edit_refused": "Meta will not accept this change. Adjust the settings and review them again.",
+    "edit_unreadable": "This cannot be edited in ADTsunami because Meta does not give all of its settings. Change them in Ads Manager.",
+    "name_invalid": "Enter a name. If it is very long, shorten it.",
+    "date_invalid": "This is not a valid date and time. Choose it again.",
+    "start_passed": "The ads have already started, so the start cannot change.",
+    "end_too_early": "The end must be in the future and after the start.",
+    "end_required": "A lifetime budget needs an end date. Choose one.",
+    "place_required": "Add at least one location.",
+    "place_unknown": "One of the added places could not be confirmed. Remove it and add it again from the search.",
+    "age_invalid": "Enter ages from 13 to 65, the lower one not above the upper one.",
+    "age_advantage": "With Advantage+ audience, “from” can be 18 to 25 and “to” must be 65. Change the ages or turn it off.",
+    "placement_required": "Tick at least one placement or choose automatic.",
+    "bid_invalid": "Enter the limit as a number above zero, for example 12.50.",
+    "bid_not_here": "The bid strategy cannot be changed here. It is set where the budget is.",
+    "copy_too_large": "This is too much for one copy: at most 50 items, ads included. Copy the ad sets one by one.",
+    "copy_refused": "Meta did not accept the copy.",
+    "copy_incomplete": "Only part of the copy was made. What was made is paused.",
+    "copy_unknown": "Meta did not answer, so it is not known whether the copy was made. Check the list before you try again.",
+    "copy_running": "Zernio is still copying. The copy shows up in the list after a sync.",
+    "archive_unavailable": "Zernio cannot archive. Pause or delete instead.",
+    "remove_limit": "Too many deletions at once: at most 5 in 10 minutes. Try again in a few minutes.",
+    "remove_refused": "Meta did not accept the removal. Check it in Ads Manager.",
+    "radius_invalid": "The radius around a city can be 17 to 80 km. Choose another one or the city only.",
+    "edit_not_kept": "Meta accepted the change but still shows other settings. Check them in Ads Manager.",
+    "copy_not_named": "The copy is ready and paused, but it has the original's name. You can rename it in Ads Manager.",
+    "copy_not_paused": "The copy was made, but it is not paused. Check it now in the list and pause it if it should not run yet."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -1577,34 +1605,38 @@
         "pauseSelected": "Pause selected"
       },
       "bulk": {
-        "title": "Pause {count, plural, one {# ad} other {# ads}}?",
-        "reading": "Reading the selected ads from Meta…",
-        "description": "Each ad is paused on its own, checked against Meta again right before, and gets its own line in the change history.",
-        "resultsIntro": "What happened to each ad:",
-        "results": "Results per ad",
+        "objects": "{type, select, campaign {{count, plural, one {# campaign} other {# campaigns}}} adset {{count, plural, one {# ad set} other {# ad sets}}} other {{count, plural, one {# ad} other {# ads}}}}",
+        "title": "{after, select, paused {Pause} other {Resume}} {objects}?",
+        "reading": "Reading what you selected from Meta…",
+        "description": "{after, select, paused {Each one is paused on its own, checked against Meta again right before, and gets its own line in the change history.} other {They start showing ads and spending their budget again. Each one is resumed on its own, checked against Meta again right before, and gets its own line in the change history.}}",
+        "resultsIntro": "What happened to each one:",
+        "results": "Result for each one",
         "toPause": "Will be paused",
-        "now": "{status} → Paused",
+        "toResume": "Will be resumed",
+        "now": "{after, select, paused {Active → Paused} other {Paused → Active}}",
         "alreadyPaused": "Already paused, left out",
+        "alreadyActive": "Already active, left out",
         "notChangeable": "Archived or deleted, left out",
         "unreadable": "Could not be read, left out",
-        "nothing": "Nothing to pause: every selected ad is already paused or could not be read.",
-        "confirm": "Pause {count, plural, one {# ad} other {# ads}}",
+        "nothing": "{after, select, paused {Nothing to pause: nothing you selected is active right now.} other {Nothing to resume: nothing you selected is paused right now.}}",
+        "confirm": "{after, select, paused {Pause} other {Resume}} {objects}",
         "paused": "Paused",
-        "done": "Paused {count, plural, one {# ad} other {# ads}}.",
-        "partial": "Paused {paused} of {count}: the dialog says what stopped the rest.",
+        "resumed": "Resumed",
+        "done": "{after, select, paused {Paused} other {Resumed}} {objects}.",
+        "partial": "{after, select, paused {Paused} other {Resumed}} {done} of {count}: the dialog says what stopped the rest.",
         "close": "Close",
         "errors": {
-          "too_many_ads": "Select at most 20 ads at a time."
+          "too_many_ads": "Select at most 20 at a time."
         },
-        "readingExpect": "Usually a few seconds. Nothing changes yet: first you see what would be paused.",
-        "pausing": "Pausing {count, plural, one {# ad} other {# ads}} in Meta…",
-        "pausingExpect": "One ad at a time, each checked in Meta right before. Keep this window open until it finishes.",
+        "readingExpect": "Usually a few seconds. Nothing changes yet: first you see what would change.",
+        "changing": "{after, select, paused {Pausing} other {Resuming}} {objects} in Meta…",
+        "changingExpect": "One at a time, each checked in Meta right before. Keep this window open until it finishes.",
         "stages": {
           "read": "Read from Meta",
           "confirm": "Your confirmation",
-          "pause": "Pausing"
+          "change": "{after, select, paused {Pausing} other {Resuming}}"
         },
-        "next": "Close this window to see the new statuses in the table."
+        "next": "Close this window to see the new states in the table."
       },
       "breakdown": {
         "title": "Breakdown",
@@ -1641,12 +1673,12 @@
     "footer": "Sent to every active member of this ADTsunami team.",
     "adChange": {
       "subject": "Changed in Meta Ads: {name}",
-      "preheader": "{field}: {before} → {after}",
+      "preheader": "{change}",
       "heading": "A campaign was changed",
-      "intro": "{object} “{name}” ({account}): {field} {before} → {after}. Confirmed by {member}.",
+      "intro": "{object} “{name}” ({account}). {change}. Confirmed by {member}.",
       "button": "Open change history",
-      "body": "{object} “{name}” ({account}): {field} {before} → {after}. Confirmed by {member}.\n\nChange history: {url}",
-      "slack": "*Changed in Meta Ads*\n{object} “{name}” ({account}): {field} {before} → {after}. Confirmed by {member}. <{url}|Change history>"
+      "body": "{object} “{name}” ({account}). {change}. Confirmed by {member}.\n\nChange history: {url}",
+      "slack": "*Changed in Meta Ads*\n{object} “{name}” ({account}). {change}. Confirmed by {member}. <{url}|Change history>"
     },
     "connectionBroken": {
       "subject": "A Meta connection needs reconnecting: {label}",
@@ -2943,7 +2975,7 @@
   },
   "changes": {
     "title": "Change history",
-    "description": "Every ad created, paused, resumed, deleted and every budget change made from ADTsunami: who, what, when, and the value before and after.",
+    "description": "Every ad created, copied, edited, paused, resumed or deleted and every budget change made from ADTsunami: who, what, when, and the value before and after.",
     "objects": {
       "campaign": "Campaign",
       "adset": "Ad set",
@@ -2957,12 +2989,15 @@
       "daily_budget": "Daily budget",
       "lifetime_budget": "Lifetime budget",
       "create": "Created, paused",
-      "delete": "Deleted"
+      "delete": "Deleted",
+      "edit": "Settings edited",
+      "copy": "Copy"
     },
     "values": {
       "active": "Active",
       "paused": "Paused",
-      "other": "Archived or deleted"
+      "other": "Archived or deleted",
+      "archived": "Archived"
     },
     "states": {
       "pending": "In progress",
@@ -2981,7 +3016,7 @@
       "pause": "Pause",
       "resume": "Resume",
       "budget": "Change budget",
-      "readOnly": "This connection is read-only. To pause campaigns and change budgets, add the ads_management permission.",
+      "readOnly": "This connection is read-only. To change campaigns and budgets, add the ads_management permission.",
       "unavailable": "This ad account's connection is not working. Fix it in Integrations to make changes again.",
       "activate": "Activate"
     },
@@ -3023,7 +3058,9 @@
       "title": "{count, plural, =0 {No changes} one {# change} other {# changes}}",
       "caption": "The newest 100 changes that match the filters.",
       "readBack": "Read from Meta right after: {value}",
-      "createdIdLabel": "Meta ID:"
+      "createdIdLabel": "Meta ID:",
+      "changed": "{label}: {before} → {after}",
+      "copied": "Copy named “{name}”"
     },
     "columns": {
       "when": "When",
@@ -3044,7 +3081,182 @@
       "none": "Nothing was changed from ADTsunami yet.",
       "all": "Full change history"
     },
-    "autopilot": "Autopilot"
+    "autopilot": "Autopilot",
+    "edit": {
+      "fields": {
+        "name": "Name",
+        "start": "Start",
+        "end": "End",
+        "bid": "Bid",
+        "places": "Locations",
+        "age": "Age",
+        "gender": "Gender",
+        "advantage": "Advantage+ audience",
+        "placements": "Placements"
+      },
+      "noStart": "right away",
+      "noEnd": "no end date",
+      "noBid": "set at another level",
+      "noPlaces": "none",
+      "zip": "postcode {name}",
+      "radius": "{name} +{radius} km",
+      "ages": "{min}–{max}",
+      "on": "on",
+      "off": "off",
+      "genders": {
+        "all": "Everyone",
+        "men": "Men",
+        "women": "Women"
+      },
+      "bids": {
+        "LOWEST_COST_WITHOUT_CAP": "Most results",
+        "LOWEST_COST_WITH_BID_CAP": "Bid cap",
+        "COST_CAP": "Cost per result goal",
+        "LOWEST_COST_WITH_MIN_ROAS": "Minimum return on ad spend (ROAS)"
+      },
+      "bidLimit": "{strategy}: {limit}",
+      "automatic": "Automatic",
+      "allPositions": "all",
+      "platformPlaces": "{platform}: {places}",
+      "otherPlacements": "{count, plural, one {# other placement} other {# other placements}}",
+      "platforms": {
+        "facebook": "Facebook",
+        "instagram": "Instagram",
+        "messenger": "Messenger",
+        "audience_network": "Audience Network",
+        "threads": "Threads"
+      },
+      "positions": {
+        "facebook": {
+          "feed": "Feed",
+          "right_hand_column": "Right column",
+          "marketplace": "Marketplace",
+          "video_feeds": "Video feeds",
+          "story": "Stories",
+          "search": "Search results",
+          "instream_video": "In-stream videos",
+          "facebook_reels": "Reels",
+          "facebook_reels_overlay": "Ads on Reels",
+          "profile_feed": "Profile feed",
+          "notification": "Notifications"
+        },
+        "instagram": {
+          "stream": "Feed",
+          "story": "Stories",
+          "explore": "Explore, after opening a post",
+          "explore_home": "Explore home",
+          "reels": "Reels",
+          "profile_feed": "Profile feed",
+          "ig_search": "Search results",
+          "profile_reels": "Profile reels"
+        },
+        "messenger": {
+          "story": "Stories"
+        },
+        "audience_network": {
+          "classic": "Partner apps and websites",
+          "rewarded_video": "Rewarded videos"
+        },
+        "threads": {
+          "threads_stream": "Feed"
+        }
+      }
+    }
+  },
+  "campaigns": {
+    "title": "Campaigns",
+    "account": "Ad account",
+    "openAccount": "Account page",
+    "sections": {
+      "label": "Campaigns and accounts",
+      "campaigns": "Campaigns",
+      "accounts": "Accounts",
+      "winners": "Winners",
+      "compare": "Comparison",
+      "changes": "History"
+    },
+    "totals": "Results in the chosen period",
+    "levels": {
+      "label": "Level",
+      "campaign": "Campaigns",
+      "adset": "Ad sets",
+      "ad": "Ads"
+    },
+    "scope": {
+      "label": "Open campaign",
+      "all": "All campaigns"
+    },
+    "filters": {
+      "label": "Campaign filters",
+      "search": "Search by name",
+      "state": "State",
+      "states": {
+        "any": "All except archived",
+        "on": "On",
+        "off": "Paused",
+        "archived": "Archived and deleted"
+      },
+      "chip": "State: {value}",
+      "clear": "Clear filters"
+    },
+    "columns": {
+      "state": "State",
+      "name": "Name",
+      "budget": "Budget",
+      "spend": "Spend",
+      "leads": "Leads",
+      "cpl": "Cost per lead",
+      "results": "Results",
+      "ctr": "CTR",
+      "verdict": "Verdict",
+      "actions": "Actions"
+    },
+    "switch": "Delivery: {name}",
+    "on": "On",
+    "off": "Paused",
+    "delivery": {
+      "parent_off": "{level, select, ad {Campaign or ad set paused} other {Campaign paused}}",
+      "review": "In review",
+      "rejected": "Rejected",
+      "issues": "Delivery issues",
+      "archived": "Archived",
+      "deleted": "Deleted",
+      "unknown": "State not read yet"
+    },
+    "budget": {
+      "inAdsets": "In ad sets",
+      "inCampaign": "In the campaign"
+    },
+    "target": {
+      "value": "Target: {value}",
+      "over": "{change} above target",
+      "under": "{change} below target",
+      "on": "On target"
+    },
+    "actions": {
+      "menu": "Actions: {name}",
+      "details": "Details",
+      "edit": "Edit",
+      "copy": "Duplicate",
+      "remove": "Delete…"
+    },
+    "selection": {
+      "all": "Select all on this page",
+      "label": "Selected items",
+      "count": "{count} selected",
+      "tooMany": "Select at most {max} at a time."
+    },
+    "empty": {
+      "noAccountsTitle": "No tracked accounts",
+      "noAccountsBody": "Track an ad account and its campaigns appear here.",
+      "noAccountsAction": "Go to ad accounts",
+      "notSyncedTitle": "This account has not synced yet",
+      "notSyncedBody": "Campaigns appear after the first sync, usually within a few minutes.",
+      "noneTitle": "{level, select, campaign {No campaigns} adset {No ad sets} other {No ads}}",
+      "noneBody": "Anything created in Meta appears here after the next sync. The state filter shows archived ones.",
+      "noMatchTitle": "Nothing matches the filters",
+      "noMatchBody": "Change the name you search for or the state."
+    }
   },
   "campaignPage": {
     "fallbackTitle": "Campaign",
@@ -3069,7 +3281,8 @@
       "status": "Status",
       "budget": "Budget",
       "actions": "Actions"
-    }
+    },
+    "edit": "Edit"
   },
   "leadSettings": {
     "title": "Lead handling",
@@ -4073,5 +4286,146 @@
     "change": "Change",
     "changeFor": "Change: {name}",
     "cancel": "Cancel"
+  },
+  "adActions": {
+    "metaSays": "Meta explains: “{detail}”",
+    "errors": {
+      "change_read_failed": "The current settings could not be read from Meta. Try again in a moment.",
+      "name_mismatch": "The name does not match. Type it as the dialog shows it.",
+      "not_changeable": "At Meta this is archived or deleted, so nothing more can be done with it.",
+      "end_missing": "Choose an end date or tick “No end date”."
+    },
+    "copy": {
+      "title": "Duplicate “{name}”?",
+      "paused": "{type, select, ad {The copy goes to the same ad set and starts paused. It spends nothing until you resume it.} other {The copy starts paused and spends nothing until you resume it.}}",
+      "contents": "The copy will contain: {type, select, campaign {{adsets, plural, one {# ad set} other {# ad sets}}, {ads, plural, one {# ad} other {# ads}}} other {{ads, plural, one {# ad} other {# ads}}}}.",
+      "name": "Name of the copy",
+      "defaultName": "{name} – copy",
+      "reading": "Checking at Meta what will be copied…",
+      "readingExpect": "Usually a few seconds. Nothing changes yet.",
+      "copying": "Making the copy at Meta…",
+      "copyingExpect": "With many ads this can take a few minutes. Keep this window open until it finishes.",
+      "confirm": "Duplicate {type, select, campaign {campaign} adset {ad set} other {ad}}",
+      "done": "{type, select, ad {Copied and paused: {name}.} other {Copied and paused: {name}. What is inside it shows up after the sync, in about a minute.}}",
+      "madeOf": "{made} of {of} items were made. All of them are paused.",
+      "madeSome": "Items made: {made}.",
+      "show": "Show the copy"
+    },
+    "remove": {
+      "title": "Delete “{name}”?",
+      "description": "This cannot be undone.",
+      "reading": "Reading the current state from Meta…",
+      "running": "The {type, select, campaign {campaign} adset {ad set} other {ad}} is active and stops right away.",
+      "goes": "Goes with the {type, select, campaign {campaign: {adsets, plural, one {# ad set} other {# ad sets}}, {ads, plural, one {# ad} other {# ads}}} other {ad set: {ads, plural, one {# ad} other {# ads}}}}.",
+      "stays": "{leads, plural, =0 {The results so far stay in ADTsunami.} one {# lead and the results so far stay in ADTsunami.} other {# leads and the results so far stay in ADTsunami.}}",
+      "choice": "What to do at Meta",
+      "options": {
+        "archived": "Archive",
+        "deleted": "Delete"
+      },
+      "optionHelp": {
+        "archived": "Stops for good, but stays in the archive in Ads Manager.",
+        "deleted": "Disappears from Ads Manager."
+      },
+      "noArchive": "This account is connected through Zernio, which cannot archive. To keep it, pause it instead.",
+      "confirmName": "Type “{name}” to confirm",
+      "confirm": "{how, select, archived {Archive} other {Delete}} {type, select, campaign {campaign} adset {ad set} other {ad}}",
+      "removing": "{how, select, archived {Archiving} other {Deleting}} at Meta…",
+      "done": "{how, select, archived {Archived} other {Deleted}}: {name}.",
+      "emptied": "If this is the last ad, Zernio may also delete the ad set and the campaign it created."
+    }
+  },
+  "adEdit": {
+    "title": "{type, select, campaign {Edit campaign} other {Edit ad set}}",
+    "back": "Back",
+    "where": "{type, select, campaign {Campaign in the account {account}} other {Ad set in the campaign “{campaign}”, account {account}}}",
+    "name": "Name",
+    "sections": {
+      "dates": "Dates",
+      "bid": "Bid",
+      "audience": "Audience",
+      "placements": "Placements"
+    },
+    "onAdsets": "Dates, audience and placements are set <link>on the ad sets</link>.",
+    "saved": "Changes saved: {name}.",
+    "dates": {
+      "zone": "Times are in the account's time zone: {zone}.",
+      "start": "Start",
+      "end": "End",
+      "started": "Running since {date}. The start can no longer change.",
+      "startLocked": "This start cannot be changed.",
+      "endless": "No end date",
+      "endNeeded": "A lifetime budget needs an end date.",
+      "endLocked": "Ends {date}. This date cannot be changed here.",
+      "endlessLocked": "No end date. It cannot be set here."
+    },
+    "bid": {
+      "legend": "Bid strategy",
+      "help": {
+        "LOWEST_COST_WITHOUT_CAP": "Meta spends the whole budget and looks for as many results as it can, with no limit.",
+        "LOWEST_COST_WITH_BID_CAP": "Meta never bids more than this amount in an auction. Too low an amount can stop the ads.",
+        "COST_CAP": "Meta keeps the average cost per result close to this amount.",
+        "LOWEST_COST_WITH_MIN_ROAS": "Meta looks for purchases that return at least this much against the spend. Works only when optimising for value."
+      },
+      "amount": "{strategy, select, COST_CAP {Cost per result goal} other {Highest bid}} ({currency})",
+      "roas": "Minimum ROAS",
+      "roasHelp": "For example, 2 means revenue of twice the spend.",
+      "fromCampaign": "The campaign sets the strategy. Here you can only change this ad set's limit.",
+      "release": "The limits are on the ad sets, so here you can only lift them.",
+      "locked": "{type, select, campaign {The budget is on the ad sets, so the bid is set there too.} other {This ad set's bid cannot be changed here. Usually the campaign sets it.}}"
+    },
+    "audience": {
+      "locked": "This ad set's audience cannot be changed here. Use Ads Manager for it.",
+      "places": "Locations",
+      "addPlace": "Add location",
+      "searchLabel": "Search for a location",
+      "searchPlaceholder": "Country, region or city",
+      "searchHint": "Type at least 2 letters.",
+      "searching": "Searching at Meta…",
+      "nothingFound": "Nothing matches “{query}”.",
+      "allChosen": "Everything that matches “{query}” is already added.",
+      "results": "Locations found",
+      "placeKind": "{kind, select, country {country} region {region, {country}} city {city, {country}} other {postcode, {country}}}",
+      "radius": "Radius around {name}",
+      "cityOnly": "city only",
+      "km": "+{km} km",
+      "removePlace": "Remove location: {name}",
+      "age": "Age",
+      "ageMin": "Age from",
+      "ageMax": "Age to",
+      "ageHelp": "From 13 to 65. An upper limit of 65 means “65 and over”.",
+      "gender": "Gender",
+      "advantage": "Advantage+ audience",
+      "advantageHelp": "Meta may also show the ads to people outside these settings when it expects better results."
+    },
+    "kept": {
+      "line": "These stay as they are: {items}.",
+      "interests": "{count, plural, one {# interest} other {# interests}}",
+      "audiences": "{count, plural, one {# custom audience} other {# custom audiences}}",
+      "excluded": "{count, plural, one {# exclusion} other {# exclusions}}",
+      "otherPlaces": "{count, plural, one {# other location} other {# other locations}}",
+      "placements": "Placements not shown here stay as they are: {count}."
+    },
+    "placements": {
+      "automatic": "Automatic (recommended)",
+      "automaticHelp": "Meta picks the places where the ad brings the most for the same budget.",
+      "picked": "Chosen",
+      "pickedHelp": "Ads show only where you tick.",
+      "locked": "This ad set's placements cannot be changed here. Use Ads Manager for it."
+    },
+    "review": {
+      "open": "Review changes",
+      "checking": "Comparing with what Meta has now…",
+      "checkingExpect": "Usually a few seconds. Nothing changes yet.",
+      "title": "Save the changes to “{name}”?",
+      "description": "{count, plural, one {# setting changes.} other {# settings change.}} The rest stays as it is.",
+      "list": "List of changes",
+      "before": "Now",
+      "after": "After the change",
+      "learning": "After this change Meta may start learning again. Results can be less steady for a few days.",
+      "saving": "Saving at Meta…",
+      "save": "Save changes",
+      "keepEditing": "Keep editing"
+    }
   }
 }

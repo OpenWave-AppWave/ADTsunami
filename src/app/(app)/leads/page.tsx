@@ -192,7 +192,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
 
       <FilterBar chips={chips} clearHref={clearHref}>
         <LiveFilterForm keep={KEPT} aria-label={t("filters.label")} className="flex flex-wrap items-end gap-3">
-          <div className="grid min-w-0 flex-1 basis-40 gap-1.5 @md/main:w-64 @md/main:flex-none">
+          {/* An input draws 4 px inside its hit area: pulled in, it lines up with the selects beside it. */}
+          <div className="-mb-1 grid min-w-0 flex-1 basis-40 gap-0.5 @md/main:w-64 @md/main:flex-none">
             <Label htmlFor="leads-q">{t("filters.search")}</Label>
             <Input id="leads-q" type="search" name="q" defaultValue={one("q")} maxLength={200} aria-describedby="leads-q-help" />
             <span id="leads-q-help" className="sr-only">

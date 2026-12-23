@@ -1,0 +1,565 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { accountEvent, ad, adAccount, adChange, adset, appSetting, campaign, changePreview, lead, metaConnection, notification } from "@/db/schema";
+import { applyAutopilotChange, type AutopilotChange } from "@/lib/ad-changes";
+import { applyCopy, COPIED_PER_WINDOW, MAX_COPY, previewCopy } from "@/lib/ad-copy";
+import { applyEdit, loadEdit, previewEdit, searchPlaces } from "@/lib/ad-edit";
+import type { EditValues } from "@/lib/ad-edit-text";
+import { applyRemove, previewRemove, REMOVALS_PER_WINDOW } from "@/lib/ad-remove";
+import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
+import { db } from "@/lib/db";
+import { sendPendingNotifications } from "@/lib/notifications";
+import { encryptSecret } from "@/lib/secrets";
+import { createMember } from "@/lib/team";
+
+// Feature 022, slices B and C. These tests own the Meta tables; Meta and Zernio are one stubbed world of campaigns, ad
+// sets and ads (`world`) that answers live reads and takes writes; every write and check is kept in `sent`.
+const NATIVE = "4101";
+const ZERNIO = "4102";
+type Node = { kind: "campaign" | "adset" | "ad"; account: string; parent?: string; [field: string]: unknown };
+type Sent = { method: string; path: string; body: Record<string, unknown> };
+let memberId: string;
+let nativeId: string;
+let zernioId: string;
+let world: Map<string, Node>;
+let sent: Sent[];
+let answer: ((call: Sent) => Response | null) | null;
+let next: number;
+
+const json = (body: unknown, status = 200) => new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const refused = (message = "Budget too low") => json({ error: { message: "Invalid parameter", type: "OAuthException", code: 100, error_user_title: "Cannot save", error_user_msg: `<b>${message}</b>` } }, 400);
+const TARGETING = { age_min: 25, age_max: 45, geo_locations: { countries: ["PL"], cities: [{ key: "1", name: "Poznań", radius: 25, distance_unit: "mile" }], location_types: ["home", "recent"] }, excluded_custom_audiences: [{ id: "77" }], flexible_spec: [{ interests: [{ id: "6", name: "Garden" }] }] };
+
+const inside = (id: string, kind: Node["kind"]) => [...world].filter(([, n]) => n.kind === kind && (n.parent === id || (n.parent && world.get(n.parent)?.parent === id)));
+/** One object as Graph's `/{id}` answers it, whatever fields are asked for. */
+function graphNode(id: string): Record<string, unknown> | null {
+  const node = world.get(id);
+  if (!node) return null;
+  const { kind, account, parent, ...fields } = node;
+  const campaignId = kind === "adset" ? parent : kind === "ad" && parent ? world.get(parent)?.parent : undefined;
+  const child = ([childId, n]: [string, Node]) => ({ id: childId, status: n.status, ...(n.kind === "ad" && { adset_id: n.parent }) });
+  const above = kind === "adset" && parent ? world.get(parent) : undefined;
+  return {
+    id,
+    account_id: account,
+    effective_status: fields.status,
+    ...(campaignId && { campaign_id: campaignId }),
+    ...fields,
+    ...(kind === "campaign" && { adsets: { data: inside(id, "adset").map(child) } }),
+    ...(kind !== "ad" && { ads: { data: inside(id, "ad").map(child) } }),
+    ...(above && { campaign: { id: parent, name: above.name, bid_strategy: above.bid_strategy, daily_budget: above.daily_budget } }),
+  };
+}
+function copyNode(id: string, more: Partial<Node>): string {
+  const copy = `99${String(next++).padStart(6, "0")}`;
+  world.set(copy, { ...(world.get(id) as Node), ...more, status: "PAUSED" });
+  return copy;
+}
+
+function meta(call: Sent): Response {
+  const [, id, edge] = call.path.split("/");
+  if (id === "search") return json({ data: [{ key: "2657001", name: "Poznań", type: "city", country_code: "PL", region: "Wielkopolskie" }, { key: "PL", name: "Polska", type: "country" }] });
+  if (call.method === "GET") return json(graphNode(id) ?? { error: { code: 100, error_subcode: 33 } }, world.has(id) ? 200 : 400);
+  const { appsecret_proof, execution_options, ...fields } = call.body;
+  expect(appsecret_proof).toMatch(/^[0-9a-f]{64}$/);
+  if (String(fields.name ?? "").includes("refuse")) return refused();
+  if (execution_options) return json({ success: true });
+  const node = world.get(id) as Node;
+  if (edge === "copies") {
+    const copy = copyNode(id, node.kind === "ad" ? { parent: (fields.adset_id as string | undefined) ?? node.parent } : node.kind === "adset" ? { parent: (fields.campaign_id as string | undefined) ?? node.parent } : {});
+    return json({ [`copied_${node.kind}_id`]: copy });
+  }
+  world.set(id, { ...node, ...fields, ...(fields.targeting ? { targeting: JSON.parse(String(fields.targeting)) } : {}) });
+  return json({ success: true });
+}
+
+function zernio(call: Sent): Response {
+  const [, list, id, edge] = call.path.split("/");
+  if (list === "ad-accounts") return json({ platformAdAccountId: `act_${ZERNIO}`, currency: "PLN" });
+  if (list === "jobs") {
+    const kind = { campaign: "copiedCampaignId", adset: "copiedAdSetId", ad: "copiedAdId" }[world.get(id)?.kind ?? "ad"];
+    return json({ id, status: "succeeded", result: { [kind]: id, discovery: "triggered" }, errors: [] });
+  }
+  if (call.method === "GET") {
+    const node = graphNode(id);
+    if (!node) return json({ error: { code: "resource_not_found" } }, 404);
+    return edge === "live-status" ? json({ configuredStatus: node.status, platformStatus: node.status, statusReadAt: "now" }) : json({ platformFields: node, platformAdAccountId: `act_${ZERNIO}` });
+  }
+  const { name, bidStrategy, bidAmount, rawTargeting } = call.body;
+  if (edge === "validations") return String(name ?? "").includes("refuse") ? json({ error: { code: "platform_api_error", message: "Refused", details: { platformError: { error_user_msg: "Meta says no" } } } }, 400) : json({ validateOnly: true });
+  if (edge === "copies") {
+    const copy = copyNode(id, { name: `${world.get(id)?.name}${call.body.renameSuffix ?? ""}` });
+    return json({ id: copy, status: "queued", result: null }, 202);
+  }
+  const node = world.get(id) as Node;
+  if (call.method === "DELETE") world.set(id, { ...node, status: "DELETED" });
+  else world.set(id, { ...node, ...(name ? { name } : {}), ...(bidStrategy ? { bid_strategy: bidStrategy } : {}), ...(bidAmount ? { bid_amount: Number(bidAmount) * 100 } : {}), ...(rawTargeting ? { targeting: rawTargeting } : {}) });
+  return call.method === "DELETE" ? json(null, 204) : json({ id });
+}
+
+async function clean() {
+  await db.execute(sql`delete from lead; delete from ad_day; delete from adset; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection`);
+  await db.delete(appSetting).where(eq(appSetting.name, "zernio"));
+  await db.delete(notification).where(eq(notification.kind, "ad_change"));
+}
+async function newMember() {
+  const member = await createMember(`edit.${randomBytes(4).toString("hex")}@db-test.example`, "Edit Tester", "db-test-password-1234");
+  if (!member.ok) throw new Error("member");
+  return member.userId;
+}
+
+beforeAll(async () => {
+  await clean();
+  [nativeId, zernioId] = [randomUUID(), randomUUID()];
+  const secret = encryptSecret(JSON.stringify({ appSecret: "a".repeat(32), token: "EAABtoken" }), `meta_connection:${nativeId}:secret`);
+  await db.insert(metaConnection).values([
+    { id: nativeId, kind: "native", label: "Meta app", appId: "1234567890", secret, canWrite: true },
+    { id: zernioId, kind: "zernio", label: "Zernio", zernioAccountId: "zacc_1" },
+  ]);
+  await db.insert(appSetting).values({ name: "zernio", value: JSON.stringify({ key: encryptSecret("zernio-key", "app_setting:zernio:key"), last4: "-key", workspaceId: "w", profileId: "p" }) });
+  const account = { status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true };
+  await db.insert(adAccount).values([
+    { id: NATIVE, name: "Konto Meta", ...account, connectionId: nativeId },
+    { id: ZERNIO, name: "Konto Zernio", ...account, connectionId: zernioId },
+  ]);
+});
+
+beforeEach(async () => {
+  // A member of their own for every test: the windows count what they did before.
+  memberId = await newMember();
+  await db.execute(sql`delete from lead; delete from adset; delete from ad; delete from campaign`);
+  await db.update(adAccount).set({ tracked: true, syncRequestedAt: null });
+  world = new Map();
+  sent = [];
+  answer = null;
+  next = 1;
+  // One campaign on each account (1… native, 2… Zernio): two ad sets, three ads.
+  for (const [n, account] of [["1", NATIVE], ["2", ZERNIO]]) {
+    world.set(`${n}00`, { kind: "campaign", account, name: "Zima", status: "ACTIVE", daily_budget: "0" });
+    for (const s of ["1", "2"]) world.set(`${n}0${s}`, { kind: "adset", account, parent: `${n}00`, name: `Zestaw ${s}`, status: "ACTIVE", daily_budget: "5000", bid_strategy: "LOWEST_COST_WITHOUT_CAP", start_time: "2026-11-01T00:00:00+0100", targeting: TARGETING });
+    for (const [a, s] of [["1", "1"], ["2", "1"], ["3", "2"]]) world.set(`${n}1${a}`, { kind: "ad", account, parent: `${n}0${s}`, name: `Reklama ${a}`, status: "ACTIVE" });
+    await db.insert(campaign).values({ id: `${n}00`, adAccountId: account, name: "Zima", status: "active", objective: "OUTCOME_LEADS" });
+    await db.insert(adset).values(["1", "2"].map((s) => ({ id: `${n}0${s}`, campaignId: `${n}00`, adAccountId: account, name: `Zestaw ${s}`, ownStatus: "active" as const, dailyBudget: "50.00" })));
+    await db.insert(ad).values([["1", "1"], ["2", "1"], ["3", "2"]].map(([a, s]) => ({ id: `${n}1${a}`, adAccountId: account, campaignId: `${n}00`, adsetId: `${n}0${s}`, name: `Reklama ${a}`, ownStatus: "active" as const })));
+  }
+  vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
+    const url = new URL(input);
+    const native = url.hostname === "graph.facebook.com";
+    const method = init.method ?? "GET";
+    const text = String(init.body ?? "");
+    const call = { method, path: url.pathname.replace(/^\/v[\d.]+/, ""), body: !text ? {} : native ? Object.fromEntries(new URLSearchParams(text)) : JSON.parse(text) };
+    if (method !== "GET") sent.push(call);
+    return answer?.(call) ?? (native ? meta(call) : zernio(call));
+  });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+afterAll(async () => {
+  await clean();
+  await db.$client.end();
+});
+
+const rowOf = async (key: string) => (await db.select().from(adChange).where(eq(adChange.idempotencyKey, key)))[0];
+const expire = (key: string) => db.update(changePreview).set({ expiresAt: sql`now() - interval '1 second'` }).where(eq(changePreview.key, key));
+/** The writes that really change something, without the proof. */
+const writes = () => sent.filter((c) => !c.body.execution_options && !c.path.endsWith("/validations")).map((c) => ({ path: `${c.method} ${c.path}`, body: Object.fromEntries(Object.entries(c.body).filter(([k]) => k !== "appsecret_proof")) }));
+
+async function editOf(target: { type: "campaign" | "adset"; id: string }, change: (values: EditValues) => Partial<EditValues>, member = memberId) {
+  const loaded = await loadEdit(member, target);
+  if (!loaded.ok) throw new Error(loaded.error);
+  const { values } = loaded.form;
+  const preview = await previewEdit(member, target, { ...values, ...change(values) });
+  if (!preview.ok) throw new Error(preview.error);
+  return { ...preview, request: { key: preview.key, ...target } };
+}
+const audienceOf = (values: EditValues) => values.audience as NonNullable<EditValues["audience"]>;
+
+describe("editing", () => {
+  it("checks with Meta, then writes once exactly what was shown, and keeps the history, our copy and the team informed", async () => {
+    const edit = await editOf({ type: "adset", id: "101" }, (v) => ({ name: "Poznań 25-55", audience: { ...audienceOf(v), ageMax: 55 }, bid: { strategy: "COST_CAP", amount: "12,5", roas: null } }));
+    expect(edit).toMatchObject({ name: "Zestaw 1", learning: true, changes: [{ field: "name", before: "Zestaw 1", after: "Poznań 25-55" }, { field: "bid" }, { field: "age", before: [25, 45], after: [25, 55] }] });
+    expect(sent.map((c) => c.body.execution_options)).toEqual(['["validate_only"]']);
+    expect(writes()).toEqual([]);
+
+    expect(await applyEdit(memberId, edit.request)).toMatchObject({ ok: true });
+    const targeting = { ...TARGETING, age_max: 55 };
+    expect(writes()).toEqual([{ path: "POST /101", body: { name: "Poznań 25-55", bid_strategy: "COST_CAP", bid_amount: "1250", targeting: expect.any(String) } }]);
+    expect(JSON.parse(String(writes()[0].body.targeting))).toEqual(targeting);
+    // What was checked is what was written.
+    expect(sent[0].body).toEqual({ ...sent[1].body, execution_options: '["validate_only"]' });
+
+    const row = await rowOf(edit.key);
+    expect(row).toMatchObject({ field: "edit", state: "applied", currency: "PLN", objectId: "101", campaignId: "100", requestedBy: memberId });
+    expect(JSON.parse(row.after)).toMatchObject({ name: "Poznań 25-55", targeting });
+    expect((await db.select({ name: adset.name }).from(adset).where(eq(adset.id, "101")))[0].name).toBe("Poznań 25-55");
+    const [event] = await db.select({ detail: accountEvent.detail }).from(accountEvent).where(and(eq(accountEvent.actorId, memberId), eq(accountEvent.type, "ad_change_applied")));
+    expect(event.detail).toBe("adset 101 Zestaw 1 · edit: name, bid, age");
+    expect(await db.select().from(notification).where(eq(notification.subjectId, row.id))).toHaveLength(1);
+    // A second click: the stored outcome, no second write.
+    expect(await applyEdit(memberId, edit.request)).toMatchObject({ ok: true });
+    expect(writes()).toHaveLength(1);
+  });
+
+  it("goes through Zernio in its own names, with Zernio's check first", async () => {
+    const edit = await editOf({ type: "adset", id: "201" }, (v) => ({ bid: { strategy: "LOWEST_COST_WITH_BID_CAP", amount: "3", roas: null }, audience: { ...audienceOf(v), places: audienceOf(v).places.slice(1) } }));
+    expect(sent.map((c) => c.path)).toEqual(["/ad-sets/201/validations"]);
+    expect(await applyEdit(memberId, edit.request)).toMatchObject({ ok: true });
+    const { cities, location_types } = TARGETING.geo_locations;
+    expect(writes()).toEqual([{ path: "PATCH /ad-sets/201", body: { bidStrategy: "LOWEST_COST_WITH_BID_CAP", bidAmount: 3, rawTargeting: { ...TARGETING, geo_locations: { cities, location_types } } } }]);
+    const named = await editOf({ type: "campaign", id: "200" }, () => ({ name: "Wiosna" }));
+    expect(await applyEdit(memberId, named.request)).toMatchObject({ ok: true });
+    expect(writes().at(-1)).toEqual({ path: "PATCH /campaigns/200", body: { name: "Wiosna" } });
+    expect((await db.select({ name: campaign.name }).from(campaign).where(eq(campaign.id, "200")))[0].name).toBe("Wiosna");
+  });
+
+  it("passes on why Meta would refuse, as plain text, and records no preview", async () => {
+    for (const [id, detail] of [["101", "Cannot save: Budget too low"], ["201", "Meta says no"]]) {
+      const loaded = await loadEdit(memberId, { type: "adset", id });
+      if (!loaded.ok) throw new Error(loaded.error);
+      expect(await previewEdit(memberId, { type: "adset", id }, { ...loaded.form.values, name: "refuse me" })).toEqual({ ok: false, error: "edit_refused", detail });
+    }
+    expect(await db.select().from(changePreview).where(eq(changePreview.memberId, memberId))).toEqual([]);
+    expect(writes()).toEqual([]);
+  });
+
+  it("does not write over a value that moved, whatever the order of the spec's keys", async () => {
+    const edit = await editOf({ type: "adset", id: "101" }, (v) => ({ audience: { ...audienceOf(v), ageMin: 30 } }));
+    const node = world.get("101") as Node;
+    world.set("101", { ...node, targeting: { ...TARGETING, excluded_custom_audiences: [{ id: "78" }] } });
+    expect(await applyEdit(memberId, edit.request)).toEqual({ ok: false, error: "changed_meanwhile" });
+    expect(await rowOf(edit.key)).toMatchObject({ state: "failed", errorCode: "changed_meanwhile" });
+    world.set("101", { ...node, targeting: Object.fromEntries(Object.entries(TARGETING).reverse()) });
+    const again = await editOf({ type: "adset", id: "101" }, (v) => ({ audience: { ...audienceOf(v), ageMin: 30 } }));
+    world.set("101", node);
+    expect(await applyEdit(memberId, again.request)).toMatchObject({ ok: true });
+    expect(writes()).toHaveLength(1);
+  });
+
+  it("says so when Meta takes an edit and keeps something else", async () => {
+    const edit = await editOf({ type: "adset", id: "101" }, () => ({ name: "Nowa" }));
+    answer = (call) => (call.method === "POST" ? json({ success: true }) : null);
+    expect(await applyEdit(memberId, edit.request)).toEqual({ ok: false, error: "edit_not_kept" });
+    const row = await rowOf(edit.key);
+    expect(row).toMatchObject({ state: "failed", errorCode: "edit_not_kept" });
+    // The team hears of it, and that it did not come out as asked.
+    await db.delete(notification).where(and(eq(notification.kind, "ad_change"), ne(notification.subjectId, row.id)));
+    const mails: { text: string }[] = [];
+    await sendPendingNotifications(async (all) => {
+      mails.push(...all);
+      return all.map(() => null);
+    });
+    expect(mails.some((m) => m.text.includes("still shows other settings") || m.text.includes("nadal pokazuje inne ustawienia"))).toBe(true);
+  });
+
+  it("adds only locations the member's own search found, under the name it found", async () => {
+    const city = { kind: "city" as const, key: "2657001", name: "Warszawa", country: "PL", radius: 20 };
+    const add = async (place: object) => {
+      const loaded = await loadEdit(memberId, { type: "adset", id: "101" });
+      if (!loaded.ok) throw new Error(loaded.error);
+      const { values } = loaded.form;
+      return previewEdit(memberId, { type: "adset", id: "101" }, { ...values, audience: { ...audienceOf(values), places: [...audienceOf(values).places, place as typeof city] } });
+    };
+    expect(await add(city)).toEqual({ ok: false, error: "place_unknown" });
+    // What another member found does not count.
+    expect(await searchPlaces(await newMember(), NATIVE, "Poz")).toMatchObject({ ok: true });
+    expect(await add(city)).toEqual({ ok: false, error: "place_unknown" });
+    expect(await searchPlaces(memberId, NATIVE, "Poz")).toMatchObject({ ok: true, places: [{ key: "2657001", name: "Poznań, Wielkopolskie" }, { key: "PL" }] });
+    expect(await searchPlaces(memberId, NATIVE, "Pozn")).toMatchObject({ ok: true });
+    const preview = await add(city);
+    if (!preview.ok) throw new Error(preview.error);
+    const [change] = preview.changes;
+    expect(change.field === "places" && change.after.map((p) => p.name)).toEqual(["PL", "Poznań", "Poznań, Wielkopolskie"]);
+    expect(await applyEdit(memberId, { key: preview.key, type: "adset", id: "101" })).toMatchObject({ ok: true });
+    expect((await rowOf(preview.key)).after).not.toContain("Warszawa");
+    expect(await add({ ...city, kind: "region" })).toEqual({ ok: false, error: "place_unknown" });
+    // A country is its own code.
+    expect(await add({ kind: "country", key: "DE", name: "x", country: "DE", radius: null })).toMatchObject({ ok: true });
+  });
+
+  it("reads the form from Meta at most 30 times a minute for a member", async () => {
+    for (let i = 0; i < 30; i++) expect((await loadEdit(memberId, { type: "campaign", id: "100" })).ok).toBe(true);
+    expect(await loadEdit(memberId, { type: "campaign", id: "100" })).toEqual({ ok: false, error: "rate_limited" });
+    expect((await loadEdit(await newMember(), { type: "campaign", id: "100" })).ok).toBe(true);
+  });
+
+  it("needs the member's own preview of the last 10 minutes, and an object of a tracked account", async () => {
+    const edit = await editOf({ type: "campaign", id: "100" }, () => ({ name: "Wiosna" }));
+    expect(await applyEdit(await newMember(), edit.request)).toEqual({ ok: false, error: "preview_expired" });
+    expect(await applyEdit(memberId, { ...edit.request, id: "200" })).toEqual({ ok: false, error: "preview_expired" });
+    await expire(edit.key);
+    expect(await applyEdit(memberId, edit.request)).toEqual({ ok: false, error: "preview_expired" });
+    const late = await editOf({ type: "campaign", id: "100" }, () => ({ name: "Wiosna" }));
+    await db.update(adAccount).set({ tracked: false }).where(eq(adAccount.id, NATIVE));
+    expect(await applyEdit(memberId, late.request)).toEqual({ ok: false, error: "not_tracked" });
+    expect(await loadEdit(memberId, { type: "adset", id: "101" })).toEqual({ ok: false, error: "not_tracked" });
+    expect(await searchPlaces(memberId, NATIVE, "Poznań")).toEqual({ ok: false, error: "not_tracked" });
+    expect(await loadEdit(memberId, { type: "campaign", id: "999" })).toEqual({ ok: false, error: "not_found" });
+    // Meta says the object is on another account.
+    world.set("200", { ...(world.get("200") as Node), account: "1" });
+    expect(await loadEdit(memberId, { type: "campaign", id: "200" })).toEqual({ ok: false, error: "not_found" });
+    expect(writes()).toEqual([]);
+  });
+});
+
+async function copyOf(target: { type: "campaign" | "adset" | "ad"; id: string }, name: string) {
+  const preview = await previewCopy(memberId, target);
+  if (!preview.ok) throw new Error(preview.error);
+  return { preview, request: { key: preview.key, ...target, name } };
+}
+
+describe("copying", () => {
+  it("copies natively level by level, paused, into its own copies, and shows the new campaign at once", async () => {
+    world.set("103", { ...(world.get("101") as Node), status: "ARCHIVED" });
+    const { preview, request } = await copyOf({ type: "campaign", id: "100" }, "Zima (kopia)");
+    expect(preview).toMatchObject({ name: "Zima", adsets: 2, ads: 3 });
+    const result = await applyCopy(memberId, request);
+    expect(result).toMatchObject({ ok: true, made: 6, of: 6 });
+    const id = result.ok ? (result.id as string) : "";
+    expect(graphNode(id)).toMatchObject({ name: "Zima (kopia)", status: "PAUSED" });
+    expect([inside(id, "adset"), inside(id, "ad")].map((l) => l.map(([, n]) => [n.name, n.status]).sort())).toEqual([
+      [["Zestaw 1", "PAUSED"], ["Zestaw 2", "PAUSED"]],
+      [["Reklama 1", "PAUSED"], ["Reklama 2", "PAUSED"], ["Reklama 3", "PAUSED"]],
+    ]);
+    // The sources are as they were.
+    expect([inside("100", "adset").length, inside("100", "ad").length]).toEqual([3, 3]);
+    const copies = writes().filter((w) => w.path.endsWith("/copies"));
+    expect(copies).toHaveLength(6);
+    expect(copies.every((w) => w.body.status_option === "PAUSED")).toBe(true);
+
+    const row = await rowOf(request.key);
+    expect(row).toMatchObject({ field: "copy", state: "applied", after: "Zima (kopia)", readBack: id });
+    expect(Object.keys(row.made ?? {}).sort()).toEqual(["100", "101", "102", "111", "112", "113"]);
+    expect((await db.select().from(campaign).where(eq(campaign.id, id)))[0]).toMatchObject({ name: "Zima (kopia)", status: "paused", objective: "OUTCOME_LEADS", adAccountId: NATIVE });
+    expect((await db.select().from(adAccount).where(eq(adAccount.id, NATIVE)))[0].syncRequestedAt).not.toBeNull();
+    // The same key again makes nothing more.
+    expect(await applyCopy(memberId, request)).toEqual({ ok: true, id, made: 6, of: 6 });
+    expect(writes().filter((w) => w.path.endsWith("/copies"))).toHaveLength(6);
+  });
+
+  it("keeps what was made when a part fails, says how much, and never goes on by itself", async () => {
+    const { request } = await copyOf({ type: "campaign", id: "100" }, "Kopia");
+    answer = (call) => (call.path === "/112/copies" ? refused("No payor") : null);
+    const result = await applyCopy(memberId, request);
+    // The three ads go out together: the refused one does not stop the two beside it.
+    expect(result).toEqual({ ok: false, error: "copy_incomplete", detail: "Cannot save: No payor", made: 5 });
+    const row = await rowOf(request.key);
+    expect(row).toMatchObject({ state: "failed", errorCode: "copy_incomplete", readBack: row.made?.["100"] });
+    expect((await db.select().from(campaign).where(eq(campaign.id, String(row.readBack))))[0]).toMatchObject({ status: "paused", name: "Kopia" });
+    const count = sent.length;
+    expect(await applyCopy(memberId, request)).toEqual({ ok: false, error: "copy_incomplete", made: 5 });
+    expect(sent).toHaveLength(count);
+  });
+
+  it("does not try again when Meta did not answer", async () => {
+    const { request } = await copyOf({ type: "ad", id: "111" }, "Reklama 1b");
+    answer = (call) => (call.path === "/111/copies" ? json({ error: { code: 2, message: "try later" } }, 500) : null);
+    expect(await applyCopy(memberId, request)).toEqual({ ok: false, error: "copy_unknown", made: 0 });
+    expect(writes()).toHaveLength(1);
+  });
+
+  it("copies an ad set and an ad into where they are", async () => {
+    const adsetCopy = await applyCopy(memberId, (await copyOf({ type: "adset", id: "101" }, "Zestaw 1b")).request);
+    expect(adsetCopy).toMatchObject({ ok: true, made: 3 });
+    const adCopy = await applyCopy(memberId, (await copyOf({ type: "ad", id: "111" }, "Reklama 1b")).request);
+    expect(adCopy).toMatchObject({ ok: true, made: 1 });
+    if (!adsetCopy.ok || !adCopy.ok) throw new Error("copy");
+    expect((await db.select().from(adset).where(eq(adset.id, String(adsetCopy.id))))[0]).toMatchObject({ campaignId: "100", name: "Zestaw 1b", ownStatus: "paused" });
+    expect((await db.select().from(ad).where(eq(ad.id, String(adCopy.id))))[0]).toMatchObject({ adsetId: "101", name: "Reklama 1b", ownStatus: "paused" });
+  });
+
+  it("copies through Zernio in one call and follows its job; another name is set afterwards", async () => {
+    const { request } = await copyOf({ type: "campaign", id: "200" }, "Zima 2");
+    const result = await applyCopy(memberId, request);
+    expect(result).toMatchObject({ ok: true, made: 6, of: 6 });
+    expect(writes()).toEqual([{ path: "POST /campaigns/200/copies", body: { deepCopy: true, renameStrategy: "ONLY_TOP_LEVEL_RENAME", renameSuffix: " 2" } }]);
+    const other = await applyCopy(memberId, (await copyOf({ type: "adset", id: "201" }, "Nowy")).request);
+    expect(other).toMatchObject({ ok: true });
+    expect(writes().slice(1)).toEqual([{ path: "POST /ad-sets/201/copies", body: { deepCopy: true, renameStrategy: "NO_RENAME" } }, { path: `PATCH /ad-sets/${other.ok && other.id}`, body: { name: "Nowy" } }]);
+
+    const failing = await copyOf({ type: "ad", id: "211" }, "Reklama 1b");
+    answer = (call) => (call.path.startsWith("/jobs/") ? json({ id: "j", status: "failed", result: null, errors: [{ code: "platform_api_error", message: "x", details: { platformError: { error_user_msg: "Deprecated enhancements" } } }] }) : null);
+    expect(await applyCopy(memberId, failing.request)).toEqual({ ok: false, error: "copy_refused", detail: "Deprecated enhancements", made: 0 });
+  });
+
+  it("reports a copy Zernio made running, shows it as it is, and does not switch it off by itself", async () => {
+    const { request } = await copyOf({ type: "campaign", id: "200" }, "Zima 2");
+    answer = (call) => {
+      // The job says it is done; the copy is on.
+      if (call.path.startsWith("/jobs/")) world.set(call.path.slice(6), { ...(world.get(call.path.slice(6)) as Node), status: "ACTIVE" });
+      return null;
+    };
+    expect(await applyCopy(memberId, request)).toEqual({ ok: false, error: "copy_not_paused", made: 6 });
+    const row = await rowOf(request.key);
+    expect(row).toMatchObject({ state: "failed", errorCode: "copy_not_paused" });
+    expect((await db.select().from(campaign).where(eq(campaign.id, String(row.readBack))))[0].status).toBe("active");
+    expect(writes().map((w) => w.path)).toEqual(["POST /campaigns/200/copies"]);
+
+    // Not readable yet: nothing is claimed about its switch.
+    const later = await copyOf({ type: "adset", id: "201" }, "Zestaw 1b");
+    let made = "";
+    answer = (call) => {
+      if (call.path.startsWith("/jobs/")) made = call.path.slice(6);
+      return made && call.method === "GET" && call.path === `/ad-sets/${made}` ? json({ error: { code: "resource_not_found" } }, 404) : null;
+    };
+    expect(await applyCopy(memberId, later.request)).toMatchObject({ ok: true, id: expect.any(String) });
+    expect((await db.select().from(adset).where(eq(adset.id, made)))[0]).toMatchObject({ name: "Zestaw 1b", ownStatus: null, effectiveStatus: null });
+  });
+
+  it(`copies at most ${COPIED_PER_WINDOW} objects per member in 10 minutes; a copy that made nothing does not count`, async () => {
+    const adsets = Array.from({ length: 48 }, (_, i) => `6${i}`);
+    const row = { connectionId: nativeId, source: "native" as const, adAccountId: NATIVE, campaignId: "100", objectType: "campaign" as const, objectName: "Zima", field: "copy" as const, before: JSON.stringify({ name: "Zima", adsets, ads: [] }), after: "Kopia", requestedBy: memberId };
+    const past = async (errorCode: string | null) => {
+      const [{ id }] = await db.insert(adChange).values({ ...row, objectId: `7${next++}`, idempotencyKey: randomUUID() }).returning({ id: adChange.id });
+      await db.update(adChange).set(errorCode ? { state: "failed", errorCode } : { state: "applied" }).where(eq(adChange.id, id));
+    };
+    await past(null);
+    await past("changed_meanwhile");
+    await past("copy_unknown");
+    // 49 + 49 so far: an ad set with its two ads would be 101, an ad alone 99.
+    const over = await copyOf({ type: "adset", id: "101" }, "Kopia");
+    expect(await applyCopy(memberId, over.request)).toEqual({ ok: false, error: "rate_limited" });
+    expect(await rowOf(over.request.key)).toBeUndefined();
+    expect(await applyCopy(memberId, (await copyOf({ type: "ad", id: "111" }, "Kopia")).request)).toMatchObject({ ok: true });
+  });
+
+  it("refuses more than 50 objects before anything is made, an old preview, and an object that holds something else now", async () => {
+    const { request } = await copyOf({ type: "adset", id: "101" }, "Kopia");
+    const late = await copyOf({ type: "adset", id: "101" }, "Kopia");
+    await expire(late.request.key);
+    expect(await applyCopy(memberId, late.request)).toEqual({ ok: false, error: "preview_expired" });
+    for (let i = 0; i < MAX_COPY; i++) world.set(`5${i}`, { ...(world.get("111") as Node) });
+    expect(await applyCopy(memberId, request)).toEqual({ ok: false, error: "changed_meanwhile", made: 0 });
+    expect(await previewCopy(memberId, { type: "adset", id: "101" })).toEqual({ ok: false, error: "copy_too_large" });
+    await db.update(adAccount).set({ tracked: false });
+    expect(await previewCopy(memberId, { type: "ad", id: "113" })).toEqual({ ok: false, error: "not_tracked" });
+    expect(writes()).toEqual([]);
+  });
+});
+
+async function removalOf(target: { type: "campaign" | "adset" | "ad"; id: string }, how: "archived" | "deleted", confirmName: string, member = memberId) {
+  const preview = await previewRemove(member, target);
+  if (!preview.ok) throw new Error(preview.error);
+  return { preview, request: { key: preview.key, ...target, how, confirmName } };
+}
+
+describe("archiving and deleting", () => {
+  it("says what goes and what stays, needs the name, and gives everything inside its new state", async () => {
+    await db.insert(lead).values({ metaLeadId: "l1", source: "native", formId: "1", adAccountId: NATIVE, campaignId: "100", adsetId: "101", adId: "111", createdTime: new Date() } as typeof lead.$inferInsert);
+    await db.update(ad).set({ ownStatus: "deleted" }).where(eq(ad.id, "113"));
+    const { preview, request } = await removalOf({ type: "campaign", id: "100" }, "archived", "zla nazwa");
+    expect(preview).toMatchObject({ name: "Zima", status: "active", adsets: 2, ads: 3, leads: 1, canArchive: true });
+    expect(await applyRemove(memberId, request)).toEqual({ ok: false, error: "name_mismatch" });
+    expect(writes()).toEqual([]);
+    expect(await applyRemove(memberId, { ...request, confirmName: " ZIMA " })).toEqual({ ok: true, readBack: "archived" });
+    expect(writes()).toEqual([{ path: "POST /100", body: { status: "ARCHIVED" } }]);
+    expect((await db.select().from(campaign).where(eq(campaign.id, "100")))[0].status).toBe("archived");
+    expect((await db.select({ s: adset.ownStatus }).from(adset).where(eq(adset.campaignId, "100"))).map((r) => r.s)).toEqual(["archived", "archived"]);
+    expect((await db.select({ id: ad.id, s: ad.ownStatus }).from(ad).where(eq(ad.campaignId, "100")).orderBy(ad.id)).map((r) => r.s)).toEqual(["archived", "archived", "deleted"]);
+    expect(await db.select().from(lead)).toHaveLength(1);
+    expect(await rowOf(request.key)).toMatchObject({ field: "delete", before: "active", after: "archived", state: "applied" });
+  });
+
+  it("deletes through Zernio, and has no archive there", async () => {
+    const { preview, request } = await removalOf({ type: "adset", id: "201" }, "archived", "Zestaw 1");
+    expect(preview).toMatchObject({ adsets: 0, ads: 2, canArchive: false });
+    expect(await applyRemove(memberId, request)).toEqual({ ok: false, error: "archive_unavailable" });
+    expect(await applyRemove(memberId, { ...request, how: "deleted" })).toEqual({ ok: true, readBack: "deleted" });
+    expect(writes()).toEqual([{ path: "DELETE /ad-sets/201", body: {} }]);
+    expect((await db.select({ id: ad.id }).from(ad).where(and(eq(ad.adsetId, "201"), eq(ad.ownStatus, "deleted"))))).toHaveLength(2);
+    expect((await db.select().from(campaign).where(eq(campaign.id, "200")))[0].status).toBe("active");
+  });
+
+  it("is not done when the object is still there, was switched meanwhile, or the preview is old", async () => {
+    const still = await removalOf({ type: "ad", id: "211" }, "deleted", "Reklama 1");
+    answer = (call) => (call.method === "DELETE" ? json(null, 204) : null);
+    expect(await applyRemove(memberId, still.request)).toEqual({ ok: false, error: "remove_refused" });
+    expect((await db.select().from(ad).where(eq(ad.id, "211")))[0].ownStatus).toBe("active");
+    answer = null;
+    const moved = await removalOf({ type: "ad", id: "111" }, "deleted", "Reklama 1");
+    world.set("111", { ...(world.get("111") as Node), status: "PAUSED" });
+    expect(await applyRemove(memberId, moved.request)).toEqual({ ok: false, error: "changed_meanwhile" });
+    const late = await removalOf({ type: "ad", id: "111" }, "deleted", "Reklama 1");
+    await expire(late.request.key);
+    expect(await applyRemove(memberId, late.request)).toEqual({ ok: false, error: "preview_expired" });
+    await db.update(adAccount).set({ tracked: false });
+    expect(await previewRemove(memberId, { type: "ad", id: "111" })).toEqual({ ok: false, error: "not_tracked" });
+  });
+
+  it("takes nothing along that was put in after the member saw the list", async () => {
+    for (const [target, name, extra] of [
+      [{ type: "campaign", id: "100" }, "Zima", { kind: "adset", account: NATIVE, parent: "100", name: "Nowy", status: "ACTIVE" }],
+      [{ type: "adset", id: "201" }, "Zestaw 1", { kind: "ad", account: ZERNIO, parent: "201", name: "Nowa", status: "PAUSED" }],
+    ] as [{ type: "campaign" | "adset"; id: string }, string, Node][]) {
+      const { request } = await removalOf(target, "deleted", name);
+      world.set(`8${next++}`, extra);
+      expect(await applyRemove(memberId, request)).toEqual({ ok: false, error: "changed_meanwhile" });
+      expect(await rowOf(request.key)).toMatchObject({ state: "failed", errorCode: "changed_meanwhile", before: "active" });
+    }
+    expect(writes()).toEqual([]);
+    // Shown again with it, it goes.
+    expect(await applyRemove(memberId, (await removalOf({ type: "campaign", id: "100" }, "deleted", "Zima")).request)).toMatchObject({ ok: true });
+  });
+
+  it("does not take an unreadable switch for a deletion", async () => {
+    const { request } = await removalOf({ type: "ad", id: "211" }, "deleted", "Reklama 1");
+    let asked = false;
+    answer = (call) => {
+      if (call.method === "DELETE") {
+        asked = true;
+        return json({ error: { code: "internal_error" } }, 500);
+      }
+      return asked && call.path.endsWith("/live-status") ? json({ configuredStatus: null, platformStatus: "PENDING_REVIEW", statusReadAt: "now" }) : null;
+    };
+    expect(await applyRemove(memberId, request)).toEqual({ ok: false, error: "zernio_unavailable" });
+    expect(await rowOf(request.key)).toMatchObject({ state: "failed", readBack: null });
+    expect((await db.select().from(ad).where(eq(ad.id, "211")))[0].ownStatus).not.toBe("deleted");
+  });
+
+  it(`allows ${REMOVALS_PER_WINDOW} in 10 minutes, and other changes still count apart`, async () => {
+    for (const id of ["111", "112", "113", "211", "212"]) {
+      expect(await applyRemove(memberId, (await removalOf({ type: "ad", id }, "deleted", `Reklama ${id.at(-1)}`)).request)).toMatchObject({ ok: true });
+    }
+    const sixth = await removalOf({ type: "ad", id: "213" }, "deleted", "Reklama 3");
+    expect(await applyRemove(memberId, sixth.request)).toEqual({ ok: false, error: "remove_limit" });
+    expect(await rowOf(sixth.request.key)).toBeUndefined();
+    expect(await applyEdit(memberId, (await editOf({ type: "campaign", id: "100" }, () => ({ name: "Wiosna" }))).request)).toMatchObject({ ok: true });
+  });
+});
+
+describe("only a member (constitution IV)", () => {
+  const base = () => ({ connectionId: nativeId, source: "native" as const, adAccountId: NATIVE, campaignId: "100", objectType: "campaign" as const, objectId: "100", objectName: "Zima", currency: "PLN", idempotencyKey: randomUUID() });
+  const kinds = [
+    { field: "edit", before: '{"name":"A"}', after: '{"name":"B"}' },
+    { field: "copy", before: '{"name":"Zima","adsets":[],"ads":[]}', after: "Kopia" },
+    { field: "delete", before: "paused", after: "deleted" },
+  ] as const;
+
+  it("lets autopilot make no edit, copy or removal, in code and in the database", async () => {
+    for (const kind of kinds) {
+      const change = { recommendationId: randomUUID(), target: { type: "campaign", id: "100" }, field: kind.field, decide: () => kind.after, check: async () => null, guard: async () => null };
+      await expect(applyAutopilotChange(change as unknown as AutopilotChange)).rejects.toThrow("autopilot only");
+      await expect(db.insert(adChange).values({ ...base(), ...kind, actor: "autopilot" })).rejects.toThrow();
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it("writes no removal its member was not shown, and nothing of a copy outside its row", async () => {
+    const auth = { bearer: "t", appsecretProof: "a".repeat(64) };
+    const [removal] = await db.insert(adChange).values({ ...base(), ...kinds[2], requestedBy: memberId }).returning({ id: adChange.id });
+    await expect(adsWrite(removal.id, auth)).rejects.toThrow(ForbiddenCall);
+    const [copy] = await db.insert(adChange).values({ ...base(), objectId: "101", objectType: "adset", ...kinds[1], requestedBy: memberId }).returning({ id: adChange.id });
+    await expect(adsWrite(copy.id, { ...auth, step: { source: "102" } })).rejects.toThrow(ForbiddenCall);
+    expect(sent).toEqual([]);
+    // Only the list of copied objects grows while a copy is pending; nothing is taken back or rewritten.
+    const change = (values: Partial<typeof adChange.$inferInsert>, id = copy.id) => db.update(adChange).set(values).where(eq(adChange.id, id)).then(() => "ok", () => "refused");
+    expect(await change({ made: { "101": "900" } })).toBe("ok");
+    expect(await change({ made: { "111": "901" } })).toBe("refused");
+    expect(await change({ after: "Inna", made: { "101": "900", "111": "901" } })).toBe("refused");
+    expect(await change({ made: { "100": "900" } }, removal.id)).toBe("refused");
+    expect(await change({ state: "failed", made: {} })).toBe("refused");
+    expect(await change({ state: "failed", errorCode: "copy_incomplete" })).toBe("ok");
+    expect(await change({ made: { "101": "900", "111": "901" } })).toBe("refused");
+    await db.update(adChange).set({ state: "failed", errorCode: "interrupted" }).where(inArray(adChange.id, [removal.id]));
+  });
+});

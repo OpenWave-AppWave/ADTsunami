@@ -3,7 +3,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { ad, adAccount, adDay, adset, adWindow, campaign, campaignDay, campaignReach as campaignReachTable, metaConnection, reachCache, zernioConnect } from "@/db/schema";
 import { applyListing } from "@/lib/ad-accounts";
 import { MEMBER_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "@/lib/ads-http";
-import type { AdAccountInfo, Breakdown, BreakdownLevel, CampaignDayRow, CampaignInfo, ReachById, ReachLevel, Outcome, ProviderError, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, AdList, AdsetInfo, Breakdown, BreakdownLevel, CampaignDayRow, CampaignInfo, ReachById, ReachLevel, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { markBroken, nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db, withoutQueryValues } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
@@ -30,6 +30,8 @@ export type Provider = {
   list: () => Promise<Outcome<AdAccountInfo[]>>;
   days: (accountId: string, since: string, until: string, deadline: number) => Promise<Outcome<Window>>;
   campaigns: (accountId: string, currency: string, deadline: number) => Promise<Outcome<CampaignInfo[]>>;
+  adsets: (accountId: string, currency: string, deadline: number) => Promise<Outcome<AdsetInfo[]>>;
+  ads: (accountId: string, deadline: number) => Promise<Outcome<AdList>>;
   reach: (accountId: string, since: string, until: string) => Promise<Outcome<number | null>>;
   campaignReach: (accountId: string, since: string, until: string) => Promise<Outcome<ReachById>>;
   adsetReach: (accountId: string, since: string, until: string) => Promise<Outcome<ReachById>>;
@@ -51,6 +53,8 @@ export async function providerFor(connection: Connection, timeoutMs = WORKER_TIM
       list: () => graph.listAdAccounts(credentials, options()),
       days: (id, since, until, deadline) => graph.campaignDays(credentials, id, since, until, options(deadline)),
       campaigns: (id, currency, deadline) => graph.campaigns(credentials, id, currency, options(deadline)),
+      adsets: (id, currency, deadline) => graph.adsets(credentials, id, currency, options(deadline)),
+      ads: (id, deadline) => graph.ads(credentials, id, options(deadline)),
       reach: (id, since, until) => graph.accountReach(credentials, id, since, until, options()),
       campaignReach: (id, since, until) => graph.insightsReach(credentials, id, "campaign", since, until, options()),
       adsetReach: (id, since, until) => graph.insightsReach(credentials, id, "adset", since, until, options()),
@@ -65,6 +69,8 @@ export async function providerFor(connection: Connection, timeoutMs = WORKER_TIM
     list: () => zernio.listAdAccounts(setting.key, connection.zernioProfileId ?? setting.profileId, accountId, options()),
     days: (id, since, until, deadline) => zernio.campaignDays(setting.key, accountId, id, since, until, options(deadline)),
     campaigns: (id, _currency, deadline) => zernio.liveCampaigns(setting.key, accountId, id, options(deadline)),
+    adsets: (id, _currency, deadline) => zernio.liveAdsets(setting.key, accountId, id, options(deadline)),
+    ads: (id, deadline) => zernio.storedAds(setting.key, accountId, id, options(deadline)),
     reach: (id, since, until) => zernio.accountReach(setting.key, accountId, id, since, until, options()),
     campaignReach: (id, since, until) => zernio.insightsReach(setting.key, accountId, id, "campaign", since, until, options()),
     adsetReach: (id, since, until) => zernio.insightsReach(setting.key, accountId, id, "adset", since, until, options()),
@@ -135,15 +141,21 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
     return "failed";
   }
   const { since, until } = syncWindow(account.timeZone, claim.claimedAt);
-  const result = await provider.days(account.id, since, until, claim.claimedAt.getTime() + DEADLINE_MS);
+  const deadline = claim.claimedAt.getTime() + DEADLINE_MS;
+  const result = await provider.days(account.id, since, until, deadline);
   if (!result.ok) {
     await failed(claim, connection, result.error, account.failures);
     return "failed";
   }
   const { rows, pressure } = result.value;
-  // Statuses are a side read: when it fails the results still land and the stored statuses stay as they were.
-  const listed = await provider.campaigns(account.id, account.currency, claim.claimedAt.getTime() + DEADLINE_MS);
+  // Statuses are side reads: when one fails the results still land and the stored statuses stay as they were.
+  const listed = await provider.campaigns(account.id, account.currency, deadline);
   const statuses = listed.ok ? listed.value : [];
+  const adsets = await provider.adsets(account.id, account.currency, deadline);
+  const ads = await provider.ads(account.id, deadline);
+  for (const [what, read] of [["campaigns", listed], ["ad sets", adsets], ["ads", ads]] as const) {
+    if (!read.ok) console.warn(`ads-sync: the states of ${what} were not read: ${read.error.kind === "rate_limited" ? "rate_limited" : read.error.code}`);
+  }
   const pause = new Date(Date.now() + PRESSURE_PAUSE_MS);
   if (pressure === "connection") await db.update(metaConnection).set({ waitUntil: pause }).where(eq(metaConnection.id, connection.id));
   const written = await db.transaction(async (tx) => {
@@ -167,7 +179,7 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
       .returning({ id: adAccount.id });
     // The lease expired and another worker took over: leave the window to it.
     if (!still) return false;
-    await storeObjects(tx, account.id, rows, statuses, claim.claimedAt, now);
+    await storeObjects(tx, account.id, rows, statuses, claim.claimedAt, now, { ...(adsets.ok && { adsets: adsets.value }), ...(ads.ok && { ads: ads.value }) });
     await rewriteDays(tx, account.id, since, until, rows, now);
     return true;
   }).catch(async (error) => {
@@ -180,11 +192,30 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+/** Whether an incoming status is at least as new as the stored one (rows without a status never are). */
+const newer = (table: typeof adset | typeof ad) => sql`(excluded.status_at is not null and (${table.statusAt} is null or excluded.status_at >= ${table.statusAt}))`;
+
+/** Ad sets or ads of the account that a complete list, asked for at `readAt`, no longer names: they were deleted. */
+async function markDeleted(tx: Tx, table: typeof adset | typeof ad, accountId: string, listed: { id: string }[], readAt: Date, now: Date) {
+  await tx
+    .update(table)
+    .set({ ownStatus: "deleted", effectiveStatus: "DELETED", statusAt: readAt, updatedAt: now })
+    .where(
+      and(
+        eq(table.adAccountId, accountId),
+        sql`${table.ownStatus} is distinct from 'deleted'`,
+        // Not what was published or changed while the list was being read.
+        sql`(${table.statusAt} is null or ${table.statusAt} <= ${readAt.toISOString()}::timestamp) and ${table.updatedAt} <= ${readAt.toISOString()}::timestamp`,
+        sql`${table.id} not in (select jsonb_array_elements_text(${JSON.stringify(listed.map((o) => o.id))}::jsonb))`,
+      ),
+    );
+}
+
 /**
- * Campaigns, ad sets and ads named in synced rows (and campaigns' statuses and budgets from the status read, taken at
- * `readAt`), shared by the sync and the backfill (feature 020).
+ * Campaigns, ad sets and ads named in synced rows, and those the side reads listed (statuses and budgets, asked for at
+ * `readAt`), shared by the sync and the backfill (feature 020). `states`: only the lists that could be read.
  */
-export async function storeObjects(tx: Tx, accountId: string, rows: CampaignDayRow[], statuses: CampaignInfo[], readAt: Date, now: Date) {
+export async function storeObjects(tx: Tx, accountId: string, rows: CampaignDayRow[], statuses: CampaignInfo[], readAt: Date, now: Date, states: { adsets?: AdsetInfo[]; ads?: AdList } = {}) {
   // Campaigns from the results and from the status read, one row each; an older status source never wins.
   const campaigns = new Map<string, typeof campaign.$inferInsert>();
   for (const r of rows) campaigns.set(r.campaignId, { id: r.campaignId, adAccountId: accountId, name: r.campaignName, objective: r.objective, updatedAt: now });
@@ -215,24 +246,74 @@ export async function storeObjects(tx: Tx, accountId: string, rows: CampaignDayR
         where c.id = v.id and c.ad_account_id = ${accountId}`);
     }
   }
-  // Ad sets and ads by name (the worker reads an ad's creative and thumbnail later, see ad-creatives.ts).
-  const adsets = new Map(rows.filter((r) => r.adsetId).map((r) => [r.adsetId as string, { id: r.adsetId as string, campaignId: r.campaignId, adAccountId: accountId, name: r.adsetName ?? (r.adsetId as string), updatedAt: now }]));
-  if (adsets.size) {
+  // Ad sets and ads by name (the worker reads an ad's creative and thumbnail later, see ad-creatives.ts). One with
+  // results that a complete list leaves out was deleted.
+  const gone = { ownStatus: "deleted", effectiveStatus: "DELETED", statusAt: readAt } as const;
+  const adsets = new Map<string, typeof adset.$inferInsert>();
+  for (const r of rows) if (r.adsetId) adsets.set(r.adsetId, { id: r.adsetId, campaignId: r.campaignId, adAccountId: accountId, name: r.adsetName ?? r.adsetId, ...(states.adsets && gone), updatedAt: now });
+  for (const { id, campaignId, ownStatus, effectiveStatus, dailyBudget, lifetimeBudget, name } of states.adsets ?? []) {
+    adsets.set(id, { id, campaignId, adAccountId: accountId, name: adsets.get(id)?.name ?? name, ownStatus, effectiveStatus, dailyBudget, lifetimeBudget, statusAt: readAt, updatedAt: now });
+  }
+  for (const chunk of chunks([...adsets.values()], 1000)) {
     await tx
       .insert(adset)
-      .values([...adsets.values()])
-      .onConflictDoUpdate({ target: adset.id, set: { name: sql`excluded.name`, campaignId: sql`excluded.campaign_id`, updatedAt: now } });
+      .values(chunk)
+      .onConflictDoUpdate({
+        target: adset.id,
+        set: {
+          name: sql`excluded.name`,
+          campaignId: sql`excluded.campaign_id`,
+          ownStatus: sql`case when ${newer(adset)} then excluded.own_status else ${adset.ownStatus} end`,
+          effectiveStatus: sql`case when ${newer(adset)} then excluded.effective_status else ${adset.effectiveStatus} end`,
+          dailyBudget: sql`case when ${newer(adset)} then excluded.daily_budget else ${adset.dailyBudget} end`,
+          lifetimeBudget: sql`case when ${newer(adset)} then excluded.lifetime_budget else ${adset.lifetimeBudget} end`,
+          statusAt: sql`case when ${newer(adset)} then excluded.status_at else ${adset.statusAt} end`,
+          updatedAt: now,
+        },
+      });
   }
-  const ads = new Map(rows.map((r) => [r.adId, { id: r.adId, adAccountId: accountId, campaignId: r.campaignId, adsetId: r.adsetId, name: r.adName, adsetName: r.adsetName, campaignName: r.campaignName, updatedAt: now }]));
+  if (states.adsets) await markDeleted(tx, adset, accountId, states.adsets, readAt, now);
+  const ads = new Map<string, typeof ad.$inferInsert>();
+  for (const r of rows) ads.set(r.adId, { id: r.adId, adAccountId: accountId, campaignId: r.campaignId, adsetId: r.adsetId, name: r.adName, adsetName: r.adsetName, campaignName: r.campaignName, ...(states.ads?.complete && gone), updatedAt: now });
+  for (const a of states.ads?.ads ?? []) {
+    const known = ads.get(a.id);
+    const parent = a.adsetId ? adsets.get(a.adsetId) : undefined;
+    const campaignId = known?.campaignId ?? a.campaignId ?? parent?.campaignId ?? null;
+    ads.set(a.id, {
+      id: a.id,
+      adAccountId: accountId,
+      campaignId,
+      adsetId: known?.adsetId ?? a.adsetId,
+      name: known?.name ?? a.name,
+      adsetName: known?.adsetName ?? parent?.name ?? null,
+      campaignName: known?.campaignName ?? (campaignId ? campaigns.get(campaignId)?.name : null) ?? null,
+      ownStatus: a.ownStatus,
+      effectiveStatus: a.effectiveStatus,
+      statusAt: a.readAt ?? readAt,
+      updatedAt: now,
+    });
+  }
   for (const chunk of chunks([...ads.values()], 1000)) {
     await tx
       .insert(ad)
       .values(chunk)
       .onConflictDoUpdate({
         target: ad.id,
-        set: { adAccountId: sql`excluded.ad_account_id`, campaignId: sql`excluded.campaign_id`, adsetId: sql`excluded.adset_id`, name: sql`excluded.name`, adsetName: sql`excluded.adset_name`, campaignName: sql`excluded.campaign_name`, updatedAt: now },
+        set: {
+          adAccountId: sql`excluded.ad_account_id`,
+          campaignId: sql`coalesce(excluded.campaign_id, ${ad.campaignId})`,
+          adsetId: sql`coalesce(excluded.adset_id, ${ad.adsetId})`,
+          name: sql`excluded.name`,
+          adsetName: sql`coalesce(excluded.adset_name, ${ad.adsetName})`,
+          campaignName: sql`coalesce(excluded.campaign_name, ${ad.campaignName})`,
+          ownStatus: sql`case when ${newer(ad)} then excluded.own_status else ${ad.ownStatus} end`,
+          effectiveStatus: sql`case when ${newer(ad)} then excluded.effective_status else ${ad.effectiveStatus} end`,
+          statusAt: sql`case when ${newer(ad)} then excluded.status_at else ${ad.statusAt} end`,
+          updatedAt: now,
+        },
       });
   }
+  if (states.ads?.complete) await markDeleted(tx, ad, accountId, states.ads.ads, readAt, now);
 }
 
 /** Replaces an account's ad days and campaign days in `since`..`until` with `rows` (the sync's window, a backfill's month). */
