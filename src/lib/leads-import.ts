@@ -319,17 +319,25 @@ export async function checkZernioLeadPages(now = new Date(), api: PagesApi = zer
 }
 
 /**
- * One form's leads of a window. The first read reaches 90 days back; when Zernio answers stored leads then, the time
- * before the oldest of them is read again, live, as Zernio kept nothing there.
+ * One form's leads of a window. When Zernio answers stored leads, the time after the newest of them is read again, live,
+ * as Zernio kept nothing there (its webhook may have stopped), and at the first read (90 days back) the time before the
+ * oldest one too.
  */
 async function readForm(api: PagesApi, key: string, accountId: string, pageId: string, formId: string, window: Window, first: boolean, now: Date): Promise<Outcome<{ leads: zernio.ZernioLead[]; more?: boolean }>> {
   const options = limits();
   const result = await api.formLeads(key, accountId, pageId, formId, window, options);
-  if (!result.ok || !first || result.value.live || result.value.more || !result.value.leads.length) return result;
-  const oldest = result.value.leads.reduce((min, l) => Math.min(min, unix(createdAt(l.createdTime, now))), Infinity);
-  if (oldest <= window.since) return result;
-  const older = await api.formLeads(key, accountId, pageId, formId, { since: window.since, until: oldest - 1 }, options);
-  return older.ok ? { ok: true, value: { leads: [...result.value.leads, ...older.value.leads], more: older.value.more } } : older;
+  if (!result.ok || result.value.live || result.value.more || !result.value.leads.length) return result;
+  const times = result.value.leads.map((l) => unix(createdAt(l.createdTime, now)));
+  const [oldest, newest] = [Math.min(...times), Math.max(...times)];
+  const gaps: Window[] = [...(first && oldest > window.since ? [{ since: window.since, until: oldest - 1 }] : []), ...(!window.until && newest < unix(now) ? [{ since: newest + 1 }] : [])];
+  const all = { leads: [...result.value.leads], more: false };
+  for (const gap of gaps) {
+    const live = await api.formLeads(key, accountId, pageId, formId, gap, options);
+    if (!live.ok) return live;
+    all.leads.push(...live.value.leads);
+    all.more ||= live.value.more ?? false;
+  }
+  return { ok: true, value: all };
 }
 
 const PLATFORMS: Record<string, "facebook" | "instagram"> = { fb: "facebook", facebook: "facebook", ig: "instagram", instagram: "instagram" };

@@ -274,8 +274,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   lifetime budget counts as unknown) and nothing else moved since; caps re-checked under `manager_autopilot:<account>` in the transaction that records the
   `ad_change` row (`actor = autopilot`, no member, key `autopilot:<recommendation id>`), live re-read, `adsWrite`,
   team notification. It acts only on leads it knows (`leads-known.ts`, asked again right before the write): every lead
-  form the account spent on read whole within the hour (`readAt` in the lead cursors), Meta counting no more leads than
-  we hold, no results from outside Meta's forms. Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
+  form the account spent on read whole within the hour (`readAt` in the lead cursors), Meta counting no more leads of any
+  ad than the plan does, no lead newer than the proposal, no results from outside Meta's forms. Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
 - UI: tokens and glass utilities (`glass-panel`, `glass-dense`, `glass-float`) from `src/app/globals.css`, which
   mirrors `../design-system/css/globals.css`. Dense data sits on `glass-dense`. No hard-coded strings. Top-level pages
   use `PageHeader` and `EmptyState`; action feedback goes through toasts or `FormMessage`.

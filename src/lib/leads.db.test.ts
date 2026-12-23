@@ -245,6 +245,8 @@ describe("import", () => {
     expect((await cursor("leads_cursor_zernio")).since).toBeLessThanOrEqual(back + 5);
     expect((await cursor("leads_cursor_zernio")).polledAt).toBe(0);
     expect((await cursor("leads_cursor_native")).forms["501"]).toBeLessThanOrEqual(back + 5);
+    // Zernio's forms are read as new ones: also live before the oldest lead it stored.
+    expect((await cursor("leads_cursor_zernio")).forms).toEqual({});
 
     // Listing the same ad accounts again leaves the cursor alone.
     await db.update(appSetting).set({ value: JSON.stringify({ v: 2, since: 5_000_000_000, polledAt: 1 }) }).where(eq(appSetting.name, "leads_cursor_zernio"));
@@ -342,6 +344,8 @@ describe("import", () => {
     ]);
     const stored = zLead({ isOrganic: true, accountId: "zacc_ours", formId: "3001", createdTime: new Date(now.getTime() - 2 * 86_400_000).toISOString() });
     const older = zLead({ isOrganic: true, accountId: "zacc_ours", formId: "3001", createdTime: new Date(now.getTime() - 30 * 86_400_000).toISOString() });
+    // What Zernio did not store: its webhook missed it.
+    const missed: (typeof stored)[] = [];
     const windows: { since: number; until?: number }[] = [];
     const api = {
       adIdentities: async () => ({ ok: true as const, value: [{ id: "4001", name: "Our Page", instagram: null }] }),
@@ -353,11 +357,11 @@ describe("import", () => {
         expect([pageId, formId]).toEqual(["4001", "3001"]);
         windows.push(window);
         // Zernio stored the newer lead; the time before it holds nothing stored, so it is read live.
-        return { ok: true as const, value: window.until ? { leads: [older], live: true } : { leads: [stored], live: false } };
+        return { ok: true as const, value: window.until ? { leads: [older], live: true } : window.since > unix(new Date(stored.createdTime!)) ? { leads: missed, live: true } : { leads: [stored], live: false } };
       },
     };
     expect(await checkZernioLeadPages(now, api)).toBe(2);
-    expect(windows).toEqual([{ since: unix(now) - 90 * 86_400 - 60 }, { since: unix(now) - 90 * 86_400 - 60, until: unix(new Date(stored.createdTime!)) - 1 }]);
+    expect(windows).toEqual([{ since: unix(now) - 90 * 86_400 - 60 }, { since: unix(now) - 90 * 86_400 - 60, until: unix(new Date(stored.createdTime!)) - 1 }, { since: unix(new Date(stored.createdTime!)) + 1 }]);
     const rows = await db.select().from(lead).where(eq(lead.formId, "3001"));
     expect(rows.map((r) => r.pageId)).toEqual(["4001", "4001"]);
     const [connection] = await db.select().from(metaConnection).where(eq(metaConnection.zernioAccountId, "zacc_ours"));
@@ -370,7 +374,7 @@ describe("import", () => {
     expect(await checkZernioLeadPages(new Date(now.getTime() + 60_000), api)).toBeNull();
     windows.length = 0;
     expect(await checkZernioLeadPages(new Date(now.getTime() + 15 * 60_000), api)).toBe(1);
-    expect(windows).toEqual([{ since: unix(new Date(stored.createdTime!)) - 60 }]);
+    expect(windows).toEqual([{ since: unix(new Date(stored.createdTime!)) - 60 }, { since: unix(new Date(stored.createdTime!)) + 1 }]);
     // The lead poll keeps the form cursors.
     await pollZernioLeads(new Date(now.getTime() + 20 * 60_000), { listLeads: async () => ({ ok: true, value: { leads: [] } }) });
     const cursor = JSON.parse((await db.select().from(appSetting).where(eq(appSetting.name, "leads_cursor_zernio")))[0].value);
@@ -385,6 +389,11 @@ describe("import", () => {
     await checkZernioLeadPages(later(3), { ...api, formLeads: async () => ({ ok: false as const, error: { kind: "transient" as const, code: "zernio_500" } }) });
     quiet.mockRestore();
     expect((await readCursor("leads_cursor_zernio"))?.readAt).toEqual({ "3001": last });
+    // A lead Zernio's webhook missed is read live, after the newest one it stored.
+    missed.push(zLead({ isOrganic: true, accountId: "zacc_ours", formId: "3001", createdTime: new Date(now.getTime() - 86_400_000).toISOString() }));
+    await checkZernioLeadPages(later(4), api);
+    await checkZernioLeadPages(later(5), api);
+    expect(await db.select().from(lead).where(eq(lead.metaLeadId, missed[0].leadgenId))).toHaveLength(1);
   });
 
   it("polls the native Pages' forms, records lead permissions and readable Pages", async () => {

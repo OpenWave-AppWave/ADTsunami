@@ -661,10 +661,39 @@ describe("autopilot", () => {
       expect(writes).toEqual([]);
     });
 
-    it("Meta counts more leads than we hold: only what holds that ad waits", async () => {
+    const addLeads = (adId: string, count: number, over: object = {}) =>
+      db.insert(lead).values(Array.from({ length: count }, (_, i) => ({ metaLeadId: `L${RUN}${n}${adId}${i}`, source: "native" as const, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, adId, createdTime: new Date(), receivedAt: new Date(Date.now() - 86_400_000), ...over })));
+
+    it("Meta counts more leads of one ad than we hold: the whole account waits", async () => {
       await results(OTHER, "1", "lead");
-      expect(await run()).toEqual({ applied: 1, refused: 1, stopped: null, codes: { cut_budget: "leads_unknown" } });
-      expect(writes.map((w) => w.id)).toEqual([LOSER]);
+      expect(await run()).toEqual(held("leads_unknown"));
+      expect(writes).toEqual([]);
+    });
+
+    it("more leads of one ad do not hide those missing from another", async () => {
+      await results(LOSER, "1", "lead");
+      await addLeads(OTHER, 1);
+      expect((await run()).codes).toMatchObject({ pause_ad: "leads_unknown" });
+      expect(writes).toEqual([]);
+    });
+
+    it("leads not linked to the account, which the plan does not see, are not taken for known", async () => {
+      await results(LOSER, "2", "lead");
+      await addLeads(LOSER, 2, { adAccountId: null });
+      expect(await run()).toEqual(held("leads_unknown"));
+    });
+
+    it.each<[string, () => Promise<unknown>]>([
+      ["received since", () => addLeads(LOSER, 1, { receivedAt: new Date() })],
+      ["linked to the account since", () => addLeads(LOSER, 1)],
+    ])("a proposal waits for a new plan once a lead was %s", async (_name, arrive) => {
+      await turnOn(["pause_ad", "cut_budget"]);
+      await runPlan(ACCOUNT, { ai: false, memberId: null });
+      await results(LOSER, "1", "lead");
+      await arrive();
+      expect(await runAutopilot(ACCOUNT)).toMatchObject({ applied: 0 });
+      expect(await errorOf((await byKind("pause_ad"))?.id as string)).toBe("leads_newer");
+      expect(writes).toEqual([]);
     });
 
     it.each(["offsite_conversion.fb_pixel_lead", "link_click"])("results from outside Meta's forms (%s) hold the ad and the budget above it", async (type) => {
@@ -705,7 +734,7 @@ describe("autopilot", () => {
 
     it("counts a lead of the ad that a member took out of the statistics as one we hold", async () => {
       await results(LOSER, "1", "lead");
-      await db.insert(lead).values({ metaLeadId: `L${RUN}${n}`, source: "native", adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, adId: LOSER, createdTime: new Date(), excludedAt: new Date() } as never);
+      await addLeads(LOSER, 1, { excludedAt: new Date() });
       expect(await run()).toEqual(none);
     });
   });
