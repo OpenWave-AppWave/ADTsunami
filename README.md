@@ -48,11 +48,12 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   needs a member's confirmation and is recorded in the change history.
 
 **AI manager**
-- A daily plan for every account: what to pause, which budgets to raise or cut, which creative to refresh, what to
-  test this week, and when the problem is lead handling rather than the ads. Code computes the numbers and thresholds
-  against your target cost per lead; the AI (Runware or OpenRouter, model of your choice) only explains them and sets
-  the focus of the day.
-- Apply any recommendation in one click through the usual preview and confirmation. An optional autopilot for a
+- One daily plan for all your accounts, most money at stake first: which ads and whole ad sets to pause, which budgets
+  to raise or cut, which ready ad to switch on in place of a tired one, which ads Meta rejected, what to test this
+  week, and when the problem is lead handling rather than the ads. Every proposal says why and what it should change.
+  Code computes the numbers against your target cost per lead, or against the account's own 30-day average until you
+  set one; the AI (Runware or OpenRouter, model of your choice) only explains them and sets the focus of the day.
+- Apply a proposal through the usual preview and confirmation. An optional autopilot for a
   chosen account pauses losing ads and changes existing budgets within hard caps (step, cooldown, changes per day,
   daily and weekly spend ceilings), with a kill switch and a notification for every change. It raises a budget only when
   it can read every active daily budget of the account.

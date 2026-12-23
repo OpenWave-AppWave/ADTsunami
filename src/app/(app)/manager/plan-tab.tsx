@@ -1,219 +1,257 @@
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { EmptyState } from "@/components/empty-state";
-import { Figure, FigureRow } from "@/components/figure";
-import { Gauge } from "@/components/gauge";
+import { Facts } from "@/components/facts";
 import { Panel } from "@/components/panel";
-import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { errorText } from "@/lib/error-text";
-import type { Snapshot } from "@/lib/manager/engine";
 import { planDay } from "@/lib/manager/settings";
 import { type ManagerAccount, type PlanRow, planRows } from "@/lib/manager/view";
 import { majorToMetaAmount } from "@/lib/meta-currency";
 import { ChangeControls } from "../campaigns/change-controls";
 import { DismissButton, RecomputeButton, TargetForm } from "./plan-controls";
 
-const PHASE_BADGE = { track: "neutral", lose: "warning", print: "success" } as const;
-const subhead = "text-xs text-muted-foreground";
+const summaryClass = "w-fit cursor-pointer py-2.5 text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline";
 
-/** The plan tab: per account its phase, target, caps, autopilot, focus of the day and the recommendations. */
+/** The plan tab: accounts still without a target, then every account's proposals in one list, most money at stake first. */
 export async function PlanTab({ accounts, allowed }: { accounts: ManagerAccount[]; allowed: boolean }) {
   const [t, tt, format, { rows, runs }] = await Promise.all([getTranslations("manager"), getTranslations(), getFormatter(), planRows(accounts.map((a) => a.id))]);
   const { date: today } = planDay();
-  return accounts.map((a) => {
-    const money = (v: number | null | undefined) => (v === null || v === undefined ? "—" : format.number(v, { style: "currency", currency: a.currency }));
-    const open = rows.filter((r) => r.adAccountId === a.id && r.status === "open");
-    const decided = rows.filter((r) => r.adAccountId === a.id && r.status !== "open");
-    const run = runs.get(a.id);
-    const pilot = a.autopilot;
-    const pilotOn = Boolean(pilot?.enabled && allowed && pilot.stoppedOn !== today);
-    const pilotState = !allowed
-      ? t("autopilot.teamOff")
-      : !pilot?.enabled
-        ? t("autopilot.off")
-        : pilot.stoppedOn === today
-          ? t("autopilot.stopped", { reason: errorText(tt, pilot.stopReason ?? "generic", "manager") })
-          : t("autopilot.on", { actions: pilot.actions.map((k) => t(`kinds.${k}.short`)).join(", ") });
-    const template = (s: Snapshot) => {
-      const values = {
-        spend: money(s.spend),
-        leads: s.leads ?? 0,
-        cpl: money(s.cpl),
-        target: money(s.target),
-        days: s.daysNearBudget ?? 0,
-        minutes: s.medianContactMinutes === null || s.medianContactMinutes === undefined ? "—" : format.number(s.medianContactMinutes, { maximumFractionDigits: 0 }),
-        count: s.uncontacted ?? s.activeAds ?? 0,
-        ctr7: s.ctr7 === null || s.ctr7 === undefined ? "—" : format.number(s.ctr7, { style: "percent", maximumFractionDigits: 2 }),
-        ctr30: s.ctr30 === null || s.ctr30 === undefined ? "—" : format.number(s.ctr30, { style: "percent", maximumFractionDigits: 2 }),
-        variable: s.variable ? t(`tests.variables.${s.variable}`) : "—",
-        weekSpend: money(s.weekSpend),
-        weeklyCap: money(s.weeklyCap),
-      };
-      return s.reasons.map((reason) => t(`reasons.${reason}` as "reasons.no_leads", values)).join(" ");
-    };
-    const focus = run?.focus ?? (open.length ? t("focus.template", { title: t(`kinds.${open[0].kind}.title`), name: open[0].objectName || a.name }) : t("focus.nothing"));
-    const weeklyCap = a.goal?.weeklySpendCap ? Number(a.goal.weeklySpendCap) : null;
-    const dailyCap = a.goal?.dailySpendCap ? Number(a.goal.dailySpendCap) : null;
-    const over = a.cpl7 !== null && a.target !== null && a.cpl7 > a.target;
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  const several = accounts.length > 1;
+  const open = rows.filter((r) => r.status === "open");
+  const decided = rows.filter((r) => r.status !== "open");
+  // The oldest of the accounts' latest runs: no proposal in the list is older than the line says.
+  const made = [...runs.values()].map((r) => r.createdAt).sort((a, b) => a.getTime() - b.getTime())[0];
+  const noTarget = accounts.filter((a) => a.target === null);
+  const notJudged = noTarget.filter((a) => a.average30 === null);
+  const aiErrors = [...new Set([...runs.values()].flatMap((r) => r.aiError ?? []))];
+  const focus = several ? null : runs.get(accounts[0].id)?.focus;
+  const stopped = accounts.filter((a) => a.autopilot?.enabled && a.autopilot.stoppedOn === today);
 
-    return (
+  return (
+    <>
+      {noTarget.length > 0 && (
+        <Panel aria-labelledby="plan-targets" title={<span id="plan-targets">{t("setTarget.title")}</span>} bodyClassName="grid gap-5">
+          {noTarget.map((a) => (
+            <TargetForm
+              key={a.id}
+              account={a}
+              body={a.average30 === null ? t("setTarget.noData") : t("setTarget.body", { cpl: format.number(a.average30, { style: "currency", currency: a.currency }) })}
+            />
+          ))}
+        </Panel>
+      )}
       <Panel
-        key={a.id}
-        variant="surface"
-        aria-labelledby={`plan-${a.id}`}
+        variant="plain"
+        aria-labelledby="plan-summary"
         title={
-          <span id={`plan-${a.id}`} className="break-words">
-            {a.name}
+          <span className="flex flex-wrap items-baseline gap-x-3">
+            <span id="plan-summary">{t("summary", { count: open.length, accounts: open.length ? new Set(open.map((r) => r.adAccountId)).size : accounts.length })}</span>
+            {made && <span className="text-sm font-normal text-text-secondary">{t("made", { date: format.dateTime(made, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) })}</span>}
           </span>
         }
-        action={a.target !== null && <RecomputeButton accountId={a.id} name={a.name} />}
-        bodyClassName="grid gap-8"
+        action={<RecomputeButton accounts={accounts.map(({ id, name }) => ({ id, name }))} />}
+        bodyClassName="grid gap-5"
       >
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-secondary">
-          <Badge variant={PHASE_BADGE[a.phase]}>{t(`phase.${a.phase}.label`)}</Badge>
-          {t(`phase.${a.phase}.help`)}
-        </p>
-
-        <FigureRow className="grid-cols-1 @xl/main:grid-cols-3 @3xl/main:grid-cols-3">
-          <Figure label={t("header.cpl7")} value={a.cpl7 === null ? null : money(a.cpl7)} tone={a.target === null || a.cpl7 === null ? "neutral" : over ? "bad" : "good"} note={a.target !== null && t("header.target", { target: money(a.target) })} />
-          <Figure
-            label={t("header.weekSpend")}
-            value={money(a.weekSpend)}
-            note={
-              <span className="grid gap-1.5 pt-0.5">
-                {/* Spend against the weekly cap: the bar and the words share the base. */}
-                {weeklyCap !== null && <Gauge value={a.weekSpend ?? 0} of={weeklyCap} />}
-                <span className="flex flex-wrap gap-x-3">
-                  <span>{weeklyCap !== null ? t("header.ofCap", { cap: money(weeklyCap) }) : t("header.noCap")}</span>
-                  {dailyCap !== null && <span>{t("header.dailyCap", { daily: money(dailyCap) })}</span>}
-                </span>
-              </span>
-            }
-          />
-          <div role="group" aria-label={t("header.autopilot")} className="row-span-3 grid min-w-0 grid-rows-subgrid gap-y-1">
-            <p className="self-end text-sm text-text-secondary">{t("header.autopilot")}</p>
-            {/* Off is a choice, not a problem: neutral, with the way to turn it on. Only a stop today is a warning. */}
-            <p className={pilot?.enabled && pilot.stoppedOn === today && allowed ? "self-center text-sm text-warning" : pilotOn ? "self-center text-sm" : "self-center text-sm text-text-secondary"}>
-              {pilotState}
-              {allowed && !pilot?.enabled && (
-                <>
-                  {" "}
-                  <Link href={`/manager?tab=settings&account=${a.id}#autopilot-${a.id}`} className="text-foreground underline decoration-text-decor underline-offset-4 hover:decoration-current">
-                    {t("autopilot.turnOn")}
-                    <span className="sr-only">: {a.name}</span>
-                  </Link>
-                </>
-              )}
+        {!allowed && accounts.some((a) => a.autopilot?.enabled) && <p className="text-sm text-warning">{t("autopilot.teamOff")}</p>}
+        {allowed &&
+          stopped.map((a) => (
+            <p key={a.id} className="text-sm break-words text-warning">
+              {several && `${a.name}: `}
+              {t("autopilot.stopped", { reason: errorText(tt, a.autopilot?.stopReason ?? "generic", "manager") })}
             </p>
-          </div>
-        </FigureRow>
-
-        {a.target === null ? (
-          <TargetForm account={a} title={t("setTarget.title")} body={a.cpl30 === null ? t("setTarget.noData") : t("setTarget.body", { cpl: money(a.cpl30) })} />
+          ))}
+        {focus && (
+          <p className="max-w-prose text-sm text-text-secondary">
+            <span className="font-medium text-foreground">{t("ai.focus")}</span> {focus}
+          </p>
+        )}
+        {aiErrors.map((error) => (
+          <p key={error} className="text-sm text-text-secondary">
+            {t("ai.failed", { error: errorText(tt, error, "manager") })}
+          </p>
+        ))}
+        {open.length > 0 ? (
+          <ol className="grid gap-3" aria-labelledby="plan-summary">
+            {open.map((r) => (
+              <li key={r.id} className="min-w-0">
+                <Proposal row={r} account={byId.get(r.adAccountId) as ManagerAccount} label={several} />
+              </li>
+            ))}
+          </ol>
+        ) : made ? (
+          <EmptyState
+            compact
+            headingLevel={3}
+            className="px-0 py-0"
+            title={t("empty.title")}
+            description={[t("empty.body", { judged: notJudged.length < accounts.length ? "yes" : "no" }), notJudged.length > 0 && t("empty.notJudged", { names: notJudged.map((a) => a.name).join(", ") })].filter(Boolean).join(" ")}
+          />
         ) : (
-          <>
-            <div className="grid max-w-prose gap-1">
-              <h3 className={subhead}>{t("focus.title")}</h3>
-              <p className="text-sm">{focus}</p>
-              {run?.aiError && <p className="text-xs text-text-secondary">{t("focus.aiFailed", { error: errorText(tt, run.aiError, "manager") })}</p>}
-            </div>
-            {open.length === 0 ? (
-              <EmptyState compact headingLevel={3} className="px-0" title={t("empty.title")} description={t("empty.body")} />
-            ) : (
-              <ol className="grid [&>li+li]:shadow-[inset_0_1px_0_var(--border)]" aria-label={t("listLabel", { name: a.name })}>
-                {open.map((r) => (
-                  <li key={r.id}>
-                    <Recommendation row={r} account={a} explanation={r.explanation ?? template(r.snapshot)} money={money} />
-                  </li>
-                ))}
-              </ol>
-            )}
-            {decided.length > 0 && (
-              <details className="text-sm">
-                <summary className="w-fit cursor-pointer text-text-secondary underline-offset-4 hover:text-foreground hover:underline">{t("doneToday", { count: decided.length })}</summary>
-                <ul className="mt-3 grid gap-2 text-text-secondary">
-                  {decided.map((r) => (
-                    <li key={r.id} className="flex flex-wrap gap-x-4 gap-y-0.5">
-                      <span className="text-foreground">
-                        {t(`kinds.${r.kind}.title`)}
-                        {r.objectName && `: ${r.objectName}`}
-                      </span>
-                      <span>{r.status === "applied" ? t("applied", { name: r.decidedByName ?? tt("changes.autopilot") }) : t("dismissed", { name: r.decidedByName ?? "—" })}</span>
-                      {r.dismissReason && <span>{r.dismissReason}</span>}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </>
+          <EmptyState compact headingLevel={3} className="px-0 py-0" title={t("notMade.title")} description={t("notMade.body")} />
+        )}
+        {decided.length > 0 && (
+          <details className="text-sm">
+            <summary className={summaryClass}>{t("doneToday", { count: decided.length })}</summary>
+            <ul className="mt-1 grid gap-2 text-text-secondary">
+              {decided.map((r) => (
+                <li key={r.id} className="flex min-w-0 flex-wrap gap-x-4 gap-y-0.5 [overflow-wrap:anywhere]">
+                  <DecidedTitle row={r} />
+                  {several && <span>{byId.get(r.adAccountId)?.name}</span>}
+                  <span>{r.status === "applied" ? t("applied", { name: r.decidedByName ?? tt("changes.autopilot") }) : t("dismissed", { name: r.decidedByName ?? "—" })}</span>
+                  {r.dismissReason && <span>{r.dismissReason}</span>}
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
       </Panel>
-    );
-  });
+    </>
+  );
 }
 
-/** One recommendation as a row: what to do, the numbers that justify it, why in words, and the actions. */
-async function Recommendation({ row, account, explanation, money }: { row: PlanRow; account: ManagerAccount; explanation: string; money: (v: number | null | undefined) => string }) {
-  const [t, tt, format] = await Promise.all([getTranslations("manager"), getTranslations(), getFormatter()]);
-  const s = row.snapshot;
-  const p = row.proposed;
-  const write = p.type === "pause" || p.type === "budget";
-  const figures: [string, string][] = [];
-  if (s.spend !== undefined) figures.push([t("figures.spend", { days: s.window ?? 7 }), money(s.spend)]);
-  if (s.leads !== undefined) figures.push([t("figures.leads"), format.number(s.leads ?? 0)]);
-  if (s.cpl !== undefined) figures.push([t("figures.cpl"), money(s.cpl)]);
-  if (s.target !== null && write) figures.push([t("figures.target"), money(s.target)]);
-  if (p.type === "budget") figures.push([t("figures.budget"), `${money(p.before)} → ${money(p.after)}`]);
-  if (s.weekSpend !== undefined) figures.push([t("figures.week"), `${money(s.weekSpend)} / ${money(s.weeklyCap)}`]);
-  const title = `${t(`kinds.${row.kind}.title`)}${row.objectName ? `: ${row.objectName}` : ""}`;
+/** What a row proposes, as a verb and its object. */
+async function titleOf(row: PlanRow): Promise<string> {
+  const [t, format] = await Promise.all([getTranslations("manager"), getFormatter()]);
+  const after = row.proposed.type === "budget" ? format.number(row.proposed.after, { style: "currency", currency: row.snapshot.currency, trailingZeroDisplay: "stripIfInteger" }) : "";
+  return t(`kinds.${row.kind}.card`, { name: row.objectName, level: row.level, after });
+}
+
+async function DecidedTitle({ row }: { row: PlanRow }) {
+  return <span className="text-foreground">{await titleOf(row)}</span>;
+}
+
+/** One proposal: what to do, why with its numbers, the expected effect, the decision, and the whole snapshot folded. */
+async function Proposal({ row, account, label }: { row: PlanRow; account: ManagerAccount; label: boolean }) {
+  const [t, tt, format, title] = await Promise.all([getTranslations("manager"), getTranslations(), getFormatter(), titleOf(row)]);
+  const { snapshot: s, proposed: p, kind } = row;
+  const money = (v: number | null | undefined) => (v === null || v === undefined ? "—" : format.number(v, { style: "currency", currency: s.currency }));
+  // Estimates are whole units already: no "40.00".
+  const round = (v: number) => format.number(v, { style: "currency", currency: s.currency, trailingZeroDisplay: "stripIfInteger" });
+  const share = (v: number | null | undefined) => (v === null || v === undefined ? "—" : format.number(v, { style: "percent", maximumFractionDigits: 2 }));
+  const minutes = s.medianContactMinutes === null || s.medianContactMinutes === undefined ? "—" : format.number(s.medianContactMinutes, { maximumFractionDigits: 0 });
+  const frequency = s.frequency === null || s.frequency === undefined ? "—" : format.number(s.frequency, { maximumFractionDigits: 1 });
+  const change = p.type === "pause" || p.type === "resume" || p.type === "budget";
+
+  const why = s.reasons.map((reason) =>
+    t(`reasons.${reason}` as "reasons.no_leads", {
+      window: s.window ?? 7,
+      spend: money(s.spend),
+      leads: s.leads ?? 0,
+      cpl: money(s.cpl),
+      days: s.daysNearBudget ?? 0,
+      minutes,
+      count: s.uncontacted ?? s.activeAds ?? 0,
+      ctr7: share(s.ctr7),
+      ctr30: share(s.ctr30),
+      variable: s.variable ? t(`tests.variables.${s.variable}`) : "—",
+      weekSpend: money(s.weekSpend),
+      weeklyCap: money(s.weeklyCap),
+      frequency,
+      tired: s.tired?.name ?? "—",
+    }),
+  );
+  // Only what was judged by its cost says against what.
+  if (s.cpl !== undefined) why.push(s.basis === "average" ? t("basis.average", { cost: money(s.average) }) : t("basis.target", { cost: money(s.target) }));
+
+  const e = s.effect;
+  const effect =
+    e &&
+    (e.kind === "leads"
+      ? t("effect.leads", { leads: e.leads, cpl: money(e.cpl) })
+      : e.kind === "saves"
+        ? t("effect.saves", { amount: round(e.amount), kind })
+        : t(`effect.${e.kind}`, { amount: round(e.amount) }));
+
+  const link = (href: string, name: string) => (
+    <Link href={href} className="underline decoration-text-decor underline-offset-4 hover:decoration-current">
+      {name}
+    </Link>
+  );
+  const facts: { key: string; label: ReactNode; value: ReactNode }[] = [];
+  const fact = (key: string, value: ReactNode) => facts.push({ key, label: t(`figures.${key}` as "figures.spend"), value });
+  if (row.level !== "account") {
+    const href = row.level === "ad" ? `/ads/${row.objectId}` : row.level === "campaign" ? `/campaigns/${row.objectId}` : `/campaigns?${new URLSearchParams({ account: account.id, level: "ad", adset: row.objectId })}`;
+    fact("object", link(href, row.objectName));
+  }
+  if (s.tired) fact("tired", link(`/ads/${s.tired.id}`, s.tired.name));
+  if (s.window !== undefined) fact("window", t("figures.windowValue", { days: s.window }));
+  if (s.spend !== undefined) fact("spend", money(s.spend));
+  if (s.leads !== undefined) fact("leads", format.number(s.leads));
+  if (s.cpl !== undefined) fact("cpl", money(s.cpl));
+  if (s.target !== null) fact("target", money(s.target));
+  if (s.average !== undefined) fact("average", money(s.average));
+  if (s.deliveryDays !== undefined) fact("deliveryDays", format.number(s.deliveryDays));
+  if (s.ads !== undefined) fact("ads", format.number(s.ads));
+  if (s.activeAds !== undefined) fact("ads", format.number(s.activeAds));
+  if (s.frequency !== undefined) fact("frequency", frequency);
+  if (s.budgetBefore !== undefined) fact("budget", `${money(s.budgetBefore)} → ${money(s.budgetAfter)}`);
+  if (s.stepPct !== undefined) fact("step", share(s.stepPct / 100));
+  if (s.daysNearBudget !== undefined) fact("daysNearBudget", format.number(s.daysNearBudget));
+  if (s.budgetsTotal !== undefined) fact("budgetsTotal", money(s.budgetsTotal));
+  if (s.dailyCap) fact("dailyCap", money(s.dailyCap));
+  if (s.weekSpend !== undefined) fact("week", `${money(s.weekSpend)} / ${money(s.weeklyCap)}`);
+  if (s.medianContactMinutes !== undefined) fact("contact", t("figures.contactValue", { minutes }));
+  if (s.uncontacted !== undefined) fact("uncontacted", format.number(s.uncontacted));
+  if (s.ctr7 !== undefined) fact("ctr7", share(s.ctr7));
+  if (s.ctr30 !== undefined) fact("ctr30", share(s.ctr30));
+  if (s.variable) fact("variable", t(`tests.variables.${s.variable}`));
+
   return (
-    <article aria-labelledby={`rec-${row.id}`} className="grid gap-x-8 gap-y-3 py-4 @3xl/main:grid-cols-[minmax(0,1fr)_auto]">
-      <div className="grid min-w-0 gap-2.5">
-        <h4 id={`rec-${row.id}`} className="text-sm font-medium break-words">
-          {t(`kinds.${row.kind}.title`)}
-          {row.objectName && <span className="font-normal">: {row.objectName}</span>}
-        </h4>
-        {figures.length > 0 && (
-          <dl className="flex flex-wrap gap-x-8 gap-y-2">
-            {figures.map(([label, value]) => (
-              <div key={label} className="grid gap-0.5">
-                <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd className="figure text-sm whitespace-nowrap">{value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        <p className="max-w-prose text-sm text-text-secondary">{explanation}</p>
-        {row.errorCode && <p className="text-xs text-warning">{t("autopilot.rowError", { error: errorText(tt, row.errorCode, "manager") })}</p>}
-        {write && !s.writable && <p className="text-xs text-warning">{t("readOnly")}</p>}
+    <article aria-labelledby={`rec-${row.id}`} className="surface-panel grid min-w-0 content-start gap-3 p-4">
+      <div className="grid min-w-0 gap-1">
+        {label && <p className="text-xs break-words text-muted-foreground">{account.name}</p>}
+        <h3 id={`rec-${row.id}`} className="text-base font-medium [overflow-wrap:anywhere]">
+          {title}
+        </h3>
       </div>
-      <div className="flex flex-wrap items-center gap-2 @3xl/main:justify-end @3xl/main:self-start">
-        {write && s.writable && (
+      <div className="grid max-w-prose gap-1.5 text-sm [overflow-wrap:anywhere]">
+        <p>{why.join(" ")}</p>
+        {effect && (
+          <p>
+            <span className="font-medium">{t("effect.label")}</span> {effect}
+          </p>
+        )}
+        {row.explanation && (
+          <p className="text-text-secondary">
+            <span className="font-medium">{t("ai.label")}</span> {row.explanation}
+          </p>
+        )}
+        {row.errorCode && <p className="text-warning">{t("autopilot.rowError", { error: errorText(tt, row.errorCode, "manager") })}</p>}
+        {change && !s.writable && <p className="text-warning">{t("readOnly")}</p>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {change && s.writable && (
           <ChangeControls
-            type={p.type === "pause" ? "ad" : p.objectType}
+            type={p.objectType}
             id={row.objectId}
             name={row.objectName}
             currency={account.currency}
-            status={p.type === "pause" ? "active" : null}
+            status={p.type === "pause" ? "active" : p.type === "resume" ? "paused" : null}
             budget={p.type === "budget" ? { field: "daily_budget", units: majorToMetaAmount(String(p.before), account.currency)?.toString() ?? "0" } : null}
             recommendation={{ id: row.id, label: t("apply"), ...(p.type === "budget" && { amount: String(p.after) }) }}
+            size="default"
           />
         )}
         {p.type === "link" && (
-          <Link href={p.href} className={buttonVariants({ variant: "secondary", size: "sm" })}>
-            {t("open")}
-            <span className="sr-only">: {t(`kinds.${row.kind}.title`)}</span>
-          </Link>
-        )}
-        {write && (
-          <Link href={p.type === "pause" ? `/ads/${row.objectId}` : p.objectType === "campaign" ? `/campaigns/${row.objectId}` : `/compare?kind=adset&a=${row.objectId}`} className={buttonVariants({ variant: "secondary", size: "sm" })}>
-            {t("open")}
-            <span className="sr-only">: {row.objectName}</span>
+          <Link href={p.href} className={buttonVariants()}>
+            {t(`kinds.${kind as "fix_rejected"}.go`)}
+            <span className="sr-only">: {title}</span>
           </Link>
         )}
         <DismissButton id={row.id} title={title} />
       </div>
+      {facts.length > 0 && (
+        <details>
+          <summary className={summaryClass}>
+            {t("details")}
+            <span className="sr-only">: {title}</span>
+          </summary>
+          <Facts items={facts} className="pt-2" />
+        </details>
+      )}
     </article>
   );
 }

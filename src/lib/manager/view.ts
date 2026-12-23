@@ -5,9 +5,10 @@ import { compareObject, sideFigures } from "@/lib/compare";
 import { significance, type SideTotals, type Test } from "@/lib/compare-view";
 import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
-import { accountPhase, FAILED_TESTS_TO_MOVE, nextVariable, type Phase, type Variable } from "@/lib/manager/engine";
+import { byStake, costBasis, FAILED_TESTS_TO_MOVE, nextVariable, type Variable } from "@/lib/manager/engine";
 import { latestRuns, type PlanRun } from "@/lib/manager/plan";
 import { planDay } from "@/lib/manager/settings";
+import { statsScopes } from "@/lib/stats";
 import type { Result } from "@/lib/team";
 
 // Feature 019: what the Manager page shows, and a member's decision on a recommendation.
@@ -22,16 +23,13 @@ export type ManagerAccount = {
   autopilot: typeof managerAutopilot.$inferSelect | null;
   access: ChangeAccess;
   target: number | null;
-  phase: Phase;
-  cpl7: number | null;
-  /** The suggestion for a target CPL. */
-  cpl30: number | null;
-  weekSpend: number;
+  /** The account's own 30-day cost per lead: what the plan compares with, and suggests, without a target (from 5 leads up). */
+  average30: number | null;
   /** Won / leads over 90 days in %, when at least 3 were won. */
   closeRate90: number | null;
 };
 
-/** Tracked ad accounts with their goals, autopilot, access and the figures the plan's header shows. */
+/** Tracked ad accounts with their goals, autopilot, access and the figures their goals are suggested from. */
 export async function managerAccounts(): Promise<ManagerAccount[]> {
   const accounts = await db
     .select({ id: adAccount.id, name: adAccount.name, currency: adAccount.currency, goal: adAccountGoal, autopilot: managerAutopilot })
@@ -40,37 +38,18 @@ export async function managerAccounts(): Promise<ManagerAccount[]> {
     .leftJoin(managerAutopilot, eq(managerAutopilot.adAccountId, adAccount.id))
     .where(eq(adAccount.tracked, true))
     .orderBy(asc(adAccount.name));
-  const { monday } = planDay();
   return Promise.all(
     accounts.map(async (a) => {
       const { rows } = await db.execute<Record<string, string | null>>(sql`
         with t as (select time_zone tz from ad_account where id = ${a.id}), today as (select (now() at time zone 'UTC' at time zone (select tz from t))::date d)
-        select
-          (select coalesce(sum(spend), 0) from ad_day where ad_account_id = ${a.id} and day > (select d from today) - 7) spend7,
-          (select coalesce(sum(spend), 0) from ad_day where ad_account_id = ${a.id} and day > (select d from today) - 14) spend14,
-          (select coalesce(sum(spend), 0) from ad_day where ad_account_id = ${a.id} and day > (select d from today) - 30) spend30,
-          (select coalesce(sum(spend), 0) from ad_day where ad_account_id = ${a.id} and day >= ${monday}) week_spend,
-          count(*) filter (where (l.created_time at time zone 'UTC' at time zone (select tz from t))::date > (select d from today) - 7) leads7,
-          count(*) filter (where (l.created_time at time zone 'UTC' at time zone (select tz from t))::date > (select d from today) - 14) leads14,
-          count(*) leads30
+        select (select coalesce(sum(spend), 0) from ad_day where ad_account_id = ${a.id} and day > (select d from today) - 30) spend30, count(*) leads30
         from lead l where l.ad_account_id = ${a.id} and ${counted} and l.created_time > now() - interval '31 days'
           and (l.created_time at time zone 'UTC' at time zone (select tz from t))::date > (select d from today) - 30`);
-      const r = rows[0];
-      const target = a.goal?.targetCpl ? Number(a.goal.targetCpl) : null;
-      const f = { spend7: num(r.spend7), leads7: num(r.leads7), spend30: num(r.spend30), leads30: num(r.leads30), weekSpend: num(r.week_spend) };
-      const phase: Phase = accountPhase({ target, spend14: num(r.spend14), leads14: num(r.leads14), leads30: f.leads30 });
       return {
-        id: a.id,
-        name: a.name,
-        currency: a.currency,
-        goal: a.goal,
-        autopilot: a.autopilot,
+        ...a,
         access: await accessFor(a.id),
-        target,
-        phase,
-        cpl7: f.leads7 ? f.spend7 / f.leads7 : null,
-        cpl30: f.leads30 ? Math.round((f.spend30 / f.leads30) * 100) / 100 : null,
-        weekSpend: f.weekSpend,
+        target: a.goal?.targetCpl ? Number(a.goal.targetCpl) : null,
+        average30: costBasis({ target: null, spend30: num(rows[0].spend30), leads30: num(rows[0].leads30) })?.cpl ?? null,
         closeRate90: await closeRate90(a.id),
       };
     }),
@@ -87,11 +66,11 @@ async function closeRate90(accountId: string) {
 
 export type PlanRow = typeof managerRecommendation.$inferSelect & { decidedByName: string | null };
 
-/** The plan: open rows and today's decided ones, per account, with each account's latest run. */
+/** The plan: open rows and today's decided ones of all these accounts, most money at stake first, with each account's latest run. */
 export async function planRows(accountIds: string[]): Promise<{ rows: PlanRow[]; runs: Map<string, PlanRun> }> {
   if (!accountIds.length) return { rows: [], runs: new Map() };
   const { date } = planDay();
-  const [rows, runs] = await Promise.all([
+  const [rows, runs, { currencies }] = await Promise.all([
     db
       .select({ row: managerRecommendation, decidedBy: user.name })
       .from(managerRecommendation)
@@ -101,11 +80,11 @@ export async function planRows(accountIds: string[]): Promise<{ rows: PlanRow[];
           inArray(managerRecommendation.adAccountId, accountIds),
           or(eq(managerRecommendation.status, "open"), and(inArray(managerRecommendation.status, ["applied", "dismissed"]), eq(managerRecommendation.planDate, date))),
         ),
-      )
-      .orderBy(asc(managerRecommendation.priority)),
+      ),
     latestRuns(accountIds),
+    statsScopes(),
   ]);
-  return { rows: rows.map((r) => ({ ...r.row, decidedByName: r.decidedBy })), runs };
+  return { rows: byStake(rows.map((r) => ({ ...r.row, decidedByName: r.decidedBy })), currencies.map((c) => c.currency)), runs };
 }
 
 /**
@@ -116,10 +95,9 @@ export async function applyRecommendation(memberId: string, id: string, request:
   const [row] = await db.select().from(managerRecommendation).where(and(eq(managerRecommendation.id, id), eq(managerRecommendation.status, "open")));
   if (!row) return { ok: false, error: "not_found" };
   const p = row.proposed;
-  const matches =
-    request.id === row.objectId &&
-    ((p.type === "pause" && request.type === "ad" && request.field === "status" && request.after === "paused") || (p.type === "budget" && request.type === p.objectType && request.field === "daily_budget"));
-  if (!matches || !row.snapshot.writable) return { ok: false, error: "invalid" };
+  if (p.type === "link" || p.type === "info") return { ok: false, error: "invalid" };
+  const asked = p.type === "budget" ? request.field === "daily_budget" : request.field === "status" && request.after === (p.type === "pause" ? "paused" : "active");
+  if (!asked || request.id !== row.objectId || request.type !== p.objectType || !row.snapshot.writable) return { ok: false, error: "invalid" };
   const result = await applyChange(memberId, request);
   if (!result.ok) return result;
   const [change] = await db.select({ id: adChange.id }).from(adChange).where(eq(adChange.idempotencyKey, request.key));

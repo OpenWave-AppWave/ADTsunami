@@ -3667,132 +3667,133 @@
       "account": "Ad account",
       "allAccounts": "All tracked"
     },
-    "phase": {
-      "track": {
-        "label": "Track",
-        "help": "Too little data or no target CPL: collect leads first."
-      },
-      "lose": {
-        "label": "Losing",
-        "help": "14-day CPL above target: cut what does not work."
-      },
-      "print": {
-        "label": "Printing",
-        "help": "14-day CPL on target with at least 5 leads: add more."
-      }
-    },
-    "header": {
-      "cpl": "7-day CPL / target",
-      "cplValue": "{cpl} / {target}",
-      "week": "Week spend / caps",
-      "weekValue": "{spend} of {cap} (daily {daily})",
-      "autopilot": "Autopilot",
-      "cpl7": "7-day CPL",
-      "target": "Target {target}",
-      "weekSpend": "Spend this week",
-      "ofCap": "of the {cap} cap",
-      "noCap": "No weekly cap",
-      "dailyCap": "Daily cap {daily}"
-    },
     "autopilot": {
       "teamOff": "Autopilot off for the whole team",
-      "off": "Autopilot off",
       "stopped": "Autopilot stopped until tomorrow: {reason}",
-      "on": "On: {actions}",
-      "rowError": "Autopilot did not do this: {error}",
-      "turnOn": "Turn on"
+      "rowError": "Autopilot did not do this: {error}"
     },
     "setTarget": {
       "title": "Set a target cost per lead",
-      "body": "There is no plan without it. Hint: the last 30 days CPL is {cpl}.",
-      "noData": "There is no plan without it. There were no leads in the last 30 days to suggest one.",
-      "save": "Save target"
+      "label": "Target cost per lead: {name}",
+      "body": "Without a target the plan compares with the account’s 30-day average ({cpl} per lead) and never proposes to spend more.",
+      "noData": "Without a target and with fewer than 5 leads in 30 days the plan does not judge the cost per lead.",
+      "save": "Save goal",
+      "saved": "Goal saved, plan recomputed.",
+      "notRecomputed": "Goal saved, but the plan was not recomputed: {error}"
     },
-    "focus": {
-      "title": "Focus of the day",
-      "template": "First: {title} – {name}.",
-      "nothing": "Nothing urgent. Hold the course and collect data.",
-      "aiFailed": "AI text unavailable ({error}), showing the template."
-    },
-    "empty": {
-      "title": "Nothing to do",
-      "body": "The numbers are fine. The plan is computed every morning and after syncs."
-    },
-    "listLabel": "Recommendations: {name}",
     "doneToday": "Done today ({count})",
     "applied": "applied ({name})",
     "dismissed": "dismissed ({name})",
     "kinds": {
+      "pause_adset": {
+        "short": "pause ad set",
+        "card": "Pause ad set “{name}”"
+      },
       "pause_ad": {
         "title": "Pause the ad",
-        "short": "pause ad"
+        "short": "pause ad",
+        "card": "Pause ad “{name}”"
       },
       "cut_budget": {
         "title": "Cut the budget",
-        "short": "cut budget"
+        "short": "cut budget",
+        "card": "Cut the budget of {level, select, adset {ad set} other {campaign}} “{name}” to {after} a day"
       },
       "scale_budget": {
         "title": "Raise the budget",
-        "short": "scale"
+        "short": "scale",
+        "card": "Raise the budget of {level, select, adset {ad set} other {campaign}} “{name}” to {after} a day"
+      },
+      "fix_rejected": {
+        "short": "rejected ad",
+        "card": "Fix the rejected ad “{name}”",
+        "go": "Open the ad"
       },
       "fix_nurture": {
-        "title": "Fix lead handling",
-        "short": "lead handling"
+        "short": "lead handling",
+        "card": "Contact leads faster",
+        "go": "Show the leads"
+      },
+      "swap_creative": {
+        "short": "swap creative",
+        "card": "Turn on ad “{name}”"
       },
       "refresh_creative": {
-        "title": "Refresh the creative",
-        "short": "new creative"
+        "short": "new creative",
+        "card": "Make a new version of ad “{name}”",
+        "go": "Open the generator"
       },
       "more_ads": {
-        "title": "Add more ads",
-        "short": "more ads"
+        "short": "more ads",
+        "card": "Add new ads",
+        "go": "Open the generator"
       },
       "new_test": {
-        "title": "Start this week’s test",
-        "short": "new test"
+        "short": "new test",
+        "card": "Start this week’s test",
+        "go": "Set up the test"
       },
       "spend_ceiling": {
-        "title": "Close to the weekly cap",
-        "short": "weekly cap"
+        "short": "weekly cap",
+        "card": "Do not raise budgets until Monday"
       }
     },
     "reasons": {
-      "no_leads": "Spent {spend} without a single lead at a target CPL of {target}.",
-      "cpl_high": "CPL {cpl} against a target of {target}, spent {spend}.",
-      "cpl_low": "CPL {cpl} below the target {target}, {leads} leads in 7 days, budget almost fully spent on {days} of 7 days.",
+      "no_leads": "It spent {spend} in {window} days without a single lead.",
+      "cpl_high": "A lead cost {cpl} on average over {window} days (spend {spend}, leads: {leads}).",
+      "cpl_low": "A lead cost {cpl} on average over {window} days (leads: {leads}), and the budget was almost fully spent on {days} of 7 days.",
       "slow_contact": "Median first contact is {minutes} min. Call within 5 minutes: this is a sales problem, not an ads problem.",
       "uncontacted": "{count, plural, one {# lead has} other {# leads have}} waited over 24 hours for contact.",
-      "tired": "The ad is getting tired: prepare a new version of the creative before CPL rises.",
+      "tired": "The ad is getting tired: its 7-day frequency is {frequency} and results are falling. Its ad set has no ready ad to replace it.",
       "print_few_ads": "The account is profitable but only {count, plural, one {# ad spends} other {# ads spend}}. More of what works first.",
       "ctr_drop": "7-day CTR {ctr7} against {ctr30} over 30 days: test the {variable}.",
       "no_test": "No test this week. Test: {variable}.",
-      "week_cap": "Spent {weekSpend} of the weekly cap {weeklyCap}. No budget increases until Monday."
+      "week_cap": "Spent {weekSpend} of the weekly cap {weeklyCap}. No budget increases until Monday.",
+      "rejected": "Meta rejected this ad and does not show it. Fix it, or turn it off if you no longer need it.",
+      "tired_swap": "“{tired}” is getting tired: its 7-day frequency is {frequency} and results are falling. This ad waits paused in the same ad set and, in our data, has not spent anything yet."
     },
     "figures": {
-      "spend": "Spend ({days} days)",
+      "window": "Period",
+      "windowValue": "{days, plural, one {# day} other {# days}}",
+      "spend": "Spend",
       "leads": "Leads",
-      "cpl": "CPL",
-      "target": "Target CPL",
+      "cpl": "Cost per lead",
+      "target": "Target cost per lead",
+      "average": "30-day average cost per lead",
+      "deliveryDays": "Days with spend",
+      "ads": "Active ads",
+      "frequency": "Frequency (7 days)",
       "budget": "Daily budget",
-      "week": "Week"
+      "step": "Budget step",
+      "budgetsTotal": "All daily budgets of the account",
+      "dailyCap": "Daily cap of the account",
+      "daysNearBudget": "Days close to the full budget",
+      "week": "Week spend and cap",
+      "contact": "Median first contact",
+      "contactValue": "{minutes} min",
+      "uncontacted": "Leads uncontacted over 24 h",
+      "ctr7": "7-day CTR",
+      "ctr30": "30-day CTR",
+      "variable": "Variable to test",
+      "tired": "The figures are the tired ad’s",
+      "object": "Object"
     },
     "readOnly": "No permission to make changes: advice only.",
     "apply": "Apply",
-    "open": "Open",
     "dismiss": "Dismiss",
-    "dismissTitle": "Dismiss the recommendation?",
+    "dismissTitle": "Dismiss the proposal?",
     "dismissReason": "Reason (optional)",
-    "recompute": "Recompute plan",
+    "recompute": "Refresh",
     "recomputed": {
-      "title": "Plan recomputed: {count, plural, one {# recommendation} other {# recommendations}}.",
+      "title": "Plan recomputed: {count, plural, one {# proposal} other {# proposals}}.",
       "ai": "The AI wrote the explanations.",
       "limited": "AI explanations at most once an hour: the earlier ones stay.",
       "aiFailed": "AI explanations unavailable: {error}"
     },
     "errors": {
-      "budget_reached": "The monthly AI budget is used up. The plan shows template texts.",
+      "budget_reached": "The monthly AI budget is used up.",
       "ai_not_configured": "Save a Runware or OpenRouter key in Integrations first.",
-      "ai_invalid": "The AI answered in the wrong format. The plan shows template texts.",
+      "ai_invalid": "The AI answered in the wrong format.",
       "invalid_model": "Enter the model id in the chosen provider’s format.",
       "autopilot_needs_goals": "Autopilot needs a target CPL and both daily and weekly spend caps. Set them in the Settings tab.",
       "cooldown": "The object was changed recently (cooldown).",
@@ -3801,7 +3802,7 @@
       "step_too_large": "The change is larger than the allowed step.",
       "autopilot_daily_limit": "Today’s autopilot change limit is used up.",
       "autopilot_off": "Autopilot is off.",
-      "not_open": "This recommendation is already closed.",
+      "not_open": "This proposal is already closed.",
       "action_off": "Autopilot no longer has this action in its settings.",
       "budgets_unknown": "Not every budget on the account could be read (or one is a lifetime budget), so autopilot raises nothing. You can still apply this yourself.",
       "spend_unknown": "This account’s results were not synced today yet, so autopilot raises nothing."
@@ -3898,8 +3899,8 @@
           "dailySpendCap": "Daily spend cap ({currency})",
           "weeklySpendCap": "Weekly spend cap ({currency})"
         },
-        "targetHelp": "Hint: the 30-day CPL is {cpl}.",
-        "targetHelpNoData": "There is no plan without a target CPL.",
+        "targetHelp": "Hint: the 30-day average cost per lead is {cpl}.",
+        "targetHelpNoData": "Without a target the plan compares with the account’s 30-day average, from 5 leads up.",
         "profitHelp": "Optional, to work out the maximum CPL.",
         "closeRateHelp": "Optional. Empty: worked out over 90 days when there are at least 3 won.",
         "closeRateHelp90": "Empty: 90 days give {rate}.",
@@ -3954,7 +3955,7 @@
       },
       "rules": {
         "title": "Plan thresholds",
-        "body": "Multipliers apply to the account’s target CPL.",
+        "body": "Multipliers apply to the account’s target cost per lead, or to its 30-day average without a target. Raising budgets and adding ads is proposed only with a target set.",
         "fields": {
           "pauseNoLeadsSpend": "Pause without leads: spend ≥ × target CPL",
           "pauseHighSpend": "Pause on dear leads: spend ≥ × target CPL",
@@ -4117,7 +4118,35 @@
       "publishBuild": "{count, plural, one {Creating # ad in Meta} other {Creating # ads in Meta}}",
       "publishBuildExpect": "Everything is created paused and spends nothing. When it is done, the result shows on this page.",
       "recomputing": "Recomputing"
-    }
+    },
+    "summary": "{count, plural, =0 {No proposals} one {# proposal} other {# proposals}} for {accounts, plural, one {# account} other {# accounts}}",
+    "made": "Plan from {date}",
+    "notMade": {
+      "title": "No plan yet",
+      "body": "It is computed after the next sync and every morning. You can also click “Refresh”."
+    },
+    "empty": {
+      "title": "Nothing to do",
+      "body": "Checked: tired creatives, ads Meta rejected{judged, select, no { and how fast leads are contacted} other {, how fast leads are contacted, this week’s tests and the cost per lead of ads, ad sets and budgets}}.",
+      "notJudged": "The cost per lead was not judged on: {names}. There is no target and fewer than 5 leads in the last 30 days."
+    },
+    "ai": {
+      "label": "AI:",
+      "focus": "AI, the one thing for today:",
+      "failed": "AI explanations unavailable: {error}"
+    },
+    "effect": {
+      "label": "Effect:",
+      "saves": "about {amount} a day {kind, select, pause_adset {stops going to this ad set} pause_ad {stops going to this ad} other {less spend}} (from the last 7 days).",
+      "leads": "about {leads, plural, one {# more lead} other {# more leads}} a week at the current cost of {cpl} per lead (from the last 7 days).",
+      "tired": "the new ad competes for about {amount} a day that now goes to the tired one (from the last 7 days).",
+      "waiting": "a chance to win back leads that cost about {amount} (at the 30-day average)."
+    },
+    "basis": {
+      "target": "The target on this account is {cost} per lead.",
+      "average": "No target is set, so we compare with the account’s 30-day average: {cost} per lead."
+    },
+    "details": "Details"
   },
   "filters": {
     "applied": "Applied filters",

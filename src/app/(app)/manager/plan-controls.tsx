@@ -16,35 +16,37 @@ import type { ManagerAccount } from "@/lib/manager/view";
 import { dismissRecommendationAction, saveGoalAction } from "./actions";
 
 /**
- * The plan's first step: the target CPL right here, prefilled with the last 30 days' CPL when there is one. Sends the
- * target alone; the account's other goal settings are not touched.
+ * One account's target cost per lead right on the plan, prefilled with its 30-day average when there is one. Sends the
+ * target alone (the account's other goal settings are not touched), then recomputes the plan against it, without the AI:
+ * its one run an hour stays for "Refresh".
  */
-export function TargetForm({ account: a, title, body }: { account: Pick<ManagerAccount, "id" | "currency" | "cpl30">; title: string; body: string }) {
+export function TargetForm({ account: a, body }: { account: Pick<ManagerAccount, "id" | "name" | "currency" | "average30">; body: string }) {
   const t = useTranslations("manager");
   const errorText = useErrorText("manager");
+  const toast = useToast();
   const router = useRouter();
-  const [value, setValue] = useState(a.cpl30 === null ? "" : String(Math.round(a.cpl30 * 100) / 100));
+  const [value, setValue] = useState(a.average30 === null ? "" : String(a.average30));
   const [error, setError] = useState<string>();
   const [pending, start] = useLongTask();
   return (
     <form
-      aria-labelledby={`target-${a.id}-title`}
-      className="grid max-w-prose gap-4"
+      aria-label={t("setTarget.label", { name: a.name })}
+      className="grid gap-3"
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
           setError(undefined);
           const result = await saveGoalAction(a.id, { targetCpl: Number(value.replace(/[\s\u00a0]/g, "").replace(",", ".")) });
           if (!result.ok) return setError(errorText(result.error));
+          const plan = await runLong("recomputePlan", a.id, false);
+          toast(plan.ok ? { title: t("setTarget.saved") } : { title: t("setTarget.notRecomputed", { error: errorText(plan.error) }), variant: "warning" });
           router.refresh();
         });
       }}
     >
-      <div className="grid gap-1">
-        <h3 id={`target-${a.id}-title`} className="text-base font-medium">
-          {title}
-        </h3>
-        <p className="text-sm text-text-secondary">{body}</p>
+      <div className="grid max-w-prose gap-1 text-sm">
+        <h3 className="font-medium break-words">{a.name}</h3>
+        <p className="text-text-secondary">{body}</p>
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-48">
@@ -59,8 +61,8 @@ export function TargetForm({ account: a, title, body }: { account: Pick<ManagerA
   );
 }
 
-/** "Przelicz plan": the account's plan now (the AI writes its texts at most once an hour). */
-export function RecomputeButton({ accountId, name }: { accountId: string; name: string }) {
+/** "Odśwież": the plan of the accounts shown, now (the AI writes its texts at most once an hour per account). */
+export function RecomputeButton({ accounts }: { accounts: { id: string; name: string }[] }) {
   const t = useTranslations("manager");
   const errorText = useErrorText("manager");
   const toast = useToast();
@@ -70,21 +72,24 @@ export function RecomputeButton({ accountId, name }: { accountId: string; name: 
     <Button
       type="button"
       variant="secondary"
-      size="sm"
       pending={pending}
       pendingLabel={t("progress.recomputing")}
       onClick={() =>
         start(async () => {
-          const result = await runLong("recomputePlan", accountId);
-          if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
-          const ai = result.ai === "done" ? t("recomputed.ai") : result.ai === "limited" ? t("recomputed.limited") : result.ai === "skipped" ? "" : t("recomputed.aiFailed", { error: errorText(result.ai) });
-          toast({ title: [t("recomputed.title", { count: result.count }), ai].filter(Boolean).join(" ") });
+          const results = await Promise.all(accounts.map((a) => runLong("recomputePlan", a.id)));
+          const failed = results.flatMap((r, i) => (r.ok ? [] : [`${accounts[i].name}: ${errorText(r.error)}`]));
+          if (failed.length) toast({ title: failed.join(" "), variant: "error" });
+          const done = results.filter((r) => r.ok);
+          if (!done.length) return;
+          const states = new Set(done.map((r) => r.ai));
+          const aiError = [...states].find((s) => s !== "done" && s !== "limited" && s !== "skipped");
+          const ai = aiError ? t("recomputed.aiFailed", { error: errorText(aiError) }) : states.has("done") ? t("recomputed.ai") : states.has("limited") ? t("recomputed.limited") : "";
+          toast({ title: [t("recomputed.title", { count: done.reduce((sum, r) => sum + r.count, 0) }), ai].filter(Boolean).join(" ") });
           router.refresh();
         })
       }
     >
       {t("recompute")}
-      <span className="sr-only">: {name}</span>
     </Button>
   );
 }
@@ -102,7 +107,7 @@ export function DismissButton({ id, title }: { id: string; title: string }) {
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
       <AlertDialogTrigger asChild>
-        <Button type="button" variant="ghost" size="sm">
+        <Button type="button" variant="ghost">
           {t("dismiss")}
           <span className="sr-only">: {title}</span>
         </Button>

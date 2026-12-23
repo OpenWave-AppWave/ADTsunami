@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { type AccountFacts, type AdFact, accountPhase, type BudgetFact, budgetStep, DEFAULT_MANAGER_RULES, explanationSchema, hormozi, managerRulesSchema, nextVariable, recommend, weekRoom } from "./engine";
+import { type AccountFacts, type AdFact, accountPhase, type AdsetFact, type BudgetFact, budgetStep, byStake, DEFAULT_MANAGER_RULES, explanationSchema, hormozi, managerRulesSchema, nextVariable, recommend, weekRoom } from "./engine";
 
-const ad = (over: Partial<AdFact> = {}): AdFact => ({ id: "7101", name: "Ad", active: true, spend: 0, leads: 0, deliveryDays: 5, adsetChangedDaysAgo: null, tired: false, ...over });
-const holder = (over: Partial<BudgetFact> = {}): BudgetFact => ({ type: "campaign", id: "9001", name: "Camp", daily: 100, spend7: 300, leads7: 10, daysNearBudget: 5, changedDaysAgo: null, ...over });
+const ad = (over: Partial<AdFact> = {}): AdFact => ({ id: "7101", name: "Ad", adsetId: "8101", active: true, rejected: false, spare: false, spend: 0, leads: 0, deliveryDays: 5, spend7: 0, days7: 0, adsetChangedDaysAgo: null, tired: false, frequency: null, freshAdDaysAgo: null, ...over });
+const set = (over: Partial<AdsetFact> = {}): AdsetFact => ({ id: "8101", name: "Set", campaignId: "9001", spend: 0, leads: 0, deliveryDays: 5, spend7: 0, days7: 0, changedDaysAgo: null, ...over });
+const holder = (over: Partial<BudgetFact> = {}): BudgetFact => ({ type: "campaign", id: "9001", name: "Camp", daily: 100, spend7: 300, days7: 7, leads7: 10, daysNearBudget: 5, changedDaysAgo: null, ...over });
 const facts = (over: Partial<AccountFacts> = {}): AccountFacts => ({
   currency: "PLN",
   writable: true,
@@ -13,6 +14,7 @@ const facts = (over: Partial<AccountFacts> = {}): AccountFacts => ({
   // Phase "track" unless a test says otherwise (more_ads stays out).
   spend14: 100,
   leads14: 4,
+  spend30: 800,
   leads30: 20,
   weekSpend: 0,
   todaySpend: 0,
@@ -20,6 +22,7 @@ const facts = (over: Partial<AccountFacts> = {}): AccountFacts => ({
   budgetsTotal: 100,
   budgetsKnown: true,
   ads: [],
+  adsets: [],
   budgets: [],
   medianContactMinutes: 2,
   uncontactedOver24h: 0,
@@ -57,6 +60,69 @@ describe("pause_ad", () => {
     const [row] = only(facts({ writable: false, ads: [ad({ spend: 120 })] }), "pause_ad");
     expect(row.snapshot).toMatchObject({ spend: 120, leads: 0, cpl: null, target: 50, deliveryDays: 5, window: 14, reasons: ["no_leads"], writable: false });
     expect(row.proposed).toEqual({ type: "pause", objectType: "ad" });
+  });
+});
+
+describe("pause_adset", () => {
+  const spent = { spend: 60, spend7: 60, days7: 3 };
+  const pair = [ad({ id: "1", ...spent }), ad({ id: "2", ...spent })];
+  const other = ad({ id: "3", adsetId: "8102", spend: 100, leads: 5 });
+  const losing = set({ spend: 120, spend7: 120, days7: 3 });
+  const fine = set({ id: "8102", name: "Other", spend: 100, leads: 5 });
+  const f = (over: Partial<AccountFacts> = {}) => facts({ ads: [...pair, other], adsets: [losing, fine], ...over });
+
+  it("pauses an ad set whose ads together spent 2 × target without a lead, though no ad alone did", () => {
+    const [row] = only(f(), "pause_adset");
+    expect(row).toMatchObject({ level: "adset", objectId: "8101", objectName: "Set", proposed: { type: "pause", objectType: "adset" } });
+    expect(row.snapshot).toMatchObject({ spend: 120, leads: 0, cpl: null, ads: 2, deliveryDays: 5, basis: "target", target: 50, reasons: ["no_leads"], effect: { kind: "saves", amount: 40 }, stake: 40 });
+    expect(only(f({ adsets: [set({ spend: 99.99 }), fine] }), "pause_adset")).toHaveLength(0);
+  });
+
+  it("with leads: 3 × target spent at a cost per lead of 2 × target", () => {
+    expect(only(f({ adsets: [set({ spend: 200, leads: 2 }), fine] }), "pause_adset")[0].snapshot).toMatchObject({ cpl: 100, reasons: ["cpl_high"] });
+    expect(only(f({ adsets: [set({ spend: 199, leads: 2 }), fine] }), "pause_adset")).toHaveLength(0);
+    expect(only(f({ adsets: [set({ spend: 149, leads: 1 }), fine] }), "pause_adset")).toHaveLength(0);
+  });
+
+  it("waits for 3 delivery days and 3 quiet days", () => {
+    expect(only(f({ adsets: [{ ...losing, deliveryDays: 2 }, fine] }), "pause_adset")).toHaveLength(0);
+    expect(only(f({ adsets: [{ ...losing, changedDaysAgo: 2.9 }, fine] }), "pause_adset")).toHaveLength(0);
+    expect(only(f({ adsets: [{ ...losing, changedDaysAgo: 3 }, fine] }), "pause_adset")).toHaveLength(1);
+  });
+
+  it("only while the campaign keeps another ad set with a running ad", () => {
+    expect(only(f({ adsets: [losing] }), "pause_adset")).toHaveLength(0);
+    expect(only(f({ adsets: [losing, { ...fine, campaignId: "9002" }] }), "pause_adset")).toHaveLength(0);
+    expect(only(f({ ads: [...pair, { ...other, active: false }] }), "pause_adset")).toHaveLength(0);
+  });
+
+  it("never stops a whole campaign: when every ad set loses, the best one stays and its ads are judged one by one", () => {
+    const rows = recommend(
+      "1001",
+      f({
+        ads: [...pair, ad({ id: "3", adsetId: "8102", spend: 300, leads: 1 }), ad({ id: "4", adsetId: "8102", spend: 1 })],
+        adsets: [losing, set({ id: "8102", spend: 301, leads: 1 })],
+      }),
+    );
+    expect(rows.map((r) => [r.kind, r.objectId])).toEqual([["pause_adset", "8101"], ["pause_ad", "3"]]);
+  });
+
+  it("an ad set of one ad is that ad's card", () => {
+    expect(recommend("1001", f({ ads: [ad({ id: "1", spend: 120 }), other] })).map((r) => [r.kind, r.objectId])).toEqual([["pause_ad", "1"]]);
+  });
+
+  it("takes every card of its ads and of its own budget with it", () => {
+    const ads = [
+      ad({ id: "1", spend: 300 }),
+      ad({ id: "2", spend: 300, tired: true }),
+      ad({ id: "4", active: false, rejected: true }),
+      ad({ id: "5", active: false, spare: true }),
+      other,
+    ];
+    const good = holder({ type: "adset", id: "8101", spend7: 300, leads7: 10 });
+    for (const budget of [good, { ...good, leads7: 0 }]) {
+      expect(recommend("1001", facts({ ads, adsets: [set({ spend: 600 }), fine], budgets: [budget] })).map((r) => r.kind)).toEqual(["pause_adset"]);
+    }
   });
 });
 
@@ -134,6 +200,30 @@ describe("account-level kinds", () => {
     expect(only(facts({ ads: [ad({ tired: true, active: false })] }), "refresh_creative")).toHaveLength(0);
   });
 
+  it("one card per ad: a tired ad to pause is not refreshed as well", () => {
+    expect(kinds(facts({ ads: [ad({ spend: 200, tired: true })] }))).toEqual(["pause_ad"]);
+  });
+
+  it("swap_creative turns on a ready ad of the same ad set, each once; the rest are refreshed", () => {
+    const tired = { tired: true, spend: 140, leads: 4, spend7: 70, days7: 7, frequency: 3.4 };
+    const f = facts({ ads: [ad({ id: "1", name: "Old", ...tired }), ad({ id: "2", ...tired }), ad({ id: "3", name: "New", active: false, spare: true }), ad({ id: "4", adsetId: "8102", active: false, spare: true })] });
+    const [swap, refresh, ...rest] = recommend("1001", f);
+    expect(rest).toEqual([]);
+    expect(swap).toMatchObject({ kind: "swap_creative", level: "ad", objectId: "3", objectName: "New", proposed: { type: "resume", objectType: "ad" } });
+    expect(swap.snapshot).toMatchObject({ tired: { id: "1", name: "Old" }, frequency: 3.4, spend: 140, leads: 4, reasons: ["tired_swap"], effect: { kind: "tired", amount: 10 }, stake: 10 });
+    expect(refresh).toMatchObject({ kind: "refresh_creative", objectId: "2" });
+  });
+
+  it("a tired ad waits 3 days after another ad beside it was switched on", () => {
+    expect(kinds(facts({ ads: [ad({ tired: true, freshAdDaysAgo: 2.9 })] }))).toEqual([]);
+    expect(kinds(facts({ ads: [ad({ tired: true, freshAdDaysAgo: 3 })] }))).toEqual(["refresh_creative"]);
+  });
+
+  it("fix_rejected links to the ad Meta rejected", () => {
+    expect(only(facts({ ads: [ad({ active: false, rejected: true })] }), "fix_rejected")[0]).toMatchObject({ objectId: "7101", proposed: { type: "link", href: "/ads/7101" }, snapshot: { reasons: ["rejected"] } });
+    expect(only(facts({ ads: [ad()] }), "fix_rejected")).toHaveLength(0);
+  });
+
   it("more_ads only in the print phase with fewer than 3 spending ads", () => {
     const spending = [ad({ id: "1", spend: 10, leads: 1 }), ad({ id: "2", spend: 10, leads: 1 })];
     const print = { spend14: 400, leads14: 10 };
@@ -156,8 +246,29 @@ describe("account-level kinds", () => {
 });
 
 describe("recommend", () => {
-  it("needs a target CPL", () => {
-    expect(recommend("1001", facts({ target: null, ads: [ad({ spend: 500 })] }))).toEqual([]);
+  it("without a target judges against the account's 30-day average from 5 leads up, and says so", () => {
+    const f = facts({ target: null, spend30: 240, leads30: 5, ads: [ad({ spend: 96 })] });
+    const [row] = recommend("1001", f);
+    expect(row).toMatchObject({ kind: "pause_ad", snapshot: { basis: "average", average: 48, target: null } });
+    expect(recommend("1001", { ...f, ads: [ad({ spend: 95 })] })).toEqual([]);
+    expect(recommend("1001", { ...f, leads30: 4 })).toEqual([]);
+    expect(recommend("1001", { ...f, target: 50 })).toEqual([]);
+    expect(recommend("1001", { ...f, target: 48 })[0].snapshot).toMatchObject({ basis: "target", target: 48 });
+    expect(recommend("1001", { ...f, target: 48 })[0].snapshot).not.toHaveProperty("average");
+  });
+
+  it("without a target cuts, but proposes nothing that spends more", () => {
+    const over = { target: null, spend30: 1000, leads30: 20, spend14: 400, leads14: 10, ads: [ad({ spend: 10, leads: 1 })] };
+    expect(kinds(facts({ ...over, budgets: [holder({ spend7: 150, leads7: 2 })] }))).toEqual(["cut_budget"]);
+    expect(kinds(facts({ ...over, budgets: [holder()] }))).toEqual([]);
+    expect(kinds(facts({ ...over, target: 50, budgets: [holder()] }))).toEqual(["scale_budget", "more_ads"]);
+  });
+
+  it("without a target or an average keeps to what needs no cost", () => {
+    const ads = [ad({ id: "1", spend: 500 }), ad({ id: "2", tired: true }), ad({ id: "3", active: false, rejected: true })];
+    const f = facts({ target: null, spend30: 500, leads30: 0, testThisWeek: false, uncontactedOver24h: 3, ads, budgets: [holder({ spend7: 500, leads7: 0 })] });
+    expect(kinds(f)).toEqual(["fix_rejected", "fix_nurture", "refresh_creative"]);
+    expect(recommend("1001", f)[0].snapshot.basis).toBeNull();
   });
 
   it("orders safety, then more, better, new, with priorities 1..n", () => {
@@ -172,6 +283,49 @@ describe("recommend", () => {
   it("follows the team's thresholds", () => {
     const rules = managerRulesSchema.parse({ pauseNoLeadsSpend: 1 });
     expect(kinds(facts({ ads: [ad({ spend: 50 })] }), rules)).toContain("pause_ad");
+  });
+});
+
+describe("expected effects", () => {
+  const snapshot = (f: AccountFacts) => recommend("1001", f)[0].snapshot;
+  it("a pause saves what a day of delivery cost in the last 7 days; nothing when it spent nothing in them", () => {
+    expect(snapshot(facts({ ads: [ad({ spend: 200, spend7: 121, days7: 3 })] }))).toMatchObject({ effect: { kind: "saves", amount: 40 }, stake: 40 });
+    expect(snapshot(facts({ ads: [ad({ spend: 200, spend7: 10, days7: 4 })] })).effect).toEqual({ kind: "saves", amount: 2.5 });
+    const quiet = snapshot(facts({ ads: [ad({ spend: 200 })] }));
+    expect(quiet).not.toHaveProperty("effect");
+    expect(quiet).not.toHaveProperty("stake");
+  });
+
+  it("a cut saves only what is spent above the new budget", () => {
+    const cut = (spend7: number, days7: number) => snapshot(facts({ budgets: [holder({ spend7, days7, leads7: 0 })] }));
+    expect(cut(700, 7)).toMatchObject({ budgetAfter: 80, effect: { kind: "saves", amount: 20 }, stake: 20 });
+    expect(cut(630, 7).effect).toEqual({ kind: "saves", amount: 10 });
+    expect(cut(210, 3)).not.toHaveProperty("effect");
+  });
+
+  it("a raise brings leads at the cost of the last 7 days, for the share of the budget that is spent", () => {
+    const raise = (over: Partial<BudgetFact>) => snapshot(facts({ budgets: [holder(over)] }));
+    // 20 more a day, 140 a week, at 35 a lead.
+    expect(raise({ spend7: 700, leads7: 20 })).toMatchObject({ effect: { kind: "leads", leads: 4, cpl: 35 }, stake: 20 });
+    // Half of the budget spent: half of the leads.
+    expect(raise({ spend7: 350, leads7: 10 }).effect).toEqual({ kind: "leads", leads: 2, cpl: 35 });
+    // Less than half a lead a week is no promise.
+    expect(raise({ daily: 5, spend7: 175, leads7: 5, days7: 7 })).not.toHaveProperty("effect");
+  });
+
+  it("waiting leads cost the 30-day average each", () => {
+    expect(snapshot(facts({ uncontactedOver24h: 3 })).effect).toEqual({ kind: "waiting", amount: 120 });
+    expect(snapshot(facts({ uncontactedOver24h: 0, medianContactMinutes: 30 }))).not.toHaveProperty("effect");
+    expect(snapshot(facts({ uncontactedOver24h: 3, spend30: 0 }))).not.toHaveProperty("effect");
+  });
+});
+
+describe("byStake", () => {
+  const row = (id: string, kind: "pause_ad" | "cut_budget" | "fix_nurture", priority: number, stake?: number, currency = "PLN") => ({ id, kind, priority, snapshot: { currency, stake } });
+  it("puts most money first, then the engine's order; currencies one after another, cards without an amount last", () => {
+    const rows = [row("a", "fix_nurture", 1), row("b", "cut_budget", 2, 20), row("c", "pause_ad", 3, 20), row("d", "pause_ad", 1, 40), row("e", "pause_ad", 1, 900, "HUF"), row("f", "pause_ad", 2)];
+    expect(byStake(rows, ["PLN", "HUF"]).map((r) => r.id)).toEqual(["d", "c", "b", "e", "f", "a"]);
+    expect(byStake(rows, ["HUF", "PLN"]).map((r) => r.id)).toEqual(["e", "d", "c", "b", "f", "a"]);
   });
 });
 

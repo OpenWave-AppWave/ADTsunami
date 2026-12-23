@@ -58,7 +58,7 @@ async function main(): Promise<number> {
     return 0;
   }
   if (positionals[0] === "manager-run") {
-    // The worker's scheduled run now (without the AI's texts), then autopilot: one account or every one with a target.
+    // The worker's scheduled run now (without the AI's texts), then autopilot: one account or every tracked one.
     if (!process.env.ENCRYPTION_KEYS) {
       console.error("ENCRYPTION_KEYS is not set");
       return 1;

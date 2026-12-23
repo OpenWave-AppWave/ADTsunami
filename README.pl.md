@@ -53,10 +53,12 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   aktualny podgląd z Meta. Zmiana wymaga potwierdzenia członka zespołu i trafia do historii zmian.
 
 **Menedżer AI**
-- Codzienny plan dla każdego konta: co wstrzymać, gdzie zwiększyć albo zmniejszyć budżet, którą kreację odświeżyć,
-  co przetestować w tym tygodniu i kiedy problemem jest obsługa leadów, a nie reklamy. Liczby i progi liczy kod
-  względem docelowego kosztu leada; AI (Runware albo OpenRouter, model do wyboru) tylko wyjaśnia i ustala fokus dnia.
-- Każdą rekomendację stosujesz jednym kliknięciem przez zwykły podgląd i potwierdzenie. Opcjonalny autopilot dla
+- Jeden codzienny plan dla wszystkich kont, od największych pieniędzy: które reklamy i całe zestawy wstrzymać, gdzie
+  zwiększyć albo zmniejszyć budżet, którą gotową reklamę włączyć w miejsce zmęczonej, które reklamy odrzuciła Meta, co
+  przetestować w tym tygodniu i kiedy problemem jest obsługa leadów, a nie reklamy. Każda propozycja mówi dlaczego i
+  czego się spodziewać. Liczby liczy kod względem docelowego kosztu leada, a dopóki go nie ustawisz, względem średniej
+  konta z 30 dni; AI (Runware albo OpenRouter, model do wyboru) tylko wyjaśnia i ustala fokus dnia.
+- Propozycję stosujesz przez zwykły podgląd i potwierdzenie. Opcjonalny autopilot dla
   wybranego konta wstrzymuje przegrane reklamy i zmienia istniejące budżety w twardych limitach (krok, odstęp, liczba
   zmian dziennie, limit wydatków dziennych i tygodniowych), z wyłącznikiem i powiadomieniem o każdej zmianie. Budżet
   podnosi tylko wtedy, gdy może odczytać wszystkie aktywne budżety dzienne konta.

@@ -1,0 +1,2 @@
+ALTER TABLE "manager_recommendation" DROP CONSTRAINT "manager_recommendation_kind_check";--> statement-breakpoint
+ALTER TABLE "manager_recommendation" ADD CONSTRAINT "manager_recommendation_kind_check" CHECK ("manager_recommendation"."kind" in ('pause_adset', 'pause_ad', 'cut_budget', 'scale_budget', 'fix_rejected', 'fix_nurture', 'swap_creative', 'refresh_creative', 'more_ads', 'new_test', 'spend_ceiling'));

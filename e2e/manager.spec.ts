@@ -65,8 +65,12 @@ async function shots(name: string) {
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
-const plan = () => page.getByRole("region", { name: "Sklep Online" });
-const card = (title: string, name: string) => plan().getByRole("article", { name: `${title}: ${name}` });
+const plan = () => page.getByRole("region", { name: /proposals? for \d+ account/ });
+const card = (title: string) => plan().getByRole("article", { name: title });
+const pauseCard = (name: string) => card(t.kinds.pause_ad.card.replace("{name}", name));
+// The one goal form of the accounts without a target.
+const goals = () => page.getByRole("region", { name: t.setTarget.title });
+const targetForm = () => goals().getByRole("form", { name: t.setTarget.label.replace("{name}", "Sklep Online") });
 const dialog = () => page.getByRole("alertdialog");
 
 test("set up: the native connection, Sklep Online tracked and synced, OpenRouter as the AI", async () => {
@@ -103,13 +107,13 @@ test("the plan asks for a target CPL first; goals take Hormozi's formula; the AI
   await page.goto("/");
   await page.getByRole("navigation", { name: en.nav.label }).getByRole("link", { name: en.nav.manager }).click();
   await expect(page.getByRole("heading", { name: t.title, level: 1 })).toBeVisible();
-  await expect(plan().getByRole("heading", { name: t.setTarget.title })).toBeVisible();
+  await expect(goals()).toBeVisible();
   await audit();
   // The target is set right in the plan; the account's other goal settings stay as they were.
-  const target = plan().getByRole("form", { name: t.setTarget.title }).first();
+  const target = targetForm();
   await target.getByLabel("Target CPL (PLN)").fill("25");
   await target.getByRole("button", { name: t.setTarget.save }).click();
-  await expect(plan().getByRole("form", { name: t.setTarget.title })).toHaveCount(0);
+  await expect(targetForm()).toHaveCount(0);
   await page.goto("/manager?tab=settings");
 
   const goal = page.getByRole("form", { name: t.settings.goal.title }).first();
@@ -137,17 +141,17 @@ test("the plan asks for a target CPL first; goals take Hormozi's formula; the AI
 
 test("recomputing shows the recommendations with their numbers and the AI's texts", async () => {
   await page.goto("/manager?account=1001");
-  await plan().getByRole("button", { name: control(t.recompute, "Sklep Online") }).click();
-  await expect(page.getByText(/^Plan recomputed: \d+ recommendations?\. The AI wrote the explanations\.$/)).toBeVisible();
+  await page.getByRole("button", { name: t.recompute, exact: true }).click();
+  await expect(page.getByText(/^Plan recomputed: \d+ proposals?\. The AI wrote the explanations\.$/)).toBeVisible();
 
-  const pauseA = card(t.kinds.pause_ad.title, "Test - haczyk A");
+  const pauseA = pauseCard("Test - haczyk A");
   await expect.poll(async () => plain(await pauseA.innerText())).toContain("PLN 120.00");
   await expect(pauseA).toContainText("Wyjaśnienie AI (pause_ad).");
-  await expect(card(t.kinds.pause_ad.title, "Test - haczyk B")).toContainText("PLN 60.00");
-  const cut = card(t.kinds.cut_budget.title, "Leady testowe");
+  await expect(pauseCard("Test - haczyk B")).toContainText("PLN 60.00");
+  const cut = card("Cut the budget of campaign “Leady testowe” to PLN 80 a day");
+  await cut.locator("summary").click();
   await expect.poll(async () => plain(await cut.innerText())).toContain("PLN 100.00 → PLN 80.00");
   await expect(plan()).toContainText("Fokus od AI: najpierw zatrzymaj to, co traci pieniądze.");
-  await expect(plan()).toContainText(t.autopilot.off);
   // The AI read numbers and object names only, through OpenRouter with zero data retention.
   const chat = (await fake("/__log")).filter((r: { path: string }) => r.path === "/openrouter/api/v1/chat/completions").at(-1);
   expect(chat.body).toMatchObject({ model: "google/gemini-3.8-flash", response_format: { type: "json_object" }, provider: { zdr: true } });
@@ -157,7 +161,7 @@ test("recomputing shows the recommendations with their numbers and the AI's text
 });
 
 test("Apply pauses through the live preview dialog; Dismiss takes a reason; both move to Done today", async () => {
-  const pauseA = card(t.kinds.pause_ad.title, "Test - haczyk A");
+  const pauseA = pauseCard("Test - haczyk A");
   await pauseA.getByRole("button", { name: control(t.apply, "Test - haczyk A") }).click();
   await expect(dialog().getByRole("heading", { name: "Pause “Test - haczyk A”?" })).toBeVisible();
   await expect(dialog()).toContainText(`${en.changes.dialog.now}${en.changes.values.active}`);
@@ -167,8 +171,8 @@ test("Apply pauses through the live preview dialog; Dismiss takes a reason; both
   expect(adWrites(await fake("/__log")).map((w) => [w.path, w.body?.status])).toEqual([[`/meta/${adA}`, "PAUSED"]]);
   expect(value(`select r.status || ' ' || c.actor from manager_recommendation r join ad_change c on c.id = r.ad_change_id where r.object_id = '${adA}';`)).toBe("applied member");
 
-  const pauseB = card(t.kinds.pause_ad.title, "Test - haczyk B");
-  await pauseB.getByRole("button", { name: control(t.dismiss, `${t.kinds.pause_ad.title}: Test - haczyk B`) }).click();
+  const pauseB = pauseCard("Test - haczyk B");
+  await pauseB.getByRole("button", { name: control(t.dismiss, t.kinds.pause_ad.card.replace("{name}", "Test - haczyk B")) }).click();
   await dialog().getByLabel(t.dismissReason).fill("Czekamy na formularz");
   await dialog().getByRole("button", { name: t.dismiss }).click();
   await expect(pauseB).toBeHidden();

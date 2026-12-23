@@ -56,7 +56,7 @@ await boss.work("ads-sync", beating(async (signal) => {
   const backfilled = await withoutQueryValues(runBackfills(undefined, signal));
   if (backfilled) console.log(`ads-sync: read older data of ${backfilled} accounts`);
 }));
-// The AI manager (feature 019), one run at a time: every tracked account with a target CPL at 07:30 Europe/Warsaw (with
+// The AI manager (feature 019), one run at a time: every tracked account at 07:30 Europe/Warsaw (with
 // the AI's texts), and after syncs those without a run for 6 hours (no AI); autopilot follows each account's run.
 await boss.schedule("manager", "30 7 * * *", { daily: true }, { tz: "Europe/Warsaw" });
 await boss.work<{ daily?: boolean }>("manager", { localConcurrency: 1, batchSize: 1 }, safely(async ([job]) => {
