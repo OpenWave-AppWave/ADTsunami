@@ -14,6 +14,7 @@ import { campaignForPage, changeHistory, liveCampaign } from "@/lib/ad-changes";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
 import { withoutQueryValues } from "@/lib/db";
+import { newAdLink } from "@/lib/new-ad-link";
 import { requireMember } from "@/lib/session";
 import { CampaignStatusBadge } from "../../accounts/badges";
 import { RecentChanges } from "../../changes/change-parts";
@@ -49,10 +50,11 @@ export default async function CampaignPage({ params }: Props) {
   const { user } = await requireMember();
   const found = await load(params);
   if (!found) notFound();
-  const [live, history, t, format] = await Promise.all([
+  const [live, history, t, tc, format] = await Promise.all([
     found.access === "unavailable" ? null : withoutQueryValues(liveCampaign(user.id, found.id)),
     withoutQueryValues(changeHistory({ campaignId: found.id }, 10)),
     getTranslations("campaignPage"),
+    getTranslations("campaigns.actions"),
     getFormatter(),
   ]);
   const name = live?.name ?? found.name;
@@ -94,6 +96,11 @@ export default async function CampaignPage({ params }: Props) {
                 />
               )}
               {controls && !removed && <ObjectMenu ownPage editable type="campaign" id={found.id} name={name} accountId={found.adAccountId} />}
+              {controls && !removed && (
+                <Link href={newAdLink({ account: found.adAccountId, campaign: found.id })} className={buttonVariants()}>
+                  {tc("addAdset")}
+                </Link>
+              )}
             </>
           }
         />
@@ -137,7 +144,7 @@ export default async function CampaignPage({ params }: Props) {
                   ? live.adsets.map((a) => (
                       <TableRow key={a.id}>
                         <TableCell className="font-medium">
-                          <span className="block max-w-[min(16rem,100cqw_-_8rem)] truncate @md:max-w-[min(16rem,100cqw_-_16rem)] @lg:max-w-[min(16rem,100cqw_-_26rem)] @3xl:max-w-[min(16rem,100cqw_-_37rem)]">{a.name ?? a.id}</span>
+                          <span className="block max-w-[min(16rem,100cqw_-_10.5rem)] truncate @md:max-w-[min(16rem,100cqw_-_18.5rem)] @lg:max-w-[min(16rem,100cqw_-_28.5rem)] @3xl:max-w-[min(16rem,100cqw_-_39.5rem)]">{a.name ?? a.id}</span>
                         </TableCell>
                         <TableCell className="hidden @md:table-cell">
                           <AdStatusBadge status={adStatus(a.delivery)} />
@@ -147,6 +154,15 @@ export default async function CampaignPage({ params }: Props) {
                           <TableCell className={stickyActionCell}>
                             <div className={`flex justify-end gap-1.5 *:flex-nowrap ${actionLabelsFrom["3xl"]}`}>
                               <ChangeControls type="adset" id={a.id} name={a.name ?? a.id} currency={found.currency} status={liveSwitch(a)} budget={liveBudget(a)} />
+                              <ObjectMenu
+                                type="adset"
+                                id={a.id}
+                                name={a.name ?? a.id}
+                                accountId={found.adAccountId}
+                                editable={!removed && liveSwitch(a) !== null}
+                                add={newAdLink({ account: found.adAccountId, campaign: found.id, adset: a.id })}
+                                edit={`/campaigns/edit/adset/${a.id}?${new URLSearchParams({ from: `/campaigns/${found.id}` })}`}
+                              />
                             </div>
                           </TableCell>
                         )}

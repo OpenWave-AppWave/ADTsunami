@@ -44,13 +44,15 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   URL, rows per level), `ad-verdict.ts` (pure: Scale / Watch / Stop lanes from the "Ad scoring" rules against the target
   CPL or the period's average) and `analysis-views.ts` (views saved for the team); changes to
   campaigns, ad sets and ads (feature 014): `ad-changes.ts`; the campaigns view `/campaigns` (feature 022): `ads-tree.ts`
-  (every campaign, ad set or ad of an account with its switch, budget, figures and verdict; filters in the URL); lead forms
+  (every campaign, ad set or ad of an account with its switch, budget, figures and verdict; filters in the URL; sums and
+  ratios are those of `ad-analysis.ts`), `tree-stats.ts` (pure: the statistics to pick, and the cookies that remember them); lead forms
   `/campaigns/forms` (feature 022): `lead-form.ts` (pure: the form as members edit it, Meta's limits, both request bodies
   and the way back from a live form), `lead-forms.ts` (list, create, archive), `lead-form-proposal.ts` (the AI's draft),
   `form-words.ts` (what a lead's keys said, for forms made here);
   a new ad `/generator` (feature 024: offer, text, picture, place, summary): `ad-generator/steps.ts` (pure: the steps, what
   `ad_brief.flow` keeps of each and which one an ad has reached), `ad-generator/flow.ts` (what every step does, its
   defaults, the summary and the creation), `ad-generator/service.ts` (texts, pictures, Runware's key and budget),
+  `ad-generator/target.ts` with `ad-join.ts` (the campaign and ad set a link asks for, and whether an ad set can take the ad),
   `manager/builder.ts` (the suggested budget, less what running lead campaigns have), `ad-goals.ts` (pure: what an ad is
   for, with each goal's campaign objectives and buttons); publishing it (feature 015): `ad-publish.ts` (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body); editing what an ad shows (feature
   022): `ad-content.ts` (pure: what of an ad may change, the new creative) and `ad-content-edit.ts` (preview and apply).
@@ -211,6 +213,11 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   Shown spend, caps and the statistics take every campaign.
 - A new ad goes only on a Page the ad account may promote (`livePages`), read again before the summary. For an EU
   country the summary warns, and never blocks, when the account has no DSA defaults (`dsaDefaults`): Meta may refuse the ad set.
+- A new ad can go into an existing ad set (`place.campaign.adsetId`, `plan.adset`). The links of the campaigns view
+  (`new-ad-link.ts`) are checked on the server and kept as `ad_brief.flow.join`; the campaign's objective is then the goal.
+  The ad set is read live (`joinRefusal`) at the link, at step 4 and before a publish. It is never in `ad_publish.progress`,
+  so "Delete created" removes only the ad; through Zernio not when it is the ad set's last ad (Zernio may delete an ad
+  set with it). A campaign with a shared budget takes only its own ad sets, never a new one.
 - Publishing (`ad-publish.ts`): one `ad_publish` row per publish (the plan, never changed, and each step's progress);
   every step is one `ad_change` row (`field = create`, `object_id = <publish id>:<step>`, `read_back` = Meta's id) sent
   through `adsWrite`; a lease (`running_until`) keeps two runs apart; a retry starts after the last finished step.

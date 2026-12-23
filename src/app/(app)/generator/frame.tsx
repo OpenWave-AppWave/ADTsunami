@@ -11,7 +11,7 @@ const linkClass = "w-fit text-sm text-text-secondary underline-offset-4 hover:te
  * One step of a new ad (feature 024): the way back to the list, the steps with a link to every one that is done, the
  * question, and under it the step itself, which ends with the bar that holds the main button at the same place.
  */
-export async function Frame({ id, name, step, reached, question = step, made, children }: { id?: string; name?: string; step: Step; reached?: Step; /** Another question for the step: `own`, a text the member writes. */ question?: Step | "own"; /** What came out of the ad before. */ made?: ReactNode; children: ReactNode }) {
+export async function Frame({ id, name, step, reached, question = step, made, target, children }: { id?: string; name?: string; step: Step; reached?: Step; /** Another question for the step: `own`, a text the member writes. */ question?: Step | "own"; /** What came out of the ad before. */ made?: ReactNode; /** The existing campaign and ad set the ad goes into. */ target?: ReactNode; children: ReactNode }) {
   const t = await getTranslations("newAd");
   const at = STEPS.indexOf(step);
   // The steps before the one the ad has reached are done; a new ad has none.
@@ -62,6 +62,7 @@ export async function Frame({ id, name, step, reached, question = step, made, ch
           <StepTitle key={step}>{t(`steps.${question}.title`)}</StepTitle>
           <p className="max-w-prose text-sm text-text-secondary">{t(`steps.${question}.intro`)}</p>
         </div>
+        {target}
         {made && <div>{made}</div>}
       </header>
       {children}

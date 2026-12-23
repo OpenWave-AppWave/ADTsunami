@@ -5,13 +5,14 @@ import { z } from "zod";
 import { ad, adAccount, adBrief, adChange, type AdChangeObject, adCopyVersion, adImage, adMedia, type AdObject, adPublish, adset, campaign, metaConnection, user } from "@/db/schema";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import { keepMade } from "@/lib/ad-generator/service";
-import { type Connection, changeAccess, connectionColumns, PREVIEW_FOR, read, readError, recordPreview, shownPreview, type Source, sourceFor } from "@/lib/ad-changes";
+import { type Connection, changeAccess, connectionColumns, PREVIEW_FOR, read, readError, readTree, recordPreview, shownPreview, type Source, sourceFor } from "@/lib/ad-changes";
 import type { LiveObject } from "@/lib/ad-object";
 import type { PreviewFormat } from "@/lib/ad-preview";
 import {
   buildPlan,
   EU_COUNTRIES,
   formId,
+  joinedAdsetId,
   nativeBody,
   nextDay,
   type Progress,
@@ -23,6 +24,7 @@ import {
   zernioBody,
 } from "@/lib/ad-publish-plan";
 import { type Goal, OBJECTIVES } from "@/lib/ad-goals";
+import { type JoinedAdset, joinedPart, joinRefusal, type LiveAdset } from "@/lib/ad-join";
 import { ADSET_ADS_FIELDS, adsRequest, adsWrite, type HttpResult } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
 import type { AdPixel, Outcome } from "@/lib/ads-types";
@@ -87,7 +89,7 @@ export type PublishAccount = Awaited<ReturnType<typeof publishAccounts>>[number]
 const pageSetting = z.object({ privacyUrl: z.string().max(2000), websiteUrl: z.string().max(2000) });
 const pagesStored = z.record(z.string().regex(/^\d{1,32}$/), pageSetting);
 
-/** The campaigns of an account a new ad set for a goal can join: active or paused, the budget on their ad sets (our synced copy), with what those have a day together. */
+/** The campaigns of an account an ad for a goal can go into, active or paused, with their ad sets and what those have a day together (our synced copy). */
 async function joinableCampaigns(adAccountId: string, goal: Goal) {
   return db
     .select({
@@ -95,6 +97,9 @@ async function joinableCampaigns(adAccountId: string, goal: Goal) {
       name: campaign.name,
       /** Null when an ad set's daily budget is not known. */
       daily: sql<string | null>`(select case when bool_and(s.daily_budget is not null) then sum(s.daily_budget) end from adset s where s.campaign_id = "campaign"."id" and coalesce(s.own_status, '') not in ('archived', 'deleted'))`.mapWith(Number),
+      /** Whether it takes a new ad set of ours, which brings its own budget: not when the campaign holds one for all. */
+      newAdset: sql<boolean>`${campaign.dailyBudget} is null and ${campaign.lifetimeBudget} is null`,
+      adsets: sql<{ id: string; name: string }[]>`(select coalesce(json_agg(json_build_object('id', s.id, 'name', s.name) order by s.name, s.id), '[]') from adset s where s.campaign_id = "campaign"."id" and coalesce(s.own_status, '') not in ('archived', 'deleted'))`,
     })
     .from(campaign)
     .where(
@@ -102,8 +107,6 @@ async function joinableCampaigns(adAccountId: string, goal: Goal) {
         eq(campaign.adAccountId, adAccountId),
         inArray(campaign.objective, [...OBJECTIVES[goal]]),
         inArray(campaign.status, ["active", "paused"]),
-        isNull(campaign.dailyBudget),
-        isNull(campaign.lifetimeBudget),
       ),
     )
     .orderBy(asc(campaign.name));
@@ -159,6 +162,18 @@ async function livePixels(source: Source, adAccountId: string): Promise<{ ok: tr
   return { ok: true, pixels: pixels.value.sort((a, b) => fired(b) - fired(a)) };
 }
 
+/** An ad set of an account as Meta has it now, when an ad could join it (`joinRefusal`), else why not. */
+async function liveJoin(source: Source, ad: Parameters<typeof joinRefusal>[1], adsetId: string): Promise<Result<{ adset: LiveAdset }>> {
+  const live = source.kind === "native" ? await graph.readJoinable(source.credentials, adsetId) : await zernio.readJoinable(source.key, source.accountId, adsetId);
+  if (!live.ok) return { ok: false, error: readError(live.error, source.kind) };
+  const refused = joinRefusal(live.value, ad);
+  return refused ? { ok: false, error: refused } : { ok: true, adset: live.value };
+}
+export async function joinableAdset(ad: Parameters<typeof joinRefusal>[1], adsetId: string): Promise<Result<{ adset: LiveAdset }>> {
+  const found = await writable(ad.accountId);
+  return "error" in found ? { ok: false, error: found.error } : liveJoin(found.source, ad, adsetId);
+}
+
 /** Where an ad of an account can go for its goal: its Pages with their parts and remembered addresses, the pixels a sale is counted by, and the campaigns it can join. */
 export async function publishTargets(adAccountId: string, goal: Goal = "leads"): Promise<Result<{ pages: PageTarget[]; campaigns: JoinableCampaign[]; pixels: AdPixel[] }>> {
   const found = await writable(adAccountId);
@@ -207,7 +222,7 @@ export async function previewPublish(memberId: string, input: PublishInput): Pro
   if (!prepared.ok) return prepared;
   await recordPreview([{ key: input.key, field: "publish", memberId, objectType: "ad_account", objectId: input.adAccountId, value: summaryDigest(input), name: null }]);
   const { plan, page, source, account } = prepared;
-  const inEu = plan.countries.some((c) => EU_COUNTRIES.includes(c));
+  const inEu = !plan.adset && plan.countries.some((c) => EU_COUNTRIES.includes(c));
   const named = !inEu ? null : source.kind === "native" ? await graph.dsaDefaults(source.credentials, account.id) : await zernio.dsaDefaults(source.key, source.accountId, account.id);
   // Zernio runs an ad as the Instagram account linked to the Page also when none was asked for.
   return { ok: true, plan, pageName: page.name, instagram: plan.instagramId || source.kind === "zernio" ? (page.instagram?.username ?? null) : null, dsaMissing: named?.ok === true && !named.value };
@@ -283,6 +298,14 @@ async function prepare(input: PublishInput, { ticked = false } = {}) {
   const { goal, campaign: chosenCampaign, form: chosenForm, chat } = input;
   const joined = chosenCampaign.kind === "existing" ? (await joinableCampaigns(account.id, goal)).find((c) => c.id === chosenCampaign.id) : null;
   const existingCampaign = joined ? { id: joined.id, name: joined.name } : null;
+  const adsetId = joinedAdsetId(input);
+  if (joined && !adsetId && !joined.newAdset) return { ok: false as const, error: "campaign_budget" };
+  let adset: JoinedAdset | null = null;
+  if (joined && adsetId) {
+    const join = await liveJoin(source, { accountId: account.id, campaignId: joined.id, goal, pageId: input.pageId, app: chat?.app }, adsetId);
+    if (!join.ok) return join;
+    adset = joinedPart(join.adset);
+  }
   let pixel: { id: string; name: string } | null = null;
   const live = await livePages(source, account.id, { forms: goal === "leads" && chosenForm?.kind === "existing", whatsapp: chat?.app === "whatsapp", only: input.pageId });
   if (!live.ok) return live;
@@ -292,7 +315,7 @@ async function prepare(input: PublishInput, { ticked = false } = {}) {
   // The chat's app must still be on the Page: nothing is created for a chat nobody can open.
   if (page.whatsappError) return { ok: false as const, error: page.whatsappError };
   if ((chat?.app === "whatsapp" && !page.whatsapp) || (chat?.app === "instagram" && !input.instagramId)) return { ok: false as const, error: "not_found" };
-  if (goal === "sales") {
+  if (goal === "sales" && !adsetId) {
     const counting = await livePixels(source, account.id);
     if (!counting.ok) return counting;
     const found = counting.pixels.find((p) => p.id === input.pixel?.id);
@@ -308,6 +331,7 @@ async function prepare(input: PublishInput, { ticked = false } = {}) {
     language: version.language === "en" ? "en" : "pl",
     existingCampaign,
     existingForm,
+    adset,
     pixel,
   });
   if (!built.ok) return built;
@@ -504,7 +528,8 @@ async function followJob({ row, progress, source }: StepRun, changeId: string, j
     if (status === "succeeded" && adId) {
       await closeChange(changeId, { applied: true, readBack: adId });
       progress.ad = { change: changeId, job: jobId, id: adId };
-      Object.assign(progress, await jobParents(row, source, adsetId, campaignId));
+      // An ad set the ad joined is not this publish's: "Delete created" must never see it.
+      if (!row.plan.adset) Object.assign(progress, await jobParents(row, source, adsetId, campaignId));
       await saveProgress(row.id, progress);
       return null;
     }
@@ -528,7 +553,7 @@ async function jobParents(row: Row, source: Source, adsetId: string | null, camp
 async function cacheCreated(row: Row, progress: Progress) {
   const { plan } = row;
   const campaignId = campaignOf(plan, progress);
-  const adsetId = progress.adset?.id;
+  const adsetId = plan.adset?.id ?? progress.adset?.id;
   const adId = progress.ad?.id;
   const [image] = await db.select({ bytes: adImage.image, type: adImage.imageType }).from(adImage).where(eq(adImage.id, plan.imageId));
   const now = new Date();
@@ -537,7 +562,7 @@ async function cacheCreated(row: Row, progress: Progress) {
       await tx.insert(campaign).values({ id: campaignId, adAccountId: row.adAccountId, name: plan.campaign.name, objective: OBJECTIVES[plan.goal ?? "leads"][0], status: "paused", statusAt: now }).onConflictDoNothing();
     }
     const paused = { ownStatus: "paused", effectiveStatus: "PAUSED", statusAt: now } as const;
-    if (campaignId && adsetId) await tx.insert(adset).values({ id: adsetId, campaignId, adAccountId: row.adAccountId, name: plan.adsetName, dailyBudget: metaAmountToMajor(BigInt(plan.dailyBudget), plan.currency), ...paused }).onConflictDoNothing();
+    if (campaignId && adsetId && !plan.adset) await tx.insert(adset).values({ id: adsetId, campaignId, adAccountId: row.adAccountId, name: plan.adsetName, dailyBudget: metaAmountToMajor(BigInt(plan.dailyBudget), plan.currency), ...paused }).onConflictDoNothing();
     if (!adId) return;
     await tx
       .insert(ad)
@@ -565,7 +590,7 @@ async function cacheCreated(row: Row, progress: Progress) {
 
 type Created = { type: AdObject; id: string; name: string };
 
-/** The campaign (when this publish made it), ad set and ad a publish created, top first. */
+/** The campaign and ad set (when this publish made them) and ad a publish created, top first. */
 function createdObjects(row: Pick<Row, "plan" | "progress">): Created[] {
   const { plan, progress } = row;
   const objects: { type: AdObject; id: string | undefined; name: string }[] = [
@@ -627,6 +652,12 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
     if (!live.ok) return done(row.state, readError(live.error, source.kind));
     if (live.value.status !== "paused") return done(row.state, "not_paused");
     lives.set(object.id, live.value);
+  }
+  if (row.plan.adset && source.kind === "zernio") {
+    // Zernio takes an ad set it once made away with its last ad: this one was there before, so it must keep another.
+    const held = await readTree(source, { type: "adset", id: row.plan.adset.id });
+    if (!held.ok) return done(row.state, readError(held.error, source.kind));
+    if (held.value.ads.every((a) => a.id === row.progress.ad?.id)) return done(row.state, "adset_would_go");
   }
   const top = source.kind === "native" ? await ownTop(source.credentials, objects, lives) : (objects.find((o) => o.type === "ad") as Created);
   if ("error" in top) return done(row.state, top.error);

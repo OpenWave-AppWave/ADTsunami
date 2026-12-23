@@ -3,8 +3,9 @@
 import { getTranslations } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { choosePicture, chooseText, createAd, metaPreview, orderPictures, pictureOrder, placeChoice, savePlace, takeAdPicture, textChoice, writeTexts } from "@/lib/ad-generator/flow";
+import { choosePicture, chooseText, createAd, metaPreview, orderPictures, pictureOrder, placeChoice, readJoin, savePlace, takeAdPicture, textChoice, writeTexts } from "@/lib/ad-generator/flow";
 import { type BriefInput, briefInput, deleteBrief, duplicateBrief, saveBrief } from "@/lib/ad-generator/service";
+import { type Goal, GOALS } from "@/lib/ad-goals";
 import { PREVIEW_FORMATS } from "@/lib/ad-preview";
 import { continuePublish, deleteCreated } from "@/lib/ad-publish";
 import { withoutQueryValues } from "@/lib/db";
@@ -103,6 +104,16 @@ export async function savePlaceAction(briefId: string, choice: z.input<typeof pl
   if (!parsed.success) return invalid;
   // Without a refresh: it would read the step it leaves live from Meta once more.
   return withoutQueryValues(savePlace(parsed.data.briefId, user.id, parsed.data.choice));
+}
+
+const graphId = z.string().regex(/^\d{1,32}$/);
+/** What an existing ad set decides for an ad that joins it, or why it takes none (a live read; 30 per minute per member). */
+export async function readJoinAction(ad: { accountId: string; campaignId: string; adsetId: string; goal: Goal }): ReturnType<typeof readJoin> {
+  const { user } = await requireMember();
+  const parsed = z.object({ accountId: graphId, campaignId: graphId, adsetId: graphId, goal: z.enum(GOALS) }).safeParse(ad);
+  if (!parsed.success) return invalid;
+  if (!allow(`publish-read:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" };
+  return withoutQueryValues(readJoin(parsed.data.accountId, parsed.data));
 }
 
 // ---- Creating it in Meta (feature 015)

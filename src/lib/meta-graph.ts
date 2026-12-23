@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { z } from "zod";
 import type { AdObject } from "@/db/schema";
 import { type EditableAd, type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseEditableAd, parseLiveObject, parseSetup, parseTree } from "@/lib/ad-object";
+import { type LiveAdset, parseLiveAdset } from "@/lib/ad-join";
 import type { Place } from "@/lib/ad-edit-text";
 import {
   AD_EDIT_FIELDS,
@@ -12,6 +13,7 @@ import {
   ADSET_EDIT_FIELDS,
   ADSET_FIELDS,
   ADSET_LIST_FIELDS,
+  ADSET_JOIN_FIELDS,
   ADSET_SETUP_FIELDS,
   ADSET_TREE_FIELDS,
   adsRequest,
@@ -574,6 +576,9 @@ export const readObject = (credentials: NativeCredentials, type: AdObject, id: s
 /** How a campaign or an ad set is set up (feature 016, the comparison): reads only. */
 export const readSetup = (credentials: NativeCredentials, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<ObjectSetup>> =>
   readNode(credentials, id, type === "campaign" ? CAMPAIGN_SETUP_FIELDS : ADSET_SETUP_FIELDS, parseSetup, options);
+
+/** An ad set as a new ad that would join it needs it. */
+export const readJoinable = (credentials: NativeCredentials, id: string, options: Options = {}): Promise<Outcome<LiveAdset>> => readNode(credentials, id, ADSET_JOIN_FIELDS, parseLiveAdset, options);
 
 /** A campaign or an ad set with the settings a member may edit (feature 022). */
 export const readEditable = (credentials: NativeCredentials, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<EditableObject>> =>

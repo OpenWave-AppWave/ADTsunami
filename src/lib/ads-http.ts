@@ -74,6 +74,10 @@ export const ADSET_ADS_FIELDS = "id,account_id,ads.limit(200){id}";
 export const CAMPAIGN_SETUP_FIELDS = "id,account_id,objective,buying_type,bid_strategy,daily_budget,lifetime_budget,start_time,stop_time";
 export const ADSET_SETUP_FIELDS = "id,account_id,campaign_id,optimization_goal,billing_event,bid_strategy,daily_budget,lifetime_budget,start_time,end_time,targeting";
 
+/** An ad set a new ad would join: what it promotes, and what it gives the ads in it (`ad-join.ts`). */
+export const ADSET_JOIN_FIELDS =
+  "id,name,account_id,campaign_id,destination_type,optimization_goal,promoted_object,is_dynamic_creative,status,effective_status,daily_budget,lifetime_budget,start_time,end_time,targeting,campaign{id,objective,status}";
+
 /** The settings a member may edit (feature 022), read live before the form, at the confirmation and after the write. */
 export const CAMPAIGN_EDIT_FIELDS = `id,name,account_id,${BUDGET_FIELDS},bid_strategy`;
 export const ADSET_EDIT_FIELDS = `id,name,account_id,campaign_id,${BUDGET_FIELDS},bid_strategy,bid_amount,bid_constraints,start_time,end_time,targeting,campaign{id,name,bid_strategy,daily_budget,lifetime_budget}`;
@@ -129,7 +133,7 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
     method: "GET",
     path: /^\/\d{1,32}$/,
     query: ["fields", "thumbnail_width", "thumbnail_height", "appsecret_proof"],
-    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS, CAMPAIGN_SETUP_FIELDS, ADSET_SETUP_FIELDS, CAMPAIGN_EDIT_FIELDS, ADSET_EDIT_FIELDS, AD_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS, ADSET_TREE_FIELDS, LIVE_FORM_FIELDS, PAGE_CHAT_FIELDS] },
+    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS, CAMPAIGN_SETUP_FIELDS, ADSET_SETUP_FIELDS, ADSET_JOIN_FIELDS, CAMPAIGN_EDIT_FIELDS, ADSET_EDIT_FIELDS, AD_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS, ADSET_TREE_FIELDS, LIVE_FORM_FIELDS, PAGE_CHAT_FIELDS] },
   },
   // The pixels an ad for sales can be counted by (feature 022).
   { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/adspixels$/, query: ["fields", "limit", "after", "appsecret_proof"], fixed: { fields: [PIXEL_FIELDS] } },
@@ -176,7 +180,7 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "zernio", method: "GET", path: /^\/jobs\/[A-Za-z0-9_-]{1,64}$/, query: [] },
   // Campaign control (feature 014): live reads before a change and after it; the comparison (feature 016): setup.
   { service: "zernio", method: "GET", path: /^\/campaigns\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [CAMPAIGN_FIELDS, CAMPAIGN_SETUP_FIELDS, CAMPAIGN_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS] } },
-  { service: "zernio", method: "GET", path: /^\/ad-sets\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [ADSET_FIELDS, ADSET_SETUP_FIELDS, ADSET_EDIT_FIELDS, ADSET_TREE_FIELDS] } },
+  { service: "zernio", method: "GET", path: /^\/ad-sets\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [ADSET_FIELDS, ADSET_SETUP_FIELDS, ADSET_JOIN_FIELDS, ADSET_EDIT_FIELDS, ADSET_TREE_FIELDS] } },
   { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/targeting\/search$/, query: ["connectionId", "dimension", "geoType", "q", "limit", "locale"], fixed: { dimension: ["geo"], geoType: ["all"], locale: SEARCH_LOCALES } },
   { service: "zernio", method: "GET", path: /^\/ads\/\d{1,32}\/live-status$/, query: [] },
   { service: "zernio", method: "GET", path: /^\/creatives\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [CREATIVE_EDIT_FIELDS] } },
@@ -571,25 +575,37 @@ const NATIVE_CREATES = {
   }),
   ad: z.strictObject({ name: words(255), adset_id: metaId, creative: jsonOf(z.strictObject({ creative_id: metaId })), status: z.literal("PAUSED"), ...signed }),
 };
-/** What every ad Zernio makes in one job has; the campaign is a new or an existing one, never both. */
-const zernioJob = {
+/** What every ad Zernio makes in one job has of its own. */
+const zernioAd = {
   name: words(255),
-  campaignName: words(255).optional(),
-  existingCampaignId: metaId.optional(),
-  adSetName: words(255),
   status: z.literal("PAUSED"),
-  budgetAmount: z.number().positive().finite(),
-  budgetType: z.literal("daily"),
-  countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(25),
-  ageMin: z.number().int().min(18).max(65),
-  ageMax: z.number().int().min(18).max(65),
-  startDate: z.iso.datetime(),
   imageUrl: https,
   body: words(3000),
   headline: words(255),
   description: words(255).optional(),
   pageId: metaId,
   instagramAccountId: metaId.optional(),
+};
+/** An ad with a new ad set, in a new or an existing campaign, never both. */
+const zernioJob = {
+  ...zernioAd,
+  campaignName: words(255).optional(),
+  existingCampaignId: metaId.optional(),
+  adSetName: words(255),
+  budgetAmount: z.number().positive().finite(),
+  budgetType: z.literal("daily"),
+  countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(25),
+  ageMin: z.number().int().min(18).max(65),
+  ageMax: z.number().int().min(18).max(65),
+  startDate: z.iso.datetime(),
+};
+/** An ad for an existing ad set, which has its own campaign, budget, audience, dates and goal: naming any of them is refused. */
+const zernioJoin = { ...zernioAd, adSetId: metaId };
+const chatAd = {
+  destinations: z.array(z.enum(Object.keys(CHAT_APPS) as [ChatApp, ...ChatApp[]])).length(1),
+  welcomeMessage: z
+    .strictObject({ text: words(CHAT_LIMITS.greeting), quickReplies: z.array(z.strictObject({ title: words(CHAT_LIMITS.question.zernio), payload: words(CHAT_LIMITS.question.zernio) })).min(1).max(CHAT_LIMITS.questions) })
+    .optional(),
 };
 const oneCampaign = (body: { campaignName?: string; existingCampaignId?: string }) => (body.campaignName === undefined) !== (body.existingCampaignId === undefined);
 const ZERNIO_CREATES = {
@@ -629,15 +645,12 @@ const ZERNIO_CREATES = {
       z.strictObject({ ...zernioJob, goal: z.literal("conversions"), callToAction: z.enum(LINK_CTAS), linkUrl: https, promotedObject: z.strictObject({ pixelId: metaId, customEventType: z.enum(SALE_EVENTS) }) }),
     ])
     .refine(oneCampaign),
-  messagingAd: z
-    .strictObject({
-      ...zernioJob,
-      destinations: z.array(z.enum(Object.keys(CHAT_APPS) as [ChatApp, ...ChatApp[]])).length(1),
-      welcomeMessage: z
-        .strictObject({ text: words(CHAT_LIMITS.greeting), quickReplies: z.array(z.strictObject({ title: words(CHAT_LIMITS.question.zernio), payload: words(CHAT_LIMITS.question.zernio) })).min(1).max(CHAT_LIMITS.questions) })
-        .optional(),
-    })
-    .refine(oneCampaign),
+  messagingAd: z.strictObject({ ...zernioJob, ...chatAd }).refine(oneCampaign),
+  joiningAd: z.union([
+    z.strictObject({ ...zernioJoin, callToAction: z.enum(LEAD_CTAS), linkUrl: https, leadGenFormId: metaId }),
+    z.strictObject({ ...zernioJoin, callToAction: z.enum(LINK_CTAS), linkUrl: https }),
+  ]),
+  joiningMessagingAd: z.strictObject({ ...zernioJoin, ...chatAd }),
 };
 // The exact bodies of an edit (feature 022): at least one of the settings the form has, every value bounded.
 const geoEntry = z.looseObject({ key: z.union([words(64), z.number().int()]), radius: z.number().min(0).max(100).optional(), distance_unit: z.enum(["mile", "kilometer"]).optional() });
@@ -764,8 +777,8 @@ const WRITE_ROUTES: { service: Service; method: Method; path: RegExp; query?: Re
   { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/ads$/, bodies: [NATIVE_CREATES.ad] },
   { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/images$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.image] },
   { service: "zernio", method: "POST", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}\/lead-forms$/, bodies: [ZERNIO_CREATES.form] },
-  { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/ads$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.ad] },
-  { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/messaging-ads$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.messagingAd] },
+  { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/ads$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.ad, ZERNIO_CREATES.joiningAd] },
+  { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/messaging-ads$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.messagingAd, ZERNIO_CREATES.joiningMessagingAd] },
   { service: "zernio", method: "DELETE", path: /^\/(campaigns|ad-sets|ads)\/\d{1,32}$/, bodies: [{}] },
   { service: "zernio", method: "DELETE", path: /^\/lead-forms\/\d{1,32}$/, query: { accountId: zernioLogin, pageId: (v) => metaId.safeParse(v).success }, bodies: [{}] },
 ];

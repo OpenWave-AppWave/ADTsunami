@@ -2,11 +2,13 @@ import { z } from "zod";
 import { accountStatus, campaignStatus } from "@/lib/ad-status";
 import { type CreativeRead, parseZernioCreative, parseZernioMedia, type PreviewFormat, previewSrc, withZernioMedia, type ZernioMedia, zernioPreviewHtml } from "@/lib/ad-preview";
 import type { AdObject } from "@/db/schema";
+import { type LiveAdset, parseLiveAdset } from "@/lib/ad-join";
 import type { Place } from "@/lib/ad-edit-text";
 import { type EditableAd, type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseEditableAd, parseLiveObject, parseSetup, parseTree, switchState } from "@/lib/ad-object";
 import {
   ADSET_EDIT_FIELDS,
   ADSET_FIELDS,
+  ADSET_JOIN_FIELDS,
   ADSET_SETUP_FIELDS,
   ADSET_TREE_FIELDS,
   adsRequest,
@@ -716,6 +718,9 @@ async function readFields<T>(key: string, accountId: string, type: "campaign" | 
 /** How a campaign or an ad set is set up (feature 016), through Zernio's live read of Meta fields. */
 export const readSetup = (key: string, accountId: string, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<ObjectSetup>> =>
   readFields(key, accountId, type, id, type === "campaign" ? CAMPAIGN_SETUP_FIELDS : ADSET_SETUP_FIELDS, parseSetup, options);
+
+/** An ad set as a new ad that would join it needs it. */
+export const readJoinable = (key: string, accountId: string, id: string, options: Options = {}): Promise<Outcome<LiveAdset>> => readFields(key, accountId, "adset", id, ADSET_JOIN_FIELDS, parseLiveAdset, options);
 
 /** A campaign or an ad set with the settings a member may edit (feature 022). */
 export const readEditable = (key: string, accountId: string, type: "campaign" | "adset", id: string, options: Options = {}): Promise<Outcome<EditableObject>> =>

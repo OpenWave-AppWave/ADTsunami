@@ -43,6 +43,26 @@ let instagram: { id: string; username: string } | null;
 let promotable: string[];
 let named: boolean;
 let unread: string | null;
+/** An ad set that was there before, in a campaign of its own per account, as Meta answers it now (`joinable` changes it). */
+const JOINED: Record<string, { campaign: string; adset: string }> = { [NATIVE]: { campaign: "96000", adset: "96001" }, [ZERNIO]: { campaign: "97000", adset: "97001" } };
+let joinable: Record<string, unknown>;
+const joinedNow = (account: string) => ({
+  id: JOINED[account].adset,
+  name: "Dawny zestaw",
+  account_id: account,
+  campaign_id: JOINED[account].campaign,
+  destination_type: "ON_AD",
+  optimization_goal: "LEAD_GENERATION",
+  promoted_object: { page_id: PAGE },
+  is_dynamic_creative: false,
+  status: "ACTIVE",
+  effective_status: "ACTIVE",
+  daily_budget: "5000",
+  lifetime_budget: "0",
+  targeting: { geo_locations: { countries: ["PL"] }, age_min: 25, age_max: 45 },
+  campaign: { id: JOINED[account].campaign, objective: "OUTCOME_LEADS", status: "ACTIVE" },
+  ...joinable,
+});
 const BUDGETED = "95001";
 let next: number;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -59,6 +79,7 @@ function meta(method: string, path: string, body: string) {
   if (method === "GET" && path === `/${PAGE}/leadgen_forms`) return json({ data: [] });
   if (method === "GET") {
     const id = path.slice(1);
+    if (id === JOINED[NATIVE].adset) return json(joinedNow(NATIVE));
     const held = { data: (children.get(id) ?? []).map((c) => ({ id: c })) };
     return json({ id, name: "Obiekt", account_id: NATIVE, status: switches.get(id) ?? "PAUSED", effective_status: switches.get(id) ?? "PAUSED", daily_budget: "0", lifetime_budget: "0", budget_remaining: "0", adsets: held, ads: held });
   }
@@ -95,6 +116,7 @@ function zernio(method: string, path: string) {
   if (path.endsWith("/live-status")) return json({ configuredStatus: switches.get(path.split("/")[2]) ?? "PAUSED", platformStatus: "PAUSED", statusReadAt: new Date().toISOString() });
   if (path === `/ad-accounts/act_${ZERNIO}`) return json({ id: "za_1", platformAdAccountId: `act_${ZERNIO}`, currency: zernioCurrency });
   const id = path.split("/").at(-1) as string;
+  if (id === JOINED[ZERNIO].adset) return json({ platformFields: { ...joinedNow(ZERNIO), ads: { data: (children.get(id) ?? []).map((ad) => ({ id: ad, adset_id: id, status: "PAUSED" })) } } });
   const parent = id === "88002" ? { account_id: jobAdsetAccount, campaign_id: "88001" } : { account_id: ZERNIO };
   return json({ platformFields: { id, name: "Obiekt", ...parent, status: switches.get(id) ?? "PAUSED", effective_status: "PAUSED", daily_budget: id === BUDGETED ? "5000" : "0", lifetime_budget: "0", budget_remaining: "0", adsets: { data: [] } } });
 }
@@ -202,6 +224,7 @@ beforeEach(() => {
   failing = null;
   switches = new Map();
   children = new Map();
+  joinable = {};
   jobAdsetAccount = ZERNIO;
   zernioCurrency = "PLN";
   hasWhatsapp = true;
@@ -452,6 +475,84 @@ describe("an ad for another goal (feature 022)", () => {
       const messages = await publishTargets(account, "messages");
       expect(messages.ok && messages.pages).toEqual([expect.objectContaining({ id: PAGE, whatsapp: true, forms: [] })]);
     }
+  });
+});
+
+describe("an ad in an existing ad set", () => {
+  beforeEach(async () => {
+    for (const account of [NATIVE, ZERNIO]) {
+      const { campaign: campaignId, adset: adsetId } = JOINED[account];
+      await db.insert(campaign).values({ id: campaignId, name: "Dawna kampania", adAccountId: account, objective: "OUTCOME_LEADS", status: "active" }).onConflictDoNothing();
+      await db.insert(adset).values({ id: adsetId, name: "Dawny zestaw", campaignId, adAccountId: account, ownStatus: "active", effectiveStatus: "ACTIVE", dailyBudget: "50" }).onConflictDoUpdate({ target: adset.id, set: { ownStatus: "active" } });
+    }
+  });
+  const joining = (account = NATIVE): PublishInput => ({ ...input(account), campaign: { kind: "existing", id: JOINED[account].campaign, adsetId: JOINED[account].adset }, dailyBudget: "" });
+
+  it("natively makes the picture, the form, the creative and the paused ad, and deletes only that ad", async () => {
+    const request = joining();
+    expect(await published(request)).toEqual({ ok: true, id: request.key });
+    expect(edges()).toEqual(["adimages", "leadgen_forms", "adcreatives", "ads"]);
+    const row = await publish(request.key);
+    expect(row).toMatchObject({ state: "created", plan: { adset: { id: "96001", name: "Dawny zestaw", budget: { kind: "daily", units: "5000" } } } });
+    expect(row.progress.adset).toBeUndefined();
+    const sent = new URLSearchParams(writes[3].body);
+    expect([sent.get("adset_id"), sent.get("status")]).toEqual(["96001", "PAUSED"]);
+    const adId = row.progress.ad?.id ?? "";
+    expect((await db.select({ adsetId: ad.adsetId, campaignId: ad.campaignId, status: ad.status }).from(ad).where(eq(ad.id, adId)))[0]).toEqual({ adsetId: "96001", campaignId: "96000", status: "paused" });
+    // Our copy of the ad set still runs.
+    expect((await db.select({ own: adset.ownStatus }).from(adset).where(eq(adset.id, "96001")))[0].own).toBe("active");
+
+    writes = [];
+    expect(await deleteCreated(memberId, request.key)).toEqual({ ok: true });
+    expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual([`POST /${adId}`]);
+    expect(new URLSearchParams(writes[0].body).get("status")).toBe("DELETED");
+    expect((await db.select({ own: adset.ownStatus }).from(adset).where(eq(adset.id, "96001")))[0].own).toBe("active");
+  });
+
+  it.each([
+    ["adset_gone", { status: "ARCHIVED" }],
+    ["adset_gone", { account_id: ZERNIO }],
+    ["adset_dynamic", { is_dynamic_creative: true }],
+    ["adset_other_page", { promoted_object: { page_id: "5999" } }],
+    ["adset_other_destination", { destination_type: "WEBSITE" }],
+  ])("is refused with %s before anything is made", async (error, change) => {
+    joinable = change;
+    expect(await previewPublish(memberId, joining())).toEqual({ ok: false, error });
+    // Also when it changed after the summary was shown.
+    joinable = {};
+    const request = joining();
+    expect((await previewPublish(memberId, request)).ok).toBe(true);
+    joinable = change;
+    expect(await startPublish(memberId, request)).toEqual({ ok: false, error });
+    expect(writes).toEqual([]);
+  });
+
+  it("goes into a campaign that holds the budget, which takes no new ad set of ours", async () => {
+    await db.update(campaign).set({ dailyBudget: "80" }).where(eq(campaign.id, "96000"));
+    joinable = { daily_budget: "0" };
+    expect(await previewPublish(memberId, { ...input(), campaign: { kind: "existing", id: "96000" } })).toEqual({ ok: false, error: "campaign_budget" });
+    expect(await previewPublish(memberId, joining())).toMatchObject({ ok: true, plan: { adset: { budget: null } } });
+    await db.update(campaign).set({ dailyBudget: null }).where(eq(campaign.id, "96000"));
+  });
+
+  it("through Zernio adds one ad to the ad set, and is deleted only while the ad set keeps another", async () => {
+    const request = joining(ZERNIO);
+    expect(await published(request)).toEqual({ ok: true, id: request.key });
+    expect(writes.map((w) => w.path.split("/").at(-1))).toEqual(["images", "lead-forms", "ads"]);
+    const body = JSON.parse(writes[2].body);
+    expect(body).toMatchObject({ adSetId: "97001", status: "PAUSED" });
+    for (const key of ["adSetName", "budgetAmount", "existingCampaignId", "campaignName", "countries", "goal", "startDate"]) expect(body).not.toHaveProperty(key);
+    const row = await publish(request.key);
+    expect(row.progress.ad?.id).toBe("88003");
+    expect(row.progress.adset).toBeUndefined();
+
+    writes = [];
+    children.set("97001", ["88003"]);
+    expect(await deleteCreated(memberId, request.key)).toEqual({ ok: false, error: "adset_would_go" });
+    expect(writes).toEqual([]);
+    children.set("97001", ["88003", "88009"]);
+    expect(await deleteCreated(memberId, request.key)).toEqual({ ok: true });
+    expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual(["DELETE /ads/88003"]);
   });
 });
 

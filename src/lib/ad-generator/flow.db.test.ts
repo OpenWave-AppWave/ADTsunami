@@ -10,7 +10,7 @@ import { encryptSecret } from "@/lib/secrets";
 import { createMember } from "@/lib/team";
 import { samplePng } from "@/test/media-samples";
 import { signedIn } from "@/test/signed-in";
-import { accountChoices, adPictures, choosePicture, chooseText, createAd, fillDetails, listAds, orderPictures, placeChoice, placeStart, savePlace, startAccount, summaryOf, takeAdPicture, writeTexts } from "./flow";
+import { accountChoices, adPictures, askedTarget, choosePicture, chooseText, createAd, fillDetails, listAds, orderPictures, placeChoice, placeStart, savePlace, startAccount, summaryOf, takeAdPicture, writeTexts } from "./flow";
 import type { CopyPackage } from "./schema";
 import { type BriefInput, duplicateBrief, getBrief, saveBrief, saveRunwareKey, setUploadReference } from "./service";
 import { openStep, reachedStep } from "./steps";
@@ -33,6 +33,8 @@ let hasForm: boolean;
 let refused: string | null;
 let meanwhile: (() => Promise<unknown>) | null;
 let next: number;
+/** What Meta says of the ad set 7301 beyond an ordinary one for leads. */
+let joinable: Record<string, unknown> = {};
 /** The account's pixels. */
 let pixels: { id: string; name: string }[];
 /** What Meta says of the Page's WhatsApp number; null: the read fails. */
@@ -71,6 +73,10 @@ function meta(method: string, path: string, body: string) {
       legal_content: { privacy_policy: { url: "https://ogrody.example/prywatnosc", link_text: "Prywatność" } },
       thank_you_page: { title: "Dziękujemy", body: "Oddzwonimy", button_type: "VIEW_WEBSITE", button_text: "Strona", website_url: "https://ogrody.example" },
     });
+  }
+  if (id === "7301") {
+    const campaign = { id: "7300", objective: "OUTCOME_LEADS", status: "ACTIVE" };
+    return json({ id, name: "Dawny zestaw", account_id: ACCOUNT, campaign_id: "7300", destination_type: "ON_AD", optimization_goal: "LEAD_GENERATION", promoted_object: { page_id: PAGE }, status: "ACTIVE", daily_budget: "6000", targeting: { geo_locations: { countries: ["PL"] }, age_min: 30, age_max: 50 }, campaign, ...joinable });
   }
   return json({ id, account_id: ACCOUNT, targeting: { geo_locations: { countries: ["PL"] }, age_min: 30, age_max: 55 } });
 }
@@ -163,6 +169,7 @@ beforeEach(async () => {
   expect(await saveRunwareKey("runware-test-key-0001", 20, await signedIn(memberId), async () => ({ ok: true, value: null }))).toEqual({ ok: true });
   writes = [];
   hasForm = true;
+  joinable = {};
   pixels = [];
   refused = null;
   meanwhile = null;
@@ -322,7 +329,7 @@ describe("where and for how much", () => {
       form: { kind: "new", privacyUrl: "https://ogrody.example/prywatnosc", questions: [0] },
     });
     expect(start.suggestion).toEqual({ amount: 45, capped: false, why: "last" });
-    expect(start.campaigns).toEqual([{ id: "7001", name: "Wiosna", daily: 45 }]);
+    expect(start.campaigns).toEqual([{ id: "7001", name: "Wiosna", daily: 45, newAdset: true, adsets: [{ id: "7101", name: "PL" }] }]);
   });
 
   it("asks only for what nobody knows on a new account", async () => {
@@ -541,6 +548,86 @@ describe("the account", () => {
     expect((await opened(id)).flow.start).toMatchObject({ dailyBudget: "80" });
     await saveBrief(id, input({ name: "Stary brief", accountId: "4242" }), memberId);
     expect((await opened(id)).flow).toMatchObject({ accountId: "4242", start: null, place: null });
+  });
+});
+
+describe("a campaign or an ad set the ad was asked for in", () => {
+  const IN_ADSET = { campaignId: "7300", adsetId: "7301" };
+  beforeEach(async () => {
+    await db.insert(adAccount).values({ id: "4242", name: "Obce", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true });
+    await db.insert(campaign).values([
+      { id: "7300", name: "Dawna", adAccountId: ACCOUNT, objective: "OUTCOME_LEADS", status: "active" },
+      { id: "7310", name: "Archiwalna", adAccountId: ACCOUNT, objective: "OUTCOME_LEADS", status: "archived" },
+      { id: "7320", name: "Zasięg", adAccountId: ACCOUNT, objective: "OUTCOME_AWARENESS", status: "active" },
+      { id: "7330", name: "Ruch", adAccountId: ACCOUNT, objective: "OUTCOME_TRAFFIC", status: "paused" },
+      { id: "7340", name: "Wspólny budżet", adAccountId: ACCOUNT, objective: "OUTCOME_LEADS", status: "active", dailyBudget: "90" },
+      { id: "7350", name: "Cudza", adAccountId: "4242", objective: "OUTCOME_LEADS", status: "active" },
+    ]);
+    await db.insert(adset).values([
+      { id: "7301", name: "Dawny zestaw", campaignId: "7300", adAccountId: ACCOUNT, ownStatus: "active" },
+      { id: "7302", name: "Archiwalny zestaw", campaignId: "7300", adAccountId: ACCOUNT, ownStatus: "archived" },
+    ]);
+  });
+
+  it("is checked against the account, its state and its goal", async () => {
+    const ask = (campaign: string, adset = "") => askedTarget(ACCOUNT, { campaign, adset });
+    expect(await ask("", "")).toBeNull();
+    expect(await ask("7300")).toEqual({ ok: true, goal: "leads", join: { campaignId: "7300", adsetId: null }, campaign: "Dawna", adset: null });
+    expect(await ask("", "7301")).toMatchObject({ ok: true, join: IN_ADSET, adset: "Dawny zestaw" });
+    expect(await ask("7330")).toMatchObject({ ok: true, goal: "traffic" });
+    for (const [campaign, adset] of [["7310"], ["7350"], ["999"], ["' or 1=1"], ["7300", "7302"], ["7330", "7301"], ["", "999"]]) expect(await ask(campaign, adset), `${campaign} ${adset}`).toEqual({ ok: false, error: "target_gone" });
+    expect(await ask("7320")).toEqual({ ok: false, error: "target_goal" });
+    expect(await ask("7340")).toEqual({ ok: false, error: "campaign_budget" });
+    // Said before anybody writes a text for it.
+    joinable = { is_dynamic_creative: true };
+    expect(await ask("7300", "7301")).toEqual({ ok: false, error: "adset_dynamic" });
+  });
+
+  it("gives the draft its goal, stays with it, and goes with another account or on request", async () => {
+    const id = await newAd({ goal: "sales", join: { campaignId: "7330", adsetId: null } });
+    expect((await opened(id)).flow).toMatchObject({ goal: "traffic", join: { campaignId: "7330", adsetId: null } });
+    await saveBrief(id, input({ goal: "traffic" }), memberId);
+    expect((await opened(id)).flow.join).toEqual({ campaignId: "7330", adsetId: null });
+    expect(await saveBrief(id, input({ goal: "traffic", join: { campaignId: "7350", adsetId: null } }), memberId)).toEqual({ ok: false, error: "target_gone" });
+    await saveBrief(id, input({ goal: "traffic", join: null }), memberId);
+    expect((await opened(id)).flow).toMatchObject({ goal: "traffic", join: null });
+    const other = await newAd({ join: IN_ADSET });
+    await saveBrief(other, input({ accountId: "4242" }), memberId);
+    expect((await opened(other)).flow.join).toBeNull();
+  });
+
+  it("is where the fourth step starts: the ad set's Page and settings, no budget asked, then one ad made", async () => {
+    const { id } = await withPicture();
+    await saveBrief(id, input({ name: "Ogród bez pracy", brief: (await opened(id)).brief, join: IN_ADSET }), memberId);
+    const start = await placeStart(memberId, id);
+    if (!start.ok) throw new Error(start.error);
+    expect(start).toMatchObject({ refused: null, joined: { id: "7301", pageId: PAGE, app: null, budget: { kind: "daily", units: "6000" }, ageMin: 30 }, draft: { pageId: PAGE, campaign: { kind: "existing", id: "7300", adsetId: "7301" }, dailyBudget: "" } });
+    const form = { kind: "new" as const, name: "Nowy formularz", privacyUrl: "https://ogrody.example/prywatnosc", questions: [0] };
+    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, websiteUrl: "https://ogrody.example", form }, words: null })).toEqual({ ok: true });
+    expect(await opened(id)).toMatchObject({ step: "check", flow: { join: IN_ADSET } });
+    const shown = await summaryOf(id, memberId);
+    if (!shown.ok) throw new Error(shown.error);
+    expect(shown.plan).toMatchObject({ adset: { id: "7301" }, adsetName: "Dawny zestaw" });
+    expect(await createAd(id, memberId, shown.key, [])).toEqual({ ok: true, id: shown.key });
+    expect(writes.map((w) => w.edge)).toEqual(["adimages", "leadgen_forms", "adcreatives", "ads"]);
+    expect(writes[3].fields.get("adset_id")).toBe("7301");
+    // The next ad from the same texts goes into the same ad set, with the form just made.
+    expect((await opened(id)).flow.place).toMatchObject({ campaign: { id: "7300", adsetId: "7301" }, form: { kind: "existing" } });
+
+    // Another place chosen there is the ad's place from its first step on.
+    await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, websiteUrl: "https://ogrody.example", form, campaign: { kind: "new", name: "Inna" }, dailyBudget: "50" }, words: null });
+    expect((await opened(id)).flow.join).toBeNull();
+  });
+
+  it("says why when it cannot take the ad any more, and a Page the account cannot use counts as that", async () => {
+    const { id } = await withPicture();
+    await saveBrief(id, input({ name: "Ogród bez pracy", brief: (await opened(id)).brief, join: IN_ADSET }), memberId);
+    joinable = { status: "ARCHIVED" };
+    expect(await placeStart(memberId, id)).toMatchObject({ ok: true, joined: null, refused: "adset_gone", draft: { campaign: { id: "7300", adsetId: "7301" } } });
+    joinable = { promoted_object: { page_id: "999" } };
+    expect(await placeStart(memberId, id)).toMatchObject({ ok: true, joined: null, refused: "adset_other_page" });
+    await db.update(campaign).set({ status: "archived" }).where(eq(campaign.id, "7300"));
+    expect(await placeStart(memberId, id)).toMatchObject({ ok: true, joined: null, refused: "target_gone", draft: { campaign: { kind: "new" } } });
   });
 });
 

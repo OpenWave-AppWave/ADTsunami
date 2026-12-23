@@ -87,7 +87,7 @@ export default async function PublishResultPage({ params }: Props) {
           </li>
         ))}
       </ol>
-      <PublishActions id={detail.id} canContinue={detail.state === "failed" && detail.errorCode !== "outcome_unknown"} canDelete={(detail.state === "failed" || detail.state === "created") && objects.length > 0} />
+      <PublishActions id={detail.id} adOnly={Boolean(plan.adset)} canContinue={detail.state === "failed" && detail.errorCode !== "outcome_unknown"} canDelete={(detail.state === "failed" || detail.state === "created") && objects.length > 0} />
     </>
   );
 
@@ -133,7 +133,7 @@ export default async function PublishResultPage({ params }: Props) {
         <Panel variant="plain" aria-labelledby="publish-activate-title" title={<span id="publish-activate-title">{t("result.activateTitle")}</span>} bodyClassName="grid gap-5">
           <div className="grid max-w-prose gap-1 text-sm text-text-secondary">
             <p>{t("result.activateIntro")}</p>
-            {plan.campaign.kind === "existing" && <p>{t("result.existingCampaign", { name: plan.campaign.name })}</p>}
+            {plan.adset ? <p>{t("result.existingAdset", { name: plan.adset.name, campaign: plan.campaign.name })}</p> : plan.campaign.kind === "existing" && <p>{t("result.existingCampaign", { name: plan.campaign.name })}</p>}
           </div>
           {detail.access === "ok" ? (
             <ul className="grid gap-4 text-sm">

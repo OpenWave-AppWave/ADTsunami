@@ -23,6 +23,7 @@ import {
   deletePublishedAction,
   orderPicturesAction,
   publishPreviewAction,
+  readJoinAction,
   writeTextsAction,
 } from "@/app/(app)/generator/actions";
 import { previewEnrolmentAction, previewSendAction } from "@/app/(app)/leads/actions";
@@ -109,6 +110,7 @@ export const LONG_ACTIONS = {
   previewArchiveForm: previewArchiveFormAction,
   applyArchiveForm: applyArchiveFormAction,
   publishPreview: publishPreviewAction,
+  readJoin: readJoinAction,
   createAd: createAdAction,
   continuePublish: continuePublishAction,
   deletePublished: deletePublishedAction,

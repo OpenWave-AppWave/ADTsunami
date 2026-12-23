@@ -18,6 +18,7 @@ import { useErrorText } from "@/lib/error-text";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
+import { useAdsetFacts } from "./adset-facts";
 import { FormLook } from "./form-look";
 import { Fold, NoteText, StepBar, useGo } from "./parts";
 
@@ -43,6 +44,7 @@ export function CheckStep({ id, account, summary }: { id: string; account: strin
   const money = format.number(Number(metaAmountToMajor(BigInt(plan.dailyBudget), plan.currency)), { style: "currency", currency: plan.currency });
   const day = format.dateTime(new Date(`${startDate}T00:00:00Z`), { dateStyle: "medium", timeZone: "UTC" });
   const page = { id: plan.pageId, name: pageName };
+  const adsetFacts = useAdsetFacts(plan.currency);
 
   const create = () =>
     startCreating(async () => {
@@ -68,8 +70,14 @@ export function CheckStep({ id, account, summary }: { id: string; account: strin
         items={[
           { key: "goal", label: t("goal"), value: all(`offer.goals.${goal}`) },
           { key: "campaign", label: t("campaign"), value: t(plan.campaign.kind === "new" ? "new" : "existing", { name: plan.campaign.name }) },
-          { key: "budget", label: t("budget"), value: t("budgetValue", { budget: money, date: day }) },
-          { key: "audience", label: t("audience"), value: t("audienceValue", { countries: format.list(plan.countries.map((c) => names.of(c) ?? c)), min: plan.ageMin, max: plan.ageMax }) },
+          { key: "adset", label: t("adset"), value: t(plan.adset ? "existing" : "new", { name: plan.adsetName }) },
+          ...(plan.adset
+            ? adsetFacts(plan.adset)
+            : [
+                { key: "budget", label: t("budget"), value: t("budgetValue", { budget: money, date: day }) },
+                { key: "audience", label: t("audience"), value: t("audienceValue", { countries: format.list(plan.countries.map((c) => names.of(c) ?? c)), min: plan.ageMin, max: plan.ageMax }) },
+              ]),
+          { key: "adName", label: t("ad"), value: t("new", { name: plan.adName }) },
           ...(form ? [{ key: "form", label: t("formTitle"), value: t(form.kind === "new" ? "new" : "existing", { name: form.name }) }] : []),
           ...(goal === "traffic" || goal === "sales" ? [{ key: "site", label: t("site"), value: plan.websiteUrl }] : []),
           ...(pixel ? [{ key: "pixel", label: all("place.pixel.title"), value: all("place.pixel.value", { name: pixel.name, event: all(`place.pixel.events.${pixel.event}`) }) }] : []),
@@ -77,6 +85,7 @@ export function CheckStep({ id, account, summary }: { id: string; account: strin
           { key: "where", label: t("where"), value: instagram ? t("whereBoth", { page: pageName, instagram, account }) : t("whereFacebook", { page: pageName, account }) },
         ]}
       />
+      {plan.adset && <p className="max-w-prose text-sm text-text-secondary">{t("sharesBudget")}</p>}
       {dsaMissing && <p className="max-w-prose text-sm text-warning">{t("dsaMissing")}</p>}
     </section>
   );

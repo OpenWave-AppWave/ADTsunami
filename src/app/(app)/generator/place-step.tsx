@@ -2,7 +2,8 @@
 
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Facts } from "@/components/facts";
 import { DateField } from "@/components/date-field";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
@@ -21,6 +22,7 @@ import { majorToMetaAmount } from "@/lib/meta-currency";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { savePlaceAction } from "./actions";
+import { useAdsetFacts } from "./adset-facts";
 import { FormLook } from "./form-look";
 import { Fold, Line, StepBar, useGo } from "./parts";
 
@@ -28,7 +30,7 @@ const codesOf = (typed: string) => [...new Set(typed.split(/[\s,;]+/).filter(Boo
 
 /** Step 4: the Page, the campaign, the daily budget and the site an ad sends people to; the audience and the form, the pixel or the chat are chosen already and stand as one line each. */
 export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
-  const { goal, account, pages, campaigns, pixels, draft, suggestion, language, proposal } = start;
+  const { goal, account, campaigns, pixels, draft, suggestion, language, proposal } = start;
   const leads = goal === "leads";
   const opensSite = goal === "traffic" || goal === "sales";
   const suggested = suggestion ? String(suggestion.amount) : "";
@@ -37,7 +39,14 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
   const errorText = useErrorText("newAd");
   const format = useFormatter();
   const locale = useLocale();
-  const [pageId, setPageId] = useState(draft.pageId);
+  const [adsetId, setAdsetId] = useState((draft.campaign.kind === "existing" && draft.campaign.adsetId) || "");
+  const [joined, setJoined] = useState(start.joined);
+  const [refused, setRefused] = useState(start.refused);
+  const asked = useRef(adsetId);
+  const adsetFacts = useAdsetFacts(account.currency);
+  // The ads of one ad set run on one Page.
+  const pages = joined?.pageId ? start.pages.filter((p) => p.id === joined.pageId) : start.pages;
+  const [pageId, setPageId] = useState(joined?.pageId && pages.length ? joined.pageId : draft.pageId);
   const [instagram, setInstagram] = useState(draft.instagramId !== null);
   const [website, setWebsite] = useState(draft.websiteUrl);
   const [siteTyped, setSiteTyped] = useState(false);
@@ -66,7 +75,8 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
   const toggle = (what: NonNullable<typeof opened>) => setOpened(opened === what ? null : what);
 
   const page = pages.find((p) => p.id === pageId);
-  const apps = (Object.keys(CHAT_APPS) as ChatApp[]).filter((a) => a === "messenger" || (a === "instagram" ? page?.instagram : page?.whatsapp));
+  const apps = (Object.keys(CHAT_APPS) as ChatApp[]).filter((a) => (!joined?.app || joined.app === a) && (a === "messenger" || (a === "instagram" ? page?.instagram : page?.whatsapp)));
+  const into = campaigns.find((c) => c.id === campaignId);
   const counted = pixels.find((p) => p.id === pixel.id);
   const ready = asks.map((q) => q.trim()).filter(Boolean);
   const money = (value: number) => format.number(value, { style: "currency", currency: account.currency, trailingZeroDisplay: "stripIfInteger" });
@@ -80,7 +90,7 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
   const existing = page?.forms.find((f) => f.id === formId) ?? null;
 
   const choosePage = (next: string) => {
-    const chosen = pages.find((p) => p.id === next);
+    const chosen = start.pages.find((p) => p.id === next);
     if (!chosen) return;
     setPageId(next);
     if ((app === "instagram" && !chosen.instagram) || (app === "whatsapp" && !chosen.whatsapp)) setApp("messenger");
@@ -102,26 +112,49 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
     });
   };
 
+  const chooseAdset = (campaign: string, next: string) => {
+    asked.current = next;
+    setAdsetId(next);
+    setJoined(null);
+    setRefused(null);
+    setError(null);
+    if (!next) return;
+    startReading(async () => {
+      const result = await runLong("readJoin", { accountId: account.id, campaignId: campaign, adsetId: next, goal });
+      if (asked.current !== next) return;
+      if (!result.ok) return setRefused(result.error);
+      const { pageId: runsOn, app: opens } = result.adset;
+      if (runsOn && !start.pages.some((p) => p.id === runsOn)) return setRefused("adset_other_page");
+      setJoined(result.adset);
+      if (runsOn && runsOn !== pageId) choosePage(runsOn);
+      if (opens) setApp(opens);
+    });
+  };
+
   const wordsOk = Boolean(words.introHeadline.trim()) === Boolean(words.introText.trim()) && Boolean(words.thanksHeadline.trim()) && Boolean(words.thanksButton.trim());
   const missing = [
     !page && t("page"),
     !campaignId && !campaignName.trim() && t("more.campaignName"),
-    units === null && t("budget", { currency: account.currency }),
-    !countriesOk && t("audience.countries"),
-    !agesOk && t("audience.ages"),
+    campaignId && !adsetId && !into?.newAdset && t("adset"),
+    // An existing ad set has these already.
+    !adsetId && units === null && t("budget", { currency: account.currency }),
+    !adsetId && !countriesOk && t("audience.countries"),
+    !adsetId && !agesOk && t("audience.ages"),
     leads && !formId && !isHttpsUrl(privacy.trim()) && t("form.privacy"),
     leads && !formId && !formName.trim() && t("form.name"),
     leads && !formId && !wordsOk && t("form.words"),
-    startDate < account.today && t("more.start"),
+    !adsetId && startDate < account.today && t("more.start"),
     leads && !isHttpsUrl(website.trim()) && t("more.website"),
     opensSite && !isHttpsUrl(website.trim()) && t("site.label"),
-    goal === "sales" && !counted && t("pixel.which"),
+    goal === "sales" && !adsetId && !counted && t("pixel.which"),
     goal === "messages" && Boolean(greeting.trim()) !== ready.length > 0 && t("chat.both"),
     // Written for an account connected the other way, which takes longer ones.
     goal === "messages" && ready.some((q) => q.length > CHAT_LIMITS.question[account.kind]) && t("chat.tooLong", { max: CHAT_LIMITS.question[account.kind] }),
   ].filter((m): m is string => Boolean(m));
 
-  const next = () =>
+  const next = () => {
+    // Why it cannot go there stands above the fields already.
+    if (adsetId && !joined) return document.getElementById("ad-adset")?.focus();
     startSaving(async () => {
       if (missing.length || !page) return setError(t("missing", { fields: missing.join(", ") }));
       setError(null);
@@ -130,20 +163,20 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
         pageName: page.name,
         instagramId: (instagram || (goal === "messages" && app === "instagram")) && page.instagram ? page.instagram.id : null,
         websiteUrl: goal === "messages" ? CHAT_APPS.messenger.link(page.id) : website.trim(),
-        campaign: campaignId ? { kind: "existing", id: campaignId } : { kind: "new", name: campaignName.trim() },
-        dailyBudget: budget.trim(),
-        startDate,
-        countries: codes,
-        ageMin,
-        ageMax,
+        campaign: campaignId ? { kind: "existing", id: campaignId, ...(adsetId && { adsetId }) } : { kind: "new", name: campaignName.trim() },
+        // Of no use in an existing ad set: what the step started with is kept as it was.
+        ...(adsetId
+          ? { dailyBudget: "", startDate: draft.startDate, countries: draft.countries, ageMin: draft.ageMin, ageMax: draft.ageMax }
+          : { dailyBudget: budget.trim(), startDate, countries: codes, ageMin, ageMax }),
         ...(leads && { form: formId ? { kind: "existing", id: formId } : { kind: "new", name: formName.trim(), privacyUrl: privacy.trim(), questions } }),
-        ...(goal === "sales" && { pixel }),
+        ...(goal === "sales" && !adsetId && { pixel }),
         ...(goal === "messages" && { chat: { app, greeting: greeting.trim(), questions: ready } }),
       };
       const result = await savePlaceAction(id, { accountId: account.id, place, words: leads && !formId ? words : null });
       if (!result.ok) return setError(errorText(result.error));
       go(`/generator/${id}?step=check`);
     });
+  };
 
   const cost = suggestion && "cpl" in suggestion ? money(suggestion.cpl) : "";
   const reason = suggestion
@@ -155,8 +188,7 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
         .join(" ")
     : t(leads ? "why.none" : "why.noneYet");
   // The suggestion is for a whole campaign; an ad set that joins one adds to what is there.
-  const joined = campaigns.find((c) => c.id === campaignId);
-  const budgetHelp = joined ? [t("why.joins"), joined.daily && t("why.joinsHas", { amount: money(joined.daily) })].filter(Boolean).join(" ") : suggestion ? t("why.suggested", { amount: money(suggestion.amount), reason }) : reason;
+  const budgetHelp = into ? [t("why.joins"), into.daily && t("why.joinsHas", { amount: money(into.daily) })].filter(Boolean).join(" ") : suggestion ? t("why.suggested", { amount: money(suggestion.amount), reason }) : reason;
   const word = (key: keyof FormWords) => ({ value: words[key], onChange: (e: { target: { value: string } }) => setWords((w) => ({ ...w, [key]: e.target.value })) });
   const privacyField = <Field id="ad-privacy" type="url" label={t("form.privacy")} help={t("form.privacyHelp")} autoComplete="url" maxLength={2000} placeholder="https://" value={privacy} onChange={(e) => setPrivacy(e.target.value)} />;
 
@@ -186,6 +218,7 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
               value={campaignId}
               onValueChange={(value) => {
                 setCampaignId(value);
+                chooseAdset(value, "");
                 // Only an amount nobody typed comes and goes with the campaign.
                 if (value && budget === suggested) setBudget("");
                 if (!value && !budget) setBudget(suggested);
@@ -194,18 +227,31 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
               groups={[{ options: [{ value: "", label: t("newCampaign") }] }, ...(campaigns.length ? [{ label: t("campaigns"), options: campaigns.map((c) => ({ value: c.id, label: c.name })) }] : [])]}
             />
           </Control>
-          <Field
-            id="ad-budget"
-            label={t("budget", { currency: account.currency })}
-            help={budgetHelp}
-            inputMode="decimal"
-            autoComplete="off"
-            maxLength={20}
-            required
-            value={budget}
-            error={budget && units === null ? errorText("budget_invalid") : undefined}
-            onChange={(e) => setBudget(e.target.value)}
-          />
+          {into && (into.adsets.length > 0 || !into.newAdset) && (
+            <Control id="ad-adset" label={t("adset")} help={into.newAdset ? undefined : t("adsetShared")}>
+              <Select
+                id="ad-adset"
+                name="ad-adset"
+                value={adsetId}
+                onValueChange={(value) => chooseAdset(campaignId, value)}
+                groups={[...(into.newAdset ? [{ options: [{ value: "", label: t("newAdset") }] }] : []), { label: t("adsets"), options: into.adsets.map((s) => ({ value: s.id, label: s.name })) }]}
+              />
+            </Control>
+          )}
+          {!adsetId && (!into || into.newAdset) && (
+            <Field
+              id="ad-budget"
+              label={t("budget", { currency: account.currency })}
+              help={budgetHelp}
+              inputMode="decimal"
+              autoComplete="off"
+              maxLength={20}
+              required
+              value={budget}
+              error={budget && units === null ? errorText("budget_invalid") : undefined}
+              onChange={(e) => setBudget(e.target.value)}
+            />
+          )}
           {leads && privacyAsked && !formId && privacyField}
           {opensSite && (
             <Field
@@ -226,18 +272,37 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
           )}
         </div>
 
-        <Line
-          label={t("audience.title")}
-          value={countriesOk && agesOk ? t("audience.value", { countries: format.list(codes.map((c) => names.of(c) ?? c)), min: ageMin, max: ageMax }) : t("audience.unclear")}
-          open={opened === "audience"}
-          onToggle={() => toggle("audience")}
-        >
-          <Field id="ad-countries" label={t("audience.countries")} help={t("audience.countriesHelp")} autoComplete="off" maxLength={100} value={countries} onChange={(e) => setCountries(e.target.value)} />
-          <div className="grid max-w-60 grid-cols-2 gap-5">
-            <Field id="ad-age-min" type="number" inputMode="numeric" min={18} max={65} label={t("audience.from")} value={ages.min} onChange={(e) => setAges({ ...ages, min: e.target.value })} />
-            <Field id="ad-age-max" type="number" inputMode="numeric" min={18} max={65} label={t("audience.to")} value={ages.max} onChange={(e) => setAges({ ...ages, max: e.target.value })} />
-          </div>
-        </Line>
+        {refused && (
+          <p role="alert" className="max-w-prose text-sm text-warning">
+            {errorText(refused)}
+          </p>
+        )}
+        {adsetId && joined && (
+          <section aria-labelledby="ad-adset-has" className="grid gap-3">
+            <div className="grid gap-1">
+              <h2 id="ad-adset-has" className="text-sm font-medium">
+                {t("adsetHas")}
+              </h2>
+              <p className="max-w-prose text-sm text-text-secondary">{t("adsetHasHelp")}</p>
+            </div>
+            <Facts items={adsetFacts(joined)} />
+          </section>
+        )}
+
+        {!adsetId && (
+          <Line
+            label={t("audience.title")}
+            value={countriesOk && agesOk ? t("audience.value", { countries: format.list(codes.map((c) => names.of(c) ?? c)), min: ageMin, max: ageMax }) : t("audience.unclear")}
+            open={opened === "audience"}
+            onToggle={() => toggle("audience")}
+          >
+            <Field id="ad-countries" label={t("audience.countries")} help={t("audience.countriesHelp")} autoComplete="off" maxLength={100} value={countries} onChange={(e) => setCountries(e.target.value)} />
+            <div className="grid max-w-60 grid-cols-2 gap-5">
+              <Field id="ad-age-min" type="number" inputMode="numeric" min={18} max={65} label={t("audience.from")} value={ages.min} onChange={(e) => setAges({ ...ages, min: e.target.value })} />
+              <Field id="ad-age-max" type="number" inputMode="numeric" min={18} max={65} label={t("audience.to")} value={ages.max} onChange={(e) => setAges({ ...ages, max: e.target.value })} />
+            </div>
+          </Line>
+        )}
 
         {leads && (
           <Line
@@ -293,7 +358,7 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
           </Line>
         )}
 
-        {goal === "sales" && pixels.length === 0 && (
+        {goal === "sales" && !adsetId && pixels.length === 0 && (
           <section aria-labelledby="ad-no-pixel" className="grid max-w-prose justify-items-start gap-2 text-sm">
             <h2 id="ad-no-pixel" className="font-medium text-warning">
               {t("pixel.noneTitle")}
@@ -309,7 +374,7 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
             </p>
           </section>
         )}
-        {goal === "sales" && pixels.length > 0 && (
+        {goal === "sales" && !adsetId && pixels.length > 0 && (
           <div className="grid gap-2">
             <Line label={t("pixel.title")} value={counted ? t("pixel.value", { name: counted.name, event: t(`pixel.events.${pixel.event}`) }) : t("pixel.unclear")} open={opened === "pixel"} onToggle={() => toggle("pixel")}>
               <p className="max-w-prose text-sm text-text-secondary">{t("pixel.intro")}</p>
@@ -342,7 +407,7 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
 
         <Fold title={t("more.title")}>
           {!campaignId && <Field id="ad-campaign-name" label={t("more.campaignName")} maxLength={255} autoComplete="off" value={campaignName} onChange={(e) => setCampaignName(e.target.value)} />}
-          <DateField id="ad-start" name="ad-start" label={t("more.start")} help={t("more.startHelp")} value={startDate} onValueChange={setStartDate} min={account.today} />
+          {!adsetId && <DateField id="ad-start" name="ad-start" label={t("more.start")} help={t("more.startHelp")} value={startDate} onValueChange={setStartDate} min={account.today} />}
           {leads && <Field id="ad-website" type="url" label={t("more.website")} help={t("more.websiteHelp")} autoComplete="url" maxLength={2000} value={website} onChange={(e) => setWebsite(e.target.value)} />}
           {page?.instagram && !(goal === "messages" && app === "instagram") && (
             <label className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm">

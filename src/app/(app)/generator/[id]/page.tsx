@@ -10,7 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { accountChoices, adPictures, placeStart, startAccount, startingAds, summaryOf } from "@/lib/ad-generator/flow";
 import { type BriefDetail, getBrief } from "@/lib/ad-generator/service";
-import { openStep, outcomeOf, reachedStep } from "@/lib/ad-generator/steps";
+import { joinOf, openStep, outcomeOf, reachedStep, STEPS } from "@/lib/ad-generator/steps";
+import { targetFor } from "@/lib/ad-generator/target";
 import { briefPublishes } from "@/lib/ad-publish";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
@@ -52,8 +53,10 @@ export default async function AdPage({ params, searchParams }: Props) {
   const own = step === "text" && !ad.versions.length && (await aiBlocks()).texts !== null;
   const live = step === "place" || step === "check";
   const Content = CONTENT[step];
+  // The first step says it with a way out, the fourth is where it is chosen, the last one lists it.
+  const join = step === "text" || step === "image" ? joinOf(ad.flow) : null;
   return (
-    <Frame id={ad.id} name={ad.name} step={step} reached={reached} question={own ? "own" : step} made={publishes.length > 0 && <Made publishes={publishes} open={step === "check"} />}>
+    <Frame id={ad.id} name={ad.name} step={step} reached={reached} question={own ? "own" : step} made={publishes.length > 0 && <Made publishes={publishes} open={step === "check"} />} target={join && <Target ad={ad} join={join} href={`/generator/${ad.id}?step=${STEPS.indexOf(reached) >= STEPS.indexOf("place") ? "place" : "offer"}`} />}>
       {live ? (
         <Suspense key={step} fallback={<Reading />}>
           <Content ad={ad} memberId={user.id} version={version} />
@@ -62,6 +65,20 @@ export default async function AdPage({ params, searchParams }: Props) {
         <Content ad={ad} memberId={user.id} version={version} />
       )}
     </Frame>
+  );
+}
+
+async function Target({ ad, join, href }: { ad: BriefDetail; join: NonNullable<ReturnType<typeof joinOf>>; href: string }) {
+  const [target, t] = await Promise.all([withoutQueryValues(targetFor(ad.flow.accountId ?? "", join)), getTranslations("newAd")]);
+  // One that is gone is said at the fourth step, where another is chosen.
+  if (!target.ok) return null;
+  return (
+    <p className="flex max-w-prose flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-text-secondary">
+      <span className="min-w-0 [overflow-wrap:anywhere]">{t(target.adset ? "target.adset" : "target.campaign", { campaign: target.campaign, adset: target.adset ?? "" })}</span>
+      <Link href={href} className="text-foreground underline underline-offset-4">
+        {t("change")}
+      </Link>
+    </p>
   );
 }
 
@@ -77,10 +94,12 @@ async function Offer({ ad, memberId }: StepProps) {
   const [{ accounts, usual }, ads, blocked] = await Promise.all([accountChoices(memberId, ad.brief.language), startingAds(), aiBlocks()]);
   const { reference } = ad;
   const { accountId, unavailable } = await startAccount(ad.flow.accountId, { accounts, usual });
+  const target = ad.flow.join && ad.flow.accountId === accountId ? await withoutQueryValues(targetFor(accountId ?? "", ad.flow.join)) : null;
   return (
     <OfferStep
       id={ad.id}
-      start={{ name: ad.name, goal: ad.flow.goal, brief: ad.brief, accountId, referenceAdId: reference?.kind === "winner" ? reference.adId : null, referenceCopy: ad.referenceCopy ?? "" }}
+      start={{ name: ad.name, goal: ad.flow.goal, brief: ad.brief, accountId, referenceAdId: reference?.kind === "winner" ? reference.adId : null, referenceCopy: ad.referenceCopy ?? "", join: target?.ok ? target.join : null }}
+      target={target?.ok ? target : null}
       accounts={accounts}
       unavailable={unavailable}
       ads={reference?.kind === "winner" && !ads.some((a) => a.id === reference.adId) ? [{ id: reference.adId, name: reference.adName, account: null, winner: false }, ...ads] : ads}

@@ -41,7 +41,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 
 **Campaign control**
 - One view of an ad account: its campaigns, the ad sets inside a campaign and the ads inside an ad set, each with its
-  switch, budget, spend, leads, cost per lead and verdict. Up to 20 can be paused or resumed at once.
+  switch, budget, results and verdict, as a table or as cards with the creatives. You pick the statistics, and the main
+  figures show the change against the period before. Up to 20 can be paused or resumed at once.
 - Edit the name, dates, bid strategy, audience and placements, duplicate a campaign, ad set or ad (the copy starts
   paused), archive or delete it after typing its name.
 - Edit an ad's texts, button, link, form and picture (one of the generated images or your own photo) next to a live
@@ -73,6 +74,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   winning ads. Pictures come from [Runware](https://runware.ai), within a monthly budget you set; you can also use your
   own photo or one from another ad. Without an AI key you write the text yourself.
 - The Page, the audience, the form and the daily budget are filled in from your last campaign and your lead goal.
+- Add an ad set to a campaign, or an ad to an ad set, straight from the campaigns view. An ad in an existing ad set
+  shares its budget, audience and dates.
 - Campaigns for another goal than leads are not judged by the cost per lead: no verdict and no proposal to pause them.
 - The ad is created in Meta paused. It spends nothing until you turn it on.
 

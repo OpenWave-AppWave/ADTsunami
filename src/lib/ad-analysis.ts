@@ -200,6 +200,43 @@ export type RawRow = {
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 const orNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
+/** A period's sums of ads (`ad_day d`, `videoAds` as `v`) and of their leads (`lead l`), named as `sumsOf` reads them. */
+export const DAY_SUMS = sql`sum(d.spend) spend, sum(d.impressions) impressions, sum(d.clicks) clicks, sum(d.results) results, max(d.result_type) result_type,
+        sum(d.link_clicks) link_clicks, sum(d.impressions) filter (where d.link_clicks is not null) link_impressions, sum(d.spend) filter (where d.link_clicks is not null) link_spend,
+        sum(d.landing_page_views) landing_page_views, sum(d.spend) filter (where d.landing_page_views is not null) landing_spend,
+        sum(d.video_plays) filter (where v.id is not null) video_plays,
+        sum(d.impressions) filter (where v.id is not null and d.video_plays is not null) video_impressions,
+        sum(d.thruplays) filter (where v.id is not null) thruplays,
+        sum(d.video_plays) filter (where v.id is not null and d.thruplays is not null) hold_plays`;
+/** The account's video ads, `v` of `DAY_SUMS`: found once, because reading the creative again for every day of every ad took half a minute with 5,000 ads. */
+export const videoAds = (accountId: string) => sql`v as materialized (select x.id from ad x where (x.ad_account_id = ${accountId} or x.ad_account_id is null) and x.creative->>'format' = 'video')`;
+export const LEAD_SUMS = sql`count(*) leads, count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won`;
+
+export type Sums = Omit<RawRow, "key" | "name" | "parent" | "objective" | "status" | "format" | "image" | "resultType">;
+
+/** `prefix`: more than one set of sums in a row. */
+export function sumsOf(r: Record<string, unknown>, prefix = ""): Sums {
+  const at = (column: string) => r[prefix + column];
+  return {
+    spend: num(at("spend")),
+    impressions: num(at("impressions")),
+    clicks: num(at("clicks")),
+    results: orNull(at("results")),
+    linkClicks: orNull(at("link_clicks")),
+    linkImpressions: orNull(at("link_impressions")),
+    linkSpend: orNull(at("link_spend")),
+    landingPageViews: orNull(at("landing_page_views")),
+    landingSpend: orNull(at("landing_spend")),
+    videoPlays: orNull(at("video_plays")),
+    videoImpressions: orNull(at("video_impressions")),
+    thruplays: orNull(at("thruplays")),
+    holdPlays: orNull(at("hold_plays")),
+    leads: num(at("leads")),
+    qualified: num(at("qualified")),
+    won: num(at("won")),
+  };
+}
+
 const FORMAT_SQL: Record<(typeof FORMATS)[number], SQL> = {
   image: sql`x.creative->>'format' = 'image'`,
   video: sql`x.creative->>'format' = 'video'`,
@@ -242,19 +279,13 @@ export async function analysisRows(account: Account, f: Pick<AnalysisFilters, "p
       from k left join campaign c on c.id = k.k`,
   }[f.level];
   const { rows } = await db.execute<Record<string, string | boolean | null>>(sql`
-    with d as (
-      select d.${sql.raw(column)} k, sum(d.spend) spend, sum(d.impressions) impressions, sum(d.clicks) clicks, sum(d.results) results, max(d.result_type) result_type,
-        sum(d.link_clicks) link_clicks, sum(d.impressions) filter (where d.link_clicks is not null) link_impressions, sum(d.spend) filter (where d.link_clicks is not null) link_spend,
-        sum(d.landing_page_views) landing_page_views, sum(d.spend) filter (where d.landing_page_views is not null) landing_spend,
-        sum(d.video_plays) filter (where x.creative->>'format' = 'video') video_plays,
-        sum(d.impressions) filter (where x.creative->>'format' = 'video' and d.video_plays is not null) video_impressions,
-        sum(d.thruplays) filter (where x.creative->>'format' = 'video') thruplays,
-        sum(d.video_plays) filter (where x.creative->>'format' = 'video' and d.thruplays is not null) hold_plays
-      from ad_day d left join ad x on x.id = d.ad_id
+    with ${videoAds(account.id)}, d as (
+      select d.${sql.raw(column)} k, ${DAY_SUMS}
+      from ad_day d left join v on v.id = d.ad_id
       where d.ad_account_id = ${account.id} and d.day between ${since} and ${until}${where("d")}
       group by 1
     ), l as (
-      select l.${sql.raw(column)} k, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won
+      select l.${sql.raw(column)} k, ${LEAD_SUMS}
       from lead l
       where l.ad_account_id = ${account.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${since} and ${until}${where("l")}
       group by 1
@@ -271,23 +302,8 @@ export async function analysisRows(account: Account, f: Pick<AnalysisFilters, "p
     status: r.status as string | null,
     format: r.format as string | null,
     image: r.has_media ? "media" : r.has_thumbnail ? "thumbnail" : null,
-    spend: num(r.spend),
-    impressions: num(r.impressions),
-    clicks: num(r.clicks),
-    results: orNull(r.results),
+    ...sumsOf(r),
     resultType: r.result_type as string | null,
-    linkClicks: orNull(r.link_clicks),
-    linkImpressions: orNull(r.link_impressions),
-    linkSpend: orNull(r.link_spend),
-    landingPageViews: orNull(r.landing_page_views),
-    landingSpend: orNull(r.landing_spend),
-    videoPlays: orNull(r.video_plays),
-    videoImpressions: orNull(r.video_impressions),
-    thruplays: orNull(r.thruplays),
-    holdPlays: orNull(r.hold_plays),
-    leads: num(r.leads),
-    qualified: num(r.qualified),
-    won: num(r.won),
   }));
 }
 
@@ -308,36 +324,37 @@ export async function accountTotals(account: Account, period: Period) {
 
 const div = (a: number | null, b: number | null) => (a === null || b === null || b <= 0 ? null : a / b);
 
+/** Every ratio as [amount, by what, times]; null without the second figure. */
+export const RATIOS = {
+  cpm: ["spend", "impressions", 1000],
+  linkCtr: ["linkClicks", "linkImpressions", 1],
+  ctr: ["clicks", "impressions", 1],
+  cpc: ["spend", "clicks", 1],
+  costPerLinkClick: ["linkSpend", "linkClicks", 1],
+  costPerLandingPageView: ["landingSpend", "landingPageViews", 1],
+  hookRate: ["videoPlays", "videoImpressions", 1],
+  holdRate: ["thruplays", "holdPlays", 1],
+  costPerResult: ["spend", "results", 1],
+  cpl: ["spend", "leads", 1],
+  costPerQualified: ["spend", "qualified", 1],
+  cac: ["spend", "won", 1],
+} as const satisfies Record<string, readonly [keyof Sums, keyof Sums, number]>;
+export type Ratio = keyof typeof RATIOS;
+
+export function ratiosOf(s: Sums) {
+  return Object.fromEntries(
+    Object.entries(RATIOS).map(([key, [amount, by, times]]) => {
+      const value = s[amount];
+      return [key, div(value === null ? null : value * times, s[by])];
+    }),
+  ) as Record<Ratio, number | null>;
+}
+
 /** A row with its ratios (null: "—") and its verdict. */
-export type AnalysisRow = RawRow & {
-  cpm: number | null;
-  linkCtr: number | null;
-  ctr: number | null;
-  costPerLinkClick: number | null;
-  costPerLandingPageView: number | null;
-  hookRate: number | null;
-  holdRate: number | null;
-  cpl: number | null;
-  costPerQualified: number | null;
-  cac: number | null;
-  verdict: Verdict;
-};
+export type AnalysisRow = RawRow & Record<Ratio, number | null> & { verdict: Verdict };
 
 export function rateRow(r: RawRow, basis: Basis, accountCpq: number | null, rules: ScoreRules): AnalysisRow {
-  return {
-    ...r,
-    cpm: div(r.spend * 1000, r.impressions),
-    linkCtr: div(r.linkClicks, r.linkImpressions),
-    ctr: div(r.clicks, r.impressions),
-    costPerLinkClick: div(r.linkSpend, r.linkClicks),
-    costPerLandingPageView: div(r.landingSpend, r.landingPageViews),
-    hookRate: div(r.videoPlays, r.videoImpressions),
-    holdRate: div(r.thruplays, r.holdPlays),
-    cpl: div(r.spend, r.leads),
-    costPerQualified: div(r.spend, r.qualified),
-    cac: div(r.spend, r.won),
-    verdict: verdict({ ...r, otherGoal: otherGoal(r.objective) }, basis, accountCpq, rules),
-  };
+  return { ...r, ...ratiosOf(r), verdict: verdict({ ...r, otherGoal: otherGoal(r.objective) }, basis, accountCpq, rules) };
 }
 
 /** The row filters that need the sums: has leads, min spend, max CPL (rows without a CPL do not pass) and the name. */

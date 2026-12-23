@@ -16,7 +16,8 @@ import { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, type Format, IMAGE_MODE
 import { enforceLimits, type Flag } from "./enforce";
 import { imagePrompt, parseCopy, systemPrompt, userMessage } from "./prompt";
 import { briefSchema, type CopyPackage } from "./schema";
-import { autoName, DETAILS, type Flow, flowSchema, NO_FLOW, placeAfter } from "./steps";
+import { autoName, DETAILS, type Flow, flowSchema, joinShape, NO_FLOW, placeAfter } from "./steps";
+import { targetFor } from "./target";
 
 export { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, IMAGE_MODELS, TEXT_MODEL } from "./constants";
 
@@ -158,6 +159,8 @@ export const briefInput = z.strictObject({
   dropUpload: z.boolean(),
   /** The first hint for the texts of a new ad. */
   hint: z.string().trim().max(500).optional(),
+  /** The campaign and ad set it goes into: null takes it out of the ones it was asked for, left out changes nothing. */
+  join: joinShape.nullable().optional(),
 });
 export type BriefInput = z.input<typeof briefInput>;
 
@@ -269,7 +272,11 @@ export async function keepMade(id: string, made: Parameters<typeof placeAfter>[1
 export async function saveBrief(id: string | null, input: unknown, memberId: string): Promise<Result<{ id: string; changed: boolean }>> {
   const parsed = briefInput.safeParse(input);
   if (!parsed.success || (id !== null && !isId(id))) return invalid;
-  const { goal, accountId, referenceAdId, dropUpload, hint } = parsed.data;
+  const { accountId, referenceAdId, dropUpload, hint, join } = parsed.data;
+  const target = join && (await targetFor(accountId ?? "", join));
+  if (target && !target.ok) return target;
+  // A campaign has its goal already.
+  const goal = target ? target.goal : parsed.data.goal;
   const brief = { ...parsed.data.brief };
   const referenceCopy = parsed.data.referenceCopy || null;
   if (referenceAdId) {
@@ -286,7 +293,8 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
       flow.filled = null;
     }
     const otherGoal = flow.goal !== goal;
-    if (otherGoal || flow.accountId !== accountId) Object.assign(flow, { goal, accountId, place: null, start: null });
+    if (otherGoal || flow.accountId !== accountId) Object.assign(flow, { goal, accountId, join: null, place: null, start: null });
+    if (join !== undefined && JSON.stringify(join) !== JSON.stringify(flow.join)) Object.assign(flow, { join, place: null });
     const typed = parsed.data.name;
     // A name nobody typed follows the offer.
     const name = typed && !(old && typed === row.name && typed === autoName(old)) ? typed : autoName(brief);

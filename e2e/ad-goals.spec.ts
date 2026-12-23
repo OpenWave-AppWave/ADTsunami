@@ -182,6 +182,73 @@ test("visits through Zernio: one image and one paused ad job, with the address r
   expect(writes[1].body).not.toHaveProperty("leadGenFormId");
 });
 
+/** In the campaigns view: "Add ad" in the menu of the ad set a publish made, to the summary of an ad for it. */
+async function intoAdset(account: string, { campaign, adset }: { campaign: { id: string }; adset: { id: string } }) {
+  await page.goto(`/campaigns?account=${account}&level=adset&campaign=${campaign.id}&delivery=all`);
+  await expect(page.getByRole("link", { name: en.campaigns.actions.addAdset, exact: true })).toHaveAttribute("href", `/generator/new?account=${account}&campaign=${campaign.id}`);
+  await audit(`campaigns-${account}`);
+  await page.getByRole("button", { name: /^Actions: / }).first().click();
+  await page.getByRole("menuitem", { name: en.campaigns.actions.addAd }).click();
+  await expect(page).toHaveURL(`/generator/new?account=${account}&campaign=${campaign.id}&adset=${adset.id}`);
+  // Its campaign has the account and the goal already.
+  await expect(page.getByRole("button", { name: n.target.elsewhere })).toBeVisible();
+  await expect(goalOption("traffic")).toHaveCount(0);
+  await audit(`join-offer-${account}`);
+  await page.getByLabel(n.offer.label, { exact: true }).fill("Automatyczne nawadnianie z montażem w jeden dzień.");
+  await nextStep(page, "text", n.offer.write);
+  await expect(page.getByRole("radio").first()).toBeChecked({ timeout: 60_000 });
+  await nextStep(page, "image");
+  await page.getByRole("button", { name: "Generate a picture" }).click();
+  await expect(page.getByRole("radio", { name: n.image.generated.replace("{n}", "1") })).toBeChecked({ timeout: 90_000 });
+  await nextStep(page, "place");
+  await expect(page.getByRole("heading", { name: n.place.adsetHas })).toBeVisible();
+  await expect(posted(page, "ad-adset")).toHaveValue(adset.id);
+  await expect(page.locator("#ad-budget")).toHaveCount(0);
+  await page.getByLabel(n.place.site.label).fill(WEBSITE);
+  await audit(`join-place-${account}`);
+  await nextStep(page, "check");
+  await expect(page.getByText(n.check.sharesBudget)).toBeVisible();
+  await audit(`join-check-${account}`);
+}
+/** "Delete created": what it sends. */
+async function deleted() {
+  await page.getByText(t.stepsTitle, { exact: true }).click();
+  await page.getByRole("button", { name: t.delete }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText(t.deleteAdBody);
+  await dialog.getByRole("button", { name: t.deleteConfirm }).click();
+  await expect(page.getByText(t.states.deleted, { exact: true })).toBeVisible();
+  const removed = adWrites(await fake("/__log")).slice(seen);
+  seen += removed.length;
+  return removed;
+}
+const lastPublish = (account: string) => JSON.parse(value(`select progress from ad_publish where ad_account_id = '${account}' and state = 'created' order by created_at desc limit 1;`));
+
+test("an ad for an ad set that is there already: only the picture, the creative and the ad, and only the ad is deleted", async () => {
+  test.setTimeout(240_000);
+  const made = lastPublish("1001");
+  await intoAdset("1001", made);
+  const { writes, bodies, progress } = await create();
+  expect(paths(writes)).toEqual(["adimages", "adcreatives", "ads"].map((edge) => `POST /meta/act_1001/${edge}`));
+  expect(bodies[2]).toMatchObject({ adset_id: made.adset.id, status: "PAUSED" });
+  expect(progress).not.toHaveProperty("adset");
+  await expect(page.getByText(t.existingAdset.split("{name}")[0], { exact: false })).toBeVisible();
+  await audit("join-result");
+  expect(await deleted()).toEqual([expect.objectContaining({ path: `/meta/${progress.ad.id}`, body: expect.objectContaining({ status: "DELETED" }) })]);
+});
+
+test("an ad for an existing ad set through Zernio names only the ad set", async () => {
+  test.setTimeout(240_000);
+  const made = lastPublish("2001");
+  await intoAdset("2001", made);
+  const { writes, progress } = await create();
+  expect(paths(writes)).toEqual(viaZernio("ads"));
+  expect(writes[1].body).toMatchObject({ adSetId: made.adset.id, status: "PAUSED", linkUrl: WEBSITE });
+  for (const key of ["goal", "budgetAmount", "countries", "adSetName", "existingCampaignId"]) expect(writes[1].body).not.toHaveProperty(key);
+  expect(progress).not.toHaveProperty("adset");
+  expect(await deleted()).toEqual([expect.objectContaining({ method: "DELETE", path: `/zernio/ads/${progress.ad.id}` })]);
+});
+
 test("sales: counts them by the account's pixel, a purchase unless another event is chosen", async () => {
   test.setTimeout(240_000);
   await toPlace("sales", "1001");

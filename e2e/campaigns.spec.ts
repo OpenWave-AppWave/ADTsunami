@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
@@ -75,6 +76,75 @@ test("the menu opens the account's campaigns; a campaign opens its ad sets, an a
   await expect(row("Zimowa wyprzedaż")).toBeVisible();
   await page.getByRole("navigation", { name: t.sections.label }).getByRole("link", { name: t.sections.changes }).click();
   await expect(page).toHaveURL(/\/changes$/);
+});
+
+test("the table as it is filtered is saved as CSV, and a refresh can be asked for", async () => {
+  await page.goto("/campaigns?level=ad&q=zima");
+  const file = page.waitForEvent("download");
+  await page.getByRole("link", { name: t.export, exact: true }).click();
+  const download = await file;
+  expect(download.suggestedFilename()).toMatch(/^ads-1001-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}\.csv$/);
+  const lines = (await readFile(await download.path(), "utf8")).trim().split("\r\n");
+  expect(lines).toHaveLength(4);
+  expect(lines[0]).toContain('"level","id","name"');
+  expect(lines.join()).toContain("Zima - remarketing");
+  expect(lines.join()).not.toContain("Marka - film");
+  await expect(page.getByText(/^Data from /)).toBeVisible();
+  await page.getByRole("button", { name: en.adAccount.refresh, exact: true }).click();
+  await expect(toasts(page).getByText(en.adAccount.refreshRequested)).toBeVisible();
+});
+
+const card = (name: string) => page.getByRole("list", { name: t.levels.ad, exact: true }).getByRole("listitem").filter({ has: page.getByRole("link", { name, exact: true }) });
+const picker = () => page.getByRole("dialog", { name: t.stats.open });
+
+test("cards and the picked statistics are remembered, and the same in the table", async () => {
+  await page.goto("/campaigns?level=ad");
+  await expect(table().getByRole("columnheader", { name: t.columns.cpm })).toBeVisible();
+  await expect(table().getByRole("row").filter({ hasText: t.listed })).toContainText("PLN");
+  await page.getByRole("radio", { name: en.adAccount.analysis.results.cards }).click();
+  await expect(page).toHaveURL(/view=cards/);
+  await expect(card("Zima - wideo").getByRole("switch")).toHaveAttribute("aria-checked", "true");
+  await expect(card("Zima - wideo")).toContainText(t.columns.cpm);
+
+  await page.getByRole("button", { name: t.stats.open, exact: true }).click();
+  await picker().getByRole("button", { name: t.stats.sets.video, exact: true }).click();
+  await picker().getByRole("checkbox", { name: t.columns.cpm, exact: true }).uncheck();
+  await page.keyboard.press("Escape");
+  await expect(card("Zima - wideo")).toContainText(t.columns.hookRate);
+  await expect(card("Zima - wideo")).not.toContainText(t.columns.cpm);
+
+  // Without the view in the address: the last choice.
+  await page.goto("/campaigns?level=ad");
+  await expect(card("Zima - wideo")).toContainText(t.columns.hookRate);
+  await expect(card("Zima - wideo")).not.toContainText(t.columns.cpm);
+  await choose(page, t.sort.label, "hookRate");
+  await expect(page).toHaveURL(/sort=hookRate/);
+  await page.getByRole("radio", { name: en.adAccount.analysis.results.table }).click();
+  await expect(table().getByRole("columnheader", { name: t.columns.hookRate })).toHaveAttribute("aria-sort", "descending");
+  await expect(table().getByRole("columnheader", { name: t.columns.cpm })).toHaveCount(0);
+
+  await page.getByRole("button", { name: t.stats.open, exact: true }).click();
+  await picker().getByRole("button", { name: t.stats.sets.basic, exact: true }).click();
+  await page.keyboard.press("Escape");
+});
+
+test("a campaign's card shows the ads it spent most on", async () => {
+  await page.goto("/campaigns?view=cards");
+  const campaign = page.getByRole("list", { name: t.levels.campaign, exact: true }).getByRole("listitem").filter({ has: page.getByRole("link", { name: "Zimowa wyprzedaż", exact: true }) });
+  await expect(campaign.getByRole("list", { name: t.creatives.label }).getByRole("listitem").first()).toBeVisible();
+});
+
+test("cards are picked for a bulk change too, which is only read until it is confirmed", async () => {
+  await page.goto("/campaigns?level=ad&view=cards");
+  // A tick before the page is interactive is lost.
+  await page.waitForLoadState("networkidle");
+  const before = adWrites(await fake("/__log")).length;
+  for (const name of ["Zima - wideo", "Zima - karuzela"]) await card(name).getByRole("checkbox").check();
+  await page.getByRole("region", { name: t.selection.label }).getByRole("button", { name: controls.pause, exact: true }).click();
+  await expect(dialog()).toContainText("Zima - karuzela");
+  await dialog().getByRole("button", { name: en.common.cancel }).click();
+  await expect(dialog()).toBeHidden();
+  expect(adWrites(await fake("/__log"))).toHaveLength(before);
 });
 
 test("the switch of an ad set writes only after its dialog, and its ads then say their ad set is paused", async () => {
@@ -183,7 +253,7 @@ test("the view has no accessibility violations and fits a phone", async () => {
   for (const [scheme, width] of [["light", 1440], ["dark", 1440], ["light", 390], ["dark", 390]] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width, height: 900 });
-    for (const path of ["/campaigns", "/campaigns?level=ad", "/campaigns/edit/campaign/9001", "/campaigns/edit/adset/8102", "/winners"]) {
+    for (const path of ["/campaigns", "/campaigns?level=ad", "/campaigns?view=cards", "/campaigns?level=ad&view=cards", "/campaigns/edit/campaign/9001", "/campaigns/edit/adset/8102", "/winners"]) {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
       const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

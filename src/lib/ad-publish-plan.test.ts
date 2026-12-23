@@ -303,3 +303,54 @@ describe("zonedMidnight", () => {
     expect(zonedMidnight("2026-12-18", "America/Los_Angeles")).toBe(Date.parse("2026-12-18T08:00:00Z") / 1000);
   });
 });
+
+describe("an ad in an existing ad set", () => {
+  const adset = { id: "8101", name: "Polska 25-45", budget: { kind: "daily" as const, units: "5000" }, start: null, end: null, countries: ["PL"], otherPlaces: false, ageMin: 25, ageMax: 45 };
+  const made = { image: { id: "ab12cd34ef56ab12", hash: "ab12cd34ef56ab12", url: "https://scontent.fake.fbcdn.net/x.jpg" }, form: { id: "7001" }, creative: { id: "8003" } };
+  const place = { campaign: { kind: "existing" as const, id: "9001", adsetId: "8101" }, dailyBudget: "", startDate: "2020-01-01" };
+  const ctx = { existingCampaign: { id: "9001", name: "Leady" }, adset };
+  const change = (source: "native" | "zernio", body: object) => ({ source, objectType: "ad" as const, objectId: "k:ad", field: "create" as const, after: JSON.stringify(body), currency: null, idempotencyKey: "k", adAccountId: "1001" });
+  const sent = (source: "native" | "zernio", body: object) => {
+    const request = writeRequest(change(source, body), { appsecretProof: "a".repeat(64), zernioAccountId: "zacc_1" });
+    assertWriteAllowed(request);
+    return request;
+  };
+
+  it("needs no budget or dates of its own and makes no campaign or ad set", () => {
+    const p = plan(place, ctx);
+    expect(p).toMatchObject({ adset, adsetName: "Polska 25-45", adName: "Leady · Ogród bez pracy", campaign: { kind: "existing", id: "9001" } });
+    expect(publishSteps(p)).toEqual(["image", "form", "creative", "ad"]);
+    expect(publishSteps({ ...p, source: "zernio", form: { kind: "existing", id: "7001", name: "F" } })).toEqual(["image", "ad"]);
+    expect(buildPlan({ ...input, ...place }, { ...context, ...ctx, adset: null })).toEqual({ ok: false, error: "not_found" });
+    expect(buildPlan({ ...input, ...place }, { ...context, ...ctx, adset: { ...adset, id: "8102" } })).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("natively names the ad set in the ad", () => {
+    const body = nativeBody("ad", plan(place, ctx), made);
+    expect(body).toEqual({ name: "Leady · Ogród bez pracy", adset_id: "8101", creative: '{"creative_id":"8003"}', status: "PAUSED" });
+    expect(sent("native", body).path).toBe("/act_1001/ads");
+  });
+
+  it("through Zernio sends the ad alone, for every goal, and nothing the ad set has already", () => {
+    const own = { name: "Leady · Ogród bez pracy", adSetId: "8101", status: "PAUSED", imageUrl: "https://scontent.fake.fbcdn.net/x.jpg", body: "Chcesz zielony trawnik?", headline: "Ogród bez pracy", pageId: "5001" };
+    const body = (change: Partial<PublishInput>) => zernioBody("ad", plan({ ...place, ...change }, { ...ctx, source: "zernio" }), made);
+    const linkUrl = "https://ogrody.example/oferta";
+    expect(body({})).toEqual({ ...own, callToAction: "SIGN_UP", linkUrl, leadGenFormId: "7001" });
+    expect(body({ goal: "traffic", cta: "LEARN_MORE", form: undefined })).toEqual({ ...own, callToAction: "LEARN_MORE", linkUrl });
+    // Sales are counted by the ad set's own pixel.
+    expect(body({ goal: "sales", cta: "SHOP_NOW", form: undefined })).toEqual({ ...own, callToAction: "SHOP_NOW", linkUrl });
+    const chat = body({ goal: "messages", cta: "MESSAGE_PAGE", form: undefined, chat: { app: "messenger", greeting: "Dzień dobry!", questions: ["Ile to kosztuje?"] } });
+    expect(chat).toEqual({ ...own, destinations: ["messenger"], welcomeMessage: { text: "Dzień dobry!", quickReplies: [{ title: "Ile to kosztuje?", payload: "Ile to kosztuje?" }] } });
+    expect(sent("zernio", body({})).path).toBe("/ad-accounts/act_1001/ads");
+    expect(sent("zernio", body({ goal: "traffic", cta: "LEARN_MORE", form: undefined })).path).toBe("/ad-accounts/act_1001/ads");
+    expect(sent("zernio", chat).path).toBe("/ad-accounts/act_1001/messaging-ads");
+  });
+
+  it("is on the write list only paused and without a budget, audience, goal or campaign beside the ad set", () => {
+    const body = zernioBody("ad", plan(place, { ...ctx, source: "zernio" }), made);
+    for (const extra of [{ status: "ACTIVE" }, { budgetAmount: 10 }, { countries: ["PL"] }, { goal: "lead_generation" }, { existingCampaignId: "9001" }, { adSetStatus: "ACTIVE" }]) {
+      expect(() => sent("zernio", { ...body, ...extra }), JSON.stringify(extra)).toThrow(/not an allowed change/);
+    }
+    expect(() => sent("native", { ...nativeBody("ad", plan(place, ctx), made), status: "ACTIVE" })).toThrow(/not an allowed change/);
+  });
+});

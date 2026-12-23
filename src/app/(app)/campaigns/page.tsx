@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { cn } from "cn";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { CampaignTabs } from "@/components/campaign-tabs";
 import { DateField } from "@/components/date-field";
 import { EmptyState } from "@/components/empty-state";
@@ -13,6 +15,7 @@ import { LiveFilterForm } from "@/components/live-filter-form";
 import { PageHeader } from "@/components/page-header";
 import { SectionTabs } from "@/components/section-tabs";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { hitClass } from "@/components/ui/control";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -20,13 +23,17 @@ import { accountDetail } from "@/lib/ad-accounts";
 import { PERIODS } from "@/lib/ad-analysis";
 import { accessFor, BULK_MAX } from "@/lib/ad-changes";
 import { scoreRules } from "@/lib/ad-scores";
-import { adsTree, parseTreeFilters, TREE_LEVELS, TREE_PAGE, TREE_SORTS, TREE_STATES, type TreeFilters, treeQuery, type TreeRow } from "@/lib/ads-tree";
+import { adsTree, parseTreeFilters, TREE_LEVELS, TREE_PAGE, TREE_STATES, type TreeFilters, treeQuery, type TreeRow } from "@/lib/ads-tree";
 import { syncWindow } from "@/lib/ads-sync";
 import { withoutQueryValues } from "@/lib/db";
+import { newAdLink } from "@/lib/new-ad-link";
 import { requireMember } from "@/lib/session";
 import { statsScopes } from "@/lib/stats";
-import { CampaignTable } from "./campaign-table";
+import { STATS_COOKIE, VIEW_COOKIE } from "@/lib/tree-stats";
+import { RefreshButton } from "../accounts/account-controls";
+import { CampaignList } from "./campaign-list";
 import { ChangeNotice } from "./change-controls";
+import { MainChange } from "./row-parts";
 import { VersusTarget } from "./versus-target";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -38,7 +45,7 @@ type SearchParams = Record<string, string | string[] | undefined>;
 /** One ad account's campaigns, ad sets and ads (feature 022), each with its switch, budget, results and actions; every filter lives in the URL. */
 export default async function CampaignsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requireMember();
-  const [params, { accounts }, t, all, format] = await Promise.all([searchParams, statsScopes(), getTranslations("campaigns"), getTranslations(), getFormatter()]);
+  const [params, store, { accounts }, t, all, format] = await Promise.all([searchParams, cookies(), statsScopes(), getTranslations("campaigns"), getTranslations(), getFormatter()]);
   const account = accounts.find((a) => a.id === params.account) ?? accounts[0];
   if (!account) {
     return (
@@ -61,8 +68,9 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
   }
 
   const { until: today } = syncWindow(account.timeZone);
-  const f = parseTreeFilters(params, today);
-  const [tree, access] = await Promise.all([scoreRules().then((rules) => withoutQueryValues(adsTree(account, f, rules))), accessFor(account.id)]);
+  // The address says the view, else the one chosen last.
+  const f = parseTreeFilters({ ...params, view: params.view ?? store.get(VIEW_COOKIE)?.value }, today);
+  const [tree, access, detail] = await Promise.all([scoreRules().then((rules) => withoutQueryValues(adsTree(account, f, rules))), accessFor(account.id), accountDetail(account.id)]);
 
   // Only a scope of this account travels on.
   const applied: TreeFilters = { ...f, campaign: tree.campaign?.id ?? null, adset: tree.adset?.id ?? null };
@@ -80,9 +88,6 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
   // A search names what it found, not what is inside it, so opening a row leaves it behind.
   const open = (row: TreeRow) =>
     f.level === "ad" ? `/ads/${row.id}` : f.level === "campaign" ? href({ level: "adset", campaign: row.id, adset: null, q: null }) : href({ level: "ad", campaign: null, adset: row.id, q: null });
-  const sortHrefs = Object.fromEntries(
-    TREE_SORTS.map((key) => [key, href({ sort: key, dir: f.sort === key ? (f.dir === "asc" ? "desc" : "asc") : key === "name" ? "asc" : "desc" })]),
-  ) as Record<TreeFilters["sort"], string>;
   const steps = [
     { href: href({ level: "campaign", campaign: null, adset: null, q: null }), label: t("scope.all") },
     tree.campaign && { href: href({ level: "adset", campaign: tree.campaign.id, adset: null, q: null }), label: tree.campaign.name },
@@ -93,7 +98,8 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
   const { spend, leads, cpl, otherSpend, target } = tree.totals;
   const filtered = Boolean(f.q || f.state);
   const clearHref = href({ q: null, state: null });
-  const synced = tree.total > 0 || filtered || (await accountDetail(account.id))?.lastSyncedAt;
+  const synced = tree.total > 0 || filtered || detail?.lastSyncedAt;
+  const syncing = detail?.syncRequestedAt != null && detail.access === "ok" && detail.connectionStatus === "ok";
 
   return (
     <div className="group/live grid grid-cols-1 gap-5">
@@ -102,35 +108,54 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
         actions={
           <>
             {/* Another account has other campaigns, so the open one and the search are left behind. */}
-            <LiveFilterForm aria-label={t("account")} keep={["period", "since", "until", "level", "state", "sort", "dir"]} className="w-64 max-w-full">
+            <LiveFilterForm aria-label={t("account")} keep={["period", "since", "until", "level", "state", "sort", "dir", "view"]} className="w-64 max-w-full">
               <Select name="account" aria-label={t("account")} defaultValue={account.id} allValue={accounts[0].id} options={accounts.map((a) => ({ value: a.id, label: a.name }))} />
             </LiveFilterForm>
-            <Link href={`/accounts/${account.id}`} className={buttonVariants({ variant: "secondary" })}>
-              {t("openAccount")}
-            </Link>
+            <RefreshButton id={account.id} />
+            <a href={`/api${href({}).replace("?", "/export?")}`} download className={buttonVariants({ variant: "secondary" })}>
+              {t("export")}
+            </a>
+            {access === "ok" && (
+              <Link href={newAdLink({ account: account.id, ...(f.level !== "campaign" && { campaign: tree.campaign?.id, adset: f.level === "ad" ? tree.adset?.id : null }) })} className={buttonVariants()}>
+                {t(`actions.${f.level === "campaign" ? "addCampaign" : f.level === "adset" && tree.campaign ? "addAdset" : "addAd"}`)}
+              </Link>
+            )}
           </>
         }
       />
       <CampaignTabs />
 
       <section aria-label={t("totals")} className="max-w-3xl transition-opacity group-has-[[data-pending]]/live:opacity-60">
-        <FigureRow primary className="grid-cols-2 justify-start gap-x-6 @min-[22rem]/main:grid-cols-[repeat(3,auto)] @xl/main:gap-x-12">
-          <Figure label={t("columns.spend")} value={money(spend)} />
-          <Figure label={t("columns.leads")} value={format.number(leads)} />
+        <FigureRow primary className="grid-cols-2 justify-start gap-x-6 @min-[28rem]/main:grid-cols-[repeat(3,auto)] @xl/main:gap-x-12">
+          <Figure label={t("columns.spend")} value={money(spend)} note={<MainChange of={tree.totals} figure="spend" />} />
+          <Figure label={t("columns.leads")} value={format.number(leads)} note={<MainChange of={tree.totals} figure="leads" />} />
           <Figure
             label={t("columns.cpl")}
             value={cpl === null ? null : money(cpl)}
             note={
-              target !== null && (
-                <span className="flex flex-wrap gap-x-3">
-                  <span className="figure">{t("target.value", { value: money(target) })}</span>
-                  <VersusTarget cpl={cpl} target={target} />
-                </span>
-              )
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <MainChange of={tree.totals} figure="cpl" />
+                {target !== null && <span className="figure">{t("target.value", { value: money(target) })}</span>}
+                <VersusTarget cpl={cpl} target={target} />
+              </span>
             }
           />
         </FigureRow>
+        {tree.total > 0 && !tree.totals.change && <p className="text-xs text-muted-foreground">{t("noBefore")}</p>}
         {otherSpend > 0 && <p className="mt-3 max-w-prose text-sm text-text-secondary">{t("otherSpend", { amount: money(otherSpend) })}</p>}
+        {/* How fresh the figures are, and where older ones and the account's settings are. */}
+        <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-secondary">
+          <span role="status">
+            {syncing ? all("adAccount.refreshing") : detail?.lastSyncedAt ? t("syncedAt", { time: format.dateTime(detail.lastSyncedAt, { dateStyle: "medium", timeStyle: "short" }) }) : all("accounts.notSynced")}
+          </span>
+          <Link href={`/accounts/${account.id}#backfill-title`} className={cn(hitClass, "underline decoration-text-decor underline-offset-4 hover:text-foreground hover:decoration-current")}>
+            {t("olderData")}
+          </Link>
+          <Link href={`/accounts/${account.id}`} className={cn(hitClass, "underline decoration-text-decor underline-offset-4 hover:text-foreground hover:decoration-current")}>
+            {t("openAccount")}
+          </Link>
+        </p>
+        {syncing && <AutoRefresh everyMs={5000} />}
       </section>
 
       <SectionTabs label={t("levels.label")} current={href({})} tabs={TREE_LEVELS.map((level) => ({ href: href({ level }), label: t(`levels.${level}`), count: tree.counts[level] }))} />
@@ -142,7 +167,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             : []
         }
       >
-        <LiveFilterForm keep={["account", "level", "campaign", "adset", "sort", "dir"]} aria-label={t("filters.label")} className="flex flex-wrap items-end gap-3">
+        <LiveFilterForm keep={["account", "level", "campaign", "adset", "sort", "dir", "view"]} aria-label={t("filters.label")} className="flex flex-wrap items-end gap-3">
           {/* An input draws 4 px inside its hit area: pulled in, it lines up with the selects beside it. */}
           <div className="-mb-1 grid min-w-0 flex-1 basis-40 gap-0.5 @md/main:w-64 @md/main:flex-none">
             <Label htmlFor="campaigns-q">{t("filters.search")}</Label>
@@ -221,7 +246,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
           </nav>
         )}
         {tree.rows.length > 0 ? (
-          <CampaignTable
+          <CampaignList
             key={href({}, f.page)}
             accountId={account.id}
             currency={account.currency}
@@ -230,7 +255,10 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             target={target}
             sort={f.sort}
             dir={f.dir}
-            sortHrefs={sortHrefs}
+            view={f.view}
+            stats={store.get(STATS_COOKIE)?.value}
+            total={tree.total}
+            listed={tree.listed}
             changeable={access === "ok"}
             maxBulk={BULK_MAX}
             here={href({}, f.page)}
