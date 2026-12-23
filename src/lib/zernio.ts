@@ -203,6 +203,8 @@ export async function getAccount(key: string, id: string): Promise<Outcome<z.inf
 const cursorPage = z.object({ nextCursor: z.string().max(2000).nullish(), hasMore: z.boolean().optional() });
 // More announced without the way to it is a broken answer: read as the last page, it would make a list look whole.
 const pagination = cursorPage.refine((p) => !p.hasMore || Boolean(p.nextCursor)).optional();
+/** Where the next page starts; a cursor without a word on whether there is more is followed: better one read too many than a list cut short. */
+const nextOf = (p: z.infer<typeof cursorPage> | undefined) => (p?.hasMore === false ? undefined : (p?.nextCursor ?? undefined));
 
 const adAccountsSchema = z.object({
   data: z.array(
@@ -243,7 +245,7 @@ export async function listAdAccounts(key: string, profileId: string, accountId: 
         spendCapMinor: null,
       });
     }
-    cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
+    cursor = nextOf(parsed.data.pagination);
     if (!cursor) return { ok: true, value: accounts };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
@@ -279,7 +281,7 @@ export async function campaignDays(key: string, accountId: string, adAccountId: 
     const parsedRows = parsed.success ? parseInsightRows(parsed.data.data) : null;
     if (!parsed.success || !parsedRows) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     rows.push(...parsedRows);
-    cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
+    cursor = nextOf(parsed.data.pagination);
     if (!cursor) return { ok: true, value: { rows, pressure: null } };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
@@ -316,7 +318,7 @@ async function accountRows<T extends z.ZodType>(key: string, adAccountId: string
     const parsed = schema.safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     rows.push(...parsed.data.data);
-    cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
+    cursor = nextOf(parsed.data.pagination);
     if (!cursor) return { ok: true, value: rows };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
@@ -531,7 +533,8 @@ const idOrNull = z.string().regex(/^\d{1,32}$/).nullable().optional();
 /** A Meta lead as Zernio reports it (`GET /leads` and the `lead.received` webhook); content is personal data. */
 export const zernioLead = z.object({
   platform: z.string().max(20).nullable().optional(),
-  publisherPlatform: z.enum(["facebook", "instagram"]).nullable().optional(),
+  // Another place Meta may name (Messenger) is no reason to lose the lead.
+  publisherPlatform: z.enum(["facebook", "instagram"]).nullable().optional().catch(null),
   leadgenId: z.string().regex(/^\d{1,32}$/),
   formId: idOrNull,
   formName: z.string().nullable().optional(),
@@ -586,10 +589,10 @@ export async function formLeads(
       if (lead.success) leads.push(lead.data);
       else skipped++;
     }
-    cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
+    cursor = nextOf(parsed.data.pagination);
     if (!cursor) return { ok: true, value: { leads, live, ...(parsed.data.pagination?.hasMore && { more: true }), ...(skipped && { skipped }) } };
   }
-  return { ok: true, value: { leads, live, more: true } };
+  return { ok: true, value: { leads, live, more: true, ...(skipped && { skipped }) } };
 }
 
 /** Meta leads created in [since, until] (unix seconds); `more` as in formLeads; leads in another shape are skipped. */
@@ -609,10 +612,10 @@ export async function listLeads(key: string, { since, until }: { since: number; 
       if (lead.success) leads.push(lead.data);
       else skipped++;
     }
-    cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
+    cursor = nextOf(parsed.data.pagination);
     if (!cursor) return { ok: true, value: { leads, ...(parsed.data.pagination?.hasMore && { more: true }), ...(skipped && { skipped }) } };
   }
-  return { ok: true, value: { leads, more: true } };
+  return { ok: true, value: { leads, more: true, ...(skipped && { skipped }) } };
 }
 
 const adSchema = z.object({
@@ -821,7 +824,7 @@ export async function insightsReach(key: string, accountId: string, adAccountId:
       const id = r[`${level}_id`];
       if (id) found[id] = { reach: Number(r.reach ?? 0), impressions: Number(r.impressions ?? 0) };
     }
-    cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
+    cursor = nextOf(parsed.data.pagination);
     if (!cursor) return { ok: true, value: found };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
@@ -864,7 +867,7 @@ export async function insightsBreakdown(
     const parsed = queryPage.safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     rows.push(...parsed.data.data);
-    cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
+    cursor = nextOf(parsed.data.pagination);
     if (!cursor) {
       const breakdown = parseBreakdownRows(rows, dimension);
       return breakdown ? { ok: true, value: breakdown } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
@@ -897,6 +900,7 @@ const identitiesSchema = z.object({
 
 /** The Facebook Pages an ad account can run ads as, each with its Instagram account, read live from Meta through Zernio. */
 export async function adIdentities(key: string, accountId: string, adAccountId: string, options: Options = {}): Promise<Outcome<{ id: string; name: string; instagram: { id: string; username: string } | null }[]>> {
+  if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
   const result = await adsRequest("zernio", "GET", `/ad-accounts/act_${adAccountId}/instagram-identities`, { bearer: key, query: { connectionId: accountId }, timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS });
   if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
   const parsed = identitiesSchema.safeParse(result.body);
@@ -930,7 +934,7 @@ export async function adPixels(key: string, accountId: string, adAccountId: stri
       .safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     for (const t of parsed.data.data) if (!t.unavailable) pixels.push({ id: t.id, name: toStorable(t.name || t.id), lastFiredAt: t.lastFiredAt ?? null });
-    cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
+    cursor = nextOf(parsed.data.pagination);
     if (!cursor) return { ok: true, value: pixels };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
@@ -957,12 +961,13 @@ export async function pageLeadForms(key: string, accountId: string, pageId: stri
   const forms: ListedForm[] = [];
   let cursor: string | undefined;
   for (let n = 0; n < 20; n++) {
+    if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("zernio", "GET", `/accounts/${accountId}/lead-forms`, { bearer: key, query: { pageId, limit: "100", ...(cursor && { cursor }) }, timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
     const parsed = z.object({ data: z.array(formItem), pagination }).safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     forms.push(...parsed.data.data.map(listedForm));
-    cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
+    cursor = nextOf(parsed.data.pagination);
     if (!cursor) return { ok: true, value: forms };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };

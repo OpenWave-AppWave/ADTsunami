@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { choose, createMember, expect, posted, signIn, test, toasts } from "./fixtures";
-import { compose, sql } from "./mail";
+import { compose, knowLeads, sql } from "./mail";
 
 // The comparison panel (feature 016) against the fake Meta and Zernio (e2e/fake-ads/server.mjs). Sklep Online (act_1001,
 // native, PLN) is tracked first, so it holds the fake's campaigns; Zernio Shop (act_2001, EUR) brings its own ad sets
@@ -114,6 +114,7 @@ test.beforeAll(async ({ browser }) => {
       .map(([ad, adset, campaign], i) => `('e2e-compare-${Date.now()}-${i}', 'native', '${ad}', '${adset}', '${campaign}', '1001', now(), now())`)
       .join(", ")};`,
   );
+  knowLeads();
   campaigns = `/compare?kind=campaign&a=9001&b=9002&from=${since}&to=${until}`;
 });
 
@@ -280,6 +281,8 @@ test("two ads show their previews side by side and where their texts differ", as
 });
 
 test("Copy link gives an address that reopens the same view", async () => {
+  // The test before reads the ads' creatives again.
+  knowLeads();
   await page.goto(`${campaigns}&metric=ctr`);
   await page.getByRole("button", { name: t.copyLink }).click();
   await expect(page.getByText(t.linkCopied)).toBeVisible();
@@ -294,6 +297,7 @@ test("Copy link gives an address that reopens the same view", async () => {
 });
 
 test("Export CSV downloads one row per metric with A, B, the difference and the significance", async () => {
+  knowLeads();
   await page.goto(campaigns);
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: t.export }).click()]);
   expect(download.suggestedFilename()).toBe("porownanie-campaign-9001-9002.csv");

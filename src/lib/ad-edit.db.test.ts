@@ -3,7 +3,7 @@ import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountEvent, ad, adAccount, adChange, adset, appSetting, campaign, changePreview, lead, metaConnection, notification } from "@/db/schema";
 import { applyAutopilotChange, type AutopilotChange, applyBulkStatus, applyChange, previewBulkStatus, previewChange } from "@/lib/ad-changes";
-import { applyCopy, COPIED_PER_WINDOW, MAX_COPY, previewCopy } from "@/lib/ad-copy";
+import { applyCopy, COPIED_PER_WINDOW, MAX_COPY, previewCopy, remember } from "@/lib/ad-copy";
 import { applyEdit, loadEdit, previewEdit, searchPlaces } from "@/lib/ad-edit";
 import type { EditValues } from "@/lib/ad-edit-text";
 import { applyRemove, previewRemove, REMOVALS_PER_WINDOW } from "@/lib/ad-remove";
@@ -399,17 +399,41 @@ describe("resuming says what it may spend, read live", () => {
   });
 
   it("raises a lifetime budget used up since the dialog only once the dialog could say it starts spending again", async () => {
-    set("100", { daily_budget: "0", lifetime_budget: "90000", budget_remaining: "500" });
+    set("100", { daily_budget: "0", lifetime_budget: "90000", budget_remaining: "5000" });
     const raise = async () => {
       const preview = await previewChange(memberId, { type: "campaign", id: "100" });
       if (!preview.ok) throw new Error(preview.error);
       return () => applyChange(memberId, { key: preview.preview.key, type: "campaign", id: "100", field: "lifetime_budget", before: "90000", after: "95000" });
     };
     const early = await raise();
-    set("100", { budget_remaining: "0" });
+    // A few cents left: Meta may have stopped it already.
+    set("100", { budget_remaining: "7" });
     expect(await early()).toEqual({ ok: false, error: "changed_meanwhile" });
     expect(writes()).toEqual([]);
     expect(await (await raise())()).toEqual({ ok: true, readBack: "95000" });
+  });
+
+  it("takes no amount shown in a currency the account no longer has, but still pauses", async () => {
+    const confirm = async (field: "status" | "daily_budget", before: string, after: string) => {
+      await db.update(adAccount).set({ currency: "PLN" }).where(eq(adAccount.id, ZERNIO));
+      const preview = await previewChange(memberId, { type: "adset", id: "201" });
+      if (!preview.ok) throw new Error(preview.error);
+      // Corrected while the dialog is open.
+      await db.update(adAccount).set({ currency: "JPY" }).where(eq(adAccount.id, ZERNIO));
+      zernioCurrency = "JPY";
+      const result = await applyChange(memberId, { key: preview.preview.key, type: "adset", id: "201", field, before, after });
+      zernioCurrency = "PLN";
+      return result;
+    };
+    try {
+      expect(await confirm("daily_budget", "5000", "6000")).toEqual({ ok: false, error: "changed_meanwhile" });
+      expect(writes()).toEqual([]);
+      expect(await confirm("status", "active", "paused")).toEqual({ ok: true, readBack: "paused" });
+      expect(await confirm("status", "paused", "active")).toEqual({ ok: false, error: "changed_meanwhile" });
+      expect(writes()).toHaveLength(1);
+    } finally {
+      await db.update(adAccount).set({ currency: "PLN" }).where(eq(adAccount.id, ZERNIO));
+    }
   });
 
   it("leaves out ad sets that have ended", async () => {
@@ -564,6 +588,65 @@ describe("copying", () => {
     expect(await applyCopy(memberId, later.request)).toEqual({ ok: false, error: "copy_unchecked", made: 3, id: made });
     expect(writes().at(-1)).toEqual({ path: `PATCH /ad-sets/${made}`, body: { status: "paused" } });
     expect((await db.select().from(adset).where(eq(adset.id, made)))[0]).toMatchObject({ name: "Zestaw 1b", ownStatus: null, effectiveStatus: null });
+  });
+
+  it("never lets a copy Zernio lost track of pass for a paused one", async () => {
+    const lost = async (failing: typeof answer) => {
+      const { request } = await copyOf({ type: "ad", id: "211" }, "Reklama 1b");
+      answer = failing;
+      const result = await applyCopy(memberId, request);
+      answer = null;
+      return result;
+    };
+    expect(await lost((call) => (call.path.endsWith("/copies") ? json({ error: { code: "internal_error" } }, 500) : null))).toEqual({ ok: false, error: "copy_lost", made: 0 });
+    expect(await lost((call) => (call.path.startsWith("/jobs/") ? json({ id: "j", status: "failed", result: null, errors: [{ code: "outcome_unknown", message: "x" }] }) : null))).toEqual({ ok: false, error: "copy_lost", made: 0 });
+
+    // The server stopped half-way, once before and once after it knew the copy's id.
+    for (const made of [null, "9901"]) {
+      const { request } = await copyOf({ type: "ad", id: "211" }, "Reklama 1b");
+      const [{ id }] = await db
+        .insert(adChange)
+        .values({ connectionId: zernioId, source: "zernio", adAccountId: ZERNIO, campaignId: "200", objectType: "ad", objectId: "211", objectName: "Reklama 1", field: "copy", before: JSON.stringify({ name: "Reklama 1", adsets: [], ads: [] }), after: request.name, requestedBy: memberId, idempotencyKey: request.key })
+        .returning({ id: adChange.id });
+      if (made) await remember(id, "211", made);
+      await db.update(adChange).set({ state: "failed", errorCode: "interrupted" }).where(eq(adChange.id, id));
+      expect(await applyCopy(memberId, request)).toEqual(made ? { ok: false, error: "copy_unchecked", made: 1, id: made } : { ok: false, error: "copy_lost", made: 0 });
+    }
+  });
+
+  it("says that a copy ran also when its rename failed, and when the answer is asked for again", async () => {
+    answer = (call) => {
+      if (call.path.startsWith("/jobs/")) set(call.path.slice(6), { status: "ACTIVE" });
+      return call.method === "PATCH" && call.body.name ? json({ error: { code: "invalid_field_value" } }, 400) : null;
+    };
+    const unnamed = await copyOf({ type: "adset", id: "201" }, "Nowy");
+    expect(await applyCopy(memberId, unnamed.request)).toMatchObject({ ok: false, error: "copy_not_named", wasOn: true });
+    expect(await applyCopy(memberId, unnamed.request)).toMatchObject({ ok: false, error: "copy_not_named", made: 1, wasOn: true });
+    const { request } = await copyOf({ type: "campaign", id: "200" }, "Zima 2");
+    const first = await applyCopy(memberId, request);
+    expect(first).toMatchObject({ ok: true, wasOn: true });
+    expect(await applyCopy(memberId, request)).toEqual(first);
+  });
+
+  it.each([["not known", "copy_unchecked", 404], ["on", "copy_not_paused", 200]] as const)("closes a copy that took too long to be paused, its switch %s", async (_, error, status) => {
+    const { request } = await copyOf({ type: "adset", id: "201" }, "Zestaw 1b");
+    const fetched = globalThis.fetch;
+    let made = "";
+    vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path.includes("/jobs/")) {
+        made = path.split("/").at(-1) as string;
+        set(made, { status: "ACTIVE" });
+        // As if every answer until now had taken half a minute (the history is append-only, so past its trigger).
+        await db.transaction(async (tx) => {
+          await tx.execute(sql`set local session_replication_role = replica`);
+          await tx.update(adChange).set({ requestedAt: sql`now() - interval '6 minutes'` }).where(eq(adChange.idempotencyKey, request.key));
+        });
+      }
+      return made && status === 404 && path.endsWith(`/ad-sets/${made}`) ? json({ error: { code: "resource_not_found" } }, 404) : fetched(input, init);
+    });
+    expect(await applyCopy(memberId, request)).toEqual({ ok: false, error, made: 3, id: made });
+    expect(await rowOf(request.key)).toMatchObject({ state: "failed", errorCode: error, readBack: made });
   });
 
   it(`copies at most ${COPIED_PER_WINDOW} objects per member in 10 minutes; a copy that made nothing does not count`, async () => {

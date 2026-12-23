@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { signedIn } from "@/test/signed-in";
@@ -150,6 +150,20 @@ describe("one bad account", () => {
     await db.transaction((tx) => applyListing(tx, id, [account(bad), huge, account(good)]));
     const rows = await db.select().from(adAccount).where(inArray(adAccount.id, [bad, good]));
     expect(rows.map((r) => [r.id, r.disableReason, r.amountSpentMinor]).sort()).toEqual([[bad, 0, null], [good, 0, BigInt(12345)]].sort());
+  });
+
+  it("an empty list of a connection that had accounts takes none of them for lost; one without the account does", async () => {
+    const [id, other] = ["770001", "770002"];
+    const access = async () => (await db.select({ access: adAccount.access }).from(adAccount).where(eq(adAccount.id, id)))[0].access;
+    const connectionId = randomUUID();
+    await db.insert(metaConnection).values({ id: connectionId, kind: "zernio", label: "Empty list", zernioAccountId: "zacc_empty" });
+    await db.transaction((tx) => applyListing(tx, connectionId, [account(id)]));
+    await db.transaction((tx) => applyListing(tx, connectionId, []));
+    expect(await access()).toBe("ok");
+    await db.transaction((tx) => applyListing(tx, connectionId, [account(other)]));
+    expect(await access()).toBe("no_access");
+    await db.delete(adAccount).where(inArray(adAccount.id, [id, other]));
+    await db.delete(metaConnection).where(eq(metaConnection.id, connectionId));
   });
 
   it("keeps the currency and the time zone another connection reported when this one reports none", async () => {

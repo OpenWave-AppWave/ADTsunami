@@ -1457,7 +1457,8 @@
     "copy_refused": "Meta nie przyjęła kopii.",
     "copy_incomplete": "Kopia powstała tylko częściowo. To, co powstało, jest wstrzymane.",
     "copy_unknown": "Meta nie odpowiedziała, więc nie wiadomo, czy kopia powstała. Sprawdź listę, zanim spróbujesz ponownie.",
-    "copy_running": "Zernio jeszcze kopiuje. Kopia pokaże się na liście po synchronizacji.",
+    "copy_running": "Zernio jeszcze kopiuje, więc nie wiemy, czy kopia będzie wstrzymana. Za kilka minut otwórz Menedżera reklam i sprawdź ją. Jeśli działa, wstrzymaj ją tam.",
+    "copy_lost": "Zernio nie podało, jak skończyło się kopiowanie. Nie wiemy, czy kopia powstała ani czy jest wstrzymana. Sprawdź to teraz w Menedżerze reklam, zanim spróbujesz ponownie.",
     "archive_unavailable": "Przez Zernio nie da się archiwizować. Wstrzymaj albo usuń.",
     "remove_limit": "Za dużo usunięć naraz: najwyżej 5 w ciągu 10 minut. Spróbuj za kilka minut.",
     "remove_refused": "Meta nie przyjęła usunięcia. Sprawdź to w Menedżerze reklam.",
@@ -2651,6 +2652,7 @@
       "title": "Najważniejsze liczby",
       "currencies": "A jest w {a}, a B w {b}: kwot nie porównujemy, wskaźniki tak.",
       "caption": "Sumy każdej strony w jej okresie, w walucie jej konta reklamowego. Różnica: B względem A.",
+      "leadsUnknown": "Nie mamy pewności, że znamy wszystkie leady obu stron, więc nie porównujemy ich po leadach ani ich koszcie.",
       "captionPerDay": "Sumy na dzień okresu każdej strony, w walucie jej konta reklamowego. Różnica: B względem A.",
       "metric": "Wskaźnik",
       "difference": "B względem A",
@@ -3301,7 +3303,7 @@
       "dailySpend": "Meta wyda średnio około {amount} dziennie: w niektóre dni do 75% więcej, ale nigdy ponad 7 razy tyle w tygodniu.",
       "lifetime": "Budżet całkowity: {before} → {after} ({change}).",
       "lifetimeLeft": "Do wydania zostanie około {amount}.",
-      "startsAgain": "Budżet całkowity jest wykorzystany, dlatego {type, select, campaign {ta kampania się zatrzymała} other {ten zestaw reklam się zatrzymał}}. Z nowym budżetem od razu znów zacznie wydawać."
+      "startsAgain": "Budżet całkowity jest wykorzystany lub prawie wykorzystany, dlatego {type, select, campaign {ta kampania mogła się zatrzymać} other {ten zestaw reklam mógł się zatrzymać}}. Z nowym budżetem od razu znów zacznie wydawać."
     },
     "spends": {
       "daily": "{amount} dziennie",
@@ -3343,6 +3345,7 @@
       "alreadyActive": "W Meta jest już aktywne. Nie ma czego zmieniać.",
       "notChangeable": "W Meta jest zarchiwizowane albo usunięte, więc nie da się tego wstrzymać ani wznowić.",
       "noBudget": "Na tym poziomie nie ma budżetu. Zmień go w kampanii albo w jej zestawach reklam.",
+      "currencyChanged": "Waluta konta została poprawiona po otwarciu tej strony. Odśwież stronę i spróbuj ponownie.",
       "amount": "Nowy {field, select, daily_budget {budżet dzienny} other {budżet całkowity}} ({currency})",
       "amountHelp": "Meta sprawdzi swój minimalny budżet przy potwierdzeniu.",
       "confirmName": "Wpisz „{name}”, aby potwierdzić",
@@ -4162,6 +4165,7 @@
         "cpl": "CPL",
         "ctr": "CTR"
       },
+      "leadsUnknown": "Nie mamy pewności, że znamy wszystkie leady obu stron, więc nie porównujemy ich po leadach ani ich koszcie.",
       "significance": "Istotność – CPL: {cpl}; CTR: {ctr}.",
       "verdict": {
         "90": "{side} prawdopodobnie lepsza (90%)",

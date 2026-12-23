@@ -36,6 +36,7 @@ const held = (): Held => ({ ad: new Set(), adset: new Set(), campaign: new Set()
 const CREATIVE_FRESH_MS = 48 * 60 * 60_000;
 // Results Meta counts anywhere but on its own forms, and the buttons and addresses of ads that lead there. An ad that
 // opens a form may still count something else as its result (link clicks): its leads come in here all the same.
+// shortcut: an ad for a website and a form whose leads Meta reports as one number always counts more than we hold: it stays unknown.
 const ELSEWHERE = ["offsite%", "%pixel%", "%messaging%", "click_to_call%"];
 const CHATS = ["MESSAGE_PAGE", "INSTAGRAM_MESSAGE", "WHATSAPP_MESSAGE", "CALL_NOW"];
 const META_LINK = "^https?://([^/]*\\.)?(fb\\.me|fb\\.com|facebook\\.com|instagram\\.com)([/?#]|$)";
@@ -43,11 +44,14 @@ const list = (values: string[]) => sql`${sql.param(values)}::text[]`;
 
 /**
  * What is known of the leads of every ad that spent in the period, per ad account. An ad's leads are known when its
- * creative is, every form it opens (or its leads of the last 30 days came through) was read whole up to now, or up to two
- * days after the ad last spent, and Meta counts no more leads of it than we hold, over the period and its last 7, 14 and
- * 30 days. A form deleted at Meta was read up to its end when that was within the hour before it was missed.
+ * creative is, every form it opens (or its leads of the last 30 days came through: all we have of an ad made from a post)
+ * was read whole up to now, or up to two days after the ad last spent, and Meta counts no more leads of it than we hold,
+ * over the period and its last 7, 14 and 30 days. A form deleted at Meta was read up to its end when that was within the hour
+ * before it was missed; that is taken only for an ad that is off, of an account whose leads were stored by then.
+ * `strict` (autopilot): every form read whole within the hour, also of ads that stopped, and an ad counts as one for a
+ * website only once Meta counted a result there, not by its link.
  */
-export async function leadKnowledge(accountIds: string[], { since, until }: { since: string; until: string }, { tx = db, now = new Date() }: { tx?: Tx | typeof db; now?: Date } = {}): Promise<Map<string, LeadKnowledge>> {
+export async function leadKnowledge(accountIds: string[], { since, until }: { since: string; until: string }, { tx = db, now = new Date(), strict = false }: { tx?: Tx | typeof db; now?: Date; strict?: boolean } = {}): Promise<Map<string, LeadKnowledge>> {
   const known = new Map<string, LeadKnowledge>(accountIds.map((id) => [id, { elsewhere: held(), elsewhereOnly: new Set(), unknown: held(), unsure: [], unread: null }]));
   if (!accountIds.length) return known;
   const [native, zernio] = [await readCursor("leads_cursor_native", tx), await readCursor("leads_cursor_zernio", tx)];
@@ -56,33 +60,39 @@ export async function leadKnowledge(accountIds: string[], { since, until }: { si
   const lookback = [since, addDays(until, -29)].sort()[0];
   const { rows } = await tx.execute<{ account: string; ad: string; adset: string | null; campaign: string; state: "elsewhere" | "known" | (typeof WHY)[number]; page: string | null }>(sql`
     with s as (
-      select d.ad_account_id account, t.time_zone, t.connection_id, d.ad_id ad, max(d.adset_id) adset, max(d.campaign_id) campaign, max(d.day) last
+      select d.ad_account_id account, t.time_zone, t.connection_id, t.created_at, d.ad_id ad, max(d.adset_id) adset, max(d.campaign_id) campaign, max(d.day) last
       from ad_day d join ad_account t on t.id = d.ad_account_id
       where d.ad_account_id = any(${list(accountIds)}) and d.day between ${since} and ${until} and (d.spend > 0 or d.results > 0)
         and not exists (select 1 from campaign g where g.id = d.campaign_id and ${otherObjective("g")})
-      group by 1, 2, 3, 4
-    ), a as (
-      select s.*, x.creative, x.creative->>'pageId' page, x.creative->>'leadFormId' form, extract(epoch from x.creative_fetched_at at time zone 'UTC') * 1000 fetched,
+      group by 1, 2, 3, 4, 5
+    ), c as (
+      select s.*, x.creative, coalesce(x.effective_status in ('PAUSED', 'ADSET_PAUSED', 'CAMPAIGN_PAUSED', 'DISAPPROVED', 'ARCHIVED', 'DELETED'), false) off, x.creative->>'pageId' page, x.creative->>'leadFormId' form, extract(epoch from x.creative_fetched_at at time zone 'UTC') * 1000 fetched,
         least(${now.getTime()}::numeric, extract(epoch from (s.last + 2)::timestamp at time zone s.time_zone) * 1000) up_to
       from s left join ad x on x.id = s.ad
+    ), a as (
+      select c.*, array(select distinct l.form_id from lead l where l.ad_id = c.ad and l.form_id is not null and l.created_time > to_timestamp(c.up_to / 1000) at time zone 'UTC' - interval '30 days') came_by
+      from c
     ), judged as (
       select a.*,
         exists (select 1 from ad_day e where e.ad_id = a.ad and e.day between ${lookback} and ${until} and e.results > 0
           and (e.result_type like any(${list(ELSEWHERE)}) or (a.form is null and e.result_type not like '%lead%')))
-          or (a.creative is not null and a.form is null and (coalesce(a.creative->>'cta' = any(${list(CHATS)}), false) or coalesce(a.creative->>'linkUrl' !~* ${META_LINK}, false))) elsewhere,
-        a.form is not null and coalesce(a.fetched, 0) >= a.up_to - ${CREATIVE_FRESH_MS}::numeric and not exists (
+          or (${!strict} and a.creative is not null and a.form is null and a.came_by = '{}' and (coalesce(a.creative->>'cta' = any(${list(CHATS)}), false) or coalesce(a.creative->>'linkUrl' !~* ${META_LINK}, false))) elsewhere,
+        a.creative is not null and (a.form is not null or a.came_by <> '{}') and coalesce(a.fetched, 0) >= a.up_to - ${CREATIVE_FRESH_MS}::numeric and not exists (
           select 1 from (
-            select a.form union select jsonb_array_elements_text(coalesce(a.creative->'otherFormIds', '[]'::jsonb))
-            union select l.form_id from lead l where l.ad_id = a.ad and l.form_id is not null and l.created_time > to_timestamp(a.up_to / 1000) at time zone 'UTC' - interval '30 days'
+            select a.form where a.form is not null union select jsonb_array_elements_text(coalesce(a.creative->'otherFormIds', '[]'::jsonb))
+            union select unnest(a.came_by)
           ) f(id)
-          where coalesce((${latest(native?.readAt, zernio?.readAt)}::jsonb->>f.id)::numeric, 0) < a.up_to - ${FORM_FRESH_MS}::numeric
-            and coalesce(a.last > (to_timestamp((${latest(native?.ended, zernio?.ended)}::jsonb->>f.id)::numeric / 1000) at time zone a.time_zone)::date, true)
+          where coalesce((${latest(native?.readAt, zernio?.readAt)}::jsonb->>f.id)::numeric, 0) < ${strict ? sql`${now.getTime()}::numeric` : sql`a.up_to`} - ${FORM_FRESH_MS}::numeric
+            and not coalesce((
+              select a.off and a.last <= (e.at at time zone a.time_zone)::date and e.at >= a.created_at at time zone 'UTC'
+              from (select to_timestamp((${latest(native?.ended, zernio?.ended)}::jsonb->>f.id)::numeric / 1000) at) e
+            ), false)
         ) forms_read,
         exists (
           select 1 from (values (${since}::date), (${until}::date - 6), (${until}::date - 13), (${until}::date - 29)) w(day)
           where w.day >= ${since}::date and (
             select coalesce(sum(d.results), 0) from ad_day d
-            where d.ad_id = a.ad and d.day between w.day and ${until} and d.result_type like '%lead%' and not d.result_type like any(${list(ELSEWHERE)})
+            where d.ad_id = a.ad and d.day between w.day and ${until} and (d.result_type is null or (d.result_type like '%lead%' and not d.result_type like any(${list(ELSEWHERE)})))
           ) > (
             -- A lead may come in the day after Meta counted its ad's result.
             select count(*) from lead l cross join lateral (select a.time_zone) s where l.ad_id = a.ad and l.ad_account_id = a.account and ${day} between w.day and ${until}::date + 1
@@ -122,4 +132,4 @@ export async function leadKnowledge(accountIds: string[], { since, until }: { si
 }
 
 /** `leadKnowledge` of one account. */
-export const leadsOf = async (accountId: string, period: { since: string; until: string }, options?: { tx?: Tx | typeof db; now?: Date }): Promise<LeadKnowledge> => (await leadKnowledge([accountId], period, options)).get(accountId) as LeadKnowledge;
+export const leadsOf = async (accountId: string, period: { since: string; until: string }, options?: { tx?: Tx | typeof db; now?: Date; strict?: boolean }): Promise<LeadKnowledge> => (await leadKnowledge([accountId], period, options)).get(accountId) as LeadKnowledge;

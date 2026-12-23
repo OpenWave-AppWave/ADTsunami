@@ -21,7 +21,7 @@ import {
 import type { LiveObject, ObjectSetup, ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { type HeldBudget, needsNameConfirmation, sameName, type Spending, spendingMoved } from "@/lib/ad-change-text";
+import { type HeldBudget, needsNameConfirmation, sameName, type Spending, spendingMoved, usedUp } from "@/lib/ad-change-text";
 import { recordedChanges } from "@/lib/ad-edit-text";
 import { adsWrite, type HttpResult, WORKER_TIMEOUT_MS, type WriteAuth } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
@@ -48,11 +48,12 @@ export const STALE = "5 minutes";
 // How long a dialog's preview may be confirmed (constitution IV: the member saw these values).
 export const PREVIEW_FOR = "10 minutes";
 const BUDGET_FIELDS = ["daily_budget", "lifetime_budget"] as const;
-/** The preview rows beside the fields a change writes: what resuming may spend, and whether a used-up lifetime budget had stopped it. */
+/** The preview rows beside the fields a change writes: what resuming may spend, whether a used-up lifetime budget had stopped it, and the currency of the amounts. */
 const SPENDS = "spends";
 const USED_UP = "used_up";
-/** Switched on, but stopped by a lifetime budget that is spent: a higher one starts it again. */
-const usedUp = ({ status, lifetimeBudget, budgetRemaining }: LiveObject) => status === "active" && lifetimeBudget !== null && budgetRemaining === BigInt(0);
+const CURRENCY = "currency";
+/** Switched on, but stopped (or about to be) by a lifetime budget that is spent: a higher one starts it again. */
+const outOfBudget = ({ status, lifetimeBudget, budgetRemaining }: LiveObject) => status === "active" && lifetimeBudget !== null && budgetRemaining !== null && usedUp(lifetimeBudget, budgetRemaining);
 
 /** Records what a member was shown under a dialog's key (expired previews are dropped on the way). */
 export async function recordPreview(rows: Omit<typeof changePreview.$inferInsert, "expiresAt">[]) {
@@ -276,7 +277,12 @@ export async function previewChange(memberId: string, target: ChangeTarget, read
   const key = randomUUID();
   const name = live.value.name ?? found.name;
   const shown = { key, memberId, objectType: target.type, objectId: target.id, name };
-  await recordPreview([...(["status", ...BUDGET_FIELDS] as const).map((field) => ({ ...shown, field, value: liveValue(live.value, field) })), { ...shown, field: SPENDS, value: spends && JSON.stringify(spends) }, { ...shown, field: USED_UP, value: String(usedUp(live.value)) }]);
+  await recordPreview([
+    ...(["status", ...BUDGET_FIELDS] as const).map((field) => ({ ...shown, field, value: liveValue(live.value, field) })),
+    { ...shown, field: SPENDS, value: spends && JSON.stringify(spends) },
+    { ...shown, field: USED_UP, value: String(outOfBudget(live.value)) },
+    { ...shown, field: CURRENCY, value: found.currency },
+  ]);
   return {
     ok: true,
     preview: {
@@ -391,6 +397,13 @@ async function lookAt(source: Source, request: ChangeRequest): Promise<Outcome<L
   return live.ok ? { ok: true, value: { object: live.value, value: liveValue(live.value, request.field) } } : live;
 }
 
+/** Closes a change of an object that a crash left pending: its outcome is unknown (the history says so), the object free. */
+export const closeStale = (tx: Tx | typeof db, objectId: string) =>
+  tx
+    .update(adChange)
+    .set({ state: "failed", errorCode: "interrupted" })
+    .where(and(eq(adChange.objectId, objectId), eq(adChange.state, "pending"), sql`${adChange.requestedAt} < now() - ${STALE}::interval`));
+
 /**
  * Records a member's confirmed change as pending while holding their limit (20 per 10 minutes, counted under a lock);
  * its key makes a retry find it instead of writing again; one pending change per object. `within`: a further condition
@@ -411,11 +424,7 @@ export async function recordChange(
         .where(and(eq(adChange.requestedBy, memberId), sql`${adChange.requestedAt} > now() - ${WINDOW}::interval`));
       const refused = recent >= CHANGES_PER_WINDOW ? "rate_limited" : await within?.(tx);
       if (refused) return { ok: false, error: refused };
-      // A change left pending by a crash is closed first: its outcome is unknown (the history says so), the object free.
-      await tx
-        .update(adChange)
-        .set({ state: "failed", errorCode: "interrupted" })
-        .where(and(eq(adChange.objectId, request.id), eq(adChange.state, "pending"), sql`${adChange.requestedAt} < now() - ${STALE}::interval`));
+      await closeStale(tx, request.id);
       const [row] = await tx
         .insert(adChange)
         .values({
@@ -466,6 +475,8 @@ export async function applyChange(memberId: string, request: ChangeRequest, with
   const reached = await reachable(request);
   if ("error" in reached) return { ok: false, error: reached.error };
   const { found, source } = reached;
+  // Amounts were shown or typed in another currency than the account has now; a pause shows none that matters.
+  if (request.after !== "paused" && (await shownPreview(request.key, CURRENCY, memberId, request.type, request.id))?.value !== found.currency) return { ok: false, error: "changed_meanwhile" };
   const currency = request.field === "status" ? null : found.currency;
   const wrong = currency && (await currencyProblem(source, found));
   if (wrong) return { ok: false, error: wrong };
@@ -480,10 +491,10 @@ export async function applyChange(memberId: string, request: ChangeRequest, with
     if (seen.ok) live = seen.value.object;
     return seen;
   };
-  const warned = request.field === "lifetime_budget" ? await shownPreview(request.key, USED_UP, memberId, request.type, request.id) : null;
+  const warned = request.field === "lifetime_budget" && BigInt(request.after) > BigInt(before) ? await shownPreview(request.key, USED_UP, memberId, request.type, request.id) : null;
   const sameBudget = async () => {
     // Used up since the dialog, which did not say that a new budget starts it again.
-    if (warned && live && usedUp(live) && warned.value !== "true") return "changed_meanwhile";
+    if (warned && live && outOfBudget(live) && warned.value !== "true") return "changed_meanwhile";
     if (!spends?.value) return null;
     const now = live ? await spendingOf(source, request.type, found, live) : { error: "change_read_failed" };
     return "error" in now ? "resume_budget_unknown" : spendingMoved(JSON.parse(spends.value) as Spending, now) ? "resume_budget_changed" : null;

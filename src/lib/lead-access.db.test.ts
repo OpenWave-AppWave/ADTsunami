@@ -114,7 +114,15 @@ describe("leadKnowledge", () => {
     await setDay("52", { day: addDays(TODAY, -5) });
     expect((await unread())?.why).toBe("forms");
     await forms({ ended: { "3002": old } });
+    await db.update(adAccount).set({ createdAt: new Date(old - 24 * HOUR) });
+    // An ad that still runs opens it no more, whatever its last day of spend: only one that is off is taken for done.
+    expect((await unread())?.why).toBe("forms");
+    await setAd("52", { effectiveStatus: "PAUSED" });
     expect(await unread()).toBeNull();
+    // Leads of an account we did not have by then were dropped as not ours.
+    await db.update(adAccount).set({ createdAt: new Date() });
+    expect((await unread())?.why).toBe("forms");
+    await db.update(adAccount).set({ createdAt: new Date(old - 24 * HOUR) });
     // It spent after that: a form it opens now is not the one that ended.
     await setDay("52", { day: addDays(TODAY, -4) });
     expect((await unread())?.why).toBe("forms");
@@ -122,6 +130,19 @@ describe("leadKnowledge", () => {
     await setDay("52", { day: addDays(TODAY, -4) });
     await setAd("52", { creativeFetchedAt: new Date(Date.now() - 40 * HOUR) });
     expect(await unread()).toBeNull();
+  });
+
+  it("knows an ad made from a post by the forms its stored leads came through, and none without them", async () => {
+    await setAd("51", { creative: creative("1", { leadFormId: null }) });
+    expect([...(await known()).unknown.ad]).toEqual(["51"]);
+    await db.update(lead).set({ formId: "3001" });
+    expect(await unread()).toBeNull();
+    await forms({ readAt: { "3002": Date.now() } });
+    expect([...(await known()).unknown.ad]).toEqual(["51"]);
+    // An ad we know nothing of stays unknown, whatever its leads came through.
+    await forms({ readAt: { "3001": Date.now(), "3002": Date.now() } });
+    await setAd("51", { creative: null });
+    expect([...(await known()).unknown.ad]).toEqual(["51"]);
   });
 
   it("takes an ad for a website or a chat by where it leads, before any result, and by old results no longer", async () => {

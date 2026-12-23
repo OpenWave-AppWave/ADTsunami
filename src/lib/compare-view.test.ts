@@ -51,6 +51,15 @@ describe("Poisson rate test (leads per amount spent)", () => {
   });
 });
 
+it("a side whose leads are not known wins and loses nothing by leads or their cost", () => {
+  const [a, b] = [totals({ clicks: 100, impressions: 5000, spend: 1000, leads: 20 }), totals({ clicks: 300, impressions: 5000, spend: 1000, leads: 50, leadsUnknown: true })];
+  expect(significance(a, b, true)).toMatchObject({ ctr: { verdict: "95" }, leadRate: null, qualifiedRate: null, cpl: null });
+  expect(metricValues(b)).toMatchObject({ leads: 50, cpl: null, cpc: 1000 / 300 });
+  const metric = (key: string) => METRICS.find((m) => m.key === key)!;
+  expect(compareMetric(metric("leads"), 20, 50, true, true)).toEqual({ diff: null, winner: null });
+  expect(compareMetric(metric("clicks"), 100, 300, true, true).winner).toBe("b");
+});
+
 describe("metric direction and difference", () => {
   it("lower CPL wins, higher CTR wins, spend has no winner", () => {
     expect(compareMetric(metric("cpl"), 100, 80, true)).toEqual({ diff: -0.2, winner: "b" });

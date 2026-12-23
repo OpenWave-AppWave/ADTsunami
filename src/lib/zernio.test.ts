@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResult } from "./ads-http";
-import { adAccountCurrency, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, keyProblem, listAdAccounts, listLeads, liveAdsets, liveCampaigns, storedAds } from "./zernio";
+import { adAccountCurrency, adIdentities, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, keyProblem, listAdAccounts, listLeads, liveAdsets, liveCampaigns, pageLeadForms, storedAds } from "./zernio";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -156,6 +156,23 @@ describe("formLeads", () => {
     expect(form.ok && [form.value.leads.length, form.value.more]).toEqual([20, true]);
     const all = await listLeads("k", { since: 100, until: 200 });
     expect(all.ok && [all.value.leads.length, all.value.more]).toEqual([20, true]);
+  });
+
+  it("follows a cursor given without a word on whether there is more, and keeps a lead from a place we do not know", async () => {
+    let n = 0;
+    vi.stubGlobal("fetch", async () => json(n++ ? { data: [{ ...lead, leadgenId: "992" }] } : { data: [{ ...lead, publisherPlatform: "messenger" }], pagination: { nextCursor: "c2" } }));
+    const result = await formLeads("k", "acc_1", "4001", "3001", { since: 100 });
+    expect(result.ok && [result.value.leads.map((l) => [l.leadgenId, l.publisherPlatform ?? null]), result.value.skipped]).toEqual([[["991", null], ["992", null]], undefined]);
+  });
+
+  it("asks for no list of forms or names once the time is up", async () => {
+    const fetched = vi.fn(async () => json({ data: [], pages: [] }));
+    vi.stubGlobal("fetch", fetched);
+    const late = { deadline: Date.now() - 1 };
+    const error = { ok: false, error: { kind: "transient", code: "deadline" } };
+    expect(await pageLeadForms("k", "acc_1", "4001", late)).toEqual(error);
+    expect(await adIdentities("k", "acc_1", "1001", late)).toEqual(error);
+    expect(fetched).not.toHaveBeenCalled();
   });
 
   it("names a Page the login was not granted", async () => {

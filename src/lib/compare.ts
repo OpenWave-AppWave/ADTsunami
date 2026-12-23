@@ -5,6 +5,7 @@ import { objectReach } from "@/lib/ads-sync";
 import type { CompareKind, DayFigures, SideTotals } from "@/lib/compare-view";
 import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
+import { leadsOf as knowledgeOf } from "@/lib/lead-access";
 import { majorToMetaAmount } from "@/lib/meta-currency";
 import { allow } from "@/lib/rate-limit";
 import type { Period } from "@/lib/stats";
@@ -87,13 +88,14 @@ const numOrNull = (v: unknown) => (v === null || v === undefined ? null : Number
 export type SideFunnel = { medianFirstContactS: number | null; p75FirstContactS: number | null; within5m: number; within1h: number; within24h: number };
 export type SideFigures = { totals: Omit<SideTotals, "reach">; funnel: SideFunnel; days: (DayFigures & { results: number | null })[] };
 
-/** Ad days and leads of one object over a period (two queries in parallel); reach is read apart (`objectReach`). */
+/** Ad days and leads of one object over a period, and whether its leads are known; reach is read apart (`objectReach`). */
 export async function sideFigures(o: CompareObject, p: Period): Promise<SideFigures> {
   const column = COLUMN[o.kind];
   const leadsOf = sql`from lead l join ad_account a on a.id = l.ad_account_id
     where l.ad_account_id = ${o.accountId} and l.${column} = ${o.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${p.since} and ${p.until}`;
   const firstContact = sql`extract(epoch from l.first_contact_at - l.created_time)`;
-  const [days, leads] = await Promise.all([
+  const [known, days, leads] = await Promise.all([
+    knowledgeOf(o.accountId, p),
     db.execute<Record<string, string | null>>(sql`
       with d as (
         select day, sum(spend) spend, sum(impressions) impressions, sum(clicks) clicks, sum(results) results from ad_day
@@ -137,6 +139,7 @@ export async function sideFigures(o: CompareObject, p: Period): Promise<SideFigu
       wonValued: num(l.won_valued),
       revenue: num(l.revenue),
       days: dayRows.length,
+      ...((known.unknown[o.kind].has(o.id) || known.elsewhere[o.kind].has(o.id)) && { leadsUnknown: true }),
     },
     funnel: {
       medianFirstContactS: numOrNull(l.median_first_contact),

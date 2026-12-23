@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 // Types only: the server modules stay out of the browser bundle.
 import type { AdObject } from "@/db/schema";
 import type { ChangePreview } from "@/lib/ad-changes";
-import { changeEffect, changeValue, money, needsNameConfirmation, sameName } from "@/lib/ad-change-text";
+import { changeEffect, changeValue, money, needsNameConfirmation, nothingToConfirm, sameName } from "@/lib/ad-change-text";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
@@ -80,7 +80,7 @@ export function ActionHint({ label, children }: { label: string; children: React
  * budget change); only then is anything written.
  */
 export function ChangeControls(props: ChangeControlsProps) {
-  const { type, id, name, currency, status, budget, activate, recommendation, size = "sm", onChanged, children } = props;
+  const { type, id, name, status, budget, activate, recommendation, size = "sm", onChanged, children } = props;
   const t = useTranslations("changes");
   const common = useTranslations("common");
   const errorText = useErrorText();
@@ -93,6 +93,8 @@ export function ChangeControls(props: ChangeControlsProps) {
   const [mode, setMode] = useState<ChangeMode>("status");
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [preview, setPreview] = useState<ChangePreview | null>(null);
+  // The account's own, once it was read: the page may be older than a correction of it.
+  const currency = preview?.currency ?? props.currency;
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [typedName, setTypedName] = useState("");
@@ -108,7 +110,7 @@ export function ChangeControls(props: ChangeControlsProps) {
       if (!result.ok) return setError(errorText(result.error));
       const held = result.preview.dailyBudget ?? result.preview.lifetimeBudget;
       setPreview(result.preview);
-      setAmount(recommendation?.amount ?? (held ? metaAmountToMajor(BigInt(held), currency) : ""));
+      setAmount(recommendation?.amount ?? (held ? metaAmountToMajor(BigInt(held), result.preview.currency) : ""));
       setTypedName("");
       setError(message);
     });
@@ -128,10 +130,8 @@ export function ChangeControls(props: ChangeControlsProps) {
   const current = mode === "status" ? (preview?.status ?? null) : field && preview ? (preview[field === "daily_budget" ? "dailyBudget" : "lifetimeBudget"] as string) : null;
   const typed = mode === "budget" ? majorToMetaAmount(amount, currency) : null;
   const after = mode === "status" ? intent : typed?.toString() ?? null;
-  let note: string | null = null;
-  if (preview && mode === "status" && preview.status === "other") note = t("dialog.notChangeable");
-  else if (preview && mode === "status" && preview.status === intent) note = t(intent === "paused" ? "dialog.alreadyPaused" : "dialog.alreadyActive");
-  else if (preview && mode === "budget" && !field) note = t("dialog.noBudget");
+  const nothing = preview && nothingToConfirm(mode, intent, preview, props.currency);
+  let note = nothing ? t(`dialog.${nothing}`) : null;
   // Without its budget nobody can say what they confirm: it may only be read again.
   const blocked = note === null && preview !== null && mode === "status" && intent === "active" && preview.spends === null;
   if (blocked) note = t("spends.blocked", { reason: reasonText(preview.spendsError ?? "change_read_failed") });

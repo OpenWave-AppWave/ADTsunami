@@ -2,7 +2,7 @@ import { createFormatter, createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
-import { changeEffect, type ChangeT, changeValue, heldBudget, needsNameConfirmation, sameName, type Spending, spendingMoved, spendingText, spendingTotal } from "./ad-change-text";
+import { changeEffect, type ChangeT, changeValue, heldBudget, needsNameConfirmation, nothingToConfirm, sameName, type Spending, spendingMoved, spendingText, spendingTotal } from "./ad-change-text";
 
 const plT = createTranslator({ locale: "pl", messages: pl, namespace: "changes" }) as unknown as ChangeT;
 const enT = createTranslator({ locale: "en", messages: en, namespace: "changes" }) as unknown as ChangeT;
@@ -38,16 +38,29 @@ describe("changeEffect (the dialog's preview, feature 014)", () => {
     expect(effect(enT, enF, { ...lifetime, budgetRemaining: null })).toBe("Lifetime budget: PLN 1,000.00 → PLN 1,500.00 (+50%).");
   });
 
-  it("says that a used-up lifetime budget starts a running object again, and only that", () => {
+  it("says that a used-up or nearly used-up lifetime budget starts a running object again, and only that", () => {
     const usedUp = { ...pause, type: "adset", field: "lifetime_budget", before: "100000", after: "150000", budgetRemaining: "0" } as const;
-    const again = /^The lifetime budget is used up, so this ad set has stopped\. With the new budget it starts spending again at once\. Lifetime budget: PLN 1,000\.00/;
-    expect(effect(enT, enF, usedUp)).toMatch(again);
-    expect(effect(plT, plF, { ...usedUp, type: "campaign" })).toMatch(/^Budżet całkowity jest wykorzystany, dlatego ta kampania się zatrzymała\. Z nowym budżetem od razu znów zacznie wydawać\./);
-    for (const other of [{ ...usedUp, running: false }, { ...usedUp, budgetRemaining: "2000" }, { ...usedUp, after: "90000" }]) expect(effect(enT, enF, other)).toMatch(/^Lifetime budget:/);
+    const again = /starts spending again at once\. Lifetime budget: PLN 1,000\.00/;
+    for (const left of ["0", "7", "1000"]) expect(effect(enT, enF, { ...usedUp, budgetRemaining: left })).toMatch(again);
+    expect(effect(plT, plF, { ...usedUp, type: "campaign" })).toMatch(/od razu znów zacznie wydawać\./);
+    for (const other of [{ ...usedUp, running: false }, { ...usedUp, budgetRemaining: "2000" }, { ...usedUp, after: "90000" }, { ...usedUp, budgetRemaining: "1000", after: "99500" }]) expect(effect(enT, enF, other)).toMatch(/^Lifetime budget:/);
   });
 
   it("uses the currency's own offsets (whole yen)", () => {
     expect(effect(enT, enF, { ...pause, currency: "JPY", field: "daily_budget", before: "1000", after: "1200" })).toMatch(/^Daily budget: ¥1,000 → ¥1,200 \(\+20%\)/);
+  });
+});
+
+describe("nothingToConfirm (the dialog)", () => {
+  const live = { status: "paused", dailyBudget: "5000", lifetimeBudget: null, currency: "JPY" };
+  it("changes no budget in another currency than the page's, and still pauses and resumes", () => {
+    expect(nothingToConfirm("budget", "active", live, "USD")).toBe("currencyChanged");
+    expect(nothingToConfirm("budget", "active", live, "JPY")).toBeNull();
+    expect(nothingToConfirm("budget", "active", { ...live, dailyBudget: null }, "JPY")).toBe("noBudget");
+    expect(nothingToConfirm("status", "active", live, "USD")).toBeNull();
+    expect(nothingToConfirm("status", "paused", { ...live, status: "active" }, "USD")).toBeNull();
+    expect(nothingToConfirm("status", "paused", live, "USD")).toBe("alreadyPaused");
+    expect(nothingToConfirm("status", "active", { ...live, status: "other" }, "JPY")).toBe("notChangeable");
   });
 });
 

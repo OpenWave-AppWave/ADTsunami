@@ -433,11 +433,18 @@ describe("import", () => {
       forms = ["3002"];
       await checkZernioLeadPages(minutes(15), pages);
       expect((await cursor()).ended).toEqual({ "3001": minutes(15).getTime() });
-      forms = [];
+      // Read whole too long ago; and an empty list says nothing of any form.
+      forms = ["3003"];
       await checkZernioLeadPages(minutes(200), pages);
       expect((await cursor()).ended).toEqual({ "3001": minutes(15).getTime() });
-      forms = ["3001"];
+      forms = [];
       await checkZernioLeadPages(minutes(215), pages);
+      expect((await cursor()).ended).toEqual({ "3001": minutes(15).getTime() });
+      // A rewind keeps it: the form cannot be read again.
+      await db.transaction((t) => rewindLeadCursors(t, minutes(216)));
+      expect((await cursor()).ended).toEqual({ "3001": minutes(15).getTime() });
+      forms = ["3001"];
+      await checkZernioLeadPages(minutes(230), pages);
       expect((await cursor()).ended).toEqual({});
     });
 
@@ -459,6 +466,75 @@ describe("import", () => {
       });
       expect(await cursor()).toMatchObject({ polledAt: 0 });
       expect((await cursor()).since).toBeLessThan(back);
+    });
+
+    it("a rewind made during the very first poll stays as well", async () => {
+      await db.delete(appSetting).where(eq(appSetting.name, "leads_cursor_zernio"));
+      await pollZernioLeads(now, {
+        listLeads: async () => {
+          await db.transaction((t) => rewindLeadCursors(t, now));
+          return { ok: true as const, value: { leads: [formOf("3001", at(1))] } };
+        },
+      });
+      expect(await cursor()).toMatchObject({ polledAt: 0 });
+      expect((await cursor()).since).toBeLessThan(unix(now) - 80 * 86_400);
+    });
+
+    it("an answer that names no leads and does not say it is live is no whole read", async () => {
+      await checkZernioLeadPages(now, api(() => ["3001"], () => ({ leads: [], live: false })));
+      expect((await cursor()).readAt).toEqual({});
+    });
+
+    it("listing takes half the time at most, and goes on with the Pages it did not get to", async () => {
+      await db.insert(ad).values(["4002", "4003"].map((pageId, i) => ({ id: `811${i}`, adAccountId: OURS, creative: { format: "image", pageId, leadFormId: `400${i}` } as never })));
+      const clock = vi.spyOn(Date, "now");
+      let slow = 0;
+      clock.mockImplementation(() => now.getTime() + slow);
+      const listed: string[] = [];
+      const pages = {
+        ...api(() => [], () => ({ leads: [], live: true })),
+        pageLeadForms: async (_key: string, _account: string, page: string) => {
+          listed.push(page);
+          slow += 60_000;
+          return { ok: true as const, value: [{ id: `9${page}`, name: "Form" }] };
+        },
+      };
+      await checkZernioLeadPages(now, pages);
+      expect(listed).toHaveLength(2);
+      // The forms of those are read in what is left.
+      expect(pages.formLeads).toHaveBeenCalled();
+      slow = 0;
+      await checkZernioLeadPages(minutes(1), pages);
+      expect(new Set(listed.slice(0, 3)).size).toBe(3);
+      clock.mockRestore();
+    });
+
+    it("a native tick that ran out of time goes on with the forms it did not get to, also those not in use", async () => {
+      await db.delete(metaConnection);
+      const saved = await saveNativeConnection({ appId: "1234567890", appSecret: "a".repeat(32), token: `EAAB${randomBytes(16).toString("hex")}` }, await signedIn(memberId), {
+        debug: async () => ({ ok: true as const, value: { appId: "1234567890", valid: true, scopes: ["ads_read"], expiresAt: null } }),
+        list: async () => ({ ok: true, value: [account(OURS)] }),
+      });
+      expect(saved.ok).toBe(true);
+      await db.update(metaConnection).set({ leadScopesOk: true });
+      const clock = vi.spyOn(Date, "now");
+      let slow = 0;
+      clock.mockImplementation(() => now.getTime() + slow);
+      const read: string[] = [];
+      const pages = {
+        listPages: async () => ({ ok: true as const, value: [{ id: "4001", name: "Our Page", token: "PAGE-token-1234567890" }] }),
+        leadForms: async () => ({ ok: true as const, value: ["3002", "3001"].map((id) => ({ id, name: id })) }),
+        formLeads: async (_secret: string, _token: string, form: string) => {
+          read.push(form);
+          slow += 200_000;
+          return { ok: true as const, value: { leads: [] } };
+        },
+      };
+      await pollNativeLeads(now, pages);
+      slow = 0;
+      await pollNativeLeads(minutes(1), pages);
+      expect(read).toEqual(["3001", "3002"]);
+      clock.mockRestore();
     });
 
     it("a lead that came in an unknown shape, or that Postgres refused, leaves the form not read whole", async () => {

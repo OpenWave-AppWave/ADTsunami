@@ -56,6 +56,19 @@ export function spendingMoved(shown: Spending, now: Spending): boolean {
   );
 }
 
+/** Why a dialog has nothing to confirm (its text's key in `changes.dialog`), or null; `currency`: the one of the page that opened it. */
+export function nothingToConfirm(
+  mode: "status" | "budget",
+  intent: "active" | "paused",
+  preview: { status: string; dailyBudget: string | null; lifetimeBudget: string | null; currency: string },
+  currency: string,
+): "notChangeable" | "alreadyPaused" | "alreadyActive" | "noBudget" | "currencyChanged" | null {
+  if (mode === "status") return preview.status === "other" ? "notChangeable" : preview.status !== intent ? null : intent === "paused" ? "alreadyPaused" : "alreadyActive";
+  // The page's own amounts, and one proposed on it, are in a currency the account no longer has.
+  if (preview.currency !== currency) return "currencyChanged";
+  return preview.dailyBudget === null && preview.lifetimeBudget === null ? "noBudget" : null;
+}
+
 /** What resuming an object may spend, as a sentence. */
 export function spendingText(t: ChangeT, format: ChangeFormat, type: AdObject, { from, budgets }: Spending, currency: string): string {
   if (!budgets.length) return t("spends.none");
@@ -84,6 +97,12 @@ export function sameName(typed: string | undefined, name: string) {
   return plain(typed ?? "") === plain(name);
 }
 
+/**
+ * Whether a lifetime budget is spent, or so nearly (1 % left) that Meta may have stopped the object already: a higher
+ * one makes it spend again. Offset units.
+ */
+export const usedUp = (lifetime: bigint, left: bigint) => left * BigInt(100) <= lifetime;
+
 export type EffectInput = {
   type: AdObject;
   field: AdChangeField;
@@ -103,7 +122,7 @@ export type EffectInput = {
 /**
  * What a change does, in words: pausing stops the ads (with today's spend so far); resuming starts them again, with the budget they may spend; a budget
  * change says the old and new amount, the change in %, and the spend it implies (per day for a daily budget, what is
- * left to spend for a lifetime one), and that a running object whose lifetime budget was used up starts spending again.
+ * left to spend for a lifetime one), and that a running object whose lifetime budget was (nearly) used up starts spending again.
  */
 export function changeEffect(t: ChangeT, format: ChangeFormat, c: EffectInput): string {
   const spend = format.number(c.spendToday, { style: "currency", currency: c.currency });
@@ -118,6 +137,6 @@ export function changeEffect(t: ChangeT, format: ChangeFormat, c: EffectInput): 
   if (c.field === "daily_budget") return `${t("effect.daily", values)} ${t("effect.dailySpend", { amount: values.after })}`;
   const remaining = c.budgetRemaining === null ? null : BigInt(c.budgetRemaining) + after - before;
   const left = remaining === null ? "" : ` ${t("effect.lifetimeLeft", { amount: money(format, remaining > BigInt(0) ? remaining : BigInt(0), c.currency) })}`;
-  const again = c.running && c.budgetRemaining !== null && BigInt(c.budgetRemaining) <= BigInt(0) && remaining !== null && remaining > BigInt(0);
+  const again = c.running && after > before && c.budgetRemaining !== null && usedUp(before, BigInt(c.budgetRemaining)) && remaining !== null && remaining > BigInt(0);
   return `${again ? `${t("effect.startsAgain", { type: c.type })} ` : ""}${t("effect.lifetime", values)}${left}`;
 }

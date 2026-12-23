@@ -8,6 +8,7 @@ import { metricValues } from "@/lib/compare-view";
 import { db } from "@/lib/db";
 import { addDays } from "@/lib/report-period";
 import { breakdown } from "@/lib/stats";
+import { knowLeads } from "@/test/leads-known";
 
 // Feature 016: one side of a comparison counts as `/stats` does with its ad account as the scope. These tests own the
 // ads and leads tables (like stats.db.test.ts).
@@ -56,6 +57,8 @@ beforeAll(async () => {
     impressions: BigInt(impressions),
     clicks: BigInt(clicks),
     results,
+    // Not leads, so that they say nothing of the leads we hold.
+    resultType: results && "link_click",
   });
   await db.insert(adDay).values([
     day("7501", "951", "9501", "8501", "2026-12-01", "100", 10000, 200, "4"),
@@ -87,6 +90,7 @@ beforeAll(async () => {
     // 23:30 UTC on 10 December is 11 December in Warsaw: outside the period.
     paid("C6", "7501", "8501", "2026-12-10T23:30:00Z"),
   ]);
+  await knowLeads();
 });
 
 afterAll(async () => {

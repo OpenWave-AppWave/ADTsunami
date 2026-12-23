@@ -1457,7 +1457,8 @@
     "copy_refused": "Meta did not accept the copy.",
     "copy_incomplete": "Only part of the copy was made. What was made is paused.",
     "copy_unknown": "Meta did not answer, so it is not known whether the copy was made. Check the list before you try again.",
-    "copy_running": "Zernio is still copying. The copy shows up in the list after a sync.",
+    "copy_running": "Zernio is still copying, so we do not know whether the copy will be paused. Open Ads Manager in a few minutes and check it. If it runs, pause it there.",
+    "copy_lost": "Zernio did not say how the copy ended, so we do not know whether it was made or whether it is paused. Check in Ads Manager now, before you try again.",
     "archive_unavailable": "Zernio cannot archive. Pause or delete instead.",
     "remove_limit": "Too many deletions at once: at most 5 in 10 minutes. Try again in a few minutes.",
     "remove_refused": "Meta did not accept the removal. Check it in Ads Manager.",
@@ -2651,6 +2652,7 @@
       "title": "Key numbers",
       "currencies": "A is in {a} and B in {b}: amounts are not compared, rates are.",
       "caption": "Totals of each side in its period, in its ad account's currency. Difference: B against A.",
+      "leadsUnknown": "We cannot be sure we have all leads of both sides, so nothing is compared by leads or their cost.",
       "captionPerDay": "Sums per day of each side's period, in its ad account's currency. Difference: B against A.",
       "metric": "Metric",
       "difference": "B vs A",
@@ -3301,7 +3303,7 @@
       "dailySpend": "Meta spends about {amount} a day on average: up to 75% more on some days, never more than 7 times it in a week.",
       "lifetime": "Lifetime budget: {before} → {after} ({change}).",
       "lifetimeLeft": "About {amount} will be left to spend.",
-      "startsAgain": "The lifetime budget is used up, so this {type, select, campaign {campaign} other {ad set}} has stopped. With the new budget it starts spending again at once."
+      "startsAgain": "The lifetime budget is used up or almost used up, so this {type, select, campaign {campaign} other {ad set}} may have stopped. With the new budget it starts spending again at once."
     },
     "spends": {
       "daily": "{amount} a day",
@@ -3343,6 +3345,7 @@
       "alreadyActive": "Meta already has it active. Nothing to change.",
       "notChangeable": "At Meta this is archived or deleted, so it cannot be paused or resumed.",
       "noBudget": "There is no budget at this level. Change it on the campaign or on its ad sets.",
+      "currencyChanged": "The account's currency was corrected after this page was opened. Reload the page and try again.",
       "amount": "New {field, select, daily_budget {daily budget} other {lifetime budget}} ({currency})",
       "amountHelp": "Meta checks its minimum budget when you confirm.",
       "confirmName": "Type “{name}” to confirm",
@@ -4162,6 +4165,7 @@
         "cpl": "CPL",
         "ctr": "CTR"
       },
+      "leadsUnknown": "We cannot be sure we have all leads of both sides, so nothing is compared by leads or their cost.",
       "significance": "Significance – CPL: {cpl}; CTR: {ctr}.",
       "verdict": {
         "90": "{side} likely better (90%)",

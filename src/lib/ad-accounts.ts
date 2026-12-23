@@ -28,6 +28,11 @@ const storable = (listing: AdAccountInfo[]) => [
  * that goes from a known status to disabled (2) queues one email; a status the source did not know (null) changes nothing.
  */
 export async function applyListing(tx: Tx, connectionId: string, listing: AdAccountInfo[], now = new Date()) {
+  // An empty list where there were accounts is more likely an answer that failed than all of them gone: it marks nothing.
+  if (!listing.length && (await tx.select({ id: adAccountReach.adAccountId }).from(adAccountReach).where(eq(adAccountReach.connectionId, connectionId)).limit(1)).length) {
+    await tx.update(metaConnection).set({ accountsListedAt: now }).where(eq(metaConnection.id, connectionId));
+    return;
+  }
   // Accounts a member removed stay out until restored.
   const removed = listing.length ? new Set((await tx.select({ id: removedAdAccount.id }).from(removedAdAccount).where(inArray(removedAdAccount.id, listing.map((a) => a.id)))).map((r) => r.id)) : new Set<string>();
   const accounts = storable(listing).filter((a) => !removed.has(a.id));

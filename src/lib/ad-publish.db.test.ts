@@ -590,6 +590,12 @@ describe("an ad in an existing ad set", () => {
     expect((await db.select({ own: adset.ownStatus }).from(adset).where(eq(adset.id, "96001")))[0].own).toBe("active");
   });
 
+  it("through Zernio needs the account's confirmed currency too: its budget is shown when it is switched on", async () => {
+    zernioCurrency = null;
+    expect(await previewPublish(memberId, joining(ZERNIO))).toEqual({ ok: false, error: "currency_unknown" });
+    expect(writes).toEqual([]);
+  });
+
   it.each([
     ["adset_gone", { status: "ARCHIVED" }],
     ["adset_gone", { account_id: ZERNIO }],
@@ -892,6 +898,37 @@ describe("deleting what a publish created", () => {
     expect(deletion).toMatchObject({ field: "delete", before: "paused", after: "deleted", state: "applied", requestedBy: memberId });
   });
 
+  it("deletes nothing that is being switched on, or was since the first look", async () => {
+    const mine = input();
+    await published(mine);
+    const { progress, connectionId } = await publish(mine.key);
+    writes = [];
+    const campaignId = progress.campaign?.id ?? "";
+    for (const [objectType, objectId] of [["campaign", campaignId], ["ad", progress.ad?.id ?? ""]] as const) {
+      const [{ id }] = await db
+        .insert(adChange)
+        .values({ connectionId, source: "native", adAccountId: NATIVE, objectType, objectId, objectName: "Test", field: "status", before: "paused", after: "active", requestedBy: memberId, idempotencyKey: randomUUID() })
+        .returning({ id: adChange.id });
+      expect(await deleteCreated(memberId, mine.key)).toEqual({ ok: false, error: "change_in_progress" });
+      // The publish is free again at once.
+      expect((await publish(mine.key)).runningUntil).toBeNull();
+      await db.update(adChange).set({ state: "failed", errorCode: "change_refused" }).where(eq(adChange.id, id));
+    }
+
+    const fetched = globalThis.fetch;
+    let reads = 0;
+    vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+      const answered = await fetched(url, init);
+      // A colleague's resume lands right after the first read of the campaign.
+      if (new URL(url).pathname.endsWith(`/${campaignId}`) && ++reads === 1) switches.set(campaignId, "ACTIVE");
+      return answered;
+    });
+    expect(await deleteCreated(memberId, mine.key)).toEqual({ ok: false, error: "not_paused" });
+    expect(writes).toEqual([]);
+    const [deletion] = await db.select().from(adChange).where(sql`${adChange.objectId} = ${campaignId} and ${adChange.field} = 'delete'`);
+    expect(deletion).toMatchObject({ state: "failed", errorCode: "not_paused" });
+  });
+
   it("leaves a campaign another publish added its ad set to: only this publish's ad set (with its ad) goes", async () => {
     const mine = input();
     await published(mine);
@@ -1034,6 +1071,37 @@ describe("publishing through Zernio", () => {
     expect(await publish(request.key)).toMatchObject({ state: "failed", errorCode: "publish_waiting" });
     failing = null;
     expect(await continuePublish(memberId, request.key)).toEqual({ ok: true, running: false });
+  });
+
+  it("lets anybody follow at any time an ad Zernio is still making, and only that", async () => {
+    const request = input(ZERNIO);
+    failing = { edge: "ads", how: "refuse" };
+    await published(request);
+    failing = null;
+    const other = await createMember(`publish.follow.${randomBytes(3).toString("hex")}@db-test.example`, "Next Publisher", "db-test-password-1234");
+    if (!other.ok) throw new Error("member");
+    const { progress, connectionId } = await publish(request.key);
+    const waiting = async (closed: boolean) => {
+      const [{ id }] = await db
+        .insert(adChange)
+        .values({ connectionId, source: "zernio", adAccountId: ZERNIO, objectType: "ad", objectId: `${request.key}:ad`, objectName: "Reklama", field: "create", before: "", after: "{}", requestedBy: memberId, idempotencyKey: randomUUID() })
+        .returning({ id: adChange.id });
+      if (closed) await db.update(adChange).set({ state: "failed", errorCode: "zernio_x" }).where(eq(adChange.id, id));
+      await db.update(adPublish).set({ createdAt: sql`now() - interval '3 days'`, errorCode: "publish_waiting", progress: { ...progress, ad: { change: id, job: "job_1" } } }).where(eq(adPublish.id, request.key));
+      return id;
+    };
+    writes = [];
+    // A job that has ended would be sent anew.
+    await waiting(true);
+    expect(await continuePublish(memberId, request.key)).toEqual({ ok: false, error: "publish_too_old" });
+    expect(await continuePublish(other.userId, request.key)).toEqual({ ok: false, error: "publish_not_yours" });
+
+    const id = await waiting(false);
+    expect(await publishForPage(request.key, other.userId)).toMatchObject({ continueRefused: null });
+    expect(await continuePublish(other.userId, request.key)).toEqual({ ok: true, running: false });
+    expect(await publish(request.key)).toMatchObject({ state: "created", progress: { ad: { id: "88003" } } });
+    expect((await db.select().from(adChange).where(eq(adChange.id, id)))[0]).toMatchObject({ state: "applied", readBack: "88003" });
+    expect(writes).toEqual([]);
   });
 
   it("refuses a picture larger than Zernio takes before anything is sent", async () => {

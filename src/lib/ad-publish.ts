@@ -7,7 +7,7 @@ import { canonical } from "@/lib/ad-edit-text";
 import { MAX_PHOTO } from "@/lib/ad-generator/constants";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import { keepMade, pictureBytes } from "@/lib/ad-generator/service";
-import { type Connection, changeAccess, connectionColumns, currencyProblem, PREVIEW_FOR, read, readError, readTree, recordPreview, shownPreview, type Source, sourceFor } from "@/lib/ad-changes";
+import { type Connection, changeAccess, closeStale, connectionColumns, currencyProblem, PREVIEW_FOR, read, readError, readTree, recordPreview, shownPreview, type Source, sourceFor } from "@/lib/ad-changes";
 import type { LiveObject } from "@/lib/ad-object";
 import type { PreviewFormat } from "@/lib/ad-preview";
 import {
@@ -315,15 +315,14 @@ async function prepare(input: PublishInput, { ticked = false } = {}) {
   const existingCampaign = joined ? { id: joined.id, name: joined.name } : null;
   const adsetId = joinedAdsetId(input);
   if (joined && !adsetId && !joined.newAdset) return { ok: false as const, error: "campaign_budget" };
+  // Zernio takes a new ad set's budget in whole units of whatever currency the account really has, and what an ad that joins one may spend is shown in ours.
+  const wrong = await currencyProblem(source, { adAccountId: account.id, currency: account.currency });
+  if (wrong) return { ok: false as const, error: wrong };
   let adset: JoinedAdset | null = null;
   if (joined && adsetId) {
     const join = await liveJoin(source, { accountId: account.id, campaignId: joined.id, goal, pageId: input.pageId, app: chat?.app }, adsetId);
     if (!join.ok) return join;
     adset = joinedPart(join.adset);
-  } else {
-    // Zernio takes the new ad set's budget in whole units of whatever currency the account really has.
-    const wrong = await currencyProblem(source, { adAccountId: account.id, currency: account.currency });
-    if (wrong) return { ok: false as const, error: wrong };
   }
   let pixel: { id: string; name: string } | null = null;
   const live = await livePages(source, account.id, { forms: goal === "leads" && chosenForm?.kind === "existing", whatsapp: chat?.app === "whatsapp", only: input.pageId });
@@ -381,12 +380,13 @@ const CONTINUE_FOR = "24 hours";
 const tooOld = sql<boolean>`${adPublish.createdAt} < now() - ${CONTINUE_FOR}::interval`;
 /** Why a member may not finish a publish, or null: only the one who confirmed its summary may, and only for a day; anybody else confirms a summary of their own. */
 const continueProblem = (row: { createdById: string; old: boolean }, memberId: string) => (row.createdById !== memberId ? "publish_not_yours" : row.old ? "publish_too_old" : null);
+/** Zernio is still making the ad, as far as anybody read. Its job may be followed by any member at any time: that sends nothing. */
+const jobRunning = ({ ad }: Progress, changes: { id: string; state: string }[]) => Boolean(ad?.job && !ad.id && changes.some((c) => c.id === ad.change && c.state === "pending"));
 
 /** Continues a publish after its last finished step ("Spróbuj dalej"); `running`: its video is on the way, and the page shows how it goes. */
 export async function continuePublish(memberId: string, id: string, options: RunOptions = {}): Promise<Result<{ running: boolean }>> {
   const [row] = await db.select({ createdById: adPublish.createdById, old: tooOld }).from(adPublish).where(eq(adPublish.id, id));
-  const refused = row ? continueProblem(row, memberId) : "not_found";
-  return refused ? { ok: false, error: refused } : runPublish(memberId, id, options);
+  return row ? runPublish(memberId, id, options, continueProblem(row, memberId)) : { ok: false, error: "not_found" };
 }
 
 /**
@@ -399,10 +399,18 @@ async function sameConnection(row: Row) {
   return found.connectionId === row.connectionId && found.source.kind === row.source ? found : { error: "reconnect_required" };
 }
 
-/** Runs the steps not finished yet; with a video still to be sent `later`, when there is such a thing. */
-async function runPublish(memberId: string, id: string, { later, videoWaitMs = VIDEO_WAIT_MS }: RunOptions): Promise<Result<{ running: boolean }>> {
+/** Runs the steps not finished yet; with a video still to be sent `later`, when there is such a thing. `refused`: why this member may send nothing, only follow what Zernio is still making. */
+async function runPublish(memberId: string, id: string, { later, videoWaitMs = VIDEO_WAIT_MS }: RunOptions, refused: string | null = null): Promise<Result<{ running: boolean }>> {
   const row = await claim(id, ["running", "failed"]);
-  if (!row) return { ok: false, error: "publish_busy" };
+  if (!row) return { ok: false, error: refused ?? "publish_busy" };
+  if (refused) {
+    // Asked while the publish is claimed: a job another run closed meanwhile would be sent again.
+    const change = row.progress.ad?.change;
+    if (!jobRunning(row.progress, change ? await db.select({ id: adChange.id, state: adChange.state }).from(adChange).where(eq(adChange.id, change)) : [])) {
+      await release(id, row.state, row.errorCode);
+      return { ok: false, error: refused };
+    }
+  }
   if (later && row.plan.video && !row.progress.video?.id) {
     // The last failure is over: the page shows the steps again.
     await db.update(adPublish).set({ state: "running", errorCode: null }).where(eq(adPublish.id, id));
@@ -691,8 +699,8 @@ const MAYBE_MADE = ["outcome_unknown", "publish_parts_left", "interrupted", "zer
 async function unfinished({ progress }: Pick<Row, "progress">): Promise<string | null> {
   const open = (["campaign", "adset", "ad"] as const).flatMap((step) => (progress[step]?.change && !progress[step].id ? [progress[step].change] : []));
   if (!open.length) return null;
-  const changes = await db.select({ state: adChange.state, errorCode: adChange.errorCode }).from(adChange).where(inArray(adChange.id, open));
-  if (progress.ad?.job && changes.some((c) => c.state === "pending")) return "publish_waiting";
+  const changes = await db.select({ id: adChange.id, state: adChange.state, errorCode: adChange.errorCode }).from(adChange).where(inArray(adChange.id, open));
+  if (jobRunning(progress, changes)) return "publish_waiting";
   return changes.some((c) => c.state !== "failed" || MAYBE_MADE.includes(c.errorCode ?? "")) ? "delete_unknown" : null;
 }
 
@@ -720,8 +728,29 @@ async function ownTop(credentials: graph.NativeCredentials, objects: Created[], 
   return (campaignOurs ? campaignMade : adsetOurs ? (adsetMade ?? adMade) : adMade) ?? { error: "not_only_ours" };
 }
 
+/** What "Delete created" may delete as everything is now, read live, or why it may not. */
+async function deletable(source: Source, { plan, progress }: Pick<Row, "plan" | "progress">, objects: Created[]): Promise<Created | { error: string }> {
+  const lives = new Map<string, LiveObject>();
+  for (const object of objects) {
+    const live = await read(source, object);
+    if (!live.ok) return { error: readError(live.error, source.kind) };
+    if (live.value.status !== "paused") return { error: "not_paused" };
+    lives.set(object.id, live.value);
+  }
+  if (source.kind === "native") return ownTop(source.credentials, objects, lives);
+  // Zernio takes an ad set or a campaign it once made away with its last ad: one that was there before must keep another.
+  const joined = plan.adset ? ({ type: "adset", id: plan.adset.id } as const) : plan.campaign.kind === "existing" ? ({ type: "campaign", id: plan.campaign.id } as const) : null;
+  if (joined) {
+    const held = await readTree(source, joined);
+    if (!held.ok) return { error: readError(held.error, source.kind) };
+    if (held.value.ads.every((a) => a.id === progress.ad?.id)) return { error: `${joined.type}_would_go` };
+  }
+  return objects.find((o) => o.type === "ad") as Created;
+}
+
 /**
- * "Usuń utworzone": deletes what this publish created, only while all of it is still paused (read live first) and only
+ * "Usuń utworzone": deletes what this publish created, only while all of it is still paused (read live, and once more
+ * when the pending row holds the object, so that nothing switched on in between goes) and only
  * through the connection it was published with. Natively the highest object that holds nothing else goes (a campaign
  * takes its ad set and ad with it, an ad set its ad); a campaign or ad set that also holds other ad sets or ads stays.
  * Refused while nobody knows whether one of its objects was made at all.
@@ -747,26 +776,12 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
   const { source } = found;
   const objects = createdObjects(row);
   if (!objects.length || (source.kind === "zernio" && !objects.some((o) => o.type === "ad"))) return done("deleted", null);
-  const lives = new Map<string, LiveObject>();
-  for (const object of objects) {
-    const live = await read(source, object);
-    if (!live.ok) return done(row.state, readError(live.error, source.kind));
-    if (live.value.status !== "paused") return done(row.state, "not_paused");
-    lives.set(object.id, live.value);
-  }
-  if (row.plan.adset && source.kind === "zernio") {
-    // Zernio takes an ad set it once made away with its last ad: this one was there before, so it must keep another.
-    const held = await readTree(source, { type: "adset", id: row.plan.adset.id });
-    if (!held.ok) return done(row.state, readError(held.error, source.kind));
-    if (held.value.ads.every((a) => a.id === row.progress.ad?.id)) return done(row.state, "adset_would_go");
-  } else if (row.plan.campaign.kind === "existing" && source.kind === "zernio") {
-    // The same for a campaign the member only chose.
-    const held = await readTree(source, { type: "campaign", id: row.plan.campaign.id });
-    if (!held.ok) return done(row.state, readError(held.error, source.kind));
-    if (held.value.ads.every((a) => a.id === row.progress.ad?.id)) return done(row.state, "campaign_would_go");
-  }
-  const top = source.kind === "native" ? await ownTop(source.credentials, objects, lives) : (objects.find((o) => o.type === "ad") as Created);
+  const top = await deletable(source, row, objects);
   if ("error" in top) return done(row.state, top.error);
+  // A resume still on its way, of the object itself or of one that goes with it, may switch it on after the last read.
+  for (const object of objects) await closeStale(db, object.id);
+  const [busy] = await db.select({ id: adChange.id }).from(adChange).where(and(inArray(adChange.objectId, objects.map((o) => o.id)), eq(adChange.state, "pending")));
+  if (busy) return done(row.state, "change_in_progress");
   const [change] = await db
     .insert(adChange)
     .values({
@@ -783,7 +798,15 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
       requestedBy: memberId,
       idempotencyKey: randomUUID(),
     })
+    .onConflictDoNothing()
     .returning({ id: adChange.id });
+  if (!change) return done(row.state, "change_in_progress");
+  const still = await deletable(source, row, objects);
+  const moved = "error" in still ? still.error : still.id === top.id ? null : "changed_meanwhile";
+  if (moved) {
+    await closeChange(change.id, { applied: false, errorCode: moved });
+    return done(row.state, moved);
+  }
   const auth = source.kind === "native" ? { bearer: source.credentials.token, appsecretProof: graph.appsecretProof(source.credentials.token, source.credentials.appSecret) } : { bearer: source.key };
   const result = await adsWrite(change.id, auth);
   if (!result.ok || result.status < 200 || result.status >= 300) {
@@ -835,7 +858,7 @@ export async function publishForPage(id: string, memberId: string) {
     ...publish,
     accountName: row.accountName ?? publish.adAccountId,
     memberName: row.memberName,
-    continueRefused: continueProblem({ createdById: publish.createdById, old: row.old }, memberId),
+    continueRefused: jobRunning(publish.progress, changes) ? null : continueProblem({ createdById: publish.createdById, old: row.old }, memberId),
     access: changeAccess({ kind: row.kind, status: row.status, canWrite: row.canWrite }),
     steps: steps.map((step) => {
       const progress = publish.progress[step];

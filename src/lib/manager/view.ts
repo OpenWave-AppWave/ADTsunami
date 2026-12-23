@@ -137,7 +137,7 @@ export async function dismissRecommendation(memberId: string, id: string, reason
 
 // ---- Test log
 
-export type TestSide = { id: string; name: string; spend: number; leads: number; clicks: number; impressions: number };
+export type TestSide = { id: string; name: string; spend: number; leads: number; clicks: number; impressions: number; leadsUnknown?: boolean };
 export type TestView = typeof managerTest.$inferSelect & { a: TestSide; b: TestSide; tests: { ctr: Test | null; cpl: Test | null } | null };
 
 /** Each account's tests (this week first), the live comparison of running ones (016 figures and test) and the next variable. */
@@ -166,7 +166,7 @@ export async function testLog(accountIds: string[]): Promise<TestLog> {
       const o = t.status === "running" ? await compareObject("ad", id) : null;
       if (!o) return { side: { id, name: names.get(id) ?? id, spend: 0, leads: 0, clicks: 0, impressions: 0 }, totals: null };
       const f = await sideFigures(o, { since: t.startedOn, until: t.endsOn < date ? t.endsOn : date });
-      return { side: { id, name: o.name, spend: f.totals.spend, leads: f.totals.leads, clicks: f.totals.clicks, impressions: f.totals.impressions }, totals: { ...f.totals, reach: null } };
+      return { side: { id, name: o.name, spend: f.totals.spend, leads: f.totals.leads, clicks: f.totals.clicks, impressions: f.totals.impressions, leadsUnknown: f.totals.leadsUnknown }, totals: { ...f.totals, reach: null } };
     };
     const [a, b] = await Promise.all([side(t.adAId), side(t.adBId)]);
     const s = a.totals && b.totals ? significance(a.totals, b.totals, true) : null;

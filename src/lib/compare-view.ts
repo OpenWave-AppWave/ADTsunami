@@ -98,6 +98,8 @@ export type SideTotals = {
   revenue: number;
   /** Days in the period (per-day figures divide by these). */
   days: number;
+  /** Holds an ad whose leads we do not know or that come in elsewhere (`leadKnowledge`): nothing here is judged by leads. */
+  leadsUnknown?: boolean;
 };
 
 type Unit = "money" | "count" | "percent" | "decimal" | "roas";
@@ -130,6 +132,10 @@ export type MetricKey = (typeof METRICS)[number]["key"];
 // Sums over days: shown per day when the member asks (periods of different length).
 const ADDITIVE = new Set<MetricKey>(["spend", "impressions", "clicks", "results", "leads", "meetings", "won", "revenue"]);
 
+// What rests on the number of leads, and what of that says how cheaply they came.
+const OF_LEADS = new Set<MetricKey>(["leads", "leadRate", "cpl", "meetings", "meetingRate", "costPerMeeting", "qualifiedRate", "costPerQualified", "won", "wonRate", "cac", "revenue", "roas"]);
+const COST_OF_LEADS = ["leadRate", "cpl", "costPerMeeting", "costPerQualified", "cac", "roas"] as const;
+
 const div = (a: number, b: number) => (b > 0 ? a / b : null);
 
 /** Every key number of one side; null where it cannot be computed ("—"). Per day divides the sums by the days. */
@@ -158,6 +164,7 @@ export function metricValues(t: SideTotals, perDay = false): Record<MetricKey, n
     revenue: t.revenue,
     roas: div(t.revenue, t.spend),
   };
+  if (t.leadsUnknown) for (const key of COST_OF_LEADS) values[key] = null;
   if (perDay && t.days > 0) for (const key of ADDITIVE) values[key] = values[key] === null ? null : (values[key] as number) / t.days;
   return values;
 }
@@ -167,9 +174,11 @@ export type RowDiff = { diff: number | "new" | "currency" | null; winner: Winner
 
 /**
  * B against A for one key number: the relative change (`delta`) and the better side by the metric's direction. Money
- * in two currencies is not compared ("currency"); ratios (CTR, ROAS) still are.
+ * in two currencies is not compared ("currency"); ratios (CTR, ROAS) still are. While leads of a side are not known
+ * (`leadsUnknown`), nothing that rests on them is.
  */
-export function compareMetric(metric: (typeof METRICS)[number], a: number | null, b: number | null, sameCurrency: boolean): RowDiff {
+export function compareMetric(metric: (typeof METRICS)[number], a: number | null, b: number | null, sameCurrency: boolean, leadsUnknown = false): RowDiff {
+  if (leadsUnknown && OF_LEADS.has(metric.key)) return { diff: null, winner: null };
   if (metric.unit === "money" && !sameCurrency) return { diff: "currency", winner: null };
   const diff = delta(b, a);
   if (a === null || b === null || metric.better === null) return { diff, winner: null };
@@ -213,10 +222,12 @@ export function poissonRate(x1: number, e1: number, x2: number, e2: number): Tes
 export const SIGNIFICANCE_KEYS = ["ctr", "leadRate", "meetingRate", "qualifiedRate", "wonRate", "cpl"] as const;
 export type SignificanceKey = (typeof SIGNIFICANCE_KEYS)[number];
 
-/** The tests of the rates with counts behind them; CPL (leads per spend) only in one currency (null otherwise). */
+/** The tests of the rates with counts behind them; CPL (leads per spend) only in one currency, and nothing by leads while a side's are not known (null then). */
 export function significance(a: SideTotals, b: SideTotals, sameCurrency: boolean): Record<SignificanceKey, Test | null> {
+  const ctr = twoProportion(a.clicks, a.impressions, b.clicks, b.impressions);
+  if (a.leadsUnknown || b.leadsUnknown) return { ctr, leadRate: null, meetingRate: null, qualifiedRate: null, wonRate: null, cpl: null };
   return {
-    ctr: twoProportion(a.clicks, a.impressions, b.clicks, b.impressions),
+    ctr,
     leadRate: twoProportion(a.leads, a.clicks, b.leads, b.clicks),
     meetingRate: twoProportion(a.meetings, a.leads, b.meetings, b.leads),
     qualifiedRate: twoProportion(a.qualified, a.leads, b.qualified, b.leads),
@@ -253,7 +264,7 @@ export function compareCsvRows(a: CsvSide, b: CsvSide, perDay: boolean): (string
     ["until", a.period.until, b.period.until, null, null],
     ["figures", perDay ? "per_day" : "totals", perDay ? "per_day" : "totals", null, null],
     ...shownMetrics(a.totals, b.totals).map((m) => {
-      const { diff } = compareMetric(m, va[m.key], vb[m.key], same);
+      const { diff } = compareMetric(m, va[m.key], vb[m.key], same, a.totals.leadsUnknown || b.totals.leadsUnknown);
       const test = (SIGNIFICANCE_KEYS as readonly string[]).includes(m.key) ? tests[m.key as SignificanceKey] : null;
       return [m.key, round(va[m.key]), round(vb[m.key]), diff === "currency" ? "different_currencies" : typeof diff === "number" ? round(diff) : diff, test ? VERDICT_CODES[test.verdict] : null];
     }),

@@ -480,7 +480,7 @@ export async function formLeads(appSecret: string, pageToken: string, formId: st
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
     if (!after) return { ok: true, value: { leads, ...(parsed.data.paging?.next && { more: true }), ...(skipped && { skipped }) } };
   }
-  return { ok: true, value: { leads, more: true } };
+  return { ok: true, value: { leads, more: true, ...(skipped && { skipped }) } };
 }
 
 const adItem = z.object({

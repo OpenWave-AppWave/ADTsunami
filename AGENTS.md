@@ -249,7 +249,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   sent again. Everything is created `PAUSED`; activation is the 014 status change. A publish starts only with the
   summary the member was shown (`previewPublish` records it with the plan; through Zernio only with the account's
   confirmed currency), and continues or deletes only on the connection it ran on. Only the member who confirmed it
-  continues it, within 24 hours (Zernio's keys last as long). A step's row and its id in `progress` are written in one
+  continues it, within 24 hours (Zernio's keys last as long); only an ad job Zernio still runs may be followed by anybody
+  at any time (`jobRunning`: it sends nothing). A step's row and its id in `progress` are written in one
   transaction (`settleStep`). A failed Zernio ad job is sent again under a new key only when Zernio said it left nothing
   (`leftNothing`), otherwise never (`publish_parts_left`). "Delete created" removes the highest object that holds nothing else (campaign, else our ad
   set, else our ad) and refuses (`not_only_ours`) otherwise, and while nobody knows whether one of its objects was made
