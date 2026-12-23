@@ -3,6 +3,7 @@ import { ad, adAccount, adAccountGoal, adChange, managerAutopilot, managerRecomm
 import { accessFor, applyChange, type ChangeAccess, type ChangeOutcome, type ChangeRequest } from "@/lib/ad-changes";
 import { compareObject, sideFigures } from "@/lib/compare";
 import { significance, type SideTotals, type Test } from "@/lib/compare-view";
+import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { accountPhase, FAILED_TESTS_TO_MOVE, nextVariable, type Phase, type Variable } from "@/lib/manager/engine";
 import { latestRuns, type PlanRun } from "@/lib/manager/plan";
@@ -52,7 +53,7 @@ export async function managerAccounts(): Promise<ManagerAccount[]> {
           count(*) filter (where (l.created_time at time zone 'UTC' at time zone (select tz from t))::date > (select d from today) - 7) leads7,
           count(*) filter (where (l.created_time at time zone 'UTC' at time zone (select tz from t))::date > (select d from today) - 14) leads14,
           count(*) leads30
-        from lead l where l.ad_account_id = ${a.id} and l.created_time > now() - interval '31 days'
+        from lead l where l.ad_account_id = ${a.id} and ${counted} and l.created_time > now() - interval '31 days'
           and (l.created_time at time zone 'UTC' at time zone (select tz from t))::date > (select d from today) - 30`);
       const r = rows[0];
       const target = a.goal?.targetCpl ? Number(a.goal.targetCpl) : null;
@@ -79,7 +80,7 @@ export async function managerAccounts(): Promise<ManagerAccount[]> {
 /** Won / leads over 90 days in %, when at least 3 were won (the close rate when none is set). */
 async function closeRate90(accountId: string) {
   const { rows } = await db.execute<{ won: string; leads: string }>(sql`
-    select count(*) filter (where stage = 'won') won, count(*) leads from lead where ad_account_id = ${accountId} and created_time > now() - interval '90 days'`);
+    select count(*) filter (where l.stage = 'won') won, count(*) leads from lead l where l.ad_account_id = ${accountId} and ${counted} and l.created_time > now() - interval '90 days'`);
   const won = num(rows[0].won);
   return won >= 3 ? Math.round((won / num(rows[0].leads)) * 10_000) / 100 : null;
 }

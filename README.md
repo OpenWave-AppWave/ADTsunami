@@ -26,6 +26,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   owner, notes, a contact log, follow-ups and a CRM flag. Leads export to CSV.
 - Speed to lead: time to first contact, a target time per team, and reminders by email and Slack.
 - Booked meetings with reminders before the meeting and a "did it take place?" prompt afterwards.
+- Trolls and tests: "Do not count in statistics" on a lead, or on several in the list. Such a lead leaves every figure, ad
+  score, alert and AI manager decision and reminds nobody, stays on the list marked, and comes back with one click.
 - Deleting a lead erases its personal data but keeps the dates, stage and value for the statistics.
 
 **Analysis**

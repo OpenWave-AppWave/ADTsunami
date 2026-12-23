@@ -1929,7 +1929,9 @@
         "recordingTranscribed": "Call recording transcribed",
         "recordingFailed": "Call recording could not be transcribed",
         "sent": "{actor} sent it to Hydrophone",
-        "enrolled": "{actor} sent it to a campaign in MailOcean and confirmed the basis for emailing"
+        "enrolled": "{actor} sent it to a campaign in MailOcean and confirmed the basis for emailing",
+        "notCounted": "{actor} took the lead out of the statistics",
+        "countedAgain": "{actor} put the lead back into the statistics"
       },
       "delete": {
         "button": "Erase personal data",
@@ -2055,7 +2057,8 @@
       "mine": "Mine",
       "uncontacted": "Not contacted",
       "today": "Follow-up today",
-      "meetings": "Meetings"
+      "meetings": "Meetings",
+      "excluded": "Not counted"
     },
     "agesLabel": "Waiting",
     "ages": {
@@ -2250,6 +2253,17 @@
       "sending": "{app} is being told that this person's data was erased.",
       "told": "{app} knows that this person's data was erased here. Someone decides there whether to erase it too.",
       "failed": "{app} could not be told. The person's data may still be there."
+    },
+    "counting": {
+      "title": "Statistics",
+      "badge": "Not counted",
+      "takeOut": "Do not count in statistics",
+      "putBack": "Count again",
+      "named": "{action}: {name}",
+      "countedBody": "This lead counts in the statistics. Take out trolls and tests: spend stays, so the cost per lead goes up. Meta's own count of results does not change.",
+      "excludedBody": "No figure, ad score, alert or AI manager decision counts this lead, and nobody is reminded to contact it. Spend stays, so the cost per lead is higher.",
+      "out": "{count, plural, =0 {Nothing changed: already not counted.} one {The lead no longer counts in the statistics.} other {# leads no longer count in the statistics.}}",
+      "back": "{count, plural, =0 {Nothing changed: already counted.} one {The lead counts in the statistics again.} other {# leads count in the statistics again.}}"
     }
   },
   "compare": {

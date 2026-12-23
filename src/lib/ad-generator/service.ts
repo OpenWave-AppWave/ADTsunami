@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, ad, adBrief, adCopyVersion, adImage, type AiProvider, appSetting, generationCost, user } from "@/db/schema";
+import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
 import { withoutMetadata } from "@/lib/image-metadata";
@@ -308,7 +309,7 @@ export async function winnerAds() {
       select l.ad_id, max(l.ad_account_id) ad_account_id, count(*) leads,
         count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won
       from lead l
-      where l.ad_id is not null and l.created_time >= (now() at time zone 'UTC') - interval '90 days'
+      where l.ad_id is not null and ${counted} and l.created_time >= (now() at time zone 'UTC') - interval '90 days'
       group by 1
     ), spend as (
       select d.ad_id, sum(d.spend) spend from ad_day d

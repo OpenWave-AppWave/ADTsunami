@@ -5,6 +5,7 @@ import { fetchThumbnail, isThumbnailType, MAX_MEDIA_IMAGE, MEMBER_TIMEOUT_MS, WO
 import type { Outcome } from "@/lib/ads-types";
 import { backoffMs, syncWindow } from "@/lib/ads-sync";
 import { nativeCredentials, zernioSetting } from "@/lib/connections";
+import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import * as graph from "@/lib/meta-graph";
 import { allow } from "@/lib/rate-limit";
@@ -232,7 +233,7 @@ export async function adResults(found: { id: string; adAccountId: string; timeZo
         sql`select count(*) leads, count(*) filter (where l.meeting_booked_at is not null) meetings, count(*) filter (where l.qualified_at is not null) qualified,
           count(*) filter (where l.stage = 'won') won, sum(l.value) filter (where l.stage = 'won' and l.currency = ${found.currency}) revenue
           from lead l join ad_account a on a.id = l.ad_account_id
-          where l.ad_id = ${found.id} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${since} and ${until}`,
+          where l.ad_id = ${found.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${since} and ${until}`,
       )
       .then((r) => r.rows),
     db
@@ -240,12 +241,12 @@ export async function adResults(found: { id: string; adAccountId: string; timeZo
         sql`select g.day::date::text as day,
           coalesce((select sum(spend) from ad_day d where d.ad_id = ${found.id} and d.day = g.day::date), 0) spend,
           (select count(*) from lead l join ad_account a on a.id = l.ad_account_id
-            where l.ad_id = ${found.id} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date = g.day::date) leads
+            where l.ad_id = ${found.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date = g.day::date) leads
           from generate_series(${since}::date, ${until}::date, interval '1 day') g(day) order by 1`,
       )
       .then((r) => r.rows.map((d) => ({ day: d.day, spend: num(d.spend), leads: num(d.leads) }))),
     db
-      .select({ id: lead.id, createdTime: lead.createdTime, fullName: lead.fullName, email: lead.email, stage: lead.stage, erasedAt: lead.erasedAt, contentMissing: lead.contentMissing })
+      .select({ id: lead.id, createdTime: lead.createdTime, fullName: lead.fullName, email: lead.email, stage: lead.stage, erasedAt: lead.erasedAt, excludedAt: lead.excludedAt, contentMissing: lead.contentMissing })
       .from(lead)
       .where(and(eq(lead.adId, found.id), eq(lead.adAccountId, found.adAccountId)))
       .orderBy(desc(lead.createdTime))

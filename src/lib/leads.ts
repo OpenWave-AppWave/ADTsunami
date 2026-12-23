@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { ad, adAccount, appConnection, campaign, CONTACT_KINDS, type ContactKind, erasureRequest, externalRef, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, oceanInbox, oceanProposal, type LeadStage, type ORIGIN_KINDS, piiToken, piiTokenRef, user } from "@/db/schema";
@@ -15,7 +15,7 @@ export const LEADS_PAGE_SIZE = 50;
 export const EXPORT_MAX_ROWS = 50_000;
 const MAX_NOTE = 5000;
 
-export const LEAD_VIEWS = ["all", "mine", "uncontacted", "today", "meetings"] as const;
+export const LEAD_VIEWS = ["all", "mine", "uncontacted", "today", "meetings", "excluded"] as const;
 export type LeadView = (typeof LEAD_VIEWS)[number];
 const AGES = { "5m": 5 * 60_000, "1h": 3_600_000, "24h": 86_400_000 } as const;
 export const LEAD_AGES = Object.keys(AGES) as (keyof typeof AGES)[];
@@ -27,15 +27,15 @@ const MEETINGS_PAST_MS = 30 * 86_400_000;
 const MEETING_OUTCOME_MS = 2 * 3_600_000;
 
 /** Whether the lead page and the lists ask "did the meeting take place?" (feature 017): never changes the stage itself. */
-export function meetingOutcomeDue(l: { stage: LeadStage; meetingAt: Date | null }, now = new Date()) {
-  return l.stage === "meeting_booked" && l.meetingAt !== null && now.getTime() >= l.meetingAt.getTime() + MEETING_OUTCOME_MS;
+export function meetingOutcomeDue(l: { stage: LeadStage; meetingAt: Date | null; excludedAt?: Date | null }, now = new Date()) {
+  return !l.excludedAt && l.stage === "meeting_booked" && l.meetingAt !== null && now.getTime() >= l.meetingAt.getTime() + MEETING_OUTCOME_MS;
 }
 
 /**
  * Filters of the leads list and the export (FR-009). `ownerId`: a member id or "nobody". Dates: [from, to). Quick views
  * (feature 009): `mine` (owner `memberId`), `uncontacted` (New, never contacted, optionally `waitingBefore`), `today`
  * (follow-up before `followUpBefore`, the end of today); feature 017: `meetings` (a meeting from 30 days ago on, `now` the
- * boundary of `meetingTime`: upcoming or past).
+ * boundary of `meetingTime`: upcoming or past); `excluded`: taken out of the statistics.
  */
 export type LeadFilters = {
   stage?: LeadStage;
@@ -111,13 +111,15 @@ export function parseLeadFilters(params: URLSearchParams | Record<string, string
 /** Leads known to be of the team's ad accounts: the only ones anybody sees. */
 export const resolved = sql`(${lead.organic} or ${lead.adAccountId} is not null)`;
 
-const uncontacted = sql`(${lead.stage} = 'new' and ${lead.firstContactAt} is null)`;
+// A lead taken out of the statistics asks for no contact either.
+const uncontacted = sql`(${lead.stage} = 'new' and ${lead.firstContactAt} is null and ${lead.excludedAt} is null)`;
 
 /** The condition of a quick view (feature 009). */
 function viewWhere(f: LeadFilters, view: LeadFilters["view"]): SQL | undefined {
   if (view === "mine") return eq(lead.ownerId, f.memberId ?? "");
   if (view === "uncontacted") return and(uncontacted, f.waitingBefore ? lt(lead.createdTime, f.waitingBefore) : undefined);
-  if (view === "today") return lt(lead.followUpAt, f.followUpBefore ?? endOfToday());
+  if (view === "today") return and(lt(lead.followUpAt, f.followUpBefore ?? endOfToday()), isNull(lead.excludedAt));
+  if (view === "excluded") return isNotNull(lead.excludedAt);
   if (view === "meetings") {
     const now = f.now ?? new Date();
     if (f.meetingTime === "upcoming") return gte(lead.meetingAt, now);
@@ -174,6 +176,7 @@ const listColumns = {
   firstContactAt: lead.firstContactAt,
   followUpAt: lead.followUpAt,
   meetingAt: lead.meetingAt,
+  excludedAt: lead.excludedAt,
   // The bytes stay in the database: the list only needs to know whether the thumbnail route has an image.
   hasThumbnail: sql<boolean>`${ad.thumbnail} is not null`,
 };
@@ -204,6 +207,8 @@ export type LeadRow = {
   firstContactAt: Date | null;
   followUpAt: Date | null;
   meetingAt: Date | null;
+  /** Taken out of the statistics. */
+  excludedAt: Date | null;
   hasThumbnail: boolean;
 };
 
@@ -238,7 +243,7 @@ export async function listLeads(filters: LeadFilters, page = 1): Promise<{ rows:
       .offset(offset),
     db.select({ stage: lead.stage, n: count() }).from(lead).where(leadWhere(filters, false)).groupBy(lead.stage),
     db
-      .select({ all: viewCount(undefined), mine: viewCount("mine"), uncontacted: viewCount("uncontacted"), today: viewCount("today"), meetings: viewCount("meetings") })
+      .select({ all: viewCount(undefined), mine: viewCount("mine"), uncontacted: viewCount("uncontacted"), today: viewCount("today"), meetings: viewCount("meetings"), excluded: viewCount("excluded") })
       .from(lead)
       .where(leadWhere(filters, false, false)),
   ]);
@@ -250,7 +255,7 @@ export async function listLeads(filters: LeadFilters, page = 1): Promise<{ rows:
 
 /** New leads, for the navigation badge (FR-014). */
 export async function newLeadCount(): Promise<number> {
-  const [row] = await db.select({ n: count() }).from(lead).where(and(eq(lead.stage, "new"), resolved));
+  const [row] = await db.select({ n: count() }).from(lead).where(and(eq(lead.stage, "new"), isNull(lead.excludedAt), resolved));
   return row.n;
 }
 
@@ -271,10 +276,10 @@ export async function waitingForContact(memberId: string, now = new Date()) {
   const older = (age: keyof typeof AGES) => sql<number>`(count(*) filter (where ${lt(lead.createdTime, new Date(now.getTime() - AGES[age]))}))::int`;
   const tomorrow = endOfToday(now);
   // Days are 23 to 25 hours long: 30 hours before the end of today is always yesterday.
-  const today = and(resolved, eq(lead.stage, "meeting_booked"), gte(lead.meetingAt, endOfToday(new Date(tomorrow.getTime() - 30 * 3_600_000))), lt(lead.meetingAt, tomorrow));
+  const today = and(resolved, isNull(lead.excludedAt), eq(lead.stage, "meeting_booked"), gte(lead.meetingAt, endOfToday(new Date(tomorrow.getTime() - 30 * 3_600_000))), lt(lead.meetingAt, tomorrow));
   const [[ages], [followUps], oldest, [meetings], nextMeetings] = await Promise.all([
     db.select({ "5m": older("5m"), "1h": older("1h"), "24h": older("24h") }).from(lead).where(and(resolved, uncontacted)),
-    db.select({ n: count() }).from(lead).where(and(eq(lead.ownerId, memberId), lt(lead.followUpAt, now))),
+    db.select({ n: count() }).from(lead).where(and(eq(lead.ownerId, memberId), lt(lead.followUpAt, now), isNull(lead.excludedAt))),
     db
       .select({ id: lead.id, firstName, formName: lead.formName, createdTime: lead.createdTime })
       .from(lead)
@@ -532,6 +537,30 @@ export async function updateLead(id: string, who: Actor, version: number, change
     await tx.update(lead).set({ ...values, version: current.version + 1 }).where(eq(lead.id, id));
     await tx.insert(leadEvent).values(events);
     return { ok: true, version: current.version + 1 };
+  });
+}
+
+/**
+ * Takes leads out of the statistics (a troll, a test) or puts them back, with a history row each. Those already so stay
+ * as they are; the answer names the ones it changed, for the undo.
+ */
+export async function setCounted(ids: string[], counted: boolean, memberId: string): Promise<Result<{ ids: string[] }>> {
+  const parsed = z.array(z.uuid()).min(1).max(LEADS_PAGE_SIZE).safeParse(ids);
+  if (!parsed.success) return { ok: false, error: "invalid" };
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .select({ id: lead.id })
+      .from(lead)
+      .where(and(inArray(lead.id, parsed.data), counted ? isNotNull(lead.excludedAt) : isNull(lead.excludedAt), resolved))
+      .orderBy(lead.id)
+      .for("update");
+    const changed = rows.map((r) => r.id);
+    if (changed.length) {
+      const now = new Date();
+      await tx.update(lead).set({ excludedAt: counted ? null : now, version: sql`${lead.version} + 1` }).where(inArray(lead.id, changed));
+      await tx.insert(leadEvent).values(changed.map((id) => ({ leadId: id, type: "counted" as const, actorId: memberId, fromValue: String(!counted), toValue: String(counted), createdAt: now })));
+    }
+    return { ok: true, ids: changed };
   });
 }
 

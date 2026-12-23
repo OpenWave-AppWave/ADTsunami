@@ -1,6 +1,7 @@
 import { desc, eq, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { ad, adAccount, adset, campaign } from "@/db/schema";
+import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { addDays } from "@/lib/report-period";
 
@@ -79,11 +80,11 @@ const scopeAccounts = (scope: Scope): SQL =>
   scope.kind === "account" ? sql`(${scope.id})` : sql`(select id from ad_account where tracked and currency = ${scope.currency})`;
 const scopeCurrency = (scope: Scope): SQL => (scope.kind === "account" ? sql`(select currency from ad_account where id = ${scope.id})` : sql`${scope.currency}`);
 
-/** Leads of the scope created in the period, by the day of their ad account's time zone (cohort). */
+/** Leads that count, of the scope and created in the period, by the day of their ad account's time zone (cohort). */
 function leadCohort(scope: Scope, p: Period, includeOrganic: boolean): SQL {
   const paid = sql`l.ad_account_id in ${scopeAccounts(scope)} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${p.since} and ${p.until}`;
   const organic = includeOrganic ? sql` or (l.organic and l.ad_account_id is null and (l.created_time at time zone 'UTC' at time zone 'Europe/Warsaw')::date between ${p.since} and ${p.until})` : sql``;
-  return sql`(${paid}${organic})`;
+  return sql`(${paid}${organic}) and ${counted}`;
 }
 
 export type Totals = {
@@ -315,7 +316,7 @@ export async function trend(scope: Scope, p: Period): Promise<{ day: string; spe
     select g.day::date::text as day,
       coalesce((select sum(spend) from ad_day d where d.ad_account_id in ${scopeAccounts(scope)} and d.day = g.day::date), 0) spend,
       (select count(*) from lead l join ad_account a on a.id = l.ad_account_id
-        where l.ad_account_id in ${scopeAccounts(scope)} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date = g.day::date) leads
+        where l.ad_account_id in ${scopeAccounts(scope)} and ${counted} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date = g.day::date) leads
     from generate_series(${p.since}::date, ${p.until}::date, interval '1 day') g(day)
     order by 1`);
   return rows.rows.map((r) => ({ day: r.day, spend: num(r.spend), leads: num(r.leads) }));

@@ -4,6 +4,7 @@ import { adset, campaign } from "@/db/schema";
 import { backfillLimit } from "@/lib/ad-backfill";
 import type { ScoreRules } from "@/lib/ad-score-rules";
 import { type Basis, LANES, type Lane, verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
+import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { type Period, presetPeriod } from "@/lib/stats";
 
@@ -252,7 +253,7 @@ export async function analysisRows(account: Account, f: Pick<AnalysisFilters, "p
     ), l as (
       select l.${sql.raw(column)} k, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won
       from lead l
-      where l.ad_account_id = ${account.id} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${since} and ${until}${where("l")}
+      where l.ad_account_id = ${account.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${since} and ${until}${where("l")}
       group by 1
     ), k as (select k from d union select k from l)
     select k.k key, d.spend, d.impressions, d.clicks, d.results, d.result_type, d.link_clicks, d.link_impressions, d.link_spend, d.landing_page_views, d.landing_spend,
@@ -292,7 +293,7 @@ export async function accountTotals(account: Account, period: Period) {
     select (select coalesce(sum(spend), 0) from ad_day where ad_account_id = ${account.id} and day between ${period.since} and ${period.until}) spend,
       (select target_cpl from ad_account_goal where ad_account_id = ${account.id}) target,
       count(*) leads, count(*) filter (where l.qualified_at is not null) qualified
-    from lead l where l.ad_account_id = ${account.id} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${period.since} and ${period.until}`);
+    from lead l where l.ad_account_id = ${account.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${period.since} and ${period.until}`);
   return { spend: num(rows[0].spend), leads: num(rows[0].leads), qualified: num(rows[0].qualified), target: orNull(rows[0].target) };
 }
 

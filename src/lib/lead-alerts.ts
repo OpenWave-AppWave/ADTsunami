@@ -207,7 +207,8 @@ export const meetingReminderWindow = (now: Date, minutes: number) => ({ after: n
 /**
  * One worker tick: queues a follow-up reminder for each lead whose next contact time has come (once per time set; not
  * for closed leads), one SLA alert per lead still uncontacted past the team's limit (leads younger than 24 h), and a
- * meeting reminder once per meeting time of a lead in Meeting booked, the team's lead time before it.
+ * meeting reminder once per meeting time of a lead in Meeting booked, the team's lead time before it. None for a lead
+ * taken out of the statistics.
  */
 export async function queueLeadReminders(now = new Date()) {
   const { slaMinutes, meetingReminderMinutes } = await alertSettings();
@@ -216,7 +217,7 @@ export async function queueLeadReminders(now = new Date()) {
     const due = await tx
       .update(lead)
       .set({ followUpNotifiedAt: now })
-      .where(and(isNotNull(lead.followUpAt), lte(lead.followUpAt, now), isNull(lead.followUpNotifiedAt), notInArray(lead.stage, CLOSED), isNull(lead.erasedAt), resolved))
+      .where(and(isNotNull(lead.followUpAt), lte(lead.followUpAt, now), isNull(lead.followUpNotifiedAt), notInArray(lead.stage, CLOSED), isNull(lead.erasedAt), isNull(lead.excludedAt), resolved))
       .returning({ id: lead.id, followUpAt: lead.followUpAt });
     const late = await tx
       .update(lead)
@@ -227,7 +228,7 @@ export async function queueLeadReminders(now = new Date()) {
           isNull(lead.firstContactAt),
           isNull(lead.slaAlertedAt),
           isNotNull(lead.intakeAt),
-          isNull(lead.erasedAt),
+          isNull(lead.erasedAt), isNull(lead.excludedAt),
           lte(lead.createdTime, new Date(now.getTime() - slaMinutes * 60_000)),
           gt(lead.createdTime, new Date(now.getTime() - DAY_MS)),
         ),
@@ -236,7 +237,7 @@ export async function queueLeadReminders(now = new Date()) {
     const soon = await tx
       .update(lead)
       .set({ meetingRemindedAt: now })
-      .where(and(eq(lead.stage, "meeting_booked"), gt(lead.meetingAt, meetings.after), lte(lead.meetingAt, meetings.until), isNull(lead.meetingRemindedAt), isNull(lead.erasedAt), resolved))
+      .where(and(eq(lead.stage, "meeting_booked"), gt(lead.meetingAt, meetings.after), lte(lead.meetingAt, meetings.until), isNull(lead.meetingRemindedAt), isNull(lead.erasedAt), isNull(lead.excludedAt), resolved))
       .returning({ id: lead.id, meetingAt: lead.meetingAt });
     await queueLeadAlerts(tx, "lead_follow_up", due.map((l) => ({ id: l.id, detail: l.followUpAt?.toISOString() })));
     await queueLeadAlerts(tx, "lead_sla", late);

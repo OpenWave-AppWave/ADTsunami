@@ -24,6 +24,7 @@ import { requireMember } from "@/lib/session";
 import { TrendChart } from "../../stats/trend-chart";
 import { ChangeControls, ChangeNotice } from "../../campaigns/change-controls";
 import { RecentChanges } from "../../changes/change-parts";
+import { NotCountedBadge } from "../../leads/counting";
 import { LeadName, StageBadge } from "../../leads/lead-parts";
 import { RefreshPreview } from "./refresh-preview";
 
@@ -193,6 +194,7 @@ export default async function AdPage({ params }: Props) {
                       <LeadName lead={{ fullName: l.fullName, email: l.email, erased: l.erasedAt !== null, contentMissing: l.contentMissing }} />
                     </Link>
                     <span className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                      {l.excludedAt && <NotCountedBadge />}
                       <StageBadge stage={l.stage} />
                       <time dateTime={l.createdTime.toISOString()} className="text-xs whitespace-nowrap text-text-secondary tabular-nums">
                         {when(l.createdTime)}
