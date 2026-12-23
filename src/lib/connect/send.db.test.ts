@@ -879,7 +879,7 @@ describe("call recordings for Hydrophone", () => {
     expect(await tell("record.erased", { scope: "recording", ref: { type: "recording", id: "theirs" }, peer: { type: "recording", id: r.id } })).toEqual(ok);
     expect(await recordingState(r.id)).toEqual({ state: "failed", error: "deleted_there", forGood: true });
     // Nor can it be fetched once more.
-    expect(await recordingPart({ id: connectionId, app: "hydrophone", baseUrl: peerUrl }, { recordingId: r.id, file: "audio", offset: 0 })).toMatchObject({ ok: false, status: 404 });
+    expect(await recordingPart({ id: connectionId, app: "hydrophone", baseUrl: peerUrl }, { recordingId: r.id, file: "recording", offset: 0 })).toMatchObject({ ok: false, status: 404 });
     expect(await sendRecording(memberId, r.id)).toMatchObject({ ok: false });
     got.length = 0;
     await sendRecording(memberId, big.id);
