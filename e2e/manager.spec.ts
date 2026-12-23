@@ -149,7 +149,7 @@ test("recomputing shows the recommendations with their numbers and the AI's text
   await expect(pauseA).toContainText("Wyjaśnienie AI (pause_ad).");
   await expect(pauseCard("Test - haczyk B")).toContainText("PLN 60.00");
   const cut = card("Cut the budget of campaign “Leady testowe” to PLN 80 a day");
-  await cut.getByText(t.details, { exact: true }).click();
+  await cut.locator("summary").click();
   await expect.poll(async () => plain(await cut.innerText())).toContain("PLN 100.00 → PLN 80.00");
   await expect(plan()).toContainText("Fokus od AI: najpierw zatrzymaj to, co traci pieniądze.");
   // The AI read numbers and object names only, through OpenRouter with zero data retention.
@@ -172,7 +172,7 @@ test("Apply pauses through the live preview dialog; Dismiss takes a reason; both
   expect(value(`select r.status || ' ' || c.actor from manager_recommendation r join ad_change c on c.id = r.ad_change_id where r.object_id = '${adA}';`)).toBe("applied member");
 
   const pauseB = pauseCard("Test - haczyk B");
-  await pauseB.getByRole("button", { name: `${t.dismiss}: ${t.kinds.pause_ad.card.replace("{name}", "Test - haczyk B")}` }).click();
+  await pauseB.getByRole("button", { name: control(t.dismiss, t.kinds.pause_ad.card.replace("{name}", "Test - haczyk B")) }).click();
   await dialog().getByLabel(t.dismissReason).fill("Czekamy na formularz");
   await dialog().getByRole("button", { name: t.dismiss }).click();
   await expect(pauseB).toBeHidden();
