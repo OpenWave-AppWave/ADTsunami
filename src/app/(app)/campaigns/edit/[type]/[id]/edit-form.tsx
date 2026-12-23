@@ -68,6 +68,8 @@ export function EditForm({ form, back }: { form: Form; back: string }) {
   const [review, setReview] = useState<Review | null>(null);
   const [open, setOpen] = useState(false);
   const [refused, setRefused] = useState<Refused | null>(null);
+  // Paused from here, because another end would have started it again.
+  const [paused, setPaused] = useState(false);
   const [checking, startChecking] = useLongTask();
   const [saving, startSaving] = useLongTask();
 
@@ -394,8 +396,24 @@ export function EditForm({ form, back }: { form: Form; back: string }) {
         {!open && refused?.error === "ended_active" && (
           <div className="flex">
             {/* What is typed stays: the review is asked for again once it is paused. */}
-            <ChangeControls type={type} id={id} name={initial.name} currency={account.currency} status="active" budget={null} onChanged={() => setRefused(null)} />
+            <ChangeControls
+              type={type}
+              id={id}
+              name={initial.name}
+              currency={account.currency}
+              status="active"
+              budget={null}
+              onChanged={() => {
+                setRefused(null);
+                setPaused(true);
+              }}
+            />
           </div>
+        )}
+        {paused && !refused && (
+          <p role="status" className="max-w-prose text-sm">
+            {t("review.pausedNow")}
+          </p>
         )}
         <div className="flex flex-wrap gap-2">
           <Button ref={submit} type="submit" pending={checking}>

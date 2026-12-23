@@ -8,7 +8,6 @@ const facts = (over: Partial<AccountFacts> = {}): AccountFacts => ({
   currency: "PLN",
   writable: true,
   target: 50,
-  leadsUnread: false,
   dailyCap: null,
   weeklyCap: null,
   window: 14,
@@ -54,26 +53,25 @@ describe("a campaign for another goal than leads (feature 022)", () => {
   });
 });
 
-describe("an account whose leads cannot be read", () => {
-  it("gets nothing that rests on their number or cost, with a target or an average, and keeps the rest", () => {
+describe("an object some of whose leads may not have reached us", () => {
+  it("gets nothing that rests on their number or cost, with a target or an average, while the rest of the account is judged as always", () => {
     const spent = { spend: 900, spend7: 900, days7: 7 };
     const f = (leadsUnread: boolean, target: number | null) =>
       facts({
-        leadsUnread,
         target,
         testThisWeek: false,
         uncontactedOver24h: 3,
-        ads: ["1", "2"].map((id) => ad({ id, ...spent })).concat(ad({ id: "3", adsetId: "8102", spend: 100, leads: 5, rejected: true })),
-        adsets: [set(spent), set({ id: "8102", spend: 100, leads: 5 })],
-        budgets: [holder({ spend7: 900, leads7: 0 }), holder({ id: "9002" })],
+        ads: ["1", "2"].map((id) => ad({ id, ...spent, leadsUnread })).concat(ad({ id: "3", adsetId: "8102", spend: 100, leads: 5, rejected: true }), ad({ id: "4", adsetId: "8103", ...spent })),
+        adsets: [set({ ...spent, leadsUnread }), set({ id: "8102", spend: 100, leads: 5 })],
+        budgets: [holder({ spend7: 900, leads7: 0, leadsUnread }), holder({ id: "9002", leadsUnread })],
       });
     for (const target of [50, null]) {
       expect(kinds(f(false, target))).toEqual(expect.arrayContaining(["pause_adset", "cut_budget", "new_test"]));
-      expect(kinds(f(true, target))).toEqual(["fix_rejected", "fix_nurture"]);
+      expect(kinds(f(true, target)).sort()).toEqual(["fix_nurture", "fix_rejected", "new_test", "pause_ad"]);
+      expect(only(f(true, target), "pause_ad").map((r) => r.objectId)).toEqual(["4"]);
     }
-    expect(only(f(true, 50), "fix_nurture")[0].snapshot).toMatchObject({ basis: null });
-    expect(only(f(true, 50), "fix_nurture")[0].snapshot.effect).toBeUndefined();
-    expect(kinds(facts({ leadsUnread: true, spend14: 100, leads14: 10, ads: [ad({ spend: 100, leads: 10 })] }))).toEqual([]);
+    expect(kinds(facts({ budgets: [holder()] }))).toEqual(["scale_budget"]);
+    expect(kinds(facts({ budgets: [holder({ leadsUnread: true })] }))).toEqual([]);
   });
 });
 
@@ -401,12 +399,12 @@ describe("helpers", () => {
   });
 
   it("phase: track without a target or leads, lose above target, print at target with 5 leads", () => {
-    expect(accountPhase({ leadsUnread: false, target: null, spend14: 100, leads14: 5, leads30: 5 })).toBe("track");
-    expect(accountPhase({ leadsUnread: false, target: 50, spend14: 100, leads14: 0, leads30: 0 })).toBe("track");
-    expect(accountPhase({ leadsUnread: false, target: 50, spend14: 255, leads14: 5, leads30: 6 })).toBe("lose");
-    expect(accountPhase({ leadsUnread: false, target: 50, spend14: 100, leads14: 0, leads30: 3 })).toBe("lose");
-    expect(accountPhase({ leadsUnread: false, target: 50, spend14: 250, leads14: 5, leads30: 6 })).toBe("print");
-    expect(accountPhase({ leadsUnread: false, target: 50, spend14: 100, leads14: 4, leads30: 6 })).toBe("track");
+    expect(accountPhase({ target: null, spend14: 100, leads14: 5, leads30: 5 })).toBe("track");
+    expect(accountPhase({ target: 50, spend14: 100, leads14: 0, leads30: 0 })).toBe("track");
+    expect(accountPhase({ target: 50, spend14: 255, leads14: 5, leads30: 6 })).toBe("lose");
+    expect(accountPhase({ target: 50, spend14: 100, leads14: 0, leads30: 3 })).toBe("lose");
+    expect(accountPhase({ target: 50, spend14: 250, leads14: 5, leads30: 6 })).toBe("print");
+    expect(accountPhase({ target: 50, spend14: 100, leads14: 4, leads30: 6 })).toBe("track");
   });
 
   it("hormozi: max CAC is half the 30-day profit, max CPL is that times the close rate", () => {

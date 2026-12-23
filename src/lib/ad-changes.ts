@@ -21,7 +21,7 @@ import {
 import type { LiveObject, ObjectSetup, ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { type HeldBudget, needsNameConfirmation, sameName, type Spending } from "@/lib/ad-change-text";
+import { type HeldBudget, needsNameConfirmation, sameName, type Spending, spendingMoved } from "@/lib/ad-change-text";
 import { recordedChanges } from "@/lib/ad-edit-text";
 import { adsWrite, type HttpResult, WORKER_TIMEOUT_MS, type WriteAuth } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
@@ -48,6 +48,11 @@ export const STALE = "5 minutes";
 // How long a dialog's preview may be confirmed (constitution IV: the member saw these values).
 export const PREVIEW_FOR = "10 minutes";
 const BUDGET_FIELDS = ["daily_budget", "lifetime_budget"] as const;
+/** The preview rows beside the fields a change writes: what resuming may spend, and whether a used-up lifetime budget had stopped it. */
+const SPENDS = "spends";
+const USED_UP = "used_up";
+/** Switched on, but stopped by a lifetime budget that is spent: a higher one starts it again. */
+const usedUp = ({ status, lifetimeBudget, budgetRemaining }: LiveObject) => status === "active" && lifetimeBudget !== null && budgetRemaining === BigInt(0);
 
 /** Records what a member was shown under a dialog's key (expired previews are dropped on the way). */
 export async function recordPreview(rows: Omit<typeof changePreview.$inferInsert, "expiresAt">[]) {
@@ -207,30 +212,34 @@ const held = ({ id, dailyBudget, lifetimeBudget, budgetRemaining }: LiveObject):
 
 /**
  * The budgets a paused object may spend once it is resumed, read live: a campaign's own or those of its switched-on ad
- * sets, an ad set's own or its campaign's, an ad's ad set's or campaign's. Null when they cannot be told: a read failed,
- * no budget was found, a campaign has more ad sets than Meta lists, or Zernio does not confirm the account's currency.
+ * sets that have not ended, an ad set's own or its campaign's, an ad's ad set's or campaign's. An error code when they
+ * cannot be told: a read failed, no budget was found, a campaign has more ad sets than Meta lists, or Zernio does not
+ * confirm the account's currency.
  */
-async function spendingOf(source: Source, type: AdObject, found: Found, live: LiveObject, reads: LiveReads): Promise<Spending | null> {
-  if (await once(reads, "currency", () => currencyProblem(source, found))) return null;
-  const readOnce = async (target: ChangeTarget) => {
+async function spendingOf(source: Source, type: AdObject, found: Found, live: LiveObject, reads: LiveReads = new Map()): Promise<Spending | { error: string }> {
+  const wrong = await once(reads, "currency", () => currencyProblem(source, found));
+  if (wrong) return { error: wrong };
+  const readOnce = async (target: ChangeTarget): Promise<LiveObject | { error: string }> => {
     const seen = await once(reads, target.id, () => read(source, target));
-    return seen.ok && (!seen.value.accountId || seen.value.accountId === found.adAccountId) ? seen.value : null;
+    if (!seen.ok) return { error: readError(seen.error, source.kind) };
+    return seen.value.accountId && seen.value.accountId !== found.adAccountId ? { error: "not_found" } : seen.value;
   };
   const own = held(live);
   if (own && type !== "ad") return { from: type, budgets: [own] };
   if (type === "campaign") {
-    if (live.adsets.length >= LISTED_ADSETS) return null;
-    const budgets = live.adsets.filter((s) => s.status === "active").map(held);
-    return budgets.every((b) => b !== null) ? { from: "adsets", budgets } : null;
+    if (live.adsets.length >= LISTED_ADSETS) return { error: "too_many_adsets" };
+    const budgets = live.adsets.filter((s) => s.status === "active" && !(s.end && Date.parse(s.end) <= Date.now())).map(held);
+    return budgets.every((b) => b !== null) ? { from: "adsets", budgets } : { error: "budget_missing" };
   }
   const parent = await readOnce({ type: "campaign", id: live.campaignId ?? found.campaignId });
-  if (!parent) return null;
+  if ("error" in parent) return parent;
   const shared = held(parent);
   if (shared) return { from: "campaign", budgets: [shared] };
-  if (type === "adset" || !found.adsetId) return null;
+  if (type === "adset" || !found.adsetId) return { error: "budget_missing" };
   const adsetLive = parent.adsets.find((s) => s.id === found.adsetId) ?? (await readOnce({ type: "adset", id: found.adsetId }));
-  const its = adsetLive && held(adsetLive);
-  return its ? { from: "adset", budgets: [its] } : null;
+  if ("error" in adsetLive) return adsetLive;
+  const its = held(adsetLive);
+  return its ? { from: "adset", budgets: [its] } : { error: "budget_missing" };
 }
 
 export type ChangePreview = {
@@ -244,8 +253,10 @@ export type ChangePreview = {
   lifetimeBudget: string | null;
   budgetRemaining: string | null;
   spendToday: number;
-  /** What it may spend once resumed (only for a paused object); null when nobody could tell. */
+  /** What it may spend once resumed; null when it is not paused or nobody could tell, and then it cannot be resumed. */
   spends: Spending | null;
+  /** Why nobody could tell. */
+  spendsError: string | null;
 };
 
 /**
@@ -260,10 +271,12 @@ export async function previewChange(memberId: string, target: ChangeTarget, read
   if (!live.ok) return { ok: false, error: readError(live.error, source.kind) };
   if (live.value.accountId && live.value.accountId !== found.adAccountId) return { ok: false, error: "not_found" };
   const { status, dailyBudget, lifetimeBudget, budgetRemaining } = live.value;
-  const spends = status === "paused" ? await spendingOf(source, target.type, found, live.value, reads) : null;
+  const told = status === "paused" ? await spendingOf(source, target.type, found, live.value, reads) : null;
+  const [spends, spendsError] = told && "error" in told ? [null, told.error] : [told, null];
   const key = randomUUID();
   const name = live.value.name ?? found.name;
-  await recordPreview((["status", ...BUDGET_FIELDS] as const).map((field) => ({ key, field, memberId, objectType: target.type, objectId: target.id, value: liveValue(live.value, field), name })));
+  const shown = { key, memberId, objectType: target.type, objectId: target.id, name };
+  await recordPreview([...(["status", ...BUDGET_FIELDS] as const).map((field) => ({ ...shown, field, value: liveValue(live.value, field) })), { ...shown, field: SPENDS, value: spends && JSON.stringify(spends) }, { ...shown, field: USED_UP, value: String(usedUp(live.value)) }]);
   return {
     ok: true,
     preview: {
@@ -276,6 +289,7 @@ export async function previewChange(memberId: string, target: ChangeTarget, read
       budgetRemaining: budgetRemaining?.toString() ?? null,
       spendToday: spend,
       spends,
+      spendsError,
     },
   };
 }
@@ -434,7 +448,8 @@ export async function recordChange(
  * minutes, counted under a lock; its key makes a retry find it instead of writing again; one pending change per
  * object), reads the object live again (a value that moved since the preview is not overwritten: the row closes
  * `changed_meanwhile`), sends the one write through `adsWrite`, reads the value back and records the outcome with the
- * team history, our cached status and budget, and the team's notification. `within`: a further condition of the caller,
+ * team history, our cached status and budget, and the team's notification. Nothing is resumed without a budget: what it
+ * may spend must have been shown, and be the same right before the write. `within`: a further condition of the caller,
  * checked in the transaction that records the row (`recordChange`).
  */
 export async function applyChange(memberId: string, request: ChangeRequest, within?: (tx: Tx) => Promise<string | null>): Promise<ChangeOutcome> {
@@ -454,9 +469,26 @@ export async function applyChange(memberId: string, request: ChangeRequest, with
   const currency = request.field === "status" ? null : found.currency;
   const wrong = currency && (await currencyProblem(source, found));
   if (wrong) return { ok: false, error: wrong };
+  const resuming = request.after === "active";
+  const spends = resuming ? await shownPreview(request.key, SPENDS, memberId, request.type, request.id) : null;
+  if (resuming && !spends?.value) return { ok: false, error: spends ? "resume_budget_unknown" : "preview_expired" };
   const recorded = await recordChange(memberId, { found, source, key: request.key, request, before, name, currency }, within);
   if ("ok" in recorded) return recorded;
-  return send(recorded.id, source, { found, request, before, name, memberId, look: () => lookAt(source, request) });
+  let live: LiveObject | null = null;
+  const look = async () => {
+    const seen = await lookAt(source, request);
+    if (seen.ok) live = seen.value.object;
+    return seen;
+  };
+  const warned = request.field === "lifetime_budget" ? await shownPreview(request.key, USED_UP, memberId, request.type, request.id) : null;
+  const sameBudget = async () => {
+    // Used up since the dialog, which did not say that a new budget starts it again.
+    if (warned && live && usedUp(live) && warned.value !== "true") return "changed_meanwhile";
+    if (!spends?.value) return null;
+    const now = live ? await spendingOf(source, request.type, found, live) : { error: "change_read_failed" };
+    return "error" in now ? "resume_budget_unknown" : spendingMoved(JSON.parse(spends.value) as Spending, now) ? "resume_budget_changed" : null;
+  };
+  return send(recorded.id, source, { found, request, before, name, memberId, look }, sameBudget);
 }
 
 // ---- Pausing or resuming several objects at once (features 020, 022): one live preview and one `applyChange` for each.
@@ -465,7 +497,7 @@ export async function applyChange(memberId: string, request: ChangeRequest, with
 export const BULK_MAX = CHANGES_PER_WINDOW;
 
 /** One selected object as Meta has it now, under its own preview key; `error` when it could not be read. */
-export type BulkPreviewObject = { id: string; name: string; status: LiveObject["status"] | null; key: string | null; error: string | null; /** `ChangePreview.spends`. */ spends: Spending | null };
+export type BulkPreviewObject = { id: string; name: string; status: LiveObject["status"] | null; key: string | null; error: string | null } & Pick<ChangePreview, "spends" | "spendsError">;
 
 /**
  * What the bulk dialog lists: every selected campaign, ad set or ad of the ad account read live, each recorded under its
@@ -491,8 +523,8 @@ export async function previewBulkStatus(memberId: string, adAccountId: string, t
     ids.map(async (id): Promise<BulkPreviewObject> => {
       const read = await previewChange(memberId, { type, id }, reads);
       return read.ok
-        ? { id, name: read.preview.name, status: read.preview.status, key: read.preview.key, error: null, spends: read.preview.spends }
-        : { id, name: names.get(id) as string, status: null, key: null, error: read.error, spends: null };
+        ? { id, name: read.preview.name, status: read.preview.status, key: read.preview.key, error: null, spends: read.preview.spends, spendsError: read.preview.spendsError }
+        : { id, name: names.get(id) as string, status: null, key: null, error: read.error, spends: null, spendsError: null };
     }),
   );
   return { ok: true, objects, currency: waits.currency };

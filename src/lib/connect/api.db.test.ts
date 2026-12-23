@@ -9,6 +9,7 @@ import { db } from "@/lib/db";
 import { eraseLead } from "@/lib/leads";
 import { encodeCursor } from "@/lib/ocean/rest";
 import { createMember, deactivateMember, requestPasswordReset, resetPassword } from "@/lib/team";
+import { knowLeads } from "@/test/leads-known";
 
 // These tests own the ads and leads tables of the local database (stop the compose worker first).
 const tag = randomBytes(4).toString("hex");
@@ -195,6 +196,7 @@ describe("reading", () => {
   it("adds up statistics in the smallest unit of the currency", async () => {
     await addLead();
     await addLead({ stage: "won", wonAt: new Date(), qualifiedAt: new Date(), value: "1900.00", currency: "PLN" });
+    await knowLeads();
     const range = "since=2026-12-01&until=2026-12-02";
     expect((await call(keys.read, `/stats?adAccountId=901&${range}`)).body).toMatchObject({ currency: "PLN", spendMinor: 10050, revenueMinor: 190000, leads: 2, won: 1, costPerLeadMinor: 5025, customerCostMinor: 10050 });
     expect((await call(keys.read, `/stats/trend?currency=PLN&${range}`)).body.items).toEqual([{ day: "2026-12-01", spendMinor: 10050, leads: 2 }, { day: "2026-12-02", spendMinor: 0, leads: 0 }]);

@@ -53,10 +53,10 @@ describe("digestMail", () => {
   });
 
   it("says whose leads cannot be read, in the mail and on Slack", () => {
-    const line = "Sklep Online: leads cannot be read, so its ads are not judged. Fix it in Integrations.";
-    expect(digestMail(data, render("en")).text).not.toContain("cannot be read");
-    expect(digestMail({ ...data, leadsUnread: ["Sklep Online"] }, render("en")).text).toContain(line);
-    expect(digestSlack({ ...data, leadsUnread: ["Sklep Online"] }, render("en"))).toContain(line);
+    const line = "Sklep Online: 2 ads are not judged, because we cannot be sure we have all their leads.";
+    expect(digestMail(data, render("en")).text).not.toContain("not judged");
+    expect(digestMail({ ...data, leadsUnread: [{ account: "Sklep Online", ads: 2 }] }, render("en")).text).toContain(line);
+    expect(digestSlack({ ...data, leadsUnread: [{ account: "Sklep Online", ads: 2 }] }, render("en"))).toContain(line);
   });
 
   it("embeds thumbnails by Content-ID once and escapes names in HTML", () => {

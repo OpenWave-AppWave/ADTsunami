@@ -42,6 +42,7 @@ let jobAdsetAccount: string;
 let zernioCurrency: string | null;
 /** Why Zernio's ad job failed, instead of what it made. */
 let jobError: string | null;
+let jobDetails: unknown;
 /** Whether the Page has a WhatsApp number an ad can open a chat with. */
 let hasWhatsapp: boolean;
 /** The Page's Instagram account, the Pages the native account may promote, whether the accounts say whom their ads are for, and a read that fails. */
@@ -132,7 +133,7 @@ function zernio(method: string, path: string) {
   if (method === "POST" && path.endsWith("/videos")) return json({ id: "vjob_1", type: "ad_video_upload", status: "queued" }, 202);
   if (path === "/jobs/vjob_1") return json({ id: "vjob_1", status: { processing: "running", ready: "succeeded", error: "failed" }[videoAnswer], result: videoAnswer === "ready" ? { platformVideoId: "9902", thumbnailUrl: null } : null });
   if (path.endsWith("/videos/9902")) return json({ status: videoAnswer });
-  if (path === "/jobs/job_1" && jobError) return json({ id: "job_1", status: "failed", result: null, errors: [{ code: jobError }] });
+  if (path === "/jobs/job_1" && jobError) return json({ id: "job_1", status: "failed", result: null, errors: [{ code: jobError, details: jobDetails }] });
   if (path === "/jobs/job_1") return json({ id: "job_1", status: "succeeded", result: { ads: [{ adId: "zad_1", platformAdId: "88003" }], campaignId: null, platformCampaignId: "88001", adSetId: null, platformAdSetId: "88002" }, errors: [] });
   if (method === "DELETE") {
     switches.set(path.split("/").at(-1) as string, "DELETED");
@@ -259,6 +260,7 @@ beforeEach(() => {
   jobAdsetAccount = ZERNIO;
   zernioCurrency = "PLN";
   jobError = null;
+  jobDetails = undefined;
   hasWhatsapp = true;
   instagram = null;
   promotable = [PAGE];
@@ -990,6 +992,31 @@ describe("publishing through Zernio", () => {
     expect(await continuePublish(memberId, request.key)).toEqual({ ok: false, error: "outcome_unknown" });
     expect(edges().filter((e) => e === "ads")).toHaveLength(1);
     expect(await deleteCreated(memberId, request.key)).toEqual({ ok: false, error: "delete_unknown" });
+  });
+
+  it("sends a refused ad job again under a new key only when Zernio said it left nothing", async () => {
+    const request = input(ZERNIO);
+    const ads = () => writes.filter((w) => w.path.endsWith("/ads")).map((w) => w.key);
+    jobError = "platform_api_error";
+    jobDetails = { stage: "ad", createdObjects: [{ type: "campaign", id: "1", cleanup: "deleted" }, { type: "adset", id: "2", cleanup: "deleted" }] };
+    await published(request);
+    expect(await publish(request.key)).toMatchObject({ state: "failed", errorCode: "publish_refused" });
+    expect(await continuePublish(memberId, request.key)).toEqual({ ok: false, error: "publish_refused" });
+    jobError = null;
+    expect(await continuePublish(memberId, request.key)).toEqual({ ok: true, running: false });
+    expect(ads()).toEqual([`${request.key}:ad`, `${request.key}:ad:2`, `${request.key}:ad:3`]);
+
+    writes = [];
+    for (const details of [undefined, { stage: "ad", createdObjects: [{ type: "campaign", id: "1", cleanup: "left_behind" }] }]) {
+      const unsure = input(ZERNIO);
+      [jobError, jobDetails] = ["platform_api_error", details];
+      await published(unsure);
+      expect(await publish(unsure.key)).toMatchObject({ state: "failed", errorCode: "publish_parts_left" });
+      jobError = null;
+      expect(await continuePublish(memberId, unsure.key)).toEqual({ ok: false, error: "publish_parts_left" });
+      expect(ads().filter((key) => key?.startsWith(unsure.key))).toHaveLength(1);
+      expect(await deleteCreated(memberId, unsure.key)).toEqual({ ok: false, error: "delete_unknown" });
+    }
   });
 
   it("does not say deleted while the ad is still being made", async () => {

@@ -396,7 +396,8 @@ async function Decision({
   return (
     <Panel variant="plain" headingLevel={3} aria-labelledby="analysis-decision-title" title={<span id="analysis-decision-title">{t("decision.title")}</span>} bodyClassName="grid gap-6">
       <div className="grid gap-1">
-        {unread ? <LeadsUnreadNote unread={unread} /> : <p className="text-sm">{basis.cpl === null ? t("decision.basisNone") : t(basis.kind === "target" ? "decision.basisTarget" : "decision.basisAverage", { value: money(basis.cpl) })}</p>}
+        {unread && <LeadsUnreadNote unread={unread} />}
+        <p className="text-sm">{basis.cpl === null ? t("decision.basisNone") : t(basis.kind === "target" ? "decision.basisTarget" : "decision.basisAverage", { value: money(basis.cpl) })}</p>
         {floor.spend !== null && <p className="text-xs text-muted-foreground">{t("decision.floor", { spend: money(floor.spend), leads: floor.leads })}</p>}
       </div>
       {/* Four columns set apart by space; the lane the rows are filtered by carries the leading ink bar (§5). */}

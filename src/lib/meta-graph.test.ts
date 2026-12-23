@@ -140,6 +140,8 @@ describe("leads (feature 004)", () => {
     });
     const result = await formLeads(credentials.appSecret, "PAGE-token-1234567890", "777", { since: 1_700_000_000 });
     expect(result.ok && result.value.leads.map((l) => l.id)).toEqual(["111"]);
+    // The other one came in a shape we do not know: said, not swallowed.
+    expect(result.ok && result.value.skipped).toBe(1);
     const [url, init] = calls[0];
     expect(url.pathname).toMatch(/\/777\/leads$/);
     expect(url.searchParams.get("appsecret_proof")).toBe(appsecretProof("PAGE-token-1234567890", credentials.appSecret));

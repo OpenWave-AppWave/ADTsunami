@@ -54,8 +54,11 @@ describe("parseLiveObject (feature 014)", () => {
     });
     expect(live).toMatchObject({ id: "9001", accountId: "1001", status: "paused", delivery: "PAUSED", dailyBudget: BigInt(15000), lifetimeBudget: null, budgetRemaining: null });
     expect(live?.adsets).toEqual([
-      { id: "8101", name: "Polska 25-45", accountId: "1001", campaignId: "9001", status: "active", delivery: "CAMPAIGN_PAUSED", dailyBudget: null, lifetimeBudget: null, budgetRemaining: null, adsets: [] },
+      { id: "8101", name: "Polska 25-45", accountId: "1001", campaignId: "9001", status: "active", delivery: "CAMPAIGN_PAUSED", dailyBudget: null, lifetimeBudget: null, budgetRemaining: null, end: null, adsets: [] },
     ]);
+    // Meta answers the epoch for one without an end.
+    const ends = ["2026-11-30T23:59:00+0100", "1970-01-01T01:00:00+0100"].map((end_time) => parseLiveObject({ id: "8101", end_time })?.end);
+    expect(ends).toEqual(["2026-11-30T23:59:00+0100", null]);
   });
 
   it("keeps a lifetime budget's remainder, and refuses other shapes", () => {

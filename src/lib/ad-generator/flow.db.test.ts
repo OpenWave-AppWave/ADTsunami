@@ -12,6 +12,7 @@ import { storeVideo } from "@/test/own-video";
 import { samplePng } from "@/test/media-samples";
 import { signedIn } from "@/test/signed-in";
 import { accountChoices, adPictures, askedTarget, choosePicture, chooseText, chooseVideo, createAd, fillDetails, listAds, orderPictures, placeChoice, placeStart, savePlace, startAccount, summaryOf, takeAdPicture, writeTexts } from "./flow";
+import { knowLeads } from "@/test/leads-known";
 import type { CopyPackage } from "./schema";
 import { type BriefInput, duplicateBrief, getBrief, saveBrief, saveRunwareKey, setUploadReference } from "./service";
 import { openStep, reachedStep } from "./steps";
@@ -308,6 +309,7 @@ describe("where and for how much", () => {
     return async () => {
       await db.insert(adDay).values({ adId: "7201", adAccountId: ACCOUNT, day: today, campaignId: "7001", spend: "200", impressions: BigInt(1), clicks: BigInt(1) });
       await db.insert(lead).values(Array.from({ length: 10 }, (_, i) => ({ metaLeadId: `flow-${i}`, source: "native" as const, adId: "7201", adAccountId: ACCOUNT, createdTime: new Date(Date.now() - 60_000) })) as (typeof lead.$inferInsert)[]);
+      await knowLeads();
     };
   }
 

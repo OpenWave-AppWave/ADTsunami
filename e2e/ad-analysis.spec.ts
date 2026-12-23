@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { adWrites, choose, createMember, expect, type FakeRequest, signIn, test, toasts } from "./fixtures";
-import { compose, sql } from "./mail";
+import { compose, knowLeads, sql } from "./mail";
 
 // Ad analysis, phase A (feature 020) against the fake Meta (e2e/fake-ads/server.mjs). Sklep Online (act_1001, native) is
 // tracked and synced: the video ad 7102 ("Zima - wideo") has PLN 55.50, 4,000 impressions and 105 clicks over the two
@@ -184,6 +184,7 @@ test.describe("phase B", () => {
     sql(
       `delete from analysis_view; delete from lead where ad_account_id = '1001'; insert into ad_account_goal (ad_account_id, target_cpl) values ('1001', 20) on conflict (ad_account_id) do update set target_cpl = 20; insert into lead (meta_lead_id, source, ad_id, adset_id, campaign_id, ad_account_id, created_time) select 'e2e-analysis-' || x.ad || '-' || g, 'native', x.ad, x.adset, x.campaign, '1001', now() from (values ${LEADS.map(([ad, adset, campaign, n]) => `('${ad}', '${adset}', '${campaign}', ${n})`).join(", ")}) x(ad, adset, campaign, n), generate_series(1, x.n) g;`,
     );
+    knowLeads();
   });
 
   test("the analysis answers what worked: the basis, four lanes, filters in the URL and a sortable table", async () => {

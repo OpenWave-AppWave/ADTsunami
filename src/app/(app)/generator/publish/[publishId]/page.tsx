@@ -41,10 +41,10 @@ export default async function PublishResultPage({ params }: Props) {
   // Nothing went wrong: Meta or Zernio is still working on it.
   const waiting = detail.errorCode === "video_processing" || detail.errorCode === "publish_waiting";
   const stopped = detail.state === "running" && !live;
-  // What only a new summary can go on from: an ad set that changed, or a summary somebody else confirmed or that is too old.
-  const adsetChanged = detail.errorCode === "adset_changed";
+  // What only a new summary can go on from: an ad set that changed, an ad Zernio may have left parts of, or a summary somebody else confirmed or that is too old.
+  const needsSummary = detail.errorCode === "adset_changed" || detail.errorCode === "publish_parts_left";
   const unfinished = (detail.state === "failed" && detail.errorCode !== "outcome_unknown") || stopped;
-  const refused = unfinished && !adsetChanged ? detail.continueRefused : null;
+  const refused = unfinished && !needsSummary ? detail.continueRefused : null;
   const done = detail.steps.filter((s) => s.id).length;
   const adId = detail.state === "created" ? objects.find((o) => o.type === "ad")?.id : undefined;
   const linkable = (step: string): step is "campaign" | "adset" | "ad" => step === "campaign" || step === "adset" || step === "ad";
@@ -95,7 +95,7 @@ export default async function PublishResultPage({ params }: Props) {
         ))}
       </ol>
       {refused && <p className="max-w-prose text-sm text-warning">{errorText(tAll, refused)}</p>}
-      {detail.briefId && unfinished && (refused || adsetChanged) && (
+      {detail.briefId && unfinished && (refused || needsSummary) && (
         <Link href={`/generator/${detail.briefId}?step=check`} className={linkClass}>
           {t("result.newSummary")}
         </Link>
@@ -103,7 +103,7 @@ export default async function PublishResultPage({ params }: Props) {
       <PublishActions
         id={detail.id}
         joined={plan.adset ? "adset" : plan.campaign.kind === "existing" ? "campaign" : null}
-        canContinue={unfinished && !adsetChanged && !refused}
+        canContinue={unfinished && !needsSummary && !refused}
         canDelete={(detail.state === "failed" || detail.state === "created" || stopped) && objects.length > 0}
       />
     </>

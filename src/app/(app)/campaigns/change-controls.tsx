@@ -49,6 +49,9 @@ export type ChangeControlsProps = {
   children?: (show: ShowChange) => ReactNode;
 };
 
+/** What was shown is over: the dialog reads it anew. */
+export const READ_AGAIN = ["changed_meanwhile", "preview_expired", "resume_budget_changed", "resume_budget_unknown"];
+
 const labelHidden = (trigger: HTMLElement | null) => {
   const label = trigger?.querySelector("[data-label]");
   return Boolean(label) && (label as HTMLElement).getBoundingClientRect().width <= 1;
@@ -81,6 +84,7 @@ export function ChangeControls(props: ChangeControlsProps) {
   const t = useTranslations("changes");
   const common = useTranslations("common");
   const errorText = useErrorText();
+  const reasonText = useErrorText("changes.spends");
   const format = useFormatter();
   const toast = useToast();
   const router = useRouter();
@@ -128,6 +132,9 @@ export function ChangeControls(props: ChangeControlsProps) {
   if (preview && mode === "status" && preview.status === "other") note = t("dialog.notChangeable");
   else if (preview && mode === "status" && preview.status === intent) note = t(intent === "paused" ? "dialog.alreadyPaused" : "dialog.alreadyActive");
   else if (preview && mode === "budget" && !field) note = t("dialog.noBudget");
+  // Without its budget nobody can say what they confirm: it may only be read again.
+  const blocked = note === null && preview !== null && mode === "status" && intent === "active" && preview.spends === null;
+  if (blocked) note = t("spends.blocked", { reason: reasonText(preview.spendsError ?? "change_read_failed") });
   const ready = Boolean(preview && current && !note);
   const changes = ready && after !== null && after !== current;
   const needsName = mode === "budget" && changes && needsNameConfirmation(BigInt(current as string), BigInt(after as string));
@@ -140,7 +147,7 @@ export function ChangeControls(props: ChangeControlsProps) {
       : null;
   const effect =
     preview && changes && current && after
-      ? changeEffect(t, format, { type, field: mode === "status" ? "status" : (field as BudgetField), before: current, after, currency, spendToday: preview.spendToday, budgetRemaining: preview.budgetRemaining, spends: preview.spends })
+      ? changeEffect(t, format, { type, field: mode === "status" ? "status" : (field as BudgetField), before: current, after, currency, spendToday: preview.spendToday, budgetRemaining: preview.budgetRemaining, spends: preview.spends, running: preview.status === "active" })
       : null;
   const shownName = preview?.name ?? name;
   const title = mode === "budget" ? t("dialog.budgetTitle", { name: shownName }) : t(intent === "paused" ? "dialog.pauseTitle" : "dialog.resumeTitle", { name: shownName });
@@ -178,7 +185,7 @@ export function ChangeControls(props: ChangeControlsProps) {
         setOpen(false);
         if (onChanged) onChanged();
         else router.refresh();
-      } else if (result.error === "changed_meanwhile" || result.error === "preview_expired") load(errorText(result.error));
+      } else if (READ_AGAIN.includes(result.error)) load(errorText(result.error));
       else setError(errorText(result.error));
     });
 
@@ -264,6 +271,11 @@ export function ChangeControls(props: ChangeControlsProps) {
             <AlertDialogCancel type="button" disabled={pending}>
               {closing ? t("dialog.close") : common("cancel")}
             </AlertDialogCancel>
+            {blocked && !loading && (
+              <Button type="button" onClick={() => load()}>
+                {t("spends.again")}
+              </Button>
+            )}
             {!closing && (
               <Button type="submit" pending={pending} disabled={!confirmable}>
                 {mode === "budget" ? t("dialog.confirmBudget") : t(intent === "paused" ? "dialog.confirmPause" : "dialog.confirmResume", { type })}

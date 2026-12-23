@@ -43,21 +43,31 @@ function budgetsInWords(t: ChangeT, format: ChangeFormat, budgets: HeldBudget[],
   return daily && lifetime ? t("spends.both", { daily, lifetime }) : daily || lifetime || "";
 }
 
-/** What resuming an object may spend, as a sentence; `null`: nobody could tell. */
-export function spendingText(t: ChangeT, format: ChangeFormat, type: AdObject, spends: Spending | null, currency: string): string {
-  if (!spends) return t("spends.unknown");
-  const { from, budgets } = spends;
+/** Whether what an object may spend is no longer what a member was shown: other budgets, or more left of a lifetime one. What was spent since changes nothing. */
+export function spendingMoved(shown: Spending, now: Spending): boolean {
+  const before = new Map(shown.budgets.map((b) => [b.id, b]));
+  return (
+    shown.from !== now.from ||
+    before.size !== now.budgets.length ||
+    now.budgets.some((b) => {
+      const was = before.get(b.id);
+      return !was || was.daily !== b.daily || was.lifetime !== b.lifetime || BigInt(b.left ?? 0) > BigInt(was.left ?? 0);
+    })
+  );
+}
+
+/** What resuming an object may spend, as a sentence. */
+export function spendingText(t: ChangeT, format: ChangeFormat, type: AdObject, { from, budgets }: Spending, currency: string): string {
   if (!budgets.length) return t("spends.none");
   const budget = budgetsInWords(t, format, budgets, currency);
   if (from === "adsets") return t("spends.adsets", { count: budgets.length, budget });
   return t(from === type ? "spends.own" : from === "adset" ? "spends.ofAdset" : "spends.ofCampaign", { type, budget });
 }
 
-/** What resuming several objects may spend together: a budget they share counts once, and those nobody could tell are named. */
-export function spendingTotal(t: ChangeT, format: ChangeFormat, all: (Spending | null)[], currency: string): string {
-  const budgets = [...new Map(all.flatMap((s) => s?.budgets ?? []).map((b) => [b.id, b])).values()];
-  const unknown = all.filter((s) => s === null).length;
-  return [budgets.length > 0 && t("spends.total", { budget: budgetsInWords(t, format, budgets, currency) }), unknown > 0 && t("spends.uncounted", { count: unknown })].filter(Boolean).join(" ");
+/** What resuming several objects may spend together: a budget they share counts once. */
+export function spendingTotal(t: ChangeT, format: ChangeFormat, all: Spending[], currency: string): string {
+  const budgets = [...new Map(all.flatMap((s) => s.budgets).map((b) => [b.id, b])).values()];
+  return budgets.length ? t("spends.total", { budget: budgetsInWords(t, format, budgets, currency) }) : "";
 }
 
 /**
@@ -84,20 +94,22 @@ export type EffectInput = {
   spendToday: number;
   /** A lifetime budget's remainder before the change (offset units), when Meta reports it. */
   budgetRemaining: string | null;
-  /** What it may spend once resumed; null: nobody could tell. */
+  /** What it may spend once resumed; null for every other change. */
   spends: Spending | null;
+  /** The object's own switch is on. */
+  running: boolean;
 };
 
 /**
  * What a change does, in words: pausing stops the ads (with today's spend so far); resuming starts them again, with the budget they may spend; a budget
  * change says the old and new amount, the change in %, and the spend it implies (per day for a daily budget, what is
- * left to spend for a lifetime one).
+ * left to spend for a lifetime one), and that a running object whose lifetime budget was used up starts spending again.
  */
 export function changeEffect(t: ChangeT, format: ChangeFormat, c: EffectInput): string {
   const spend = format.number(c.spendToday, { style: "currency", currency: c.currency });
   if (c.field === "status") {
     if (c.after === "paused") return t("effect.pause", { type: c.type, spend });
-    return `${t("effect.resume", { type: c.type, spend })} ${spendingText(t, format, c.type, c.spends, c.currency)}`;
+    return `${t("effect.resume", { type: c.type, spend })}${c.spends ? ` ${spendingText(t, format, c.type, c.spends, c.currency)}` : ""}`;
   }
   const before = BigInt(c.before);
   const after = BigInt(c.after);
@@ -106,5 +118,6 @@ export function changeEffect(t: ChangeT, format: ChangeFormat, c: EffectInput): 
   if (c.field === "daily_budget") return `${t("effect.daily", values)} ${t("effect.dailySpend", { amount: values.after })}`;
   const remaining = c.budgetRemaining === null ? null : BigInt(c.budgetRemaining) + after - before;
   const left = remaining === null ? "" : ` ${t("effect.lifetimeLeft", { amount: money(format, remaining > BigInt(0) ? remaining : BigInt(0), c.currency) })}`;
-  return `${t("effect.lifetime", values)}${left}`;
+  const again = c.running && c.budgetRemaining !== null && BigInt(c.budgetRemaining) <= BigInt(0) && remaining !== null && remaining > BigInt(0);
+  return `${again ? `${t("effect.startsAgain", { type: c.type })} ` : ""}${t("effect.lifetime", values)}${left}`;
 }

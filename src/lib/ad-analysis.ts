@@ -4,9 +4,9 @@ import { adset, campaign } from "@/db/schema";
 import { backfillLimit } from "@/lib/ad-backfill";
 import type { ScoreRules } from "@/lib/ad-score-rules";
 import { type Basis, LANES, type Lane, verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
-import { counted, forLeads, otherGoalCampaigns } from "@/lib/counted";
+import { counted, forLeads, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
-import { leadsUnread } from "@/lib/lead-access";
+import { type LeadKnowledge, leadsOf } from "@/lib/lead-access";
 import { type Period, presetPeriod } from "@/lib/stats";
 
 /**
@@ -173,7 +173,7 @@ export type RawRow = {
   key: string;
   name: string;
   parent: string | null;
-  /** Lead forms say nothing about its campaign (`otherGoalCampaigns`). */
+  /** Its campaign is for something else than leads. */
   otherGoal: boolean;
   status: string | null;
   format: string | null;
@@ -291,7 +291,7 @@ export async function analysisRows(account: Account, f: Pick<AnalysisFilters, "p
       group by 1
     ), k as (select k from d union select k from l)
     select k.k key, d.spend, d.impressions, d.clicks, d.results, d.result_type, d.link_clicks, d.link_impressions, d.link_spend, d.landing_page_views, d.landing_spend,
-      d.video_plays, d.video_impressions, d.thruplays, d.hold_plays, l.leads, l.qualified, l.won, coalesce(c.id in ${otherGoalCampaigns(account.id)}, false) other_goal, ${names}
+      d.video_plays, d.video_impressions, d.thruplays, d.hold_plays, l.leads, l.qualified, l.won, ${otherObjective("c")} other_goal, ${names}
       left join d on d.k = k.k left join l on l.k = k.k
     where k.k is not null`);
   return rows.map((r) => ({
@@ -307,15 +307,19 @@ export async function analysisRows(account: Account, f: Pick<AnalysisFilters, "p
   }));
 }
 
-/** The whole account over the period, what of it leads were bought with (`basis`: the average and cost per qualified lead), and its target CPL, if set. */
-export async function accountTotals(account: Account, period: Period) {
+/**
+ * The whole account over the period, what of it leads were bought with as far as they are known (`basis`: the average and
+ * cost per qualified lead), and its target CPL, if set.
+ */
+export async function accountTotals(account: Account, period: Period, leads?: LeadKnowledge) {
+  const { unsure } = leads ?? (await leadsOf(account.id, period));
   const { rows } = await db.execute<Record<string, string | null>>(sql`
     select d.*, (select target_cpl from ad_account_goal where ad_account_id = ${account.id}) target, l.*
     from (
-      select coalesce(sum(d.spend), 0) spend, coalesce(sum(d.spend) filter (where ${forLeads("d", account.id)}), 0) basis_spend
+      select coalesce(sum(d.spend), 0) spend, coalesce(sum(d.spend) filter (where ${forLeads("d", unsure)}), 0) basis_spend
       from ad_day d where d.ad_account_id = ${account.id} and d.day between ${period.since} and ${period.until}
     ) d, (
-      select count(*) leads, count(*) filter (where ${forLeads("l", account.id)}) basis_leads, count(*) filter (where l.qualified_at is not null and ${forLeads("l", account.id)}) basis_qualified
+      select count(*) leads, count(*) filter (where ${forLeads("l", unsure)}) basis_leads, count(*) filter (where l.qualified_at is not null and ${forLeads("l", unsure)}) basis_qualified
       from lead l where l.ad_account_id = ${account.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${period.since} and ${period.until}
     ) l`);
   const [r] = rows;
@@ -381,19 +385,19 @@ export function sortRows(rows: AnalysisRow[], sort: SortKey, dir: "asc" | "desc"
 
 /**
  * The analysis of one account for its filters: the basis, the four lanes (counts and their top rows by spend, over every
- * row the other filters let through), the quadrant's rows and the listed rows (the lane filter applied), sorted. While the
- * account's leads cannot be read (`unread`) no row is judged.
+ * row the other filters let through), the quadrant's rows and the listed rows (the lane filter applied), sorted. `unread`:
+ * why the leads of some ads are not known; no row that holds one is judged by those that may be missing.
  */
 export async function adAnalysis(account: Account, f: AnalysisFilters, rules: ScoreRules) {
-  const [raw, totals, access] = await Promise.all([analysisRows(account, f), accountTotals(account, f.period), leadsUnread([account.id], f.period)]);
-  const unread = access.get(account.id) ?? null;
-  const basis = unread ? { ...verdictBasis(totals.target, totals.basis), cpl: null } : verdictBasis(totals.target, totals.basis);
+  const leads = await leadsOf(account.id, f.period);
+  const [raw, totals] = await Promise.all([analysisRows(account, f), accountTotals(account, f.period, leads)]);
+  const basis = verdictBasis(totals.target, totals.basis);
   const accountCpq = div(totals.basis.spend, totals.basis.qualified);
-  const rated = raw.map((r) => rateRow(r, basis, accountCpq, rules, unread !== null)).filter((r) => matchesRow(r, f));
+  const rated = raw.map((r) => rateRow({ ...r, otherGoal: r.otherGoal || leads.elsewhere[f.level].has(r.key) }, basis, accountCpq, rules, leads.unknown[f.level].has(r.key))).filter((r) => matchesRow(r, f));
   const lanes = LANES.map((lane) => {
     const rows = rated.filter((r) => r.verdict.lane === lane);
     return { lane, count: rows.length, top: sortRows(rows, "spend", "desc").slice(0, 3) };
   });
   const listed = sortRows(f.lane ? rated.filter((r) => r.verdict.lane === f.lane) : rated, f.sort, f.dir);
-  return { basis, unread, accountCpq, lanes, judged: rated, rows: listed };
+  return { basis, unread: leads.unread, accountCpq, lanes, judged: rated, rows: listed };
 }

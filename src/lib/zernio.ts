@@ -555,7 +555,7 @@ const leadsPage = z.object({
 });
 
 /**
- * One form's Meta leads created in [since, until] (unix seconds); `more` when the page limit left some unread. Zernio answers what it stored, or reads
+ * One form's Meta leads created in [since, until] (unix seconds); `more` when the page limit left some unread, `skipped` how many came in a shape we do not know. Zernio answers what it stored, or reads
  * the form live from Meta when it stored nothing in the window (`live`), e.g. leads from before the Page reached Zernio.
  * `pageId` is the Page the form is on; the connection (`accountId`) must have been granted it.
  */
@@ -566,9 +566,10 @@ export async function formLeads(
   formId: string,
   window: { since: number; until?: number },
   options: Options = {},
-): Promise<Outcome<{ leads: ZernioLead[]; live: boolean; more?: boolean }>> {
+): Promise<Outcome<{ leads: ZernioLead[]; live: boolean; more?: boolean; skipped?: number }>> {
   if (!ZERNIO_ID.test(accountId) || !/^\d{1,32}$/.test(pageId) || !/^\d{1,32}$/.test(formId)) return { ok: false, error: { kind: "invalid", code: "invalid_id" } };
   const leads: ZernioLead[] = [];
+  let skipped = 0;
   let live = false;
   let cursor: string | undefined;
   for (let n = 0; n < 20; n++) {
@@ -583,16 +584,18 @@ export async function formLeads(
     for (const item of parsed.data.data) {
       const lead = zernioLead.safeParse(item);
       if (lead.success) leads.push(lead.data);
+      else skipped++;
     }
     cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
-    if (!cursor) return { ok: true, value: { leads, live, ...(parsed.data.pagination?.hasMore && { more: true }) } };
+    if (!cursor) return { ok: true, value: { leads, live, ...(parsed.data.pagination?.hasMore && { more: true }), ...(skipped && { skipped }) } };
   }
   return { ok: true, value: { leads, live, more: true } };
 }
 
 /** Meta leads created in [since, until] (unix seconds); `more` as in formLeads; leads in another shape are skipped. */
-export async function listLeads(key: string, { since, until }: { since: number; until?: number }, options: Options = {}): Promise<Outcome<{ leads: ZernioLead[]; more?: boolean }>> {
+export async function listLeads(key: string, { since, until }: { since: number; until?: number }, options: Options = {}): Promise<Outcome<{ leads: ZernioLead[]; more?: boolean; skipped?: number }>> {
   const leads: ZernioLead[] = [];
+  let skipped = 0;
   let cursor: string | undefined;
   for (let n = 0; n < 20; n++) {
     if (options.deadline && Date.now() > options.deadline && leads.length) break;
@@ -604,9 +607,10 @@ export async function listLeads(key: string, { since, until }: { since: number; 
     for (const item of parsed.data.data) {
       const lead = zernioLead.safeParse(item);
       if (lead.success) leads.push(lead.data);
+      else skipped++;
     }
     cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
-    if (!cursor) return { ok: true, value: { leads, ...(parsed.data.pagination?.hasMore && { more: true }) } };
+    if (!cursor) return { ok: true, value: { leads, ...(parsed.data.pagination?.hasMore && { more: true }), ...(skipped && { skipped }) } };
   }
   return { ok: true, value: { leads, more: true } };
 }
@@ -994,14 +998,14 @@ const jobSchema = z.object({
     })
     .nullable()
     .optional(),
-  errors: z.array(z.object({ code: z.string().max(100) })).optional(),
+  errors: z.array(z.object({ code: z.string().max(100), details: z.unknown().optional() })).optional(),
 });
-export type AdJob = { status: "queued" | "running" | "succeeded" | "failed"; adId: string | null; adsetId: string | null; campaignId: string | null; error: string | null };
+export type AdJob = { status: "queued" | "running" | "succeeded" | "failed"; adId: string | null; adsetId: string | null; campaignId: string | null; error: string | null; /** Zernio's own account of a failed job, for `leftNothing` (ad-publish-plan.ts). */ details: unknown };
 
 const copyJobSchema = z.object({
   status: z.enum(["queued", "running", "succeeded", "failed"]),
   result: z.object({ copiedCampaignId: metaId.optional(), copiedAdSetId: metaId.optional(), copiedAdId: metaId.optional() }).nullish(),
-  errors: z.array(z.object({ code: z.string().max(100), message: z.string().optional(), details: z.unknown() })).optional(),
+  errors: z.array(z.object({ code: z.string().max(100), message: z.string().optional(), details: z.unknown().optional() })).optional(),
 });
 /** `id`: the copied object; `error`: Zernio's error object of a failed job, as its other answers carry it. */
 export type CopyJob = { status: "queued" | "running" | "succeeded" | "failed"; id: string | null; error: { code: string; message?: string; details?: unknown } | null };
@@ -1049,5 +1053,5 @@ export async function adJob(key: string, jobId: string, options: Options = {}): 
   if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
   const { status, result: made, errors } = parsed.data;
   const error = status === "failed" ? `zernio_${errors?.[0]?.code ?? "job_failed"}`.slice(0, 120) : null;
-  return { ok: true, value: { status, adId: made?.ads[0]?.platformAdId ?? null, adsetId: made?.platformAdSetId ?? null, campaignId: made?.platformCampaignId ?? null, error } };
+  return { ok: true, value: { status, adId: made?.ads[0]?.platformAdId ?? null, adsetId: made?.platformAdSetId ?? null, campaignId: made?.platformCampaignId ?? null, error, details: status === "failed" ? (errors?.[0]?.details ?? null) : null } };
 }

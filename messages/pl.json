@@ -1508,8 +1508,12 @@
     "publish_not_yours": "Tę publikację może dokończyć tylko osoba, która potwierdziła podsumowanie. Aby utworzyć reklamę samodzielnie, sprawdź nowe podsumowanie.",
     "publish_too_old": "Ta publikacja ma ponad dobę, więc nie można jej już dokończyć. Sprawdź w Menedżerze reklam, co już powstało, a potem potwierdź nowe podsumowanie.",
     "remove_active": "To jest włączone, więc nie można tego zarchiwizować ani usunąć. Najpierw wstrzymaj.",
-    "ended_active": "Ten zestaw reklam jest nadal włączony i nie działa tylko dlatego, że minęła jego data końca. Z inną datą od razu znów zacząłby wydawać. Najpierw go wstrzymaj, potem zmień datę i wznów.",
-    "copy_unchecked": "Kopia powstała, ale nie udało się sprawdzić, czy jest wstrzymana. Sprawdź ją teraz w Menedżerze reklam.",
+    "ended_active": "Ten zestaw reklam jest nadal włączony i nie działa tylko dlatego, że minęła jego data końca. Z inną datą od razu znów zacząłby wydawać. Wstrzymaj go, zmień datę, a potem włącz: najpierw zobaczysz jego budżet.",
+    "copy_unchecked": "Kopia powstała, ale nie wiemy, czy jest wstrzymana. Sprawdź ją teraz w Meta.",
+    "copy_currency_unknown": "Zernio nie potwierdziło waluty tego konta, a kopia ma własny budżet. Nic nie skopiowano. Odśwież połączenie w Integracjach i spróbuj ponownie.",
+    "resume_budget_unknown": "Nie udało się odczytać, ile by to wydawało, więc nie zostało wznowione.",
+    "resume_budget_changed": "Budżet zmienił się od czasu podglądu, więc nic nie wznowiono. Sprawdź nową kwotę i potwierdź jeszcze raz.",
+    "publish_parts_left": "Meta nie przyjęła tej reklamy, a jej część mogła tam zostać. Nie wysyłamy jej ponownie, żeby nic nie powstało dwa razy. Sprawdź Menedżer reklam, a potem potwierdź nowe podsumowanie.",
     "plan_outdated": "Budżet w Meta jest już inny niż ten, dla którego powstała ta propozycja. Zamknij okno i kliknij „Odśwież” w planie, aby dostać nową.",
     "daily_cap": "Po tej podwyżce budżety dzienne konta przekroczyłyby jego dzienny limit wydatków. Wybierz niższą kwotę albo zmień limit w ustawieniach menedżera AI.",
     "weekly_cap": "Po tej podwyżce konto mogłoby przekroczyć tygodniowy limit wydatków. Wybierz niższą kwotę albo zmień limit w ustawieniach menedżera AI.",
@@ -1814,8 +1818,8 @@
         "learning": "Na razie {spend} i {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}; potrzeba {minSpend} albo {minLeads} leadów",
         "noBasis": "Brak odniesienia: konto nie ma leadów w tym okresie",
         "noSpend": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, ale brak zapisanego wydatku w tym okresie",
-        "otherGoal": "Kampania ma inny cel niż leady: bez oceny po koszcie leada",
-        "leadsUnread": "Nie da się odczytać leadów tego konta: bez oceny po leadach"
+        "otherGoal": "Nie zbiera leadów z formularzy: bez oceny po koszcie leada",
+        "leadsUnread": "Nie mamy pewności, że są tu wszystkie leady: bez oceny po leadach"
       },
       "quadrant": {
         "title": "Wydatek a koszt leada",
@@ -1892,6 +1896,7 @@
         "alreadyActive": "Już aktywne, pominięte",
         "notChangeable": "Zarchiwizowane albo usunięte, pominięte",
         "unreadable": "Nie dało się odczytać, pominięte",
+        "noBudget": "Nie wiemy, ile by wydawały, pominięte",
         "nothing": "{after, select, paused {Nie ma czego wstrzymać: żadna z zaznaczonych pozycji nie jest teraz aktywna.} other {Nie ma czego wznowić: żadna z zaznaczonych pozycji nie jest teraz wstrzymana.}}",
         "confirm": "{after, select, paused {Wstrzymaj} other {Wznów}} {objects}",
         "paused": "Wstrzymano",
@@ -2070,7 +2075,7 @@
       "managerLink": "Plan menedżera",
       "managerLine": "{account}: {items}",
       "autopilotLine": "Autopilot – {account}: {name}, {before} → {after}",
-      "leadsUnread": "{account}: nie da się odczytać leadów, więc reklamy nie są oceniane. Napraw to w Integracjach."
+      "leadsUnread": "{account}: bez oceny {count, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}, bo nie mamy pewności, że znamy wszystkie leady."
     }
   },
   "leads": {
@@ -3250,8 +3255,8 @@
       "frequency": "Częstotliwość z 7 dni: {value}",
       "ctrDrop": "CTR z 3 dni {recent} vs {before} w 7 dniach wcześniej ({change})",
       "cplRise": "CPL z 7 dni {recent} vs {before} tydzień wcześniej ({change})",
-      "otherGoal": "Kampania ma inny cel niż leady, więc nie oceniamy jej po leadach i ich koszcie.",
-      "leadsUnread": "Nie da się odczytać leadów tego konta, więc nie oceniamy reklam po leadach i ich koszcie."
+      "otherGoal": "Ta reklama nie zbiera leadów z formularzy, więc nie oceniamy jej po leadach i ich koszcie.",
+      "leadsUnread": "Nie mamy pewności, że znamy wszystkie leady tej reklamy, więc nie oceniamy jej po leadach i ich koszcie."
     }
   },
   "changes": {
@@ -3295,20 +3300,27 @@
       "daily": "Budżet dzienny: {before} → {after} ({change}).",
       "dailySpend": "Meta wyda średnio około {amount} dziennie: w niektóre dni do 75% więcej, ale nigdy ponad 7 razy tyle w tygodniu.",
       "lifetime": "Budżet całkowity: {before} → {after} ({change}).",
-      "lifetimeLeft": "Do wydania zostanie około {amount}."
+      "lifetimeLeft": "Do wydania zostanie około {amount}.",
+      "startsAgain": "Budżet całkowity jest wykorzystany, dlatego {type, select, campaign {ta kampania się zatrzymała} other {ten zestaw reklam się zatrzymał}}. Z nowym budżetem od razu znów zacznie wydawać."
     },
     "spends": {
       "daily": "{amount} dziennie",
       "lifetime": "{amount} łącznie (zostało {left})",
       "both": "{daily} oraz {lifetime}",
-      "own": "Może wydawać swój budżet: {budget}.",
+      "own": "Może wydawać budżet ustawiony w {type, select, campaign {tej kampanii} other {tym zestawie reklam}}: {budget}.",
       "adsets": "{count, plural, one {Może wydawać budżet jedynego włączonego zestawu reklam: {budget}.} few {Może wydawać budżety # włączonych zestawów reklam, razem {budget}.} many {Może wydawać budżety # włączonych zestawów reklam, razem {budget}.} other {Może wydawać budżety # włączonego zestawu reklam, razem {budget}.}}",
       "ofAdset": "Może wydawać budżet zestawu reklam: {budget}. Jest wspólny dla wszystkich reklam w zestawie.",
       "ofCampaign": "Może wydawać budżet kampanii: {budget}. Jest wspólny dla całej kampanii.",
-      "none": "Żaden zestaw reklam w tej kampanii nie jest włączony, więc nic nie wyda, dopóki któregoś nie włączysz.",
-      "unknown": "Nie udało się sprawdzić, ile może wydać. Zanim potwierdzisz, sprawdź budżet w Menedżerze reklam.",
+      "none": "Żaden zestaw reklam w tej kampanii nie może teraz działać: każdy jest wstrzymany albo się zakończył. Nic nie wyda, dopóki któregoś nie włączysz.",
+      "blocked": "Nie można tego wznowić, bo nie wiemy, ile by wydawało. {reason}",
+      "again": "Odczytaj ponownie",
       "total": "Wszystko razem może wydawać {budget}.",
-      "uncounted": "Nie udało się sprawdzić budżetu {count, plural, one {# pozycji} few {# pozycji} many {# pozycji} other {# pozycji}}, więc nie ma go w tej sumie."
+      "errors": {
+        "currency_unknown": "Zernio nie potwierdziło waluty tego konta.",
+        "budget_missing": "Meta nie pokazuje żadnego budżetu: ani w kampanii, ani w zestawie reklam.",
+        "too_many_adsets": "Ta kampania ma za dużo zestawów reklam, żeby zsumować tu ich budżety. Wznów ją w Menedżerze reklam.",
+        "change_read_failed": "Nie udało się odczytać budżetu z Meta."
+      }
     },
     "controls": {
       "pause": "Wstrzymaj",
@@ -3988,7 +4000,7 @@
       "save": "Zapisz cel",
       "saved": "Cel zapisany, plan przeliczony.",
       "notRecomputed": "Cel zapisany, ale plan się nie przeliczył: {error}",
-      "leadsUnread": "Cel możesz ustawić już teraz. Plan użyje go, gdy da się odczytać leady tego konta."
+      "leadsUnread": "Cel możesz ustawić już teraz. Nie podpowiemy średniej, bo nie znamy wszystkich leadów tego konta."
     },
     "doneToday": "Zrobione dziś ({count})",
     "applied": "zastosowane ({name})",
@@ -4116,7 +4128,7 @@
       "budgets_unknown": "Nie udało się odczytać wszystkich budżetów konta (albo któryś jest na cały okres), więc autopilot niczego nie podnosi. Budżet nadal możesz zmienić w Kampaniach.",
       "spend_unknown": "Wyniki tego konta nie były dziś jeszcze zsynchronizowane, więc autopilot niczego nie podnosi.",
       "leads_unknown": "Nie mamy pewności, że odczytaliśmy wszystkie leady tego konta, więc autopilot nic na nim nie zmienia. Zanim zastosujesz tę propozycję, sprawdź liczbę leadów w Menedżerze reklam.",
-      "leads_newer": "Od powstania tej propozycji przyszedł nowy lead. Autopilot poczeka na nowy plan.",
+      "leads_newer": "Od powstania tej propozycji leady się zmieniły. Autopilot poczeka na nowy plan.",
       "site_leads": "Meta liczy tu wyniki spoza swoich formularzy, na przykład leady ze strony, a my ich nie widzimy. Autopilot tego nie rusza."
     },
     "tests": {
@@ -4226,7 +4238,7 @@
         },
         "save": "Zapisz cele",
         "saved": "Cele zapisane.",
-        "targetHelpUnread": "Nie ma średniej do podpowiedzi, dopóki nie da się odczytać leadów tego konta."
+        "targetHelpUnread": "Nie ma średniej do podpowiedzi, dopóki nie znamy wszystkich leadów tego konta."
       },
       "autopilot": {
         "title": "Autopilot",
@@ -4568,6 +4580,7 @@
       "done": "{type, select, ad {Kopia gotowa i wstrzymana: {name}.} other {Kopia gotowa i wstrzymana: {name}. Jej zawartość pokaże się po synchronizacji, za około minutę.}}",
       "madeOf": "Powstało {made} z {of} elementów. Wszystkie są wstrzymane.",
       "madeSome": "Liczba elementów, które powstały: {made}.",
+      "wasOn": "Zernio utworzyło tę kopię włączoną, więc od razu ją wstrzymaliśmy: {name}. Teraz jest wstrzymana. Mogła działać przez kilka sekund, więc sprawdź jej wydatki.",
       "show": "Pokaż kopię"
     },
     "remove": {
@@ -4755,7 +4768,8 @@
       "learning": "Po tej zmianie Meta może zacząć uczyć się od nowa. Przez kilka dni wyniki mogą być mniej równe.",
       "saving": "Zapisuję w Meta…",
       "save": "Zapisz zmiany",
-      "keepEditing": "Wróć do edycji"
+      "keepEditing": "Wróć do edycji",
+      "pausedNow": "Zestaw reklam jest wstrzymany, a twoje zmiany nadal tu są. Sprawdź je i zapisz. Potem włącz zestaw: zanim ruszy, zobaczysz jego budżet."
     }
   },
   "forms": {
@@ -5006,8 +5020,10 @@
     }
   },
   "leadsUnread": {
-    "permission": "Nie da się odczytać leadów tego konta: jego połączenie nie ma do nich uprawnień. Do czasu naprawy nic nie jest oceniane po liczbie ani koszcie leadów.",
-    "pages": "Nie da się odczytać leadów {count, plural, one {ze strony} other {ze stron}} {pages}. Do czasu naprawy nic na tym koncie nie jest oceniane po liczbie ani koszcie leadów.",
+    "permission": "Nie da się odczytać leadów tego konta: jego połączenie nie ma do nich uprawnień. Do czasu naprawy nie oceniamy po leadach reklam, którym może ich brakować, ani tego, co je zawiera.",
+    "pages": "Nie da się odczytać leadów {count, plural, one {ze strony} other {ze stron}} {pages}. Do czasu naprawy nie oceniamy po leadach reklam, którym może ich brakować, ani tego, co je zawiera.",
+    "forms": "Nie mamy pewności, że znamy wszystkie leady {count, plural, one {# reklamy} other {# reklam}}: nie znamy formularza albo dawno go nie odczytano. Do tego czasu nie oceniamy po leadach tych reklam ani tego, co je zawiera.",
+    "missing": "Meta liczy więcej leadów {count, plural, one {# reklamy} other {# reklam}}, niż mamy. Nie oceniamy po leadach tych reklam ani tego, co je zawiera.",
     "fix": "Napraw w Integracjach"
   }
 }

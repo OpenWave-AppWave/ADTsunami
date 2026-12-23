@@ -26,8 +26,8 @@ export type Verdict = { lane: Lane; reasons: (ScoreReason | { kind: "noSpend"; l
  * `winnerRatio` × the account's with `winnerMinQualified` qualified), Stop (CPL ≥ `loserRatio` × basis, or no lead
  * after `loserNoLeadsMultiple` × basis), otherwise Watch. Scale wins over Stop. A row without spend is never judged:
  * its leads alone (say, over days whose figures are not stored) would make it look free. Neither is one whose campaign
- * is for something else than leads (`otherGoal`): having none is no failure there; nor any while the account's leads
- * cannot be read (`leadsUnread`).
+ * is for something else than leads (`otherGoal`): having none is no failure there; nor one that may only lack leads
+ * (`leadsUnread`).
  */
 export function verdict(f: { spend: number; leads: number; qualified: number; otherGoal?: boolean; leadsUnread?: boolean }, basis: Basis, accountCpq: number | null, rules: ScoreRules): Verdict {
   if (!f.otherGoal && !f.leadsUnread && !(f.spend > 0)) return { lane: "unknown", reasons: [{ kind: "noSpend", leads: f.leads }] };

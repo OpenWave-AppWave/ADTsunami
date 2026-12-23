@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
-import { buildPlan, missingAcknowledgements, nativeBody, publishInput, type PublishInput, type PublishPlan, publishSteps, zernioBody, zonedMidnight } from "./ad-publish-plan";
+import { buildPlan, leftNothing, missingAcknowledgements, nativeBody, publishInput, type PublishInput, type PublishPlan, publishSteps, zernioBody, zonedMidnight } from "./ad-publish-plan";
 import { assertWriteAllowed, writeRequest } from "./ads-http";
 
 const note = { issue: "Gwarancja wymaga warunków.", severity: "warning" as const, fix: "Dodaj link do regulaminu." };
@@ -61,6 +61,22 @@ const plan = (overrides: Partial<PublishInput> = {}, ctx: Partial<typeof context
   if (!built.ok) throw new Error(built.error);
   return built.plan;
 };
+
+describe("leftNothing (a failed ad job)", () => {
+  const deleted = { type: "campaign", id: "1", cleanup: "deleted" };
+  it("holds only when Zernio accounts for everything the job made", () => {
+    for (const createdObjects of [[], [deleted], [deleted, { type: "image", id: "ab", cleanup: "kept" }]]) expect(leftNothing({ stage: "ad", createdObjects })).toBe(true);
+    for (const details of [
+      null,
+      { stage: "ad" },
+      { createdObjects: [deleted] },
+      { stage: "ad", createdObjects: [deleted, { type: "adset", id: "2", cleanup: "left_behind" }] },
+      { stage: "ad", createdObjects: [{ type: "campaign", id: "1", cleanup: "kept" }] },
+      { stage: "ad", createdObjects: [], unconfirmedWrite: { type: "ad", parentId: "2" } },
+    ])
+      expect(leftNothing(details)).toBe(false);
+  });
+});
 
 describe("buildPlan", () => {
   it("turns the typed budget into Meta's offset units of the account currency", () => {

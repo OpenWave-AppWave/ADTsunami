@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ad, adChange, type AdObject, adset, campaign, type OwnStatus } from "@/db/schema";
-import { changeByKey, type ChangeTarget, finish, reachable, readError, readTree, recordChange, recordPreview, type Refused, refusalDetail, shownPreview, type Source, syncSoon, writeAuth, writeError } from "@/lib/ad-changes";
+import { changeByKey, type ChangeTarget, currencyProblem, finish, type Found, reachable, readError, readTree, recordChange, recordPreview, type Refused, refusalDetail, shownPreview, type Source, syncSoon, writeAuth, writeError } from "@/lib/ad-changes";
 import { canonical } from "@/lib/ad-edit-text";
 import type { ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
@@ -41,7 +41,8 @@ export const copyRequest = z.strictObject({
     .max(200)
     .refine((name) => !/\p{Cc}/u.test(name)),
 });
-export type CopyOutcome = { ok: true; id: string | null; made: number; of: number } | (Refused & { made?: number });
+/** `wasOn`: Zernio made it switched on, and it was paused at once. `id` of a refusal: the copy there is all the same. */
+export type CopyOutcome = { ok: true; id: string | null; made: number; of: number; wasOn?: true } | (Refused & { made?: number; id?: string });
 
 const planOf = (tree: ObjectTree, name: string): CopyPlan => ({ name, adsets: [...tree.adsets].sort(), ads: tree.ads.map(({ id, adsetId }): [string, string] => [id, adsetId]).sort(([a], [b]) => (a < b ? -1 : 1)) });
 const size = (plan: CopyPlan) => 1 + plan.adsets.length + plan.ads.length;
@@ -56,11 +57,19 @@ async function copiedLately(tx: Tx, memberId: string): Promise<number> {
   return rows.reduce((n, r) => n + (nothing(r) ? 0 : size(JSON.parse(r.before) as CopyPlan)), 0);
 }
 
+/** A copy carries a budget, so none is made in a currency nobody confirmed. */
+async function noCurrency(source: Source, found: Found) {
+  const wrong = await currencyProblem(source, found);
+  return wrong === "currency_unknown" ? "copy_currency_unknown" : wrong;
+}
+
 /** What a copy would make, read live: the member confirms exactly these objects. Archived and deleted ones are left out. */
 export async function previewCopy(memberId: string, target: ChangeTarget): Promise<{ ok: true; key: string; name: string; adsets: number; ads: number } | Refused> {
   const reached = await reachable(target);
   if ("error" in reached) return { ok: false, error: reached.error };
   const { found, source } = reached;
+  const wrong = await noCurrency(source, found);
+  if (wrong) return { ok: false, error: wrong };
   const tree = await readTree(source, target);
   if (!tree.ok) return { ok: false, error: readError(tree.error, source.kind) };
   const { accountId, status, more } = tree.value;
@@ -79,7 +88,7 @@ type Stopped = { error: string; detail?: string };
  * `made`: the new id of every object by the one it was copied from; `stopped`: why nothing more was made; `state`: the
  * copy's own switch and Meta's effective_status (null: not known).
  */
-type Run = { made: Record<string, string>; stopped: Stopped | null; named: boolean; state: { own: OwnStatus | null; effective: string | null } };
+type Run = { made: Record<string, string>; stopped: Stopped | null; named: boolean; state: { own: OwnStatus | null; effective: string | null }; wasOn?: boolean };
 // Natively the write itself says PAUSED.
 const PAUSED: Run["state"] = { own: "paused", effective: "PAUSED" };
 
@@ -156,6 +165,7 @@ async function copyZernio(changeId: string, source: Source & { kind: "zernio" },
     }
   };
   run.state = await readState();
+  run.wasOn = run.state.own === "active";
   // The member was told the copy starts paused: whatever Zernio made, it is switched off before anybody counts on that.
   if (run.state.own !== "paused" && "body" in (await writeStep(changeId, source, "pause"))) run.state = await readState();
   if (!run.named) run.named = "body" in (await writeStep(changeId, source, "rename"));
@@ -190,7 +200,7 @@ export async function applyCopy(memberId: string, { key, type, id, name }: z.inf
   if (known) {
     const of = size(JSON.parse(known.before) as CopyPlan);
     if (known.state === "applied") return { ok: true, id: known.readBack, made: of, of };
-    return known.state === "failed" ? { ok: false, error: known.errorCode ?? "copy_refused", made: Object.keys(known.made ?? {}).length } : { ok: false, error: "change_in_progress" };
+    return known.state === "failed" ? { ok: false, error: known.errorCode ?? "copy_refused", made: Object.keys(known.made ?? {}).length, ...(known.readBack && { id: known.readBack }) } : { ok: false, error: "change_in_progress" };
   }
   const shown = await shownPreview(key, "copy", memberId, type, id);
   if (!shown?.value) return { ok: false, error: "preview_expired" };
@@ -199,6 +209,8 @@ export async function applyCopy(memberId: string, { key, type, id, name }: z.inf
   const reached = await reachable({ type, id });
   if ("error" in reached) return { ok: false, error: reached.error };
   const { found, source } = reached;
+  const wrong = await noCurrency(source, found);
+  if (wrong) return { ok: false, error: wrong };
   const recorded = await recordChange(memberId, { found, source, key, request, before, name: plan.name, currency: null }, async (tx) => ((await copiedLately(tx, memberId)) + size(plan) > COPIED_PER_WINDOW ? "rate_limited" : null));
   if ("ok" in recorded) return recorded.ok ? { ok: false, error: "change_in_progress" } : recorded;
 
@@ -223,6 +235,6 @@ export async function applyCopy(memberId: string, { key, type, id, name }: z.inf
   });
   if (copy || problem === "copy_unknown" || problem === "copy_running") await syncSoon(found.adAccountId);
   const of = size(plan);
-  if (!problem) return { ok: true, id: copy, made: of, of };
-  return { ok: false, error: problem, ...(run.stopped?.detail && { detail: run.stopped.detail }), made: run.stopped ? made : of };
+  if (!problem) return { ok: true, id: copy, made: of, of, ...(run.wasOn && { wasOn: true }) };
+  return { ok: false, error: problem, ...(run.stopped?.detail && { detail: run.stopped.detail }), made: run.stopped ? made : of, ...(copy && { id: copy }) };
 }

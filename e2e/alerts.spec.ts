@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { choose, createMember, expect, type Member, openFields, posted, signIn, test, toasts } from "./fixtures";
-import { compose, decodedBody, inbox, sql } from "./mail";
+import { compose, decodedBody, inbox, knowLeads, sql } from "./mail";
 
 // Alerts and reports (feature 010) against the fake Meta (compose.dev.yaml, service fake-ads). Sklep Online (act_1001,
 // native) is tracked and synced: the fake reports PLN 120.50 on the day before the sync window's end and PLN 109.50 on
@@ -87,6 +87,7 @@ test.beforeAll(async ({ browser }) => {
       (l, i) => `('${run}${i}', 'native', '7101', '8101', '9001', '1001', '${days[i]} 11:00:00', now(), '${l.name}', '${l.email}')`,
     ).join(", ")};`,
   );
+  knowLeads();
 });
 
 test.afterAll(() => {

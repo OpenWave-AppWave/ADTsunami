@@ -217,7 +217,7 @@ function GoalForm({ account: a }: { account: ManagerAccount }) {
         {t("title")}
       </h3>
       <div className="grid items-start gap-5 @xl/main:grid-cols-3 *:min-w-0">
-        {field("targetCpl", a.leadsUnread ? t("targetHelpUnread") : a.average30 === null ? t("targetHelpNoData") : t("targetHelp", { cpl: money(a.average30) }))}
+        {field("targetCpl", a.average30 === null ? t(a.leadsUnread ? "targetHelpUnread" : "targetHelpNoData") : t("targetHelp", { cpl: money(a.average30) }))}
         {field("profit30d", t("profitHelp"))}
         {field("closeRate", a.closeRate90 === null ? t("closeRateHelp") : t("closeRateHelp90", { rate: format.number(a.closeRate90 / 100, { style: "percent", maximumFractionDigits: 1 }) }))}
         {field("monthlyLeadGoal")}

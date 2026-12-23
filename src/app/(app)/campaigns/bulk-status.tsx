@@ -13,6 +13,7 @@ import { spendingText, spendingTotal } from "@/lib/ad-change-text";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
+import { READ_AGAIN } from "./change-controls";
 
 type Outcome = { id: string; outcome: { ok: true } | { ok: false; error: string } };
 
@@ -44,8 +45,11 @@ export function BulkStatus({
   const changes = useTranslations("changes");
   const format = useFormatter();
   const errorText = useErrorText("adAccount.analysis.bulk");
+  const reasonText = useErrorText("changes.spends");
   const toast = useToast();
   const trigger = useRef<HTMLButtonElement>(null);
+  // Something went through before what was left was read again.
+  const changed = useRef(false);
   const [preview, setPreview] = useState<BulkPreviewObject[] | null>(null);
   const [currency, setCurrency] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -55,14 +59,14 @@ export function BulkStatus({
   const [open, setOpen] = useState(false);
   const [count, setCount] = useState(0);
 
-  const start = () => {
+  const start = (selected: string[]) => {
     setOpen(true);
     setPreview(null);
     setResults(null);
     setError(null);
-    setCount(ids.length);
+    setCount(selected.length);
     startLoading(async () => {
-      const result = await runLong("previewBulkStatus", accountId, type, ids);
+      const result = await runLong("previewBulkStatus", accountId, type, selected);
       if (!result.ok) return setError(errorText(result.error));
       setCurrency(result.currency);
       setPreview(result.objects);
@@ -70,11 +74,16 @@ export function BulkStatus({
   };
   const close = () => {
     setOpen(false);
-    if (results?.some((r) => r.outcome.ok)) onChanged();
+    if (changed.current) onChanged();
+    changed.current = false;
   };
 
   const before = after === "paused" ? "active" : "paused";
-  const changing = preview?.filter((o) => o.status === before && o.key) ?? [];
+  const resuming = after === "active";
+  const paused = preview?.filter((o) => o.status === before && o.key) ?? [];
+  // Nothing is resumed without the budget it would spend.
+  const noBudget = resuming ? paused.filter((o) => o.spends === null) : [];
+  const changing = paused.filter((o) => !noBudget.includes(o));
   const already = preview?.filter((o) => o.status === after) ?? [];
   const other = preview?.filter((o) => o.status === "other") ?? [];
   const unreadable = preview?.filter((o) => o.error) ?? [];
@@ -87,12 +96,13 @@ export function BulkStatus({
       if (!result.ok) return setError(errorText(result.error));
       setResults(result.results);
       const done = result.results.filter((r) => r.outcome.ok).length;
+      if (done) changed.current = true;
       if (done === result.results.length) toast({ title: t("done", { after, objects: objects(done) }) });
       else toast({ title: t("partial", { after, done, count: result.results.length }), variant: "error" });
     });
 
-  const resuming = after === "active";
-  const group = (title: string, list: BulkPreviewObject[], line: (o: BulkPreviewObject) => string | null, spends = false) =>
+  const again = results ? results.filter((r) => !r.outcome.ok && READ_AGAIN.includes(r.outcome.error)).map((r) => r.id) : noBudget.length > 0 && preview ? preview.map((o) => o.id) : [];
+  const group = (title: string, list: BulkPreviewObject[], line: (o: BulkPreviewObject) => string | null, below?: (o: BulkPreviewObject) => string | null) =>
     list.length > 0 && (
       <div className="grid gap-1">
         <h3 className="text-sm font-medium">{title}</h3>
@@ -101,7 +111,7 @@ export function BulkStatus({
             <li key={o.id} className="flex min-w-0 flex-wrap justify-between gap-x-3">
               <span className="min-w-0 break-words">{o.name}</span>
               {line(o) && <span className="figure text-text-secondary">{line(o)}</span>}
-              {spends && <span className="w-full text-xs text-text-secondary">{spendingText(changes, format, type, o.spends, currency)}</span>}
+              {below?.(o) && <span className="w-full text-xs text-text-secondary">{below(o)}</span>}
             </li>
           ))}
         </ul>
@@ -110,7 +120,7 @@ export function BulkStatus({
 
   return (
     <>
-      <Button ref={trigger} type="button" variant={variant} disabled={disabled} onClick={start}>
+      <Button ref={trigger} type="button" variant={variant} disabled={disabled} onClick={() => start(ids)}>
         {label}
       </Button>
       <AlertDialog open={open} onOpenChange={(next) => !next && !pending && close()}>
@@ -150,12 +160,13 @@ export function BulkStatus({
             ) : (
               preview && (
                 <>
-                  {group(t(after === "paused" ? "toPause" : "toResume"), changing, () => t("now", { type, after }), resuming)}
-                  {resuming && changing.length > 1 && <p className="text-sm font-medium">{spendingTotal(changes, format, changing.map((o) => o.spends), currency)}</p>}
+                  {group(t(after === "paused" ? "toPause" : "toResume"), changing, () => t("now", { type, after }), (o) => o.spends && spendingText(changes, format, type, o.spends, currency))}
+                  {changing.length > 1 && <p className="text-sm font-medium empty:hidden">{spendingTotal(changes, format, changing.flatMap((o) => o.spends ?? []), currency)}</p>}
+                  {group(t("noBudget"), noBudget, () => null, (o) => reasonText(o.spendsError ?? "change_read_failed"))}
                   {group(t(after === "paused" ? "alreadyPaused" : "alreadyActive"), already, () => null)}
                   {group(t("notChangeable"), other, () => null)}
                   {group(t("unreadable"), unreadable, (o) => errorText(o.error as string))}
-                  {changing.length === 0 && <p className="text-sm text-text-secondary">{t("nothing", { after })}</p>}
+                  {paused.length === 0 && <p className="text-sm text-text-secondary">{t("nothing", { after })}</p>}
                 </>
               )
             )}
@@ -169,6 +180,11 @@ export function BulkStatus({
             <AlertDialogCancel type="button" disabled={pending}>
               {results || !changing.length ? t("close") : common("cancel")}
             </AlertDialogCancel>
+            {again.length > 0 && !loading && (
+              <Button type="button" variant={results ? "default" : "secondary"} disabled={pending} onClick={() => start(again)}>
+                {changes("spends.again")}
+              </Button>
+            )}
             {!results && changing.length > 0 && (
               <Button type="button" pending={pending} onClick={confirm}>
                 {t("confirm", { after, objects: objects(changing.length) })}

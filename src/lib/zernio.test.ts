@@ -144,7 +144,7 @@ describe("formLeads", () => {
     });
     const result = await formLeads("k", "acc_1", "4001", "3001", { since: 100, until: 200 });
     expect(result.ok && result.value.leads.map((l) => l.leadgenId)).toEqual(["991", "992"]);
-    expect(result.ok && result.value.live).toBe(true);
+    expect(result.ok && [result.value.live, result.value.skipped]).toEqual([true, 1]);
     expect(Object.fromEntries(urls[0].searchParams)).toEqual({ accountId: "acc_1", pageId: "4001", formId: "3001", since: "100", until: "200", limit: "100" });
     expect(urls[1].searchParams.get("cursor")).toBe("c2");
   });

@@ -15,6 +15,7 @@ import {
   EU_COUNTRIES,
   formId,
   joinedAdsetId,
+  leftNothing,
   nativeBody,
   nextDay,
   type Progress,
@@ -444,10 +445,10 @@ const closeChange = (changeId: string, outcome: { applied: true; readBack: strin
     .update(adChange)
     .set(outcome.applied ? { state: "applied", appliedAt: new Date(), readBack: outcome.readBack } : { state: "failed", errorCode: outcome.errorCode })
     .where(and(eq(adChange.id, changeId), eq(adChange.state, "pending")));
-/** What a step made, in its row and in the publish together: a row that says "applied" without its id in the progress would be made a second time. */
-const stepMade = (id: string, progress: Progress, changeId: string, readBack: string) =>
+/** How a step ended, in its row and in the publish together: a row that says "applied" without its id in the progress would be made a second time. */
+const settleStep = (id: string, progress: Progress, changeId: string, outcome: Parameters<typeof closeChange>[1]) =>
   db.transaction(async (tx) => {
-    await closeChange(changeId, { applied: true, readBack }, tx);
+    await closeChange(changeId, outcome, tx);
     await saveProgress(id, progress, tx);
   });
 
@@ -523,6 +524,8 @@ async function runStep({ row, step, progress, source, memberId }: StepRun): Prom
     // Zernio answers a step's key with what it made, but for a job whose own outcome it does not know.
     const unknown = last?.errorCode === "outcome_unknown" || (source.kind === "native" && (last?.state === "pending" || last?.errorCode === "interrupted"));
     if (unknown && NO_BLIND_RETRY[step]) return "outcome_unknown";
+    // The same key would only bring the same refusal back, and a new one could make a second ad.
+    if (last?.errorCode === "publish_parts_left") return "publish_parts_left";
   }
   if (step === "ad" && plan.adset) {
     // The member confirmed the ad set as the summary showed it; since then a video or another try may have taken hours.
@@ -542,6 +545,7 @@ async function runStep({ row, step, progress, source, memberId }: StepRun): Prom
   } else auth = { bearer: source.credentials.token, appsecretProof: graph.appsecretProof(source.credentials.token, source.credentials.appSecret) };
 
   const body = source.kind === "native" ? nativeBody(step, plan, progress) : zernioBody(step, plan, progress);
+  const emptied = earlier?.emptied ?? 0;
   const change = await db.transaction(async (tx) => {
     const [made] = await tx
       .insert(adChange)
@@ -551,7 +555,8 @@ async function runStep({ row, step, progress, source, memberId }: StepRun): Prom
         adAccountId: row.adAccountId,
         campaignId: campaignOf(plan, progress),
         objectType: OBJECT[step],
-        objectId: `${row.id}:${step}`,
+        // Zernio's key for the step (`writeRequest`).
+        objectId: `${row.id}:${step}${emptied ? `:${emptied + 1}` : ""}`,
         objectName: STEP_NAMES[step](plan).slice(0, 255),
         field: "create",
         before: "",
@@ -561,7 +566,7 @@ async function runStep({ row, step, progress, source, memberId }: StepRun): Prom
         idempotencyKey: randomUUID(),
       })
       .returning({ id: adChange.id });
-    progress[step] = { change: made.id };
+    progress[step] = { change: made.id, ...(emptied && { emptied }) };
     await saveProgress(row.id, progress, tx);
     return made;
   });
@@ -578,12 +583,12 @@ async function runStep({ row, step, progress, source, memberId }: StepRun): Prom
     return source.kind === "native" ? "outcome_unknown" : "zernio_unavailable";
   }
   if (!made.id) {
-    progress[step] = { change: change.id, job: made.job };
+    progress[step] = { ...progress[step], job: made.job };
     await saveProgress(row.id, progress);
     return followJob({ row, step, progress, source, memberId }, change.id, made.job ?? "");
   }
   progress[step] = { change: change.id, ...made };
-  await stepMade(row.id, progress, change.id, made.id);
+  await settleStep(row.id, progress, change.id, { applied: true, readBack: made.id });
   return null;
 }
 
@@ -594,18 +599,20 @@ async function followJob({ row, progress, source }: StepRun, changeId: string, j
     if (n > 0) await sleep(JOB_POLL_MS);
     const job = await zernio.adJob(source.key, jobId);
     if (!job.ok) return readError(job.error, "zernio");
-    const { status, adId, adsetId, campaignId, error } = job.value;
+    const { status, adId, adsetId, campaignId, error, details } = job.value;
     if (status === "failed") {
       // Zernio lost its work half-way: the ad may be there.
       const lost = error === "zernio_outcome_unknown" || error === "zernio_job_abandoned";
-      await closeChange(changeId, { applied: false, errorCode: lost ? "outcome_unknown" : (error ?? "zernio_job_failed") });
-      return lost ? "outcome_unknown" : "publish_refused";
+      const nothing = !lost && leftNothing(details);
+      if (nothing) progress.ad = { change: changeId, emptied: (progress.ad?.emptied ?? 0) + 1 };
+      await settleStep(row.id, progress, changeId, { applied: false, errorCode: lost ? "outcome_unknown" : nothing ? (error ?? "zernio_job_failed") : "publish_parts_left" });
+      return lost ? "outcome_unknown" : nothing ? "publish_refused" : "publish_parts_left";
     }
     if (status === "succeeded" && adId) {
       progress.ad = { change: changeId, job: jobId, id: adId };
       // An ad set the ad joined is not this publish's: "Delete created" must never see it.
       if (!row.plan.adset) Object.assign(progress, await jobParents(row, source, adsetId, campaignId));
-      await stepMade(row.id, progress, changeId, adId);
+      await settleStep(row.id, progress, changeId, { applied: true, readBack: adId });
       return null;
     }
   }
@@ -679,7 +686,7 @@ function createdObjects(row: Pick<Row, "plan" | "progress">): Created[] {
 const adsetAds = z.object({ ads: z.object({ data: z.array(z.object({ id: z.string() })).max(200) }).optional() });
 
 // The codes of a create that may have been made all the same.
-const MAYBE_MADE = ["outcome_unknown", "interrupted", "zernio_unavailable", "invalid_response"];
+const MAYBE_MADE = ["outcome_unknown", "publish_parts_left", "interrupted", "zernio_unavailable", "invalid_response"];
 /** Why nobody knows yet whether a campaign, ad set or ad of this publish exists: it is still being made, or its answer never came; null when all is known. */
 async function unfinished({ progress }: Pick<Row, "progress">): Promise<string | null> {
   const open = (["campaign", "adset", "ad"] as const).flatMap((step) => (progress[step]?.change && !progress[step].id ? [progress[step].change] : []));

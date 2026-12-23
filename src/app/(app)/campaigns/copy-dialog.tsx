@@ -9,6 +9,7 @@ import { TideProgress } from "@/components/tide-progress";
 import { useToast } from "@/components/toast";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { adsManagerUrl } from "@/lib/ad-publish-plan";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import type { ObjectDialogProps } from "./object-menu";
@@ -23,19 +24,24 @@ const FINAL = ["copy_incomplete", "copy_not_named", "copy_not_paused", "copy_unc
 export function CopyDialog({ type, id, name, accountId, open, onClose, opener }: ObjectDialogProps) {
   const t = useTranslations("adActions.copy");
   const common = useTranslations("common");
+  const page = useTranslations("publish.result");
   const toast = useToast();
   const router = useRouter();
   const [preview, again] = usePreview("previewCopy", type, id);
   const [typed, setTyped] = useState<string | null>(null);
   const [refused, setRefused] = useState<Refused | null>(null);
   const [made, setMade] = useState<{ made: number; of: number | null } | null>(null);
+  // Zernio made it switched on and it was paused at once.
+  const [wasOn, setWasOn] = useState(false);
+  /** A copy somebody has to look at in Meta. */
+  const [toCheck, setToCheck] = useState<string | null>(null);
   const [pending, start] = useLongTask();
 
   const ready = preview?.ok ? preview : null;
   const source = ready?.name ?? name;
   const copyName = typed ?? t("defaultName", { name: source.slice(0, MAX_NAME - 20).trimEnd() });
   const problem = refused ?? (preview && !preview.ok ? preview : null);
-  const over = made !== null || (problem !== null && FINAL.includes(problem.error));
+  const over = made !== null || wasOn || (problem !== null && FINAL.includes(problem.error));
   const closing = over || (preview !== null && !preview.ok);
 
   const close = () => {
@@ -47,6 +53,7 @@ export function CopyDialog({ type, id, name, accountId, open, onClose, opener }:
       if (!ready) return;
       setRefused(null);
       const result = await runLong("applyCopy", { key: ready.key, type, id, name: copyName.trim() });
+      if (result.ok && result.wasOn) return setWasOn(true);
       if (result.ok && result.made >= result.of) {
         toast({ title: t("done", { name: copyName.trim(), type }) });
         onClose();
@@ -55,6 +62,7 @@ export function CopyDialog({ type, id, name, accountId, open, onClose, opener }:
       }
       if (result.ok) return setMade({ made: result.made, of: result.of });
       setRefused(result);
+      if ((result.error === "copy_unchecked" || result.error === "copy_not_paused") && "id" in result && result.id) setToCheck(result.id);
       if (result.error === "copy_incomplete" && "made" in result && result.made) setMade({ made: result.made, of: null });
       // The key was used up; the next try needs its own.
       if (!FINAL.includes(result.error) && !unanswered(result.error)) again();
@@ -84,6 +92,17 @@ export function CopyDialog({ type, id, name, accountId, open, onClose, opener }:
           {!closing && <Field id={`copy-name-${id}`} label={t("name")} autoComplete="off" maxLength={MAX_NAME} required value={copyName} disabled={pending} onChange={(e) => setTyped(e.target.value)} />}
           <TideProgress active={preview === null || pending} label={t(pending ? "copying" : "reading")} expect={t(pending ? "copyingExpect" : "readingExpect")} />
           <Refusal refused={problem} />
+          {toCheck && (
+            <a href={adsManagerUrl(accountId, type, toCheck)} target="_blank" rel="noopener noreferrer" className="w-fit text-sm underline underline-offset-4">
+              {page("openAdsManager")}
+              <span className="sr-only"> {page("opensNewTab")}</span>
+            </a>
+          )}
+          {wasOn && (
+            <p role="status" className="text-sm text-warning">
+              {t("wasOn", { name: copyName.trim() })}
+            </p>
+          )}
           {made && (
             <p role="status" className="text-sm">
               {made.of === null ? t("madeSome", { made: made.made }) : t("madeOf", { made: made.made, of: made.of })}

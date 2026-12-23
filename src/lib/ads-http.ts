@@ -70,8 +70,8 @@ export const VIDEO_STATUS_FIELDS = "status";
  * of Meta fields: a campaign with its ad sets, an ad set, an ad.
  */
 const BUDGET_FIELDS = "status,effective_status,daily_budget,lifetime_budget,budget_remaining";
-export const CAMPAIGN_FIELDS = `id,name,account_id,${BUDGET_FIELDS},adsets.limit(200){id,name,${BUDGET_FIELDS}}`;
-export const ADSET_FIELDS = `id,name,account_id,campaign_id,${BUDGET_FIELDS}`;
+export const CAMPAIGN_FIELDS = `id,name,account_id,${BUDGET_FIELDS},adsets.limit(200){id,name,${BUDGET_FIELDS},end_time}`;
+export const ADSET_FIELDS = `id,name,account_id,campaign_id,${BUDGET_FIELDS},end_time`;
 export const AD_STATUS_FIELDS = "id,name,account_id,campaign_id,status,effective_status";
 // The ads an ad set holds (feature 015: a publish deletes an ad set only when nothing else is in it).
 export const ADSET_ADS_FIELDS = "id,account_id,ads.limit(200){id}";
@@ -269,7 +269,8 @@ const NATIVE_EDGES = { campaign: "campaigns", adset: "adsets", creative: "adcrea
  * secret proof (status in Meta's capitals, budgets in Meta's offset units); through Zernio a `PATCH` of the object with
  * `status` or `budget` (whole units, Zernio's shape) and the dialog's key as `Idempotency-Key`. Feature 015: a create
  * sends the body stored in the row to the object's edge of the account (a form to its Page; an image with the stored
- * bytes), through Zernio with the publish step as its key, so a retried step returns what it made; an ad that opens a
+ * bytes), through Zernio with the publish step as its key (and its number, once Zernio said an earlier try left nothing),
+ * so a retried step returns what it made; an ad that opens a
  * chat (`destinations`) has a call of its own there. Feature 022: a
  * removal sets `status` to DELETED or ARCHIVED natively and deletes the object through Zernio (no archive there, except of
  * a lead form, which Zernio's delete archives); an edit and a copy are built by `editRequest` and `copyRequest`.

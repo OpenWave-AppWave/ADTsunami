@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { adWrites, choose, createMember, expect, openFields, signIn, test, toasts } from "./fixtures";
-import { compose, sql } from "./mail";
+import { compose, knowLeads, sql } from "./mail";
 
 // The AI campaign manager (feature 019) against the fake Meta and the fake AI (e2e/fake-ads/server.mjs, scenario
 // `manager`: one more lead campaign of Sklep Online with two ads that spent without leads, new ids every run). Target
@@ -101,6 +101,7 @@ test("set up: the native connection, Sklep Online tracked and synced, OpenRouter
     .toBe("6");
   // The creatives worker reads ad statuses in its own time; the fake's are active.
   sql(`update ad set status = 'active' where id in ('${adA}', '${adB}');`);
+  knowLeads();
 });
 
 test("the plan asks for a target CPL first; goals take Hormozi's formula; the AI model is chosen @screen:manager", async () => {
@@ -184,10 +185,7 @@ test("Apply pauses through the live preview dialog; Dismiss takes a reason; both
 test("autopilot: turned on with its caps, held by the team's switch, then cuts the budget as Autopilot", async () => {
   // A cut waits 3 quiet days after a change of the campaign's ads: the pause of the test before is made older (the history is append-only, so past its trigger).
   sql(`set session_replication_role = replica; update ad_change set applied_at = applied_at - interval '4 days' where object_id = '${adA}'; set session_replication_role = origin;`);
-  // Autopilot acts only while every lead of the ads' form is known: one read whole a moment ago.
-  const read = Date.now();
-  sql(`update ad set creative = coalesce(creative, '{"format":"image"}') || '{"leadFormId":"6001"}' where id in ('${adA}', '${adB}');
-    insert into app_setting (name, value) values ('leads_cursor_native', '${JSON.stringify({ v: 2, polledAt: read, forms: { 6001: 1 }, readAt: { 6001: read } })}') on conflict (name) do update set value = excluded.value;`);
+  knowLeads();
   await page.goto("/manager?tab=settings&account=1001");
   const pilot = page.getByRole("form", { name: t.settings.autopilot.title });
   await pilot.getByLabel(t.kinds.pause_ad.title).uncheck();

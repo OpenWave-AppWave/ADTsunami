@@ -62,6 +62,15 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
     if (p.type !== "pause" && p.type !== "budget") continue;
     const up = row.kind === "scale_budget";
     if (dayOver()) break;
+    /** What we do not know of its leads, or whether they changed since the proposal. */
+    const unsureOf = (tx: Tx | typeof db) => leadsProblem(tx, accountId, { type: p.objectType, id: row.objectId }, { at: row.createdAt, leads: row.snapshot.leads, window: row.snapshot.window, raise: up }, clock());
+    // First of all, so that the row names this reason and nothing is read or tried in vain; asked again before the write.
+    const early = await unsureOf(db);
+    if (early) {
+      summary.refused++;
+      await db.update(managerRecommendation).set({ errorCode: early }).where(and(eq(managerRecommendation.id, row.id), eq(managerRecommendation.status, "open")));
+      continue;
+    }
     if (up && (!budgets || Date.now() - budgets.at.getTime() > BUDGETS_FRESH_MS)) {
       const at = new Date();
       budgets = { at, byObject: await activeDailyBudgets(accountId) };
@@ -93,7 +102,7 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
       if (!caps.policy.actions.includes(row.kind as AutopilotAction)) return "action_off";
       const [current] = await tx.select({ status: managerRecommendation.status }).from(managerRecommendation).where(eq(managerRecommendation.id, row.id)).for("update");
       if (current?.status !== "open") return "not_open";
-      const unsure = await leadsProblem(tx, accountId, { type: p.objectType, id: row.objectId }, { at: row.createdAt, leads: row.snapshot.leads, window: row.snapshot.window }, clock());
+      const unsure = await unsureOf(tx);
       if (unsure) return unsure;
       if (p.type === "pause") return null;
       const [b, a] = [toMajor(before), toMajor(after)];

@@ -22,6 +22,7 @@ import { sendPendingNotifications } from "@/lib/notifications";
 import { addDays } from "@/lib/report-period";
 import { breakdown, periodTotals, sameTimeYesterday, trend } from "@/lib/stats";
 import { createMember } from "@/lib/team";
+import { knowLeads } from "@/test/leads-known";
 
 // A lead taken out of the statistics. These tests own the ads, leads and alert tables; stop the compose worker first.
 const HOUR = 3_600_000;
@@ -52,7 +53,7 @@ beforeEach(async () => {
   // Its own daily budget: the plan then reads nothing live.
   await db.insert(campaign).values({ id: "c951", adAccountId: "951", name: "Zima", status: "active", dailyBudget: "100" });
   await db.insert(ad).values({ id: "9511", adAccountId: "951", campaignId: "c951", adsetId: "s951", name: "Zima - karuzela", creativeId: "cr951", status: "active" });
-  await db.insert(adDay).values(Array.from({ length: 10 }, (_, i) => ({ adId: "9511", day: addDays(TODAY, -i), adAccountId: "951", campaignId: "c951", adsetId: "s951", spend: "100", impressions: BigInt(1000), clicks: BigInt(20), results: "2", resultType: "lead" })));
+  await db.insert(adDay).values(Array.from({ length: 10 }, (_, i) => ({ adId: "9511", day: addDays(TODAY, -i), adAccountId: "951", campaignId: "c951", adsetId: "s951", spend: "100", impressions: BigInt(1000), clicks: BigInt(20), results: "2", resultType: "link_click" })));
   await db.insert(lead).values([
     paid(ago(30), { firstContactAt: ago(29), qualifiedAt: ago(28), meetingBookedAt: ago(28), stage: "won", wonAt: ago(27), value: "1000", currency: "PLN" }),
     paid(ago(50), { firstContactAt: ago(48), stage: "contacted" }),
@@ -61,6 +62,7 @@ beforeEach(async () => {
   ]);
   const rule = await saveRule(memberId, null, { kind: "cpl_above", scope: "account:951", threshold: 1, windowDays: 3, channels: ["email"], active: true });
   if (!rule.ok) throw new Error(rule.error);
+  await knowLeads();
 });
 
 afterAll(async () => {

@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountEvent, ad, adAccount, adChange, adset, appSetting, campaign, changePreview, lead, metaConnection, notification } from "@/db/schema";
-import { applyAutopilotChange, type AutopilotChange, previewBulkStatus, previewChange } from "@/lib/ad-changes";
+import { applyAutopilotChange, type AutopilotChange, applyBulkStatus, applyChange, previewBulkStatus, previewChange } from "@/lib/ad-changes";
 import { applyCopy, COPIED_PER_WINDOW, MAX_COPY, previewCopy } from "@/lib/ad-copy";
 import { applyEdit, loadEdit, previewEdit, searchPlaces } from "@/lib/ad-edit";
 import type { EditValues } from "@/lib/ad-edit-text";
@@ -39,7 +39,7 @@ function graphNode(id: string): Record<string, unknown> | null {
   if (!node) return null;
   const { kind, account, parent, ...fields } = node;
   const campaignId = kind === "adset" ? parent : kind === "ad" && parent ? world.get(parent)?.parent : undefined;
-  const child = ([childId, n]: [string, Node]) => ({ id: childId, status: n.status, ...(n.kind === "ad" ? { adset_id: n.parent } : { daily_budget: n.daily_budget, lifetime_budget: n.lifetime_budget, budget_remaining: n.budget_remaining }) });
+  const child = ([childId, n]: [string, Node]) => ({ id: childId, status: n.status, ...(n.kind === "ad" ? { adset_id: n.parent } : { daily_budget: n.daily_budget, lifetime_budget: n.lifetime_budget, budget_remaining: n.budget_remaining, end_time: n.end_time }) });
   const above = kind === "adset" && parent ? world.get(parent) : undefined;
   return {
     id,
@@ -347,14 +347,85 @@ describe("resuming says what it may spend, read live", () => {
     expect([await spends("campaign", `${n}00`), await spends("adset", `${n}01`), await spends("ad", `${n}11`)]).toEqual([shared, shared, shared]);
   });
 
-  it("claims nothing when a budget is missing, unreadable or in a currency Zernio does not confirm", async () => {
+  /** The dialog's preview of a paused object, and its confirmation. */
+  const resume = async (type: Target["type"], id: string) => {
+    set(id, { status: "PAUSED" });
+    const preview = await previewChange(memberId, { type, id });
+    if (!preview.ok) throw new Error(preview.error);
+    const { key, spendsError } = preview.preview;
+    return { spendsError, key, confirm: () => applyChange(memberId, { key, type, id, field: "status", before: "paused", after: "active" }) };
+  };
+
+  it("resumes nothing when a budget is missing, unreadable or in a currency Zernio does not confirm", async () => {
+    const unknown = { ok: false, error: "resume_budget_unknown" };
     set("102", { daily_budget: "0" });
-    expect(await spends("campaign", "100")).toBeNull();
-    answer = (call) => (call.path === "/100" ? json({ error: { code: 2 } }, 500) : null);
-    expect(await spends("ad", "111")).toBeNull();
+    const missing = await resume("campaign", "100");
+    expect([missing.spendsError, await missing.confirm()]).toEqual(["budget_missing", unknown]);
+    const unreadable = (call: Sent) => (call.path === "/100" ? json({ error: { code: 2 } }, 500) : null);
+    answer = unreadable;
+    const failed = await resume("ad", "111");
+    expect([failed.spendsError, await failed.confirm()]).toEqual(["meta_unavailable", unknown]);
     answer = null;
     zernioCurrency = "KWD";
-    expect(await spends("adset", "201")).toBeNull();
+    const foreign = await resume("adset", "201");
+    expect([foreign.spendsError, await foreign.confirm()]).toEqual(["currency_unknown", unknown]);
+
+    // Read before the dialog, but not right before the write.
+    const late = await resume("ad", "111");
+    answer = unreadable;
+    expect(await late.confirm()).toEqual(unknown);
+    expect(await rowOf(late.key)).toMatchObject({ state: "failed", errorCode: "resume_budget_unknown" });
+    expect(writes()).toEqual([]);
+  });
+
+  it("resumes only with the budget that was shown, wherever it lies", async () => {
+    for (const [type, id, holder, more] of [
+      ["ad", "111", "101", { daily_budget: "90000" }],
+      ["adset", "202", "202", { daily_budget: "90000" }],
+      ["campaign", "200", "201", { daily_budget: "90000" }],
+      ["adset", "101", "100", { daily_budget: "90000" }],
+    ] as const) {
+      if (id === "101") set("101", { daily_budget: "0" });
+      if (id === "101") set("100", { daily_budget: "5000" });
+      const { key, confirm } = await resume(type, id);
+      set(holder, more);
+      expect(await confirm()).toEqual({ ok: false, error: "resume_budget_changed" });
+      expect(await rowOf(key)).toMatchObject({ state: "failed", errorCode: "resume_budget_changed" });
+      expect(writes()).toEqual([]);
+      // Shown anew, it goes.
+      expect(await (await resume(type, id)).confirm()).toEqual({ ok: true, readBack: "active" });
+      sent = [];
+    }
+  });
+
+  it("raises a lifetime budget used up since the dialog only once the dialog could say it starts spending again", async () => {
+    set("100", { daily_budget: "0", lifetime_budget: "90000", budget_remaining: "500" });
+    const raise = async () => {
+      const preview = await previewChange(memberId, { type: "campaign", id: "100" });
+      if (!preview.ok) throw new Error(preview.error);
+      return () => applyChange(memberId, { key: preview.preview.key, type: "campaign", id: "100", field: "lifetime_budget", before: "90000", after: "95000" });
+    };
+    const early = await raise();
+    set("100", { budget_remaining: "0" });
+    expect(await early()).toEqual({ ok: false, error: "changed_meanwhile" });
+    expect(writes()).toEqual([]);
+    expect(await (await raise())()).toEqual({ ok: true, readBack: "95000" });
+  });
+
+  it("leaves out ad sets that have ended", async () => {
+    set("101", { end_time: "2026-11-30T23:59:00+0100" });
+    set("102", { end_time: "2099-11-30T23:59:00+0100" });
+    expect(await spends("campaign", "100")).toEqual({ from: "adsets", budgets: [daily("102", "5000")] });
+  });
+
+  it("in bulk resumes what can be, and refuses the rest one by one", async () => {
+    for (const id of ["101", "102"]) set(id, { status: "PAUSED" });
+    const preview = await previewBulkStatus(memberId, NATIVE, "adset", ["101", "102"]);
+    if (!preview.ok) throw new Error(preview.error);
+    set("102", { daily_budget: "90000" });
+    const results = await applyBulkStatus(memberId, { type: "adset", after: "active", items: preview.objects.map(({ key, id }) => ({ key: key as string, id })) });
+    expect(results.map((r) => r.outcome)).toEqual([{ ok: true, readBack: "active" }, { ok: false, error: "resume_budget_changed" }]);
+    expect(writes().map((w) => w.path)).toEqual(["POST /101"]);
   });
 
   it("reads what several share once, and leaves a running object without it", async () => {
@@ -412,12 +483,12 @@ describe("copying", () => {
     answer = (call) => (call.path === "/112/copies" ? refused("No payor") : null);
     const result = await applyCopy(memberId, request);
     // The three ads go out together: the refused one does not stop the two beside it.
-    expect(result).toEqual({ ok: false, error: "copy_incomplete", detail: "Cannot save: No payor", made: 5 });
+    expect(result).toEqual({ ok: false, error: "copy_incomplete", detail: "Cannot save: No payor", made: 5, id: expect.any(String) });
     const row = await rowOf(request.key);
     expect(row).toMatchObject({ state: "failed", errorCode: "copy_incomplete", readBack: row.made?.["100"] });
     expect((await db.select().from(campaign).where(eq(campaign.id, String(row.readBack))))[0]).toMatchObject({ status: "paused", name: "Kopia" });
     const count = sent.length;
-    expect(await applyCopy(memberId, request)).toEqual({ ok: false, error: "copy_incomplete", made: 5 });
+    expect(await applyCopy(memberId, request)).toEqual({ ok: false, error: "copy_incomplete", made: 5, id: row.readBack });
     expect(sent).toHaveLength(count);
   });
 
@@ -452,6 +523,15 @@ describe("copying", () => {
     expect(await applyCopy(memberId, failing.request)).toEqual({ ok: false, error: "copy_refused", detail: "Deprecated enhancements", made: 0 });
   });
 
+  it("copies nothing on an account whose currency Zernio does not confirm", async () => {
+    const { request } = await copyOf({ type: "campaign", id: "200" }, "Zima 2");
+    zernioCurrency = "KWD";
+    expect(await applyCopy(memberId, request)).toEqual({ ok: false, error: "copy_currency_unknown" });
+    expect(await previewCopy(memberId, { type: "ad", id: "211" })).toEqual({ ok: false, error: "copy_currency_unknown" });
+    expect(await rowOf(request.key)).toBeUndefined();
+    expect(writes()).toEqual([]);
+  });
+
   it("switches off a copy Zernio made running, and says so when it stays on or cannot be read", async () => {
     let refusing = false;
     const running = (call: Sent) => {
@@ -461,14 +541,15 @@ describe("copying", () => {
     };
     answer = running;
     const off = await applyCopy(memberId, (await copyOf({ type: "campaign", id: "200" }, "Zima 2")).request);
-    expect(off).toMatchObject({ ok: true, made: 6 });
+    // Paused, and the member is told that it ran.
+    expect(off).toMatchObject({ ok: true, made: 6, wasOn: true });
     const id = off.ok ? String(off.id) : "";
     expect(writes()).toEqual([expect.objectContaining({ path: "POST /campaigns/200/copies" }), { path: `PATCH /campaigns/${id}`, body: { status: "paused" } }]);
     expect((await db.select().from(campaign).where(eq(campaign.id, id)))[0].status).toBe("paused");
 
     refusing = true;
     const { request } = await copyOf({ type: "campaign", id: "200" }, "Zima 3");
-    expect(await applyCopy(memberId, request)).toEqual({ ok: false, error: "copy_not_paused", made: 6 });
+    expect(await applyCopy(memberId, request)).toEqual({ ok: false, error: "copy_not_paused", made: 6, id: expect.any(String) });
     const row = await rowOf(request.key);
     expect(row).toMatchObject({ state: "failed", errorCode: "copy_not_paused" });
     expect((await db.select().from(campaign).where(eq(campaign.id, String(row.readBack))))[0].status).toBe("active");
@@ -480,7 +561,7 @@ describe("copying", () => {
       if (call.path.startsWith("/jobs/")) made = call.path.slice(6);
       return made && call.method === "GET" && call.path === `/ad-sets/${made}` ? json({ error: { code: "resource_not_found" } }, 404) : null;
     };
-    expect(await applyCopy(memberId, later.request)).toEqual({ ok: false, error: "copy_unchecked", made: 3 });
+    expect(await applyCopy(memberId, later.request)).toEqual({ ok: false, error: "copy_unchecked", made: 3, id: made });
     expect(writes().at(-1)).toEqual({ path: `PATCH /ad-sets/${made}`, body: { status: "paused" } });
     expect((await db.select().from(adset).where(eq(adset.id, made)))[0]).toMatchObject({ name: "Zestaw 1b", ownStatus: null, effectiveStatus: null });
   });

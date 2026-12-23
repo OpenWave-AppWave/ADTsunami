@@ -449,9 +449,10 @@ export type GraphLead = z.infer<typeof leadItem>;
 // The leads of one read are held together: 2,000 at most, the rest with the next one.
 const LEAD_PAGES = 20;
 
-/** A form's leads created after `since`, up to `until` (unix seconds); `more` when the page limit left some unread. */
-export async function formLeads(appSecret: string, pageToken: string, formId: string, { since, until }: { since: number; until?: number }, options: Options = {}): Promise<Outcome<{ leads: GraphLead[]; more?: boolean }>> {
+/** A form's leads created after `since`, up to `until` (unix seconds); `more` when the page limit left some unread, `skipped` how many came in a shape we do not know. */
+export async function formLeads(appSecret: string, pageToken: string, formId: string, { since, until }: { since: number; until?: number }, options: Options = {}): Promise<Outcome<{ leads: GraphLead[]; more?: boolean; skipped?: number }>> {
   const leads: GraphLead[] = [];
+  let skipped = 0;
   let after: string | undefined;
   for (let n = 0; n < LEAD_PAGES; n++) {
     if (options.deadline && Date.now() > options.deadline && leads.length) break;
@@ -474,9 +475,10 @@ export async function formLeads(appSecret: string, pageToken: string, formId: st
     for (const item of parsed.data.data) {
       const lead = leadItem.safeParse(item);
       if (lead.success) leads.push(lead.data);
+      else skipped++;
     }
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
-    if (!after) return { ok: true, value: { leads, ...(parsed.data.paging?.next && { more: true }) } };
+    if (!after) return { ok: true, value: { leads, ...(parsed.data.paging?.next && { more: true }), ...(skipped && { skipped }) } };
   }
   return { ok: true, value: { leads, more: true } };
 }

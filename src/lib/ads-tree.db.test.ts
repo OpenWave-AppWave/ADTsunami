@@ -8,6 +8,7 @@ import { adsTree, parseTreeFilters, TREE_LEVELS, TREE_PAGE, TREE_SORTS, type Tre
 import { db } from "@/lib/db";
 import { addDays } from "@/lib/report-period";
 import { FIGURE_KEYS } from "@/lib/tree-stats";
+import { knowLeads } from "@/test/leads-known";
 
 // Feature 022. These tests own the ads and lead tables (they start clean).
 const TODAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date());
@@ -68,6 +69,7 @@ beforeAll(async () => {
     { ...lead0, metaLeadId: id(), adId: "31", excludedAt: new Date() },
     { ...lead0, metaLeadId: id(), adId: "34" },
   ]);
+  await knowLeads();
 });
 
 afterAll(async () => {
@@ -113,7 +115,7 @@ describe("adsTree", () => {
   it("adds up at every level to the analysis of the same period", async () => {
     const f = { period: parseTreeFilters({}, TODAY).period, campaign: null, adset: null, status: null, format: null, tired: false };
     // Video figures count for video ads only, and days that did not report a figure leave its ratio alone.
-    await db.update(ad).set({ creative: { format: "video" } as never }).where(eq(ad.id, "31"));
+    await db.update(ad).set({ creative: { format: "video", leadFormId: "3001" } as never }).where(eq(ad.id, "31"));
     await db.update(adDay).set({ linkClicks: BigInt(8), landingPageViews: BigInt(4), videoPlays: BigInt(300), thruplays: BigInt(60) }).where(and(inArray(adDay.adId, ["31", "33"]), gte(adDay.day, addDays(TODAY, -1))));
     const SUMS = Object.keys(sumsOf({})) as (keyof Sums)[];
     const figures = (r: Sums) => SUMS.map((key) => [key, r[key]]);

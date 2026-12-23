@@ -42,7 +42,7 @@ export async function PlanTab({ accounts, allowed }: { accounts: ManagerAccount[
             <TargetForm
               key={a.id}
               account={a}
-              body={a.leadsUnread ? t("setTarget.leadsUnread") : a.average30 === null ? t("setTarget.noData") : t("setTarget.body", { cpl: format.number(a.average30, { style: "currency", currency: a.currency }) })}
+              body={a.average30 === null ? t(a.leadsUnread ? "setTarget.leadsUnread" : "setTarget.noData") : t("setTarget.body", { cpl: format.number(a.average30, { style: "currency", currency: a.currency }) })}
             />
           ))}
         </Panel>
