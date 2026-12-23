@@ -65,7 +65,7 @@ afterAll(async () => {
 describe("proposals", () => {
   it("one whose values make it longer than a note is refused at once, without reading it through", async () => {
     const answer = "długa odpowiedź z formularza ".repeat(65).trim();
-    const row = await addLead({ answers: [{ key: "Uwagi", answer }] as never });
+    const row = await addLead({ answers: [{ key: "ulica", question: "ulica i numer", answer }] });
     const { answers } = await call("get_lead", { id: row.id });
     const token = /\[[A-Z]+_[^\]]+\]/.exec(JSON.stringify(answers))?.[0];
     if (!token) throw new Error("no token");
