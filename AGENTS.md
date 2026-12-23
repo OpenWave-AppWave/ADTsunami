@@ -202,6 +202,10 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   thresholds in `manager_rules`) and stores its numbers in the row's snapshot; the AI (`src/lib/ai-text.ts`, Runware or
   OpenRouter as the team chose, metered in `generation_cost` per provider budget) only writes texts from numbers and
   object names, never lead data, and never decides a write. Members apply a recommendation through the 014 dialog;
+  the cost rules judge against `costBasis` (the target, else the account's own 30-day average from 5 counted leads up,
+  and then nothing that spends more is proposed); one object gets one card and an ad set to pause replaces its ads'
+  cards; the expected effect and the money at stake (the plan's order, `byStake`) are computed there too. A new kind
+  needs the engine, `RECOMMENDATION_KINDS` with a migration, `manager.kinds` texts, and stays outside `AUTOPILOT_ACTIONS`:
   autopilot (`autopilot.ts`, constitution IV) only pauses ads and changes existing daily budgets through
   `applyAutopilotChange`: an increase only when `budgets.ts` could read every active budget of the account live (a
   lifetime budget counts as unknown) and nothing else moved since; caps re-checked under `manager_autopilot:<account>` in the transaction that records the

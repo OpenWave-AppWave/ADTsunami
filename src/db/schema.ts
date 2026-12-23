@@ -1216,7 +1216,7 @@ export const managerAutopilot = pgTable(
   ],
 );
 
-/** One plan run of one account: when, whether the AI wrote the texts, and the focus of the day (AI or null: template). */
+/** One plan run of one account: when, whether the AI wrote the texts, and its focus of the day. */
 export const managerRun = pgTable(
   "manager_run",
   {
@@ -1234,14 +1234,14 @@ export const managerRun = pgTable(
   (table) => [index("manager_run_account_idx").on(table.adAccountId, table.createdAt)],
 );
 
-export const RECOMMENDATION_KINDS = ["pause_ad", "cut_budget", "scale_budget", "fix_nurture", "refresh_creative", "more_ads", "new_test", "spend_ceiling"] as const;
+export const RECOMMENDATION_KINDS = ["pause_adset", "pause_ad", "cut_budget", "scale_budget", "fix_rejected", "fix_nurture", "swap_creative", "refresh_creative", "more_ads", "new_test", "spend_ceiling"] as const;
 export type RecommendationKind = (typeof RECOMMENDATION_KINDS)[number];
 export const RECOMMENDATION_STATUSES = ["open", "applied", "dismissed", "expired", "superseded"] as const;
 export type RecommendationStatus = (typeof RECOMMENDATION_STATUSES)[number];
 
 /**
  * One recommendation of a plan run (feature 019): computed in code, every number it used in `snapshot`, the change it
- * proposes (`proposed`: a write for the 014 dialog, or a link), the explanation (AI or template). Applied rows point at
+ * proposes (`proposed`: a write for the 014 dialog, or a link), the AI's explanation if it wrote one. Applied rows point at
  * their `ad_change`; `error_code` is autopilot's last failure on it.
  */
 export const managerRecommendation = pgTable(

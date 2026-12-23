@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { adAccount, adAccountGoal, adChange, appSetting, type AutopilotAction, managerAutopilot, managerRecommendation } from "@/db/schema";
+import { adAccount, adAccountGoal, adChange, appSetting, AUTOPILOT_ACTIONS, type AutopilotAction, managerAutopilot, managerRecommendation } from "@/db/schema";
 import { accessFor, applyAutopilotChange, STALE } from "@/lib/ad-changes";
 import { db } from "@/lib/db";
 import { activeDailyBudgets, weekSoFar } from "@/lib/manager/budgets";
@@ -62,14 +62,16 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
   const clock = () => new Date(now.getTime() + Date.now() - started);
   const dayOver = () => planDay(clock()).date !== today;
   const start = await stillAllowed(db, accountId, today);
-  if (!start || !start.policy.actions.length) return summary;
+  // Only these, whatever the stored policy says: every other kind waits for a member (constitution IV).
+  const actions = AUTOPILOT_ACTIONS.filter((a) => start?.policy.actions.includes(a));
+  if (!start || !actions.length) return summary;
   const [account] = await db.select({ currency: adAccount.currency }).from(adAccount).where(and(eq(adAccount.id, accountId), eq(adAccount.tracked, true)));
   if (!account || (await accessFor(accountId)) !== "ok") return summary;
   const rules = await managerRules();
   const rows = await db
     .select()
     .from(managerRecommendation)
-    .where(and(eq(managerRecommendation.adAccountId, accountId), eq(managerRecommendation.status, "open"), eq(managerRecommendation.planDate, today), inArray(managerRecommendation.kind, start.policy.actions)))
+    .where(and(eq(managerRecommendation.adAccountId, accountId), eq(managerRecommendation.status, "open"), eq(managerRecommendation.planDate, today), inArray(managerRecommendation.kind, actions)))
     .orderBy(asc(managerRecommendation.priority));
   const toMajor = (units: string | number) => Number(metaAmountToMajor(BigInt(units), account.currency));
   let budgets: { at: Date; byObject: Map<string, number> | null } | null = null;
@@ -152,7 +154,7 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
     const guard = async () => (recorded ? within(db, ...recorded) : "not_open");
     const result = await applyAutopilotChange({
       recommendationId: row.id,
-      target: { type: p.type === "pause" ? "ad" : p.objectType, id: row.objectId },
+      target: { type: p.objectType, id: row.objectId },
       field: p.type === "pause" ? "status" : "daily_budget",
       decide,
       check,

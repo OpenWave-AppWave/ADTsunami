@@ -3667,132 +3667,133 @@
       "account": "Konto reklamowe",
       "allAccounts": "Wszystkie śledzone"
     },
-    "phase": {
-      "track": {
-        "label": "Mierz",
-        "help": "Za mało danych albo brak docelowego CPL: najpierw zbierz leady."
-      },
-      "lose": {
-        "label": "Tracisz",
-        "help": "CPL z 14 dni powyżej docelowego: tnij to, co nie działa."
-      },
-      "print": {
-        "label": "Zarabiasz",
-        "help": "CPL z 14 dni w celu przy co najmniej 5 leadach: dokładaj więcej."
-      }
-    },
-    "header": {
-      "cpl": "CPL 7 dni / docelowy",
-      "cplValue": "{cpl} / {target}",
-      "week": "Wydatki tygodnia / limity",
-      "weekValue": "{spend} z {cap} (dziennie {daily})",
-      "autopilot": "Autopilot",
-      "cpl7": "CPL z 7 dni",
-      "target": "Cel {target}",
-      "weekSpend": "Wydatki w tym tygodniu",
-      "ofCap": "z limitu {cap}",
-      "noCap": "Bez limitu tygodnia",
-      "dailyCap": "Limit dzienny {daily}"
-    },
     "autopilot": {
       "teamOff": "Autopilot wyłączony dla całego zespołu",
-      "off": "Autopilot wyłączony",
       "stopped": "Autopilot zatrzymany do jutra: {reason}",
-      "on": "Włączony: {actions}",
-      "rowError": "Autopilot tego nie zrobił: {error}",
-      "turnOn": "Włącz"
+      "rowError": "Autopilot tego nie zrobił: {error}"
     },
     "setTarget": {
       "title": "Ustaw docelowy koszt leada",
-      "body": "Bez niego nie ma planu. Podpowiedź: CPL z ostatnich 30 dni to {cpl}.",
-      "noData": "Bez niego nie ma planu. W ostatnich 30 dniach nie było leadów do podpowiedzi.",
-      "save": "Zapisz cel"
+      "label": "Docelowy koszt leada: {name}",
+      "body": "Bez celu plan porównuje ze średnią konta z 30 dni ({cpl} za lead) i nie proponuje wydawania więcej.",
+      "noData": "Bez celu i z mniej niż 5 leadami w 30 dni plan nie ocenia kosztu leada.",
+      "save": "Zapisz cel",
+      "saved": "Cel zapisany, plan przeliczony.",
+      "notRecomputed": "Cel zapisany, ale plan się nie przeliczył: {error}"
     },
-    "focus": {
-      "title": "Fokus dnia",
-      "template": "Najpierw: {title} – {name}.",
-      "nothing": "Nic pilnego. Trzymaj kurs i zbieraj dane.",
-      "aiFailed": "Tekst AI niedostępny ({error}), pokazujemy szablon."
-    },
-    "empty": {
-      "title": "Nic do zrobienia",
-      "body": "Liczby są w normie. Plan liczy się co rano i po synchronizacji."
-    },
-    "listLabel": "Rekomendacje: {name}",
     "doneToday": "Zrobione dziś ({count})",
     "applied": "zastosowane ({name})",
     "dismissed": "odrzucone ({name})",
     "kinds": {
+      "pause_adset": {
+        "short": "pauza zestawu",
+        "card": "Wstrzymaj zestaw „{name}”"
+      },
       "pause_ad": {
         "title": "Wstrzymaj reklamę",
-        "short": "pauza reklamy"
+        "short": "pauza reklamy",
+        "card": "Wstrzymaj reklamę „{name}”"
       },
       "cut_budget": {
         "title": "Zmniejsz budżet",
-        "short": "cięcie budżetu"
+        "short": "cięcie budżetu",
+        "card": "Zmniejsz budżet {level, select, adset {zestawu} other {kampanii}} „{name}” do {after} dziennie"
       },
       "scale_budget": {
         "title": "Zwiększ budżet",
-        "short": "skalowanie"
+        "short": "skalowanie",
+        "card": "Zwiększ budżet {level, select, adset {zestawu} other {kampanii}} „{name}” do {after} dziennie"
+      },
+      "fix_rejected": {
+        "short": "odrzucona reklama",
+        "card": "Popraw odrzuconą reklamę „{name}”",
+        "go": "Otwórz reklamę"
       },
       "fix_nurture": {
-        "title": "Popraw obsługę leadów",
-        "short": "obsługa leadów"
+        "short": "obsługa leadów",
+        "card": "Kontaktuj się z leadami szybciej",
+        "go": "Pokaż leady"
+      },
+      "swap_creative": {
+        "short": "podmiana kreacji",
+        "card": "Włącz reklamę „{name}”"
       },
       "refresh_creative": {
-        "title": "Odśwież kreację",
-        "short": "nowa kreacja"
+        "short": "nowa kreacja",
+        "card": "Przygotuj nową wersję reklamy „{name}”",
+        "go": "Otwórz generator"
       },
       "more_ads": {
-        "title": "Dodaj więcej reklam",
-        "short": "więcej reklam"
+        "short": "więcej reklam",
+        "card": "Dodaj nowe reklamy",
+        "go": "Otwórz generator"
       },
       "new_test": {
-        "title": "Zacznij test tygodnia",
-        "short": "nowy test"
+        "short": "nowy test",
+        "card": "Zacznij test tygodnia",
+        "go": "Przygotuj test"
       },
       "spend_ceiling": {
-        "title": "Blisko limitu tygodnia",
-        "short": "limit tygodnia"
+        "short": "limit tygodnia",
+        "card": "Nie zwiększaj budżetów do poniedziałku"
       }
     },
     "reasons": {
-      "no_leads": "Wydano {spend} bez żadnego leada przy docelowym CPL {target}.",
-      "cpl_high": "CPL {cpl} przy docelowym {target}, wydano {spend}.",
-      "cpl_low": "CPL {cpl} poniżej docelowego {target}, {leads} leadów w 7 dni, budżet wydany prawie w całości w {days} z 7 dni.",
+      "no_leads": "W ciągu {window} dni wydano {spend} i nie przyszedł żaden lead.",
+      "cpl_high": "W ciągu {window} dni lead kosztował średnio {cpl} (wydatki {spend}, leady: {leads}).",
+      "cpl_low": "W ciągu {window} dni lead kosztował średnio {cpl} (leady: {leads}), a budżet schodził prawie w całości w {days} z 7 dni.",
       "slow_contact": "Mediana pierwszego kontaktu to {minutes} min. Dzwoń w 5 minut: to problem sprzedaży, nie reklamy.",
       "uncontacted": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} ponad 24 godziny na kontakt.",
-      "tired": "Reklama się męczy: przygotuj nową wersję kreacji, zanim CPL wzrośnie.",
+      "tired": "Reklama się męczy: częstotliwość z 7 dni to {frequency}, a wyniki słabną. W jej zestawie nie ma gotowej reklamy na zmianę.",
       "print_few_ads": "Konto zarabia, a wydatki idą tylko na {count, plural, one {# reklamę} few {# reklamy} many {# reklam} other {# reklamy}}. Najpierw dołóż więcej tego, co działa.",
       "ctr_drop": "CTR z 7 dni {ctr7} wobec {ctr30} z 30 dni: przetestuj {variable}.",
       "no_test": "W tym tygodniu nie ma testu. Przetestuj: {variable}.",
-      "week_cap": "Wydano {weekSpend} z tygodniowego limitu {weeklyCap}. Do poniedziałku bez zwiększania budżetów."
+      "week_cap": "Wydano {weekSpend} z tygodniowego limitu {weeklyCap}. Do poniedziałku bez zwiększania budżetów.",
+      "rejected": "Meta odrzuciła tę reklamę i jej nie wyświetla. Popraw ją albo wyłącz, jeśli nie jest już potrzebna.",
+      "tired_swap": "„{tired}” się męczy: częstotliwość z 7 dni to {frequency}, a wyniki słabną. Ta reklama czeka wstrzymana w tym samym zestawie i według naszych danych jeszcze nic nie wydała."
     },
     "figures": {
-      "spend": "Wydatek ({days} dni)",
+      "window": "Okres",
+      "windowValue": "{days, plural, one {# dzień} other {# dni}}",
+      "spend": "Wydatki",
       "leads": "Leady",
-      "cpl": "CPL",
-      "target": "Docelowy CPL",
+      "cpl": "Koszt leada",
+      "target": "Docelowy koszt leada",
+      "average": "Średni koszt leada z 30 dni",
+      "deliveryDays": "Dni z wydatkami",
+      "ads": "Aktywne reklamy",
+      "frequency": "Częstotliwość (7 dni)",
       "budget": "Budżet dzienny",
-      "week": "Tydzień"
+      "step": "Krok budżetu",
+      "budgetsTotal": "Budżety dzienne konta razem",
+      "dailyCap": "Limit dzienny konta",
+      "daysNearBudget": "Dni z prawie całym budżetem",
+      "week": "Wydatki tygodnia i limit",
+      "contact": "Mediana pierwszego kontaktu",
+      "contactValue": "{minutes} min",
+      "uncontacted": "Leady bez kontaktu ponad 24 h",
+      "ctr7": "CTR z 7 dni",
+      "ctr30": "CTR z 30 dni",
+      "variable": "Zmienna do testu",
+      "tired": "Liczby dotyczą zmęczonej reklamy",
+      "object": "Obiekt"
     },
     "readOnly": "Brak uprawnień do zmian: to tylko porada.",
     "apply": "Zastosuj",
-    "open": "Otwórz",
     "dismiss": "Odrzuć",
-    "dismissTitle": "Odrzucić rekomendację?",
+    "dismissTitle": "Odrzucić propozycję?",
     "dismissReason": "Powód (opcjonalnie)",
-    "recompute": "Przelicz plan",
+    "recompute": "Odśwież",
     "recomputed": {
-      "title": "Plan przeliczony: {count, plural, one {# rekomendacja} few {# rekomendacje} many {# rekomendacji} other {# rekomendacji}}.",
+      "title": "Plan przeliczony: {count, plural, one {# propozycja} few {# propozycje} many {# propozycji} other {# propozycji}}.",
       "ai": "AI napisało wyjaśnienia.",
       "limited": "Wyjaśnienia AI najwyżej raz na godzinę: zostają poprzednie.",
       "aiFailed": "Wyjaśnienia AI niedostępne: {error}"
     },
     "errors": {
-      "budget_reached": "Miesięczny budżet AI jest wykorzystany. Plan pokazuje teksty z szablonu.",
+      "budget_reached": "Miesięczny budżet AI jest wykorzystany.",
       "ai_not_configured": "Najpierw zapisz klucz Runware albo OpenRouter w Integracjach.",
-      "ai_invalid": "AI odpowiedziało w złym formacie. Plan pokazuje teksty z szablonu.",
+      "ai_invalid": "AI odpowiedziało w złym formacie.",
       "invalid_model": "Wpisz identyfikator modelu w formacie wybranego dostawcy.",
       "autopilot_needs_goals": "Autopilot potrzebuje docelowego CPL oraz dziennego i tygodniowego limitu wydatków. Ustaw je w zakładce Ustawienia.",
       "cooldown": "Obiekt był zmieniany niedawno (okres spokoju).",
@@ -3801,7 +3802,7 @@
       "step_too_large": "Zmiana większa niż dozwolony krok.",
       "autopilot_daily_limit": "Dzisiejszy limit zmian autopilota jest wykorzystany.",
       "autopilot_off": "Autopilot jest wyłączony.",
-      "not_open": "Ta rekomendacja jest już zamknięta.",
+      "not_open": "Ta propozycja jest już zamknięta.",
       "action_off": "Autopilot nie ma już tego działania w ustawieniach.",
       "budgets_unknown": "Nie udało się odczytać wszystkich budżetów konta (albo któryś jest na cały okres), więc autopilot niczego nie podnosi. Możesz zastosować to samodzielnie.",
       "spend_unknown": "Wyniki tego konta nie były dziś jeszcze zsynchronizowane, więc autopilot niczego nie podnosi."
@@ -3898,8 +3899,8 @@
           "dailySpendCap": "Limit wydatków dziennie ({currency})",
           "weeklySpendCap": "Limit wydatków tygodniowo ({currency})"
         },
-        "targetHelp": "Podpowiedź: CPL z 30 dni to {cpl}.",
-        "targetHelpNoData": "Bez docelowego CPL nie ma planu.",
+        "targetHelp": "Podpowiedź: średni koszt leada z 30 dni to {cpl}.",
+        "targetHelpNoData": "Bez celu plan porównuje ze średnią konta z 30 dni, gdy jest z czego (od 5 leadów).",
         "profitHelp": "Opcjonalnie, do wyliczenia maksymalnego CPL.",
         "closeRateHelp": "Opcjonalnie. Puste: liczymy z 90 dni, gdy są co najmniej 3 wygrane.",
         "closeRateHelp90": "Puste: z 90 dni wychodzi {rate}.",
@@ -3954,7 +3955,7 @@
       },
       "rules": {
         "title": "Progi planu",
-        "body": "Mnożniki odnoszą się do docelowego CPL konta.",
+        "body": "Mnożniki odnoszą się do docelowego kosztu leada konta, a bez celu do jego średniej z 30 dni. Zwiększanie budżetu i więcej reklam plan proponuje tylko z ustawionym celem.",
         "fields": {
           "pauseNoLeadsSpend": "Pauza bez leadów: wydatek ≥ × docelowy CPL",
           "pauseHighSpend": "Pauza przy drogich leadach: wydatek ≥ × docelowy CPL",
@@ -4117,7 +4118,35 @@
       "publishBuild": "{count, plural, one {Tworzę # reklamę w Meta} few {Tworzę # reklamy w Meta} many {Tworzę # reklam w Meta} other {Tworzę # reklamy w Meta}}",
       "publishBuildExpect": "Wszystko powstaje wstrzymane i nic nie wydaje. Gdy skończę, wynik zobaczysz na tej stronie.",
       "recomputing": "Przeliczam"
-    }
+    },
+    "summary": "{count, plural, =0 {Brak propozycji} one {# propozycja} few {# propozycje} many {# propozycji} other {# propozycji}} dla {accounts, plural, one {# konta} other {# kont}}",
+    "made": "Plan z {date}",
+    "notMade": {
+      "title": "Plan nie był jeszcze liczony",
+      "body": "Policzy się sam po najbliższej synchronizacji i codziennie rano. Możesz też kliknąć „Odśwież”."
+    },
+    "empty": {
+      "title": "Nic do zrobienia",
+      "body": "Sprawdzone: zmęczenie kreacji, reklamy odrzucone przez Metę{judged, select, no { i czas kontaktu z leadami} other {, czas kontaktu z leadami, testy tygodnia oraz koszt leada reklam, zestawów i budżetów}}.",
+      "notJudged": "Koszt leada nie był oceniany na: {names}. Nie ma tam celu ani 5 leadów z ostatnich 30 dni."
+    },
+    "ai": {
+      "label": "AI:",
+      "focus": "AI, najważniejsze dziś:",
+      "failed": "Wyjaśnienia AI niedostępne: {error}"
+    },
+    "effect": {
+      "label": "Efekt:",
+      "saves": "około {amount} dziennie {kind, select, pause_adset {przestanie iść na ten zestaw} pause_ad {przestanie iść na tę reklamę} other {mniej wydatków}} (według ostatnich 7 dni).",
+      "leads": "około {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}} więcej tygodniowo przy obecnym koszcie {cpl} za lead (według ostatnich 7 dni).",
+      "tired": "nowa reklama powalczy o około {amount} dziennie, które teraz idą na zmęczoną (według ostatnich 7 dni).",
+      "waiting": "szansa na odzyskanie leadów, które kosztowały około {amount} (według średniej z 30 dni)."
+    },
+    "basis": {
+      "target": "Cel na tym koncie to {cost} za lead.",
+      "average": "Cel nie jest ustawiony, więc porównujemy ze średnią konta z 30 dni: {cost} za lead."
+    },
+    "details": "Szczegóły"
   },
   "filters": {
     "applied": "Zastosowane filtry",

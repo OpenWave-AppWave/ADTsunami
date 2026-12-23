@@ -4,7 +4,7 @@ import { z } from "zod";
 // with the numbers it used, and the settings form, the plan and the worker share them. The AI only explains.
 // Money is in the ad account's currency (major units).
 
-export const KIND_ORDER = ["pause_ad", "cut_budget", "scale_budget", "fix_nurture", "refresh_creative", "more_ads", "new_test", "spend_ceiling"] as const;
+export const KIND_ORDER = ["pause_adset", "pause_ad", "cut_budget", "scale_budget", "fix_rejected", "fix_nurture", "swap_creative", "refresh_creative", "more_ads", "new_test", "spend_ceiling"] as const;
 export type Kind = (typeof KIND_ORDER)[number];
 /** Constraints in the order Hormozi's "better" moves through them after 4 tests without a winner. */
 export const VARIABLE_ORDER = ["hook", "callout", "offer", "image", "form", "audience"] as const;
@@ -14,7 +14,10 @@ export const FAILED_TESTS_TO_MOVE = 4;
 const ratio = (min: number, max: number, value: number) => z.number().min(min).max(max).default(value);
 const whole = (min: number, max: number, value: number) => z.number().int().min(min).max(max).default(value);
 
-/** The team's thresholds (`manager_rules`); multipliers apply to the account's target CPL. */
+/** Leads the account needs in 30 days before its own average cost per lead may stand in for a missing target. */
+export const AVERAGE_MIN_LEADS = 5;
+
+/** The team's thresholds (`manager_rules`); multipliers apply to the account's cost basis (`costBasis`). */
 export const managerRulesSchema = z.object({
   pauseNoLeadsSpend: ratio(1, 10, 2),
   pauseHighSpend: ratio(1, 20, 3),
@@ -42,15 +45,41 @@ export const DEFAULT_MANAGER_RULES: ManagerRules = managerRulesSchema.parse({});
 export type AdFact = {
   id: string;
   name: string;
+  adsetId: string | null;
   active: boolean;
+  /** Meta rejected it, and neither it nor anything above it is switched off. */
+  rejected: boolean;
+  /** Switched off itself, not rejected, and without spend or leads in our data: ready to replace a tired one. */
+  spare: boolean;
   /** Over the ad window (012's, 14 days by default): the ad's own spend and leads only (the breakdown effect). */
   spend: number;
   leads: number;
   /** Days with spend in the window. */
   deliveryDays: number;
+  /** Over the last 7 days, and how many of them had spend. */
+  spend7: number;
+  days7: number;
   /** Days since its ad set or campaign was last changed through ADTsunami; null: never. */
   adsetChangedDaysAgo: number | null;
   tired: boolean;
+  /** Over 7 days (012); null without a reach reading. */
+  frequency: number | null;
+  /** Days since another ad of its ad set was last switched on through ADTsunami; null: never. */
+  freshAdDaysAgo: number | null;
+};
+
+/** An active ad set of an active campaign: its active ads together, over the ad window and the last 7 days. */
+export type AdsetFact = {
+  id: string;
+  name: string;
+  campaignId: string;
+  spend: number;
+  leads: number;
+  deliveryDays: number;
+  spend7: number;
+  days7: number;
+  /** Days since it, its campaign or one of its ads was last changed through ADTsunami; null: never. */
+  changedDaysAgo: number | null;
 };
 
 /** A campaign or ad set holding a daily budget, over the last 7 days. */
@@ -60,6 +89,8 @@ export type BudgetFact = {
   name: string;
   daily: number;
   spend7: number;
+  /** Days of the 7 with spend. */
+  days7: number;
   leads7: number;
   /** Days of the 7 it spent at least `scaleSpentShare` of its budget. */
   daysNearBudget: number;
@@ -76,6 +107,7 @@ export type AccountFacts = {
   window: number;
   spend14: number;
   leads14: number;
+  spend30: number;
   leads30: number;
   /** Spend since Monday (Europe/Warsaw week). */
   weekSpend: number;
@@ -88,6 +120,7 @@ export type AccountFacts = {
   /** Whether every active budget is in it. */
   budgetsKnown: boolean;
   ads: AdFact[];
+  adsets: AdsetFact[];
   budgets: BudgetFact[];
   medianContactMinutes: number | null;
   uncontactedOver24h: number;
@@ -98,10 +131,33 @@ export type AccountFacts = {
   failedTests: Partial<Record<Variable, number>>;
 };
 
+/**
+ * What a proposal is expected to change, always an estimate ("about"), in the account's currency. `saves`: a day stops
+ * being spent; `leads`: more leads a week at the current cost; `tired`: what the tired ad spends a day (these three
+ * from the last 7 days); `waiting`: what the waiting leads cost at the account's 30-day average.
+ */
+export type Effect =
+  | { kind: "saves"; amount: number }
+  | { kind: "leads"; leads: number; cpl: number }
+  | { kind: "tired"; amount: number }
+  | { kind: "waiting"; amount: number };
+
 /** Every number a recommendation used, stored with it (the UI shows only these). */
 export type Snapshot = {
   currency: string;
   target: number | null;
+  /** What the cost per lead was judged against (rows before feature 023 have none: the target); null: nothing. */
+  basis?: CostBasis["basis"] | null;
+  /** The account's 30-day average cost per lead, when it was the basis. */
+  average?: number;
+  effect?: Effect;
+  /** Money a day the proposal is about: the plan shows the most first. */
+  stake?: number;
+  /** The tired ad a `swap_creative` replaces. */
+  tired?: { id: string; name: string };
+  frequency?: number | null;
+  /** Active ads of the ad set to pause. */
+  ads?: number;
   window?: number;
   spend?: number;
   leads?: number;
@@ -126,7 +182,8 @@ export type Snapshot = {
 };
 
 export type Proposed =
-  | { type: "pause"; objectType: "ad" }
+  | { type: "pause"; objectType: "ad" | "adset" }
+  | { type: "resume"; objectType: "ad" }
   | { type: "budget"; objectType: "campaign" | "adset"; before: number; after: number }
   | { type: "link"; href: string }
   | { type: "info" };
@@ -149,6 +206,19 @@ const atLeast = (value: number, limit: number) => value >= limit * (1 - EPSILON)
 const atMost = (value: number, limit: number) => value <= limit * (1 + EPSILON);
 const round2 = (v: number) => Math.round(v * 100) / 100;
 const cplOf = (spend: number, leads: number) => (leads > 0 ? spend / leads : null);
+/** An estimate as it is shown: whole units from 10 up. */
+const about = (v: number) => (v >= 10 ? Math.round(v) : round2(v));
+/** What an object spends on a day it runs, over the last 7 days; 0 when it spent nothing. */
+const perDay = (o: { spend7: number; days7: number }) => (o.days7 > 0 ? o.spend7 / o.days7 : 0);
+
+export type CostBasis = { basis: "target" | "average"; cpl: number };
+
+/** What a lead may cost on the account: the target, else its own 30-day average from 5 leads up, else nobody knows. */
+export function costBasis(f: Pick<AccountFacts, "target" | "spend30" | "leads30">): CostBasis | null {
+  if (f.target !== null && f.target > 0) return { basis: "target", cpl: f.target };
+  const average = f.leads30 >= AVERAGE_MIN_LEADS ? round2(f.spend30 / f.leads30) : 0;
+  return average > 0 ? { basis: "average", cpl: average } : null;
+}
 
 /**
  * A budget one step up or down in whole units of the currency: up rounds down and down rounds up, so the change never
@@ -194,43 +264,74 @@ export function nextVariable(start: Variable, failed: Partial<Record<Variable, n
   return VARIABLE_ORDER[i];
 }
 
-/** The account's recommendations in the order they are shown; none without a target CPL (the plan asks for one). */
+/**
+ * The account's recommendations in the engine's order. The rules about cost work against `costBasis` and stay silent
+ * without one; those that would spend more money (scale, more ads) need a real target. One object gets one card, and
+ * an ad set to pause takes its ads' and its own budget's cards with it.
+ */
 export function recommend(accountId: string, f: AccountFacts, rules: ManagerRules = DEFAULT_MANAGER_RULES): Recommendation[] {
-  const target = f.target;
-  if (target === null || !(target > 0)) return [];
-  const base = { currency: f.currency, target, writable: f.writable };
+  const cost = costBasis(f);
+  const base = { currency: f.currency, target: f.target, basis: cost?.basis ?? null, ...(cost?.basis === "average" && { average: cost.cpl }), writable: f.writable };
   const out: Omit<Recommendation, "priority">[] = [];
+  const stake = (value: number) => (value > 0 && { stake: about(value) });
+  const saves = (amount: number) => (about(amount) > 0 && { effect: { kind: "saves" as const, amount: about(amount) } });
 
-  // Safety: ads that spent their test budget without paying back.
-  for (const ad of f.ads) {
-    if (!ad.active || ad.deliveryDays < rules.minDeliveryDays) continue;
-    if (ad.adsetChangedDaysAgo !== null && ad.adsetChangedDaysAgo < rules.quietDays) continue;
-    const cpl = cplOf(ad.spend, ad.leads);
-    const noLeads = ad.leads === 0 && atLeast(ad.spend, rules.pauseNoLeadsSpend * target);
-    const tooDear = cpl !== null && atLeast(ad.spend, rules.pauseHighSpend * target) && atLeast(cpl, rules.pauseHighCpl * target);
-    if (!noLeads && !tooDear) continue;
-    out.push({
-      kind: "pause_ad",
-      level: "ad",
-      objectId: ad.id,
-      objectName: ad.name,
-      snapshot: { ...base, window: f.window, spend: round2(ad.spend), leads: ad.leads, cpl: cpl === null ? null : round2(cpl), deliveryDays: ad.deliveryDays, reasons: [noLeads ? "no_leads" : "cpl_high"] },
-      proposed: { type: "pause", objectType: "ad" },
+  /** Why an ad, or an ad set's ads together, spent the test budget without paying back; null: it did not. */
+  const losing = (o: Pick<AdFact, "spend" | "leads" | "deliveryDays">, changedDaysAgo: number | null) => {
+    if (!cost || o.deliveryDays < rules.minDeliveryDays || (changedDaysAgo !== null && changedDaysAgo < rules.quietDays)) return null;
+    const cpl = cplOf(o.spend, o.leads);
+    if (cpl === null) return atLeast(o.spend, rules.pauseNoLeadsSpend * cost.cpl) ? "no_leads" : null;
+    return atLeast(o.spend, rules.pauseHighSpend * cost.cpl) && atLeast(cpl, rules.pauseHighCpl * cost.cpl) ? "cpl_high" : null;
+  };
+  const judged = (o: AdFact | AdsetFact, reason: string) => {
+    const cpl = cplOf(o.spend, o.leads);
+    return { ...base, window: f.window, spend: round2(o.spend), leads: o.leads, cpl: cpl === null ? null : round2(cpl), deliveryDays: o.deliveryDays, reasons: [reason], ...saves(perDay(o)), ...stake(perDay(o)) };
+  };
+
+  // Safety: whole ad sets first, while their campaign keeps another active one. An ad set of one ad is that ad's card.
+  const stopped = new Set<string>();
+  const adsIn = (id: string) => f.ads.filter((a) => a.active && a.adsetId === id).length;
+  for (const campaignId of new Set(f.adsets.map((s) => s.campaignId))) {
+    // An ad set without a running ad keeps no campaign going.
+    const siblings = f.adsets.map((adset) => ({ adset, ads: adsIn(adset.id) })).filter((s) => s.adset.campaignId === campaignId && s.ads > 0);
+    const losers = siblings.flatMap(({ adset, ads }) => {
+      const reason = losing(adset, adset.changedDaysAgo);
+      return reason && ads > 1 ? [{ adset, ads, reason }] : [];
     });
+    // Fewest leads for the money first: when all of them lose, the best one stays on and its ads are judged one by one.
+    losers.sort((a, b) => a.adset.leads / a.adset.spend - b.adset.leads / b.adset.spend || b.adset.spend - a.adset.spend);
+    for (const { adset, ads, reason } of losers.slice(0, siblings.length - 1)) {
+      stopped.add(adset.id);
+      out.push({ kind: "pause_adset", level: "adset", objectId: adset.id, objectName: adset.name, snapshot: { ...judged(adset, reason), ads }, proposed: { type: "pause", objectType: "adset" } });
+    }
+  }
+  const ads = f.ads.filter((a) => a.adsetId === null || !stopped.has(a.adsetId));
+
+  // Then ads that spent their own test budget.
+  const paused = new Set<string>();
+  for (const ad of ads) {
+    const reason = ad.active ? losing(ad, ad.adsetChangedDaysAgo) : null;
+    if (!reason) continue;
+    paused.add(ad.id);
+    out.push({ kind: "pause_ad", level: "ad", objectId: ad.id, objectName: ad.name, snapshot: judged(ad, reason), proposed: { type: "pause", objectType: "ad" } });
   }
 
   const ceiling = f.weeklyCap !== null && atLeast(f.weekSpend, rules.ceilingShare * f.weeklyCap);
   for (const b of f.budgets) {
+    if (!cost || stopped.has(b.id)) continue;
     const cpl = cplOf(b.spend7, b.leads7);
     const figures = { ...base, window: 7, spend: round2(b.spend7), leads: b.leads7, cpl: cpl === null ? null : round2(cpl), budgetBefore: b.daily, stepPct: rules.stepPct, budgetsTotal: round2(f.budgetsTotal), dailyCap: f.dailyCap };
-    if ((cpl === null || atLeast(cpl, rules.cutCpl * target)) && atLeast(b.spend7, rules.cutSpend * target)) {
+    if ((cpl === null || atLeast(cpl, rules.cutCpl * cost.cpl)) && atLeast(b.spend7, rules.cutSpend * cost.cpl)) {
       const after = budgetStep(b.daily, rules.stepPct, -1);
       if (after < b.daily) {
-        out.push({ kind: "cut_budget", level: b.type, objectId: b.id, objectName: b.name, snapshot: { ...figures, budgetAfter: after, reasons: [cpl === null ? "no_leads" : "cpl_high"] }, proposed: { type: "budget", objectType: b.type, before: b.daily, after } });
+        // It saves only what is really spent above the new budget.
+        const less = Math.min(b.daily, perDay(b)) - after;
+        out.push({ kind: "cut_budget", level: b.type, objectId: b.id, objectName: b.name, snapshot: { ...figures, budgetAfter: after, reasons: [cpl === null ? "no_leads" : "cpl_high"], ...saves(less), ...stake(b.daily - after) }, proposed: { type: "budget", objectType: b.type, before: b.daily, after } });
       }
       continue;
     }
-    if (ceiling || cpl === null || !atMost(cpl, rules.scaleCpl * target) || b.leads7 < rules.scaleMinLeads || b.daysNearBudget < rules.scaleDays) continue;
+    // More money only against a target somebody set.
+    if (cost.basis !== "target" || ceiling || cpl === null || !atMost(cpl, rules.scaleCpl * cost.cpl) || b.leads7 < rules.scaleMinLeads || b.daysNearBudget < rules.scaleDays) continue;
     if (b.changedDaysAgo !== null && b.changedDaysAgo < rules.quietDays) continue;
     if ((f.dailyCap !== null || f.weeklyCap !== null) && !f.budgetsKnown) continue;
     if (f.weeklyCap !== null && f.todaySpend === null) continue;
@@ -239,24 +340,49 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
     const room = Math.min(f.dailyCap ?? Infinity, f.weeklyCap === null || f.todaySpend === null ? Infinity : weekRoom(f.weeklyCap, f.weekSpend, f.todaySpend, f.daysLeft));
     after = Math.min(after, Math.floor(room - (f.budgetsTotal - b.daily) + EPSILON));
     if (after <= b.daily) continue;
-    out.push({ kind: "scale_budget", level: b.type, objectId: b.id, objectName: b.name, snapshot: { ...figures, daysNearBudget: b.daysNearBudget, budgetAfter: after, reasons: ["cpl_low"] }, proposed: { type: "budget", objectType: b.type, before: b.daily, after } });
+    // The share of the budget that is really spent, at the cost of the last 7 days.
+    const more = cpl > 0 ? Math.round(((after - b.daily) * Math.min(1, perDay(b) / b.daily) * 7) / cpl) : 0;
+    out.push({
+      kind: "scale_budget",
+      level: b.type,
+      objectId: b.id,
+      objectName: b.name,
+      snapshot: { ...figures, daysNearBudget: b.daysNearBudget, budgetAfter: after, reasons: ["cpl_low"], ...(more > 0 && { effect: { kind: "leads", leads: more, cpl: round2(cpl) } }), ...stake(after - b.daily) },
+      proposed: { type: "budget", objectType: b.type, before: b.daily, after },
+    });
+  }
+
+  for (const ad of ads) {
+    if (ad.rejected) out.push({ kind: "fix_rejected", level: "ad", objectId: ad.id, objectName: ad.name, snapshot: { ...base, reasons: ["rejected"] }, proposed: { type: "link", href: `/ads/${ad.id}` } });
   }
 
   const slow = f.medianContactMinutes !== null && f.medianContactMinutes > rules.nurtureMedianMinutes;
   if (slow || f.uncontactedOver24h >= rules.nurtureUncontacted) {
+    const waiting = about(f.uncontactedOver24h * (cplOf(f.spend30, f.leads30) ?? 0));
     out.push({
       kind: "fix_nurture",
       level: "account",
       objectId: accountId,
       objectName: "",
-      snapshot: { ...base, medianContactMinutes: f.medianContactMinutes === null ? null : round2(f.medianContactMinutes), uncontacted: f.uncontactedOver24h, reasons: [slow ? "slow_contact" : "uncontacted"] },
+      snapshot: { ...base, medianContactMinutes: f.medianContactMinutes === null ? null : round2(f.medianContactMinutes), uncontacted: f.uncontactedOver24h, reasons: [slow ? "slow_contact" : "uncontacted"], ...(waiting > 0 && { effect: { kind: "waiting", amount: waiting } }) },
       proposed: { type: "link", href: "/leads?view=uncontacted" },
     });
   }
 
-  for (const ad of f.ads) {
-    if (!ad.active || !ad.tired) continue;
-    out.push({ kind: "refresh_creative", level: "ad", objectId: ad.id, objectName: ad.name, snapshot: { ...base, window: f.window, spend: round2(ad.spend), leads: ad.leads, reasons: ["tired"] }, proposed: { type: "link", href: `/generator/new?winner=${ad.id}&refresh=1` } });
+  // Tired ads: a ready one from the same ad set (each replaces one), else a new version from the generator.
+  const spares = ads.filter((a) => a.spare);
+  for (const ad of ads) {
+    // An ad switched on beside it lately gets its quiet days first.
+    if (!ad.active || !ad.tired || (ad.freshAdDaysAgo !== null && ad.freshAdDaysAgo < rules.quietDays)) continue;
+    const spend = about(perDay(ad));
+    const snapshot = { ...base, window: f.window, spend: round2(ad.spend), leads: ad.leads, frequency: ad.frequency, ...(spend > 0 && { effect: { kind: "tired" as const, amount: spend }, stake: spend }) };
+    const i = ad.adsetId === null ? -1 : spares.findIndex((s) => s.adsetId === ad.adsetId);
+    if (i >= 0) {
+      const [spare] = spares.splice(i, 1);
+      out.push({ kind: "swap_creative", level: "ad", objectId: spare.id, objectName: spare.name, snapshot: { ...snapshot, tired: { id: ad.id, name: ad.name }, reasons: ["tired_swap"] }, proposed: { type: "resume", objectType: "ad" } });
+    } else if (!paused.has(ad.id)) {
+      out.push({ kind: "refresh_creative", level: "ad", objectId: ad.id, objectName: ad.name, snapshot: { ...snapshot, reasons: ["tired"] }, proposed: { type: "link", href: `/generator/new?winner=${ad.id}&refresh=1` } });
+    }
   }
 
   const phase = accountPhase(f);
@@ -266,7 +392,8 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
     out.push({ kind: "more_ads", level: "account", objectId: accountId, objectName: "", snapshot: { ...base, activeAds: spendingAds, reasons: ["print_few_ads"] }, proposed: { type: "link", href: "/generator/new" } });
   }
 
-  if (!f.testThisWeek && activeAds >= 2) {
+  // A test is decided by its cost per lead, so it waits for something to compare with.
+  if (cost && !f.testThisWeek && activeAds >= 2) {
     const weakHook = f.ctr7 !== null && f.ctr30 !== null && f.ctr30 > 0 && f.ctr7 < rules.ctrDrop * f.ctr30;
     const variable = nextVariable(weakHook ? "hook" : "offer", f.failedTests);
     out.push({
@@ -287,6 +414,23 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
     .map((r, i) => ({ r, i }))
     .sort((a, b) => KIND_ORDER.indexOf(a.r.kind) - KIND_ORDER.indexOf(b.r.kind) || a.i - b.i)
     .map(({ r }, i) => ({ ...r, priority: i + 1 }));
+}
+
+/**
+ * The plan's order over several accounts: most money at stake first, then the engine's. Amounts in different currencies
+ * are never compared: one currency after another, as `currencies` lists them. Cards without an amount come last.
+ */
+export function byStake<T extends { id: string; kind: Kind; priority: number; snapshot: Pick<Snapshot, "currency" | "stake"> }>(rows: T[], currencies: string[]): T[] {
+  const at = (r: T) => r.snapshot.stake ?? 0;
+  return [...rows].sort(
+    (a, b) =>
+      Number(at(b) > 0) - Number(at(a) > 0) ||
+      (at(a) > 0 ? currencies.indexOf(a.snapshot.currency) - currencies.indexOf(b.snapshot.currency) : 0) ||
+      at(b) - at(a) ||
+      KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) ||
+      a.priority - b.priority ||
+      a.id.localeCompare(b.id),
+  );
 }
 
 // ---- The AI's answer (untrusted: validated, capped, never a number for a write)

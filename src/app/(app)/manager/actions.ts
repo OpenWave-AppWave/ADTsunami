@@ -24,12 +24,13 @@ const done = <T extends { ok: boolean }>(result: T) => {
   return result;
 };
 
-/** "Przelicz plan": the plan now, with the AI's texts at most once an hour per account (called through `runLong`). */
-export async function recomputePlanAction(id: string) {
+/** "Odśwież": an account's plan now, with the AI's texts (unless `ai` is false) at most once an hour (called through `runLong`). */
+export async function recomputePlanAction(id: string, ai = true) {
   const { user } = await requireMember();
   if (!accountId.safeParse(id).success) return { ok: false, error: "not_found" } as const;
-  if (!allow(`manager-run:${user.id}`, 10, 10 * 60_000)) return { ok: false, error: "rate_limited" } as const;
-  return done(await withoutQueryValues(runPlan(id, { ai: true, memberId: user.id, locale: isLocale(user.locale) ? user.locale : "pl" })));
+  // Per account: one press refreshes every account the plan shows.
+  if (!allow(`manager-run:${user.id}:${id}`, 10, 10 * 60_000)) return { ok: false, error: "rate_limited" } as const;
+  return done(await withoutQueryValues(runPlan(id, { ai: ai !== false, memberId: user.id, locale: isLocale(user.locale) ? user.locale : "pl" })));
 }
 
 /** Confirms a recommendation's previewed change (feature 014 dialog); the row then points at its change. */
