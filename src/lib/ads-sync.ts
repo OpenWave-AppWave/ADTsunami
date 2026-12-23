@@ -244,6 +244,13 @@ export async function storeObjects(tx: Tx, accountId: string, rows: CampaignDayR
         from jsonb_to_recordset(${JSON.stringify(statuses.map((s) => ({ id: s.id, daily: s.dailyBudget, lifetime: s.lifetimeBudget, remaining: s.budgetRemaining })))}::jsonb)
           as v(id text, daily text, lifetime text, remaining text)
         where c.id = v.id and c.ad_account_id = ${accountId}`);
+      // The list is whole (an error otherwise): a campaign it leaves out was deleted, unless it was made while it was read.
+      await tx.execute(sql`
+        update campaign set status = 'deleted', status_at = ${readAt.toISOString()}::timestamp, updated_at = ${now.toISOString()}::timestamp
+        where ad_account_id = ${accountId} and status is distinct from 'deleted'
+          and (status_at is null or status_at <= ${readAt.toISOString()}::timestamp)
+          and (updated_at <= ${readAt.toISOString()}::timestamp or id in (select jsonb_array_elements_text(${JSON.stringify([...new Set(rows.map((r) => r.campaignId))])}::jsonb)))
+          and id not in (select jsonb_array_elements_text(${JSON.stringify(statuses.map((s) => s.id))}::jsonb))`);
     }
   }
   // Ad sets and ads by name (the worker reads an ad's creative and thumbnail later, see ad-creatives.ts). One with

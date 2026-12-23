@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adDay, adset, metaConnection } from "@/db/schema";
+import { ad, adAccount, adDay, adset, campaign, metaConnection } from "@/db/schema";
 import { claimDue, type Provider, relistNow, runAdsSync, syncAccount, syncWindow } from "@/lib/ads-sync";
 import type { AdList, AdsetInfo, CampaignDayRow, ListedAd, Outcome } from "@/lib/ads-types";
 import { saveNativeConnection } from "@/lib/connections";
@@ -108,6 +108,18 @@ describe("ad sets and ads of the account (feature 022)", () => {
     // 82 has no results, 83 has: both are gone from the complete list.
     await sync({ ok: true, value: [adsetInfo("71")] }, full(listed("81")), [day("83")]);
     expect([(await oneAd("81")).ownStatus, (await oneAd("82")).ownStatus, (await oneAd("83")).ownStatus]).toEqual(["active", "deleted", "deleted"]);
+  });
+
+  it("marks a campaign the list no longer names as deleted, with or without results, but not one made meanwhile", async () => {
+    const [before, later] = [new Date(Date.now() - 3_600_000), new Date(Date.now() + 60_000)];
+    await db.insert(campaign).values([
+      { id: "62", adAccountId: ACCOUNT, name: "Gone", status: "active", statusAt: before, updatedAt: before },
+      { id: "63", adAccountId: ACCOUNT, name: "Gone with results", status: "active", statusAt: before, updatedAt: before },
+      { id: "64", adAccountId: ACCOUNT, name: "New", status: "paused", statusAt: later, updatedAt: later },
+    ]);
+    await sync(refused, refused, [{ ...day("81"), campaignId: "63", campaignName: "Gone with results" }]);
+    const states = await db.select({ id: campaign.id, status: campaign.status }).from(campaign).where(eq(campaign.adAccountId, ACCOUNT)).orderBy(campaign.id);
+    expect(states.map((c) => [c.id, c.status])).toEqual([["61", "active"], ["62", "deleted"], ["63", "deleted"], ["64", "paused"]]);
   });
 
   it("an older read never wins over a change confirmed meanwhile, and what was published meanwhile is not deleted", async () => {

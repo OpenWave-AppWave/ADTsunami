@@ -878,6 +878,7 @@ async function meta(req, res, url) {
     return send(res, 200, { data: findLocations(url.searchParams.get("q")).filter((l) => types.includes(l.type)) });
   }
   if (/^\/act_\d+\/campaigns$/.test(path)) {
+    if ((url.searchParams.get("effective_status") ?? "").includes("DELETED")) return graphError(res, 100, 1815001);
     const extra = state.manager && path === "/act_1001/campaigns" ? [state.manager.campaign] : [];
     return send(res, 200, {
       data: [...listedCampaigns(path.match(/\d+/)[0]), ...extra.map(withBudget)].map((c) => ({
@@ -1061,6 +1062,7 @@ async function zernio(req, res, url) {
   }
   const zernioAdAccount = path.match(/^\/ad-accounts\/(act_\d+)$/);
   if (zernioAdAccount) return send(res, 200, { id: "za_1", platform: "facebook", platformAdAccountId: zernioAdAccount[1], name: "Zernio Shop", currency: "EUR", timezone: "Europe/Berlin", status: "ACTIVE" });
+  if (/^\/ad-accounts\/act_\d+\/(live-campaigns|live-ad-sets)$/.test(path) && (url.searchParams.get("status") ?? "").includes("DELETED")) return zernioError(res, 400, "invalid_field_value");
   if (/^\/ad-accounts\/act_\d+\/live-campaigns$/.test(path)) {
     return send(res, 200, {
       data: listedCampaigns(path.match(/act_(\d+)/)[1]).map((c) => ({

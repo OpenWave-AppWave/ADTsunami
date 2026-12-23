@@ -184,8 +184,8 @@ const campaignItem = z.object({
 });
 // Meta reports a budget the campaign does not have as "0" (it lives on the ad sets).
 const budget = (value: string | undefined, currency: string) => (value === undefined || value === "0" ? null : metaAmountToMajor(BigInt(value), currency));
-// Without the filter Meta leaves archived and deleted campaigns out, and their stored status would go stale.
-const CAMPAIGN_EFFECTIVE_STATUSES = JSON.stringify(["ACTIVE", "PAUSED", "DELETED", "ARCHIVED", "IN_PROCESS", "WITH_ISSUES"]);
+// Without the filter Meta leaves archived campaigns out; a list that asks for deleted ones is refused.
+const CAMPAIGN_EFFECTIVE_STATUSES = JSON.stringify(["ACTIVE", "PAUSED", "ARCHIVED", "IN_PROCESS", "WITH_ISSUES"]);
 
 /** Every object on one edge of an ad account (campaigns, ad sets, ads): the whole list or an error, never part of it. */
 async function accountObjects<T extends z.ZodType>(credentials: NativeCredentials, accountId: string, edge: "campaigns" | "adsets" | "ads", fields: string, effectiveStatus: string, item: T, options: Options): Promise<Outcome<z.infer<T>[]>> {
@@ -216,7 +216,7 @@ async function accountObjects<T extends z.ZodType>(credentials: NativeCredential
 
 /**
  * Every campaign of an ad account with its status (`effective_status`) and its own budget (in Meta's offset units of
- * the account `currency`, returned in major units), archived and deleted ones included.
+ * the account `currency`, returned in major units), archived ones included. One no longer listed is deleted.
  */
 export async function campaigns(credentials: NativeCredentials, accountId: string, currency: string, options: Options = {}): Promise<Outcome<CampaignInfo[]>> {
   const fields = "id,name,objective,effective_status,daily_budget,lifetime_budget,budget_remaining";

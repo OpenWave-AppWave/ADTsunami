@@ -170,6 +170,12 @@ describe("live ad sets and stored ads (feature 022)", () => {
       json({ data: [{ platformAdSetId: "1", adSetName: null, platformCampaignId: "9", platformAdSetStatus: "CAMPAIGN_PAUSED", configuredStatus: "ACTIVE", status: "paused", dailyBudget: 50.5, lifetimeBudget: null }], pagination: { nextCursor: null, hasMore: false } }),
     );
     expect(await liveAdsets("k", "acc_1", "42")).toEqual({ ok: true, value: [{ id: "1", name: "1", campaignId: "9", ownStatus: "active", effectiveStatus: "CAMPAIGN_PAUSED", dailyBudget: "50.50", lifetimeBudget: null }] });
+    // Zernio refuses either list when it asks for deleted objects.
+    const statuses: (string | null)[] = [];
+    vi.stubGlobal("fetch", async (url: URL) => (statuses.push(new URL(url).searchParams.get("status")), json({ data: [] })));
+    await liveAdsets("k", "acc_1", "42");
+    await liveCampaigns("k", "acc_1", "42");
+    expect(statuses.map((s) => [s?.includes("ARCHIVED"), s?.includes("DELETED")])).toEqual([[true, false], [true, false]]);
     vi.stubGlobal("fetch", async () => json({ error: { code: "rate_limited", type: "x", message: "m" } }, 429));
     expect(await liveAdsets("k", "acc_1", "42")).toMatchObject({ ok: false, error: { kind: "rate_limited" } });
   });

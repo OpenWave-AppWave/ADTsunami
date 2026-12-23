@@ -292,8 +292,8 @@ const liveCampaign = z.object({
   lifetimeBudget: amount,
   budgetRemaining: amount,
 });
-// Meta leaves archived and deleted campaigns out unless asked for; their stored status must not go stale.
-const LIVE_STATUSES = "ACTIVE,PAUSED,IN_PROCESS,WITH_ISSUES,DELETED,ARCHIVED";
+// Meta leaves archived ones out unless asked for, and refuses a list that asks for deleted ones (seen in production).
+const LIVE_STATUSES = "ACTIVE,PAUSED,IN_PROCESS,WITH_ISSUES,ARCHIVED";
 
 /** Every row of one of an ad account's lists (`limit` rows a page): the whole list or an error, never part of it. */
 async function accountRows<T extends z.ZodType>(key: string, adAccountId: string, list: "live-campaigns" | "live-ad-sets" | "ads", query: Record<string, string>, limit: number, maxPages: number, item: T, options: Options): Promise<Outcome<z.infer<T>[]>> {
