@@ -203,7 +203,8 @@ function wholeWords(words: string, body: (letter: string) => string): Places {
 
 /** What every case form of a part of a name starts with. */
 function stemsOf(part: string): string[] {
-  const stems = new Set([part.replace(/[aeiouy]$/, "")]);
+  // The Cyrillic ones as `fold` leaves them ("й" is "и").
+  const stems = new Set([part.replace(/[aeiouyаеиоуыэюяь]$/, "")]);
   for (const [from, to] of SHIFTS) if (from.test(part)) stems.add(part.replace(from, to));
   return [...stems];
 }
@@ -211,7 +212,8 @@ function stemsOf(part: string): string[] {
 /** A pattern for one part of a name in any case form; masking a word too many is fine, a name too few is not. */
 function inflected(part: string, letter: string): string {
   // A short stem takes only real endings, or "Jan" would swallow "January".
-  const ending = part.length > 4 ? `${letter}{0,4}` : "(?:a|e|i|o|u|y|ia|iu|em|ie|iem|iowi|om|ow|owi|owie|ami|ach|ego|emu|im|ym|ych|ymi|ej)?";
+  // They are Polish: in another alphabet it takes any two letters ("Иван", "Ивану"; "Анна", "Анной").
+  const ending = part.length > 4 ? `${letter}{0,4}` : /[^\x00-\x7f]/.test(part) ? `${letter}{0,2}` : "(?:a|e|i|o|u|y|ia|iu|em|ie|iem|iowi|om|ow|owi|owie|ami|ach|ego|emu|im|ym|ych|ymi|ej)?";
   return `(?:${stemsOf(part).map((stem) => stem + ending).join("|")})`;
 }
 

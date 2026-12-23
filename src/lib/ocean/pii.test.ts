@@ -121,6 +121,11 @@ describe("masking text", () => {
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
+  it("finds the case forms of short names in another alphabet", async () => {
+    for (const [name, forms] of [["Иван Петров", ["Иван Петров", "Ивану Петрову", "Ивана", "Иваном"]], ["Олег", ["Олега", "Олегу"]], ["Анна Ли", ["Анной", "Анне", "Анны"]]] as const)
+      for (const form of forms) expect([form, kindsOnly(await mask(text(`Встреча: ${form}, завтра`, { id: "1", name }), { store: memoryStore().store, hmacKey }))]).toEqual([form, "Встреча: [OSOBA], завтра"]);
+  });
+
   it("stays fast on long names in another alphabet, each written by a stranger", async () => {
     const word = (n: number) => [...n.toString(8).padStart(5, "0")].map((d) => "бвгджзкл"[Number(d)]).join("");
     const people = Array.from({ length: 40 }, (_, p) => ({ id: `${p}`, name: Array.from({ length: 16 }, (_, i) => word(p * 16 + i + 1)).join(" ") }));
