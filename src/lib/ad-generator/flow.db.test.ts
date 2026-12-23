@@ -52,6 +52,7 @@ function meta(method: string, path: string, body: string) {
       ],
     });
   }
+  if (edge === "promote_pages") return json({ data: [{ id: OTHER_PAGE }, { id: PAGE }] });
   if (edge === "leadgen_forms") return json({ data: hasForm && id === PAGE ? [{ id: "6241", name: "Wycena", status: "ACTIVE", created_time: "2026-12-01T10:00:00+0000" }] : [] });
   if (id === "6241") {
     return json({
