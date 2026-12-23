@@ -3456,7 +3456,62 @@
       "results": "Results",
       "ctr": "CTR",
       "verdict": "Verdict",
-      "actions": "Actions"
+      "actions": "Actions",
+      "qualified": "Qualified",
+      "costPerQualified": "Cost per qualified lead",
+      "won": "Won",
+      "cac": "Cost per won lead",
+      "costPerResult": "Cost per result",
+      "impressions": "Impressions",
+      "cpm": "CPM",
+      "clicks": "Clicks",
+      "cpc": "Cost per click",
+      "linkClicks": "Link clicks",
+      "linkCtr": "Link CTR",
+      "costPerLinkClick": "Cost per link click",
+      "landingPageViews": "Page visits",
+      "costPerLandingPageView": "Cost per page visit",
+      "hookRate": "Hook rate",
+      "holdRate": "Hold rate"
+    },
+    "listed": "Total listed",
+    "noBefore": "The previous period has no complete data, so these numbers have nothing to compare with.",
+    "creatives": {
+      "label": "Ads with the highest spend",
+      "none": "No ads"
+    },
+    "sort": {
+      "label": "Sort by",
+      "asc": "Lowest first, switch to highest first",
+      "desc": "Highest first, switch to lowest first"
+    },
+    "stats": {
+      "open": "Statistics",
+      "sets": {
+        "label": "Ready sets",
+        "basic": "Basic",
+        "clicks": "Clicks and page",
+        "video": "Video"
+      },
+      "groups": {
+        "delivery": "Delivery",
+        "clicks": "Clicks",
+        "results": "Results",
+        "video": "Video",
+        "sales": "Sales"
+      },
+      "help": {
+        "verdict": "What to do: scale, watch or stop. Based on the cost per lead.",
+        "qualified": "Leads the team found to be good.",
+        "cac": "Spend divided by won leads.",
+        "results": "What the campaign is set up for, as Meta counts it: leads or link clicks, for example.",
+        "cpm": "Cost of 1,000 impressions.",
+        "ctr": "The share of impressions that ended in a click anywhere on the ad.",
+        "linkCtr": "The share of impressions that ended in a click on the link.",
+        "landingPageViews": "Clicks after which the page had time to load.",
+        "hookRate": "The share of a video's impressions that played for at least 3 seconds.",
+        "holdRate": "The share of plays of 3 seconds or more that reached the end or 15 seconds."
+      }
     },
     "switch": "Delivery: {name}",
     "on": "On",

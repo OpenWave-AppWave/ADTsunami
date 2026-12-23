@@ -46,7 +46,8 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 
 **Zarządzanie kampaniami**
 - Jeden widok konta reklamowego: kampanie, w kampanii zestawy reklam, w zestawie reklamy, każde z włącznikiem,
-  budżetem, wydatkami, leadami, kosztem leada i werdyktem. Naraz można wstrzymać albo wznowić do 20 pozycji.
+  budżetem, wynikami i werdyktem, jako tabela albo karty z kreacjami. Statystyki wybierasz sam, a główne liczby pokazują
+  zmianę względem poprzedniego okresu. Naraz można wstrzymać albo wznowić do 20 pozycji.
 - Edytujesz nazwę, daty, strategię stawek, odbiorców i umiejscowienia, duplikujesz kampanię, zestaw reklam albo
   reklamę (kopia startuje wstrzymana), a archiwizujesz albo usuwasz po wpisaniu nazwy.
 - W reklamie zmieniasz teksty, przycisk, link, formularz i zdjęcie (wygenerowany obraz albo własne zdjęcie), a obok

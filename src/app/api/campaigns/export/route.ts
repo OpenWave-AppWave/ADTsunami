@@ -9,7 +9,12 @@ import { allow } from "@/lib/rate-limit";
 import { statsScopes } from "@/lib/stats";
 
 const MAX_ROWS = 10_000;
-const HEADER = ["level", "id", "name", "campaign", "ad_set", "state", "daily_budget", "lifetime_budget", "currency", "since", "until", "spend", "impressions", "clicks", "ctr", "results", "result_type", "leads", "cpl", "qualified", "verdict"];
+// The columns there were before keep their place, so a sheet built on them still works.
+const HEADER = [
+  "level", "id", "name", "campaign", "ad_set", "state", "daily_budget", "lifetime_budget", "currency", "since", "until", "spend", "impressions", "clicks", "ctr", "results", "result_type", "leads", "cpl", "qualified", "verdict",
+  "cpm", "cpc", "link_clicks", "link_ctr", "cost_per_link_click", "landing_page_views", "cost_per_landing_page_view", "hook_rate", "hold_rate", "cost_per_result", "cost_per_qualified", "won", "cost_per_won",
+  "spend_before", "leads_before", "cpl_before", "format",
+];
 
 /** Every row of the campaigns view as it is filtered now, not only its page, as CSV: session required, 10 per member per hour, UTF-8 with BOM. */
 export async function GET(request: Request) {
@@ -19,7 +24,7 @@ export async function GET(request: Request) {
   const account = (await statsScopes()).accounts.find((a) => a.id === params.account);
   if (!account) return new Response("Not found", { status: 404 });
   if (!allow(`campaigns-export:${member.id}`, 10, 3_600_000)) return new Response("Too many exports. Try again in an hour.", { status: 429, headers: { "Content-Type": "text/plain; charset=utf-8" } });
-  const f = { ...parseTreeFilters(params, syncWindow(account.timeZone).until), page: 1 };
+  const f = { ...parseTreeFilters(params, syncWindow(account.timeZone).until), page: 1, view: "table" as const };
   const { since, until } = f.period;
   const { rows } = await withoutQueryValues(adsTree(account, f, await scoreRules(), MAX_ROWS));
   const body = rows.map((r) => {
@@ -28,6 +33,8 @@ export async function GET(request: Request) {
       f.level, r.id, r.name, f.level === "campaign" ? null : r.campaign?.name, f.level === "ad" ? r.adset?.name : null, r.delivery,
       r.budget?.field === "daily_budget" ? budget : null, r.budget?.field === "lifetime_budget" ? budget : null, account.currency, since, until,
       r.spend, r.impressions, r.clicks, r.ctr, r.results, r.resultType, r.leads, r.cpl, r.qualified, r.verdict.lane,
+      r.cpm, r.cpc, r.linkClicks, r.linkCtr, r.costPerLinkClick, r.landingPageViews, r.costPerLandingPageView, r.hookRate, r.holdRate, r.costPerResult, r.costPerQualified, r.won, r.cac,
+      r.before?.spend, r.before?.leads, r.before?.cpl, r.format,
     ]);
   });
   return new Response(`\uFEFF${csvRow(HEADER)}${body.join("")}`, {

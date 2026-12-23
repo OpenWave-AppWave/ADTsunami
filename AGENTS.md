@@ -44,7 +44,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   URL, rows per level), `ad-verdict.ts` (pure: Scale / Watch / Stop lanes from the "Ad scoring" rules against the target
   CPL or the period's average) and `analysis-views.ts` (views saved for the team); changes to
   campaigns, ad sets and ads (feature 014): `ad-changes.ts`; the campaigns view `/campaigns` (feature 022): `ads-tree.ts`
-  (every campaign, ad set or ad of an account with its switch, budget, figures and verdict; filters in the URL); lead forms
+  (every campaign, ad set or ad of an account with its switch, budget, figures and verdict; filters in the URL; sums and
+  ratios are those of `ad-analysis.ts`), `tree-stats.ts` (pure: the statistics to pick, and the cookies that remember them); lead forms
   `/campaigns/forms` (feature 022): `lead-form.ts` (pure: the form as members edit it, Meta's limits, both request bodies
   and the way back from a live form), `lead-forms.ts` (list, create, archive), `lead-form-proposal.ts` (the AI's draft),
   `form-words.ts` (what a lead's keys said, for forms made here);

@@ -3456,7 +3456,62 @@
       "results": "Wyniki",
       "ctr": "CTR",
       "verdict": "Werdykt",
-      "actions": "Działania"
+      "actions": "Działania",
+      "qualified": "Zakwalifikowane",
+      "costPerQualified": "Koszt zakwalifikowanego leada",
+      "won": "Wygrane",
+      "cac": "Koszt wygranego leada",
+      "costPerResult": "Koszt wyniku",
+      "impressions": "Wyświetlenia",
+      "cpm": "CPM",
+      "clicks": "Kliknięcia",
+      "cpc": "Koszt kliknięcia",
+      "linkClicks": "Kliknięcia linku",
+      "linkCtr": "CTR linku",
+      "costPerLinkClick": "Koszt kliknięcia linku",
+      "landingPageViews": "Wejścia na stronę",
+      "costPerLandingPageView": "Koszt wejścia na stronę",
+      "hookRate": "Hook rate",
+      "holdRate": "Hold rate"
+    },
+    "listed": "Razem na liście",
+    "noBefore": "Poprzedni okres nie ma pełnych danych, więc liczby są bez porównania.",
+    "creatives": {
+      "label": "Reklamy z największymi wydatkami",
+      "none": "Brak reklam"
+    },
+    "sort": {
+      "label": "Sortuj według",
+      "asc": "Rosnąco, zmień na malejąco",
+      "desc": "Malejąco, zmień na rosnąco"
+    },
+    "stats": {
+      "open": "Statystyki",
+      "sets": {
+        "label": "Gotowe zestawy",
+        "basic": "Podstawowe",
+        "clicks": "Kliknięcia i strona",
+        "video": "Wideo"
+      },
+      "groups": {
+        "delivery": "Dostarczanie",
+        "clicks": "Kliknięcia",
+        "results": "Wyniki",
+        "video": "Wideo",
+        "sales": "Sprzedaż"
+      },
+      "help": {
+        "verdict": "Co zrobić: skalować, obserwować czy wyłączyć. Liczone z kosztu leada.",
+        "qualified": "Leady, które zespół uznał za dobre.",
+        "cac": "Wydatki podzielone przez wygrane leady.",
+        "results": "To, na co nastawiona jest kampania, według Meta: na przykład leady albo kliknięcia linku.",
+        "cpm": "Koszt 1000 wyświetleń.",
+        "ctr": "Jaka część wyświetleń skończyła się kliknięciem w dowolne miejsce reklamy.",
+        "linkCtr": "Jaka część wyświetleń skończyła się kliknięciem linku.",
+        "landingPageViews": "Kliknięcia, po których strona zdążyła się wczytać.",
+        "hookRate": "Jaka część wyświetleń filmu trwała co najmniej 3 sekundy.",
+        "holdRate": "Jaka część odtworzeń od 3 sekund dotarła do końca filmu albo do 15 sekund."
+      }
     },
     "switch": "Wyświetlanie: {name}",
     "on": "{level, select, adset {Włączony} other {Włączona}}",

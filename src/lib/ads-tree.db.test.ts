@@ -1,12 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ad, adAccount, adAccountGoal, adDay, adset, campaign, lead } from "@/db/schema";
-import { accountTotals, analysisRows } from "@/lib/ad-analysis";
+import { accountTotals, analysisRows, RATIOS, ratiosOf, type Sums, sumsOf } from "@/lib/ad-analysis";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
-import { adsTree, parseTreeFilters, TREE_LEVELS, TREE_PAGE, type TreeLevel } from "@/lib/ads-tree";
+import { adsTree, parseTreeFilters, TREE_LEVELS, TREE_PAGE, TREE_SORTS, type TreeLevel } from "@/lib/ads-tree";
 import { db } from "@/lib/db";
 import { addDays } from "@/lib/report-period";
+import { FIGURE_KEYS } from "@/lib/tree-stats";
 
 // Feature 022. These tests own the ads and lead tables (they start clean).
 const TODAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date());
@@ -111,11 +112,16 @@ describe("adsTree", () => {
 
   it("adds up at every level to the analysis of the same period", async () => {
     const f = { period: parseTreeFilters({}, TODAY).period, campaign: null, adset: null, status: null, format: null, tired: false };
-    const figures = (r: { spend: number; impressions: number; clicks: number; results: number | null; leads: number; qualified: number }) => [r.spend, r.impressions, r.clicks, r.results, r.leads, r.qualified];
+    // Video figures count for video ads only, and days that did not report a figure leave its ratio alone.
+    await db.update(ad).set({ creative: { format: "video" } as never }).where(eq(ad.id, "31"));
+    await db.update(adDay).set({ linkClicks: BigInt(8), landingPageViews: BigInt(4), videoPlays: BigInt(300), thruplays: BigInt(60) }).where(and(inArray(adDay.adId, ["31", "33"]), gte(adDay.day, addDays(TODAY, -1))));
+    const SUMS = Object.keys(sumsOf({})) as (keyof Sums)[];
+    const figures = (r: Sums) => SUMS.map((key) => [key, r[key]]);
     for (const level of TREE_LEVELS) {
       const rows = [...(await tree({ level })).rows, ...(await tree({ level, state: "archived" })).rows].filter((r) => r.spend || r.leads);
       const analysis = await analysisRows(account, { ...f, level });
       expect(Object.fromEntries(rows.map((r) => [r.id, figures(r)])), level).toEqual(Object.fromEntries(analysis.map((r) => [r.key, figures(r)])));
+      for (const r of rows) expect(r, `${level} ${r.id}`).toMatchObject(ratiosOf(r));
     }
   });
 
@@ -129,9 +135,9 @@ describe("adsTree", () => {
         expect((await analysisRows(account, { ...f, level })).map((r) => [r.key, r.objective]), level).toEqual([[id, "OUTCOME_TRAFFIC"]]);
       }
       // All that was spent, and the cost of a lead without the PLN 30 that were not for leads: the average verdicts use too.
-      expect((await tree()).totals).toEqual({ spend: 155, leads: 3, cpl: 125 / 3, otherSpend: 30, target: null });
+      expect((await tree()).totals).toMatchObject({ spend: 155, leads: 3, cpl: 125 / 3, otherSpend: 30, target: null });
       expect((await accountTotals(account, f.period)).basis).toMatchObject({ spend: 125, leads: 3 });
-      expect((await tree({ campaign: "12" })).totals).toEqual({ spend: 30, leads: 0, cpl: null, otherSpend: 30, target: null });
+      expect((await tree({ campaign: "12" })).totals).toMatchObject({ spend: 30, leads: 0, cpl: null, otherSpend: 30, target: null });
       expect((await tree({ campaign: "11" })).totals).toMatchObject({ spend: 125, otherSpend: 0 });
     } finally {
       await db.update(campaign).set({ objective: null }).where(eq(campaign.id, "12"));
@@ -140,7 +146,7 @@ describe("adsTree", () => {
 
   it("opens a campaign or an ad set of the account, with the counts and totals of that scope", async () => {
     await db.insert(adAccountGoal).values({ adAccountId: "2201", targetCpl: "40" });
-    expect((await tree()).totals).toEqual({ spend: 155, leads: 3, cpl: 155 / 3, otherSpend: 0, target: 40 });
+    expect((await tree()).totals).toMatchObject({ spend: 155, leads: 3, cpl: 155 / 3, otherSpend: 0, target: 40 });
     const open = await tree({ level: "ad", campaign: "12" });
     expect(open).toMatchObject({ total: 1, counts: { campaign: 1, adset: 1, ad: 1 }, campaign: { id: "12", name: "Lato" }, adset: null, totals: { spend: 30, leads: 0, cpl: null, target: 40 } });
     expect(open.rows.map((r) => r.id)).toEqual(["33"]);
@@ -164,6 +170,58 @@ describe("adsTree", () => {
     expect(found.counts).toEqual({ campaign: 0, adset: 0, ad: 1 });
     expect((await tree({ level: "ad", q: "%" })).total).toBe(1);
     expect((await tree({ level: "ad", q: "_" })).total).toBe(0);
+  });
+
+  it("shows what the period before had, and nothing while that period is not stored whole", async () => {
+    // Stored since 45 days ago: whole for 7 days before the last 7, not for 30 before the last 30.
+    expect((await row("31", { level: "ad" }))?.before).toBeNull();
+    expect((await tree()).totals).toMatchObject({ before: null, change: null });
+    const earlier = { adId: "31", adAccountId: "2201", campaignId: "11", adsetId: "21", day: addDays(TODAY, -8), spend: "50", impressions: BigInt(1), clicks: BigInt(1) };
+    const at = new Date(Date.now() - 8 * 86_400_000);
+    await db.insert(adDay).values(earlier);
+    await db.insert(lead).values({ source: "zernio", metaLeadId: "before", adAccountId: "2201", campaignId: "11", adsetId: "21", adId: "31", createdTime: at, intakeAt: at });
+    try {
+      const week = { period: "7d" };
+      expect(await row("31", { level: "ad", ...week })).toMatchObject({ spend: 100, leads: 2, cpl: 50, before: { spend: 50, leads: 1, cpl: 50 }, change: { spend: 1, leads: 1, cpl: 0 } });
+      expect(await row("33", { level: "ad", ...week })).toMatchObject({ before: { spend: 0, leads: 0, cpl: null }, change: { spend: "new", leads: null, cpl: null } });
+      expect((await tree(week)).totals).toMatchObject({ before: { spend: 50, leads: 1, cpl: 50 } });
+      expect((await tree({ campaign: "12", ...week })).totals.before).toEqual({ spend: 0, leads: 0, cpl: null });
+    } finally {
+      await db.delete(lead).where(eq(lead.metaLeadId, "before"));
+      await db.delete(adDay).where(and(eq(adDay.adId, "31"), eq(adDay.day, earlier.day)));
+    }
+  });
+
+  it("adds up what is listed on every page, without what the search and the state leave out", async () => {
+    // The archived ad's 25 count in the scope's totals, not in the list's.
+    expect((await tree({ level: "ad" })).listed).toMatchObject({ spend: 130, leads: 2, results: 2, linkClicks: 16 });
+    expect((await tree({ level: "ad", q: "lato" })).listed).toMatchObject({ spend: 30, leads: 0, cpl: null });
+    expect((await tree({ level: "ad", q: "nothing like it" })).listed).toBeNull();
+    // Leads and link clicks do not add up to anything.
+    await db.update(adDay).set({ results: "7", resultType: "link_click" }).where(eq(adDay.adId, "33"));
+    const mixed = await tree();
+    expect([mixed.totals.results, mixed.totals.costPerResult, mixed.listed?.results]).toEqual([null, null, null]);
+    expect((await tree({ campaign: "12" })).totals).toMatchObject({ results: 7, costPerResult: 30 / 7 });
+  });
+
+  it("shows on a card of a campaign or an ad set the four ads that spent most", async () => {
+    const best = async (level: TreeLevel, id: string, view = "cards") => (await row(id, { level, view }))?.creatives.map((c) => c.id);
+    expect(await best("campaign", "11")).toEqual(["31", "34", "32", "35"]);
+    expect(await best("adset", "24")).toEqual(["36"]);
+    expect(await best("campaign", "11", "table")).toEqual([]);
+    expect((await row("31", { level: "ad", view: "cards" }))?.format).toBe("video");
+  });
+
+  it("sorts by every figure, rows without it last either way", async () => {
+    expect(TREE_SORTS).toEqual(["name", "budget", ...FIGURE_KEYS]);
+    for (const level of TREE_LEVELS)
+      for (const sort of FIGURE_KEYS)
+        for (const dir of ["asc", "desc"] as const) {
+          const values = (await tree({ level, sort, dir })).rows.map((r) => r[sort]);
+          const known = values.filter((v) => v !== null);
+          expect(values, `${level} ${sort} ${dir}`).toEqual([...[...known].sort((a, b) => (dir === "asc" ? a - b : b - a)), ...values.slice(known.length).map(() => null)]);
+        }
+    expect(Object.keys(RATIOS).filter((key) => !(FIGURE_KEYS as string[]).includes(key))).toEqual([]);
   });
 
   it("sorts rows without the figure last either way, equal names by id, and pages the rest", async () => {

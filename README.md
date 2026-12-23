@@ -41,7 +41,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 
 **Campaign control**
 - One view of an ad account: its campaigns, the ad sets inside a campaign and the ads inside an ad set, each with its
-  switch, budget, spend, leads, cost per lead and verdict. Up to 20 can be paused or resumed at once.
+  switch, budget, results and verdict, as a table or as cards with the creatives. You pick the statistics, and the main
+  figures show the change against the period before. Up to 20 can be paused or resumed at once.
 - Edit the name, dates, bid strategy, audience and placements, duplicate a campaign, ad set or ad (the copy starts
   paused), archive or delete it after typing its name.
 - Edit an ad's texts, button, link, form and picture (one of the generated images or your own photo) next to a live

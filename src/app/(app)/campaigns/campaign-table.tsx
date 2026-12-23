@@ -1,272 +1,171 @@
 "use client";
 
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { cn } from "cn";
 import { AdImage } from "@/components/ad-parts";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { hitClass } from "@/components/ui/control";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { money as budgetMoney } from "@/lib/ad-change-text";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 // Types only: the server modules stay out of the browser bundle.
-import type { Delivery, TreeFilters, TreeLevel, TreeRow } from "@/lib/ads-tree";
+import type { Tree, TreeFilters } from "@/lib/ads-tree";
+import { type FigureKey, isExplained, type Stat } from "@/lib/tree-stats";
 import { LaneBadge } from "../accounts/[id]/analysis-parts";
-import { BulkStatus } from "./bulk-status";
-import { ChangeControls, type ShowChange } from "./change-controls";
-import { ObjectMenu } from "./object-menu";
+import { Budget, DeliveryBadge, type ItemProps, type ListContext, type ListRow, MainChange, parentsOf, RowMenu, StatList, StatusSwitch, useFigure, useResultType } from "./row-parts";
 import { stickyActionCell, stickyActionHead, stickyNameCell } from "./sticky-actions";
 import { VersusTarget } from "./versus-target";
 
 type Sort = TreeFilters["sort"];
-type Props = {
-  accountId: string;
-  currency: string;
-  level: TreeLevel;
-  /** `href`: what the name opens (the ad sets of a campaign, the ads of an ad set, the ad's page). */
-  rows: (TreeRow & { href: string })[];
-  target: number | null;
+type Props = ListContext & {
+  rows: ListRow[];
+  item: (row: ListRow, draw: (props: ItemProps) => ReactNode) => ReactNode;
+  total: number;
+  listed: Tree["listed"];
+  picked: Stat[];
   sort: Sort;
-  dir: "asc" | "desc";
-  sortHrefs: Record<Sort, string>;
-  /** Members may change this account's objects: switches, budgets and the selection. */
-  changeable: boolean;
-  maxBulk: number;
-  /** This view's own address: editing a row comes back to it. */
-  here: string;
-  /** The open campaign or ad set already names the parent, so the rows do not repeat it. */
-  scope: { campaign: boolean; adset: boolean };
+  dir: TreeFilters["dir"];
+  sortHref: (key: Sort, dir: TreeFilters["dir"]) => string;
+  selection: { all: boolean; some: boolean; toggleAll: (on: boolean) => void };
 };
 
-// What the switch alone does not say.
-const DELIVERY_TONE: Partial<Record<Delivery, "neutral" | "info" | "danger" | "warning">> = {
-  parent_off: "neutral",
-  review: "info",
-  rejected: "danger",
-  issues: "warning",
-  archived: "neutral",
-  deleted: "neutral",
-  unknown: "neutral",
-};
 // Under 42rem of table these columns fold into lines under the name.
 const wide = "hidden @2xl:table-cell";
-// The verdict matters more than the click rate where both do not fit.
-const widest = "hidden @5xl:table-cell";
+const number = cn(wide, "text-right");
 
 /**
- * The campaigns, ad sets or ads of an account (feature 022): each with its switch, budget, results and a menu. Nothing
- * is written from a row: the switch, the budget and the menu open the 014 dialog, and the switch follows the new data.
+ * The list as a table: each row with its switch, budget, picked statistics and a menu, under a line with the totals of
+ * everything listed. Nothing is written from a row: the switch, the budget and the menu open the 014 dialog, and the
+ * switch follows the new data.
  */
-export function CampaignTable({ accountId, currency, level, rows, target, sort, dir, sortHrefs, changeable, maxBulk, here, scope }: Props) {
+export function CampaignTable({ rows, item, total, listed, picked, sort, dir, sortHref, selection, ...context }: Props) {
   const t = useTranslations("campaigns");
-  const change = useTranslations("changes.controls");
-  const bulk = useTranslations("adAccount.analysis.results");
-  const router = useRouter();
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const analysis = useTranslations("adAccount.analysis");
+  const figure = useFigure(context.currency);
+  const { level, changeable } = context;
 
-  const picked = rows.filter((r) => selected.has(r.id));
-  const all = picked.length === rows.length;
-  const toggle = (id: string, on: boolean) =>
-    setSelected((s) => {
-      const next = new Set(s);
-      if (on) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  const changed = () => {
-    setSelected(new Set());
-    router.refresh();
-  };
-
+  const explained = (key: Stat, word: ReactElement) =>
+    isExplained(key) ? (
+      <Tooltip>
+        <TooltipTrigger asChild>{word}</TooltipTrigger>
+        <TooltipContent>{t(`stats.help.${key}`)}</TooltipContent>
+      </Tooltip>
+    ) : (
+      word
+    );
   const head = (key: Sort, className?: string) => {
     const active = sort === key;
     const Icon = dir === "asc" ? ArrowUp : ArrowDown;
+    const link = (
+      <Link
+        href={sortHref(key, active ? (dir === "asc" ? "desc" : "asc") : key === "name" ? "asc" : "desc")}
+        replace
+        scroll={false}
+        className={cn(hitClass, "inline-flex items-center gap-1 hover:text-foreground", active && "text-foreground")}
+      >
+        {t(`columns.${key}`)}
+        {active && <Icon aria-hidden className="size-3" />}
+      </Link>
+    );
     return (
-      <TableHead aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : undefined} className={className}>
-        <Link href={sortHrefs[key]} replace scroll={false} className={cn(hitClass, "inline-flex items-center gap-1 hover:text-foreground", active && "text-foreground")}>
-          {t(`columns.${key}`)}
-          {active && <Icon aria-hidden className="size-3" />}
-        </Link>
+      <TableHead key={key} aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : undefined} className={className}>
+        {key === "name" || key === "budget" ? link : explained(key, link)}
       </TableHead>
     );
   };
 
   return (
-    <div className="grid min-w-0 gap-3">
-      <Table aria-label={t(`levels.${level}`)} containerClassName="max-h-[75dvh]">
-        <TableHeader>
-          <TableRow>
-            {changeable && (
-              <TableHead className="w-10">
-                <label className={tick}>
-                  <Checkbox
-                    aria-label={t("selection.all")}
-                    checked={all}
-                    indeterminate={picked.length > 0 && !all}
-                    onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())}
-                  />
-                </label>
-              </TableHead>
-            )}
-            <TableHead className="w-px">{t("columns.state")}</TableHead>
-            {head("name", stickyNameCell)}
-            {level !== "ad" && head("budget", cn(wide, "text-right"))}
-            {head("spend", cn(wide, "text-right"))}
-            {head("leads", cn(wide, "text-right"))}
-            {head("cpl", cn(wide, "text-right"))}
-            {head("results", cn(wide, "text-right"))}
-            {head("ctr", cn(widest, "text-right"))}
-            <TableHead className={wide}>{t("columns.verdict")}</TableHead>
-            <TableHead className={cn(stickyActionHead, "w-px")}>
-              <span className="sr-only">{t("columns.actions")}</span>
+    <Table aria-label={t(`levels.${level}`)} containerClassName="max-h-[75dvh]">
+      <TableHeader>
+        <TableRow>
+          {changeable && (
+            <TableHead className="w-10">
+              <label className={tick}>
+                <Checkbox aria-label={t("selection.all")} checked={selection.all} indeterminate={selection.some && !selection.all} onChange={(e) => selection.toggleAll(e.target.checked)} />
+              </label>
             </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row) => (
-            <ChangeControls
-              key={row.id}
-              type={level}
-              id={row.id}
-              name={row.name}
-              currency={currency}
-              status={row.on === null ? null : row.on ? "active" : "paused"}
-              budget={row.budget}
-            >
-              {(show) => (
-                <Row
-                  row={row}
-                  accountId={accountId}
-                  here={here}
-                  level={level}
-                  currency={currency}
-                  target={target}
-                  scope={scope}
-                  changeable={changeable}
-                  selected={selected.has(row.id)}
-                  onSelect={(on) => toggle(row.id, on)}
-                  show={show}
-                />
-              )}
-            </ChangeControls>
-          ))}
-        </TableBody>
-      </Table>
-
-      {changeable && picked.length > 0 && (
-        // A float over the rows: the float fill and the strong rule, no shadow (DESIGN.md §7).
-        <div role="region" aria-label={t("selection.label")} className="surface-float sticky bottom-4 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 text-sm">
-          <span className="figure font-medium">{t("selection.count", { count: picked.length })}</span>
-          {picked.length > maxBulk && <span className="text-warning">{t("selection.tooMany", { max: maxBulk })}</span>}
-          <span className="ms-auto flex flex-wrap gap-2">
-            <Button type="button" variant="ghost" onClick={() => setSelected(new Set())}>
-              {bulk("clearSelection")}
-            </Button>
-            {(["active", "paused"] as const).map((after) => (
-              <BulkStatus
-                key={after}
-                accountId={accountId}
-                type={level}
-                after={after}
-                ids={picked.map((r) => r.id)}
-                label={change(after === "paused" ? "pause" : "resume")}
-                variant="secondary"
-                disabled={picked.length > maxBulk}
-                onChanged={changed}
-              />
+          )}
+          <TableHead className="w-px">{t("columns.state")}</TableHead>
+          {head("name", stickyNameCell)}
+          {level !== "ad" && head("budget", number)}
+          {picked.map((key) =>
+            key === "verdict" ? (
+              <TableHead key={key} className={wide}>
+                {explained(
+                  key,
+                  <button type="button" className={cn(hitClass, "min-h-0 cursor-default")}>
+                    {t("columns.verdict")}
+                  </button>,
+                )}
+              </TableHead>
+            ) : (
+              head(key, number)
+            ),
+          )}
+          <TableHead className={cn(stickyActionHead, "w-px")}>
+            <span className="sr-only">{t("columns.actions")}</span>
+          </TableHead>
+        </TableRow>
+        {listed && (
+          <TableRow className="bg-muted">
+            {changeable && <TableCell />}
+            <TableCell />
+            <TableCell className={cn(stickyNameCell, "@md:bg-muted")}>
+              <span className="grid">
+                <span className="font-medium">{t("listed")}</span>
+                <span className="text-xs text-muted-foreground">{analysis("levelWord", { level, count: total })}</span>
+                <span className="flex flex-wrap gap-x-3 text-xs @2xl:hidden">
+                  {(["spend", "leads", "cpl"] as const).map((key) => (
+                    <span key={key}>
+                      {t(`columns.${key}`)} <span className="figure font-medium whitespace-nowrap">{figure(key, listed)}</span>
+                    </span>
+                  ))}
+                </span>
+              </span>
+            </TableCell>
+            {level !== "ad" && <TableCell className={wide} />}
+            {picked.map((key) => (
+              <TableCell key={key} className={cn(number, "font-medium")}>
+                {key !== "verdict" && figure(key, listed)}
+              </TableCell>
             ))}
-          </span>
-        </div>
-      )}
-    </div>
+            <TableCell className={cn(stickyActionHead, "bg-muted")} />
+          </TableRow>
+        )}
+      </TableHeader>
+      <TableBody>{rows.map((row) => item(row, (props) => <Row {...props} picked={picked} />))}</TableBody>
+    </Table>
   );
 }
 
 // A 16 px box in a 40 px label that fills the cell, so the whole cell ticks it.
 const tick = "-mx-3 -my-1.5 flex h-10 w-10 cursor-pointer items-center justify-center";
 
-function Row({
-  row,
-  accountId,
-  here,
-  level,
-  currency,
-  target,
-  scope,
-  changeable,
-  selected,
-  onSelect,
-  show,
-}: Pick<Props, "accountId" | "here" | "level" | "currency" | "target" | "scope" | "changeable"> & { row: Props["rows"][number]; selected: boolean; onSelect: (on: boolean) => void; show: ShowChange }) {
-  const t = useTranslations("campaigns");
-  const page = useTranslations("campaignPage");
-  const change = useTranslations("changes.controls");
-  const select = useTranslations("adAccount.analysis.results");
-  const all = useTranslations();
-  const format = useFormatter();
+function Row({ picked, ...props }: ItemProps & { picked: Stat[] }) {
+  const { row, level, currency, target, scope, changeable, selected, onSelect } = props;
+  const analysis = useTranslations("adAccount.analysis");
+  const figure = useFigure(currency);
+  const resultType = useResultType();
 
-  const money = (value: number) => format.number(value, { style: "currency", currency });
-  const switchable = changeable && row.on !== null;
-  const tone = DELIVERY_TONE[row.delivery];
-  const parents = [!scope.campaign && !scope.adset && row.campaign?.name, !scope.adset && row.adset?.name].filter(Boolean);
-  const typeKey = row.resultType && `adAccount.resultTypes.${row.resultType.replace(/[^a-z0-9_]/gi, "_")}`;
-  const resultType = typeKey && (all.has(typeKey) ? all(typeKey) : row.resultType);
-  const budgetText = row.budget
-    ? page(row.budget.field === "daily_budget" ? "daily" : "lifetime", { amount: budgetMoney(format, row.budget.units, currency) })
-    : t(level === "campaign" ? "budget.inAdsets" : "budget.inCampaign");
-  const budget =
-    row.budget && switchable ? (
-      <button type="button" aria-haspopup="dialog" onClick={(e) => show("budget", e.currentTarget)} className={cn(hitClass, "min-h-6 underline decoration-text-decor underline-offset-4 hover:decoration-current")}>
-        {budgetText}
-        <span className="sr-only">
-          , {change("budget")}: {row.name}
-        </span>
-      </button>
-    ) : (
-      <span className="text-text-secondary">{budgetText}</span>
-    );
-  const results = row.results === null ? "—" : format.number(row.results, { maximumFractionDigits: 2 });
-  const ctr = row.ctr === null ? "—" : format.number(row.ctr, { style: "percent", maximumFractionDigits: 2 });
-  const cpl = row.cpl === null ? "—" : money(row.cpl);
-  const versus = <VersusTarget cpl={row.cpl} target={target} muted={row.verdict.lane === "unknown"} />;
-
+  // What a number needs beside it: the change, the target, what was counted.
+  const under = (key: FigureKey) => {
+    if (key === "spend") return <MainChange of={row} figure="spend" quiet />;
+    if (key === "cpl") return target ? <VersusTarget cpl={row.cpl} target={target} muted={row.verdict.lane === "unknown"} /> : <MainChange of={row} figure="cpl" quiet />;
+    return key === "results" && row.results !== null && <span className="text-xs text-muted-foreground">{resultType(row.resultType)}</span>;
+  };
   return (
     <TableRow data-state={selected ? "selected" : undefined}>
       {changeable && (
         <TableCell>
           <label className={tick}>
-            <Checkbox aria-label={select("select", { name: row.name })} checked={selected} onChange={(e) => onSelect(e.target.checked)} />
+            <Checkbox aria-label={analysis("results.select", { name: row.name })} checked={selected} onChange={(e) => onSelect(e.target.checked)} />
           </label>
         </TableCell>
       )}
       <TableCell>
-        {switchable ? (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={row.on === true}
-            aria-label={t("switch", { name: row.name })}
-            onClick={(e) => show("status", e.currentTarget)}
-            className={cn(hitClass, "group/switch flex h-6 w-7 items-center")}
-          >
-            {/* The design system's Switch drawn on a button: an <input> would flip before the change is confirmed. */}
-            <span
-              aria-hidden
-              className={cn(
-                "flex h-4 w-7 items-center rounded-sm px-[3px]",
-                row.on ? "bg-foreground" : "bg-field shadow-[inset_0_0_0_1px_var(--input)] group-hover/switch:shadow-[inset_0_0_0_1px_var(--foreground)]",
-              )}
-            >
-              <span className={cn("size-2.5 transition-transform duration-(--duration-swap) ease-(--ease-out)", row.on ? "translate-x-3 bg-background" : "shadow-[inset_0_0_0_1px_var(--input)]")} />
-            </span>
-          </button>
-        ) : (
-          <span className="text-text-secondary">{row.on === null ? "—" : t(row.on ? "on" : "off", { level })}</span>
-        )}
+        <StatusSwitch {...props} />
       </TableCell>
       <TableCell className={stickyNameCell}>
         {/* On a phone the name gets what the tick, the switch and the menu leave. */}
@@ -280,69 +179,43 @@ function Row({
             <Link href={row.href} className="line-clamp-2 max-w-full font-medium break-words underline-offset-4 hover:underline">
               {row.name}
             </Link>
-            {parents.map((name) => (
-              <span key={name as string} className="max-w-full truncate text-xs text-muted-foreground">
+            {parentsOf(row, scope).map((name) => (
+              <span key={name} className="max-w-full truncate text-xs text-muted-foreground">
                 {name}
               </span>
             ))}
-            {level !== "ad" && <span className="text-xs text-muted-foreground">{all("adAccount.analysis.levelWord", { level: level === "campaign" ? "adset" : "ad", count: row.children })}</span>}
-            {tone && (
-              <Badge variant={tone} className="h-auto min-h-5 max-w-full whitespace-normal">
-                {t(`delivery.${row.delivery as "review"}`, { level })}
-              </Badge>
-            )}
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs text-text-secondary @2xl:hidden">
-              <Line label={t("columns.spend")} value={money(row.spend)} strong />
-              <Line label={t("columns.cpl")} value={cpl} strong />
-              {versus}
-              {level !== "ad" && budget}
-              <Line label={t("columns.leads")} value={format.number(row.leads)} />
-              <Line label={t("columns.results")} value={resultType && row.results !== null ? `${results} (${resultType})` : results} />
-              <LaneBadge verdict={row.verdict} />
+            {level !== "ad" && <span className="text-xs text-muted-foreground">{analysis("levelWord", { level: level === "campaign" ? "adset" : "ad", count: row.children })}</span>}
+            <DeliveryBadge delivery={row.delivery} level={level} />
+            <div className="grid w-full justify-items-start gap-1 text-xs @2xl:hidden">
+              {level !== "ad" && <Budget {...props} />}
+              {picked.includes("verdict") && <LaneBadge verdict={row.verdict} />}
+              <StatList of={row} stats={picked.filter((key): key is FigureKey => key !== "verdict")} currency={currency} target={target} />
             </div>
           </div>
         </div>
       </TableCell>
-      {level !== "ad" && <TableCell className={cn(wide, "text-right")}>{budget}</TableCell>}
-      <TableCell className={cn(wide, "text-right")}>{money(row.spend)}</TableCell>
-      <TableCell className={cn(wide, "text-right")}>{format.number(row.leads)}</TableCell>
-      <TableCell className={cn(wide, "text-right")}>
-        <span className="grid justify-items-end">
-          {cpl}
-          {versus}
-        </span>
-      </TableCell>
-      <TableCell className={cn(wide, "text-right")}>
-        <span className="grid justify-items-end">
-          {results}
-          {resultType && row.results !== null && <span className="text-xs text-muted-foreground">{resultType}</span>}
-        </span>
-      </TableCell>
-      <TableCell className={cn(widest, "text-right")}>{ctr}</TableCell>
-      <TableCell className={wide}>
-        <LaneBadge verdict={row.verdict} />
-      </TableCell>
+      {level !== "ad" && (
+        <TableCell className={number}>
+          <Budget {...props} />
+        </TableCell>
+      )}
+      {picked.map((key) =>
+        key === "verdict" ? (
+          <TableCell key={key} className={wide}>
+            <LaneBadge verdict={row.verdict} />
+          </TableCell>
+        ) : (
+          <TableCell key={key} className={number}>
+            <span className="grid justify-items-end">
+              {figure(key, row)}
+              {under(key)}
+            </span>
+          </TableCell>
+        ),
+      )}
       <TableCell className={stickyActionCell}>
-        <ObjectMenu
-          type={level}
-          id={row.id}
-          name={row.name}
-          accountId={accountId}
-          editable={changeable && row.delivery !== "archived" && row.delivery !== "deleted"}
-          details={level === "adset" ? undefined : level === "ad" ? `/ads/${row.id}` : `/campaigns/${row.id}`}
-          edit={`/campaigns/edit/${level}/${row.id}?${new URLSearchParams({ from: here })}`}
-          compare={`/compare?kind=${level}&a=${row.id}`}
-          change={switchable ? { show, budget: row.budget !== null, active: row.on === true } : undefined}
-        />
+        <RowMenu {...props} />
       </TableCell>
     </TableRow>
-  );
-}
-
-function Line({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <span>
-      {label} <span className={cn("figure whitespace-nowrap", strong && "font-medium text-foreground")}>{value}</span>
-    </span>
   );
 }

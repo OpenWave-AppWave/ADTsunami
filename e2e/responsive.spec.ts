@@ -25,6 +25,8 @@ function pages() {
     ...detail("/leads/:id", lead),
     "/campaigns",
     "/campaigns?level=ad",
+    "/campaigns?level=ad&view=cards",
+    "/campaigns?view=cards",
     "/campaigns/forms",
     "/campaigns/forms/new",
     "/accounts",
