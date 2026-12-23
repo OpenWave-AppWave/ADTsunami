@@ -3,6 +3,7 @@ import { campaign } from "@/db/schema";
 import type { ObjectSetup } from "@/lib/ad-object";
 import { objectReach } from "@/lib/ads-sync";
 import type { CompareKind, DayFigures, SideTotals } from "@/lib/compare-view";
+import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { majorToMetaAmount } from "@/lib/meta-currency";
 import { allow } from "@/lib/rate-limit";
@@ -90,7 +91,7 @@ export type SideFigures = { totals: Omit<SideTotals, "reach">; funnel: SideFunne
 export async function sideFigures(o: CompareObject, p: Period): Promise<SideFigures> {
   const column = COLUMN[o.kind];
   const leadsOf = sql`from lead l join ad_account a on a.id = l.ad_account_id
-    where l.ad_account_id = ${o.accountId} and l.${column} = ${o.id} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${p.since} and ${p.until}`;
+    where l.ad_account_id = ${o.accountId} and l.${column} = ${o.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${p.since} and ${p.until}`;
   const firstContact = sql`extract(epoch from l.first_contact_at - l.created_time)`;
   const [days, leads] = await Promise.all([
     db.execute<Record<string, string | null>>(sql`
@@ -195,7 +196,7 @@ export async function bestAds(o: CompareObject, p: Period, n = 3): Promise<BestA
       select ad_id, sum(spend) spend from ad_day where ad_account_id = ${o.accountId} and ${column} = ${o.id} and day between ${p.since} and ${p.until} group by 1
     ), le as (
       select l.ad_id, count(*) leads from lead l join ad_account a on a.id = l.ad_account_id
-      where l.ad_account_id = ${o.accountId} and l.${column} = ${o.id} and l.ad_id is not null
+      where l.ad_account_id = ${o.accountId} and l.${column} = ${o.id} and ${counted} and l.ad_id is not null
         and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${p.since} and ${p.until}
       group by 1
     )

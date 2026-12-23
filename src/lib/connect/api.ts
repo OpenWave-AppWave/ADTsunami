@@ -111,6 +111,8 @@ const leadFields = {
   closedAt: at.nullable(),
   /** The person's data was deleted; the lead stays for the statistics. */
   erased: z.boolean(),
+  /** A member took the lead out of the statistics (a troll, a test): no figure here counts it. */
+  excludedFromStats: z.boolean(),
   name: piiField(z.string().nullable()),
   email: piiField(z.string().nullable()),
   phone: piiField(z.string().nullable()),
@@ -120,7 +122,7 @@ const answers = piiField(z.array(z.object({ question: z.string(), answer: z.stri
 
 type LeadView = Pick<
   ExportLeadRow,
-  "id" | "version" | "createdTime" | "updatedAt" | "stage" | "value" | "currency" | "organic" | "platform" | "adAccountId" | "formId" | "formName" | "campaignId" | "adsetId" | "adId" | "ownerId" | "inCrm" | "firstContactAt" | "followUpAt" | "meetingAt" | "meetingBookedAt" | "noShowAt" | "qualifiedAt" | "wonAt" | "closedAt" | "fullName" | "email" | "phone" | "crmRef"
+  "id" | "version" | "createdTime" | "updatedAt" | "stage" | "value" | "currency" | "organic" | "platform" | "adAccountId" | "formId" | "formName" | "campaignId" | "adsetId" | "adId" | "ownerId" | "inCrm" | "firstContactAt" | "followUpAt" | "meetingAt" | "meetingBookedAt" | "noShowAt" | "qualifiedAt" | "wonAt" | "closedAt" | "excludedAt" | "fullName" | "email" | "phone" | "crmRef"
 > & { campaignName: string | null; adsetName: string | null; adName: string | null; ownerName: string | null; erased: boolean };
 
 const withName = (id: string | null, name: string | null) => (id ? { id, name } : null);
@@ -150,6 +152,7 @@ const leadView = (l: LeadView) => ({
   wonAt: isoOrNull(l.wonAt),
   closedAt: isoOrNull(l.closedAt),
   erased: l.erased,
+  excludedFromStats: l.excludedAt !== null,
   name: l.fullName,
   email: l.email,
   phone: l.phone,

@@ -218,6 +218,36 @@ test("a member works the lead: answers, a call, Qualified with In CRM, owner, Wo
   await expect(leadRow(ZERNIO_LEAD.email)).toBeVisible();
 });
 
+test("a lead is taken out of the statistics on its page, and from the list one by one or picked, with a way back @critical", async () => {
+  const c = t.counting;
+  await page.goto(leadPath);
+  const card = section(c.title);
+  await card.getByRole("button", { name: c.takeOut }).click();
+  await expect(card.getByText(c.badge, { exact: true })).toBeVisible();
+  await expect(section(t.detail.history.title)).toContainText(entry(t.detail.history.notCounted, {}));
+
+  // Still on the list, marked, and in a view of its own.
+  await page.goto("/leads");
+  const row = leadRow(ZERNIO_LEAD.email);
+  await expect(row.getByText(c.badge, { exact: true })).toBeVisible();
+  await page.getByRole("navigation", { name: t.viewsLabel }).getByRole("link", { name: new RegExp(`^${t.views.excluded}`) }).click();
+  await expect(page).toHaveURL(/view=excluded/);
+  await expect(row).toBeVisible();
+  const named = (action: string) => c.named.replace("{action}", action).replace("{name}", ZERNIO_LEAD.name);
+  await row.getByRole("button", { name: named(c.putBack) }).click();
+  await expect(row).toHaveCount(0);
+
+  // Picked on the list, then taken back from the message.
+  await page.goto("/leads");
+  await row.getByRole("checkbox").check();
+  await page.getByRole("region", { name: t.send.selection }).getByRole("button", { name: c.takeOut }).click();
+  await expect(row.getByText(c.badge, { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: t.send.selection })).toHaveCount(0);
+  await page.getByRole("button", { name: en.toast.undo }).click();
+  await expect(row.getByText(c.badge, { exact: true })).toHaveCount(0);
+  await expect(section(c.title)).toHaveCount(0);
+});
+
 test("Export CSV downloads the current filter with a header row", async () => {
   await page.goto("/leads?owner=mine");
   const csv = await exportShown();

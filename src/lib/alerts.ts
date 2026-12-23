@@ -4,6 +4,7 @@ import type { AlertFacts } from "@/lib/alert-messages";
 import { costAbove, type Firing, frequencyAbove, lifetimeBudgetEnding, parseRule, spendCapUsed, spendWithoutLeads } from "@/lib/alert-rules";
 import { campaignReach } from "@/lib/ads-sync";
 import type { ReachById } from "@/lib/ads-types";
+import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
 import type { Result } from "@/lib/team";
@@ -225,7 +226,7 @@ async function windowFacts(days: number, now: Date): Promise<Window> {
         select l.ad_account_id account_id, coalesce(l.campaign_id, '') campaign_id, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified,
           count(*) filter (where l.meeting_booked_at is not null) meetings
         from lead l join acc on acc.id = l.ad_account_id
-        where (l.created_time at time zone 'UTC' at time zone acc.time_zone)::date between acc.today - ${days - 1}::int and acc.today
+        where ${counted} and (l.created_time at time zone 'UTC' at time zone acc.time_zone)::date between acc.today - ${days - 1}::int and acc.today
         group by 1, 2
       )
       select coalesce(s.account_id, le.account_id) account_id, nullif(coalesce(s.campaign_id, le.campaign_id), '') campaign_id,

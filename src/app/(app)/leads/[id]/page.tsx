@@ -31,6 +31,7 @@ import { leadEnrolments } from "@/lib/connect/enroll";
 import { recordingStates } from "@/lib/connect/recordings";
 import { hydrophone } from "@/lib/connect/send";
 import { EnrolLead } from "./enroll-lead";
+import { CountingControl, NotCountedBadge } from "../counting";
 import { ResendErasure, ResendLead, SendToHydrophone } from "../send-leads";
 import { DeleteLead, FollowUpForm, LeadControls, LogContactForm, MeetingForm, MeetingOutcome, NoteForm } from "./lead-controls";
 import { Recordings } from "./recordings";
@@ -93,6 +94,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
               <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <time dateTime={lead.createdTime.toISOString()}>{t("detail.received", { date: when(lead.createdTime) })}</time>
                 {lead.formName && <span>{t("detail.form", { name: lead.formName })}</span>}
+                {lead.excludedAt && <NotCountedBadge />}
               </span>
             </span>
           }
@@ -330,6 +332,9 @@ export default async function LeadPage({ params, searchParams }: Props) {
               managed={managed}
             />
           </Section>
+          <Section surface id="lead-counting" title={t("counting.title")}>
+            <CountingControl id={lead.id} excluded={lead.excludedAt !== null} />
+          </Section>
           {(lead.stage === "meeting_booked" || lead.meetingAt) && (
             <Section surface id="lead-meeting" title={t("detail.meeting.title")}>
               <div className="grid gap-5">
@@ -353,7 +358,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
                 {lead.followUpAt ? (
                   <>
                     <time dateTime={lead.followUpAt.toISOString()}>{t("detail.followUp.current", { date: when(lead.followUpAt) })}</time>
-                    {lead.followUpAt <= now && <Badge variant="warning">{t("detail.followUp.overdue")}</Badge>}
+                    {lead.followUpAt <= now && !lead.excludedAt && <Badge variant="warning">{t("detail.followUp.overdue")}</Badge>}
                   </>
                 ) : (
                   <span className="text-text-secondary">{t("detail.followUp.none")}</span>
@@ -407,6 +412,8 @@ async function History({ entries }: { entries: LeadHistoryEntry[] }) {
         return e.toValue ? t("detail.history.followUpSet", { actor, date: format.dateTime(new Date(e.toValue), { dateStyle: "medium", timeStyle: "short" }) }) : t("detail.history.followUpCleared", { actor });
       case "meeting":
         return e.toValue ? t("detail.history.meetingSet", { actor, date: format.dateTime(new Date(e.toValue), { dateStyle: "medium", timeStyle: "short" }) }) : t("detail.history.meetingCleared", { actor });
+      case "counted":
+        return t(e.toValue === "true" ? "detail.history.countedAgain" : "detail.history.notCounted", { actor });
       case "sent":
         return t(e.toValue === "mailocean" ? "detail.history.enrolled" : "detail.history.sent", { actor });
       case "recording":
