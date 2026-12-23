@@ -10,6 +10,7 @@ import { saveNativeConnection } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { addNote, eraseLead, exportLeadRows, leadDetail, listLeads, logContact, newLeadCount, parseLeadFilters, setFollowUp, updateLead } from "@/lib/leads";
 import { checkZernioLeadPages, importZernioLead, pollNativeLeads, pollZernioLeads, storeLead } from "@/lib/leads-import";
+import { readCursor } from "@/lib/lead-cursors";
 import type { GraphLead, PageToken } from "@/lib/meta-graph";
 import { encryptSecret } from "@/lib/secrets";
 import { createMember, type Tx } from "@/lib/team";
@@ -374,6 +375,16 @@ describe("import", () => {
     await pollZernioLeads(new Date(now.getTime() + 20 * 60_000), { listLeads: async () => ({ ok: true, value: { leads: [] } }) });
     const cursor = JSON.parse((await db.select().from(appSetting).where(eq(appSetting.name, "leads_cursor_zernio")))[0].value);
     expect(cursor.forms).toEqual({ "3001": unix(new Date(stored.createdTime!)) });
+    // Read whole at the last check; a cut or failed read does not count as one.
+    const last = now.getTime() + 15 * 60_000;
+    expect(cursor.readAt).toEqual({ "3001": last });
+    const later = (n: number) => new Date(last + n * 15 * 60_000);
+    const quiet = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await checkZernioLeadPages(later(1), { ...api, formLeads: async () => ({ ok: true as const, value: { leads: [], live: false, more: true } }) });
+    await checkZernioLeadPages(later(2), api);
+    await checkZernioLeadPages(later(3), { ...api, formLeads: async () => ({ ok: false as const, error: { kind: "transient" as const, code: "zernio_500" } }) });
+    quiet.mockRestore();
+    expect((await readCursor("leads_cursor_zernio"))?.readAt).toEqual({ "3001": last });
   });
 
   it("polls the native Pages' forms, records lead permissions and readable Pages", async () => {

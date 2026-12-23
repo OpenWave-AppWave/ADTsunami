@@ -13,9 +13,10 @@ export const BACKFILL_S = 90 * 86_400;
 
 // v2: cursors written before 90-day backfills and rewinds; an older cursor reads as none, so the next poll backfills.
 // Zernio's `pagesAt` / `forms`: the last check of the lead Pages, and per lead form the newest lead time read from it.
+// `readAt`: per lead form when all its leads up to then were last read (ms); a rewind forgets it.
 // `until` (by form, "all" for Zernio's poll): the end of the next window when the whole one held more than one read gives.
-const zernioCursor = z.object({ v: z.literal(2), since: z.number(), polledAt: z.number(), pagesAt: z.number().optional(), forms: z.record(z.string(), z.number()).optional(), until: z.record(z.string(), z.number()).optional() });
-const nativeCursor = z.object({ v: z.literal(2), polledAt: z.number(), forms: z.record(z.string(), z.number()), until: z.record(z.string(), z.number()).optional() });
+const zernioCursor = z.object({ v: z.literal(2), since: z.number(), polledAt: z.number(), pagesAt: z.number().optional(), forms: z.record(z.string(), z.number()).optional(), readAt: z.record(z.string(), z.number()).optional(), until: z.record(z.string(), z.number()).optional() });
+const nativeCursor = z.object({ v: z.literal(2), polledAt: z.number(), forms: z.record(z.string(), z.number()), readAt: z.record(z.string(), z.number()).optional(), until: z.record(z.string(), z.number()).optional() });
 const CURSORS = { leads_cursor_zernio: zernioCursor, leads_cursor_native: nativeCursor } as const;
 type CursorName = keyof typeof CURSORS;
 export type Cursor<N extends CursorName> = Omit<z.infer<(typeof CURSORS)[N]>, "v">;
