@@ -103,6 +103,7 @@ function Connected({ name, connection, stages }: { name: string; connection: Con
 
 function Connect({ app, name }: { app: PeerApp; name: string }) {
   const t = useTranslations("integrations.ocean");
+  const tTeam = useTranslations("team");
   const format = useFormatter();
   const errorText = useErrorText("integrations.ocean");
   const toast = useToast();
@@ -111,13 +112,15 @@ function Connect({ app, name }: { app: PeerApp; name: string }) {
   const [making, startMaking] = useLongTask();
   const [codeError, setCodeError] = useState<string>();
   const [address, setAddress] = useState("");
+  const [own, setOwn] = useState("");
   const [code, setCode] = useState("");
   const [connecting, startConnecting] = useLongTask();
   const [error, setError] = useState<string>();
   return (
     <div className="grid gap-5">
-      {/* Both ways need it: a code works only for the app at this address. */}
+      {/* Both ways need these: a code works only for the app at this address, and a session alone connects nothing. */}
       <Field id={`ocean-${app}-address`} label={t("theirAddress", { name })} type="url" inputMode="url" placeholder="https://" autoComplete="off" value={address} onChange={(e) => setAddress(e.target.value)} />
+      <Field id={`ocean-${app}-own-password`} type="password" label={tTeam("ownPassword")} maxLength={1024} value={own} onChange={(e) => setOwn(e.target.value)} autoComplete="current-password" />
       <div className="grid gap-3">
         <p className="max-w-prose text-sm text-text-secondary">{t("give", { name })}</p>
         <div>
@@ -129,7 +132,8 @@ function Connect({ app, name }: { app: PeerApp; name: string }) {
             onClick={() =>
               startMaking(async () => {
                 setCodeError(undefined);
-                const result = await createConnectionCodeAction(app, address);
+                const result = await createConnectionCodeAction(app, address, own);
+                setOwn("");
                 if (result.ok) setMade(result);
                 else setCodeError(errorText(result.error));
               })
@@ -161,7 +165,8 @@ function Connect({ app, name }: { app: PeerApp; name: string }) {
           e.preventDefault();
           startConnecting(async () => {
             setError(undefined);
-            const result = await runLong("connectApp", app, address, code);
+            const result = await runLong("connectApp", app, address, code, own);
+            setOwn("");
             if (!result.ok) return setError(errorText(result.error));
             toast({ title: t("connectedNow", { name }) });
             router.refresh();

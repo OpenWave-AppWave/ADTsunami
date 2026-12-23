@@ -50,6 +50,11 @@ export function resumeAuthorize(query: Record<string, string | string[] | undefi
 /** The library's name for the session a consent page was made for, in that page's signed address. */
 export const ASKED_SESSION = "ba_pl";
 
+/** How long after a sign-in an assistant's question may be shown, and answered (time to read it). */
+export const ASK_MS = 15 * 60_000;
+export const ANSWER_MS = 30 * 60_000;
+export const signedInWithin = ({ createdAt }: { createdAt: Date }, ms: number) => Date.now() - new Date(createdAt).getTime() < ms;
+
 // ---- Grants
 
 /**

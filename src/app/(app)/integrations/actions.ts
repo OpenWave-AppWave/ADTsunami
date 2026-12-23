@@ -25,6 +25,7 @@ import { readStages, saveStages, type StageMap } from "@/lib/connect/status";
 import { decodeTokens } from "@/lib/connect/tokens";
 import { withoutQueryValues } from "@/lib/db";
 import { HOSTNAME } from "@/lib/net-guard";
+import { withOwnPassword } from "@/lib/own-password";
 import { allow } from "@/lib/rate-limit";
 import { revokeGrant } from "@/lib/oauth-grants";
 import { removeOpenRouterKey, saveOpenRouterKey, setOpenRouterBudget, setOpenRouterModels, testOpenRouterKey } from "@/lib/recordings";
@@ -47,10 +48,10 @@ const smtpInput = z.object({
 export type SmtpInput = z.input<typeof smtpInput>;
 
 /** Makes an API key; the answer is the only place the key itself appears. */
-export async function createApiKeyAction(input: KeyInput) {
-  const { user, session } = await requireMember();
+export async function createApiKeyAction(input: KeyInput, ownPassword: string) {
+  const { user } = await requireMember();
   if (!allow(`api-key:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
-  const result = await withoutQueryValues(createKey(user.id, session.id, input));
+  const result = await withOwnPassword(ownPassword, (by, allowed) => createKey(by.id, by.sessionId, input, allowed));
   revalidatePath("/integrations");
   return result;
 }
@@ -71,19 +72,19 @@ export async function disconnectAssistantAction(id: string) {
 }
 
 /** A one-time code for another Ocean app; the answer is the only place the code itself appears. */
-export async function createConnectionCodeAction(app: string, address: string) {
-  const { user, session } = await requireMember();
+export async function createConnectionCodeAction(app: string, address: string, ownPassword: string) {
+  const { user } = await requireMember();
   if (!allow(`ocean-code:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
-  return withoutQueryValues(createCode(user.id, session.id, app, z.string().max(300).catch("").parse(address)));
+  return withOwnPassword(ownPassword, (by, allowed) => createCode(by.id, by.sessionId, app, z.string().max(300).catch("").parse(address), allowed));
 }
 
 /** Connects with the address and code another Ocean app gave; waits for it. */
-export async function connectAppAction(app: string, address: string, code: string) {
-  const { user, session } = await requireMember();
+export async function connectAppAction(app: string, address: string, code: string, ownPassword: string) {
+  const { user } = await requireMember();
   if (!allow(`ocean-connect:${user.id}`, 10, 60_000)) return { ok: false, error: "rate_limited" } as const;
   const parsed = z.object({ app: z.string(), address: z.string().max(300), code: z.string().max(300) }).safeParse({ app, address, code });
   if (!parsed.success) return { ok: false, error: "invalid" } as const;
-  const result = await withoutQueryValues(connect(user.id, session.id, parsed.data.app, parsed.data.address, parsed.data.code));
+  const result = await withOwnPassword(ownPassword, (by, allowed) => connect(by.id, by.sessionId, parsed.data.app, parsed.data.address, parsed.data.code, allowed));
   revalidatePath("/integrations");
   return result;
 }
