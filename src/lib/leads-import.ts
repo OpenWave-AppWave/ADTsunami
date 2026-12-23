@@ -176,7 +176,8 @@ type Window = { since: number; until?: number };
 
 /**
  * Reads and stores the leads of one window and answers where the next one starts. A window that holds more than one read
- * gives is halved until a read gets all of it; what a cut read did bring is stored too (each lead once).
+ * gives is halved until a read gets all of it; what a cut read did bring is stored too (each lead once). `whole`: this
+ * read brought everything up to now.
  */
 async function readWindow<L>(
   at: Window,
@@ -185,7 +186,7 @@ async function readWindow<L>(
   created: (lead: L) => string | null | undefined,
   store: (tx: Tx, lead: L) => Promise<unknown>,
   signal?: AbortSignal,
-): Promise<Outcome<Window & { read: number }>> {
+): Promise<Outcome<Window & { read: number; whole: boolean }>> {
   const result = await read(at.until ? at : { since: Math.max(1, at.since - OVERLAP_S) });
   if (!result.ok) return result;
   const { leads, more } = result.value;
@@ -199,7 +200,7 @@ async function readWindow<L>(
   const half = Math.floor((at.since + end) / 2);
   if (more) console.warn(`leads: more than one read gives, ${leads.length} read`);
   const next = !more ? { since: at.until ?? newest } : half > at.since ? { since: at.since, until: half } : { since: Math.max(at.since, end) };
-  return { ok: true, value: { ...next, read: leads.length } };
+  return { ok: true, value: { ...next, read: leads.length, whole: !more && at.until === undefined } };
 }
 
 const withUntil = (all: Record<string, number> | undefined, key: string, until: number | undefined) => {
@@ -241,6 +242,7 @@ export async function checkZernioLeadPages(now = new Date(), api: PagesApi = zer
   if (!setting || !cursor || now.getTime() - (cursor.pagesAt ?? 0) < PAGES_EVERY_MS) return null;
   const options = limits();
   const forms = { ...cursor.forms };
+  const readAt = { ...cursor.readAt };
   let until = cursor.until;
   let read = 0;
   let limited: ProviderError | undefined;
@@ -301,6 +303,7 @@ export async function checkZernioLeadPages(now = new Date(), api: PagesApi = zer
           continue;
         }
         forms[form.id] = result.value.since;
+        if (result.value.whole) readAt[form.id] = now.getTime();
         until = withUntil(until, form.id, result.value.until);
         read += result.value.read;
       }
@@ -310,23 +313,31 @@ export async function checkZernioLeadPages(now = new Date(), api: PagesApi = zer
   // Merged, not replaced: a `lead.received` may have asked for an earlier poll meanwhile.
   await db
     .update(appSetting)
-    .set({ value: sql`(${appSetting.value}::jsonb || ${JSON.stringify({ pagesAt: askedAt(now, PAGES_EVERY_MS, limited), forms, until })}::jsonb)::text`, updatedAt: now })
+    .set({ value: sql`(${appSetting.value}::jsonb || ${JSON.stringify({ pagesAt: askedAt(now, PAGES_EVERY_MS, limited), forms, readAt, until })}::jsonb)::text`, updatedAt: now })
     .where(eq(appSetting.name, "leads_cursor_zernio"));
   return read;
 }
 
 /**
- * One form's leads of a window. The first read reaches 90 days back; when Zernio answers stored leads then, the time
- * before the oldest of them is read again, live, as Zernio kept nothing there.
+ * One form's leads of a window. When Zernio answers stored leads, the time after the newest of them is read again, live,
+ * as Zernio kept nothing there (its webhook may have stopped), and at the first read (90 days back) the time before the
+ * oldest one too.
  */
 async function readForm(api: PagesApi, key: string, accountId: string, pageId: string, formId: string, window: Window, first: boolean, now: Date): Promise<Outcome<{ leads: zernio.ZernioLead[]; more?: boolean }>> {
   const options = limits();
   const result = await api.formLeads(key, accountId, pageId, formId, window, options);
-  if (!result.ok || !first || result.value.live || result.value.more || !result.value.leads.length) return result;
-  const oldest = result.value.leads.reduce((min, l) => Math.min(min, unix(createdAt(l.createdTime, now))), Infinity);
-  if (oldest <= window.since) return result;
-  const older = await api.formLeads(key, accountId, pageId, formId, { since: window.since, until: oldest - 1 }, options);
-  return older.ok ? { ok: true, value: { leads: [...result.value.leads, ...older.value.leads], more: older.value.more } } : older;
+  if (!result.ok || result.value.live || result.value.more || !result.value.leads.length) return result;
+  const times = result.value.leads.map((l) => unix(createdAt(l.createdTime, now)));
+  const [oldest, newest] = [Math.min(...times), Math.max(...times)];
+  const gaps: Window[] = [...(first && oldest > window.since ? [{ since: window.since, until: oldest - 1 }] : []), ...(!window.until && newest < unix(now) ? [{ since: newest + 1 }] : [])];
+  const all = { leads: [...result.value.leads], more: false };
+  for (const gap of gaps) {
+    const live = await api.formLeads(key, accountId, pageId, formId, gap, options);
+    if (!live.ok) return live;
+    all.leads.push(...live.value.leads);
+    all.more ||= live.value.more ?? false;
+  }
+  return { ok: true, value: all };
 }
 
 const PLATFORMS: Record<string, "facebook" | "instagram"> = { fb: "facebook", facebook: "facebook", ig: "instagram", instagram: "instagram" };
@@ -366,6 +377,7 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph, s
   if (!connection || connection.leadScopesOk === false || !due(cursor, now)) return null;
   const credentials = nativeCredentials(connection);
   const forms = { ...cursor?.forms };
+  const readAt = { ...cursor?.readAt };
   let until = cursor?.until;
   let limited: ProviderError | undefined;
   const options = limits();
@@ -403,6 +415,7 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph, s
           continue;
         }
         forms[form.id] = result.value.since;
+        if (result.value.whole) readAt[form.id] = now.getTime();
         until = withUntil(until, form.id, result.value.until);
         read += result.value.read;
       }
@@ -412,7 +425,7 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph, s
     limited = pages.error;
     console.warn(`leads: native Pages not listed (${pages.error.kind === "rate_limited" ? "rate_limited" : pages.error.code})`);
   }
-  await writeCursor("leads_cursor_native", { polledAt: askedAt(now, POLL_EVERY_MS, limited), forms, until });
+  await writeCursor("leads_cursor_native", { polledAt: askedAt(now, POLL_EVERY_MS, limited), forms, readAt, until });
   return read;
 }
 
