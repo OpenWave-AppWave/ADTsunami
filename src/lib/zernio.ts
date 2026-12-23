@@ -200,6 +200,10 @@ export async function getAccount(key: string, id: string): Promise<Outcome<z.inf
   return parsed.success ? { ok: true, value: parsed.data } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
+const cursorPage = z.object({ nextCursor: z.string().max(2000).nullish(), hasMore: z.boolean().optional() });
+// More announced without the way to it is a broken answer: read as the last page, it would make a list look whole.
+const pagination = cursorPage.refine((p) => !p.hasMore || Boolean(p.nextCursor)).optional();
+
 const adAccountsSchema = z.object({
   data: z.array(
     z.object({
@@ -210,7 +214,7 @@ const adAccountsSchema = z.object({
       status: z.union([z.string().max(50), z.number()]).nullable().optional(),
     }),
   ).max(500),
-  pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional(),
+  pagination,
 });
 
 /** Ad accounts of one Zernio connection inside this deployment's profile. Zernio does not report the amount spent. */
@@ -228,14 +232,13 @@ export async function listAdAccounts(key: string, profileId: string, accountId: 
     const parsed = adAccountsSchema.safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     for (const a of parsed.data.data) {
-      const timeZone = a.timezone && isTimeZone(a.timezone) ? a.timezone : "UTC";
       accounts.push({
         id: a.platformAdAccountId.slice(4),
         name: toStorable(a.name ?? a.platformAdAccountId),
         status: accountStatus(a.status),
         disableReason: 0,
-        currency: a.currency ?? "USD",
-        timeZone,
+        currency: a.currency,
+        timeZone: a.timezone && isTimeZone(a.timezone) ? a.timezone : null,
         amountSpentMinor: null,
         spendCapMinor: null,
       });
@@ -254,7 +257,7 @@ export async function adAccountCurrency(key: string, adAccountId: string, option
   return parsed.success ? { ok: true, value: parsed.data.currency } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
-const queryPage = z.object({ data: z.array(z.unknown()).max(500), pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional() });
+const queryPage = z.object({ data: z.array(z.unknown()).max(500), pagination });
 // Zernio allows 120 raw queries per hour per ad account; ADTsunami keeps a margin for members' refreshes.
 const QUERIES_PER_HOUR = 100;
 
@@ -299,7 +302,7 @@ const LIVE_STATUSES = "ACTIVE,PAUSED,IN_PROCESS,WITH_ISSUES,ARCHIVED";
 
 /** Every row of one of an ad account's lists (`limit` rows a page): the whole list or an error, never part of it. */
 async function accountRows<T extends z.ZodType>(key: string, adAccountId: string, list: "live-campaigns" | "live-ad-sets" | "ads", query: Record<string, string>, limit: number, maxPages: number, item: T, options: Options): Promise<Outcome<z.infer<T>[]>> {
-  const schema = z.object({ data: z.array(item).max(limit), pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional() });
+  const schema = z.object({ data: z.array(item).max(limit), pagination });
   const rows: z.infer<T>[] = [];
   let cursor: string | undefined;
   for (let n = 0; n < maxPages; n++) {
@@ -464,7 +467,7 @@ export async function getWebhook(key: string, id: string, timeoutMs?: number): P
   return parsedWebhook(result, 200);
 }
 
-const webhookListSchema = z.object({ data: z.array(webhookSchema), pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional() });
+const webhookListSchema = z.object({ data: z.array(webhookSchema), pagination: cursorPage.optional() });
 
 /** The team's webhooks with this name (a team holds at most 50). */
 export async function findWebhooks(key: string, name: string): Promise<Outcome<{ matches: ZernioWebhook[]; total: number }>> {
@@ -547,7 +550,7 @@ export type ZernioLead = z.infer<typeof zernioLead>;
 
 const leadsPage = z.object({
   data: z.array(z.unknown()).max(500),
-  pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional(),
+  pagination: cursorPage.optional(),
   meta: z.object({ source: z.string().max(20).optional() }).nullish(),
 });
 
@@ -582,7 +585,7 @@ export async function formLeads(
       if (lead.success) leads.push(lead.data);
     }
     cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
-    if (!cursor) return { ok: true, value: { leads, live } };
+    if (!cursor) return { ok: true, value: { leads, live, ...(parsed.data.pagination?.hasMore && { more: true }) } };
   }
   return { ok: true, value: { leads, live, more: true } };
 }
@@ -603,7 +606,7 @@ export async function listLeads(key: string, { since, until }: { since: number; 
       if (lead.success) leads.push(lead.data);
     }
     cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
-    if (!cursor) return { ok: true, value: { leads } };
+    if (!cursor) return { ok: true, value: { leads, ...(parsed.data.pagination?.hasMore && { more: true }) } };
   }
   return { ok: true, value: { leads, more: true } };
 }
@@ -792,7 +795,7 @@ const reachPage = z.object({
       impressions: z.union([z.string().regex(/^\d{1,18}$/), z.number().int().nonnegative()]).optional(),
     }),
   ).max(500),
-  pagination: z.object({ nextCursor: z.string().max(500).nullable().optional(), hasMore: z.boolean().optional() }).optional(),
+  pagination,
 });
 
 /** Reach and impressions of each campaign (feature 010), ad set (016) or ad (012) over a whole period through Zernio's raw Meta query. */
@@ -918,7 +921,7 @@ export async function adPixels(key: string, accountId: string, adAccountId: stri
     const parsed = z
       .object({
         data: z.array(z.object({ id: z.string().regex(/^\d{1,32}$/), name: z.string().nullish(), lastFiredAt: z.string().max(40).nullish(), unavailable: z.boolean().nullish() })),
-        pagination: z.object({ nextCursor: z.string().max(2000).nullish(), hasMore: z.boolean().optional() }).optional(),
+        pagination,
       })
       .safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
@@ -952,7 +955,7 @@ export async function pageLeadForms(key: string, accountId: string, pageId: stri
   for (let n = 0; n < 20; n++) {
     const result = await adsRequest("zernio", "GET", `/accounts/${accountId}/lead-forms`, { bearer: key, query: { pageId, limit: "100", ...(cursor && { cursor }) }, timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
-    const parsed = z.object({ data: z.array(formItem), pagination: z.object({ nextCursor: z.string().max(2000).nullish(), hasMore: z.boolean().optional() }).optional() }).safeParse(result.body);
+    const parsed = z.object({ data: z.array(formItem), pagination }).safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     forms.push(...parsed.data.data.map(listedForm));
     cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;

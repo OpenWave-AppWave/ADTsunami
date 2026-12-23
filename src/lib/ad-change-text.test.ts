@@ -2,7 +2,7 @@ import { createFormatter, createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
-import { changeEffect, type ChangeT, changeValue, heldBudget, needsNameConfirmation, sameName } from "./ad-change-text";
+import { changeEffect, type ChangeT, changeValue, heldBudget, needsNameConfirmation, sameName, type Spending, spendingText, spendingTotal } from "./ad-change-text";
 
 const plT = createTranslator({ locale: "pl", messages: pl, namespace: "changes" }) as unknown as ChangeT;
 const enT = createTranslator({ locale: "en", messages: en, namespace: "changes" }) as unknown as ChangeT;
@@ -13,14 +13,15 @@ const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, " ");
 const effect = (...args: Parameters<typeof changeEffect>) => plain(changeEffect(...args));
 
 describe("changeEffect (the dialog's preview, feature 014)", () => {
-  const pause = { type: "campaign", field: "status", before: "active", after: "paused", currency: "PLN", spendToday: 123, budgetRemaining: null } as const;
+  const pause = { type: "campaign", field: "status", before: "active", after: "paused", currency: "PLN", spendToday: 123, budgetRemaining: null, spends: null } as const;
 
   it("says that pausing stops the ads, with today's spend so far", () => {
     expect(effect(plT, plF, pause)).toBe("Kampania przestanie wyświetlać reklamy. Wydatki dziś do tej pory: 123,00 zł.");
     expect(effect(enT, enF, { ...pause, type: "adset" })).toBe("The ad set stops showing ads. Spent today so far: PLN 123.00.");
-    expect(effect(plT, plF, { ...pause, type: "ad", before: "paused", after: "active", spendToday: 0 })).toBe(
-      "Reklama znów zacznie wyświetlać reklamy i wydawać budżet. Wydatki dziś do tej pory: 0,00 zł.",
+    expect(effect(plT, plF, { ...pause, type: "ad", before: "paused", after: "active", spendToday: 0, spends: { from: "adset", budgets: [{ id: "81", daily: "5000", lifetime: null, left: null }] } })).toBe(
+      "Reklama znów zacznie wyświetlać reklamy i wydawać budżet. Wydatki dziś do tej pory: 0,00 zł. Może wydawać budżet zestawu reklam: 50,00 zł dziennie. Jest wspólny dla wszystkich reklam w zestawie.",
     );
+    expect(effect(enT, enF, { ...pause, before: "paused", after: "active" })).toMatch(/We could not check how much it may spend\./);
   });
 
   it("gives a daily budget's change in % and the daily spend it implies", () => {
@@ -40,6 +41,32 @@ describe("changeEffect (the dialog's preview, feature 014)", () => {
 
   it("uses the currency's own offsets (whole yen)", () => {
     expect(effect(enT, enF, { ...pause, currency: "JPY", field: "daily_budget", before: "1000", after: "1200" })).toMatch(/^Daily budget: ¥1,000 → ¥1,200 \(\+20%\)/);
+  });
+});
+
+describe("what resuming may spend", () => {
+  const daily = (id: string, units: string) => ({ id, daily: units, lifetime: null, left: null });
+  const lifetime = (id: string, units: string, left: string) => ({ id, daily: null, lifetime: units, left });
+  const text = (...[type, spends, currency = "PLN"]: [Parameters<typeof spendingText>[2], Spending | null, string?]) => plain(spendingText(enT, enF, type, spends, currency));
+
+  it("names whose budget it is, and says plainly when there is none to spend or nobody could tell", () => {
+    expect(text("campaign", { from: "campaign", budgets: [daily("1", "1500")] }, "JPY")).toBe("It may spend its own budget: ¥1,500 a day.");
+    expect(text("adset", { from: "adset", budgets: [lifetime("2", "100000", "2000")] })).toBe("It may spend its own budget: PLN 1,000.00 in total (PLN 20.00 left).");
+    expect(text("campaign", { from: "adsets", budgets: [daily("2", "5000"), daily("3", "2550"), lifetime("4", "100000", "2000")] })).toBe(
+      "It may spend the budgets of its 3 switched-on ad sets, together PLN 75.50 a day and PLN 1,000.00 in total (PLN 20.00 left).",
+    );
+    expect(text("adset", { from: "campaign", budgets: [daily("1", "5000")] })).toMatch(/^It may spend the campaign's budget: PLN 50\.00 a day\./);
+    expect(text("campaign", { from: "adsets", budgets: [] })).toMatch(/nothing is spent until you switch one on/);
+    expect(text("ad", null)).toMatch(/^We could not check/);
+  });
+
+  it("adds each shared budget once, and says what is not in the sum", () => {
+    const shared: Spending = { from: "adset", budgets: [daily("81", "5000")] };
+    const sum = (...all: (Spending | null)[]) => plain(spendingTotal(plT, plF, all, "PLN"));
+    expect(sum(shared, shared, { from: "adset", budgets: [daily("82", "3000")] })).toBe("Wszystko razem może wydawać 80,00 zł dziennie.");
+    expect(sum(shared, null, null)).toBe("Wszystko razem może wydawać 50,00 zł dziennie. Nie udało się sprawdzić budżetu 2 pozycji, więc nie ma go w tej sumie.");
+    expect(sum(null)).toBe("Nie udało się sprawdzić budżetu 1 pozycji, więc nie ma go w tej sumie.");
+    expect(sum({ from: "adsets", budgets: [] })).toBe("");
   });
 });
 

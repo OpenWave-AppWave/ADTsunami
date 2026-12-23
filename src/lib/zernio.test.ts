@@ -103,6 +103,12 @@ describe("listAdAccounts", () => {
     expect(urls[0]).toContain("profileId=prof_1");
     expect(urls[0]).toContain("connectionId=acc_1");
   });
+
+  it("guesses neither the currency nor the time zone Zernio does not report", async () => {
+    vi.stubGlobal("fetch", async () => json({ data: [{ platformAdAccountId: "act_77", name: "Shop", currency: null, timezone: "Nowhere/Here" }] }));
+    const result = await listAdAccounts("k", "prof_1", "acc_1");
+    expect(result.ok && result.value).toMatchObject([{ currency: null, timeZone: null }]);
+  });
 });
 
 describe("an answer with more than was asked for", () => {
@@ -112,6 +118,16 @@ describe("an answer with more than was asked for", () => {
     expect(await liveCampaigns("k", "acc_1", "42")).toEqual({ ok: false, error: { kind: "invalid", code: "invalid_response" } });
     vi.stubGlobal("fetch", async () => json({ data: [item], pagination: { hasMore: true, nextCursor: "c" } }));
     expect(await liveCampaigns("k", "acc_1", "42")).toEqual({ ok: false, error: { kind: "invalid", code: "too_many_pages" } });
+  });
+
+  it("is refused when it announces more without the way to it; leads read so far are kept, with more to come", async () => {
+    vi.stubGlobal("fetch", async () => json({ data: [], pagination: { hasMore: true, nextCursor: null } }));
+    const broken = { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    expect(await liveCampaigns("k", "acc_1", "42")).toEqual(broken);
+    expect(await liveAdsets("k", "acc_1", "42")).toEqual(broken);
+    expect(await listAdAccounts("k", "prof_1", "acc_1")).toEqual(broken);
+    expect(await campaignDays("k", "acc_1", "56", "2026-12-01", "2026-12-01")).toEqual(broken);
+    expect(await listLeads("k", { since: 100 })).toEqual({ ok: true, value: { leads: [], more: true } });
   });
 });
 

@@ -101,13 +101,14 @@ export function Budget({ row, level, currency, changeable, show }: Pick<ItemProp
   );
 }
 
-export function RowMenu({ row, level, accountId, here, changeable, show }: ItemProps) {
+export function RowMenu({ row, level, accountId, currency, here, changeable, show }: ItemProps) {
   return (
     <ObjectMenu
       type={level}
       id={row.id}
       name={row.name}
       accountId={accountId}
+      currency={currency}
       editable={changeable && row.delivery !== "archived" && row.delivery !== "deleted"}
       details={level === "adset" ? undefined : level === "ad" ? `/ads/${row.id}` : `/campaigns/${row.id}`}
       edit={`/campaigns/edit/${level}/${row.id}?${new URLSearchParams({ from: here })}`}

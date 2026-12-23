@@ -5,6 +5,7 @@ import { type Goal, OBJECTIVES } from "@/lib/ad-goals";
 import { syncWindow } from "@/lib/ads-sync";
 import { counted, forLeads } from "@/lib/counted";
 import { db } from "@/lib/db";
+import { leadsUnread } from "@/lib/lead-access";
 import { costBasis } from "@/lib/manager/engine";
 import { builderBudget, daysInMonth, leftBudget } from "@/lib/manager/offer-rules";
 import { addDays } from "@/lib/report-period";
@@ -64,10 +65,11 @@ export async function suggestedBudget(accountId: string, goal: Goal = "leads", n
   if (goal !== "leads") return fromLast();
   const today = syncWindow(account.timeZone, now).until;
   const since = addDays(today, -29);
+  const unread = (await leadsUnread([accountId], { since, until: today })).has(accountId);
   const { rows } = await db.execute<{ spend: string; leads: string }>(sql`select
-    (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${accountId} and d.day between ${since} and ${today} and ${forLeads("d")}) spend,
-    (select count(*) from lead l where l.ad_account_id = ${accountId} and ${counted} and ${forLeads("l")} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${since} and ${today}) leads`);
-  const cost = costBasis({ target: account.target === null ? null : Number(account.target), spend30: Number(rows[0].spend), leads30: Number(rows[0].leads) });
+    (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${accountId} and d.day between ${since} and ${today} and ${forLeads("d", accountId)}) spend,
+    (select count(*) from lead l where l.ad_account_id = ${accountId} and ${counted} and ${forLeads("l", accountId)} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${since} and ${today}) leads`);
+  const cost = costBasis({ target: account.target === null ? null : Number(account.target), spend30: Number(rows[0].spend), leads30: Number(rows[0].leads), leadsUnread: unread });
   if (!cost) return fromLast();
   const [year, month] = today.split("-").map(Number);
   const days = daysInMonth(year, month);

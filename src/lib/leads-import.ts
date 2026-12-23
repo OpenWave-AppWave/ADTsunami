@@ -357,7 +357,8 @@ type GraphApi = Pick<typeof graph, "listPages" | "leadForms" | "formLeads">;
 
 /**
  * Polls the native connection's Pages when due: Page tokens, their forms, each form's leads since its cursor. A Page
- * without a token or whose forms cannot be read is skipped quietly and shown as not readable (`lead_pages`).
+ * without a token, or whose forms or leads Meta refuses, is skipped quietly and shown as not readable (`lead_pages`);
+ * a limit or an outage leaves the last answer.
  */
 export async function pollNativeLeads(now = new Date(), api: GraphApi = graph, signal?: AbortSignal): Promise<number | null> {
   const [connection] = await db.select().from(metaConnection).where(and(eq(metaConnection.kind, "native"), eq(metaConnection.status, "ok")));
@@ -371,11 +372,14 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph, s
   let read = 0;
   const pages = await api.listPages(credentials, options);
   if (pages.ok) {
-    const leadPages: { id: string; name: string; readable: boolean }[] = [];
+    const leadPages: LeadPage[] = [];
+    const before = new Map((connection.leadPages ?? []).map((p) => [p.id, p.readable]));
     for (const page of pages.value) {
       signal?.throwIfAborted();
       const listed: Outcome<{ id: string; name: string }[]> | null = page.token && !limited ? await api.leadForms(credentials.appSecret, page.token, page.id, options) : null;
-      leadPages.push({ id: page.id, name: page.name, readable: Boolean(listed?.ok) });
+      const waits = page.token !== null && (!listed || (!listed.ok && (listed.error.kind === "rate_limited" || listed.error.kind === "transient")));
+      const shown = { id: page.id, name: page.name, readable: waits ? (before.get(page.id) ?? false) : Boolean(listed?.ok) };
+      leadPages.push(shown);
       if (!listed?.ok || !page.token) {
         if (listed?.ok === false && listed.error.kind === "rate_limited") limited = listed.error;
         continue;
@@ -394,6 +398,8 @@ export async function pollNativeLeads(now = new Date(), api: GraphApi = graph, s
         );
         if (!result.ok) {
           if (result.error.kind === "rate_limited") limited = result.error;
+          // The Page may list its forms and still keep their leads from this login.
+          if (result.error.kind === "auth") shown.readable = false;
           continue;
         }
         forms[form.id] = result.value.since;

@@ -56,11 +56,12 @@ async function contentsOf(source: Source, { type, id }: ChangeTarget) {
   const digest = createHash("sha256").update(JSON.stringify([[...adsets].sort(), [...ads].sort()])).digest("hex");
   return { ok: true as const, value: { ...tree.value, adsets: adsets.size, ads: ads.size, digest } };
 }
-/** What a member was shown, as the preview keeps it: the switch and a digest of everything inside. */
-type ShownRemoval = { status: "active" | "paused"; digest: string };
 
-/** What goes with the object (its ad sets and ads, read live) and what stays here (its leads). */
-export async function previewRemove(memberId: string, target: ChangeTarget): Promise<{ ok: true; key: string; name: string; status: "active" | "paused"; adsets: number; ads: number; leads: number; canArchive: boolean } | Refused> {
+/**
+ * What goes with the object (its ad sets and ads, read live) and what stays here (its leads); the preview keeps a digest
+ * of everything inside. One that is switched on is paused first, so that nothing running disappears in one step.
+ */
+export async function previewRemove(memberId: string, target: ChangeTarget): Promise<{ ok: true; key: string; name: string; adsets: number; ads: number; leads: number; canArchive: boolean } | Refused> {
   const reached = await reachable(target);
   if ("error" in reached) return { ok: false, error: reached.error };
   const { found, source } = reached;
@@ -70,11 +71,12 @@ export async function previewRemove(memberId: string, target: ChangeTarget): Pro
   const { accountId, status, adsets, ads, digest } = tree.value;
   if (accountId && accountId !== found.adAccountId) return { ok: false, error: "not_found" };
   if (status === "other") return { ok: false, error: "not_changeable" };
+  if (status === "active") return { ok: false, error: "remove_active" };
   const { rows } = await db.execute<{ n: number }>(sql`select count(*)::int n from lead l where l.${sql.raw(`${type}_id`)} = ${id} and l.ad_account_id = ${found.adAccountId} and ${counted}`);
   const key = randomUUID();
   const name = tree.value.name ?? found.name;
-  await recordPreview([{ key, field: "delete", memberId, objectType: type, objectId: id, value: JSON.stringify({ status, digest } satisfies ShownRemoval), name }]);
-  return { ok: true, key, name, status, adsets, ads, leads: rows[0].n, canArchive: source.kind === "native" };
+  await recordPreview([{ key, field: "delete", memberId, objectType: type, objectId: id, value: digest, name }]);
+  return { ok: true, key, name, adsets, ads, leads: rows[0].n, canArchive: source.kind === "native" };
 }
 
 /** The object and everything in it with its new state in our tables; what was already archived or deleted keeps that. */
@@ -115,13 +117,15 @@ export async function applyRemove(memberId: string, { key, type, id, how, confir
   if ("error" in reached) return { ok: false, error: reached.error };
   const { found, source } = reached;
   if (how === "archived" && source.kind === "zernio") return { ok: false, error: "archive_unavailable" };
-  const { status: before, digest } = JSON.parse(shown.value) as ShownRemoval;
+  const digest = shown.value;
+  const before = "paused";
   const recorded = await recordChange(memberId, { found, source, key, request, before, name, currency: null }, removalsLeft(memberId, key));
   if ("ok" in recorded) return recorded;
-  // Read again right before the write: nothing goes that was put in since the member saw the list.
+  // Read again right before the write: nothing goes that was put in, or switched on, since the member saw the list.
   const unchanged = async () => {
     const now = await contentsOf(source, { type, id });
-    return !now.ok ? readError(now.error, source.kind) : now.value.digest === digest ? null : "changed_meanwhile";
+    if (!now.ok) return readError(now.error, source.kind);
+    return now.value.status === "active" ? "remove_active" : now.value.digest === digest ? null : "changed_meanwhile";
   };
   const applied: Applied = {
     found,
@@ -130,6 +134,7 @@ export async function applyRemove(memberId: string, { key, type, id, how, confir
     name,
     memberId,
     look: () => lookAtSwitch(source, { type, id }),
+    movedTo: (value) => (value === "active" ? "remove_active" : null),
     // Deleting an archived object is not asked for here, so both mean it is gone from the account's work.
     reached: (value) => value === "archived" || value === "deleted",
     also: async (tx, now, problem) => {

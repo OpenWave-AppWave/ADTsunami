@@ -95,6 +95,19 @@ describe("the form (what Meta has now)", () => {
   });
 });
 
+describe("the end of an ad set that has ended", () => {
+  const ended = { end_time: "2026-12-01T00:00:00+0100" };
+  it("moves only once the ad set is paused: a later end, or none, would make it spend again", () => {
+    for (const end of ["2027-01-31T23:59", null]) {
+      expect(plan(adset(ended), () => ({ end }))).toEqual({ error: "ended_active" });
+      expect(plan(adset({ ...ended, status: "PAUSED" }), () => ({ end }))).toHaveProperty("after.end");
+    }
+    // One that still runs, and another setting of one that ended.
+    expect(plan(adset(), () => ({ end: "2027-02-28T23:59" }))).toHaveProperty("after.end");
+    expect(plan(adset(ended), () => ({ name: "Nowa" }))).toEqual({ before: { name: "Polska 25-45" }, after: { name: "Nowa" } });
+  });
+});
+
 describe("mergeTargeting", () => {
   const audience = shownAudience(TARGETING);
   const placements = shownPlacements(TARGETING);

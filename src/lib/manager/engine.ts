@@ -61,7 +61,7 @@ export type AdFact = {
   /** Over the last 7 days, and how many of them had spend. */
   spend7: number;
   days7: number;
-  /** Days since its ad set or campaign was last changed through ADTsunami; null: never. */
+  /** Days since it, its ad set or its campaign was last changed through ADTsunami; null: never. */
   adsetChangedDaysAgo: number | null;
   tired: boolean;
   /** Over 7 days (012); null without a reach reading. */
@@ -98,6 +98,7 @@ export type BudgetFact = {
   leads7: number;
   /** Days of the 7 it spent at least `scaleSpentShare` of its budget. */
   daysNearBudget: number;
+  /** Days since it or anything in or above it was last changed through ADTsunami; null: never. */
   changedDaysAgo: number | null;
 };
 
@@ -106,6 +107,8 @@ export type AccountFacts = {
   /** False when the connection only reads: rows are advice only. */
   writable: boolean;
   target: number | null;
+  /** The account's leads cannot be read (`leadsUnread`): nothing is judged by their number or cost. */
+  leadsUnread: boolean;
   dailyCap: number | null;
   weeklyCap: number | null;
   window: number;
@@ -119,7 +122,7 @@ export type AccountFacts = {
   todaySpend: number | null;
   /** Whole days after today until Monday. */
   daysLeft: number;
-  /** Every daily budget of the account's active campaigns and ad sets. */
+  /** Every daily budget of whatever on the account may spend now. */
   budgetsTotal: number;
   /** Whether every active budget is in it. */
   budgetsKnown: boolean;
@@ -217,10 +220,10 @@ const perDay = (o: { spend7: number; days7: number }) => (o.days7 > 0 ? o.spend7
 
 export type CostBasis = { basis: "target" | "average"; cpl: number };
 
-/** What a lead may cost on the account: the target, else its own 30-day average from 5 leads up, else nobody knows. */
-export function costBasis(f: Pick<AccountFacts, "target" | "spend30" | "leads30">): CostBasis | null {
+/** What a lead may cost on the account: the target, else its own 30-day average from 5 leads up (never one of leads we cannot read), else nobody knows. */
+export function costBasis(f: Pick<AccountFacts, "target" | "spend30" | "leads30" | "leadsUnread">): CostBasis | null {
   if (f.target !== null && f.target > 0) return { basis: "target", cpl: f.target };
-  const average = f.leads30 >= AVERAGE_MIN_LEADS ? round2(f.spend30 / f.leads30) : 0;
+  const average = !f.leadsUnread && f.leads30 >= AVERAGE_MIN_LEADS ? round2(f.spend30 / f.leads30) : 0;
   return average > 0 ? { basis: "average", cpl: average } : null;
 }
 
@@ -252,9 +255,9 @@ export function hormozi(profit30d: number | null, closeRatePct: number | null): 
 
 export type Phase = "track" | "lose" | "print";
 
-/** track: no leads in 30 days or no target; lose: 14-day CPL above target; print: at or below it with ≥ 5 leads. */
-export function accountPhase(f: Pick<AccountFacts, "target" | "spend14" | "leads14" | "leads30">): Phase {
-  if (f.target === null || f.leads30 === 0) return "track";
+/** track: no leads in 30 days, leads we cannot read, or no target; lose: 14-day CPL above target; print: at or below it with ≥ 5 leads. */
+export function accountPhase(f: Pick<AccountFacts, "target" | "leadsUnread" | "spend14" | "leads14" | "leads30">): Phase {
+  if (f.target === null || f.leadsUnread || f.leads30 === 0) return "track";
   const cpl = cplOf(f.spend14, f.leads14);
   if (cpl === null ? f.spend14 > 0 : !atMost(cpl, f.target)) return "lose";
   return f.leads14 >= 5 ? "print" : "track";
@@ -270,11 +273,11 @@ export function nextVariable(start: Variable, failed: Partial<Record<Variable, n
 
 /**
  * The account's recommendations in the engine's order. The rules about cost work against `costBasis` and stay silent
- * without one, and for campaigns that are not for leads; those that would spend more money (scale, more ads) need a real
+ * without one, for campaigns that are not for leads, and while the account's leads cannot be read; those that would spend more money (scale, more ads) need a real
  * target. One object gets one card, and an ad set to pause takes its ads' and its own budget's cards with it.
  */
 export function recommend(accountId: string, f: AccountFacts, rules: ManagerRules = DEFAULT_MANAGER_RULES): Recommendation[] {
-  const cost = costBasis(f);
+  const cost = f.leadsUnread ? null : costBasis(f);
   const base = { currency: f.currency, target: f.target, basis: cost?.basis ?? null, ...(cost?.basis === "average" && { average: cost.cpl }), writable: f.writable };
   const out: Omit<Recommendation, "priority">[] = [];
   const stake = (value: number) => (value > 0 && { stake: about(value) });
@@ -321,8 +324,12 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
   }
 
   const ceiling = f.weeklyCap !== null && atLeast(f.weekSpend, rules.ceilingShare * f.weeklyCap);
+  // Raised one after another: a member may accept all of them, so each leaves less room for the next.
+  let total = f.budgetsTotal;
   for (const b of f.budgets) {
     if (!cost || b.otherGoal || stopped.has(b.id)) continue;
+    // The last 7 days are still those before the change: judged again too soon, a budget would be cut every day.
+    if (b.changedDaysAgo !== null && b.changedDaysAgo < rules.quietDays) continue;
     const cpl = cplOf(b.spend7, b.leads7);
     const figures = { ...base, window: 7, spend: round2(b.spend7), leads: b.leads7, cpl: cpl === null ? null : round2(cpl), budgetBefore: b.daily, stepPct: rules.stepPct, budgetsTotal: round2(f.budgetsTotal), dailyCap: f.dailyCap };
     if ((cpl === null || atLeast(cpl, rules.cutCpl * cost.cpl)) && atLeast(b.spend7, rules.cutSpend * cost.cpl)) {
@@ -336,14 +343,15 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
     }
     // More money only against a target somebody set.
     if (cost.basis !== "target" || ceiling || cpl === null || !atMost(cpl, rules.scaleCpl * cost.cpl) || b.leads7 < rules.scaleMinLeads || b.daysNearBudget < rules.scaleDays) continue;
-    if (b.changedDaysAgo !== null && b.changedDaysAgo < rules.quietDays) continue;
     if ((f.dailyCap !== null || f.weeklyCap !== null) && !f.budgetsKnown) continue;
-    if (f.weeklyCap !== null && f.todaySpend === null) continue;
+    // Without today's sync days of spend are missing beside leads that keep coming, and every lead looks cheap.
+    if (f.todaySpend === null) continue;
     let after = budgetStep(b.daily, rules.stepPct, 1);
     // Never above what the caps leave for this object.
-    const room = Math.min(f.dailyCap ?? Infinity, f.weeklyCap === null || f.todaySpend === null ? Infinity : weekRoom(f.weeklyCap, f.weekSpend, f.todaySpend, f.daysLeft));
-    after = Math.min(after, Math.floor(room - (f.budgetsTotal - b.daily) + EPSILON));
+    const room = Math.min(f.dailyCap ?? Infinity, f.weeklyCap === null ? Infinity : weekRoom(f.weeklyCap, f.weekSpend, f.todaySpend, f.daysLeft));
+    after = Math.min(after, Math.floor(room - (total - b.daily) + EPSILON));
     if (after <= b.daily) continue;
+    total += after - b.daily;
     // The share of the budget that is really spent, at the cost of the last 7 days.
     const more = cpl > 0 ? Math.round(((after - b.daily) * Math.min(1, perDay(b) / b.daily) * 7) / cpl) : 0;
     out.push({
@@ -362,7 +370,7 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
 
   const slow = f.medianContactMinutes !== null && f.medianContactMinutes > rules.nurtureMedianMinutes;
   if (slow || f.uncontactedOver24h >= rules.nurtureUncontacted) {
-    const waiting = about(f.uncontactedOver24h * (cplOf(f.spend30, f.leads30) ?? 0));
+    const waiting = f.leadsUnread ? 0 : about(f.uncontactedOver24h * (cplOf(f.spend30, f.leads30) ?? 0));
     out.push({
       kind: "fix_nurture",
       level: "account",

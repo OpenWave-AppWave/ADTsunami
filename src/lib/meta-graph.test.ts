@@ -184,6 +184,17 @@ describe("an answer with more than was asked for", () => {
   });
 });
 
+describe("an answer that announces more without the way to it", () => {
+  it("is refused, so that no list looks whole; leads read so far are kept, with more to come", async () => {
+    vi.stubGlobal("fetch", async () => json({ data: [], paging: { next: "https://graph.facebook.com/x" } }));
+    const broken = { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    expect(await campaigns(credentials, "42", "PLN")).toEqual(broken);
+    expect(await adsets(credentials, "42", "PLN")).toEqual(broken);
+    expect(await ads(credentials, "42")).toEqual(broken);
+    expect(await formLeads("s".repeat(32), "page", "3001", { since: 100 })).toEqual({ ok: true, value: { leads: [], more: true } });
+  });
+});
+
 describe("campaigns", () => {
   it("reads each campaign's own budget in major units of the account currency; 0 means none", async () => {
     vi.stubGlobal("fetch", async () =>

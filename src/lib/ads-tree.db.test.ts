@@ -132,7 +132,7 @@ describe("adsTree", () => {
       for (const [level, id, forLeads] of [["campaign", "12", "11"], ["adset", "22", "21"], ["ad", "33", "31"]] as const) {
         expect((await row(id, { level }))?.verdict, level).toEqual({ lane: "unknown", reasons: [{ kind: "otherGoal" }] });
         expect((await row(forLeads, { level }))?.verdict.reasons, level).not.toContainEqual({ kind: "otherGoal" });
-        expect((await analysisRows(account, { ...f, level })).map((r) => [r.key, r.objective]), level).toEqual([[id, "OUTCOME_TRAFFIC"]]);
+        expect((await analysisRows(account, { ...f, level })).map((r) => [r.key, r.otherGoal]), level).toEqual([[id, true]]);
       }
       // All that was spent, and the cost of a lead without the PLN 30 that were not for leads: the average verdicts use too.
       expect((await tree()).totals).toMatchObject({ spend: 155, leads: 3, cpl: 125 / 3, otherSpend: 30, target: null });

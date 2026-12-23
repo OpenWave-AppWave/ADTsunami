@@ -110,6 +110,23 @@ describe("ad sets and ads of the account (feature 022)", () => {
     expect([(await oneAd("81")).ownStatus, (await oneAd("82")).ownStatus, (await oneAd("83")).ownStatus]).toEqual(["active", "deleted", "deleted"]);
   });
 
+  it("an empty list deletes nothing, not even what has results", async () => {
+    await sync({ ok: true, value: [adsetInfo("71")] }, full(listed("81")));
+    await sync({ ok: true, value: [] }, full(), [day("81"), day("83")]);
+    expect((await oneSet("71")).ownStatus).toBe("active");
+    expect([(await oneAd("81")).ownStatus, (await oneAd("83")).ownStatus]).toEqual(["active", null]);
+  });
+
+  it("a list that leaves out the parent of a living object does not delete it", async () => {
+    await db.insert(campaign).values({ id: "62", adAccountId: ACCOUNT, name: "Left out", status: "active", updatedAt: new Date(Date.now() - 3_600_000) });
+    const [set72, set73] = [adsetInfo("72", { campaignId: "62" }), adsetInfo("73")];
+    await sync({ ok: true, value: [adsetInfo("71"), set72, set73] }, full(listed("81"), listed("82", { adsetId: "73" })));
+    // 73 is not among the ad sets, but its ad is there; 72 names the campaign that is not among the campaigns.
+    await sync({ ok: true, value: [adsetInfo("71"), set72] }, full(listed("81"), listed("82", { adsetId: "73" })), [{ ...day("82"), adsetId: "73" }]);
+    expect((await oneSet("73")).ownStatus).toBe("active");
+    expect((await db.select().from(campaign).where(eq(campaign.id, "62")))[0].status).toBe("active");
+  });
+
   it("marks a campaign the list no longer names as deleted, with or without results, but not one made meanwhile", async () => {
     const [before, later] = [new Date(Date.now() - 3_600_000), new Date(Date.now() + 60_000)];
     await db.insert(campaign).values([

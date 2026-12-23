@@ -406,6 +406,18 @@ describe("import", () => {
       { id: "4001", name: "Our Page", readable: true },
       { id: "4002", name: "No token", readable: false },
     ]);
+
+    // Forms that can be listed while their leads are refused are not leads that arrive; a limit says nothing new.
+    const again = async (minutes: number, error: { kind: "auth"; scope: "connection"; code: string } | { kind: "rate_limited"; until: Date }, where: "leadForms" | "formLeads") => {
+      await pollNativeLeads(new Date(Date.now() + minutes * 60_000), {
+        listPages: async () => ({ ok: true, value: pages }),
+        leadForms: async () => (where === "leadForms" ? { ok: false, error } : { ok: true, value: [{ id: "3001", name: "Form" }] }),
+        formLeads: async () => ({ ok: false, error }),
+      });
+      return (await db.select().from(metaConnection))[0].leadPages?.map((p) => p.readable);
+    };
+    expect(await again(6, { kind: "rate_limited", until: new Date() }, "leadForms")).toEqual([true, false]);
+    expect(await again(30, { kind: "auth", scope: "connection", code: "meta_200" }, "formLeads")).toEqual([false, false]);
   });
 });
 

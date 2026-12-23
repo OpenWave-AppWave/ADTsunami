@@ -248,6 +248,26 @@ test("a copy is made paused, then deleted only after typing its name", async () 
   await page.screenshot({ path: `${SHOTS}/changes-1440.png` });
 });
 
+test("something switched on is paused from the delete dialog first, which then goes on without a reload", async () => {
+  await page.goto("/campaigns?level=ad");
+  const name = "Marka - film";
+  await expect(row(name).getByRole("switch")).toHaveAttribute("aria-checked", "true");
+  const before = (await bodies()).length;
+  await menu(name, t.actions.remove);
+  await expect(dialog()).toContainText("The ad is switched on, so it cannot be archived or deleted yet.");
+  await expect(dialog().getByRole("button", { name: "Delete ad", exact: true })).toHaveCount(0);
+  await dialog().getByRole("button", { name: controls.pause, exact: true }).click();
+  await page.getByRole("button", { name: "Pause ad", exact: true }).click();
+  const typed = dialog().getByLabel(`Type “${name}” to confirm`);
+  await expect(typed).toBeVisible({ timeout: 15_000 });
+  await dialog().getByRole("radio", { name: /Archive/ }).check();
+  await typed.fill(name);
+  await expect(dialog().getByRole("button", { name: "Archive ad", exact: true })).toBeEnabled();
+  await dialog().getByRole("button", { name: en.common.cancel, exact: true }).click();
+  await expect(row(name).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+  expect((await bodies()).slice(before).map((w) => [w.path, w.body.status])).toEqual([["/meta/7104", "PAUSED"]]);
+});
+
 test("the view has no accessibility violations and fits a phone", async () => {
   test.setTimeout(120_000);
   for (const [scheme, width] of [["light", 1440], ["dark", 1440], ["light", 390], ["dark", 390]] as const) {

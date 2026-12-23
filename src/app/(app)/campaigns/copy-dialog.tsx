@@ -17,7 +17,7 @@ import { unanswered, usePreview } from "./use-preview";
 
 const MAX_NAME = 200;
 /** After these something exists at Meta or still may, so the dialog does not offer to copy again. */
-const FINAL = ["copy_incomplete", "copy_not_named", "copy_not_paused", "copy_unknown", "copy_running", "change_in_progress"];
+const FINAL = ["copy_incomplete", "copy_not_named", "copy_not_paused", "copy_unchecked", "copy_unknown", "copy_running", "change_in_progress"];
 
 /** Duplicates a campaign, an ad set or an ad (feature 022): its name, what comes along, and that the copy starts paused. */
 export function CopyDialog({ type, id, name, accountId, open, onClose, opener }: ObjectDialogProps) {

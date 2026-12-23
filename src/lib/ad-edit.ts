@@ -3,6 +3,7 @@ import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { adAccount, changePreview, metaConnection } from "@/db/schema";
 import {
+  type Applied,
   byKey,
   type ChangeOutcome,
   type Connection,
@@ -264,6 +265,9 @@ export function mergeTargeting(live: Targeting, audience: NonNullable<EditValues
   return next;
 }
 
+/** Whether another end makes an ad set spend again: its end stopped it, but its own switch is still on. Nobody was asked about that, so it is paused first. */
+const startsAgain = (live: EditableObject, after: Recorded, now: number) => after.end !== undefined && live.status === "active" && live.end !== null && Date.parse(live.end) <= now;
+
 /**
  * Both sides of the edit a member asked for, holding only what differs from the live object, or the code of the first
  * value that cannot be written. The rules are Meta's: an ad set's start moves only before it started, an end lies after
@@ -299,6 +303,7 @@ export function planEdit(live: EditableObject, type: EditTarget["type"], context
     if (end !== null && end <= now) return { error: "end_too_early" };
     before.end = live.end && onClock(Date.parse(live.end), timeZone);
     after.end = end === null ? null : onClock(end, timeZone);
+    if (startsAgain(live, after, now)) return { error: "ended_active" };
   }
   if ((after.start || after.end) && start !== null && end !== null && end <= start) return { error: "end_too_early" };
 
@@ -424,7 +429,8 @@ export async function applyEdit(memberId: string, { key, type, id }: z.infer<typ
   const recorded = await recordChange(memberId, { found, source, key, request, before, name, currency: found.currency });
   if ("ok" in recorded) return recorded;
   const settings = Object.keys(JSON.parse(before) as Recorded);
-  return send(recorded.id, source, {
+  let seen: EditableObject | null = null;
+  const applied: Applied = {
     found,
     request,
     before,
@@ -433,13 +439,16 @@ export async function applyEdit(memberId: string, { key, type, id }: z.infer<typ
     look: async () => {
       const live = await readLive(source, { type, id });
       if (!live.ok) return live;
+      seen = live.value;
       const { bid } = shownForm(live.value, type, found).values;
       const time = (value: string | null) => value && onClock(Date.parse(value), found.timeZone);
       const now: Record<string, unknown> = { name: live.value.name ?? "", start: time(live.value.start), end: time(live.value.end), bid, targeting: live.value.targeting };
       return { ok: true, value: { object: live.value, value: canonical(Object.fromEntries(settings.map((s) => [s, now[s]]))) } };
     },
     reached: (value) => recordedChanges(value, after).length === 0,
-  });
+  };
+  // It may have ended, or been switched on, since the review.
+  return send(recorded.id, source, applied, async () => (seen && startsAgain(seen, JSON.parse(after) as Recorded, Date.now()) ? "ended_active" : null));
 }
 
 // ---- Locations

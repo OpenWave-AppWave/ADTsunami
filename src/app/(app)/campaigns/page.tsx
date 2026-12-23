@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/empty-state";
 import { Figure, FigureRow } from "@/components/figure";
 import { FilterBar } from "@/components/filter-bar";
 import { FilterMore } from "@/components/filter-more";
+import { LeadsUnreadNote } from "@/components/leads-unread";
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { PageHeader } from "@/components/page-header";
 import { SectionTabs } from "@/components/section-tabs";
@@ -23,7 +24,7 @@ import { accountDetail } from "@/lib/ad-accounts";
 import { PERIODS } from "@/lib/ad-analysis";
 import { accessFor, BULK_MAX } from "@/lib/ad-changes";
 import { scoreRules } from "@/lib/ad-scores";
-import { adsTree, parseTreeFilters, TREE_LEVELS, TREE_PAGE, TREE_STATES, type TreeFilters, treeQuery, type TreeRow } from "@/lib/ads-tree";
+import { adsTree, EXPORT_MAX, parseTreeFilters, TREE_LEVELS, TREE_PAGE, TREE_STATES, type TreeFilters, treeQuery, type TreeRow } from "@/lib/ads-tree";
 import { syncWindow } from "@/lib/ads-sync";
 import { withoutQueryValues } from "@/lib/db";
 import { newAdLink } from "@/lib/new-ad-link";
@@ -112,9 +113,13 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
               <Select name="account" aria-label={t("account")} defaultValue={account.id} allValue={accounts[0].id} options={accounts.map((a) => ({ value: a.id, label: a.name }))} />
             </LiveFilterForm>
             <RefreshButton id={account.id} />
-            <a href={`/api${href({}).replace("?", "/export?")}`} download className={buttonVariants({ variant: "secondary" })}>
-              {t("export")}
-            </a>
+            {tree.total > EXPORT_MAX ? (
+              <p className="max-w-xs text-sm text-text-secondary">{t("exportTooMany", { count: tree.total, max: EXPORT_MAX })}</p>
+            ) : (
+              <a href={`/api${href({}).replace("?", "/export?")}`} download className={buttonVariants({ variant: "secondary" })}>
+                {t("export")}
+              </a>
+            )}
             {access === "ok" && (
               <Link href={newAdLink({ account: account.id, ...(f.level !== "campaign" && { campaign: tree.campaign?.id, adset: f.level === "ad" ? tree.adset?.id : null }) })} className={buttonVariants()}>
                 {t(`actions.${f.level === "campaign" ? "addCampaign" : f.level === "adset" && tree.campaign ? "addAdset" : "addAd"}`)}
@@ -142,6 +147,11 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
           />
         </FigureRow>
         {tree.total > 0 && !tree.totals.change && <p className="text-xs text-muted-foreground">{t("noBefore")}</p>}
+        {tree.unread && (
+          <div className="mt-3">
+            <LeadsUnreadNote unread={tree.unread} />
+          </div>
+        )}
         {otherSpend > 0 && <p className="mt-3 max-w-prose text-sm text-text-secondary">{t("otherSpend", { amount: money(otherSpend) })}</p>}
         {/* How fresh the figures are, and where older ones and the account's settings are. */}
         <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-secondary">

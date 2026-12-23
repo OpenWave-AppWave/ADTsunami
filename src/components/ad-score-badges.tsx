@@ -35,6 +35,8 @@ export function useReasonText(currency: string) {
         return r.minSpend === null ? t("noBaseline") : t("learning", { spend: money(r.spend), leads: r.leads, minSpend: money(r.minSpend), minLeads: r.minLeads });
       case "otherGoal":
         return t("otherGoal");
+      case "leadsUnread":
+        return t("leadsUnread");
       case "frequency":
         return t("frequency", { value: format.number(r.value, { maximumFractionDigits: 1 }) });
       case "ctrDrop":
@@ -59,7 +61,8 @@ export function AdScoreBadges({ score, className }: { score: ScoreForBadges | nu
     <span className={cn("flex flex-wrap gap-1.5", className)}>
       {shown.map((key) => {
         const reasons = score.reasons.filter((r) => FATIGUE.includes(r.kind) === (key === "tired"));
-        const label = t(reasons[0]?.kind === "otherGoal" ? "otherGoal" : key);
+        const why = reasons[0]?.kind;
+        const label = t(why === "otherGoal" || why === "leadsUnread" ? why : key);
         // No reason stored: the badge alone, never an empty tooltip.
         if (reasons.length === 0) {
           return (

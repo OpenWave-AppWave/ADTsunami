@@ -182,6 +182,8 @@ test("Apply pauses through the live preview dialog; Dismiss takes a reason; both
 });
 
 test("autopilot: turned on with its caps, held by the team's switch, then cuts the budget as Autopilot", async () => {
+  // A cut waits 3 quiet days after a change of the campaign's ads: the pause of the test before is made older (the history is append-only, so past its trigger).
+  sql(`set session_replication_role = replica; update ad_change set applied_at = applied_at - interval '4 days' where object_id = '${adA}'; set session_replication_role = origin;`);
   await page.goto("/manager?tab=settings&account=1001");
   const pilot = page.getByRole("form", { name: t.settings.autopilot.title });
   await pilot.getByLabel(t.kinds.pause_ad.title).uncheck();

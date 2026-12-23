@@ -43,6 +43,8 @@ export type ChangeControlsProps = {
   recommendation?: { id: string; label: string; amount?: string };
   /** `default` beside a page's other header actions (32 px); `sm` in table rows and lists. */
   size?: "sm" | "default";
+  /** Once a change went through, instead of reading the page again: the caller goes on from there. */
+  onChanged?: () => void;
   /** The caller's own triggers instead of the buttons (a table row with a switch, a budget and a menu). */
   children?: (show: ShowChange) => ReactNode;
 };
@@ -75,7 +77,7 @@ export function ActionHint({ label, children }: { label: string; children: React
  * budget change); only then is anything written.
  */
 export function ChangeControls(props: ChangeControlsProps) {
-  const { type, id, name, currency, status, budget, activate, recommendation, size = "sm", children } = props;
+  const { type, id, name, currency, status, budget, activate, recommendation, size = "sm", onChanged, children } = props;
   const t = useTranslations("changes");
   const common = useTranslations("common");
   const errorText = useErrorText();
@@ -138,7 +140,7 @@ export function ChangeControls(props: ChangeControlsProps) {
       : null;
   const effect =
     preview && changes && current && after
-      ? changeEffect(t, format, { type, field: mode === "status" ? "status" : (field as BudgetField), before: current, after, currency, spendToday: preview.spendToday, budgetRemaining: preview.budgetRemaining })
+      ? changeEffect(t, format, { type, field: mode === "status" ? "status" : (field as BudgetField), before: current, after, currency, spendToday: preview.spendToday, budgetRemaining: preview.budgetRemaining, spends: preview.spends })
       : null;
   const shownName = preview?.name ?? name;
   const title = mode === "budget" ? t("dialog.budgetTitle", { name: shownName }) : t(intent === "paused" ? "dialog.pauseTitle" : "dialog.resumeTitle", { name: shownName });
@@ -174,7 +176,8 @@ export function ChangeControls(props: ChangeControlsProps) {
       if (result.ok) {
         toast({ title: t(mode === "budget" ? "dialog.budgetChanged" : intent === "paused" ? "dialog.paused" : "dialog.resumed", { name: shownName }) });
         setOpen(false);
-        router.refresh();
+        if (onChanged) onChanged();
+        else router.refresh();
       } else if (result.error === "changed_meanwhile" || result.error === "preview_expired") load(errorText(result.error));
       else setError(errorText(result.error));
     });
@@ -200,6 +203,8 @@ export function ChangeControls(props: ChangeControlsProps) {
           className="grid gap-5"
           onSubmit={(e) => {
             e.preventDefault();
+            // React hands it on to a form this dialog was opened from.
+            e.stopPropagation();
             if (confirmable) confirm();
           }}
         >

@@ -2,12 +2,13 @@ import { and, asc, desc, eq, gt, inArray, isNull, lte, or, type SQL, sql } from 
 import { accountEvent, adAccount, alert, type AlertChannel, type AlertKind, alertRule, type AlertSubjectType, appSetting, campaign, notification, user } from "@/db/schema";
 import type { AlertFacts } from "@/lib/alert-messages";
 import { costAbove, type Firing, frequencyAbove, lifetimeBudgetEnding, parseRule, spendCapUsed, spendWithoutLeads } from "@/lib/alert-rules";
-import { otherGoal } from "@/lib/ad-goals";
+import { OBJECTIVES } from "@/lib/ad-goals";
 import { campaignReach } from "@/lib/ads-sync";
 import type { ReachById } from "@/lib/ads-types";
-import { counted } from "@/lib/counted";
+import { counted, otherGoalCampaigns } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
+import { leadsUnread } from "@/lib/lead-access";
 import type { Result } from "@/lib/team";
 
 // Alerts (feature 010): rules members set on /alerts, and the worker's evaluation that opens and resolves alerts.
@@ -203,9 +204,10 @@ type Outcome = { firing: Map<string, Firing & { type: AlertSubjectType; id: stri
 
 /**
  * Spend and leads of every tracked account and its campaigns over the last `days` days of each account's time zone.
- * Leads come from the lead table (cohort by created time) when the account's leads reach the app, else from the
- * results Meta reports as leads; qualified leads and meetings only from the lead table. An account's figures are what its
- * cost is judged by, so campaigns for something else than leads are not in them; a rule set on such a campaign still sees it.
+ * Leads come from the lead table (cohort by created time) when the account's leads reach the app, else (also for a
+ * campaign whose leads come in on a website) from the results Meta reports as leads; qualified leads and meetings only
+ * from the lead table. An account's figures are what its cost is judged by, so campaigns lead forms say nothing about
+ * (`otherGoalCampaigns`) are not in them; a rule set on such a campaign still sees it.
  */
 async function windowFacts(days: number, now: Date): Promise<Window> {
   const at = now.toISOString();
@@ -215,7 +217,7 @@ async function windowFacts(days: number, now: Date): Promise<Window> {
         (c.kind = 'zernio' or coalesce(c.lead_scopes_ok, false) or exists (select 1 from lead l where l.ad_account_id = a.id)) lead_access
       from ad_account a left join meta_connection c on c.id = a.connection_id
       where a.tracked`),
-    db.execute<Record<string, string | null>>(sql`
+    db.execute<Record<string, string | boolean | null>>(sql`
       with acc as (
         select id, time_zone, (${at}::timestamptz at time zone time_zone)::date today from ad_account where tracked
       ), spend as (
@@ -232,15 +234,19 @@ async function windowFacts(days: number, now: Date): Promise<Window> {
         group by 1, 2
       )
       select coalesce(s.account_id, le.account_id) account_id, nullif(coalesce(s.campaign_id, le.campaign_id), '') campaign_id,
-        s.spend, s.impressions, s.insight_leads, le.leads, le.qualified, le.meetings, c.objective
+        s.spend, s.impressions, s.insight_leads, le.leads, le.qualified, le.meetings, c.objective, coalesce(c.id in ${otherGoalCampaigns()}, false) other_goal
       from spend s full join leads le on le.account_id = s.account_id and le.campaign_id = s.campaign_id
       left join campaign c on c.id = coalesce(s.campaign_id, le.campaign_id)`),
   ]);
-  const access = new Map(accounts.rows.map((a) => [a.id, a.lead_access]));
-  const window: Window = { accounts: new Map(accounts.rows.map((a) => [a.id, { spend: 0, leads: 0, qualified: a.lead_access ? 0 : null, meetings: a.lead_access ? 0 : null, since: a.since, today: a.today }])), campaigns: new Map() };
+  // The accounts' days differ by one at most.
+  const dates = accounts.rows.flatMap((a) => [a.since, a.today]).sort();
+  const unread = dates.length ? await leadsUnread(accounts.rows.map((a) => a.id), { since: dates[0], until: dates[dates.length - 1] }) : new Map();
+  const access = new Map(accounts.rows.map((a) => [a.id, a.lead_access && !unread.has(a.id)]));
+  const window: Window = { accounts: new Map(accounts.rows.map((a) => [a.id, { spend: 0, leads: 0, qualified: access.get(a.id) ? 0 : null, meetings: access.get(a.id) ? 0 : null, since: a.since, today: a.today }])), campaigns: new Map() };
   for (const r of rows.rows) {
     const accountId = r.account_id as string;
-    const known = access.get(accountId);
+    const forLeads = !r.objective || OBJECTIVES.leads.includes(String(r.objective).toUpperCase());
+    const known = access.get(accountId) && !(r.other_goal && forLeads);
     const f = {
       spend: Number(r.spend ?? 0),
       leads: Number(known ? (r.leads ?? 0) : (r.insight_leads ?? 0)),
@@ -248,13 +254,13 @@ async function windowFacts(days: number, now: Date): Promise<Window> {
       meetings: known ? Number(r.meetings ?? 0) : null,
     };
     const total = window.accounts.get(accountId);
-    if (total && !otherGoal(r.objective)) {
+    if (total && !r.other_goal) {
       total.spend += f.spend;
       total.leads += f.leads;
       if (total.qualified !== null && f.qualified !== null) total.qualified += f.qualified;
       if (total.meetings !== null && f.meetings !== null) total.meetings += f.meetings;
     }
-    if (r.campaign_id) window.campaigns.set(r.campaign_id, { ...f, accountId, impressions: Number(r.impressions ?? 0) });
+    if (r.campaign_id) window.campaigns.set(r.campaign_id as string, { ...f, accountId, impressions: Number(r.impressions ?? 0) });
   }
   return window;
 }

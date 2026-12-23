@@ -126,7 +126,9 @@ export async function debugToken(credentials: NativeCredentials, options: Option
 }
 
 // No list asks for more than 500 rows at a time.
-const page = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item).max(500), paging: z.object({ cursors: z.object({ after: z.string().max(500).optional() }).optional(), next: z.string().optional() }).optional() });
+const openPage = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item).max(500), paging: z.object({ cursors: z.object({ after: z.string().max(500).optional() }).optional(), next: z.string().optional() }).optional() });
+// More announced without the way to it is a broken answer: read as the last page, it would make a list look whole.
+const page = <T extends z.ZodType>(item: T) => openPage(item).refine((p) => !p.paging?.next || Boolean(p.paging.cursors?.after));
 
 const accountItem = z.object({
   account_id: z.string().regex(/^\d{1,32}$/),
@@ -466,7 +468,7 @@ export async function formLeads(appSecret: string, pageToken: string, formId: st
       timeoutMs: options.timeoutMs,
     });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
-    const parsed = page(z.unknown()).safeParse(result.body);
+    const parsed = openPage(z.unknown()).safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     // One malformed lead must not hold back the rest of the form.
     for (const item of parsed.data.data) {
@@ -474,7 +476,7 @@ export async function formLeads(appSecret: string, pageToken: string, formId: st
       if (lead.success) leads.push(lead.data);
     }
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
-    if (!after) return { ok: true, value: { leads } };
+    if (!after) return { ok: true, value: { leads, ...(parsed.data.paging?.next && { more: true }) } };
   }
   return { ok: true, value: { leads, more: true } };
 }

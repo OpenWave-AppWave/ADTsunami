@@ -84,7 +84,7 @@ const raw = (extra: Partial<RawRow> = {}): RawRow => ({
   key: "1",
   name: "Zima",
   parent: null,
-  objective: null,
+  otherGoal: false,
   status: "active",
   format: "video",
   image: null,
@@ -119,9 +119,8 @@ describe("rateRow", () => {
     expect(r.verdict.lane).toBe("watch");
   });
 
-  it("judges by leads only what is for leads, or of a campaign whose objective nobody read yet", () => {
-    expect(["OUTCOME_LEADS", "LEAD_GENERATION", null].map((objective) => rate({ objective }).verdict.lane)).toEqual(["stop", "stop", "stop"]);
-    expect(["OUTCOME_TRAFFIC", "OUTCOME_SALES", "OUTCOME_ENGAGEMENT", "OUTCOME_AWARENESS"].map((objective) => rate({ objective }).verdict.lane)).toEqual(["unknown", "unknown", "unknown", "unknown"]);
+  it("judges by leads only what is for leads", () => {
+    expect([false, true].map((otherGoal) => rate({ otherGoal }).verdict.lane)).toEqual(["stop", "unknown"]);
   });
 });
 

@@ -19,7 +19,7 @@ let memberId: string;
 let goneId: string;
 const tag = randomBytes(4).toString("hex");
 const digits = () => String(Math.floor(Math.random() * 1e12));
-const account = (id: string, extra: Partial<AdAccountInfo> = {}): AdAccountInfo => ({ id, name: `Account ${id}`, status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null, spendCapMinor: null, ...extra });
+const account = (id: string, extra: Partial<AdAccountInfo> = {}) => ({ id, name: `Account ${id}`, status: 1, disableReason: 0, currency: "PLN", timeZone: "Europe/Warsaw", amountSpentMinor: null, spendCapMinor: null, ...extra }) satisfies AdAccountInfo;
 const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
 
 async function clean() {
@@ -97,7 +97,7 @@ describe("Zernio events", () => {
     const reached = digits();
     const notReached = digits();
     await listed(connectionId, [account(reached)]);
-    await db.insert(adAccount).values({ ...account(notReached), status: 1 });
+    await db.insert(adAccount).values({ ...account(notReached), status: 1, currency: "PLN", timeZone: "Europe/Warsaw" });
     await apply(event("account.ads.sync_failed", { object: { id: "zacc_2" }, adAccount: { platformAdAccountId: `act_${notReached}` }, sync: { errorCategory: "permission_denied" } }));
     await apply(event("account.ads.sync_failed", { object: { id: "zacc_2" }, adAccount: { platformAdAccountId: `act_${reached}` }, sync: { errorCategory: "permission_denied" } }));
     const problem = async (id: string) => (await db.select().from(adAccount).where(eq(adAccount.id, id)))[0].zernioSyncProblem;
@@ -120,7 +120,7 @@ describe("Zernio events", () => {
 
   it("campaign status changed updates a campaign, never from an ad set, an ad or an older event", async () => {
     const accountId = digits();
-    await db.insert(adAccount).values({ ...account(accountId), status: 1 });
+    await db.insert(adAccount).values({ ...account(accountId), status: 1, currency: "PLN", timeZone: "Europe/Warsaw" });
     const campaignId = digits();
     await db.insert(campaign).values({ id: campaignId, adAccountId: accountId, name: "Winter sale", status: "active", statusAt: new Date(Date.now() - 60_000) });
     const status = async () => (await db.select().from(campaign).where(eq(campaign.id, campaignId)))[0].status;

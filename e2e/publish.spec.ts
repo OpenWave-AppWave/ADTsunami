@@ -215,6 +215,8 @@ test("natively: activating goes through the 014 confirmation, one switch at a ti
     const row = activation.getByRole("listitem").filter({ has: page.getByText(label, { exact: true }) });
     await row.getByRole("button", { name: /^Activate\W/ }).click();
     await expect(dialog()).toContainText(`${en.changes.dialog.now}${en.changes.values.paused}`);
+    // Whichever is switched on, it is the new ad set's budget that starts spending.
+    await expect(dialog()).toContainText(/PLN\s50\.00 a day/);
     await dialog().getByRole("button", { name: confirm }).click();
     await expect(dialog()).toBeHidden();
     await expect(row.getByRole("button", { name: /^Pause\W/ })).toBeVisible();

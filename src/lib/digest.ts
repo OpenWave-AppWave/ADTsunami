@@ -1,13 +1,14 @@
-import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { createFormatter, createTranslator } from "next-intl";
 import { z } from "zod";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
-import { accountEvent, ad, adAccount, adChange, adMedia, appSetting, campaign, digestSent, managerRecommendation, user } from "@/db/schema";
-import { otherGoal } from "@/lib/ad-goals";
+import { accountEvent, ad, adAccount, adChange, adMedia, appSetting, digestSent, managerRecommendation, user } from "@/db/schema";
 import { openAlerts } from "@/lib/alerts";
+import { otherGoalCampaigns } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { type DigestAd, type DigestCurrency, type DigestData, type DigestManager, digestMail, type DigestMessage, type DigestRender, digestSlack } from "@/lib/digest-mail";
+import { leadsUnread } from "@/lib/lead-access";
 import { readSetting, slackWebhook, writeSetting } from "@/lib/lead-alerts";
 import { uncontactedCount } from "@/lib/leads";
 import { isLocale, type Locale } from "@/lib/locale";
@@ -73,12 +74,15 @@ export function rankAds(rows: BreakdownRow[], spend: number, leads: number) {
   return { best, worst };
 }
 
-/** The best and worst of the ads that are for leads: the others are judged by nothing a digest shows. */
-async function rankLeadAds(rows: BreakdownRow[], total: { spend: number; leads: number }) {
-  const goals = rows.length
-    ? await db.select({ id: ad.id, objective: campaign.objective }).from(ad).innerJoin(campaign, eq(campaign.id, ad.campaignId)).where(inArray(ad.id, rows.map((r) => r.key)))
+/** The best and worst of the ads that are for leads we can read: the others are judged by nothing a digest shows. */
+async function rankLeadAds(rows: BreakdownRow[], total: { spend: number; leads: number }, unread: string[]) {
+  const unjudged = rows.length
+    ? await db
+        .select({ id: ad.id })
+        .from(ad)
+        .where(and(inArray(ad.id, rows.map((r) => r.key)), or(sql`${ad.campaignId} in ${otherGoalCampaigns()}`, unread.length ? inArray(ad.adAccountId, unread) : undefined)))
     : [];
-  const others = new Set(goals.filter((g) => otherGoal(g.objective)).map((g) => g.id));
+  const others = new Set(unjudged.map((a) => a.id));
   const left = rows.filter((r) => others.has(r.key)).reduce((sum, r) => ({ spend: sum.spend - r.spend, leads: sum.leads - r.leads }), total);
   return rankAds(rows.filter((r) => !others.has(r.key)), left.spend, left.leads);
 }
@@ -101,13 +105,14 @@ async function thumbnails(ids: string[]): Promise<Map<string, InlineImage>> {
 
 /** The figures of a digest period per currency of the tracked accounts (like the stats panel), open alerts, uncontacted leads. */
 export async function digestData(kind: DigestKind, period: Period, previous: Period, timeZone = DEFAULT_TEAM_TIME_ZONE): Promise<DigestData> {
-  const { currencies } = await statsScopes();
+  const { currencies, accounts } = await statsScopes();
+  const unread = await leadsUnread(accounts.map((a) => a.id), period);
   const blocks: (Omit<DigestCurrency, "best" | "worst"> & { best: BreakdownRow[]; worst: BreakdownRow[] })[] = [];
   for (const { currency } of currencies) {
     const scope = { kind: "currency", currency } as const;
     const [now, before, rows] = await Promise.all([periodTotals(scope, period, false), periodTotals(scope, previous, false), breakdown("ad", scope, period)]);
     if (!now.spend && !now.leads && !before.spend && !before.leads) continue;
-    blocks.push({ currency, now, before, ...(await rankLeadAds(rows, now)) });
+    blocks.push({ currency, now, before, ...(await rankLeadAds(rows, now, [...unread.keys()])) });
   }
   const images = await thumbnails(blocks.flatMap((b) => [...b.best, ...b.worst].map((r) => r.key)));
   const ads = (rows: BreakdownRow[]): DigestAd[] => rows.map((r) => ({ id: r.key, name: r.name, spend: r.spend, leads: r.leads, image: images.get(r.key) ?? null }));
@@ -119,6 +124,7 @@ export async function digestData(kind: DigestKind, period: Period, previous: Per
     alerts: { count: alerts.count, top: alerts.rows },
     uncontacted,
     manager,
+    leadsUnread: accounts.filter((a) => unread.has(a.id)).map((a) => a.name),
   };
 }
 

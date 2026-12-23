@@ -18,7 +18,7 @@ export type DigestCurrency = { currency: string; now: DigestFigures; before: Dig
  * What a digest reports: per currency (never summed across currencies), open alerts and uncontacted leads. It holds no
  * personal data: counts, ad and account names only.
  */
-export type DigestData = { kind: DigestKind; period: Period; currencies: DigestCurrency[]; alerts: { count: number; top: AlertFacts[] }; uncontacted: number; manager: DigestManager };
+export type DigestData = { kind: DigestKind; period: Period; currencies: DigestCurrency[]; alerts: { count: number; top: AlertFacts[] }; uncontacted: number; manager: DigestManager; /** Accounts whose leads cannot be read, by name: their ads are neither the best nor the worst. */ leadsUnread: string[] };
 /** Feature 019: open recommendations per account (counts by kind) and the autopilot's changes in the period. */
 export type DigestManager = {
   accounts: { name: string; counts: Partial<Record<ManagerKind, number>> }[];
@@ -94,9 +94,9 @@ export function digestMail(d: DigestData, r: DigestRender): DigestMessage {
   const alertsTitle = t("notifications.digest.alerts", { count: d.alerts.count });
   sections.push({ title: alertsTitle, lines: alertLines });
   text.push(alertsTitle, ...alertLines.map((l) => `- ${l}`), "");
-  const uncontacted = t("notifications.digest.uncontacted", { count: d.uncontacted });
-  sections.push({ title: t("notifications.digest.leadsTitle"), lines: [uncontacted] });
-  text.push(uncontacted, "");
+  const leadLines = [t("notifications.digest.uncontacted", { count: d.uncontacted }), ...d.leadsUnread.map((name) => t("notifications.digest.leadsUnread", { account: oneLine(name) }))];
+  sections.push({ title: t("notifications.digest.leadsTitle"), lines: leadLines });
+  text.push(...leadLines, "");
   const manager = managerLines(d.manager, r);
   if (manager.length) {
     const title = t("notifications.digest.managerTitle");
@@ -143,7 +143,7 @@ export function digestSlack(d: DigestData, r: DigestRender): string {
     lines.push(`*${slackEscape(c.currency)}*: ${f.rows.map((row) => slackEscape(`${row.label} ${row.value} (${row.note})`)).join(" · ")}`);
   }
   if (!d.currencies.length) lines.push(slackEscape(t("notifications.digest.noData")));
-  lines.push(slackEscape(t("notifications.digest.alerts", { count: d.alerts.count })), slackEscape(t("notifications.digest.uncontacted", { count: d.uncontacted })));
+  lines.push(slackEscape(t("notifications.digest.alerts", { count: d.alerts.count })), slackEscape(t("notifications.digest.uncontacted", { count: d.uncontacted })), ...d.leadsUnread.map((name) => slackEscape(t("notifications.digest.leadsUnread", { account: oneLine(name) }))));
   lines.push(`<${new URL("/", r.baseUrl).toString()}|${slackEscape(t("notifications.digest.button"))}>`);
   return lines.join("\n");
 }

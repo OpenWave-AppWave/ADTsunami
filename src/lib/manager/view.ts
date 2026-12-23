@@ -5,9 +5,13 @@ import { compareObject, sideFigures } from "@/lib/compare";
 import { significance, type SideTotals, type Test } from "@/lib/compare-view";
 import { counted, forLeads } from "@/lib/counted";
 import { db } from "@/lib/db";
+import { type LeadsUnread, leadsUnread } from "@/lib/lead-access";
+import { raiseWithinCaps } from "@/lib/manager/budgets";
 import { byStake, costBasis, FAILED_TESTS_TO_MOVE, nextVariable, type Variable } from "@/lib/manager/engine";
 import { latestRuns, type PlanRun } from "@/lib/manager/plan";
 import { planDay } from "@/lib/manager/settings";
+import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
+import { addDays } from "@/lib/report-period";
 import { statsScopes } from "@/lib/stats";
 import type { Result } from "@/lib/team";
 
@@ -27,6 +31,8 @@ export type ManagerAccount = {
   average30: number | null;
   /** Won / leads over 90 days in %, when at least 3 were won. */
   closeRate90: number | null;
+  /** Why its leads cannot be read: until that is fixed the plan judges nothing by them. */
+  leadsUnread: LeadsUnread | null;
 };
 
 /** Tracked ad accounts with their goals, autopilot, access and the figures their goals are suggested from. */
@@ -38,19 +44,23 @@ export async function managerAccounts(): Promise<ManagerAccount[]> {
     .leftJoin(managerAutopilot, eq(managerAutopilot.adAccountId, adAccount.id))
     .where(eq(adAccount.tracked, true))
     .orderBy(asc(adAccount.name));
+  const { date } = planDay();
+  // The plan's 30 days, whatever the account's time zone.
+  const unread = await leadsUnread(accounts.map((a) => a.id), { since: addDays(date, -29), until: addDays(date, 1) });
   return Promise.all(
     accounts.map(async (a) => {
       const { rows } = await db.execute<Record<string, string | null>>(sql`
         with t as (select time_zone tz from ad_account where id = ${a.id}), today as (select (now() at time zone 'UTC' at time zone (select tz from t))::date d)
-        select (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${a.id} and d.day > (select today.d from today) - 30 and ${forLeads("d")}) spend30, count(*) leads30
-        from lead l where l.ad_account_id = ${a.id} and ${counted} and ${forLeads("l")} and l.created_time > now() - interval '31 days'
+        select (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${a.id} and d.day > (select today.d from today) - 30 and ${forLeads("d", a.id)}) spend30, count(*) leads30
+        from lead l where l.ad_account_id = ${a.id} and ${counted} and ${forLeads("l", a.id)} and l.created_time > now() - interval '31 days'
           and (l.created_time at time zone 'UTC' at time zone (select tz from t))::date > (select d from today) - 30`);
       return {
         ...a,
         access: await accessFor(a.id),
         target: a.goal?.targetCpl ? Number(a.goal.targetCpl) : null,
-        average30: costBasis({ target: null, spend30: num(rows[0].spend30), leads30: num(rows[0].leads30) })?.cpl ?? null,
+        average30: costBasis({ target: null, spend30: num(rows[0].spend30), leads30: num(rows[0].leads30), leadsUnread: unread.has(a.id) })?.cpl ?? null,
         closeRate90: await closeRate90(a.id),
+        leadsUnread: unread.get(a.id) ?? null,
       };
     }),
   );
@@ -89,7 +99,8 @@ export async function planRows(accountIds: string[]): Promise<{ rows: PlanRow[];
 
 /**
  * Confirms a recommendation's change through feature 014 (the member saw the live preview in its dialog, perhaps with
- * another amount): on success the row is `applied` and points at the `ad_change`.
+ * another amount): on success the row is `applied` and points at the `ad_change`. A budget that is no longer the one the
+ * plan saw is refused, because the proposal's amount may then raise what it meant to cut; a raise keeps the account's caps.
  */
 export async function applyRecommendation(memberId: string, id: string, request: ChangeRequest): Promise<ChangeOutcome> {
   const [row] = await db.select().from(managerRecommendation).where(and(eq(managerRecommendation.id, id), eq(managerRecommendation.status, "open")));
@@ -98,7 +109,13 @@ export async function applyRecommendation(memberId: string, id: string, request:
   if (p.type === "link" || p.type === "info") return { ok: false, error: "invalid" };
   const asked = p.type === "budget" ? request.field === "daily_budget" : request.field === "status" && request.after === (p.type === "pause" ? "paused" : "active");
   if (!asked || request.id !== row.objectId || request.type !== p.objectType || !row.snapshot.writable) return { ok: false, error: "invalid" };
-  const result = await applyChange(memberId, request);
+  let within: Awaited<ReturnType<typeof raiseWithinCaps>> | undefined;
+  if (p.type === "budget") {
+    const { currency } = row.snapshot;
+    if (request.before !== majorToMetaAmount(String(p.before), currency)?.toString()) return { ok: false, error: "plan_outdated" };
+    if (BigInt(request.after) > BigInt(request.before)) within = await raiseWithinCaps(row.adAccountId, row.objectId, Number(metaAmountToMajor(BigInt(request.after), currency)));
+  }
+  const result = await applyChange(memberId, request, within);
   if (!result.ok) return result;
   const [change] = await db.select({ id: adChange.id }).from(adChange).where(eq(adChange.idempotencyKey, request.key));
   await db

@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { TideProgress } from "@/components/tide-progress";
 import { useToast } from "@/components/toast";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 // Types only: the server modules stay out of the browser bundle.
 import type { AdObject } from "@/db/schema";
 import type { BulkPreviewObject } from "@/lib/ad-changes";
+import { spendingText, spendingTotal } from "@/lib/ad-change-text";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
@@ -40,10 +41,13 @@ export function BulkStatus({
 }) {
   const t = useTranslations("adAccount.analysis.bulk");
   const common = useTranslations("common");
+  const changes = useTranslations("changes");
+  const format = useFormatter();
   const errorText = useErrorText("adAccount.analysis.bulk");
   const toast = useToast();
   const trigger = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState<BulkPreviewObject[] | null>(null);
+  const [currency, setCurrency] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Outcome[] | null>(null);
   const [loading, startLoading] = useLongTask();
@@ -59,8 +63,9 @@ export function BulkStatus({
     setCount(ids.length);
     startLoading(async () => {
       const result = await runLong("previewBulkStatus", accountId, type, ids);
-      if (result.ok) setPreview(result.objects);
-      else setError(errorText(result.error));
+      if (!result.ok) return setError(errorText(result.error));
+      setCurrency(result.currency);
+      setPreview(result.objects);
     });
   };
   const close = () => {
@@ -86,7 +91,8 @@ export function BulkStatus({
       else toast({ title: t("partial", { after, done, count: result.results.length }), variant: "error" });
     });
 
-  const group = (title: string, list: BulkPreviewObject[], line: (o: BulkPreviewObject) => string | null) =>
+  const resuming = after === "active";
+  const group = (title: string, list: BulkPreviewObject[], line: (o: BulkPreviewObject) => string | null, spends = false) =>
     list.length > 0 && (
       <div className="grid gap-1">
         <h3 className="text-sm font-medium">{title}</h3>
@@ -95,6 +101,7 @@ export function BulkStatus({
             <li key={o.id} className="flex min-w-0 flex-wrap justify-between gap-x-3">
               <span className="min-w-0 break-words">{o.name}</span>
               {line(o) && <span className="figure text-text-secondary">{line(o)}</span>}
+              {spends && <span className="w-full text-xs text-text-secondary">{spendingText(changes, format, type, o.spends, currency)}</span>}
             </li>
           ))}
         </ul>
@@ -143,7 +150,8 @@ export function BulkStatus({
             ) : (
               preview && (
                 <>
-                  {group(t(after === "paused" ? "toPause" : "toResume"), changing, () => t("now", { type, after }))}
+                  {group(t(after === "paused" ? "toPause" : "toResume"), changing, () => t("now", { type, after }), resuming)}
+                  {resuming && changing.length > 1 && <p className="text-sm font-medium">{spendingTotal(changes, format, changing.map((o) => o.spends), currency)}</p>}
                   {group(t(after === "paused" ? "alreadyPaused" : "alreadyActive"), already, () => null)}
                   {group(t("notChangeable"), other, () => null)}
                   {group(t("unreadable"), unreadable, (o) => errorText(o.error as string))}

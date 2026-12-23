@@ -27,6 +27,8 @@ export const COPIED_PER_WINDOW = 100;
 const COPY_FOR_MS = 3 * 60_000;
 const AT_ONCE = 4;
 const JOB_EVERY_MS = 2000;
+/** Zernio knows a copy only after a moment: how often its state is asked for before it counts as not known. */
+const STATE_READS = 3;
 
 export const copyRequest = z.strictObject({
   key: z.uuid(),
@@ -144,8 +146,18 @@ async function copyZernio(changeId: string, source: Source & { kind: "zernio" },
   // Zernio knows a copy only once it has stored it, and reading it through the login stores it. Its request has no
   // status to ask for, so what it made is read back; when it cannot be read yet, the state stays unknown until the sync.
   if (type === "ad") await zernio.readAd(source.key, copy, source.accountId);
-  const live = await zernio.readObject(source.key, source.accountId, type, copy);
-  if (live.ok) run.state = { own: live.value.status === "other" ? ownStatus(live.value.delivery) : live.value.status, effective: live.value.delivery?.toUpperCase() ?? null };
+  const readState = async (): Promise<Run["state"]> => {
+    for (let n = 1; ; n++) {
+      const live = await zernio.readObject(source.key, source.accountId, type, copy);
+      if (live.ok) return { own: live.value.status === "other" ? ownStatus(live.value.delivery) : live.value.status, effective: live.value.delivery?.toUpperCase() ?? null };
+      // The row may be written for 5 minutes only, and the switch and the name may still have to be.
+      if (n === STATE_READS || Date.now() > until) return { own: null, effective: null };
+      await new Promise((resolve) => setTimeout(resolve, JOB_EVERY_MS));
+    }
+  };
+  run.state = await readState();
+  // The member was told the copy starts paused: whatever Zernio made, it is switched off before anybody counts on that.
+  if (run.state.own !== "paused" && "body" in (await writeStep(changeId, source, "pause"))) run.state = await readState();
   if (!run.named) run.named = "body" in (await writeStep(changeId, source, "rename"));
   return run;
 }
@@ -167,7 +179,8 @@ async function storeCopy(tx: Tx, type: AdObject, from: string, id: string, name:
 }
 
 /**
- * Makes the copy a member was shown, always paused (one Zernio made running is reported, never switched off by itself). What is there now must still be what they saw. A failure part-way
+ * Makes the copy a member was shown, always paused: one Zernio made running is switched off, and one whose state nobody
+ * could read is said to be so. What is there now must still be what they saw. A failure part-way
  * keeps what was made and says how much; it is never tried again by itself (a second try is a new preview).
  */
 export async function applyCopy(memberId: string, { key, type, id, name }: z.infer<typeof copyRequest>): Promise<CopyOutcome> {
@@ -197,7 +210,7 @@ export async function applyCopy(memberId: string, { key, type, id, name }: z.inf
   const copy = run.made[id] ?? null;
   const made = Object.keys(run.made).length;
   const running = copy !== null && run.state.own === "active";
-  const problem = running ? "copy_not_paused" : run.stopped ? (copy ? "copy_incomplete" : run.stopped.error) : run.named ? null : "copy_not_named";
+  const problem = running ? "copy_not_paused" : copy !== null && run.state.own === null ? "copy_unchecked" : run.stopped ? (copy ? "copy_incomplete" : run.stopped.error) : run.named ? null : "copy_not_named";
   await finish(recorded.id, problem, copy, null, {
     found,
     request,

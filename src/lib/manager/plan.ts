@@ -1,14 +1,14 @@
 import { and, desc, eq, gt, inArray, lt, type SQL, sql } from "drizzle-orm";
 import { adAccount, adAccountGoal, managerRecommendation, managerRun } from "@/db/schema";
 import { accessFor, livePlanCampaign } from "@/lib/ad-changes";
-import { otherGoal } from "@/lib/ad-goals";
 import { scoreRules } from "@/lib/ad-scores";
 import { syncWindow } from "@/lib/ads-sync";
 import { aiJson, type AiJsonInput, type AiJsonResult } from "@/lib/ai-text";
-import { counted, forLeads } from "@/lib/counted";
+import { counted, forLeads, otherGoalCampaigns } from "@/lib/counted";
 import { db } from "@/lib/db";
+import { leadsUnread } from "@/lib/lead-access";
 import { type AccountFacts, accountPhase, type BudgetFact, explanationSchema, type Explanation, type ManagerRules, type Recommendation, recommend, type Variable } from "@/lib/manager/engine";
-import { weekSoFar } from "@/lib/manager/budgets";
+import { activeDailyBudgets, weekSoFar } from "@/lib/manager/budgets";
 import { managerRules, planDay } from "@/lib/manager/settings";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { addDays } from "@/lib/report-period";
@@ -39,7 +39,11 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
   // The hourly read of the ad's state is newer than the daily one of its creative.
   const running = sql`coalesce(a.effective_status = 'ACTIVE', a.status = 'active')`;
 
-  const [goal, access, week, ads, adsets, totals, nurture, tests, campaigns] = await Promise.all([
+  // The sync holds 30 days: an ad that spent nothing in them may be one that lost months ago. New for sure is what
+  // ADTsunami made, and what spent nothing in the older data either once that was fetched.
+  const olderData = sql`exists (select 1 from ad_backfill b where b.ad_account_id = a.ad_account_id and b.status = 'done')`;
+
+  const [goal, access, week, ads, adsets, totals, nurture, tests, campaigns, access30] = await Promise.all([
     db.select().from(adAccountGoal).where(eq(adAccountGoal.adAccountId, account.id)).then((r) => r[0] ?? null),
     accessFor(account.id),
     weekSoFar(db, account.id, now),
@@ -51,10 +55,12 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
         select l.ad_id, count(*) leads from lead l where l.ad_account_id = ${account.id} and ${counted} and l.ad_id is not null and ${leadDay} between ${since} and ${today} group by 1
       )
       select * from (
-        select a.id, coalesce(a.name, a.id) name, a.adset_id, c.objective, ${running} active, d.spend, d.delivery, d.spend7, d.days7, l.leads,
-          coalesce(s.tired, false) tired, s.frequency, ${changedDaysAgo(sql`a.adset_id, a.campaign_id`)} changed,
+        select a.id, coalesce(a.name, a.id) name, a.adset_id, coalesce(c.id in ${otherGoalCampaigns(account.id)}, false) other_goal, ${running} and coalesce(g.own_status, 'active') = 'active' and coalesce(c.status, 'active') not in ('paused', 'archived', 'deleted') active, d.spend, d.delivery, d.spend7, d.days7, l.leads,
+          coalesce(s.tired, false) tired, s.frequency, ${changedDaysAgo(sql`a.id, a.adset_id, a.campaign_id`)} changed,
           a.effective_status = 'DISAPPROVED' and coalesce(a.own_status, 'active') = 'active' and coalesce(g.own_status, 'active') = 'active' and coalesce(c.status, 'active') in ('active', 'with_issues', 'in_process') rejected,
-          a.own_status = 'paused' and a.effective_status = 'PAUSED' and not exists (select 1 from ad_day x where x.ad_id = a.id and x.spend > 0) and not exists (select 1 from lead x where x.ad_id = a.id) spare,
+          a.own_status = 'paused' and a.effective_status = 'PAUSED' and not exists (select 1 from ad_day x where x.ad_id = a.id and x.spend > 0) and not exists (select 1 from lead x where x.ad_id = a.id)
+            and (${olderData} or exists (select 1 from ad_change x where x.state = 'applied' and x.object_type = 'ad' and x.field in ('create', 'copy') and x.read_back = a.id)
+              or exists (select 1 from ad_change x, jsonb_each_text(x.made) m where x.ad_account_id = a.ad_account_id and x.field = 'copy' and m.value = a.id)) spare,
           (select extract(epoch from now() - max(x.applied_at)) / 86400 from ad_change x join ad o on o.id = x.object_id
             where o.adset_id = a.adset_id and o.id <> a.id and x.object_type = 'ad' and x.state = 'applied' and x.field = 'status' and x.after = 'active') fresh
         from ad a left join d on d.ad_id = a.id left join l on l.ad_id = a.id left join ad_score s on s.ad_id = a.id
@@ -70,19 +76,19 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
       ), l as (
         select r.adset_id, count(*) leads from lead l join r on r.id = l.ad_id where l.ad_account_id = ${account.id} and ${counted} and ${leadDay} between ${since} and ${today} group by 1
       )
-      select s.id, s.name, s.campaign_id, c.objective, d.spend, d.delivery, d.spend7, d.days7, l.leads,
+      select s.id, s.name, s.campaign_id, coalesce(c.id in ${otherGoalCampaigns(account.id)}, false) other_goal, d.spend, d.delivery, d.spend7, d.days7, l.leads,
         ${changedDaysAgo(sql`select s.id union all select s.campaign_id union all select o.id from ad o where o.adset_id = s.id`)} changed
       from adset s join campaign c on c.id = s.campaign_id and c.status = 'active' left join d on d.adset_id = s.id left join l on l.adset_id = s.id
       where s.ad_account_id = ${account.id} and s.own_status = 'active' and s.effective_status = 'ACTIVE'
       order by s.id`),
     db.execute<Record<string, string | null>>(sql`
       select
-        (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${account.id} and d.day between ${d13} and ${today} and ${forLeads("d")}) spend14,
-        (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${account.id} and d.day between ${d29} and ${today} and ${forLeads("d")}) spend30,
-        (select sum(d.clicks)::float / nullif(sum(d.impressions), 0) from ad_day d where d.ad_account_id = ${account.id} and d.day between ${d6} and ${today} and ${forLeads("d")}) ctr7,
-        (select sum(d.clicks)::float / nullif(sum(d.impressions), 0) from ad_day d where d.ad_account_id = ${account.id} and d.day between ${d29} and ${today} and ${forLeads("d")}) ctr30,
-        (select count(*) from lead l where l.ad_account_id = ${account.id} and ${counted} and ${forLeads("l")} and ${leadDay} between ${d13} and ${today}) leads14,
-        (select count(*) from lead l where l.ad_account_id = ${account.id} and ${counted} and ${forLeads("l")} and ${leadDay} between ${d29} and ${today}) leads30`),
+        (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${account.id} and d.day between ${d13} and ${today} and ${forLeads("d", account.id)}) spend14,
+        (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${account.id} and d.day between ${d29} and ${today} and ${forLeads("d", account.id)}) spend30,
+        (select sum(d.clicks)::float / nullif(sum(d.impressions), 0) from ad_day d where d.ad_account_id = ${account.id} and d.day between ${d6} and ${today} and ${forLeads("d", account.id)}) ctr7,
+        (select sum(d.clicks)::float / nullif(sum(d.impressions), 0) from ad_day d where d.ad_account_id = ${account.id} and d.day between ${d29} and ${today} and ${forLeads("d", account.id)}) ctr30,
+        (select count(*) from lead l where l.ad_account_id = ${account.id} and ${counted} and ${forLeads("l", account.id)} and ${leadDay} between ${d13} and ${today}) leads14,
+        (select count(*) from lead l where l.ad_account_id = ${account.id} and ${counted} and ${forLeads("l", account.id)} and ${leadDay} between ${d29} and ${today}) leads30`),
     db.execute<Record<string, string | null>>(sql`
       select
         percentile_cont(0.5) within group (order by extract(epoch from l.first_contact_at - l.created_time) / 60) filter (where l.first_contact_at is not null) median,
@@ -93,26 +99,33 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
         bool_or(status = 'running' or started_on >= ${monday} or decided_at >= ${monday}::date) this_week
       from manager_test where ad_account_id = ${account.id} group by 1`),
     db.execute<Record<string, string | null>>(sql`
-      select c.id, c.name, c.objective, c.daily_budget, coalesce(sum(d.spend), 0) spend7 from campaign c
+      select c.id, c.name, coalesce(c.id in ${otherGoalCampaigns(account.id)}, false) other_goal, c.daily_budget, coalesce(sum(d.spend), 0) spend7 from campaign c
       left join ad_day d on d.campaign_id = c.id and d.ad_account_id = c.ad_account_id and d.day between ${d6} and ${today}
       where c.ad_account_id = ${account.id} and c.status = 'active' group by 1, 2, 3, 4 order by spend7 desc`),
+    leadsUnread([account.id], { since: d29, until: today }),
   ]);
 
   // Budget holders: a campaign's own daily budget from our copy; else its ad sets', read live, those that spend first.
-  // One that was not read leaves the total unknown, and then no increase is proposed against a daily cap.
   // By id: Meta may repeat an ad set in its answer, and there is one open recommendation per object.
   const holders = new Map<string, Pick<BudgetFact, "type" | "id" | "name" | "otherGoal" | "daily">>();
   let reads = 0;
-  let budgetsKnown = true;
   for (const c of campaigns.rows) {
-    if (c.daily_budget !== null) holders.set(c.id as string, { type: "campaign", id: c.id as string, name: c.name as string, otherGoal: otherGoal(c.objective), daily: num(c.daily_budget) });
+    if (c.daily_budget !== null) holders.set(c.id as string, { type: "campaign", id: c.id as string, name: c.name as string, otherGoal: (c.other_goal as unknown) === true, daily: num(c.daily_budget) });
     else {
       const live = reads++ < LIVE_READS_PER_RUN ? await livePlanCampaign(c.id as string) : null;
-      budgetsKnown &&= live !== null;
       for (const s of live?.adsets ?? []) {
-        if (s.status === "active" && s.dailyBudget !== null) holders.set(s.id, { type: "adset", id: s.id, name: s.name ?? s.id, otherGoal: otherGoal(c.objective), daily: Number(metaAmountToMajor(s.dailyBudget, account.currency)) });
+        if (s.status === "active" && s.dailyBudget !== null) holders.set(s.id, { type: "adset", id: s.id, name: s.name ?? s.id, otherGoal: (c.other_goal as unknown) === true, daily: Number(metaAmountToMajor(s.dailyBudget, account.currency)) });
       }
     }
+  }
+  // The caps hold for everything that may spend, also what is no holder here (a lifetime budget, a campaign with issues):
+  // unless all of it is known, no increase is proposed. Asked only when an increase may be.
+  const target = numOrNull(goal?.targetCpl);
+  const all = target !== null && (goal?.dailySpendCap || goal?.weeklySpendCap) ? await activeDailyBudgets(account.id) : null;
+  for (const h of all ? [...holders.values()] : []) {
+    const daily = all?.get(h.id);
+    if (daily === undefined) holders.delete(h.id);
+    else h.daily = daily;
   }
   const budgets: BudgetFact[] = [];
   for (const h of holders.values()) {
@@ -123,7 +136,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
         (select count(distinct day) from ad_day where ad_account_id = ${account.id} and ${column} = ${h.id} and day between ${d6} and ${today} and spend > 0) days7,
         (select count(*) from (select day from ad_day where ad_account_id = ${account.id} and ${column} = ${h.id} and day between ${d6} and ${today} group by day having sum(spend) >= ${h.daily * rules.scaleSpentShare}) x) near,
         (select count(*) from lead l where l.ad_account_id = ${account.id} and ${counted} and l.${column} = ${h.id} and ${leadDay} between ${d6} and ${today}) leads7,
-        (select extract(epoch from now() - max(c.applied_at)) / 86400 from ad_change c where c.state = 'applied' and c.field = 'daily_budget' and c.object_id = ${h.id}) changed`);
+        ${changedDaysAgo(sql`select ${h.id}::text union all select s.id from adset s where s.campaign_id = ${h.id} union all select s.campaign_id from adset s where s.id = ${h.id} union all select o.id from ad o where o.${column} = ${h.id}`)} changed`);
     const r = rows[0];
     budgets.push({ ...h, spend7: num(r.spend7), days7: num(r.days7), leads7: num(r.leads7), daysNearBudget: num(r.near), changedDaysAgo: numOrNull(r.changed) });
   }
@@ -134,7 +147,8 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
   return {
     currency: account.currency,
     writable: access === "ok",
-    target: numOrNull(goal?.targetCpl),
+    target,
+    leadsUnread: access30.has(account.id),
     dailyCap: numOrNull(goal?.dailySpendCap),
     weeklyCap: numOrNull(goal?.weeklySpendCap),
     window,
@@ -145,12 +159,12 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
     weekSpend: week.week,
     todaySpend: week.today,
     daysLeft: week.daysLeft,
-    budgetsTotal: [...holders.values()].reduce((s, h) => s + h.daily, 0),
-    budgetsKnown,
+    budgetsTotal: [...(all?.values() ?? [...holders.values()].map((h) => h.daily))].reduce((s, daily) => s + daily, 0),
+    budgetsKnown: all !== null,
     ads: ads.rows.map((a) => ({
       id: a.id as string,
       name: a.name as string,
-      otherGoal: otherGoal(a.objective),
+      otherGoal: (a.other_goal as unknown) === true,
       adsetId: a.adset_id,
       active: (a.active as unknown) === true,
       rejected: (a.rejected as unknown) === true,
@@ -168,7 +182,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
     adsets: adsets.rows.map((s) => ({
       id: s.id as string,
       name: s.name as string,
-      otherGoal: otherGoal(s.objective),
+      otherGoal: (s.other_goal as unknown) === true,
       campaignId: s.campaign_id as string,
       spend: num(s.spend),
       leads: num(s.leads),

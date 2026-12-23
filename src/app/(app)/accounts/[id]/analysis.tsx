@@ -10,6 +10,7 @@ import { DateField } from "@/components/date-field";
 import { FigureValue } from "@/components/figure";
 import { FilterBar } from "@/components/filter-bar";
 import { FilterMore } from "@/components/filter-more";
+import { LeadsUnreadNote } from "@/components/leads-unread";
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { Panel } from "@/components/panel";
 import { SegmentedControl } from "@/components/segmented-control";
@@ -44,6 +45,7 @@ import { type Basis, LANES, type Lane, quadrantScale, SHORTCUTS, type Shortcut }
 import { syncWindow } from "@/lib/ads-sync";
 import { listViews } from "@/lib/analysis-views";
 import { withoutQueryValues } from "@/lib/db";
+import type { LeadsUnread } from "@/lib/lead-access";
 import { AnalysisTable } from "./analysis-table";
 import { chip, LaneBadge } from "./analysis-parts";
 import { SavedViews } from "./saved-views";
@@ -252,7 +254,7 @@ export async function Analysis({ account, params, access, fetchedSince }: { acco
       </div>
 
       <div className="grid gap-10 transition-opacity group-has-[[data-pending]]/live:opacity-60">
-        <Decision t={t} f={f} lanes={data.lanes} basis={data.basis} floor={{ spend: data.basis.cpl === null ? null : rules.minSpendMultiple * data.basis.cpl, leads: rules.minLeads }} money={money} href={href} levelWord={levelWord} />
+        <Decision t={t} f={f} lanes={data.lanes} basis={data.basis} unread={data.unread} floor={{ spend: data.basis.cpl === null ? null : rules.minSpendMultiple * data.basis.cpl, leads: rules.minLeads }} money={money} href={href} levelWord={levelWord} />
         <Quadrant t={t} rows={data.judged} basis={data.basis} money={money} levelWord={levelWord} />
 
         <Panel
@@ -357,6 +359,8 @@ function reasonText(t: Translate, r: AnalysisRow, money: Money, change: (v: numb
       return t("reasons.noSpend", { leads: first.leads });
     case "otherGoal":
       return t("reasons.otherGoal");
+    case "leadsUnread":
+      return t("reasons.leadsUnread");
     case "learning":
       return first.minSpend === null ? t("reasons.noBasis") : t("reasons.learning", { spend: money(first.spend), leads: first.leads, minSpend: money(first.minSpend), minLeads: first.minLeads });
     default:
@@ -370,6 +374,7 @@ async function Decision({
   f,
   lanes,
   basis,
+  unread,
   floor,
   money,
   href,
@@ -379,6 +384,7 @@ async function Decision({
   f: AnalysisFilters;
   lanes: LaneData[];
   basis: Basis;
+  unread: LeadsUnread | null;
   floor: { spend: number | null; leads: number };
   money: Money;
   href: (change: Record<string, string | null>) => string;
@@ -390,7 +396,7 @@ async function Decision({
   return (
     <Panel variant="plain" headingLevel={3} aria-labelledby="analysis-decision-title" title={<span id="analysis-decision-title">{t("decision.title")}</span>} bodyClassName="grid gap-6">
       <div className="grid gap-1">
-        <p className="text-sm">{basis.cpl === null ? t("decision.basisNone") : t(basis.kind === "target" ? "decision.basisTarget" : "decision.basisAverage", { value: money(basis.cpl) })}</p>
+        {unread ? <LeadsUnreadNote unread={unread} /> : <p className="text-sm">{basis.cpl === null ? t("decision.basisNone") : t(basis.kind === "target" ? "decision.basisTarget" : "decision.basisAverage", { value: money(basis.cpl) })}</p>}
         {floor.spend !== null && <p className="text-xs text-muted-foreground">{t("decision.floor", { spend: money(floor.spend), leads: floor.leads })}</p>}
       </div>
       {/* Four columns set apart by space; the lane the rows are filtered by carries the leading ink bar (§5). */}

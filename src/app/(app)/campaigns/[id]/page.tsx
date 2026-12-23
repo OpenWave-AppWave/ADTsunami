@@ -95,7 +95,7 @@ export default async function CampaignPage({ params }: Props) {
                   size="default"
                 />
               )}
-              {controls && !removed && <ObjectMenu ownPage editable type="campaign" id={found.id} name={name} accountId={found.adAccountId} />}
+              {controls && !removed && <ObjectMenu ownPage editable type="campaign" id={found.id} name={name} accountId={found.adAccountId} currency={found.currency} />}
               {controls && !removed && (
                 <Link href={newAdLink({ account: found.adAccountId, campaign: found.id })} className={buttonVariants()}>
                   {tc("addAdset")}
@@ -159,6 +159,7 @@ export default async function CampaignPage({ params }: Props) {
                                 id={a.id}
                                 name={a.name ?? a.id}
                                 accountId={found.adAccountId}
+                                currency={found.currency}
                                 editable={!removed && liveSwitch(a) !== null}
                                 add={newAdLink({ account: found.adAccountId, campaign: found.id, adset: a.id })}
                                 edit={`/campaigns/edit/adset/${a.id}?${new URLSearchParams({ from: `/campaigns/${found.id}` })}`}
@@ -222,6 +223,7 @@ export default async function CampaignPage({ params }: Props) {
                           id={a.id}
                           name={a.name ?? a.id}
                           accountId={found.adAccountId}
+                          currency={found.currency}
                           editable={a.status !== "other"}
                           details={`/ads/${a.id}`}
                           edit={`/campaigns/edit/ad/${a.id}?${new URLSearchParams({ from: `/campaigns/${found.id}` })}`}

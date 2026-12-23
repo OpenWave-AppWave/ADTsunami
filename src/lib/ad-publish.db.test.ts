@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { ad, adAccount, adBrief, adChange, adCopyVersion, adImage, adPublish, adset, adVideo, appSetting, campaign, changePreview, metaConnection } from "@/db/schema";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import { applyChange, previewChange } from "@/lib/ad-changes";
-import { continuePublish, deleteCreated, previewPublish, publishTargets, startPublish } from "@/lib/ad-publish";
+import { continuePublish, deleteCreated, previewPublish, publishForPage, publishTargets, startPublish } from "@/lib/ad-publish";
 import type { PublishInput } from "@/lib/ad-publish-plan";
 import { remember } from "@/lib/ad-copy";
 import { removeVideoFiles } from "@/lib/ad-videos";
@@ -40,6 +40,8 @@ let children: Map<string, string[]>;
 /** The account Zernio's live read puts the job's ad set in, and the currency Zernio reports for the account. */
 let jobAdsetAccount: string;
 let zernioCurrency: string | null;
+/** Why Zernio's ad job failed, instead of what it made. */
+let jobError: string | null;
 /** Whether the Page has a WhatsApp number an ad can open a chat with. */
 let hasWhatsapp: boolean;
 /** The Page's Instagram account, the Pages the native account may promote, whether the accounts say whom their ads are for, and a read that fails. */
@@ -130,6 +132,7 @@ function zernio(method: string, path: string) {
   if (method === "POST" && path.endsWith("/videos")) return json({ id: "vjob_1", type: "ad_video_upload", status: "queued" }, 202);
   if (path === "/jobs/vjob_1") return json({ id: "vjob_1", status: { processing: "running", ready: "succeeded", error: "failed" }[videoAnswer], result: videoAnswer === "ready" ? { platformVideoId: "9902", thumbnailUrl: null } : null });
   if (path.endsWith("/videos/9902")) return json({ status: videoAnswer });
+  if (path === "/jobs/job_1" && jobError) return json({ id: "job_1", status: "failed", result: null, errors: [{ code: jobError }] });
   if (path === "/jobs/job_1") return json({ id: "job_1", status: "succeeded", result: { ads: [{ adId: "zad_1", platformAdId: "88003" }], campaignId: null, platformCampaignId: "88001", adSetId: null, platformAdSetId: "88002" }, errors: [] });
   if (method === "DELETE") {
     switches.set(path.split("/").at(-1) as string, "DELETED");
@@ -139,6 +142,10 @@ function zernio(method: string, path: string) {
   if (path === `/ad-accounts/act_${ZERNIO}`) return json({ id: "za_1", platformAdAccountId: `act_${ZERNIO}`, currency: zernioCurrency });
   const id = path.split("/").at(-1) as string;
   if (id === JOINED[ZERNIO].adset) return json({ platformFields: { ...joinedNow(ZERNIO), ads: { data: (children.get(id) ?? []).map((ad) => ({ id: ad, adset_id: id, status: "PAUSED" })) } } });
+  if (id === JOINED[ZERNIO].campaign) {
+    const ads = (children.get(id) ?? []).map((ad) => ({ id: ad, adset_id: JOINED[ZERNIO].adset, status: "PAUSED" }));
+    return json({ platformFields: { id, name: "Dawna kampania", account_id: ZERNIO, status: "ACTIVE", adsets: { data: [{ id: JOINED[ZERNIO].adset, status: "ACTIVE" }] }, ads: { data: ads } } });
+  }
   const parent = id === "88002" ? { account_id: jobAdsetAccount, campaign_id: "88001" } : { account_id: ZERNIO };
   return json({ platformFields: { id, name: "Obiekt", ...parent, status: switches.get(id) ?? "PAUSED", effective_status: "PAUSED", daily_budget: id === BUDGETED ? "5000" : "0", lifetime_budget: "0", budget_remaining: "0", adsets: { data: [] } } });
 }
@@ -251,6 +258,7 @@ beforeEach(() => {
   joinable = {};
   jobAdsetAccount = ZERNIO;
   zernioCurrency = "PLN";
+  jobError = null;
   hasWhatsapp = true;
   instagram = null;
   promotable = [PAGE];
@@ -346,6 +354,42 @@ describe("publishing natively", () => {
     failing = null;
     expect(await continuePublish(memberId, request.key)).toEqual({ ok: false, error: "outcome_unknown" });
     expect(edges().filter((e) => e === "campaigns")).toHaveLength(1);
+  });
+
+  it("does not make a campaign again whose id was lost between Meta's answer and our note of it", async () => {
+    const request = input();
+    expect((await previewPublish(memberId, request)).ok).toBe(true);
+    // The server (or the database) goes away right after Meta made the campaign.
+    await db.execute(sql`create function test_lost() returns trigger language plpgsql as $$ begin if new.progress -> 'campaign' ->> 'id' is not null then raise exception 'lost'; end if; return new; end $$`);
+    await db.execute(sql`create trigger test_lost before update on ad_publish for each row execute function test_lost()`);
+    try {
+      await expect(startPublish(memberId, request)).rejects.toThrow();
+    } finally {
+      await db.execute(sql`drop trigger test_lost on ad_publish; drop function test_lost()`);
+    }
+    await db.update(adPublish).set({ runningUntil: sql`now() - interval '1 second'` }).where(eq(adPublish.id, request.key));
+    expect(await continuePublish(memberId, request.key)).toEqual({ ok: false, error: "outcome_unknown" });
+    expect(edges().filter((e) => e === "campaigns")).toHaveLength(1);
+    // Nor does it say that everything is deleted.
+    expect(await deleteCreated(memberId, request.key)).toEqual({ ok: false, error: "delete_unknown" });
+    expect(await publish(request.key)).toMatchObject({ state: "failed", errorCode: "outcome_unknown", runningUntil: null });
+  });
+
+  it("is finished only by the member who confirmed it, and only for a day", async () => {
+    const request = input();
+    failing = { edge: "adsets", how: "refuse" };
+    await published(request);
+    failing = null;
+    const sent = writes.length;
+    const other = await createMember(`publish.next.${randomBytes(3).toString("hex")}@db-test.example`, "Next Publisher", "db-test-password-1234");
+    if (!other.ok) throw new Error("member");
+    expect(await continuePublish(other.userId, request.key)).toEqual({ ok: false, error: "publish_not_yours" });
+    expect(await publishForPage(request.key, other.userId)).toMatchObject({ continueRefused: "publish_not_yours" });
+    await db.update(adPublish).set({ createdAt: sql`now() - interval '25 hours'` }).where(eq(adPublish.id, request.key));
+    expect(await continuePublish(memberId, request.key)).toEqual({ ok: false, error: "publish_too_old" });
+    expect(writes).toHaveLength(sent);
+    await db.update(adPublish).set({ createdAt: sql`now() - interval '23 hours'` }).where(eq(adPublish.id, request.key));
+    expect(await continuePublish(memberId, request.key)).toEqual({ ok: true, running: false });
   });
 
   it("refuses while a compliance note is not ticked, before anything is sent", async () => {
@@ -601,6 +645,40 @@ describe("an ad in an existing ad set", () => {
     } finally {
       await db.update(campaign).set({ objective: "OUTCOME_LEADS" }).where(eq(campaign.id, JOINED[account].campaign));
     }
+  });
+
+  it.each([NATIVE, ZERNIO])("is made only while the ad set is as the summary showed it: %s", async (account) => {
+    const request = joining(account);
+    expect((await previewPublish(memberId, request)).ok).toBe(true);
+    joinable = { daily_budget: "90000" };
+    expect(await startPublish(memberId, request)).toEqual({ ok: false, error: "preview_expired" });
+    expect(writes).toEqual([]);
+
+    // The same when it changed between two tries.
+    joinable = {};
+    const stopped = joining(account);
+    failing = { edge: "ads", how: "refuse" };
+    await published(stopped);
+    failing = null;
+    const sent = writes.length;
+    joinable = { daily_budget: "90000" };
+    expect(await continuePublish(memberId, stopped.key)).toEqual({ ok: false, error: "adset_changed" });
+    expect(writes).toHaveLength(sent);
+    joinable = {};
+    expect(await continuePublish(memberId, stopped.key)).toEqual({ ok: true, running: false });
+  });
+
+  it("through Zernio is deleted from a chosen campaign only while that holds another ad", async () => {
+    const request: PublishInput = { ...input(ZERNIO), campaign: { kind: "existing", id: JOINED[ZERNIO].campaign } };
+    await published(request);
+    expect((await publish(request.key)).progress.ad?.id).toBe("88003");
+    writes = [];
+    children.set(JOINED[ZERNIO].campaign, ["88003"]);
+    expect(await deleteCreated(memberId, request.key)).toEqual({ ok: false, error: "campaign_would_go" });
+    expect(writes).toEqual([]);
+    children.set(JOINED[ZERNIO].campaign, ["88003", "88009"]);
+    expect(await deleteCreated(memberId, request.key)).toEqual({ ok: true });
+    expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual(["DELETE /ads/88003"]);
   });
 
   it("goes into a campaign that holds the budget, which takes no new ad set of ours", async () => {
@@ -887,6 +965,57 @@ describe("publishing through Zernio", () => {
     writes = [];
     expect(await deleteCreated(memberId, request.key)).toEqual({ ok: true });
     expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual(["DELETE /ads/88003"]);
+  });
+
+  it("sets a budget only in the currency Zernio reports for the account", async () => {
+    for (const currency of ["KWD", null]) {
+      zernioCurrency = currency;
+      expect(await previewPublish(memberId, input(ZERNIO))).toEqual({ ok: false, error: "currency_unknown" });
+    }
+    // Also when it turns out after the summary.
+    zernioCurrency = "PLN";
+    const request = input(ZERNIO);
+    expect((await previewPublish(memberId, request)).ok).toBe(true);
+    zernioCurrency = "KWD";
+    expect(await startPublish(memberId, request)).toEqual({ ok: false, error: "currency_unknown" });
+    expect(writes).toEqual([]);
+  });
+
+  it.each(["outcome_unknown", "job_abandoned"])("does not call a job of unknown outcome refused, and never sends it again: %s", async (code) => {
+    jobError = code;
+    const request = input(ZERNIO);
+    await published(request);
+    expect(await publish(request.key)).toMatchObject({ state: "failed", errorCode: "outcome_unknown" });
+    jobError = null;
+    expect(await continuePublish(memberId, request.key)).toEqual({ ok: false, error: "outcome_unknown" });
+    expect(edges().filter((e) => e === "ads")).toHaveLength(1);
+    expect(await deleteCreated(memberId, request.key)).toEqual({ ok: false, error: "delete_unknown" });
+  });
+
+  it("does not say deleted while the ad is still being made", async () => {
+    const request = input(ZERNIO);
+    failing = { edge: "ads", how: "refuse" };
+    await published(request);
+    // As a job left running leaves it: a pending row and no ad yet.
+    const [{ connectionId }] = await db.select({ connectionId: adAccount.connectionId }).from(adAccount).where(eq(adAccount.id, ZERNIO));
+    const [{ id }] = await db
+      .insert(adChange)
+      .values({ connectionId: connectionId ?? "", source: "zernio", adAccountId: ZERNIO, objectType: "ad", objectId: `${request.key}:ad`, objectName: "Reklama", field: "create", before: "", after: "{}", requestedBy: memberId, idempotencyKey: randomUUID() })
+      .returning({ id: adChange.id });
+    await db.update(adPublish).set({ errorCode: "publish_waiting", progress: { ...(await publish(request.key)).progress, ad: { change: id, job: "job_1" } } }).where(eq(adPublish.id, request.key));
+    expect(await deleteCreated(memberId, request.key)).toEqual({ ok: false, error: "publish_waiting" });
+    expect(await publish(request.key)).toMatchObject({ state: "failed", errorCode: "publish_waiting" });
+    failing = null;
+    expect(await continuePublish(memberId, request.key)).toEqual({ ok: true, running: false });
+  });
+
+  it("refuses a picture larger than Zernio takes before anything is sent", async () => {
+    const [large] = await db
+      .insert(adImage)
+      .values({ briefId, copyVersionId: versionId, adIndex: 0, model: "m", format: "square", width: 1080, height: 1080, prompt: "p", taskUuid: randomUUID(), status: "done", image: Buffer.alloc(3_300_001), imageType: "image/png" })
+      .returning({ id: adImage.id });
+    expect(await previewPublish(memberId, { ...input(ZERNIO), imageId: large.id })).toEqual({ ok: false, error: "photo_too_large" });
+    expect((await previewPublish(memberId, { ...input(), imageId: large.id })).ok).toBe(true);
   });
 
   it("keeps the ad set and campaign Zernio's job names only when they are in this publish's account", async () => {

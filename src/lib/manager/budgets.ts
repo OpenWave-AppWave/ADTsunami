@@ -1,8 +1,9 @@
 import { and, eq, gte, sql } from "drizzle-orm";
-import { adAccount, adDay, metaConnection } from "@/db/schema";
-import { livePlanCampaign } from "@/lib/ad-changes";
+import { adAccount, adAccountGoal, adDay, metaConnection } from "@/db/schema";
+import { livePlanCampaign, STALE } from "@/lib/ad-changes";
 import { providerFor, syncWindow } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
+import { weekRoom } from "@/lib/manager/engine";
 import { planDay } from "@/lib/manager/settings";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { addDays } from "@/lib/report-period";
@@ -65,5 +66,52 @@ export async function weekSoFar(tx: Tx | typeof db, accountId: string, now: Date
     week: Number(spent.week),
     today: account?.syncedAt && day(account.syncedAt) === today ? Number(spent.today) : null,
     daysLeft: Math.max(0, Math.round((Date.parse(addDays(monday, 6)) - Date.parse(today)) / 86_400_000)),
+  };
+}
+
+/** What all daily budgets of the account may come to within its weekly cap; null when the results were not synced today. */
+export async function roomThisWeek(tx: Tx | typeof db, accountId: string, cap: number, now: Date): Promise<number | null> {
+  const { week, today, daysLeft } = await weekSoFar(tx, accountId, now);
+  return today === null ? null : weekRoom(cap, week, today, daysLeft);
+}
+
+/**
+ * Whether anything else on the account may spend more than `since` read: a budget changed, or an object switched on, by
+ * anyone since then or on its way now. What the read did not see must not make room for an increase.
+ */
+export async function movedSince(tx: Tx | typeof db, accountId: string, objectId: string, since: Date) {
+  const { rows } = await tx.execute(sql`
+    select 1 from ad_change c
+    where c.ad_account_id = ${accountId} and c.object_id <> ${objectId}
+      and (c.field in ('daily_budget', 'lifetime_budget') or (c.field = 'status' and c.after = 'active'))
+      and ((c.state = 'pending' and c.requested_at > now() - ${STALE}::interval) or c.requested_at >= ${since.toISOString()}::timestamptz at time zone 'UTC' or c.applied_at >= ${since.toISOString()}::timestamptz at time zone 'UTC')
+    limit 1`);
+  return rows.length > 0;
+}
+
+/**
+ * Whether a member's raise of a daily budget to `after` fits the account's caps, as autopilot's must: every active budget
+ * is read live now, and the answer (an error code refuses) is asked in the transaction that records the change, under
+ * the account's lock, so two raises accepted together cannot pass a cap that each of them alone would keep.
+ */
+export async function raiseWithinCaps(accountId: string, objectId: string, after: number, now = new Date()): Promise<(tx: Tx) => Promise<string | null>> {
+  const capsOf = async (tx: Tx | typeof db) => {
+    const [goal] = await tx.select({ daily: adAccountGoal.dailySpendCap, weekly: adAccountGoal.weeklySpendCap }).from(adAccountGoal).where(eq(adAccountGoal.adAccountId, accountId));
+    return { daily: goal?.daily ? Number(goal.daily) : null, weekly: goal?.weekly ? Number(goal.weekly) : null };
+  };
+  const readAt = new Date();
+  const before = await capsOf(db);
+  const budgets = before.daily === null && before.weekly === null ? null : await activeDailyBudgets(accountId);
+  return async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${accountId}`}))`);
+    const { daily, weekly } = await capsOf(tx);
+    if (daily === null && weekly === null) return null;
+    if (!budgets?.has(objectId)) return "budgets_unknown";
+    if (await movedSince(tx, accountId, objectId, readAt)) return "change_in_progress";
+    const total = [...budgets].reduce((sum, [id, amount]) => (id === objectId ? sum : sum + amount), after);
+    if (daily !== null && total > daily + 1e-9) return "daily_cap";
+    if (weekly === null) return null;
+    const room = await roomThisWeek(tx, accountId, weekly, now);
+    return room === null ? "spend_unknown" : total > room + 1e-9 ? "weekly_cap" : null;
   };
 }

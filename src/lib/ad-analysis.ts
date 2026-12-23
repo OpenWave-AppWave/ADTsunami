@@ -2,11 +2,11 @@ import { eq, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { adset, campaign } from "@/db/schema";
 import { backfillLimit } from "@/lib/ad-backfill";
-import { otherGoal } from "@/lib/ad-goals";
 import type { ScoreRules } from "@/lib/ad-score-rules";
 import { type Basis, LANES, type Lane, verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
-import { counted, forLeads } from "@/lib/counted";
+import { counted, forLeads, otherGoalCampaigns } from "@/lib/counted";
 import { db } from "@/lib/db";
+import { leadsUnread } from "@/lib/lead-access";
 import { type Period, presetPeriod } from "@/lib/stats";
 
 /**
@@ -173,8 +173,8 @@ export type RawRow = {
   key: string;
   name: string;
   parent: string | null;
-  /** Its campaign's; null while nobody read it. */
-  objective: string | null;
+  /** Lead forms say nothing about its campaign (`otherGoalCampaigns`). */
+  otherGoal: boolean;
   status: string | null;
   format: string | null;
   image: "media" | "thumbnail" | null;
@@ -212,7 +212,7 @@ export const DAY_SUMS = sql`sum(d.spend) spend, sum(d.impressions) impressions, 
 export const videoAds = (accountId: string) => sql`v as materialized (select x.id from ad x where (x.ad_account_id = ${accountId} or x.ad_account_id is null) and x.creative->>'format' = 'video')`;
 export const LEAD_SUMS = sql`count(*) leads, count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won`;
 
-export type Sums = Omit<RawRow, "key" | "name" | "parent" | "objective" | "status" | "format" | "image" | "resultType">;
+export type Sums = Omit<RawRow, "key" | "name" | "parent" | "otherGoal" | "status" | "format" | "image" | "resultType">;
 
 /** `prefix`: more than one set of sums in a row. */
 export function sumsOf(r: Record<string, unknown>, prefix = ""): Sums {
@@ -291,14 +291,14 @@ export async function analysisRows(account: Account, f: Pick<AnalysisFilters, "p
       group by 1
     ), k as (select k from d union select k from l)
     select k.k key, d.spend, d.impressions, d.clicks, d.results, d.result_type, d.link_clicks, d.link_impressions, d.link_spend, d.landing_page_views, d.landing_spend,
-      d.video_plays, d.video_impressions, d.thruplays, d.hold_plays, l.leads, l.qualified, l.won, c.objective, ${names}
+      d.video_plays, d.video_impressions, d.thruplays, d.hold_plays, l.leads, l.qualified, l.won, coalesce(c.id in ${otherGoalCampaigns(account.id)}, false) other_goal, ${names}
       left join d on d.k = k.k left join l on l.k = k.k
     where k.k is not null`);
   return rows.map((r) => ({
     key: r.key as string,
     name: r.name as string,
     parent: r.parent as string | null,
-    objective: r.objective as string | null,
+    otherGoal: r.other_goal as boolean,
     status: r.status as string | null,
     format: r.format as string | null,
     image: r.has_media ? "media" : r.has_thumbnail ? "thumbnail" : null,
@@ -312,10 +312,10 @@ export async function accountTotals(account: Account, period: Period) {
   const { rows } = await db.execute<Record<string, string | null>>(sql`
     select d.*, (select target_cpl from ad_account_goal where ad_account_id = ${account.id}) target, l.*
     from (
-      select coalesce(sum(d.spend), 0) spend, coalesce(sum(d.spend) filter (where ${forLeads("d")}), 0) basis_spend
+      select coalesce(sum(d.spend), 0) spend, coalesce(sum(d.spend) filter (where ${forLeads("d", account.id)}), 0) basis_spend
       from ad_day d where d.ad_account_id = ${account.id} and d.day between ${period.since} and ${period.until}
     ) d, (
-      select count(*) leads, count(*) filter (where ${forLeads("l")}) basis_leads, count(*) filter (where l.qualified_at is not null and ${forLeads("l")}) basis_qualified
+      select count(*) leads, count(*) filter (where ${forLeads("l", account.id)}) basis_leads, count(*) filter (where l.qualified_at is not null and ${forLeads("l", account.id)}) basis_qualified
       from lead l where l.ad_account_id = ${account.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${period.since} and ${period.until}
     ) l`);
   const [r] = rows;
@@ -353,8 +353,8 @@ export function ratiosOf(s: Sums) {
 /** A row with its ratios (null: "—") and its verdict. */
 export type AnalysisRow = RawRow & Record<Ratio, number | null> & { verdict: Verdict };
 
-export function rateRow(r: RawRow, basis: Basis, accountCpq: number | null, rules: ScoreRules): AnalysisRow {
-  return { ...r, ...ratiosOf(r), verdict: verdict({ ...r, otherGoal: otherGoal(r.objective) }, basis, accountCpq, rules) };
+export function rateRow(r: RawRow, basis: Basis, accountCpq: number | null, rules: ScoreRules, unread = false): AnalysisRow {
+  return { ...r, ...ratiosOf(r), verdict: verdict({ ...r, leadsUnread: unread }, basis, accountCpq, rules) };
 }
 
 /** The row filters that need the sums: has leads, min spend, max CPL (rows without a CPL do not pass) and the name. */
@@ -381,17 +381,19 @@ export function sortRows(rows: AnalysisRow[], sort: SortKey, dir: "asc" | "desc"
 
 /**
  * The analysis of one account for its filters: the basis, the four lanes (counts and their top rows by spend, over every
- * row the other filters let through), the quadrant's rows and the listed rows (the lane filter applied), sorted.
+ * row the other filters let through), the quadrant's rows and the listed rows (the lane filter applied), sorted. While the
+ * account's leads cannot be read (`unread`) no row is judged.
  */
 export async function adAnalysis(account: Account, f: AnalysisFilters, rules: ScoreRules) {
-  const [raw, totals] = await Promise.all([analysisRows(account, f), accountTotals(account, f.period)]);
-  const basis = verdictBasis(totals.target, totals.basis);
+  const [raw, totals, access] = await Promise.all([analysisRows(account, f), accountTotals(account, f.period), leadsUnread([account.id], f.period)]);
+  const unread = access.get(account.id) ?? null;
+  const basis = unread ? { ...verdictBasis(totals.target, totals.basis), cpl: null } : verdictBasis(totals.target, totals.basis);
   const accountCpq = div(totals.basis.spend, totals.basis.qualified);
-  const rated = raw.map((r) => rateRow(r, basis, accountCpq, rules)).filter((r) => matchesRow(r, f));
+  const rated = raw.map((r) => rateRow(r, basis, accountCpq, rules, unread !== null)).filter((r) => matchesRow(r, f));
   const lanes = LANES.map((lane) => {
     const rows = rated.filter((r) => r.verdict.lane === lane);
     return { lane, count: rows.length, top: sortRows(rows, "spend", "desc").slice(0, 3) };
   });
   const listed = sortRows(f.lane ? rated.filter((r) => r.verdict.lane === f.lane) : rated, f.sort, f.dir);
-  return { basis, accountCpq, lanes, judged: rated, rows: listed };
+  return { basis, unread, accountCpq, lanes, judged: rated, rows: listed };
 }

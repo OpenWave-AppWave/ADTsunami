@@ -629,6 +629,16 @@ describe("copies and removals (feature 022)", () => {
     for (const request of [zernio(), zernio({ after: "Inna" }), zernio({ objectType: "ad" }), writeRequest({ ...row, source: "zernio", objectType: "ad" }, { step: "rename", made: { "9001": "7900" } })]) expect(() => assertWriteAllowed(request)).not.toThrow();
   });
 
+  it("pauses only the copy this row made through Zernio, each write under a key of its own", () => {
+    const copied = { ...row, source: "zernio" } as const;
+    const pause = writeRequest(copied, { step: "pause", made: { "9001": "9900" } });
+    expect(pause).toEqual({ service: "zernio", method: "PATCH", path: "/campaigns/9900", body: { status: "paused" }, headers: { "Idempotency-Key": "k-pause" } });
+    expect(() => assertWriteAllowed(pause)).not.toThrow();
+    expect(writeRequest(copied, { step: "rename", made: { "9001": "9900" } }).headers).toEqual({ "Idempotency-Key": "k-rename" });
+    expect(() => writeRequest(copied, { step: "pause" })).toThrow(ForbiddenCall);
+    expect(() => writeRequest(row, { appsecretProof: proof, step: "pause", made: { "9001": "9900" } })).toThrow(ForbiddenCall);
+  });
+
   it("refuses an id the member was not shown, a second copy, a parent this row did not make, and a rename before the copy", () => {
     expect(() => step("5555", { "9001": "9900" })).toThrow(ForbiddenCall);
     expect(() => step("9001", { "9001": "9900" })).toThrow(ForbiddenCall);
