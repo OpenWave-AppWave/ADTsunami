@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { account, accountEvent, adAccount, apiKey, appConnection, appSetting, connectionCode, invite, managerAutopilot, metaConnection, oauthGrant, oceanProposal, passwordReset, session, user, zernioConnect } from "@/db/schema";
@@ -254,15 +254,21 @@ async function endOffersOf(tx: Tx, memberId: string, actorId: string) {
   await noteAccountsOf(tx, memberId, actorId);
 }
 
+/** What a "check them" notice lists at most, in characters. */
+const NAMES_MAX = 4000;
+
 /**
- * Accounts the member could still be in: they reactivated them, set the temporary password that was then replaced, or
- * made them through an invite of theirs in the last 30 days, and nobody can tell by whom. A reset by email or a later
- * temporary password from somebody else settles it.
+ * Accounts the member could still be in, closed ones too: they reactivated them, set the temporary password that was
+ * then replaced, or in the last 30 days made the invite or answered for the mail server that carried the invite or the
+ * reset link; nobody can tell who used it. Only a later password that did not pass through them settles it.
  */
 async function noteAccountsOf(tx: Tx, memberId: string, actorId: string) {
-  const last = sql`(select e.actor_id from ${accountEvent} e where e.type in ('temporary_password_set', 'member_reactivated', 'password_reset') and e.target_user_id = ${user.id} order by e.created_at desc limit 1)`;
-  const accounts = await tx.select({ name: user.name }).from(user).where(and(isNull(user.deactivatedAt), eq(user.mustChangePassword, false), ne(user.id, memberId), sql`coalesce(${last}, (select i.created_by_id from ${invite} i where i.email = ${user.email} and i.accepted_at > now() - interval '30 days' limit 1)) = ${memberId}`)).orderBy(user.name);
-  if (accounts.length) await tx.insert(accountEvent).values({ type: "accounts_to_check", actorId, targetUserId: memberId, detail: accounts.map((a) => a.name).join(", ").slice(0, 300) });
+  const answeredAt = (at: SQL) => sql`(select case when m.type in ('smtp_saved', 'smtp_confirmed') then m.actor_id end from ${accountEvent} m where m.type in ('smtp_saved', 'smtp_confirmed', 'smtp_removed', 'smtp_unconfirmed') and m.created_at <= ${at} order by m.created_at desc limit 1)`;
+  const settledAfter = (at: SQL) => sql`exists (select 1 from ${accountEvent} l where l.target_user_id = ${user.id} and l.created_at > ${at} and (l.type = 'password_reset' or (l.type = 'temporary_password_set' and l.actor_id <> ${memberId})))`;
+  const knew = sql`exists (select 1 from ${accountEvent} e where e.target_user_id = ${user.id} and ((e.type in ('temporary_password_set', 'member_reactivated') and e.actor_id = ${memberId}) or (e.type = 'password_reset' and e.created_at > now() - interval '30 days' and ${answeredAt(sql`e.created_at`)} = ${memberId})) and not ${settledAfter(sql`e.created_at`)})`;
+  const joined = sql`exists (select 1 from ${invite} i where i.email = ${user.email} and i.accepted_at > now() - interval '30 days' and (i.created_by_id = ${memberId} or ${answeredAt(sql`i.accepted_at`)} = ${memberId}) and not ${settledAfter(sql`i.accepted_at`)})`;
+  const accounts = await tx.select({ name: user.name }).from(user).where(and(eq(user.mustChangePassword, false), ne(user.id, memberId), or(knew, joined))).orderBy(user.name);
+  if (accounts.length) await tx.insert(accountEvent).values({ type: "accounts_to_check", actorId, targetUserId: memberId, detail: accounts.map((a) => a.name).join(", ").slice(0, NAMES_MAX) });
 }
 
 /** Whoever set a temporary password knows it: those not replaced yet stop working. The person gets a new one or a reset link. */
@@ -316,7 +322,7 @@ async function noteIntegrationsOf(tx: Tx, memberId: string, actorId: string) {
     await tx.select({ app: appConnection.app }).from(appConnection).where(and(eq(appConnection.createdById, memberId), eq(appConnection.state, "active"))),
   ];
   const names = [...settings.map((r) => INTEGRATIONS[r.name as keyof typeof INTEGRATIONS]), ...meta.map((r) => r.label), ...pilots.map((r) => `Autopilot: ${r.name.slice(0, 60)}`), ...apps.map((r) => (r.app === "hydrophone" ? "Hydrophone" : "MailOcean"))];
-  if (names.length) await tx.insert(accountEvent).values({ type: "integrations_to_check", actorId, targetUserId: memberId, detail: names.sort().join(", ").slice(0, 300) });
+  if (names.length) await tx.insert(accountEvent).values({ type: "integrations_to_check", actorId, targetUserId: memberId, detail: names.sort().join(", ").slice(0, NAMES_MAX) });
 }
 
 /**
@@ -547,7 +553,26 @@ export async function updateProfile(userId: string, values: { name?: string; loc
 export async function getTeam() {
   const actor = alias(user, "actor");
   const target = alias(user, "target");
-  const [members, invites, events] = await Promise.all([
+  const eventsWhere = (where?: SQL) =>
+    db
+      .select({
+        id: accountEvent.id,
+        type: accountEvent.type,
+        actor: actor.name,
+        actorEmail: actor.email,
+        target: target.name,
+        targetEmail: target.email,
+        email: accountEvent.email,
+        detail: accountEvent.detail,
+        createdAt: accountEvent.createdAt,
+      })
+      .from(accountEvent)
+      .leftJoin(actor, eq(actor.id, accountEvent.actorId))
+      .leftJoin(target, eq(target.id, accountEvent.targetUserId))
+      .where(where)
+      .orderBy(desc(accountEvent.createdAt))
+      .limit(50);
+  const [members, invites, events, notices] = await Promise.all([
     db
       .select({
         id: user.id,
@@ -567,23 +592,10 @@ export async function getTeam() {
       .innerJoin(user, eq(user.id, invite.createdById))
       .where(and(isNull(invite.acceptedAt), isNull(invite.revokedAt), gt(invite.expiresAt, new Date())))
       .orderBy(invite.expiresAt),
-    db
-      .select({
-        id: accountEvent.id,
-        type: accountEvent.type,
-        actor: actor.name,
-        actorEmail: actor.email,
-        target: target.name,
-        targetEmail: target.email,
-        email: accountEvent.email,
-        detail: accountEvent.detail,
-        createdAt: accountEvent.createdAt,
-      })
-      .from(accountEvent)
-      .leftJoin(actor, eq(actor.id, accountEvent.actorId))
-      .leftJoin(target, eq(target.id, accountEvent.targetUserId))
-      .orderBy(desc(accountEvent.createdAt))
-      .limit(50),
+    eventsWhere(),
+    // What somebody has to check stays in sight for 30 days, however much was done since.
+    eventsWhere(and(inArray(accountEvent.type, ["accounts_to_check", "integrations_to_check"]), sql`${accountEvent.createdAt} > now() - interval '30 days'`)),
   ]);
-  return { members, invites, events };
+  const shown = new Set(events.map((e) => e.id));
+  return { members, invites, events: [...events, ...notices.filter((e) => !shown.has(e.id))] };
 }

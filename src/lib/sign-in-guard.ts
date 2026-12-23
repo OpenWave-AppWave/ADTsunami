@@ -1,7 +1,7 @@
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { deviceCookie, knownDevice, newDevice } from "@/lib/known-device";
-import { allow, clientIp, network48, secondsLeft, used } from "@/lib/rate-limit";
+import { allow, clientIp, giveBack, network48, secondsLeft, used } from "@/lib/rate-limit";
 import { endReplacedSession, normalizeEmail } from "@/lib/team";
 
 const WINDOW_MS = 15 * 60_000;
@@ -37,7 +37,7 @@ const isSignIn = (ctx: { path?: string }) => ctx.path === "/sign-in/email";
 const byDevice = new WeakSet<object>();
 
 /**
- * Runs after better-auth's per-IP limit: only failed attempts count, so the right password still works while a stranger
+ * Runs after better-auth's per-IP limit: a sign-in that works gives its try back, so the right password still works while a stranger
  * guesses. Also hides the parametrised routes that `disabledPaths` (exact match only) cannot name.
  */
 export const signInGuard = {
@@ -52,11 +52,13 @@ export const signInGuard = {
         matcher: isSignIn,
         handler: createAuthMiddleware(async (ctx) => {
           const device = await knownDevice(ctx.headers, addressOf(ctx));
-          // Counted before the password is looked at: many at once get no more than one by one.
+          // Counted before the password is looked at, here and below: many at once get no more than one by one.
           if (device && allow(`signin-device:${device}`, TRIES_PER_DEVICE, WINDOW_MS)) return void byDevice.add(ctx.context);
-          const full = failKeys(ctx).find(([key, limit]) => used(key) >= limit);
+          const keys = failKeys(ctx);
+          const full = keys.find(([key, limit]) => used(key) >= limit);
           // Same status and message as better-auth's IP limiter, so the sign-in form shows its rate-limit message.
           if (full) throw new APIError("TOO_MANY_REQUESTS", { message: "Too many requests. Please try again later." }, { "X-Retry-After": String(secondsLeft(full[0])) });
+          for (const [key, limit] of keys) allow(key, limit, WINDOW_MS);
         }),
       },
     ],
@@ -64,10 +66,8 @@ export const signInGuard = {
       {
         matcher: isSignIn,
         handler: createAuthMiddleware(async (ctx) => {
-          if (isAPIError(ctx.context.returned)) {
-            if (!byDevice.has(ctx.context)) for (const [key, limit] of failKeys(ctx)) allow(key, limit, WINDOW_MS);
-            return;
-          }
+          if (isAPIError(ctx.context.returned)) return;
+          if (!byDevice.has(ctx.context)) for (const [key] of failKeys(ctx)) giveBack(key);
           // After `confirmSignIn`. A refusal never touches the cookie, so it tells nothing about the address.
           const value = await newDevice(addressOf(ctx));
           const { name, options } = deviceCookie();

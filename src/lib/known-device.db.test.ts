@@ -63,6 +63,15 @@ it("a known browser has 10 tries of its own, then the usual limits, and leaves t
   expect(used(`signin-fail:all:${address}`)).toBe(10);
 });
 
+it("many wrong passwords at once from a browser not known get no more tries than one by one, and the right one costs none", async () => {
+  const ip = somewhere();
+  for (let i = 0; i < 3; i++) expect((await signIn({ ip })).status).toBe(200);
+  expect(used(`signin-fail:all:${address}`)).toBe(0);
+  const at = await Promise.all(Array.from({ length: 25 }, () => signIn({ ip, password: "wrong-password-1" })));
+  expect(at.filter((r) => r.status === 401)).toHaveLength(10);
+  expect(at.filter((r) => r.status === 429)).toHaveLength(15);
+});
+
 it("a cookie works only for its address, its password, its time and as it was made", async () => {
   const device = (await signIn()).device as string;
   const has = (value: string, email = address) => knownDevice(new Headers({ cookie: `${deviceCookie().name}=${value}` }), email);

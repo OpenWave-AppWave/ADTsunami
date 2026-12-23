@@ -218,6 +218,30 @@ it("accounts somebody was let into are named when that member loses access, unti
   expect(event).toEqual({ detail: "Back, Invited, Replaced" });
 });
 
+it("names the accounts let in through their mail server, and a reactivation by somebody else settles nothing", async () => {
+  const [reset, kept, closed, before] = [await person("Reset"), await person("Kept"), await person("Closed"), await person("Before")];
+  await save(admin, "smtp.team.example");
+  await resetPassword((await requestPasswordReset(before.email))!.token, fresh());
+  await save(thief, "smtp.thief.example");
+  await resetPassword((await requestPasswordReset(reset.email))!.token, fresh());
+  const invited = await createInvite(admin.id, `Joined.${randomBytes(5).toString("hex")}@db-test.example`);
+  if (!invited.ok || !(await acceptInvite(invited.token, "Joined", fresh())).ok) throw new Error("invite");
+  for (const p of [kept, closed]) {
+    await deactivateMember(admin.id, p.id);
+    await reactivateMember(thief.id, p.id);
+    await deactivateMember(admin.id, p.id);
+  }
+  await reactivateMember(admin.id, kept.id);
+  await deactivateMember(admin.id, thief.id);
+  const notice = and(eq(accountEvent.targetUserId, thief.id), eq(accountEvent.type, "accounts_to_check"));
+  expect(await db.select({ detail: accountEvent.detail }).from(accountEvent).where(notice)).toEqual([{ detail: "Closed, Joined, Kept, Reset" }]);
+  // Rows made since do not push it off the page.
+  await db.insert(accountEvent).values(Array.from({ length: 60 }, () => ({ type: "password_reset_requested" as const, actorId: admin.id, targetUserId: admin.id })));
+  const { events } = await getTeam();
+  expect(events.filter((e) => e.type === "accounts_to_check" && e.targetEmail === thief.email)).toHaveLength(1);
+  expect(new Set(events.map((e) => e.id)).size).toBe(events.length);
+});
+
 it("a temporary password works for 72 hours: to sign in and to choose a new one", async () => {
   const set = await setTemporaryPassword(admin.id, victim.id);
   if (!set.ok) throw new Error(set.error);
