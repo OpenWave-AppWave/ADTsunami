@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AD_FIELDS,
   AD_LIST_FIELDS,
+  AD_EDIT_FIELDS,
   AD_PREVIEW_FIELDS,
   AD_STATUS_FIELDS,
   ADSET_EDIT_FIELDS,
@@ -17,6 +18,7 @@ import {
   CAMPAIGN_FIELDS,
   CAMPAIGN_SETUP_FIELDS,
   CAMPAIGN_TREE_FIELDS,
+  CREATIVE_EDIT_FIELDS,
   fetchThumbnail,
   ForbiddenCall,
   isHostedLoginUrl,
@@ -427,6 +429,94 @@ describe("editing (feature 022): only the settings a row changed, whole specs on
     const zernioSearch = { connectionId: "c", dimension: "geo", geoType: "all", q: "Poz", limit: "25", locale: "en_US" };
     expect(() => assertAllowed("zernio", "GET", "/ad-accounts/act_1/targeting/search", zernioSearch)).not.toThrow();
     expect(() => assertAllowed("zernio", "GET", "/ad-accounts/act_1/targeting/search", { ...zernioSearch, dimension: "interest" })).toThrow(ForbiddenCall);
+  });
+});
+
+describe("editing an ad (feature 022): its own creative again with the member's changes, then the ad", () => {
+  const proof = "a".repeat(64);
+  const [hash, other] = ["b".repeat(32), "c".repeat(32)];
+  const link = "https://sklep.example/zima";
+  const creative = { id: "171", name: "Zima", url_tags: "utm=1", threads_user_id: "555", enable_direct_install: true, adlabels: [{ id: "31", name: "Zima" }], object_story_spec: { page_id: "5001", link_data: { message: "Stary", name: "Nagłówek", link, image_hash: hash, call_to_action: { type: "SHOP_NOW", value: { link } } } } };
+  const picture = "0a1c0b6e-8d4a-4f6e-9a51-2b3c4d5e6f70";
+  const row = { source: "native", objectType: "ad", objectId: "7101", field: "edit", currency: "PLN", idempotencyKey: "k", adAccountId: "1001" } as const;
+  const asked = { name: "Nowa", text: "Nowy", picture };
+  const change = { ...row, before: JSON.stringify({ name: "Stara", text: "Stary", creative }), after: JSON.stringify(asked) };
+  const image = { bytes: Buffer.from("png"), type: "image/png" };
+  const build = (more: object, context: object = {}) => writeRequest({ ...change, ...more }, { appsecretProof: proof, zernioAccountId: "zacc_1", ...context });
+
+  it("builds the three native writes, each from what the row already made", () => {
+    const upload = build({}, { step: "image", image });
+    expect(upload).toMatchObject({ path: "/act_1001/adimages", body: { bytes: image.bytes.toString("base64"), appsecret_proof: proof } });
+    const made = build({}, { step: "creative", made: { image: other } });
+    expect(made).toMatchObject({ method: "POST", path: "/act_1001/adcreatives", body: { name: "Zima", url_tags: "utm=1", threads_user_id: "555", enable_direct_install: "true", adlabels: '[{"id":"31"}]', appsecret_proof: proof } });
+    expect(JSON.parse(String(made.body.object_story_spec))).toEqual({ page_id: "5001", link_data: { ...creative.object_story_spec.link_data, message: "Nowy", image_hash: other } });
+    const set = build({}, { made: { image: other, creative: "172" } });
+    expect(set).toEqual({ service: "meta", method: "POST", path: "/7101", body: { name: "Nowa", creative: '{"creative_id":"172"}', appsecret_proof: proof }, headers: {} });
+    for (const request of [upload, made, set]) expect(() => assertWriteAllowed(request)).not.toThrow();
+  });
+
+  it("builds Zernio's writes: the picture, then only the changed parts", () => {
+    const zernio = { source: "zernio" as const };
+    const upload = build(zernio, { step: "image", image });
+    expect(upload).toMatchObject({ path: "/ad-accounts/act_1001/images", query: { connectionId: "zacc_1" }, body: { imageBase64: `data:image/png;base64,${image.bytes.toString("base64")}`, filename: "adtsunami-0a1c0b6e" }, headers: { "Idempotency-Key": `${row.idempotencyKey}-image` } });
+    const imageUrl = "https://scontent.fake.fbcdn.net/x.png";
+    const patch = build(zernio, { made: { image: other, imageUrl } });
+    expect(patch).toEqual({ service: "zernio", method: "PATCH", path: "/ads/7101", body: { name: "Nowa", creative: { body: "Nowy", imageUrl } }, headers: { "Idempotency-Key": row.idempotencyKey } });
+    const rest = build({ ...zernio, after: JSON.stringify({ headline: "H", description: null, button: "SIGN_UP", link, form: { id: "6002", name: "F" } }) });
+    expect(rest.body).toEqual({ creative: { headline: "H", description: "", callToAction: "SIGN_UP", linkUrl: link, leadGenFormId: "6002" } });
+    for (const request of [upload, patch, rest]) expect(() => assertWriteAllowed(request)).not.toThrow();
+  });
+
+  it("refuses a step the row does not carry, or whose parts were not made or were made already", () => {
+    for (const [more, context] of [
+      [{}, {}],
+      [{}, { made: { image: other } }],
+      [{}, { step: "creative" }],
+      [{}, { step: "creative", made: { image: other, creative: "172" } }],
+      [{}, { step: "image", image, made: { image: other } }],
+      [{ after: '{"text":"Nowy"}' }, { step: "image", image }],
+      [{ after: '{"name":"Nowa"}' }, { step: "creative" }],
+      [{ before: '{"text":"Stary"}' }, { step: "creative", made: { image: other } }],
+      [{ source: "zernio" }, {}],
+      [{ source: "zernio" }, { step: "creative", made: { image: other } }],
+    ] as [object, object][]) {
+      expect(() => build(more, context), JSON.stringify([more, context])).toThrow(ForbiddenCall);
+    }
+  });
+
+  const story = (data: object, more: object = {}) => ({ object_story_spec: JSON.stringify({ page_id: "5001", link_data: { link, ...data }, ...more }) });
+  const meta = (path: string, body: Record<string, unknown>): WriteRequest => ({ service: "meta", method: "POST", path, body: { ...body, appsecret_proof: proof }, headers: {} });
+  const patch = (body: Record<string, unknown>): WriteRequest => ({ service: "zernio", method: "PATCH", path: "/ads/7101", body, headers: {} });
+  it.each([
+    ["a story with a part Meta does not document", meta("/act_1001/adcreatives", story({ evil: 1 }))],
+    ["a story with another kind of data", meta("/act_1001/adcreatives", story({}, { photo_data: {} }))],
+    ["a story that is a link and a video at once", meta("/act_1001/adcreatives", story({}, { video_data: { video_id: "1" } }))],
+    ["a creative of an existing post", meta("/act_1001/adcreatives", { object_story_id: "5001_9" })],
+    ["the check's marker on a creative", meta("/act_1001/adcreatives", { ...story({}), execution_options: '["validate_only"]' })],
+    ["a creative spelled out on the ad", meta("/7101", { creative: '{"object_story_spec":{}}' })],
+    ["a creative with a switch", meta("/7101", { creative: '{"creative_id":"172"}', status: "ACTIVE" })],
+    ["a creative with tracking", meta("/7101", { creative: '{"creative_id":"172"}', tracking_specs: "[]" })],
+    ["a Zernio creative with another key", patch({ creative: { body: "x", urlTags: "utm=1" } })],
+    ["an empty Zernio creative", patch({ creative: {} })],
+    ["a link that is not https", patch({ creative: { linkUrl: "http://sklep.example" } })],
+    ["Zernio's staging flag", patch({ creative: { body: "x" }, stage: true })],
+  ])("refuses %s", (_, request) => {
+    expect(() => assertWriteAllowed(request)).toThrow(ForbiddenCall);
+  });
+
+  it("asks Meta about the new creative and the name without writing, and lets the reads of an ad through", async () => {
+    const sent: { path: string; body: string }[] = [];
+    vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+      sent.push({ path: url.pathname, body: String(init.body) });
+      return new Response('{"success":true}', { status: 200 });
+    });
+    await validateEdit({ ...change, after: '{"text":"Nowy"}' }, { bearer: "t", appsecretProof: proof, step: "creative" });
+    await validateEdit({ ...change, source: "zernio", after: '{"name":"Nowa"}' }, { bearer: "k" });
+    expect(sent.map((s) => s.path)).toEqual(["/v27.0/act_1001/adcreatives", "/v2/ads/7101/validations"]);
+    expect(new URLSearchParams(sent[0].body).get("execution_options")).toBe('["validate_only"]');
+    expect(() => assertAllowed("meta", "GET", "/7101", { fields: AD_EDIT_FIELDS, appsecret_proof: "p" })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/creatives/171", { accountId: "a", fields: CREATIVE_EDIT_FIELDS })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/creatives/171", { accountId: "a", fields: "id" })).toThrow(ForbiddenCall);
   });
 });
 

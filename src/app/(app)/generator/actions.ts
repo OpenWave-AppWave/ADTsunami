@@ -1,48 +1,39 @@
 "use server";
 
+import { getTranslations } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { FORMATS, type Format, IMAGE_MODELS } from "@/lib/ad-generator/constants";
-import { briefSchema } from "@/lib/ad-generator/schema";
-import {
-  createBrief,
-  deleteBrief,
-  generateCopy,
-  saveEditedCopy,
-  setReferenceCopy,
-  setWinnerReference,
-  startImages,
-  updateBrief,
-} from "@/lib/ad-generator/service";
+import { choosePicture, chooseText, createAd, metaPreview, orderPictures, pictureOrder, placeChoice, savePlace, takeAdPicture, textChoice, writeTexts } from "@/lib/ad-generator/flow";
+import { type BriefInput, briefInput, deleteBrief, duplicateBrief, saveBrief } from "@/lib/ad-generator/service";
 import { PREVIEW_FORMATS } from "@/lib/ad-preview";
-import { continuePublish, deleteCreated, previewPublish, publishPreview, publishTargets, startPublish } from "@/lib/ad-publish";
-import { type PreviewInput, previewInput, type PublishInput, publishInput } from "@/lib/ad-publish-plan";
+import { continuePublish, deleteCreated } from "@/lib/ad-publish";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
 
+// A new ad (feature 024): one action per step, each keeping its choice; what waits for a provider goes through `runLong`.
+
 const id = z.uuid();
 const invalid = { ok: false, error: "invalid" } as const;
-const briefInput = briefSchema.extend({ name: z.string().trim().min(1).max(200) });
-export type BriefInput = z.input<typeof briefInput>;
-
 const refresh = () => revalidatePath("/generator", "layout");
 
-/** A new brief; `referenceAdId` starts it with a winner ad as the reference (the winners page hand-off). */
-export async function createBriefAction(input: BriefInput, referenceAdId?: string) {
+/** The first step: a new ad without `briefId`. */
+export async function saveBriefAction(briefId: string | null, input: BriefInput): ReturnType<typeof saveBrief> {
   const { user } = await requireMember();
-  const parsed = z.object({ input: briefInput, referenceAdId: z.string().regex(/^\d{1,32}$/).optional() }).safeParse({ input, referenceAdId });
+  const parsed = z.object({ briefId: id.nullable(), input: briefInput }).safeParse({ briefId, input });
   if (!parsed.success) return invalid;
-  const result = await withoutQueryValues(createBrief(parsed.data.input, user.id, parsed.data.referenceAdId ?? null));
+  const result = await withoutQueryValues(saveBrief(parsed.data.briefId, parsed.data.input, user.id));
   if (result.ok) refresh();
   return result;
 }
 
-export async function updateBriefAction(briefId: string, input: BriefInput) {
+/** The same offer as a new ad ("Duplikuj"). */
+export async function duplicateBriefAction(briefId: string): ReturnType<typeof duplicateBrief> {
   const { user } = await requireMember();
-  const parsed = z.object({ briefId: id, input: briefInput }).safeParse({ briefId, input });
+  const parsed = id.safeParse(briefId);
   if (!parsed.success) return invalid;
-  const result = await withoutQueryValues(updateBrief(parsed.data.briefId, parsed.data.input, user.id));
+  const t = await getTranslations("newAd.menu");
+  const result = await withoutQueryValues(duplicateBrief(parsed.data, (name) => t("copyOf", { name }), user.id));
   if (result.ok) refresh();
   return result;
 }
@@ -56,102 +47,82 @@ export async function deleteBriefAction(briefId: string) {
   return result;
 }
 
-/** A known ad as the brief's reference, or none (also clears an uploaded image). */
-export async function setWinnerReferenceAction(briefId: string, adId: string | null) {
+/** New texts for an ad by the AI (up to a minute); `hint`: what they should be like. */
+export async function writeTextsAction(briefId: string, hint?: string): ReturnType<typeof writeTexts> {
   const { user } = await requireMember();
-  const parsed = z.object({ briefId: id, adId: z.string().min(1).max(100).nullable() }).safeParse({ briefId, adId });
+  const parsed = z.object({ briefId: id, hint: z.string().trim().max(500).optional() }).safeParse({ briefId, hint });
   if (!parsed.success) return invalid;
-  const result = await withoutQueryValues(setWinnerReference(parsed.data.briefId, parsed.data.adId, user.id));
-  if (result.ok) refresh();
-  return result;
-}
-
-export async function setReferenceCopyAction(briefId: string, text: string) {
-  const { user } = await requireMember();
-  const parsed = z.object({ briefId: id, text: z.string().trim().max(5000) }).safeParse({ briefId, text });
-  if (!parsed.success) return invalid;
-  const result = await withoutQueryValues(setReferenceCopy(parsed.data.briefId, parsed.data.text || null, user.id));
-  if (result.ok) refresh();
-  return result;
-}
-
-/** One copy package from the brief through Runware (up to a minute); stored as a new version. */
-export async function generateCopyAction(briefId: string, focus?: string) {
-  const { user } = await requireMember();
-  const parsed = z.object({ briefId: id, focus: z.string().trim().max(500).optional() }).safeParse({ briefId, focus });
-  if (!parsed.success) return invalid;
-  const result = await withoutQueryValues(generateCopy(parsed.data.briefId, user.id, parsed.data.focus || undefined));
+  const result = await withoutQueryValues(writeTexts(parsed.data.briefId, user.id, parsed.data.hint));
   refresh();
   return result;
 }
 
-/** Edited texts become a new version (validated and length-limited by the service). */
-export async function saveEditedCopyAction(versionId: string, pkg: unknown) {
+/** The second step: the picked text with the member's corrections, or a text of their own. */
+export async function chooseTextAction(briefId: string, choice: z.input<typeof textChoice>): ReturnType<typeof chooseText> {
   const { user } = await requireMember();
-  const parsed = id.safeParse(versionId);
+  const parsed = z.object({ briefId: id, choice: textChoice }).safeParse({ briefId, choice });
   if (!parsed.success) return invalid;
-  const result = await withoutQueryValues(saveEditedCopy(parsed.data, pkg, user.id));
+  const result = await withoutQueryValues(chooseText(parsed.data.briefId, user.id, parsed.data.choice));
   if (result.ok) refresh();
   return result;
 }
 
-const imagesInput = z.object({
-  versionId: id,
-  adIndex: z.number().int().min(0).max(4),
-  modelId: z.enum(IMAGE_MODELS.map((m) => m.id) as [string, ...string[]]),
-  format: z.enum(Object.keys(FORMATS) as [Format, ...Format[]]),
-  count: z.number().int().min(1).max(4),
-});
-
-/** Queues 1–4 images for one ad of a version at Runware; they arrive later (polled through `/status`). */
-export async function startImagesAction(versionId: string, adIndex: number, modelId: string, format: string, count: number) {
+/** Orders 1–4 pictures for the picked text at Runware; they arrive later (polled through `/status`). */
+export async function orderPicturesAction(briefId: string, order: z.input<typeof pictureOrder>): ReturnType<typeof orderPictures> {
   const { user } = await requireMember();
-  const parsed = imagesInput.safeParse({ versionId, adIndex, modelId, format, count });
+  const parsed = z.object({ briefId: id, order: pictureOrder }).safeParse({ briefId, order });
   if (!parsed.success) return invalid;
-  const { data } = parsed;
-  const result = await withoutQueryValues(startImages(data.versionId, data.adIndex, data.modelId, data.format, data.count, user.id));
+  const result = await withoutQueryValues(orderPictures(parsed.data.briefId, user.id, parsed.data.order));
   refresh();
   return result;
 }
 
-// ---- Publishing to Meta (feature 015): reads through `runLong`, creates only after the member confirmed the preview
-
-const adAccountId = z.string().regex(/^\d{1,32}$/);
-
-/** The Pages (with Instagram and forms) and lead campaigns of an ad account, read live (30 per minute per member). */
-export async function publishTargetsAction(accountId: string) {
+/** The picture of one of the team's ads for this one (it counts as an upload: 30 an hour). */
+export async function takeAdPictureAction(briefId: string, adId: string): ReturnType<typeof takeAdPicture> {
   const { user } = await requireMember();
-  const parsed = adAccountId.safeParse(accountId);
+  const parsed = z.object({ briefId: id, adId: z.string().regex(/^\d{1,32}$/) }).safeParse({ briefId, adId });
   if (!parsed.success) return invalid;
-  if (!allow(`publish-read:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
-  return withoutQueryValues(publishTargets(parsed.data));
+  if (!allow(`photo-upload:${user.id}`, 30, 60 * 60_000)) return { ok: false, error: "rate_limited" };
+  const result = await withoutQueryValues(takeAdPicture(parsed.data.briefId, user.id, parsed.data.adId));
+  if (result.ok) refresh();
+  return result;
 }
+
+/** The third step: the picture the ad goes on with. */
+export async function choosePictureAction(briefId: string, imageId: string): ReturnType<typeof choosePicture> {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(choosePicture(briefId, user.id, imageId));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** The fourth step: where the ad goes and for how much. */
+export async function savePlaceAction(briefId: string, choice: z.input<typeof placeChoice>): ReturnType<typeof savePlace> {
+  const { user } = await requireMember();
+  const parsed = z.object({ briefId: id, choice: placeChoice }).safeParse({ briefId, choice });
+  if (!parsed.success) return invalid;
+  // Without a refresh: it would read the step it leaves live from Meta once more.
+  return withoutQueryValues(savePlace(parsed.data.briefId, user.id, parsed.data.choice));
+}
+
+// ---- Creating it in Meta (feature 015)
 
 /** Meta's preview of the ad before it exists (a read; 30 per minute per member). */
-export async function publishPreviewAction(input: PreviewInput, format: string) {
+export async function publishPreviewAction(briefId: string, format: string): ReturnType<typeof metaPreview> {
   const { user } = await requireMember();
-  const parsed = z.object({ input: previewInput, format: z.enum(PREVIEW_FORMATS) }).safeParse({ input, format });
+  const parsed = z.object({ briefId: id, format: z.enum(PREVIEW_FORMATS) }).safeParse({ briefId, format });
   if (!parsed.success) return invalid;
-  if (!allow(`publish-read:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
-  return withoutQueryValues(publishPreview(parsed.data.input, parsed.data.format));
+  if (!allow(`publish-read:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" };
+  return withoutQueryValues(metaPreview(parsed.data.briefId, parsed.data.format));
 }
 
-/** The summary the confirmation shows, checked and recorded on the server (nothing is created; 30 per minute per member). */
-export async function publishSummaryAction(input: PublishInput) {
+/** Creates the ad the member confirmed under `key` in Meta, paused (10 per member per hour); answers the publish to show. */
+export async function createAdAction(briefId: string, key: string, acknowledged: number[]): ReturnType<typeof createAd> {
   const { user } = await requireMember();
-  const parsed = publishInput.safeParse(input);
+  const parsed = z.object({ briefId: id, key: id, acknowledged: z.array(z.number().int().min(0).max(20)).max(20) }).safeParse({ briefId, key, acknowledged });
   if (!parsed.success) return invalid;
-  if (!allow(`publish-read:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
-  return withoutQueryValues(previewPublish(user.id, parsed.data));
-}
-
-/** Creates the confirmed ad in Meta, paused (10 publishes per member per hour); answers the publish to show. */
-export async function publishAction(input: PublishInput) {
-  const { user } = await requireMember();
-  const parsed = publishInput.safeParse(input);
-  if (!parsed.success) return invalid;
-  if (!allow(`publish:${user.id}`, 10, 3_600_000)) return { ok: false, error: "rate_limited" } as const;
-  const result = await withoutQueryValues(startPublish(user.id, parsed.data));
+  if (!allow(`publish:${user.id}`, 10, 3_600_000)) return { ok: false, error: "rate_limited" };
+  const result = await withoutQueryValues(createAd(parsed.data.briefId, user.id, parsed.data.key, parsed.data.acknowledged));
   revalidatePath("/", "layout");
   return result;
 }

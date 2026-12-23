@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RawCreative } from "@/lib/ad-edit-text";
 import { toStorable } from "@/lib/storable";
 
 /**
@@ -189,6 +190,26 @@ export function parseEditable(body: unknown): EditableObject | null {
     end: o.end_time && Date.parse(o.end_time) > 0 ? o.end_time : null,
     targeting: o.targeting && sendable(o.targeting) && JSON.stringify(o.targeting).length <= MAX_TARGETING ? o.targeting : null,
     parent: o.campaign ? { id: o.campaign.id, name: o.campaign.name ?? o.campaign.id, bidStrategy: o.campaign.bid_strategy ?? null, dailyBudget: units(o.campaign.daily_budget), lifetimeBudget: units(o.campaign.lifetime_budget) } : null,
+  };
+}
+
+/** An ad with what a member may edit (feature 022). `creative`: Meta's own as it was sent, null when it is missing or could not be sent back unchanged. */
+export type EditableAd = LiveObject & { campaignName: string | null; adsetName: string | null; creative: RawCreative | null };
+
+const parentName = z.object({ name: longName.optional() }).optional().catch(undefined);
+const editableAd = node.extend({ name: longName.optional(), campaign: parentName, adset: parentName, creative: z.looseObject({ id: ID }).optional().catch(undefined) });
+
+/** A Graph object read with AD_EDIT_FIELDS, or null when it is not in that shape. */
+export function parseEditableAd(body: unknown): EditableAd | null {
+  const parsed = editableAd.safeParse(body);
+  if (!parsed.success) return null;
+  const { name, campaign, adset, creative, ...o } = parsed.data;
+  return {
+    ...toLive(o),
+    name: name ?? null,
+    campaignName: campaign?.name ?? null,
+    adsetName: adset?.name ?? null,
+    creative: creative && sendable(creative) && JSON.stringify(creative).length <= MAX_TARGETING ? creative : null,
   };
 }
 

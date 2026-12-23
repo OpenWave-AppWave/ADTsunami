@@ -389,7 +389,7 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
   const activeAds = f.ads.filter((a) => a.active).length;
   const spendingAds = f.ads.filter((a) => a.active && a.spend > 0).length;
   if (phase === "print" && spendingAds < rules.moreAdsMin) {
-    out.push({ kind: "more_ads", level: "account", objectId: accountId, objectName: "", snapshot: { ...base, activeAds: spendingAds, reasons: ["print_few_ads"] }, proposed: { type: "link", href: "/generator/new" } });
+    out.push({ kind: "more_ads", level: "account", objectId: accountId, objectName: "", snapshot: { ...base, activeAds: spendingAds, reasons: ["print_few_ads"] }, proposed: { type: "link", href: `/generator/new?account=${accountId}` } });
   }
 
   // A test is decided by its cost per lead, so it waits for something to compare with.

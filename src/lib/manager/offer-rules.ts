@@ -1,9 +1,8 @@
 import { z } from "zod";
-import { SYSTEM_PROMPT } from "@/lib/ad-generator/prompt";
-import { type Brief, briefSchema, copySchema, type CopyPackage, HOOK_TYPES } from "@/lib/ad-generator/schema";
+import { type Brief, briefSchema } from "@/lib/ad-generator/schema";
 
-// Feature 019 phase B, pure (client-safe): the offer brief, the value-equation audit, the builder's concepts and its
-// budget. AI answers are untrusted: validated here, length-capped, shown as text, never used as a number for a write.
+// Feature 019 phase B, pure (client-safe): the offer brief, the value-equation audit and the budget worked back from a
+// goal. AI answers are untrusted: validated here, length-capped, shown as text, never used as a number for a write.
 
 const text = (max: number) => z.string().trim().max(max);
 
@@ -30,7 +29,7 @@ export const OFFER_FIELDS = [
   { key: "industryNotes", max: 1000, long: true },
 ] as const satisfies { key: Exclude<keyof Offer, "language">; max: number; long?: boolean }[];
 
-/** The generator brief an offer prefills ("Użyj w generatorze"): the price joins the offer text when it fits. */
+/** The brief of a new ad made from an offer: the price joins the offer text when it fits. */
 export function briefFromOffer(offer: Offer): Brief {
   const { price, ...brief } = offer;
   const withPrice = price ? `${brief.offer}\n\nCena: ${price}` : brief.offer;
@@ -98,38 +97,6 @@ export function auditMessage(offer: Offer): string {
   return lines.join("\n");
 }
 
-// ---- The builder's concepts
-
-const adSchema = copySchema.shape.ads.element;
-const normalized = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
-
-/**
- * The builder's answer: the generator's copy package whose 3–5 ads are DISTINCT concepts, each tagged with its callout
- * type; two ads with the same callout type or the same angle are refused (Meta groups look-alike ads).
- */
-export const conceptsSchema = copySchema.extend({ ads: z.array(adSchema.extend({ callout: z.enum(HOOK_TYPES) })).min(3).max(5) }).refine(
-  (pkg) => new Set(pkg.ads.map((a) => a.callout)).size === pkg.ads.length && new Set(pkg.ads.map((a) => normalized(a.angle))).size === pkg.ads.length,
-  { message: "concepts_not_distinct" },
-);
-export type Concepts = z.infer<typeof conceptsSchema>;
-
-/** The concepts as the generator's package (the copy schema strips the callout tags) plus their callout types. */
-export function splitConcepts(answer: Concepts): { pkg: CopyPackage; callouts: (typeof HOOK_TYPES)[number][] } {
-  return { pkg: copySchema.parse(answer), callouts: answer.ads.map((a) => a.callout) };
-}
-
-export const BUILDER_SYSTEM = `${SYSTEM_PROMPT}
-
-CAMPAIGN BUILDER: the "ads" are 3 to 5 DISTINCT CONCEPTS for one new campaign, not variants of one ad (Meta groups
-look-alike ads and shows only one). Every ad uses a DIFFERENT callout type and a DIFFERENT angle (What, Who or When),
-its own hook, image concept and on-image text. Add to every ad the field "callout": the hook type of its first line
-(one of ${HOOK_TYPES.join(", ")}), different for each ad.`;
-
-/** The builder's user message: a task marker, the generator's brief message and the goal (numbers only, no lead data). */
-export function conceptsMessage(briefMessage: string, goal: { monthlyLeads: number; targetCpl: number; currency: string }): string {
-  return `TASK: campaign_concepts\n${briefMessage}\n\nGoal (data): ${goal.monthlyLeads} leads a month at about ${goal.targetCpl} ${goal.currency} each.`;
-}
-
 // ---- The budget
 
 export const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -140,10 +107,17 @@ export const daysInMonth = (year: number, month: number) => new Date(Date.UTC(ye
  */
 export function builderBudget(input: { monthlyLeads: number; targetCpl: number; days: number; dailyCap: number | null }) {
   const hundredths = Math.round(input.monthlyLeads * input.targetCpl * 100) * 12;
-  const uncapped = Math.ceil(hundredths / (1000 * input.days));
-  const capped = input.dailyCap !== null && input.dailyCap > 0 && uncapped > input.dailyCap;
-  return { uncapped, daily: capped ? Math.max(1, Math.floor(input.dailyCap as number)) : uncapped, capped };
+  const needed = Math.ceil(hundredths / (1000 * input.days));
+  const capped = input.dailyCap !== null && input.dailyCap > 0 && needed > input.dailyCap;
+  return { daily: capped ? Math.max(1, Math.floor(input.dailyCap as number)) : needed, capped };
 }
 
-/** What each concept's ad set gets (015 makes one ad set per ad): the daily budget split, whole units, at least 1. */
-export const adsetBudget = (daily: number, concepts: number) => Math.max(1, Math.floor(daily / Math.max(1, concepts)));
+/**
+ * What of a daily budget is left for a new campaign beside the ones that already run. Never less than about one lead a
+ * day costs (or the whole budget, when that is smaller): `covered` says the running campaigns take the rest.
+ */
+export function leftBudget({ daily, running, cpl }: { daily: number; running: number; cpl: number }) {
+  const least = Math.min(daily, Math.ceil(cpl));
+  const left = Math.floor(daily - running);
+  return left < least ? { amount: least, covered: true } : { amount: left, covered: false };
+}

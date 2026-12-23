@@ -51,10 +51,11 @@ export function toMinorUnits(value: number | string | null, currency: string | n
 const PLACES_LISTED = 50;
 /**
  * The two sides of a change as they leave the app: an edit as the settings that changed, never Meta's whole targeting
- * spec (custom audiences, everything the form does not show) that its row keeps; a copy without its list of ids.
+ * spec (custom audiences, everything the form does not show) that its row keeps; a copy without its list of ids, an
+ * archived form without our note of its Page.
  */
-function changeSides({ field, before, after }: Pick<HistoryRow, "field" | "before" | "after">) {
-  if (field === "copy") return { before: "", after };
+function changeSides({ objectType, field, before, after }: Pick<HistoryRow, "objectType" | "field" | "before" | "after">) {
+  if (field === "copy" || (field === "delete" && objectType === "form")) return { before: "", after };
   if (field !== "edit") return { before, after };
   const changes = recordedChanges(before, after);
   const side = (which: "before" | "after") =>

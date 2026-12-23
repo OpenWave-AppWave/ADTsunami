@@ -5,9 +5,9 @@
 
 export type UploadImageType = "image/png" | "image/jpeg" | "image/webp";
 
-/** The end of the image data: the first EOI after the scan (stuffed FF00 and restart markers cannot be EOI). */
-function endOfImage(b: Buffer, from: number) {
-  for (let i = from; i + 1 < b.length; i++) if (b[i] === 0xff && b[i + 1] === 0xd9) return i + 2;
+/** Where a scan's image data ends: the next marker that is not a stuffed FF00, a restart or a fill byte. */
+function endOfScan(b: Buffer, from: number) {
+  for (let i = from; i + 1 < b.length; i++) if (b[i] === 0xff && b[i + 1] !== 0 && b[i + 1] !== 0xff && !(b[i + 1] >= 0xd0 && b[i + 1] <= 0xd7)) return i;
   return -1;
 }
 
@@ -20,22 +20,30 @@ const startsWith = (b: Buffer, at: number, text: string) => b.toString("latin1",
 function cleanJpeg(b: Buffer): Buffer | null {
   const out = [b.subarray(0, 2)];
   let frame = false;
+  let scanned = false;
   let i = 2;
-  while (i + 4 <= b.length) {
+  while (i + 2 <= b.length) {
     if (b[i] !== 0xff) return null;
     const marker = b[i + 1];
     if (marker === 0xff) {
       i++;
       continue;
     }
+    // End of image: nothing after it is kept.
+    if (marker === 0xd9) return scanned ? Buffer.concat([...out, b.subarray(i, i + 2)]) : null;
+    if (i + 4 > b.length) return null;
     const length = b.readUInt16BE(i + 2);
     if (length < 2 || i + 2 + length > b.length) return null;
     // Start of frame (not DHT, JPG or DAC).
     if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker) && length >= 7) frame = true;
-    // Start of scan: the image data follows up to the end-of-image marker; nothing after it is kept.
+    // Start of scan: its image data follows. A progressive JPEG has several, with further segments between them.
     if (marker === 0xda) {
-      const end = endOfImage(b, i + 2 + length);
-      return frame && end > 0 ? Buffer.concat([...out, b.subarray(i, end)]) : null;
+      const end = endOfScan(b, i + 2 + length);
+      if (!frame || end < 0) return null;
+      out.push(b.subarray(i, end));
+      scanned = true;
+      i = end;
+      continue;
     }
     const keep =
       marker >= 0xe0 && marker <= 0xef
@@ -98,6 +106,15 @@ function cleanWebp(b: Buffer): Buffer | null {
   const data = Buffer.concat(out);
   data.writeUInt32LE(data.length - 8, 4);
   return data;
+}
+
+/** Width and height of a PNG or JPEG that `withoutMetadata` accepted; null when it does not say. */
+export function imageSize(b: Buffer, type: "image/png" | "image/jpeg"): { width: number; height: number } | null {
+  if (type === "image/png") return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  for (let i = 2; i + 9 <= b.length; i += 2 + b.readUInt16BE(i + 2)) {
+    if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(b[i + 1])) return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
+  }
+  return null;
 }
 
 /** The image without its metadata, or null when the bytes are not a well-formed file of that type. */

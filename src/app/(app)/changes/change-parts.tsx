@@ -10,10 +10,11 @@ import { errorText } from "@/lib/error-text";
 const STATE_TONE = { applied: "success", failed: "danger", pending: "neutral" } as const;
 
 /**
- * Where an object of the history is shown: a create on its publish's page (its object id names the publish), a campaign
- * or an ad on its page, an ad set on its campaign's.
+ * Where an object of the history is shown: a create on its publish's page (its object id names the publish), a lead form
+ * made or archived by itself in the list of forms, a campaign or an ad on its page, an ad set on its campaign's.
  */
 export function objectHref(row: Pick<HistoryRow, "objectType" | "objectId" | "campaignId" | "field">) {
+  if (row.objectType === "form" && (row.field !== "create" || row.objectId.startsWith("form:"))) return "/campaigns/forms";
   if (row.field === "create") return `/generator/publish/${row.objectId.split(":")[0]}`;
   if (row.objectType === "ad") return `/ads/${row.objectId}`;
   const campaignId = row.objectType === "campaign" ? row.objectId : row.campaignId;

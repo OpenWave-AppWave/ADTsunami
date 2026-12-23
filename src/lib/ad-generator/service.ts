@@ -1,19 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, ad, adBrief, adCopyVersion, adImage, type AiProvider, appSetting, generationCost, user } from "@/db/schema";
+import { accountEvent, ad, adBrief, adCopyVersion, adImage, adPublish, type AiProvider, appSetting, generationCost, user } from "@/db/schema";
 import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
-import { withoutMetadata } from "@/lib/image-metadata";
+import { imageSize, withoutMetadata } from "@/lib/image-metadata";
+import { buildOf } from "@/lib/manager/builder";
 import { allow } from "@/lib/rate-limit";
 import * as runware from "@/lib/runware";
 import { decryptSecret, encryptSecret, readable } from "@/lib/secrets";
 import { type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
-import { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, type Format, IMAGE_MODELS, TEXT_MODEL } from "./constants";
+import { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, type Format, IMAGE_MODELS, MAX_PHOTO, MAX_PHOTO_PIXELS, MAX_PHOTO_SIDE, MIN_PHOTO_SIDE, TEXT_MODEL, UPLOAD } from "./constants";
 import { enforceLimits, type Flag } from "./enforce";
 import { imagePrompt, parseCopy, SYSTEM_PROMPT, userMessage } from "./prompt";
-import { type Brief, briefSchema, type CopyPackage, copySchema } from "./schema";
+import { briefSchema, type CopyPackage } from "./schema";
+import { autoName, DETAILS, type Flow, flowSchema, NO_FLOW, placeAfter } from "./steps";
 
 export { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, IMAGE_MODELS, TEXT_MODEL } from "./constants";
 
@@ -142,24 +144,39 @@ export async function runwareStatus() {
 
 // ---- Briefs
 
-const briefInput = briefSchema.extend({ name: z.string().trim().min(1).max(200) });
+/** What a member says about one ad at its first step (feature 024): the offer with its details, and what to start from. */
+export const briefInput = z.strictObject({
+  /** Empty: named after the offer. */
+  name: z.string().trim().max(200),
+  brief: briefSchema,
+  accountId: z.string().regex(/^\d{1,32}$/).nullable(),
+  /** A known ad to start from; it replaces an uploaded picture, which otherwise stays unless `dropUpload`. */
+  referenceAdId: z.string().regex(/^\d{1,32}$/).nullable(),
+  referenceCopy: z.string().trim().max(5000),
+  dropUpload: z.boolean(),
+  /** The first hint for the texts of a new ad. */
+  hint: z.string().trim().max(500).optional(),
+});
+export type BriefInput = z.input<typeof briefInput>;
 
-export async function listBriefs() {
-  return db
-    .select({
-      id: adBrief.id,
-      name: adBrief.name,
-      offer: sql<string>`${adBrief.brief}->>'offer'`,
-      language: sql<Brief["language"]>`${adBrief.brief}->>'language'`,
-      // Drizzle writes ${adBrief.id} without its table here, and "id" alone is the inner table's own.
-      versions: sql<number>`(select count(*)::int from ad_copy_version v where v.brief_id = "ad_brief"."id")`,
-      images: sql<number>`(select count(*)::int from ad_image i where i.brief_id = "ad_brief"."id")`,
-      updatedAt: adBrief.updatedAt,
-    })
-    .from(adBrief)
-    .orderBy(desc(adBrief.updatedAt));
-}
+/** A brief's images as its pages show them. */
+const imageColumns = {
+  id: adImage.id,
+  // Every image of a brief belongs to one ad of one of its versions (`ad_image_place_check`).
+  versionId: sql<string>`${adImage.copyVersionId}`,
+  adIndex: sql<number>`${adImage.adIndex}`,
+  model: adImage.model,
+  format: adImage.format,
+  width: adImage.width,
+  height: adImage.height,
+  status: adImage.status,
+  error: adImage.error,
+  cost: adImage.cost,
+  createdAt: adImage.createdAt,
+};
+const briefImage = <T extends { format: string; cost: string }>(image: T) => ({ ...image, format: image.format as Format | typeof UPLOAD, cost: Number(image.cost) });
 
+/** One ad with everything written, drawn and chosen for it. */
 export async function getBrief(id: string) {
   if (!isId(id)) return null;
   const [row] = await db
@@ -170,6 +187,8 @@ export async function getBrief(id: string) {
       referenceAdId: adBrief.referenceAdId,
       hasUpload: sql<boolean>`${adBrief.referenceImage} is not null`,
       referenceCopy: adBrief.referenceCopy,
+      flow: adBrief.flow,
+      updatedAt: adBrief.updatedAt,
       adName: ad.name,
       hasThumbnail: sql<boolean>`${ad.thumbnail} is not null`,
     })
@@ -184,7 +203,7 @@ export async function getBrief(id: string) {
     .where(eq(adCopyVersion.briefId, id))
     .orderBy(desc(adCopyVersion.n));
   const images = await db
-    .select({ id: adImage.id, versionId: adImage.copyVersionId, adIndex: adImage.adIndex, model: adImage.model, format: adImage.format, status: adImage.status, error: adImage.error, cost: adImage.cost, createdAt: adImage.createdAt })
+    .select(imageColumns)
     .from(adImage)
     .where(eq(adImage.briefId, id))
     .orderBy(desc(adImage.createdAt));
@@ -196,32 +215,102 @@ export async function getBrief(id: string) {
   return {
     id: row.id,
     name: row.name,
-    brief: row.brief,
+    brief: briefSchema.parse(row.brief),
     reference,
     referenceCopy: row.referenceCopy,
+    updatedAt: row.updatedAt,
+    flow: await flowOf(row),
     versions: versions.map((v) => ({ ...v, cost: Number(v.cost), pkg: v.pkg as CopyPackage, flags: v.flags as Flag[] })),
-    images: images.map((i) => ({ ...i, format: i.format as Format, cost: Number(i.cost) })),
+    images: images.map(briefImage),
   };
 }
 
-/** A new brief, optionally with a known ad as its reference from the start (the winners page hand-off, feature 012). */
-export async function createBrief(input: unknown, memberId: string, referenceAdId: string | null = null): Promise<Result<{ id: string }>> {
+/**
+ * What was chosen for an ad so far. One made before feature 024 has nothing kept: its text is the one its newest picture
+ * was made for, its account the one it was published to, or the campaign builder's draft it came from.
+ */
+export async function flowOf(brief: { id: string; flow: Partial<Flow> | null }, tx: Tx | typeof db = db): Promise<Flow> {
+  if (brief.flow) return flowSchema.parse(brief.flow);
+  // One after another: a transaction has one connection.
+  const [image] = await tx.select({ versionId: imageColumns.versionId, adIndex: imageColumns.adIndex }).from(adImage).where(and(eq(adImage.briefId, brief.id), eq(adImage.status, "done"))).orderBy(desc(adImage.createdAt)).limit(1);
+  const [publish] = await tx.select({ accountId: adPublish.adAccountId }).from(adPublish).where(eq(adPublish.briefId, brief.id)).orderBy(desc(adPublish.createdAt)).limit(1);
+  const draft = await buildOf(brief.id, tx);
+  return { ...NO_FLOW, accountId: publish?.accountId ?? draft?.accountId ?? null, pick: image ?? null, start: draft?.start ?? null };
+}
+
+/** Keeps a member's choices of an ad beside the ones it has. */
+export async function keepFlow(id: string, change: Partial<Flow>, memberId: string): Promise<Result> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ id: adBrief.id, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, id)).for("update");
+    if (!row) return notFound;
+    const flow = { ...(await flowOf(row, tx)), ...change };
+    await tx.update(adBrief).set({ flow, updatedById: memberId, updatedAt: new Date() }).where(eq(adBrief.id, id));
+    return { ok: true };
+  });
+}
+
+/** Points an ad at what its publish made (`placeAfter`). Not a member's step, so the ad does not count as worked on. */
+export async function keepMade(id: string, made: Parameters<typeof placeAfter>[1]): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [row] = await tx.select({ id: adBrief.id, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, id)).for("update");
+    if (!row?.flow) return;
+    const flow = await flowOf(row, tx);
+    await tx.update(adBrief).set({ flow: { ...flow, place: placeAfter(flow, made) } }).where(eq(adBrief.id, id));
+  });
+}
+
+/**
+ * Saves the first step, as a new ad without `id`. `changed`: the texts would be written from something else now. Details
+ * the AI wrote for another offer go with it, unless a member changed them; another account starts its place anew,
+ * without the budget meant for the former one.
+ */
+export async function saveBrief(id: string | null, input: unknown, memberId: string): Promise<Result<{ id: string; changed: boolean }>> {
   const parsed = briefInput.safeParse(input);
-  if (!parsed.success || (referenceAdId !== null && !/^\d{1,32}$/.test(referenceAdId))) return invalid;
+  if (!parsed.success || (id !== null && !isId(id))) return invalid;
+  const { accountId, referenceAdId, dropUpload, hint } = parsed.data;
+  const brief = { ...parsed.data.brief };
+  const referenceCopy = parsed.data.referenceCopy || null;
   if (referenceAdId) {
     const [found] = await db.select({ id: ad.id }).from(ad).where(eq(ad.id, referenceAdId));
     if (!found) return notFound;
   }
-  const { name, ...brief } = parsed.data;
-  const [row] = await db.insert(adBrief).values({ name, brief, referenceAdId, createdById: memberId, updatedById: memberId }).returning({ id: adBrief.id });
-  return { ok: true, id: row.id };
+  return db.transaction(async (tx) => {
+    const [row] = id === null ? [] : await tx.select().from(adBrief).where(eq(adBrief.id, id)).for("update");
+    if (id !== null && !row) return notFound;
+    const flow = row ? await flowOf(row, tx) : { ...NO_FLOW, hint: hint || null };
+    const old = row && briefSchema.parse(row.brief);
+    if (old && old.offer !== brief.offer) {
+      for (const key of DETAILS) if (brief[key] && brief[key] === flow.filled?.[key]) brief[key] = "";
+      flow.filled = null;
+    }
+    if (flow.accountId !== accountId) Object.assign(flow, { accountId, place: null, start: null });
+    const typed = parsed.data.name;
+    // A name nobody typed follows the offer.
+    const name = typed && !(old && typed === row.name && typed === autoName(old)) ? typed : autoName(brief);
+    const changed =
+      !row || JSON.stringify(old) !== JSON.stringify(brief) || row.referenceAdId !== referenceAdId || row.referenceCopy !== referenceCopy || (dropUpload && row.referenceImage !== null);
+    const values = { name, brief, referenceAdId, referenceCopy, flow, updatedById: memberId, updatedAt: new Date(), ...((referenceAdId || dropUpload) && { referenceImage: null, referenceType: null }) };
+    if (row) {
+      await tx.update(adBrief).set(values).where(eq(adBrief.id, row.id));
+      return { ok: true, id: row.id, changed };
+    }
+    const [made] = await tx.insert(adBrief).values({ ...values, createdById: memberId }).returning({ id: adBrief.id });
+    return { ok: true, id: made.id, changed };
+  });
 }
 
-export async function updateBrief(id: string, input: unknown, memberId: string): Promise<Result> {
-  const parsed = briefInput.safeParse(input);
-  if (!isId(id) || !parsed.success) return invalid;
-  const { name, ...brief } = parsed.data;
-  return changeBrief(id, { name, brief }, memberId);
+/** The same offer as a new ad: its description, details, example and account, without texts and pictures. */
+export async function duplicateBrief(id: string, copyOf: (name: string) => string, memberId: string): Promise<Result<{ id: string }>> {
+  if (!isId(id)) return invalid;
+  const [row] = await db.select({ id: adBrief.id, name: adBrief.name, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, id));
+  if (!row) return notFound;
+  const { accountId, hint, filled } = await flowOf(row);
+  // In one statement: the example's picture (up to 10 MB) never leaves the database.
+  const { rows } = await db.execute<{ id: string }>(sql`
+    insert into ad_brief (name, brief, reference_ad_id, reference_image, reference_type, reference_copy, flow, created_by_id, updated_by_id)
+    select ${copyOf(row.name).slice(0, 200)}, brief, reference_ad_id, reference_image, reference_type, reference_copy, ${JSON.stringify({ ...NO_FLOW, accountId, hint, filled })}::jsonb, ${memberId}, ${memberId}
+    from ad_brief where id = ${id} returning id`);
+  return rows[0] ? { ok: true, id: rows[0].id } : notFound;
 }
 
 /** Deletes a brief with its versions and images (cascade). */
@@ -229,25 +318,6 @@ export async function deleteBrief(id: string): Promise<Result> {
   if (!isId(id)) return invalid;
   const [row] = await db.delete(adBrief).where(eq(adBrief.id, id)).returning({ id: adBrief.id });
   return row ? { ok: true } : notFound;
-}
-
-async function changeBrief(id: string, values: Partial<typeof adBrief.$inferInsert>, memberId: string): Promise<Result> {
-  const [row] = await db
-    .update(adBrief)
-    .set({ ...values, updatedById: memberId, updatedAt: new Date() })
-    .where(eq(adBrief.id, id))
-    .returning({ id: adBrief.id });
-  return row ? { ok: true } : notFound;
-}
-
-/** A known ad as the reference (its stored thumbnail is the reference image); null clears any reference image. */
-export async function setWinnerReference(id: string, adId: string | null, memberId: string): Promise<Result> {
-  if (!isId(id) || (adId !== null && (typeof adId !== "string" || !/^\d{1,32}$/.test(adId)))) return invalid;
-  if (adId) {
-    const [found] = await db.select({ id: ad.id }).from(ad).where(eq(ad.id, adId));
-    if (!found) return notFound;
-  }
-  return changeBrief(id, { referenceAdId: adId, referenceImage: null, referenceType: null }, memberId);
 }
 
 /** The image type by its first bytes (SR-003): PNG, JPEG or WEBP, else null. */
@@ -268,18 +338,16 @@ export async function setUploadReference(id: string, upload: { bytes: Buffer; ty
   const type = sniffImage(upload.bytes);
   const image = type && withoutMetadata(upload.bytes, type);
   if (!type || !image) return { ok: false, error: "image_invalid" };
-  return changeBrief(id, { referenceImage: image, referenceType: type, referenceAdId: null }, memberId);
-}
-
-/** The pasted copy of the reference ad (≤ 5000 characters); empty or null clears it. */
-export async function setReferenceCopy(id: string, text: string | null, memberId: string): Promise<Result> {
-  const parsed = z.string().trim().max(5000).nullable().safeParse(text);
-  if (!isId(id) || !parsed.success) return invalid;
-  return changeBrief(id, { referenceCopy: parsed.data || null }, memberId);
+  const [row] = await db
+    .update(adBrief)
+    .set({ referenceImage: image, referenceType: type, referenceAdId: null, updatedById: memberId, updatedAt: new Date() })
+    .where(eq(adBrief.id, id))
+    .returning({ id: adBrief.id });
+  return row ? { ok: true } : notFound;
 }
 
 /** The brief with its reference as the prompt needs it: the image as a data URI. */
-async function referenceFor(briefId: string) {
+export async function referenceFor(briefId: string) {
   const [row] = await db
     .select({
       brief: adBrief.brief,
@@ -289,6 +357,7 @@ async function referenceFor(briefId: string) {
       uploadType: adBrief.referenceType,
       thumbnail: ad.thumbnail,
       thumbnailType: ad.thumbnailType,
+      creative: ad.creative,
     })
     .from(adBrief)
     .leftJoin(ad, eq(ad.id, adBrief.referenceAdId))
@@ -296,7 +365,9 @@ async function referenceFor(briefId: string) {
   if (!row) return null;
   const [bytes, type] = row.referenceAdId ? [row.thumbnail, row.thumbnailType] : [row.upload, row.uploadType];
   const image = bytes && type ? `data:${type};base64,${bytes.toString("base64")}` : null;
-  const reference = row.referenceAdId || image || row.copy ? { copy: row.copy, hasImage: Boolean(image) } : null;
+  // What a known ad says is read by the worker; text a member pasted comes first.
+  const copy = row.copy || [row.creative?.title, row.creative?.body].filter(Boolean).join("\n") || null;
+  const reference = row.referenceAdId || image || copy ? { copy, hasImage: Boolean(image) } : null;
   return { brief: briefSchema.parse(row.brief), image, reference };
 }
 
@@ -364,6 +435,8 @@ export async function insertVersion(briefId: string, values: { content: CopyPack
   });
 }
 
+export const copiesLeft = (memberId: string) => allow(`generator-copy:${memberId}`, COPY_PER_HOUR, HOUR);
+
 /** One copy package from the brief (and its reference), validated, with Meta's limits applied, stored as a new version. */
 export async function generateCopy(briefId: string, memberId: string, focus?: string, deps: { text?: typeof runware.textInference } = {}): Promise<Result<{ versionId: string }>> {
   const focusText = z.string().trim().max(500).optional().safeParse(focus);
@@ -372,7 +445,7 @@ export async function generateCopy(briefId: string, memberId: string, focus?: st
   if (!setting) return { ok: false, error: "runware_not_configured" };
   const source = await referenceFor(briefId);
   if (!source) return notFound;
-  if (!allow(`generator-copy:${memberId}`, COPY_PER_HOUR, HOUR)) return { ok: false, error: "rate_limited" };
+  if (!copiesLeft(memberId)) return { ok: false, error: "rate_limited" };
   // Two calls at most (answer and repair): both are reserved, the ledger then holds what was charged.
   const reserved = await reserve("copy", [{ taskUuid: null, estimate: 2 * COPY_ESTIMATE_USD }], setting.budgetUsd, memberId);
   if (!reserved.ok) return reserved;
@@ -401,17 +474,6 @@ export async function generateCopy(briefId: string, memberId: string, focus?: st
   const enforced = enforceLimits(pkg);
   const versionId = await insertVersion(briefId, { content: enforced.pkg, flags: enforced.flags, edited: false, model: TEXT_MODEL, cost, createdById: memberId });
   return versionId ? { ok: true, versionId } : notFound;
-}
-
-/** A member's edit of a version, validated and limited, stored as a new version marked edited. */
-export async function saveEditedCopy(versionId: string, pkg: unknown, memberId: string): Promise<Result<{ versionId: string }>> {
-  const parsed = copySchema.safeParse(pkg);
-  if (!isId(versionId) || !parsed.success) return invalid;
-  const [source] = await db.select({ briefId: adCopyVersion.briefId, model: adCopyVersion.model }).from(adCopyVersion).where(eq(adCopyVersion.id, versionId));
-  if (!source) return notFound;
-  const enforced = enforceLimits(parsed.data);
-  const id = await insertVersion(source.briefId, { content: enforced.pkg, flags: enforced.flags, edited: true, model: source.model, cost: 0, createdById: memberId });
-  return id ? { ok: true, versionId: id } : notFound;
 }
 
 /** Every text of a version as Markdown (FR-007). */
@@ -451,10 +513,8 @@ export async function exportMarkdown(versionId: string): Promise<string | null> 
 
 // ---- Images
 
-export type RunwareStatus = NonNullable<Awaited<ReturnType<typeof runwareStatus>>>;
 export type BriefDetail = NonNullable<Awaited<ReturnType<typeof getBrief>>>;
 export type BriefImage = BriefDetail["images"][number];
-export type WinnerAd = Awaited<ReturnType<typeof winnerAds>>[number];
 
 // Not asked for while its task is being sent: Runware would not know it yet, and it would be closed as failed.
 const SENDING_MS = 2 * 60_000;
@@ -560,6 +620,73 @@ export async function imageFile(imageId: string): Promise<{ bytes: Buffer; type:
   if (!isId(imageId)) return null;
   const [row] = await db.select({ bytes: adImage.image, type: adImage.imageType }).from(adImage).where(and(eq(adImage.id, imageId), eq(adImage.status, "done")));
   return row?.bytes && row.type ? { bytes: row.bytes, type: row.type } : null;
+}
+
+// ---- Own photos (feature 022)
+
+export const photoPlace = z.strictObject({ versionId: z.uuid(), adIndex: z.number().int().min(0).max(4) });
+
+/**
+ * A member's own photo, kept like a generated image and without its metadata; the bytes decide its type. `place`: the ad
+ * of a version it belongs to; without one it is for an ad that already runs.
+ */
+export async function storePhoto(memberId: string, upload: Buffer, place: z.infer<typeof photoPlace> | null): Promise<Result<{ id: string }>> {
+  if (upload.length > MAX_PHOTO) return { ok: false, error: "photo_too_large" };
+  const type = sniffImage(upload);
+  if (type !== "image/png" && type !== "image/jpeg") return { ok: false, error: "photo_invalid" };
+  const image = withoutMetadata(upload, type);
+  const size = image && imageSize(image, type);
+  if (!size) return { ok: false, error: "photo_invalid" };
+  if (Math.min(size.width, size.height) < MIN_PHOTO_SIDE) return { ok: false, error: "photo_too_small" };
+  if (Math.max(size.width, size.height) > MAX_PHOTO_SIDE || size.width * size.height > MAX_PHOTO_PIXELS) return { ok: false, error: "photo_too_large" };
+  const [version] = place ? await db.select({ briefId: adCopyVersion.briefId, content: adCopyVersion.content }).from(adCopyVersion).where(eq(adCopyVersion.id, place.versionId)) : [];
+  if (place && !version?.content.ads[place.adIndex]) return notFound;
+  const [row] = await db
+    .insert(adImage)
+    .values({
+      ...(place && { briefId: version.briefId, copyVersionId: place.versionId, adIndex: place.adIndex }),
+      ...size,
+      model: UPLOAD,
+      format: UPLOAD,
+      prompt: "",
+      taskUuid: randomUUID(),
+      status: "done",
+      image,
+      imageType: type,
+      createdById: memberId,
+      doneAt: new Date(),
+    })
+    .returning({ id: adImage.id });
+  return { ok: true, id: row.id };
+}
+
+/** Worker (daily): deletes photos for running ads that no change or publish used within 7 days; one of a brief goes with it. Returns how many. */
+export async function deleteUnusedPhotos(now = new Date()): Promise<number> {
+  const week = new Date(now.getTime() - 7 * 86_400_000);
+  const gone = await db
+    .delete(adImage)
+    .where(
+      and(
+        eq(adImage.model, UPLOAD),
+        isNull(adImage.briefId),
+        lt(adImage.createdAt, week),
+        sql`not exists (select 1 from ad_change c where c.field in ('edit', 'create') and position("ad_image"."id"::text in c.after) > 0)`,
+        sql`not exists (select 1 from ad_publish p where p.plan->>'imageId' = "ad_image"."id"::text)`,
+      ),
+    )
+    .returning({ id: adImage.id });
+  return gone.length;
+}
+
+/** The team's latest finished pictures, generated and own, for an ad that already runs. */
+export async function recentPictures(limit = 24): Promise<{ id: string }[]> {
+  return db.select({ id: adImage.id }).from(adImage).where(eq(adImage.status, "done")).orderBy(desc(adImage.createdAt)).limit(limit);
+}
+
+/** The size in bytes of a finished picture; null when there is none. */
+export async function pictureBytes(imageId: string): Promise<number | null> {
+  const [row] = await db.select({ bytes: sql<number | null>`length(${adImage.image})` }).from(adImage).where(and(eq(adImage.id, imageId), eq(adImage.status, "done")));
+  return row?.bytes ?? null;
 }
 
 /** Worker (every minute): checks every pending image once; returns how many finished. */

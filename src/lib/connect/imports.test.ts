@@ -11,6 +11,8 @@ const ALLOWED: Record<string, string[]> = {
   "@/lib/secrets": ["derivedKeys"],
   // The assistants members signed in: only whose token it is, never ending or making one.
   "@/lib/oauth-grants": ["authenticateGrant", "oauthPossible", "origin"],
+  // Reads the texts of a form made here, for the consents a member confirms.
+  "@/lib/form-words": ["formWords"],
   "@/lib/jobs": ["queueOceanEvents"],
   "@/lib/recordings": ["FINAL_ERRORS", "readRange", "recordingFile", "recordingHash"],
   "@/lib/rate-limit": ["allow", "clientIp", "secondsLeft"],

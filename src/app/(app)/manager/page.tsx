@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { EmptyState } from "@/components/empty-state";
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { PageHeader } from "@/components/page-header";
@@ -10,10 +11,11 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { aiTextStatus, DEFAULT_MODELS, MODEL_SUGGESTIONS } from "@/lib/ai-text";
 import { withoutQueryValues } from "@/lib/db";
+import { briefOfBuild } from "@/lib/manager/builder";
+import { offerFor } from "@/lib/manager/offer";
 import { managerAccounts } from "@/lib/manager/view";
 import { autopilotAllowed, managerRules } from "@/lib/manager/settings";
 import { requireMember } from "@/lib/session";
-import { BuilderTab } from "./builder-tab";
 import { OfferTab } from "./offer-tab";
 import { PlanTab } from "./plan-tab";
 import { SettingsTab } from "./settings-tab";
@@ -23,14 +25,23 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("manager"))("title") };
 }
 
-const TABS = ["plan", "tests", "offer", "builder", "settings"] as const;
+const TABS = ["plan", "tests", "offer", "settings"] as const;
 type SearchParams = Record<string, string | string[] | undefined>;
 
-/** The AI campaign manager (feature 019): the daily plan, the test log, the offer audit, the builder and the settings. */
+/** Where the former builder tab leads (feature 024): its draft as a new ad, or a new ad with the account and its offer. */
+async function newAd(account: string, build: string) {
+  const brief = build && (await briefOfBuild(build));
+  if (brief) return `/generator/${brief}`;
+  const offer = account && (await offerFor(account));
+  return `/generator/new?${new URLSearchParams({ ...(account && { account }), ...(offer && { offer: offer.id }) })}`;
+}
+
+/** The AI campaign manager (feature 019): the daily plan, the test log, the offer audit and the settings. */
 export default async function ManagerPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requireMember();
   const params = await searchParams;
   const one = (key: string) => (typeof params[key] === "string" ? (params[key] as string) : "");
+  if (one("tab") === "builder") redirect(await withoutQueryValues(newAd(one("account"), one("build"))));
   const tab = TABS.find((t) => t === one("tab")) ?? "plan";
   const [t, all] = await Promise.all([getTranslations("manager"), withoutQueryValues(managerAccounts())]);
   const header = <PageHeader title={t("title")} description={t("description")} />;
@@ -76,7 +87,6 @@ export default async function ManagerPage({ searchParams }: { searchParams: Prom
         {tab === "plan" && <PlanTab accounts={accounts} allowed={await autopilotAllowed()} />}
         {tab === "tests" && <TestsTab accounts={accounts} variable={one("variable")} preselect={accountId ?? one("account")} />}
         {tab === "offer" && <OfferTab accounts={accounts} scope={one("scope") || accountId} />}
-        {tab === "builder" && <BuilderTab accounts={accounts} buildId={one("build")} preselect={accountId} />}
         {tab === "settings" && (
           <SettingsTab
             accounts={accounts}

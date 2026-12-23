@@ -112,7 +112,7 @@ async function prepare(row: Row, members: Member[], team: () => Promise<Team>): 
   }
   if (row.kind === "ad_change") {
     const [c] = await db
-      .select({ type: adChange.objectType, name: adChange.objectName, field: adChange.field, before: adChange.before, after: adChange.after, currency: adChange.currency, errorCode: adChange.errorCode, account: adAccount.name, member: user.name })
+      .select({ objectType: adChange.objectType, name: adChange.objectName, field: adChange.field, before: adChange.before, after: adChange.after, currency: adChange.currency, errorCode: adChange.errorCode, account: adAccount.name, member: user.name })
       .from(adChange)
       .leftJoin(user, eq(user.id, adChange.requestedBy))
       .leftJoin(adAccount, eq(adAccount.id, adChange.adAccountId))
@@ -125,7 +125,7 @@ async function prepare(row: Row, members: Member[], team: () => Promise<Team>): 
       // What was asked for, and that Meta shows something else; the text around it adds the full stop.
       const said = [...(c.errorCode === "edit_not_kept" ? [translator(locale)("errors.edit_not_kept").replace(/\.$/, "")] : []), ...rowChanges({ t, format, locale }, c)];
       return {
-        object: t(`objects.${c.type}`),
+        object: t(`objects.${c.objectType}`),
         name: oneLine(c.name),
         account: oneLine(c.account ?? ""),
         // An edit may change several settings, each with a name or a list of places in it.

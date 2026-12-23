@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, type AiProvider, AI_PROVIDERS, appSetting, generationCost } from "@/db/schema";
+import { accountEvent, type AiProvider, AI_PROVIDERS, appSetting, type GENERATION_KINDS, generationCost } from "@/db/schema";
 import { monthSpent, runwareSetting, TEXT_MODEL } from "@/lib/ad-generator/service";
 import { db } from "@/lib/db";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
@@ -9,7 +9,7 @@ import { openRouterSetting } from "@/lib/recordings";
 import * as runware from "@/lib/runware";
 import type { Result } from "@/lib/team";
 
-// The AI text layer of feature 019 (the manager, the offer audit and the builder): one provider and model chosen by
+// The AI text layer of feature 019 (the manager, the offer audit and the builder) and of the form builder (022): one provider and model chosen by
 // the team, JSON answers validated with zod (one repair), every call reserved and settled in `generation_cost` against
 // its provider's monthly budget. Prompts and answers are never logged.
 
@@ -94,7 +94,7 @@ export function parseJson<T>(text: string, schema: z.ZodType<T>): T | null {
   }
 }
 
-export type AiJsonInput<T> = { purpose: "manager" | "audit" | "builder"; system: string; user: string; schema: z.ZodType<T>; memberId: string | null; maxTokens: number };
+export type AiJsonInput<T> = { purpose: Exclude<(typeof GENERATION_KINDS)[number], "copy" | "image">; system: string; user: string; schema: z.ZodType<T>; memberId: string | null; maxTokens: number };
 export type AiJsonResult<T> = { ok: true; data: T; provider: AiProvider; model: string; costUsd: number } | { ok: false; error: string };
 
 /**

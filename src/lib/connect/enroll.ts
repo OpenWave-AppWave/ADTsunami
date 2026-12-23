@@ -4,6 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { appConnection, externalRef, lead, leadEvent, oceanOutbox, user } from "@/db/schema";
 import { db } from "@/lib/db";
+import { formWords } from "@/lib/form-words";
 import { queueOceanEvents } from "@/lib/jobs";
 import { DATA, type EventData, type EventResult } from "@/lib/ocean/contract";
 import { fingerprint } from "@/lib/ocean/signature";
@@ -16,22 +17,27 @@ import { composeLeads, line, linkFrom } from "./records";
 
 type Enrolment = EventData<"campaign.enroll">;
 export type EnrolState = Enrolment["expectedState"];
-type Shown = Pick<Enrolment, "ref" | "url" | "person" | "consents">;
+type Leaving = Pick<Enrolment, "ref" | "url" | "person" | "consents">;
+/** `texts`: the consents as the person read them, null where only Meta's key is known. Shown to the member, never sent. */
+type Seen = { leaves: Leaving; texts: (string | null)[] };
 
-/** What leaves about the person; null when the lead is erased or has no email. */
-async function personOf(leadId: string, conn: Tx | typeof db = db): Promise<{ ok: true; shown: Shown } | { ok: false; error: "not_found" | "no_email" }> {
+/** What leaves about the person and what the member sees of it; an error when the lead is erased or has no email. */
+async function personOf(leadId: string, conn: Tx | typeof db = db): Promise<{ ok: true; seen: Seen } | { ok: false; error: "not_found" | "no_email" }> {
   const composed = (await composeLeads([leadId], conn)).get(leadId);
   if (!composed) return { ok: false, error: "not_found" };
   const { name, email, phone, company } = composed.person;
   if (!email) return { ok: false, error: "no_email" };
-  const [row] = await conn.select({ consents: lead.consents }).from(lead).where(and(eq(lead.id, leadId), isNull(lead.erasedAt)));
+  const [row] = await conn.select({ consents: lead.consents, formId: lead.formId }).from(lead).where(and(eq(lead.id, leadId), isNull(lead.erasedAt)));
   if (!row) return { ok: false, error: "not_found" };
-  const consents = (row.consents ?? []).slice(0, 50).map((c) => ({ key: line(c.key, 300) ?? "—", checked: c.checked }));
-  return { ok: true, shown: { ref: composed.ref, url: composed.url, person: { name, email, phone, company }, consents } };
+  const given = (row.consents ?? []).slice(0, 50);
+  const words = given.length ? await formWords(row.formId, conn) : null;
+  const consents = given.map((c) => ({ key: line(c.key, 300) ?? "—", checked: c.checked }));
+  return { ok: true, seen: { leaves: { ref: composed.ref, url: composed.url, person: { name, email, phone, company }, consents }, texts: given.map((c) => words?.consents.get(c.key) ?? null) } };
 }
-const printsOf = (shown: Shown) => derivedKeys("ocean_outbox").map((key) => fingerprint(key, shown));
+/** Covers the texts too: another text is another statement. Without any, the print stays what it was before there were texts. */
+const printsOf = ({ leaves, texts }: Seen) => derivedKeys("ocean_outbox").map((key) => fingerprint(key, texts.some((text) => text !== null) ? { ...leaves, texts } : leaves));
 
-export type EnrolPreview = { connectionId: string; print: string; person: Shown["person"]; consents: Shown["consents"]; url: string; accepts: boolean; campaigns: { id: string; name: string; state: EnrolState }[] };
+export type EnrolPreview = { connectionId: string; print: string; person: Leaving["person"]; consents: { /** The whole text the person read, or Meta's key. */ text: string; checked: boolean }[]; url: string; accepts: boolean; campaigns: { id: string; name: string; state: EnrolState }[] };
 
 /** What would leave, and MailOcean's campaigns as they are now. */
 export async function previewEnrolment(leadId: unknown): Promise<Result<EnrolPreview>> {
@@ -45,8 +51,8 @@ export async function previewEnrolment(leadId: unknown): Promise<Result<EnrolPre
   const answer = await ask(peer, "options.get", { kind: "campaigns" });
   const error = await noteOutcome(connection.id, answer);
   if (answer.kind !== "delivered" || answer.result.kind !== "campaigns") return { ok: false, error: error ?? "bad_reply" };
-  const { shown } = person;
-  return { ok: true, connectionId: connection.id, print: printsOf(shown)[0], person: shown.person, consents: shown.consents, url: shown.url, accepts: answer.result.accepts, campaigns: answer.result.campaigns };
+  const { leaves, texts } = person.seen;
+  return { ok: true, connectionId: connection.id, print: printsOf(person.seen)[0], person: leaves.person, consents: leaves.consents.map((c, i) => ({ text: texts[i] ?? c.key, checked: c.checked })), url: leaves.url, accepts: answer.result.accepts, campaigns: answer.result.campaigns };
 }
 
 const confirmation = z.object({
@@ -72,7 +78,7 @@ export async function enrolLead(memberId: string, input: unknown): Promise<Resul
     await tx.select({ id: lead.id }).from(lead).where(eq(lead.id, leadId)).for("update");
     const person = await personOf(leadId, tx);
     if (!person.ok) return person;
-    if (!printsOf(person.shown).includes(print)) return { ok: false, error: "changed_since" };
+    if (!printsOf(person.seen).includes(print)) return { ok: false, error: "changed_since" };
     const [waiting] = await tx
       .select({ id: oceanOutbox.id })
       .from(oceanOutbox)
@@ -99,8 +105,8 @@ export async function composeEnrolment(row: { subjectId: string; params: Record<
   if (!params.success) return "invalid";
   const person = await personOf(row.subjectId);
   if (!person.ok) return person.error === "not_found" ? "erased" : person.error;
-  if (!printsOf(person.shown).includes(params.data.print)) return "changed_since";
-  return { ...person.shown, campaignId: params.data.campaignId, expectedState: params.data.expectedState, basis: { confirmed: true, confirmedAt: params.data.confirmedAt } };
+  if (!printsOf(person.seen).includes(params.data.print)) return "changed_since";
+  return { ...person.seen.leaves, campaignId: params.data.campaignId, expectedState: params.data.expectedState, basis: { confirmed: true, confirmedAt: params.data.confirmedAt } };
 }
 
 /** Links the lead to its contact. Two leads of one person share a contact and its link; the first one keeps the row. */

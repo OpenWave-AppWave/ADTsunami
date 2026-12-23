@@ -44,6 +44,11 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   switch, budget, spend, leads, cost per lead and verdict. Up to 20 can be paused or resumed at once.
 - Edit the name, dates, bid strategy, audience and placements, duplicate a campaign, ad set or ad (the copy starts
   paused), archive or delete it after typing its name.
+- Edit an ad's texts, button, link, form and picture (one of the generated images or your own photo) next to a live
+  preview. The review shows the old and the new version before anything is sent to Meta.
+- Lead forms: every Instant Form of your Pages with its leads. Build one from an offer with the AI's help or by hand, with a
+  live preview: intro, contact details, your own questions, consents and a thank-you screen. Correct one as a copy, or
+  archive it.
 - Pause and resume campaigns, ad sets and ads, and change budgets. Every change shows a live preview from Meta first,
   needs a member's confirmation and is recorded in the change history.
 
@@ -57,14 +62,16 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   chosen account pauses losing ads and changes existing budgets within hard caps (step, cooldown, changes per day,
   daily and weekly spend ceilings), with a kill switch and a notification for every change. It raises a budget only when
   it can read every active daily budget of the account.
-- A weekly A/B test log, an offer audit on the value equation, and a campaign builder that works the budget back from
-  a lead goal and drafts 3–5 distinct concepts, published paused.
+- A weekly A/B test log and an offer audit on the value equation. A saved offer becomes an ad in one click.
 
-**Ad generator**
-- Builds lead ads from an offer scored on the value equation, or from one of your winning ads: hooks, ad copy,
-  images and an Instant Form proposal. Copy and images come from [Runware](https://runware.ai), within a monthly
-  budget you set.
-- A finished ad can be published to Meta as paused. It spends nothing until you turn it on.
+**New ad**
+- From a description of your offer to a finished lead ad in five short steps: the offer, the text, the picture, the
+  budget, the summary. Every step is saved, so you can stop and come back.
+- The AI writes three texts to choose from and an Instant Form, from the offer alone or on the model of one of your
+  winning ads. Pictures come from [Runware](https://runware.ai), within a monthly budget you set; you can also use your
+  own photo or one from another ad. Without an AI key you write the text yourself.
+- The Page, the audience, the form and the daily budget are filled in from your last campaign and your lead goal.
+- The ad is created in Meta paused. It spends nothing until you turn it on.
 
 **Team**
 - Sign-in with email and password, invites, password reset by email, temporary passwords, deactivation and an audit
@@ -110,7 +117,7 @@ next-intl, Tailwind CSS 4 with shadcn/ui. Tests use Vitest and Playwright with a
 - To connect real accounts, at least one of:
   - a Meta Business app with a system user token,
   - a Zernio account.
-- For the ad generator: a Runware account.
+- For texts and pictures by the AI in new ads: a Runware account (OpenRouter can write the texts too).
 
 ## Run locally
 
@@ -193,7 +200,7 @@ No Meta app review is needed for your own ad accounts.
 2. In Business Settings, add a system user with the **Employee** role and give it the ad accounts to analyse.
 3. Generate a token for the app with these permissions:
    - `ads_read`, to read results,
-   - `ads_management`, to pause, change budgets and publish from the generator.
+   - `ads_management`, to pause, change budgets and create ads.
 
    For leads, also add `leads_retrieval`, `pages_show_list`, `pages_read_engagement` and `pages_manage_ads`, give the
    system user the Facebook Pages that run lead ads, and switch the app to Live.
@@ -220,7 +227,7 @@ admin.
 
 Open **Ad accounts** and track the accounts you want to sync. An account you no longer need can be removed there.
 
-### Runware (ad generator)
+### Runware (new ads)
 
 Save a Runware API key and a monthly budget in USD in **Integrations → Runware**. Generation stops once the month's
 budget is spent.

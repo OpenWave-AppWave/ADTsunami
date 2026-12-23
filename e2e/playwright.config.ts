@@ -20,6 +20,10 @@ const SHARED_ADS_STATE = [
   "campaign-control.spec.ts",
   // The campaigns view (feature 022) with its own native connection.
   "campaigns.spec.ts",
+  // Editing what an ad shows (feature 022), native and through Zernio, with connections of its own.
+  "ad-edit.spec.ts",
+  // Lead forms (feature 022) with their own native connection; the AI's setting is taken away again.
+  "lead-forms.spec.ts",
   "generator.spec.ts",
   "publish.spec.ts",
   "compare.spec.ts",
@@ -28,7 +32,7 @@ const SHARED_ADS_STATE = [
   "ad-analysis.spec.ts",
   // The AI manager (feature 019): its own fake scenario, a campaign whose ids change every run.
   "manager.spec.ts",
-  // Phase B: the offer audit and the builder, publishing a paused campaign to the fake Meta through 015.
+  // Phase B: the offer audit and a new ad from the offer, publishing a paused campaign to the fake Meta through 015.
   "manager-builder.spec.ts",
   // Stops and starts the one system mail server that the alert and meeting specs send through.
   "mail-server.spec.ts",

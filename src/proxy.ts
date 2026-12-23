@@ -55,7 +55,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // Only real static files skip the proxy: a page URL ending in ".png" must still get the CSP. api/webhooks/ (public),
-  // api/v1/ and api/mcp (API keys) api/uploads/ (recordings up to 1 GB, feature 018) and a brief's reference image must not be buffered by the proxy: their
+  // api/v1/ and api/mcp (API keys) api/uploads/ (recordings up to 1 GB, feature 018, and photos, 022) and a brief's reference image must not be buffered by the proxy: their
   // routes read and limit the raw body and check the key or session themselves. .well-known/oauth-*: public documents. api/auth/: the doors are in `authRoute`.
   matcher: ["/((?!_next/|\\.well-known/oauth-|api/auth/|api/webhooks/|api/uploads/|api/generator/briefs/[^/]+/reference$|api/v1/|api/mcp$|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$|robots\\.txt$).*)"],
 };

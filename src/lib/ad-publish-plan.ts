@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { type CopyPackage, PREFILL_FIELDS } from "@/lib/ad-generator/schema";
+import { cut } from "@/lib/ad-generator/enforce";
+import type { CopyPackage } from "@/lib/ad-generator/schema";
+import { type ContactField, FORM_LIMITS, isHttpsUrl, type LeadForm, nativeFormBody, zernioFormBody } from "@/lib/lead-form";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 
 // Feature 015, pure and client-safe: what a publish of a generated ad creates (the plan a member confirms) and the exact
@@ -17,20 +19,6 @@ export type LeadCta = (typeof LEAD_CTAS)[number];
 /** Custom questions a form takes besides Meta's standard (prefilled) ones. */
 export const MAX_CUSTOM_QUESTIONS = 3;
 
-type PrefillField = (typeof PREFILL_FIELDS)[number];
-/** The generator's prefilled fields as Meta's standard question types. */
-export const QUESTION_TYPES: Record<PrefillField, string> = {
-  full_name: "FULL_NAME",
-  first_name: "FIRST_NAME",
-  last_name: "LAST_NAME",
-  email: "EMAIL",
-  phone_number: "PHONE",
-  city: "CITY",
-  zip_code: "ZIP",
-  company_name: "COMPANY_NAME",
-  job_title: "JOB_TITLE",
-};
-
 type CustomQuestion = CopyPackage["form"]["questions"][number];
 export type NewForm = {
   kind: "new";
@@ -39,7 +27,7 @@ export type NewForm = {
   privacyLinkText: string;
   locale: "PL_PL" | "EN_US";
   intro: { headline: string; text: string };
-  prefill: PrefillField[];
+  prefill: ContactField[];
   questions: Pick<CustomQuestion, "text" | "kind" | "options">[];
   higherIntent: boolean;
   thankYou: { headline: string; text: string; button: string };
@@ -71,50 +59,45 @@ export type PublishPlan = {
 
 const GRAPH_ID = z.string().regex(/^\d{1,32}$/);
 const text = (min: number, max: number) => z.string().trim().min(min).max(max);
-export const isHttpsUrl = (value: string) => {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password && url.hostname.includes(".");
-  } catch {
-    return false;
-  }
-};
 const httpsUrl = z.string().trim().max(2000).refine(isHttpsUrl);
 
-/** What the wizard's Meta preview needs (a read: nothing is created). */
-export const previewInput = z.object({
-  adAccountId: GRAPH_ID,
+/** Where an ad goes and for how much: the member's choices of one step, kept with the ad (feature 024). */
+const placeShape = {
   pageId: GRAPH_ID,
   instagramId: GRAPH_ID.nullable(),
-  primaryText: text(1, 3000),
-  headline: text(1, 255),
-  description: text(0, 255),
-  cta: z.enum(LEAD_CTAS),
   websiteUrl: httpsUrl,
-});
-export type PreviewInput = z.infer<typeof previewInput>;
+  campaign: z.discriminatedUnion("kind", [z.object({ kind: z.literal("new"), name: text(1, 255) }), z.object({ kind: z.literal("existing"), id: GRAPH_ID })]),
+  dailyBudget: z.string().max(20),
+  startDate: z.iso.date(),
+  countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(25),
+  ageMin: z.number().int().min(18).max(65),
+  ageMax: z.number().int().min(18).max(65),
+  form: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("new"), name: text(1, 200), privacyUrl: httpsUrl, questions: z.array(z.number().int().min(0).max(4)).max(MAX_CUSTOM_QUESTIONS) }),
+    z.object({ kind: z.literal("existing"), id: GRAPH_ID }),
+  ]),
+};
+const agesInOrder = (i: { ageMin: number; ageMax: number }) => i.ageMin <= i.ageMax;
+export const placeInput = z.strictObject({ ...placeShape, /** Shown in the previews only. */ pageName: text(0, 200) }).refine(agesInOrder);
+export type Place = z.infer<typeof placeInput>;
 
-/** What the wizard sends to create the ad (validated at the boundary; the plan is built from it on the server). */
-export const publishInput = previewInput
-  .extend({
-    // The wizard's key: a double click or a retried request starts one publish.
+/** Everything one publish is made of, put together on the server from what is kept with the ad; the plan is built from it. */
+export const publishInput = z
+  .object({
+    ...placeShape,
+    adAccountId: GRAPH_ID,
+    primaryText: text(1, 3000),
+    headline: text(1, 255),
+    description: text(0, 255),
+    cta: z.enum(LEAD_CTAS),
+    // The key of the shown summary: a double click or a retried request starts one publish.
     key: z.uuid(),
     versionId: z.uuid(),
     adIndex: z.number().int().min(0).max(4),
     imageId: z.uuid(),
-    campaign: z.discriminatedUnion("kind", [z.object({ kind: z.literal("new"), name: text(1, 255) }), z.object({ kind: z.literal("existing"), id: GRAPH_ID })]),
-    dailyBudget: z.string().max(20),
-    startDate: z.iso.date(),
-    countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(25),
-    ageMin: z.number().int().min(18).max(65),
-    ageMax: z.number().int().min(18).max(65),
-    form: z.discriminatedUnion("kind", [
-      z.object({ kind: z.literal("new"), name: text(1, 200), privacyUrl: httpsUrl, questions: z.array(z.number().int().min(0).max(4)).max(MAX_CUSTOM_QUESTIONS) }),
-      z.object({ kind: z.literal("existing"), id: GRAPH_ID }),
-    ]),
     acknowledged: z.array(z.number().int().min(0).max(20)).max(20),
   })
-  .refine((i) => i.ageMin <= i.ageMax);
+  .refine(agesInOrder);
 export type PublishInput = z.infer<typeof publishInput>;
 
 /** The compliance notes (by index) a member has not ticked yet: publishing waits until there are none. */
@@ -155,8 +138,28 @@ type PlanContext = {
 
 const PRIVACY_LINK_TEXT = { pl: "Polityka prywatności", en: "Privacy policy" } as const;
 
+/** The new form made of a package's proposal, or null when a picked question is not one of its. */
+export function newFormOf(proposal: CopyPackage["form"], language: "pl" | "en", chosen: { name: string; privacyUrl: string; questions: number[] }): NewForm | null {
+  const questions = [...new Set(chosen.questions)].sort((a, b) => a - b).map((i) => proposal.questions[i]);
+  if (questions.some((q) => !q)) return null;
+  const { intro, thankYou } = proposal;
+  return {
+    kind: "new",
+    name: chosen.name,
+    privacyUrl: chosen.privacyUrl,
+    privacyLinkText: PRIVACY_LINK_TEXT[language],
+    locale: language === "pl" ? "PL_PL" : "EN_US",
+    // The copy model may write longer headlines than Meta takes.
+    intro: { headline: cut(intro.headline, FORM_LIMITS.headline), text: intro.text },
+    prefill: [...new Set(proposal.prefill)],
+    questions: questions.map((q) => ({ text: q.text, kind: q.kind, options: q.options })),
+    higherIntent: proposal.type === "higher_intent",
+    thankYou: { headline: cut(thankYou.headline, FORM_LIMITS.headline), text: thankYou.text, button: cut(thankYou.cta, FORM_LIMITS.button) },
+  };
+}
+
 /**
- * The plan of a publish from the wizard's input and the package: amounts in Meta's offset units, the start at midnight
+ * The plan of a publish from its input and the package: amounts in Meta's offset units, the start at midnight
  * of the account's time zone, the form from the package's proposal (standard questions plus up to 3 custom ones).
  * Refuses an unticked compliance note, a budget that is not an amount, a start in the past or a choice that is gone.
  */
@@ -170,24 +173,8 @@ export function buildPlan(input: PublishInput, ctx: PlanContext): { ok: true; pl
   if (input.campaign.kind === "existing" && ctx.existingCampaign?.id !== input.campaign.id) return { ok: false, error: "not_found" };
   if (input.form.kind === "existing" && ctx.existingForm?.id !== input.form.id) return { ok: false, error: "not_found" };
   const campaign = input.campaign.kind === "new" ? { kind: "new" as const, name: input.campaign.name } : { kind: "existing" as const, ...(ctx.existingCampaign as { id: string; name: string }) };
-  const { form: proposal } = ctx.pkg;
-  let form: PublishPlan["form"];
-  if (input.form.kind === "new") {
-    const picked = [...new Set(input.form.questions)].sort((a, b) => a - b).map((i) => proposal.questions[i]);
-    if (picked.some((q) => !q)) return { ok: false, error: "invalid" };
-    form = {
-      kind: "new",
-      name: input.form.name,
-      privacyUrl: input.form.privacyUrl,
-      privacyLinkText: PRIVACY_LINK_TEXT[ctx.language],
-      locale: ctx.language === "pl" ? "PL_PL" : "EN_US",
-      intro: { headline: proposal.intro.headline, text: proposal.intro.text },
-      prefill: [...new Set(proposal.prefill)],
-      questions: picked.map((q) => ({ text: q.text, kind: q.kind, options: q.options })),
-      higherIntent: proposal.type === "higher_intent",
-      thankYou: { headline: proposal.thankYou.headline, text: proposal.thankYou.text, button: proposal.thankYou.cta },
-    };
-  } else form = { kind: "existing", ...(ctx.existingForm as { id: string; name: string }) };
+  const form = input.form.kind === "new" ? newFormOf(ctx.pkg.form, ctx.language, input.form) : { kind: "existing" as const, ...(ctx.existingForm as { id: string; name: string }) };
+  if (!form) return { ok: false, error: "invalid" };
   const base = campaign.name;
   return {
     ok: true,
@@ -222,17 +209,20 @@ export function publishSteps(plan: Pick<PublishPlan, "source" | "campaign" | "fo
   return steps.filter((s) => !(s === "form" && plan.form.kind === "existing") && !(s === "campaign" && plan.campaign.kind === "existing"));
 }
 
-/** A new form's questions as Meta takes them: the standard prefilled ones, then the custom ones with keyed options. */
-export function formQuestions(form: Pick<NewForm, "prefill" | "questions">) {
-  return [
-    ...form.prefill.map((field) => ({ type: QUESTION_TYPES[field] })),
-    ...form.questions.slice(0, MAX_CUSTOM_QUESTIONS).map((q, i) => ({
-      type: "CUSTOM",
-      key: `q${i + 1}`,
-      label: q.text,
-      ...(q.kind === "multiple_choice" && q.options.length > 0 && { options: q.options.map((value, j) => ({ key: `q${i + 1}_${j + 1}`, value })) }),
-    })),
-  ];
+/** The new form as the form builder has it (`lead-form.ts`), its button opening the ad's website. */
+export function builtForm({ form, websiteUrl }: { form: NewForm; websiteUrl: string }): LeadForm {
+  const { name, locale, higherIntent, intro, prefill, questions, privacyUrl, privacyLinkText, thankYou } = form;
+  return {
+    name,
+    locale,
+    higherIntent,
+    intro,
+    contact: prefill,
+    questions: questions.slice(0, MAX_CUSTOM_QUESTIONS).map((q) => ({ text: q.text, kind: q.kind === "multiple_choice" && q.options.length > 0 ? "choice" : "open", options: q.options })),
+    privacy: { url: privacyUrl, text: privacyLinkText },
+    consents: { title: "", text: "", boxes: [] },
+    thankYou: { headline: thankYou.headline, text: thankYou.text, button: "website", buttonText: thankYou.button, website: websiteUrl, phone: "" },
+  };
 }
 
 /** The ad's link post: the Page (and Instagram account), the text and the button that opens the form (or the site, in a preview). */
@@ -263,20 +253,8 @@ export function nativeBody(step: PublishStep, plan: PublishPlan, progress: Progr
   switch (step) {
     case "image":
       return { image: plan.imageId };
-    case "form": {
-      const form = plan.form as NewForm;
-      return {
-        page_id: plan.pageId,
-        name: form.name,
-        questions: json(formQuestions(form)),
-        privacy_policy: json({ url: form.privacyUrl, link_text: form.privacyLinkText }),
-        follow_up_action_url: plan.websiteUrl,
-        context_card: json({ title: form.intro.headline, style: "PARAGRAPH_STYLE", content: [form.intro.text] }),
-        thank_you_page: json({ title: form.thankYou.headline, body: form.thankYou.text, button_type: "VIEW_WEBSITE", button_text: form.thankYou.button, website_url: plan.websiteUrl }),
-        locale: form.locale,
-        is_optimized_for_quality: String(form.higherIntent),
-      };
-    }
+    case "form":
+      return nativeFormBody(builtForm({ form: plan.form as NewForm, websiteUrl: plan.websiteUrl }), plan.pageId);
     case "campaign":
       return { name: plan.campaign.name, objective: "OUTCOME_LEADS", status: "PAUSED", special_ad_categories: "[]", is_adset_budget_sharing_enabled: "false" };
     case "adset":
@@ -306,25 +284,7 @@ export function nativeBody(step: PublishStep, plan: PublishPlan, progress: Progr
  */
 export function zernioBody(step: PublishStep, plan: PublishPlan, progress: Progress): Record<string, unknown> {
   if (step === "image") return { image: plan.imageId, filename: `adtsunami-${plan.imageId.slice(0, 8)}` };
-  if (step === "form") {
-    const form = plan.form as NewForm;
-    return {
-      platform: "meta",
-      name: form.name,
-      pageId: plan.pageId,
-      privacyPolicyUrl: form.privacyUrl,
-      privacyPolicyLinkText: form.privacyLinkText,
-      questions: formQuestions(form),
-      locale: form.locale,
-      contextCard: { title: form.intro.headline, content: [form.intro.text], style: "PARAGRAPH_STYLE" },
-      thankYouTitle: form.thankYou.headline,
-      thankYouBody: form.thankYou.text,
-      thankYouButtonText: form.thankYou.button,
-      thankYouButtonType: "VIEW_WEBSITE",
-      thankYouWebsiteUrl: plan.websiteUrl,
-      isOptimizedForQuality: form.higherIntent,
-    };
-  }
+  if (step === "form") return zernioFormBody(builtForm({ form: plan.form as NewForm, websiteUrl: plan.websiteUrl }), plan.pageId);
   if (step !== "ad") throw new Error(`no Zernio step ${step}`);
   return {
     name: plan.adName,

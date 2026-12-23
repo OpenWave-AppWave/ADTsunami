@@ -1,0 +1,1 @@
+ALTER TABLE "ad_brief" ADD COLUMN "flow" jsonb;

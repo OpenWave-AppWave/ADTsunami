@@ -14,6 +14,7 @@ test.describe.configure({ mode: "serial" });
 const FAKE = "http://127.0.0.1:3002";
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const t = en.winners;
+const n = en.newAd.offer;
 const badges = en.scores.badges;
 const run = `${Date.now()}`;
 const SHOTS = "e2e/results/screenshots";
@@ -154,26 +155,27 @@ test("the winners page lists winners most improved first, with filters", async (
   await expect(rows.first()).toContainText("PLN 10.00");
 });
 
-test("“Use in generator” starts a brief with the winner as its reference", async () => {
+test("“Make one like it” starts a new ad from the winner", async () => {
   await page.goto("/winners");
   await page.getByRole("link", { name: link(t.use, "Zima - remarketing") }).click();
   await expect(page).toHaveURL(/\/generator\/new\?winner=7103$/);
-  await expect(page.getByRole("region", { name: en.generator.reference.title })).toContainText("Reference: Zima - remarketing");
-  await expect(page.getByLabel(en.generator.fields.name, { exact: true })).toHaveValue("Based on: Zima - remarketing");
-  await page.getByLabel(en.generator.fields.offer, { exact: true }).fill("Remarketing koszyka z rabatem na zimę.");
-  await page.getByRole("button", { name: en.generator.createBrief }).click();
-  await expect(page).toHaveURL(/\/generator\/[0-9a-f-]{36}$/);
-  await expect(page.getByText("Reference: Zima - remarketing")).toBeVisible();
+  // What it starts from is open.
+  await expect(page.getByLabel(n.startFrom.ad, { exact: true })).toContainText("Zima - remarketing");
+  await page.getByLabel(n.label, { exact: true }).fill("Remarketing koszyka z rabatem na zimę.");
+  // "Next" without an AI key, which other specs may leave or not.
+  await page.locator('main button[type="submit"]').click();
+  await expect(page).toHaveURL(/\/generator\/[0-9a-f-]{36}\?step=text$/);
   expect(value(`select reference_ad_id from ad_brief where name = 'Based on: Zima - remarketing' order by created_at desc limit 1;`)).toBe("7103");
 });
 
-test("“Refresh creative” on a tired winner adds the variant note to the brief", async () => {
+test("“Refresh creative” on a tired winner asks for a new variant of it", async () => {
   await page.goto("/winners");
   await page.getByRole("link", { name: link(t.refresh, "Zima - karuzela") }).click();
   await expect(page).toHaveURL(/\/generator\/new\?winner=7101&refresh=1$/);
-  await expect(page.getByRole("region", { name: en.generator.reference.title })).toContainText(en.generator.handoff.refreshIntro);
-  await expect(page.getByLabel(en.generator.fields.name, { exact: true })).toHaveValue("Refresh: Zima - karuzela");
-  await expect(page.getByLabel(en.generator.fields.industryNotes, { exact: true })).toHaveValue(/^Variant of the tired winner “Zima - karuzela”/);
+  await expect(page.getByText(n.startFrom.refresh)).toBeVisible();
+  await page.getByText(n.details.title, { exact: true }).click();
+  await expect(page.getByLabel(n.details.name, { exact: true })).toHaveValue("Refresh: Zima - karuzela");
+  await expect(page.getByLabel(en.generator.fields.industryNotes, { exact: true })).toHaveValue(/^New variant of the ad “Zima - karuzela”/);
 });
 
 test("the team sets the scoring rules on the lead settings page", async () => {

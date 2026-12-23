@@ -2,7 +2,7 @@ import { createMember, expect, signIn, test } from "./fixtures";
 import { compose } from "./mail";
 
 // The page never scrolls sideways (DESIGN.md §5): every main page at six widths. Scroll boxes inside it (tables, tab rows,
-// carousels) may; the document may not. Runs last in the shared ads chain, so leads, ads, campaigns, briefs and
+// carousels) may; the document may not. Runs last in the shared ads chain, so leads, ads, campaigns, new ads and
 // publishes exist for the detail pages; a page whose record is missing is left out rather than failing.
 test.describe.configure({ mode: "serial" });
 
@@ -15,7 +15,7 @@ function pages() {
   const account = one("select id from ad_account order by tracked desc, id limit 1");
   const ad = one("select id from ad order by id limit 1");
   const [campaign, other] = value("select id from campaign order by id limit 2").split("\n");
-  const brief = one("select id from ad_brief order by created_at desc limit 1");
+  const brief = one("select brief_id from ad_publish where brief_id is not null order by created_at desc limit 1");
   const publish = one("select id from ad_publish order by created_at desc limit 1");
   const detail = (path: string, id: string | null | undefined) => (id ? [path.replace(":id", id)] : []);
   return [
@@ -25,6 +25,8 @@ function pages() {
     ...detail("/leads/:id", lead),
     "/campaigns",
     "/campaigns?level=ad",
+    "/campaigns/forms",
+    "/campaigns/forms/new",
     "/accounts",
     // The ad analysis (feature 020): lanes, quadrant and the table by default; the same ads as cards.
     ...detail("/accounts/:id", account),
@@ -36,7 +38,6 @@ function pages() {
     "/manager",
     "/manager?tab=tests",
     "/manager?tab=offer",
-    "/manager?tab=builder",
     "/manager?tab=settings",
     "/winners",
     "/alerts",
@@ -44,8 +45,8 @@ function pages() {
     "/approvals",
     "/generator",
     "/generator/new",
-    ...detail("/generator/:id", brief),
-    ...detail("/generator/:id/publish", brief),
+    // A step an ad has not reached shows the one it has.
+    ...["offer", "text", "image", "place", "check"].flatMap((step) => detail(`/generator/:id?step=${step}`, brief)),
     ...detail("/generator/publish/:id", publish),
     "/integrations",
     "/settings/leads",

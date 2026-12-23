@@ -12,6 +12,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // No page uses next/image: the optimizer would decode images for anybody who asks, also without a session.
   images: { unoptimized: true },
+  // The former publish wizard is the fourth step of an ad (feature 024).
+  async redirects() {
+    return [{ source: "/generator/:id/publish", destination: "/generator/:id?step=place", permanent: false }];
+  },
   async headers() {
     return [
       // Pages get their full policy from src/proxy.ts (it replaces this one); this covers what the proxy skips.

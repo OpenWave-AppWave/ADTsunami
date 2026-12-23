@@ -23,7 +23,7 @@ import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
 import { needsNameConfirmation, sameName } from "@/lib/ad-change-text";
 import { recordedChanges } from "@/lib/ad-edit-text";
-import { adsWrite, type HttpResult, type WriteAuth } from "@/lib/ads-http";
+import { adsWrite, type HttpResult, WORKER_TIMEOUT_MS, type WriteAuth } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
 import { type Outcome, ownStatus, type ProviderError } from "@/lib/ads-types";
 import { nativeCredentials, zernioSetting } from "@/lib/connections";
@@ -37,16 +37,16 @@ import { isUniqueViolation, type Result, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 // Feature 014 (constitution IV): pausing and resuming campaigns, ad sets and ads, and changing budgets, only after a
-// member confirmed a preview read live from Meta, with one append-only `ad_change` row per change. Edits (`ad-edit.ts`),
-// copies (`ad-copy.ts`) and removals (`ad-remove.ts`) of feature 022 run on the same steps: `reachable`, `recordChange`,
-// `send` and `finish`.
+// member confirmed a preview read live from Meta, with one append-only `ad_change` row per change. Edits (`ad-edit.ts`,
+// an ad's in `ad-content-edit.ts`), copies (`ad-copy.ts`), removals (`ad-remove.ts`) and lead forms
+// (`lead-forms.ts`) of feature 022 run on the same steps: `reachable`, `recordChange`, `send` and `finish`.
 
 export const CHANGES_PER_WINDOW = 20;
 const WINDOW = "10 minutes";
 // Longer than a write and its read-back can take (two 30 s calls): an older pending change was interrupted.
 export const STALE = "5 minutes";
 // How long a dialog's preview may be confirmed (constitution IV: the member saw these values).
-const PREVIEW_FOR = "10 minutes";
+export const PREVIEW_FOR = "10 minutes";
 const BUDGET_FIELDS = ["daily_budget", "lifetime_budget"] as const;
 
 /** Records what a member was shown under a dialog's key (expired previews are dropped on the way). */
@@ -124,6 +124,8 @@ async function objectFor({ type, id }: ChangeTarget) {
   return { ...row, campaignId: row.campaignId, name: row.name ?? id, connection: row.connection as Connection | null };
 }
 export type Found = NonNullable<Awaited<ReturnType<typeof objectFor>>>;
+/** The ad account a change is recorded under and its connection; a lead form belongs to no campaign. */
+export type Home = Pick<Found, "adAccountId" | "currency" | "connection"> & { campaignId: string | null };
 
 /** How the object is read: its account's working connection; null when there is none. */
 export async function sourceOf(connection: Connection | null): Promise<Source | null> {
@@ -252,7 +254,7 @@ const outcome = (row: Pick<Row, "state" | "errorCode" | "readBack">): ChangeOutc
   row.state === "applied" ? { ok: true, readBack: row.readBack } : row.state === "failed" ? { ok: false, error: row.errorCode ?? "change_refused" } : { ok: false, error: "change_in_progress" };
 
 /** What was asked for: the change its row records. */
-export type Asked = { type: AdObject; id: string; field: AdChangeField; after: string };
+export type Asked = { type: AdChangeObject; id: string; field: AdChangeField; after: string };
 
 /** The change a dialog's key already made (a double click, a retry); "foreign" when the key was another change's. */
 export async function changeByKey(key: string, asked: Pick<Asked, "id" | "field"> & { after?: string }, memberId: string): Promise<Row | "foreign" | null> {
@@ -275,7 +277,7 @@ export async function currencyProblem(source: Source, found: Found): Promise<str
   return currency.value === found.currency ? null : "currency_unknown";
 }
 
-const REFUSED: Partial<Record<AdChangeField, string>> = { status: "change_refused", edit: "edit_refused", copy: "copy_refused", delete: "remove_refused" };
+const REFUSED: Partial<Record<AdChangeField, string>> = { status: "change_refused", edit: "edit_refused", copy: "copy_refused", delete: "remove_refused", create: "form_refused" };
 
 const platformError = z.object({ message: z.string().optional(), error_user_title: z.string().nullish(), error_user_msg: z.string().nullish() });
 const explained = z.object({ error: platformError.extend({ details: z.object({ platformError: platformError.optional() }).nullish().catch(undefined) }) });
@@ -304,7 +306,7 @@ export type Look = { object: LiveObject | null; value: string | null };
 
 /** One change on its way: `memberId` null for autopilot (feature 019), which always notifies the team. */
 export type Applied = {
-  found: Found;
+  found: Home;
   request: Asked;
   before: string;
   name: string;
@@ -312,6 +314,10 @@ export type Applied = {
   look: () => Promise<Outcome<Look>>;
   /** Edits and removals: whether the value read back is what was asked for (a taken write that shows something else failed). */
   reached?: (value: string) => boolean;
+  /** The guard makes other writes first, which take long: the object is read once more after it. */
+  again?: boolean;
+  /** The code of a refused write that another write of the same change came before, when the object is surely as it was. */
+  failed?: string;
   /** Further rows of ours that follow the outcome. */
   also?: (tx: Tx, now: Date, problem: string | null) => Promise<unknown>;
 };
@@ -329,7 +335,7 @@ async function lookAt(source: Source, request: ChangeRequest): Promise<Outcome<L
  */
 export async function recordChange(
   memberId: string,
-  { found, source, key, request, before, name, currency }: { found: Found; source: Source; key: string; request: Asked; before: string; name: string; currency: string | null },
+  { found, source, key, request, before, name, currency }: { found: Home; source: Source; key: string; request: Asked; before: string; name: string; currency: string | null },
   within?: (tx: Tx) => Promise<string | null>,
 ): Promise<{ id: string } | ChangeOutcome> {
   try {
@@ -462,43 +468,55 @@ export async function applyBulkStatus(memberId: string, { type, after, items }: 
  * through `adsWrite`, reads the value back and records the outcome.
  */
 export async function send(changeId: string, source: Source, applied: Applied, guard?: () => Promise<string | null>): Promise<ChangeOutcome> {
-  const { found, request, before, look, reached } = applied;
-  const live = await look();
-  const refused = !live.ok
-    ? readError(live.error, source.kind)
-    : live.value.object?.accountId && live.value.object.accountId !== found.adAccountId ? "not_found"
-    : live.value.value !== before ? "changed_meanwhile"
-    // Checked again right before the write: the live read may have taken half a minute (autopilot's kill switches).
-    : ((await guard?.()) ?? null);
+  const { found, request, before, look, again, reached, failed } = applied;
+  const moved = (seen: Outcome<Look>) =>
+    !seen.ok
+      ? readError(seen.error, source.kind)
+      : seen.value.object?.accountId && seen.value.object.accountId !== found.adAccountId ? "not_found"
+      : seen.value.value !== before ? "changed_meanwhile"
+      : null;
+  let live = await look();
+  // The guard is asked right before the write: the live read may have taken half a minute (autopilot's kill switches).
+  let refused = moved(live) ?? (await guard?.()) ?? null;
+  if (!refused && again) {
+    live = await look();
+    refused = moved(live);
+  }
   if (refused) {
     await finish(changeId, refused, live.ok ? live.value.value : null, live.ok && refused === "changed_meanwhile" ? live.value.object : null, applied);
     return { ok: false, error: refused };
   }
 
-  const result = await adsWrite(changeId, writeAuth(source));
+  // Zernio uploads the picture, makes the creative and changes the ad in one call.
+  const result = await adsWrite(changeId, writeAuth(source), request.type === "ad" && request.field === "edit" ? WORKER_TIMEOUT_MS : undefined);
   const problem = writeError(source.kind, result, request.field);
   const there = (seen: Outcome<Look>) => seen.ok && seen.value.value !== null && (reached ? reached(seen.value.value) : seen.value.value === request.after);
+  const unknown = problem?.endsWith("_unavailable") ?? false;
   let back = await look();
-  if (problem === null && reached && back.ok && !there(back)) {
+  if ((problem === null || unknown) && reached && back.ok && !there(back)) {
     // Meta may answer the old value for a moment.
     await new Promise((resolve) => setTimeout(resolve, 1500));
     back = await look();
   }
   const readBack = back.ok ? back.value.value : null;
   // A write that timed out may still have landed, and one that was taken may have changed nothing: the value read back decides.
-  const error = problem === null ? (reached && back.ok && !there(back) ? (request.field === "delete" ? "remove_refused" : "edit_not_kept") : null) : problem.endsWith("_unavailable") && there(back) ? null : problem;
+  const refusal = problem === null ? (reached && back.ok && !there(back) ? (request.field === "delete" ? "remove_refused" : "edit_not_kept") : null) : unknown && there(back) ? null : problem;
+  // Without an answer the write may still land: only a refused one surely left the object as it was.
+  const error = failed && refusal !== null && refusal !== "edit_not_kept" && !unknown && readBack === before ? failed : refusal;
   await finish(changeId, error, readBack, back.ok ? back.value.object : null, applied);
   if (error === null) return { ok: true, readBack };
-  const detail = error === REFUSED[request.field] && result.ok ? refusalDetail(result.body) : undefined;
+  const detail = refusal === REFUSED[request.field] && result.ok ? refusalDetail(result.body) : undefined;
   return { ok: false, error, ...(detail && { detail }) };
 }
 
 const major = (units: bigint | null, currency: string) => (units === null ? null : metaAmountToMajor(units, currency));
 
 /** A change in the team history: never the values of an edit (they are in its row), only which settings it changed. */
-function inWords({ field, after }: Asked, before: string, currency: string): string {
+function inWords({ type, field, after }: Asked, before: string, currency: string): string {
   if (field === "edit") return `edit: ${recordedChanges(before, after).map((c) => c.field).join(", ")}`;
   if (field === "copy") return `copy: ${after.replace(/[\r\n]+/g, " ").slice(0, 120)}`;
+  if (field === "create") return field;
+  if (field === "delete" && type === "form") return `${field}: ${after}`;
   const shown = (value: string) => (field === "status" || field === "delete" ? value : `${metaAmountToMajor(BigInt(value), currency)} ${currency}`);
   return `${field}: ${shown(before)} → ${shown(after)}`;
 }

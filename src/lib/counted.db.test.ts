@@ -14,6 +14,7 @@ import { db } from "@/lib/db";
 import { digestData } from "@/lib/digest";
 import { queueLeadReminders } from "@/lib/lead-alerts";
 import { endOfToday, listLeads, newLeadCount, setCounted, uncontactedCount, waitingForContact } from "@/lib/leads";
+import { formLeads } from "@/lib/lead-forms";
 import { DEFAULT_MANAGER_RULES } from "@/lib/manager/engine";
 import { loadFacts } from "@/lib/manager/plan";
 import { managerAccounts } from "@/lib/manager/view";
@@ -37,7 +38,7 @@ async function clean() {
   await db.execute(sql`delete from alert; delete from alert_rule; delete from notification; delete from lead_event; delete from lead; delete from ad_day; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account`);
 }
 
-const paid = (created: Date, extra: Partial<typeof lead.$inferInsert> = {}) => ({ metaLeadId: randomBytes(6).toString("hex"), source: "zernio" as const, adAccountId: "951", adId: "9511", adsetId: "s951", campaignId: "c951", createdTime: created, intakeAt: created, ...extra });
+const paid = (created: Date, extra: Partial<typeof lead.$inferInsert> = {}) => ({ metaLeadId: randomBytes(6).toString("hex"), source: "zernio" as const, adAccountId: "951", adId: "9511", adsetId: "s951", campaignId: "c951", formId: "f951", createdTime: created, intakeAt: created, ...extra });
 
 beforeAll(async () => {
   const made = await createMember(`counted.${randomBytes(4).toString("hex")}@db-test.example`, "Counted", `db-test-${randomBytes(12).toString("hex")}`);
@@ -107,6 +108,7 @@ async function figures() {
     planTotals: [facts.leads14, facts.leads30],
     planCare: [facts.medianContactMinutes, facts.uncontactedOver24h],
     managerAccounts: (await managerAccounts()).filter((a) => a.id === "951"),
+    form: (await formLeads(["f951"])).get("f951"),
     newLeads: await newLeadCount(),
     uncontacted: await uncontactedCount(),
     waiting: await waitingForContact(memberId, NOW),
