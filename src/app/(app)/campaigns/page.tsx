@@ -3,6 +3,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { cn } from "cn";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { CampaignTabs } from "@/components/campaign-tabs";
 import { DateField } from "@/components/date-field";
 import { EmptyState } from "@/components/empty-state";
@@ -13,6 +14,7 @@ import { LiveFilterForm } from "@/components/live-filter-form";
 import { PageHeader } from "@/components/page-header";
 import { SectionTabs } from "@/components/section-tabs";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { hitClass } from "@/components/ui/control";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -25,6 +27,7 @@ import { syncWindow } from "@/lib/ads-sync";
 import { withoutQueryValues } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import { statsScopes } from "@/lib/stats";
+import { RefreshButton } from "../accounts/account-controls";
 import { CampaignTable } from "./campaign-table";
 import { ChangeNotice } from "./change-controls";
 import { VersusTarget } from "./versus-target";
@@ -62,7 +65,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
 
   const { until: today } = syncWindow(account.timeZone);
   const f = parseTreeFilters(params, today);
-  const [tree, access] = await Promise.all([scoreRules().then((rules) => withoutQueryValues(adsTree(account, f, rules))), accessFor(account.id)]);
+  const [tree, access, detail] = await Promise.all([scoreRules().then((rules) => withoutQueryValues(adsTree(account, f, rules))), accessFor(account.id), accountDetail(account.id)]);
 
   // Only a scope of this account travels on.
   const applied: TreeFilters = { ...f, campaign: tree.campaign?.id ?? null, adset: tree.adset?.id ?? null };
@@ -93,7 +96,8 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
   const { spend, leads, cpl, otherSpend, target } = tree.totals;
   const filtered = Boolean(f.q || f.state);
   const clearHref = href({ q: null, state: null });
-  const synced = tree.total > 0 || filtered || (await accountDetail(account.id))?.lastSyncedAt;
+  const synced = tree.total > 0 || filtered || detail?.lastSyncedAt;
+  const syncing = detail?.syncRequestedAt != null && detail.access === "ok" && detail.connectionStatus === "ok";
 
   return (
     <div className="group/live grid grid-cols-1 gap-5">
@@ -105,9 +109,10 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             <LiveFilterForm aria-label={t("account")} keep={["period", "since", "until", "level", "state", "sort", "dir"]} className="w-64 max-w-full">
               <Select name="account" aria-label={t("account")} defaultValue={account.id} allValue={accounts[0].id} options={accounts.map((a) => ({ value: a.id, label: a.name }))} />
             </LiveFilterForm>
-            <Link href={`/accounts/${account.id}`} className={buttonVariants({ variant: "secondary" })}>
-              {t("openAccount")}
-            </Link>
+            <RefreshButton id={account.id} />
+            <a href={`/api${href({}).replace("?", "/export?")}`} download className={buttonVariants({ variant: "secondary" })}>
+              {t("export")}
+            </a>
           </>
         }
       />
@@ -131,6 +136,19 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
           />
         </FigureRow>
         {otherSpend > 0 && <p className="mt-3 max-w-prose text-sm text-text-secondary">{t("otherSpend", { amount: money(otherSpend) })}</p>}
+        {/* How fresh the figures are, and where older ones and the account's settings are. */}
+        <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-secondary">
+          <span role="status">
+            {syncing ? all("adAccount.refreshing") : detail?.lastSyncedAt ? t("syncedAt", { time: format.dateTime(detail.lastSyncedAt, { dateStyle: "medium", timeStyle: "short" }) }) : all("accounts.notSynced")}
+          </span>
+          <Link href={`/accounts/${account.id}#backfill-title`} className={cn(hitClass, "underline decoration-text-decor underline-offset-4 hover:text-foreground hover:decoration-current")}>
+            {t("olderData")}
+          </Link>
+          <Link href={`/accounts/${account.id}`} className={cn(hitClass, "underline decoration-text-decor underline-offset-4 hover:text-foreground hover:decoration-current")}>
+            {t("openAccount")}
+          </Link>
+        </p>
+        {syncing && <AutoRefresh everyMs={5000} />}
       </section>
 
       <SectionTabs label={t("levels.label")} current={href({})} tabs={TREE_LEVELS.map((level) => ({ href: href({ level }), label: t(`levels.${level}`), count: tree.counts[level] }))} />

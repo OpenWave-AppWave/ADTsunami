@@ -1,0 +1,41 @@
+import { memberForRead, unauthorized } from "@/lib/api-auth";
+import { scoreRules } from "@/lib/ad-scores";
+import { adsTree, parseTreeFilters } from "@/lib/ads-tree";
+import { syncWindow } from "@/lib/ads-sync";
+import { csvRow } from "@/lib/csv";
+import { withoutQueryValues } from "@/lib/db";
+import { metaAmountToMajor } from "@/lib/meta-currency";
+import { allow } from "@/lib/rate-limit";
+import { statsScopes } from "@/lib/stats";
+
+const MAX_ROWS = 10_000;
+const HEADER = ["level", "id", "name", "campaign", "ad_set", "state", "daily_budget", "lifetime_budget", "currency", "since", "until", "spend", "impressions", "clicks", "ctr", "results", "result_type", "leads", "cpl", "qualified", "verdict"];
+
+/** Every row of the campaigns view as it is filtered now, not only its page, as CSV: session required, 10 per member per hour, UTF-8 with BOM. */
+export async function GET(request: Request) {
+  const member = await memberForRead(request);
+  if (!member) return unauthorized();
+  const params = Object.fromEntries(new URL(request.url).searchParams);
+  const account = (await statsScopes()).accounts.find((a) => a.id === params.account);
+  if (!account) return new Response("Not found", { status: 404 });
+  if (!allow(`campaigns-export:${member.id}`, 10, 3_600_000)) return new Response("Too many exports. Try again in an hour.", { status: 429, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  const f = { ...parseTreeFilters(params, syncWindow(account.timeZone).until), page: 1 };
+  const { since, until } = f.period;
+  const { rows } = await withoutQueryValues(adsTree(account, f, await scoreRules(), MAX_ROWS));
+  const body = rows.map((r) => {
+    const budget = r.budget && metaAmountToMajor(BigInt(r.budget.units), account.currency);
+    return csvRow([
+      f.level, r.id, r.name, f.level === "campaign" ? null : r.campaign?.name, f.level === "ad" ? r.adset?.name : null, r.delivery,
+      r.budget?.field === "daily_budget" ? budget : null, r.budget?.field === "lifetime_budget" ? budget : null, account.currency, since, until,
+      r.spend, r.impressions, r.clicks, r.ctr, r.results, r.resultType, r.leads, r.cpl, r.qualified, r.verdict.lane,
+    ]);
+  });
+  return new Response(`\uFEFF${csvRow(HEADER)}${body.join("")}`, {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${f.level}s-${account.id}-${since}-${until}.csv"`,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}

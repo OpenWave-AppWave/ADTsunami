@@ -1531,7 +1531,7 @@
   "adAccount": {
     "description": "<code>act_{id}</code>, currency {currency}, time zone {timeZone}",
     "refresh": "Refresh",
-    "refreshRequested": "Refresh requested. The new figures appear on the account page when the sync is done.",
+    "refreshRequested": "Refresh requested. The new figures appear here when the sync is done.",
     "statusTitle": "Sync status",
     "status": "Status",
     "source": "Source",
@@ -3409,6 +3409,9 @@
     "title": "Campaigns",
     "account": "Ad account",
     "openAccount": "Account page",
+    "export": "Export CSV",
+    "syncedAt": "Data from {time}.",
+    "olderData": "Fetch older data",
     "sections": {
       "label": "Campaigns and accounts",
       "campaigns": "Campaigns",

@@ -181,8 +181,8 @@ const SORT: Record<TreeFilters["sort"], SQL> = {
   ctr: sql`d.clicks / nullif(d.impressions, 0)`,
 };
 
-/** One page of the view, the counts of its three tabs, the open scope and its totals. */
-export async function adsTree(account: { id: string; timeZone: string; currency: string }, f: TreeFilters, rules: ScoreRules): Promise<Tree> {
+/** One page of the view (of `limit` rows), the counts of its three tabs, the open scope and its totals. */
+export async function adsTree(account: { id: string; timeZone: string; currency: string }, f: TreeFilters, rules: ScoreRules, limit = TREE_PAGE): Promise<Tree> {
   const { since, until } = f.period;
   const [scope, totals] = await Promise.all([openScope(account.id, f), accountTotals(account, f.period)]);
   if (!scope) return { rows: [], total: 0, counts: { campaign: 0, adset: 0, ad: 0 }, campaign: null, adset: null, totals: { spend: 0, leads: 0, cpl: null, otherSpend: 0, target: totals.target } };
@@ -205,7 +205,7 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
         ${f.level === "ad" ? sql`exists (select 1 from ad_media m where m.ad_id = t.id and m.position = 0) has_media, exists (select 1 from ad x where x.id = t.id and x.thumbnail is not null) has_thumbnail` : sql`false has_media, false has_thumbnail`}
       from t left join d on d.k = t.id left join l on l.k = t.id left join n on n.k = t.id left join campaign c on c.id = coalesce(t.campaign_id, t.id)
       order by ${SORT[f.sort]} ${sql.raw(f.dir)} nulls last, t.name, t.id
-      limit ${TREE_PAGE} offset ${(f.page - 1) * TREE_PAGE}`),
+      limit ${limit} offset ${(f.page - 1) * limit}`),
     db.execute<Record<TreeLevel, string>>(sql`select ${sql.join(TREE_LEVELS.map((level) => sql`(select count(*) from (${listed(account.id, level, scope, f)}) v) ${sql.raw(level)}`), sql`, `)}`),
     scope.campaign
       ? db.execute<{ spend: string; leads: string; other: boolean }>(sql`

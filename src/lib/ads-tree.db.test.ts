@@ -176,5 +176,7 @@ describe("adsTree", () => {
     await db.insert(ad).values(Array.from({ length: TREE_PAGE + 3 }, (_, i) => ({ id: `5${String(i).padStart(3, "0")}`, adAccountId: "2201", campaignId: "14", name: "Seria", ownStatus: "paused" as const, effectiveStatus: "PAUSED" })));
     const [first, second] = [await tree({ level: "ad", q: "seria" }), await tree({ level: "ad", q: "seria", page: "2" })];
     expect([first.rows.length, first.total, second.rows.map((r) => r.id)]).toEqual([TREE_PAGE, TREE_PAGE + 3, ["5050", "5051", "5052"]]);
+    // The export asks for every row at once.
+    expect((await adsTree(account, parseTreeFilters({ level: "ad", q: "seria" }, TODAY), DEFAULT_SCORE_RULES, 10_000)).rows).toHaveLength(TREE_PAGE + 3);
   });
 });

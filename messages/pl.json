@@ -1531,7 +1531,7 @@
   "adAccount": {
     "description": "<code>act_{id}</code>, waluta {currency}, strefa czasowa {timeZone}",
     "refresh": "Odśwież",
-    "refreshRequested": "Odświeżanie zlecone. Nowe liczby pojawią się na stronie konta, gdy synchronizacja się skończy.",
+    "refreshRequested": "Odświeżanie zlecone. Nowe liczby pojawią się tutaj, gdy synchronizacja się skończy.",
     "statusTitle": "Stan synchronizacji",
     "status": "Status",
     "source": "Źródło",
@@ -3409,6 +3409,9 @@
     "title": "Kampanie",
     "account": "Konto reklamowe",
     "openAccount": "Strona konta",
+    "export": "Eksportuj CSV",
+    "syncedAt": "Dane z: {time}.",
+    "olderData": "Pobierz starsze dane",
     "sections": {
       "label": "Kampanie i konta",
       "campaigns": "Kampanie",

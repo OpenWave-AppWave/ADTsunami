@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
@@ -75,6 +76,22 @@ test("the menu opens the account's campaigns; a campaign opens its ad sets, an a
   await expect(row("Zimowa wyprzedaż")).toBeVisible();
   await page.getByRole("navigation", { name: t.sections.label }).getByRole("link", { name: t.sections.changes }).click();
   await expect(page).toHaveURL(/\/changes$/);
+});
+
+test("the table as it is filtered is saved as CSV, and a refresh can be asked for", async () => {
+  await page.goto("/campaigns?level=ad&q=zima");
+  const file = page.waitForEvent("download");
+  await page.getByRole("link", { name: t.export, exact: true }).click();
+  const download = await file;
+  expect(download.suggestedFilename()).toMatch(/^ads-1001-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}\.csv$/);
+  const lines = (await readFile(await download.path(), "utf8")).trim().split("\r\n");
+  expect(lines).toHaveLength(4);
+  expect(lines[0]).toContain('"level","id","name"');
+  expect(lines.join()).toContain("Zima - remarketing");
+  expect(lines.join()).not.toContain("Marka - film");
+  await expect(page.getByText(/^Data from /)).toBeVisible();
+  await page.getByRole("button", { name: en.adAccount.refresh, exact: true }).click();
+  await expect(toasts(page).getByText(en.adAccount.refreshRequested)).toBeVisible();
 });
 
 test("the switch of an ad set writes only after its dialog, and its ads then say their ad set is paused", async () => {
