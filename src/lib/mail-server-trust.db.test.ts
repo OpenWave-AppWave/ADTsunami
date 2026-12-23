@@ -272,6 +272,12 @@ it("the right password never uses up the tries that wrong ones do", async () => 
   expect(await provePassword({ id: admin.id, sessionId: "last" }, admin.password)).toEqual({ ok: false, error: "rate_limited" });
 });
 
+it("one stolen session, however often it guesses, leaves the member's other sessions their tries", async () => {
+  const guesses = await Promise.all(Array.from({ length: 40 }, () => provePassword({ id: victim.id, sessionId: "stolen" }, "wrong-password-1")));
+  expect(guesses.filter((g) => !g.ok && g.error === "wrong_password")).toHaveLength(5);
+  expect(await provePassword({ id: victim.id, sessionId: "own" }, victim.password)).toMatchObject({ ok: true });
+});
+
 it("a team of one comes back by a reset, confirms the server, and links go out again", async () => {
   await save(admin, "smtp.team.example");
   await askForReset(admin.email);
