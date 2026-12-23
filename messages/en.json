@@ -1233,7 +1233,13 @@
         "question": "Question {n}",
         "both": "a greeting together with at least one question (or leave both empty)",
         "tooLong": "ready questions of at most {max} characters each"
-      }
+      },
+      "adset": "Ad set",
+      "newAdset": "New ad set",
+      "adsets": "Existing ad sets",
+      "adsetShared": "This campaign has one shared budget, so the ad goes into one of its ad sets.",
+      "adsetHas": "Set by the ad set",
+      "adsetHasHelp": "This ad shares them with the others in the ad set. To change them, edit the ad set."
     },
     "check": {
       "form": "Summary",
@@ -1258,7 +1264,9 @@
       "create": "Create it paused",
       "made": "Already made from these texts",
       "goal": "Goal",
-      "site": "Opens"
+      "site": "Opens",
+      "adset": "Ad set",
+      "sharesBudget": "Only the ad is created. Once you switch it on, the ad set's budget is shared with it too."
     },
     "noAccounts": {
       "title": "An ad account is needed",
@@ -1277,6 +1285,26 @@
       "compliance_unconfirmed": "Tick every note above the button first.",
       "account_unavailable": "No ads can be created on this account now. Choose another one in the first step or repair the connection in Integrations.",
       "choices_gone": "Something chosen here is no longer there. Go back one step and choose again."
+    },
+    "target": {
+      "campaign": "Goes into the campaign “{campaign}”.",
+      "adset": "Goes into the campaign “{campaign}”, ad set “{adset}”.",
+      "elsewhere": "Choose another place",
+      "refused": "{why} Prepare the ad and choose its place in the fourth step."
+    },
+    "adset": {
+      "budget": "The ad set's budget",
+      "daily": "{amount} a day, shared by its ads",
+      "lifetime": "{amount} for its whole run, shared by its ads",
+      "inCampaign": "Set on the campaign, shared by its ad sets",
+      "audience": "Who sees the ad",
+      "who": "{places}, aged {min}–{max}",
+      "places": "chosen places",
+      "morePlaces": "other chosen places",
+      "dates": "When",
+      "from": "from {date}",
+      "until": "until {date}",
+      "noEnd": "no end date"
     }
   },
   "pageHeader": {
@@ -1453,7 +1481,16 @@
     "no_pages": "No tracked ad account may advertise a Facebook Page. Grant access in Meta's business settings.",
     "offer_missing": "Say in a few words what you offer.",
     "ai_not_configured": "Save a Runware or OpenRouter key in Integrations first.",
-    "ai_invalid": "The AI answered in the wrong format. Try again."
+    "ai_invalid": "The AI answered in the wrong format. Try again.",
+    "target_gone": "This campaign or ad set is no longer on this account, or it is archived.",
+    "target_goal": "This campaign has a goal we do not support here.",
+    "campaign_budget": "This campaign shares one budget among all its ad sets, so a new ad set with a budget of its own does not fit. Choose one of its ad sets or another campaign.",
+    "adset_gone": "This ad set is deleted, archived or in another campaign, so it cannot take this ad. Choose another one or a new one.",
+    "adset_dynamic": "This ad set uses dynamic creative, and such an ad set holds only one ad. Choose another one or a new one.",
+    "adset_ended": "This ad set has ended, so the ad would never run. Change its end date or choose another one.",
+    "adset_other_destination": "Ads in this ad set lead somewhere else than this one: another kind of form, website, app or catalogue. Choose another ad set or a new one.",
+    "adset_other_page": "This ad set promotes another Facebook Page, one this account cannot use or that was not chosen. Choose another ad set or a new one.",
+    "adset_would_go": "This is the only ad in the ad set, and Zernio would delete the whole ad set with it. We left it paused; you can delete it in Ads Manager."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -3540,7 +3577,10 @@
       "details": "Details",
       "edit": "Edit",
       "copy": "Duplicate",
-      "remove": "Delete…"
+      "remove": "Delete…",
+      "addCampaign": "Add campaign",
+      "addAdset": "Add ad set",
+      "addAd": "Add ad"
     },
     "selection": {
       "all": "Select all on this page",
@@ -3849,7 +3889,9 @@
       "existingCampaign": "{name} is the campaign you chose; its switch stays as it was.",
       "back": "Back to the texts",
       "openAd": "Open the ad",
-      "again": "Another one from these texts"
+      "again": "Another one from these texts",
+      "existingAdset": "The ad set “{name}” and the campaign “{campaign}” were there before; their switches and budget stay as they were.",
+      "deleteAdBody": "Deletes only the paused ad in Meta. The ad set and the campaign stay as they are, and so do the image and the form. Works only while the ad is still paused."
     },
     "progress": {
       "label": "Creating the ad in Meta",

@@ -22,6 +22,8 @@ type Props = ObjectRef & {
   details?: string;
   edit?: string;
   compare?: string;
+  /** Starts an ad set in this campaign, or an ad in this ad set. */
+  add?: string;
   /** Opens the 014 dialog: the budget only where the object holds one. */
   change?: { show: ShowChange; budget: boolean; active: boolean };
   /** In the header of the object's own page, not in a table row. */
@@ -29,7 +31,7 @@ type Props = ObjectRef & {
 };
 
 /** Everything to do with one campaign, ad set or ad, behind one button: in its row and on its own page. */
-export function ObjectMenu({ editable, details, edit, compare, change, ownPage = false, ...object }: Props) {
+export function ObjectMenu({ editable, details, edit, add, compare, change, ownPage = false, ...object }: Props) {
   const t = useTranslations("campaigns.actions");
   const page = useTranslations("campaignPage");
   const controls = useTranslations("changes.controls");
@@ -72,6 +74,7 @@ export function ObjectMenu({ editable, details, edit, compare, change, ownPage =
           }}
         >
           {link(details, t("details"))}
+          {editable && link(add, t(object.type === "campaign" ? "addAdset" : "addAd"))}
           {editable && link(edit, t("edit"))}
           {editable && <DropdownMenuItem onSelect={() => void (next.current = "copy")}>{t("copy")}</DropdownMenuItem>}
           {link(compare, page("compareWith"))}

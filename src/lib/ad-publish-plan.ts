@@ -2,6 +2,7 @@ import { z } from "zod";
 import { cut } from "@/lib/ad-generator/enforce";
 import type { CopyPackage, FormProposal } from "@/lib/ad-generator/schema";
 import { type Goal, GOALS, OBJECTIVES } from "@/lib/ad-goals";
+import type { JoinedAdset } from "@/lib/ad-join";
 import { type ContactField, FORM_LIMITS, formTexts, isHttpsUrl, type LeadForm, nativeFormBody, zernioFormBody } from "@/lib/lead-form";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 
@@ -66,6 +67,8 @@ export type PublishPlan = {
   pageId: string;
   instagramId: string | null;
   campaign: { kind: "new"; name: string } | { kind: "existing"; id: string; name: string };
+  /** The ad set the ad joins. It then has its own budget, dates and audience, and those below are for nothing. */
+  adset?: JoinedAdset;
   adsetName: string;
   adName: string;
   dailyBudget: string;
@@ -102,7 +105,7 @@ const placeShape = {
   pageId: GRAPH_ID,
   instagramId: GRAPH_ID.nullable(),
   websiteUrl: httpsUrl,
-  campaign: z.discriminatedUnion("kind", [z.object({ kind: z.literal("new"), name: text(1, 255) }), z.object({ kind: z.literal("existing"), id: GRAPH_ID })]),
+  campaign: z.discriminatedUnion("kind", [z.object({ kind: z.literal("new"), name: text(1, 255) }), z.object({ kind: z.literal("existing"), id: GRAPH_ID, /** The ad set the ad joins; without one it gets a new one. */ adsetId: GRAPH_ID.optional() })]),
   dailyBudget: z.string().max(20),
   startDate: z.iso.date(),
   countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(25),
@@ -115,10 +118,12 @@ const placeShape = {
   pixel: pixelShape.optional(),
   chat: chatShape.optional(),
 };
-/** Whether a place has what its goal needs, and what the goal's app needs with it. */
-export function completeFor(goal: Goal, { form, pixel, chat, instagramId }: Pick<Place, "form" | "pixel" | "chat" | "instagramId">): boolean {
+/** The existing ad set a place puts the ad in, if any. */
+export const joinedAdsetId = ({ campaign }: Pick<Place, "campaign">) => (campaign.kind === "existing" ? campaign.adsetId : undefined);
+/** Whether a place has what its goal needs, and what the goal's app needs with it. An existing ad set counts sales its own way. */
+export function completeFor(goal: Goal, { campaign, form, pixel, chat, instagramId }: Pick<Place, "campaign" | "form" | "pixel" | "chat" | "instagramId">): boolean {
   if (goal === "leads") return Boolean(form);
-  if (goal === "sales") return Boolean(pixel);
+  if (goal === "sales") return Boolean(pixel) || Boolean(joinedAdsetId({ campaign }));
   return goal !== "messages" || (Boolean(chat) && (chat?.app !== "instagram" || instagramId !== null));
 }
 const agesInOrder = (i: { ageMin: number; ageMax: number }) => i.ageMin <= i.ageMax;
@@ -179,6 +184,8 @@ type PlanContext = {
   language: "pl" | "en";
   existingCampaign: { id: string; name: string } | null;
   existingForm: { id: string; name: string } | null;
+  /** The chosen ad set as Meta has it now, checked to take this ad (`joinRefusal`). */
+  adset?: JoinedAdset | null;
   /** The chosen pixel as the ad account has it now. */
   pixel: { id: string; name: string } | null;
 };
@@ -232,7 +239,7 @@ function goalPart(input: PublishInput, ctx: PlanContext, ad: CopyPackage["ads"][
     const form = newFormOf(proposalOf(ctx.pkg, ad, ctx.language), ctx.language, input.form);
     return form ? { form } : { error: "invalid" };
   }
-  if (input.goal === "sales" && input.pixel) return ctx.pixel?.id === input.pixel.id ? { pixel: { ...input.pixel, name: ctx.pixel.name } } : { error: "not_found" };
+  if (input.goal === "sales" && input.pixel && !joinedAdsetId(input)) return ctx.pixel?.id === input.pixel.id ? { pixel: { ...input.pixel, name: ctx.pixel.name } } : { error: "not_found" };
   if (input.goal === "messages" && input.chat) return input.chat.questions.some((q) => q.length > CHAT_LIMITS.question[ctx.source]) ? { error: "invalid" } : { chat: input.chat };
   return {};
 }
@@ -246,9 +253,12 @@ export function buildPlan(input: PublishInput, ctx: PlanContext): { ok: true; pl
   const ad = ctx.pkg.ads[input.adIndex];
   if (!ad) return { ok: false, error: "invalid" };
   if (missingAcknowledgements(ad.compliance, input.acknowledged).length) return { ok: false, error: "compliance_unconfirmed" };
-  const budget = majorToMetaAmount(input.dailyBudget, ctx.currency);
+  const joins = joinedAdsetId(input);
+  if (joins !== undefined && ctx.adset?.id !== joins) return { ok: false, error: "not_found" };
+  const adset = joins === undefined ? null : ctx.adset;
+  const budget = adset ? BigInt(0) : majorToMetaAmount(input.dailyBudget, ctx.currency);
   if (budget === null) return { ok: false, error: "budget_invalid" };
-  if (input.startDate < ctx.today) return { ok: false, error: "start_in_past" };
+  if (!adset && input.startDate < ctx.today) return { ok: false, error: "start_in_past" };
   if (input.campaign.kind === "existing" && ctx.existingCampaign?.id !== input.campaign.id) return { ok: false, error: "not_found" };
   const part = goalPart(input, ctx, ad);
   if ("error" in part) return { ok: false, error: part.error };
@@ -264,7 +274,8 @@ export function buildPlan(input: PublishInput, ctx: PlanContext): { ok: true; pl
       pageId: input.pageId,
       instagramId: input.instagramId,
       campaign,
-      adsetName: `${base} · ${input.countries.join(", ")} ${input.ageMin}–${input.ageMax}`.slice(0, 255),
+      ...(adset && { adset }),
+      adsetName: adset ? adset.name : `${base} · ${input.countries.join(", ")} ${input.ageMin}–${input.ageMax}`.slice(0, 255),
       adName: `${base} · ${input.headline}`.slice(0, 255),
       dailyBudget: budget.toString(),
       startTime: zonedMidnight(input.startDate, ctx.timeZone),
@@ -282,10 +293,10 @@ export function buildPlan(input: PublishInput, ctx: PlanContext): { ok: true; pl
   };
 }
 
-/** The steps of a publish in the order they run: natively one object per step, through Zernio the ad builds the rest. */
-export function publishSteps(plan: Pick<PublishPlan, "source" | "campaign" | "form">): PublishStep[] {
+/** The steps of a publish in the order they run: natively one object per step, through Zernio the ad builds the rest. Nothing is made that the ad joins. */
+export function publishSteps(plan: Pick<PublishPlan, "source" | "campaign" | "adset" | "form">): PublishStep[] {
   const steps: PublishStep[] = plan.source === "native" ? ["image", "form", "campaign", "adset", "creative", "ad"] : ["image", "form", "ad"];
-  return steps.filter((s) => !(s === "form" && plan.form?.kind !== "new") && !(s === "campaign" && plan.campaign.kind === "existing"));
+  return steps.filter((s) => !(s === "form" && plan.form?.kind !== "new") && !(s === "campaign" && plan.campaign.kind === "existing") && !(s === "adset" && plan.adset));
 }
 
 /** The new form as the form builder has it (`lead-form.ts`), its button opening the ad's website. */
@@ -381,7 +392,7 @@ export function nativeBody(step: PublishStep, plan: PublishPlan, progress: Progr
     case "creative":
       return { name: plan.adName, object_story_spec: json(storySpec(plan, { imageHash: progress.image?.hash ?? "", formId: formId(plan, progress) })) };
     case "ad":
-      return { name: plan.adName, adset_id: progress.adset?.id ?? "", creative: json({ creative_id: progress.creative?.id ?? "" }), status: "PAUSED" };
+      return { name: plan.adName, adset_id: plan.adset?.id ?? progress.adset?.id ?? "", creative: json({ creative_id: progress.creative?.id ?? "" }), status: "PAUSED" };
   }
 }
 
@@ -392,13 +403,16 @@ function zernioGoal(plan: PublishPlan, progress: Progress): Record<string, unkno
     return { destinations: [chat?.app], ...(chat?.greeting && { welcomeMessage: { text: chat.greeting, quickReplies: chat.questions.map((title) => ({ title, payload: title })) } }) };
   }
   const opens = { callToAction: plan.cta, linkUrl: plan.websiteUrl };
+  // An existing ad set has its goal: Zernio takes it from there. A form is still the ad's own.
+  if (plan.adset) return { ...opens, ...(goal === "leads" && { leadGenFormId: formId(plan, progress) }) };
   if (goal === "leads") return { goal: "lead_generation", ...opens, leadGenFormId: formId(plan, progress) };
   return goal === "sales" ? { goal: "conversions", ...opens, promotedObject: { pixelId: pixel?.id, customEventType: pixel?.event } } : { goal: "traffic", ...opens };
 }
 
 /**
  * The body of one Zernio step (JSON). The image step names the stored image (`adsWrite` sends it as base64); the ad step
- * creates the campaign (or uses the chosen one), the ad set, the creative and the ad in one paused job.
+ * creates the campaign (or uses the chosen one), the ad set, the creative and the ad in one paused job. With `adSetId`
+ * it adds one ad to that ad set, which keeps its budget, audience and dates, and "PAUSED" is the new ad's alone.
  */
 export function zernioBody(step: PublishStep, plan: PublishPlan, progress: Progress): Record<string, unknown> {
   if (step === "image") return { image: plan.imageId, filename: `adtsunami-${plan.imageId.slice(0, 8)}` };
@@ -406,16 +420,20 @@ export function zernioBody(step: PublishStep, plan: PublishPlan, progress: Progr
   if (step !== "ad") throw new Error(`no Zernio step ${step}`);
   return {
     name: plan.adName,
-    ...(plan.campaign.kind === "new" ? { campaignName: plan.campaign.name } : { existingCampaignId: plan.campaign.id }),
-    adSetName: plan.adsetName,
     ...zernioGoal(plan, progress),
     status: "PAUSED",
-    budgetAmount: Number(metaAmountToMajor(BigInt(plan.dailyBudget), plan.currency)),
-    budgetType: "daily",
-    countries: plan.countries,
-    ageMin: plan.ageMin,
-    ageMax: plan.ageMax,
-    startDate: new Date(plan.startTime * 1000).toISOString(),
+    ...(plan.adset
+      ? { adSetId: plan.adset.id }
+      : {
+          ...(plan.campaign.kind === "new" ? { campaignName: plan.campaign.name } : { existingCampaignId: plan.campaign.id }),
+          adSetName: plan.adsetName,
+          budgetAmount: Number(metaAmountToMajor(BigInt(plan.dailyBudget), plan.currency)),
+          budgetType: "daily",
+          countries: plan.countries,
+          ageMin: plan.ageMin,
+          ageMax: plan.ageMax,
+          startDate: new Date(plan.startTime * 1000).toISOString(),
+        }),
     imageUrl: progress.image?.url ?? "",
     body: plan.primaryText,
     headline: plan.headline,

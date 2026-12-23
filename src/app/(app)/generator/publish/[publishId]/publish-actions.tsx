@@ -12,7 +12,7 @@ import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 
 /** "Spróbuj dalej" and "Usuń utworzone" (the deletion after a confirmation) for one publish. */
-export function PublishActions({ id, canContinue, canDelete }: { id: string; canContinue: boolean; canDelete: boolean }) {
+export function PublishActions({ id, adOnly, canContinue, canDelete }: { id: string; /** The ad joined an ad set: nothing above it is this publish's. */ adOnly: boolean; canContinue: boolean; canDelete: boolean }) {
   const t = useTranslations("publish.result");
   const common = useTranslations("common");
   const errorText = useErrorText();
@@ -57,7 +57,7 @@ export function PublishActions({ id, canContinue, canDelete }: { id: string; can
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("deleteBody")}</AlertDialogDescription>
+            <AlertDialogDescription>{t(adOnly ? "deleteAdBody" : "deleteBody")}</AlertDialogDescription>
           </AlertDialogHeader>
           <FormMessage error={error} />
           <AlertDialogFooter>

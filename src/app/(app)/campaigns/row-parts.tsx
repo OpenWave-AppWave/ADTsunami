@@ -8,6 +8,7 @@ import { hitClass } from "@/components/ui/control";
 import { money as budgetMoney } from "@/lib/ad-change-text";
 // Types only: the server modules stay out of the browser bundle.
 import type { Delivery, TreeLevel, TreeRow } from "@/lib/ads-tree";
+import { newAdLink } from "@/lib/new-ad-link";
 import { type FigureKey, STATS } from "@/lib/tree-stats";
 import type { ShowChange } from "./change-controls";
 import { ObjectMenu } from "./object-menu";
@@ -110,6 +111,7 @@ export function RowMenu({ row, level, accountId, here, changeable, show }: ItemP
       editable={changeable && row.delivery !== "archived" && row.delivery !== "deleted"}
       details={level === "adset" ? undefined : level === "ad" ? `/ads/${row.id}` : `/campaigns/${row.id}`}
       edit={`/campaigns/edit/${level}/${row.id}?${new URLSearchParams({ from: here })}`}
+      add={level === "ad" ? undefined : newAdLink(level === "campaign" ? { account: accountId, campaign: row.id } : { account: accountId, campaign: row.campaign?.id, adset: row.id })}
       compare={`/compare?kind=${level}&a=${row.id}`}
       change={switchable(row, changeable) ? { show, budget: row.budget !== null, active: row.on === true } : undefined}
     />

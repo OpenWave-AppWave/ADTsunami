@@ -74,6 +74,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   winning ads. Pictures come from [Runware](https://runware.ai), within a monthly budget you set; you can also use your
   own photo or one from another ad. Without an AI key you write the text yourself.
 - The Page, the audience, the form and the daily budget are filled in from your last campaign and your lead goal.
+- Add an ad set to a campaign, or an ad to an ad set, straight from the campaigns view. An ad in an existing ad set
+  shares its budget, audience and dates.
 - Campaigns for another goal than leads are not judged by the cost per lead: no verdict and no proposal to pause them.
 - The ad is created in Meta paused. It spends nothing until you turn it on.
 

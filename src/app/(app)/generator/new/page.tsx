@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { accountChoices, fromOffer, startAccount, startingAds } from "@/lib/ad-generator/flow";
+import { accountChoices, askedTarget, fromOffer, startAccount, startingAds } from "@/lib/ad-generator/flow";
 import { briefSchema } from "@/lib/ad-generator/schema";
 import { GOALS } from "@/lib/ad-goals";
 import { adForTeam } from "@/lib/ad-previews";
 import { withoutQueryValues } from "@/lib/db";
+import { errorText } from "@/lib/error-text";
 import { offerById, offerFor } from "@/lib/manager/offer";
 import { requireMember } from "@/lib/session";
 import { aiBlocks } from "../ai-blocks";
@@ -19,14 +20,16 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
 
 /**
  * The first step of a new ad. The address may bring something to start from: `?winner=<adId>` an ad (with `&refresh=1`
- * a new variant of a tired one), `?offer=<id>` a saved offer, `?account=<id>` the ad account, `?goal=` what it is for.
+ * a new variant of a tired one), `?offer=<id>` a saved offer, `?account=<id>` the ad account, `?goal=` what it is for,
+ * `&campaign=<id>` and `&adset=<id>` the ones of that account it goes into.
  */
 export default async function NewAdPage({ searchParams }: Props) {
   const { user } = await requireMember();
   const query = await searchParams;
   const one = (key: string) => (typeof query[key] === "string" ? query[key] : "");
-  const [t, { accounts, usual }, ads, winner, offer, blocked] = await Promise.all([
+  const [t, all, { accounts, usual }, ads, winner, offer, blocked] = await Promise.all([
     getTranslations("newAd"),
+    getTranslations(),
     accountChoices(user.id, user.locale === "en" ? "en" : "pl"),
     startingAds(),
     one("winner") ? withoutQueryValues(adForTeam(one("winner"))) : null,
@@ -34,21 +37,33 @@ export default async function NewAdPage({ searchParams }: Props) {
     aiBlocks(),
   ]);
   const { accountId, unavailable } = await withoutQueryValues(startAccount(one("account") || offer?.adAccountId || winner?.adAccountId, { accounts, usual }));
+  const target = accountId && accountId === one("account") ? await withoutQueryValues(askedTarget(accountId, { campaign: one("campaign"), adset: one("adset") })) : null;
+  const into = target?.ok ? target : null;
   const saved = offer || !accountId ? null : await offerFor(accountId);
   const from = offer && (await fromOffer(offer));
   const refresh = Boolean(winner) && one("refresh") === "1";
   const winnerName = winner ? (winner.name ?? winner.id) : "";
   // Winners and tired ads are judged by their leads, so an ad made from one is for leads as well.
-  const given = winner ? "leads" : GOALS.find((goal) => goal === one("goal"));
+  const given = into ? into.goal : winner ? "leads" : GOALS.find((goal) => goal === one("goal"));
   // An empty offer is what the member types; the schema's other fields have their own empty values.
   const account = accounts.find((a) => a.id === accountId);
   const empty = { ...briefSchema.parse({ offer: "---", language: account?.language ?? (user.locale === "en" ? "en" : "pl") }), offer: "" };
   return (
-    <Frame step="offer">
+    <Frame
+      step="offer"
+      target={
+        target && !target.ok && (
+          <p role="alert" className="max-w-prose text-sm text-warning">
+            {t("target.refused", { why: errorText(all, target.error, "newAd") })}
+          </p>
+        )
+      }
+    >
       <OfferStep
-        key={`${winner?.id ?? ""}${refresh}${offer?.id ?? ""}${accountId}`}
+        key={`${winner?.id ?? ""}${refresh}${offer?.id ?? ""}${accountId}${JSON.stringify(into?.join)}`}
         accounts={accounts}
         unavailable={unavailable}
+        target={into}
         ads={winner && !ads.some((a) => a.id === winner.id) ? [{ id: winner.id, name: winnerName, account: winner.adAccountName, winner: false }, ...ads] : ads}
         savedOffer={saved && { id: saved.id, name: (saved.offer.offerName || saved.offer.offer).slice(0, 80) }}
         handoff={winner && (refresh ? "refresh" : "winner")}
@@ -61,6 +76,7 @@ export default async function NewAdPage({ searchParams }: Props) {
           accountId,
           referenceAdId: winner?.id ?? null,
           referenceCopy: "",
+          join: into?.join ?? null,
           ...(from?.hint && { hint: from.hint }),
         }}
       />

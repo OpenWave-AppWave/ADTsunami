@@ -1233,7 +1233,13 @@
         "question": "Pytanie {n}",
         "both": "powitanie razem z co najmniej jednym pytaniem (albo zostaw oba puste)",
         "tooLong": "gotowe pytania do {max} znaków każde"
-      }
+      },
+      "adset": "Zestaw reklam",
+      "newAdset": "Nowy zestaw",
+      "adsets": "Istniejące zestawy",
+      "adsetShared": "Ta kampania ma wspólny budżet, więc reklama musi trafić do jednego z jej zestawów.",
+      "adsetHas": "Ustawienia z zestawu",
+      "adsetHasHelp": "Ta reklama podzieli je z innymi w zestawie. Zmienisz je, edytując zestaw."
     },
     "check": {
       "form": "Podsumowanie",
@@ -1258,7 +1264,9 @@
       "create": "Utwórz wstrzymaną",
       "made": "Z tych tekstów już powstały",
       "goal": "Cel",
-      "site": "Otwiera"
+      "site": "Otwiera",
+      "adset": "Zestaw reklam",
+      "sharesBudget": "Powstanie tylko reklama. Budżet zestawu będzie teraz dzielony także z nią, gdy ją włączysz."
     },
     "noAccounts": {
       "title": "Potrzebne jest konto reklamowe",
@@ -1277,6 +1285,26 @@
       "compliance_unconfirmed": "Zaznacz najpierw każdą uwagę nad przyciskiem.",
       "account_unavailable": "Na tym koncie nie można teraz tworzyć reklam. Wybierz inne w pierwszym kroku albo napraw połączenie w Integracjach.",
       "choices_gone": "Czegoś, co było tu wybrane, już nie ma. Wróć do poprzedniego kroku i wybierz jeszcze raz."
+    },
+    "target": {
+      "campaign": "Trafi do kampanii „{campaign}”.",
+      "adset": "Trafi do kampanii „{campaign}”, zestaw „{adset}”.",
+      "elsewhere": "Wybiorę inne miejsce",
+      "refused": "{why} Przygotuj reklamę, a miejsce wybierzesz w czwartym kroku."
+    },
+    "adset": {
+      "budget": "Budżet zestawu",
+      "daily": "{amount} dziennie, wspólny dla jego reklam",
+      "lifetime": "{amount} na cały czas, wspólny dla jego reklam",
+      "inCampaign": "Ustawiony w kampanii, wspólny dla jej zestawów",
+      "audience": "Kto zobaczy reklamę",
+      "who": "{places}, {min}–{max} lat",
+      "places": "wybrane miejsca",
+      "morePlaces": "inne wybrane miejsca",
+      "dates": "Kiedy",
+      "from": "od {date}",
+      "until": "do {date}",
+      "noEnd": "bez daty końca"
     }
   },
   "pageHeader": {
@@ -1453,7 +1481,16 @@
     "no_pages": "Żadne śledzone konto reklamowe nie może reklamować strony na Facebooku. Nadaj dostęp w ustawieniach firmy w Meta.",
     "offer_missing": "Napisz w kilku słowach, co oferujesz.",
     "ai_not_configured": "Najpierw zapisz klucz Runware albo OpenRouter w Integracjach.",
-    "ai_invalid": "AI odpowiedziało w złym formacie. Spróbuj ponownie."
+    "ai_invalid": "AI odpowiedziało w złym formacie. Spróbuj ponownie.",
+    "target_gone": "Tej kampanii albo tego zestawu reklam nie ma już na tym koncie albo są w archiwum.",
+    "target_goal": "Ta kampania ma cel, którego tu nie obsługujemy.",
+    "campaign_budget": "Ta kampania ma wspólny budżet dla wszystkich zestawów, więc nowy zestaw z własnym budżetem do niej nie pasuje. Wybierz jej istniejący zestaw albo inną kampanię.",
+    "adset_gone": "Ten zestaw reklam jest usunięty, w archiwum albo w innej kampanii, więc nie przyjmie tej reklamy. Wybierz inny albo nowy.",
+    "adset_dynamic": "Ten zestaw używa kreacji dynamicznej, a taki mieści tylko jedną reklamę. Wybierz inny albo nowy.",
+    "adset_ended": "Ten zestaw reklam już się zakończył, więc reklama by się nie wyświetlała. Zmień jego datę końca albo wybierz inny.",
+    "adset_other_destination": "Reklamy w tym zestawie prowadzą gdzie indziej niż ta: do innego formularza, strony, aplikacji albo katalogu. Wybierz inny albo nowy zestaw.",
+    "adset_other_page": "Ten zestaw promuje inną stronę na Facebooku, do której to konto nie ma dostępu albo której nie wybrano. Wybierz inny albo nowy zestaw.",
+    "adset_would_go": "To jedyna reklama w tym zestawie, a Zernio usunęłoby razem z nią cały zestaw. Zostawiliśmy ją wstrzymaną; możesz ją usunąć w Menedżerze reklam."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -3540,7 +3577,10 @@
       "details": "Szczegóły",
       "edit": "Edytuj",
       "copy": "Zduplikuj",
-      "remove": "Usuń…"
+      "remove": "Usuń…",
+      "addCampaign": "Dodaj kampanię",
+      "addAdset": "Dodaj zestaw",
+      "addAd": "Dodaj reklamę"
     },
     "selection": {
       "all": "Zaznacz wszystkie na tej stronie",
@@ -3849,7 +3889,9 @@
       "existingCampaign": "{name} to wybrana przez ciebie kampania; jej przełącznik zostaje bez zmian.",
       "back": "Wróć do tekstów",
       "openAd": "Otwórz reklamę",
-      "again": "Kolejna z tych tekstów"
+      "again": "Kolejna z tych tekstów",
+      "existingAdset": "Zestaw „{name}” i kampania „{campaign}” istniały wcześniej; ich przełączniki i budżet zostają bez zmian.",
+      "deleteAdBody": "Usuwa w Meta tylko wstrzymaną reklamę. Zestaw reklam i kampania zostają bez zmian, tak jak obraz i formularz. Działa tylko, gdy reklama jest nadal wstrzymana."
     },
     "progress": {
       "label": "Tworzę reklamę w Meta",

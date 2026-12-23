@@ -443,6 +443,27 @@ function liveObject(id, accountId, fields) {
     campaign: { id: adset.campaignId, name: campaignOf(adset.campaignId).name, bid_strategy: parent.bid_strategy, daily_budget: parent.daily_budget, lifetime_budget: parent.lifetime_budget },
   };
 }
+/** An ad set as a new ad that would join it asks for it: where its ads lead and what it promotes. */
+const JOIN_FIELDS = /^id,name,account_id,campaign_id,destination_type,/;
+function joinObject(id, accountId) {
+  const [object, adset, setup] = [graphObject(id, accountId), adsetOf(id), setupObject(id, accountId)];
+  if (!object || !adset) return null;
+  const { objective } = campaignOf(adset.campaignId);
+  const { goal, promotes } = DELIVERY[objective] ?? {};
+  const optimization = state.created.adsets.has(id) ? goal : setup.optimization_goal;
+  const destination = optimization !== goal ? "UNDEFINED" : (adset.destination ?? (objective === "OUTCOME_LEADS" ? "ON_AD" : "WEBSITE"));
+  return {
+    ...object,
+    destination_type: destination,
+    optimization_goal: optimization,
+    ...(promotes && { promoted_object: { [promotes]: promotes === "page_id" ? PAGE.id : PIXEL.id } }),
+    is_dynamic_creative: false,
+    start_time: setup.start_time,
+    ...(setup.end_time && { end_time: setup.end_time }),
+    targeting: setup.targeting,
+    campaign: { id: adset.campaignId, objective, status: campaignStatus(campaignOf(adset.campaignId)) },
+  };
+}
 /** Keeps an edit's settings; undefined ones were not sent, a null end means none. */
 const applyEdit = (id, settings) => state.edits.set(id, { ...state.edits.get(id), ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)) });
 /** Meta's words for people about an edit it would not take. */
@@ -770,7 +791,7 @@ async function metaCreate(req, res, path, [, accountId, edge, pageId]) {
     const { goal, promotes } = DELIVERY[campaignOf(fields.campaign_id).objective] ?? {};
     if (fields.optimization_goal !== goal || (promotes && !parseJson(fields.promoted_object ?? "")?.[promotes])) return graphError(res, 100);
     if (Number(fields.daily_budget) < 500) return graphError(res, 100, 1885272);
-    state.created.adsets.set(id, { id, name: fields.name, campaignId: fields.campaign_id, accountId, status: fields.status, dailyBudget: fields.daily_budget });
+    state.created.adsets.set(id, { id, name: fields.name, campaignId: fields.campaign_id, accountId, status: fields.status, dailyBudget: fields.daily_budget, destination: fields.destination_type });
   } else if (edge === "adcreatives") {
     const parts = Object.entries(fields).filter(([key]) => key !== "appsecret_proof" && key !== "execution_options");
     const creative = Object.fromEntries(parts.map(([key, value]) => [key, (/^[{[]/.test(value) && parseJson(value)) || value]));
@@ -956,6 +977,10 @@ async function meta(req, res, url) {
   const adId = path.match(/^\/(\d+)$/)?.[1];
   if (adId && SETUP_FIELDS.test(url.searchParams.get("fields") ?? "")) {
     const object = setupObject(adId, "1001");
+    return object ? send(res, 200, object) : graphError(res, 100, 33);
+  }
+  if (adId && JOIN_FIELDS.test(url.searchParams.get("fields") ?? "")) {
+    const object = joinObject(adId, "1001");
     return object ? send(res, 200, object) : graphError(res, 100, 33);
   }
   // Feature 014: the live read of a campaign (with its ad sets), ad set or ad before and after a change.
@@ -1145,7 +1170,7 @@ async function zernio(req, res, url) {
     if (!object || (readKind === "campaigns") !== Boolean(campaignOf(readId))) return zernioError(res, 404, "resource_not_found");
     if (!url.searchParams.get("accountId") || !url.searchParams.get("fields")) return zernioError(res, 400, "invalid_field_value");
     const kind = readKind === "campaigns" ? "Campaign" : "AdSet";
-    const fields = SETUP_FIELDS.test(url.searchParams.get("fields")) ? setupObject(readId, "2001") : liveObject(readId, "2001", url.searchParams.get("fields"));
+    const fields = JOIN_FIELDS.test(url.searchParams.get("fields")) ? joinObject(readId, "2001") : SETUP_FIELDS.test(url.searchParams.get("fields")) ? setupObject(readId, "2001") : liveObject(readId, "2001", url.searchParams.get("fields"));
     return send(res, 200, { id: `z${kind}_${readId}`, [`platform${kind}Id`]: readId, name: object.name, platformFields: fields });
   }
   const liveAd = path.match(/^\/ads\/(\d+)\/live-status$/)?.[1];
@@ -1333,7 +1358,22 @@ async function zernioPublish(req, res, url, path) {
       });
       return remember(201, { id, name: input.name, platform: "meta", pageId: input.pageId ?? PAGE.id, adAccountId: null });
     }
+    /** The finished job of an ad, answered as queued. */
+    const queued = (adId, campaignId, adsetId) => {
+      const job = { id: `job_${state.next++}`, type: "ad_create", status: "succeeded", progress: { done: 1, total: 1 }, result: { ads: [{ adId: `zad_${adId}`, platformAdId: adId }], campaignId: `zc_${campaignId}`, platformCampaignId: campaignId, adSetId: `zas_${adsetId}`, platformAdSetId: adsetId }, errors: [] };
+      state.created.jobs.set(job.id, job);
+      return remember(202, { ...job, status: "queued", progress: { done: 0, total: 1 }, result: null });
+    };
     const chat = adEdge === "messaging-ads";
+    const into = input.adSetId && adsetOf(input.adSetId);
+    if (input.adSetId) {
+      // One ad for an ad set that is there already, which keeps its campaign, budget, audience and goal.
+      if (!into || into.accountId !== accountId) return zernioError(res, 404, "resource_not_found");
+      if (input.existingCampaignId || input.goal || input.budgetAmount || (chat && !input.destinations)) return zernioError(res, 400, "invalid_field_value");
+      const adId = newId();
+      state.created.ads.set(adId, { id: adId, name: input.name, accountId, adsetId: into.id, adsetName: into.name, campaignId: into.campaignId, status: input.status ?? "ACTIVE" });
+      return queued(adId, into.campaignId, into.id);
+    }
     const objective = chat ? "OUTCOME_ENGAGEMENT" : Object.keys(DELIVERY).find((o) => DELIVERY[o].zernio && DELIVERY[o].zernio === input.goal);
     const own = { OUTCOME_LEADS: ["leadGenFormId"], OUTCOME_SALES: ["promotedObject"], OUTCOME_ENGAGEMENT: ["destinations"] }[objective] ?? [];
     const required = ["name", "adSetName", "budgetAmount", "countries", "imageUrl", "body", "headline", "pageId", ...(chat ? [] : ["callToAction"]), ...own];
@@ -1342,12 +1382,10 @@ async function zernioPublish(req, res, url, path) {
     const campaignId = input.existingCampaignId ?? newId();
     if (!input.existingCampaignId) state.created.campaigns.set(campaignId, { id: campaignId, name: input.campaignName, objective, status, accountId, viaZernio: true });
     const adsetId = newId();
-    state.created.adsets.set(adsetId, { id: adsetId, name: input.adSetName, campaignId, accountId, status, viaZernio: true });
+    state.created.adsets.set(adsetId, { id: adsetId, name: input.adSetName, campaignId, accountId, status, viaZernio: true, ...(chat && { destination: { messenger: "MESSENGER", instagram: "INSTAGRAM_DIRECT", whatsapp: "WHATSAPP" }[input.destinations[0]] }) });
     const adId = newId();
     state.created.ads.set(adId, { id: adId, name: input.name, accountId, adsetId, adsetName: input.adSetName, campaignId, status });
-    const job = { id: `job_${state.next++}`, type: "ad_create", status: "succeeded", progress: { done: 1, total: 1 }, result: { ads: [{ adId: `zad_${adId}`, platformAdId: adId }], campaignId: `zc_${campaignId}`, platformCampaignId: campaignId, adSetId: `zas_${adsetId}`, platformAdSetId: adsetId }, errors: [] };
-    state.created.jobs.set(job.id, job);
-    return remember(202, { ...job, status: "queued", progress: { done: 0, total: 1 }, result: null });
+    return queued(adId, campaignId, adsetId);
   }
   const jobId = req.method === "GET" && path.match(/^\/jobs\/([\w-]+)$/)?.[1];
   if (jobId) return state.created.jobs.has(jobId) ? send(res, 200, state.created.jobs.get(jobId)) : zernioError(res, 404, "not_found");
@@ -1359,7 +1397,8 @@ async function zernioPublish(req, res, url, path) {
     applyWrite(deleted, { status: "DELETED" });
     // Zernio deletes the ad set and campaign it made once they hold nothing else.
     const ad = deletedKind === "ads" && state.created.ads.get(deleted);
-    if (ad) for (const id of [ad.adsetId, ad.campaignId]) if (state.created.adsets.get(id)?.viaZernio || state.created.campaigns.get(id)?.viaZernio) applyWrite(id, { status: "DELETED" });
+    const holds = (id) => ["adsets", "ads"].some((kind) => accountObjects(kind, ad.accountId).some((o) => !o.deleted && (o.adset_id === id || o.campaign_id === id)));
+    if (ad) for (const id of [ad.adsetId, ad.campaignId]) if ((state.created.adsets.get(id)?.viaZernio || state.created.campaigns.get(id)?.viaZernio) && !holds(id)) applyWrite(id, { status: "DELETED" });
     res.writeHead(204);
     return res.end();
   }

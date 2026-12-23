@@ -36,6 +36,8 @@ type Props = {
   accounts: { id: string; name: string; currency: string; language: Brief["language"]; goal: Goal }[];
   /** The name of the account this ad was meant for, when it takes no ads now: the member chooses another. */
   unavailable: string | null;
+  /** Names of the campaign and ad set it goes into (`start.join`): they decide the account and the goal. */
+  target?: { campaign: string; adset: string | null } | null;
   /** Ads to start from, the best ones first. */
   ads: { id: string; name: string; account: string | null; winner: boolean }[];
   /** The brief has a picture of its own to start from. */
@@ -51,9 +53,10 @@ type Props = {
 };
 
 /** Step 1: the offer in the member's own words, the account, and what the ad should bring. Everything else has a value and sits folded. */
-export function OfferStep({ id, start, accounts, unavailable, ads, hasUpload = false, savedOffer, handoff, goalGiven = false, hasTexts = false, blocked }: Props) {
+export function OfferStep({ id, start, accounts, unavailable, target, ads, hasUpload = false, savedOffer, handoff, goalGiven = false, hasTexts = false, blocked }: Props) {
   const t = useTranslations("newAd.offer");
   const tg = useTranslations("generator");
+  const tt = useTranslations("newAd.target");
   const errorText = useErrorText("newAd");
   const format = useFormatter();
   const [values, setValues] = useState(start);
@@ -66,6 +69,7 @@ export function OfferStep({ id, start, accounts, unavailable, ads, hasUpload = f
   const saved = useRef(id);
   const { brief } = values;
   const setBrief = (change: Partial<Brief>) => setValues((v) => ({ ...v, brief: { ...v.brief, ...change } }));
+  const into = values.join ? target : null;
   const languageOf = (accountId: string | null) => accounts.find((a) => a.id === accountId)?.language ?? start.brief.language;
   const goalOf = (accountId: string | null) => accounts.find((a) => a.id === accountId)?.goal ?? "leads";
   // The language is asked for only while it is not the account's usual one; it stays where it was opened.
@@ -132,8 +136,16 @@ export function OfferStep({ id, start, accounts, unavailable, ads, hasUpload = f
           value={brief.offer}
           onChange={(e) => setBrief({ offer: e.target.value })}
         />
+        {into && (
+          <p className="flex max-w-prose flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-secondary">
+            <span className="min-w-0 [overflow-wrap:anywhere]">{tt(into.adset ? "adset" : "campaign", { campaign: into.campaign, adset: into.adset ?? "" })}</span>
+            <Button type="button" variant="link" className="px-0" onClick={() => setValues((v) => ({ ...v, join: null }))}>
+              {tt("elsewhere")}
+            </Button>
+          </p>
+        )}
         <div className="grid items-start gap-5 @xl/main:grid-cols-2">
-          {accounts.length > 0 && (accounts.length > 1 || unavailable) && (
+          {!into && accounts.length > 0 && (accounts.length > 1 || unavailable) && (
             <Control id="ad-account" label={t("account")}>
               <Select
                 id="ad-account"
@@ -165,28 +177,30 @@ export function OfferStep({ id, start, accounts, unavailable, ads, hasUpload = f
             </Link>
           </p>
         )}
-        <fieldset>
-          <legend className="mb-2 text-sm font-medium">{t("goal")}</legend>
-          <div className="grid gap-3 @xl/main:grid-cols-2">
-            {GOALS.map((goal) => (
-              <label
-                key={goal}
-                className={cn(
-                  "flex min-h-11 cursor-pointer items-start gap-3 rounded-sm p-3 text-sm",
-                  values.goal === goal ? "shadow-[inset_0_0_0_2px_var(--foreground)]" : "shadow-[inset_0_0_0_1px_var(--border)] hover:shadow-[inset_0_0_0_1px_var(--input)]",
-                )}
-              >
-                <Radio name="ad-goal" className="mt-0.5" aria-label={t(`goals.${goal}`)} aria-describedby={`ad-goal-${goal}`} checked={values.goal === goal} onChange={() => setValues((v) => ({ ...v, goal }))} />
-                <span className="grid min-w-0 gap-0.5">
-                  <span className="font-medium">{t(`goals.${goal}`)}</span>
-                  <span id={`ad-goal-${goal}`} className="text-text-secondary">
-                    {t(`goalHelp.${goal}`)}
+        {!into && (
+          <fieldset>
+            <legend className="mb-2 text-sm font-medium">{t("goal")}</legend>
+            <div className="grid gap-3 @xl/main:grid-cols-2">
+              {GOALS.map((goal) => (
+                <label
+                  key={goal}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer items-start gap-3 rounded-sm p-3 text-sm",
+                    values.goal === goal ? "shadow-[inset_0_0_0_2px_var(--foreground)]" : "shadow-[inset_0_0_0_1px_var(--border)] hover:shadow-[inset_0_0_0_1px_var(--input)]",
+                  )}
+                >
+                  <Radio name="ad-goal" className="mt-0.5" aria-label={t(`goals.${goal}`)} aria-describedby={`ad-goal-${goal}`} checked={values.goal === goal} onChange={() => setValues((v) => ({ ...v, goal }))} />
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className="font-medium">{t(`goals.${goal}`)}</span>
+                    <span id={`ad-goal-${goal}`} className="text-text-secondary">
+                      {t(`goalHelp.${goal}`)}
+                    </span>
                   </span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
         {blocked && <AiNotice blocked={blocked} />}
 
         <div>

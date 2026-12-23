@@ -80,6 +80,8 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   Obrazy pochodzą z [Runware](https://runware.ai), w ramach ustawionego przez Ciebie miesięcznego budżetu; możesz też
   użyć własnego zdjęcia albo obrazu z innej reklamy. Bez klucza AI tekst napiszesz samodzielnie.
 - Strona, odbiorcy, formularz i budżet dzienny są już wypełnione na podstawie ostatniej kampanii i celu leadów.
+- Zestaw do kampanii albo reklamę do zestawu dodasz prosto z widoku kampanii. Reklama w istniejącym zestawie dzieli jego
+  budżet, odbiorców i daty.
 - Kampanii o innym celu niż leady nie oceniamy po koszcie leada: nie mają werdyktu ani propozycji wstrzymania.
 - Reklama powstaje w Meta wstrzymana. Nie wydaje pieniędzy, dopóki jej nie włączysz.
 

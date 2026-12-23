@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { GOALS } from "@/lib/ad-goals";
-import { type AdCta, type Chat, type Place, placeInput, type Progress, type PublishPlan } from "@/lib/ad-publish-plan";
+import { type AdCta, type Chat, joinedAdsetId, type Place, placeInput, type Progress, type PublishPlan } from "@/lib/ad-publish-plan";
 import { majorToMetaAmount } from "@/lib/meta-currency";
 import { cut, LIMITS } from "./enforce";
 import { type Brief, type CopyPackage, type Cta, CTAS } from "./schema";
@@ -13,6 +13,10 @@ export type Step = (typeof STEPS)[number];
 const GRAPH_ID = z.string().regex(/^\d{1,32}$/);
 const kept = <T extends z.ZodType>(schema: T) => schema.nullable().default(null).catch(null);
 
+export const joinShape = z.object({ campaignId: GRAPH_ID, adsetId: GRAPH_ID.nullable() });
+/** An existing campaign an ad goes into, and one of its ad sets unless it gets a new one. */
+export type Join = z.infer<typeof joinShape>;
+
 /** What a member chose on the way. A part that no longer fits its shape is as good as not chosen. */
 export const flowSchema = z.object({
   /** What the ad is for; every ad from before the choice is for leads. */
@@ -24,6 +28,8 @@ export const flowSchema = z.object({
   filled: kept(z.record(z.string(), z.string())),
   pick: kept(z.object({ versionId: z.uuid(), adIndex: z.number().int().min(0).max(4) })),
   imageId: kept(z.uuid()),
+  /** Where the ad was asked for from the campaigns view; the fourth step starts there, and keeps it as chosen there. */
+  join: kept(joinShape),
   place: kept(placeInput),
   /** A budget and an audience to start from (a draft of the former campaign builder). */
   start: kept(z.object({ dailyBudget: z.string(), countries: z.array(z.string()), ageMin: z.number(), ageMax: z.number() })),
@@ -36,7 +42,13 @@ export function reachedStep(flow: Pick<Flow, "pick" | "imageId" | "place">): Ste
   if (!flow.pick) return "text";
   if (!flow.imageId) return "image";
   // The next ad of a campaign has its place, but no budget yet.
-  return flow.place?.dailyBudget ? "check" : "place";
+  return flow.place && (flow.place.dailyBudget || joinedAdsetId(flow.place)) ? "check" : "place";
+}
+
+/** The existing campaign, and maybe ad set, an ad goes into as things stand. */
+export function joinOf({ place, join }: Pick<Flow, "place" | "join">): Join | null {
+  if (!place) return join;
+  return place.campaign.kind === "existing" ? { campaignId: place.campaign.id, adsetId: place.campaign.adsetId ?? null } : null;
 }
 
 /**
@@ -49,6 +61,8 @@ export function placeAfter(flow: Pick<Flow, "goal" | "accountId" | "place">, { a
   const { campaign, form } = place;
   const next = { ...place };
   if (progress.form?.id && form?.kind === "new" && plan.form?.kind === "new" && form.name === plan.form.name) next.form = { kind: "existing", id: progress.form.id };
+  // The next ad joins the same ad set again: nothing of its place was made.
+  if (plan.adset) return next;
   const campaignId = plan.campaign.kind === "existing" ? plan.campaign.id : progress.campaign?.id;
   const same = campaign.kind === "existing" ? campaign.id === campaignId : plan.campaign.kind === "new" && campaign.name === plan.campaign.name;
   if (created && campaignId && same) {

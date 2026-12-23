@@ -26,6 +26,7 @@ import { scoreRules } from "@/lib/ad-scores";
 import { adsTree, parseTreeFilters, TREE_LEVELS, TREE_PAGE, TREE_STATES, type TreeFilters, treeQuery, type TreeRow } from "@/lib/ads-tree";
 import { syncWindow } from "@/lib/ads-sync";
 import { withoutQueryValues } from "@/lib/db";
+import { newAdLink } from "@/lib/new-ad-link";
 import { requireMember } from "@/lib/session";
 import { statsScopes } from "@/lib/stats";
 import { STATS_COOKIE, VIEW_COOKIE } from "@/lib/tree-stats";
@@ -114,6 +115,11 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             <a href={`/api${href({}).replace("?", "/export?")}`} download className={buttonVariants({ variant: "secondary" })}>
               {t("export")}
             </a>
+            {access === "ok" && (
+              <Link href={newAdLink({ account: account.id, ...(f.level !== "campaign" && { campaign: tree.campaign?.id, adset: f.level === "ad" ? tree.adset?.id : null }) })} className={buttonVariants()}>
+                {t(`actions.${f.level === "campaign" ? "addCampaign" : f.level === "adset" && tree.campaign ? "addAdset" : "addAd"}`)}
+              </Link>
+            )}
           </>
         }
       />

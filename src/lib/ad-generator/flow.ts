@@ -4,10 +4,11 @@ import { z } from "zod";
 import { ad, adAccount, adBrief, adCopyVersion, adImage, adMedia, adPublish, adset, campaign } from "@/db/schema";
 import { liveSetup } from "@/lib/ad-changes";
 import { fittingCta, type Goal, GOALS, OBJECTIVES } from "@/lib/ad-goals";
+import { chatAppOf, type JoinedAdset, joinedPart } from "@/lib/ad-join";
 import type { PreviewFormat } from "@/lib/ad-preview";
 import { mediaFor } from "@/lib/ad-previews";
-import { type JoinableCampaign, type PageTarget, previewPublish, publishAccounts, type PublishAccount, publishPreview, publishTargets, startPublish } from "@/lib/ad-publish";
-import { CHAT_APPS, completeFor, nextDay, type Place, placeInput, proposalOf, type PublishInput, publishInput, type PublishPlan, SALE_EVENTS } from "@/lib/ad-publish-plan";
+import { joinableAdset, type JoinableCampaign, type PageTarget, previewPublish, publishAccounts, type PublishAccount, publishPreview, publishTargets, startPublish } from "@/lib/ad-publish";
+import { CHAT_APPS, type ChatApp, completeFor, nextDay, type Place, placeInput, proposalOf, type PublishInput, publishInput, type PublishPlan, SALE_EVENTS } from "@/lib/ad-publish-plan";
 import type { AdPixel } from "@/lib/ads-types";
 import { aiJson, aiTextStatus } from "@/lib/ai-text";
 import { db } from "@/lib/db";
@@ -24,7 +25,8 @@ import { cut, enforceLimits } from "./enforce";
 import { systemPrompt, userMessage } from "./prompt";
 import { type Brief, briefSchema, type CopyPackage, copySchemaFor, type FormProposal } from "./schema";
 import { copiesLeft, flowOf, generateCopy, getBrief, insertVersion, keepFlow, referenceFor, startImages, storePhoto, winnerAds } from "./service";
-import { addressesOf, type AdText, adText, autoName, CHAT_WORDS, CTA_CODES, DETAILS, type Flow, freeName, outcomeOf, reachedStep, siteOf, type Step } from "./steps";
+import { addressesOf, type AdText, adText, autoName, CHAT_WORDS, CTA_CODES, DETAILS, type Flow, freeName, joinOf, outcomeOf, reachedStep, siteOf, type Step } from "./steps";
+import { campaignOf, type Target, targetFor } from "./target";
 
 // Feature 024: a new ad in five steps on top of the generator (006) and the publish (015). Every step keeps its choice in
 // `ad_brief.flow`; what is published is put together here from what is kept, never from what a browser sends.
@@ -96,6 +98,19 @@ export async function startAccount(wanted: string | null | undefined, { accounts
   if (!named) return { accountId: usual, unavailable: null };
   // With nothing to choose from, the ad waits for its own account.
   return { accountId: accounts.length ? null : wanted, unavailable: named.name };
+}
+
+const REFUSALS = ["adset_gone", "target_goal", "adset_dynamic", "adset_ended", "adset_other_destination"];
+/** What an ad must fit that a member asked for: an ad set is also read live, so nobody writes texts for one that takes no more ads. */
+export async function askedTarget(accountId: string, asked: { campaign: string; adset: string }): Promise<Result<Target> | null> {
+  if (!asked.campaign && !asked.adset) return null;
+  const campaignId = asked.campaign || (await campaignOf(accountId, asked.adset));
+  if (!campaignId) return { ok: false, error: "target_gone" };
+  const target = await targetFor(accountId, { campaignId, adsetId: asked.adset || null });
+  if (!target.ok || !target.join.adsetId) return target;
+  const live = await joinableAdset({ accountId, campaignId, goal: target.goal }, target.join.adsetId);
+  // A read that failed says nothing about the ad set: the fourth step reads it again.
+  return !live.ok && REFUSALS.includes(live.error) ? live : target;
 }
 
 /** Ads to start from: the best ones of the last 90 days, then the team's newest others. */
@@ -274,9 +289,9 @@ export async function orderPictures(id: string, memberId: string, order: z.infer
 async function pickedText(id: string) {
   const [row] = isId(id) ? await db.select({ id: adBrief.id, flow: adBrief.flow, language: sql<Brief["language"]>`${adBrief.brief}->>'language'` }).from(adBrief).where(eq(adBrief.id, id)) : [];
   if (!row) return null;
-  const { pick, goal } = await flowOf(row);
+  const { pick, goal, join } = await flowOf(row);
   const version = pick && (await versionIn(id, pick.versionId));
-  return pick && version?.pkg.ads[pick.adIndex] ? { pick, version, goal, language: row.language } : null;
+  return pick && version?.pkg.ads[pick.adIndex] ? { pick, version, goal, join, language: row.language } : null;
 }
 
 /** The picture an ad goes on with: any finished one of its own. */
@@ -323,6 +338,10 @@ export type PlaceStart = {
   account: PublishAccount;
   pages: PageTarget[];
   campaigns: JoinableCampaign[];
+  /** The existing ad set the draft puts the ad in, as Meta has it now. */
+  joined: Joinable | null;
+  /** Why the campaign or ad set the ad was meant for cannot take it: said, never replaced on the quiet. */
+  refused: string | null;
   /** What an ad for sales can count them by. */
   pixels: AdPixel[];
   /** The step's fields as they start; what nobody knows yet is an empty text. */
@@ -333,6 +352,14 @@ export type PlaceStart = {
   /** The words of the new form as they start: the AI may write longer headlines than Meta takes. */
   words: FormWords;
 };
+
+/** An existing ad set as the fourth step needs it: what it decides for the ad, and what it is. */
+export type Joinable = JoinedAdset & { pageId: string | null; app: ChatApp | null };
+/** An ad set of an account an ad for a goal could join, read live. */
+export async function readJoin(accountId: string, { campaignId, adsetId, goal }: { campaignId: string; adsetId: string; goal: Goal }): Promise<Result<{ adset: Joinable }>> {
+  const live = await joinableAdset({ accountId, campaignId, goal }, adsetId);
+  return live.ok ? { ok: true, adset: { ...joinedPart(live.adset), pageId: live.adset.promotes.pageId, app: chatAppOf(live.adset) } } : live;
+}
 
 /** A kept place with the texts picked now: other texts may propose fewer questions than were chosen. */
 const fitting = (place: Place, { form }: Pick<CopyPackage, "form">): Place => (place.form?.kind === "new" ? { ...place, form: { ...place.form, questions: place.form.questions.filter((i) => form?.questions[i]) } } : place);
@@ -362,7 +389,7 @@ const clampAge = (age: number | null, none: number) => Math.min(65, Math.max(18,
  */
 export async function placeStart(memberId: string, id: string): Promise<Result<PlaceStart>> {
   const found = await getBrief(id);
-  const { goal = "leads", accountId, place, pick, start } = found?.flow ?? {};
+  const { goal = "leads", accountId, place, join, pick, start } = found?.flow ?? {};
   const version = found?.versions.find((v) => v.id === pick?.versionId);
   const text = version?.pkg.ads[pick?.adIndex ?? 0];
   if (!found || !version || !text) return notFound;
@@ -382,10 +409,16 @@ export async function placeStart(memberId: string, id: string): Promise<Result<P
     thanksText: thankYou.text,
     thanksButton: cut(thankYou.cta, FORM_LIMITS.button),
   };
-  const common = { goal, account, pages, campaigns, pixels, suggestion, language, proposal, words };
+  const wanted = found.flow && joinOf({ place: place ?? null, join: join ?? null });
+  const wantedCampaign = wanted && campaigns.find((c) => c.id === wanted.campaignId);
+  const read = wanted?.adsetId && wantedCampaign ? await readJoin(account.id, { campaignId: wanted.campaignId, adsetId: wanted.adsetId, goal }) : null;
+  const joined = read?.ok ? read.adset : null;
+  const own = joined?.pageId ? pages.find((p) => p.id === joined.pageId) : undefined;
+  const refused = wanted && !wantedCampaign ? "target_gone" : read && !read.ok ? read.error : joined?.pageId && !own ? "adset_other_page" : null;
+  const common = { joined: refused ? null : joined, refused, goal, account, pages, campaigns, pixels, suggestion, language, proposal, words };
   const suggested = suggestion ? String(suggestion.amount) : "";
   const kept = place && pages.find((p) => p.id === place.pageId);
-  const page = kept ?? pages.find((p) => p.id === last.pageId) ?? pages[0];
+  const page = kept ?? own ?? pages.find((p) => p.id === last.pageId) ?? pages[0];
   /** What only the ad's goal asks for, as it starts, with the addresses known for the Page: the form, the site (with the pixel) or the chat. */
   const fresh = async (): Promise<Pick<Place, "websiteUrl" | "form" | "pixel" | "chat">> => {
     if (goal === "messages") return { websiteUrl: page ? CHAT_APPS.messenger.link(page.id) : "", chat: { app: "messenger", ...CHAT_WORDS[language] } };
@@ -401,9 +434,9 @@ export async function placeStart(memberId: string, id: string): Promise<Result<P
     // Not known is not gone: the chat a member chose is not swapped for another over a failed read.
     if (place.chat?.app === "whatsapp" && kept.whatsappError) return { ok: false, error: kept.whatsappError };
     const draft = fitting(place, { form: proposal });
-    const { campaign, form, pixel, chat } = draft;
+    const { form, pixel, chat } = draft;
     // Deleted or archived in Meta since it was chosen: a new one, as if nothing had been.
-    if (campaign.kind === "existing" && !campaigns.some((c) => c.id === campaign.id)) Object.assign(draft, { campaign: newCampaign(found.name, account), dailyBudget: place.dailyBudget || suggested });
+    if (wanted && !wantedCampaign) Object.assign(draft, { campaign: newCampaign(found.name, account), dailyBudget: place.dailyBudget || suggested });
     if (form?.kind === "existing" && !kept.forms.some((f) => f.id === form.id)) draft.form = (await fresh()).form;
     if (pixel && !pixels.some((p) => p.id === pixel.id)) draft.pixel = (await fresh()).pixel;
     if ((chat?.app === "whatsapp" && !kept.whatsapp) || (chat?.app === "instagram" && !kept.instagram)) draft.chat = { ...chat, app: "messenger" };
@@ -420,13 +453,14 @@ export async function placeStart(memberId: string, id: string): Promise<Result<P
       pageId: page?.id ?? "",
       pageName: page?.name ?? "",
       instagramId: page?.instagram?.id ?? null,
-      campaign: newCampaign(found.name, account),
-      dailyBudget: start?.dailyBudget ?? suggested,
+      campaign: wantedCampaign ? { kind: "existing", id: wantedCampaign.id, ...(wanted?.adsetId && { adsetId: wanted.adsetId }) } : newCampaign(found.name, account),
+      dailyBudget: wantedCampaign ? "" : (start?.dailyBudget ?? suggested),
       startDate: account.tomorrow,
       countries: start?.countries ?? (audience?.countries.length ? audience.countries.slice(0, 25) : ["PL"]),
       ageMin,
       ageMax: Math.max(ageMin, ageMax),
       ...part,
+      ...(joined?.app && part.chat && { chat: { ...part.chat, app: joined.app } }),
     },
   };
 }
@@ -463,7 +497,10 @@ export async function savePlace(id: string, memberId: string, { accountId, place
     pick = { ...pick, versionId };
   }
   // A chat has no site: its ad stands on the Page it talks for.
-  return keepFlow(id, { accountId, place: goal === "messages" ? { ...place, websiteUrl: CHAT_APPS.messenger.link(place.pageId) } : place, pick }, memberId);
+  const { campaign } = place;
+  // Chosen here, it is where the ad goes from its first step on.
+  const join = !picked.join ? null : campaign.kind === "existing" ? { campaignId: campaign.id, adsetId: campaign.adsetId ?? null } : null;
+  return keepFlow(id, { accountId, join, place: goal === "messages" ? { ...place, websiteUrl: CHAT_APPS.messenger.link(place.pageId) } : place, pick }, memberId);
 }
 
 // ---- Step 5: the summary, and creating it
