@@ -129,7 +129,7 @@
     ],
     [
       "a phone glued to any word, with its country code or without; other numbers after letters stay",
-      "tel+48600100200, WhatsApp+48 600 100 200, Telefon600100200, numer48600100200, FV123456789, C++11",
+      "tel+48501502503, WhatsApp+48 501 502 503, Telefon501502503, numer48501502503, FV123456789, C++11",
       "tel[TELEFON], WhatsApp[TELEFON], Telefon[TELEFON], numer[TELEFON], FV123456789, C++11"
     ]
   ],
