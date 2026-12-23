@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cut, enforceLimits } from "./enforce";
-import { imagePrompt, parseCopy, userMessage } from "./prompt";
+import { imagePrompt, parseCopy, systemPrompt, userMessage } from "./prompt";
 import { briefSchema, type CopyPackage } from "./schema";
 
 const ad = (extra: Partial<CopyPackage["ads"][number]> = {}): CopyPackage["ads"][number] => ({
@@ -32,15 +32,36 @@ const pkg = (ads = [ad(), ad(), ad()]): CopyPackage => ({
 describe("parseCopy", () => {
   it("reads one JSON object, also inside a code fence with text around it", () => {
     const json = JSON.stringify(pkg());
-    expect(parseCopy(json)?.ads).toHaveLength(3);
-    expect(parseCopy(`Here you go:\n\`\`\`json\n${json}\n\`\`\``)?.hooks).toHaveLength(8);
+    expect(parseCopy(json, "leads")?.ads).toHaveLength(3);
+    expect(parseCopy(`Here you go:\n\`\`\`json\n${json}\n\`\`\``, "leads")?.hooks).toHaveLength(8);
   });
 
   it("refuses anything that does not match the shape", () => {
-    expect(parseCopy("no json")).toBeNull();
-    expect(parseCopy("{ broken")).toBeNull();
-    expect(parseCopy(JSON.stringify({ ...pkg(), ads: [ad()] }))).toBeNull();
-    expect(parseCopy(JSON.stringify({ ...pkg(), ads: [ad({ cta: "buy_now" as "get_offer" }), ad(), ad()] }))).toBeNull();
+    expect(parseCopy("no json", "leads")).toBeNull();
+    expect(parseCopy("{ broken", "leads")).toBeNull();
+    expect(parseCopy(JSON.stringify({ ...pkg(), ads: [ad()] }), "leads")).toBeNull();
+    expect(parseCopy(JSON.stringify({ ...pkg(), ads: [ad({ cta: "buy_now" as "get_offer" }), ad(), ad()] }), "leads")).toBeNull();
+  });
+});
+
+describe("the goal of an ad (feature 022)", () => {
+  const withoutForm = { ...pkg([ad({ cta: "shop_now" }), ad({ cta: "apply_now" }), ad({ cta: "send_message" })]), form: undefined };
+
+  it("asks for a form only for leads, and takes no form for another goal even when the AI writes one", () => {
+    expect(parseCopy(JSON.stringify(withoutForm), "leads")).toBeNull();
+    expect(parseCopy(JSON.stringify(withoutForm), "traffic")?.form).toBeNull();
+    expect(parseCopy(JSON.stringify(pkg()), "messages")?.form).toBeNull();
+    expect(systemPrompt("leads")).toContain('"form": {');
+    for (const goal of ["traffic", "sales", "messages"] as const) expect(systemPrompt(goal)).not.toMatch(/"form": \{|Instant Form/);
+  });
+
+  it("names only the goal's buttons to the AI, and replaces any other it picks", () => {
+    expect(systemPrompt("leads")).toContain("CTA button: one of apply_now, book_now, download, get_offer, get_quote, learn_more, see_details, sign_up, subscribe.");
+    expect(systemPrompt("messages")).toContain("CTA button: send_message.");
+    const buttons = (goal: "leads" | "traffic" | "sales" | "messages") => enforceLimits({ ...withoutForm, form: null }, goal).pkg.ads.map((a) => a.cta);
+    expect(buttons("sales")).toEqual(["shop_now", "shop_now", "shop_now"]);
+    expect(buttons("traffic")).toEqual(["shop_now", "apply_now", "learn_more"]);
+    expect(buttons("messages")).toEqual(["send_message", "send_message", "send_message"]);
   });
 });
 
@@ -48,23 +69,23 @@ describe("enforceLimits", () => {
   it("cuts headline and description at a word, trims on-image words and extra questions, and flags each", () => {
     const long = ad({ headline: "Pełny kalendarz w trzydzieści dni bez reklam i bez stresu", description: "Gwarancja wyniku albo zwrot pieniędzy", image: { concept: "x".repeat(20), onImageText: "one two three four five six seven eight", style: "" } });
     const questions = Array.from({ length: 5 }, (_, i) => ({ text: `Q${i}`, kind: "short_answer" as const, options: [], qualifying: false, condition: "" }));
-    const { pkg: out, flags } = enforceLimits({ ...pkg([long, ad(), ad()]), form: { ...pkg().form, questions } });
+    const { pkg: out, flags } = enforceLimits({ ...pkg([long, ad(), ad()]), form: { ...pkg().form!, questions } }, "leads");
     expect(out.ads[0].headline.length).toBeLessThanOrEqual(40);
     expect(out.ads[0].headline.endsWith("…")).toBe(true);
     expect(out.ads[0].description.length).toBeLessThanOrEqual(30);
     expect(out.ads[0].image.onImageText.split(" ")).toHaveLength(7);
-    expect(out.form.questions).toHaveLength(3);
+    expect(out.form?.questions).toHaveLength(3);
     expect(flags.map((f) => `${f.ad}:${f.field}:${f.message}`)).toEqual(["0:headline:trimmed", "0:description:trimmed", "0:onImageText:too_many_words", "null:form.questions:too_many_questions"]);
   });
 
   it("flags a hook that is not in the visible part of the primary text", () => {
     const hidden = ad({ primaryText: `${"Lorem ipsum dolor sit amet. ".repeat(6)}Właściciele salonów w Krakowie` });
-    expect(enforceLimits(pkg([hidden, ad(), ad()])).flags).toEqual([{ ad: 0, field: "primaryText", message: "hook_not_visible" }]);
+    expect(enforceLimits(pkg([hidden, ad(), ad()]), "leads").flags).toEqual([{ ad: 0, field: "primaryText", message: "hook_not_visible" }]);
   });
 
   it("leaves text within the limits alone", () => {
     expect(cut("Krótko", 40)).toBe("Krótko");
-    expect(enforceLimits(pkg()).flags).toEqual([]);
+    expect(enforceLimits(pkg(), "leads").flags).toEqual([]);
   });
 });
 

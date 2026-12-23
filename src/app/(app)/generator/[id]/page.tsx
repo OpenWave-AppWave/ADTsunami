@@ -80,7 +80,7 @@ async function Offer({ ad, memberId }: StepProps) {
   return (
     <OfferStep
       id={ad.id}
-      start={{ name: ad.name, brief: ad.brief, accountId, referenceAdId: reference?.kind === "winner" ? reference.adId : null, referenceCopy: ad.referenceCopy ?? "" }}
+      start={{ name: ad.name, goal: ad.flow.goal, brief: ad.brief, accountId, referenceAdId: reference?.kind === "winner" ? reference.adId : null, referenceCopy: ad.referenceCopy ?? "" }}
       accounts={accounts}
       unavailable={unavailable}
       ads={reference?.kind === "winner" && !ads.some((a) => a.id === reference.adId) ? [{ id: reference.adId, name: reference.adName, account: null, winner: false }, ...ads] : ads}
@@ -92,7 +92,7 @@ async function Offer({ ad, memberId }: StepProps) {
 }
 
 async function Texts({ ad, version }: StepProps) {
-  const { pick, hint } = ad.flow;
+  const { goal, pick, hint } = ad.flow;
   const shown = ad.versions.find((v) => v.id === version) ?? ad.versions.find((v) => v.id === pick?.versionId) ?? ad.versions[0];
   const blocked = await aiBlocks();
   return (
@@ -100,6 +100,7 @@ async function Texts({ ad, version }: StepProps) {
       // Written anew or another version asked for: other cards. A correction is the same card in a new version.
       key={`${version}:${shown ? ad.versions.filter((v) => !v.edited).length : "none"}`}
       id={ad.id}
+      goal={goal}
       versionId={shown?.id ?? null}
       ads={shown?.pkg.ads ?? []}
       picked={pick && pick.versionId === shown?.id ? pick.adIndex : null}

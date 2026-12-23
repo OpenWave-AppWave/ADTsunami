@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ad, adAccount, adAccountGoal, adDay, adset, campaign, lead } from "@/db/schema";
-import { analysisRows } from "@/lib/ad-analysis";
+import { accountTotals, analysisRows } from "@/lib/ad-analysis";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
 import { adsTree, parseTreeFilters, TREE_LEVELS, TREE_PAGE, type TreeLevel } from "@/lib/ads-tree";
 import { db } from "@/lib/db";
@@ -119,9 +119,28 @@ describe("adsTree", () => {
     }
   });
 
+  it("judges nothing of a campaign for another goal, at any level, here and in the analysis", async () => {
+    await db.update(campaign).set({ objective: "OUTCOME_TRAFFIC" }).where(eq(campaign.id, "12"));
+    try {
+      const f = { period: parseTreeFilters({}, TODAY).period, campaign: "12", adset: null, status: null, format: null, tired: false };
+      for (const [level, id, forLeads] of [["campaign", "12", "11"], ["adset", "22", "21"], ["ad", "33", "31"]] as const) {
+        expect((await row(id, { level }))?.verdict, level).toEqual({ lane: "unknown", reasons: [{ kind: "otherGoal" }] });
+        expect((await row(forLeads, { level }))?.verdict.reasons, level).not.toContainEqual({ kind: "otherGoal" });
+        expect((await analysisRows(account, { ...f, level })).map((r) => [r.key, r.objective]), level).toEqual([[id, "OUTCOME_TRAFFIC"]]);
+      }
+      // All that was spent, and the cost of a lead without the PLN 30 that were not for leads: the average verdicts use too.
+      expect((await tree()).totals).toEqual({ spend: 155, leads: 3, cpl: 125 / 3, otherSpend: 30, target: null });
+      expect((await accountTotals(account, f.period)).basis).toMatchObject({ spend: 125, leads: 3 });
+      expect((await tree({ campaign: "12" })).totals).toEqual({ spend: 30, leads: 0, cpl: null, otherSpend: 30, target: null });
+      expect((await tree({ campaign: "11" })).totals).toMatchObject({ spend: 125, otherSpend: 0 });
+    } finally {
+      await db.update(campaign).set({ objective: null }).where(eq(campaign.id, "12"));
+    }
+  });
+
   it("opens a campaign or an ad set of the account, with the counts and totals of that scope", async () => {
     await db.insert(adAccountGoal).values({ adAccountId: "2201", targetCpl: "40" });
-    expect((await tree()).totals).toEqual({ spend: 155, leads: 3, cpl: 155 / 3, target: 40 });
+    expect((await tree()).totals).toEqual({ spend: 155, leads: 3, cpl: 155 / 3, otherSpend: 0, target: 40 });
     const open = await tree({ level: "ad", campaign: "12" });
     expect(open).toMatchObject({ total: 1, counts: { campaign: 1, adset: 1, ad: 1 }, campaign: { id: "12", name: "Lato" }, adset: null, totals: { spend: 30, leads: 0, cpl: null, target: 40 } });
     expect(open.rows.map((r) => r.id)).toEqual(["33"]);

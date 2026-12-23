@@ -1,6 +1,7 @@
 "use client";
 
 import { useFormatter, useLocale, useTranslations } from "next-intl";
+import Link from "next/link";
 import { useState } from "react";
 import { DateField } from "@/components/date-field";
 import { Field } from "@/components/field";
@@ -12,8 +13,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 // Types only from the server module: it stays out of the browser bundle.
 import type { FormWords, PlaceStart } from "@/lib/ad-generator/flow";
-import { addressesOf, freeName } from "@/lib/ad-generator/steps";
-import { builtForm, MAX_CUSTOM_QUESTIONS, newFormOf, type Place } from "@/lib/ad-publish-plan";
+import { addressesOf, freeName, siteAfter } from "@/lib/ad-generator/steps";
+import { builtForm, CHAT_APPS, CHAT_LIMITS, type ChatApp, MAX_CUSTOM_QUESTIONS, newFormOf, type Pixel, type Place, SALE_EVENTS } from "@/lib/ad-publish-plan";
 import { useErrorText } from "@/lib/error-text";
 import { FORM_LIMITS, isHttpsUrl } from "@/lib/lead-form";
 import { majorToMetaAmount } from "@/lib/meta-currency";
@@ -25,9 +26,11 @@ import { Fold, Line, StepBar, useGo } from "./parts";
 
 const codesOf = (typed: string) => [...new Set(typed.split(/[\s,;]+/).filter(Boolean).map((c) => c.toUpperCase()))];
 
-/** Step 4: the Page, the campaign and the daily budget; the audience and the form are chosen already and stand as one line each. */
+/** Step 4: the Page, the campaign, the daily budget and the site an ad sends people to; the audience and the form, the pixel or the chat are chosen already and stand as one line each. */
 export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
-  const { account, pages, campaigns, draft, suggestion, language, proposal } = start;
+  const { goal, account, pages, campaigns, pixels, draft, suggestion, language, proposal } = start;
+  const leads = goal === "leads";
+  const opensSite = goal === "traffic" || goal === "sales";
   const suggested = suggestion ? String(suggestion.amount) : "";
   const t = useTranslations("newAd.place");
   const tg = useTranslations("generator.prefill");
@@ -37,27 +40,35 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
   const [pageId, setPageId] = useState(draft.pageId);
   const [instagram, setInstagram] = useState(draft.instagramId !== null);
   const [website, setWebsite] = useState(draft.websiteUrl);
+  const [siteTyped, setSiteTyped] = useState(false);
   const [campaignId, setCampaignId] = useState(draft.campaign.kind === "existing" ? draft.campaign.id : "");
   const [campaignName, setCampaignName] = useState(draft.campaign.kind === "new" ? draft.campaign.name : "");
   const [budget, setBudget] = useState(draft.dailyBudget);
   const [startDate, setStartDate] = useState(draft.startDate);
   const [countries, setCountries] = useState(draft.countries.join(", "));
   const [ages, setAges] = useState({ min: String(draft.ageMin), max: String(draft.ageMax) });
-  const [formId, setFormId] = useState(draft.form.kind === "existing" ? draft.form.id : "");
-  const [formName, setFormName] = useState(draft.form.kind === "new" ? draft.form.name : "");
-  const [privacy, setPrivacy] = useState(draft.form.kind === "new" ? draft.form.privacyUrl : (pages.find((p) => p.id === draft.pageId)?.privacyUrl ?? ""));
-  const [questions, setQuestions] = useState(draft.form.kind === "new" ? draft.form.questions : proposal.questions.map((_, i) => i).slice(0, MAX_CUSTOM_QUESTIONS));
+  const [formId, setFormId] = useState(draft.form?.kind === "existing" ? draft.form.id : "");
+  const [formName, setFormName] = useState(draft.form?.kind === "new" ? draft.form.name : "");
+  const [privacy, setPrivacy] = useState(draft.form?.kind === "new" ? draft.form.privacyUrl : (pages.find((p) => p.id === draft.pageId)?.privacyUrl ?? ""));
+  const [questions, setQuestions] = useState(draft.form?.kind === "new" ? draft.form.questions : proposal.questions.map((_, i) => i).slice(0, MAX_CUSTOM_QUESTIONS));
   const [words, setWords] = useState(start.words);
   // Asked for in the open only while nobody knows it; it stays there once typed.
-  const [privacyAsked, setPrivacyAsked] = useState(draft.form.kind === "new" && !draft.form.privacyUrl);
-  const [opened, setOpened] = useState<"audience" | "form" | null>(null);
+  const [privacyAsked, setPrivacyAsked] = useState(draft.form?.kind === "new" && !draft.form.privacyUrl);
+  const [pixel, setPixel] = useState<Pixel>(draft.pixel ?? { id: "", event: SALE_EVENTS[0] });
+  const [app, setApp] = useState<ChatApp>(draft.chat?.app ?? "messenger");
+  const [greeting, setGreeting] = useState(draft.chat?.greeting ?? "");
+  const [asks, setAsks] = useState(Array.from({ length: CHAT_LIMITS.questions }, (_, i) => draft.chat?.questions[i] ?? ""));
+  const [opened, setOpened] = useState<"audience" | "form" | "pixel" | "chat" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reading, startReading] = useLongTask();
   const [saving, startSaving] = useLongTask();
   const [going, go] = useGo();
-  const toggle = (what: "audience" | "form") => setOpened(opened === what ? null : what);
+  const toggle = (what: NonNullable<typeof opened>) => setOpened(opened === what ? null : what);
 
   const page = pages.find((p) => p.id === pageId);
+  const apps = (Object.keys(CHAT_APPS) as ChatApp[]).filter((a) => a === "messenger" || (a === "instagram" ? page?.instagram : page?.whatsapp));
+  const counted = pixels.find((p) => p.id === pixel.id);
+  const ready = asks.map((q) => q.trim()).filter(Boolean);
   const money = (value: number) => format.number(value, { style: "currency", currency: account.currency, trailingZeroDisplay: "stripIfInteger" });
   const codes = codesOf(countries);
   const names = new Intl.DisplayNames(locale, { type: "region", fallback: "code" });
@@ -72,6 +83,14 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
     const chosen = pages.find((p) => p.id === next);
     if (!chosen) return;
     setPageId(next);
+    if ((app === "instagram" && !chosen.instagram) || (app === "whatsapp" && !chosen.whatsapp)) setApp("messenger");
+    if (opensSite) {
+      startReading(async () => {
+        const newest = siteTyped || chosen.websiteUrl ? null : await runLong("formDefaults", next);
+        setWebsite(siteAfter(siteTyped ? website : null, chosen, newest?.ok ? newest : null));
+      });
+    }
+    if (!leads) return;
     setFormId("");
     setFormName((name) => freeName(name || `${t("form.nameDefault")} · ${account.today}`, chosen.forms.map((f) => f.name)));
     startReading(async () => {
@@ -90,11 +109,16 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
     units === null && t("budget", { currency: account.currency }),
     !countriesOk && t("audience.countries"),
     !agesOk && t("audience.ages"),
-    !formId && !isHttpsUrl(privacy.trim()) && t("form.privacy"),
-    !formId && !formName.trim() && t("form.name"),
-    !formId && !wordsOk && t("form.words"),
+    leads && !formId && !isHttpsUrl(privacy.trim()) && t("form.privacy"),
+    leads && !formId && !formName.trim() && t("form.name"),
+    leads && !formId && !wordsOk && t("form.words"),
     startDate < account.today && t("more.start"),
-    !isHttpsUrl(website.trim()) && t("more.website"),
+    leads && !isHttpsUrl(website.trim()) && t("more.website"),
+    opensSite && !isHttpsUrl(website.trim()) && t("site.label"),
+    goal === "sales" && !counted && t("pixel.which"),
+    goal === "messages" && Boolean(greeting.trim()) !== ready.length > 0 && t("chat.both"),
+    // Written for an account connected the other way, which takes longer ones.
+    goal === "messages" && ready.some((q) => q.length > CHAT_LIMITS.question[account.kind]) && t("chat.tooLong", { max: CHAT_LIMITS.question[account.kind] }),
   ].filter((m): m is string => Boolean(m));
 
   const next = () =>
@@ -104,17 +128,19 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
       const place: Place = {
         pageId: page.id,
         pageName: page.name,
-        instagramId: instagram && page.instagram ? page.instagram.id : null,
-        websiteUrl: website.trim(),
+        instagramId: (instagram || (goal === "messages" && app === "instagram")) && page.instagram ? page.instagram.id : null,
+        websiteUrl: goal === "messages" ? CHAT_APPS.messenger.link(page.id) : website.trim(),
         campaign: campaignId ? { kind: "existing", id: campaignId } : { kind: "new", name: campaignName.trim() },
         dailyBudget: budget.trim(),
         startDate,
         countries: codes,
         ageMin,
         ageMax,
-        form: formId ? { kind: "existing", id: formId } : { kind: "new", name: formName.trim(), privacyUrl: privacy.trim(), questions },
+        ...(leads && { form: formId ? { kind: "existing", id: formId } : { kind: "new", name: formName.trim(), privacyUrl: privacy.trim(), questions } }),
+        ...(goal === "sales" && { pixel }),
+        ...(goal === "messages" && { chat: { app, greeting: greeting.trim(), questions: ready } }),
       };
-      const result = await savePlaceAction(id, { accountId: account.id, place, words: formId ? null : words });
+      const result = await savePlaceAction(id, { accountId: account.id, place, words: leads && !formId ? words : null });
       if (!result.ok) return setError(errorText(result.error));
       go(`/generator/${id}?step=check`);
     });
@@ -122,12 +148,12 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
   const cost = suggestion && "cpl" in suggestion ? money(suggestion.cpl) : "";
   const reason = suggestion
     ? [
-        suggestion.why === "goal" ? t(suggestion.covered ? "why.covered" : suggestion.running ? "why.beside" : "why.goal", { leads: suggestion.leads, cost, running: money(suggestion.running) }) : suggestion.why === "one" ? t("why.one", { cost }) : t("why.last"),
+        suggestion.why === "goal" ? t(suggestion.covered ? "why.covered" : suggestion.running ? "why.beside" : "why.goal", { leads: suggestion.leads, cost, running: money(suggestion.running) }) : suggestion.why === "one" ? t("why.one", { cost }) : t(suggestion.why === "other" ? "why.other" : leads ? "why.last" : "why.same"),
         suggestion.capped && t("why.capped"),
       ]
         .filter(Boolean)
         .join(" ")
-    : t("why.none");
+    : t(leads ? "why.none" : "why.noneYet");
   // The suggestion is for a whole campaign; an ad set that joins one adds to what is there.
   const joined = campaigns.find((c) => c.id === campaignId);
   const budgetHelp = joined ? [t("why.joins"), joined.daily && t("why.joinsHas", { amount: money(joined.daily) })].filter(Boolean).join(" ") : suggestion ? t("why.suggested", { amount: money(suggestion.amount), reason }) : reason;
@@ -180,7 +206,24 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
             error={budget && units === null ? errorText("budget_invalid") : undefined}
             onChange={(e) => setBudget(e.target.value)}
           />
-          {privacyAsked && !formId && privacyField}
+          {leads && privacyAsked && !formId && privacyField}
+          {opensSite && (
+            <Field
+              id="ad-website"
+              type="url"
+              label={t("site.label")}
+              help={t("site.help")}
+              required
+              autoComplete="url"
+              maxLength={2000}
+              placeholder="https://"
+              value={website}
+              onChange={(e) => {
+                setWebsite(e.target.value);
+                setSiteTyped(true);
+              }}
+            />
+          )}
         </div>
 
         <Line
@@ -196,63 +239,112 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
           </div>
         </Line>
 
-        <Line
-          label={t("form.title")}
-          value={
-            existing
-              ? existing.name
-              : t("form.value", { fields: format.list([...new Set(proposal.prefill)].map((f) => tg(f).toLocaleLowerCase(locale))), count: questions.length })
-          }
-          open={opened === "form"}
-          onToggle={() => toggle("form")}
-          actions={page && <FormLook key={`${pageId}:${formId}`} page={page} existing={existing} form={newForm && builtForm({ form: newForm, websiteUrl: website })} />}
-        >
-          <Control id="ad-form" label={t("form.which")}>
-            <Select
-              id="ad-form"
-              value={formId}
-              onValueChange={(value) => {
-                setFormId(value);
-                if (!value && !formName) setFormName(freeName(`${t("form.nameDefault")} · ${account.today}`, page?.forms.map((f) => f.name) ?? []));
-              }}
-              groups={[{ options: [{ value: "", label: t("form.new") }] }, ...(page?.forms.length ? [{ label: t("form.existing"), options: page.forms.map((f) => ({ value: f.id, label: f.name })) }] : [])]}
-            />
-          </Control>
-          {!formId && (
-            <>
-              <Field id="ad-intro-headline" label={t("form.introHeadline")} maxLength={FORM_LIMITS.headline} {...word("introHeadline")} />
-              <Textarea id="ad-intro-text" label={t("form.introText")} rows={2} className="min-h-14" maxLength={600} {...word("introText")} />
-              {proposal.questions.length > 0 && (
-                <fieldset className="grid gap-3">
-                  <legend className="mb-2 text-sm font-medium">{t("form.questions", { max: MAX_CUSTOM_QUESTIONS })}</legend>
-                  {proposal.questions.map((q, i) => {
-                    const checked = questions.includes(i);
-                    return (
-                      <label key={i} className="flex w-fit cursor-pointer items-start gap-3 text-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:text-disabled">
-                        <Checkbox className="mt-0.5" checked={checked} disabled={!checked && questions.length >= MAX_CUSTOM_QUESTIONS} onChange={(e) => setQuestions(e.target.checked ? [...questions, i] : questions.filter((x) => x !== i))} />
-                        <span className="grid gap-0.5">
-                          {q.text}
-                          {q.options.length > 0 && <span className="text-xs text-muted-foreground">{format.list(q.options, { type: "disjunction" })}</span>}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </fieldset>
-              )}
-              <Field id="ad-thanks-headline" label={t("form.thanksHeadline")} maxLength={FORM_LIMITS.headline} {...word("thanksHeadline")} />
-              <Textarea id="ad-thanks-text" label={t("form.thanksText")} rows={2} className="min-h-14" maxLength={600} {...word("thanksText")} />
-              <Field id="ad-thanks-button" label={t("form.thanksButton")} help={t("form.thanksButtonHelp")} maxLength={FORM_LIMITS.button} {...word("thanksButton")} />
-              <Field id="ad-form-name" label={t("form.name")} help={t("form.nameHelp")} maxLength={200} autoComplete="off" value={formName} onChange={(e) => setFormName(e.target.value)} />
-              {!privacyAsked && privacyField}
-            </>
-          )}
-        </Line>
+        {leads && (
+          <Line
+            label={t("form.title")}
+            value={
+              existing
+                ? existing.name
+                : t("form.value", { fields: format.list([...new Set(proposal.prefill)].map((f) => tg(f).toLocaleLowerCase(locale))), count: questions.length })
+            }
+            open={opened === "form"}
+            onToggle={() => toggle("form")}
+            actions={page && <FormLook key={`${pageId}:${formId}`} page={page} existing={existing} form={newForm && builtForm({ form: newForm, websiteUrl: website })} />}
+          >
+            <Control id="ad-form" label={t("form.which")}>
+              <Select
+                id="ad-form"
+                value={formId}
+                onValueChange={(value) => {
+                  setFormId(value);
+                  if (!value && !formName) setFormName(freeName(`${t("form.nameDefault")} · ${account.today}`, page?.forms.map((f) => f.name) ?? []));
+                }}
+                groups={[{ options: [{ value: "", label: t("form.new") }] }, ...(page?.forms.length ? [{ label: t("form.existing"), options: page.forms.map((f) => ({ value: f.id, label: f.name })) }] : [])]}
+              />
+            </Control>
+            {!formId && (
+              <>
+                <Field id="ad-intro-headline" label={t("form.introHeadline")} maxLength={FORM_LIMITS.headline} {...word("introHeadline")} />
+                <Textarea id="ad-intro-text" label={t("form.introText")} rows={2} className="min-h-14" maxLength={600} {...word("introText")} />
+                {proposal.questions.length > 0 && (
+                  <fieldset className="grid gap-3">
+                    <legend className="mb-2 text-sm font-medium">{t("form.questions", { max: MAX_CUSTOM_QUESTIONS })}</legend>
+                    {proposal.questions.map((q, i) => {
+                      const checked = questions.includes(i);
+                      return (
+                        <label key={i} className="flex w-fit cursor-pointer items-start gap-3 text-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:text-disabled">
+                          <Checkbox className="mt-0.5" checked={checked} disabled={!checked && questions.length >= MAX_CUSTOM_QUESTIONS} onChange={(e) => setQuestions(e.target.checked ? [...questions, i] : questions.filter((x) => x !== i))} />
+                          <span className="grid gap-0.5">
+                            {q.text}
+                            {q.options.length > 0 && <span className="text-xs text-muted-foreground">{format.list(q.options, { type: "disjunction" })}</span>}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </fieldset>
+                )}
+                <Field id="ad-thanks-headline" label={t("form.thanksHeadline")} maxLength={FORM_LIMITS.headline} {...word("thanksHeadline")} />
+                <Textarea id="ad-thanks-text" label={t("form.thanksText")} rows={2} className="min-h-14" maxLength={600} {...word("thanksText")} />
+                <Field id="ad-thanks-button" label={t("form.thanksButton")} help={t("form.thanksButtonHelp")} maxLength={FORM_LIMITS.button} {...word("thanksButton")} />
+                <Field id="ad-form-name" label={t("form.name")} help={t("form.nameHelp")} maxLength={200} autoComplete="off" value={formName} onChange={(e) => setFormName(e.target.value)} />
+                {!privacyAsked && privacyField}
+              </>
+            )}
+          </Line>
+        )}
+
+        {goal === "sales" && pixels.length === 0 && (
+          <section aria-labelledby="ad-no-pixel" className="grid max-w-prose justify-items-start gap-2 text-sm">
+            <h2 id="ad-no-pixel" className="font-medium text-warning">
+              {t("pixel.noneTitle")}
+            </h2>
+            <p className="text-text-secondary">{t("pixel.none")}</p>
+            <p className="flex flex-wrap gap-x-5 gap-y-2">
+              <a href="https://business.facebook.com/events_manager" target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+                {t("pixel.make")} <span className="sr-only">{t("pixel.newTab")}</span>
+              </a>
+              <Link href={`/generator/${id}?step=offer`} className="underline underline-offset-4">
+                {t("pixel.otherGoal")}
+              </Link>
+            </p>
+          </section>
+        )}
+        {goal === "sales" && pixels.length > 0 && (
+          <div className="grid gap-2">
+            <Line label={t("pixel.title")} value={counted ? t("pixel.value", { name: counted.name, event: t(`pixel.events.${pixel.event}`) }) : t("pixel.unclear")} open={opened === "pixel"} onToggle={() => toggle("pixel")}>
+              <p className="max-w-prose text-sm text-text-secondary">{t("pixel.intro")}</p>
+              <Control id="ad-pixel" label={t("pixel.which")}>
+                <Select id="ad-pixel" value={pixel.id} onValueChange={(value) => setPixel({ ...pixel, id: value })} options={pixels.map((p) => ({ value: p.id, label: p.name }))} />
+              </Control>
+              <Control id="ad-event" label={t("pixel.event")} help={t("pixel.eventHelp")}>
+                <Select id="ad-event" value={pixel.event} onValueChange={(value) => setPixel({ ...pixel, event: value as Pixel["event"] })} options={SALE_EVENTS.map((e) => ({ value: e, label: t(`pixel.events.${e}`) }))} />
+              </Control>
+            </Line>
+            {counted && counted.lastFiredAt === null && <p className="max-w-prose text-sm text-warning">{t("pixel.silent")}</p>}
+          </div>
+        )}
+
+        {goal === "messages" && (
+          <Line label={t("chat.title")} value={greeting.trim() ? t("chat.value", { app: t(`chat.apps.${app}`), greeting: greeting.trim() }) : t(`chat.apps.${app}`)} open={opened === "chat"} onToggle={() => toggle("chat")}>
+            <Control id="ad-chat" label={t("chat.app")} help={apps.length < 3 && t(account.kind === "zernio" ? "chat.appHelpZernio" : "chat.appHelp")}>
+              <Select id="ad-chat" value={app} onValueChange={(value) => setApp(value as ChatApp)} options={apps.map((a) => ({ value: a, label: t(`chat.apps.${a}`) }))} />
+            </Control>
+            <Textarea id="ad-greeting" label={t("chat.greeting")} help={t("chat.greetingHelp")} rows={2} className="min-h-14" maxLength={CHAT_LIMITS.greeting} value={greeting} onChange={(e) => setGreeting(e.target.value)} />
+            <fieldset className="grid gap-3">
+              <legend className="mb-2 text-sm font-medium">{t("chat.questions")}</legend>
+              <p className="text-xs text-muted-foreground">{t("chat.questionsHelp", { max: CHAT_LIMITS.question[account.kind] })}</p>
+              {asks.map((q, i) => (
+                <Field key={i} id={`ad-question-${i}`} label={t("chat.question", { n: i + 1 })} autoComplete="off" maxLength={CHAT_LIMITS.question[account.kind]} value={q} onChange={(e) => setAsks(asks.map((x, n) => (n === i ? e.target.value : x)))} />
+              ))}
+            </fieldset>
+          </Line>
+        )}
 
         <Fold title={t("more.title")}>
           {!campaignId && <Field id="ad-campaign-name" label={t("more.campaignName")} maxLength={255} autoComplete="off" value={campaignName} onChange={(e) => setCampaignName(e.target.value)} />}
           <DateField id="ad-start" name="ad-start" label={t("more.start")} help={t("more.startHelp")} value={startDate} onValueChange={setStartDate} min={account.today} />
-          <Field id="ad-website" type="url" label={t("more.website")} help={t("more.websiteHelp")} autoComplete="url" maxLength={2000} value={website} onChange={(e) => setWebsite(e.target.value)} />
-          {page?.instagram && (
+          {leads && <Field id="ad-website" type="url" label={t("more.website")} help={t("more.websiteHelp")} autoComplete="url" maxLength={2000} value={website} onChange={(e) => setWebsite(e.target.value)} />}
+          {page?.instagram && !(goal === "messages" && app === "instagram") && (
             <label className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm">
               <Checkbox checked={instagram} onChange={(e) => setInstagram(e.target.checked)} />
               {t("more.instagram", { username: page.instagram.username })}

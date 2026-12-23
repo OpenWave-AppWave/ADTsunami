@@ -3,7 +3,7 @@ import { useTranslations } from "next-intl";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { hitClass } from "@/components/ui/control";
-import type { Lane } from "@/lib/ad-verdict";
+import type { Lane, Verdict } from "@/lib/ad-verdict";
 
 /**
  * A shortcut or saved view as a chip (DESIGN.md §5): ruled like a filter chip; the one that is on carries the active
@@ -24,13 +24,13 @@ export const LANE_STYLE: Record<Lane, { variant: "success" | "info" | "danger" |
   unknown: { variant: "neutral", icon: CircleDashed },
 };
 
-/** A row's verdict as a badge: its own icon tells it apart from the ad's status badge beside it, and the word says it. */
-export function LaneBadge({ lane }: { lane: Lane }) {
+/** A row's verdict as a badge: its own icon tells it apart from the ad's status badge beside it, and the word says it, also why a campaign for another goal has none. */
+export function LaneBadge({ verdict: { lane, reasons } }: { verdict: Verdict }) {
   const t = useTranslations("adAccount.analysis.lanes");
   const { variant, icon: Icon } = LANE_STYLE[lane];
   return (
     <Badge variant={variant} icon={<Icon aria-hidden />}>
-      {t(lane)}
+      {t(reasons[0]?.kind === "otherGoal" ? "otherGoal" : lane)}
     </Badge>
   );
 }

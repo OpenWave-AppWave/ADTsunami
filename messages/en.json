@@ -860,7 +860,7 @@
       "scarcityUrgency": "Scarcity or urgency",
       "bonuses": "Bonuses",
       "leadMagnet": "Free first step",
-      "ctaGoal": "What people do after the form",
+      "ctaGoal": "What people should do next",
       "industryNotes": "What to watch in this industry"
     },
     "help": {
@@ -887,7 +887,11 @@
       "learn_more": "Learn more",
       "see_details": "See details",
       "sign_up": "Sign up",
-      "subscribe": "Subscribe"
+      "subscribe": "Subscribe",
+      "contact_us": "Contact us",
+      "order_now": "Order now",
+      "send_message": "Send message",
+      "shop_now": "Shop now"
     },
     "prefill": {
       "full_name": "Full name",
@@ -1012,7 +1016,20 @@
       "refreshName": "Refresh: {name}",
       "refreshNote": "New variant of the ad “{name}”: keep the offer and its main argument, change the first line and the picture, because people have seen it many times.",
       "accountGone": "No ads can be created on {name} now. Choose another account or repair the connection in Integrations.",
-      "accountNeeded": "Choose an ad account."
+      "accountNeeded": "Choose an ad account.",
+      "goal": "What should the ad bring?",
+      "goals": {
+        "leads": "Leads from a form",
+        "traffic": "Website visits",
+        "sales": "Sales on a website",
+        "messages": "Messages"
+      },
+      "goalHelp": {
+        "leads": "People leave their contact in a form without leaving Facebook or Instagram.",
+        "traffic": "People go to your website. Meta looks for those who are likely to click a link.",
+        "sales": "People buy on your website. Meta looks for buyers with the help of the pixel on that site.",
+        "messages": "People write to you in Messenger, on Instagram or on WhatsApp."
+      }
     },
     "text": {
       "form": "Ad text",
@@ -1121,7 +1138,10 @@
         "beside": "That is what is missing to {leads, plural, one {# lead} other {# leads}} a month at about {cost} each, because running campaigns already have {running} a day.",
         "covered": "Running campaigns already have {running} a day, nearly all that {leads, plural, one {# lead} other {# leads}} a month take. This is the smallest amount that makes sense.",
         "joins": "This ad adds its own daily budget to the campaign.",
-        "joinsHas": "The campaign already has {amount} a day."
+        "joinsHas": "The campaign already has {amount} a day.",
+        "other": "That is what the last campaign on this account spends a day. It had another goal, so it is only a starting point.",
+        "same": "That is what the last campaign for this goal on this account spends a day.",
+        "noneYet": "Enter the most to spend in a day. This account has no campaign yet to take an amount from."
       },
       "audience": {
         "title": "Who sees the ad",
@@ -1165,7 +1185,55 @@
         "instagram": "Also show on Instagram as @{username}"
       },
       "missing": "Fill in: {fields}.",
-      "next": "Next"
+      "next": "Next",
+      "site": {
+        "label": "Address the ad opens",
+        "help": "Exactly this address opens. We remember it for the next time."
+      },
+      "pixel": {
+        "title": "How sales are counted",
+        "value": "{name}: {event}",
+        "unclear": "Choose a pixel.",
+        "intro": "A pixel is Meta's code on your website. It tells Meta what people from the ad did, so the ad reaches more buyers. Choose the one that works on the ad's website.",
+        "which": "Pixel",
+        "event": "What counts as a sale",
+        "eventHelp": "The website has to send this event to Meta. With few purchases choose an earlier step, e.g. checkout started.",
+        "silent": "This pixel has not heard from the website yet. Without that Meta cannot count sales: check that its code is on the site.",
+        "noneTitle": "This account has no pixel yet",
+        "none": "A sales ad needs a pixel, Meta's code on your website, because without it Meta does not know who bought. Create one in Events Manager, add it to the site and refresh this page. You can also start with website visits, which need none.",
+        "make": "Open Events Manager",
+        "newTab": "(opens in a new tab)",
+        "otherGoal": "Change the ad's goal",
+        "events": {
+          "PURCHASE": "purchase",
+          "INITIATED_CHECKOUT": "checkout started",
+          "ADD_TO_CART": "added to cart",
+          "ADD_PAYMENT_INFO": "payment details given",
+          "COMPLETE_REGISTRATION": "registration",
+          "SUBSCRIBE": "subscription",
+          "START_TRIAL": "trial started",
+          "CONTENT_VIEW": "offer viewed"
+        }
+      },
+      "chat": {
+        "title": "Conversation",
+        "value": "{app}. “{greeting}”",
+        "app": "Where the conversation starts",
+        "appHelp": "Instagram and WhatsApp show here once they are linked to this Facebook Page.",
+        "appHelpZernio": "Instagram and WhatsApp show here once they are linked to this Facebook Page. Connect the WhatsApp number in Zernio as well.",
+        "apps": {
+          "messenger": "Messenger",
+          "instagram": "Instagram",
+          "whatsapp": "WhatsApp"
+        },
+        "greeting": "Greeting",
+        "greetingHelp": "People who click the ad see it.",
+        "questions": "Ready questions",
+        "questionsHelp": "People send them with one tap. Up to {max} characters each.",
+        "question": "Question {n}",
+        "both": "a greeting together with at least one question (or leave both empty)",
+        "tooLong": "ready questions of at most {max} characters each"
+      }
     },
     "check": {
       "form": "Summary",
@@ -1180,14 +1248,17 @@
       "audience": "Who sees the ad",
       "audienceValue": "{countries}, aged {min}–{max}",
       "where": "Where",
-      "whereBoth": "{page} on Facebook and Instagram, account {account}",
+      "whereBoth": "{page} on Facebook and @{instagram} on Instagram, account {account}",
       "whereFacebook": "{page} on Facebook, account {account}",
+      "dsaMissing": "This ad account does not say who its ads are for and who pays for them, which Meta requires in the European Union. Meta may refuse the ad set. Add the beneficiary and the payer in the ad account's settings in Ads Manager.",
       "notes": "Before you create it",
       "notesIntro": "Tick each note once you have checked it.",
       "ticks": "Tick every note above the button first.",
       "metaPreview": "Meta's own preview",
       "create": "Create it paused",
-      "made": "Already made from these texts"
+      "made": "Already made from these texts",
+      "goal": "Goal",
+      "site": "Opens"
     },
     "noAccounts": {
       "title": "An ad account is needed",
@@ -1652,7 +1723,8 @@
         "scale": "Scale",
         "watch": "Watch",
         "stop": "Stop",
-        "unknown": "Not enough data"
+        "unknown": "Not enough data",
+        "otherGoal": "Other goal"
       },
       "laneHelp": {
         "scale": "Cheaper than the basis: give them more budget.",
@@ -1679,7 +1751,8 @@
         "noLeadsYet": "No lead yet after {spend}",
         "learning": "{spend} and {leads, plural, one {# lead} other {# leads}} so far; needs {minSpend} or {minLeads} leads",
         "noBasis": "No basis: the account has no leads in this period",
-        "noSpend": "{leads, plural, one {# lead} other {# leads}} but no spend stored for this period"
+        "noSpend": "{leads, plural, one {# lead} other {# leads}} but no spend stored for this period",
+        "otherGoal": "The campaign has another goal than leads: not judged by cost per lead"
       },
       "quadrant": {
         "title": "Spend and cost per lead",
@@ -2924,7 +2997,8 @@
         "MESSAGE_PAGE": "Send message",
         "WHATSAPP_MESSAGE": "Send WhatsApp message",
         "CALL_NOW": "Call now",
-        "NO_BUTTON": "No button"
+        "NO_BUTTON": "No button",
+        "INSTAGRAM_MESSAGE": "Send Instagram message"
       }
     },
     "meta": {
@@ -3099,7 +3173,8 @@
       "winner": "Winner",
       "loser": "Loser",
       "tired": "Tired",
-      "learning": "Not enough data"
+      "learning": "Not enough data",
+      "otherGoal": "Other goal"
     },
     "reasons": {
       "cpl": "CPL {value} vs account average {base} ({change})",
@@ -3109,7 +3184,8 @@
       "noBaseline": "The account has no leads in this period yet, so there is no average to compare with.",
       "frequency": "Frequency over 7 days: {value}",
       "ctrDrop": "CTR over 3 days {recent} vs {before} in the 7 days before ({change})",
-      "cplRise": "CPL over 7 days {recent} vs {before} the week before ({change})"
+      "cplRise": "CPL over 7 days {recent} vs {before} the week before ({change})",
+      "otherGoal": "The campaign has another goal than leads, so it is not judged by leads and their cost."
     }
   },
   "changes": {
@@ -3343,6 +3419,7 @@
       "changes": "History"
     },
     "totals": "Results in the chosen period",
+    "otherSpend": "{amount} went to campaigns for something other than leads. The cost per lead leaves them out.",
     "levels": {
       "label": "Level",
       "campaign": "Campaigns",
@@ -3706,7 +3783,7 @@
       "continued": "Publish finished. Everything is paused: check it in Ads Manager, then switch it on here.",
       "delete": "Delete what was created",
       "deleteTitle": "Delete what this publish created?",
-      "deleteBody": "Deletes the paused campaign, ad set and ad in Meta. The image and the form stay, as they spend nothing. Works only while all of them are still paused.",
+      "deleteBody": "Deletes the paused campaign, ad set and ad in Meta. The image stays, and so does the form if one was made, as they spend nothing. Works only while all of them are still paused.",
       "deleteConfirm": "Delete in Meta",
       "deleted": "Deleted in Meta.",
       "activateTitle": "Switch the ad on",

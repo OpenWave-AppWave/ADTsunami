@@ -1,10 +1,9 @@
 import type { DateTimeFormatOptions } from "next-intl";
 import type { AdChangeField, AdChangeObject } from "@/db/schema";
 import { type ChangeFormat, type ChangeT, changeValue } from "@/lib/ad-change-text";
-import { LINK_CTAS } from "@/lib/ad-content";
 import { type Bid, type EditChange, type Place, PLACEMENTS, recordedChanges } from "@/lib/ad-edit-text";
 import { humaniseCta } from "@/lib/ad-preview";
-import { LEAD_CTAS } from "@/lib/ad-publish-plan";
+import { LEAD_CTAS, LINK_CTAS } from "@/lib/ad-publish-plan";
 
 // Feature 022: how an edit reads, in the review dialog, the history and the team's email and Slack.
 

@@ -25,10 +25,11 @@ export type Verdict = { lane: Lane; reasons: (ScoreReason | { kind: "noSpend"; l
  * data"; else Scale (CPL ≤ `winnerRatio` × basis with `winnerMinLeads` leads, or cost per qualified lead ≤
  * `winnerRatio` × the account's with `winnerMinQualified` qualified), Stop (CPL ≥ `loserRatio` × basis, or no lead
  * after `loserNoLeadsMultiple` × basis), otherwise Watch. Scale wins over Stop. A row without spend is never judged:
- * its leads alone (say, over days whose figures are not stored) would make it look free.
+ * its leads alone (say, over days whose figures are not stored) would make it look free. Neither is one whose campaign
+ * is for something else than leads (`otherGoal`): having none is no failure there.
  */
-export function verdict(f: { spend: number; leads: number; qualified: number }, basis: Basis, accountCpq: number | null, rules: ScoreRules): Verdict {
-  if (!(f.spend > 0)) return { lane: "unknown", reasons: [{ kind: "noSpend", leads: f.leads }] };
+export function verdict(f: { spend: number; leads: number; qualified: number; otherGoal?: boolean }, basis: Basis, accountCpq: number | null, rules: ScoreRules): Verdict {
+  if (!f.otherGoal && !(f.spend > 0)) return { lane: "unknown", reasons: [{ kind: "noSpend", leads: f.leads }] };
   const score = classifyAd({ ...f, frequency: null, ctrRecent: null, ctrBefore: null, cplRecent: null, cplBefore: null }, { cpl: basis.cpl, cpq: accountCpq }, rules);
   return { lane: LANE[score.badge], reasons: score.reasons };
 }

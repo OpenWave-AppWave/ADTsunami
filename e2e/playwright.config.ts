@@ -26,6 +26,8 @@ const SHARED_ADS_STATE = [
   "lead-forms.spec.ts",
   "generator.spec.ts",
   "publish.spec.ts",
+  // Ads for visits, sales and messages (feature 022); leaves no campaign for them behind.
+  "ad-goals.spec.ts",
   "compare.spec.ts",
   "meetings.spec.ts",
   // Ad analysis (feature 020): new metrics, breakdowns and older data; resets the ad accounts (not leads) and the fake.

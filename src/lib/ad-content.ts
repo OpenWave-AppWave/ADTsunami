@@ -1,13 +1,11 @@
 import { type AdContent, type RawCreative, record } from "@/lib/ad-edit-text";
-import { LEAD_CTAS } from "@/lib/ad-publish-plan";
+import { LEAD_CTAS, LINK_CTAS } from "@/lib/ad-publish-plan";
 import { isHttpsUrl } from "@/lib/lead-form";
 
 // Feature 022, slice D, pure and browser-safe: what of an ad a member may edit, decided from its live creative, and the
 // new creative an edit makes. Meta's creatives never change, so an edit builds one like the ad's own with only the
 // member's changes in it: the Page, the Instagram account, tracking, enhancements and all else are sent back as read.
 
-/** Meta's buttons for an ad that opens a link (v27); an ad that opens an instant form takes `LEAD_CTAS`. */
-export const LINK_CTAS = ["LEARN_MORE", "SIGN_UP", "APPLY_NOW", "CONTACT_US", "GET_QUOTE", "SUBSCRIBE", "DOWNLOAD", "BOOK_TRAVEL", "SHOP_NOW", "ORDER_NOW", "GET_OFFER"] as const;
 /** The longest texts the form takes: as for a new ad. */
 export const MAX_CONTENT = { text: 3000, headline: 255, description: 255 } as const;
 

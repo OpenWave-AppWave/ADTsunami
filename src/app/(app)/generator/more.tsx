@@ -85,14 +85,16 @@ export async function More({ id, versions, shown }: { id: string; versions: Vers
             </Text>
           ))}
         </div>
-        <div className="grid gap-3">
-          <h3 className="text-sm font-medium">{t("form")}</h3>
-          <Text title={t("intro")}>{`${pkg.form.intro.headline}\n${pkg.form.intro.text}`}</Text>
-          <Text title={t("asks")}>{[...pkg.form.prefill.map((f) => tg(`prefill.${f}`)), ...pkg.form.questions.map((q) => (q.options.length ? `${q.text} (${format.list(q.options, { type: "disjunction" })})` : q.text))].join("\n")}</Text>
-          {pkg.form.reason && <Text title={t(`formTypes.${pkg.form.type}`)}>{pkg.form.reason}</Text>}
-          {pkg.form.privacyNote && <Text title={t("privacy")}>{pkg.form.privacyNote}</Text>}
-          <Text title={t("thanks")}>{`${pkg.form.thankYou.headline}\n${pkg.form.thankYou.text}\n${pkg.form.thankYou.cta}`}</Text>
-        </div>
+        {pkg.form && (
+          <div className="grid gap-3">
+            <h3 className="text-sm font-medium">{t("form")}</h3>
+            <Text title={t("intro")}>{`${pkg.form.intro.headline}\n${pkg.form.intro.text}`}</Text>
+            <Text title={t("asks")}>{[...pkg.form.prefill.map((f) => tg(`prefill.${f}`)), ...pkg.form.questions.map((q) => (q.options.length ? `${q.text} (${format.list(q.options, { type: "disjunction" })})` : q.text))].join("\n")}</Text>
+            {pkg.form.reason && <Text title={t(`formTypes.${pkg.form.type}`)}>{pkg.form.reason}</Text>}
+            {pkg.form.privacyNote && <Text title={t("privacy")}>{pkg.form.privacyNote}</Text>}
+            <Text title={t("thanks")}>{`${pkg.form.thankYou.headline}\n${pkg.form.thankYou.text}\n${pkg.form.thankYou.cta}`}</Text>
+          </div>
+        )}
       </Fold>
     </div>
   );

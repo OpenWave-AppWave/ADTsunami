@@ -90,7 +90,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
   ].filter((step) => step !== null);
 
   const money = (value: number) => format.number(value, { style: "currency", currency: account.currency });
-  const { spend, leads, cpl, target } = tree.totals;
+  const { spend, leads, cpl, otherSpend, target } = tree.totals;
   const filtered = Boolean(f.q || f.state);
   const clearHref = href({ q: null, state: null });
   const synced = tree.total > 0 || filtered || (await accountDetail(account.id))?.lastSyncedAt;
@@ -130,6 +130,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             }
           />
         </FigureRow>
+        {otherSpend > 0 && <p className="mt-3 max-w-prose text-sm text-text-secondary">{t("otherSpend", { amount: money(otherSpend) })}</p>}
       </section>
 
       <SectionTabs label={t("levels.label")} current={href({})} tabs={TREE_LEVELS.map((level) => ({ href: href({ level }), label: t(`levels.${level}`), count: tree.counts[level] }))} />

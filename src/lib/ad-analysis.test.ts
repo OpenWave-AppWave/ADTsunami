@@ -84,6 +84,7 @@ const raw = (extra: Partial<RawRow> = {}): RawRow => ({
   key: "1",
   name: "Zima",
   parent: null,
+  objective: null,
   status: "active",
   format: "video",
   image: null,
@@ -116,6 +117,11 @@ describe("rateRow", () => {
     const r = rate({ linkClicks: 40, linkImpressions: 8000, linkSpend: 80, landingPageViews: 30, landingSpend: 60, videoPlays: 3000, videoImpressions: 10_000, thruplays: 600, holdPlays: 3000, leads: 4, qualified: 2, won: 1 });
     expect(r).toMatchObject({ linkCtr: 0.005, costPerLinkClick: 2, costPerLandingPageView: 2, hookRate: 0.3, holdRate: 0.2, cpl: 25, costPerQualified: 50, cac: 100 });
     expect(r.verdict.lane).toBe("watch");
+  });
+
+  it("judges by leads only what is for leads, or of a campaign whose objective nobody read yet", () => {
+    expect(["OUTCOME_LEADS", "LEAD_GENERATION", null].map((objective) => rate({ objective }).verdict.lane)).toEqual(["stop", "stop", "stop"]);
+    expect(["OUTCOME_TRAFFIC", "OUTCOME_SALES", "OUTCOME_ENGAGEMENT", "OUTCOME_AWARENESS"].map((objective) => rate({ objective }).verdict.lane)).toEqual(["unknown", "unknown", "unknown", "unknown"]);
   });
 });
 

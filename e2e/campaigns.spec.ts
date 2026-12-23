@@ -59,6 +59,8 @@ test("the menu opens the account's campaigns; a campaign opens its ad sets, an a
   await page.getByRole("navigation", { name: en.nav.label }).getByRole("link", { name: en.nav.campaigns }).click();
   await expect(page.getByRole("heading", { name: t.title, level: 1 })).toBeVisible();
   await expect(row("Zimowa wyprzedaż").getByRole("switch")).toHaveAttribute("aria-checked", "true");
+  // Brand awareness spends too, which says nothing about the cost of a lead.
+  await expect(page.getByRole("region", { name: t.totals })).toContainText(t.otherSpend.replace("{amount}", "").trim());
   await page.screenshot({ path: `${SHOTS}/campaigns-1440.png`, fullPage: true });
 
   await row("Zimowa wyprzedaż").getByRole("link", { name: "Zimowa wyprzedaż", exact: true }).click();

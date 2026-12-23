@@ -21,7 +21,7 @@ import {
   type SEARCH_LOCALES,
   waitFor,
 } from "@/lib/ads-http";
-import { type AdAccountInfo, type AdInfo, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type ListedAd, type Outcome, ownStatus, type ProviderError, type ReachById, type ReachLevel, type Window } from "@/lib/ads-types";
+import { type AdAccountInfo, type AdInfo, type AdPixel, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type ListedAd, type Outcome, ownStatus, type ProviderError, type ReachById, type ReachLevel, type Window } from "@/lib/ads-types";
 import { LIVE_FORM_FIELDS, type LiveForm, readLiveForm } from "@/lib/lead-form";
 import { formItem, type ListedForm, listedForm } from "@/lib/meta-graph";
 import { BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows } from "@/lib/meta-insights";
@@ -896,6 +896,48 @@ export async function adIdentities(key: string, accountId: string, adAccountId: 
       return { id: p.pageId, name: toStorable(p.name || p.pageId), instagram: ig ? { id: ig.igUserId, username: toStorable(ig.username || ig.igUserId) } : null };
     }),
   };
+}
+
+/** The pixels an ad account can count sales by, read live from Meta through Zernio, without the ones Meta calls unavailable. */
+export async function adPixels(key: string, accountId: string, adAccountId: string): Promise<Outcome<AdPixel[]>> {
+  // The list of tags takes only Zernio's own id of an ad account.
+  const account = await adsRequest("zernio", "GET", `/ad-accounts/act_${adAccountId}`, { bearer: key, timeoutMs: MEMBER_TIMEOUT_MS });
+  if (!account.ok || account.status !== 200) return { ok: false, error: classifyZernioError(account) };
+  const known = z.object({ id: z.string().regex(ZERNIO_ID), platformAdAccountId: z.literal(`act_${adAccountId}`) }).safeParse(account.body);
+  if (!known.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  const pixels: AdPixel[] = [];
+  let cursor: string | undefined;
+  for (let n = 0; n < 20; n++) {
+    const result = await adsRequest("zernio", "GET", "/tracking/tags", { bearer: key, query: { adAccountId: known.data.id, connectionId: accountId, limit: "100", ...(cursor && { cursor }) }, timeoutMs: MEMBER_TIMEOUT_MS });
+    if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+    const parsed = z
+      .object({
+        data: z.array(z.object({ id: z.string().regex(/^\d{1,32}$/), name: z.string().nullish(), lastFiredAt: z.string().max(40).nullish(), unavailable: z.boolean().nullish() })),
+        pagination: z.object({ nextCursor: z.string().max(2000).nullish(), hasMore: z.boolean().optional() }).optional(),
+      })
+      .safeParse(result.body);
+    if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    for (const t of parsed.data.data) if (!t.unavailable) pixels.push({ id: t.id, name: toStorable(t.name || t.id), lastFiredAt: t.lastFiredAt ?? null });
+    cursor = parsed.data.pagination?.hasMore ? (parsed.data.pagination.nextCursor ?? undefined) : undefined;
+    if (!cursor) return { ok: true, value: pixels };
+  }
+  return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
+}
+
+/** Whether an ad account says whom its ads are for and who pays, which Meta requires of every ad set in the EU. */
+export async function dsaDefaults(key: string, accountId: string, adAccountId: string): Promise<Outcome<boolean>> {
+  const result = await adsRequest("zernio", "GET", `/ad-accounts/act_${adAccountId}/dsa-defaults`, { bearer: key, query: { connectionId: accountId }, timeoutMs: MEMBER_TIMEOUT_MS });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const parsed = z.object({ beneficiary: z.string().nullable(), payor: z.string().nullable() }).safeParse(result.body);
+  return parsed.success ? { ok: true, value: Boolean(parsed.data.beneficiary && parsed.data.payor) } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+}
+
+/** Whether an ad can open a WhatsApp chat with a Page: only when the number linked to it is connected in the Zernio workspace. */
+export async function pageWhatsapp(key: string, accountId: string, adAccountId: string, pageId: string): Promise<Outcome<boolean>> {
+  const result = await adsRequest("zernio", "GET", `/ad-accounts/act_${adAccountId}/presets`, { bearer: key, query: { connectionId: accountId, pageId }, timeoutMs: MEMBER_TIMEOUT_MS });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const parsed = z.object({ data: z.array(z.object({ preset: z.string(), linkedBy: z.string() })) }).safeParse(result.body);
+  return parsed.success ? { ok: true, value: parsed.data.data.some((p) => p.preset === "click_to_whatsapp" && p.linkedBy === "page") } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
 }
 
 /** The lead forms of one Page, archived ones too, read live through Zernio. */

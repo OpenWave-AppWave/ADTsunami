@@ -18,6 +18,9 @@
 // `/{page}/leadgen_forms`) and Zernio's (`/ad-accounts/{act}/images|ads`, `/accounts/{id}/lead-forms`, the ad job at
 // `/jobs/{id}`) check their required fields, record the body and make paused objects that the live reads, status writes
 // and deletes then know; `generatepreviews`, Zernio's `previews`, `instagram-identities` and lead-form list answer reads.
+// Ads for visits, sales and messages (feature 022): an ad set must be optimised as its campaign's objective says; the one
+// pixel (`/act_{id}/adspixels`, Zernio's `/tracking/tags`) and the Page's WhatsApp number (Meta `/{page}` with its own
+// token, Zernio's `/ad-accounts/{act}/presets`) answer reads; Zernio's `/ad-accounts/{act}/messaging-ads` makes a chat ad.
 // Edits, copies, archiving and deleting (feature 022): campaigns and ad sets also answer their bid, dates, targeting and
 // what they hold; edits, native copies (`POST /{id}/copies`, one level), Zernio copies (a finished job) and removals show
 // in every later read and list. Checks without a write (`execution_options=["validate_only"]`, Zernio's
@@ -57,6 +60,15 @@ const ZERNIO_KEYS = { "zernio-good-key-0001": "read-write", "zernio-read-only-00
 
 // The one Page the good token manages, with its own token, and its one lead form.
 const PAGE = { id: "5001", name: "Sklep Online Page", access_token: "EAABfakePageToken0000000000000009" };
+// The one pixel of both ad accounts (feature 022), heard from its website a while ago.
+const PIXEL = { id: "61001", name: "Piksel sklepu", last_fired_time: "2026-12-01T10:00:00+0000" };
+// How an ad set of a new campaign may be optimised, and what it must promote then (feature 022).
+const DELIVERY = {
+  OUTCOME_LEADS: { goal: "LEAD_GENERATION", promotes: "page_id", zernio: "lead_generation" },
+  OUTCOME_TRAFFIC: { goal: "LINK_CLICKS", promotes: null, zernio: "traffic" },
+  OUTCOME_SALES: { goal: "OFFSITE_CONVERSIONS", promotes: "pixel_id", zernio: "conversions" },
+  OUTCOME_ENGAGEMENT: { goal: "CONVERSATIONS", promotes: "page_id", zernio: null },
+};
 const FORM = {
   id: "6001",
   name: "Formularz zimowy",
@@ -754,7 +766,9 @@ async function metaCreate(req, res, path, [, accountId, edge, pageId]) {
     if (missing(fields, ["name", "objective", "status", "special_ad_categories"])) return graphError(res, 100);
     state.created.campaigns.set(id, { id, name: fields.name, objective: fields.objective, status: fields.status, accountId });
   } else if (edge === "adsets") {
-    if (missing(fields, ["name", "campaign_id", "daily_budget", "billing_event", "optimization_goal", "targeting", "promoted_object", "status"]) || !campaignOf(fields.campaign_id)) return graphError(res, 100);
+    if (missing(fields, ["name", "campaign_id", "daily_budget", "billing_event", "optimization_goal", "targeting", "status"]) || !campaignOf(fields.campaign_id)) return graphError(res, 100);
+    const { goal, promotes } = DELIVERY[campaignOf(fields.campaign_id).objective] ?? {};
+    if (fields.optimization_goal !== goal || (promotes && !parseJson(fields.promoted_object ?? "")?.[promotes])) return graphError(res, 100);
     if (Number(fields.daily_budget) < 500) return graphError(res, 100, 1885272);
     state.created.adsets.set(id, { id, name: fields.name, campaignId: fields.campaign_id, accountId, status: fields.status, dailyBudget: fields.daily_budget });
   } else if (edge === "adcreatives") {
@@ -837,12 +851,16 @@ async function meta(req, res, url) {
   if (state.scenario === "revoked") return graphError(res, 190, 460);
   // Page edges answer only to the Page token; everything else only to a user token.
   const form = state.created.forms.get(path.slice(1));
-  if ((Boolean(form) || /^\/\d+\/(leadgen_forms|leads)$/.test(path)) !== pageToken) return graphError(res, 190);
+  if ((Boolean(form) || path === `/${PAGE.id}` || /^\/\d+\/(leadgen_forms|leads)$/.test(path)) !== pageToken) return graphError(res, 190);
   if (form) return send(res, 200, form);
+  if (path === `/${PAGE.id}`) return send(res, 200, { id: PAGE.id, has_whatsapp_business_number: true });
+  if (/^\/act_\d+\/adspixels$/.test(path)) return send(res, 200, { data: [PIXEL], paging: { cursors: { before: "b", after: "a" } } });
   if (path === "/me/accounts") {
     const instagram = url.searchParams.get("fields")?.includes("instagram_business_account") && { instagram_business_account: INSTAGRAM };
     return send(res, 200, { data: [{ ...PAGE, ...instagram }], paging: { cursors: { before: "b", after: "a" } } });
   }
+  // Whom the account's ads are for and who pays, which an ad set in the EU needs.
+  if (/^\/act_\d+$/.test(path)) return send(res, 200, { id: path.slice(1), default_dsa_beneficiary: PAGE.name, default_dsa_payor: PAGE.name });
   // The Pages an ad account may advertise: the one Page, for the native account only.
   const promoted = path.match(/^\/act_(\d+)\/promote_pages$/);
   if (promoted) return send(res, 200, { data: promoted[1] === "1001" ? [{ id: PAGE.id }] : [] });
@@ -944,6 +962,12 @@ async function meta(req, res, url) {
   if (adId && /^id,name,account_id,(campaign_id,)?status,/.test(url.searchParams.get("fields") ?? "")) {
     const object = liveObject(adId, "1001", url.searchParams.get("fields"));
     return object ? send(res, 200, object) : graphError(res, 100, 33);
+  }
+  // The ads an ad set holds, read before "Delete created" (feature 015).
+  if (adId && url.searchParams.get("fields") === "id,account_id,ads.limit(200){id}") {
+    const adset = graphObject(adId, "1001");
+    if (!adset) return graphError(res, 100, 33);
+    return send(res, 200, { id: adId, account_id: adset.account_id, ads: { data: accountObjects("ads", adset.account_id).filter((a) => !a.deleted && a.adset_id === adId).map(({ id }) => ({ id })) } });
   }
   if (adId && url.searchParams.get("fields") === "source,picture") {
     const ad = Object.keys(CREATIVES).find((id) => videoId(id) === adId);
@@ -1267,7 +1291,7 @@ async function zernio(req, res, url) {
  * ad (and the ad set and campaign made with it); and the reads around them. False when the path is none of these.
  */
 async function zernioPublish(req, res, url, path) {
-  const create = req.method === "POST" && path.match(/^\/(?:ad-accounts\/act_(\d+)\/(images|ads)|accounts\/([\w-]+)\/(lead-forms))$/);
+  const create = req.method === "POST" && path.match(/^\/(?:ad-accounts\/act_(\d+)\/(images|ads|messaging-ads)|accounts\/([\w-]+)\/(lead-forms))$/);
   if (create) {
     const [, accountId, adEdge, , formEdge] = create;
     const entry = state.log.at(-1);
@@ -1309,11 +1333,14 @@ async function zernioPublish(req, res, url, path) {
       });
       return remember(201, { id, name: input.name, platform: "meta", pageId: input.pageId ?? PAGE.id, adAccountId: null });
     }
-    const required = ["name", "adSetName", "goal", "budgetAmount", "countries", "imageUrl", "body", "headline", "callToAction", "leadGenFormId", "pageId"];
-    if (required.some((name) => input[name] === undefined) || input.goal !== "lead_generation" || !(input.campaignName || input.existingCampaignId)) return zernioError(res, 400, "missing_required_field");
+    const chat = adEdge === "messaging-ads";
+    const objective = chat ? "OUTCOME_ENGAGEMENT" : Object.keys(DELIVERY).find((o) => DELIVERY[o].zernio && DELIVERY[o].zernio === input.goal);
+    const own = { OUTCOME_LEADS: ["leadGenFormId"], OUTCOME_SALES: ["promotedObject"], OUTCOME_ENGAGEMENT: ["destinations"] }[objective] ?? [];
+    const required = ["name", "adSetName", "budgetAmount", "countries", "imageUrl", "body", "headline", "pageId", ...(chat ? [] : ["callToAction"]), ...own];
+    if (!objective || required.some((name) => input[name] === undefined) || !(input.campaignName || input.existingCampaignId)) return zernioError(res, 400, "missing_required_field");
     const status = input.status ?? "ACTIVE";
     const campaignId = input.existingCampaignId ?? newId();
-    if (!input.existingCampaignId) state.created.campaigns.set(campaignId, { id: campaignId, name: input.campaignName, objective: "OUTCOME_LEADS", status, accountId, viaZernio: true });
+    if (!input.existingCampaignId) state.created.campaigns.set(campaignId, { id: campaignId, name: input.campaignName, objective, status, accountId, viaZernio: true });
     const adsetId = newId();
     state.created.adsets.set(adsetId, { id: adsetId, name: input.adSetName, campaignId, accountId, status, viaZernio: true });
     const adId = newId();
@@ -1357,6 +1384,15 @@ async function zernioPublish(req, res, url, path) {
   if (req.method === "GET" && /^\/ad-accounts\/act_\d+\/instagram-identities$/.test(path)) {
     const ig = { igUserId: INSTAGRAM.id, username: INSTAGRAM.username };
     return send(res, 200, { accounts: [{ ...ig, isPageBacked: false, source: "ad_account" }], pages: [{ pageId: PAGE.id, name: PAGE.name, instagramBusinessAccount: ig }], resolved: { pageId: PAGE.id, igUserId: INSTAGRAM.id, source: "ad_account" } });
+  }
+  if (req.method === "GET" && /^\/ad-accounts\/act_\d+\/dsa-defaults$/.test(path)) return send(res, 200, { beneficiary: PAGE.name, payor: PAGE.name });
+  if (req.method === "GET" && path === "/tracking/tags") {
+    if (url.searchParams.get("adAccountId") !== "za_1") return zernioError(res, 404, "resource_not_found", "adAccountId");
+    const tag = { id: PIXEL.id, adAccountId: "za_1", platform: "metaads", kind: "pixel", name: PIXEL.name, status: "active", installed: true, lastFiredAt: "2026-12-01T10:00:00.000Z", unavailable: false };
+    return send(res, 200, { data: [tag], pagination: { nextCursor: null, hasMore: false } });
+  }
+  if (req.method === "GET" && /^\/ad-accounts\/act_\d+\/presets$/.test(path)) {
+    return send(res, 200, { data: [{ preset: "click_to_whatsapp", destination: "whatsapp", optimizationGoal: "CONVERSATIONS", whatsappPhoneNumber: "+48600100200", linkedBy: "page", welcomeMessage: {} }] });
   }
   if (req.method === "GET" && /^\/accounts\/[\w-]+\/lead-forms$/.test(path)) {
     const pageId = url.searchParams.get("pageId");

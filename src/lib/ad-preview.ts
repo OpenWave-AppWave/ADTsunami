@@ -53,6 +53,7 @@ export const CTA_TYPES = [
   "ORDER_NOW",
   "GET_OFFER",
   "MESSAGE_PAGE",
+  "INSTAGRAM_MESSAGE",
   "WHATSAPP_MESSAGE",
   "CALL_NOW",
   "NO_BUTTON",

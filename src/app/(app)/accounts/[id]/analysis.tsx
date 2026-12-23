@@ -355,6 +355,8 @@ function reasonText(t: Translate, r: AnalysisRow, money: Money, change: (v: numb
       return t("reasons.noLeads", { spend: money(first.spend) });
     case "noSpend":
       return t("reasons.noSpend", { leads: first.leads });
+    case "otherGoal":
+      return t("reasons.otherGoal");
     case "learning":
       return first.minSpend === null ? t("reasons.noBasis") : t("reasons.learning", { spend: money(first.spend), leads: first.leads, minSpend: money(first.minSpend), minLeads: first.minLeads });
     default:
@@ -603,7 +605,7 @@ function AdCard({
         </span>
       </Link>
       <span className="flex flex-wrap gap-1.5">
-        <LaneBadge lane={r.verdict.lane} />
+        <LaneBadge verdict={r.verdict} />
         <AdStatusBadge status={r.status as AdStatus | null} />
         {/* The lane already says "not enough data" for this period; the 012 badge would repeat the same words. */}
         <AdScoreBadges score={score?.badge === "learning" ? { ...score, badge: "neutral" } : score} className="contents" />

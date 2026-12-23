@@ -49,6 +49,13 @@ describe("verdict", () => {
     expect(lane(200, 5, 2, null)).toBe("stop");
   });
 
+  it("never judges a campaign that is not for leads, whatever it spent and however few leads it has", () => {
+    const other = { lane: "unknown", reasons: [{ kind: "otherGoal" }] };
+    expect(verdict({ spend: 5000, leads: 0, qualified: 0, otherGoal: true }, target, null, rules)).toEqual(other);
+    expect(verdict({ spend: 0, leads: 2, qualified: 0, otherGoal: true }, target, null, rules)).toEqual(other);
+    expect(verdict({ spend: 5, leads: 5, qualified: 0, otherGoal: true }, target, null, rules)).toEqual(other);
+  });
+
   it("without a basis judges only rows with enough leads, and never by CPL", () => {
     const none = verdictBasis(null, { spend: 100, leads: 0 });
     expect(verdict({ spend: 500, leads: 4, qualified: 0 }, none, null, rules).reasons).toEqual([{ kind: "learning", spend: 500, leads: 4, minSpend: null, minLeads: 5 }]);

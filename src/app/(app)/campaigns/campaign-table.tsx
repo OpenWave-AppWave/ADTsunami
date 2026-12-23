@@ -298,7 +298,7 @@ function Row({
               {level !== "ad" && budget}
               <Line label={t("columns.leads")} value={format.number(row.leads)} />
               <Line label={t("columns.results")} value={resultType && row.results !== null ? `${results} (${resultType})` : results} />
-              <LaneBadge lane={row.verdict.lane} />
+              <LaneBadge verdict={row.verdict} />
             </div>
           </div>
         </div>
@@ -320,7 +320,7 @@ function Row({
       </TableCell>
       <TableCell className={cn(widest, "text-right")}>{ctr}</TableCell>
       <TableCell className={wide}>
-        <LaneBadge lane={row.verdict.lane} />
+        <LaneBadge verdict={row.verdict} />
       </TableCell>
       <TableCell className={stickyActionCell}>
         <ObjectMenu

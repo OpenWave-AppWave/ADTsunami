@@ -33,6 +33,10 @@ let hasForm: boolean;
 let refused: string | null;
 let meanwhile: (() => Promise<unknown>) | null;
 let next: number;
+/** The account's pixels. */
+let pixels: { id: string; name: string }[];
+/** What Meta says of the Page's WhatsApp number; null: the read fails. */
+let whatsapp: boolean | null = true;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 function meta(method: string, path: string, body: string) {
@@ -53,6 +57,9 @@ function meta(method: string, path: string, body: string) {
     });
   }
   if (edge === "promote_pages") return json({ data: [{ id: OTHER_PAGE }, { id: PAGE }] });
+  if (edge === "adspixels") return json({ data: pixels });
+  if (id === `act_${ACCOUNT}` && !edge) return json({ id, default_dsa_beneficiary: "Ogrody", default_dsa_payor: "Ogrody" });
+  if ((id === PAGE || id === OTHER_PAGE) && !edge) return whatsapp === null ? json({ error: { message: "later", type: "OAuthException", code: 2 } }, 500) : json({ id, has_whatsapp_business_number: whatsapp });
   if (edge === "leadgen_forms") return json({ data: hasForm && id === PAGE ? [{ id: "6241", name: "Wycena", status: "ACTIVE", created_time: "2026-12-01T10:00:00+0000" }] : [] });
   if (id === "6241") {
     return json({
@@ -156,6 +163,7 @@ beforeEach(async () => {
   expect(await saveRunwareKey("runware-test-key-0001", 20, await signedIn(memberId), async () => ({ ok: true, value: null }))).toEqual({ ok: true });
   writes = [];
   hasForm = true;
+  pixels = [];
   refused = null;
   meanwhile = null;
   next = 80_000 + Math.floor(Math.random() * 1_000_000) * 100;
@@ -333,16 +341,16 @@ describe("where and for how much", () => {
     const at = new Date("2026-06-15T10:00:00Z");
     await db.insert(adAccountGoal).values({ adAccountId: ACCOUNT, targetCpl: "30", monthlyLeadGoal: 100 });
     // 100 leads at 30 with a fifth to spare, over June's 30 days, less the 45 the running campaign has.
-    expect(await suggestedBudget(ACCOUNT, at)).toEqual({ amount: 75, capped: false, why: "goal", leads: 100, running: 45, covered: false, cpl: 30, basis: "target" });
+    expect(await suggestedBudget(ACCOUNT, "leads", at)).toEqual({ amount: 75, capped: false, why: "goal", leads: 100, running: 45, covered: false, cpl: 30, basis: "target" });
     await db.update(adset).set({ ownStatus: "paused" }).where(eq(adset.id, "7101"));
-    expect(await suggestedBudget(ACCOUNT, at)).toMatchObject({ amount: 120, running: 0 });
+    expect(await suggestedBudget(ACCOUNT, "leads", at)).toMatchObject({ amount: 120, running: 0 });
     await db.update(adAccountGoal).set({ dailySpendCap: "80" }).where(eq(adAccountGoal.adAccountId, ACCOUNT));
-    expect(await suggestedBudget(ACCOUNT, at)).toMatchObject({ amount: 80, capped: true });
+    expect(await suggestedBudget(ACCOUNT, "leads", at)).toMatchObject({ amount: 80, capped: true });
     // The cap is for the whole account; what little is left still pays for about one lead a day.
     await db.update(campaign).set({ dailyBudget: "40" }).where(eq(campaign.id, "7001"));
-    expect(await suggestedBudget(ACCOUNT, at)).toMatchObject({ amount: 40, running: 40, capped: true, covered: false });
+    expect(await suggestedBudget(ACCOUNT, "leads", at)).toMatchObject({ amount: 40, running: 40, capped: true, covered: false });
     await db.update(campaign).set({ dailyBudget: "79" }).where(eq(campaign.id, "7001"));
-    expect(await suggestedBudget(ACCOUNT, at)).toMatchObject({ amount: 30, running: 79, capped: false, covered: true });
+    expect(await suggestedBudget(ACCOUNT, "leads", at)).toMatchObject({ amount: 30, running: 79, capped: false, covered: true });
     expect(await suggestedBudget("999")).toBeNull();
   });
 
@@ -357,7 +365,7 @@ describe("where and for how much", () => {
     expect(await savePlace(id, memberId, { accountId: ACCOUNT, place, words: { ...words, thanksHeadline: "Super!" } })).toEqual({ ok: true });
     const found = await opened(id);
     expect(found).toMatchObject({ step: "check", flow: { imageId, place: { dailyBudget: "33" } } });
-    expect(found.versions[0].pkg.form.thankYou.headline).toBe("Super!");
+    expect(found.versions[0].pkg.form?.thankYou.headline).toBe("Super!");
     expect(await placeStart(memberId, id)).toMatchObject({ ok: true, draft: { dailyBudget: "33" } });
   });
 });
@@ -389,9 +397,9 @@ describe("a place kept from before", () => {
 
   it("opens with form headlines Meta takes when the AI wrote longer ones", async () => {
     const id = await newAd();
-    const long = pkg();
-    long.form.intro.headline = "Bezpłatna wycena nawadniania dla właścicieli domów z dużym ogrodem w Poznaniu";
-    long.form.thankYou.headline = long.form.intro.headline;
+    const headline = "Bezpłatna wycena nawadniania dla właścicieli domów z dużym ogrodem w Poznaniu";
+    const form = pkg().form!;
+    const long = { ...pkg(), form: { ...form, intro: { ...form.intro, headline }, thankYou: { ...form.thankYou, headline } } };
     const written = await writeTexts(id, memberId, undefined, { ...ai({}), text: runware(long) });
     if (!written.ok) throw new Error(written.error);
     await chooseText(id, memberId, { versionId: written.versionId, adIndex: 0, text: { primaryText: "Tekst 1: zielony trawnik bez pracy.", headline: "Nagłówek 1", description: "Wycena", cta: "get_quote" } });
@@ -399,6 +407,117 @@ describe("a place kept from before", () => {
     if (!start.ok) throw new Error(start.error);
     expect(placeChoice.safeParse({ accountId: ACCOUNT, place: { ...start.draft, dailyBudget: "33", form: { kind: "new", name: "F", privacyUrl: "https://ogrody.example/p", questions: [] } }, words: start.words }).success).toBe(true);
     expect(start.words.introHeadline).toMatch(/^Bezpłatna wycena .*…$/);
+  });
+});
+
+describe("the goal of an ad (feature 022)", () => {
+  const texts = { ...pkg(), form: undefined };
+  /** An ad for a goal with its text and picture chosen, before its place. */
+  async function pictured(goal: "traffic" | "sales" | "messages") {
+    const id = await newAd({ goal });
+    const written = await writeTexts(id, memberId, undefined, { ...ai({}), text: async () => ({ ok: true as const, value: { text: JSON.stringify(texts), cost: 0.02 } }) });
+    if (!written.ok) throw new Error(written.error);
+    const [{ primaryText, headline, description, cta }] = (await opened(id)).versions[0].pkg.ads;
+    await chooseText(id, memberId, { versionId: written.versionId, adIndex: 0, text: { primaryText, headline, description, cta } });
+    await choosePicture(id, memberId, await picture(id, written.versionId, 0));
+    const start = await placeStart(memberId, id);
+    if (!start.ok) throw new Error(start.error);
+    return { id, start };
+  }
+  const campaigns = (...rows: [string, string][]) => db.insert(campaign).values(rows.map(([id, objective]) => ({ id, objective, name: id, adAccountId: ACCOUNT, status: "paused" as const })));
+
+  it("starts as the one of the account's last campaign; an engagement one only when its ads open a chat", async () => {
+    const goal = async () => (await accountChoices(memberId, "pl")).accounts[0].goal;
+    expect(await goal()).toBe("leads");
+    await campaigns(["998", "OUTCOME_LEADS"], ["7001", "OUTCOME_SALES"]);
+    expect(await goal()).toBe("sales");
+    await campaigns(["7002", "OUTCOME_ENGAGEMENT"]);
+    expect(await goal()).toBe("leads");
+    await db.insert(ad).values({ id: "7202", name: "Czat", adAccountId: ACCOUNT, campaignId: "7002", creative: { format: "image", cta: "MESSAGE_PAGE" } as never });
+    expect(await goal()).toBe("messages");
+    await campaigns(["7003", "OUTCOME_AWARENESS"]);
+    expect(await goal()).toBe("leads");
+  });
+
+  it("is leads for an ad from before the choice; another one asks for other texts and another place, and a copy keeps it", async () => {
+    const { id: old } = await oldBrief();
+    expect((await opened(old)).flow.goal).toBe("leads");
+    const { id } = await withPicture();
+    const start = await placeStart(memberId, id);
+    if (!start.ok) throw new Error(start.error);
+    await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, pageId: PAGE, dailyBudget: "33", form: { kind: "existing", id: "6241" } }, words: null });
+    const { brief, name } = await opened(id);
+    expect(await saveBrief(id, input({ name, brief }), memberId)).toMatchObject({ changed: false });
+    expect(await saveBrief(id, input({ name, brief, goal: "traffic" }), memberId)).toMatchObject({ changed: true });
+    const { flow } = await opened(id);
+    expect(flow).toMatchObject({ goal: "traffic", place: null });
+    expect(flow.pick).not.toBeNull();
+    const copy = await duplicateBrief(id, (n) => `${n} 2`, memberId);
+    expect(copy.ok && (await opened(copy.id)).flow.goal).toBe("traffic");
+  });
+
+  it("starts the budget from the last campaign for the same, else from any, never from the cost of a lead", async () => {
+    await db.insert(adAccountGoal).values({ adAccountId: ACCOUNT, targetCpl: "30", monthlyLeadGoal: 100 });
+    expect(await suggestedBudget(ACCOUNT, "traffic")).toBeNull();
+    await campaigns(["7001", "OUTCOME_TRAFFIC"], ["7002", "OUTCOME_LEADS"]);
+    await db.insert(adset).values([
+      { id: "7101", name: "A", campaignId: "7001", adAccountId: ACCOUNT, dailyBudget: "20.00" },
+      { id: "7102", name: "B", campaignId: "7002", adAccountId: ACCOUNT, dailyBudget: "60.00" },
+    ]);
+    expect(await suggestedBudget(ACCOUNT, "traffic")).toEqual({ why: "last", amount: 20, capped: false });
+    expect(await suggestedBudget(ACCOUNT, "sales")).toEqual({ why: "other", amount: 60, capped: false });
+    await db.update(adAccountGoal).set({ dailySpendCap: "50" }).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+    expect(await suggestedBudget(ACCOUNT, "sales")).toEqual({ why: "other", amount: 50, capped: true });
+  });
+
+  it("asks a sales ad for a pixel and a site, and saves no place without them", async () => {
+    pixels = [];
+    const without = await pictured("sales");
+    expect(without.start).toMatchObject({ goal: "sales", pixels: [], suggestion: null });
+    expect(without.start.draft).not.toHaveProperty("form");
+    expect(await savePlace(without.id, memberId, { accountId: ACCOUNT, place: { ...without.start.draft, websiteUrl: "https://sklep.example", dailyBudget: "33" }, words: null })).toEqual({ ok: false, error: "invalid" });
+
+    pixels = [{ id: "777", name: "Sklep" }];
+    const { id, start } = await pictured("sales");
+    expect(start.draft).toMatchObject({ websiteUrl: "", pixel: { id: "777", event: "PURCHASE" } });
+    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, websiteUrl: "https://sklep.example", dailyBudget: "33" }, words: null })).toEqual({ ok: true });
+    expect(await summaryOf(id, memberId)).toMatchObject({ ok: true, plan: { goal: "sales", cta: "SHOP_NOW", pixel: { id: "777", name: "Sklep", event: "PURCHASE" } } });
+    // The pixel left the account since: nothing to confirm, and the step has no choice to keep.
+    pixels = [{ id: "778", name: "Nowy" }];
+    expect(await summaryOf(id, memberId)).toEqual({ ok: false, error: "not_found" });
+    expect(await placeStart(memberId, id)).toMatchObject({ ok: true, draft: { pixel: { id: "778" }, dailyBudget: "33" } });
+  });
+
+  it("keeps the WhatsApp chat a member chose when Meta does not answer about its number, and drops it when it is gone", async () => {
+    const { id, start } = await pictured("messages");
+    const chat = { app: "whatsapp" as const, greeting: "Dzień dobry!", questions: ["Ile to kosztuje?"] };
+    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, pageId: PAGE, pageName: "Ogrody", instagramId: null, dailyBudget: "33", chat }, words: null })).toEqual({ ok: true });
+    try {
+      whatsapp = null;
+      expect((await placeStart(memberId, id)).ok).toBe(false);
+      whatsapp = false;
+      expect(await placeStart(memberId, id)).toMatchObject({ ok: true, draft: { chat: { app: "messenger" } } });
+    } finally {
+      whatsapp = true;
+    }
+  });
+
+  it.each(["traffic", "messages"] as const)("creates an ad from its steps and points the next one at its campaign: %s", async (goal) => {
+    const { id, start } = await pictured(goal);
+    const page = { pageId: PAGE, pageName: "Ogrody", instagramId: null };
+    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, ...page, dailyBudget: "33", websiteUrl: "https://ogrody.example/oferta" }, words: null })).toEqual({ ok: true });
+    const shown = await summaryOf(id, memberId);
+    if (!shown.ok) throw new Error(shown.error);
+    expect(shown.plan).toMatchObject(goal === "traffic" ? { goal, cta: "GET_QUOTE", websiteUrl: "https://ogrody.example/oferta" } : { goal, cta: "MESSAGE_PAGE", websiteUrl: `https://www.facebook.com/${PAGE}`, chat: { app: "messenger", questions: ["Ile to kosztuje?", "Jak zacząć?"] } });
+    expect(await createAd(id, memberId, shown.key, [])).toEqual({ ok: true, id: shown.key });
+    expect(writes.map((w) => w.edge)).toEqual(["adimages", "campaigns", "adsets", "adcreatives", "ads"]);
+    const { flow } = await opened(id);
+    expect(flow.place).toMatchObject({ campaign: { kind: "existing" }, dailyBudget: "" });
+    const next = await placeStart(memberId, id);
+    expect(next.ok && next.campaigns).toHaveLength(1);
+    // The site is remembered for the Page, never the Page itself.
+    const [saved] = await db.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, "publish_pages"));
+    expect(saved && JSON.parse(saved.value)).toEqual(goal === "traffic" ? { [PAGE]: { privacyUrl: "", websiteUrl: "https://ogrody.example/oferta" } } : undefined);
   });
 });
 

@@ -35,6 +35,11 @@ describe("classifyAd", () => {
     expect(classifyAd(ad({ spend: 190, leads: 2, qualified: 2 }), BASE, RULES).badge).toBe("winner");
   });
 
+  it("judges no ad of a campaign for another goal: neither a loser without leads nor tired by its cost per lead", () => {
+    const tired = { frequency: 5, ctrRecent: 0.001, ctrBefore: 0.02, cplRecent: 200, cplBefore: 20 };
+    expect(classifyAd(ad({ otherGoal: true, spend: 900, ...tired }), BASE, RULES)).toMatchObject({ badge: "learning", tired: false, reasons: [{ kind: "otherGoal" }] });
+  });
+
   it("gives no badge without an account average (zero baseline)", () => {
     expect(classifyAd(ad({ spend: 500 }), { cpl: null, cpq: null }, RULES)).toMatchObject({ badge: "learning", reasons: [{ kind: "learning", minSpend: null }] });
     expect(classifyAd(ad({ spend: 500 }), { cpl: 0, cpq: 0 }, RULES).badge).toBe("learning");

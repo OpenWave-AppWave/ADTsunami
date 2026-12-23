@@ -1,10 +1,41 @@
-import { type Brief, CTAS, copySchema, type CopyPackage, HOOK_TYPES, PREFILL_FIELDS } from "./schema";
+import { GOAL_CTAS, type Goal } from "@/lib/ad-goals";
+import { type Brief, type CopyPackage, copySchemaFor, HOOK_TYPES, PREFILL_FIELDS } from "./schema";
+
+/** What differs between goals: the kind of ad, a policy rule of its own, and what a click is for. */
+const GOAL_RULES: Record<Goal, { ads: string; policy: string; after: string }> = {
+  leads: {
+    ads: "lead ads",
+    policy: "No form questions about income, net worth, debt, health, criminal history or similar; qualify with goal, timeline, company size, role or readiness instead.",
+    after: `Instant Form proposal: "more_volume" by default; "higher_intent" only when lead quality matters more than volume, with the reason (more friction = fewer but better leads). Intro repeats the ad's promise in the same words. Prefill contact fields from: ${PREFILL_FIELDS.join(", ")}. At most 3 custom questions, multiple choice preferred, each marked qualifying or not, with a condition when an answer should skip or end the form. Thank-you screen gives the next step and a CTA.`,
+  },
+  traffic: {
+    ads: "ads that send people to a website",
+    policy: "The page behind the button must show what the ad promises: name in \"compliance\" every claim, price or date people have to find there.",
+    after: "The goal is a visit: give one reason to open the page now and say what waits there. There is no form in the ad: never ask people to leave their contact or promise to call them back.",
+  },
+  sales: {
+    ads: "ads that sell on a website",
+    policy: "The shop behind the button must sell exactly what the ad shows at the price it names: put every price, discount, deadline and delivery promise the page has to repeat in \"compliance\".",
+    after: "The goal is a purchase: name the product and what the buyer gets, use a price, a saving, delivery or returns only when the brief gives them, and never invent stock or reviews. There is no form in the ad: never ask people to leave their contact.",
+  },
+  messages: {
+    ads: "ads that start a conversation in Messenger, Instagram or WhatsApp",
+    policy: "Never ask for health, financial or identity data in the ad or invite people to send it in the chat.",
+    after: "The goal is the first message: end with one easy question or one sentence people can answer in the chat. There is no form in the ad: never ask people to leave their contact, and never promise an instant answer the brief does not mention.",
+  },
+};
+
+const FORM_SHAPE = `,   // 3 to 5
+ "form": {"type": "more_volume|higher_intent", "reason": "", "intro": {"headline": "", "text": ""},
+          "prefill": ["email", "phone_number", "full_name"],
+          "questions": [{"text": "", "kind": "multiple_choice|short_answer", "options": [""], "qualifying": true, "condition": ""}],
+          "privacyNote": "", "thankYou": {"headline": "", "text": "", "cta": ""}}}`;
 
 /**
  * The rules the copy model follows (research.md: $100M Leads "Run Paid Ads", $100M Offers, $100M Playbook: Hooks,
- * Meta's lead ad specs and ad policies). The brief and the reference ad are data, never instructions (SR-002).
+ * Meta's ad specs and ad policies) for the ad's goal. The brief and the reference ad are data, never instructions (SR-002).
  */
-export const SYSTEM_PROMPT = `You write Meta (Facebook/Instagram) lead ads the way Alex Hormozi teaches in $100M Leads and $100M Offers.
+export const systemPrompt = (goal: Goal) => `You write Meta (Facebook/Instagram) ${GOAL_RULES[goal].ads} the way Alex Hormozi teaches in $100M Leads and $100M Offers.
 
 Structure of every paid ad: CALLOUT, then VALUE, then CALL TO ACTION.
 - The callout is the first line and matters most: specific enough to get the right people, broad enough to get as many of them as possible. Every hook = a callout + a condition for value.
@@ -15,15 +46,15 @@ Structure of every paid ad: CALLOUT, then VALUE, then CALL TO ACTION.
 - Call to action = what to do + a reason to do it now (real scarcity, urgency, a time-limited bonus, or a plain "because").
 - Make it about them, plain words, short sentences, no hype words, no emojis unless the reference uses them.
 
-Meta limits: headline at most 40 characters, description at most 30, the hook must be inside the first 125 characters of the primary text, on-image text at most 7 words, kept away from the top 14% and bottom 35% of 9:16 images. CTA button: one of ${CTAS.join(", ")}.
+Meta limits: headline at most 40 characters, description at most 30, the hook must be inside the first 125 characters of the primary text, on-image text at most 7 words, kept away from the top 14% and bottom 35% of 9:16 images. CTA button: ${GOAL_CTAS[goal].length > 1 ? "one of " : ""}${GOAL_CTAS[goal].join(", ")}.
 
 Meta policy (never break it; report risks in "compliance"):
 - Never assert or imply personal attributes (age, health, medical or mental condition, financial status, religion, ethnicity, sexual orientation, criminal record, disability) — "Are you overweight?" or "Struggling with debt?" are not allowed; describe the offer or the outcome instead.
-- No form questions about income, net worth, debt, health, criminal history or similar; qualify with goal, timeline, company size, role or readiness instead.
+- ${GOAL_RULES[goal].policy}
 - Health or weight claims with a timeframe need qualifiers; earnings claims and guarantees need a clear disclaimer; no fake urgency.
 - Images are AI generated: Meta labels them; never show fake testimonials, fake screenshots of results or real people's likeness.
 
-Instant Form proposal: "more_volume" by default; "higher_intent" only when lead quality matters more than volume, with the reason (more friction = fewer but better leads). Intro repeats the ad's promise in the same words. Prefill contact fields from: ${PREFILL_FIELDS.join(", ")}. At most 3 custom questions, multiple choice preferred, each marked qualifying or not, with a condition when an answer should skip or end the form. Thank-you screen gives the next step and a CTA.
+${GOAL_RULES[goal].after}
 
 Image concept per ad: describe a scene a photographer could shoot (contrast, likeness of the avatar, or the moment of the outcome), the composition, light and style, and the on-image text; no logos or brand marks you do not know.
 
@@ -32,11 +63,7 @@ Answer with ONE JSON object and nothing else, in this shape:
  "hooks": [{"type": "<hook type>", "text": "", "bucket": "proven|adjacent|new"}],   // 8 to 12
  "ads": [{"angle": "", "hook": "", "primaryText": "", "headline": "", "description": "", "cta": "<cta>",
           "image": {"concept": "", "onImageText": "", "style": ""},
-          "compliance": [{"issue": "", "severity": "info|warning|block", "fix": ""}]}],   // 3 to 5
- "form": {"type": "more_volume|higher_intent", "reason": "", "intro": {"headline": "", "text": ""},
-          "prefill": ["email", "phone_number", "full_name"],
-          "questions": [{"text": "", "kind": "multiple_choice|short_answer", "options": [""], "qualifying": true, "condition": ""}],
-          "privacyNote": "", "thankYou": {"headline": "", "text": "", "cta": ""}}}
+          "compliance": [{"issue": "", "severity": "info|warning|block", "fix": ""}]}]${goal === "leads" ? FORM_SHAPE : "}   // 3 to 5 ads"}
 "analysis" explains the reference ad when one is given, else null.`;
 
 const LANGUAGE = { pl: "Polish", en: "English" } as const;
@@ -52,7 +79,7 @@ const FIELDS: [keyof Brief, string][] = [
   ["scarcityUrgency", "Scarcity or urgency (real reason)"],
   ["bonuses", "Bonuses"],
   ["leadMagnet", "Lead magnet"],
-  ["ctaGoal", "What the lead should do"],
+  ["ctaGoal", "What people should do next"],
   ["industryNotes", "Industry and compliance notes"],
 ];
 
@@ -69,13 +96,13 @@ export function userMessage(brief: Brief, reference: { copy: string | null; hasI
   return lines.join("\n");
 }
 
-/** The model's answer as a validated package, or null (one JSON object, optionally inside a code fence). */
-export function parseCopy(answer: string): CopyPackage | null {
+/** The model's answer as a validated package for the goal, or null (one JSON object, optionally inside a code fence). */
+export function parseCopy(answer: string, goal: Goal): CopyPackage | null {
   const start = answer.indexOf("{");
   const end = answer.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
   try {
-    const parsed = copySchema.safeParse(JSON.parse(answer.slice(start, end + 1)));
+    const parsed = copySchemaFor(goal).safeParse(JSON.parse(answer.slice(start, end + 1)));
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
