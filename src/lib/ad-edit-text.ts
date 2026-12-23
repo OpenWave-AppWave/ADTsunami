@@ -40,14 +40,16 @@ export type EditChange =
   | { field: "placements"; before: string[] | null; after: string[] | null }
   | { field: "text" | "headline" | "description" | "button" | "link"; before: string | null; after: string | null }
   | { field: "form"; before: LeadForm | null; after: LeadForm | null }
-  /** `after`: the id of the chosen `ad_image`. */
-  | { field: "picture"; before: null; after: string };
+  /** `after`: the id of the chosen `ad_image` (`cover`: of a video). */
+  | { field: "picture" | "cover"; before: null; after: string }
+  /** `before`: Meta's id of the video the ad had, null when it had a picture; `after`: the id of the chosen `ad_video`. */
+  | { field: "video"; before: string | null; after: string };
 
 /** Meta's targeting spec as it was read: only the keys named in this file are understood, the rest is carried along. */
 export type Targeting = Record<string, unknown>;
 export type LeadForm = { id: string; name: string };
-/** What an ad shows, as far as the form changes it; `button` is Meta's code, `picture` the chosen `ad_image`. */
-export type AdContent = { text?: string | null; headline?: string | null; description?: string | null; button?: string | null; link?: string | null; form?: LeadForm; picture?: string };
+/** What an ad shows, as far as the form changes it; `button` is Meta's code, `video` the chosen `ad_video`, `picture` the chosen `ad_image`, which is the cover of an ad with a video. */
+export type AdContent = { text?: string | null; headline?: string | null; description?: string | null; button?: string | null; link?: string | null; form?: LeadForm; picture?: string; video?: string };
 /** Meta's creative as it was read: only what `ad-content.ts` names is understood, the rest is carried along. */
 export type RawCreative = Record<string, unknown> & { id: string };
 /** One side of an `edit` row. Times are ISO texts in the ad account's offset; `limitOnly`: the campaign holds the strategy; `creative` only before. */
@@ -130,7 +132,9 @@ export function changesBetween(before: Recorded, after: Recorded): EditChange[] 
     if (after[field] !== undefined && (before[field] ?? null) !== after[field]) changes.push({ field, before: before[field] ?? null, after: after[field] });
   }
   if (after.form && before.form?.id !== after.form.id) changes.push({ field: "form", before: before.form ?? null, after: after.form });
-  if (after.picture) changes.push({ field: "picture", before: null, after: after.picture });
+  const { video_data } = record(before.creative?.object_story_spec);
+  if (after.video) changes.push({ field: "video", before: video_data ? String(record(video_data).video_id) : null, after: after.video });
+  if (after.picture) changes.push({ field: after.video || video_data ? "cover" : "picture", before: null, after: after.picture });
   return changes;
 }
 

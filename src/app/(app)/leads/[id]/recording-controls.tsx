@@ -10,12 +10,12 @@ import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { useErrorText } from "@/lib/error-text";
+import { uploadInParts } from "@/lib/upload-parts";
 import { useLongTask } from "@/lib/use-long-task";
 import { deleteRecordingAction, retryRecordingAction } from "../actions";
 
 const NS = "leads.detail.recordings";
 const MAX_BYTES = 1024 ** 3;
-type Answer = { ok: true; id?: string; chunkBytes?: number; received?: number; done?: boolean } | { ok: false; error: string };
 
 /** A recording's way: sent from this browser, then transcribed and summarised on the server, then ready. */
 export function useRecordingStages(): TideStage[] {
@@ -27,28 +27,8 @@ export function useRecordingStages(): TideStage[] {
   ];
 }
 
-/** One request with upload progress (fetch has none); resolves to the JSON answer or a network/status code. */
-function send(method: "POST" | "PUT", url: string, body: Blob | string, onProgress: (loaded: number) => void): Promise<Answer> {
-  const { promise, resolve } = Promise.withResolvers<Answer>();
-  const xhr = new XMLHttpRequest();
-  xhr.open(method, url);
-  xhr.setRequestHeader("Content-Type", typeof body === "string" ? "application/json" : "application/octet-stream");
-  xhr.upload.onprogress = (e) => onProgress(e.loaded);
-  xhr.onload = () => {
-    try {
-      resolve(JSON.parse(xhr.responseText) as Answer);
-    } catch {
-      resolve({ ok: false, error: `http_${xhr.status}` });
-    }
-  };
-  xhr.onerror = () => resolve({ ok: false, error: "network" });
-  xhr.send(body);
-  return promise;
-}
-
 /**
- * Uploads an audio or video file to the lead in parts (each a short request, so a 1 GB file passes proxies and
- * timeouts; a dropped part is sent again once), with progress. The worker then transcribes it.
+ * Uploads an audio or video file to the lead in parts (`uploadInParts`), with progress. The worker then transcribes it.
  * The file input itself stays the labelled, focusable control (keyboard, screen readers, tests); what shows is a
  * Button and the chosen file's name, in the product's words instead of the browser's "Choose file / No file chosen".
  */
@@ -67,30 +47,13 @@ export function RecordingUpload({ leadId }: { leadId: string }) {
     setError(undefined);
     if (chosen.size > MAX_BYTES) return setError(errorText("too_large"));
     setProgress(0);
-    const started = await send("POST", `/api/uploads/recordings?lead=${encodeURIComponent(leadId)}`, JSON.stringify({ name: chosen.name, size: chosen.size, type: chosen.type }), () => {});
-    if (!started.ok || !started.id || !started.chunkBytes) {
-      setProgress(null);
-      return setError(errorText(started.ok ? "invalid" : started.error));
-    }
-    let offset = 0;
-    let retried = false;
-    while (offset < chosen.size) {
-      const end = Math.min(offset + started.chunkBytes, chosen.size);
-      const from = offset;
-      const part = await send("PUT", `/api/uploads/recordings/${started.id}?offset=${from}`, chosen.slice(from, end), (loaded) => setProgress((from + loaded) / chosen.size));
-      if (part.ok && part.received !== undefined) {
-        offset = part.received;
-        retried = false;
-        continue;
-      }
-      if (!part.ok && ["network", "upload_interrupted"].includes(part.error) && !retried) {
-        retried = true;
-        continue;
-      }
-      setProgress(null);
-      return setError(errorText(part.ok ? "invalid" : part.error));
-    }
+    const sent = await uploadInParts(chosen, {
+      open: { url: `/api/uploads/recordings?lead=${encodeURIComponent(leadId)}`, body: JSON.stringify({ name: chosen.name, size: chosen.size, type: chosen.type }) },
+      parts: "/api/uploads/recordings",
+      onProgress: setProgress,
+    });
     setProgress(null);
+    if (!sent.ok) return setError(errorText(sent.error));
     setFile(null);
     if (input.current) input.current.value = "";
     toast({ title: t("uploaded") });

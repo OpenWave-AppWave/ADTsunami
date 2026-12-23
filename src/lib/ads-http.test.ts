@@ -23,6 +23,7 @@ import {
   fetchThumbnail,
   ForbiddenCall,
   isHostedLoginUrl,
+  isStorageUrl,
   isThumbnailUrl,
   isVideoUrl,
   LOCATION_TYPES,
@@ -543,6 +544,61 @@ describe("editing an ad (feature 022): its own creative again with the member's 
     expect(() => assertAllowed("meta", "GET", "/7101", { fields: AD_EDIT_FIELDS, appsecret_proof: "p" })).not.toThrow();
     expect(() => assertAllowed("zernio", "GET", "/creatives/171", { accountId: "a", fields: CREATIVE_EDIT_FIELDS })).not.toThrow();
     expect(() => assertAllowed("zernio", "GET", "/creatives/171", { accountId: "a", fields: "id" })).toThrow(ForbiddenCall);
+  });
+});
+
+describe("an own video on its way to the ad account's library (feature 022)", () => {
+  const id = "0a1c0b6e-8d4a-4f6e-9a51-2b3c4d5e6f70";
+  const row = { source: "native", objectType: "video", objectId: `1001:${id}`, field: "create", after: JSON.stringify({ video: id }), currency: null, idempotencyKey: "k", adAccountId: "1001" } as const;
+  const video = new Blob(["0123456789"], { type: "video/mp4" });
+  const appsecretProof = "a".repeat(64);
+  /** As `adsWrite` does it: built, then checked against the list. */
+  const checked = (request: WriteRequest) => {
+    assertWriteAllowed(request);
+    return request;
+  };
+  const native = (step: object, context: object = {}) => checked(writeRequest(row, { appsecretProof, video, step: step as never, ...context }));
+  const zernio = (step: object) => checked(writeRequest({ ...row, source: "zernio" }, { zernioAccountId: "zacc_1", video, step: step as never }));
+
+  it("goes to Meta in the parts it asks for, from the stored file", async () => {
+    expect(native({ video: "start" })).toEqual({ service: "meta", method: "POST", path: "/act_1001/advideos", body: { upload_phase: "start", file_size: "10", appsecret_proof: appsecretProof }, headers: {} });
+    const part = native({ video: "part", session: "77", from: 4, to: 8 });
+    expect(part.body).toMatchObject({ upload_phase: "transfer", upload_session_id: "77", start_offset: "4" });
+    expect(await (part.body.video_file_chunk as Blob).text()).toBe("4567");
+    expect(native({ video: "finish", session: "77" }).body).toEqual({ upload_phase: "finish", upload_session_id: "77", title: "adtsunami-0a1c0b6e", appsecret_proof: appsecretProof });
+  });
+
+  it("goes to Zernio's own storage and from there to the library, each call with its key", () => {
+    expect(zernio({ video: "start" })).toMatchObject({ path: "/media/uploads", body: { filename: "adtsunami-0a1c0b6e.mp4", contentType: "video/mp4", size: 10 }, headers: { "Idempotency-Key": "k-start" } });
+    expect(zernio({ video: "there", upload: "upl_1" })).toMatchObject({ path: "/media/uploads/upl_1/complete", body: {} });
+    const url = "https://media.zernio.com/temp/a.mp4";
+    expect(zernio({ video: "add", url })).toMatchObject({ path: "/ad-accounts/act_1001/videos", query: { connectionId: "zacc_1" }, body: { videoUrl: url, name: "adtsunami-0a1c0b6e" } });
+  });
+
+  it("is refused without the stored file, for another service's step, outside the session's shape or with anything more", () => {
+    expect(() => native({ video: "start" }, { video: undefined })).toThrow(ForbiddenCall);
+    expect(() => native({ video: "add", url: "https://media.zernio.com/a.mp4" })).toThrow(ForbiddenCall);
+    expect(() => native({ video: "part", session: "77/evil", from: 0, to: 4 })).toThrow(ForbiddenCall);
+    expect(() => native({ video: "part", session: "77", from: 10, to: 12 })).toThrow(ForbiddenCall);
+    expect(() => zernio({ video: "finish", session: "77" })).toThrow(ForbiddenCall);
+    expect(() => zernio({ video: "add", url: "http://media.zernio.com/a.mp4" })).toThrow(ForbiddenCall);
+    const { body, ...request } = native({ video: "start" });
+    for (const more of [{ file_url: "https://evil.example/a.mp4" }, { file_size: String(201 * 1024 ** 2) }, { upload_phase: "cancel" }]) {
+      expect(() => assertWriteAllowed({ ...request, body: { ...body, ...more } }), JSON.stringify(more)).toThrow(ForbiddenCall);
+    }
+  });
+
+  it("is put only on the storage Zernio's documentation names, or the test host with the hook", () => {
+    expect(isStorageUrl("https://zernio.0abc.r2.cloudflarestorage.com/temp/a.mp4?X-Amz-Signature=1", {})).toBe(true);
+    for (const url of ["http://a.r2.cloudflarestorage.com/a", "https://r2.cloudflarestorage.com.evil.example/a", "https://evilr2.cloudflarestorage.com/a", "https://u:p@a.r2.cloudflarestorage.com/a", "https://a.r2.cloudflarestorage.com:8443/a", "file:///etc/passwd", "x"]) {
+      expect(isStorageUrl(url, {}), url).toBe(false);
+    }
+  });
+
+  it("replaces an ad's video through Zernio by its id in the library, never one the row did not send there", () => {
+    const edit = { source: "zernio", objectType: "ad", objectId: "7101", field: "edit", currency: "PLN", idempotencyKey: "k", adAccountId: "1001", before: JSON.stringify({ creative: { id: "1", object_story_spec: {} } }), after: JSON.stringify({ video: id }) } as const;
+    expect(writeRequest(edit, { made: { video: "9901" } })).toMatchObject({ method: "PATCH", path: "/ads/7101", body: { creative: { videoId: "9901" } } });
+    expect(() => writeRequest(edit, { made: null })).toThrow(ForbiddenCall);
   });
 });
 

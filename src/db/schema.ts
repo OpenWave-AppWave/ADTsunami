@@ -925,7 +925,7 @@ export const digestSent = pgTable(
 /** The objects that have a switch: campaigns, ad sets and ads. */
 export const AD_OBJECTS = ["campaign", "adset", "ad"] as const;
 export type AdObject = (typeof AD_OBJECTS)[number];
-export const AD_CHANGE_OBJECTS = [...AD_OBJECTS, "creative", "form", "image"] as const;
+export const AD_CHANGE_OBJECTS = [...AD_OBJECTS, "creative", "form", "image", "video"] as const;
 export type AdChangeObject = (typeof AD_CHANGE_OBJECTS)[number];
 export const AD_CHANGE_FIELDS = ["status", "daily_budget", "lifetime_budget", "create", "delete", "edit", "copy"] as const;
 export type AdChangeField = (typeof AD_CHANGE_FIELDS)[number];
@@ -942,10 +942,11 @@ export const AD_CHANGE_ACTORS = ["member", "autopilot"] as const;
  * Feature 022, members only: `edit` (before and after the changed settings as JSON, `Recorded` in `ad-edit-text.ts`; an
  * ad's edit keeps the new picture and creative in `made`) and `copy` (before what is copied as JSON, after the copy's
  * name, `made` the new id of every object copied so far by the id it was copied from, `read_back` the new top object's id); a lead form created by itself (`create`,
- * `object_id` `form:<dialog key>`) or archived (`delete`, before its Page and state as JSON).
+ * `object_id` `form:<dialog key>`) or archived (`delete`, before its Page and state as JSON); an own video sent to an ad
+ * account's library (`create`, `object_id` `<ad account>:<ad_video id>`, `made` Meta's id or Zernio's job until it is ready).
  * Append-only: a trigger in the migration only lets a row start `pending` and move once to `applied` or `failed`
  * (with `applied_at`, `error_code` and `read_back`, the live value read after the write); while it is pending only
- * `made` of a copy or of an ad's edit grows. The idempotency key comes
+ * `made` of a copy, of an ad's edit or of a video grows. The idempotency key comes
  * from the confirmation dialog, so a double click or a retry finds the row instead of writing again; at most one
  * pending change per object. No foreign keys to accounts or connections: the history outlives them.
  */
@@ -1066,6 +1067,34 @@ export const adCopyVersion = pgTable(
   (table) => [uniqueIndex("ad_copy_version_brief_n_idx").on(table.briefId, table.n), index("ad_copy_version_created_idx").on(table.createdAt)],
 );
 
+export const AD_VIDEO_STATUSES = ["uploading", "checking", "ready", "refused"] as const;
+
+/**
+ * A member's own video for an ad (feature 022); the file is on the recordings volume (`ad-videos/<id>.mp4`), never here,
+ * and its name on the member's computer is not kept. `libraries`: Meta's id of it in the library of each ad account it
+ * was sent to, once ready there. Its poster is the `ad_image` with its `video_id`.
+ */
+export const adVideo = pgTable(
+  "ad_video",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Null for a video uploaded for an ad that already runs.
+    briefId: uuid("brief_id").references(() => adBrief.id, { onDelete: "cascade" }),
+    status: text("status", { enum: AD_VIDEO_STATUSES }).notNull().default("uploading"),
+    error: text("error"),
+    // As declared by the upload, then of the stored file.
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    durationMs: integer("duration_ms"),
+    libraries: jsonb("libraries").$type<Record<string, string>>().notNull().default({}),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check("ad_video_status_check", sql`${table.status} in (${inList(AD_VIDEO_STATUSES)}) and (${table.status} = 'refused') = (${table.error} is not null)`),
+    index("ad_video_brief_idx").on(table.briefId),
+  ],
+);
+
 export const AD_IMAGE_STATUSES = ["pending", "done", "refused", "failed"] as const;
 
 /** One generated image (async Runware task, own taskUUID); bytes are stored here once downloaded. */
@@ -1077,7 +1106,11 @@ export const adImage = pgTable(
     briefId: uuid("brief_id").references(() => adBrief.id, { onDelete: "cascade" }),
     copyVersionId: uuid("copy_version_id").references(() => adCopyVersion.id, { onDelete: "cascade" }),
     adIndex: integer("ad_index"),
-    // `upload`: a member's own photo; then `format` says so too and there is no prompt.
+    // The poster of a member's own video: a frame of it, which goes when the video goes.
+    videoId: uuid("video_id")
+      .unique()
+      .references(() => adVideo.id, { onDelete: "cascade" }),
+    // `upload`: a member's own photo or a video's frame; then `format` says so too and there is no prompt.
     model: text("model").notNull(),
     format: text("format").notNull(),
     width: integer("width").notNull(),
@@ -1098,7 +1131,7 @@ export const adImage = pgTable(
   },
   (table) => [
     check("ad_image_status_check", sql`${table.status} in (${inList(AD_IMAGE_STATUSES)})`),
-    check("ad_image_place_check", sql`num_nulls(${table.briefId}, ${table.copyVersionId}, ${table.adIndex}) = 0 or (${table.model} = 'upload' and num_nonnulls(${table.briefId}, ${table.copyVersionId}, ${table.adIndex}) = 0)`),
+    check("ad_image_place_check", sql`(num_nulls(${table.briefId}, ${table.copyVersionId}, ${table.adIndex}) = 0 and ${table.videoId} is null) or (${table.model} = 'upload' and num_nonnulls(${table.briefId}, ${table.copyVersionId}, ${table.adIndex}) = 0)`),
     index("ad_image_version_idx").on(table.copyVersionId),
     index("ad_image_pending_idx").on(table.createdAt).where(sql`status = 'pending'`),
     index("ad_image_member_created_idx").on(table.createdById, table.createdAt),

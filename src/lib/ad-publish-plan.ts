@@ -10,7 +10,7 @@ import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 // confirms) and the exact request bodies of each step for the ad's goal, natively and through Zernio, by Meta's v27
 // table of objectives, destinations and optimisation goals. Everything is created paused.
 
-export const PUBLISH_STEPS = ["image", "form", "campaign", "adset", "creative", "ad"] as const;
+export const PUBLISH_STEPS = ["image", "video", "form", "campaign", "adset", "creative", "ad"] as const;
 export type PublishStep = (typeof PUBLISH_STEPS)[number];
 /** One step's progress: its latest `ad_change`, the id Meta gave the object, an image's hash and URL, Zernio's job. */
 export type StepProgress = { change?: string; id?: string; hash?: string; url?: string; job?: string };
@@ -31,6 +31,9 @@ export type ChatApp = keyof typeof CHAT_APPS;
 const CHAT_APP_NAMES = Object.keys(CHAT_APPS) as [ChatApp, ...ChatApp[]];
 /** The greeting, the ready questions and their longest texts: Meta's own limit, and Zernio's for its quick replies. */
 export const CHAT_LIMITS = { greeting: 300, questions: 3, question: { native: 80, zernio: 20 } } as const;
+
+/** Meta's own link of an ad that opens an instant form; a video ad has to name it next to the form. */
+export const LEAD_LINK = "http://fb.me/";
 
 const AD_CTAS = [...LEAD_CTAS, ...LINK_CTAS, CHAT_APPS.messenger.cta, CHAT_APPS.instagram.cta, CHAT_APPS.whatsapp.cta] as const;
 export type AdCta = (typeof AD_CTAS)[number];
@@ -81,7 +84,9 @@ export type PublishPlan = {
   description: string;
   cta: AdCta;
   websiteUrl: string;
+  /** The picture; with a video its cover. */
   imageId: string;
+  video?: { id: string; durationMs: number };
   /** Each goal has a part of its own: leads the form, sales the pixel, messages the chat. */
   form?: NewForm | { kind: "existing"; id: string; name: string };
   pixel?: Pixel & { name: string };
@@ -145,6 +150,8 @@ export const publishInput = z
     versionId: z.uuid(),
     adIndex: z.number().int().min(0).max(4),
     imageId: z.uuid(),
+    /** The ad's own video; `imageId` is then its cover. */
+    videoId: z.uuid().nullable(),
     acknowledged: z.array(z.number().int().min(0).max(20)).max(20),
   })
   .refine(agesInOrder);
@@ -188,6 +195,8 @@ type PlanContext = {
   adset?: JoinedAdset | null;
   /** The chosen pixel as the ad account has it now. */
   pixel: { id: string; name: string } | null;
+  /** The chosen video as it is stored; null without one. */
+  video: { id: string; durationMs: number } | null;
 };
 
 const PRIVACY_LINK_TEXT = { pl: "Polityka prywatności", en: "Privacy policy" } as const;
@@ -288,15 +297,19 @@ export function buildPlan(input: PublishInput, ctx: PlanContext): { ok: true; pl
       cta: input.cta,
       websiteUrl: input.websiteUrl,
       imageId: input.imageId,
+      ...(ctx.video && { video: { id: ctx.video.id, durationMs: ctx.video.durationMs } }),
       ...part,
     },
   };
 }
 
-/** The steps of a publish in the order they run: natively one object per step, through Zernio the ad builds the rest. Nothing is made that the ad joins. */
-export function publishSteps(plan: Pick<PublishPlan, "source" | "campaign" | "adset" | "form">): PublishStep[] {
-  const steps: PublishStep[] = plan.source === "native" ? ["image", "form", "campaign", "adset", "creative", "ad"] : ["image", "form", "ad"];
-  return steps.filter((s) => !(s === "form" && plan.form?.kind !== "new") && !(s === "campaign" && plan.campaign.kind === "existing") && !(s === "adset" && plan.adset));
+/**
+ * The steps of a publish in the order they run: natively one object per step, through Zernio the ad builds the rest. A
+ * video comes before anything that would wait half made until Meta has processed it. Nothing is made that the ad joins.
+ */
+export function publishSteps(plan: Pick<PublishPlan, "source" | "campaign" | "adset" | "form" | "video">): PublishStep[] {
+  const steps: PublishStep[] = plan.source === "native" ? ["image", "video", "form", "campaign", "adset", "creative", "ad"] : ["image", "video", "form", "ad"];
+  return steps.filter((s) => !(s === "video" && !plan.video) && !(s === "form" && plan.form?.kind !== "new") && !(s === "campaign" && plan.campaign.kind === "existing") && !(s === "adset" && plan.adset));
 }
 
 /** The new form as the form builder has it (`lead-form.ts`), its button opening the ad's website. */
@@ -326,15 +339,30 @@ const welcomeMessage = ({ greeting, questions }: Chat) =>
   });
 
 /**
- * The ad's link post: the Page (and Instagram account), the text and the button that opens the form, the site or the
- * chat. `opens`: the uploaded picture and the form; null in a preview, where a lead ad's button opens the site.
+ * The ad's post, a link with a picture or a video: the Page (and Instagram account), the text and the button that opens
+ * the form, the site or the chat. `opens`: the uploaded picture (a video's cover) and video, and the form; null in a
+ * preview, where a lead ad's button opens the site.
  */
-export function storySpec(p: Pick<PublishPlan, "goal" | "chat" | "pageId" | "instagramId" | "websiteUrl" | "primaryText" | "headline" | "description" | "cta">, opens: { imageHash: string; formId: string } | null) {
+export function storySpec(p: Pick<PublishPlan, "goal" | "chat" | "pageId" | "instagramId" | "websiteUrl" | "primaryText" | "headline" | "description" | "cta">, opens: { imageHash: string; videoId?: string; formId: string } | null) {
   const app = p.chat && CHAT_APPS[p.chat.app];
   const leads = (p.goal ?? "leads") === "leads";
+  const page = { page_id: p.pageId, ...(p.instagramId && { instagram_user_id: p.instagramId }) };
+  if (opens?.videoId) {
+    return {
+      ...page,
+      video_data: {
+        video_id: opens.videoId,
+        image_hash: opens.imageHash,
+        message: p.primaryText,
+        title: p.headline,
+        ...(p.description && { link_description: p.description }),
+        ...(p.chat?.greeting && { page_welcome_message: welcomeMessage(p.chat) }),
+        call_to_action: { type: p.cta, value: app ? { app_destination: app.destination } : leads ? { link: LEAD_LINK, lead_gen_form_id: opens.formId } : { link: p.websiteUrl } },
+      },
+    };
+  }
   return {
-    page_id: p.pageId,
-    ...(p.instagramId && { instagram_user_id: p.instagramId }),
+    ...page,
     link_data: {
       ...(opens && { image_hash: opens.imageHash }),
       link: app ? app.link(p.pageId) : p.websiteUrl,
@@ -373,6 +401,8 @@ export function nativeBody(step: PublishStep, plan: PublishPlan, progress: Progr
   switch (step) {
     case "image":
       return { image: plan.imageId };
+    case "video":
+      throw new Error("a video goes to the account's library by itself (ad-video-library.ts)");
     case "form":
       return nativeFormBody(builtForm({ form: plan.form as NewForm, websiteUrl: plan.websiteUrl }), plan.pageId);
     case "campaign":
@@ -390,7 +420,7 @@ export function nativeBody(step: PublishStep, plan: PublishPlan, progress: Progr
         status: "PAUSED",
       };
     case "creative":
-      return { name: plan.adName, object_story_spec: json(storySpec(plan, { imageHash: progress.image?.hash ?? "", formId: formId(plan, progress) })) };
+      return { name: plan.adName, object_story_spec: json(storySpec(plan, { imageHash: progress.image?.hash ?? "", ...(plan.video && { videoId: progress.video?.id ?? "" }), formId: formId(plan, progress) })) };
     case "ad":
       return { name: plan.adName, adset_id: plan.adset?.id ?? progress.adset?.id ?? "", creative: json({ creative_id: progress.creative?.id ?? "" }), status: "PAUSED" };
   }
@@ -434,7 +464,7 @@ export function zernioBody(step: PublishStep, plan: PublishPlan, progress: Progr
           ageMax: plan.ageMax,
           startDate: new Date(plan.startTime * 1000).toISOString(),
         }),
-    imageUrl: progress.image?.url ?? "",
+    ...(plan.video ? { video: { id: progress.video?.id ?? "", thumbnailUrl: progress.image?.url ?? "" } } : { imageUrl: progress.image?.url ?? "" }),
     body: plan.primaryText,
     headline: plan.headline,
     ...(plan.description && { description: plan.description }),

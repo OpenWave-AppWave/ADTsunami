@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, ad, adBrief, adCopyVersion, adImage, adPublish, type AiProvider, appSetting, generationCost, user } from "@/db/schema";
+import { accountEvent, ad, adBrief, adCopyVersion, adImage, adPublish, adVideo, type AiProvider, appSetting, generationCost, user } from "@/db/schema";
 import { GOALS } from "@/lib/ad-goals";
+import { removeVideoFiles } from "@/lib/ad-videos";
 import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
@@ -324,10 +325,12 @@ export async function duplicateBrief(id: string, copyOf: (name: string) => strin
   return rows[0] ? { ok: true, id: rows[0].id } : notFound;
 }
 
-/** Deletes a brief with its versions and images (cascade). */
+/** Deletes a brief with its versions, images and videos (cascade). */
 export async function deleteBrief(id: string): Promise<Result> {
   if (!isId(id)) return invalid;
+  const videos = await db.select({ id: adVideo.id }).from(adVideo).where(eq(adVideo.briefId, id));
   const [row] = await db.delete(adBrief).where(eq(adBrief.id, id)).returning({ id: adBrief.id });
+  if (row) await removeVideoFiles(videos.map((v) => v.id));
   return row ? { ok: true } : notFound;
 }
 
@@ -684,6 +687,7 @@ export async function deleteUnusedPhotos(now = new Date()): Promise<number> {
       and(
         eq(adImage.model, UPLOAD),
         isNull(adImage.briefId),
+        isNull(adImage.videoId),
         lt(adImage.createdAt, week),
         sql`not exists (select 1 from ad_change c where c.field in ('edit', 'create') and position("ad_image"."id"::text in c.after) > 0)`,
         sql`not exists (select 1 from ad_publish p where p.plan->>'imageId' = "ad_image"."id"::text)`,
@@ -695,7 +699,7 @@ export async function deleteUnusedPhotos(now = new Date()): Promise<number> {
 
 /** The team's latest finished pictures, generated and own, for an ad that already runs. */
 export async function recentPictures(limit = 24): Promise<{ id: string }[]> {
-  return db.select({ id: adImage.id }).from(adImage).where(eq(adImage.status, "done")).orderBy(desc(adImage.createdAt)).limit(limit);
+  return db.select({ id: adImage.id }).from(adImage).where(and(eq(adImage.status, "done"), isNull(adImage.videoId))).orderBy(desc(adImage.createdAt)).limit(limit);
 }
 
 /** The size in bytes of a finished picture; null when there is none. */

@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { AdPreview } from "@/components/ad-preview";
+import { clock } from "@/components/audio-player";
 import { Field } from "@/components/field";
+import { useOwnVideos, VideoCell, VideoUpload } from "@/components/own-videos";
 import { Panel } from "@/components/panel";
 import { PhotoUpload } from "@/components/photo-upload";
 import { Control, ImageChoice } from "@/components/picture-choice";
@@ -57,6 +59,12 @@ export function AdForm({ form, back }: { form: AdEditForm; back: string }) {
   const [pictures, setPictures] = useState(form.pictures);
   const [picture, setPicture] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  const { videos, add: addVideo, remove: removeVideo } = useOwnVideos(form.videos);
+  const [video, setVideo] = useState<string | null>(null);
+  const [pickingVideo, setPickingVideo] = useState(false);
+  const ownVideo = videos.find((v) => v.id === video && v.status === "ready");
+  // The picture of a video ad is what people see before it plays.
+  const isVideo = kind === "video" || video !== null;
 
   const [review, setReview] = useState<Review | null>(null);
   const [open, setOpen] = useState(false);
@@ -70,8 +78,9 @@ export function AdForm({ form, back }: { form: AdEditForm; back: string }) {
   const check = async (told: Refused | null = null) => {
     if (!name.trim()) return setRefused({ error: "name_invalid" });
     if (can.link && link !== initial.link && !isHttpsUrl(link)) return setRefused({ error: "link_invalid" });
+    if (video && !ownVideo) return setRefused({ error: "video_checking" });
     setRefused(null);
-    const asked: AdValues = { name: name.trim(), text: values.text || null, headline: values.headline || null, description: values.description || null, button, link: link || null, form: formId, picture };
+    const asked: AdValues = { name: name.trim(), text: values.text || null, headline: values.headline || null, description: values.description || null, button, link: link || null, form: formId, picture, video };
     const result = await runLong("previewAdEdit", id, asked);
     if (!result.ok) {
       setOpen(false);
@@ -95,8 +104,9 @@ export function AdForm({ form, back }: { form: AdEditForm; back: string }) {
       // The ad moved or the review ran out: the dialog lists the changes against what is there now.
       if (result.error === "changed_meanwhile" || result.error === "preview_expired") return check(result);
       setRefused(result);
-      // The key was used up: back to the form, with everything still typed in.
-      if (!unanswered(result.error)) setOpen(false);
+      // The key was used up: back to the form, with everything still typed in. While Meta works on the video it was not:
+      // the same button goes on.
+      if (!unanswered(result.error) && result.error !== "video_processing") setOpen(false);
     });
 
   const wrong = (...codes: string[]) => (refused && !open && codes.includes(refused.error) ? errorText(refused.error) : undefined);
@@ -113,7 +123,8 @@ export function AdForm({ form, back }: { form: AdEditForm; back: string }) {
   const lines = review
     ? changeLines({ t: words, format, locale }, review.changes, "").map((line, i) => {
         const change = review.changes[i];
-        return change.field === "picture" ? { ...line, before: thumb(present, line.before), after: thumb(`/api/generator/images/${change.after}`, line.after) } : line;
+        if (change.field === "video") return { ...line, after: ownVideo ? `${line.after} (${clock((ownVideo.durationMs ?? 0) / 1000)})` : line.after };
+        return change.field === "picture" || change.field === "cover" ? { ...line, before: thumb(present, line.before), after: thumb(`/api/generator/images/${change.after}`, line.after) } : line;
       })
     : [];
 
@@ -123,7 +134,7 @@ export function AdForm({ form, back }: { form: AdEditForm; back: string }) {
       ? base
       : kind === "carousel"
         ? { ...base, body: values.text || null }
-        : { ...base, body: values.text || null, title: values.headline || null, description: values.description || null, cta: button, linkUrl: can.link ? (isHttpsUrl(link) ? link : null) : base.linkUrl };
+        : { ...base, ...(ownVideo && { format: "video" }), body: values.text || null, title: values.headline || null, description: values.description || null, cta: button, linkUrl: can.link ? (isHttpsUrl(link) ? link : null) : base.linkUrl };
 
   return (
     <div className="grid items-start gap-x-10 gap-y-10 @2xl/main:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] @5xl/main:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
@@ -176,14 +187,54 @@ export function AdForm({ form, back }: { form: AdEditForm; back: string }) {
                 </div>
               )}
               {wrong("form_gone") && <p className="text-xs text-destructive">{wrong("form_gone")}</p>}
-              {(kind === "video" || kind === "carousel") && <p className="max-w-prose text-xs text-muted-foreground">{t(`only.${kind}`)}</p>}
+              {kind === "carousel" && <p className="max-w-prose text-xs text-muted-foreground">{t("only.carousel")}</p>}
+            </Panel>
+          )}
+
+          {(can.video || kind === "image") && (
+            <Panel aria-labelledby="ad-video-title" title={<span id="ad-video-title">{words("edit.fields.video")}</span>} bodyClassName="grid justify-items-start gap-4">
+              {can.video ? (
+                <>
+                  <Button type="button" variant="secondary" aria-expanded={pickingVideo} aria-controls="ad-videos" onClick={() => setPickingVideo(!pickingVideo)}>
+                    {t(kind === "video" ? "video.change" : "video.insert")}
+                  </Button>
+                  {kind === "video" && <p className="max-w-prose text-xs text-muted-foreground">{t("video.noPicture")}</p>}
+                  <div id="ad-videos" hidden={!pickingVideo} className="grid w-full gap-4">
+                    {videos.length > 0 && (
+                      <fieldset className="min-w-0">
+                        <legend className="mb-2 text-sm font-medium">{t("video.legend")}</legend>
+                        <div className="grid grid-cols-2 gap-3 @xl:grid-cols-3">
+                          {videos.map((v, n) => (
+                            <VideoCell key={v.id} video={v} name={t("video.option", { n: n + 1 })} group="ad-video" checked={video === v.id} onChoose={() => setVideo(v.id)} onRemove={() => void removeVideo(v.id)} />
+                          ))}
+                        </div>
+                      </fieldset>
+                    )}
+                    <VideoUpload
+                      onUploaded={(uploaded) => {
+                        addVideo(uploaded);
+                        setVideo(uploaded);
+                      }}
+                    />
+                    {form.source === "zernio" && <p className="max-w-prose text-xs text-muted-foreground">{t("video.zernioCover")}</p>}
+                    {video && (
+                      <Button type="button" variant="ghost" className="w-fit" onClick={() => setVideo(null)}>
+                        {t(kind === "video" ? "video.keep" : "video.keepPicture")}
+                      </Button>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p className="max-w-prose text-sm text-text-secondary">{t("video.newAd")}</p>
+              )}
             </Panel>
           )}
 
           {can.picture && (
-            <Panel aria-labelledby="ad-picture-title" title={<span id="ad-picture-title">{words("edit.fields.picture")}</span>} bodyClassName="grid justify-items-start gap-4">
+            <Panel aria-labelledby="ad-picture-title" title={<span id="ad-picture-title">{words(`edit.fields.${isVideo ? "cover" : "picture"}`)}</span>} bodyClassName="grid justify-items-start gap-4">
+              {isVideo && <p className="max-w-prose text-xs text-muted-foreground">{t("picture.coverHelp")}</p>}
               <Button type="button" variant="secondary" aria-expanded={picking} aria-controls="ad-pictures" onClick={() => setPicking(!picking)}>
-                {t("picture.change")}
+                {t(isVideo ? "picture.changeCover" : "picture.change")}
               </Button>
               <div id="ad-pictures" hidden={!picking} className="grid gap-4">
                 {pictures.length > 0 && <ImageChoice name="ad-picture" legend={t("picture.legend")} images={pictures} value={picture ?? ""} onChange={setPicture} optionLabel={(n) => t("picture.option", { n })} />}
@@ -230,7 +281,8 @@ export function AdForm({ form, back }: { form: AdEditForm; back: string }) {
           media={look.media}
           hasThumbnail={look.hasThumbnail}
           version={look.version && new Date(look.version)}
-          imageSrc={picture ? `/api/generator/images/${picture}` : undefined}
+          imageSrc={picture || ownVideo ? `/api/generator/images/${picture ?? ownVideo?.coverId}` : undefined}
+          videoSrc={ownVideo && `/api/generator/videos/${ownVideo.id}`}
         />
       </section>
 

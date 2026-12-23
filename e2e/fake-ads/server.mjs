@@ -21,6 +21,9 @@
 // Ads for visits, sales and messages (feature 022): an ad set must be optimised as its campaign's objective says; the one
 // pixel (`/act_{id}/adspixels`, Zernio's `/tracking/tags`) and the Page's WhatsApp number (Meta `/{page}` with its own
 // token, Zernio's `/ad-accounts/{act}/presets`) answer reads; Zernio's `/ad-accounts/{act}/messaging-ads` makes a chat ad.
+// A member's own video (feature 022): Meta's upload in parts (`/act_{id}/advideos`) and Zernio's (`/media/uploads`, a PUT
+// to /storage/:id, `/complete`, `/ad-accounts/{act}/videos` as a job); an ad takes only a video that is there whole. The log
+// keeps sizes, never the film. Scenario `video_error`: Meta cannot process it.
 // Edits, copies, archiving and deleting (feature 022): campaigns and ad sets also answer their bid, dates, targeting and
 // what they hold; edits, native copies (`POST /{id}/copies`, one level), Zernio copies (a finished job) and removals show
 // in every later read and list. Checks without a write (`execution_options=["validate_only"]`, Zernio's
@@ -37,6 +40,7 @@
 // lists the events received.
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { Readable } from "node:stream";
 
 const PORT = Number(process.env.PORT ?? 3002);
 const PUBLIC_URL = process.env.PUBLIC_URL ?? `http://localhost:${PORT}`;
@@ -122,6 +126,10 @@ const LINK = "https://sklep.example/zima?utm_source=meta";
 const creativeImage = (adId, n) => `${ASSET_URL}/assets/creatives/${adId}-${n}.png`;
 const videoId = (adId) => `8${adId}`;
 const videoUrl = (id) => `${ASSET_URL}/assets/videos/${id}.mp4`;
+/** Whether an ad can have a video: one of the list above, or a whole one a member sent to the account's library. */
+const knownVideo = (id) => Object.keys(CREATIVES).some((adId) => videoId(adId) === id) || Boolean(state.created.videos.get(id)?.whole);
+// How much of a video Meta asks for at a time: little, so that a test's film goes in parts.
+const VIDEO_PART = 16 * 1024;
 // Bytes the fake serves as every video: enough for a few ranges (players are not expected to decode them).
 const VIDEO = Buffer.alloc(256 * 1024, 7);
 const PREVIEW_FORMATS = ["MOBILE_FEED_STANDARD", "DESKTOP_FEED_STANDARD", "INSTAGRAM_STANDARD", "INSTAGRAM_STORY", "INSTAGRAM_REELS", "FACEBOOK_STORY_MOBILE", "FACEBOOK_REELS_MOBILE"];
@@ -155,7 +163,7 @@ function rawCreative(adId) {
 function graphCreative(adId) {
   const { id, object_story_spec: { link_data: link, video_data: video, ...page } } = rawCreative(adId);
   const base = { id, thumbnail_url: thumbnailUrl(adId), call_to_action_type: (link ?? video).call_to_action.type };
-  if (video) return { ...base, video_id: video.video_id, object_story_spec: { ...page, video_data: { ...video, image_url: creativeImage(adId, 0) } } };
+  if (video) return { ...base, video_id: video.video_id, object_story_spec: { ...page, video_data: { ...video, image_url: adImageUrl(adId) } } };
   const children = link.child_attachments?.map((card, i) => ({ ...card, picture: creativeImage(adId, i + 1) }));
   return { ...base, image_url: adImageUrl(adId), object_story_spec: { ...page, link_data: { ...link, picture: adImageUrl(adId), ...(children && { child_attachments: children }) } } };
 }
@@ -166,7 +174,10 @@ const hasLook = (adId) => Boolean(CREATIVES[adId]) || state.created.creatives.ha
 function zernioMedia(adId) {
   const c = CREATIVES[adId];
   if (!c) return [{ type: "image", url: thumbnailUrl(adId) }];
-  if (c.format === "video") return [{ type: "video", url: videoUrl(videoId(adId)), thumbnailUrl: creativeImage(adId, 0), videoId: videoId(adId), length: 15 }];
+  if (c.format === "video") {
+    const { video_id } = rawCreative(adId).object_story_spec.video_data;
+    return [{ type: "video", url: videoUrl(video_id), thumbnailUrl: creativeImage(adId, 0), videoId: video_id, length: 15 }];
+  }
   if (c.format === "carousel") return c.cards.map((_, i) => ({ type: "image", url: creativeImage(adId, i + 1), index: i }));
   return [{ type: "image", url: creativeImage(adId, 0) }];
 }
@@ -259,7 +270,7 @@ function reset() {
     // Feature 022: edited settings by object id ({ name, bidStrategy, bidAmount, roasFloor, start, end, targeting }).
     edits: new Map(),
     // Feature 015: objects created through the API, by id, and Zernio's answers by Idempotency-Key.
-    created: { campaigns: new Map(), adsets: new Map(), ads: new Map(), creatives: new Map(), forms: new Map([[FORM.id, { ...FORM }]]), images: new Map(), jobs: new Map() },
+    created: { campaigns: new Map(), adsets: new Map(), ads: new Map(), creatives: new Map(), forms: new Map([[FORM.id, { ...FORM }]]), images: new Map(), videos: new Map(), uploads: new Map(), jobs: new Map() },
     createKeys: new Map(),
     zernioLeads: [],
     nativeLeads: [],
@@ -530,6 +541,12 @@ const rawBody = (req) =>
     req.on("end", () => resolve(data));
   });
 
+/** The fields of a multipart form, a file as its size only: the log is no place for a film. */
+async function multipart(req) {
+  const form = await new Response(Readable.toWeb(req), { headers: { "Content-Type": req.headers["content-type"] } }).formData();
+  return Object.fromEntries([...form].map(([key, value]) => [key, typeof value === "string" ? value : { bytes: value.size }]));
+}
+
 /** A webhook as Zernio shows it (never its secret). */
 const publicWebhook = (webhook) => {
   const shown = { ...webhook };
@@ -751,10 +768,32 @@ function addForm(form) {
   return id;
 }
 
+/** Meta's upload of a video in parts (feature 022): a session says what it wants next, and the library has the film once all of it came. */
+function metaVideo(res, accountId, fields) {
+  const wants = (video) => ({ start_offset: String(video.received), end_offset: String(Math.min(video.size, video.received + VIDEO_PART)) });
+  if (fields.upload_phase === "start") {
+    const video = { id: newId(), accountId, size: Number(fields.file_size), received: 0, reads: 0, whole: false };
+    if (!video.size) return graphError(res, 100);
+    state.created.videos.set(video.id, video);
+    return send(res, 200, { video_id: video.id, upload_session_id: video.id, ...wants(video) });
+  }
+  const video = state.created.videos.get(fields.upload_session_id);
+  if (!video || video.whole) return graphError(res, 100);
+  if (fields.upload_phase === "transfer") {
+    const bytes = fields.video_file_chunk?.bytes ?? 0;
+    if (Number(fields.start_offset) !== video.received || !bytes || video.received + bytes > video.size) return graphError(res, 100, 1363037);
+    video.received += bytes;
+    return send(res, 200, wants(video));
+  }
+  if (fields.upload_phase !== "finish" || video.received !== video.size) return graphError(res, 100);
+  video.whole = true;
+  return send(res, 200, { success: true });
+}
+
 /** Meta's create edges (feature 015): form fields as Graph takes them, each object made paused as asked. */
 async function metaCreate(req, res, path, [, accountId, edge, pageId]) {
   const entry = state.log.at(-1);
-  const fields = Object.fromEntries(new URLSearchParams(await rawBody(req)));
+  const fields = req.headers["content-type"]?.startsWith("multipart/form-data") ? await multipart(req) : Object.fromEntries(new URLSearchParams(await rawBody(req)));
   Object.assign(entry, { body: fields, contentType: req.headers["content-type"] ?? null });
   const token = bearer(req);
   if (fields.appsecret_proof !== createHmac("sha256", APP_SECRET).update(token).digest("hex")) return graphError(res, 190, 467);
@@ -782,6 +821,7 @@ async function metaCreate(req, res, path, [, accountId, edge, pageId]) {
     state.created.images.set(hash, { hash, url });
     return send(res, 200, { images: { bytes: { hash, url } } });
   }
+  if (edge === "advideos") return metaVideo(res, accountId, fields);
   const id = newId();
   if (edge === "campaigns") {
     if (missing(fields, ["name", "objective", "status", "special_ad_categories"])) return graphError(res, 100);
@@ -798,7 +838,9 @@ async function metaCreate(req, res, path, [, accountId, edge, pageId]) {
     const data = creative.object_story_spec?.link_data ?? creative.object_story_spec?.video_data;
     const target = data?.call_to_action?.value;
     const known = state.created.images.has(data?.image_hash) || Object.keys(ADS).some((adId) => adImageHash(adId) === data?.image_hash);
-    if (!known || !(target?.lead_gen_form_id || target?.link || data.link)) return graphError(res, 100);
+    if (!known || !(target?.lead_gen_form_id || target?.link || target?.app_destination || data.link)) return graphError(res, 100);
+    const film = creative.object_story_spec?.video_data;
+    if (film && !knownVideo(film.video_id)) return graphError(res, 100, 1885252);
     if (creative.degrees_of_freedom_spec?.creative_features_spec?.standard_enhancements) return graphError(res, 100, 3858504);
     if (refusesName(fields.object_story_spec)) return send(res, 400, { error: TEXT_REFUSAL });
     if (fields.execution_options) return send(res, 200, { success: true });
@@ -813,7 +855,7 @@ async function metaCreate(req, res, path, [, accountId, edge, pageId]) {
 
 async function meta(req, res, url) {
   const path = url.pathname.slice("/meta".length);
-  const create = req.method === "POST" && path.match(/^\/(?:act_(\d+)\/(adimages|campaigns|adsets|adcreatives|ads)|(\d+)\/leadgen_forms)$/);
+  const create = req.method === "POST" && path.match(/^\/(?:act_(\d+)\/(adimages|advideos|campaigns|adsets|adcreatives|ads)|(\d+)\/leadgen_forms)$/);
   if (create) return metaCreate(req, res, path, create);
   const [, write, copies] = (req.method === "POST" && path.match(/^\/(\d+)(\/copies)?$/)) || [];
   if (write) {
@@ -994,10 +1036,16 @@ async function meta(req, res, url) {
     if (!adset) return graphError(res, 100, 33);
     return send(res, 200, { id: adId, account_id: adset.account_id, ads: { data: accountObjects("ads", adset.account_id).filter((a) => !a.deleted && a.adset_id === adId).map(({ id }) => ({ id })) } });
   }
+  // A film sent to the library: Meta works on it for a while. Scenario `video_error`: it cannot.
+  if (adId && url.searchParams.get("fields") === "status") {
+    const video = state.created.videos.get(adId);
+    if (!video?.whole) return graphError(res, 100, 33);
+    return send(res, 200, { id: adId, status: { video_status: state.scenario === "video_error" ? "error" : ++video.reads > 1 ? "ready" : "processing" } });
+  }
   if (adId && url.searchParams.get("fields") === "source,picture") {
+    if (!knownVideo(adId)) return graphError(res, 100, 33);
     const ad = Object.keys(CREATIVES).find((id) => videoId(id) === adId);
-    if (!ad) return graphError(res, 100, 33);
-    return send(res, 200, { id: adId, source: videoUrl(adId), picture: creativeImage(ad, 0) });
+    return send(res, 200, { id: adId, source: videoUrl(adId), picture: ad ? creativeImage(ad, 0) : thumbnailUrl("7101") });
   }
   if (adId) {
     const found = ADS[adId] && adOf(adId);
@@ -1022,9 +1070,9 @@ async function meta(req, res, url) {
 // The settings of an ad set an edit through Zernio may name (feature 022).
 const ADSET_EDITS = ["name", "bidStrategy", "bidAmount", "roasAverageFloor", "platformSpecificData", "rawTargeting", "placements", "targeting"];
 const zernioRefusal = (res, platformError = REFUSAL) => send(res, 400, { error: { code: "platform_api_error", type: "platform_error", message: REFUSAL.message, retryable: false, requestId: "fake", details: { platformError } } });
-const CREATIVE_EDITS = ["body", "headline", "description", "callToAction", "linkUrl", "imageUrl", "leadGenFormId"];
+const CREATIVE_EDITS = ["body", "headline", "description", "callToAction", "linkUrl", "imageUrl", "leadGenFormId", "videoId"];
 /** A new creative of an ad through Zernio (feature 022): Meta's own with only the named parts changed; its id. */
-function zernioCreative(adId, { body, headline, description, callToAction, linkUrl, imageUrl, leadGenFormId }) {
+function zernioCreative(adId, { body, headline, description, callToAction, linkUrl, imageUrl, leadGenFormId, videoId: film }) {
   const { object_story_spec: { link_data: link, video_data: video, ...page }, ...rest } = rawCreative(adId);
   const { type, value } = (link ?? video).call_to_action;
   const image = [...state.created.images.values()].find((i) => i.url === imageUrl);
@@ -1035,6 +1083,7 @@ function zernioCreative(adId, { body, headline, description, callToAction, linkU
     ...(description !== undefined && { [video ? "link_description" : "description"]: description || undefined }),
     ...(linkUrl && link && { link: linkUrl }),
     ...(image && { image_hash: image.hash }),
+    ...(film && { video_id: film }),
     call_to_action: { type: callToAction ?? type, value: { ...value, ...(linkUrl && { link: linkUrl }), ...(leadGenFormId && { lead_gen_form_id: leadGenFormId }) } },
   };
   const id = newId();
@@ -1284,7 +1333,7 @@ async function zernio(req, res, url) {
       ...(url.searchParams.get("include") === "details" && {
         details: {
           creative: c
-            ? { body: data.message, headline: data.title ?? data.name, description: data.link_description ?? data.description ?? null, callToAction: data.call_to_action.type, linkUrl: data.call_to_action.value.link, imageUrl: creativeImage(zernioAd, 0), thumbnailUrl: creativeImage(zernioAd, 0), pageId: PAGE.id, ...(c.format === "video" && { videoId: videoId(zernioAd) }), ...(c.cards && { mediaUrls: c.cards.map((_, i) => creativeImage(zernioAd, i + 1)) }) }
+            ? { body: data.message, headline: data.title ?? data.name, description: data.link_description ?? data.description ?? null, callToAction: data.call_to_action.type, linkUrl: data.call_to_action.value.link, imageUrl: creativeImage(zernioAd, 0), thumbnailUrl: creativeImage(zernioAd, 0), pageId: PAGE.id, ...(video && { videoId: video.video_id }), ...(c.cards && { mediaUrls: c.cards.map((_, i) => creativeImage(zernioAd, i + 1)) }) }
             : { imageUrl: thumbnailUrl(zernioAd), thumbnailUrl: thumbnailUrl(zernioAd), body: "Zimowa wyprzedaż: -30% na wszystko" },
         },
       }),
@@ -1365,6 +1414,9 @@ async function zernioPublish(req, res, url, path) {
       return remember(202, { ...job, status: "queued", progress: { done: 0, total: 1 }, result: null });
     };
     const chat = adEdge === "messaging-ads";
+    // One of the two, and a video only with its cover and once it is in the library.
+    if (Boolean(input.imageUrl) === Boolean(input.video)) return zernioError(res, 400, "missing_required_field");
+    if (input.video && (!input.video.thumbnailUrl || !knownVideo(input.video.id))) return zernioError(res, 400, "invalid_field_value", "video");
     const into = input.adSetId && adsetOf(input.adSetId);
     if (input.adSetId) {
       // One ad for an ad set that is there already, which keeps its campaign, budget, audience and goal.
@@ -1376,7 +1428,7 @@ async function zernioPublish(req, res, url, path) {
     }
     const objective = chat ? "OUTCOME_ENGAGEMENT" : Object.keys(DELIVERY).find((o) => DELIVERY[o].zernio && DELIVERY[o].zernio === input.goal);
     const own = { OUTCOME_LEADS: ["leadGenFormId"], OUTCOME_SALES: ["promotedObject"], OUTCOME_ENGAGEMENT: ["destinations"] }[objective] ?? [];
-    const required = ["name", "adSetName", "budgetAmount", "countries", "imageUrl", "body", "headline", "pageId", ...(chat ? [] : ["callToAction"]), ...own];
+    const required = ["name", "adSetName", "budgetAmount", "countries", "body", "headline", "pageId", ...(chat ? [] : ["callToAction"]), ...own];
     if (!objective || required.some((name) => input[name] === undefined) || !(input.campaignName || input.existingCampaignId)) return zernioError(res, 400, "missing_required_field");
     const status = input.status ?? "ACTIVE";
     const campaignId = input.existingCampaignId ?? newId();
@@ -1387,7 +1439,37 @@ async function zernioPublish(req, res, url, path) {
     state.created.ads.set(adId, { id: adId, name: input.name, accountId, adsetId, adsetName: input.adSetName, campaignId, status });
     return queued(adId, campaignId, adsetId);
   }
+  // An own video (feature 022): a place in Zernio's storage, the word that it is there, and the job that hands it to Meta.
+  const [, uploads, uploaded, videoAccount] = (req.method === "POST" && path.match(/^\/(?:(media\/uploads)(?:\/([\w-]+)\/complete)?|ad-accounts\/act_(\d+)\/videos)$/)) || [];
+  if (uploads || videoAccount) {
+    const input = await body(req);
+    const key = req.headers["idempotency-key"] ?? null;
+    Object.assign(state.log.at(-1), { body: input, idempotencyKey: key });
+    if (state.scenario === "write_forbidden") return zernioError(res, 403, "ads_connection_read_only");
+    if (uploaded) {
+      const upload = state.created.uploads.get(uploaded);
+      return upload && upload.received === upload.size ? send(res, 200, { id: uploaded, status: "ready", url: upload.url }) : zernioError(res, 409, "upload_incomplete");
+    }
+    if (uploads) {
+      if (!input.filename || input.contentType !== "video/mp4" || !input.size) return zernioError(res, 400, "missing_required_field");
+      const id = `upl_${state.next++}`;
+      const upload = { id, uploadUrl: `${ASSET_URL}/storage/${id}?X-Amz-Signature=fake`, url: `https://media.zernio.com/temp/${id}.mp4`, size: input.size, received: 0 };
+      state.created.uploads.set(id, upload);
+      return send(res, 201, { id, uploadUrl: upload.uploadUrl, url: upload.url, expiresIn: 3600 });
+    }
+    if (!key || !url.searchParams.get("connectionId")) return zernioError(res, 400, "missing_required_field");
+    const upload = [...state.created.uploads.values()].find((u) => u.url === input.videoUrl && u.received === u.size);
+    if (!upload) return zernioError(res, 400, "invalid_field_value", "videoUrl");
+    const id = newId();
+    state.created.videos.set(id, { id, accountId: videoAccount, size: upload.size, whole: true });
+    const job = { id: `job_${state.next++}`, type: "ad_video_upload", status: "succeeded", progress: { done: 1, total: 1 }, result: { platformVideoId: id, thumbnailUrl: null }, errors: [] };
+    state.created.jobs.set(job.id, job);
+    return send(res, 202, { ...job, status: "queued", progress: { done: 0, total: 1 }, result: null });
+  }
+  const libraryVideo = req.method === "GET" && path.match(/^\/ad-accounts\/act_\d+\/videos\/(\d+)$/)?.[1];
+  if (libraryVideo) return knownVideo(libraryVideo) ? send(res, 200, { id: libraryVideo, status: "ready" }) : zernioError(res, 404, "resource_not_found");
   const jobId = req.method === "GET" && path.match(/^\/jobs\/([\w-]+)$/)?.[1];
+  if (state.scenario === "video_error" && state.created.jobs.get(jobId)?.type === "ad_video_upload") return send(res, 200, { ...state.created.jobs.get(jobId), status: "failed", result: null });
   if (jobId) return state.created.jobs.has(jobId) ? send(res, 200, state.created.jobs.get(jobId)) : zernioError(res, 404, "not_found");
   const [, deletedKind, deleted] = (req.method === "DELETE" && path.match(/^\/(campaigns|ad-sets|ads)\/(\d+)$/)) || [];
   if (deleted) {
@@ -1898,8 +1980,16 @@ createServer(async (req, res) => {
     const video = url.pathname.match(/^\/assets\/videos\/(\d+)\.mp4$/);
     if (video && req.method === "GET") {
       state.log.push({ method: req.method, path: url.pathname, query: [], range: req.headers.range ?? null, cookie: Boolean(req.headers.cookie), authorization: Boolean(req.headers.authorization) });
-      if (!Object.keys(CREATIVES).some((id) => videoId(id) === video[1])) return send(res, 404, { error: "not found" });
+      if (!knownVideo(video[1])) return send(res, 404, { error: "not found" });
       return sendRange(req, res, VIDEO, "video/mp4");
+    }
+    // The storage behind Zernio's uploads: the address is the permission, so no key may come with a file.
+    const stored = req.method === "PUT" && state.created.uploads.get(url.pathname.match(/^\/storage\/([\w-]+)$/)?.[1]);
+    if (stored) {
+      for await (const chunk of req) stored.received += chunk.length;
+      state.log.push({ method: req.method, path: url.pathname, query: [...url.searchParams.keys()], bytes: stored.received, authorization: Boolean(req.headers.authorization) });
+      res.writeHead(200);
+      return res.end();
     }
     const generated = url.pathname.match(/^\/runware-images\/([\w-]+)\.jpg$/);
     if (generated && req.method === "GET") {

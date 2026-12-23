@@ -27,7 +27,9 @@ export const flowSchema = z.object({
   /** The details the AI wrote from the offer: replaced when the offer changes, unless a member changed them. */
   filled: kept(z.record(z.string(), z.string())),
   pick: kept(z.object({ versionId: z.uuid(), adIndex: z.number().int().min(0).max(4) })),
+  /** The picture; with a video its cover. */
   imageId: kept(z.uuid()),
+  videoId: kept(z.uuid()),
   /** Where the ad was asked for from the campaigns view; the fourth step starts there, and keeps it as chosen there. */
   join: kept(joinShape),
   place: kept(placeInput),

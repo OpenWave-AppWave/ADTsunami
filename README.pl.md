@@ -50,7 +50,7 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   zmianę względem poprzedniego okresu. Naraz można wstrzymać albo wznowić do 20 pozycji.
 - Edytujesz nazwę, daty, strategię stawek, odbiorców i umiejscowienia, duplikujesz kampanię, zestaw reklam albo
   reklamę (kopia startuje wstrzymana), a archiwizujesz albo usuwasz po wpisaniu nazwy.
-- W reklamie zmieniasz teksty, przycisk, link, formularz i zdjęcie (wygenerowany obraz albo własne zdjęcie), a obok
+- W reklamie zmieniasz teksty, przycisk, link, formularz, zdjęcie (wygenerowany obraz albo własne) i film, a obok
   widzisz podgląd. Zanim cokolwiek trafi do Meta, porównujesz starą i nową wersję.
 - Formularze: wszystkie formularze błyskawiczne Twoich stron i leady z nich. Nowy zbudujesz z pomocą AI albo
   samodzielnie, z podglądem na żywo: wstęp, dane kontaktowe, własne pytania, zgody i podziękowanie. Istniejący poprawisz
@@ -78,7 +78,7 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   Meta) albo wiadomości w Messengerze, na Instagramie lub w WhatsAppie, z powitaniem i gotowymi pytaniami.
 - AI pisze trzy teksty do wyboru (dla leadów też formularz błyskawiczny), z samej oferty albo na wzór Twojej zwycięskiej reklamy.
   Obrazy pochodzą z [Runware](https://runware.ai), w ramach ustawionego przez Ciebie miesięcznego budżetu; możesz też
-  użyć własnego zdjęcia albo obrazu z innej reklamy. Bez klucza AI tekst napiszesz samodzielnie.
+  użyć własnego zdjęcia lub filmu (MP4 albo MOV, do 200 MB i 4 minut) albo obrazu z innej reklamy. Bez klucza AI tekst napiszesz samodzielnie.
 - Strona, odbiorcy, formularz i budżet dzienny są już wypełnione na podstawie ostatniej kampanii i celu leadów.
 - Zestaw do kampanii albo reklamę do zestawu dodasz prosto z widoku kampanii. Reklama w istniejącym zestawie dzieli jego
   budżet, odbiorców i daty.

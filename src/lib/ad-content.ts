@@ -75,7 +75,8 @@ export type AdShape = {
   fixed: "post" | "dynamic" | "unknown" | null;
   pageId: string | null;
   values: ContentValues;
-  can: Record<keyof ContentValues | "picture", boolean>;
+  /** `picture`: of an ad with a video its cover; `video`: another one, or one in place of the picture. */
+  can: Record<keyof ContentValues | "picture" | "video", boolean>;
 };
 
 const text = (value: unknown) => (typeof value === "string" && value ? value : null);
@@ -83,8 +84,16 @@ const metaId = (value: unknown) => (/^\d{1,32}$/.test(String(value)) ? String(va
 const only = (value: unknown, keys: readonly string[]) => Object.keys(record(value)).every((key) => keys.includes(key));
 const filled = (value: unknown) => (typeof value === "object" && value !== null ? Object.keys(value).length > 0 : Boolean(value));
 
-/** Which kind of ad a live creative is, what the form shows of it and what may change. */
-export function adShape(creative: RawCreative | null): AdShape {
+/** What of an ad with a picture an ad with a video has a place for, by the name there; besides these only the link, which moves to the button. */
+const VIDEO_NAMES = { message: "message", name: "title", description: "link_description", image_hash: "image_hash", call_to_action: "call_to_action" } as const;
+/** Goes with the picture. */
+const PICTURE_ONLY = ["picture", "image_crops", "attachment_style"];
+
+/**
+ * Which kind of ad a live creative is, what the form shows of it and what may change. Zernio changes a video, but takes
+ * no cover for it, and a video in place of a picture only when it may make the whole ad anew, without what is not named.
+ */
+export function adShape(creative: RawCreative | null, source: "native" | "zernio" = "native"): AdShape {
   const story = record(creative?.object_story_spec);
   const pageId = metaId(story.page_id);
   const fixed = (why: AdShape["fixed"]): AdShape => ({
@@ -92,7 +101,7 @@ export function adShape(creative: RawCreative | null): AdShape {
     fixed: why,
     pageId,
     values: { text: null, headline: null, description: null, button: null, link: null, form: null },
-    can: { text: false, headline: false, description: false, button: false, link: false, form: false, picture: false },
+    can: { text: false, headline: false, description: false, button: false, link: false, form: false, picture: false, video: false },
   });
   if (!creative) return fixed("unknown");
   if (DYNAMIC_PARTS.some((part) => filled(creative[part])) || filled(story.template_data) || filled(story.product_data)) return fixed("dynamic");
@@ -111,6 +120,10 @@ export function adShape(creative: RawCreative | null): AdShape {
   const plain = only(target, PLAIN_VALUE);
   const form = metaId(target.lead_gen_form_id);
   const link = text(video ? target.link : data.link);
+  // Media picked for single placements would stay the old ones.
+  const single = !filled(creative.platform_customizations) && !filled(creative.portrait_customizations);
+  const native = source === "native";
+  const fits = plain && filled(button) && Object.entries(data).every(([key, value]) => !filled(value) || key in VIDEO_NAMES || key === "link" || key === "caption" || PICTURE_ONLY.includes(key));
   return {
     kind: video ? "video" : "image",
     fixed: null,
@@ -125,8 +138,8 @@ export function adShape(creative: RawCreative | null): AdShape {
       // A lead ad's link is always Meta's own form address.
       link: plain && !form && link !== null,
       form: form !== null,
-      // Pictures picked for single placements would stay the old ones.
-      picture: !video && !filled(creative.platform_customizations) && !filled(creative.portrait_customizations),
+      picture: single && (!video || native),
+      video: single && (video || (native && fits)),
     },
   };
 }
@@ -140,7 +153,7 @@ export function buttonsFor({ values }: Pick<AdShape, "values">): string[] {
 /** Members type and Meta answers different line ends; the text is the same. */
 export const tidyText = (value: string | null | undefined) => (value ?? "").replace(/\r\n?/g, "\n").trim();
 
-export type AdValues = ContentValues & { name: string; picture: string | null };
+export type AdValues = ContentValues & { name: string; picture: string | null; video: string | null };
 
 /**
  * Both sides of the edit a member asked for, holding only what differs from the live ad, or the code of the first value
@@ -148,7 +161,7 @@ export type AdValues = ContentValues & { name: string; picture: string | null };
  * edit of the five parts it calls the full set would build the ad from nothing, without what this app keeps.
  */
 export function planContent(ad: { name: string | null; creative: RawCreative | null }, values: AdValues, forms: { id: string; name: string }[], source: "native" | "zernio") {
-  const { values: shown, can } = adShape(ad.creative);
+  const { values: shown, can } = adShape(ad.creative, source);
   const before: AdContent & { name?: string; creative?: RawCreative } = {};
   const after: AdContent & { name?: string } = {};
   const name = values.name.trim();
@@ -188,7 +201,12 @@ export function planContent(ad: { name: string | null; creative: RawCreative | n
     if (!can.picture) return { error: "invalid" };
     after.picture = values.picture;
   }
-  if (source === "zernio" && after.text && after.headline && after.button && after.link && after.picture) return { error: "edit_in_two" };
+  if (values.video) {
+    // Meta wants a cover next to a video; Zernio has no place for one.
+    if (!can.video || (source === "native" && !values.picture)) return { error: "invalid" };
+    after.video = values.video;
+  }
+  if (source === "zernio" && after.text && after.headline && after.button && after.link && (after.picture || after.video)) return { error: "edit_in_two" };
   if (Object.keys(after).some((field) => field !== "name")) before.creative = ad.creative as RawCreative;
   return Object.keys(after).length ? { before, after } : { error: "nothing_changed" };
 }
@@ -216,11 +234,22 @@ function keptEnhancements(value: unknown) {
   return { ...rest, ...(features.length > 0 && { creative_features_spec: Object.fromEntries(features) }) };
 }
 
-/** The new creative of an edit: the ad's own as it was read, with the member's changes; `imageHash` is the new picture's. */
-export function rebuiltCreative(creative: RawCreative, changes: AdContent, imageHash?: string): Record<string, unknown> {
+/** The post of an ad with a picture as that of one with a video, whose button alone says where it leads. */
+function asVideoPost(data: Record<string, unknown>): Record<string, unknown> {
+  const button = record(data.call_to_action);
+  const target = record(button.value);
+  const moved = Object.entries(VIDEO_NAMES).flatMap(([from, to]) => (data[from] === undefined ? [] : [[to, data[from]]]));
+  return { ...Object.fromEntries(moved), call_to_action: { ...button, value: { ...target, link: target.link ?? data.link, ...(data.caption ? { link_caption: data.caption } : {}) } } };
+}
+
+/**
+ * The new creative of an edit: the ad's own as it was read, with the member's changes; `imageHash` is the new picture's
+ * (or cover's), `videoId` the new video's in the account's library.
+ */
+export function rebuiltCreative(creative: RawCreative, changes: AdContent, imageHash?: string, videoId?: string): Record<string, unknown> {
   const story = record(creative.object_story_spec);
   const video = filled(story.video_data);
-  const data = byHash({ ...record(video ? story.video_data : story.link_data) }, video ? "image_url" : "picture");
+  let data = byHash({ ...record(video ? story.video_data : story.link_data) }, video ? "image_url" : "picture");
   const put = (key: string, value: string | null | undefined) => {
     if (value === null) delete data[key];
     else if (value !== undefined) data[key] = value;
@@ -249,7 +278,14 @@ export function rebuiltCreative(creative: RawCreative, changes: AdContent, image
   if (imageHash) {
     data.image_hash = imageHash;
     delete data.picture;
+    delete data.image_url;
     delete data.image_crops;
+  }
+  if (videoId) {
+    if (!video) data = asVideoPost(data);
+    data.video_id = videoId;
+    // The captions of the former one.
+    delete data.caption_ids;
   }
   const instagram = metaId(story.instagram_user_id) ?? metaId(creative.instagram_user_id);
   const asTaken: Partial<Record<(typeof KEPT_SPECS)[number], (value: unknown) => unknown>> = {
@@ -259,7 +295,7 @@ export function rebuiltCreative(creative: RawCreative, changes: AdContent, image
   };
   const kept = [...KEPT_VALUES.map((key): [string, unknown] => [key, creative[key]]), ...KEPT_SPECS.map((key): [string, unknown] => [key, asTaken[key] ? asTaken[key](creative[key]) : creative[key]])];
   return {
-    object_story_spec: { page_id: story.page_id, ...(instagram && { instagram_user_id: instagram }), [video ? "video_data" : "link_data"]: data },
+    object_story_spec: { page_id: story.page_id, ...(instagram && { instagram_user_id: instagram }), [video || videoId ? "video_data" : "link_data"]: data },
     ...Object.fromEntries(kept.filter(([, value]) => filled(value))),
   };
 }

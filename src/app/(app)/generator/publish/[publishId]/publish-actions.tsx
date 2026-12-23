@@ -30,7 +30,8 @@ export function PublishActions({ id, adOnly, canContinue, canDelete }: { id: str
       router.refresh();
       if (!result.ok) return setError(errorText(result.error));
       setDeleting(false);
-      toast({ title: t(action === "continuePublish" ? "continued" : "deleted") });
+      // With a video on the way the page itself shows how it goes.
+      if (!("running" in result && result.running)) toast({ title: t(action === "continuePublish" ? "continued" : "deleted") });
     });
 
   return (

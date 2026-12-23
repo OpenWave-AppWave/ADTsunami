@@ -7,6 +7,7 @@ import { cn } from "cn";
 import { AdImage } from "@/components/ad-parts";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
+import { useOwnVideos, VideoCell, VideoUpload } from "@/components/own-videos";
 import { PhotoUpload } from "@/components/photo-upload";
 import { Control } from "@/components/picture-choice";
 import { Textarea } from "@/components/textarea";
@@ -15,13 +16,13 @@ import { Button } from "@/components/ui/button";
 import { Radio } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { ProgressWave } from "@/components/wave-mark";
-import { FORMATS, type Format, IMAGE_MODELS, UPLOAD } from "@/lib/ad-generator/constants";
+import { FORMATS, type Format, IMAGE_MODELS, type OwnVideo, UPLOAD } from "@/lib/ad-generator/constants";
 import type { BriefImage } from "@/lib/ad-generator/service";
 import type { Flow } from "@/lib/ad-generator/steps";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
-import { choosePictureAction, takeAdPictureAction } from "./actions";
+import { choosePictureAction, chooseVideoAction, takeAdPictureAction } from "./actions";
 import { type AiBlock, AiNotice, Fold, StepBar, useGo } from "./parts";
 
 // Product names, the same in every language.
@@ -41,19 +42,23 @@ type Props = {
   /** The ad's pictures, those of the picked text first. */
   images: BriefImage[];
   imageId: string | null;
+  /** The ad's own videos, the newest first. */
+  videos: OwnVideo[];
+  videoId: string | null;
   /** The team's best ads whose picture can be taken. */
   others: { id: string; name: string }[];
   blocked: AiBlock;
 };
 
-/** Step 3: one picture, generated on demand, the member's own, or one of an ad that already does well. */
-export function ImageStep({ id, pick, idea, images, imageId, others, blocked }: Props) {
+/** Step 3: one picture, generated on demand, the member's own, or one of an ad that already does well; or the member's own video. */
+export function ImageStep({ id, pick, idea, images, imageId, videos: stored, videoId, others, blocked }: Props) {
   const t = useTranslations("newAd.image");
   const errorText = useErrorText("newAd");
   const format = useFormatter();
   const router = useRouter();
-  // A picture made for this very text is the likely one.
-  const [chosen, setChosen] = useState(imageId ?? images.find((i) => i.status === "done" && i.versionId === pick.versionId && i.adIndex === pick.adIndex)?.id ?? null);
+  const { videos, add, remove } = useOwnVideos(stored);
+  // A picture made for this very text is the likely one, else the last film. The id of a picture or of a video.
+  const [chosen, setChosen] = useState(videoId ?? imageId ?? images.find((i) => i.status === "done" && i.versionId === pick.versionId && i.adIndex === pick.adIndex)?.id ?? stored.find((v) => v.status === "ready")?.id ?? null);
   const [model, setModel] = useState<string>(IMAGE_MODELS[0].id);
   const [shape, setShape] = useState<Format>("square");
   const [count, setCount] = useState(1);
@@ -80,7 +85,8 @@ export function ImageStep({ id, pick, idea, images, imageId, others, blocked }: 
   const settled = shown.filter((img) => batch.includes(img.id) && img.status !== "pending").length;
   // Until the member chooses, the newest finished picture is the one; one that is gone counts as none.
   const done = shown.filter((img) => img.status === "done");
-  const current = done.find((img) => img.id === chosen)?.id ?? done.find((img) => batch.includes(img.id))?.id ?? null;
+  const video = videos.find((v) => v.id === chosen && v.status === "ready")?.id;
+  const current = video ?? done.find((img) => img.id === chosen)?.id ?? done.find((img) => batch.includes(img.id))?.id ?? null;
 
   useEffect(() => {
     if (!waitingKey) return;
@@ -117,9 +123,11 @@ export function ImageStep({ id, pick, idea, images, imageId, others, blocked }: 
     });
   const next = () =>
     startSaving(async () => {
+      // Chosen as it was sent, and still being checked: another one would go on in its place.
+      if (videos.some((v) => v.id === chosen && v.status === "checking")) return setError(errorText("video_checking"));
       if (!current) return setError(t("needed"));
       setError(null);
-      const result = await choosePictureAction(id, current);
+      const result = await (video ? chooseVideoAction : choosePictureAction)(id, current);
       if (!result.ok) return setError(errorText(result.error));
       go(`/generator/${id}?step=place`);
     });
@@ -140,10 +148,24 @@ export function ImageStep({ id, pick, idea, images, imageId, others, blocked }: 
     >
       <div className="grid content-start gap-6">
         {open && <TideProgress label={t("progress", { count: batch.length })} value={settled} of={batch.length} expect={t("expect")} />}
-        {shown.length > 0 && (
+        {shown.length + videos.length > 0 && (
           <fieldset className="min-w-0">
             <legend className="sr-only">{t("legend")}</legend>
             <div className="grid grid-cols-2 gap-3 @xl/main:grid-cols-3 @3xl/main:grid-cols-4">
+              {videos.map((v, n) => (
+                <VideoCell
+                  key={v.id}
+                  video={v}
+                  name={t("video", { n: videos.length - n })}
+                  group="ad-image"
+                  checked={current === v.id}
+                  onChoose={() => {
+                    setChosen(v.id);
+                    setError(null);
+                  }}
+                  onRemove={() => void remove(v.id)}
+                />
+              ))}
               {shown.map((img, n) => {
                 const own = img.format === UPLOAD;
                 const name = t(own ? "own" : "generated", { n: shown.length - n });
@@ -207,6 +229,14 @@ export function ImageStep({ id, pick, idea, images, imageId, others, blocked }: 
               {t("photoTitle")}
             </h2>
             <PhotoUpload place={pick} onUploaded={added} />
+            <VideoUpload
+              briefId={id}
+              onUploaded={(uploaded) => {
+                add(uploaded);
+                setChosen(uploaded);
+                setError(null);
+              }}
+            />
           </section>
         </div>
 

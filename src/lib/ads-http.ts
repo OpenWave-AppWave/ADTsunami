@@ -5,9 +5,10 @@
  * accounts (feature 014: a status between active and paused, a daily or lifetime budget; feature 015: a paused ad for
  * leads, visits, sales or messages created from the generator with its campaign, ad set, creative, image and form, and deleting what a publish created;
  * feature 022: a member's edit, paused copy, archiving or deletion of a campaign, ad set or ad, with the picture and the
- * creative an edited ad needs, a lead form created or archived by itself) go only through `adsWrite`, which sends exactly what one confirmed, still pending
+ * creative an edited ad needs, a lead form created or archived by itself, a member's own video in the account's library)
+ * go only through `adsWrite`, which sends exactly what one confirmed, still pending
  * `ad_change` row says, on its own list (`WRITE_ROUTES`). `validateEdit` asks Meta whether it would take an edit and can
- * send nothing that changes anything.
+ * send nothing that changes anything. The only other host is the storage behind Zernio's upload (`isStorageUrl`).
  */
 
 import { and, eq, sql } from "drizzle-orm";
@@ -18,7 +19,9 @@ import { BID_STRATEGIES, canonical, GEO_KEYS, PLACEMENTS, type Recorded, type Ta
 import { MAX_TARGETING } from "@/lib/ad-object";
 import { PREVIEW_FORMATS } from "@/lib/ad-preview";
 import { GOALS, OBJECTIVES } from "@/lib/ad-goals";
-import { CHAT_APPS, CHAT_LIMITS, type ChatApp, LEAD_CTAS, LINK_CTAS, SALE_EVENTS } from "@/lib/ad-publish-plan";
+import { MAX_VIDEO_BYTES } from "@/lib/ad-generator/constants";
+import { CHAT_APPS, CHAT_LIMITS, type ChatApp, LEAD_CTAS, LEAD_LINK, LINK_CTAS, SALE_EVENTS } from "@/lib/ad-publish-plan";
+import { videoBlob } from "@/lib/ad-videos";
 import { db } from "@/lib/db";
 import { CONTACT_FIELDS, CONTACT_TYPES, FORM_LIMITS, FORM_LOCALES, isHttpsUrl, LIVE_FORM_FIELDS } from "@/lib/lead-form";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
@@ -60,6 +63,8 @@ export const AD_PREVIEW_FIELDS =
   "id,effective_status,creative{id,title,body,call_to_action_type,image_url,thumbnail_url,video_id,object_story_spec,asset_feed_spec,link_url,instagram_permalink_url}";
 /** A video's fresh source address and poster (feature 008), read when a member presses Play. */
 export const VIDEO_FIELDS = "source,picture";
+/** Whether Meta finished processing a video in an ad account's library (feature 022). */
+export const VIDEO_STATUS_FIELDS = "status";
 /**
  * What a change shows and what is read back after it (feature 014), natively on `/{id}` and through Zernio's live read
  * of Meta fields: a campaign with its ad sets, an ad set, an ad.
@@ -133,7 +138,7 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
     method: "GET",
     path: /^\/\d{1,32}$/,
     query: ["fields", "thumbnail_width", "thumbnail_height", "appsecret_proof"],
-    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS, CAMPAIGN_SETUP_FIELDS, ADSET_SETUP_FIELDS, ADSET_JOIN_FIELDS, CAMPAIGN_EDIT_FIELDS, ADSET_EDIT_FIELDS, AD_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS, ADSET_TREE_FIELDS, LIVE_FORM_FIELDS, PAGE_CHAT_FIELDS] },
+    fixed: { fields: [AD_FIELDS, AD_PREVIEW_FIELDS, VIDEO_FIELDS, VIDEO_STATUS_FIELDS, CAMPAIGN_FIELDS, ADSET_FIELDS, AD_STATUS_FIELDS, ADSET_ADS_FIELDS, CAMPAIGN_SETUP_FIELDS, ADSET_SETUP_FIELDS, ADSET_JOIN_FIELDS, CAMPAIGN_EDIT_FIELDS, ADSET_EDIT_FIELDS, AD_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS, ADSET_TREE_FIELDS, LIVE_FORM_FIELDS, PAGE_CHAT_FIELDS] },
   },
   // The pixels an ad for sales can be counted by (feature 022).
   { service: "meta", method: "GET", path: /^\/act_\d{1,32}\/adspixels$/, query: ["fields", "limit", "after", "appsecret_proof"], fixed: { fields: [PIXEL_FIELDS] } },
@@ -178,6 +183,7 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "zernio", method: "GET", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}\/lead-forms$/, query: ["pageId", "limit", "cursor"] },
   { service: "zernio", method: "GET", path: /^\/lead-forms\/\d{1,32}$/, query: ["accountId", "pageId", "fields"], fixed: { fields: [LIVE_FORM_FIELDS] } },
   { service: "zernio", method: "GET", path: /^\/jobs\/[A-Za-z0-9_-]{1,64}$/, query: [] },
+  { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/videos\/\d{1,32}$/, query: ["connectionId"] },
   // Campaign control (feature 014): live reads before a change and after it; the comparison (feature 016): setup.
   { service: "zernio", method: "GET", path: /^\/campaigns\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [CAMPAIGN_FIELDS, CAMPAIGN_SETUP_FIELDS, CAMPAIGN_EDIT_FIELDS, CAMPAIGN_TREE_FIELDS] } },
   { service: "zernio", method: "GET", path: /^\/ad-sets\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [ADSET_FIELDS, ADSET_SETUP_FIELDS, ADSET_JOIN_FIELDS, ADSET_EDIT_FIELDS, ADSET_TREE_FIELDS] } },
@@ -224,7 +230,7 @@ export async function adsRequest(
   assertAllowed(service, method, path, query);
   const url = new URL(base(service) + path);
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
-  return send(url, method, bearer, body === undefined ? undefined : { type: "application/json", text: JSON.stringify(body) }, headers, timeoutMs);
+  return send(url, method, { ...headers, Authorization: `Bearer ${bearer}`, ...(body !== undefined && { "Content-Type": "application/json" }) }, body === undefined ? undefined : JSON.stringify(body), timeoutMs);
 }
 
 // ---- Changes to ad accounts (features 014, 015 and 022)
@@ -238,10 +244,22 @@ export type CopyStep = { source: string } | "rename";
 /** What an edited ad needs before it is changed: its new picture in the account's library, and natively its new creative. */
 export type AdEditStep = "image" | "creative";
 /**
- * What a write needs besides its row: the native proof, the Zernio login it acts through, a stored image's bytes, the
- * step of a copy or of an ad's edit and what it made so far. `check`: Meta is only asked, before the new picture exists there.
+ * One write of a stored video on its way to an ad account's library. Meta takes it in parts within a session, as large as
+ * it asks for; Zernio gives an address to put the file at (`file`), wants to hear that it is there, and then hands it to Meta.
  */
-export type WriteContext = { appsecretProof?: string; zernioAccountId?: string; image?: { bytes: Buffer; type: string }; step?: CopyStep | AdEditStep; made?: Record<string, string> | null; check?: boolean };
+export type VideoStep =
+  | { video: "start" }
+  | { video: "part"; session: string; from: number; to: number }
+  | { video: "finish"; session: string }
+  | { video: "file"; at: string }
+  | { video: "there"; upload: string }
+  | { video: "add"; url: string };
+/**
+ * What a write needs besides its row: the native proof, the Zernio login it acts through, a stored image's bytes or a
+ * stored video's file, the step of a copy, of an ad's edit or of a video, and what it made so far. `check`: Meta is only
+ * asked, before the new picture and the new video exist there.
+ */
+export type WriteContext = { appsecretProof?: string; zernioAccountId?: string; image?: { bytes: Buffer; type: string }; video?: Blob; step?: CopyStep | AdEditStep | VideoStep; made?: Record<string, string> | null; check?: boolean };
 
 const ZERNIO_OBJECTS = { campaign: "campaigns", adset: "ad-sets", ad: "ads" } as const;
 const NATIVE_EDGES = { campaign: "campaigns", adset: "adsets", creative: "adcreatives", ad: "ads", image: "adimages" } as const;
@@ -260,11 +278,12 @@ const NATIVE_EDGES = { campaign: "campaigns", adset: "adsets", creative: "adcrea
 export function writeRequest(change: ChangeRow, context: WriteContext = {}): WriteRequest {
   const { appsecretProof = "", zernioAccountId = "", step, made } = context;
   if (change.field === "edit") return change.objectType === "ad" ? adEditRequest(change, context) : editRequest(change, appsecretProof);
-  if (change.field === "copy") return copyRequest(change, appsecretProof, step === "image" || step === "creative" ? undefined : step, made ?? {});
+  if (change.field === "copy") return copyRequest(change, appsecretProof, step === "rename" || (typeof step === "object" && "source" in step) ? step : undefined, made ?? {});
   if (change.field === "create") {
     const fields = JSON.parse(change.after) as Record<string, unknown>;
     const account = `act_${change.adAccountId}`;
     if (change.objectType === "image") return imageRequest(change, context, fields.filename, change.objectId);
+    if (change.objectType === "video") return videoRequest(change, context, String(fields.video));
     if (change.source === "native") {
       const meta = (path: string, body: Record<string, unknown>): WriteRequest => ({ service: "meta", method: "POST", path, body: { ...body, appsecret_proof: appsecretProof }, headers: {} });
       if (change.objectType === "form") {
@@ -311,6 +330,25 @@ function imageRequest(change: ChangeRow, { appsecretProof = "", zernioAccountId 
     : { service: "zernio", method: "POST", path: `/ad-accounts/${account}/images`, query: { connectionId: zernioAccountId }, body: { imageBase64: `data:${image?.type ?? ""};base64,${bytes}`, filename }, headers: { "Idempotency-Key": key } };
 }
 
+/** One write of a stored video into the ad account's library; through Zernio the file itself goes to its storage (`adsWrite`). */
+function videoRequest(change: ChangeRow, { appsecretProof = "", zernioAccountId = "", video, step }: WriteContext, id: string): WriteRequest {
+  if (!video || typeof step !== "object" || !("video" in step)) throw new ForbiddenCall("a video goes in the steps of its upload, from the stored file");
+  const account = `act_${change.adAccountId}`;
+  const name = `adtsunami-${id.slice(0, 8)}`;
+  if (change.source === "native") {
+    const meta = (body: Record<string, unknown>): WriteRequest => ({ service: "meta", method: "POST", path: `/${account}/advideos`, body: { ...body, appsecret_proof: appsecretProof }, headers: {} });
+    if (step.video === "start") return meta({ upload_phase: "start", file_size: String(video.size) });
+    if (step.video === "part") return meta({ upload_phase: "transfer", upload_session_id: step.session, start_offset: String(step.from), video_file_chunk: video.slice(step.from, step.to) });
+    if (step.video === "finish") return meta({ upload_phase: "finish", upload_session_id: step.session, title: name });
+    throw new ForbiddenCall("Meta takes a video only in the parts of its own upload");
+  }
+  const zernio = (path: string, body: Record<string, unknown>, query?: Record<string, string>): WriteRequest => ({ service: "zernio", method: "POST", path, ...(query && { query }), body, headers: { "Idempotency-Key": `${change.idempotencyKey}-${step.video}` } });
+  if (step.video === "start") return zernio("/media/uploads", { filename: `${name}.mp4`, contentType: "video/mp4", size: video.size });
+  if (step.video === "there") return zernio(`/media/uploads/${step.upload}/complete`, {});
+  if (step.video === "add") return zernio(`/ad-accounts/${account}/videos`, { videoUrl: step.url, name }, { connectionId: zernioAccountId });
+  throw new ForbiddenCall("Zernio takes a video only through its own upload");
+}
+
 /**
  * One write of an ad's edit (feature 022). Meta's creatives never change, so natively the ad's own one, as the member
  * was shown it (the row's `before`), is made again with the row's changes and then set on the ad with a new name;
@@ -321,7 +359,7 @@ function adEditRequest(change: ChangeRow, context: WriteContext): WriteRequest {
   const { appsecretProof: proof = "", step, made, check } = context;
   const { creative } = JSON.parse(change.before ?? "{}") as Recorded;
   const { name, ...content } = JSON.parse(change.after) as Recorded;
-  const { picture } = content;
+  const { picture, video } = content;
   const edited = Object.keys(content).length > 0;
   if (edited && !creative) throw new ForbiddenCall("an ad's content is edited only from the creative its member was shown");
   if (step === "image") {
@@ -331,7 +369,8 @@ function adEditRequest(change: ChangeRow, context: WriteContext): WriteRequest {
   if (change.source === "native") {
     if (step === "creative") {
       if (!edited || !creative || made?.creative || (picture && !made?.image && !check)) throw new ForbiddenCall("an edit makes one creative, with the picture this change uploaded");
-      const parts = Object.entries(rebuiltCreative(creative, content, made?.image)).map(([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)]);
+      if (video && !made?.video && !check) throw new ForbiddenCall("an edit takes only the video that is in the account's library");
+      const parts = Object.entries(rebuiltCreative(creative, content, made?.image, made?.video)).map(([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)]);
       // Meta takes at most 100 characters.
       const called = typeof creative.name === "string" && creative.name ? { name: creative.name.slice(0, 100) } : {};
       return { service: "meta", method: "POST", path: `/act_${change.adAccountId}/adcreatives`, body: { ...called, ...Object.fromEntries(parts), appsecret_proof: proof }, headers: {} };
@@ -339,7 +378,7 @@ function adEditRequest(change: ChangeRow, context: WriteContext): WriteRequest {
     if (edited && !made?.creative) throw new ForbiddenCall("only the creative this change made may be set on the ad");
     return { service: "meta", method: "POST", path: `/${change.objectId}`, body: { ...(name !== undefined && { name }), ...(edited && { creative: JSON.stringify({ creative_id: made?.creative }) }), appsecret_proof: proof }, headers: {} };
   }
-  if (step || (picture && !made?.imageUrl)) throw new ForbiddenCall("Zernio makes the creative itself, with the picture this change uploaded");
+  if (step || (picture && !made?.imageUrl) || (video && !made?.video)) throw new ForbiddenCall("Zernio makes the creative itself, with the picture this change uploaded or a video of the account's library");
   const { text, headline, description, button, link, form } = content;
   const parts = {
     ...(text !== undefined && { body: text }),
@@ -350,6 +389,7 @@ function adEditRequest(change: ChangeRow, context: WriteContext): WriteRequest {
     ...(link !== undefined && { linkUrl: link }),
     ...(form && { leadGenFormId: form.id }),
     ...(picture && { imageUrl: made?.imageUrl }),
+    ...(video && { videoId: made?.video }),
   };
   return { service: "zernio", method: "PATCH", path: `/ads/${change.objectId}`, body: { ...(name !== undefined && { name }), ...(edited && { creative: parts }) }, headers: { "Idempotency-Key": change.idempotencyKey } };
 }
@@ -504,7 +544,8 @@ const welcome = z.strictObject({
     message: z.strictObject({ text: words(CHAT_LIMITS.greeting), ice_breakers: z.array(z.strictObject({ title: words(CHAT_LIMITS.question.native) })).min(1).max(CHAT_LIMITS.questions) }),
   }),
 });
-const linkPost = { image_hash: z.string().regex(/^[0-9a-f]{16,64}$/), message: words(3000), name: words(255), description: words(255).optional() };
+const imageHash = z.string().regex(/^[0-9a-f]{16,64}$/);
+const linkPost = { image_hash: imageHash, message: words(3000), name: words(255), description: words(255).optional() };
 // The post of a new ad: its button opens a form, the ad's own link, or a chat in one app with that app's button.
 const newPost = z.union([
   z.strictObject({ ...linkPost, link: https, call_to_action: z.strictObject({ type: z.enum(LEAD_CTAS), value: z.strictObject({ lead_gen_form_id: metaId }) }) }),
@@ -513,6 +554,28 @@ const newPost = z.union([
     z.strictObject({ ...linkPost, link: https, page_welcome_message: jsonOf(welcome).optional(), call_to_action: z.strictObject({ type: z.literal(cta), value: z.strictObject({ app_destination: z.literal(destination) }) }) }),
   ),
 ]);
+// The same with a video: Meta keeps where the button leads in the button alone, and its cover is a picture of the library.
+const videoPost = { video_id: metaId, image_hash: imageHash, message: words(3000), title: words(255), link_description: words(255).optional() };
+const newVideoPost = z.union([
+  z.strictObject({ ...videoPost, call_to_action: z.strictObject({ type: z.enum(LEAD_CTAS), value: z.strictObject({ link: z.literal(LEAD_LINK), lead_gen_form_id: metaId }) }) }),
+  z.strictObject({ ...videoPost, call_to_action: z.strictObject({ type: z.enum(LINK_CTAS), value: z.strictObject({ link: https }) }) }),
+  ...Object.values(CHAT_APPS).map(({ cta, destination }) =>
+    z.strictObject({ ...videoPost, page_welcome_message: jsonOf(welcome).optional(), call_to_action: z.strictObject({ type: z.literal(cta), value: z.strictObject({ app_destination: z.literal(destination) }) }) }),
+  ),
+]);
+const fileSize = z.string().refine((size) => /^[1-9]\d{0,9}$/.test(size) && Number(size) <= MAX_VIDEO_BYTES);
+/** A stored video into an ad account's library: Meta's upload in parts (`advideos`, reference v27). */
+const NATIVE_VIDEO = [
+  z.strictObject({ upload_phase: z.literal("start"), file_size: fileSize, ...signed }),
+  z.strictObject({
+    upload_phase: z.literal("transfer"),
+    upload_session_id: metaId,
+    start_offset: z.string().regex(/^(0|[1-9]\d{0,9})$/),
+    video_file_chunk: z.instanceof(Blob).refine((part) => part.size > 0 && part.size <= MAX_VIDEO_BYTES),
+    ...signed,
+  }),
+  z.strictObject({ upload_phase: z.literal("finish"), upload_session_id: metaId, title: words(60), ...signed }),
+];
 const NATIVE_CREATES = {
   campaign: z.strictObject({ name: words(255), objective: z.enum(GOALS.map((goal) => OBJECTIVES[goal][0])), status: z.literal("PAUSED"), special_ad_categories: z.literal("[]"), is_adset_budget_sharing_enabled: z.literal("false"), ...signed }),
   adset: z.union(
@@ -566,20 +629,22 @@ const NATIVE_CREATES = {
   creative: z.strictObject({
     name: words(255),
     object_story_spec: jsonOf(
-      z
-        .strictObject({ page_id: metaId, instagram_user_id: metaId.optional(), link_data: newPost })
-        // Whoever taps a chat's button lands in the app; whoever taps the post must not land anywhere else.
-        .refine(({ page_id: page, link_data: post }) => Object.values(CHAT_APPS).every(({ cta, link }) => post.call_to_action.type !== cta || post.link === link(page))),
+      z.union([
+        z
+          .strictObject({ page_id: metaId, instagram_user_id: metaId.optional(), link_data: newPost })
+          // Whoever taps a chat's button lands in the app; whoever taps the post must not land anywhere else.
+          .refine(({ page_id: page, link_data: post }) => Object.values(CHAT_APPS).every(({ cta, link }) => post.call_to_action.type !== cta || post.link === link(page))),
+        z.strictObject({ page_id: metaId, instagram_user_id: metaId.optional(), video_data: newVideoPost }),
+      ]),
     ),
     ...signed,
   }),
   ad: z.strictObject({ name: words(255), adset_id: metaId, creative: jsonOf(z.strictObject({ creative_id: metaId })), status: z.literal("PAUSED"), ...signed }),
 };
-/** What every ad Zernio makes in one job has of its own. */
+/** What every ad Zernio makes in one job has of its own, besides what it shows (`ZERNIO_MEDIA`). */
 const zernioAd = {
   name: words(255),
   status: z.literal("PAUSED"),
-  imageUrl: https,
   body: words(3000),
   headline: words(255),
   description: words(255).optional(),
@@ -608,6 +673,8 @@ const chatAd = {
     .optional(),
 };
 const oneCampaign = (body: { campaignName?: string; existingCampaignId?: string }) => (body.campaignName === undefined) !== (body.existingCampaignId === undefined);
+/** What it shows: a picture, or a video of the account's library with its cover. */
+const ZERNIO_MEDIA = [{ imageUrl: https }, { video: z.strictObject({ id: metaId, thumbnailUrl: https }) }];
 const ZERNIO_CREATES = {
   image: z.strictObject({ imageBase64: z.string().max(4_485_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/), filename: words(255) }),
   form: z.union(
@@ -639,18 +706,24 @@ const ZERNIO_CREATES = {
     ),
   ),
   ad: z
-    .union([
-      z.strictObject({ ...zernioJob, goal: z.literal("lead_generation"), callToAction: z.enum(LEAD_CTAS), linkUrl: https, leadGenFormId: metaId }),
-      z.strictObject({ ...zernioJob, goal: z.literal("traffic"), callToAction: z.enum(LINK_CTAS), linkUrl: https }),
-      z.strictObject({ ...zernioJob, goal: z.literal("conversions"), callToAction: z.enum(LINK_CTAS), linkUrl: https, promotedObject: z.strictObject({ pixelId: metaId, customEventType: z.enum(SALE_EVENTS) }) }),
-    ])
+    .union(
+      ZERNIO_MEDIA.flatMap((media) => [
+        z.strictObject({ ...zernioJob, ...media, goal: z.literal("lead_generation"), callToAction: z.enum(LEAD_CTAS), linkUrl: https, leadGenFormId: metaId }),
+        z.strictObject({ ...zernioJob, ...media, goal: z.literal("traffic"), callToAction: z.enum(LINK_CTAS), linkUrl: https }),
+        z.strictObject({ ...zernioJob, ...media, goal: z.literal("conversions"), callToAction: z.enum(LINK_CTAS), linkUrl: https, promotedObject: z.strictObject({ pixelId: metaId, customEventType: z.enum(SALE_EVENTS) }) }),
+      ]),
+    )
     .refine(oneCampaign),
-  messagingAd: z.strictObject({ ...zernioJob, ...chatAd }).refine(oneCampaign),
-  joiningAd: z.union([
-    z.strictObject({ ...zernioJoin, callToAction: z.enum(LEAD_CTAS), linkUrl: https, leadGenFormId: metaId }),
-    z.strictObject({ ...zernioJoin, callToAction: z.enum(LINK_CTAS), linkUrl: https }),
-  ]),
-  joiningMessagingAd: z.strictObject({ ...zernioJoin, ...chatAd }),
+  messagingAd: z.union(ZERNIO_MEDIA.map((media) => z.strictObject({ ...zernioJob, ...media, ...chatAd }))).refine(oneCampaign),
+  joiningAd: z.union(
+    ZERNIO_MEDIA.flatMap((media) => [
+      z.strictObject({ ...zernioJoin, ...media, callToAction: z.enum(LEAD_CTAS), linkUrl: https, leadGenFormId: metaId }),
+      z.strictObject({ ...zernioJoin, ...media, callToAction: z.enum(LINK_CTAS), linkUrl: https }),
+    ]),
+  ),
+  joiningMessagingAd: z.union(ZERNIO_MEDIA.map((media) => z.strictObject({ ...zernioJoin, ...media, ...chatAd }))),
+  upload: z.strictObject({ filename: z.string().regex(/^adtsunami-[0-9a-f]{8}\.mp4$/), contentType: z.literal("video/mp4"), size: z.number().int().min(1).max(MAX_VIDEO_BYTES) }),
+  video: z.strictObject({ videoUrl: https, name: words(60) }),
 };
 // The exact bodies of an edit (feature 022): at least one of the settings the form has, every value bounded.
 const geoEntry = z.looseObject({ key: z.union([words(64), z.number().int()]), radius: z.number().min(0).max(100).optional(), distance_unit: z.enum(["mile", "kilometer"]).optional() });
@@ -731,6 +804,7 @@ const ZERNIO_AD_EDIT = z
         linkUrl: https.optional(),
         leadGenFormId: metaId.optional(),
         imageUrl: https.optional(),
+        videoId: metaId.optional(),
       })
       .refine(notEmpty)
       .optional(),
@@ -747,7 +821,7 @@ const zernioLogin: Check = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}
  * a status (active or paused) of a campaign, ad set or ad, or the daily or lifetime budget of a campaign or ad set
  * (feature 014); a paused ad for one goal with its campaign, ad set, creative, image and form (feature 015); a member's edit,
  * paused copy (and the copy's name), archiving or deletion of a campaign, ad set or ad, and the picture and creative an
- * edited ad gets, and a lead form's creation or archiving (feature 022). A body is either exact fields with their checks or an exact schema.
+ * edited ad gets, a lead form's creation or archiving, and a stored video into an ad account's library (feature 022). A body is either exact fields with their checks or an exact schema.
  */
 const WRITE_ROUTES: { service: Service; method: Method; path: RegExp; query?: Record<string, Check>; bodies: (Record<string, Check> | z.ZodType)[] }[] = [
   {
@@ -772,10 +846,15 @@ const WRITE_ROUTES: { service: Service; method: Method; path: RegExp; query?: Re
   { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/campaigns$/, bodies: [NATIVE_CREATES.campaign] },
   { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/adsets$/, bodies: [NATIVE_CREATES.adset] },
   { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/adimages$/, bodies: [NATIVE_CREATES.image] },
+  { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/advideos$/, bodies: NATIVE_VIDEO },
   { service: "meta", method: "POST", path: /^\/\d{1,32}\/leadgen_forms$/, bodies: [NATIVE_CREATES.form] },
   { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/adcreatives$/, bodies: [NATIVE_CREATES.creative, NATIVE_AD_CREATIVE] },
   { service: "meta", method: "POST", path: /^\/act_\d{1,32}\/ads$/, bodies: [NATIVE_CREATES.ad] },
   { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/images$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.image] },
+  // An own video: Zernio's upload of a file, then the job that puts it into the ad account's library.
+  { service: "zernio", method: "POST", path: /^\/media\/uploads$/, bodies: [ZERNIO_CREATES.upload] },
+  { service: "zernio", method: "POST", path: /^\/media\/uploads\/[A-Za-z0-9_-]{1,64}\/complete$/, bodies: [{}] },
+  { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/videos$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.video] },
   { service: "zernio", method: "POST", path: /^\/accounts\/[A-Za-z0-9_-]{1,64}\/lead-forms$/, bodies: [ZERNIO_CREATES.form] },
   { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/ads$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.ad, ZERNIO_CREATES.joiningAd] },
   { service: "zernio", method: "POST", path: /^\/ad-accounts\/act_\d{1,32}\/messaging-ads$/, query: { connectionId: zernioLogin }, bodies: [ZERNIO_CREATES.messagingAd, ZERNIO_CREATES.joiningMessagingAd] },
@@ -797,22 +876,33 @@ export function assertWriteAllowed({ service, method, path, query = {}, body }: 
   if (!fits) throw new ForbiddenCall(`the body of ${method} ${service} ${path} is not an allowed change`);
 }
 
-// A pending change older than this was interrupted: it is never written any more.
+// A pending change older than this was interrupted: it is never written any more. A video's file takes longer than any
+// other write (`ad-video-library.ts`), so its parts may still go for a while.
 const CONFIRMED_FOR = "5 minutes";
+const VIDEO_CONFIRMED_FOR = "10 minutes";
+
+const STORAGE_HOSTS = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.r2\.cloudflarestorage\.com$/;
+/** Whether a stored video may be sent to an address Zernio gave for it: https on the storage its documentation names; with the test hook, that host. */
+export function isStorageUrl(value: string, env: Record<string, string | undefined> = process.env): boolean {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  if (!url || url.username || url.password) return false;
+  if (url.protocol === "https:" && !url.port && STORAGE_HOSTS.test(url.hostname)) return true;
+  return Boolean(env.ADS_TEST_HOST) && url.hostname === env.ADS_TEST_HOST && (url.protocol === "http:" || url.protocol === "https:");
+}
 
 /**
  * Sends the one write of a confirmed change (features 014, 015 and 022): `changeId` must name an `ad_change` row that is
- * still pending and was confirmed in the last 5 minutes; the request is built from that row (with its connection's
- * Zernio login and, for an image, the stored picture it names) and checked against `WRITE_ROUTES`. A delete
+ * still pending and was confirmed in the last 5 minutes (a video's: 10); the request is built from that row (with its
+ * connection's Zernio login and the stored picture or video it names) and checked against `WRITE_ROUTES`. A delete
  * must name an object a publish created, or be the removal its member was shown under the row's own key. A copy is
- * several writes, and so is an ad's edit: `step` says which one, and the row says whether it may still be made.
+ * several writes, and so are an ad's edit and a video: `step` says which one, and the row says whether it may still be made.
  * `appsecretProof`: the native proof for `bearer`.
  */
-export async function adsWrite(changeId: string, { bearer, appsecretProof, step }: WriteAuth & { step?: CopyStep | AdEditStep }, timeoutMs = MEMBER_TIMEOUT_MS): Promise<HttpResult> {
+export async function adsWrite(changeId: string, { bearer, appsecretProof, step }: WriteAuth & { step?: CopyStep | AdEditStep | VideoStep }, timeoutMs = MEMBER_TIMEOUT_MS): Promise<HttpResult> {
   const [change] = await db
     .select()
     .from(adChange)
-    .where(and(sql`${adChange.id}::text = ${changeId}`, eq(adChange.state, "pending"), sql`${adChange.requestedAt} > now() - ${CONFIRMED_FOR}::interval`));
+    .where(and(sql`${adChange.id}::text = ${changeId}`, eq(adChange.state, "pending"), sql`${adChange.requestedAt} > now() - case ${adChange.objectType} when 'video' then ${VIDEO_CONFIRMED_FOR}::interval else ${CONFIRMED_FOR}::interval end`));
   if (!change) throw new ForbiddenCall("a change to an ad account needs a confirmed change that is still pending");
   if (change.field === "delete") {
     const [created] = await db
@@ -844,6 +934,14 @@ export async function adsWrite(changeId: string, { bearer, appsecretProof, step 
     const [stored] = await db.select({ bytes: adImage.image, type: adImage.imageType }).from(adImage).where(and(eq(adImage.id, imageId), eq(adImage.status, "done")));
     if (stored?.bytes && stored.type) context.image = { bytes: stored.bytes, type: stored.type };
   }
+  if (change.field === "create" && change.objectType === "video") {
+    context.video = (await videoBlob(z.uuid().parse((JSON.parse(change.after) as Record<string, unknown>).video))) ?? undefined;
+    // The address holds its own permission: our key does not go there.
+    if (context.video && change.source === "zernio" && typeof step === "object" && "video" in step && step.video === "file") {
+      if (!isStorageUrl(step.at)) throw new ForbiddenCall("a video goes only to Zernio's own storage");
+      return send(new URL(step.at), "PUT", { "Content-Type": context.video.type }, context.video, timeoutMs);
+    }
+  }
   const request = writeRequest(change, context);
   assertWriteAllowed(request);
   return dispatch(request, bearer, timeoutMs);
@@ -866,19 +964,26 @@ export async function validateEdit(change: ChangeRow, { bearer, appsecretProof, 
 function dispatch(request: WriteRequest, bearer: string, timeoutMs: number): Promise<HttpResult> {
   const url = new URL(base(request.service) + request.path);
   for (const [key, value] of Object.entries(request.query ?? {})) url.searchParams.set(key, value);
-  const form = request.service === "meta";
-  const empty = Object.keys(request.body).length === 0;
-  const content = empty ? undefined : form ? { type: "application/x-www-form-urlencoded", text: new URLSearchParams(request.body as Record<string, string>).toString() } : { type: "application/json", text: JSON.stringify(request.body) };
-  return send(url, request.method, bearer, content, request.headers, timeoutMs);
+  const headers = { ...request.headers, Authorization: `Bearer ${bearer}` };
+  const { body } = request;
+  if (Object.keys(body).length === 0) return send(url, request.method, headers, undefined, timeoutMs);
+  if (request.service === "zernio") return send(url, request.method, { ...headers, "Content-Type": "application/json" }, JSON.stringify(body), timeoutMs);
+  if (Object.values(body).some((value) => value instanceof Blob)) {
+    const parts = new FormData();
+    for (const [key, value] of Object.entries(body)) parts.set(key, value as string | Blob);
+    // Its boundary makes the type.
+    return send(url, request.method, headers, parts, timeoutMs);
+  }
+  return send(url, request.method, { ...headers, "Content-Type": "application/x-www-form-urlencoded" }, new URLSearchParams(body as Record<string, string>).toString(), timeoutMs);
 }
 
-async function send(url: URL, method: Method, bearer: string, body: { type: string; text: string } | undefined, headers: Record<string, string>, timeoutMs: number): Promise<HttpResult> {
+async function send(url: URL, method: Method | "PUT", headers: Record<string, string>, body: string | Blob | FormData | undefined, timeoutMs: number): Promise<HttpResult> {
   let response: Response;
   try {
     response = await fetch(url, {
       method,
-      headers: { Authorization: `Bearer ${bearer}`, Accept: "application/json", ...(body && { "Content-Type": body.type }), ...headers },
-      body: body?.text,
+      headers: { Accept: "application/json", ...headers },
+      body,
       redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     });

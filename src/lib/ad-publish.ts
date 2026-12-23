@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { ad, adAccount, adBrief, adChange, type AdChangeObject, adCopyVersion, adImage, adMedia, type AdObject, adPublish, adset, campaign, metaConnection, user } from "@/db/schema";
+import { ad, adAccount, adBrief, adChange, type AdChangeObject, adCopyVersion, adImage, adMedia, type AdObject, adPublish, adset, adVideo, campaign, metaConnection, user } from "@/db/schema";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import { keepMade } from "@/lib/ad-generator/service";
 import { type Connection, changeAccess, connectionColumns, PREVIEW_FOR, read, readError, readTree, recordPreview, shownPreview, type Source, sourceFor } from "@/lib/ad-changes";
@@ -25,6 +25,8 @@ import {
 } from "@/lib/ad-publish-plan";
 import { type Goal, OBJECTIVES } from "@/lib/ad-goals";
 import { type JoinedAdset, joinedPart, joinRefusal, type LiveAdset } from "@/lib/ad-join";
+import { videoInLibrary } from "@/lib/ad-video-library";
+import { readyVideo } from "@/lib/ad-videos";
 import { ADSET_ADS_FIELDS, adsRequest, adsWrite, type HttpResult } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
 import type { AdPixel, Outcome } from "@/lib/ads-types";
@@ -40,12 +42,14 @@ import * as zernio from "@/lib/zernio";
 // preview. One `ad_publish` row per publish keeps the plan and each step's progress; every write is one `ad_change`
 // row sent through `adsWrite`. A retry continues after the last finished step and never creates a step twice.
 
-const OBJECT: Record<PublishStep, AdChangeObject> = { image: "image", form: "form", campaign: "campaign", adset: "adset", creative: "creative", ad: "ad" };
+const OBJECT: Record<PublishStep, AdChangeObject> = { image: "image", video: "video", form: "form", campaign: "campaign", adset: "adset", creative: "creative", ad: "ad" };
 // Natively these have no idempotency key: after an unknown outcome a retry could make a second one, so it stops there.
 // An image (same bytes, same hash), a form (Meta refuses a second form of the same name) and a creative (spends nothing) retry.
 const NO_BLIND_RETRY: Partial<Record<PublishStep, true>> = { campaign: true, adset: true, ad: true };
-// Longer than every step of one run can take (six writes of 30 s at most): an older lease was interrupted.
-const LEASE = "10 minutes";
+// Longer than any step can take between two notes of progress, which renew it (a video: 8 minutes to send it and 4 to
+// wait for Meta): an older lease was interrupted.
+const LEASE = "15 minutes";
+const VIDEO_WAIT_MS = 4 * 60_000;
 const JOB_POLLS = 10;
 const JOB_POLL_MS = 1500;
 
@@ -194,8 +198,9 @@ export async function publishTargets(adAccountId: string, goal: Goal = "leads"):
   };
 }
 
-/** Meta's rendering of the ad before anything exists (a read): the iframe address, or null when Meta has none. */
+/** Meta's rendering of the ad before anything exists (a read): the iframe address, or null when Meta has none, as for a video it does not have yet. */
 export async function publishPreview(input: PublishInput, format: PreviewFormat): Promise<Result<{ src: string | null }>> {
+  if (input.videoId) return { ok: true, src: null };
   const found = await writable(input.adAccountId);
   if ("error" in found) return { ok: false, error: found.error };
   const spec = { object_story_spec: storySpec(input, null) };
@@ -228,13 +233,16 @@ export async function previewPublish(memberId: string, input: PublishInput): Pro
   return { ok: true, plan, pageName: page.name, instagram: plan.instagramId || source.kind === "zernio" ? (page.instagram?.username ?? null) : null, dsaMissing: named?.ok === true && !named.value };
 }
 
+/** `later`: runs the work of a publish with a video after the answer (it may take minutes); without it, before. `videoWaitMs`: how long to wait for Meta to process it. */
+export type RunOptions = { later?: (work: () => Promise<unknown>) => void; videoWaitMs?: number };
+
 /**
  * Starts a publish the member confirmed: needs the summary the member saw under the input's key (`previewPublish`),
  * checks the package, image and choices, builds the plan (refused while a compliance note is unticked), records it with
  * the Page's addresses, then runs it; refused when another publish of the same ad started since. The key is the publish id, so sending it twice starts it once. Answers the
  * publish id whenever one exists, even when a step failed.
  */
-export async function startPublish(memberId: string, input: PublishInput): Promise<Result<{ id: string }>> {
+export async function startPublish(memberId: string, input: PublishInput, options: RunOptions = {}): Promise<Result<{ id: string }>> {
   const [known] = await db.select({ createdById: adPublish.createdById }).from(adPublish).where(eq(adPublish.id, input.key));
   if (known) return known.createdById === memberId ? { ok: true, id: input.key } : { ok: false, error: "invalid" };
   const shown = await shownPreview(input.key, "publish", memberId, "ad_account", input.adAccountId);
@@ -273,7 +281,7 @@ export async function startPublish(memberId: string, input: PublishInput): Promi
     return { ok: true, id: input.key };
   }
   if (overtaken) return { ok: false, error: "preview_expired" };
-  await runPublish(memberId, input.key);
+  await runPublish(memberId, input.key, options);
   return { ok: true, id: input.key };
 }
 
@@ -290,10 +298,12 @@ async function prepare(input: PublishInput, { ticked = false } = {}) {
   const [image] = await db
     .select({ id: adImage.id })
     .from(adImage)
-    // Any picture of the same ad: correcting its text makes a new version, and the picture stays.
-    .innerJoin(adCopyVersion, and(eq(adCopyVersion.briefId, adImage.briefId), eq(adCopyVersion.id, input.versionId)))
-    .where(and(eq(adImage.id, input.imageId), eq(adImage.status, "done")));
-  if (!version || !image) return { ok: false as const, error: "not_found" };
+    .leftJoin(adVideo, eq(adVideo.id, adImage.videoId))
+    // Any picture or video of the same ad: correcting its text makes a new version, and the picture stays.
+    .innerJoin(adCopyVersion, and(eq(adCopyVersion.briefId, sql`coalesce(${adImage.briefId}, ${adVideo.briefId})`), eq(adCopyVersion.id, input.versionId)))
+    .where(and(eq(adImage.id, input.imageId), eq(adImage.status, "done"), input.videoId ? eq(adImage.videoId, input.videoId) : isNull(adImage.videoId)));
+  const video = input.videoId ? await readyVideo(input.videoId) : null;
+  if (!version || !image || (input.videoId && !video)) return { ok: false as const, error: "not_found" };
   const pkg = version.pkg as CopyPackage;
   const { goal, campaign: chosenCampaign, form: chosenForm, chat } = input;
   const joined = chosenCampaign.kind === "existing" ? (await joinableCampaigns(account.id, goal)).find((c) => c.id === chosenCampaign.id) : null;
@@ -333,6 +343,7 @@ async function prepare(input: PublishInput, { ticked = false } = {}) {
     existingForm,
     adset,
     pixel,
+    video,
   });
   if (!built.ok) return built;
   return { ok: true as const, account, source, connectionId, version, plan: built.plan, page };
@@ -356,9 +367,9 @@ const release = (id: string, state: Row["state"], errorCode: string | null, prog
     .set({ state, errorCode, runningUntil: null, updatedAt: new Date(), ...(progress && { progress }) })
     .where(eq(adPublish.id, id));
 
-/** Continues a publish after its last finished step ("Spróbuj dalej"). */
-export async function continuePublish(memberId: string, id: string): Promise<Result> {
-  return runPublish(memberId, id);
+/** Continues a publish after its last finished step ("Spróbuj dalej"); `running`: its video is on the way, and the page shows how it goes. */
+export async function continuePublish(memberId: string, id: string, options: RunOptions = {}): Promise<Result<{ running: boolean }>> {
+  return runPublish(memberId, id, options);
 }
 
 /**
@@ -371,10 +382,23 @@ async function sameConnection(row: Row) {
   return found.connectionId === row.connectionId && found.source.kind === row.source ? found : { error: "reconnect_required" };
 }
 
-/** Runs the steps not finished yet, in order; stops at the first that fails, recording why. */
-async function runPublish(memberId: string, id: string): Promise<Result> {
+/** Runs the steps not finished yet; with a video still to be sent `later`, when there is such a thing. */
+async function runPublish(memberId: string, id: string, { later, videoWaitMs = VIDEO_WAIT_MS }: RunOptions): Promise<Result<{ running: boolean }>> {
   const row = await claim(id, ["running", "failed"]);
   if (!row) return { ok: false, error: "publish_busy" };
+  if (later && row.plan.video && !row.progress.video?.id) {
+    // The last failure is over: the page shows the steps again.
+    await db.update(adPublish).set({ state: "running", errorCode: null }).where(eq(adPublish.id, id));
+    later(() => runSteps(memberId, row, videoWaitMs));
+    return { ok: true, running: true };
+  }
+  const result = await runSteps(memberId, row, videoWaitMs);
+  return result.ok ? { ok: true, running: false } : result;
+}
+
+/** The steps of a claimed publish, in order; stops at the first that fails, recording why. */
+async function runSteps(memberId: string, row: Row, videoWaitMs: number): Promise<Result> {
+  const { id } = row;
   const found = await sameConnection(row);
   if ("error" in found) {
     await release(id, "failed", found.error);
@@ -383,7 +407,8 @@ async function runPublish(memberId: string, id: string): Promise<Result> {
   const progress: Progress = { ...row.progress };
   for (const step of publishSteps(row.plan)) {
     if (progress[step]?.id) continue;
-    const problem = await runStep({ row, step, progress, source: found.source, memberId });
+    const run = { row, step, progress, source: found.source, memberId };
+    const problem = step === "video" ? await sendVideo(run, videoWaitMs) : await runStep(run);
     if (problem) {
       await release(id, "failed", problem, progress);
       if (row.briefId) await keepMade(row.briefId, { ...row, progress, created: false });
@@ -396,7 +421,8 @@ async function runPublish(memberId: string, id: string): Promise<Result> {
   return { ok: true };
 }
 
-const saveProgress = (id: string, progress: Progress) => db.update(adPublish).set({ progress, updatedAt: new Date() }).where(eq(adPublish.id, id));
+/** Notes how far a run got, and that it goes on. */
+const saveProgress = (id: string, progress: Progress) => db.update(adPublish).set({ progress, runningUntil: sql`now() + ${LEASE}::interval`, updatedAt: new Date() }).where(eq(adPublish.id, id));
 const closeChange = (changeId: string, outcome: { applied: true; readBack: string } | { applied: false; errorCode: string }) =>
   db
     .update(adChange)
@@ -408,6 +434,7 @@ const campaignOf = (plan: PublishPlan, progress: Progress) => (plan.campaign.kin
 
 const STEP_NAMES: Record<PublishStep, (plan: PublishPlan) => string> = {
   image: (p) => `adtsunami-${p.imageId.slice(0, 8)}`,
+  video: (p) => `adtsunami-${p.video?.id.slice(0, 8)}`,
   form: (p) => p.form?.name ?? "",
   campaign: (p) => p.campaign.name,
   adset: (p) => p.adsetName,
@@ -446,6 +473,22 @@ export function created(source: Source["kind"], step: PublishStep, body: unknown
 type StepProgressDone = NonNullable<Progress[PublishStep]>;
 
 type StepRun = { row: Row; step: PublishStep; progress: Progress; source: Source; memberId: string };
+
+/** The video's step: in the account's library and processed by Meta, or why not; what is on its way is waited for on the next try. */
+async function sendVideo({ row, progress, source, memberId }: StepRun, waitMs: number): Promise<string | null> {
+  const { plan, connectionId, adAccountId } = row;
+  const sent = await videoInLibrary({ source, connectionId, adAccountId, campaignId: campaignOf(plan, progress), memberId }, plan.video?.id ?? "", {
+    waitMs,
+    onChange: (change) => {
+      progress.video = { change };
+      return saveProgress(row.id, progress);
+    },
+  });
+  if ("error" in sent) return sent.error;
+  progress.video = { ...progress.video, id: sent.id };
+  await saveProgress(row.id, progress);
+  return null;
+}
 
 /** One step: resumes what an earlier attempt left (Zernio's job), records the change, sends it, records what Meta made. */
 async function runStep({ row, step, progress, source, memberId }: StepRun): Promise<string | null> {
@@ -577,7 +620,7 @@ async function cacheCreated(row: Row, progress: Progress) {
         creativeId: progress.creative?.id ?? null,
         status: "paused",
         ...paused,
-        creative: { format: "image", title: plan.headline, body: plan.primaryText, description: plan.description || null, cta: plan.cta, linkUrl: plan.websiteUrl, pageId: plan.pageId, leadFormId: formId(plan, progress) || null, cards: [], videoId: null, bodies: [], titles: [] },
+        creative: { format: plan.video ? "video" : "image", title: plan.headline, body: plan.primaryText, description: plan.description || null, cta: plan.cta, linkUrl: plan.websiteUrl, pageId: plan.pageId, leadFormId: formId(plan, progress) || null, cards: [], videoId: progress.video?.id ?? null, bodies: [], titles: [] },
         creativeFetchedAt: now,
         fetchedAt: now,
       })
@@ -631,8 +674,8 @@ async function ownTop(credentials: graph.NativeCredentials, objects: Created[], 
  * "Usuń utworzone": deletes what this publish created, only while all of it is still paused (read live first) and only
  * through the connection it was published with. Natively the highest object that holds nothing else goes (a campaign
  * takes its ad set and ad with it, an ad set its ad); a campaign or ad set that also holds other ad sets or ads stays.
- * Through Zernio the ad (Zernio deletes the ad set and campaign it made only once they hold nothing else). Images and
- * forms stay (they spend nothing).
+ * Through Zernio the ad (Zernio deletes the ad set and campaign it made only once they hold nothing else). Images, videos
+ * and forms stay (they spend nothing).
  */
 export async function deleteCreated(memberId: string, id: string): Promise<Result> {
   const row = await claim(id, ["created", "failed"]);

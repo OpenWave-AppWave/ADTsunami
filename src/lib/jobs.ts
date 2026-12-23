@@ -3,6 +3,9 @@ import { PgBoss } from "pg-boss";
 /** The worker's queue of recordings to transcribe (one job per recording id, created by the worker). */
 export const RECORDINGS_QUEUE = "recordings";
 
+/** The worker's queue of members' own videos to check and clean (one job per video id). */
+export const VIDEOS_QUEUE = "ad-videos";
+
 /** The worker's queue that sends events to the other Ocean apps (one job covers everything due). */
 export const OCEAN_QUEUE = "ocean-events";
 
@@ -31,5 +34,7 @@ async function send(queue: string, data: object) {
 
 /** A recording to transcribe; a lost job is sent again by the worker's start and its daily sweep. */
 export const queueRecording = (id: string) => send(RECORDINGS_QUEUE, { id });
+/** An own video to check; a lost job is sent again the same way. */
+export const queueVideo = (id: string) => send(VIDEOS_QUEUE, { id });
 /** Events were written to the outbox; the worker looks every minute as well. */
 export const queueOceanEvents = () => send(OCEAN_QUEUE, {});

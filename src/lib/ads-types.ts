@@ -1,5 +1,8 @@
 import { type BreakdownSegment, type CampaignStatus, OWN_STATUSES, type OwnStatus } from "@/db/schema";
 
+/** What Meta says of a video in an ad account's library: only a `ready` one can be an ad's. */
+export type VideoState = "processing" | "ready" | "error";
+
 /** What both ad data sources (native Meta, Zernio) give the rest of the app (contracts/provider.md). */
 export type AdAccountInfo = {
   /** Meta account id, digits only (no act_ prefix). */

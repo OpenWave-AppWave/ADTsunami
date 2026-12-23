@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormPreview, type Screen } from "@/app/(app)/campaigns/forms/form-preview";
 import { AdPreview } from "@/components/ad-preview";
+import { clock } from "@/components/audio-player";
 import { Facts } from "@/components/facts";
 import { FormMessage } from "@/components/form-message";
 import { MetaPreview } from "@/components/meta-preview";
@@ -25,7 +26,7 @@ import { Fold, NoteText, StepBar, useGo } from "./parts";
 /** Step 5: the ad (and its form) as people see them, what will be created, the notes to tick, and the one button that creates it all paused. */
 export function CheckStep({ id, account, summary }: { id: string; account: string; summary: Summary }) {
   const { key, plan, startDate, compliance, pageName, instagram, dsaMissing } = summary;
-  const { goal = "leads", form, pixel, chat } = plan;
+  const { goal = "leads", form, pixel, chat, video } = plan;
   const t = useTranslations("newAd.check");
   const all = useTranslations("newAd");
   const tp = useTranslations("publish");
@@ -69,6 +70,7 @@ export function CheckStep({ id, account, summary }: { id: string; account: strin
       <Facts
         items={[
           { key: "goal", label: t("goal"), value: all(`offer.goals.${goal}`) },
+          ...(video ? [{ key: "video", label: t("video"), value: t("videoValue", { length: clock(video.durationMs / 1000) }) }] : []),
           { key: "campaign", label: t("campaign"), value: t(plan.campaign.kind === "new" ? "new" : "existing", { name: plan.campaign.name }) },
           { key: "adset", label: t("adset"), value: t(plan.adset ? "existing" : "new", { name: plan.adsetName }) },
           ...(plan.adset
@@ -109,10 +111,11 @@ export function CheckStep({ id, account, summary }: { id: string; account: strin
               adId={id}
               name={plan.headline}
               advertiser={pageName || account}
-              creative={{ format: "image", title: plan.headline, body: plan.primaryText, description: plan.description || null, cta: plan.cta, linkUrl: plan.websiteUrl, pageId: null, leadFormId: null, cards: [], videoId: null, bodies: [], titles: [] }}
+              creative={{ format: video ? "video" : "image", title: plan.headline, body: plan.primaryText, description: plan.description || null, cta: plan.cta, linkUrl: plan.websiteUrl, pageId: null, leadFormId: null, cards: [], videoId: null, bodies: [], titles: [] }}
               media={[]}
               hasThumbnail={false}
               imageSrc={`/api/generator/images/${plan.imageId}`}
+              videoSrc={video && `/api/generator/videos/${video.id}`}
               className="max-w-sm"
             />
           </section>
@@ -157,11 +160,15 @@ export function CheckStep({ id, account, summary }: { id: string; account: strin
             ))}
           </fieldset>
         )}
-        <div>
-          <Fold title={t("metaPreview")}>
-            <MetaPreview load={(f) => runLong("publishPreview", id, f)} />
-          </Fold>
-        </div>
+        {video ? (
+          <p className="max-w-prose text-sm text-text-secondary">{t("videoLater")}</p>
+        ) : (
+          <div>
+            <Fold title={t("metaPreview")}>
+              <MetaPreview load={(f) => runLong("publishPreview", id, f)} />
+            </Fold>
+          </div>
+        )}
         <div className="grid gap-4">
           {/* The steps Meta is asked for, in order (one request: which one runs now is not known here). */}
           <TideProgress active={creating || going} label={tp("progress.label")} stages={publishSteps(plan).map((s) => ({ key: s, label: tp(`result.steps.${s}`) }))} expect={tp("progress.expectDialog")} />

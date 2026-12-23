@@ -19,6 +19,8 @@ type Props = {
   version?: Date | null;
   /** The main image's address when it is not the ad's own (feature 015: a generated image before publishing). */
   imageSrc?: string;
+  /** The same for the video (feature 022: a member's own one before Meta has it). */
+  videoSrc?: string;
   className?: string;
 };
 
@@ -30,7 +32,7 @@ const LONG_TEXT = 280;
  * action. It is one object, so it is the one place a screen draws a box (square, hairline, card fill); it follows the
  * feed's order, not Facebook's look. Images and video come only from the app's own routes.
  */
-export function AdPreview({ adId, name, advertiser, creative, media, hasThumbnail, version, imageSrc, className }: Props) {
+export function AdPreview({ adId, name, advertiser, creative, media, hasThumbnail, version, imageSrc, videoSrc, className }: Props) {
   const t = useTranslations("ads.preview");
   const bodyId = useId();
   const [expanded, setExpanded] = useState(false);
@@ -85,7 +87,7 @@ export function AdPreview({ adId, name, advertiser, creative, media, hasThumbnai
           })}
         </ul>
       ) : creative.format === "video" ? (
-        <VideoPlayer adId={adId} name={name} poster={main} />
+        <VideoPlayer key={videoSrc} src={videoSrc ?? `/api/ads/${adId}/video`} name={name} poster={main} />
       ) : main ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={main} alt={t("imageAlt", { name })} className="aspect-square w-full bg-muted object-cover" />
@@ -147,7 +149,7 @@ export function AdPreview({ adId, name, advertiser, creative, media, hasThumbnai
 }
 
 /** The poster with Play over it; Play loads the video through the app's streaming route (never stored, Meta reached only then). */
-function VideoPlayer({ adId, name, poster }: { adId: string; name: string; poster: string | null }) {
+function VideoPlayer({ src, name, poster }: { src: string; name: string; poster: string | null }) {
   const t = useTranslations("ads.preview");
   const [playing, setPlaying] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
@@ -157,7 +159,7 @@ function VideoPlayer({ adId, name, poster }: { adId: string; name: string; poste
 
   if (playing) {
     return (
-      <video ref={video} src={`/api/ads/${adId}/video`} poster={poster ?? undefined} controls autoPlay playsInline preload="metadata" aria-label={t("videoLabel", { name })} className="aspect-square w-full bg-black object-contain" />
+      <video ref={video} src={src} poster={poster ?? undefined} controls autoPlay playsInline preload="metadata" aria-label={t("videoLabel", { name })} className="aspect-square w-full bg-black object-contain" />
     );
   }
   return (

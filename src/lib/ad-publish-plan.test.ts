@@ -37,6 +37,7 @@ const input: PublishInput = {
   versionId: "2a5e1d3c-3b1f-4b55-8f0a-5d7c9e0b1a22",
   adIndex: 0,
   imageId: "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e44",
+  videoId: null,
   adAccountId: "1001",
   pageId: "5001",
   instagramId: null,
@@ -54,7 +55,7 @@ const input: PublishInput = {
   form: { kind: "new", name: "Ogrody · 2026-12-17", privacyUrl: "https://ogrody.example/prywatnosc", questions: [1, 0] },
   acknowledged: [0],
 };
-const context: Parameters<typeof buildPlan>[1] = { source: "native", currency: "PLN", timeZone: "Europe/Warsaw", today: "2026-12-17", pkg, language: "pl", existingCampaign: null, existingForm: null, pixel: null };
+const context: Parameters<typeof buildPlan>[1] = { source: "native", currency: "PLN", timeZone: "Europe/Warsaw", today: "2026-12-17", pkg, language: "pl", existingCampaign: null, existingForm: null, pixel: null, video: null };
 const plan = (overrides: Partial<PublishInput> = {}, ctx: Partial<typeof context> = {}): PublishPlan => {
   const built = buildPlan({ ...input, ...overrides }, { ...context, ...ctx });
   if (!built.ok) throw new Error(built.error);
@@ -278,6 +279,37 @@ describe("an ad for another goal (feature 022)", () => {
     expect(path).toBe(`/ad-accounts/act_1001/${planOf(kind).goal === "messages" ? "messaging-ads" : "ads"}`);
   });
 
+  it("with an own video shows it, with its cover, in the exact bodies of every goal, natively and through Zernio", () => {
+    const video = { id: "8d2e3f4a-5b6c-4d7e-9f8a-0b1c2d3e4f55", durationMs: 12_000 };
+    const made = { ...progress, video: { id: "9901" } };
+    const lead = plan({ form: { kind: "existing", id: "7001" } }, { existingForm: { id: "7001", name: "F" }, video });
+    const plans: PublishPlan[] = [lead, ...kinds.map((kind) => ({ ...planOf(kind), video }))];
+    const buttons = plans.map((p) => {
+      expect(publishSteps(p)).toEqual(["image", "video", "campaign", "adset", "creative", "ad"]);
+      const body = nativeBody("creative", p, made);
+      expect(() => assertWriteAllowed(written("native", "creative", body)), p.goal).not.toThrow();
+      const story = JSON.parse(body.object_story_spec);
+      expect(story).not.toHaveProperty("link_data");
+      expect(story.video_data).toMatchObject({ video_id: "9901", image_hash: "ab12cd34ef56ab12", message: "Chcesz zielony trawnik?", title: "Ogród bez pracy" });
+      return story.video_data.call_to_action.value;
+    });
+    const site = { link: "https://ogrody.example/oferta" };
+    expect(buttons).toEqual([{ link: "http://fb.me/", lead_gen_form_id: "7001" }, site, site, { app_destination: "MESSENGER" }, { app_destination: "INSTAGRAM_DIRECT" }, { app_destination: "WHATSAPP" }]);
+    for (const p of [plan({ form: { kind: "existing", id: "7001" } }, { source: "zernio", existingForm: { id: "7001", name: "F" }, video }), ...kinds.map((kind) => ({ ...planOf(kind, "zernio"), video }))]) {
+      expect(publishSteps(p)).toEqual(["image", "video", "ad"]);
+      const body = zernioBody("ad", p, made);
+      expect(body).toMatchObject({ status: "PAUSED", video: { id: "9901", thumbnailUrl: progress.image.url } });
+      expect(body).not.toHaveProperty("imageUrl");
+      expect(() => assertWriteAllowed(written("zernio", "ad", body)), p.goal).not.toThrow();
+      // One or the other, never both.
+      expect(() => assertWriteAllowed(written("zernio", "ad", { ...body, imageUrl: progress.image.url }))).toThrow();
+    }
+    const data = JSON.parse(nativeBody("creative", lead, made).object_story_spec).video_data;
+    const other = (change: object) => () => assertWriteAllowed(written("native", "creative", { name: "R", object_story_spec: JSON.stringify({ page_id: "5001", video_data: { ...data, ...change } }) }));
+    expect(other({})).not.toThrow();
+    for (const change of [{ image_hash: undefined }, { video_id: undefined }, { image_url: "https://evil.example/x.jpg" }, { call_to_action: { type: "SIGN_UP", value: { link: "https://evil.example", lead_gen_form_id: "7001" } } }]) expect(other(change), JSON.stringify(change)).toThrow();
+  });
+
   it("refuses a body that mixes two goals, switches itself on or carries anything more", () => {
     const sales = nativeBody("adset", planOf("sales"), progress);
     const native = (step: "campaign" | "adset", fields: Record<string, unknown>) => () => assertWriteAllowed(written("native", step, fields));
@@ -344,6 +376,29 @@ describe("an ad in an existing ad set", () => {
     expect(sent("zernio", body({})).path).toBe("/ad-accounts/act_1001/ads");
     expect(sent("zernio", body({ goal: "traffic", cta: "LEARN_MORE", form: undefined })).path).toBe("/ad-accounts/act_1001/ads");
     expect(sent("zernio", chat).path).toBe("/ad-accounts/act_1001/messaging-ads");
+  });
+
+  it("shows an own video in place of the picture, natively and through Zernio, with a form and with a chat", () => {
+    const video = { id: "8d2e3f4a-5b6c-4d7e-9f8a-0b1c2d3e4f55", durationMs: 12_000 };
+    const progress = { ...made, video: { id: "9901" } };
+    const chat = { goal: "messages" as const, cta: "MESSAGE_PAGE" as const, form: undefined, chat: { app: "messenger" as const, greeting: "Dzień dobry!", questions: ["Ile to kosztuje?"] } };
+    for (const [over, steps, value, path] of [
+      [{}, ["form"], { link: "http://fb.me/", lead_gen_form_id: "7001" }, "ads"],
+      [chat, [], { app_destination: "MESSENGER" }, "messaging-ads"],
+    ] as const) {
+      const native = plan({ ...place, ...over }, { ...ctx, video });
+      expect(publishSteps(native)).toEqual(["image", "video", ...steps, "creative", "ad"]);
+      expect(nativeBody("ad", native, progress)).toMatchObject({ adset_id: "8101", status: "PAUSED" });
+      expect(JSON.parse(nativeBody("creative", native, progress).object_story_spec).video_data).toMatchObject({ video_id: "9901", image_hash: made.image.hash, call_to_action: { value } });
+
+      const zernio = plan({ ...place, ...over }, { ...ctx, source: "zernio", video });
+      expect(publishSteps(zernio)).toEqual(["image", "video", ...steps, "ad"]);
+      const body = zernioBody("ad", zernio, progress);
+      expect(body).toMatchObject({ adSetId: "8101", status: "PAUSED", video: { id: "9901", thumbnailUrl: made.image.url } });
+      expect(body).not.toHaveProperty("imageUrl");
+      expect(sent("zernio", body).path).toBe(`/ad-accounts/act_1001/${path}`);
+      for (const extra of [{ imageUrl: made.image.url }, { video: undefined }, { video: { id: "9901" } }, { budgetAmount: 10 }]) expect(() => sent("zernio", { ...body, ...extra }), JSON.stringify(extra)).toThrow(/not an allowed change/);
+    }
   });
 
   it("is on the write list only paused and without a budget, audience, goal or campaign beside the ad set", () => {

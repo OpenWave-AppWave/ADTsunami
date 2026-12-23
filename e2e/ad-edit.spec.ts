@@ -64,7 +64,7 @@ const writes = async () =>
   adWrites(await fake("/__log"))
     .map((w) => ({ path: w.path, body: w.body as Record<string, string> }))
     .filter((w) => w.body.execution_options !== '["validate_only"]' && !w.path.endsWith("/validations"));
-const upload = (buffer: Buffer, mimeType: string) => page.locator('input[type="file"]').setInputFiles({ name: `photo.${mimeType.slice(6)}`, mimeType, buffer });
+const upload = (buffer: Buffer, mimeType: string) => page.locator('input[accept^="image"]').setInputFiles({ name: `photo.${mimeType.slice(6)}`, mimeType, buffer });
 const audit = async (label: string) => {
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.map((v) => `${label}: ${v.id} ${v.nodes[0].html}`)).toEqual([]);
@@ -146,7 +146,7 @@ test("a lead ad has no link, and opens another form of its Page", async () => {
   expect(set.path).toBe("/meta/7003");
 });
 
-test("a carousel offers only its text, a video no picture", async () => {
+test("a carousel offers only its text, a video another one and its cover", async () => {
   await page.goto("/campaigns/edit/ad/7101");
   await expect(field(fields.text)).toBeVisible();
   await expect(page.getByText(t.only.carousel)).toBeVisible();
@@ -155,7 +155,9 @@ test("a carousel offers only its text, a video no picture", async () => {
 
   await page.goto("/campaigns/edit/ad/7102");
   await expect(field(fields.link)).toBeVisible();
-  await expect(page.getByText(t.only.video)).toBeVisible();
+  await expect(page.getByRole("button", { name: t.video.change })).toBeVisible();
+  await expect(page.getByText(t.video.noPicture)).toBeVisible();
+  await expect(page.getByRole("button", { name: t.picture.changeCover })).toBeVisible();
   await expect(page.getByRole("button", { name: t.picture.change })).toHaveCount(0);
 });
 

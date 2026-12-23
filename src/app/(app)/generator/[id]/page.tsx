@@ -12,6 +12,7 @@ import { accountChoices, adPictures, placeStart, startAccount, startingAds, summ
 import { type BriefDetail, getBrief } from "@/lib/ad-generator/service";
 import { joinOf, openStep, outcomeOf, reachedStep, STEPS } from "@/lib/ad-generator/steps";
 import { targetFor } from "@/lib/ad-generator/target";
+import { briefVideos } from "@/lib/ad-videos";
 import { briefPublishes } from "@/lib/ad-publish";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
@@ -131,10 +132,10 @@ async function Texts({ ad, version }: StepProps) {
 }
 
 async function Pictures({ ad }: StepProps) {
-  const { pick, imageId } = ad.flow;
+  const { pick, imageId, videoId } = ad.flow;
   const picked = ad.versions.find((v) => v.id === pick?.versionId)?.pkg.ads[pick?.adIndex ?? 0];
   if (!pick || !picked) notFound();
-  const [blocked, others] = await Promise.all([aiBlocks(), adPictures(ad.reference?.kind === "winner" ? ad.reference.adId : null)]);
+  const [blocked, others, videos] = await Promise.all([aiBlocks(), adPictures(ad.reference?.kind === "winner" ? ad.reference.adId : null), briefVideos(ad.id)]);
   const own = (image: BriefDetail["images"][number]) => Number(image.adIndex === pick.adIndex);
   return (
     <ImageStep
@@ -143,6 +144,8 @@ async function Pictures({ ad }: StepProps) {
       idea={picked.image}
       images={[...ad.images].sort((a, b) => own(b) - own(a))}
       imageId={imageId}
+      videos={videos}
+      videoId={videoId}
       others={others}
       blocked={blocked.pictures}
     />
