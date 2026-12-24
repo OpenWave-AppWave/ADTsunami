@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { choose, createMember, expect, type Member, openFields, signIn, test, toasts } from "./fixtures";
-import { compose, inbox, sql } from "./mail";
+import { compose, inbox, sql, knowLeads } from "./mail";
 
 // Meeting booked and No-show (feature 017) against the fake Meta (e2e/fake-ads/server.mjs): Sklep Online (act_1001,
 // PLN) is tracked and synced, so its last 7 days spent PLN 230.00 (campaign 9001 Zimowa wyprzedaż PLN 200.00, 9002
@@ -235,6 +235,8 @@ test("statistics and the dashboard count meetings and their cost", async () => {
 });
 
 test("the comparison panel shows meetings, their rate and cost, and the funnel step", async () => {
+  // Costs by leads and meetings are shown only while the leads are known.
+  knowLeads();
   const since = value("select min(day) from ad_day where ad_account_id = '1001';");
   const until = value("select max(day) from ad_day where ad_account_id = '1001';");
   await page.goto(`/compare?kind=campaign&a=9001&b=9002&from=${since}&to=${until}`);
