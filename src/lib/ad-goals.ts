@@ -13,9 +13,6 @@ export const OBJECTIVES: Record<Goal, readonly [string, ...string[]]> = {
   messages: ["OUTCOME_ENGAGEMENT"],
 };
 
-/** Whether a campaign is known to be for something else than leads: then leads and their cost say nothing about it. */
-export const otherGoal = (objective: string | null | undefined): boolean => Boolean(objective) && !OBJECTIVES.leads.includes(String(objective).toUpperCase());
-
 /** The buttons an ad of each goal may carry, the default one first; a chat has one of its own, named by its app. */
 export const GOAL_CTAS: Record<Goal, readonly [Cta, ...Cta[]]> = {
   leads: ["apply_now", "book_now", "download", "get_offer", "get_quote", "learn_more", "see_details", "sign_up", "subscribe"],

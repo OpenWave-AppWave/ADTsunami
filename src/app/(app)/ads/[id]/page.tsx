@@ -112,7 +112,7 @@ export default async function AdPage({ params }: Props) {
               {access === "ok" && (found.status === "active" || found.status === "paused") && (
                 <ChangeControls type="ad" id={found.id} name={name} currency={found.currency} status={found.status} budget={null} size="default" />
               )}
-              {access === "ok" && found.status !== "other" && <ObjectMenu ownPage editable type="ad" id={found.id} name={name} accountId={found.adAccountId} />}
+              {access === "ok" && found.status !== "other" && <ObjectMenu ownPage editable type="ad" id={found.id} name={name} accountId={found.adAccountId} currency={found.currency} />}
             </>
           }
         />

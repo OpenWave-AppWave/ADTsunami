@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { signedIn } from "@/test/signed-in";
@@ -152,6 +152,28 @@ describe("one bad account", () => {
     expect(rows.map((r) => [r.id, r.disableReason, r.amountSpentMinor]).sort()).toEqual([[bad, 0, null], [good, 0, BigInt(12345)]].sort());
   });
 
+  it("an empty list of a connection that had accounts takes none of them for lost; one without the account does", async () => {
+    const [id, other] = ["770001", "770002"];
+    const access = async () => (await db.select({ access: adAccount.access }).from(adAccount).where(eq(adAccount.id, id)))[0].access;
+    const connectionId = randomUUID();
+    await db.insert(metaConnection).values({ id: connectionId, kind: "zernio", label: "Empty list", zernioAccountId: "zacc_empty" });
+    await db.transaction((tx) => applyListing(tx, connectionId, [account(id)]));
+    await db.transaction((tx) => applyListing(tx, connectionId, []));
+    expect(await access()).toBe("ok");
+    await db.transaction((tx) => applyListing(tx, connectionId, [account(other)]));
+    expect(await access()).toBe("no_access");
+    await db.delete(adAccount).where(inArray(adAccount.id, [id, other]));
+    await db.delete(metaConnection).where(eq(metaConnection.id, connectionId));
+  });
+
+  it("keeps the currency and the time zone another connection reported when this one reports none", async () => {
+    const id = digits();
+    const [{ id: connectionId }] = await db.select({ id: metaConnection.id }).from(metaConnection);
+    await db.transaction((tx) => applyListing(tx, connectionId, [account(id, { currency: "JPY", timeZone: "Asia/Tokyo" })]));
+    await db.transaction((tx) => applyListing(tx, connectionId, [account(id, { currency: null, timeZone: null })]));
+    expect((await db.select().from(adAccount).where(eq(adAccount.id, id)))[0]).toMatchObject({ currency: "JPY", timeZone: "Asia/Tokyo" });
+  });
+
   it("whose figures cannot be stored waits by itself with the reason", async () => {
     const id = digits();
     const [{ id: connectionId }] = await db.select({ id: metaConnection.id }).from(metaConnection);
@@ -243,6 +265,21 @@ describe("tracking and sync", () => {
     const [connection] = await db.select().from(metaConnection).where(eq(metaConnection.id, connectionId));
     expect(connection.status).toBe("ok");
     await db.update(adAccount).set({ access: "ok", failures: 0 }).where(eq(adAccount.id, accountId));
+  });
+
+  it("a sync still running through the old source says nothing about the new one", async () => {
+    const [other] = await db.insert(metaConnection).values({ id: crypto.randomUUID(), kind: "zernio", label: "Zernio · Other", zernioAccountId: `zacc_${digits()}` }).returning();
+    await db.insert(adAccountReach).values({ adAccountId: accountId, connectionId: other.id });
+    await db.update(adAccount).set({ lastSyncedAt: null, waitUntil: null }).where(eq(adAccount.id, accountId));
+    const [claim] = (await claimDue()).filter((c) => c.id === accountId);
+    const days = async () => {
+      expect(await setSource(accountId, other.id, memberId)).toEqual({ ok: true });
+      return { ok: false as const, error: { kind: "auth" as const, scope: "account" as const, code: "meta_200" } };
+    };
+    await syncAccount(claim, { provider: async () => ({ ...(await provider({ ok: true, value: { rows: [], pressure: null } })()), days }) });
+    expect((await db.select().from(adAccount).where(eq(adAccount.id, accountId)))[0]).toMatchObject({ access: "ok", connectionId: other.id, syncLease: null, syncLockedUntil: null });
+    await db.update(adAccount).set({ connectionId }).where(eq(adAccount.id, accountId));
+    await db.delete(metaConnection).where(eq(metaConnection.id, other.id));
   });
 
   it("an invalid token breaks the connection, unless the token was replaced meanwhile", async () => {

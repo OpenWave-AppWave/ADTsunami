@@ -155,10 +155,11 @@ async function Pictures({ ad }: StepProps) {
 /** A step that needs Meta and did not get an answer: why, and the way back. */
 async function Stopped({ error, back }: { error: string; back: string }) {
   const t = await getTranslations("newAd");
-  const known = error === "account_unavailable" || error === "invalid" || error === "not_found";
+  const own = error === "account_unavailable" || error === "currency_unknown";
+  const known = own || error === "invalid" || error === "not_found";
   return (
     <div className="grid grid-rows-[minmax(0,1fr)_auto] gap-8">
-      <div className="content-start">{known ? <p role="alert" className="max-w-prose text-sm text-destructive">{t(`errors.${error === "account_unavailable" ? error : "choices_gone"}`)}</p> : <Refusal refused={{ error }} />}</div>
+      <div className="content-start">{known ? <p role="alert" className="max-w-prose text-sm text-destructive">{t(`errors.${own ? error : "choices_gone"}`)}</p> : <Refusal refused={{ error }} />}</div>
       <StepBar back={back}>
         <span />
       </StepBar>

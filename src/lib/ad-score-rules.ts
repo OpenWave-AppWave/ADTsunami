@@ -34,6 +34,7 @@ export type ScoreReason =
   | { kind: "noLeads"; spend: number; base: number }
   | { kind: "learning"; spend: number; leads: number; minSpend: number | null; minLeads: number }
   | { kind: "otherGoal" }
+  | { kind: "leadsUnread" }
   | { kind: "frequency"; value: number }
   | { kind: "ctrDrop"; recent: number; before: number }
   | { kind: "cplRise"; recent: number; before: number };
@@ -45,6 +46,8 @@ export type ScoreReason =
 export type AdFigures = {
   /** Its campaign is for something else than leads: their number and cost say nothing about it. */
   otherGoal?: boolean;
+  /** Some of its leads may not have reached us (`LeadKnowledge.unknown`): it cost at most what it says, and only that is judged. */
+  leadsUnread?: boolean;
   spend: number;
   leads: number;
   qualified: number;
@@ -72,12 +75,14 @@ export function enoughData(spend: number, leads: number, baseCpl: number | null,
 /**
  * Winner, loser, neutral or learning (not enough data), and whether its creative is tired. A winner by cost per
  * qualified lead stays a winner even when its CPL alone would make it a loser. Tired needs a judged ad (not learning).
- * An ad of a campaign that is not for leads is never judged (feature 022).
+ * An ad of a campaign that is not for leads is never judged (feature 022). One whose leads are not all known is judged only
+ * when it does well without the missing ones, and never tired by the cost of a lead.
  */
 export function classifyAd(f: AdFigures, base: Baseline, rules: ScoreRules): Score {
   const cpl = f.leads > 0 ? f.spend / f.leads : null;
   const cpq = f.qualified > 0 ? f.spend / f.qualified : null;
   if (f.otherGoal) return { badge: "learning", tired: false, cpl, cpq, reasons: [{ kind: "otherGoal" }] };
+  if (f.leadsUnread && !(cpl !== null && positive(base.cpl) && atMost(cpl, base.cpl))) return { badge: "learning", tired: false, cpl, cpq, reasons: [{ kind: "leadsUnread" }] };
   if (!enoughData(f.spend, f.leads, base.cpl, rules)) {
     const minSpend = positive(base.cpl) ? rules.minSpendMultiple * base.cpl : null;
     return { badge: "learning", tired: false, cpl, cpq, reasons: [{ kind: "learning", spend: f.spend, leads: f.leads, minSpend, minLeads: rules.minLeads }] };
@@ -100,7 +105,7 @@ export function classifyAd(f: AdFigures, base: Baseline, rules: ScoreRules): Sco
   } else if (cplReason) reasons.push(cplReason);
 
   const ctrDrop = f.ctrRecent !== null && positive(f.ctrBefore) && atMost(f.ctrRecent, rules.tiredCtrRatio * f.ctrBefore);
-  const cplRise = f.cplRecent !== null && positive(f.cplBefore) && atLeast(f.cplRecent, rules.tiredCplRatio * f.cplBefore);
+  const cplRise = !f.leadsUnread && f.cplRecent !== null && positive(f.cplBefore) && atLeast(f.cplRecent, rules.tiredCplRatio * f.cplBefore);
   const tired = f.frequency !== null && atLeast(f.frequency, rules.tiredFrequency) && (ctrDrop || cplRise);
   if (tired) {
     reasons.push({ kind: "frequency", value: f.frequency as number });

@@ -12,7 +12,7 @@ import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 
 /** "Spróbuj dalej" and "Usuń utworzone" (the deletion after a confirmation) for one publish. */
-export function PublishActions({ id, adOnly, canContinue, canDelete }: { id: string; /** The ad joined an ad set: nothing above it is this publish's. */ adOnly: boolean; canContinue: boolean; canDelete: boolean }) {
+export function PublishActions({ id, joined, canContinue, canDelete }: { id: string; /** What was there before, with everything above it: the ad set or the campaign the member chose. */ joined: "adset" | "campaign" | null; canContinue: boolean; canDelete: boolean }) {
   const t = useTranslations("publish.result");
   const common = useTranslations("common");
   const errorText = useErrorText();
@@ -58,7 +58,7 @@ export function PublishActions({ id, adOnly, canContinue, canDelete }: { id: str
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t(adOnly ? "deleteAdBody" : "deleteBody")}</AlertDialogDescription>
+            <AlertDialogDescription>{t(joined === "adset" ? "deleteAdBody" : joined === "campaign" ? "deleteInCampaignBody" : "deleteBody")}</AlertDialogDescription>
           </AlertDialogHeader>
           <FormMessage error={error} />
           <AlertDialogFooter>

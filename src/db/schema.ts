@@ -982,16 +982,17 @@ export const adChange = pgTable(
     check("ad_change_source_check", sql`${table.source} in (${inList(CONNECTION_KINDS)})`),
     check("ad_change_actor_check", sql`${table.actor} in (${inList(AD_CHANGE_ACTORS)}) and (${table.actor} = 'member') = (${table.requestedBy} is not null)`),
     // Statuses switch between active and paused only; budgets are whole offset units of a campaign or ad set; a create
-    // starts from nothing with its body; only a member edits, copies, archives or deletes, never autopilot.
+    // starts from nothing with its body; only a member edits, copies, archives or deletes, never autopilot, which only
+    // pauses and changes daily budgets.
     check(
       "ad_change_value_check",
       sql`case ${table.field}
-        when 'status' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.after} in ('active', 'paused')
+        when 'status' then ${table.objectType} in ('campaign', 'adset', 'ad') and (${table.after} = 'paused' or (${table.after} = 'active' and ${table.actor} = 'member'))
         when 'create' then ${table.before} = '' and ${table.after} like '{%}' and ${table.actor} = 'member'
         when 'delete' then ((${table.objectType} in ('campaign', 'adset', 'ad') and ${table.before} in ('active', 'paused') and ${table.after} in ('deleted', 'archived')) or (${table.objectType} = 'form' and ${table.before} like '{%}' and ${table.after} = 'archived')) and ${table.actor} = 'member'
         when 'edit' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.before} like '{%}' and ${table.after} like '{%}' and ${table.currency} is not null and ${table.actor} = 'member'
         when 'copy' then ${table.objectType} in ('campaign', 'adset', 'ad') and ${table.before} like '{%}' and length(${table.after}) between 1 and 200 and ${table.actor} = 'member'
-        else ${table.objectType} in ('campaign', 'adset') and ${table.after} ~ '^[1-9][0-9]{0,17}$' and ${table.currency} is not null end`,
+        else ${table.objectType} in ('campaign', 'adset') and ${table.after} ~ '^[1-9][0-9]{0,17}$' and ${table.currency} is not null and (${table.field} = 'daily_budget' or ${table.actor} = 'member') end`,
     ),
     uniqueIndex("ad_change_one_pending_idx").on(table.objectId).where(sql`state = 'pending'`),
     index("ad_change_requested_idx").on(table.requestedAt),

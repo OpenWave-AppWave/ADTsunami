@@ -45,8 +45,10 @@ export const DEFAULT_MANAGER_RULES: ManagerRules = managerRulesSchema.parse({});
 export type AdFact = {
   id: string;
   name: string;
-  /** Its campaign is for something else than leads: no proposal by their cost. */
+  /** Its campaign is for something else than leads, or they come in elsewhere than through a form: no proposal by their cost. */
   otherGoal?: boolean;
+  /** "Unknown", not "zero": some of its leads may not have reached us (`LeadKnowledge.unknown`), so nothing is proposed by them. */
+  leadsUnread?: boolean;
   adsetId: string | null;
   active: boolean;
   /** Meta rejected it, and neither it nor anything above it is switched off. */
@@ -61,7 +63,7 @@ export type AdFact = {
   /** Over the last 7 days, and how many of them had spend. */
   spend7: number;
   days7: number;
-  /** Days since its ad set or campaign was last changed through ADTsunami; null: never. */
+  /** Days since it, its ad set or its campaign was last changed through ADTsunami; null: never. */
   adsetChangedDaysAgo: number | null;
   tired: boolean;
   /** Over 7 days (012); null without a reach reading. */
@@ -75,6 +77,7 @@ export type AdsetFact = {
   id: string;
   name: string;
   otherGoal?: boolean;
+  leadsUnread?: boolean;
   campaignId: string;
   spend: number;
   leads: number;
@@ -91,6 +94,7 @@ export type BudgetFact = {
   id: string;
   name: string;
   otherGoal?: boolean;
+  leadsUnread?: boolean;
   daily: number;
   spend7: number;
   /** Days of the 7 with spend. */
@@ -98,6 +102,7 @@ export type BudgetFact = {
   leads7: number;
   /** Days of the 7 it spent at least `scaleSpentShare` of its budget. */
   daysNearBudget: number;
+  /** Days since it or anything in or above it was last changed through ADTsunami; null: never. */
   changedDaysAgo: number | null;
 };
 
@@ -109,6 +114,7 @@ export type AccountFacts = {
   dailyCap: number | null;
   weeklyCap: number | null;
   window: number;
+  /** These four of the ads whose leads are known. */
   spend14: number;
   leads14: number;
   spend30: number;
@@ -119,7 +125,7 @@ export type AccountFacts = {
   todaySpend: number | null;
   /** Whole days after today until Monday. */
   daysLeft: number;
-  /** Every daily budget of the account's active campaigns and ad sets. */
+  /** Every daily budget of whatever on the account may spend now. */
   budgetsTotal: number;
   /** Whether every active budget is in it. */
   budgetsKnown: boolean;
@@ -270,7 +276,7 @@ export function nextVariable(start: Variable, failed: Partial<Record<Variable, n
 
 /**
  * The account's recommendations in the engine's order. The rules about cost work against `costBasis` and stay silent
- * without one, and for campaigns that are not for leads; those that would spend more money (scale, more ads) need a real
+ * without one, for campaigns that are not for leads, and for what holds an ad whose leads are not known; those that would spend more money (scale, more ads) need a real
  * target. One object gets one card, and an ad set to pause takes its ads' and its own budget's cards with it.
  */
 export function recommend(accountId: string, f: AccountFacts, rules: ManagerRules = DEFAULT_MANAGER_RULES): Recommendation[] {
@@ -281,8 +287,8 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
   const saves = (amount: number) => (about(amount) > 0 && { effect: { kind: "saves" as const, amount: about(amount) } });
 
   /** Why an ad, or an ad set's ads together, spent the test budget without paying back; null: it did not. */
-  const losing = (o: Pick<AdFact, "otherGoal" | "spend" | "leads" | "deliveryDays">, changedDaysAgo: number | null) => {
-    if (!cost || o.otherGoal || o.deliveryDays < rules.minDeliveryDays || (changedDaysAgo !== null && changedDaysAgo < rules.quietDays)) return null;
+  const losing = (o: Pick<AdFact, "otherGoal" | "leadsUnread" | "spend" | "leads" | "deliveryDays">, changedDaysAgo: number | null) => {
+    if (!cost || o.otherGoal || o.leadsUnread || o.deliveryDays < rules.minDeliveryDays || (changedDaysAgo !== null && changedDaysAgo < rules.quietDays)) return null;
     const cpl = cplOf(o.spend, o.leads);
     if (cpl === null) return atLeast(o.spend, rules.pauseNoLeadsSpend * cost.cpl) ? "no_leads" : null;
     return atLeast(o.spend, rules.pauseHighSpend * cost.cpl) && atLeast(cpl, rules.pauseHighCpl * cost.cpl) ? "cpl_high" : null;
@@ -321,8 +327,12 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
   }
 
   const ceiling = f.weeklyCap !== null && atLeast(f.weekSpend, rules.ceilingShare * f.weeklyCap);
+  // Raised one after another: a member may accept all of them, so each leaves less room for the next.
+  let total = f.budgetsTotal;
   for (const b of f.budgets) {
-    if (!cost || b.otherGoal || stopped.has(b.id)) continue;
+    if (!cost || b.otherGoal || b.leadsUnread || stopped.has(b.id)) continue;
+    // The last 7 days are still those before the change: judged again too soon, a budget would be cut every day.
+    if (b.changedDaysAgo !== null && b.changedDaysAgo < rules.quietDays) continue;
     const cpl = cplOf(b.spend7, b.leads7);
     const figures = { ...base, window: 7, spend: round2(b.spend7), leads: b.leads7, cpl: cpl === null ? null : round2(cpl), budgetBefore: b.daily, stepPct: rules.stepPct, budgetsTotal: round2(f.budgetsTotal), dailyCap: f.dailyCap };
     if ((cpl === null || atLeast(cpl, rules.cutCpl * cost.cpl)) && atLeast(b.spend7, rules.cutSpend * cost.cpl)) {
@@ -336,14 +346,15 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
     }
     // More money only against a target somebody set.
     if (cost.basis !== "target" || ceiling || cpl === null || !atMost(cpl, rules.scaleCpl * cost.cpl) || b.leads7 < rules.scaleMinLeads || b.daysNearBudget < rules.scaleDays) continue;
-    if (b.changedDaysAgo !== null && b.changedDaysAgo < rules.quietDays) continue;
     if ((f.dailyCap !== null || f.weeklyCap !== null) && !f.budgetsKnown) continue;
-    if (f.weeklyCap !== null && f.todaySpend === null) continue;
+    // Without today's sync days of spend are missing beside leads that keep coming, and every lead looks cheap.
+    if (f.todaySpend === null) continue;
     let after = budgetStep(b.daily, rules.stepPct, 1);
     // Never above what the caps leave for this object.
-    const room = Math.min(f.dailyCap ?? Infinity, f.weeklyCap === null || f.todaySpend === null ? Infinity : weekRoom(f.weeklyCap, f.weekSpend, f.todaySpend, f.daysLeft));
-    after = Math.min(after, Math.floor(room - (f.budgetsTotal - b.daily) + EPSILON));
+    const room = Math.min(f.dailyCap ?? Infinity, f.weeklyCap === null ? Infinity : weekRoom(f.weeklyCap, f.weekSpend, f.todaySpend, f.daysLeft));
+    after = Math.min(after, Math.floor(room - (total - b.daily) + EPSILON));
     if (after <= b.daily) continue;
+    total += after - b.daily;
     // The share of the budget that is really spent, at the cost of the last 7 days.
     const more = cpl > 0 ? Math.round(((after - b.daily) * Math.min(1, perDay(b) / b.daily) * 7) / cpl) : 0;
     out.push({

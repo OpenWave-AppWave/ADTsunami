@@ -176,9 +176,12 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   and the history row; never widen the lists otherwise. Responses are parsed with zod; text passes `toStorable`.
 - Editing, copying, removing (feature 022: `ad-edit.ts`, `ad-copy.ts`, `ad-remove.ts`): one `ad_change` row each (`edit`,
   `copy`, `delete`). An edit keeps every part of Meta's targeting the form does not show and is first checked by Meta
-  without applying (`validateEdit`, always `validate_only`); a copy goes only into objects its own row made
-  (`ad_change.made`) and is never repeated on its own; removing needs the typed name, 5 per member per 10 minutes.
-  Autopilot and the Ocean assistants cannot create these rows (database check).
+  without applying (`validateEdit`, always `validate_only`); an ad set that is switched on but has ended gets no other
+  end before it is paused (`ended_active`: it would spend again at once); a copy goes only into objects its own row made
+  (`ad_change.made`) and is never repeated on its own, and one Zernio did not make paused is paused (`pause`); removing
+  needs a paused object (`remove_active`, asked again right before the write) and the typed name, 5 per member per 10
+  minutes. Autopilot and the Ocean assistants cannot create these rows, and autopilot cannot resume or touch a lifetime
+  budget (database check).
 - Editing an ad (`ad-content-edit.ts`): Meta's creatives never change, so an edit makes a new one from the live one in
   the row's `before` with only the member's changes (`rebuiltCreative`) and sets it on the ad. The picture, the creative
   and the ad are three writes of one row, the first two kept in `ad_change.made`; when one fails, the ad keeps its old
@@ -219,10 +222,19 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   kept: leads). It picks the prompt, the buttons, what step 4 asks (`completeFor`: a form, a pixel with its event, a chat)
   and the bodies (`delivery`, `storySpec`, `zernioGoal`); another goal drops the place and asks for other texts. Pixels and
   the Page's chat apps are read live and checked again before a publish. A new goal needs its row in every record of
-  `ad-goals.ts`, its bodies on `WRITE_ROUTES` and its texts. A cost per lead is only for leads: a campaign whose known
-  objective is another (`otherGoal`) shows "Other goal" in place of a verdict and gets no pause or budget proposal, and
-  every average or rule that judges by the cost of a lead asks `forLeads` (`src/lib/counted.ts`) of its spend and leads.
+  `ad-goals.ts`, its bodies on `WRITE_ROUTES` and its texts. A cost per lead is only for leads of Meta's forms: a campaign whose known
+  objective is another, or whose results Meta counts elsewhere (a website, a chat, calls), shows "Other goal" in place of a
+  verdict and gets no pause or budget proposal; so does an ad that leads there, with its ad set and campaign. Every average
+  or rule that judges by the cost of a lead asks `forLeads` (`src/lib/counted.ts`) of its spend and leads.
   Shown spend, caps and the statistics take every campaign.
+- "We do not know" is not "none". `leadKnowledge` (`src/lib/lead-access.ts`) alone says, per ad that spent, whether its leads
+  are known: every form it opens read whole within the hour (`readAt` in the lead cursors) or up to its end, its creative
+  read lately, and Meta counting no more leads of it than we hold. An unknown ad holds itself, its ad set, campaign and budget:
+  no proposal that rests on leads, no verdict or score unless it does well even without the missing ones, no place in an
+  average or the digest's ranking; alerts take Meta's count when it is higher. Such places show `LeadsUnreadNote` or the same in
+  words. Everything else on the account is judged as always; only autopilot stops for the whole account.
+- A list from Meta or Zernio that announces more without a cursor is an error. An empty list, or one that leaves out the
+  parent of a living object, never marks anything deleted (`storeObjects`).
 - A new ad goes only on a Page the ad account may promote (`livePages`), read again before the summary. For an EU
   country the summary warns, and never blocks, when the account has no DSA defaults (`dsaDefaults`): Meta may refuse the ad set.
 - A new ad can go into an existing ad set (`place.campaign.adsetId`, `plan.adset`). The links of the campaigns view
@@ -235,12 +247,19 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   through `adsWrite`; a lease (`running_until`) keeps two runs apart; a retry starts after the last finished step.
   Zernio creates carry the step as `Idempotency-Key`; native campaigns, ad sets and ads with an unknown outcome are never
   sent again. Everything is created `PAUSED`; activation is the 014 status change. A publish starts only with the
-  summary the member was shown (`previewPublish` records it), and continues or deletes only on the connection
-  it ran on. "Delete created" removes the highest object that holds nothing else (campaign, else our ad set, else our
-  ad) and refuses (`not_only_ours`) otherwise.
+  summary the member was shown (`previewPublish` records it with the plan; through Zernio only with the account's
+  confirmed currency), and continues or deletes only on the connection it ran on. Only the member who confirmed it
+  continues it, within 24 hours (Zernio's keys last as long); only an ad job Zernio still runs may be followed by anybody
+  at any time (`jobRunning`: it sends nothing). A step's row and its id in `progress` are written in one
+  transaction (`settleStep`). A failed Zernio ad job is sent again under a new key only when Zernio said it left nothing
+  (`leftNothing`), otherwise never (`publish_parts_left`). "Delete created" removes the highest object that holds nothing else (campaign, else our ad
+  set, else our ad) and refuses (`not_only_ours`) otherwise, and while nobody knows whether one of its objects was made
+  (`delete_unknown`).
 - A change (014) applies only with a preview the member saw (`change_preview`, 10 min, same key, object and value).
   The pending row is inserted first (under a per-member lock that also counts the rate limit), then the object is
-  read live; a value that moved meanwhile closes the row `changed_meanwhile`.
+  read live; a value that moved meanwhile closes the row `changed_meanwhile`. Nothing is resumed without the budget it
+  may spend: the live budgets that apply (`ChangePreview.spends`) are shown, recorded with the preview and read again
+  right before the write (`resume_budget_unknown`, `resume_budget_changed`).
 - Lead changes (`updateLead`, `addNote`, `logContact`, `setFollowUp`) take a member id or an `Origin` (API key, connected
   app, AI client) and optionally the caller's transaction; an origin never sees leads not known to be ours, and the
   history shows its name, never the member who made the key. `lead.updated_at` is set by the trigger `lead_touch`.
@@ -264,7 +283,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - AI campaign manager (feature 019, `src/lib/manager/`): `engine.ts` computes every recommendation in code (pure,
   thresholds in `manager_rules`) and stores its numbers in the row's snapshot; the AI (`src/lib/ai-text.ts`, Runware or
   OpenRouter as the team chose, metered in `generation_cost` per provider budget) only writes texts from numbers and
-  object names, never lead data, and never decides a write. Members apply a recommendation through the 014 dialog;
+  object names, never lead data, and never decides a write. Members apply a recommendation through the 014 dialog,
+  a budget only while Meta still has the one the plan saw (`plan_outdated`), a raise only within the account's caps
+  (`raiseWithinCaps`, the same checks and lock as autopilot's);
   the cost rules judge against `costBasis` (the target, else the account's own 30-day average from 5 counted leads up,
   and then nothing that spends more is proposed); one object gets one card and an ad set to pause replaces its ads'
   cards; the expected effect and the money at stake (the plan's order, `byStake`) are computed there too. A new kind
@@ -273,9 +294,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `applyAutopilotChange`: an increase only when `budgets.ts` could read every active budget of the account live (a
   lifetime budget counts as unknown) and nothing else moved since; caps re-checked under `manager_autopilot:<account>` in the transaction that records the
   `ad_change` row (`actor = autopilot`, no member, key `autopilot:<recommendation id>`), live re-read, `adsWrite`,
-  team notification. It acts only on leads it knows (`leads-known.ts`, asked again right before the write): every lead
-  form the account spent on read whole within the hour (`readAt` in the lead cursors), Meta counting no more leads of any
-  ad than the plan does, no lead newer than the proposal, no results from outside Meta's forms. Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
+  team notification. It acts only while `leadKnowledge` knows the leads of every ad of the account, the object holds no ad
+  whose leads come in elsewhere, and its leads did not change since the proposal (`leads-known.ts`, asked first of all and
+  again right before the write). Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
 - UI: tokens and glass utilities (`glass-panel`, `glass-dense`, `glass-float`) from `src/app/globals.css`, which
   mirrors `../design-system/css/globals.css`. Dense data sits on `glass-dense`. No hard-coded strings. Top-level pages
   use `PageHeader` and `EmptyState`; action feedback goes through toasts or `FormMessage`.

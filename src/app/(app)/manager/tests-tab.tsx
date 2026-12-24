@@ -43,7 +43,7 @@ export async function TestsTab({ accounts, variable, preselect }: { accounts: Ma
         ) : (
           <ul className="grid [&>li+li]:shadow-[inset_0_1px_0_var(--border)]">
             {tests.map((x) => {
-              const cpl = (s: typeof x.a) => (s.leads ? s.spend / s.leads : null);
+              const cpl = (s: typeof x.a) => (s.leads && !s.leadsUnknown ? s.spend / s.leads : null);
               const ctr = (s: typeof x.a) => (s.impressions ? s.clicks / s.impressions : null);
               const zSide = (test: Test | null | undefined) => (test?.z ? (test.z > 0 ? "b" : "a") : null);
               return (
@@ -83,6 +83,7 @@ export async function TestsTab({ accounts, variable, preselect }: { accounts: Ma
                       <p className="text-xs text-text-secondary">
                         {t("significance", { cpl: verdict(x.tests?.cpl, zSide(x.tests?.cpl)), ctr: verdict(x.tests?.ctr, zSide(x.tests?.ctr)) })}
                       </p>
+                      {(x.a.leadsUnknown || x.b.leadsUnknown) && <p className="text-xs text-warning">{t("leadsUnknown")}</p>}
                       <DecideTest id={x.id} a={x.a.name} b={x.b.name} />
                     </>
                   ) : (

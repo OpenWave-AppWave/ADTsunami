@@ -2,12 +2,12 @@ import { and, asc, desc, eq, gt, inArray, isNull, lte, or, type SQL, sql } from 
 import { accountEvent, adAccount, alert, type AlertChannel, type AlertKind, alertRule, type AlertSubjectType, appSetting, campaign, notification, user } from "@/db/schema";
 import type { AlertFacts } from "@/lib/alert-messages";
 import { costAbove, type Firing, frequencyAbove, lifetimeBudgetEnding, parseRule, spendCapUsed, spendWithoutLeads } from "@/lib/alert-rules";
-import { otherGoal } from "@/lib/ad-goals";
 import { campaignReach } from "@/lib/ads-sync";
 import type { ReachById } from "@/lib/ads-types";
-import { counted } from "@/lib/counted";
+import { counted, forLeads } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
+import { leadKnowledge } from "@/lib/lead-access";
 import type { Result } from "@/lib/team";
 
 // Alerts (feature 010): rules members set on /alerts, and the worker's evaluation that opens and resolves alerts.
@@ -196,65 +196,75 @@ export async function alertToNotify(id: string, now = new Date()): Promise<Alert
 
 // ---- Evaluation
 
-type Facts = { spend: number; leads: number; qualified: number | null; meetings: number | null };
+/** `unsure`: some of its leads may not have reached us, so a cost per qualified lead or meeting is at most what it says. */
+type Facts = { spend: number; leads: number; qualified: number | null; meetings: number | null; unsure: boolean };
 type Window = { accounts: Map<string, Facts & { since: string; today: string }>; campaigns: Map<string, Facts & { accountId: string; impressions: number }> };
 type Budgets = { caps: Map<string, { spent: number; cap: number }>; lifetime: Map<string, { accountId: string; remaining: number; lastThreeDays: number }> };
 type Outcome = { firing: Map<string, Firing & { type: AlertSubjectType; id: string }>; unknown: Set<string> };
 
 /**
  * Spend and leads of every tracked account and its campaigns over the last `days` days of each account's time zone.
- * Leads come from the lead table (cohort by created time) when the account's leads reach the app, else from the
- * results Meta reports as leads; qualified leads and meetings only from the lead table. An account's figures are what its
- * cost is judged by, so campaigns for something else than leads are not in them; a rule set on such a campaign still sees it.
+ * Leads come from the lead table (cohort by created time) when the account's leads reach the app, else from the results
+ * Meta reports as leads; from whichever says more for a campaign with an ad whose leads are not known or come in elsewhere
+ * (`leadKnowledge`). Qualified leads and meetings come only from the lead table. An account's figures are what its cost is
+ * judged by, so ads lead forms say nothing about are not in them (`forLeads`); a rule set on their campaign still sees them.
  */
 async function windowFacts(days: number, now: Date): Promise<Window> {
   const at = now.toISOString();
-  const [accounts, rows] = await Promise.all([
-    db.execute<{ id: string; today: string; since: string; lead_access: boolean }>(sql`
+  const accounts = await db.execute<{ id: string; today: string; since: string; lead_access: boolean }>(sql`
       select a.id, (${at}::timestamptz at time zone a.time_zone)::date::text today, ((${at}::timestamptz at time zone a.time_zone)::date - ${days - 1}::int)::text since,
         (c.kind = 'zernio' or coalesce(c.lead_scopes_ok, false) or exists (select 1 from lead l where l.ad_account_id = a.id)) lead_access
       from ad_account a left join meta_connection c on c.id = a.connection_id
-      where a.tracked`),
-    db.execute<Record<string, string | null>>(sql`
+      where a.tracked`);
+  // The accounts' days differ by one at most.
+  const dates = accounts.rows.flatMap((a) => [a.since, a.today]).sort();
+  const known = await leadKnowledge(accounts.rows.map((a) => a.id), { since: dates[0], until: dates[dates.length - 1] }, { now });
+  const elsewhere = [...known.values()].flatMap((k) => [...k.elsewhere.ad]);
+  const rows = await db.execute<Record<string, string | null>>(sql`
       with acc as (
         select id, time_zone, (${at}::timestamptz at time zone time_zone)::date today from ad_account where tracked
       ), spend as (
         select d.ad_account_id account_id, d.campaign_id, sum(d.spend) spend, sum(d.impressions) impressions,
-          coalesce(sum(d.results) filter (where d.result_type ilike '%lead%'), 0) insight_leads
+          coalesce(sum(d.results) filter (where d.result_type ilike '%lead%'), 0) insight_leads,
+          sum(d.spend) filter (where ${forLeads("d", elsewhere)}) for_spend,
+          sum(d.results) filter (where d.result_type ilike '%lead%' and ${forLeads("d", elsewhere)}) for_insight_leads
         from ad_day d join acc on acc.id = d.ad_account_id
         where d.day between acc.today - ${days - 1}::int and acc.today
         group by 1, 2
       ), leads as (
         select l.ad_account_id account_id, coalesce(l.campaign_id, '') campaign_id, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified,
-          count(*) filter (where l.meeting_booked_at is not null) meetings
+          count(*) filter (where l.meeting_booked_at is not null) meetings, count(*) filter (where ${forLeads("l", elsewhere)}) for_leads,
+          count(*) filter (where l.qualified_at is not null and ${forLeads("l", elsewhere)}) for_qualified,
+          count(*) filter (where l.meeting_booked_at is not null and ${forLeads("l", elsewhere)}) for_meetings
         from lead l join acc on acc.id = l.ad_account_id
         where ${counted} and (l.created_time at time zone 'UTC' at time zone acc.time_zone)::date between acc.today - ${days - 1}::int and acc.today
         group by 1, 2
       )
       select coalesce(s.account_id, le.account_id) account_id, nullif(coalesce(s.campaign_id, le.campaign_id), '') campaign_id,
-        s.spend, s.impressions, s.insight_leads, le.leads, le.qualified, le.meetings, c.objective
-      from spend s full join leads le on le.account_id = s.account_id and le.campaign_id = s.campaign_id
-      left join campaign c on c.id = coalesce(s.campaign_id, le.campaign_id)`),
-  ]);
+        s.spend, s.impressions, s.insight_leads, le.leads, le.qualified, le.meetings,
+        s.for_spend, s.for_insight_leads, le.for_leads, le.for_qualified, le.for_meetings
+      from spend s full join leads le on le.account_id = s.account_id and le.campaign_id = s.campaign_id`);
   const access = new Map(accounts.rows.map((a) => [a.id, a.lead_access]));
-  const window: Window = { accounts: new Map(accounts.rows.map((a) => [a.id, { spend: 0, leads: 0, qualified: a.lead_access ? 0 : null, meetings: a.lead_access ? 0 : null, since: a.since, today: a.today }])), campaigns: new Map() };
+  const window: Window = {
+    accounts: new Map(accounts.rows.map((a) => [a.id, { spend: 0, leads: 0, qualified: a.lead_access ? 0 : null, meetings: a.lead_access ? 0 : null, unsure: Boolean(known.get(a.id)?.unread), since: a.since, today: a.today }])),
+    campaigns: new Map(),
+  };
   for (const r of rows.rows) {
     const accountId = r.account_id as string;
-    const known = access.get(accountId);
-    const f = {
-      spend: Number(r.spend ?? 0),
-      leads: Number(known ? (r.leads ?? 0) : (r.insight_leads ?? 0)),
-      qualified: known ? Number(r.qualified ?? 0) : null,
-      meetings: known ? Number(r.meetings ?? 0) : null,
-    };
+    const k = known.get(accountId);
+    const missing = k?.unknown.campaign.has(r.campaign_id ?? "") ?? false;
+    const unsure = missing || (k?.elsewhere.campaign.has(r.campaign_id ?? "") ?? false);
+    const has = access.get(accountId);
+    const leadsOf = (ours: string | null, metas: string | null, both: boolean) => (!has ? Number(metas ?? 0) : both ? Math.max(Number(ours ?? 0), Number(metas ?? 0)) : Number(ours ?? 0));
+    const f = { spend: Number(r.spend ?? 0), leads: leadsOf(r.leads, r.insight_leads, unsure), qualified: has ? Number(r.qualified ?? 0) : null, meetings: has ? Number(r.meetings ?? 0) : null, unsure };
     const total = window.accounts.get(accountId);
-    if (total && !otherGoal(r.objective)) {
-      total.spend += f.spend;
-      total.leads += f.leads;
-      if (total.qualified !== null && f.qualified !== null) total.qualified += f.qualified;
-      if (total.meetings !== null && f.meetings !== null) total.meetings += f.meetings;
+    if (total) {
+      total.spend += Number(r.for_spend ?? 0);
+      total.leads += leadsOf(r.for_leads, r.for_insight_leads, missing);
+      if (total.qualified !== null) total.qualified += Number(r.for_qualified ?? 0);
+      if (total.meetings !== null) total.meetings += Number(r.for_meetings ?? 0);
     }
-    if (r.campaign_id) window.campaigns.set(r.campaign_id, { ...f, accountId, impressions: Number(r.impressions ?? 0) });
+    if (r.campaign_id) window.campaigns.set(r.campaign_id as string, { ...f, accountId, impressions: Number(r.impressions ?? 0) });
   }
   return window;
 }
@@ -300,17 +310,19 @@ async function judge(rule: Rule, ctx: Context): Promise<Outcome> {
   const scopedCampaign = rule.scopeCampaignId && rule.scopeAccountId && window.accounts.has(rule.scopeAccountId) ? rule.scopeCampaignId : null;
 
   if (rule.kind === "cpl_above" || rule.kind === "spend_no_leads" || rule.kind === "cost_per_qualified_above" || rule.kind === "cost_per_meeting_above") {
-    // Qualified leads and meetings are unknown (undefined) where the account's leads do not reach the app.
+    // Qualified leads and meetings are unknown (undefined) where the account's leads do not reach the app, or where some may
+    // be missing and the cost is only too high without them.
     const check = (f: Facts) => {
       if (rule.kind === "cpl_above") return costAbove(f.spend, f.leads, threshold);
       if (rule.kind === "spend_no_leads") return spendWithoutLeads(f.spend, f.leads, threshold);
       const n = rule.kind === "cost_per_qualified_above" ? f.qualified : f.meetings;
-      return n === null ? undefined : costAbove(f.spend, n, threshold);
+      const firing = n === null ? undefined : costAbove(f.spend, n, threshold);
+      return firing && f.unsure ? undefined : firing;
     };
     if (scopedCampaign) {
       const account = window.accounts.get(rule.scopeAccountId as string);
       const unknown = account?.qualified === null;
-      set("campaign", scopedCampaign, check(window.campaigns.get(scopedCampaign) ?? { spend: 0, leads: 0, qualified: unknown ? null : 0, meetings: unknown ? null : 0 }));
+      set("campaign", scopedCampaign, check(window.campaigns.get(scopedCampaign) ?? { spend: 0, leads: 0, qualified: unknown ? null : 0, meetings: unknown ? null : 0, unsure: false }));
     }
     for (const id of accounts) set("account", id, check(window.accounts.get(id) as Facts));
   } else if (rule.kind === "frequency_above") {

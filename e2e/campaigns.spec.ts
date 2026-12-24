@@ -224,11 +224,24 @@ test("a copy is made paused, then deleted only after typing its name", async () 
   await menu("Zima - remarketing", t.actions.copy);
   await dialog().getByLabel(actions.copy.name).fill("Zima - kopia testowa");
   await page.screenshot({ path: `${SHOTS}/campaigns-copy-1440.png` });
+  // The copy is made, but its answer is lost: asking again brings the result and makes no second copy.
+  await page.route(
+    "**/api/run/applyCopy",
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
   await dialog().getByRole("button", { name: "Duplicate ad", exact: true }).click();
+  await expect(dialog().getByRole("link", { name: /Ads Manager/ })).toBeVisible({ timeout: 15_000 });
+  await expect(dialog().getByLabel(actions.copy.name)).toBeDisabled();
+  await dialog().getByRole("button", { name: actions.copy.askAgain, exact: true }).click();
   await expect(dialog()).toBeHidden({ timeout: 15_000 });
   await page.goto("/campaigns?level=ad&q=kopia");
   await expect(row("Zima - kopia testowa").getByRole("switch")).toHaveAttribute("aria-checked", "false");
-  const [copy] = (await bodies()).slice(before);
+  const [copy, ...more] = (await bodies()).slice(before);
+  expect(more.filter((w) => w.path.endsWith("/copies"))).toEqual([]);
   expect(copy).toMatchObject({ path: "/meta/7103/copies", body: { status_option: "PAUSED" } });
 
   await menu("Zima - kopia testowa", t.actions.remove);
@@ -246,6 +259,26 @@ test("a copy is made paused, then deleted only after typing its name", async () 
   await expect(page.getByRole("table")).toContainText("Zima - kopia testowa");
   await expect(page.getByRole("table")).toContainText("Remarketing 30+");
   await page.screenshot({ path: `${SHOTS}/changes-1440.png` });
+});
+
+test("something switched on is paused from the delete dialog first, which then goes on without a reload", async () => {
+  await page.goto("/campaigns?level=ad");
+  const name = "Marka - film";
+  await expect(row(name).getByRole("switch")).toHaveAttribute("aria-checked", "true");
+  const before = (await bodies()).length;
+  await menu(name, t.actions.remove);
+  await expect(dialog()).toContainText("The ad is switched on, so it cannot be archived or deleted yet.");
+  await expect(dialog().getByRole("button", { name: "Delete ad", exact: true })).toHaveCount(0);
+  await dialog().getByRole("button", { name: controls.pause, exact: true }).click();
+  await page.getByRole("button", { name: "Pause ad", exact: true }).click();
+  const typed = dialog().getByLabel(`Type “${name}” to confirm`);
+  await expect(typed).toBeVisible({ timeout: 15_000 });
+  await dialog().getByRole("radio", { name: /Archive/ }).check();
+  await typed.fill(name);
+  await expect(dialog().getByRole("button", { name: "Archive ad", exact: true })).toBeEnabled();
+  await dialog().getByRole("button", { name: en.common.cancel, exact: true }).click();
+  await expect(row(name).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+  expect((await bodies()).slice(before).map((w) => [w.path, w.body.status])).toEqual([["/meta/7104", "PAUSED"]]);
 });
 
 test("the view has no accessibility violations and fits a phone", async () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResult } from "./ads-http";
-import { adAccountCurrency, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, keyProblem, listAdAccounts, listLeads, liveAdsets, liveCampaigns, storedAds } from "./zernio";
+import { adAccountCurrency, adIdentities, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, keyProblem, listAdAccounts, listLeads, liveAdsets, liveCampaigns, pageLeadForms, storedAds } from "./zernio";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -103,6 +103,12 @@ describe("listAdAccounts", () => {
     expect(urls[0]).toContain("profileId=prof_1");
     expect(urls[0]).toContain("connectionId=acc_1");
   });
+
+  it("guesses neither the currency nor the time zone Zernio does not report", async () => {
+    vi.stubGlobal("fetch", async () => json({ data: [{ platformAdAccountId: "act_77", name: "Shop", currency: null, timezone: "Nowhere/Here" }] }));
+    const result = await listAdAccounts("k", "prof_1", "acc_1");
+    expect(result.ok && result.value).toMatchObject([{ currency: null, timeZone: null }]);
+  });
 });
 
 describe("an answer with more than was asked for", () => {
@@ -112,6 +118,16 @@ describe("an answer with more than was asked for", () => {
     expect(await liveCampaigns("k", "acc_1", "42")).toEqual({ ok: false, error: { kind: "invalid", code: "invalid_response" } });
     vi.stubGlobal("fetch", async () => json({ data: [item], pagination: { hasMore: true, nextCursor: "c" } }));
     expect(await liveCampaigns("k", "acc_1", "42")).toEqual({ ok: false, error: { kind: "invalid", code: "too_many_pages" } });
+  });
+
+  it("is refused when it announces more without the way to it; leads read so far are kept, with more to come", async () => {
+    vi.stubGlobal("fetch", async () => json({ data: [], pagination: { hasMore: true, nextCursor: null } }));
+    const broken = { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    expect(await liveCampaigns("k", "acc_1", "42")).toEqual(broken);
+    expect(await liveAdsets("k", "acc_1", "42")).toEqual(broken);
+    expect(await listAdAccounts("k", "prof_1", "acc_1")).toEqual(broken);
+    expect(await campaignDays("k", "acc_1", "56", "2026-12-01", "2026-12-01")).toEqual(broken);
+    expect(await listLeads("k", { since: 100 })).toEqual({ ok: true, value: { leads: [], more: true } });
   });
 });
 
@@ -128,9 +144,23 @@ describe("formLeads", () => {
     });
     const result = await formLeads("k", "acc_1", "4001", "3001", { since: 100, until: 200 });
     expect(result.ok && result.value.leads.map((l) => l.leadgenId)).toEqual(["991", "992"]);
-    expect(result.ok && result.value.live).toBe(true);
-    expect(Object.fromEntries(urls[0].searchParams)).toEqual({ accountId: "acc_1", pageId: "4001", formId: "3001", since: "100", until: "200", limit: "100" });
+    expect(result.ok && [result.value.live, result.value.skipped]).toEqual([true, 1]);
+    expect(Object.fromEntries(urls[0].searchParams)).toEqual({ accountId: "acc_1", pageId: "4001", formId: "3001", since: "100", until: "201", limit: "100" });
     expect(urls[1].searchParams.get("cursor")).toBe("c2");
+  });
+
+  it("says of a window without leads whether Meta was asked, and closes it after its last second", async () => {
+    const urls: URL[] = [];
+    let source = "live";
+    vi.stubGlobal("fetch", async (url: URL) => {
+      urls.push(new URL(url));
+      return json({ data: [], pagination: { hasMore: false, nextCursor: null }, meta: { source } });
+    });
+    expect(await formLeads("k", "acc_1", "4001", "3001", { since: 100, until: 199 })).toEqual({ ok: true, value: { leads: [], live: true } });
+    source = "stored";
+    expect(await formLeads("k", "acc_1", "4001", "3001", { since: 200 })).toEqual({ ok: true, value: { leads: [], live: false } });
+    // The next window starts at the second this one, whose end Zernio leaves out, stopped before.
+    expect([urls[0].searchParams.get("until"), urls[1].searchParams.get("since"), urls[1].searchParams.has("until")]).toEqual(["200", "200", false]);
   });
 
   it("past the page limit answers what it read and says there is more", async () => {
@@ -140,6 +170,23 @@ describe("formLeads", () => {
     expect(form.ok && [form.value.leads.length, form.value.more]).toEqual([20, true]);
     const all = await listLeads("k", { since: 100, until: 200 });
     expect(all.ok && [all.value.leads.length, all.value.more]).toEqual([20, true]);
+  });
+
+  it("follows a cursor given without a word on whether there is more, and keeps a lead from a place we do not know", async () => {
+    let n = 0;
+    vi.stubGlobal("fetch", async () => json(n++ ? { data: [{ ...lead, leadgenId: "992" }] } : { data: [{ ...lead, publisherPlatform: "messenger" }], pagination: { nextCursor: "c2" } }));
+    const result = await formLeads("k", "acc_1", "4001", "3001", { since: 100 });
+    expect(result.ok && [result.value.leads.map((l) => [l.leadgenId, l.publisherPlatform ?? null]), result.value.skipped]).toEqual([[["991", null], ["992", null]], undefined]);
+  });
+
+  it("asks for no list of forms or names once the time is up", async () => {
+    const fetched = vi.fn(async () => json({ data: [], pages: [] }));
+    vi.stubGlobal("fetch", fetched);
+    const late = { deadline: Date.now() - 1 };
+    const error = { ok: false, error: { kind: "transient", code: "deadline" } };
+    expect(await pageLeadForms("k", "acc_1", "4001", late)).toEqual(error);
+    expect(await adIdentities("k", "acc_1", "1001", late)).toEqual(error);
+    expect(fetched).not.toHaveBeenCalled();
   });
 
   it("names a Page the login was not granted", async () => {

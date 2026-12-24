@@ -25,6 +25,64 @@ export function changeValue(t: ChangeT, format: ChangeFormat, field: AdChangeFie
   return field === "status" ? t(`values.${value === "active" ? "active" : value === "paused" ? "paused" : "other"}`) : money(format, value, currency ?? "USD");
 }
 
+/** One budget in offset units; `left`: what of a lifetime budget is still to spend. */
+export type HeldBudget = { id: string; daily: string | null; lifetime: string | null; left: string | null };
+/**
+ * What an object may spend once it runs: the budgets that apply to it, read live, and who holds them (`adsets`: the
+ * switched-on ad sets of a campaign without a budget of its own). A budget has its holder's id, as several objects may share it.
+ */
+export type Spending = { from: "campaign" | "adset" | "adsets"; budgets: HeldBudget[] };
+
+const total = (amounts: (string | null)[]) => amounts.reduce((sum, units) => sum + BigInt(units ?? 0), BigInt(0));
+/** Budgets together: "PLN 50.00 a day", "PLN 1,000.00 in total (PLN 20.00 left)", or both. */
+function budgetsInWords(t: ChangeT, format: ChangeFormat, budgets: HeldBudget[], currency: string) {
+  const daily = budgets.some((b) => b.daily !== null) && t("spends.daily", { amount: money(format, total(budgets.map((b) => b.daily)), currency) });
+  const lifetime =
+    budgets.some((b) => b.lifetime !== null) &&
+    t("spends.lifetime", { amount: money(format, total(budgets.map((b) => b.lifetime)), currency), left: money(format, total(budgets.map((b) => b.left)), currency) });
+  return daily && lifetime ? t("spends.both", { daily, lifetime }) : daily || lifetime || "";
+}
+
+/** Whether what an object may spend is no longer what a member was shown: other budgets, or more left of a lifetime one. What was spent since changes nothing. */
+export function spendingMoved(shown: Spending, now: Spending): boolean {
+  const before = new Map(shown.budgets.map((b) => [b.id, b]));
+  return (
+    shown.from !== now.from ||
+    before.size !== now.budgets.length ||
+    now.budgets.some((b) => {
+      const was = before.get(b.id);
+      return !was || was.daily !== b.daily || was.lifetime !== b.lifetime || BigInt(b.left ?? 0) > BigInt(was.left ?? 0);
+    })
+  );
+}
+
+/** Why a dialog has nothing to confirm (its text's key in `changes.dialog`), or null; `currency`: the one of the page that opened it. */
+export function nothingToConfirm(
+  mode: "status" | "budget",
+  intent: "active" | "paused",
+  preview: { status: string; dailyBudget: string | null; lifetimeBudget: string | null; currency: string },
+  currency: string,
+): "notChangeable" | "alreadyPaused" | "alreadyActive" | "noBudget" | "currencyChanged" | null {
+  if (mode === "status") return preview.status === "other" ? "notChangeable" : preview.status !== intent ? null : intent === "paused" ? "alreadyPaused" : "alreadyActive";
+  // The page's own amounts, and one proposed on it, are in a currency the account no longer has.
+  if (preview.currency !== currency) return "currencyChanged";
+  return preview.dailyBudget === null && preview.lifetimeBudget === null ? "noBudget" : null;
+}
+
+/** What resuming an object may spend, as a sentence. */
+export function spendingText(t: ChangeT, format: ChangeFormat, type: AdObject, { from, budgets }: Spending, currency: string): string {
+  if (!budgets.length) return t("spends.none");
+  const budget = budgetsInWords(t, format, budgets, currency);
+  if (from === "adsets") return t("spends.adsets", { count: budgets.length, budget });
+  return t(from === type ? "spends.own" : from === "adset" ? "spends.ofAdset" : "spends.ofCampaign", { type, budget });
+}
+
+/** What resuming several objects may spend together: a budget they share counts once. */
+export function spendingTotal(t: ChangeT, format: ChangeFormat, all: Spending[], currency: string): string {
+  const budgets = [...new Map(all.flatMap((s) => s.budgets).map((b) => [b.id, b])).values()];
+  return budgets.length ? t("spends.total", { budget: budgetsInWords(t, format, budgets, currency) }) : "";
+}
+
 /**
  * A budget change bigger than this needs the object's name typed to confirm: more than 50 % up, or less than half.
  * Offset units, so no rounding.
@@ -39,6 +97,12 @@ export function sameName(typed: string | undefined, name: string) {
   return plain(typed ?? "") === plain(name);
 }
 
+/**
+ * Whether a lifetime budget is spent, or so nearly (1 % left) that Meta may have stopped the object already: a higher
+ * one makes it spend again. Offset units.
+ */
+export const usedUp = (lifetime: bigint, left: bigint) => left * BigInt(100) <= lifetime;
+
 export type EffectInput = {
   type: AdObject;
   field: AdChangeField;
@@ -49,16 +113,23 @@ export type EffectInput = {
   spendToday: number;
   /** A lifetime budget's remainder before the change (offset units), when Meta reports it. */
   budgetRemaining: string | null;
+  /** What it may spend once resumed; null for every other change. */
+  spends: Spending | null;
+  /** The object's own switch is on. */
+  running: boolean;
 };
 
 /**
- * What a change does, in words: pausing stops the ads (with today's spend so far); resuming starts them again; a budget
+ * What a change does, in words: pausing stops the ads (with today's spend so far); resuming starts them again, with the budget they may spend; a budget
  * change says the old and new amount, the change in %, and the spend it implies (per day for a daily budget, what is
- * left to spend for a lifetime one).
+ * left to spend for a lifetime one), and that a running object whose lifetime budget was (nearly) used up starts spending again.
  */
 export function changeEffect(t: ChangeT, format: ChangeFormat, c: EffectInput): string {
   const spend = format.number(c.spendToday, { style: "currency", currency: c.currency });
-  if (c.field === "status") return t(c.after === "paused" ? "effect.pause" : "effect.resume", { type: c.type, spend });
+  if (c.field === "status") {
+    if (c.after === "paused") return t("effect.pause", { type: c.type, spend });
+    return `${t("effect.resume", { type: c.type, spend })}${c.spends ? ` ${spendingText(t, format, c.type, c.spends, c.currency)}` : ""}`;
+  }
   const before = BigInt(c.before);
   const after = BigInt(c.after);
   const change = format.number(Number(after - before) / Number(before), { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 0 });
@@ -66,5 +137,6 @@ export function changeEffect(t: ChangeT, format: ChangeFormat, c: EffectInput): 
   if (c.field === "daily_budget") return `${t("effect.daily", values)} ${t("effect.dailySpend", { amount: values.after })}`;
   const remaining = c.budgetRemaining === null ? null : BigInt(c.budgetRemaining) + after - before;
   const left = remaining === null ? "" : ` ${t("effect.lifetimeLeft", { amount: money(format, remaining > BigInt(0) ? remaining : BigInt(0), c.currency) })}`;
-  return `${t("effect.lifetime", values)}${left}`;
+  const again = c.running && after > before && c.budgetRemaining !== null && usedUp(before, BigInt(c.budgetRemaining)) && remaining !== null && remaining > BigInt(0);
+  return `${again ? `${t("effect.startsAgain", { type: c.type })} ` : ""}${t("effect.lifetime", values)}${left}`;
 }

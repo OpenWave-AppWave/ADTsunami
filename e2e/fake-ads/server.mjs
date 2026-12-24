@@ -1288,16 +1288,17 @@ async function zernio(req, res, url) {
     const platform = url.searchParams.get("platform");
     const formId = url.searchParams.get("formId");
     const pageId = url.searchParams.get("pageId");
+    // `until` is exclusive, and a form with nothing stored in the window is read live from Meta (Zernio's v2 docs).
     // A form read through a Page the login was not granted (any Page but ours), as Zernio refuses it.
     if (pageId && pageId !== PAGE.id) return zernioError(res, 400, "invalid_field_value", "pageId");
     const since = Number(url.searchParams.get("since") ?? 0);
     const until = Number(url.searchParams.get("until") ?? Number.MAX_SAFE_INTEGER);
     const matching = newestFirst(
-      state.zernioLeads.filter((l) => (!platform || l.platform === platform) && (!formId || l.formId === formId) && unixSeconds(l.createdTime) >= since && unixSeconds(l.createdTime) <= until),
+      state.zernioLeads.filter((l) => (!platform || l.platform === platform) && (!formId || l.formId === formId) && unixSeconds(l.createdTime) >= since && unixSeconds(l.createdTime) < until),
       (l) => l.createdTime,
     );
     const { items, next } = paginate(matching, url.searchParams.get("cursor"), url.searchParams.get("limit"));
-    return send(res, 200, { data: items, pagination: { nextCursor: next, hasMore: Boolean(next) }, ...(formId && { meta: { source: "stored" } }) });
+    return send(res, 200, { data: items, pagination: { nextCursor: next, hasMore: Boolean(next) }, ...(formId && { meta: { source: matching.length ? "stored" : "live" } }) });
   }
   const [, mediaAd, part] = path.match(/^\/ads\/(\d+)\/(media|previews)$/) ?? [];
   if (mediaAd) {
@@ -1434,7 +1435,8 @@ async function zernioPublish(req, res, url, path) {
     const campaignId = input.existingCampaignId ?? newId();
     if (!input.existingCampaignId) state.created.campaigns.set(campaignId, { id: campaignId, name: input.campaignName, objective, status, accountId, viaZernio: true });
     const adsetId = newId();
-    state.created.adsets.set(adsetId, { id: adsetId, name: input.adSetName, campaignId, accountId, status, viaZernio: true, ...(chat && { destination: { messenger: "MESSENGER", instagram: "INSTAGRAM_DIRECT", whatsapp: "WHATSAPP" }[input.destinations[0]] }) });
+    // Whole units in, Meta's offset units out. Zernio's docs name no default for `budgetLevel`; the app reads both levels.
+    state.created.adsets.set(adsetId, { id: adsetId, name: input.adSetName, campaignId, accountId, status, viaZernio: true, dailyBudget: Math.round(input.budgetAmount * 100), ...(chat && { destination: { messenger: "MESSENGER", instagram: "INSTAGRAM_DIRECT", whatsapp: "WHATSAPP" }[input.destinations[0]] }) });
     const adId = newId();
     state.created.ads.set(adId, { id: adId, name: input.name, accountId, adsetId, adsetName: input.adSetName, campaignId, status });
     return queued(adId, campaignId, adsetId);

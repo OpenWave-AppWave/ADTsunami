@@ -29,9 +29,9 @@ const linkClass = "w-fit text-sm text-text-secondary underline-offset-4 hover:te
 
 /** One publish (feature 015): what exists in Meta, links to Ads Manager, continue or delete, and activation through 014. */
 export default async function PublishResultPage({ params }: Props) {
-  await requireMember();
+  const { user } = await requireMember();
   const { publishId } = await params;
-  const [detail, t, tAll, tn, format] = await Promise.all([withoutQueryValues(publishForPage(publishId)), getTranslations("publish"), getTranslations(), getTranslations("newAd"), getFormatter()]);
+  const [detail, t, tAll, tn, format] = await Promise.all([withoutQueryValues(publishForPage(publishId, user.id)), getTranslations("publish"), getTranslations(), getTranslations("newAd"), getFormatter()]);
   if (!detail) notFound();
   const { plan } = detail;
   const reason = detail.errorCode && errorText(tAll, detail.errorCode);
@@ -40,6 +40,11 @@ export default async function PublishResultPage({ params }: Props) {
   const live = detail.state === "running" && detail.runningUntil !== null && detail.runningUntil > new Date();
   // Nothing went wrong: Meta or Zernio is still working on it.
   const waiting = detail.errorCode === "video_processing" || detail.errorCode === "publish_waiting";
+  const stopped = detail.state === "running" && !live;
+  // What only a new summary can go on from: an ad set that changed, an ad Zernio may have left parts of, or a summary somebody else confirmed or that is too old.
+  const needsSummary = detail.errorCode === "adset_changed" || detail.errorCode === "publish_parts_left";
+  const unfinished = (detail.state === "failed" && detail.errorCode !== "outcome_unknown") || stopped;
+  const refused = unfinished && !needsSummary ? detail.continueRefused : null;
   const done = detail.steps.filter((s) => s.id).length;
   const adId = detail.state === "created" ? objects.find((o) => o.type === "ad")?.id : undefined;
   const linkable = (step: string): step is "campaign" | "adset" | "ad" => step === "campaign" || step === "adset" || step === "ad";
@@ -89,7 +94,18 @@ export default async function PublishResultPage({ params }: Props) {
           </li>
         ))}
       </ol>
-      <PublishActions id={detail.id} adOnly={Boolean(plan.adset)} canContinue={(detail.state === "failed" && detail.errorCode !== "outcome_unknown") || (detail.state === "running" && !live)} canDelete={(detail.state === "failed" || detail.state === "created") && objects.length > 0} />
+      {refused && <p className="max-w-prose text-sm text-warning">{errorText(tAll, refused)}</p>}
+      {detail.briefId && unfinished && (refused || needsSummary) && (
+        <Link href={`/generator/${detail.briefId}?step=check`} className={linkClass}>
+          {t("result.newSummary")}
+        </Link>
+      )}
+      <PublishActions
+        id={detail.id}
+        joined={plan.adset ? "adset" : plan.campaign.kind === "existing" ? "campaign" : null}
+        canContinue={unfinished && !needsSummary && !refused}
+        canDelete={(detail.state === "failed" || detail.state === "created" || stopped) && objects.length > 0}
+      />
     </>
   );
 

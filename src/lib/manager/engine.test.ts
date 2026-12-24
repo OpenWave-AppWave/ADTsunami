@@ -53,6 +53,28 @@ describe("a campaign for another goal than leads (feature 022)", () => {
   });
 });
 
+describe("an object some of whose leads may not have reached us", () => {
+  it("gets nothing that rests on their number or cost, with a target or an average, while the rest of the account is judged as always", () => {
+    const spent = { spend: 900, spend7: 900, days7: 7 };
+    const f = (leadsUnread: boolean, target: number | null) =>
+      facts({
+        target,
+        testThisWeek: false,
+        uncontactedOver24h: 3,
+        ads: ["1", "2"].map((id) => ad({ id, ...spent, leadsUnread })).concat(ad({ id: "3", adsetId: "8102", spend: 100, leads: 5, rejected: true }), ad({ id: "4", adsetId: "8103", ...spent })),
+        adsets: [set({ ...spent, leadsUnread }), set({ id: "8102", spend: 100, leads: 5 })],
+        budgets: [holder({ spend7: 900, leads7: 0, leadsUnread }), holder({ id: "9002", leadsUnread })],
+      });
+    for (const target of [50, null]) {
+      expect(kinds(f(false, target))).toEqual(expect.arrayContaining(["pause_adset", "cut_budget", "new_test"]));
+      expect(kinds(f(true, target)).sort()).toEqual(["fix_nurture", "fix_rejected", "new_test", "pause_ad"]);
+      expect(only(f(true, target), "pause_ad").map((r) => r.objectId)).toEqual(["4"]);
+    }
+    expect(kinds(facts({ budgets: [holder()] }))).toEqual(["scale_budget"]);
+    expect(kinds(facts({ budgets: [holder({ leadsUnread: true })] }))).toEqual([]);
+  });
+});
+
 describe("pause_ad", () => {
   it("pauses an ad that spent 2 × target without a lead, not one a cent short", () => {
     expect(only(facts({ ads: [ad({ spend: 100 })] }), "pause_ad")).toHaveLength(1);
@@ -152,6 +174,12 @@ describe("cut_budget", () => {
     expect(only(facts({ budgets: [holder({ spend7: 150, leads7: 3 })] }), "cut_budget")).toHaveLength(0);
   });
 
+  it("waits its quiet days: the same 7 days would cut it again every day", () => {
+    const dear = { spend7: 300, leads7: 0 };
+    expect(only(facts({ budgets: [holder({ ...dear, changedDaysAgo: 2.9 })] }), "cut_budget")).toHaveLength(0);
+    expect(only(facts({ budgets: [holder({ ...dear, changedDaysAgo: 3 })] }), "cut_budget")).toHaveLength(1);
+  });
+
   it("never proposes a cut that changes nothing (1 unit is the floor)", () => {
     expect(only(facts({ budgets: [holder({ spend7: 200, leads7: 0, daily: 1 })] }), "cut_budget")).toHaveLength(0);
   });
@@ -174,6 +202,17 @@ describe("scale_budget", () => {
   it("never goes above the daily cap left, and drops the proposal when no room is left", () => {
     expect(only(facts({ dailyCap: 160, budgetsTotal: 150, budgets: [good] }), "scale_budget")[0].proposed).toMatchObject({ after: 110 });
     expect(only(facts({ dailyCap: 150, budgetsTotal: 150, budgets: [good] }), "scale_budget")).toHaveLength(0);
+  });
+
+  it("several raises together stay within the cap: all of them may be accepted", () => {
+    const rows = only(facts({ dailyCap: 500, budgetsTotal: 485, budgets: [holder(), holder({ id: "9002" })] }), "scale_budget");
+    expect(rows.map((r) => [r.objectId, r.proposed])).toEqual([["9001", { type: "budget", objectType: "campaign", before: 100, after: 115 }]]);
+    const split = only(facts({ dailyCap: 515, budgetsTotal: 485, budgets: [holder(), holder({ id: "9002" })] }), "scale_budget");
+    expect(split.map((r) => (r.proposed as { after: number }).after)).toEqual([120, 110]);
+  });
+
+  it("waits for today's sync, also without a cap: leads keep coming while spend does not", () => {
+    expect(only(facts({ todaySpend: null, budgets: [holder()] }), "scale_budget")).toHaveLength(0);
   });
 
   it("stays within what the week may still take, today's rest and every full day until Monday", () => {

@@ -17,6 +17,8 @@ export type LiveObject = {
   dailyBudget: bigint | null;
   lifetimeBudget: bigint | null;
   budgetRemaining: bigint | null;
+  /** When an ad set stops (Meta's ISO text); null or missing: without an end, or not an ad set. */
+  end?: string | null;
   adsets: LiveObject[];
 };
 
@@ -32,8 +34,12 @@ const node = z.object({
   daily_budget: amount,
   lifetime_budget: amount,
   budget_remaining: amount,
+  end_time: z.string().max(40).optional(),
 });
 const object = node.extend({ adsets: z.object({ data: z.array(node).max(500) }).optional() });
+
+// Meta answers the epoch for an ad set without an end.
+const endOf = (time: string | undefined) => (time && Date.parse(time) > 0 ? time : null);
 
 // Meta answers "0" for a budget the object does not hold (it lives one level up or down).
 const units = (value: string | number | undefined) => (value === undefined || BigInt(value) === BigInt(0) ? null : BigInt(value));
@@ -56,6 +62,7 @@ function toLive(n: z.infer<typeof node>, adsets: LiveObject[] = []): LiveObject 
     dailyBudget: units(n.daily_budget),
     lifetimeBudget: lifetime,
     budgetRemaining: lifetime === null ? null : (units(n.budget_remaining) ?? BigInt(0)),
+    end: endOf(n.end_time),
     adsets,
   };
 }
@@ -186,8 +193,7 @@ export function parseEditable(body: unknown): EditableObject | null {
     bidAmount: units(o.bid_amount),
     roasFloor: o.bid_constraints?.roas_average_floor ?? null,
     start: o.start_time ?? null,
-    // Meta answers the epoch for an ad set without an end.
-    end: o.end_time && Date.parse(o.end_time) > 0 ? o.end_time : null,
+    end: endOf(o.end_time),
     targeting: o.targeting && sendable(o.targeting) && JSON.stringify(o.targeting).length <= MAX_TARGETING ? o.targeting : null,
     parent: o.campaign ? { id: o.campaign.id, name: o.campaign.name ?? o.campaign.id, bidStrategy: o.campaign.bid_strategy ?? null, dailyBudget: units(o.campaign.daily_budget), lifetimeBudget: units(o.campaign.lifetime_budget) } : null,
   };

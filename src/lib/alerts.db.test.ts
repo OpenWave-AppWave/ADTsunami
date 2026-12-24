@@ -11,6 +11,7 @@ import { saveNotificationPreferences, saveSlack } from "@/lib/lead-alerts";
 import { sendPendingNotifications } from "@/lib/notifications";
 import type { SystemMessage } from "@/lib/system-mail";
 import { createMember } from "@/lib/team";
+import { knowLeads } from "@/test/leads-known";
 
 // Alerts and digests (feature 010). These tests own the ads, leads, alert, notification and digest rows of the local
 // database; stop the compose worker first (it evaluates alerts, sends the outbox and digests).
@@ -78,7 +79,7 @@ beforeEach(async () => {
   });
   await db.insert(adDay).values([
     day("8011", "801", "c801", "2026-12-13", "50", 1000),
-    day("8011", "801", "c801", "2026-12-15", "300", 5000, "5"),
+    day("8011", "801", "c801", "2026-12-15", "300", 5000, "2"),
     day("8021", "802", "c802", "2026-12-16", "80", 2000, "0"),
   ]);
   // 801 has leads in the app (CPL 300 / 2 = PLN 150 over 14–16 December); 802 has none, so its results count (0).
@@ -87,6 +88,7 @@ beforeEach(async () => {
     paidLead("801", "2026-12-15T10:00:00Z"),
     paidLead("801", "2026-12-15T11:00:00Z"),
   ]);
+  await knowLeads(NOW);
   await db.delete(digestSent).where(inArray(digestSent.userId, Object.values(ids)));
   for (const id of Object.values(ids)) await saveNotificationPreferences(id, { leadAlerts: "off", digest: "off", alerts: true });
 });

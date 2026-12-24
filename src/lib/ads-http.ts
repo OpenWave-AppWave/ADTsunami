@@ -70,8 +70,8 @@ export const VIDEO_STATUS_FIELDS = "status";
  * of Meta fields: a campaign with its ad sets, an ad set, an ad.
  */
 const BUDGET_FIELDS = "status,effective_status,daily_budget,lifetime_budget,budget_remaining";
-export const CAMPAIGN_FIELDS = `id,name,account_id,${BUDGET_FIELDS},adsets.limit(200){id,name,${BUDGET_FIELDS}}`;
-export const ADSET_FIELDS = `id,name,account_id,campaign_id,${BUDGET_FIELDS}`;
+export const CAMPAIGN_FIELDS = `id,name,account_id,${BUDGET_FIELDS},adsets.limit(200){id,name,${BUDGET_FIELDS},end_time}`;
+export const ADSET_FIELDS = `id,name,account_id,campaign_id,${BUDGET_FIELDS},end_time`;
 export const AD_STATUS_FIELDS = "id,name,account_id,campaign_id,status,effective_status";
 // The ads an ad set holds (feature 015: a publish deletes an ad set only when nothing else is in it).
 export const ADSET_ADS_FIELDS = "id,account_id,ads.limit(200){id}";
@@ -239,8 +239,8 @@ export type ChangeRow = Pick<typeof adChange.$inferSelect, "source" | "objectTyp
 export type WriteRequest = { service: Service; method: Method; path: string; query?: Record<string, string>; body: Record<string, unknown>; headers: Record<string, string> };
 /** What a `copy` row copies (its `before`): the source's name, its ad sets, and its ads with the ad set each is in. */
 export type CopyPlan = { name: string; adsets: string[]; ads: [id: string, adsetId: string][] };
-/** One write of a copy: the object to copy, or the copied top object's name when the copy could not be given it. */
-export type CopyStep = { source: string } | "rename";
+/** One write of a copy: the object to copy, the copied top object's name when the copy could not be given it, or its switch off when Zernio did not make it paused. */
+export type CopyStep = { source: string } | "rename" | "pause";
 /** What an edited ad needs before it is changed: its new picture in the account's library, and natively its new creative. */
 export type AdEditStep = "image" | "creative";
 /**
@@ -269,7 +269,8 @@ const NATIVE_EDGES = { campaign: "campaigns", adset: "adsets", creative: "adcrea
  * secret proof (status in Meta's capitals, budgets in Meta's offset units); through Zernio a `PATCH` of the object with
  * `status` or `budget` (whole units, Zernio's shape) and the dialog's key as `Idempotency-Key`. Feature 015: a create
  * sends the body stored in the row to the object's edge of the account (a form to its Page; an image with the stored
- * bytes), through Zernio with the publish step as its key, so a retried step returns what it made; an ad that opens a
+ * bytes), through Zernio with the publish step as its key (and its number, once Zernio said an earlier try left nothing),
+ * so a retried step returns what it made; an ad that opens a
  * chat (`destinations`) has a call of its own there. Feature 022: a
  * removal sets `status` to DELETED or ARCHIVED natively and deletes the object through Zernio (no archive there, except of
  * a lead form, which Zernio's delete archives); an edit and a copy are built by `editRequest` and `copyRequest`.
@@ -278,7 +279,7 @@ const NATIVE_EDGES = { campaign: "campaigns", adset: "adsets", creative: "adcrea
 export function writeRequest(change: ChangeRow, context: WriteContext = {}): WriteRequest {
   const { appsecretProof = "", zernioAccountId = "", step, made } = context;
   if (change.field === "edit") return change.objectType === "ad" ? adEditRequest(change, context) : editRequest(change, appsecretProof);
-  if (change.field === "copy") return copyRequest(change, appsecretProof, step === "rename" || (typeof step === "object" && "source" in step) ? step : undefined, made ?? {});
+  if (change.field === "copy") return copyRequest(change, appsecretProof, step === "rename" || step === "pause" || (typeof step === "object" && "source" in step) ? step : undefined, made ?? {});
   if (change.field === "create") {
     const fields = JSON.parse(change.after) as Record<string, unknown>;
     const account = `act_${change.adAccountId}`;
@@ -451,18 +452,20 @@ const NO_RENAME = JSON.stringify({ rename_strategy: "NO_RENAME" });
 /**
  * One write of a paused copy (feature 022). Natively one object at a time (Meta refuses a deep copy of three or more
  * objects in one call), only an object the row's plan names, and only into the copy this row made of its parent; Zernio
- * copies the whole object itself, always paused. A name that is not the source's with an ending is set afterwards.
+ * copies the whole object itself, by its documentation always paused; one that is not is paused afterwards, as is a name
+ * set that is not the source's with an ending.
  */
 function copyRequest(change: ChangeRow, proof: string, step: CopyStep | undefined, made: Record<string, string>): WriteRequest {
   const plan = JSON.parse(change.before ?? "{}") as CopyPlan;
   const type = change.objectType as keyof typeof ZERNIO_OBJECTS;
-  const headers: Record<string, string> = change.source === "zernio" ? { "Idempotency-Key": change.idempotencyKey } : {};
-  if (step === "rename") {
+  // Zernio refuses a key that came with another request, so each write has its own.
+  const headers: Record<string, string> = change.source === "zernio" ? { "Idempotency-Key": typeof step === "string" ? `${change.idempotencyKey}-${step}` : change.idempotencyKey } : {};
+  if (step === "rename" || step === "pause") {
     const top = made[change.objectId];
-    if (!top) throw new ForbiddenCall("only the copy this change made can be named");
-    return change.source === "native"
-      ? { service: "meta", method: "POST", path: `/${top}`, body: { name: change.after, appsecret_proof: proof }, headers }
-      : { service: "zernio", method: "PATCH", path: `/${ZERNIO_OBJECTS[type]}/${top}`, body: { name: change.after }, headers };
+    if (!top) throw new ForbiddenCall("only the copy this change made can be named or paused");
+    if (change.source === "zernio") return { service: "zernio", method: "PATCH", path: `/${ZERNIO_OBJECTS[type]}/${top}`, body: step === "pause" ? { status: "paused" } : { name: change.after }, headers };
+    if (step === "pause") throw new ForbiddenCall("Meta makes the copy paused itself");
+    return { service: "meta", method: "POST", path: `/${top}`, body: { name: change.after, appsecret_proof: proof }, headers };
   }
   if (!step || made[step.source]) throw new ForbiddenCall("a copy is made once, one named object at a time");
   const { source } = step;
@@ -905,6 +908,7 @@ export async function adsWrite(changeId: string, { bearer, appsecretProof, step 
     .where(and(sql`${adChange.id}::text = ${changeId}`, eq(adChange.state, "pending"), sql`${adChange.requestedAt} > now() - case ${adChange.objectType} when 'video' then ${VIDEO_CONFIRMED_FOR}::interval else ${CONFIRMED_FOR}::interval end`));
   if (!change) throw new ForbiddenCall("a change to an ad account needs a confirmed change that is still pending");
   if (change.field === "delete") {
+    if (change.objectType !== "form" && change.before !== "paused") throw new ForbiddenCall("only a paused object may be removed");
     const [created] = await db
       .select({ id: adPublish.id })
       .from(adPublish)

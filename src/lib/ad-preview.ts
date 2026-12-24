@@ -24,6 +24,8 @@ export type AdCreative = {
   pageId: string | null;
   /** The instant form a lead ad opens; its leads reach the app only through `pageId`. */
   leadFormId: string | null;
+  /** Further forms its cards or variants open; left out when there is one or none. */
+  otherFormIds?: string[];
   cards: AdCard[];
   videoId: string | null;
   /** Asset feed (dynamic) variants. */
@@ -137,6 +139,7 @@ const graphSchema = z.object({
       descriptions: list(graphTextItem),
       link_urls: list(z.object({ website_url: s })),
       call_to_action_types: list(z.string()),
+      call_to_actions: list(z.object({ value: obj({ lead_gen_form_id: n }) })),
       images: list(z.object({ url: s })),
       videos: list(z.object({ video_id: n, thumbnail_url: s })),
     }),
@@ -160,6 +163,9 @@ export function parseGraphCreative(body: unknown): CreativeRead | null {
   const bodies = texts((feed?.bodies ?? []).map(itemText));
   const titles = texts((feed?.titles ?? []).map(itemText));
   const format: CreativeFormat = children.length > 1 ? "carousel" : feed && (bodies.length > 1 || titles.length > 1 || (feed.images?.length ?? 0) > 1) ? "dynamic" : videoId ? "video" : c?.image_url || c?.thumbnail_url || link?.picture || photo?.url ? "image" : "unknown";
+  // A carousel's cards and an asset feed's buttons open the form themselves.
+  const formOf = (button: { value?: { lead_gen_form_id?: string | number | null } | null } | null | undefined) => id(button?.value?.lead_gen_form_id);
+  const [leadFormId = null, ...otherFormIds] = new Set([link?.call_to_action, video?.call_to_action, ...(link?.child_attachments ?? []).map((card) => card.call_to_action), ...(feed?.call_to_actions ?? [])].flatMap((button) => formOf(button) ?? []));
   const creative: AdCreative = {
     format,
     title: text(link?.name ?? video?.title ?? c?.title ?? titles[0]),
@@ -168,7 +174,8 @@ export function parseGraphCreative(body: unknown): CreativeRead | null {
     cta: cta(link?.call_to_action?.type ?? video?.call_to_action?.type ?? c?.call_to_action_type ?? feed?.call_to_action_types?.[0]),
     linkUrl: safeLink(link?.link ?? link?.call_to_action?.value?.link ?? video?.call_to_action?.value?.link ?? c?.link_url ?? feed?.link_urls?.[0]?.website_url),
     pageId: id(story?.page_id),
-    leadFormId: id(link?.call_to_action?.value?.lead_gen_form_id ?? video?.call_to_action?.value?.lead_gen_form_id),
+    leadFormId,
+    ...(otherFormIds.length && { otherFormIds }),
     cards: format === "carousel" ? children.map((card) => ({ title: text(card.name), body: text(card.description), linkUrl: safeLink(card.link ?? card.call_to_action?.value?.link) })) : [],
     videoId,
     bodies,
@@ -344,6 +351,7 @@ export function storedCreative(value: unknown): AdCreative | null {
     linkUrl: safeLink(str(v.linkUrl)),
     pageId: str(v.pageId),
     leadFormId: str(v.leadFormId),
+    ...(strs(v.otherFormIds).length && { otherFormIds: strs(v.otherFormIds) }),
     cards: Array.isArray(v.cards) ? v.cards.slice(0, MAX_CARDS).map((c) => ({ title: str(c?.title), body: str(c?.body), linkUrl: safeLink(str(c?.linkUrl)) })) : [],
     videoId: str(v.videoId),
     bodies: strs(v.bodies),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
-import { buildPlan, missingAcknowledgements, nativeBody, publishInput, type PublishInput, type PublishPlan, publishSteps, zernioBody, zonedMidnight } from "./ad-publish-plan";
+import { adsManagerUrl, buildPlan, leftNothing, missingAcknowledgements, nativeBody, publishInput, type PublishInput, type PublishPlan, publishSteps, zernioBody, zonedMidnight } from "./ad-publish-plan";
 import { assertWriteAllowed, writeRequest } from "./ads-http";
 
 const note = { issue: "Gwarancja wymaga warunków.", severity: "warning" as const, fix: "Dodaj link do regulaminu." };
@@ -61,6 +61,27 @@ const plan = (overrides: Partial<PublishInput> = {}, ctx: Partial<typeof context
   if (!built.ok) throw new Error(built.error);
   return built.plan;
 };
+
+it("links to an object in Ads Manager, or to the account's list while its id is not known", () => {
+  expect(adsManagerUrl("1001", "adset", "8101")).toBe("https://adsmanager.facebook.com/adsmanager/manage/adsets?act=1001&selected_adset_ids=8101");
+  expect(adsManagerUrl("1001", "campaign", null)).toBe("https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=1001");
+});
+
+describe("leftNothing (a failed ad job)", () => {
+  const deleted = { type: "campaign", id: "1", cleanup: "deleted" };
+  it("holds only when Zernio accounts for everything the job made", () => {
+    for (const createdObjects of [[], [deleted], [deleted, { type: "image", id: "ab", cleanup: "kept" }]]) expect(leftNothing({ stage: "ad", createdObjects })).toBe(true);
+    for (const details of [
+      null,
+      { stage: "ad" },
+      { createdObjects: [deleted] },
+      { stage: "ad", createdObjects: [deleted, { type: "adset", id: "2", cleanup: "left_behind" }] },
+      { stage: "ad", createdObjects: [{ type: "campaign", id: "1", cleanup: "kept" }] },
+      { stage: "ad", createdObjects: [], unconfirmedWrite: { type: "ad", parentId: "2" } },
+    ])
+      expect(leftNothing(details)).toBe(false);
+  });
+});
 
 describe("buildPlan", () => {
   it("turns the typed budget into Meta's offset units of the account currency", () => {

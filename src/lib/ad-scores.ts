@@ -3,10 +3,10 @@ import { accountEvent, ad, adAccount, adScore, adWindow } from "@/db/schema";
 import { type AdBadge, type AdFigures, type Baseline, classifyAd, DEFAULT_SCORE_RULES, improvement, type Score, type ScoreReason, type ScoreRules, scoreRulesSchema } from "@/lib/ad-score-rules";
 import type { ReachById } from "@/lib/ads-types";
 import { adWindowReach, type ProviderDeps, syncWindow } from "@/lib/ads-sync";
-import { otherGoal } from "@/lib/ad-goals";
-import { counted, forLeads } from "@/lib/counted";
+import { counted, forLeads, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
+import { leadsOf } from "@/lib/lead-access";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import { addDays } from "@/lib/report-period";
 import type { Result } from "@/lib/team";
@@ -49,8 +49,9 @@ export async function computeScores(account: Account, rules: ScoreRules, today: 
   const [d2, d3, d6, d7, d9, d13] = [2, 3, 6, 7, 9, 13].map((n) => addDays(today, -n));
   const from = since < d13 ? since : d13;
   const leadDay = sql`(l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date`;
+  const known = await leadsOf(account.id, { since, until: today });
   const [{ rows }, { rows: totals }] = await Promise.all([
-    db.execute<Record<string, string | null>>(sql`
+    db.execute<Record<string, string | boolean | null>>(sql`
       with d as (
         select ad_id,
           sum(spend) filter (where day >= ${since}) spend,
@@ -69,18 +70,19 @@ export async function computeScores(account: Account, rules: ScoreRules, today: 
         where day between ${from} and ${today}
         group by 1
       )
-      select ad.id ad_id, d.spend, d.imp_recent, d.clk_recent, d.imp_before, d.clk_before, d.spend_recent, d.spend_before, l.leads, l.qualified, l.leads_recent, l.leads_before, c.objective
-      from ad left join d on d.ad_id = ad.id left join l on l.ad_id = ad.id left join campaign c on c.id = ad.campaign_id
+      select ad.id ad_id, d.spend, d.imp_recent, d.clk_recent, d.imp_before, d.clk_before, d.spend_recent, d.spend_before, l.leads, l.qualified, l.leads_recent, l.leads_before, exists (select 1 from campaign g where g.id = ad.campaign_id and ${otherObjective("g")}) other_goal
+      from ad left join d on d.ad_id = ad.id left join l on l.ad_id = ad.id
       where ad.id in (select ad_id from d union select ad_id from l) and (coalesce(d.spend, 0) > 0 or coalesce(l.leads, 0) > 0)`),
     db.execute<Record<string, string | null>>(sql`
-      select (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${account.id} and d.day between ${since} and ${today} and ${forLeads("d")}) spend, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified
-      from lead l where l.ad_account_id = ${account.id} and ${counted} and ${forLeads("l")} and ${leadDay} between ${since} and ${today}`),
+      select (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${account.id} and d.day between ${since} and ${today} and ${forLeads("d", known.unsure)}) spend, count(*) leads, count(*) filter (where l.qualified_at is not null) qualified
+      from lead l where l.ad_account_id = ${account.id} and ${counted} and ${forLeads("l", known.unsure)} and ${leadDay} between ${since} and ${today}`),
   ]);
   const baseline = { cpl: ratio(totals[0].spend, totals[0].leads), cpq: ratio(totals[0].spend, totals[0].qualified) };
   const ads = rows.map((r) => {
     const window = reach?.[r.ad_id as string];
     const figures: AdFigures = {
-      otherGoal: otherGoal(r.objective),
+      otherGoal: r.other_goal === true || known.elsewhere.ad.has(r.ad_id as string),
+      leadsUnread: known.unknown.ad.has(r.ad_id as string),
       spend: num(r.spend),
       leads: num(r.leads),
       qualified: num(r.qualified),

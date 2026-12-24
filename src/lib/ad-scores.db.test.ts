@@ -8,6 +8,7 @@ import type { ReachById } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 import { addDays } from "@/lib/report-period";
 import { createMember } from "@/lib/team";
+import { knowLeads } from "@/test/leads-known";
 
 // Winners and fatigue (feature 012) against the compose Postgres. These tests own the ads, leads and score tables;
 // stop the compose worker first (it scores accounts after its syncs).
@@ -55,6 +56,7 @@ async function seed() {
       qualifiedAt: i < qualified ? NOW : null,
     }));
   await db.insert(lead).values([...leads("9511", 10), ...leads("9512", 4), ...leads("9513", 7, 2)]);
+  await knowLeads();
 }
 
 const scores = async () => Object.fromEntries((await db.select().from(adScore)).map((s) => [s.adId, s]));

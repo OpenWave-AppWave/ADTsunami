@@ -32,6 +32,7 @@ const data: DigestData = {
   alerts: { count: 1, top: [{ kind: "cpl_above", subjectType: "account", subjectName: "Sklep Online", currency: "PLN", value: 115, threshold: 50, windowDays: 3 }] },
   uncontacted: 2,
   manager: { accounts: [], autopilot: [] },
+  leadsUnread: [],
 };
 
 describe("digestMail", () => {
@@ -49,6 +50,13 @@ describe("digestMail", () => {
     expect(text).toContain("Open the dashboard: https://app.test/");
     // EUR spent without a deal value: no revenue line there.
     expect(text.split("Results in EUR")[1]).not.toContain("Revenue");
+  });
+
+  it("says whose leads cannot be read, in the mail and on Slack", () => {
+    const line = "Sklep Online: 2 ads are not judged, because we cannot be sure we have all their leads.";
+    expect(digestMail(data, render("en")).text).not.toContain("not judged");
+    expect(digestMail({ ...data, leadsUnread: [{ account: "Sklep Online", ads: 2 }] }, render("en")).text).toContain(line);
+    expect(digestSlack({ ...data, leadsUnread: [{ account: "Sklep Online", ads: 2 }] }, render("en"))).toContain(line);
   });
 
   it("embeds thumbnails by Content-ID once and escapes names in HTML", () => {

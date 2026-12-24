@@ -1288,7 +1288,8 @@
       "preview_expired": "The summary was more than 10 minutes old, something in it changed, or someone has created this ad already. It is up to date now: check it and create the ad again.",
       "compliance_unconfirmed": "Tick every note above the button first.",
       "account_unavailable": "No ads can be created on this account now. Choose another one in the first step or repair the connection in Integrations.",
-      "choices_gone": "Something chosen here is no longer there. Go back one step and choose again."
+      "choices_gone": "Something chosen here is no longer there. Go back one step and choose again.",
+      "currency_unknown": "We could not confirm this account's currency, so no budget can be set. Refresh the connection in Integrations and try again."
     },
     "target": {
       "campaign": "Goes into the campaign “{campaign}”.",
@@ -1456,7 +1457,8 @@
     "copy_refused": "Meta did not accept the copy.",
     "copy_incomplete": "Only part of the copy was made. What was made is paused.",
     "copy_unknown": "Meta did not answer, so it is not known whether the copy was made. Check the list before you try again.",
-    "copy_running": "Zernio is still copying. The copy shows up in the list after a sync.",
+    "copy_running": "Zernio is still copying, so we do not know whether the copy will be paused. Open Ads Manager in a few minutes and check it. If it runs, pause it there.",
+    "copy_lost": "Zernio did not say how the copy ended, so we do not know whether it was made or whether it is paused. Check in Ads Manager now, before you try again.",
     "archive_unavailable": "Zernio cannot archive. Pause or delete instead.",
     "remove_limit": "Too many deletions at once: at most 5 in 10 minutes. Try again in a few minutes.",
     "remove_refused": "Meta did not accept the removal. Check it in Ads Manager.",
@@ -1500,7 +1502,24 @@
     "adset_ended": "This ad set has ended, so the ad would never run. Change its end date or choose another one.",
     "adset_other_destination": "Ads in this ad set lead somewhere else than this one: another kind of form, website, app or catalogue. Choose another ad set or a new one.",
     "adset_other_page": "This ad set promotes another Facebook Page, one this account cannot use or that was not chosen. Choose another ad set or a new one.",
-    "adset_would_go": "This is the only ad in the ad set, and Zernio would delete the whole ad set with it. We left it paused; you can delete it in Ads Manager."
+    "adset_would_go": "This is the only ad in the ad set, and Zernio would delete the whole ad set with it. We left it paused; you can delete it in Ads Manager.",
+    "campaign_would_go": "This is the only ad in the campaign you chose, and Zernio could delete the campaign with it. We left it paused; you can delete it in Ads Manager.",
+    "delete_unknown": "Meta did not answer, so it is not known whether part of this ad was created. Nothing was deleted. Check in Ads Manager and delete it there.",
+    "adset_changed": "The ad set changed since you saw the summary, so the ad was not created. Check the new summary and create it from there.",
+    "publish_not_yours": "Only the person who confirmed the summary can finish this publish. To create the ad yourself, check a new summary.",
+    "publish_too_old": "This publish is more than a day old, so it can no longer be finished. Check in Ads Manager what already exists, then confirm a new summary.",
+    "remove_active": "This is switched on, so it cannot be archived or deleted. Pause it first.",
+    "ended_active": "This ad set is still switched on and stopped only because its end date passed. With another end date it would start spending again at once. Pause it, change the date, then switch it on: you will see its budget first.",
+    "copy_unchecked": "The copy was made, but we do not know whether it is paused. Check it in Meta now.",
+    "copy_currency_unknown": "Zernio did not confirm this account's currency, and a copy carries a budget. Nothing was copied. Refresh the connection in Integrations and try again.",
+    "resume_budget_unknown": "We could not read how much it would spend, so it was not resumed.",
+    "resume_budget_changed": "The budget changed since you saw it, so nothing was resumed. Check the new amount and confirm again.",
+    "publish_parts_left": "Meta did not accept this ad, and part of it may have stayed there. It is not sent again, so that nothing is made twice. Check Ads Manager, then confirm a new summary.",
+    "plan_outdated": "The budget at Meta is no longer the one this proposal was made for. Close this and click “Refresh” in the plan to get a new proposal.",
+    "daily_cap": "With this raise the account’s daily budgets would go over its daily spend cap. Choose a lower amount or change the cap in the AI manager’s settings.",
+    "weekly_cap": "With this raise the account could go over its weekly spend cap. Choose a lower amount or change the cap in the AI manager’s settings.",
+    "budgets_unknown": "The account has a spend cap, but not every active budget could be read (or one is a lifetime budget), so nobody can tell whether this raise fits. You can still change the budget in Campaigns.",
+    "spend_unknown": "Today’s results of this account are not synced yet, so nobody can tell whether this raise fits the weekly cap. Refresh the account and try again."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -1771,7 +1790,8 @@
         "watch": "Watch",
         "stop": "Stop",
         "unknown": "Not enough data",
-        "otherGoal": "Other goal"
+        "otherGoal": "Other goal",
+        "leadsUnread": "Not judged"
       },
       "laneHelp": {
         "scale": "Cheaper than the basis: give them more budget.",
@@ -1799,7 +1819,8 @@
         "learning": "{spend} and {leads, plural, one {# lead} other {# leads}} so far; needs {minSpend} or {minLeads} leads",
         "noBasis": "No basis: the account has no leads in this period",
         "noSpend": "{leads, plural, one {# lead} other {# leads}} but no spend stored for this period",
-        "otherGoal": "The campaign has another goal than leads: not judged by cost per lead"
+        "otherGoal": "Not for leads from forms: not judged by cost per lead",
+        "leadsUnread": "We cannot be sure we have all its leads: not judged by them"
       },
       "quadrant": {
         "title": "Spend and cost per lead",
@@ -1876,6 +1897,7 @@
         "alreadyActive": "Already active, left out",
         "notChangeable": "Archived or deleted, left out",
         "unreadable": "Could not be read, left out",
+        "noBudget": "We do not know what they would spend, left out",
         "nothing": "{after, select, paused {Nothing to pause: nothing you selected is active right now.} other {Nothing to resume: nothing you selected is paused right now.}}",
         "confirm": "{after, select, paused {Pause} other {Resume}} {objects}",
         "paused": "Paused",
@@ -2053,7 +2075,8 @@
       "managerTitle": "AI manager",
       "managerLink": "Manager plan",
       "managerLine": "{account}: {items}",
-      "autopilotLine": "Autopilot – {account}: {name}, {before} → {after}"
+      "autopilotLine": "Autopilot – {account}: {name}, {before} → {after}",
+      "leadsUnread": "{account}: {count, plural, one {# ad is} other {# ads are}} not judged, because we cannot be sure we have all their leads."
     }
   },
   "leads": {
@@ -2629,6 +2652,7 @@
       "title": "Key numbers",
       "currencies": "A is in {a} and B in {b}: amounts are not compared, rates are.",
       "caption": "Totals of each side in its period, in its ad account's currency. Difference: B against A.",
+      "leadsUnknown": "We cannot be sure we have all leads of both sides, so nothing is compared by leads or their cost.",
       "captionPerDay": "Sums per day of each side's period, in its ad account's currency. Difference: B against A.",
       "metric": "Metric",
       "difference": "B vs A",
@@ -3221,7 +3245,8 @@
       "loser": "Loser",
       "tired": "Tired",
       "learning": "Not enough data",
-      "otherGoal": "Other goal"
+      "otherGoal": "Other goal",
+      "leadsUnread": "Not judged"
     },
     "reasons": {
       "cpl": "CPL {value} vs account average {base} ({change})",
@@ -3232,7 +3257,8 @@
       "frequency": "Frequency over 7 days: {value}",
       "ctrDrop": "CTR over 3 days {recent} vs {before} in the 7 days before ({change})",
       "cplRise": "CPL over 7 days {recent} vs {before} the week before ({change})",
-      "otherGoal": "The campaign has another goal than leads, so it is not judged by leads and their cost."
+      "otherGoal": "This ad is not for leads from forms, so it is not judged by leads and their cost.",
+      "leadsUnread": "We cannot be sure we have all leads of this ad, so it is not judged by them and their cost."
     }
   },
   "changes": {
@@ -3276,7 +3302,27 @@
       "daily": "Daily budget: {before} → {after} ({change}).",
       "dailySpend": "Meta spends about {amount} a day on average: up to 75% more on some days, never more than 7 times it in a week.",
       "lifetime": "Lifetime budget: {before} → {after} ({change}).",
-      "lifetimeLeft": "About {amount} will be left to spend."
+      "lifetimeLeft": "About {amount} will be left to spend.",
+      "startsAgain": "The lifetime budget is used up or almost used up, so this {type, select, campaign {campaign} other {ad set}} may have stopped. With the new budget it starts spending again at once."
+    },
+    "spends": {
+      "daily": "{amount} a day",
+      "lifetime": "{amount} in total ({left} left)",
+      "both": "{daily} and {lifetime}",
+      "own": "It may spend the budget set on this {type, select, campaign {campaign} other {ad set}}: {budget}.",
+      "adsets": "{count, plural, one {It may spend the budget of its one switched-on ad set: {budget}.} other {It may spend the budgets of its # switched-on ad sets, together {budget}.}}",
+      "ofAdset": "It may spend the ad set's budget: {budget}. All ads in the ad set share it.",
+      "ofCampaign": "It may spend the campaign's budget: {budget}. The whole campaign shares it.",
+      "none": "No ad set in this campaign can run now: each one is paused or has ended. Nothing is spent until you switch one on.",
+      "blocked": "It cannot be resumed, because we do not know how much it would spend. {reason}",
+      "again": "Read again",
+      "total": "All of them together may spend {budget}.",
+      "errors": {
+        "currency_unknown": "Zernio did not confirm this account's currency.",
+        "budget_missing": "Meta shows no budget for it, neither on the campaign nor on the ad set.",
+        "too_many_adsets": "This campaign has too many ad sets to add up their budgets here. Resume it in Ads Manager.",
+        "change_read_failed": "The budget could not be read from Meta."
+      }
     },
     "controls": {
       "pause": "Pause",
@@ -3299,6 +3345,7 @@
       "alreadyActive": "Meta already has it active. Nothing to change.",
       "notChangeable": "At Meta this is archived or deleted, so it cannot be paused or resumed.",
       "noBudget": "There is no budget at this level. Change it on the campaign or on its ad sets.",
+      "currencyChanged": "The account's currency was corrected after this page was opened. Reload the page and try again.",
       "amount": "New {field, select, daily_budget {daily budget} other {lifetime budget}} ({currency})",
       "amountHelp": "Meta checks its minimum budget when you confirm.",
       "confirmName": "Type “{name}” to confirm",
@@ -3616,7 +3663,8 @@
       "noneBody": "Anything created in Meta appears here after the next sync. The state filter shows archived ones.",
       "noMatchTitle": "Nothing matches the filters",
       "noMatchBody": "Change the name you search for or the state."
-    }
+    },
+    "exportTooMany": "CSV holds up to {max, number} rows and this view has {count, number}. Narrow it down to export it."
   },
   "campaignPage": {
     "fallbackTitle": "Campaign",
@@ -3910,6 +3958,8 @@
       "openAd": "Open the ad",
       "again": "Another one from these texts",
       "existingAdset": "The ad set “{name}” and the campaign “{campaign}” were there before; their switches and budget stay as they were.",
+      "newSummary": "Check a new summary",
+      "deleteInCampaignBody": "Deletes the paused ad set and ad in Meta. The campaign you chose stays as it is, and so do the image, the video and the form. Works only while the ad set and the ad are still paused.",
       "deleteAdBody": "Deletes only the paused ad in Meta. The ad set and the campaign stay as they are, and so do the image and the form. Works only while the ad is still paused."
     },
     "progress": {
@@ -3941,7 +3991,9 @@
     "autopilot": {
       "teamOff": "Autopilot off for the whole team",
       "stopped": "Autopilot stopped until tomorrow: {reason}",
-      "rowError": "Autopilot did not do this: {error}"
+      "rowError": "Autopilot did not do this: {error}",
+      "waiting": "{count, plural, one {One losing ad set waits for your decision} other {# losing ad sets wait for your decision}}: autopilot does not pause whole ad sets.",
+      "adsetWaits": "Autopilot will not do this. The ad set keeps spending until you decide."
     },
     "setTarget": {
       "title": "Set a target cost per lead",
@@ -3950,7 +4002,8 @@
       "noData": "Without a target and with fewer than 5 leads in 30 days the plan does not judge the cost per lead.",
       "save": "Save goal",
       "saved": "Goal saved, plan recomputed.",
-      "notRecomputed": "Goal saved, but the plan was not recomputed: {error}"
+      "notRecomputed": "Goal saved, but the plan was not recomputed: {error}",
+      "leadsUnread": "You can set a target now. There is no average to suggest, because not all leads of this account are known."
     },
     "doneToday": "Done today ({count})",
     "applied": "applied ({name})",
@@ -4075,10 +4128,10 @@
       "autopilot_off": "Autopilot is off.",
       "not_open": "This proposal is already closed.",
       "action_off": "Autopilot no longer has this action in its settings.",
-      "budgets_unknown": "Not every budget on the account could be read (or one is a lifetime budget), so autopilot raises nothing. You can still apply this yourself.",
+      "budgets_unknown": "Not every budget on the account could be read (or one is a lifetime budget), so autopilot raises nothing. You can still change the budget in Campaigns.",
       "spend_unknown": "This account’s results were not synced today yet, so autopilot raises nothing.",
       "leads_unknown": "We cannot be sure that all leads of this account were read, so autopilot changes nothing on it. Check the number of leads in Ads Manager before you apply this proposal.",
-      "leads_newer": "A new lead came in since this proposal was made. Autopilot waits for a new plan.",
+      "leads_newer": "The leads changed since this proposal was made. Autopilot waits for a new plan.",
       "site_leads": "Meta counts results here from outside its own forms, for example leads on a website, and we do not see them. Autopilot leaves this alone."
     },
     "tests": {
@@ -4112,6 +4165,7 @@
         "cpl": "CPL",
         "ctr": "CTR"
       },
+      "leadsUnknown": "We cannot be sure we have all leads of both sides, so nothing is compared by leads or their cost.",
       "significance": "Significance – CPL: {cpl}; CTR: {ctr}.",
       "verdict": {
         "90": "{side} likely better (90%)",
@@ -4187,11 +4241,12 @@
           "empty": "Enter the 30-day profit per customer to work out the maximum CPL."
         },
         "save": "Save goals",
-        "saved": "Goals saved."
+        "saved": "Goals saved.",
+        "targetHelpUnread": "There is no average to suggest while not all leads of this account are known."
       },
       "autopilot": {
         "title": "Autopilot",
-        "body": "Pauses losing ads and changes existing budgets on its own, within hard caps. Every change goes to the history and the notifications.",
+        "body": "Pauses single losing ads and changes existing budgets on its own, within hard caps. It does not pause whole ad sets: a losing one waits in the plan for your decision. Every change goes to the history and the notifications.",
         "stateOn": "Autopilot on",
         "stateOff": "Autopilot off",
         "readOnly": "No permission to make changes on this account: autopilot unavailable.",
@@ -4216,7 +4271,8 @@
         "confirmCaps": "Target CPL {target}, daily cap {daily}, weekly cap {weekly}",
         "confirmNever": "It never resumes, creates or deletes anything.",
         "confirm": "Turn autopilot on",
-        "offHint": "The actions and caps are saved when you switch it on."
+        "offHint": "The actions and caps are saved when you switch it on.",
+        "confirmAdset": "When a whole ad set loses, it changes nothing: the plan proposes pausing the ad set and waits for you."
       },
       "team": {
         "title": "Team kill switch",
@@ -4525,16 +4581,19 @@
       "copying": "Making the copy at Meta…",
       "copyingExpect": "With many ads this can take a few minutes. Keep this window open until it finishes.",
       "confirm": "Duplicate {type, select, campaign {campaign} adset {ad set} other {ad}}",
+      "askAgain": "Ask again",
+      "askAgainHint": "We do not have the result yet. Ask again in a moment: if the copy has already started, this does not make a second one.",
       "done": "{type, select, ad {Copied and paused: {name}.} other {Copied and paused: {name}. What is inside it shows up after the sync, in about a minute.}}",
       "madeOf": "{made} of {of} items were made. All of them are paused.",
       "madeSome": "Items made: {made}.",
+      "wasOn": "Zernio made this copy switched on, so we paused it at once: {name}. It is paused now. It may have run for a few seconds, so check its spend.",
       "show": "Show the copy"
     },
     "remove": {
       "title": "Delete “{name}”?",
       "description": "This cannot be undone.",
       "reading": "Reading the current state from Meta…",
-      "running": "The {type, select, campaign {campaign} adset {ad set} other {ad}} is active and stops right away.",
+      "pauseFirst": "The {type, select, campaign {campaign} adset {ad set} other {ad}} is switched on, so it cannot be archived or deleted yet. Pause it here, and this window goes on.",
       "goes": "Goes with the {type, select, campaign {campaign: {adsets, plural, one {# ad set} other {# ad sets}}, {ads, plural, one {# ad} other {# ads}}} other {ad set: {ads, plural, one {# ad} other {# ads}}}}.",
       "stays": "{leads, plural, =0 {The results so far stay in ADTsunami.} one {# lead and the results so far stay in ADTsunami.} other {# leads and the results so far stay in ADTsunami.}}",
       "choice": "What to do at Meta",
@@ -4715,7 +4774,8 @@
       "learning": "After this change Meta may start learning again. Results can be less steady for a few days.",
       "saving": "Saving at Meta…",
       "save": "Save changes",
-      "keepEditing": "Keep editing"
+      "keepEditing": "Keep editing",
+      "pausedNow": "The ad set is paused and your changes are still here. Review and save them. Then switch the ad set on: you will see its budget before it starts."
     }
   },
   "forms": {
@@ -4964,5 +5024,12 @@
         "creating": "Creating the form in Meta…"
       }
     }
+  },
+  "leadsUnread": {
+    "permission": "This account’s leads cannot be read: its connection has no permission for them. Until that is fixed, ads that may be missing leads, and what contains them, are not judged by them.",
+    "pages": "Leads from {count, plural, one {the Page} other {the Pages}} {pages} cannot be read. Until that is fixed, ads that may be missing leads, and what contains them, are not judged by them.",
+    "forms": "We cannot be sure we have all leads of {count, plural, one {# ad} other {# ads}}: we do not know the form, or it has not been read lately. Until we do, these ads and what contains them are not judged by leads.",
+    "missing": "Meta counts more leads of {count, plural, one {# ad} other {# ads}} than we have. These ads and what contains them are not judged by leads.",
+    "fix": "Fix it in Integrations"
   }
 }

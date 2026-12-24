@@ -1,6 +1,6 @@
 import { memberForRead, unauthorized } from "@/lib/api-auth";
 import { scoreRules } from "@/lib/ad-scores";
-import { adsTree, parseTreeFilters } from "@/lib/ads-tree";
+import { adsTree, EXPORT_MAX, parseTreeFilters } from "@/lib/ads-tree";
 import { syncWindow } from "@/lib/ads-sync";
 import { csvRow } from "@/lib/csv";
 import { withoutQueryValues } from "@/lib/db";
@@ -8,7 +8,6 @@ import { metaAmountToMajor } from "@/lib/meta-currency";
 import { allow } from "@/lib/rate-limit";
 import { statsScopes } from "@/lib/stats";
 
-const MAX_ROWS = 10_000;
 // The columns there were before keep their place, so a sheet built on them still works.
 const HEADER = [
   "level", "id", "name", "campaign", "ad_set", "state", "daily_budget", "lifetime_budget", "currency", "since", "until", "spend", "impressions", "clicks", "ctr", "results", "result_type", "leads", "cpl", "qualified", "verdict",
@@ -26,7 +25,9 @@ export async function GET(request: Request) {
   if (!allow(`campaigns-export:${member.id}`, 10, 3_600_000)) return new Response("Too many exports. Try again in an hour.", { status: 429, headers: { "Content-Type": "text/plain; charset=utf-8" } });
   const f = { ...parseTreeFilters(params, syncWindow(account.timeZone).until), page: 1, view: "table" as const };
   const { since, until } = f.period;
-  const { rows } = await withoutQueryValues(adsTree(account, f, await scoreRules(), MAX_ROWS));
+  const { rows, total } = await withoutQueryValues(adsTree(account, f, await scoreRules(), EXPORT_MAX));
+  // A file that lacks rows without saying so would be read as whole.
+  if (total > EXPORT_MAX) return new Response(`This view has ${total} rows and a file holds ${EXPORT_MAX}. Narrow it down with a campaign, a state or a search.`, { status: 413, headers: { "Content-Type": "text/plain; charset=utf-8" } });
   const body = rows.map((r) => {
     const budget = r.budget && metaAmountToMajor(BigInt(r.budget.units), account.currency);
     return csvRow([

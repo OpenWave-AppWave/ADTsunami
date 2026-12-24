@@ -8,6 +8,7 @@ import { adsTree, parseTreeFilters, TREE_LEVELS, TREE_PAGE, TREE_SORTS, type Tre
 import { db } from "@/lib/db";
 import { addDays } from "@/lib/report-period";
 import { FIGURE_KEYS } from "@/lib/tree-stats";
+import { knowLeads } from "@/test/leads-known";
 
 // Feature 022. These tests own the ads and lead tables (they start clean).
 const TODAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date());
@@ -68,6 +69,7 @@ beforeAll(async () => {
     { ...lead0, metaLeadId: id(), adId: "31", excludedAt: new Date() },
     { ...lead0, metaLeadId: id(), adId: "34" },
   ]);
+  await knowLeads();
 });
 
 afterAll(async () => {
@@ -113,7 +115,7 @@ describe("adsTree", () => {
   it("adds up at every level to the analysis of the same period", async () => {
     const f = { period: parseTreeFilters({}, TODAY).period, campaign: null, adset: null, status: null, format: null, tired: false };
     // Video figures count for video ads only, and days that did not report a figure leave its ratio alone.
-    await db.update(ad).set({ creative: { format: "video" } as never }).where(eq(ad.id, "31"));
+    await db.update(ad).set({ creative: { format: "video", leadFormId: "3001" } as never }).where(eq(ad.id, "31"));
     await db.update(adDay).set({ linkClicks: BigInt(8), landingPageViews: BigInt(4), videoPlays: BigInt(300), thruplays: BigInt(60) }).where(and(inArray(adDay.adId, ["31", "33"]), gte(adDay.day, addDays(TODAY, -1))));
     const SUMS = Object.keys(sumsOf({})) as (keyof Sums)[];
     const figures = (r: Sums) => SUMS.map((key) => [key, r[key]]);
@@ -132,7 +134,7 @@ describe("adsTree", () => {
       for (const [level, id, forLeads] of [["campaign", "12", "11"], ["adset", "22", "21"], ["ad", "33", "31"]] as const) {
         expect((await row(id, { level }))?.verdict, level).toEqual({ lane: "unknown", reasons: [{ kind: "otherGoal" }] });
         expect((await row(forLeads, { level }))?.verdict.reasons, level).not.toContainEqual({ kind: "otherGoal" });
-        expect((await analysisRows(account, { ...f, level })).map((r) => [r.key, r.objective]), level).toEqual([[id, "OUTCOME_TRAFFIC"]]);
+        expect((await analysisRows(account, { ...f, level })).map((r) => [r.key, r.otherGoal]), level).toEqual([[id, true]]);
       }
       // All that was spent, and the cost of a lead without the PLN 30 that were not for leads: the average verdicts use too.
       expect((await tree()).totals).toMatchObject({ spend: 155, leads: 3, cpl: 125 / 3, otherSpend: 30, target: null });

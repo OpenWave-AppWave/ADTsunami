@@ -21,7 +21,7 @@ import {
 import type { LiveObject, ObjectSetup, ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { needsNameConfirmation, sameName } from "@/lib/ad-change-text";
+import { type HeldBudget, needsNameConfirmation, sameName, type Spending, spendingMoved, usedUp } from "@/lib/ad-change-text";
 import { recordedChanges } from "@/lib/ad-edit-text";
 import { adsWrite, type HttpResult, WORKER_TIMEOUT_MS, type WriteAuth } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
@@ -48,6 +48,12 @@ export const STALE = "5 minutes";
 // How long a dialog's preview may be confirmed (constitution IV: the member saw these values).
 export const PREVIEW_FOR = "10 minutes";
 const BUDGET_FIELDS = ["daily_budget", "lifetime_budget"] as const;
+/** The preview rows beside the fields a change writes: what resuming may spend, whether a used-up lifetime budget had stopped it, and the currency of the amounts. */
+const SPENDS = "spends";
+const USED_UP = "used_up";
+const CURRENCY = "currency";
+/** Switched on, but stopped (or about to be) by a lifetime budget that is spent: a higher one starts it again. */
+const outOfBudget = ({ status, lifetimeBudget, budgetRemaining }: LiveObject) => status === "active" && lifetimeBudget !== null && budgetRemaining !== null && usedUp(lifetimeBudget, budgetRemaining);
 
 /** Records what a member was shown under a dialog's key (expired previews are dropped on the way). */
 export async function recordPreview(rows: Omit<typeof changePreview.$inferInsert, "expiresAt">[]) {
@@ -113,6 +119,7 @@ async function objectFor({ type, id }: ChangeTarget) {
     .select({
       name: sql<string | null>`${table.name}`,
       campaignId: type === "campaign" ? campaign.id : type === "adset" ? adset.campaignId : ad.campaignId,
+      adsetId: type === "ad" ? ad.adsetId : sql<string | null>`null`,
       ...accountColumns,
       connection: connectionColumns,
     })
@@ -190,6 +197,52 @@ async function spendToday(target: ChangeTarget, found: Found) {
   return Number(row?.spend ?? 0);
 }
 
+/** Live reads one dialog shares: twenty ads of one campaign read it once. */
+type LiveReads = Map<string, Promise<unknown>>;
+function once<T>(reads: LiveReads, key: string, load: () => Promise<T>): Promise<T> {
+  const known = reads.get(key) as Promise<T> | undefined;
+  const loading = known ?? load();
+  if (!known) reads.set(key, loading);
+  return loading;
+}
+
+// Meta lists a campaign's first 200 ad sets (`CAMPAIGN_FIELDS`): with that many there may be more.
+const LISTED_ADSETS = 200;
+const held = ({ id, dailyBudget, lifetimeBudget, budgetRemaining }: LiveObject): HeldBudget | null =>
+  dailyBudget === null && lifetimeBudget === null ? null : { id, daily: dailyBudget?.toString() ?? null, lifetime: lifetimeBudget?.toString() ?? null, left: budgetRemaining?.toString() ?? null };
+
+/**
+ * The budgets a paused object may spend once it is resumed, read live: a campaign's own or those of its switched-on ad
+ * sets that have not ended, an ad set's own or its campaign's, an ad's ad set's or campaign's. An error code when they
+ * cannot be told: a read failed, no budget was found, a campaign has more ad sets than Meta lists, or Zernio does not
+ * confirm the account's currency.
+ */
+async function spendingOf(source: Source, type: AdObject, found: Found, live: LiveObject, reads: LiveReads = new Map()): Promise<Spending | { error: string }> {
+  const wrong = await once(reads, "currency", () => currencyProblem(source, found));
+  if (wrong) return { error: wrong };
+  const readOnce = async (target: ChangeTarget): Promise<LiveObject | { error: string }> => {
+    const seen = await once(reads, target.id, () => read(source, target));
+    if (!seen.ok) return { error: readError(seen.error, source.kind) };
+    return seen.value.accountId && seen.value.accountId !== found.adAccountId ? { error: "not_found" } : seen.value;
+  };
+  const own = held(live);
+  if (own && type !== "ad") return { from: type, budgets: [own] };
+  if (type === "campaign") {
+    if (live.adsets.length >= LISTED_ADSETS) return { error: "too_many_adsets" };
+    const budgets = live.adsets.filter((s) => s.status === "active" && !(s.end && Date.parse(s.end) <= Date.now())).map(held);
+    return budgets.every((b) => b !== null) ? { from: "adsets", budgets } : { error: "budget_missing" };
+  }
+  const parent = await readOnce({ type: "campaign", id: live.campaignId ?? found.campaignId });
+  if ("error" in parent) return parent;
+  const shared = held(parent);
+  if (shared) return { from: "campaign", budgets: [shared] };
+  if (type === "adset" || !found.adsetId) return { error: "budget_missing" };
+  const adsetLive = parent.adsets.find((s) => s.id === found.adsetId) ?? (await readOnce({ type: "adset", id: found.adsetId }));
+  if ("error" in adsetLive) return adsetLive;
+  const its = held(adsetLive);
+  return its ? { from: "adset", budgets: [its] } : { error: "budget_missing" };
+}
+
 export type ChangePreview = {
   /** The idempotency key of this dialog: confirming twice with it changes the object once. */
   key: string;
@@ -201,13 +254,17 @@ export type ChangePreview = {
   lifetimeBudget: string | null;
   budgetRemaining: string | null;
   spendToday: number;
+  /** What it may spend once resumed; null when it is not paused or nobody could tell, and then it cannot be resumed. */
+  spends: Spending | null;
+  /** Why nobody could tell. */
+  spendsError: string | null;
 };
 
 /**
  * What the dialog shows: the object as Meta has it right now (not our copy), today's spend and a fresh key; the values
  * are recorded under the key, so only a change of what the member saw can be confirmed with it.
  */
-export async function previewChange(memberId: string, target: ChangeTarget): Promise<Result<{ preview: ChangePreview }>> {
+export async function previewChange(memberId: string, target: ChangeTarget, reads: LiveReads = new Map()): Promise<Result<{ preview: ChangePreview }>> {
   const reached = await reachable(target);
   if ("error" in reached) return { ok: false, error: reached.error };
   const { found, source } = reached;
@@ -215,9 +272,17 @@ export async function previewChange(memberId: string, target: ChangeTarget): Pro
   if (!live.ok) return { ok: false, error: readError(live.error, source.kind) };
   if (live.value.accountId && live.value.accountId !== found.adAccountId) return { ok: false, error: "not_found" };
   const { status, dailyBudget, lifetimeBudget, budgetRemaining } = live.value;
+  const told = status === "paused" ? await spendingOf(source, target.type, found, live.value, reads) : null;
+  const [spends, spendsError] = told && "error" in told ? [null, told.error] : [told, null];
   const key = randomUUID();
   const name = live.value.name ?? found.name;
-  await recordPreview((["status", ...BUDGET_FIELDS] as const).map((field) => ({ key, field, memberId, objectType: target.type, objectId: target.id, value: liveValue(live.value, field), name })));
+  const shown = { key, memberId, objectType: target.type, objectId: target.id, name };
+  await recordPreview([
+    ...(["status", ...BUDGET_FIELDS] as const).map((field) => ({ ...shown, field, value: liveValue(live.value, field) })),
+    { ...shown, field: SPENDS, value: spends && JSON.stringify(spends) },
+    { ...shown, field: USED_UP, value: String(outOfBudget(live.value)) },
+    { ...shown, field: CURRENCY, value: found.currency },
+  ]);
   return {
     ok: true,
     preview: {
@@ -229,6 +294,8 @@ export async function previewChange(memberId: string, target: ChangeTarget): Pro
       lifetimeBudget: lifetimeBudget?.toString() ?? null,
       budgetRemaining: budgetRemaining?.toString() ?? null,
       spendToday: spend,
+      spends,
+      spendsError,
     },
   };
 }
@@ -270,7 +337,7 @@ export async function byKey(key: string, asked: Pick<Asked, "id" | "field"> & { 
 }
 
 /** Zernio takes amounts in whole units: converted only with the currency the account really has. Null when it is ours. */
-export async function currencyProblem(source: Source, found: Found): Promise<string | null> {
+export async function currencyProblem(source: Source, found: Pick<Found, "adAccountId" | "currency">): Promise<string | null> {
   if (source.kind !== "zernio") return null;
   const currency = await zernio.adAccountCurrency(source.key, found.adAccountId);
   if (!currency.ok) return readError(currency.error, "zernio");
@@ -314,6 +381,8 @@ export type Applied = {
   look: () => Promise<Outcome<Look>>;
   /** Edits and removals: whether the value read back is what was asked for (a taken write that shows something else failed). */
   reached?: (value: string) => boolean;
+  /** The code for a value that is not `before` any more, when it says more than `changed_meanwhile`. */
+  movedTo?: (value: string | null) => string | null;
   /** The guard makes other writes first, which take long: the object is read once more after it. */
   again?: boolean;
   /** The code of a refused write that another write of the same change came before, when the object is surely as it was. */
@@ -327,6 +396,13 @@ async function lookAt(source: Source, request: ChangeRequest): Promise<Outcome<L
   const live = await read(source, request);
   return live.ok ? { ok: true, value: { object: live.value, value: liveValue(live.value, request.field) } } : live;
 }
+
+/** Closes a change of an object that a crash left pending: its outcome is unknown (the history says so), the object free. */
+export const closeStale = (tx: Tx | typeof db, objectId: string) =>
+  tx
+    .update(adChange)
+    .set({ state: "failed", errorCode: "interrupted" })
+    .where(and(eq(adChange.objectId, objectId), eq(adChange.state, "pending"), sql`${adChange.requestedAt} < now() - ${STALE}::interval`));
 
 /**
  * Records a member's confirmed change as pending while holding their limit (20 per 10 minutes, counted under a lock);
@@ -348,11 +424,7 @@ export async function recordChange(
         .where(and(eq(adChange.requestedBy, memberId), sql`${adChange.requestedAt} > now() - ${WINDOW}::interval`));
       const refused = recent >= CHANGES_PER_WINDOW ? "rate_limited" : await within?.(tx);
       if (refused) return { ok: false, error: refused };
-      // A change left pending by a crash is closed first: its outcome is unknown (the history says so), the object free.
-      await tx
-        .update(adChange)
-        .set({ state: "failed", errorCode: "interrupted" })
-        .where(and(eq(adChange.objectId, request.id), eq(adChange.state, "pending"), sql`${adChange.requestedAt} < now() - ${STALE}::interval`));
+      await closeStale(tx, request.id);
       const [row] = await tx
         .insert(adChange)
         .values({
@@ -385,9 +457,11 @@ export async function recordChange(
  * minutes, counted under a lock; its key makes a retry find it instead of writing again; one pending change per
  * object), reads the object live again (a value that moved since the preview is not overwritten: the row closes
  * `changed_meanwhile`), sends the one write through `adsWrite`, reads the value back and records the outcome with the
- * team history, our cached status and budget, and the team's notification.
+ * team history, our cached status and budget, and the team's notification. Nothing is resumed without a budget: what it
+ * may spend must have been shown, and be the same right before the write. `within`: a further condition of the caller,
+ * checked in the transaction that records the row (`recordChange`).
  */
-export async function applyChange(memberId: string, request: ChangeRequest): Promise<ChangeOutcome> {
+export async function applyChange(memberId: string, request: ChangeRequest, within?: (tx: Tx) => Promise<string | null>): Promise<ChangeOutcome> {
   const known = await byKey(request.key, request, memberId);
   if (known) return known;
   const shown = await shownPreview(request.key, request.field, memberId, request.type, request.id);
@@ -401,12 +475,31 @@ export async function applyChange(memberId: string, request: ChangeRequest): Pro
   const reached = await reachable(request);
   if ("error" in reached) return { ok: false, error: reached.error };
   const { found, source } = reached;
+  // Amounts were shown or typed in another currency than the account has now; a pause shows none that matters.
+  if (request.after !== "paused" && (await shownPreview(request.key, CURRENCY, memberId, request.type, request.id))?.value !== found.currency) return { ok: false, error: "changed_meanwhile" };
   const currency = request.field === "status" ? null : found.currency;
   const wrong = currency && (await currencyProblem(source, found));
   if (wrong) return { ok: false, error: wrong };
-  const recorded = await recordChange(memberId, { found, source, key: request.key, request, before, name, currency });
+  const resuming = request.after === "active";
+  const spends = resuming ? await shownPreview(request.key, SPENDS, memberId, request.type, request.id) : null;
+  if (resuming && !spends?.value) return { ok: false, error: spends ? "resume_budget_unknown" : "preview_expired" };
+  const recorded = await recordChange(memberId, { found, source, key: request.key, request, before, name, currency }, within);
   if ("ok" in recorded) return recorded;
-  return send(recorded.id, source, { found, request, before, name, memberId, look: () => lookAt(source, request) });
+  let live: LiveObject | null = null;
+  const look = async () => {
+    const seen = await lookAt(source, request);
+    if (seen.ok) live = seen.value.object;
+    return seen;
+  };
+  const warned = request.field === "lifetime_budget" && BigInt(request.after) > BigInt(before) ? await shownPreview(request.key, USED_UP, memberId, request.type, request.id) : null;
+  const sameBudget = async () => {
+    // Used up since the dialog, which did not say that a new budget starts it again.
+    if (warned && live && outOfBudget(live) && warned.value !== "true") return "changed_meanwhile";
+    if (!spends?.value) return null;
+    const now = live ? await spendingOf(source, request.type, found, live) : { error: "change_read_failed" };
+    return "error" in now ? "resume_budget_unknown" : spendingMoved(JSON.parse(spends.value) as Spending, now) ? "resume_budget_changed" : null;
+  };
+  return send(recorded.id, source, { found, request, before, name, memberId, look }, sameBudget);
 }
 
 // ---- Pausing or resuming several objects at once (features 020, 022): one live preview and one `applyChange` for each.
@@ -415,14 +508,14 @@ export async function applyChange(memberId: string, request: ChangeRequest): Pro
 export const BULK_MAX = CHANGES_PER_WINDOW;
 
 /** One selected object as Meta has it now, under its own preview key; `error` when it could not be read. */
-export type BulkPreviewObject = { id: string; name: string; status: LiveObject["status"] | null; key: string | null; error: string | null };
+export type BulkPreviewObject = { id: string; name: string; status: LiveObject["status"] | null; key: string | null; error: string | null } & Pick<ChangePreview, "spends" | "spendsError">;
 
 /**
  * What the bulk dialog lists: every selected campaign, ad set or ad of the ad account read live, each recorded under its
  * own key as a single change's dialog would. Refused whole when one is not the account's or more than 20 are asked, and
  * while the account or its connection waits for Meta's or Zernio's limits (20 live reads would only add to them).
  */
-export async function previewBulkStatus(memberId: string, adAccountId: string, type: AdObject, selected: string[]): Promise<Result<{ objects: BulkPreviewObject[] }>> {
+export async function previewBulkStatus(memberId: string, adAccountId: string, type: AdObject, selected: string[]): Promise<Result<{ objects: BulkPreviewObject[]; currency: string }>> {
   const ids = [...new Set(selected)];
   if (!ids.length) return { ok: false, error: "invalid" };
   if (ids.length > BULK_MAX) return { ok: false, error: "too_many_ads" };
@@ -430,19 +523,22 @@ export async function previewBulkStatus(memberId: string, adAccountId: string, t
   const known = await db.select({ id: table.id, name: sql<string | null>`${table.name}` }).from(table).where(and(eq(table.adAccountId, adAccountId), inArray(table.id, ids)));
   if (known.length !== ids.length) return { ok: false, error: "not_found" };
   const [waits] = await db
-    .select({ account: adAccount.waitUntil, connection: metaConnection.waitUntil })
+    .select({ currency: adAccount.currency, account: adAccount.waitUntil, connection: metaConnection.waitUntil })
     .from(adAccount)
     .leftJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId))
     .where(eq(adAccount.id, adAccountId));
   if ([waits?.account, waits?.connection].some((d) => d && d > new Date())) return { ok: false, error: "rate_limited" };
   const names = new Map(known.map((a) => [a.id, a.name ?? a.id]));
+  const reads: LiveReads = new Map();
   const objects = await Promise.all(
     ids.map(async (id): Promise<BulkPreviewObject> => {
-      const read = await previewChange(memberId, { type, id });
-      return read.ok ? { id, name: read.preview.name, status: read.preview.status, key: read.preview.key, error: null } : { id, name: names.get(id) as string, status: null, key: null, error: read.error };
+      const read = await previewChange(memberId, { type, id }, reads);
+      return read.ok
+        ? { id, name: read.preview.name, status: read.preview.status, key: read.preview.key, error: null, spends: read.preview.spends, spendsError: read.preview.spendsError }
+        : { id, name: names.get(id) as string, status: null, key: null, error: read.error, spends: null, spendsError: null };
     }),
   );
-  return { ok: true, objects };
+  return { ok: true, objects, currency: waits.currency };
 }
 
 export const bulkStatusRequest = z.object({
@@ -468,12 +564,12 @@ export async function applyBulkStatus(memberId: string, { type, after, items }: 
  * through `adsWrite`, reads the value back and records the outcome.
  */
 export async function send(changeId: string, source: Source, applied: Applied, guard?: () => Promise<string | null>): Promise<ChangeOutcome> {
-  const { found, request, before, look, again, reached, failed } = applied;
+  const { found, request, before, look, again, reached, failed, movedTo } = applied;
   const moved = (seen: Outcome<Look>) =>
     !seen.ok
       ? readError(seen.error, source.kind)
       : seen.value.object?.accountId && seen.value.object.accountId !== found.adAccountId ? "not_found"
-      : seen.value.value !== before ? "changed_meanwhile"
+      : seen.value.value !== before ? (movedTo?.(seen.value.value) ?? "changed_meanwhile")
       : null;
   let live = await look();
   // The guard is asked right before the write: the live read may have taken half a minute (autopilot's kill switches).
@@ -483,7 +579,7 @@ export async function send(changeId: string, source: Source, applied: Applied, g
     refused = moved(live);
   }
   if (refused) {
-    await finish(changeId, refused, live.ok ? live.value.value : null, live.ok && refused === "changed_meanwhile" ? live.value.object : null, applied);
+    await finish(changeId, refused, live.ok ? live.value.value : null, live.ok && refused !== "not_found" && live.value.value !== before ? live.value.object : null, applied);
     return { ok: false, error: refused };
   }
 

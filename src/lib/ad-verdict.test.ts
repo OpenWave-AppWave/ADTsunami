@@ -51,6 +51,8 @@ describe("verdict", () => {
 
   it("never judges a campaign that is not for leads, whatever it spent and however few leads it has", () => {
     const other = { lane: "unknown", reasons: [{ kind: "otherGoal" }] };
+    // Nor by leads that never reach us, spent on or not.
+    for (const spend of [0, 5000]) expect(verdict({ spend, leads: 0, qualified: 0, leadsUnread: true }, target, null, rules)).toEqual({ lane: "unknown", reasons: [{ kind: "leadsUnread" }] });
     expect(verdict({ spend: 5000, leads: 0, qualified: 0, otherGoal: true }, target, null, rules)).toEqual(other);
     expect(verdict({ spend: 0, leads: 2, qualified: 0, otherGoal: true }, target, null, rules)).toEqual(other);
     expect(verdict({ spend: 5, leads: 5, qualified: 0, otherGoal: true }, target, null, rules)).toEqual(other);

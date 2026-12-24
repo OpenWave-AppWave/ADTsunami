@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { choose, createMember, expect, type Member, posted, signIn, test, toasts } from "./fixtures";
-import { compose, sql } from "./mail";
+import { compose, knowLeads, sql } from "./mail";
 
 // The home dashboard (feature 011) against the fake Meta (compose.dev.yaml, service fake-ads). Sklep Online (act_1001,
 // native) is tracked and synced: PLN 120.50 yesterday and PLN 109.50 today (e2e/fake-ads/server.mjs, AD_DAYS), PLN
@@ -263,6 +263,7 @@ test("best and worst ads by cost per lead, among ads with enough data by the tea
 
 test("alerts: all clear, then an open alert with a link to its account", async () => {
   test.setTimeout(120_000);
+  knowLeads();
   await page.goto(HOME);
   const alerts = card(t.alerts.title);
   await expect(alerts.getByText(t.alerts.ok)).toBeVisible();

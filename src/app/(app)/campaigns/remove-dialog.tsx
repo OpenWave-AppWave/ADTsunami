@@ -12,14 +12,16 @@ import { Radio } from "@/components/ui/checkbox";
 import { sameName } from "@/lib/ad-change-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
+import { ChangeControls } from "./change-controls";
 import type { ObjectDialogProps } from "./object-menu";
 import { Refusal, type Refused } from "./refusal";
 import { unanswered, usePreview } from "./use-preview";
 
-/** Archives or deletes a campaign, an ad set or an ad (feature 022): what goes with it, what stays, and its name typed in. */
-export function RemoveDialog({ type, id, name, accountId, open, onClose, opener, ownPage }: ObjectDialogProps & { /** Opened on the object's own page, which has nothing left to show afterwards. */ ownPage: boolean }) {
+/** Archives or deletes a campaign, an ad set or an ad (feature 022): what goes with it, what stays, and its name typed in. One that is switched on is paused from here first. */
+export function RemoveDialog({ type, id, name, accountId, currency, open, onClose, opener, ownPage }: ObjectDialogProps & { /** Opened on the object's own page, which has nothing left to show afterwards. */ ownPage: boolean }) {
   const t = useTranslations("adActions.remove");
   const common = useTranslations("common");
+  const controls = useTranslations("changes.controls");
   const toast = useToast();
   const router = useRouter();
   const [preview, again] = usePreview("previewRemove", type, id);
@@ -28,13 +30,20 @@ export function RemoveDialog({ type, id, name, accountId, open, onClose, opener,
   const [refused, setRefused] = useState<Refused | null>(null);
   const [pending, start] = useLongTask();
   const removed = useRef(false);
+  const paused = useRef(false);
 
   const ready = preview?.ok ? preview : null;
   const how = ready?.canArchive ? choice : "deleted";
   const shownName = ready?.name ?? name;
   const confirmable = ready !== null && sameName(typed, ready.name);
   const closing = preview !== null && !preview.ok;
+  const active = closing && preview.error === "remove_active";
 
+  const close = () => {
+    onClose();
+    // Not before: the row this dialog hangs on may leave the list with its new state.
+    if (paused.current) router.refresh();
+  };
   const confirm = () =>
     start(async () => {
       if (!ready) return;
@@ -53,7 +62,7 @@ export function RemoveDialog({ type, id, name, accountId, open, onClose, opener,
     });
 
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !next && !pending && onClose()}>
+    <AlertDialog open={open} onOpenChange={(next) => !next && !pending && close()}>
       <AlertDialogContent
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
         onCloseAutoFocus={(e) => {
@@ -71,12 +80,11 @@ export function RemoveDialog({ type, id, name, accountId, open, onClose, opener,
         >
           <AlertDialogHeader>
             <AlertDialogTitle className="[overflow-wrap:anywhere]">{t("title", { name: shownName })}</AlertDialogTitle>
-            <AlertDialogDescription>{t("description")}</AlertDialogDescription>
+            <AlertDialogDescription>{active ? t("pauseFirst", { type }) : t("description")}</AlertDialogDescription>
           </AlertDialogHeader>
           {ready && (
             <>
               <ul className="grid gap-1.5 text-sm">
-                {ready.status === "active" && <li className="text-warning">{t("running", { type })}</li>}
                 {type !== "ad" && <li>{t("goes", { type, adsets: ready.adsets, ads: ready.ads })}</li>}
                 <li>{t("stays", { leads: ready.leads })}</li>
               </ul>
@@ -103,11 +111,32 @@ export function RemoveDialog({ type, id, name, accountId, open, onClose, opener,
           )}
           {!closing && <Field id={`remove-name-${id}`} label={t("confirmName", { name: shownName })} autoComplete="off" maxLength={500} value={typed} disabled={pending} onChange={(e) => setTyped(e.target.value)} />}
           <TideProgress active={preview === null || pending} label={pending ? t("removing", { how }) : t("reading")} />
-          <Refusal refused={refused ?? (preview && !preview.ok ? preview : null)} />
+          <Refusal refused={active ? null : (refused ?? (preview && !preview.ok ? preview : null))} />
           <AlertDialogFooter>
             <AlertDialogCancel type="button" disabled={pending}>
               {closing ? common("close") : common("cancel")}
             </AlertDialogCancel>
+            {active && (
+              <ChangeControls
+                type={type}
+                id={id}
+                name={name}
+                currency={currency}
+                status="active"
+                budget={null}
+                onChanged={() => {
+                  paused.current = true;
+                  setRefused(null);
+                  again();
+                }}
+              >
+                {(show) => (
+                  <Button type="button" onClick={(e) => show("status", e.currentTarget)}>
+                    {controls("pause")}
+                  </Button>
+                )}
+              </ChangeControls>
+            )}
             {!closing && (
               <Button type="submit" variant="destructive" pending={pending} disabled={!confirmable}>
                 {t("confirm", { how, type })}

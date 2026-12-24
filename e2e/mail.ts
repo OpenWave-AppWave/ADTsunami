@@ -6,6 +6,14 @@ import { ImapFlow } from "imapflow";
 export const compose = (...args: string[]) => execFileSync("docker", ["compose", ...args], { encoding: "utf8" });
 export const sql = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-c", statement);
 
+/** Every ad opens a form read whole a moment ago, and Meta counts no lead beside those a spec stored: the app judges by leads only what it knows them of. After a sync, for ads that exist. */
+export function knowLeads() {
+  const read = Date.now();
+  sql(`update ad set creative = coalesce(creative, '{"format":"image"}') || '{"leadFormId":"6001"}', creative_fetched_at = now() at time zone 'utc';
+    update ad_day set results = null, result_type = null;
+    insert into app_setting (name, value) values ('leads_cursor_native', '${JSON.stringify({ v: 2, polledAt: read, forms: { 6001: 1 }, readAt: { 6001: read } })}') on conflict (name) do update set value = excluded.value;`);
+}
+
 /** Messages GreenMail delivered to an address (GreenMail creates the account with password = address). */
 export async function inbox(address: string) {
   // GreenMail's self-signed test certificate on the loopback; never used outside e2e.

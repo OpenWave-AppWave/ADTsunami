@@ -140,6 +140,8 @@ describe("leads (feature 004)", () => {
     });
     const result = await formLeads(credentials.appSecret, "PAGE-token-1234567890", "777", { since: 1_700_000_000 });
     expect(result.ok && result.value.leads.map((l) => l.id)).toEqual(["111"]);
+    // The other one came in a shape we do not know: said, not swallowed.
+    expect(result.ok && result.value.skipped).toBe(1);
     const [url, init] = calls[0];
     expect(url.pathname).toMatch(/\/777\/leads$/);
     expect(url.searchParams.get("appsecret_proof")).toBe(appsecretProof("PAGE-token-1234567890", credentials.appSecret));
@@ -181,6 +183,17 @@ describe("an answer with more than was asked for", () => {
     vi.stubGlobal("fetch", async () => json({ data: [item], paging: { cursors: { after: "c" }, next: "https://x" } }));
     expect(await campaigns(credentials, "42", "PLN")).toEqual({ ok: false, error: { kind: "invalid", code: "too_many_pages" } });
     expect(await listAdAccounts(credentials, { deadline: Date.now() - 1 })).toEqual({ ok: false, error: { kind: "transient", code: "deadline" } });
+  });
+});
+
+describe("an answer that announces more without the way to it", () => {
+  it("is refused, so that no list looks whole; leads read so far are kept, with more to come", async () => {
+    vi.stubGlobal("fetch", async () => json({ data: [], paging: { next: "https://graph.facebook.com/x" } }));
+    const broken = { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+    expect(await campaigns(credentials, "42", "PLN")).toEqual(broken);
+    expect(await adsets(credentials, "42", "PLN")).toEqual(broken);
+    expect(await ads(credentials, "42")).toEqual(broken);
+    expect(await formLeads("s".repeat(32), "page", "3001", { since: 100 })).toEqual({ ok: true, value: { leads: [], more: true } });
   });
 });
 

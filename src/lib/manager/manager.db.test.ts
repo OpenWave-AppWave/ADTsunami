@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountEvent, ad, adAccount, adAccountGoal, adChange, adDay, adScore, adset, appSetting, campaign, generationCost, lead, managerAutopilot, managerRecommendation, managerRun, metaConnection, notification } from "@/db/schema";
+import { accountEvent, ad, adAccount, adAccountGoal, adBackfill, adChange, adDay, adScore, adset, appSetting, campaign, generationCost, lead, managerAutopilot, managerRecommendation, managerRun, managerTest, metaConnection, notification } from "@/db/schema";
 import { setTracked } from "@/lib/ad-accounts";
 import { previewChange } from "@/lib/ad-changes";
 import { aiJson } from "@/lib/ai-text";
@@ -13,7 +13,7 @@ import { suggestedBudget } from "@/lib/manager/builder";
 import { DEFAULT_MANAGER_RULES, explanationSchema, KIND_ORDER, type Proposed, type Snapshot } from "@/lib/manager/engine";
 import { dueAccounts, loadFacts, runPlan } from "@/lib/manager/plan";
 import { planDay, saveAutopilot, saveGoal, setAutopilotAllowed } from "@/lib/manager/settings";
-import { applyRecommendation, dismissRecommendation, managerAccounts, planRows } from "@/lib/manager/view";
+import { applyRecommendation, dismissRecommendation, managerAccounts, planRows, testLog } from "@/lib/manager/view";
 import { addDays } from "@/lib/report-period";
 import { encryptSecret } from "@/lib/secrets";
 import { createMember } from "@/lib/team";
@@ -76,8 +76,8 @@ beforeEach(async () => {
   await db.insert(adAccount).values({ id: ACCOUNT, name: NAME, status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, lastSyncedAt: new Date() });
   await db.insert(campaign).values({ id: CAMPAIGN, adAccountId: ACCOUNT, name: "Kampania", status: "active", dailyBudget: "100.00" });
   await db.insert(ad).values([
-    { id: LOSER, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, name: "Przegrywa", status: "active", creative },
-    { id: OTHER, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, name: "Druga", status: "active", creative },
+    { id: LOSER, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, name: "Przegrywa", status: "active", creative, creativeFetchedAt: new Date() },
+    { id: OTHER, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, name: "Druga", status: "active", creative, creativeFetchedAt: new Date() },
   ]);
   await formRead(new Date());
   // Three days of 40 PLN without a lead for the loser (120 ≥ 2 × 50), 30 for the other (90): the campaign spent 210 in
@@ -220,15 +220,73 @@ describe("applyRecommendation", () => {
     const row = await byKind("pause_ad");
     expect(await applyRecommendation(memberId, row?.id as string, { key: randomUUID(), type: "ad", id: OTHER, field: "status", before: "active", after: "paused" })).toEqual({ ok: false, error: "invalid" });
   });
+
+  const budgetRow = async (id: string, after: number, kind: "scale_budget" | "cut_budget" = "scale_budget") =>
+    (
+      await db
+        .insert(managerRecommendation)
+        .values({ adAccountId: ACCOUNT, planDate: today, kind, level: "campaign", objectId: id, objectName: "Kampania", snapshot: { currency: "PLN", target: 50, reasons: [], writable: true }, proposed: { type: "budget", objectType: "campaign", before: 100, after }, priority: 1 })
+        .returning()
+    )[0].id;
+  const confirm = async (recommendation: string, id: string, after: string) => {
+    const preview = await previewChange(memberId, { type: "campaign", id });
+    if (!preview.ok) throw new Error(preview.error);
+    return applyRecommendation(memberId, recommendation, { key: preview.preview.key, type: "campaign", id, field: "daily_budget", before: String(live[id].daily), after });
+  };
+  const budgets = () => writes.map((w) => [w.id, w.body.get("daily_budget")]);
+
+  it("refuses a budget that moved since the plan: a cut to 80 would raise a live 60", async () => {
+    live[CAMPAIGN].daily = 6000;
+    const row = await budgetRow(CAMPAIGN, 80, "cut_budget");
+    expect(await confirm(row, CAMPAIGN, "8000")).toEqual({ ok: false, error: "plan_outdated" });
+    expect(writes).toEqual([]);
+    live[CAMPAIGN].daily = 10000;
+    expect(await confirm(row, CAMPAIGN, "8000")).toMatchObject({ ok: true });
+  });
+
+  it("two raises accepted one after another stay within the daily cap", async () => {
+    await db.update(adAccountGoal).set({ dailySpendCap: "230" }).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+    const second = `99${RUN}${n}`;
+    await db.insert(campaign).values({ id: second, adAccountId: ACCOUNT, name: "Kampania", status: "active", dailyBudget: "100.00" });
+    live[second] = { status: "ACTIVE", daily: 10000 };
+    expect(await confirm(await budgetRow(CAMPAIGN, 120), CAMPAIGN, "12000")).toMatchObject({ ok: true });
+    const row = await budgetRow(second, 120);
+    expect(await confirm(row, second, "12000")).toEqual({ ok: false, error: "daily_cap" });
+    expect(budgets()).toEqual([[CAMPAIGN, "12000"]]);
+    // What still fits is the member's to choose.
+    expect(await confirm(row, second, "11000")).toMatchObject({ ok: true });
+  });
+
+  it("refuses a raise under a cap when the budgets or the week cannot be known, and asks nothing without a cap", async () => {
+    const other = `98${RUN}${n}`;
+    live[other] = { status: "ACTIVE", lifetime: 100000 };
+    const row = await budgetRow(CAMPAIGN, 120);
+    expect(await confirm(row, CAMPAIGN, "12000")).toEqual({ ok: false, error: "budgets_unknown" });
+    delete live[other];
+    await db.update(adAccount).set({ lastSyncedAt: new Date(Date.now() - 3 * 86_400_000) }).where(eq(adAccount.id, ACCOUNT));
+    expect(await confirm(row, CAMPAIGN, "12000")).toEqual({ ok: false, error: "spend_unknown" });
+    await db.update(adAccount).set({ lastSyncedAt: new Date() }).where(eq(adAccount.id, ACCOUNT));
+    await db.update(adAccountGoal).set({ weeklySpendCap: "150" }).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+    expect(await confirm(row, CAMPAIGN, "12000")).toEqual({ ok: false, error: "weekly_cap" });
+    expect(writes).toEqual([]);
+    await db.delete(adAccountGoal).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+    expect(await confirm(row, CAMPAIGN, "12000")).toMatchObject({ ok: true });
+  });
 });
 
 describe("feature 023: ad sets, replacements, rejected ads, the account's own average", () => {
   const NEW = () => `73${RUN}${n}`;
   const adsets = () =>
     db.insert(adset).values([SET, SET2].map((id) => ({ id, adAccountId: ACCOUNT, campaignId: CAMPAIGN, name: `Zestaw ${id}`, ownStatus: "active" as const, effectiveStatus: "ACTIVE" })));
-  const addAd = (id: string, over: Partial<typeof ad.$inferInsert> = {}) => db.insert(ad).values({ id, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, name: `Reklama ${id}`, status: "active", ownStatus: "active", effectiveStatus: "ACTIVE", ...over });
+  const addAd = (id: string, over: Partial<typeof ad.$inferInsert> = {}) => db.insert(ad).values({ id, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, name: `Reklama ${id}`, status: "active", ownStatus: "active", effectiveStatus: "ACTIVE", creative, creativeFetchedAt: new Date(), ...over });
   const spare = { status: "paused", ownStatus: "paused", effectiveStatus: "PAUSED" } as const;
   const tire = (adId: string) => db.insert(adScore).values({ adId, adAccountId: ACCOUNT, badge: "neutral", tired: true, windowDays: 14, spend: "90", leads: 0, qualified: 0, frequency: "3.4", reasons: [] });
+  const olderData = () => db.insert(adBackfill).values({ adAccountId: ACCOUNT, status: "done", requestedAt: new Date() });
+  /** A change of ours that landed `days` ago. */
+  const changed = async ({ readBack = null, ...over }: Partial<typeof adChange.$inferInsert>, days = 0) => {
+    const [row] = await db.insert(adChange).values({ connectionId, source: "native", adAccountId: ACCOUNT, objectType: "ad", objectId: LOSER, objectName: "x", field: "status", before: "paused", after: "active", requestedBy: memberId, idempotencyKey: randomUUID(), ...over }).returning();
+    await db.update(adChange).set({ state: "applied", appliedAt: new Date(Date.now() - days * 86_400_000), readBack }).where(eq(adChange.id, row.id));
+  };
   const facts = () => loadFacts({ id: ACCOUNT, name: NAME, currency: "PLN", timeZone: "Europe/Warsaw" }, DEFAULT_MANAGER_RULES);
   const leads = (count: number, over: Partial<typeof lead.$inferInsert> = {}) =>
     db.insert(lead).values(Array.from({ length: count }, () => ({ metaLeadId: randomUUID(), source: "zernio" as const, adAccountId: ACCOUNT, adId: OTHER, adsetId: SET, campaignId: CAMPAIGN, createdTime: new Date(), intakeAt: new Date(), firstContactAt: new Date(), ...over })));
@@ -237,8 +295,8 @@ describe("feature 023: ad sets, replacements, rejected ads, the account's own av
   it("pauses a losing ad set in place of its ads, through the live preview", async () => {
     await adsets();
     await addAd(NEW(), { adsetId: SET2 });
-    // An ad switched off already does not speak against the ad set, nor does its spend.
-    await addAd(`74${RUN}${n}`, spare);
+    // An ad switched off already does not speak against the ad set, nor does its spend, nor that its leads are not known.
+    await addAd(`74${RUN}${n}`, { ...spare, creative: null });
     await db.insert(adDay).values({ adId: `74${RUN}${n}`, day: accountToday, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, spend: "500", impressions: BigInt(1), clicks: BigInt(1) });
     expect((await facts()).adsets).toEqual([
       expect.objectContaining({ id: SET, campaignId: CAMPAIGN, spend: 210, leads: 0, deliveryDays: 3, spend7: 210, days7: 3, changedDaysAgo: null }),
@@ -271,6 +329,9 @@ describe("feature 023: ad sets, replacements, rejected ads, the account's own av
     await adsets();
     await tire(OTHER);
     await addAd(NEW(), spare);
+    // It spent nothing in our 30 days, which says nothing of the months before them.
+    expect((await facts()).ads.filter((a) => a.spare)).toEqual([]);
+    await olderData();
     // Not ready: spent before, has a lead, rejected, only paused above it, in another ad set.
     const [spent, withLead, rejected, above, elsewhere] = [75, 76, 77, 78, 79].map((p) => `${p}${RUN}${n}`);
     await addAd(spent, spare);
@@ -336,6 +397,85 @@ describe("feature 023: ad sets, replacements, rejected ads, the account's own av
     expect(await loadFacts({ id: ACCOUNT, name: NAME, currency: "PLN", timeZone: "Europe/Warsaw" }, DEFAULT_MANAGER_RULES, new Date())).toMatchObject({ spend30: 210, leads30: 5, weekSpend: 1210 });
   });
 
+  it("an ad ADTsunami made is new for sure, without the older data", async () => {
+    await adsets();
+    await tire(OTHER);
+    await addAd(NEW(), spare);
+    await changed({ objectId: randomUUID(), field: "create", before: "", after: "{}", readBack: NEW() });
+    expect((await facts()).ads.filter((a) => a.spare).map((a) => a.id)).toEqual([NEW()]);
+  });
+
+  it("an ad edited or switched on lately is not judged by its results from before", async () => {
+    await adsets();
+    await changed({ field: "edit", before: "{}", after: "{}", currency: "PLN" }, 1);
+    expect((await facts()).ads.find((a) => a.id === LOSER)?.adsetChangedDaysAgo).toBeCloseTo(1, 1);
+    await plan();
+    expect(await byKind("pause_ad")).toBeUndefined();
+    // Nor is its campaign's budget cut for them.
+    expect(await byKind("cut_budget")).toBeUndefined();
+  });
+
+  it("ads under a paused campaign or ad set do not run, whatever their own last read says", async () => {
+    await adsets();
+    await db.update(campaign).set({ status: "paused" }).where(eq(campaign.id, CAMPAIGN));
+    expect((await facts()).ads).toEqual([]);
+    await db.update(campaign).set({ status: "active" }).where(eq(campaign.id, CAMPAIGN));
+    expect((await facts()).ads).toHaveLength(2);
+    await db.update(adset).set({ ownStatus: "paused" }).where(eq(adset.id, SET));
+    expect((await facts()).ads).toEqual([]);
+  });
+
+  it("knows the budgets of the account only when everything that may spend is one of them", async () => {
+    const other = `98${RUN}${n}`;
+    live[other] = { status: "WITH_ISSUES", daily: 18000 };
+    live[CAMPAIGN].daily = 12000;
+    // As Meta has them now, also what the plan has no card for.
+    const known = await facts();
+    expect(known).toMatchObject({ budgetsKnown: true, budgetsTotal: 300 });
+    expect(known.budgets.map((b) => [b.id, b.daily])).toEqual([[CAMPAIGN, 120]]);
+    live[other] = { status: "ACTIVE", lifetime: 100000 };
+    expect(await facts()).toMatchObject({ budgetsKnown: false });
+  });
+
+  it("proposes nothing for an ad whose leads the app cannot read, nor for what contains it, says why, and judges the rest", async () => {
+    await adsets();
+    await addAd(NEW(), { adsetId: SET2 });
+    await db.insert(adDay).values([0, -1, -2].map((d) => ({ adId: NEW(), day: addDays(accountToday, d), adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET2, spend: "50", impressions: BigInt(1), clicks: BigInt(1) })));
+    await db.update(ad).set({ creative: { format: "image", pageId: "4009", leadFormId: "3009" } as never }).where(inArray(ad.id, [LOSER, OTHER]));
+    await db.update(metaConnection).set({ leadPages: [{ id: "4009", name: "Strona", readable: false }] }).where(eq(metaConnection.id, connectionId));
+    const cards = async () => (await open()).filter((r) => r.kind !== "new_test").map((r) => [r.kind, r.objectId]).sort();
+    try {
+      await plan();
+      expect(await cards()).toEqual([["pause_ad", NEW()]]);
+      expect((await managerAccounts()).find((a) => a.id === ACCOUNT)).toMatchObject({ leadsUnread: { why: "pages", pages: ["Strona"], ads: 2 }, average30: null });
+      await db.update(ad).set({ creative }).where(eq(ad.adAccountId, ACCOUNT));
+      await plan();
+      expect(await cards()).toEqual([["cut_budget", CAMPAIGN], ["pause_adset", SET], ["pause_ad", NEW()]].sort());
+    } finally {
+      await db.update(metaConnection).set({ leadPages: null }).where(eq(metaConnection.id, connectionId));
+    }
+  });
+
+  it("proposes no raise for a campaign with a lead we know we miss", async () => {
+    await leads(12);
+    await db.insert(adDay).values([-3, -4, -5, -6].map((d) => ({ adId: OTHER, day: addDays(accountToday, d), adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, spend: "100", impressions: BigInt(1), clicks: BigInt(1) })));
+    await db.update(adAccountGoal).set({ targetCpl: "100" }).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+    await db.update(adDay).set({ spend: "100" }).where(eq(adDay.adId, OTHER));
+    await plan();
+    expect(await byKind("scale_budget")).toBeDefined();
+    await db.update(adDay).set({ results: "13", resultType: "lead" }).where(and(eq(adDay.adId, OTHER), eq(adDay.day, accountToday)));
+    await plan();
+    expect(await byKind("scale_budget")).toBeUndefined();
+  });
+
+  it("proposes no pause and no cut for a lead campaign whose leads come in on a website", async () => {
+    await db.update(campaign).set({ objective: "OUTCOME_LEADS" }).where(eq(campaign.id, CAMPAIGN));
+    await db.update(adDay).set({ results: "13", resultType: "offsite_conversion.fb_pixel_lead" }).where(eq(adDay.adId, LOSER));
+    await plan();
+    expect(await open()).toEqual([]);
+    expect(await facts()).toMatchObject({ spend30: 90, weekSpend: 210 });
+  });
+
   it("autopilot refuses the new kinds, even when its stored policy names them", async () => {
     const policy = { enabled: true, maxStepPct: 20, cooldownDays: 3, maxChangesPerDay: 5 };
     for (const kind of ["pause_adset", "swap_creative", "fix_rejected"]) expect(await saveAutopilot(memberId, ACCOUNT, { ...policy, actions: [kind] })).toEqual({ ok: false, error: "invalid" });
@@ -343,6 +483,7 @@ describe("feature 023: ad sets, replacements, rejected ads, the account's own av
     await addAd(NEW(), { adsetId: SET2 });
     await tire(NEW());
     await addAd(`74${RUN}${n}`, { ...spare, adsetId: SET2 });
+    await olderData();
     await addAd(`75${RUN}${n}`, { adsetId: SET2, effectiveStatus: "DISAPPROVED" });
     await plan();
     const before = await open();
@@ -353,6 +494,16 @@ describe("feature 023: ad sets, replacements, rejected ads, the account's own av
     expect(await runAutopilot(ACCOUNT)).toEqual({ applied: 0, refused: 0, stopped: null });
     expect(writes).toEqual([]);
     expect(await open()).toEqual(before);
+  });
+
+  it("names no winner of a test by cost per lead while the leads of one ad are not known", async () => {
+    const start = addDays(accountToday, -2);
+    await db.insert(managerTest).values({ adAccountId: ACCOUNT, variable: "hook", hypothesis: "x", adAId: LOSER, adBId: OTHER, startedOn: start, endsOn: accountToday, createdById: memberId } as typeof managerTest.$inferInsert);
+    await leads(40);
+    const test = async () => (await testLog([ACCOUNT])).tests[0];
+    expect((await test()).tests?.cpl?.verdict).toBe("95");
+    await db.update(ad).set({ creative: { format: "image", leadFormId: "3009" } as never }).where(eq(ad.id, LOSER));
+    expect(await test()).toMatchObject({ a: { leadsUnknown: true }, tests: { cpl: null, ctr: { verdict: expect.any(String) } } });
   });
 
   it("lists every account's proposals together, most money at stake first", async () => {
@@ -468,7 +619,8 @@ describe("autopilot", () => {
       expect(writes).toEqual([]);
       await runPlan(ACCOUNT, { ai: false, memberId: null });
       await runAutopilot(ACCOUNT);
-      expect(writes.map((w) => w.body.get("daily_budget"))).toEqual(["8000"]);
+      // The budget of a campaign that Meta shows as paused is nothing to cut.
+      expect(writes.map((w) => w.body.get("daily_budget"))).toEqual(live[CAMPAIGN].status === "PAUSED" ? [] : ["8000"]);
     });
 
     it.each<[string, () => Promise<unknown>]>([
@@ -639,9 +791,12 @@ describe("autopilot", () => {
   });
 
   describe("does nothing by leads it cannot be sure of", () => {
-    const run = async () => {
+    // The plan is made while the leads are known: of what is not known it proposes nothing itself.
+    beforeEach(async () => {
       await turnOn(["pause_ad", "cut_budget"]);
       await runPlan(ACCOUNT, { ai: false, memberId: null });
+    });
+    const run = async () => {
       const result = await runAutopilot(ACCOUNT);
       return { ...result, codes: Object.fromEntries((await open()).filter((r) => r.kind !== "new_test").map((r) => [r.kind, r.errorCode])) };
     };
@@ -736,6 +891,65 @@ describe("autopilot", () => {
       await results(LOSER, "1", "lead");
       await addLeads(LOSER, 1, { excludedAt: new Date() });
       expect(await run()).toEqual(none);
+    });
+
+    it("results other than leads hold an ad that opens a form, too: Meta's count says nothing of its leads", async () => {
+      await results(LOSER, "4", "link_click");
+      expect(await run()).toEqual(held("site_leads"));
+      expect(writes).toEqual([]);
+    });
+
+    it("results Meta gives without a type count as leads we may miss", async () => {
+      await db.update(adDay).set({ results: "5", resultType: null }).where(eq(adDay.adId, LOSER));
+      expect(await run()).toEqual(held("leads_unknown"));
+      expect(writes).toEqual([]);
+    });
+
+    it("an ad for a website without a result yet holds the whole account, one that has some only what contains it", async () => {
+      await db.update(ad).set({ creative: { format: "image", leadFormId: null, linkUrl: "https://sklep.example/" } as never, adsetId: SET2 }).where(eq(ad.id, OTHER));
+      await db.update(adDay).set({ adsetId: SET2 }).where(eq(adDay.adId, OTHER));
+      expect(await run()).toEqual(held("leads_unknown"));
+      await results(OTHER, "1", "offsite_conversion.fb_pixel_lead");
+      expect(await run()).toEqual({ applied: 1, refused: 1, stopped: null, codes: { cut_budget: "site_leads" } });
+      expect(writes.map((w) => w.id)).toEqual([LOSER]);
+    });
+
+    it("an ad that stopped holds the account as well, once its form is not read any more", async () => {
+      const stopped = `75${RUN}${n}`;
+      await db.insert(ad).values({ id: stopped, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, name: "Stara", status: "paused", effectiveStatus: "PAUSED", creative: { format: "image", leadFormId: "3999" } as never, creativeFetchedAt: new Date() });
+      await db.insert(adDay).values({ adId: stopped, day: addDays(accountToday, -10), adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, spend: "1", impressions: BigInt(1), clicks: BigInt(1) });
+      await writeCursor("leads_cursor_native", { polledAt: 0, forms: {}, readAt: { [FORM]: Date.now(), "3999": Date.now() - 5 * 86_400_000 } });
+      expect(await run()).toEqual(held("leads_unknown"));
+      // Read up to its end before it was deleted: known, for an ad that is off.
+      await db.update(adAccount).set({ createdAt: new Date(Date.now() - 20 * 86_400_000) }).where(eq(adAccount.id, ACCOUNT));
+      await writeCursor("leads_cursor_native", { polledAt: 0, forms: {}, readAt: { [FORM]: Date.now() }, ended: { "3999": Date.now() - 5 * 86_400_000 } });
+      expect(await run()).toEqual(none);
+    });
+  });
+
+  describe("a raise and the leads", () => {
+    const addLeads = (adId: string, count: number, over: object = {}) =>
+      db.insert(lead).values(Array.from({ length: count }, (_, i) => ({ metaLeadId: `L${RUN}${n}${adId}${i}`, source: "native" as const, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, adId, createdTime: new Date(), ...over })));
+
+    it("names the leads as the reason of a raise before it reads any budget at Meta", async () => {
+      await turnOn(["scale_budget"]);
+      const row = await scaleRow({ leads: 0, window: 7 });
+      await formRead(null);
+      live.campaigns = { status: "broken" };
+      const read: string[] = [];
+      onRequest = async (_method, id) => void read.push(id);
+      expect(await runAutopilot(ACCOUNT)).toMatchObject({ applied: 0, refused: 1 });
+      expect(await errorOf(row.id)).toBe("leads_unknown");
+      expect(read).toEqual([]);
+    });
+
+    it.each([[0, null], [2, "leads_newer"]])("a new lead speaks for a raise, one fewer than the plan's %i against it", async (before, code) => {
+      await turnOn(["scale_budget"]);
+      const row = await scaleRow({ leads: before as number, window: 7 });
+      await addLeads(OTHER, 1, { receivedAt: new Date() });
+      await runAutopilot(ACCOUNT);
+      expect(await errorOf(row.id)).toBe(code);
+      expect(writes).toHaveLength(code ? 0 : 1);
     });
   });
 

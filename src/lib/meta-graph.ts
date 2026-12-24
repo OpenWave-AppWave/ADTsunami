@@ -126,7 +126,9 @@ export async function debugToken(credentials: NativeCredentials, options: Option
 }
 
 // No list asks for more than 500 rows at a time.
-const page = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item).max(500), paging: z.object({ cursors: z.object({ after: z.string().max(500).optional() }).optional(), next: z.string().optional() }).optional() });
+const openPage = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item).max(500), paging: z.object({ cursors: z.object({ after: z.string().max(500).optional() }).optional(), next: z.string().optional() }).optional() });
+// More announced without the way to it is a broken answer: read as the last page, it would make a list look whole.
+const page = <T extends z.ZodType>(item: T) => openPage(item).refine((p) => !p.paging?.next || Boolean(p.paging.cursors?.after));
 
 const accountItem = z.object({
   account_id: z.string().regex(/^\d{1,32}$/),
@@ -447,9 +449,10 @@ export type GraphLead = z.infer<typeof leadItem>;
 // The leads of one read are held together: 2,000 at most, the rest with the next one.
 const LEAD_PAGES = 20;
 
-/** A form's leads created after `since`, up to `until` (unix seconds); `more` when the page limit left some unread. */
-export async function formLeads(appSecret: string, pageToken: string, formId: string, { since, until }: { since: number; until?: number }, options: Options = {}): Promise<Outcome<{ leads: GraphLead[]; more?: boolean }>> {
+/** A form's leads created after `since`, up to `until` (unix seconds); `more` when the page limit left some unread, `skipped` how many came in a shape we do not know. */
+export async function formLeads(appSecret: string, pageToken: string, formId: string, { since, until }: { since: number; until?: number }, options: Options = {}): Promise<Outcome<{ leads: GraphLead[]; more?: boolean; skipped?: number }>> {
   const leads: GraphLead[] = [];
+  let skipped = 0;
   let after: string | undefined;
   for (let n = 0; n < LEAD_PAGES; n++) {
     if (options.deadline && Date.now() > options.deadline && leads.length) break;
@@ -466,17 +469,18 @@ export async function formLeads(appSecret: string, pageToken: string, formId: st
       timeoutMs: options.timeoutMs,
     });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, false) };
-    const parsed = page(z.unknown()).safeParse(result.body);
+    const parsed = openPage(z.unknown()).safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     // One malformed lead must not hold back the rest of the form.
     for (const item of parsed.data.data) {
       const lead = leadItem.safeParse(item);
       if (lead.success) leads.push(lead.data);
+      else skipped++;
     }
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
-    if (!after) return { ok: true, value: { leads } };
+    if (!after) return { ok: true, value: { leads, ...(parsed.data.paging?.next && { more: true }), ...(skipped && { skipped }) } };
   }
-  return { ok: true, value: { leads, more: true } };
+  return { ok: true, value: { leads, more: true, ...(skipped && { skipped }) } };
 }
 
 const adItem = z.object({

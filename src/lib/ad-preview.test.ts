@@ -26,6 +26,18 @@ describe("parseGraphCreative", () => {
     });
   });
 
+  it("finds the forms its cards and its variants open", () => {
+    const button = (id: string) => ({ type: "SIGN_UP", value: { lead_gen_form_id: id } });
+    const of = (creative: object) => {
+      const { leadFormId, otherFormIds } = parseGraphCreative({ effective_status: "ACTIVE", creative: { id: "9", ...creative } })!.creative;
+      return [leadFormId, otherFormIds];
+    };
+    const cards = (...ids: string[]) => ({ object_story_spec: { page_id: "5001", link_data: { message: "x", child_attachments: ids.map((id) => ({ name: id, call_to_action: button(id) })) } } });
+    expect(of(cards("3001", "3001"))).toEqual(["3001", undefined]);
+    expect(of(cards("3001", "3002"))).toEqual(["3001", ["3002"]]);
+    expect(of({ asset_feed_spec: { call_to_actions: [button("3003"), button("3004")] } })).toEqual(["3003", ["3004"]]);
+  });
+
   it("reads a carousel's cards with their images in order", () => {
     const read = parseGraphCreative({
       effective_status: "CAMPAIGN_PAUSED",

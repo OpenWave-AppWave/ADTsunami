@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { choose, createMember, expect, posted, signIn, test, toasts } from "./fixtures";
-import { compose, sql } from "./mail";
+import { compose, knowLeads, sql } from "./mail";
 
 // Winners and creative fatigue (feature 012) against the fake Meta in its `winners` scenario (e2e/fake-ads/server.mjs,
 // WINNER_DAYS): Sklep Online (act_1001) over 14 days, 7101 PLN 210 with CTR falling in the last 3 days and frequency
@@ -86,6 +86,9 @@ test("after a sync the worker scores the ads: a winner, a tired winner, a loser 
   await page.goto("/accounts");
   await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
   await expect.poll(() => value("select tracked from ad_account where id = '1001';")).toBe("t");
+  cli("ads-sync");
+  knowLeads();
+  sql("update ad_account set scored_at = null;");
   cli("ads-sync");
   await expect.poll(() => value("select string_agg(ad_id || ':' || badge || ':' || tired, ',' order by ad_id) from ad_score where ad_account_id = '1001';"), { timeout: 120_000, intervals: [2_000] }).toBe(
     "7101:winner:true,7102:loser:false,7103:winner:false,7104:learning:false",
@@ -179,6 +182,7 @@ test("“Refresh creative” on a tired winner asks for a new variant of it", as
 });
 
 test("the team sets the scoring rules on the lead settings page", async () => {
+  knowLeads();
   await page.goto("/settings/leads");
   const section = page.getByRole("region", { name: en.leadSettings.scoring.title });
   await expect(posted(section, "windowDays")).toHaveValue("14");

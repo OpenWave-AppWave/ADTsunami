@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { Facts } from "@/components/facts";
+import { LeadsUnreadNote } from "@/components/leads-unread";
 import { Panel } from "@/components/panel";
 import { buttonVariants } from "@/components/ui/button";
 import { errorText } from "@/lib/error-text";
@@ -25,9 +26,12 @@ export async function PlanTab({ accounts, allowed }: { accounts: ManagerAccount[
   // The oldest of the accounts' latest runs: no proposal in the list is older than the line says.
   const made = [...runs.values()].map((r) => r.createdAt).sort((a, b) => a.getTime() - b.getTime())[0];
   const noTarget = accounts.filter((a) => a.target === null);
-  const notJudged = noTarget.filter((a) => a.average30 === null);
+  const unread = accounts.flatMap((a) => (a.leadsUnread ? [{ ...a, leadsUnread: a.leadsUnread }] : []));
+  const notJudged = noTarget.filter((a) => a.average30 === null && !a.leadsUnread);
   const aiErrors = [...new Set([...runs.values()].flatMap((r) => r.aiError ?? []))];
   const focus = several ? null : runs.get(accounts[0].id)?.focus;
+  // Autopilot pauses single ads only: a whole ad set that loses keeps spending until a member decides.
+  const waiting = open.filter((r) => r.kind === "pause_adset" && byId.get(r.adAccountId)?.autopilot?.enabled).length;
   const stopped = accounts.filter((a) => a.autopilot?.enabled && a.autopilot.stoppedOn === today);
 
   return (
@@ -38,7 +42,7 @@ export async function PlanTab({ accounts, allowed }: { accounts: ManagerAccount[
             <TargetForm
               key={a.id}
               account={a}
-              body={a.average30 === null ? t("setTarget.noData") : t("setTarget.body", { cpl: format.number(a.average30, { style: "currency", currency: a.currency }) })}
+              body={a.average30 === null ? t(a.leadsUnread ? "setTarget.leadsUnread" : "setTarget.noData") : t("setTarget.body", { cpl: format.number(a.average30, { style: "currency", currency: a.currency }) })}
             />
           ))}
         </Panel>
@@ -55,6 +59,10 @@ export async function PlanTab({ accounts, allowed }: { accounts: ManagerAccount[
         action={<RecomputeButton accounts={accounts.map(({ id, name }) => ({ id, name }))} />}
         bodyClassName="grid gap-5"
       >
+        {unread.map((a) => (
+          <LeadsUnreadNote key={a.id} unread={a.leadsUnread} account={several ? a.name : undefined} />
+        ))}
+        {waiting > 0 && <p className="text-sm text-warning">{t("autopilot.waiting", { count: waiting })}</p>}
         {!allowed && accounts.some((a) => a.autopilot?.enabled) && <p className="text-sm text-warning">{t("autopilot.teamOff")}</p>}
         {allowed &&
           stopped.map((a) => (
@@ -87,7 +95,7 @@ export async function PlanTab({ accounts, allowed }: { accounts: ManagerAccount[
             headingLevel={3}
             className="px-0 py-0"
             title={t("empty.title")}
-            description={[t("empty.body", { judged: notJudged.length < accounts.length ? "yes" : "no" }), notJudged.length > 0 && t("empty.notJudged", { names: notJudged.map((a) => a.name).join(", ") })].filter(Boolean).join(" ")}
+            description={[t("empty.body", { judged: notJudged.length + unread.length < accounts.length ? "yes" : "no" }), notJudged.length > 0 && t("empty.notJudged", { names: notJudged.map((a) => a.name).join(", ") })].filter(Boolean).join(" ")}
           />
         ) : (
           <EmptyState compact headingLevel={3} className="px-0 py-0" title={t("notMade.title")} description={t("notMade.body")} />
@@ -220,6 +228,7 @@ async function Proposal({ row, account, label }: { row: PlanRow; account: Manage
           </p>
         )}
         {row.errorCode && <p className="text-warning">{t("autopilot.rowError", { error: errorText(tt, row.errorCode, "manager") })}</p>}
+        {kind === "pause_adset" && account.autopilot?.enabled && <p className="text-warning">{t("autopilot.adsetWaits")}</p>}
         {change && !s.writable && <p className="text-warning">{t("readOnly")}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">

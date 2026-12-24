@@ -12,9 +12,20 @@ import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 
 export const PUBLISH_STEPS = ["image", "video", "form", "campaign", "adset", "creative", "ad"] as const;
 export type PublishStep = (typeof PUBLISH_STEPS)[number];
-/** One step's progress: its latest `ad_change`, the id Meta gave the object, an image's hash and URL, Zernio's job. */
-export type StepProgress = { change?: string; id?: string; hash?: string; url?: string; job?: string };
+/** One step's progress: its latest `ad_change`, the id Meta gave the object, an image's hash and URL, Zernio's job. `emptied`: how many jobs before it failed and left nothing (`leftNothing`). */
+export type StepProgress = { change?: string; id?: string; hash?: string; url?: string; job?: string; emptied?: number };
 export type Progress = Partial<Record<PublishStep, StepProgress>>;
+
+const failedJob = z.object({ stage: z.string(), createdObjects: z.array(z.object({ type: z.string(), cleanup: z.string() })), unconfirmedWrite: z.null().optional() });
+/**
+ * Whether Zernio says a failed ad job left nothing behind: it names the step that failed and every object made until
+ * then, each deleted again (an uploaded picture stays in the library), and no write it is unsure of. Without that
+ * account the same step may not be sent as a new one.
+ */
+export function leftNothing(details: unknown): boolean {
+  const said = failedJob.safeParse(details).data;
+  return said !== undefined && said.createdObjects.every((o) => o.cleanup === "deleted" || o.type === "image");
+}
 
 /** The buttons Meta runs on an instant form (the first is the default). */
 export const LEAD_CTAS = ["SIGN_UP", "APPLY_NOW", "BOOK_TRAVEL", "DOWNLOAD", "GET_OFFER", "GET_QUOTE", "LEARN_MORE", "SEE_DETAILS", "SUBSCRIBE"] as const;
@@ -473,8 +484,8 @@ export function zernioBody(step: PublishStep, plan: PublishPlan, progress: Progr
   };
 }
 
-/** Ads Manager's page of a created campaign, ad set or ad. */
-export function adsManagerUrl(adAccountId: string, type: "campaign" | "adset" | "ad", id: string) {
+/** Ads Manager's page of a campaign, ad set or ad; without an id, of all the account has at that level. */
+export function adsManagerUrl(adAccountId: string, type: "campaign" | "adset" | "ad", id: string | null) {
   const level = { campaign: ["campaigns", "selected_campaign_ids"], adset: ["adsets", "selected_adset_ids"], ad: ["ads", "selected_ad_ids"] }[type];
-  return `https://adsmanager.facebook.com/adsmanager/manage/${level[0]}?act=${adAccountId}&${level[1]}=${id}`;
+  return `https://adsmanager.facebook.com/adsmanager/manage/${level[0]}?act=${adAccountId}${id ? `&${level[1]}=${id}` : ""}`;
 }

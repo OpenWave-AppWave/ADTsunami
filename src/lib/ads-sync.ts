@@ -195,8 +195,8 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /** Whether an incoming status is at least as new as the stored one (rows without a status never are). */
 const newer = (table: typeof adset | typeof ad) => sql`(excluded.status_at is not null and (${table.statusAt} is null or excluded.status_at >= ${table.statusAt}))`;
 
-/** Ad sets or ads of the account that a complete list, asked for at `readAt`, no longer names: they were deleted. */
-async function markDeleted(tx: Tx, table: typeof adset | typeof ad, accountId: string, listed: { id: string }[], readAt: Date, now: Date) {
+/** Ad sets or ads of the account that a complete list, asked for at `readAt`, no longer names (`alive`): they were deleted. */
+async function markDeleted(tx: Tx, table: typeof adset | typeof ad, accountId: string, alive: Set<string>, readAt: Date, now: Date) {
   await tx
     .update(table)
     .set({ ownStatus: "deleted", effectiveStatus: "DELETED", statusAt: readAt, updatedAt: now })
@@ -206,7 +206,7 @@ async function markDeleted(tx: Tx, table: typeof adset | typeof ad, accountId: s
         sql`${table.ownStatus} is distinct from 'deleted'`,
         // Not what was published or changed while the list was being read.
         sql`(${table.statusAt} is null or ${table.statusAt} <= ${readAt.toISOString()}::timestamp) and ${table.updatedAt} <= ${readAt.toISOString()}::timestamp`,
-        sql`${table.id} not in (select jsonb_array_elements_text(${JSON.stringify(listed.map((o) => o.id))}::jsonb))`,
+        sql`${table.id} not in (select jsonb_array_elements_text(${JSON.stringify([...alive])}::jsonb))`,
       ),
     );
 }
@@ -216,6 +216,15 @@ async function markDeleted(tx: Tx, table: typeof adset | typeof ad, accountId: s
  * `readAt`), shared by the sync and the backfill (feature 020). `states`: only the lists that could be read.
  */
 export async function storeObjects(tx: Tx, accountId: string, rows: CampaignDayRow[], statuses: CampaignInfo[], readAt: Date, now: Date, states: { adsets?: AdsetInfo[]; ads?: AdList } = {}) {
+  // What the lists name. An empty list deletes nothing, however whole it says it is (a provider's bad answer looks the
+  // same), and neither does a list that leaves out what a living ad set or ad of another list belongs to.
+  const adList = states.ads?.complete ? states.ads.ads : [];
+  const parents = [...(states.adsets ?? []), ...adList].filter((o) => o.ownStatus !== "archived" && o.ownStatus !== "deleted");
+  const alive = {
+    campaigns: new Set([...statuses.map((c) => c.id), ...parents.flatMap((o) => o.campaignId ?? [])]),
+    adsets: new Set([...(states.adsets ?? []).map((s) => s.id), ...parents.flatMap((o) => ("adsetId" in o && o.adsetId) || [])]),
+    ads: new Set(adList.map((a) => a.id)),
+  };
   // Campaigns from the results and from the status read, one row each; an older status source never wins.
   const campaigns = new Map<string, typeof campaign.$inferInsert>();
   for (const r of rows) campaigns.set(r.campaignId, { id: r.campaignId, adAccountId: accountId, name: r.campaignName, objective: r.objective, updatedAt: now });
@@ -250,14 +259,14 @@ export async function storeObjects(tx: Tx, accountId: string, rows: CampaignDayR
         where ad_account_id = ${accountId} and status is distinct from 'deleted'
           and (status_at is null or status_at <= ${readAt.toISOString()}::timestamp)
           and (updated_at <= ${readAt.toISOString()}::timestamp or id in (select jsonb_array_elements_text(${JSON.stringify([...new Set(rows.map((r) => r.campaignId))])}::jsonb)))
-          and id not in (select jsonb_array_elements_text(${JSON.stringify(statuses.map((s) => s.id))}::jsonb))`);
+          and id not in (select jsonb_array_elements_text(${JSON.stringify([...alive.campaigns])}::jsonb))`);
     }
   }
   // Ad sets and ads by name (the worker reads an ad's creative and thumbnail later, see ad-creatives.ts). One with
   // results that a complete list leaves out was deleted.
   const gone = { ownStatus: "deleted", effectiveStatus: "DELETED", statusAt: readAt } as const;
   const adsets = new Map<string, typeof adset.$inferInsert>();
-  for (const r of rows) if (r.adsetId) adsets.set(r.adsetId, { id: r.adsetId, campaignId: r.campaignId, adAccountId: accountId, name: r.adsetName ?? r.adsetId, ...(states.adsets && gone), updatedAt: now });
+  for (const r of rows) if (r.adsetId) adsets.set(r.adsetId, { id: r.adsetId, campaignId: r.campaignId, adAccountId: accountId, name: r.adsetName ?? r.adsetId, ...(states.adsets?.length && !alive.adsets.has(r.adsetId) && gone), updatedAt: now });
   for (const { id, campaignId, ownStatus, effectiveStatus, dailyBudget, lifetimeBudget, name } of states.adsets ?? []) {
     adsets.set(id, { id, campaignId, adAccountId: accountId, name: adsets.get(id)?.name ?? name, ownStatus, effectiveStatus, dailyBudget, lifetimeBudget, statusAt: readAt, updatedAt: now });
   }
@@ -279,9 +288,9 @@ export async function storeObjects(tx: Tx, accountId: string, rows: CampaignDayR
         },
       });
   }
-  if (states.adsets) await markDeleted(tx, adset, accountId, states.adsets, readAt, now);
+  if (states.adsets?.length) await markDeleted(tx, adset, accountId, alive.adsets, readAt, now);
   const ads = new Map<string, typeof ad.$inferInsert>();
-  for (const r of rows) ads.set(r.adId, { id: r.adId, adAccountId: accountId, campaignId: r.campaignId, adsetId: r.adsetId, name: r.adName, adsetName: r.adsetName, campaignName: r.campaignName, ...(states.ads?.complete && gone), updatedAt: now });
+  for (const r of rows) ads.set(r.adId, { id: r.adId, adAccountId: accountId, campaignId: r.campaignId, adsetId: r.adsetId, name: r.adName, adsetName: r.adsetName, campaignName: r.campaignName, ...(adList.length && gone), updatedAt: now });
   for (const a of states.ads?.ads ?? []) {
     const known = ads.get(a.id);
     const parent = a.adsetId ? adsets.get(a.adsetId) : undefined;
@@ -320,7 +329,7 @@ export async function storeObjects(tx: Tx, accountId: string, rows: CampaignDayR
         },
       });
   }
-  if (states.ads?.complete) await markDeleted(tx, ad, accountId, states.ads.ads, readAt, now);
+  if (adList.length) await markDeleted(tx, ad, accountId, alive.ads, readAt, now);
 }
 
 /** Replaces an account's ad days and campaign days in `since`..`until` with `rows` (the sync's window, a backfill's month). */

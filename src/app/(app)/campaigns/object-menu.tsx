@@ -13,7 +13,7 @@ import type { ChangeMode, ShowChange } from "./change-controls";
 import { CopyDialog } from "./copy-dialog";
 import { RemoveDialog } from "./remove-dialog";
 
-type ObjectRef = { type: AdObject; id: string; name: string; accountId: string };
+type ObjectRef = { type: AdObject; id: string; name: string; accountId: string; currency: string };
 export type ObjectDialogProps = ObjectRef & { open: boolean; onClose: () => void; opener: HTMLElement | null };
 
 type Props = ObjectRef & {

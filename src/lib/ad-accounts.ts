@@ -28,19 +28,26 @@ const storable = (listing: AdAccountInfo[]) => [
  * that goes from a known status to disabled (2) queues one email; a status the source did not know (null) changes nothing.
  */
 export async function applyListing(tx: Tx, connectionId: string, listing: AdAccountInfo[], now = new Date()) {
+  // An empty list where there were accounts is more likely an answer that failed than all of them gone: it marks nothing.
+  if (!listing.length && (await tx.select({ id: adAccountReach.adAccountId }).from(adAccountReach).where(eq(adAccountReach.connectionId, connectionId)).limit(1)).length) {
+    await tx.update(metaConnection).set({ accountsListedAt: now }).where(eq(metaConnection.id, connectionId));
+    return;
+  }
   // Accounts a member removed stay out until restored.
   const removed = listing.length ? new Set((await tx.select({ id: removedAdAccount.id }).from(removedAdAccount).where(inArray(removedAdAccount.id, listing.map((a) => a.id)))).map((r) => r.id)) : new Set<string>();
   const accounts = storable(listing).filter((a) => !removed.has(a.id));
   const listedIds = accounts.map((a) => a.id);
   // Locked in id order (no deadlock with another listing), so two listings cannot both see the same transition.
   const before = listedIds.length
-    ? await tx.select({ id: adAccount.id, status: adAccount.status, tracked: adAccount.tracked }).from(adAccount).where(inArray(adAccount.id, listedIds)).orderBy(adAccount.id).for("update")
+    ? await tx.select({ id: adAccount.id, status: adAccount.status, tracked: adAccount.tracked, currency: adAccount.currency, timeZone: adAccount.timeZone }).from(adAccount).where(inArray(adAccount.id, listedIds)).orderBy(adAccount.id).for("update")
     : [];
+  const previous = new Map(before.map((b) => [b.id, b]));
   if (accounts.length) {
     await tx
       .insert(adAccount)
-      // 0 = unknown: a new account whose status the source did not know.
-      .values(accounts.map((a) => ({ ...a, status: a.status ?? 0, connectionId, createdAt: now, updatedAt: now })))
+      // 0 = unknown: a new account whose status the source did not know. A currency or time zone it did not report (Zernio
+      // may not) stays as stored: a guess would change how budgets are read and which day a lead belongs to.
+      .values(accounts.map((a) => ({ ...a, status: a.status ?? 0, currency: a.currency ?? previous.get(a.id)?.currency ?? "USD", timeZone: a.timeZone ?? previous.get(a.id)?.timeZone ?? "UTC", connectionId, createdAt: now, updatedAt: now })))
       .onConflictDoUpdate({
         target: adAccount.id,
         set: {
@@ -60,7 +67,6 @@ export async function applyListing(tx: Tx, connectionId: string, listing: AdAcco
         },
       });
   }
-  const previous = new Map(before.map((b) => [b.id, b]));
   // Leads of an ad account we did not have were dropped as not ours: read the last 90 days again.
   if (accounts.some((a) => !previous.has(a.id))) await rewindLeadCursors(tx, now);
   for (const a of accounts) {
@@ -132,7 +138,8 @@ export async function setSource(adAccountId: string, connectionId: string, membe
     .from(adAccountReach)
     .where(and(eq(adAccountReach.adAccountId, adAccountId), eq(adAccountReach.connectionId, connectionId)));
   if (!reach) return { ok: false, error: "not_found" };
-  await db.update(adAccount).set({ connectionId, access: "ok", failures: 0, waitUntil: null, updatedAt: new Date() }).where(eq(adAccount.id, adAccountId));
+  // A sync still running through the old source loses its lease: how it ends says nothing about the new one.
+  await db.update(adAccount).set({ connectionId, access: "ok", failures: 0, waitUntil: null, syncLease: null, syncLockedUntil: null, updatedAt: new Date() }).where(eq(adAccount.id, adAccountId));
   await requestSync(adAccountId, memberId);
   return { ok: true };
 }

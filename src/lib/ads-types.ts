@@ -11,8 +11,9 @@ export type AdAccountInfo = {
   /** Meta account_status (1 active, 2 disabled, 3 unsettled, 7, 8, 9, 100, 101); null when the source sent a value the app does not know. */
   status: number | null;
   disableReason: number;
-  currency: string;
-  timeZone: string;
+  /** Null when the source does not report it: what is stored stays. */
+  currency: string | null;
+  timeZone: string | null;
   /** Meta amount_spent in its currency offset units; null when the source does not report it. */
   amountSpentMinor: bigint | null;
   /** Meta spend_cap in the same units (0 = no cap); null when the source does not report it. */

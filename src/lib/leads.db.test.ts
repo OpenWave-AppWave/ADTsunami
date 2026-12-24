@@ -10,7 +10,7 @@ import { saveNativeConnection } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { addNote, eraseLead, exportLeadRows, leadDetail, listLeads, logContact, newLeadCount, parseLeadFilters, setFollowUp, updateLead } from "@/lib/leads";
 import { checkZernioLeadPages, importZernioLead, pollNativeLeads, pollZernioLeads, storeLead } from "@/lib/leads-import";
-import { readCursor } from "@/lib/lead-cursors";
+import { readCursor, rewindLeadCursors } from "@/lib/lead-cursors";
 import type { GraphLead, PageToken } from "@/lib/meta-graph";
 import { encryptSecret } from "@/lib/secrets";
 import { createMember, type Tx } from "@/lib/team";
@@ -64,7 +64,7 @@ const adInfo = (id: string, adAccountId: string): AdInfo => ({
 
 async function clean() {
   await db.execute(
-    sql`delete from lead_event; delete from lead; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection`,
+    sql`delete from lead_event; delete from lead; delete from ad_day; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection`,
   );
   await db.delete(appSetting).where(sql`${appSetting.name} in ('zernio', 'leads_cursor_zernio', 'leads_cursor_native')`);
 }
@@ -106,6 +106,8 @@ afterAll(async () => {
   await clean();
   await db.$client.end();
 });
+
+const spent = (adId: string, now: Date) => ({ adId, day: now.toISOString().slice(0, 10), adAccountId: OURS, campaignId: "71", spend: "10", impressions: BigInt(1), clicks: BigInt(1) });
 
 describe("import", () => {
   it("stores a lead once across sources and fills content a first report lacked", async () => {
@@ -342,6 +344,8 @@ describe("import", () => {
       { id: "8102", adAccountId: OURS, campaignId: "71", creative: creative("4009", null) as never },
       { id: "8103", adAccountId: OURS, campaignId: null, creative: creative("4777", null) as never },
     ]);
+    // Its form is in use, so what came after the newest lead Zernio stored is asked for as well.
+    await db.insert(adDay).values(spent("8101", now));
     const stored = zLead({ isOrganic: true, accountId: "zacc_ours", formId: "3001", createdTime: new Date(now.getTime() - 2 * 86_400_000).toISOString() });
     const older = zLead({ isOrganic: true, accountId: "zacc_ours", formId: "3001", createdTime: new Date(now.getTime() - 30 * 86_400_000).toISOString() });
     // What Zernio did not store: its webhook missed it.
@@ -396,6 +400,243 @@ describe("import", () => {
     expect(await db.select().from(lead).where(eq(lead.metaLeadId, missed[0].leadgenId))).toHaveLength(1);
   });
 
+  describe("the forms' own reads", () => {
+    const now = new Date();
+    const unix = (d: Date) => Math.floor(d.getTime() / 1000);
+    const at = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+    const minutes = (n: number) => new Date(now.getTime() + n * 60_000);
+    const cursor = async () => (await readCursor("leads_cursor_zernio"))!;
+    const formOf = (formId: string, createdTime: string) => zLead({ isOrganic: true, accountId: "zacc_ours", formId, createdTime });
+    type Window = { since: number; until?: number };
+    const api = (forms: () => string[], leads: (form: string, window: Window) => { leads: ReturnType<typeof formOf>[]; live: boolean; skipped?: number }) => ({
+      adIdentities: async () => ({ ok: true as const, value: [] }),
+      pageLeadForms: async () => ({ ok: true as const, value: forms().map((id) => ({ id, name: id })) }),
+      formLeads: vi.fn(async (_key: string, _account: string, _page: string, form: string, window: Window) => ({ ok: true as const, value: leads(form, window) })),
+    });
+    const asked = (of: ReturnType<typeof api>) => of.formLeads.mock.calls.map((c) => c[3]);
+
+    // One ad, which spent today, opens form 3001 of Page 4001.
+    beforeEach(async () => {
+      await db.insert(appSetting).values([
+        { name: "zernio", value: JSON.stringify({ key: encryptSecret("zernio-key", "app_setting:zernio:key"), last4: "-key", workspaceId: "w", profileId: "p" }) },
+        { name: "leads_cursor_zernio", value: JSON.stringify({ v: 2, since: unix(now), polledAt: now.getTime() }) },
+      ]);
+      await db.update(adAccount).set({ tracked: true }).where(eq(adAccount.id, OURS));
+      await db.insert(ad).values({ id: "8101", adAccountId: OURS, creative: { format: "image", pageId: "4001", leadFormId: "3001" } as never });
+      await db.insert(adDay).values(spent("8101", now));
+    });
+
+    it("a form Meta no longer lists was read up to its end only when that was lately", async () => {
+      let forms = ["3001", "3002"];
+      const pages = api(() => forms, () => ({ leads: [], live: true }));
+      await checkZernioLeadPages(now, pages);
+      forms = ["3002"];
+      await checkZernioLeadPages(minutes(15), pages);
+      expect((await cursor()).ended).toEqual({ "3001": minutes(15).getTime() });
+      // Read whole too long ago; and an empty list says nothing of any form.
+      forms = ["3003"];
+      await checkZernioLeadPages(minutes(200), pages);
+      expect((await cursor()).ended).toEqual({ "3001": minutes(15).getTime() });
+      forms = [];
+      await checkZernioLeadPages(minutes(215), pages);
+      expect((await cursor()).ended).toEqual({ "3001": minutes(15).getTime() });
+      // A rewind keeps it: the form cannot be read again.
+      await db.transaction((t) => rewindLeadCursors(t, minutes(216)));
+      expect((await cursor()).ended).toEqual({ "3001": minutes(15).getTime() });
+      forms = ["3001"];
+      await checkZernioLeadPages(minutes(230), pages);
+      expect((await cursor()).ended).toEqual({});
+    });
+
+    it("a rewind made while a poll was reading stays", async () => {
+      const back = unix(now) - 80 * 86_400;
+      const pages = api(() => ["3001"], () => ({ leads: [], live: true }));
+      pages.formLeads.mockImplementationOnce(async () => {
+        await db.transaction((t) => rewindLeadCursors(t, now));
+        return { ok: true as const, value: { leads: [formOf("3001", at(1))], live: true } };
+      });
+      await checkZernioLeadPages(now, pages);
+      expect(await cursor()).toMatchObject({ polledAt: 0, pagesAt: 0, forms: {} });
+      expect((await cursor()).since).toBeLessThan(back);
+      await pollZernioLeads(now, {
+        listLeads: async () => {
+          await db.transaction((t) => rewindLeadCursors(t, minutes(1)));
+          return { ok: true as const, value: { leads: [formOf("3001", at(1))] } };
+        },
+      });
+      expect(await cursor()).toMatchObject({ polledAt: 0 });
+      expect((await cursor()).since).toBeLessThan(back);
+    });
+
+    it("a rewind made during the very first poll stays as well", async () => {
+      await db.delete(appSetting).where(eq(appSetting.name, "leads_cursor_zernio"));
+      await pollZernioLeads(now, {
+        listLeads: async () => {
+          await db.transaction((t) => rewindLeadCursors(t, now));
+          return { ok: true as const, value: { leads: [formOf("3001", at(1))] } };
+        },
+      });
+      expect(await cursor()).toMatchObject({ polledAt: 0 });
+      expect((await cursor()).since).toBeLessThan(unix(now) - 80 * 86_400);
+    });
+
+    it("an answer that names no leads and does not say it is live is no whole read", async () => {
+      await checkZernioLeadPages(now, api(() => ["3001"], () => ({ leads: [], live: false })));
+      expect((await cursor()).readAt).toEqual({});
+    });
+
+    it("listing takes half the time at most, and goes on with the Pages it did not get to", async () => {
+      await db.insert(ad).values(["4002", "4003"].map((pageId, i) => ({ id: `811${i}`, adAccountId: OURS, creative: { format: "image", pageId, leadFormId: `400${i}` } as never })));
+      const clock = vi.spyOn(Date, "now");
+      let slow = 0;
+      clock.mockImplementation(() => now.getTime() + slow);
+      const listed: string[] = [];
+      const pages = {
+        ...api(() => [], () => ({ leads: [], live: true })),
+        pageLeadForms: async (_key: string, _account: string, page: string) => {
+          listed.push(page);
+          slow += 60_000;
+          return { ok: true as const, value: [{ id: `9${page}`, name: "Form" }] };
+        },
+      };
+      await checkZernioLeadPages(now, pages);
+      expect(listed).toHaveLength(2);
+      // The forms of those are read in what is left.
+      expect(pages.formLeads).toHaveBeenCalled();
+      slow = 0;
+      await checkZernioLeadPages(minutes(1), pages);
+      expect(new Set(listed.slice(0, 3)).size).toBe(3);
+      // Every Page was listed within the interval, in two ticks: the round is over.
+      expect(await checkZernioLeadPages(minutes(2), pages)).toBeNull();
+      clock.mockRestore();
+    });
+
+    it("waits as long as a rate limit says, also when the time was up", async () => {
+      const clock = vi.spyOn(Date, "now");
+      let slow = 0;
+      clock.mockImplementation(() => now.getTime() + slow);
+      await db.insert(ad).values({ id: "8110", adAccountId: OURS, creative: { format: "image", pageId: "4002", leadFormId: "4000" } as never });
+      const pages = api(() => ["3001"], () => ({ leads: [], live: true }));
+      const until = minutes(60);
+      await checkZernioLeadPages(now, {
+        ...pages,
+        pageLeadForms: async () => ((slow += 80_000), { ok: true as const, value: [{ id: "3001", name: "Form" }] }),
+        formLeads: async () => ({ ok: false as const, error: { kind: "rate_limited" as const, until } }),
+      });
+      slow = 0;
+      expect(await checkZernioLeadPages(minutes(5), pages)).toBeNull();
+      clock.mockRestore();
+    });
+
+    it("a native tick that ran out of time goes on with the forms it did not get to, also those not in use", async () => {
+      await db.delete(metaConnection);
+      const saved = await saveNativeConnection({ appId: "1234567890", appSecret: "a".repeat(32), token: `EAAB${randomBytes(16).toString("hex")}` }, await signedIn(memberId), {
+        debug: async () => ({ ok: true as const, value: { appId: "1234567890", valid: true, scopes: ["ads_read"], expiresAt: null } }),
+        list: async () => ({ ok: true, value: [account(OURS)] }),
+      });
+      expect(saved.ok).toBe(true);
+      await db.update(metaConnection).set({ leadScopesOk: true });
+      const clock = vi.spyOn(Date, "now");
+      let slow = 0;
+      clock.mockImplementation(() => now.getTime() + slow);
+      const read: string[] = [];
+      const pages = {
+        listPages: async () => ({ ok: true as const, value: [{ id: "4001", name: "Our Page", token: "PAGE-token-1234567890" }] }),
+        leadForms: async () => ({ ok: true as const, value: ["3002", "3001"].map((id) => ({ id, name: id })) }),
+        formLeads: async (_secret: string, _token: string, form: string) => {
+          read.push(form);
+          slow += 200_000;
+          return { ok: true as const, value: { leads: [] } };
+        },
+      };
+      await pollNativeLeads(now, pages);
+      slow = 0;
+      await pollNativeLeads(minutes(1), pages);
+      expect(read).toEqual(["3001", "3002"]);
+      clock.mockRestore();
+    });
+
+    it("a native round ends once every Page was listed within the interval, not in one tick", async () => {
+      await db.delete(metaConnection);
+      const saved = await saveNativeConnection({ appId: "1234567890", appSecret: "a".repeat(32), token: `EAAB${randomBytes(16).toString("hex")}` }, await signedIn(memberId), {
+        debug: async () => ({ ok: true as const, value: { appId: "1234567890", valid: true, scopes: ["ads_read"], expiresAt: null } }),
+        list: async () => ({ ok: true, value: [account(OURS)] }),
+      });
+      expect(saved.ok).toBe(true);
+      await db.update(metaConnection).set({ leadScopesOk: true });
+      const clock = vi.spyOn(Date, "now");
+      let slow = 0;
+      clock.mockImplementation(() => now.getTime() + slow);
+      const listed: string[] = [];
+      const pages = {
+        listPages: async () => ({ ok: true as const, value: ["4001", "4002", "4003"].map((id) => ({ id, name: id, token: "PAGE-token-1234567890" })) }),
+        leadForms: async (_secret: string, _token: string, page: string) => {
+          listed.push(page);
+          slow += 40_000;
+          return { ok: true as const, value: [] };
+        },
+        formLeads: async () => ({ ok: true as const, value: { leads: [] } }),
+      };
+      await pollNativeLeads(now, pages);
+      slow = 0;
+      expect(await pollNativeLeads(minutes(1), pages)).toBe(0);
+      expect(listed).toEqual(["4001", "4002", "4003", "4001"]);
+      expect(await pollNativeLeads(minutes(2), pages)).toBeNull();
+      clock.mockRestore();
+    });
+
+    it("a lead that came in an unknown shape, or that Postgres refused, leaves the form not read whole", async () => {
+      const quiet = [vi.spyOn(console, "warn").mockImplementation(() => {}), vi.spyOn(console, "error").mockImplementation(() => {})];
+      await checkZernioLeadPages(now, api(() => ["3001"], () => ({ leads: [], live: true, skipped: 1 })));
+      expect((await cursor()).readAt).toEqual({});
+      await checkZernioLeadPages(minutes(15), api(() => ["3001"], () => ({ leads: [{ ...formOf("3001", at(1)), accountId: "zacc\0" }], live: true })));
+      expect((await cursor()).readAt).toEqual({});
+      // Both were asked for again: the next window still starts before them.
+      const fixed = api(() => ["3001"], () => ({ leads: [], live: true }));
+      await checkZernioLeadPages(minutes(30), fixed);
+      expect(fixed.formLeads.mock.calls[0][4].since).toBeLessThan(unix(now) - 29 * 86_400);
+      expect((await cursor()).readAt).toEqual({ "3001": minutes(30).getTime() });
+      quiet.forEach((q) => q.mockRestore());
+    });
+
+    it("of a half of a cut window, the time before its oldest and after its newest stored lead are read too", async () => {
+      const [since, until] = [unix(now) - 40 * 86_400, unix(now) - 20 * 86_400];
+      await db.update(appSetting).set({ value: JSON.stringify({ v: 2, since: unix(now), polledAt: now.getTime(), forms: { "3001": since }, until: { "3001": until } }) }).where(eq(appSetting.name, "leads_cursor_zernio"));
+      const stored = formOf("3001", at(30));
+      const time = unix(new Date(stored.createdTime!));
+      const pages = api(() => ["3001"], (_form, w) => (w.since <= time && time <= w.until! ? { leads: [stored], live: false } : { leads: [], live: true }));
+      await checkZernioLeadPages(now, pages);
+      expect(pages.formLeads.mock.calls.map((c) => c[4])).toEqual([{ since, until }, { since, until: time - 1 }, { since: time + 1, until }]);
+      expect((await cursor()).forms).toEqual({ "3001": until });
+    });
+
+    it("asks once more after the newest stored lead only for a form in use; the others are not called read whole by it", async () => {
+      const pages = api(() => ["3002", "3001"], (form, w) => (w.since < unix(new Date(at(1))) + 1 ? { leads: [formOf(form, at(1))], live: false } : { leads: [], live: true }));
+      await db.update(appSetting).set({ value: JSON.stringify({ v: 2, since: unix(now), polledAt: now.getTime(), forms: { "3001": unix(new Date(at(1))), "3002": unix(new Date(at(1))) } }) }).where(eq(appSetting.name, "leads_cursor_zernio"));
+      await checkZernioLeadPages(now, pages);
+      expect(asked(pages)).toEqual(["3001", "3001", "3002"]);
+      expect(Object.keys((await cursor()).readAt!)).toEqual(["3001"]);
+    });
+
+    it("stops when its time is up and goes on with the forms it did not get to, at the next tick", async () => {
+      const clock = vi.spyOn(Date, "now");
+      let slow = 0;
+      clock.mockImplementation(() => now.getTime() + slow);
+      const pages = api(() => ["3001", "3002", "3003"], () => {
+        slow += 100_000;
+        return { leads: [], live: true };
+      });
+      await checkZernioLeadPages(now, pages);
+      expect(asked(pages)).toEqual(["3001", "3002"]);
+      slow = 0;
+      await checkZernioLeadPages(minutes(1), pages);
+      expect(asked(pages)).toEqual(["3001", "3002", "3003"]);
+      clock.mockRestore();
+      // All of them were asked: the next check is due in its time.
+      expect(await checkZernioLeadPages(minutes(2), pages)).toBeNull();
+    });
+  });
+
   it("polls the native Pages' forms, records lead permissions and readable Pages", async () => {
     await db.delete(metaConnection);
     const debug = async () => ({ ok: true as const, value: { appId: "1234567890", valid: true, scopes: ["ads_read", "ads_management", "leads_retrieval", "pages_show_list"], expiresAt: null } });
@@ -426,6 +667,18 @@ describe("import", () => {
       { id: "4001", name: "Our Page", readable: true },
       { id: "4002", name: "No token", readable: false },
     ]);
+
+    // Forms that can be listed while their leads are refused are not leads that arrive; a limit says nothing new.
+    const again = async (minutes: number, error: { kind: "auth"; scope: "connection"; code: string } | { kind: "rate_limited"; until: Date }, where: "leadForms" | "formLeads") => {
+      await pollNativeLeads(new Date(Date.now() + minutes * 60_000), {
+        listPages: async () => ({ ok: true, value: pages }),
+        leadForms: async () => (where === "leadForms" ? { ok: false, error } : { ok: true, value: [{ id: "3001", name: "Form" }] }),
+        formLeads: async () => ({ ok: false, error }),
+      });
+      return (await db.select().from(metaConnection))[0].leadPages?.map((p) => p.readable);
+    };
+    expect(await again(6, { kind: "rate_limited", until: new Date() }, "leadForms")).toEqual([true, false]);
+    expect(await again(30, { kind: "auth", scope: "connection", code: "meta_200" }, "formLeads")).toEqual([false, false]);
   });
 });
 

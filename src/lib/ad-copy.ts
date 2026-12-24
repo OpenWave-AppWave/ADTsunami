@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ad, adChange, type AdObject, adset, campaign, type OwnStatus } from "@/db/schema";
-import { changeByKey, type ChangeTarget, finish, reachable, readError, readTree, recordChange, recordPreview, type Refused, refusalDetail, shownPreview, type Source, syncSoon, writeAuth, writeError } from "@/lib/ad-changes";
+import { changeByKey, type ChangeTarget, closeStale, currencyProblem, finish, type Found, reachable, readError, readTree, recordChange, recordPreview, type Refused, refusalDetail, shownPreview, type Source, syncSoon, writeAuth, writeError } from "@/lib/ad-changes";
 import { canonical } from "@/lib/ad-edit-text";
 import type { ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { adsWrite, copyEnding, type CopyPlan, type CopyStep } from "@/lib/ads-http";
+import { adsWrite, copyEnding, type CopyPlan, type CopyStep, ForbiddenCall } from "@/lib/ads-http";
 import { ownStatus } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 import { copiedId } from "@/lib/meta-graph";
@@ -27,6 +27,8 @@ export const COPIED_PER_WINDOW = 100;
 const COPY_FOR_MS = 3 * 60_000;
 const AT_ONCE = 4;
 const JOB_EVERY_MS = 2000;
+/** Zernio knows a copy only after a moment: how often its state is asked for before it counts as not known. */
+const STATE_READS = 3;
 
 export const copyRequest = z.strictObject({
   key: z.uuid(),
@@ -39,7 +41,12 @@ export const copyRequest = z.strictObject({
     .max(200)
     .refine((name) => !/\p{Cc}/u.test(name)),
 });
-export type CopyOutcome = { ok: true; id: string | null; made: number; of: number } | (Refused & { made?: number });
+/** `wasOn`: Zernio made it switched on, and it was paused at once. `id` of a refusal: the copy there is all the same. */
+export type CopyOutcome = { ok: true; id: string | null; made: number; of: number; wasOn?: true } | (Refused & { made?: number; id?: string; wasOn?: true });
+/** Kept in the row's `made`, beside the copied objects: Zernio made the copy switched on. */
+const WAS_ON = "was_on";
+/** The copy is surely paused now, so that it ran before is all there is to say. */
+const pausedAgain = (problem: string | null) => problem === null || problem === "copy_not_named";
 
 const planOf = (tree: ObjectTree, name: string): CopyPlan => ({ name, adsets: [...tree.adsets].sort(), ads: tree.ads.map(({ id, adsetId }): [string, string] => [id, adsetId]).sort(([a], [b]) => (a < b ? -1 : 1)) });
 const size = (plan: CopyPlan) => 1 + plan.adsets.length + plan.ads.length;
@@ -50,8 +57,14 @@ async function copiedLately(tx: Tx, memberId: string): Promise<number> {
     .select({ before: adChange.before, state: adChange.state, made: adChange.made, errorCode: adChange.errorCode })
     .from(adChange)
     .where(and(eq(adChange.requestedBy, memberId), eq(adChange.field, "copy"), sql`${adChange.requestedAt} > now() - interval '10 minutes'`));
-  const nothing = (r: (typeof rows)[number]) => r.state === "failed" && !r.made && !["copy_unknown", "copy_running", "interrupted"].includes(r.errorCode ?? "");
+  const nothing = (r: (typeof rows)[number]) => r.state === "failed" && !r.made && !["copy_unknown", "copy_lost", "copy_running", "interrupted"].includes(r.errorCode ?? "");
   return rows.reduce((n, r) => n + (nothing(r) ? 0 : size(JSON.parse(r.before) as CopyPlan)), 0);
+}
+
+/** A copy carries a budget, so none is made in a currency nobody confirmed. */
+async function noCurrency(source: Source, found: Found) {
+  const wrong = await currencyProblem(source, found);
+  return wrong === "currency_unknown" ? "copy_currency_unknown" : wrong;
 }
 
 /** What a copy would make, read live: the member confirms exactly these objects. Archived and deleted ones are left out. */
@@ -59,6 +72,8 @@ export async function previewCopy(memberId: string, target: ChangeTarget): Promi
   const reached = await reachable(target);
   if ("error" in reached) return { ok: false, error: reached.error };
   const { found, source } = reached;
+  const wrong = await noCurrency(source, found);
+  if (wrong) return { ok: false, error: wrong };
   const tree = await readTree(source, target);
   if (!tree.ok) return { ok: false, error: readError(tree.error, source.kind) };
   const { accountId, status, more } = tree.value;
@@ -77,7 +92,7 @@ type Stopped = { error: string; detail?: string };
  * `made`: the new id of every object by the one it was copied from; `stopped`: why nothing more was made; `state`: the
  * copy's own switch and Meta's effective_status (null: not known).
  */
-type Run = { made: Record<string, string>; stopped: Stopped | null; named: boolean; state: { own: OwnStatus | null; effective: string | null } };
+type Run = { made: Record<string, string>; stopped: Stopped | null; named: boolean; state: { own: OwnStatus | null; effective: string | null }; wasOn?: boolean };
 // Natively the write itself says PAUSED.
 const PAUSED: Run["state"] = { own: "paused", effective: "PAUSED" };
 
@@ -144,9 +159,30 @@ async function copyZernio(changeId: string, source: Source & { kind: "zernio" },
   // Zernio knows a copy only once it has stored it, and reading it through the login stores it. Its request has no
   // status to ask for, so what it made is read back; when it cannot be read yet, the state stays unknown until the sync.
   if (type === "ad") await zernio.readAd(source.key, copy, source.accountId);
-  const live = await zernio.readObject(source.key, source.accountId, type, copy);
-  if (live.ok) run.state = { own: live.value.status === "other" ? ownStatus(live.value.delivery) : live.value.status, effective: live.value.delivery?.toUpperCase() ?? null };
-  if (!run.named) run.named = "body" in (await writeStep(changeId, source, "rename"));
+  const readState = async (): Promise<Run["state"]> => {
+    for (let n = 1; ; n++) {
+      const live = await zernio.readObject(source.key, source.accountId, type, copy);
+      if (live.ok) return { own: live.value.status === "other" ? ownStatus(live.value.delivery) : live.value.status, effective: live.value.delivery?.toUpperCase() ?? null };
+      // The row may be written for 5 minutes only, and the switch and the name may still have to be.
+      if (n === STATE_READS || Date.now() > until) return { own: null, effective: null };
+      await new Promise((resolve) => setTimeout(resolve, JOB_EVERY_MS));
+    }
+  };
+  // With slow answers all the way the row may be too old to write by now: the copy is there, so its outcome is still told.
+  const wrote = async (step: "pause" | "rename") => {
+    try {
+      return "body" in (await writeStep(changeId, source, step));
+    } catch (error) {
+      if (error instanceof ForbiddenCall) return false;
+      throw error;
+    }
+  };
+  run.state = await readState();
+  run.wasOn = run.state.own === "active";
+  // The member was told the copy starts paused: whatever Zernio made, it is switched off before anybody counts on that.
+  if (run.state.own !== "paused" && (await wrote("pause"))) run.state = await readState();
+  if (run.wasOn) await remember(changeId, WAS_ON, "active");
+  if (!run.named) run.named = await wrote("rename");
   return run;
 }
 
@@ -167,17 +203,29 @@ async function storeCopy(tx: Tx, type: AdObject, from: string, id: string, name:
 }
 
 /**
- * Makes the copy a member was shown, always paused (one Zernio made running is reported, never switched off by itself). What is there now must still be what they saw. A failure part-way
+ * Makes the copy a member was shown, always paused: one Zernio made running is switched off, and one whose state nobody
+ * could read is said to be so. What is there now must still be what they saw. A failure part-way
  * keeps what was made and says how much; it is never tried again by itself (a second try is a new preview).
  */
 export async function applyCopy(memberId: string, { key, type, id, name }: z.infer<typeof copyRequest>): Promise<CopyOutcome> {
   const request = { type, id, field: "copy" as const, after: name };
-  const known = await changeByKey(key, request, memberId);
+  let known = await changeByKey(key, request, memberId);
+  if (known && known !== "foreign" && known.state === "pending") {
+    // One the server did not live to finish would answer "still running" for ever.
+    await closeStale(db, id);
+    known = await changeByKey(key, request, memberId);
+  }
   if (known === "foreign") return { ok: false, error: "invalid" };
   if (known) {
     const of = size(JSON.parse(known.before) as CopyPlan);
-    if (known.state === "applied") return { ok: true, id: known.readBack, made: of, of };
-    return known.state === "failed" ? { ok: false, error: known.errorCode ?? "copy_refused", made: Object.keys(known.made ?? {}).length } : { ok: false, error: "change_in_progress" };
+    const { [WAS_ON]: on, ...objects } = known.made ?? {};
+    const wasOn = on && pausedAgain(known.errorCode) && { wasOn: true as const };
+    if (known.state === "applied") return { ok: true, id: known.readBack, made: of, of, ...wasOn };
+    if (known.state !== "failed") return { ok: false, error: "change_in_progress" };
+    const copy = known.readBack ?? objects[id];
+    // The server stopped half-way: nobody read whether what Zernio made is paused.
+    const error = known.source === "zernio" && known.errorCode === "interrupted" ? (copy ? "copy_unchecked" : "copy_lost") : (known.errorCode ?? "copy_refused");
+    return { ok: false, error, made: Object.keys(objects).length, ...(copy && { id: copy }), ...wasOn };
   }
   const shown = await shownPreview(key, "copy", memberId, type, id);
   if (!shown?.value) return { ok: false, error: "preview_expired" };
@@ -186,6 +234,8 @@ export async function applyCopy(memberId: string, { key, type, id, name }: z.inf
   const reached = await reachable({ type, id });
   if ("error" in reached) return { ok: false, error: reached.error };
   const { found, source } = reached;
+  const wrong = await noCurrency(source, found);
+  if (wrong) return { ok: false, error: wrong };
   const recorded = await recordChange(memberId, { found, source, key, request, before, name: plan.name, currency: null }, async (tx) => ((await copiedLately(tx, memberId)) + size(plan) > COPIED_PER_WINDOW ? "rate_limited" : null));
   if ("ok" in recorded) return recorded.ok ? { ok: false, error: "change_in_progress" } : recorded;
 
@@ -197,7 +247,9 @@ export async function applyCopy(memberId: string, { key, type, id, name }: z.inf
   const copy = run.made[id] ?? null;
   const made = Object.keys(run.made).length;
   const running = copy !== null && run.state.own === "active";
-  const problem = running ? "copy_not_paused" : run.stopped ? (copy ? "copy_incomplete" : run.stopped.error) : run.named ? null : "copy_not_named";
+  // Natively the write itself says PAUSED; of a copy Zernio may have made nobody knows even that.
+  const stopped = run.stopped && (source.kind === "zernio" && run.stopped.error === "copy_unknown" ? "copy_lost" : run.stopped.error);
+  const problem = running ? "copy_not_paused" : copy !== null && run.state.own === null ? "copy_unchecked" : stopped ? (copy ? "copy_incomplete" : stopped) : run.named ? null : "copy_not_named";
   await finish(recorded.id, problem, copy, null, {
     found,
     request,
@@ -208,8 +260,9 @@ export async function applyCopy(memberId: string, { key, type, id, name }: z.inf
       if (copy) await storeCopy(tx, type, id, copy, run.named ? name : plan.name, run.state, now);
     },
   });
-  if (copy || problem === "copy_unknown" || problem === "copy_running") await syncSoon(found.adAccountId);
+  if (copy || problem === "copy_unknown" || problem === "copy_lost" || problem === "copy_running") await syncSoon(found.adAccountId);
   const of = size(plan);
-  if (!problem) return { ok: true, id: copy, made: of, of };
-  return { ok: false, error: problem, ...(run.stopped?.detail && { detail: run.stopped.detail }), made: run.stopped ? made : of };
+  const wasOn = run.wasOn && pausedAgain(problem) && { wasOn: true as const };
+  if (!problem) return { ok: true, id: copy, made: of, of, ...wasOn };
+  return { ok: false, error: problem, ...(run.stopped?.detail && { detail: run.stopped.detail }), made: run.stopped ? made : of, ...(copy && { id: copy }), ...wasOn };
 }
