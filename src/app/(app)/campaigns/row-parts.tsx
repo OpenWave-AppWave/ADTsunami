@@ -11,6 +11,7 @@ import type { Delivery, TreeLevel, TreeRow } from "@/lib/ads-tree";
 import { newAdLink } from "@/lib/new-ad-link";
 import { type FigureKey, STATS } from "@/lib/tree-stats";
 import type { ShowChange } from "./change-controls";
+import { MaxCplButton } from "./max-cpl-dialog";
 import { ObjectMenu } from "./object-menu";
 import { VersusTarget } from "./versus-target";
 
@@ -140,6 +141,19 @@ export function useResultType() {
   };
 }
 
+/** A row's cost per lead against the maximum of its campaign, else the target. */
+export function RowVersusTarget({ row, target }: { row: TreeRow; target: number | null }) {
+  // With leads missing a cost is at most what it says: over the maximum it says nothing.
+  if (row.maxCpl !== null && row.cpl !== null && row.cpl > row.maxCpl && row.verdict.reasons.some((r) => r.kind === "leadsUnread")) return null;
+  return <VersusTarget cpl={row.cpl} target={row.maxCpl ?? target} limit={row.maxCpl !== null} muted={row.verdict.lane === "unknown"} />;
+}
+
+/** The most a lead may cost: a campaign's is set right there, what is in it only shows it. */
+export function MaxCpl({ row, level, currency }: Pick<ItemProps, "row" | "level" | "currency">) {
+  const figure = useFigure(currency);
+  return level === "campaign" ? <MaxCplButton id={row.id} name={row.name} currency={currency} value={row.maxCpl} /> : figure("maxCpl", row);
+}
+
 const BETTER = { spend: null, leads: "up", cpl: "down" } as const;
 
 /** A main figure against the period before; `quiet` in a dense table: the signed share alone, with the sentence for screen readers. */
@@ -161,7 +175,7 @@ export function MainChange({ of, figure, quiet = false }: { of: Pick<TreeRow, "c
 }
 
 /** Statistics as label and number lines. */
-export function StatList({ of, stats, currency, target, className }: { of: ListRow; stats: FigureKey[]; currency: string; target?: number | null; className?: string }) {
+export function StatList({ of, stats, level, currency, target, className }: { of: ListRow; stats: FigureKey[]; level: TreeLevel; currency: string; target?: number | null; className?: string }) {
   const t = useTranslations("campaigns.columns");
   const figure = useFigure(currency);
   const resultType = useResultType();
@@ -174,8 +188,8 @@ export function StatList({ of, stats, currency, target, className }: { of: ListR
             {key === "results" && of.results !== null && <span className="text-muted-foreground"> ({resultType(of.resultType)})</span>}
           </dt>
           <dd className="grid shrink-0 justify-items-end">
-            <span className="figure whitespace-nowrap text-foreground">{figure(key, of)}</span>
-            {key === "cpl" && target !== undefined && <VersusTarget cpl={of.cpl} target={target} muted={of.verdict.lane === "unknown"} />}
+            <span className="figure whitespace-nowrap text-foreground">{key === "maxCpl" ? <MaxCpl row={of} level={level} currency={currency} /> : figure(key, of)}</span>
+            {key === "cpl" && target !== undefined && <RowVersusTarget row={of} target={target} />}
           </dd>
         </div>
       ))}

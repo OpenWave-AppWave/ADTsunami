@@ -14,9 +14,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { Tree, TreeFilters } from "@/lib/ads-tree";
 import { type FigureKey, isExplained, type Stat } from "@/lib/tree-stats";
 import { LaneBadge } from "../accounts/[id]/analysis-parts";
-import { Budget, DeliveryBadge, type ItemProps, type ListContext, type ListRow, MainChange, parentsOf, RowMenu, StatList, StatusSwitch, useFigure, useResultType } from "./row-parts";
+import { Budget, DeliveryBadge, type ItemProps, type ListContext, type ListRow, MainChange, MaxCpl, parentsOf, RowMenu, RowVersusTarget, StatList, StatusSwitch, useFigure, useResultType } from "./row-parts";
 import { stickyActionCell, stickyActionHead, stickyNameCell } from "./sticky-actions";
-import { VersusTarget } from "./versus-target";
 
 type Sort = TreeFilters["sort"];
 type Props = ListContext & {
@@ -152,7 +151,7 @@ function Row({ picked, ...props }: ItemProps & { picked: Stat[] }) {
   // What a number needs beside it: the change, the target, what was counted.
   const under = (key: FigureKey) => {
     if (key === "spend") return <MainChange of={row} figure="spend" quiet />;
-    if (key === "cpl") return target ? <VersusTarget cpl={row.cpl} target={target} muted={row.verdict.lane === "unknown"} /> : <MainChange of={row} figure="cpl" quiet />;
+    if (key === "cpl") return (row.maxCpl ?? target) ? <RowVersusTarget row={row} target={target} /> : <MainChange of={row} figure="cpl" quiet />;
     return key === "results" && row.results !== null && <span className="text-xs text-muted-foreground">{resultType(row.resultType)}</span>;
   };
   return (
@@ -189,7 +188,7 @@ function Row({ picked, ...props }: ItemProps & { picked: Stat[] }) {
             <div className="grid w-full justify-items-start gap-1 text-xs @2xl:hidden">
               {level !== "ad" && <Budget {...props} />}
               {picked.includes("verdict") && <LaneBadge verdict={row.verdict} />}
-              <StatList of={row} stats={picked.filter((key): key is FigureKey => key !== "verdict")} currency={currency} target={target} />
+              <StatList of={row} stats={picked.filter((key): key is FigureKey => key !== "verdict")} level={level} currency={currency} target={target} />
             </div>
           </div>
         </div>
@@ -207,7 +206,7 @@ function Row({ picked, ...props }: ItemProps & { picked: Stat[] }) {
         ) : (
           <TableCell key={key} className={number}>
             <span className="grid justify-items-end">
-              {figure(key, row)}
+              {key === "maxCpl" ? <MaxCpl {...props} /> : figure(key, row)}
               {under(key)}
             </span>
           </TableCell>

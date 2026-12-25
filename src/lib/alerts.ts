@@ -8,7 +8,7 @@ import { counted, forLeads } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
 import { leadKnowledge } from "@/lib/lead-access";
-import type { Result } from "@/lib/team";
+import type { Result, Tx } from "@/lib/team";
 
 // Alerts (feature 010): rules members set on /alerts, and the worker's evaluation that opens and resolves alerts.
 
@@ -121,6 +121,32 @@ export async function deleteRule(memberId: string, id: string): Promise<Result> 
     await tx.insert(accountEvent).values({ type: "alert_rule_deleted", actorId: memberId, detail: ruleDetail(removed) });
     return { ok: true };
   });
+}
+
+/** The cost-per-lead rule of one campaign: a member may have made another rule of it since, which is then theirs. */
+export const campaignRule = (campaignId: string) => and(eq(alertRule.kind, "cpl_above"), eq(alertRule.scopeCampaignId, campaignId));
+
+/** Keeps the rule of a campaign's maximum CPL (feature 025) in step with it: made, moved to `threshold`, or deleted without one. Returns its id. */
+export async function keepCampaignRule(tx: Tx, memberId: string, r: { ruleId: string | null; accountId: string; campaignId: string; threshold: number | null }): Promise<string | null> {
+  const mine = and(eq(alertRule.id, r.ruleId ?? sql`null`), campaignRule(r.campaignId));
+  const log = (type: (typeof RULE_EVENTS)[number], rule: Rule) => tx.insert(accountEvent).values({ type, actorId: memberId, detail: ruleDetail(rule) });
+  if (r.threshold === null) {
+    const [removed] = await tx.delete(alertRule).where(mine).returning();
+    if (removed) await log("alert_rule_deleted", removed);
+    return null;
+  }
+  const values = { threshold: String(r.threshold), active: true, updatedById: memberId, updatedAt: new Date() };
+  const [changed] = await tx.update(alertRule).set(values).where(mine).returning();
+  if (changed) {
+    await log("alert_rule_updated", changed);
+    return changed.id;
+  }
+  const [made] = await tx
+    .insert(alertRule)
+    .values({ kind: "cpl_above", scopeAccountId: r.accountId, scopeCampaignId: r.campaignId, windowDays: 7, channels: ["email", "slack"], createdById: memberId, ...values })
+    .returning();
+  await log("alert_rule_created", made);
+  return made.id;
 }
 
 /** No notification about this alert (or its reopening) for 24 hours. */

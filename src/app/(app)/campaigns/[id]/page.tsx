@@ -13,12 +13,14 @@ import { heldBudget, money } from "@/lib/ad-change-text";
 import { campaignForPage, changeHistory, liveCampaign } from "@/lib/ad-changes";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
+import { campaignGoalOf } from "@/lib/campaign-goal";
 import { withoutQueryValues } from "@/lib/db";
 import { newAdLink } from "@/lib/new-ad-link";
 import { requireMember } from "@/lib/session";
 import { CampaignStatusBadge } from "../../accounts/badges";
 import { RecentChanges } from "../../changes/change-parts";
 import { ChangeControls, ChangeNotice } from "../change-controls";
+import { MaxCplButton } from "../max-cpl-dialog";
 import { ObjectMenu } from "../object-menu";
 import { actionLabelsFrom, stickyActionCell, stickyActionHead } from "../sticky-actions";
 
@@ -50,13 +52,16 @@ export default async function CampaignPage({ params }: Props) {
   const { user } = await requireMember();
   const found = await load(params);
   if (!found) notFound();
-  const [live, history, t, tc, format] = await Promise.all([
+  const [live, history, goal, t, tc, format] = await Promise.all([
     found.access === "unavailable" ? null : withoutQueryValues(liveCampaign(user.id, found.id)),
     withoutQueryValues(changeHistory({ campaignId: found.id }, 10)),
+    withoutQueryValues(campaignGoalOf(found.id)),
     getTranslations("campaignPage"),
     getTranslations("campaigns.actions"),
     getFormatter(),
   ]);
+  const tm = await getTranslations("campaigns.maxCpl");
+  const percent = (v: number) => format.number(v / 100, { style: "percent", maximumFractionDigits: 2 });
   const name = live?.name ?? found.name;
   const status = live ? campaignStatus(live.delivery) : found.status;
   const budget = live ? liveBudget(live) : heldBudget(found.dailyBudget, found.lifetimeBudget, found.currency);
@@ -114,6 +119,16 @@ export default async function CampaignPage({ params }: Props) {
             </Item>
             <Item label={t("budget")}>
               <span className="tabular-nums">{shownBudget(budget)}</span>
+            </Item>
+            <Item label={tm("menu")}>
+              <span className="tabular-nums">
+                <MaxCplButton id={found.id} name={name} currency={found.currency} value={goal?.maxCpl ?? null} />
+              </span>
+              {goal && (
+                <span className="block text-xs text-muted-foreground tabular-nums">
+                  {tm("formula", { value: format.number(goal.customerValue, { style: "currency", currency: found.currency }), share: percent(goal.marketingPct), rate: percent(goal.closeRate) })}
+                </span>
+              )}
             </Item>
           </dl>
           {found.access !== "ok" && <ChangeNotice access={found.access} />}

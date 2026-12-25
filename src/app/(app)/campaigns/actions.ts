@@ -10,6 +10,7 @@ import { applyCopy, copyRequest, previewCopy } from "@/lib/ad-copy";
 import { applyEdit, editRequest, editValues, previewEdit, searchPlaces } from "@/lib/ad-edit";
 import type { EditValues } from "@/lib/ad-edit-text";
 import { applyRemove, previewRemove, removeRequest } from "@/lib/ad-remove";
+import { campaignGoalForm, type CampaignGoalInput, saveCampaignGoal } from "@/lib/campaign-goal";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
@@ -150,6 +151,20 @@ export async function applyRemoveAction(input: z.input<typeof removeRequest>): R
   if (!parsed.success) return { ok: false, error: "invalid" };
   if (!changesLeft(user.id)) return { ok: false, error: "rate_limited" };
   const result = await withoutQueryValues(applyRemove(user.id, parsed.data));
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+// ---- The most a lead of a campaign may cost (feature 025): our own setting, nothing goes to Meta.
+
+export async function campaignGoalAction(id: string): ReturnType<typeof campaignGoalForm> {
+  await requireMember();
+  return withoutQueryValues(campaignGoalForm(id));
+}
+
+export async function saveCampaignGoalAction(id: string, input: CampaignGoalInput | null) {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(saveCampaignGoal(user.id, id, input));
   if (result.ok) revalidatePath("/", "layout");
   return result;
 }

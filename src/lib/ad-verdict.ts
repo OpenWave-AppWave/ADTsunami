@@ -7,8 +7,11 @@ import { type AdBadge, classifyAd, type ScoreReason, type ScoreRules } from "@/l
 export const LANES = ["scale", "watch", "stop", "unknown"] as const;
 export type Lane = (typeof LANES)[number];
 
-/** What a verdict compares with: the target CPL, or the account average (null when the account has no leads). */
-export type Basis = { kind: "target" | "average"; cpl: number | null };
+/** What a verdict compares with: the campaign's own maximum CPL, the target CPL, or the account average (null when the account has no leads). */
+export type Basis = { kind: "campaign" | "target" | "average"; cpl: number | null };
+
+/** A campaign with its own maximum CPL (feature 025), and what is in it, is judged by that instead of the account's basis. */
+export const ownBasis = (maxCpl: number | null | undefined, account: Basis): Basis => (maxCpl ? { kind: "campaign", cpl: maxCpl } : account);
 
 export function verdictBasis(targetCpl: number | null, account: { spend: number; leads: number }): Basis {
   if (targetCpl !== null && targetCpl > 0) return { kind: "target", cpl: targetCpl };

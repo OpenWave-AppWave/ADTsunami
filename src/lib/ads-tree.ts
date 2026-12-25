@@ -1,7 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { accountTotals, DAY_SUMS, LEAD_SUMS, FORMATS, parseAnalysisFilters, type PERIODS, type Ratio, RATIOS, ratiosOf, type Sums, sumsOf, videoAds } from "@/lib/ad-analysis";
 import type { ScoreRules } from "@/lib/ad-score-rules";
-import { verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
+import { ownBasis, verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
 import { counted, forLeads, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { leadsOf as knowledgeOf, type LeadsUnread } from "@/lib/lead-access";
@@ -103,6 +103,8 @@ export type TreeRow = Figures & {
   /** Offset units, as ChangeControls takes them; null when it holds no budget of its own. */
   budget: { field: "daily_budget" | "lifetime_budget"; units: string } | null;
   resultType: string | null;
+  /** The most a lead of its campaign may cost, where a member set it: judged by instead of the account's target. */
+  maxCpl: number | null;
   verdict: Verdict;
   /** An ad's own picture and format. */
   image: Image;
@@ -121,13 +123,13 @@ export type Tree = {
   /**
    * The open scope's whole period (the account's when none is open), whatever the state, search and level. What a lead,
    * a qualified and a won one cost leaves out `otherSpend`, what went to campaigns for something else than leads, and
-   * their leads; its target is null while leads are missing and it is over it. Results of more than one kind do not add up and stay null.
+   * their leads; its target (`maxCpl`: the open campaign's own) is null while leads are missing and it is over it. Results of more than one kind do not add up and stay null.
    */
-  totals: Figures & { otherSpend: number; target: number | null };
+  totals: Figures & { otherSpend: number; target: number | null; maxCpl: number | null };
   /** Why the leads of some ads are not known: no row that holds one is judged by those that may be missing. */
   unread: LeadsUnread | null;
   /** The same of the listed rows, all pages of them; null without any. */
-  listed: (Sums & Record<Ratio, number | null>) | null;
+  listed: (Sums & Record<Ratio, number | null> & { maxCpl: null }) | null;
 };
 
 // The columns every level shares: own switch, Meta's effective_status and the switches above (`above_c`, `above_s`).
@@ -159,7 +161,8 @@ const DELIVERY = sql`case
     when o.own = 'active' and o.effective is not null then 'active'
     else 'unknown' end`;
 
-type Scope = { campaign: Named | null; adset: Named | null };
+const orNull = (v: string | null) => (v === null ? null : Number(v));
+type Scope = { campaign: Named | null; adset: Named | null; maxCpl: number | null };
 
 /** The level's objects inside the scope, the search and the state, with their delivery and switch (`on` in SQL is `is_on`). */
 function listed(accountId: string, level: TreeLevel, scope: Scope, f: Pick<TreeFilters, "q" | "state">): SQL {
@@ -180,13 +183,13 @@ function listed(accountId: string, level: TreeLevel, scope: Scope, f: Pick<TreeF
 async function openScope(accountId: string, f: Pick<TreeFilters, "campaign" | "adset">): Promise<Scope | null> {
   if (f.adset) {
     const { rows } = await db.execute<Record<string, string>>(sql`
-      select s.id, s.name, s.campaign_id, coalesce(c.name, s.campaign_id) campaign_name from adset s left join campaign c on c.id = s.campaign_id
+      select s.id, s.name, s.campaign_id, coalesce(c.name, s.campaign_id) campaign_name, (select g.max_cpl from campaign_goal g where g.campaign_id = s.campaign_id) max_cpl from adset s left join campaign c on c.id = s.campaign_id
       where s.id = ${f.adset} and s.ad_account_id = ${accountId} ${f.campaign ? sql`and s.campaign_id = ${f.campaign}` : sql``}`);
-    return rows[0] ? { campaign: { id: rows[0].campaign_id, name: rows[0].campaign_name }, adset: { id: rows[0].id, name: rows[0].name } } : null;
+    return rows[0] ? { campaign: { id: rows[0].campaign_id, name: rows[0].campaign_name }, adset: { id: rows[0].id, name: rows[0].name }, maxCpl: orNull(rows[0].max_cpl) } : null;
   }
-  if (!f.campaign) return { campaign: null, adset: null };
-  const { rows } = await db.execute<Named>(sql`select id, name from campaign where id = ${f.campaign} and ad_account_id = ${accountId}`);
-  return rows[0] ? { campaign: { id: rows[0].id, name: rows[0].name }, adset: null } : null;
+  if (!f.campaign) return { campaign: null, adset: null, maxCpl: null };
+  const { rows } = await db.execute<Record<string, string>>(sql`select id, name, (select g.max_cpl from campaign_goal g where g.campaign_id = campaign.id) max_cpl from campaign where id = ${f.campaign} and ad_account_id = ${accountId}`);
+  return rows[0] ? { campaign: { id: rows[0].id, name: rows[0].name }, adset: null, maxCpl: orNull(rows[0].max_cpl) } : null;
 }
 
 const snake = (key: string) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
@@ -245,7 +248,7 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
     db.execute<{ whole: boolean | null }>(sql`select min(d.day) <= ${earlier.since} whole from ad_day d where d.ad_account_id = ${account.id}`),
   ]);
   const { unread } = known;
-  if (!scope) return { rows: [], total: 0, counts: { campaign: 0, adset: 0, ad: 0 }, campaign: null, adset: null, totals: { ...totalled({}).sums, before: null, change: null, otherSpend: 0, target: totals.target }, unread, listed: null };
+  if (!scope) return { rows: [], total: 0, counts: { campaign: 0, adset: 0, ad: 0 }, campaign: null, adset: null, totals: { ...totalled({}).sums, before: null, change: null, otherSpend: 0, target: totals.target, maxCpl: null }, unread, listed: null };
   const elsewhere = [...known.elsewhere.ad];
   const comparable = stored.rows[0].whole === true;
   const against = (now: Before, before: Before) => (comparable ? { before, change: changeOf(now, before) } : { before: null, change: null });
@@ -288,10 +291,10 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
       ), p0 as (
         select l.${column} k, count(*) before_leads from lead l where ${leadsOf(earlier)}${inScope("l")} group by 1
       ), n as (${childCounts}), f as (
-        select t.id, t.name, t.campaign_id, t.campaign_name, t.adset_id, t.adset_name, t.is_on, t.delivery, t.daily_budget, t.lifetime_budget, n.n children, s.result_type,
+        select t.id, t.name, t.campaign_id, t.campaign_name, t.adset_id, t.adset_name, t.is_on, t.delivery, t.daily_budget, t.lifetime_budget, n.n children, s.result_type, cg.max_cpl,
           ${columns(SUM_KEYS.map((key) => `${ZERO.includes(key) ? `coalesce(${snake(key)}, 0)` : snake(key)} ${snake(key)}`))},
           before_spend, before_leads, not coalesce(${otherObjective("c")}, false) and not coalesce(t.id = any(${sql.param([...known.elsewhere[f.level]])}::text[]), false) for_leads
-        from t left join campaign c on c.id = coalesce(t.campaign_id, t.id) left join s on s.k = t.id left join p on p.k = t.id left join s0 on s0.k = t.id left join p0 on p0.k = t.id left join n on n.k = t.id
+        from t left join campaign c on c.id = coalesce(t.campaign_id, t.id) left join campaign_goal cg on cg.campaign_id = c.id left join s on s.k = t.id left join p on p.k = t.id left join s0 on s0.k = t.id left join p0 on p0.k = t.id left join n on n.k = t.id
       )
       select g.*, ${f.level === "ad" ? sql`(select y.creative->>'format' from ad y where y.id = g.id) format, ${hasImage(sql`g.id`)}` : sql`null format, false has_media, false has_thumbnail`}
       from (
@@ -310,7 +313,8 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
   const creatives = f.view === "cards" && f.level !== "ad" ? await bestAds(column, page.rows.map((r) => r.id as string), daysOf(f.period)) : null;
   // With leads missing a cost is at most what it says: under the target it is, over it nobody knows.
   const inside = scope.adset ? known.unknown.adset.has(scope.adset.id) : scope.campaign ? known.unknown.campaign.has(scope.campaign.id) : unread !== null;
-  const target = inside && !(now.sums.cpl !== null && totals.target !== null && now.sums.cpl <= totals.target) ? null : totals.target;
+  const wanted = scope.maxCpl ?? totals.target;
+  const target = inside && !(now.sums.cpl !== null && wanted !== null && now.sums.cpl <= wanted) ? null : wanted;
   const basis = verdictBasis(totals.target, totals.basis);
   const accountCpq = totals.basis.qualified ? totals.basis.spend / totals.basis.qualified : null;
   const tabs = { campaign: Number(counts.rows[0].campaign), adset: Number(counts.rows[0].adset), ad: Number(counts.rows[0].ad) };
@@ -321,6 +325,7 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
       const [spend, leads] = [Number(r.before_spend ?? 0), Number(r.before_leads ?? 0)];
       const major = (r.daily_budget ?? r.lifetime_budget) as string | null;
       // Stored with two decimals, which a currency without them does not take.
+      const own = orNull(r.max_cpl as string | null);
       const units = major && majorToMetaAmount(major.replace(/\.0+$/, ""), account.currency);
       return {
         id: r.id as string,
@@ -333,7 +338,8 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
         ...figures,
         ...against(figures, { spend, leads, cpl: leads ? spend / leads : null }),
         resultType: r.result_type as string | null,
-        verdict: verdict({ ...figures, otherGoal: r.for_leads === false, leadsUnread: known.unknown[f.level].has(r.id as string) }, basis, accountCpq, rules),
+        maxCpl: own,
+        verdict: verdict({ ...figures, otherGoal: r.for_leads === false, leadsUnread: known.unknown[f.level].has(r.id as string) }, ownBasis(own, basis), accountCpq, rules),
         image: imageOf(r),
         format: f.level === "ad" && r.format ? (FORMATS.find((v) => v === r.format) ?? "other") : null,
         creatives: creatives?.get(r.id as string) ?? [],
@@ -342,9 +348,10 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
     }),
     total: tabs[f.level],
     counts: tabs,
-    ...scope,
-    totals: { ...now.sums, ...against(now.sums, before), otherSpend: now.otherSpend, target },
+    campaign: scope.campaign,
+    adset: scope.adset,
+    totals: { ...now.sums, ...against(now.sums, before), otherSpend: now.otherSpend, target, maxCpl: scope.maxCpl },
     unread,
-    listed: page.rows[0] ? totalled(page.rows[0], "all_").sums : null,
+    listed: page.rows[0] ? { ...totalled(page.rows[0], "all_").sums, maxCpl: null } : null,
   };
 }

@@ -85,6 +85,7 @@ const raw = (extra: Partial<RawRow> = {}): RawRow => ({
   name: "Zima",
   parent: null,
   otherGoal: false,
+  maxCpl: null,
   status: "active",
   format: "video",
   image: null,

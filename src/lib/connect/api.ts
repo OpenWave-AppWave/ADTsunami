@@ -328,7 +328,7 @@ export const routes = [
       since: z.string(),
       until: z.string(),
       currency: z.string(),
-      basis: z.object({ kind: z.enum(["target", "average"]), costPerLeadMinor: minor }),
+      basis: z.object({ kind: z.enum(["campaign", "target", "average"]), costPerLeadMinor: minor }),
       total: z.number(),
       items: z.array(
         z.object({
@@ -339,6 +339,7 @@ export const routes = [
           format: z.string().nullable(),
           lane: z.enum(LANES),
           reasons: z.array(z.string()),
+          maxCostPerLeadMinor: minor,
           spendMinor: minor,
           costPerLeadMinor: minor,
           costPerQualifiedMinor: minor,
@@ -376,6 +377,7 @@ export const routes = [
             parentName: r.parent,
             lane: r.verdict.lane,
             reasons: r.verdict.reasons.map((reason) => reason.kind),
+            maxCostPerLeadMinor: money(r.maxCpl),
             spendMinor: money(r.spend),
             costPerLeadMinor: money(r.cpl),
             costPerQualifiedMinor: money(r.costPerQualified),

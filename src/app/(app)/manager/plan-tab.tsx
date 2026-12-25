@@ -162,7 +162,7 @@ async function Proposal({ row, account, label }: { row: PlanRow; account: Manage
     }),
   );
   // Only what was judged by its cost says against what.
-  if (s.cpl !== undefined) why.push(s.basis === "average" ? t("basis.average", { cost: money(s.average) }) : t("basis.target", { cost: money(s.target) }));
+  if (s.cpl !== undefined) why.push(s.basis === "average" ? t("basis.average", { cost: money(s.average) }) : s.basis === "campaign" ? t("basis.campaign", { cost: money(s.maxCpl) }) : t("basis.target", { cost: money(s.target) }));
 
   const e = s.effect;
   const effect =
@@ -190,6 +190,7 @@ async function Proposal({ row, account, label }: { row: PlanRow; account: Manage
   if (s.leads !== undefined) fact("leads", format.number(s.leads));
   if (s.cpl !== undefined) fact("cpl", money(s.cpl));
   if (s.target !== null) fact("target", money(s.target));
+  if (s.maxCpl !== undefined) fact("maxCpl", money(s.maxCpl));
   if (s.average !== undefined) fact("average", money(s.average));
   if (s.deliveryDays !== undefined) fact("deliveryDays", format.number(s.deliveryDays));
   if (s.ads !== undefined) fact("ads", format.number(s.ads));

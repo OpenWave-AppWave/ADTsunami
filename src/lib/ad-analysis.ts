@@ -3,7 +3,7 @@ import { z } from "zod";
 import { adset, campaign } from "@/db/schema";
 import { backfillLimit } from "@/lib/ad-backfill";
 import type { ScoreRules } from "@/lib/ad-score-rules";
-import { type Basis, LANES, type Lane, verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
+import { type Basis, LANES, type Lane, ownBasis, verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
 import { counted, forLeads, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { type LeadKnowledge, leadsOf } from "@/lib/lead-access";
@@ -175,6 +175,8 @@ export type RawRow = {
   parent: string | null;
   /** Its campaign is for something else than leads. */
   otherGoal: boolean;
+  /** Its campaign's own maximum CPL. */
+  maxCpl: number | null;
   status: string | null;
   format: string | null;
   image: "media" | "thumbnail" | null;
@@ -212,7 +214,7 @@ export const DAY_SUMS = sql`sum(d.spend) spend, sum(d.impressions) impressions, 
 export const videoAds = (accountId: string) => sql`v as materialized (select x.id from ad x where (x.ad_account_id = ${accountId} or x.ad_account_id is null) and x.creative->>'format' = 'video')`;
 export const LEAD_SUMS = sql`count(*) leads, count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won`;
 
-export type Sums = Omit<RawRow, "key" | "name" | "parent" | "otherGoal" | "status" | "format" | "image" | "resultType">;
+export type Sums = Omit<RawRow, "key" | "name" | "parent" | "otherGoal" | "maxCpl" | "status" | "format" | "image" | "resultType">;
 
 /** `prefix`: more than one set of sums in a row. */
 export function sumsOf(r: Record<string, unknown>, prefix = ""): Sums {
@@ -291,7 +293,7 @@ export async function analysisRows(account: Account, f: Pick<AnalysisFilters, "p
       group by 1
     ), k as (select k from d union select k from l)
     select k.k key, d.spend, d.impressions, d.clicks, d.results, d.result_type, d.link_clicks, d.link_impressions, d.link_spend, d.landing_page_views, d.landing_spend,
-      d.video_plays, d.video_impressions, d.thruplays, d.hold_plays, l.leads, l.qualified, l.won, ${otherObjective("c")} other_goal, ${names}
+      d.video_plays, d.video_impressions, d.thruplays, d.hold_plays, l.leads, l.qualified, l.won, ${otherObjective("c")} other_goal, (select g.max_cpl from campaign_goal g where g.campaign_id = c.id) max_cpl, ${names}
       left join d on d.k = k.k left join l on l.k = k.k
     where k.k is not null`);
   return rows.map((r) => ({
@@ -299,6 +301,7 @@ export async function analysisRows(account: Account, f: Pick<AnalysisFilters, "p
     name: r.name as string,
     parent: r.parent as string | null,
     otherGoal: r.other_goal as boolean,
+    maxCpl: orNull(r.max_cpl),
     status: r.status as string | null,
     format: r.format as string | null,
     image: r.has_media ? "media" : r.has_thumbnail ? "thumbnail" : null,
@@ -358,7 +361,7 @@ export function ratiosOf(s: Sums) {
 export type AnalysisRow = RawRow & Record<Ratio, number | null> & { verdict: Verdict };
 
 export function rateRow(r: RawRow, basis: Basis, accountCpq: number | null, rules: ScoreRules, unread = false): AnalysisRow {
-  return { ...r, ...ratiosOf(r), verdict: verdict({ ...r, leadsUnread: unread }, basis, accountCpq, rules) };
+  return { ...r, ...ratiosOf(r), verdict: verdict({ ...r, leadsUnread: unread }, ownBasis(r.maxCpl, basis), accountCpq, rules) };
 }
 
 /** The row filters that need the sums: has leads, min spend, max CPL (rows without a CPL do not pass) and the name. */
@@ -391,7 +394,8 @@ export function sortRows(rows: AnalysisRow[], sort: SortKey, dir: "asc" | "desc"
 export async function adAnalysis(account: Account, f: AnalysisFilters, rules: ScoreRules) {
   const leads = await leadsOf(account.id, f.period);
   const [raw, totals] = await Promise.all([analysisRows(account, f), accountTotals(account, f.period, leads)]);
-  const basis = verdictBasis(totals.target, totals.basis);
+  // One campaign open: all rows share its maximum, if it has one.
+  const basis = ownBasis(f.campaign || f.adset ? raw[0]?.maxCpl : null, verdictBasis(totals.target, totals.basis));
   const accountCpq = div(totals.basis.spend, totals.basis.qualified);
   const rated = raw.map((r) => rateRow({ ...r, otherGoal: r.otherGoal || leads.elsewhere[f.level].has(r.key) }, basis, accountCpq, rules, leads.unknown[f.level].has(r.key))).filter((r) => matchesRow(r, f));
   const lanes = LANES.map((lane) => {

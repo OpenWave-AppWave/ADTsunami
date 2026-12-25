@@ -96,7 +96,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
   ].filter((step) => step !== null);
 
   const money = (value: number) => format.number(value, { style: "currency", currency: account.currency });
-  const { spend, leads, cpl, otherSpend, target } = tree.totals;
+  const { spend, leads, cpl, otherSpend, target, maxCpl } = tree.totals;
   const filtered = Boolean(f.q || f.state);
   const clearHref = href({ q: null, state: null });
   const synced = tree.total > 0 || filtered || detail?.lastSyncedAt;
@@ -140,8 +140,8 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             note={
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <MainChange of={tree.totals} figure="cpl" />
-                {target !== null && <span className="figure">{t("target.value", { value: money(target) })}</span>}
-                <VersusTarget cpl={cpl} target={target} />
+                {target !== null && <span className="figure">{t(maxCpl === null ? "target.value" : "limit.value", { value: money(target) })}</span>}
+                <VersusTarget cpl={cpl} target={target} limit={maxCpl !== null} />
               </span>
             }
           />

@@ -88,6 +88,7 @@ export const ACCOUNT_EVENT_TYPES = [
   "openrouter_budget_set",
   "ai_text_set",
   "goal_set",
+  "campaign_goal_set",
   "manager_rules_set",
   "autopilot_on",
   "autopilot_off",
@@ -1225,6 +1226,28 @@ export const adAccountGoal = pgTable("ad_account_goal", {
   updatedById: text("updated_by_id").references(() => user.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+/**
+ * What a member assumes about the customers of one campaign (feature 025): their value or gross profit in the account's
+ * currency, the share of it for marketing and the share of leads that become customers (both in %). `max_cpl` is their
+ * product, the most a lead may cost. `alert_rule_id`: the `cpl_above` rule kept in step with it.
+ */
+export const campaignGoal = pgTable(
+  "campaign_goal",
+  {
+    campaignId: text("campaign_id")
+      .primaryKey()
+      .references(() => campaign.id, { onDelete: "cascade" }),
+    customerValue: numeric("customer_value", { precision: 20, scale: 2 }).notNull(),
+    marketingPct: numeric("marketing_pct", { precision: 5, scale: 2 }).notNull(),
+    closeRate: numeric("close_rate", { precision: 5, scale: 2 }).notNull(),
+    maxCpl: numeric("max_cpl", { precision: 20, scale: 2 }).notNull(),
+    alertRuleId: uuid("alert_rule_id").references(() => alertRule.id, { onDelete: "set null" }),
+    updatedById: text("updated_by_id").references(() => user.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [check("campaign_goal_max_check", sql`${table.maxCpl} > 0`)],
+);
 
 export const AUTOPILOT_ACTIONS = ["pause_ad", "scale_budget", "cut_budget"] as const;
 export type AutopilotAction = (typeof AUTOPILOT_ACTIONS)[number];

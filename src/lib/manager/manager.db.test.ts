@@ -8,10 +8,11 @@ import { aiJson } from "@/lib/ai-text";
 import { db } from "@/lib/db";
 import { managerDigest } from "@/lib/digest";
 import { writeCursor } from "@/lib/lead-cursors";
+import { saveCampaignGoal } from "@/lib/campaign-goal";
 import { runAutopilot } from "@/lib/manager/autopilot";
 import { suggestedBudget } from "@/lib/manager/builder";
 import { DEFAULT_MANAGER_RULES, explanationSchema, KIND_ORDER, type Proposed, type Snapshot } from "@/lib/manager/engine";
-import { dueAccounts, loadFacts, runPlan } from "@/lib/manager/plan";
+import { explanationInput, dueAccounts, loadFacts, runPlan } from "@/lib/manager/plan";
 import { planDay, saveAutopilot, saveGoal, setAutopilotAllowed } from "@/lib/manager/settings";
 import { applyRecommendation, dismissRecommendation, managerAccounts, planRows, testLog } from "@/lib/manager/view";
 import { addDays } from "@/lib/report-period";
@@ -156,6 +157,19 @@ describe("runPlan", () => {
     await db.update(campaign).set({ objective: "OUTCOME_SALES" }).where(eq(campaign.id, CAMPAIGN));
     await runPlan(ACCOUNT, { ai: false, memberId: null });
     expect(await open()).toEqual([]);
+  });
+
+  it("judges a campaign with its own maximum CPL by that, and tells the AI", async () => {
+    const goal = { customerValue: 10_000, marketingPct: 10, closeRate: 10, notify: false };
+    expect(await saveCampaignGoal(memberId, CAMPAIGN, goal)).toEqual({ ok: true });
+    await runPlan(ACCOUNT, { ai: false, memberId: null });
+    // 120 without a lead against a maximum of 100: nothing to pause or cut yet.
+    expect((await open()).map((r) => r.kind)).toEqual(["new_test"]);
+    expect(await saveCampaignGoal(memberId, CAMPAIGN, { ...goal, customerValue: 1000 })).toEqual({ ok: true });
+    await runPlan(ACCOUNT, { ai: false, memberId: null });
+    const rows = (await open()).filter((r) => r.kind !== "new_test");
+    expect(rows.map((r) => [r.kind, r.objectId, r.snapshot.basis, r.snapshot.maxCpl]).sort()).toEqual([["cut_budget", CAMPAIGN, "campaign", 10], ["pause_ad", LOSER, "campaign", 10], ["pause_ad", OTHER, "campaign", 10]]);
+    expect(JSON.parse(explanationInput({ currency: "PLN", phase: "track" }, rows)).recommendations[0].numbers).toMatchObject({ basis: "campaign", maxCpl: 10 });
   });
 
   it("a recommendation decided today is not proposed again the same day", async () => {
@@ -788,6 +802,29 @@ describe("autopilot", () => {
     // A third run finds nothing to do: no more writes.
     await runAutopilot(ACCOUNT);
     expect(writes).toHaveLength(2);
+  });
+
+  it("leaves a campaign with its own maximum CPL to a member, also one set right before the write", async () => {
+    const goal = { customerValue: 1000, marketingPct: 10, closeRate: 10, notify: false };
+    await turnOn(["pause_ad", "cut_budget"]);
+    await runPlan(ACCOUNT, { ai: false, memberId: null });
+    const pause = (await byKind("pause_ad"))?.id as string;
+    let set: unknown;
+    // The last read of the ad comes after autopilot first asked.
+    onRequest = async (method, id) => {
+      if (method === "GET" && id === LOSER && !set) set = await saveCampaignGoal(memberId, CAMPAIGN, goal);
+    };
+    expect(await runAutopilot(ACCOUNT)).toMatchObject({ applied: 0 });
+    expect(set).toEqual({ ok: true });
+    expect(await errorOf(pause)).toBe("own_max_cpl");
+    await db.update(managerAutopilot).set({ stoppedOn: null, stopReason: null }).where(eq(managerAutopilot.adAccountId, ACCOUNT));
+    await runPlan(ACCOUNT, { ai: false, memberId: null });
+    expect(await runAutopilot(ACCOUNT)).toEqual({ applied: 0, refused: 3, stopped: null });
+    expect(writes).toEqual([]);
+    // Without it autopilot works as before.
+    expect(await saveCampaignGoal(memberId, CAMPAIGN, null)).toEqual({ ok: true });
+    await runPlan(ACCOUNT, { ai: false, memberId: null });
+    expect(await runAutopilot(ACCOUNT)).toMatchObject({ applied: 2 });
   });
 
   describe("does nothing by leads it cannot be sure of", () => {

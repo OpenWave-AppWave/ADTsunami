@@ -9,8 +9,7 @@ import { FigureValue } from "@/components/figure";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { FigureKey } from "@/lib/tree-stats";
 import { LaneBadge } from "../accounts/[id]/analysis-parts";
-import { Budget, DeliveryBadge, type ItemProps, type ListRow, MainChange, parentsOf, RowMenu, StatList, StatusSwitch, switchable, useFigure } from "./row-parts";
-import { VersusTarget } from "./versus-target";
+import { Budget, DeliveryBadge, type ItemProps, type ListRow, MainChange, parentsOf, RowMenu, RowVersusTarget, StatList, StatusSwitch, switchable, useFigure } from "./row-parts";
 
 const MAIN = ["spend", "leads", "cpl"] as const;
 
@@ -80,7 +79,7 @@ export function CampaignCard({ stats, ...props }: ItemProps & { stats: FigureKey
         <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-3">
           {main("spend")}
           {main("leads")}
-          {main("cpl", <VersusTarget cpl={row.cpl} target={target} muted={row.verdict.lane === "unknown"} />)}
+          {main("cpl", <RowVersusTarget row={row} target={target} />)}
           <div className="grid min-w-0 content-start justify-items-start gap-1.5">
             <dt className="text-xs text-text-secondary">{t("columns.verdict")}</dt>
             <dd>
@@ -88,7 +87,7 @@ export function CampaignCard({ stats, ...props }: ItemProps & { stats: FigureKey
             </dd>
           </div>
         </dl>
-        {rest.length > 0 && <StatList of={row} stats={rest} currency={currency} className="@sm:grid-cols-2" />}
+        {rest.length > 0 && <StatList of={row} stats={rest} level={level} currency={currency} className="@sm:grid-cols-2" />}
       </div>
     </li>
   );

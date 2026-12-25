@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { AdObject } from "@/db/schema";
 import type { ChangeMode, ShowChange } from "./change-controls";
 import { CopyDialog } from "./copy-dialog";
+import { MaxCplDialog } from "./max-cpl-dialog";
 import { RemoveDialog } from "./remove-dialog";
 
 type ObjectRef = { type: AdObject; id: string; name: string; accountId: string; currency: string };
@@ -37,9 +38,9 @@ export function ObjectMenu({ editable, details, edit, add, compare, change, ownP
   const controls = useTranslations("changes.controls");
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   // A dialog opens once the menu is gone, so the two never fight over the focus, which later returns to this button.
-  const next = useRef<ChangeMode | "copy" | "remove" | null>(null);
+  const next = useRef<ChangeMode | "copy" | "remove" | "maxCpl" | null>(null);
   // `run` makes each opening a new dialog; the last one stays mounted while it fades out.
-  const [dialog, setDialog] = useState<{ kind: "copy" | "remove"; run: number; open: boolean } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "copy" | "remove" | "maxCpl"; run: number; open: boolean } | null>(null);
   const label = t("menu", { name: object.name });
   const dialogProps = dialog && { ...object, open: dialog.open, onClose: () => setDialog({ ...dialog, open: false }), opener: trigger };
   const link = (href: string | undefined, text: string) =>
@@ -69,7 +70,7 @@ export function ObjectMenu({ editable, details, edit, add, compare, change, ownP
             if (!chosen) return;
             next.current = null;
             e.preventDefault();
-            if (chosen === "copy" || chosen === "remove") setDialog({ kind: chosen, run: (dialog?.run ?? 0) + 1, open: true });
+            if (chosen === "copy" || chosen === "remove" || chosen === "maxCpl") setDialog({ kind: chosen, run: (dialog?.run ?? 0) + 1, open: true });
             else change?.show(chosen, trigger);
           }}
         >
@@ -78,6 +79,7 @@ export function ObjectMenu({ editable, details, edit, add, compare, change, ownP
           {editable && link(edit, t("edit"))}
           {editable && <DropdownMenuItem onSelect={() => void (next.current = "copy")}>{t("copy")}</DropdownMenuItem>}
           {link(compare, page("compareWith"))}
+          {object.type === "campaign" && <DropdownMenuItem onSelect={() => void (next.current = "maxCpl")}>{t("maxCpl")}</DropdownMenuItem>}
           {change?.budget && <DropdownMenuItem onSelect={() => void (next.current = "budget")}>{controls("budget")}</DropdownMenuItem>}
           {change && <DropdownMenuItem onSelect={() => void (next.current = "status")}>{controls(change.active ? "pause" : "resume")}</DropdownMenuItem>}
           {editable && (
@@ -88,6 +90,7 @@ export function ObjectMenu({ editable, details, edit, add, compare, change, ownP
         </DropdownMenuContent>
       </DropdownMenu>
       {dialog?.kind === "copy" && dialogProps && <CopyDialog key={dialog.run} {...dialogProps} />}
+      {dialog?.kind === "maxCpl" && dialogProps && <MaxCplDialog key={dialog.run} {...dialogProps} />}
       {dialog?.kind === "remove" && dialogProps && <RemoveDialog key={dialog.run} {...dialogProps} ownPage={ownPage} />}
     </>
   );

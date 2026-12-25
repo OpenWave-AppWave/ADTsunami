@@ -12,7 +12,7 @@ import { statsScopes } from "@/lib/stats";
 const HEADER = [
   "level", "id", "name", "campaign", "ad_set", "state", "daily_budget", "lifetime_budget", "currency", "since", "until", "spend", "impressions", "clicks", "ctr", "results", "result_type", "leads", "cpl", "qualified", "verdict",
   "cpm", "cpc", "link_clicks", "link_ctr", "cost_per_link_click", "landing_page_views", "cost_per_landing_page_view", "hook_rate", "hold_rate", "cost_per_result", "cost_per_qualified", "won", "cost_per_won",
-  "spend_before", "leads_before", "cpl_before", "format",
+  "spend_before", "leads_before", "cpl_before", "format", "max_cpl",
 ];
 
 /** Every row of the campaigns view as it is filtered now, not only its page, as CSV: session required, 10 per member per hour, UTF-8 with BOM. */
@@ -35,7 +35,7 @@ export async function GET(request: Request) {
       r.budget?.field === "daily_budget" ? budget : null, r.budget?.field === "lifetime_budget" ? budget : null, account.currency, since, until,
       r.spend, r.impressions, r.clicks, r.ctr, r.results, r.resultType, r.leads, r.cpl, r.qualified, r.verdict.lane,
       r.cpm, r.cpc, r.linkClicks, r.linkCtr, r.costPerLinkClick, r.landingPageViews, r.costPerLandingPageView, r.hookRate, r.holdRate, r.costPerResult, r.costPerQualified, r.won, r.cac,
-      r.before?.spend, r.before?.leads, r.before?.cpl, r.format,
+      r.before?.spend, r.before?.leads, r.before?.cpl, r.format, r.maxCpl,
     ]);
   });
   return new Response(`\uFEFF${csvRow(HEADER)}${body.join("")}`, {

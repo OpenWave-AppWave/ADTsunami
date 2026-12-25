@@ -67,10 +67,10 @@ export async function managerAccounts(): Promise<ManagerAccount[]> {
   );
 }
 
-/** Won / leads over 90 days in %, when at least 3 were won (the close rate when none is set). */
-async function closeRate90(accountId: string) {
+/** Won / leads over 90 days in %, of the account or of one campaign, when at least 3 were won (the close rate when none is set). */
+export async function closeRate90(accountId: string, campaignId?: string) {
   const { rows } = await db.execute<{ won: string; leads: string }>(sql`
-    select count(*) filter (where l.stage = 'won') won, count(*) leads from lead l where l.ad_account_id = ${accountId} and ${counted} and l.created_time > now() - interval '90 days'`);
+    select count(*) filter (where l.stage = 'won') won, count(*) leads from lead l where l.ad_account_id = ${accountId} and ${counted} ${campaignId ? sql`and l.campaign_id = ${campaignId}` : sql``} and l.created_time > now() - interval '90 days'`);
   const won = num(rows[0].won);
   return won >= 3 ? Math.round((won / num(rows[0].leads)) * 10_000) / 100 : null;
 }

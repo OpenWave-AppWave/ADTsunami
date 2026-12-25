@@ -254,7 +254,7 @@ export async function Analysis({ account, params, access, fetchedSince }: { acco
       </div>
 
       <div className="grid gap-10 transition-opacity group-has-[[data-pending]]/live:opacity-60">
-        <Decision t={t} f={f} lanes={data.lanes} basis={data.basis} unread={data.unread} floor={{ spend: data.basis.cpl === null ? null : rules.minSpendMultiple * data.basis.cpl, leads: rules.minLeads }} money={money} href={href} levelWord={levelWord} />
+        <Decision t={t} f={f} lanes={data.lanes} basis={data.basis} ownLimits={data.basis.kind !== "campaign" && data.judged.some((r) => r.maxCpl !== null)} unread={data.unread} floor={{ spend: data.basis.cpl === null ? null : rules.minSpendMultiple * data.basis.cpl, leads: rules.minLeads }} money={money} href={href} levelWord={levelWord} />
         <Quadrant t={t} rows={data.judged} basis={data.basis} money={money} levelWord={levelWord} />
 
         <Panel
@@ -374,6 +374,7 @@ async function Decision({
   f,
   lanes,
   basis,
+  ownLimits,
   unread,
   floor,
   money,
@@ -384,6 +385,8 @@ async function Decision({
   f: AnalysisFilters;
   lanes: LaneData[];
   basis: Basis;
+  /** Some rows are judged by their campaign's own maximum instead. */
+  ownLimits: boolean;
   unread: LeadsUnread | null;
   floor: { spend: number | null; leads: number };
   money: Money;
@@ -397,7 +400,8 @@ async function Decision({
     <Panel variant="plain" headingLevel={3} aria-labelledby="analysis-decision-title" title={<span id="analysis-decision-title">{t("decision.title")}</span>} bodyClassName="grid gap-6">
       <div className="grid gap-1">
         {unread && <LeadsUnreadNote unread={unread} />}
-        <p className="text-sm">{basis.cpl === null ? t("decision.basisNone") : t(basis.kind === "target" ? "decision.basisTarget" : "decision.basisAverage", { value: money(basis.cpl) })}</p>
+        <p className="text-sm">{basis.cpl === null ? t("decision.basisNone") : t(({ campaign: "decision.basisCampaign", target: "decision.basisTarget", average: "decision.basisAverage" } as const)[basis.kind], { value: money(basis.cpl) })}</p>
+        {ownLimits && <p className="text-sm">{t("decision.ownLimits")}</p>}
         {floor.spend !== null && <p className="text-xs text-muted-foreground">{t("decision.floor", { spend: money(floor.spend), leads: floor.leads })}</p>}
       </div>
       {/* Four columns set apart by space; the lane the rows are filtered by carries the leading ink bar (§5). */}
@@ -440,7 +444,7 @@ async function Decision({
                           )}
                           <span className="figure flex flex-wrap gap-x-3 text-text-secondary">
                             <span>{t("decision.cpl", { value: r.cpl === null ? "—" : money(r.cpl) })}</span>
-                            {r.cpl !== null && basis.cpl !== null && <span>{t("decision.vsBasis", { change: change(r.cpl, basis.cpl) })}</span>}
+                            {r.cpl !== null && (r.maxCpl ?? basis.cpl) !== null && <span>{t("decision.vsBasis", { change: change(r.cpl, (r.maxCpl ?? basis.cpl) as number) })}</span>}
                             <span>{t("decision.spend", { value: money(r.spend) })}</span>
                           </span>
                           {reason && <span className="line-clamp-2 text-muted-foreground">{reason}</span>}

@@ -836,7 +836,8 @@
         "smtp_unconfirmed": "Mail server waits to be confirmed",
         "smtp_confirmed": "Mail server confirmed",
         "temporary_password_ended": "Temporary password ended",
-        "accounts_to_check": "Accounts they let people into: check them"
+        "accounts_to_check": "Accounts they let people into: check them",
+        "campaign_goal_set": "Changed the max CPL of a campaign"
       },
       "system": "System"
     },
@@ -1809,7 +1810,9 @@
         "cpl": "CPL {value}",
         "vsBasis": "{change} vs basis",
         "spend": "spent {value}",
-        "showAll": "Show all {count} in {lane}"
+        "showAll": "Show all {count} in {lane}",
+        "basisCampaign": "Judged against the max CPL of this campaign: {value}.",
+        "ownLimits": "Campaigns with their own max CPL, and what is in them, are judged by it."
       },
       "reasons": {
         "cpl": "CPL {value} vs {base} ({change})",
@@ -3574,7 +3577,8 @@
       "landingPageViews": "Page visits",
       "costPerLandingPageView": "Cost per page visit",
       "hookRate": "Hook rate",
-      "holdRate": "Hold rate"
+      "holdRate": "Hold rate",
+      "maxCpl": "Max CPL"
     },
     "listed": "Total listed",
     "noBefore": "The previous period has no complete data, so these numbers have nothing to compare with.",
@@ -3612,7 +3616,8 @@
         "linkCtr": "The share of impressions that ended in a click on the link.",
         "landingPageViews": "Clicks after which the page had time to load.",
         "hookRate": "The share of a video's impressions that played for at least 3 seconds.",
-        "holdRate": "The share of plays of 3 seconds or more that reached the end or 15 seconds."
+        "holdRate": "The share of plays of 3 seconds or more that reached the end or 15 seconds.",
+        "maxCpl": "The most a lead of the campaign may cost. You set it on the campaign."
       }
     },
     "switch": "Delivery: {name}",
@@ -3645,7 +3650,8 @@
       "remove": "Delete…",
       "addCampaign": "Add campaign",
       "addAdset": "Add ad set",
-      "addAd": "Add ad"
+      "addAd": "Add ad",
+      "maxCpl": "Max CPL…"
     },
     "selection": {
       "all": "Select all on this page",
@@ -3664,7 +3670,46 @@
       "noMatchTitle": "Nothing matches the filters",
       "noMatchBody": "Change the name you search for or the state."
     },
-    "exportTooMany": "CSV holds up to {max, number} rows and this view has {count, number}. Narrow it down to export it."
+    "exportTooMany": "CSV holds up to {max, number} rows and this view has {count, number}. Narrow it down to export it.",
+    "limit": {
+      "value": "Max CPL: {value}",
+      "over": "{change} over max CPL",
+      "under": "{change} under max CPL",
+      "on": "Exactly at max CPL"
+    },
+    "maxCpl": {
+      "menu": "Max CPL",
+      "set": "Set",
+      "title": "Max CPL: {name}",
+      "description": "The most a lead of this campaign may cost. It replaces the account's target CPL in verdicts and in the AI manager. Nothing changes in Meta.",
+      "reading": "Reading the settings…",
+      "fields": {
+        "customerValue": "Customer value or gross profit ({currency})",
+        "marketingPct": "Marketing budget (%)",
+        "closeRate": "Lead to customer conversion (%)"
+      },
+      "help": {
+        "customerValue": "Customer value is all a customer pays. Gross profit is what is left of it after the cost of delivery. Gross profit gives a safer limit.",
+        "marketingPct": "How much of that amount you can spend to win a customer.",
+        "closeRate": "How many of 100 leads become customers."
+      },
+      "won": {
+        "campaign": "How many of 100 leads become customers. The last 90 days of this campaign give {rate}.",
+        "account": "How many of 100 leads become customers. The last 90 days of the whole account give {rate}."
+      },
+      "amountInvalid": "Enter an amount above zero.",
+      "percentInvalid": "Enter a number from 0.01 to 100.",
+      "result": "Max CPL",
+      "formula": "{value} × {share} × {rate}",
+      "fill": "Enter the three numbers to get the limit.",
+      "tooSmall": "This gives less than 0.01. Check the numbers.",
+      "notify": "Notify when CPL passes the limit",
+      "notifyHelp": "Measured over the last 7 days. It is an ordinary rule: change its channels and period in Alerts.",
+      "save": "Save limit",
+      "remove": "Remove limit",
+      "saved": "Max CPL saved: {name}",
+      "removed": "Max CPL removed: {name}"
+    }
   },
   "campaignPage": {
     "fallbackTitle": "Campaign",
@@ -4100,7 +4145,8 @@
       "ctr30": "30-day CTR",
       "variable": "Variable to test",
       "tired": "The figures are the tired ad’s",
-      "object": "Object"
+      "object": "Object",
+      "maxCpl": "Max CPL of the campaign"
     },
     "readOnly": "No permission to make changes: advice only.",
     "apply": "Apply",
@@ -4132,7 +4178,8 @@
       "spend_unknown": "This account’s results were not synced today yet, so autopilot raises nothing.",
       "leads_unknown": "We cannot be sure that all leads of this account were read, so autopilot changes nothing on it. Check the number of leads in Ads Manager before you apply this proposal.",
       "leads_newer": "The leads changed since this proposal was made. Autopilot waits for a new plan.",
-      "site_leads": "Meta counts results here from outside its own forms, for example leads on a website, and we do not see them. Autopilot leaves this alone."
+      "site_leads": "Meta counts results here from outside its own forms, for example leads on a website, and we do not see them. Autopilot leaves this alone.",
+      "own_max_cpl": "This campaign has its own max CPL, and autopilot was confirmed for the target of the whole account. Decide on this proposal yourself."
     },
     "tests": {
       "title": "Tests: {name}",
@@ -4390,7 +4437,8 @@
     },
     "basis": {
       "target": "The target on this account is {cost} per lead.",
-      "average": "No target is set, so we compare with the account’s 30-day average: {cost} per lead."
+      "average": "No target is set, so we compare with the account’s 30-day average: {cost} per lead.",
+      "campaign": "The max CPL of this campaign is {cost}."
     },
     "details": "Details"
   },
