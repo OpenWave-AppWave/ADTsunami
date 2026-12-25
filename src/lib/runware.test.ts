@@ -92,6 +92,11 @@ describe("tasks", () => {
     vi.stubGlobal("fetch", streamed(piece("Zaż")));
     expect(await textInference("k", input, { onText })).toEqual({ ok: false, error: { code: "runware_unavailable", retryable: true } });
     vi.stubGlobal("fetch", streamed(piece("Zaż"), `data: ${JSON.stringify({ errors: [{ code: "rejectedContent" }] })}`));
+    // Some of it was written: not free, and at what it is said to have cost when it is said.
+    expect(await textInference("k", input, { onText })).toEqual({ ok: false, error: { code: "runware_content_refused", retryable: false } });
+    vi.stubGlobal("fetch", streamed(piece("Zaż"), `data: ${JSON.stringify({ errors: [{ code: "rejectedContent" }], cost: 0.02 })}`));
+    expect(await textInference("k", input, { onText })).toEqual({ ok: false, error: { code: "runware_content_refused", retryable: false, cost: 0.02 } });
+    vi.stubGlobal("fetch", streamed(`data: ${JSON.stringify({ errors: [{ code: "rejectedContent" }] })}`));
     expect(await textInference("k", input, { onText })).toMatchObject({ ok: false, error: { code: "runware_content_refused", free: true } });
     vi.stubGlobal("fetch", answer(402, { errors: [{ code: "insufficientCredits" }] }));
     expect(await textInference("k", input, { onText })).toMatchObject({ ok: false, error: { code: "runware_balance", free: true } });

@@ -137,7 +137,7 @@ export async function aiJson<T>(input: AiJsonInput<T>, deps: { call?: Caller } =
   // A provider that does not say what it charged is counted at the call's ceiling.
   const charged = (reported: number | null, user: string) => reported ?? callCeilingUsd(tokensOf(input.system, user), input.maxTokens);
   // A call that failed on the way may have run: it counts at its ceiling unless the provider refused it.
-  const lost = (error: { free?: true; cost?: number }, user: string) => void (cost += error.free ? 0 : charged(error.cost ?? null, user));
+  const lost = (error: { free?: true; cost?: number }, user: string) => void (cost += error.cost ?? (error.free ? 0 : charged(null, user)));
   const { onText, signal } = input;
   const first = await call({ ...ask, user: input.user }, { onText, signal });
   if (!first.ok) lost(first.error, input.user);

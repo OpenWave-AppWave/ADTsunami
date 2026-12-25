@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LAST_TEXT } from "@/lib/ad-generator/constants";
 import { cut } from "@/lib/ad-generator/enforce";
 import type { CopyPackage, FormProposal } from "@/lib/ad-generator/schema";
 import { type Goal, GOALS, OBJECTIVES } from "@/lib/ad-goals";
@@ -159,7 +160,7 @@ export const publishInput = z
     // The key of the shown summary: a double click or a retried request starts one publish.
     key: z.uuid(),
     versionId: z.uuid(),
-    adIndex: z.number().int().min(0).max(4),
+    adIndex: z.number().int().min(0).max(LAST_TEXT),
     imageId: z.uuid(),
     /** The ad's own video; `imageId` is then its cover. */
     videoId: z.uuid().nullable(),

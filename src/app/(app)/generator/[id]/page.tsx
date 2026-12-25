@@ -9,6 +9,7 @@ import { TideProgress } from "@/components/tide-progress";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { accountChoices, adPictures, placeStart, startAccount, startingAds, summaryOf } from "@/lib/ad-generator/flow";
+import { ownAt } from "@/lib/ad-generator/schema";
 import { type BriefDetail, getBrief } from "@/lib/ad-generator/service";
 import { joinOf, openStep, outcomeOf, reachedStep, STEPS } from "@/lib/ad-generator/steps";
 import { targetFor } from "@/lib/ad-generator/target";
@@ -52,7 +53,7 @@ export default async function AdPage({ params, searchParams }: Props) {
   const reached = reachedStep(ad.flow);
   const step = openStep(query.step ?? (version ? "text" : null), reached);
   // Without the AI there is nothing to pick from.
-  const own = step === "text" && !ad.versions.length && (await aiBlocks()).texts !== null;
+  const own = step === "text" && !ad.versions.length && (ad.flow.own !== null || (await aiBlocks()).texts !== null);
   const live = step === "place" || step === "check";
   const Content = CONTENT[step];
   // The first step says it with a way out, the fourth is where it is chosen, the last one lists it.
@@ -98,6 +99,7 @@ async function Offer({ ad, memberId }: StepProps) {
   const { reference } = ad;
   const { accountId, unavailable } = await startAccount(ad.flow.accountId, { accounts, usual });
   const target = ad.flow.join && ad.flow.accountId === accountId ? await withoutQueryValues(targetFor(accountId ?? "", ad.flow.join)) : null;
+  const texts = shownOf(ad);
   return (
     <OfferStep
       id={ad.id}
@@ -109,15 +111,19 @@ async function Offer({ ad, memberId }: StepProps) {
       ads={reference?.kind === "winner" && !ads.some((a) => a.id === reference.adId) ? [{ id: reference.adId, name: reference.adName, account: null, winner: false }, ...ads] : ads}
       hasUpload={reference?.kind === "upload"}
       hasTexts={ad.versions.length > 0}
+      hasOwn={texts !== undefined && ownAt(texts) >= 0}
       blocked={blocked.texts}
     />
   );
 }
 
+/** The texts an ad goes on with: the picked ones, else the newest. */
+const shownOf = ({ versions, flow }: BriefDetail) => versions.find((v) => v.id === flow.pick?.versionId) ?? versions[0];
+
 async function Texts({ ad, version }: StepProps) {
   const { goal, pick, hint } = ad.flow;
   const pinned = ad.versions.find((v) => v.id === version);
-  const shown = pinned ?? ad.versions.find((v) => v.id === pick?.versionId) ?? ad.versions[0];
+  const shown = pinned ?? shownOf(ad);
   const [blocked, start] = await Promise.all([aiBlocks(), withoutQueryValues(writingOf(ad.id))]);
   if (!start) notFound();
   return (
@@ -128,6 +134,7 @@ async function Texts({ ad, version }: StepProps) {
       goal={goal}
       versionId={shown?.id ?? null}
       ads={shown?.pkg.ads ?? []}
+      ownIndex={shown ? ownAt(shown) : -1}
       picked={pick && pick.versionId === shown?.id ? pick.adIndex : null}
       start={start}
       pinned={pinned !== undefined}

@@ -61,8 +61,13 @@ const leadCopy = z.object({
   }),
 });
 export type FormProposal = z.infer<typeof leadCopy>["form"];
-/** A version's texts; `form` is null in one written for an ad that opens no form. */
-export type CopyPackage = Omit<z.infer<typeof leadCopy>, "form"> & { form: FormProposal | null };
+/** A version's texts; `form` is null in one written for an ad that opens no form. `own`: the member wrote this text, not the AI. */
+export type CopyPackage = Omit<z.infer<typeof leadCopy>, "form" | "ads"> & { ads: (z.infer<typeof adSchema> & { own?: true })[]; form: FormProposal | null };
+/** Which text of a version is the member's own, or -1; one a member wrote alone before 029 does not say so. */
+export function ownAt({ pkg, model }: { pkg: Pick<CopyPackage, "ads">; model: string }): number {
+  const at = pkg.ads.findIndex((ad) => ad.own);
+  return at < 0 && model === "own" ? 0 : at;
+}
 
 const otherCopy = leadCopy.omit({ form: true }).transform((copy) => ({ ...copy, form: null }));
 /** What the model must return for a goal (validated before anything is stored or shown). */

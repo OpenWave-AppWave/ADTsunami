@@ -85,7 +85,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   messages in Messenger, on Instagram or on WhatsApp, with a greeting and ready questions.
 - The AI writes three texts to choose from (for leads also an Instant Form), from the offer alone or on the model of one of your
   winning ads. Pictures come from [Runware](https://runware.ai), within a monthly budget you set; you can also use your
-  own photo or video (MP4 or MOV, up to 200 MB and 4 minutes) or a picture from another ad. Without an AI key you write the text yourself.
+  own photo or video (MP4 or MOV, up to 200 MB and 4 minutes) or a picture from another ad.
+- You can always write the text yourself. It stays yours to pick, also when you let the AI write a few versions beside it.
 - You see the words as the AI writes them. A finished text can be picked and corrected while the others are still written, and
   leaving the page stops nothing: the list of ads says when the texts are ready.
 - "Fill in with AI" describes the offer in detail for you. What you typed or corrected stays as it is.

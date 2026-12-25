@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { adBrief, adCopyVersion, adWriting, generationCost, type WritingKind } from "@/db/schema";
@@ -7,12 +8,12 @@ import { queueWriting } from "@/lib/jobs";
 import { allow } from "@/lib/rate-limit";
 import type { Result, Tx } from "@/lib/team";
 import { cut, enforceLimits } from "./enforce";
-import { corrected, textWriter } from "./flow";
+import { corrected, ownAd, textWriter, wordsOf } from "./flow";
 import { detailParts, type TextPart, textParts, type WritingParts } from "./parts";
 import { systemPrompt, userMessage } from "./prompt";
-import { briefSchema, copySchemaFor } from "./schema";
+import { briefSchema, type CopyPackage, copySchemaFor, ownAt } from "./schema";
 import { copiesLeft, type CopySource, flowOf, generateCopy, insertVersion, type KeptOffer, keptOffer, referenceFor, rememberSource, sourceOf, type WritingRun, type WrittenTexts } from "./service";
-import { adText, autoName, briefOf, type Detail, DETAILS, type Flow, isAiDetail, type Picked } from "./steps";
+import { adText, autoName, briefOf, type Detail, DETAILS, type Flow, isAiDetail, type Picked, withWords } from "./steps";
 
 // Feature 029: the AI writes an offer's details and an ad's texts in the worker, one row of `ad_writing` per run, so that
 // leaving the page stops nothing. The pages ask for `writingOf` every second while a run goes on.
@@ -49,7 +50,7 @@ export type RunView = {
   /** It writes from an offer that has changed since. */
   stale: boolean;
 };
-export type Writing = { kept: KeptOffer; pick: Picked | null; draft: Flow["draft"]; details: RunView | null; texts: RunView | null };
+export type Writing = { kept: KeptOffer; pick: Picked | null; draft: Flow["draft"]; own: Flow["own"]; details: RunView | null; texts: RunView | null };
 
 /** Everything about an ad that may change under a page that shows its first two steps. */
 export async function writingOf(briefId: string): Promise<Writing | null> {
@@ -72,7 +73,7 @@ export async function writingOf(briefId: string): Promise<Writing | null> {
     const { id, state, error, parts, versionId, finishedAt, source: from } = found.run;
     return { id, state, error, ads: parts.ads ?? [], now: parts.now ?? null, versionId, settled: finishedAt !== null, costUsd: Number(found.cost ?? 0), stale: from !== null && from !== source };
   };
-  return { kept: keptOffer(known, flow), pick: flow.pick, draft: flow.draft, details: view("details"), texts: view("texts") };
+  return { kept: keptOffer(known, flow), pick: flow.pick, draft: flow.draft, own: flow.own, details: view("details"), texts: view("texts") };
 }
 
 /** Which ads the AI writes texts or details for now, and which have texts nobody looked at yet, by ad. */
@@ -93,7 +94,7 @@ export async function writingStates(): Promise<Map<string, "writing" | "ready">>
 /**
  * Asks the worker for an offer's details or a set of texts. One run of a kind goes on at a time: asked again, the answer
  * is the one there is, unless its texts are for an offer that has changed since. `first`: only when nobody asked for this
- * ad's texts before, for a page that starts them by itself.
+ * ad's texts or wrote one before, for a page that starts them by itself.
  */
 export async function startWriting(briefId: string, kind: WritingKind, memberId: string, { hint, first = false }: { hint?: string; first?: boolean } = {}, queue: (id: string) => Promise<unknown> = queueWriting): Promise<Result<{ id: string | null }>> {
   if (!isId(briefId)) return notFound;
@@ -103,15 +104,27 @@ export async function startWriting(briefId: string, kind: WritingKind, memberId:
   const started = await db.transaction(async (tx): Promise<Result<{ id: string | null; fresh: boolean }>> => {
     const [row] = await tx.select({ id: adBrief.id, brief: adBrief.brief, referenceAdId: adBrief.referenceAdId, referenceCopy: adBrief.referenceCopy, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, briefId)).for("update");
     if (!row) return notFound;
+    const flow = await flowOf(row, tx);
     const [last] = await tx.select({ id: adWriting.id, state: adWriting.state, source: adWriting.source }).from(adWriting).where(and(eq(adWriting.briefId, briefId), eq(adWriting.kind, kind))).orderBy(desc(adWriting.createdAt)).limit(1);
-    if (first && (last || (await tx.select({ id: adCopyVersion.id }).from(adCopyVersion).where(eq(adCopyVersion.briefId, briefId)).limit(1)).length)) return { ok: true, id: last?.id ?? null, fresh: false };
+    if (first && (last || flow.own || (await tx.select({ id: adCopyVersion.id }).from(adCopyVersion).where(eq(adCopyVersion.briefId, briefId)).limit(1)).length)) return { ok: true, id: last?.id ?? null, fresh: false };
     if (last && (last.state === "waiting" || last.state === "writing")) {
-      const source = sourceOf({ ...row, brief: briefSchema.parse(row.brief), flow: await flowOf(row, tx) });
+      const source = sourceOf({ ...row, brief: briefSchema.parse(row.brief), flow });
       if (kind === "details" || last.source === null || last.source === source) return { ok: true, id: last.id, fresh: false };
       await cancel(tx, last.id);
     }
     if (kind === "texts" ? !copiesLeft(memberId) : !allow(`generator-details:${memberId}`, FILLS_PER_HOUR, HOUR)) return { ok: false, error: "rate_limited" };
     const [made] = await tx.insert(adWriting).values({ briefId, kind, hint: hint?.trim().slice(0, 500), createdById: memberId }).returning({ id: adWriting.id });
+    if (kind === "texts") {
+      // A text of the member's own goes on beside the ones asked for now.
+      const [shown] = await tx
+        .select({ pkg: adCopyVersion.content, model: adCopyVersion.model })
+        .from(adCopyVersion)
+        .where(and(eq(adCopyVersion.briefId, briefId), flow.pick ? eq(adCopyVersion.id, flow.pick.versionId) : undefined))
+        .orderBy(desc(adCopyVersion.n))
+        .limit(1);
+      const written = shown?.pkg.ads[ownAt(shown)];
+      await tx.update(adBrief).set({ flow: { ...flow, own: flow.own ?? (written ? wordsOf(written) : null), asked: { run: made.id, pick: flow.pick } } }).where(eq(adBrief.id, briefId));
+    }
     return { ok: true, id: made.id, fresh: true };
   });
   if (!started.ok) return started;
@@ -241,24 +254,46 @@ async function withoutRunware(source: CopySource, hint: string | null, { id, mem
   return answer.ok ? { ok: true, ...enforceLimits(answer.data, source.goal), model: answer.model, cost: answer.costUsd } : answer;
 }
 
-/** A whole set becomes a version. The member then picks again, unless they picked or corrected one while the others were written: their words go on in it. */
+/**
+ * A whole set becomes a version. The member then picks again, unless they picked or corrected one while the others were
+ * written: their words go on in it, over the text they read, with its own notes and picture. So does a pick they made
+ * among the former texts meanwhile.
+ */
 async function keepTexts(tx: Tx, { id, briefId, createdById }: Claimed, { source, hint, written: { pkg, flags, model, cost } }: { source: CopySource; hint: string | null; written: WrittenTexts }) {
-  const [row] = await tx.select({ id: adBrief.id, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, briefId)).for("update");
+  const [row] = await tx.select({ id: adBrief.id, brief: adBrief.brief, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, briefId)).for("update");
   if (!row) return;
-  const [mine] = await tx.update(adWriting).set({ state: "done" }).where(and(eq(adWriting.id, id), eq(adWriting.state, "writing"))).returning({ id: adWriting.id });
+  const [mine] = await tx.update(adWriting).set({ state: "done" }).where(and(eq(adWriting.id, id), eq(adWriting.state, "writing"))).returning({ parts: adWriting.parts });
   if (!mine) return;
   const versionId = await insertVersion(briefId, { content: pkg, flags, edited: false, model, cost, createdById }, tx);
   if (!versionId) return;
-  await tx.update(adWriting).set({ versionId }).where(eq(adWriting.id, id));
   const flow = await flowOf(row, tx);
-  const draft = flow.draft?.run === id && pkg.ads[flow.draft.adIndex] ? flow.draft : null;
-  let pick: Picked | null = null;
-  if (draft) {
-    const ads = pkg.ads.map((ad, i) => ({ ...ad, ...adText.safeParse(draft.texts[i]).data }));
-    const kept = JSON.stringify(ads) === JSON.stringify(pkg.ads) ? versionId : await corrected(briefId, createdById, { pkg, model }, { ads }, source.goal, tx);
-    if (kept) pick = { versionId: kept, adIndex: draft.adIndex };
+  const draft = flow.draft?.run === id ? flow.draft : null;
+  const ads: CopyPackage["ads"] = [...pkg.ads];
+  /** Where each text they were at stands now: a second answer of the AI may have fewer. */
+  const at = new Map<number | null, number>();
+  for (const [key, typed] of Object.entries(draft?.texts ?? {})) {
+    const i = Number(key);
+    const read = mine.parts.ads?.[i]?.ad ?? ads[i];
+    if (!read) continue;
+    at.set(i, i < pkg.ads.length ? i : ads.length);
+    ads[at.get(i) ?? i] = { ...read, ...withWords(read, typed) };
   }
-  const change: Flow = { ...flow, hint, textsFor: source.source, pick, before: null, ...(pick && { imageId: null, videoId: null }), ...(flow.draft?.run && { draft: null }) };
+  const own = draft?.adIndex === null ? adText.safeParse(flow.own) : null;
+  if (own?.success) at.set(null, ads.push(ownAd(own.data, briefSchema.parse(row.brief))) - 1);
+  const kept = isDeepStrictEqual(ads, pkg.ads) ? versionId : await corrected(briefId, createdById, { pkg, model }, { ads }, source.goal, tx);
+  await tx.update(adWriting).set({ versionId: kept ?? versionId }).where(eq(adWriting.id, id));
+  const chosen = draft && at.get(draft.adIndex);
+  const pick: Picked | null = kept && chosen !== null && chosen !== undefined ? { versionId: kept, adIndex: chosen } : null;
+  const repicked = flow.asked?.run === id && flow.pick !== null && !isDeepStrictEqual(flow.asked.pick, flow.pick);
+  const change: Flow = {
+    ...flow,
+    hint,
+    textsFor: source.source,
+    asked: null,
+    ...(draft && { draft: null }),
+    ...(own?.success && { own: null }),
+    ...(!repicked && { pick, before: null, ...(pick && { imageId: null, videoId: null }) }),
+  };
   await tx.update(adBrief).set({ flow: change, updatedById: createdById, updatedAt: new Date() }).where(eq(adBrief.id, briefId));
 }
 

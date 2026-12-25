@@ -19,11 +19,11 @@ import { suggestedBudget, type Suggestion } from "@/lib/manager/builder";
 import { latestAudit, type SavedOffer } from "@/lib/manager/offer";
 import { briefFromOffer } from "@/lib/manager/offer-rules";
 import type { Result, Tx } from "@/lib/team";
-import { FORMATS, type Format, IMAGE_MODELS, MAX_PHOTO, MIN_PHOTO_SIDE } from "./constants";
+import { FORMATS, type Format, IMAGE_MODELS, LAST_TEXT, MAX_PHOTO, MIN_PHOTO_SIDE } from "./constants";
 import { cut, enforceLimits } from "./enforce";
-import { type Brief, briefSchema, type CopyPackage, type FormProposal } from "./schema";
+import { type Brief, briefSchema, type CopyPackage, type FormProposal, ownAt } from "./schema";
 import { flowOf, getBrief, insertVersion, keepFlow, startImages, storePhoto, winnerAds } from "./service";
-import { addressesOf, type AdText, adText, CHAT_WORDS, CTA_CODES, type Flow, freeName, joinOf, outcomeOf, type Picked, pickShape, reachedStep, siteOf, type Step, typedText } from "./steps";
+import { addressesOf, type AdText, adText, CHAT_WORDS, CTA_CODES, type Flow, freeName, joinOf, outcomeOf, type Picked, pickShape, reachedStep, siteOf, type Step, typedText, withWords } from "./steps";
 import { campaignOf, type Target, targetFor } from "./target";
 
 // Feature 024: a new ad in five steps on top of the generator (006) and the publish (015). Every step keeps its choice in
@@ -143,15 +143,11 @@ export async function textWriter(): Promise<"runware" | "openrouter" | null> {
   return setting.provider === "openrouter" && available.includes("openrouter") ? "openrouter" : null;
 }
 
-/** The package around a text a member wrote alone: for leads a simple form, and the offer as what a picture should show. */
-function ownPackage(text: AdText, brief: Brief, goal: Goal): CopyPackage {
-  return {
-    analysis: null,
-    hooks: [],
-    ads: [{ ...text, angle: "", hook: "", image: { concept: `A photo that shows this offer: ${cut(brief.offer, 500)}`, onImageText: "", style: "" }, compliance: [] }],
-    form: goal === "leads" ? proposalOf({ form: null }, text, brief.language) : null,
-  };
-}
+type Written = CopyPackage["ads"][number];
+/** A text a member wrote alone as one of a version's, with the offer as what a picture should show. */
+export const ownAd = (text: AdText, { offer }: Pick<Brief, "offer">): Written => ({ ...text, angle: "", hook: "", image: { concept: `A photo that shows this offer: ${cut(offer, 500)}`, onImageText: "", style: "" }, compliance: [], own: true });
+/** The package around texts nobody wrote as a whole set: for leads a simple form. */
+const packageOf = (ads: Written[], text: AdText, { language }: Brief, goal: Goal): CopyPackage => ({ analysis: null, hooks: [], ads, form: goal === "leads" ? proposalOf({ form: null }, text, language) : null });
 
 const versionIn = async (id: string, versionId: string, on: Tx | typeof db = db) =>
   (await on.select({ pkg: adCopyVersion.content, model: adCopyVersion.model, edited: adCopyVersion.edited, createdById: adCopyVersion.createdById, createdAt: adCopyVersion.createdAt }).from(adCopyVersion).where(and(eq(adCopyVersion.id, versionId), eq(adCopyVersion.briefId, id))))[0];
@@ -161,23 +157,29 @@ export async function corrected(id: string, memberId: string | null, from: { pkg
   const { pkg, flags } = enforceLimits({ ...from.pkg, ...change }, goal);
   return insertVersion(id, { content: pkg, flags, edited: true, model: from.model, cost: 0, createdById: memberId }, on);
 }
-const withAd = (pkg: CopyPackage, index: number, change: Partial<CopyPackage["ads"][number]>) => ({ ads: pkg.ads.map((a, i) => (i === index ? { ...a, ...change } : a)) });
+const withAd = (pkg: CopyPackage, index: number, change: Partial<Written>) => ({ ads: pkg.ads.map((a, i) => (i === index ? { ...a, ...change } : a)) });
 
 export const textChoice = z.strictObject({
   versionId: z.uuid().nullable(),
   /** The run whose texts have no version (yet): it still writes, or stopped before the whole set. */
   run: z.uuid().nullable().default(null),
-  adIndex: z.number().int().min(0).max(4),
+  /** The text's number in the version or the run; none is the member's own text (`flow.own`, `ownAt`), wherever it stands. */
+  adIndex: z.number().int().min(0).max(LAST_TEXT).nullable(),
   text: typedText,
-  /** The picked text, and the words typed into a run's text, as this page knew them; left out, whatever is there gives way. */
+  /** The picked text, and the words of this one, as this page knew them; left out, whatever is there gives way. */
   knownPick: pickShape.nullable().optional(),
   knownText: typedText.nullable().optional(),
+  /** What the same page sent just before and had no answer for, because that was lost or the page is being closed. */
+  sent: z.strictObject({ adIndex: z.number().int().min(0).max(LAST_TEXT).nullable(), text: typedText }).optional(),
 });
 type TextChoice = z.input<typeof textChoice>;
 
 const changedElsewhere = { ok: false, error: "changed_elsewhere" } as const;
 const alike = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-const wordsOf = ({ primaryText, headline, description, cta }: AdText): AdText => ({ primaryText, headline, description, cta });
+export const wordsOf = ({ primaryText, headline, description, cta }: AdText): AdText => ({ primaryText, headline, description, cta });
+/** Whether somebody else changed words since a page read them (`known`): then nobody's go without a question. */
+const movedOn = (now: AdText | null, known: AdText | null, { text, sent, adIndex }: TextChoice) =>
+  now !== null && !alike(now, known && wordsOf(known)) && !alike(now, wordsOf(text)) && !(sent?.adIndex === adIndex && alike(now, wordsOf(sent.text)));
 /** Corrections typed in one go are one version of the history, not one for every pause. */
 const ONE_GO_MS = 10 * 60_000;
 
@@ -190,9 +192,9 @@ async function lockedAd(tx: Tx, id: string): Promise<{ row: Row; flow: Flow } | 
 const runOf = async (tx: Tx, id: string, run: string) => (await tx.select().from(adWriting).where(and(eq(adWriting.id, run), eq(adWriting.briefId, id), eq(adWriting.kind, "texts"))))[0];
 
 /**
- * The text a member picked, with their corrections; without a version, a text of their own, or one that was finished by a
- * run that stopped before the whole set. Another text needs its picture chosen again; the picture of the one before comes
- * back with it.
+ * The text a member picked, with their corrections: one of a version's, one that was finished by a run that stopped
+ * before the whole set, or a text of their own, which goes beside the ones there are. Another text needs its picture
+ * chosen again; the picture of the one before comes back with it.
  */
 export async function chooseText(id: string, memberId: string, choice: TextChoice): Promise<Result<{ pick: Picked }>> {
   const words = adText.safeParse(choice.text);
@@ -202,58 +204,81 @@ export async function chooseText(id: string, memberId: string, choice: TextChoic
     if (!locked) return notFound;
     const { row, flow } = locked;
     const { goal } = flow;
-    const { adIndex } = choice;
+    const { adIndex, sent } = choice;
+    const brief = briefSchema.parse(row.brief);
     const keep = async (pick: Picked, change: Partial<Flow>): Promise<Result<{ pick: Picked }>> => {
       const kept = await keepFlow(id, { ...change, pick }, memberId, tx);
       // The member went on: what a stopped run left behind has served.
       await tx.update(adWriting).set({ versionId: pick.versionId }).where(and(eq(adWriting.briefId, id), eq(adWriting.kind, "texts"), inArray(adWriting.state, ["failed", "cancelled"]), isNull(adWriting.versionId)));
       return kept.ok ? { ok: true, pick } : kept;
     };
-    const none = { imageId: null, videoId: null, before: null, draft: null } as const;
+    // Once it is picked, a member's own text lives in the version.
+    const served = { draft: null, ...(adIndex === null && { own: null }) };
+    const none = { imageId: null, videoId: null, before: null, ...served } as const;
     const run = choice.run ? await runOf(tx, id, choice.run) : null;
     if (choice.run && !run) return notFound;
-    // The whole set came meanwhile: the words go on top of what was made of them.
-    const versionId = run?.versionId ? (flow.pick?.versionId ?? run.versionId) : choice.versionId;
+    if (adIndex === null && choice.knownText !== undefined && movedOn(flow.own && wordsOf(flow.own), choice.knownText, choice)) return changedElsewhere;
     if (run && !run.versionId) {
       // Only finished texts count, and only once nothing more is coming.
       const finished = run.state === "failed" || run.state === "cancelled" ? (run.parts.ads ?? []).flatMap(({ ad }, i) => (ad ? [{ ad, i }] : [])) : [];
-      const at = finished.findIndex(({ i }) => i === adIndex);
-      if (at < 0) return invalid;
+      if (!finished.some(({ i }) => adIndex === null || i === adIndex)) return invalid;
       const typed = flow.draft?.run === run.id ? flow.draft.texts : {};
-      const ads = finished.map(({ ad, i }) => ({ ...ad, ...(i === adIndex ? words.data : adText.safeParse(typed[i]).data) }));
-      const { language } = briefSchema.parse(row.brief);
-      const { pkg, flags } = enforceLimits({ analysis: null, hooks: [], ads, form: goal === "leads" ? proposalOf({ form: null }, words.data, language) : null }, goal);
+      const now = adIndex === null ? undefined : typed[adIndex];
+      if (choice.knownText !== undefined && movedOn(now ? wordsOf(now) : null, choice.knownText, choice)) return changedElsewhere;
+      const ads: Written[] = finished.map(({ ad, i }) => ({ ...ad, ...(i === adIndex ? words.data : withWords(ad, typed[i])) }));
+      const own = adIndex === null ? words : adText.safeParse(flow.own);
+      if (own.success) ads.push(ownAd(own.data, brief));
+      const { pkg, flags } = enforceLimits(packageOf(ads, words.data, brief, goal), goal);
       const made = await insertVersion(id, { content: pkg, flags, edited: true, model: "unfinished", cost: 0, createdById: memberId }, tx);
       if (!made) return notFound;
-      return keep({ versionId: made, adIndex: at }, { ...none, textsFor: run.source });
-    }
-    if (versionId === null) {
-      const { pkg, flags } = enforceLimits(ownPackage(words.data, briefSchema.parse(row.brief), goal), goal);
-      const own = await insertVersion(id, { content: pkg, flags, edited: true, model: "own", cost: 0, createdById: memberId }, tx);
-      return own ? keep({ versionId: own, adIndex: 0 }, { ...none, textsFor: null }) : notFound;
+      return keep({ versionId: made, adIndex: adIndex === null ? ads.length - 1 : finished.findIndex(({ i }) => i === adIndex) }, { ...none, textsFor: run.source, ...(own.success && { own: null }) });
     }
     // Texts written for another goal may have a button this one does not take.
     const wanted = { ...words.data, cta: fittingCta(goal, words.data.cta) };
+    // The whole set came meanwhile: the words go on top of what was made of them.
+    let versionId = run?.versionId ?? choice.versionId;
+    if (versionId === null) {
+      if (adIndex !== null) return invalid;
+      const { pkg, flags } = enforceLimits(packageOf([ownAd(wanted, brief)], wanted, brief, goal), goal);
+      const own = await insertVersion(id, { content: pkg, flags, edited: true, model: "own", cost: 0, createdById: memberId }, tx);
+      return own ? keep({ versionId: own, adIndex: 0 }, { ...none, textsFor: null }) : notFound;
+    }
     if (!run && choice.knownPick !== undefined && !alike(choice.knownPick, flow.pick)) {
+      const picked = flow.pick && (await versionIn(id, flow.pick.versionId, tx));
+      const now = flow.pick && picked?.pkg.ads[flow.pick.adIndex];
+      const isAt = (index: number | null) => (index === null ? picked && ownAt(picked) : index) === flow.pick?.adIndex;
+      if (!flow.pick || !now) return changedElsewhere;
       // Saved already, and only the answer was lost: not a change of somebody else's.
-      const now = flow.pick?.adIndex === adIndex ? (await versionIn(id, flow.pick.versionId, tx))?.pkg.ads[adIndex] : undefined;
-      return flow.pick && now && alike(wordsOf(now), wordsOf(wanted)) ? { ok: true, pick: flow.pick } : changedElsewhere;
+      if (isAt(adIndex) && alike(wordsOf(now), wordsOf(wanted))) return { ok: true, pick: flow.pick };
+      if (!sent || !isAt(sent.adIndex) || !alike(wordsOf(now), wordsOf({ ...sent.text, cta: fittingCta(goal, sent.text.cta) }))) return changedElsewhere;
+      versionId = flow.pick.versionId;
     }
     const version = await versionIn(id, versionId, tx);
-    const chosen = version?.pkg.ads[adIndex];
-    if (!chosen) return notFound;
-    const same = flow.pick?.versionId === versionId && flow.pick.adIndex === adIndex;
+    if (!version) return notFound;
+    const beside = adIndex === null && ownAt(version) < 0;
+    const at = beside ? version.pkg.ads.length : (adIndex ?? ownAt(version));
+    const chosen = version.pkg.ads[at];
+    if (!chosen && !beside) return notFound;
+    if (run && chosen && choice.knownText !== undefined) {
+      // As the page had it: the AI's words, with what was typed over them by then.
+      const read = adIndex === null ? choice.knownText : withWords(run.parts.ads?.[adIndex]?.ad ?? chosen, choice.knownText ?? undefined);
+      if (movedOn(wordsOf(chosen), read, choice)) return changedElsewhere;
+    }
+    const same = flow.pick?.versionId === versionId && flow.pick.adIndex === at;
     let kept: string | null = versionId;
-    if (!alike(wordsOf(chosen), wordsOf(wanted))) {
+    if (beside || !alike(wordsOf(chosen), wordsOf(wanted))) {
+      // The set a run wrote is known by its newest version.
+      const runs = await tx.select({ id: adWriting.id }).from(adWriting).where(and(eq(adWriting.versionId, versionId), eq(adWriting.state, "done")));
       if (same && version.edited && version.createdById === memberId && version.createdAt.getTime() > Date.now() - ONE_GO_MS) await dropUnused(tx, versionId);
-      kept = await corrected(id, memberId, version, withAd(version.pkg, adIndex, wanted), goal, tx);
+      kept = await corrected(id, memberId, version, beside ? { ads: [...version.pkg.ads, ownAd(wanted, brief)] } : withAd(version.pkg, at, wanted), goal, tx);
+      if (runs.length) await tx.update(adWriting).set({ versionId: kept }).where(inArray(adWriting.id, runs.map((r) => r.id)));
     }
     if (!kept) return notFound;
-    const pick = { versionId: kept, adIndex };
-    if (same) return keep(pick, { draft: null });
+    const pick = { versionId: kept, adIndex: at };
+    if (same) return keep(pick, served);
     const { before } = flow;
     const [picture] = before && alike(before.pick, pick) && before.imageId ? await tx.select({ id: adImage.id }).from(adImage).where(eq(adImage.id, before.imageId)) : [];
-    return keep(pick, { draft: null, imageId: picture ? picture.id : null, videoId: picture && before ? before.videoId : null, before: flow.pick && flow.imageId ? { pick: flow.pick, imageId: flow.imageId, videoId: flow.videoId } : before });
+    return keep(pick, { ...served, imageId: picture ? picture.id : null, videoId: picture && before ? before.videoId : null, before: flow.pick && flow.imageId ? { pick: flow.pick, imageId: flow.imageId, videoId: flow.videoId } : before });
   });
 }
 
@@ -264,33 +289,43 @@ const dropUnused = (tx: Tx, versionId: string) =>
       eq(adCopyVersion.id, versionId),
       sql`not exists (select 1 from ad_image i where i.copy_version_id = ${versionId})`,
       sql`not exists (select 1 from ad_publish p where p.copy_version_id = ${versionId})`,
-      sql`not exists (select 1 from ad_writing w where w.version_id = ${versionId} and w.state = 'done')`,
     ),
   );
 
-/** Keeps what a member picked and typed so far: in the version there is, or, before there is one, beside the run (`flow.draft`). */
+/**
+ * Keeps what a member picked and typed so far: in the version there is, or, before there is one, beside the run
+ * (`flow.draft`) and as their own text (`flow.own`). `pick`: the version it went into, if any.
+ */
 export async function keepText(id: string, memberId: string, choice: TextChoice): Promise<Result<{ pick: Picked | null }>> {
-  if (choice.versionId) return chooseText(id, memberId, choice);
-  const run = choice.run ?? null;
-  const kept = await db.transaction(async (tx): Promise<Result<{ pick: Picked | null; whole: boolean }>> => {
+  const { adIndex, text, knownText, run = null } = choice;
+  // Their own text is kept also while it is too short to go on with.
+  const own = adIndex === null;
+  const whole = !own || adText.safeParse(text).success;
+  if (choice.versionId && whole) return chooseText(id, memberId, choice);
+  const kept = await db.transaction(async (tx): Promise<Result<{ into: boolean }>> => {
     const locked = await lockedAd(tx, id);
     if (!locked) return notFound;
     const { flow } = locked;
-    const { adIndex, text, knownText } = choice;
-    if (run) {
-      const found = await runOf(tx, id, run);
-      if (!found) return notFound;
-      if (found.versionId) return { ok: true, pick: null, whole: true };
-      if (!found.parts.ads?.[adIndex]?.ad) return invalid;
-    }
-    const texts = flow.draft?.run === run ? flow.draft.texts : {};
-    const now = texts[adIndex] ? wordsOf(texts[adIndex]) : null;
-    if (knownText !== undefined && !alike(now, knownText && wordsOf(knownText)) && !alike(now, wordsOf(text))) return changedElsewhere;
-    const saved = await keepFlow(id, { draft: { run, adIndex, texts: { ...texts, [adIndex]: text } } }, memberId, tx);
-    return saved.ok ? { ok: true, pick: flow.pick, whole: false } : saved;
+    const found = run ? await runOf(tx, id, run) : null;
+    if (run && !found) return notFound;
+    if (found?.versionId && whole) return { ok: true, into: true };
+    if (!own && !found?.parts.ads?.[adIndex]?.ad) return invalid;
+    const texts = found && flow.draft?.run === found.id ? flow.draft.texts : {};
+    const now = own ? flow.own : (texts[adIndex] ?? null);
+    if (knownText !== undefined && movedOn(now && wordsOf(now), knownText, choice)) return changedElsewhere;
+    const saved = await keepFlow(
+      id,
+      {
+        ...(own && { own: text.primaryText.trim() || text.headline.trim() || text.description.trim() ? text : null }),
+        ...(found && !found.versionId && { draft: { run: found.id, adIndex, texts: own ? texts : { ...texts, [adIndex]: text } }, asked: { run: found.id, pick: flow.pick } }),
+      },
+      memberId,
+      tx,
+    );
+    return saved.ok ? { ok: true, into: false } : saved;
   });
   if (!kept.ok) return kept;
-  return kept.whole ? chooseText(id, memberId, choice) : { ok: true, pick: kept.pick };
+  return kept.into ? chooseText(id, memberId, choice) : { ok: true, pick: null };
 }
 
 // ---- Step 3: the picture
@@ -384,6 +419,8 @@ export type PlaceStart = {
   joined: Joinable | null;
   /** Why the campaign or ad set the ad was meant for cannot take it: said, never replaced on the quiet. */
   refused: string | null;
+  /** The Page chosen before, when it is not among the account's now: the member picks another, or waits. */
+  pageGone: string | null;
   /** What an ad for sales can count them by. */
   pixels: AdPixel[];
   /** The step's fields as they start; what nobody knows yet is an empty text. */
@@ -457,10 +494,11 @@ export async function placeStart(memberId: string, id: string): Promise<Result<P
   const joined = read?.ok ? read.adset : null;
   const own = joined?.pageId ? pages.find((p) => p.id === joined.pageId) : undefined;
   const refused = wanted && !wantedCampaign ? "target_gone" : read && !read.ok ? read.error : joined?.pageId && !own ? "adset_other_page" : null;
-  const common = { joined: refused ? null : joined, refused, goal, account, pages, campaigns, pixels, suggestion, language, proposal, words };
-  const suggested = suggestion ? String(suggestion.amount) : "";
   const kept = place && pages.find((p) => p.id === place.pageId);
-  const page = kept ?? own ?? pages.find((p) => p.id === last.pageId) ?? pages[0];
+  // A Page a member chose is not swapped for another on the quiet.
+  const page = kept ?? own ?? (place ? undefined : (pages.find((p) => p.id === last.pageId) ?? pages[0]));
+  const common = { joined: refused ? null : joined, refused, pageGone: place && !page ? place.pageName : null, goal, account, pages, campaigns, pixels, suggestion, language, proposal, words };
+  const suggested = suggestion ? String(suggestion.amount) : "";
   /** What only the ad's goal asks for, as it starts, with the addresses known for the Page: the form, the site (with the pixel) or the chat. */
   const fresh = async (): Promise<Pick<Place, "websiteUrl" | "form" | "pixel" | "chat">> => {
     if (goal === "messages") return { websiteUrl: page ? CHAT_APPS.messenger.link(page.id) : "", chat: { app: "messenger", ...CHAT_WORDS[language] } };
@@ -472,16 +510,17 @@ export async function placeStart(memberId: string, id: string): Promise<Result<P
     const name = freeName(`${found.name} · ${account.today}`.slice(0, 190), page?.forms.map((f) => f.name) ?? []);
     return { websiteUrl, form: { kind: "new", name, privacyUrl, questions: proposal.questions.map((_, i) => i).slice(0, 3) } };
   };
-  if (kept) {
-    // Not known is not gone: the chat a member chose is not swapped for another over a failed read.
-    if (place.chat?.app === "whatsapp" && kept.whatsappError) return { ok: false, error: kept.whatsappError };
-    const draft = fitting(place, { form: proposal });
+  if (place) {
+    // Not known is not gone: the chat or the form a member chose is not swapped for another over a failed read.
+    if (place.chat?.app === "whatsapp" && kept?.whatsappError) return { ok: false, error: kept.whatsappError };
+    if (place.form?.kind === "existing" && kept?.formsError) return { ok: false, error: kept.formsError };
+    const draft = fitting(kept ? place : { ...place, pageId: page?.id ?? "", pageName: page?.name ?? "", instagramId: null }, { form: proposal });
     const { form, pixel, chat } = draft;
     // Deleted or archived in Meta since it was chosen: a new one, as if nothing had been.
     if (wanted && !wantedCampaign) Object.assign(draft, { campaign: newCampaign(found.name, account), dailyBudget: place.dailyBudget || suggested });
-    if (form?.kind === "existing" && !kept.forms.some((f) => f.id === form.id)) draft.form = (await fresh()).form;
+    if (form?.kind === "existing" && !page?.forms.some((f) => f.id === form.id)) draft.form = (await fresh()).form;
     if (pixel && !pixels.some((p) => p.id === pixel.id)) draft.pixel = (await fresh()).pixel;
-    if ((chat?.app === "whatsapp" && !kept.whatsapp) || (chat?.app === "instagram" && !kept.instagram)) draft.chat = { ...chat, app: "messenger" };
+    if ((chat?.app === "whatsapp" && !page?.whatsapp) || (chat?.app === "instagram" && !page?.instagram)) draft.chat = { ...chat, app: "messenger" };
     if (place.startDate < account.today) draft.startDate = account.tomorrow;
     return { ok: true, ...common, draft };
   }

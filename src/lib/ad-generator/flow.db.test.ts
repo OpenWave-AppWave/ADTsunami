@@ -32,6 +32,9 @@ type Write = { edge: string; fields: URLSearchParams };
 let writes: Write[];
 /** Whether the Page has a form a member made earlier. */
 let hasForm: boolean;
+/** Meta does not answer for forms now, or does not show the Page. */
+let formsDown = false;
+let pageGone = false;
 /** The edge Meta refuses, until cleared, and what happens while it creates a campaign. */
 let refused: string | null;
 let meanwhile: (() => Promise<unknown>) | null;
@@ -61,10 +64,11 @@ function meta(method: string, path: string, body: string) {
       ],
     });
   }
-  if (edge === "promote_pages") return json({ data: [{ id: OTHER_PAGE }, { id: PAGE }] });
+  if (edge === "promote_pages") return json({ data: [{ id: OTHER_PAGE }, ...(pageGone ? [] : [{ id: PAGE }])] });
   if (edge === "adspixels") return json({ data: pixels });
   if (id === `act_${ACCOUNT}` && !edge) return json({ id, default_dsa_beneficiary: "Ogrody", default_dsa_payor: "Ogrody" });
   if ((id === PAGE || id === OTHER_PAGE) && !edge) return whatsapp === null ? json({ error: { message: "later", type: "OAuthException", code: 2 } }, 500) : json({ id, has_whatsapp_business_number: whatsapp });
+  if (edge === "leadgen_forms" && formsDown) return json({ error: { message: "later", type: "OAuthException", code: 2 } }, 500);
   if (edge === "leadgen_forms") return json({ data: hasForm && id === PAGE ? [{ id: "6241", name: "Wycena", status: "ACTIVE", created_time: "2026-12-01T10:00:00+0000" }] : [] });
   if (id === "6241") {
     return json({
@@ -237,7 +241,7 @@ describe("the texts", () => {
   it("can be a member's own, without any AI", async () => {
     const id = await newAd();
     const text = { primaryText: "Zielony trawnik.", headline: "Ogród bez pracy", description: "", cta: "sign_up" as const };
-    expect(await chooseText(id, memberId, { versionId: null, adIndex: 0, text })).toMatchObject({ ok: true });
+    expect(await chooseText(id, memberId, { versionId: null, adIndex: null, text })).toMatchObject({ ok: true });
     const { versions, step } = await opened(id);
     expect(step).toBe("image");
     expect(versions[0].pkg.ads).toHaveLength(1);
@@ -403,6 +407,17 @@ describe("a place kept from before", () => {
     expect(await placeStart(memberId, id)).toMatchObject({ ok: true, draft: { form: { kind: "existing", id: "6241" } } });
     hasForm = false;
     expect(await placeStart(memberId, id)).toMatchObject({ ok: true, draft: { dailyBudget: "33", pageId: PAGE, form: { kind: "new", questions: [0] } } });
+  });
+
+  it("is not swapped for another Page or form while Meta does not show the chosen one", async () => {
+    const { id } = await placed({ kind: "existing", id: "6241" });
+    formsDown = true;
+    expect((await placeStart(memberId, id)).ok).toBe(false);
+    formsDown = false;
+    pageGone = true;
+    expect(await placeStart(memberId, id)).toMatchObject({ ok: true, pageGone: "Ogrody", draft: { pageId: "", dailyBudget: "33" } });
+    pageGone = false;
+    expect(await placeStart(memberId, id)).toMatchObject({ ok: true, pageGone: null, draft: { pageId: PAGE, form: { id: "6241" } } });
   });
 
   it("opens with form headlines Meta takes when the AI wrote longer ones", async () => {

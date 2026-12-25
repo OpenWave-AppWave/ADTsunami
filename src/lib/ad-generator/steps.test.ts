@@ -3,7 +3,7 @@ import { GOAL_CTAS } from "@/lib/ad-goals";
 import { CHAT_LIMITS, LEAD_CTAS, LINK_CTAS, type Place, placeInput, type PublishPlan } from "@/lib/ad-publish-plan";
 import type { Cta } from "./schema";
 import { briefSchema } from "./schema";
-import { addressesOf, adoptOffer, autoName, CHAT_WORDS, CTA_CODES, type Flow, flowSchema, freeName, mergeOffer, NO_FLOW, noteKey, type Offer, openStep, outcomeOf, placeAfter, reachedStep, settleOffer, siteAfter, siteOf, tickedNotes } from "./steps";
+import { addressesOf, adoptOffer, autoName, CHAT_WORDS, CTA_CODES, type Flow, flowSchema, freeName, mergeOffer, NO_FLOW, noteKey, type Offer, offerToKeep, openStep, outcomeOf, placeAfter, reachedStep, settleOffer, siteAfter, siteOf, tickedNotes } from "./steps";
 
 const pick = { versionId: "2a5e1d3c-3b1f-4b55-8f0a-5d7c9e0b1a22", adIndex: 1 };
 const imageId = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e44";
@@ -49,6 +49,28 @@ describe("the first step while more than one hand writes it", () => {
     // Kept over theirs, once the member said so.
     const base = settleOffer(known, now, conflicts);
     expect(mergeOffer(base, offer({ avatar: "Moje", proof: "Moje" }), now, { avatar: "Od AI" }).conflicts).toEqual([]);
+  });
+});
+
+describe("what the first step saves by itself", () => {
+  const offer = (change: Partial<Offer> = {}): Offer => ({ name: "Ogród", goal: "leads", brief: briefSchema.parse({ offer: "Ogrody" }), accountId: null, referenceAdId: null, referenceCopy: "", join: null, ...change });
+  const join = { campaignId: "7300", adsetId: null };
+  const kept = offer({ accountId: "1", join });
+
+  it("leaves the account and the campaign that are only out of reach", () => {
+    const start = offer({ accountId: null, join: null });
+    const typed = offer({ accountId: null, join: null, name: "Nowa" });
+    expect(offerToKeep(typed, start, kept, kept)).toEqual({ ...kept, name: "Nowa" });
+  });
+
+  it("takes the ones a member chose, also back to the one it opened with", () => {
+    const gone = offer({ accountId: null });
+    expect(offerToKeep(offer({ accountId: "2" }), gone, kept, kept)).toMatchObject({ accountId: "2" });
+    const usual = offer({ accountId: "3" });
+    const none = offer();
+    expect(offerToKeep(usual, usual, none, none).accountId).toBeNull();
+    expect(offerToKeep(usual, usual, none, offer({ accountId: "2" })).accountId).toBe("3");
+    expect(offerToKeep(offer({ accountId: "1" }), kept, kept, kept).join).toBeNull();
   });
 });
 

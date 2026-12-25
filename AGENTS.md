@@ -241,14 +241,18 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   minutes, is ended by whoever looks (`endDead`). `parts` is only for the screen: a text of it can be picked once it is
   whole, valid and within Meta's limits (`TextPart.ad`), and becomes an `ad_copy_version` with the whole set or, from a
   run that stopped, when the member goes on with it.
+- A text the member wrote alone counts as a text everywhere: nothing paid is asked for by itself while there is one. It is
+  kept in `flow.own` beside whatever the AI writes, and once picked as the ad with `own` in the version (`ownAt`); a choice
+  names it with `adIndex: null`. Words typed into a run go over the text the member read (`parts`), field by field (`withWords`).
 - Who wrote a detail: `flow.filled` keeps the AI's words, and a detail that reads otherwise is the member's; the AI writes
   only into empty details and its own (`keepDetails`). Its details for an offer that changed since (`filledFor`) stay on
   screen but not in the texts' prompt (`briefOf`). Texts know what they were written from (`sourceOf`, `flow.textsFor`): a new
   thing the prompt uses belongs into it, or nobody is told that the texts are for an earlier offer.
 - The first two steps save by themselves (`useAutosave`, through `runLeaving`, never as a Server Action, which would render
   the page under the member's hands). A save says what the page knew before (`base` of `saveBrief`, `knownPick` and `knownText`
-  of `keepText`): only what the member changed is saved, and a field somebody else changed meanwhile is a conflict they
-  decide. Corrections typed within 10 minutes replace their own version while nothing was made from it.
+  of `keepText`; `sent`: what it sent last and had no answer for): only what the member changed is saved, and a field somebody
+  else changed meanwhile is a conflict they decide. An account, campaign, Page or form that is only out of reach is never
+  saved as given up (`offerToKeep`, `pageGone`, `formsError`). Corrections typed within 10 minutes replace their own version while nothing was made from it.
 - The goal of a new ad (feature 022, `ad-goals.ts`): leads, traffic, sales or messages, kept in `ad_brief.flow.goal` (none
   kept: leads). It picks the prompt, the buttons, what step 4 asks (`completeFor`: a form, a pixel with its event, a chat)
   and the bodies (`delivery`, `storySpec`, `zernioGoal`); another goal drops the place and asks for other texts. Pixels and

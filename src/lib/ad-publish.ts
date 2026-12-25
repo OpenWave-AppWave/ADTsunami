@@ -121,8 +121,8 @@ async function joinableCampaigns(adAccountId: string, goal: Goal) {
 
 export type JoinableCampaign = Awaited<ReturnType<typeof joinableCampaigns>>[number];
 
-/** `forms` are read for leads and `whatsapp` (a number an ad can open a chat with; `whatsappError`: why nobody knows) for messages, as only they need them. */
-type PageChoice = { id: string; name: string; instagram: { id: string; username: string } | null; forms: { id: string; name: string }[]; whatsapp: boolean; whatsappError?: string };
+/** `forms` are read for leads and `whatsapp` (a number an ad can open a chat with) for messages, as only they need them; `…Error`: why nobody knows. */
+type PageChoice = { id: string; name: string; instagram: { id: string; username: string } | null; forms: { id: string; name: string }[]; formsError?: string; whatsapp: boolean; whatsappError?: string };
 /** A Page an ad can go on, with the addresses last used to publish on it. */
 export type PageTarget = PageChoice & { privacyUrl: string; websiteUrl: string };
 
@@ -134,6 +134,7 @@ async function livePages(source: Source, adAccountId: string, { forms: leads = f
   const parts = (forms: Outcome<ListedForm[]> | null, whatsapp: Outcome<boolean> | null) => ({
     forms: forms?.ok ? usable(forms.value) : [],
     whatsapp: whatsapp?.ok === true && whatsapp.value,
+    ...(forms?.ok === false && { formsError: readError(forms.error, source.kind) }),
     ...(whatsapp?.ok === false && { whatsappError: readError(whatsapp.error, source.kind) }),
   });
   if (source.kind === "native") {

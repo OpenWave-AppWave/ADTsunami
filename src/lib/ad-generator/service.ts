@@ -17,7 +17,7 @@ import { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, type Format, IMAGE_MODE
 import { enforceLimits, type Flag } from "./enforce";
 import { imagePrompt, parseCopy, systemPrompt, userMessage } from "./prompt";
 import { type Brief, briefSchema, type CopyPackage } from "./schema";
-import { autoName, briefOf, type Flow, flowSchema, joinShape, mergeOffer, NO_FLOW, type Offer, type OfferKey, placeAfter } from "./steps";
+import { autoName, briefOf, type Flow, flowSchema, joinShape, mergeOffer, NO_FLOW, type Offer, type OfferKey, pickShape, placeAfter } from "./steps";
 import { targetFor } from "./target";
 
 export { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, IMAGE_MODELS, TEXT_MODEL } from "./constants";
@@ -172,11 +172,11 @@ export function sourceOf({ brief, referenceAdId, referenceCopy, flow }: { brief:
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
-/** Remembers what the newest texts were written from, before it changes; texts from before feature 029 do not know. */
+/** Remembers what the newest texts were written from, before it changes; texts from before feature 029 do not know. A text a member wrote alone is for whatever the offer says. */
 export async function rememberSource(tx: Tx, row: { id: string; brief: Brief; referenceAdId: string | null; referenceCopy: string | null }, flow: Flow) {
   if (flow.textsFor) return;
-  const [written] = await tx.select({ id: adCopyVersion.id }).from(adCopyVersion).where(eq(adCopyVersion.briefId, row.id)).limit(1);
-  if (written) flow.textsFor = sourceOf({ ...row, flow });
+  const [written] = await tx.select({ model: adCopyVersion.model }).from(adCopyVersion).where(eq(adCopyVersion.briefId, row.id)).orderBy(desc(adCopyVersion.n)).limit(1);
+  if (written && written.model !== "own") flow.textsFor = sourceOf({ ...row, flow });
 }
 
 /** A brief's images as its pages show them. */
@@ -217,7 +217,7 @@ export async function getBrief(id: string) {
     .where(eq(adBrief.id, id));
   if (!row) return null;
   const versions = await db
-    .select({ id: adCopyVersion.id, n: adCopyVersion.n, createdAt: adCopyVersion.createdAt, createdBy: user.name, cost: adCopyVersion.cost, pkg: adCopyVersion.content, flags: adCopyVersion.flags, edited: adCopyVersion.edited })
+    .select({ id: adCopyVersion.id, n: adCopyVersion.n, createdAt: adCopyVersion.createdAt, createdBy: user.name, model: adCopyVersion.model, cost: adCopyVersion.cost, pkg: adCopyVersion.content, flags: adCopyVersion.flags, edited: adCopyVersion.edited })
     .from(adCopyVersion)
     .leftJoin(user, eq(user.id, adCopyVersion.createdById))
     .where(eq(adCopyVersion.briefId, id))
@@ -292,12 +292,13 @@ export type SavedBrief = { id: string; /** The texts would be written from somet
 /**
  * Saves the first step, as a new ad without `id`. With `base`, the step as this page knew it, only what the member
  * changed since is saved, and never over other words somebody else saved meanwhile. Another account or goal starts its
- * place anew, without the budget meant for the former one, which waits in `flow.former`.
+ * place anew, without the budget meant for the former one, which waits in `flow.former`. `sent`: see `mergeOffer`.
  */
-export async function saveBrief(id: string | null, input: unknown, memberId: string, base?: unknown): Promise<Result<SavedBrief>> {
+export async function saveBrief(id: string | null, input: unknown, memberId: string, base?: unknown, sent?: unknown): Promise<Result<SavedBrief>> {
   const parsed = briefInput.safeParse(input);
   const known = offerShape.optional().safeParse(base);
-  if (!parsed.success || !known.success || (id !== null && !isId(id))) return invalid;
+  const onTheWay = offerShape.optional().safeParse(sent);
+  if (!parsed.success || !known.success || !onTheWay.success || (id !== null && !isId(id))) return invalid;
   const { dropUpload, hint, join: asked } = parsed.data;
   // One that was kept already was checked when it was chosen, and the fourth step reads it live.
   const newJoin = asked !== undefined && !(known.data && JSON.stringify(asked) === JSON.stringify(known.data.join));
@@ -313,7 +314,7 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
     const flow = row ? await flowOf(row, tx) : { ...NO_FLOW, hint: hint || null };
     const before = row && { ...row, brief: briefSchema.parse(row.brief) };
     const mine: Offer = { ...parsed.data, join: asked === undefined ? flow.join : asked };
-    const { offer, conflicts } = before && known.data ? mergeOffer(known.data, mine, offerOf(before, flow), flow.filled) : { offer: mine, conflicts: [] };
+    const { offer, conflicts } = before && known.data ? mergeOffer(known.data, mine, offerOf(before, flow), flow.filled, onTheWay.data) : { offer: mine, conflicts: [] };
     const { accountId, brief, referenceAdId, join } = offer;
     // A campaign has its goal already.
     const goal = target ? target.goal : offer.goal;
@@ -506,15 +507,16 @@ export async function generateCopy(source: CopySource, focus: string | null, { i
   let cost = 0;
   const done = async <T>(result: T) => (await settleCost(ledger, cost), result);
   const first = await infer(setting.key, { model: TEXT_MODEL, system, user: message, maxTokens: MAX_TOKENS, ...(source.image && { images: [source.image] }) }, { onText, signal });
-  // Not refused by Runware: it may have run, so its estimate stays.
-  if (!first.ok) cost += first.error.free ? 0 : COPY_ESTIMATE_USD;
+  // Not refused by Runware: it may have run, so its estimate stays, unless Runware said what it charged.
+  const lost = (error: runware.RunwareError) => error.cost ?? (error.free ? 0 : COPY_ESTIMATE_USD);
+  if (!first.ok) cost += lost(first.error);
   if (!first.ok) return done({ ok: false as const, error: first.error.code });
   cost += first.value.cost ?? COPY_ESTIMATE_USD;
   let pkg = parseCopy(first.value.text, source.goal);
   if (!pkg) {
     const user = `${message}\n\nYour previous answer (data):\n${first.value.text.slice(0, 60_000)}\n\nIt was not one valid JSON object of the required shape. Answer again with only that JSON object, nothing else.`;
     const repair = await infer(setting.key, { model: TEXT_MODEL, system, user, maxTokens: MAX_TOKENS }, { signal });
-    if (!repair.ok) cost += repair.error.free ? 0 : COPY_ESTIMATE_USD;
+    if (!repair.ok) cost += lost(repair.error);
     if (!repair.ok) return done({ ok: false as const, error: repair.error.code });
     cost += repair.value.cost ?? COPY_ESTIMATE_USD;
     pkg = parseCopy(repair.value.text, source.goal);
@@ -673,7 +675,7 @@ export async function imageFile(imageId: string): Promise<{ bytes: Buffer; type:
 
 // ---- Own photos (feature 022)
 
-export const photoPlace = z.strictObject({ versionId: z.uuid(), adIndex: z.number().int().min(0).max(4) });
+export const photoPlace = pickShape.strict();
 
 /**
  * A member's own photo, kept like a generated image and without its metadata; the bytes decide its type. `place`: the ad

@@ -22,7 +22,7 @@ import { useErrorText } from "@/lib/error-text";
 import { runLeaving, runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { chooseTextAction } from "./actions";
-import { isActive, type Saved, useAutosave, useWriting } from "./live";
+import { isActive, type Saved, unanswered, useAutosave, useWriting } from "./live";
 import { type AiBlock, AiNotice, Elsewhere, NoteText, RunCost, SaveNote, StepBar, useGo } from "./parts";
 
 type Ad = CopyPackage["ads"][number];
@@ -51,6 +51,8 @@ type Props = {
   /** The version on screen; null while nothing is written yet. */
   versionId: string | null;
   ads: Ad[];
+  /** Which of them the member wrote alone; -1: none. */
+  ownIndex: number;
   /** The text picked before, when it is one of these. */
   picked: number | null;
   /** What the AI had written, and what was kept, when the page was rendered. */
@@ -63,17 +65,19 @@ type Props = {
   more?: ReactNode;
 };
 
-/** What the member did with one set of texts: the one they are at, and their words. */
+/** What the member did with one set of texts: the one they are at, and the words of theirs that are not kept yet. */
 type Mine = { set: string; index: number; edits: Record<number, AdText>; editing: boolean };
-/** Words waiting to be saved; `known`: the ones they replace, for texts that have no version yet. */
-type Pending = { set: string; into: "version" | "run" | "own"; adIndex: number; text: AdText; known: AdText | null };
+/** Words waiting to be saved; `known`: the ones they replace. */
+type Pending = { set: string; into: "version" | "run"; index: number; text: AdText; known: AdText | null };
 
-const OWN = "own";
+/** Stands for the member's own text among the numbers of the AI's. */
+const OWN = -1;
 const isText = ({ primaryText, headline }: AdText) => Boolean(primaryText.trim() && headline.trim());
+const wordsOf = ({ primaryText, headline, description, cta }: AdText): AdText => ({ primaryText, headline, description, cta });
 const samePick = (a: Picked | null, b: Picked | null) => a?.versionId === b?.versionId && a?.adIndex === b?.adIndex;
 
 /** Step 2: the texts as ads, each as soon as it is written; one is picked and corrected in place. Without the AI the member writes the text. */
-export function TextStep({ id, goal, versionId, ads, picked, start, pinned, hint: kept, blocked, more }: Props) {
+export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pinned, hint: kept, blocked, more }: Props) {
   const t = useTranslations("newAd.text");
   const tg = useTranslations("generator");
   const errorText = useErrorText("newAd");
@@ -91,22 +95,27 @@ export function TextStep({ id, goal, versionId, ads, picked, start, pinned, hint
   const shownRun = !pinned && run && (active || arrived || stopped?.ads.some((part) => part.ad)) ? run : null;
   // One set of texts keeps its name from its first word to its version, so nothing a member opened closes when it is whole.
   const set = shownRun?.id ?? (start.texts?.state === "done" ? start.texts.id : "first");
-  const cards = shownRun
-    ? shownRun.ads.map(({ text, ad }) => ({ text: { ...text, cta: fittingCta(goal, text.cta ?? GOAL_CTAS[goal][0]) }, ready: ad !== null, notes: ad?.compliance ?? [] }))
-    : // Texts written for another goal may have a button this one does not take.
-      ads.map(({ primaryText, headline, description, cta, compliance }) => ({ text: { primaryText, headline, description, cta: fittingCta(goal, cta) }, ready: true, notes: compliance }));
+  // Texts written for another goal may have a button this one does not take.
+  const fitted = (text: AdText): AdText => ({ ...wordsOf(text), cta: fittingCta(goal, text.cta) });
+  const written = shownRun
+    ? shownRun.ads.map(({ text, ad }, index) => ({ index, text: fitted({ ...text, cta: text.cta ?? GOAL_CTAS[goal][0] }), ready: ad !== null, notes: ad?.compliance ?? [] }))
+    : ads.map((ad, index) => ({ index, text: fitted(ad), ready: true, notes: ad.compliance })).filter(({ index }) => index !== ownIndex);
+  // The member's own text is a choice beside the AI's, wherever it is kept.
+  const ownKept = (!pinned && writing.own) || (!shownRun && ads[ownIndex]) || null;
+  // Without texts and without the AI the member writes; with the AI it is their choice.
+  const [alone, setAlone] = useState(versionId === null && (blocked !== null || start.own !== null));
+  const writesOwn = versionId === null && !shownRun && (alone || ownKept !== null);
+  const cards = writesOwn ? [] : [...written, ...(ownKept ? [{ index: OWN, text: fitted(ownKept), ready: true, notes: [] }] : [])];
 
   const [mine, setMine] = useState<Mine | null>(null);
   const typed = shownRun && draft?.run === shownRun.id ? draft : null;
-  const here: Mine = mine?.set === set ? mine : { set, index: shownRun ? (typed?.adIndex ?? 0) : (picked ?? 0), edits: typed?.texts ?? {}, editing: false };
-  const { index, editing } = here;
-  const textAt = (i: number) => here.edits[i] ?? cards[i].text;
-
-  const ownStart: AdText = (draft?.run === null && draft.texts[0]) || { primaryText: "", headline: "", description: "", cta: goal === "leads" ? "learn_more" : GOAL_CTAS[goal][0] };
-  const [own, setOwn] = useState<AdText | null>(null);
-  // Without texts and without the AI the member writes; with the AI it is their choice.
-  const [alone, setAlone] = useState(versionId === null && (blocked !== null || start.draft?.run === null));
-  const writesOwn = alone && versionId === null && !shownRun;
+  const chosenBefore = shownRun ? typed && (typed.adIndex ?? OWN) : picked === ownIndex ? OWN : picked;
+  const here: Mine = mine?.set === set ? mine : { set, index: chosenBefore ?? 0, edits: {}, editing: false };
+  const index = writesOwn ? OWN : cards.some((card) => card.index === here.index) ? here.index : (cards[0]?.index ?? 0);
+  const { editing } = here;
+  /** A text as it stands now: this member's words, else the ones kept, whoever typed them, else as it was written. */
+  const textAt = (i: number): AdText =>
+    here.edits[i] ?? typed?.texts[i] ?? cards.find((card) => card.index === i)?.text ?? (ownKept ? fitted(ownKept) : { primaryText: "", headline: "", description: "", cta: goal === "leads" ? "learn_more" : GOAL_CTAS[goal][0] });
   const [asking, setAsking] = useState(false);
   const [hint, setHint] = useState(kept);
   const [error, setError] = useState<string | null>(null);
@@ -118,65 +127,86 @@ export function TextStep({ id, goal, versionId, ads, picked, start, pinned, hint
   // ---- Keeping what the member picks and types
 
   const pending = useRef<Pending[]>([]);
-  /** Where saving has got to: the version the last words went into, and the words kept beside a run. */
+  /** The text the member was at last. */
+  const last = useRef<Pending>(undefined);
+  /** What was sent and has had no answer, or not yet. */
+  const onTheWay = useRef<Pending>(undefined);
+  /** Where saving has got to: the version the last words went into. */
   const chain = useRef<{ set: string; versionId: string; pick: Picked } | null>(null);
-  const keptWords = useRef(new Map<string, AdText>());
   const force = useRef(false);
   const [basis, setBasis] = useState(start.pick);
   const at = (of: string) => (chain.current?.set === of ? chain.current : { versionId, pick: basis });
 
-  const save = async (): Promise<Saved> => {
-    for (let next = pending.current[0]; next; next = pending.current[0]) {
-      const { into, adIndex, text } = next;
-      if (into === "version" && !isText(text)) return "short";
-      const words = `${next.set}:${adIndex}`;
-      const place = at(next.set);
+  const adIndexOf = (i: number) => (i === OWN ? null : i);
+  /** What is kept of a text beside the versions, as this page shows it. */
+  const knownAt = (i: number) => (i === OWN ? ownKept && wordsOf(ownKept) : (typed?.texts[i] ?? null));
+  /** Too short for the version it would go into: it waits, without holding up the other texts. */
+  const tooShort = (p: Pending) => p.into === "version" && at(p.set).versionId !== null && !isText(p.text);
+
+  const save = async (leaving: boolean): Promise<Saved> => {
+    const running = leaving ? onTheWay.current : undefined;
+    // The member's own text is kept short, too.
+    const turn = () => pending.current.find((p) => p !== running && (p.index === OWN || !tooShort(p)));
+    for (let next = turn(); next; next = turn()) {
+      const before = onTheWay.current;
+      const { into, index: i, text, known } = next;
+      const { set: of } = next;
+      const place = at(of);
+      const versioned = into === "version" && place.versionId !== null;
       const choice = {
-        adIndex,
+        adIndex: adIndexOf(i),
         text,
         versionId: into === "version" ? place.versionId : null,
-        run: into === "run" ? next.set : null,
-        ...(!force.current && (into === "version" ? { knownPick: place.pick } : { knownText: keptWords.current.get(words) ?? next.known })),
+        run: into === "run" ? of : null,
+        ...(!force.current && { knownText: known, ...(into === "version" && { knownPick: place.pick }) }),
+        ...(before && { sent: { adIndex: adIndexOf(before.index), text: before.text } }),
       };
+      onTheWay.current = next;
       const result = await change(() => runLeaving("keepText", id, choice));
+      if (onTheWay.current === next && !unanswered(result)) onTheWay.current = undefined;
       if (!result.ok) {
         setConflict(result.error === "changed_elsewhere");
         if (result.error === "changed_elsewhere") return "conflict";
         setError(errorText(result.error));
         return "failed";
       }
-      // Newer words of the same text may have come meanwhile.
-      if (pending.current[0] === next) pending.current.shift();
+      // Newer words of the same text may have come meanwhile: they are typed over these.
+      pending.current = pending.current.filter((p) => p !== next).map((p) => (p.set === of && p.index === i ? { ...p, known: text } : p));
       force.current = false;
-      keptWords.current.set(words, text);
       const { pick } = result;
-      if (pick && into !== "own") {
-        chain.current = { set: next.set, versionId: pick.versionId, pick };
+      if (pick) {
+        chain.current = { set: of, versionId: pick.versionId, pick };
         setBasis(pick);
-        setWriting((w) => w && { ...w, pick });
+        setWriting((w) => w && { ...w, pick, ...(i === OWN && { own: null }) });
+      } else if (!versioned) {
+        // Kept beside the texts from now on, where another member may go on with them.
+        setWriting((w) => w && (i === OWN ? { ...w, own: text } : { ...w, draft: { run: of, adIndex: i, texts: { ...(w.draft?.run === of ? w.draft.texts : {}), [i]: text } } }));
+        setMine((m) => (m?.set === of && m.edits[i] === text ? { ...m, edits: Object.fromEntries(Object.entries(m.edits).filter(([key]) => key !== String(i))) } : m));
       }
       setConflict(false);
       setError(null);
     }
-    return "saved";
+    return last.current && tooShort(last.current) ? "short" : "saved";
   };
   const autosave = useAutosave(save);
-  const keep = (into: Pending["into"], adIndex: number, text: AdText) => {
-    const name = into === "own" ? OWN : set;
-    const same = (p: Pending) => p.set === name && p.adIndex === adIndex;
-    const known = pending.current.find(same)?.known ?? (into === "own" ? (draft?.run === null ? draft.texts[0] : null) : (typed?.texts[adIndex] ?? null)) ?? null;
-    pending.current = [...pending.current.filter((p) => !same(p)), { set: name, into, adIndex, text, known }];
+  const keep = (i: number, text: AdText) => {
+    const same = (p: Pending) => p.set === set && p.index === i;
+    const waiting = pending.current.find(same);
+    last.current = { set, into: shownRun ? "run" : "version", index: i, text, known: waiting ? waiting.known : knownAt(i) };
+    pending.current = [...pending.current.filter((p) => !same(p)), last.current];
     autosave.later();
+    // Another text's words are not left waiting for a pause.
+    if (pending.current.length > 1) void autosave.flush();
   };
-  const into = shownRun ? "run" : "version";
   const choose = (i: number) => {
-    setMine({ ...here, index: i, editing: false });
-    keep(into, i, textAt(i));
+    const text = textAt(i);
+    setMine({ ...here, index: i, editing: !isText(text) });
+    keep(i, text);
   };
   const edit = (part: Partial<AdText>) => {
     const text = { ...textAt(index), ...part };
-    setMine({ ...here, edits: { ...here.edits, [index]: text } });
-    keep(into, index, text);
+    setMine({ ...here, index, edits: { ...here.edits, [index]: text } });
+    keep(index, text);
   };
 
   // Somebody else picked or corrected a text: shown, unless this page has words of its own to save.
@@ -191,6 +221,8 @@ export function TextStep({ id, goal, versionId, ads, picked, start, pinned, hint
   }
   useEffect(() => {
     if (!elsewhere) return;
+    pending.current = [];
+    last.current = undefined;
     chain.current = null;
     router.refresh();
   }, [elsewhere, router]);
@@ -201,11 +233,10 @@ export function TextStep({ id, goal, versionId, ads, picked, start, pinned, hint
 
   const theirs = () => {
     pending.current = [];
+    last.current = undefined;
     chain.current = null;
-    keptWords.current.clear();
     autosave.drop();
     setMine(null);
-    setOwn(null);
     setConflict(false);
     askNow();
     router.refresh();
@@ -249,19 +280,23 @@ export function TextStep({ id, goal, versionId, ads, picked, start, pinned, hint
       const saved = await autosave.flush();
       if (saved === "short") return setError(t("short"));
       if (saved !== "saved") return;
+      const text = textAt(index);
+      if (!isText(text)) return setError(t("short"));
       const place = at(set);
-      const text = writesOwn ? (own ?? ownStart) : textAt(index);
-      const choice = writesOwn ? { versionId: null, adIndex: 0, text } : shownRun ? { versionId: null, run: shownRun.id, adIndex: index, text } : { versionId: place.versionId, adIndex: index, text, knownPick: place.pick };
-      const result = await change(() => chooseTextAction(id, choice));
+      const words = { adIndex: adIndexOf(index), text, knownText: knownAt(index) };
+      const result = await change(() => chooseTextAction(id, shownRun ? { ...words, versionId: null, run: shownRun.id } : { ...words, versionId: place.versionId, knownPick: place.pick }));
       if (!result.ok) return result.error === "changed_elsewhere" ? setConflict(true) : setError(errorText(result.error));
       go(`/generator/${id}?step=image`);
     });
 
-  const busy = active || arrived || (asked && !cards.length);
-  const nothing = !busy && !cards.length;
-  const ready = Boolean(cards[index]?.ready);
+  const busy = active || arrived || (asked && !cards.length && !writesOwn);
+  const nothing = !busy && !cards.length && !writesOwn;
+  const card = cards.find((c) => c.index === index);
+  const ready = Boolean(card?.ready);
   const stale = !busy && !stopped && versionId !== null && writing.kept.stale;
-  const notes = ready ? cards[index].notes : [];
+  const notes = card?.ready ? card.notes : [];
+  /** Nothing but the member's own text: the AI can still write some beside it, when they ask and know the price. */
+  const onlyOwn = writesOwn || (cards.length > 0 && !written.length);
   const cost = format.number(COPY_ESTIMATE_USD, { style: "currency", currency: "USD" });
 
   return (
@@ -271,7 +306,7 @@ export function TextStep({ id, goal, versionId, ads, picked, start, pinned, hint
       onSubmit={(e) => {
         e.preventDefault();
         if (busy || asked || saving || going) return;
-        if (nothing && !writesOwn) write();
+        if (nothing) write();
         else next();
       }}
     >
@@ -298,7 +333,7 @@ export function TextStep({ id, goal, versionId, ads, picked, start, pinned, hint
               {shownRun && `${t("finishedStay")} `}
               <RunCost run={stopped} />
             </p>
-            {!nothing && (
+            {!nothing && !onlyOwn && (
               <Button type="button" variant="secondary" size="sm" onClick={() => write()}>
                 {t("retry")}
               </Button>
@@ -318,7 +353,7 @@ export function TextStep({ id, goal, versionId, ads, picked, start, pinned, hint
             )}
           </div>
         )}
-        {nothing && !writesOwn && (
+        {nothing && (
           <div className="grid justify-items-start gap-3">
             {!stopped && <p className="max-w-prose text-sm text-text-secondary">{t("none", { cost })}</p>}
             <Button type="button" variant="link" className="px-0" onClick={() => setAlone(true)}>
@@ -326,18 +361,10 @@ export function TextStep({ id, goal, versionId, ads, picked, start, pinned, hint
             </Button>
           </div>
         )}
-        {nothing && writesOwn && (
+        {writesOwn && (
           <div className="grid max-w-xl gap-5">
             {blocked && <AiNotice blocked={blocked} />}
-            <TextFields
-              goal={goal}
-              value={own ?? ownStart}
-              onChange={(part) => {
-                const text = { ...(own ?? ownStart), ...part };
-                setOwn(text);
-                keep("own", 0, text);
-              }}
-            />
+            <TextFields goal={goal} value={textAt(OWN)} onChange={edit} />
           </div>
         )}
 
@@ -345,15 +372,17 @@ export function TextStep({ id, goal, versionId, ads, picked, start, pinned, hint
           <fieldset className="grid min-w-0 gap-4">
             <legend className="sr-only">{t("legend")}</legend>
             <div className="grid items-start gap-4 @2xl/main:grid-cols-3">
-              {cards.map((card, i) => {
+              {cards.map((card) => {
+                const { index: i } = card;
                 const text = textAt(i);
                 const chosen = i === index && card.ready;
                 const open = chosen && editing;
+                const own = i === OWN;
                 return (
                   <div key={i} aria-busy={!card.ready || undefined} className={cn("surface-panel relative grid min-w-0 content-start", chosen ? "shadow-[inset_0_0_0_2px_var(--foreground)]" : card.ready && "hover:shadow-[inset_0_0_0_1px_var(--input)]")}>
                     <label className={cn("flex min-h-11 items-center gap-2 px-4 pt-1 text-sm font-medium", card.ready && "cursor-pointer")}>
-                      <Radio name="ad-text" className="z-1" aria-label={card.ready ? t("option", { n: i + 1, headline: text.headline }) : t(active ? "unfinished" : "cut", { n: i + 1 })} disabled={!card.ready} checked={chosen} onChange={() => choose(i)} />
-                      {t("version", { n: i + 1 })}
+                      <Radio name="ad-text" className="z-1" aria-label={own ? t("optionOwn", { headline: text.headline }) : card.ready ? t("option", { n: i + 1, headline: text.headline }) : t(active ? "unfinished" : "cut", { n: i + 1 })} disabled={!card.ready} checked={chosen} onChange={() => choose(i)} />
+                      {own ? t("own") : t("version", { n: i + 1 })}
                       {!card.ready && <span className="ml-auto text-xs font-normal text-muted-foreground">{t(active ? "beingWritten" : "notFinished")}</span>}
                       {/* The whole card picks its text, except while its fields are open. */}
                       {card.ready && !open && <span aria-hidden="true" className="absolute inset-0" />}
@@ -379,7 +408,7 @@ export function TextStep({ id, goal, versionId, ads, picked, start, pinned, hint
                     )}
                     {chosen && (
                       <div className="relative p-3">
-                        <Button type="button" variant="secondary" size="sm" aria-expanded={editing} onClick={() => setMine({ ...here, editing: !editing })}>
+                        <Button type="button" variant="secondary" size="sm" aria-expanded={editing} onClick={() => setMine({ ...here, index, editing: !editing })}>
                           {t(editing ? "edited" : "edit")}
                         </Button>
                       </div>
@@ -411,7 +440,18 @@ export function TextStep({ id, goal, versionId, ads, picked, start, pinned, hint
           </section>
         )}
 
-        {cards.length > 0 && !busy && !stopped && !stale && (
+        {onlyOwn && !busy && !blocked && (
+          <div className="grid max-w-prose justify-items-start gap-2 text-sm">
+            <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Button type="button" variant="secondary" pending={asked} onClick={() => write()}>
+                {t("beside")}
+              </Button>
+              <span className="text-xs text-muted-foreground tabular-nums">{t("cost", { cost })}</span>
+            </span>
+            <p className="text-text-secondary">{t("besideHelp")}</p>
+          </div>
+        )}
+        {written.length > 0 && !busy && !stopped && !stale && (
           <div className="grid justify-items-start gap-3">
             {blocked ? (
               <AiNotice blocked={blocked} />
@@ -444,7 +484,7 @@ export function TextStep({ id, goal, versionId, ads, picked, start, pinned, hint
         <span className="flex items-center gap-4">
           <SaveNote state={autosave.state} />
           <Button type="submit" size="lg" pending={saving || going} disabled={busy || (cards.length > 0 && !ready)}>
-            {t(nothing && !writesOwn ? (stopped ? "retry" : "write") : "next")}
+            {t(nothing ? (stopped ? "retry" : "write") : "next")}
           </Button>
         </span>
       </StepBar>

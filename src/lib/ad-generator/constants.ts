@@ -19,6 +19,8 @@ export const MAX_PHOTO_SIDE = 8000;
 export const MAX_PHOTO_PIXELS = 40_000_000;
 /** Meta takes 30 MB, but Zernio a request of 4,485,000 bytes with the picture in base64; the browser makes larger photos fit. */
 export const MAX_PHOTO = 3_300_000;
+/** The highest number of a text in a version: the AI writes 5 at most, and the member's own stands beside them. */
+export const LAST_TEXT = 5;
 export const COPY_ESTIMATE_USD = 0.1;
 export const DEFAULT_BUDGET_USD = 20;
 

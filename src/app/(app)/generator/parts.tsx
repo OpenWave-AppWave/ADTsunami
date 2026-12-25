@@ -106,9 +106,9 @@ export function RunCost({ run }: { run: RunView }) {
 }
 
 /** Settings most people leave alone, behind their name. */
-export function Fold({ title, hint, open, children }: { title: string; hint?: ReactNode; open?: boolean; children: ReactNode }) {
+export function Fold({ title, hint, open, onToggle, children }: { title: string; hint?: ReactNode; open?: boolean; onToggle?: (open: boolean) => void; children: ReactNode }) {
   return (
-    <details open={open} className="group/fold min-w-0 border-t border-border last:border-b">
+    <details open={open} onToggle={onToggle && ((e) => onToggle(e.currentTarget.open))} className="group/fold min-w-0 border-t border-border last:border-b">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 py-2 text-sm font-medium hover:bg-accent [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground group-open/fold:rotate-90" />
         <span>{title}</span>

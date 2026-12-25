@@ -129,6 +129,77 @@ test("two members correcting the same text are asked whose words stay", async ()
   await expect(version(other, 1, "First")).toBeChecked();
 });
 
+test("a member's correction shows up for the other one while the rest is written", async () => {
+  test.setTimeout(90_000);
+  await ai({ pace: SLOW });
+  await asked();
+  await expect(version(page, 1, HEADLINE)).toBeEnabled({ timeout: 30_000 });
+  await button(page, t.text.edit).click();
+  await other.goto(`/generator/${adId}?step=text`);
+  await button(other, t.text.edit).click();
+  await headline(other).fill("From the other one");
+  await expect(headline(page)).toHaveValue("From the other one", { timeout: 10_000 });
+  await button(page, t.text.stop).click();
+});
+
+test("a text left without a headline does not hold up the pick of another one", async () => {
+  await ai();
+  await asked();
+  await expect(button(page, t.text.next)).toBeEnabled({ timeout: 40_000 });
+  await button(page, t.text.edit).click();
+  await headline(page).fill("");
+  await page.getByRole("radio").nth(1).click();
+  await expect.poll(() => value(`select flow->'pick'->>'adIndex' from ad_brief where id = '${adId}';`)).toBe("1");
+});
+
+test("a member's own text is enough to go on; the AI is asked beside it only on request, and both stay choices", async () => {
+  test.setTimeout(90_000);
+  await ai({ fail: "refuse" });
+  await asked();
+  await button(page, t.text.alone).click();
+  await page.getByLabel(t.text.primaryText, { exact: true }).fill("My own words about the garden.");
+  await headline(page).fill("My own");
+  await expect(page.getByText(t.saving.saved, { exact: true })).toBeVisible();
+  await ai();
+  await page.goto(`/generator/${adId}?step=offer`);
+  await expect(button(page, t.offer.write)).toHaveCount(0);
+  await button(page, t.offer.next).click();
+  await expect(headline(page)).toHaveValue("My own");
+  expect(states()).toBe("failed");
+  await button(page, t.text.beside).click();
+  await expect(version(page, 1, HEADLINE)).toBeEnabled({ timeout: 30_000 });
+  await expect(button(page, t.text.next)).toBeEnabled({ timeout: 40_000 });
+  await page.getByRole("radio", { name: t.text.optionOwn.replace("{headline}", "My own"), exact: true }).click();
+  await nextStep(page, "image");
+  await page.goto(`/generator/${adId}?step=text`);
+  await expect(page.getByRole("radio")).toHaveCount(4);
+});
+
+test("words typed on a new ad while it is being kept go along to its own address", async () => {
+  await ai();
+  await page.goto("/generator/new");
+  await offer(page).fill(OFFER);
+  await page.route("**/generator/new", async (route) => {
+    if (route.request().method() === "POST") await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await route.continue();
+  });
+  await button(page, t.offer.details.fill).click();
+  await offer(page).focus();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Typed late.");
+  await expect(page).toHaveURL(/\/generator\/[0-9a-f-]{36}\?step=offer$/);
+  await page.unroute("**/generator/new");
+  adId = new URL(page.url()).pathname.split("/").at(-1) as string;
+  await expect(offer(page)).toHaveValue(`${OFFER} Typed late.`);
+  // Asked for again, the details come without taking the field away the member types in.
+  await page.locator("#ad-bonuses").fill("Coffee");
+  await expect(page.getByText(t.saving.saved, { exact: true })).toBeVisible();
+  await button(page, t.offer.details.fillAgain).click();
+  await page.locator("#ad-bonuses").focus();
+  await expect.poll(() => states("details"), { timeout: 30_000 }).toBe("done,done");
+  await expect(page.locator("#ad-bonuses")).toBeFocused();
+});
+
 test("another offer meanwhile: the texts say so, and are written anew only on request", async () => {
   test.setTimeout(90_000);
   await ai({ pace: SLOW });

@@ -291,13 +291,183 @@ describe("a run of texts", () => {
     await expect(runWriting(await start(id), { text: async () => { throw new Error("boom"); } })).resolves.toBe("failed");
   });
 
+  it("counts what a provider reported for an answer that failed, else the estimate once some text was there", async () => {
+    const id = await newAd();
+    expect(await writeNow(id, memberId, { text: async () => ({ ok: false, error: { code: "runware_unavailable", retryable: true, cost: 0.042 } }) })).toEqual({ ok: false, error: "runware_unavailable" });
+    expect(await texts(id)).toMatchObject({ costUsd: 0.042 });
+  });
+
+  /** A run whose first two texts are finished and which still writes. */
+  async function halfWritten(id: string) {
+    const run = await start(id);
+    const ai = provider();
+    const working = runWriting(run, { text: ai.text, saveMs: 5 });
+    await ai.write(upTo(3));
+    await vi.waitFor(async () => expect((await texts(id)).ads[1]?.ad).toBeTruthy());
+    return { run, ai, working };
+  }
+  const picked = async (id: string) => {
+    const { versions, flow } = (await getBrief(id))!;
+    return versions.find((v) => v.id === flow.pick?.versionId)?.pkg.ads[flow.pick?.adIndex ?? 0];
+  };
+
+  it("asks before late words replace what another member made of the text once the set was whole", async () => {
+    const id = await newAd();
+    const { run, ai, working } = await halfWritten(id);
+    ai.end(whole);
+    await working;
+    const { versions } = (await getBrief(id))!;
+    expect(await keepText(id, memberId, { versionId: versions[0].id, adIndex: 0, text: words(1, "Od Jana"), knownPick: null })).toMatchObject({ ok: true });
+    const late = { versionId: null, run, adIndex: 0, text: words(1, "Od Anny") };
+    expect(await keepText(id, memberId, { ...late, knownText: null })).toEqual({ ok: false, error: "changed_elsewhere" });
+    expect((await picked(id))?.headline).toBe("Od Jana");
+    // The member said so.
+    expect(await keepText(id, memberId, late)).toMatchObject({ ok: true });
+    expect((await picked(id))?.headline).toBe("Od Anny");
+  });
+
+  it("takes a correction with one empty field into the set without the rest of it being lost", async () => {
+    const id = await newAd();
+    const { run, ai, working } = await halfWritten(id);
+    const half = { ...words(1, ""), primaryText: "Moje własne zdanie o ogrodzie." };
+    await keepText(id, memberId, { versionId: null, run, adIndex: 0, text: half, knownText: null });
+    ai.end(whole);
+    await working;
+    expect(await picked(id)).toMatchObject({ primaryText: "Moje własne zdanie o ogrodzie.", headline: "Nagłówek 1" });
+    // The headline typed a moment later is no conflict with the one that filled the gap.
+    expect(await keepText(id, memberId, { versionId: null, run, adIndex: 0, text: { ...half, headline: "Mój" }, knownText: half })).toMatchObject({ ok: true });
+    expect((await picked(id))?.headline).toBe("Mój");
+  });
+
+  it("stopped half way keeps such a correction of the texts beside the picked one too", async () => {
+    const id = await newAd();
+    const { run, working } = await halfWritten(id);
+    await keepText(id, memberId, { versionId: null, run, adIndex: 0, text: { ...words(1, ""), primaryText: "Moje własne zdanie." }, knownText: null });
+    await cancelTexts(id);
+    await working;
+    await chooseText(id, memberId, { versionId: null, run, adIndex: 1, text: words(2) });
+    expect((await getBrief(id))?.versions[0].pkg.ads[0]).toMatchObject({ primaryText: "Moje własne zdanie.", headline: "Nagłówek 1" });
+  });
+
+  it("keeps a corrected text with its own notes and picture when the AI had to answer again", async () => {
+    const id = await newAd();
+    const first = pkg();
+    first.ads[1].compliance = [{ issue: "Uwaga do pierwszej odpowiedzi", severity: "warning", fix: "f" }];
+    const cut = JSON.stringify(first);
+    const second = pkg();
+    second.ads = second.ads.map((ad, i) => ({ ...ad, primaryText: `Zupełnie inny tekst numer ${i}.`, image: { ...ad.image, concept: "Coś zupełnie innego" } }));
+    const answers = [{ text: cut.slice(0, -40), cost: 0.01 }, { text: JSON.stringify(second), cost: 0.01 }];
+    const run = await start(id);
+    const shown = Promise.withResolvers<void>();
+    const text: typeof textInference = async (_key, _input, { onText } = {}) => {
+      onText?.(answers[0].text);
+      await shown.promise;
+      return { ok: true, value: answers.shift()! };
+    };
+    const working = runWriting(run, { text, saveMs: 5 });
+    await vi.waitFor(async () => expect((await texts(id)).ads[1]?.ad).toBeTruthy());
+    await keepText(id, memberId, { versionId: null, run, adIndex: 1, text: words(2, "Mój"), knownText: null });
+    shown.resolve();
+    expect(await working).toBe("done");
+    expect(await picked(id)).toMatchObject({ headline: "Mój", primaryText: words(2).primaryText, image: { concept: "Ogród 2 o zachodzie" }, compliance: [{ issue: "Uwaga do pierwszej odpowiedzi" }] });
+    // The ones nobody touched are the second answer's.
+    expect((await getBrief(id))?.versions[0].pkg.ads[0].primaryText).toBe("Zupełnie inny tekst numer 0.");
+  });
+
+  it("leaves a pick made among the former texts meanwhile, with its picture", async () => {
+    const id = await newAd();
+    const before = provider();
+    before.end(whole);
+    const written = await writeNow(id, memberId, { text: before.text });
+    if (!written.ok) throw new Error(written.error);
+    const { ai, working } = await halfWritten(id);
+    const kept = await chooseText(id, memberId, { versionId: written.versionId, adIndex: 2, text: words(3), knownPick: null });
+    ai.end(whole);
+    await working;
+    expect((await getBrief(id))?.flow.pick).toEqual(kept.ok && kept.pick);
+    // A pick from before they were asked for is made again.
+    const next = provider();
+    next.end(whole);
+    await writeNow(id, memberId, { text: next.text });
+    expect((await getBrief(id))?.flow.pick).toBeNull();
+  });
+
+  describe("beside a member's own text", () => {
+    const own = { primaryText: "Moje słowa o ogrodzie.", headline: "Moje", description: "", cta: "learn_more" as const };
+    const ownIn = async (id: string) => (await getBrief(id))?.versions[0].pkg.ads.filter((ad) => ad.own);
+
+    it("never start by themselves, and leave it a choice while and after they are written", async () => {
+      const id = await newAd();
+      await keepText(id, memberId, { versionId: null, adIndex: null, text: own, knownText: null });
+      expect(await startWriting(id, "texts", memberId, { first: true }, queue)).toEqual({ ok: true, id: null });
+      const { ai, working } = await halfWritten(id);
+      expect((await seen(id)).own).toEqual(own);
+      ai.end(whole);
+      await working;
+      expect((await seen(id)).own).toEqual(own);
+      const { versions } = (await getBrief(id))!;
+      // One of the AI's, then the own one after all: both sets of words are there.
+      const first = await chooseText(id, memberId, { versionId: versions[0].id, adIndex: 0, text: words(1), knownPick: null });
+      if (!first.ok) throw new Error(first.error);
+      expect((await seen(id)).own).toEqual(own);
+      const second = await chooseText(id, memberId, { versionId: first.pick.versionId, adIndex: null, text: own, knownPick: first.pick, knownText: own });
+      expect(second).toMatchObject({ ok: true, pick: { adIndex: 3 } });
+      expect(await picked(id)).toMatchObject({ ...own, own: true });
+      expect((await getBrief(id))?.versions[0].pkg.ads).toHaveLength(4);
+      expect((await seen(id)).own).toBeNull();
+      // Corrected there it is still the same one.
+      if (second.ok) await keepText(id, memberId, { versionId: second.pick.versionId, adIndex: null, text: { ...own, headline: "Moje lepsze" }, knownPick: second.pick, knownText: own });
+      expect(await ownIn(id)).toMatchObject([{ headline: "Moje lepsze" }]);
+      // And it goes on beside the next ones.
+      const next = provider();
+      next.end(whole);
+      await writeNow(id, memberId, { text: next.text });
+      expect((await seen(id)).own?.headline).toBe("Moje lepsze");
+    });
+
+    it("go into the set with it when it was picked while they were written, and into what a stopped run left", async () => {
+      const id = await newAd();
+      await keepText(id, memberId, { versionId: null, adIndex: null, text: own, knownText: null });
+      const { run, ai, working } = await halfWritten(id);
+      await keepText(id, memberId, { versionId: null, run, adIndex: 0, text: words(1, "Poprawiony"), knownText: null });
+      await keepText(id, memberId, { versionId: null, run, adIndex: null, text: own, knownText: own });
+      ai.end(whole);
+      await working;
+      expect(await picked(id)).toMatchObject({ ...own, own: true });
+      expect((await getBrief(id))?.versions[0].pkg.ads[0].headline).toBe("Poprawiony");
+
+      const other = await newAd();
+      await keepText(other, memberId, { versionId: null, adIndex: null, text: own, knownText: null });
+      const half = await halfWritten(other);
+      await cancelTexts(other);
+      await half.working;
+      expect(await chooseText(other, memberId, { versionId: null, run: half.run, adIndex: 1, text: words(2), knownText: null })).toMatchObject({ ok: true, pick: { adIndex: 1 } });
+      expect(await ownIn(other)).toMatchObject([own]);
+    });
+
+    it("ask before one member's own text replaces another's", async () => {
+      const id = await newAd();
+      await keepText(id, memberId, { versionId: null, adIndex: null, text: own, knownText: null });
+      const mine = { versionId: null, adIndex: null, text: { ...own, headline: "Inne" }, knownText: null };
+      expect(await keepText(id, memberId, mine)).toEqual({ ok: false, error: "changed_elsewhere" });
+      expect(await chooseText(id, memberId, mine)).toEqual({ ok: false, error: "changed_elsewhere" });
+    });
+
+    it("written alone it is for whatever the offer says", async () => {
+      const id = await newAd();
+      await chooseText(id, memberId, { versionId: null, adIndex: null, text: own });
+      const changed = await saveBrief(id, offer({ offer: "Budujemy baseny" }), memberId);
+      expect(changed.ok && changed.kept.stale).toBe(false);
+    });
+  });
+
   it("starts by itself only for an ad nobody asked for yet", async () => {
     const id = await newAd();
     const run = await start(id, { first: true });
     await cancelTexts(id);
     expect(await startWriting(id, "texts", memberId, { first: true }, queue)).toEqual({ ok: true, id: run });
     const own = await newAd();
-    await chooseText(own, memberId, { versionId: null, adIndex: 0, text: words(1) });
+    await chooseText(own, memberId, { versionId: null, adIndex: null, text: words(1) });
     expect(await startWriting(own, "texts", memberId, { first: true }, queue)).toEqual({ ok: true, id: null });
     expect(queued).toEqual([run]);
   });
@@ -458,14 +628,35 @@ describe("what a member types", () => {
     expect((await getBrief(id))?.flow.imageId).toBe(imageId);
   });
 
-  it("without the AI waits as a draft until it is a text", async () => {
+  it("right before the page closed goes on top of what the same page still had on its way, and only of that", async () => {
+    const id = await newAd();
+    const base = (await seen(id)).kept.offer;
+    const typed = (avatar: string) => ({ ...base, brief: { ...base.brief, avatar } });
+    await saveBrief(id, { ...typed("Pierwsze"), dropUpload: false }, memberId, base);
+    expect(await saveBrief(id, { ...typed("Pierwsze i drugie"), dropUpload: false }, memberId, base, typed("Pierwsze"))).toMatchObject({ ok: true, conflicts: [] });
+    expect((await getBrief(id))?.brief.avatar).toBe("Pierwsze i drugie");
+    expect(await saveBrief(id, { ...typed("Trzecie"), dropUpload: false }, memberId, base, typed("Pierwsze"))).toMatchObject({ ok: true, conflicts: ["avatar"] });
+
+    const ai = provider();
+    ai.end(whole);
+    const written = await writeNow(id, memberId, { text: ai.text });
+    if (!written.ok) throw new Error(written.error);
+    const at = { versionId: written.versionId, adIndex: 0, knownPick: null };
+    await keepText(id, memberId, { ...at, text: words(1, "Pierwszy") });
+    const sent = { adIndex: 0, text: words(1, "Pierwszy") };
+    expect(await keepText(id, memberId, { ...at, text: words(1, "Drugi"), sent })).toMatchObject({ ok: true });
+    expect((await getBrief(id))?.versions[0].pkg.ads[0].headline).toBe("Drugi");
+    expect(await keepText(id, memberId, { ...at, text: words(1, "Trzeci"), sent })).toEqual({ ok: false, error: "changed_elsewhere" });
+  });
+
+  it("without the AI waits as the member's own until it is a text", async () => {
     const id = await newAd();
     const half = { ...words(1), headline: "" };
-    expect(await keepText(id, memberId, { versionId: null, adIndex: 0, text: half, knownText: null })).toEqual({ ok: true, pick: null });
-    expect((await seen(id)).draft).toEqual({ run: null, adIndex: 0, texts: { 0: half } });
-    expect(await chooseText(id, memberId, { versionId: null, adIndex: 0, text: half })).toEqual({ ok: false, error: "invalid" });
-    expect(await chooseText(id, memberId, { versionId: null, adIndex: 0, text: words(1) })).toMatchObject({ ok: true });
-    expect((await seen(id)).draft).toBeNull();
+    expect(await keepText(id, memberId, { versionId: null, adIndex: null, text: half, knownText: null })).toEqual({ ok: true, pick: null });
+    expect((await seen(id)).own).toEqual(half);
+    expect(await chooseText(id, memberId, { versionId: null, adIndex: null, text: half })).toEqual({ ok: false, error: "invalid" });
+    expect(await chooseText(id, memberId, { versionId: null, adIndex: null, text: words(1) })).toMatchObject({ ok: true });
+    expect((await seen(id)).own).toBeNull();
     expect(await db.select({ id: adBrief.id }).from(adBrief)).toHaveLength(1);
   });
 });

@@ -22,12 +22,12 @@ const id = z.uuid();
 const invalid = { ok: false, error: "invalid" } as const;
 const refresh = () => revalidatePath("/generator", "layout");
 
-/** The first step: a new ad without `briefId`; `base`: the step as the page knew it, so that nobody else's words are lost. */
-export async function saveBriefAction(briefId: string | null, input: BriefInput, base?: Offer): ReturnType<typeof saveBrief> {
+/** The first step: a new ad without `briefId`; `base`: the step as the page knew it, so that nobody else's words are lost; `sent`: what it saved just before without an answer yet. */
+export async function saveBriefAction(briefId: string | null, input: BriefInput, base?: Offer, sent?: Offer): ReturnType<typeof saveBrief> {
   const { user } = await requireMember();
   const parsed = z.object({ briefId: id.nullable(), input: briefInput }).safeParse({ briefId, input });
   if (!parsed.success) return invalid;
-  const result = await withoutQueryValues(saveBrief(parsed.data.briefId, parsed.data.input, user.id, base));
+  const result = await withoutQueryValues(saveBrief(parsed.data.briefId, parsed.data.input, user.id, base, sent));
   if (result.ok) refresh();
   return result;
 }

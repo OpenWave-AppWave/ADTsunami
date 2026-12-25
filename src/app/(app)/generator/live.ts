@@ -60,15 +60,19 @@ export function useWriting(id: string | undefined, initial: Writing | null) {
   return { writing, setWriting, change, askNow: useCallback(() => setRound((n) => n + 1), []) };
 }
 
+/** Whether a save ended without the server's answer: what it carried may be kept all the same. */
+export const unanswered = (result: { ok: boolean; error?: string }) => !result.ok && (result.error === "network" || Boolean(result.error?.startsWith("http_")));
+
 /** How saving went; `short`: not enough to keep yet. */
 export type Saved = "saved" | "failed" | "conflict" | "short";
 export type SaveState = Saved | "saving" | null;
 
 /**
  * Keeps what a member types by itself: `later` after a pause, `flush` at once, also when the page is left. One save runs
- * at a time. What could not be saved is tried again with the next change.
+ * at a time, except when the page is being closed: the answer to the one on its way may never come, so the newest words
+ * go at once (`leaving`). What could not be saved is tried again with the next change.
  */
-export function useAutosave(save: () => Promise<Saved>) {
+export function useAutosave(save: (leaving: boolean) => Promise<Saved>) {
   const router = useRouter();
   const [state, setState] = useState<SaveState>(null);
   const latest = useRef(save);
@@ -84,7 +88,7 @@ export function useAutosave(save: () => Promise<Saved>) {
     q.unsaved = false;
     q.running += 1;
     q.tail = q.tail
-      .then(() => latest.current())
+      .then(() => latest.current(false))
       .then((saved) => {
         q.running -= 1;
         if (saved !== "saved") q.unsaved = true;
@@ -110,13 +114,21 @@ export function useAutosave(save: () => Promise<Saved>) {
   useEffect(() => {
     const q = queue.current;
     const leave = () => {
-      if (document.visibilityState === "hidden") void flush();
+      if (!q.running || !q.unsaved) return void flush();
+      clearTimeout(q.timer);
+      q.unsaved = false;
+      void latest.current(true).then((saved) => {
+        if (saved !== "saved") q.unsaved = true;
+      });
     };
-    document.addEventListener("visibilitychange", leave);
-    window.addEventListener("pagehide", flush);
+    const hide = () => {
+      if (document.visibilityState === "hidden") leave();
+    };
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", leave);
     return () => {
-      document.removeEventListener("visibilitychange", leave);
-      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", leave);
       // The step that opened meanwhile was rendered without it.
       if (q.unsaved || q.running) void flush().then((saved) => saved === "saved" && router.refresh());
     };

@@ -1,4 +1,6 @@
 const DEFAULT_MAX = 20 * 1024 * 1024;
+/** Far above any event: a longer line has no end, and nobody holds on to it. */
+const MAX_LINE = 1024 * 1024;
 const DEFAULT_IDLE_MS = 60_000;
 
 /**
@@ -10,6 +12,7 @@ export async function readEvents(body: ReadableStream<Uint8Array> | null, onEven
   if (!body) return "cut";
   const reader = body.getReader();
   const decoder = new TextDecoder();
+  // The line that has not ended yet; each piece is searched once, however many a line comes in.
   let rest = "";
   let size = 0;
   try {
@@ -21,8 +24,10 @@ export async function readEvents(body: ReadableStream<Uint8Array> | null, onEven
       if (next.done) return "cut";
       size += next.value.byteLength;
       if (size > max) return "cut";
-      const lines = (rest + decoder.decode(next.value, { stream: true })).split("\n");
+      const lines = decoder.decode(next.value, { stream: true }).split("\n");
+      lines[0] = rest + lines[0];
       rest = lines.pop() ?? "";
+      if (rest.length > MAX_LINE) return "cut";
       for (const line of lines) {
         if (!line.startsWith("data:")) continue;
         const data = line.slice(5).trim();

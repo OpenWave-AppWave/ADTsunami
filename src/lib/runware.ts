@@ -23,7 +23,7 @@ export function runwareUrl(env: Record<string, string | undefined> = process.env
 }
 
 /** `free`: Runware itself said that the task did not run. Without it nobody knows, and its cost is counted. */
-export type RunwareError = { code: string; retryable: boolean; retryAfterMs?: number; free?: true };
+export type RunwareError = { code: string; retryable: boolean; retryAfterMs?: number; free?: true; /** What it reported to have charged all the same. */ cost?: number };
 export type RunwareOutcome<T> = { ok: true; value: T } | { ok: false; error: RunwareError };
 
 const errorItem = z.object({ code: z.string().max(100).optional(), retryable: z.boolean().optional(), retryAfter: z.number().optional(), taskUUID: z.string().optional() });
@@ -110,7 +110,7 @@ const MAX_TEXT = 200_000;
 // `cost` comes with the last event of a stream only (`includeCost`).
 const textEvent = z.object({ delta: z.object({ text: z.string().optional() }).optional(), cost: textItem.shape.cost, errors: z.array(errorItem).optional() });
 
-/** Reads a completion that arrives in pieces. One that was cut off has no cost: nobody knows what it came to. */
+/** Reads a completion that arrives in pieces. One that broke off with some text written is not free; what it cost is known only when Runware said so. */
 async function streamedText(response: Response, task: Task, onText: (text: string) => void): Promise<TextOutcome> {
   let text = "";
   let cost: number | null = null;
@@ -124,9 +124,9 @@ async function streamedText(response: Response, task: Task, onText: (text: strin
     if (text.length > MAX_TEXT) throw new Error("too long");
     onText(text);
   });
-  if (failed) return refusalOf(response.status, failed, [task]);
-  if (end !== "whole") return { ok: false, error: { code: end === "timeout" ? "runware_timeout" : "runware_unavailable", retryable: true } };
-  return { ok: true, value: { text, cost } };
+  if (!failed && end === "whole") return { ok: true, value: { text, cost } };
+  const { free, ...error }: RunwareError = failed ? refusalOf(response.status, failed, [task]).error : { code: end === "timeout" ? "runware_timeout" : "runware_unavailable", retryable: true };
+  return { ok: false, error: { ...error, ...(free && !text && { free }), ...(cost !== null && { cost }) } };
 }
 
 /**
