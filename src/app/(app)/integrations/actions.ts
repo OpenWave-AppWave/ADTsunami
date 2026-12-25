@@ -29,6 +29,7 @@ import { withOwnPassword } from "@/lib/own-password";
 import { allow } from "@/lib/rate-limit";
 import { revokeGrant } from "@/lib/oauth-grants";
 import { removeOpenRouterKey, saveOpenRouterKey, setOpenRouterBudget, setOpenRouterModels, testOpenRouterKey } from "@/lib/recordings";
+import { removeReportLogo, setReportColor } from "@/lib/report-brand";
 import { requireMember } from "@/lib/session";
 import { clearSmtp, confirmSmtp, saveSmtp, sendSystemMail } from "@/lib/system-mail";
 import { stillSignedIn } from "@/lib/team";
@@ -317,6 +318,25 @@ export async function removeOpenRouterKeyAction() {
   const { user } = await requireMember();
   const result = await withoutQueryValues(removeOpenRouterKey(user.id));
   revalidatePath("/", "layout");
+  return result;
+}
+
+// ---- PDF reports (feature 028)
+
+export async function removeReportLogoAction() {
+  const { user } = await requireMember();
+  const result = await withoutQueryValues(removeReportLogo(user.id));
+  revalidatePath("/integrations");
+  return result;
+}
+
+/** The colour of reports as `#rrggbb`; an empty one brings back the reports' own. */
+export async function setReportColorAction(color: string) {
+  const { user } = await requireMember();
+  const parsed = z.string().trim().toLowerCase().regex(/^(#?[0-9a-f]{6})?$/).safeParse(color);
+  if (!parsed.success) return { ok: false, error: "color_invalid" } as const;
+  const result = await withoutQueryValues(setReportColor(user.id, parsed.data ? `#${parsed.data.replace("#", "")}` : null));
+  revalidatePath("/integrations");
   return result;
 }
 

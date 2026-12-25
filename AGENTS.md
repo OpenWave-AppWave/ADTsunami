@@ -18,7 +18,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 | Install | `pnpm install --frozen-lockfile` |
 | Local stack (db, web, worker, GreenMail, fake ads APIs) | `docker compose up --build -d --wait` with `COMPOSE_FILE=compose.yaml:compose.dev.yaml` in `.env` (web on 3001, Postgres on 5434, GreenMail IMAPS on 3994, fake Meta/Zernio/Runware on 3002) |
 | Dev on the host | `docker compose up -d db && pnpm db:migrate`, then `pnpm dev` (port 3001) and `pnpm dev:worker` |
-| Build | `pnpm build && pnpm build:server` (worker, cli, migrate bundles in `dist/`) |
+| Build | `pnpm build && pnpm build:server` (worker, cli, migrate and report bundles in `dist/`) |
 | Lint / types | `pnpm lint`, `pnpm typecheck` |
 | Unit tests | `pnpm test` |
 | Data-layer tests | `pnpm test:db` (needs the compose db) |
@@ -62,6 +62,13 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   022): `ad-content.ts` (pure: what of an ad may change, the new creative) and `ad-content-edit.ts` (preview and apply);
   members' own videos (feature 022): `ad-videos.ts` (upload, checking, files, deletion), `ad-video-library.ts` (into an ad
   account's library) and `media-files.ts` (parts, ffmpeg and byte ranges, shared with call recordings).
+- `src/lib/report` (feature 028): PDF reports with `@react-pdf/renderer`, no browser. `data.ts` says what a report holds;
+  `clientReport` is the whole list of what a client may see, `teamReport` adds the team's fields, and `shownIn` drops the
+  rest: a new field for the team never goes into `clientReport`, whose list a test repeats. `renderReport` (`render.ts`)
+  runs `report.mjs`, a bundle of its own (`thread.ts`, with the fonts inside), in a worker thread with a time and memory
+  limit; only that bundle may import the library, `document.tsx` or the fonts. Pictures come as bytes, never as an
+  address. Text is broken into lines by `Lines`, and the space between sections is a `Gap`, never a margin. The team's
+  logo and colour: `report-brand.ts`, set in Integrations.
 - `src/lib/ocean`: Ocean Connect, code shared by the three Ocean apps (events and their schemas, signatures, the client
   for another app's address, retries, API keys, REST and OpenAPI, tokens for personal data). The same files live in
   every app: change them here first, keep imports relative (`node:*` and `zod` only, `@modelcontextprotocol/server` in

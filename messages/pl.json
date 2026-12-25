@@ -688,7 +688,26 @@
       "modelsTitle": "Modele",
       "budgetTitle": "Menedżer AI"
     },
-    "keyUnreadable": "Zapisanego klucza nie da się odczytać, więc nie działa. Zapisz go jeszcze raz."
+    "keyUnreadable": "Zapisanego klucza nie da się odczytać, więc nie działa. Zapisz go jeszcze raz.",
+    "reports": {
+      "title": "Raporty PDF",
+      "intro": "Logo i kolor zespołu w raportach PDF. Są wspólne dla wszystkich i może je zmienić każdy członek zespołu.",
+      "logo": "Logo na okładce",
+      "logoAlt": "Logo zespołu",
+      "chooseLogo": "Wybierz plik z logo",
+      "logoHelp": "PNG albo JPEG, do {size} KB i {side} px. Najlepiej na przezroczystym albo białym tle.",
+      "logoSaved": "Zapisano logo.",
+      "removeLogo": "Usuń logo",
+      "removeLogoTitle": "Usunąć logo?",
+      "removeLogoBody": "Nowe raporty będą miały okładkę bez logo. Możesz je później dodać ponownie.",
+      "logoRemoved": "Usunięto logo.",
+      "color": "Kolor",
+      "colorHelp": "Kod koloru, np. #1d4f91. Puste pole oznacza kolor domyślny.",
+      "colorFits": "Ten kolor będą miały wykresy i pasek na okładce.",
+      "colorTooLight": "Ten kolor jest za jasny, żeby było go widać na białej kartce. Będzie nim tylko pasek na okładce, a wykresy będą ciemnoszare.",
+      "saveColor": "Zapisz kolor",
+      "colorSaved": "Zapisano kolor."
+    }
   },
   "connection": {
     "wrong_password": "nieprawidłowy login lub hasło (dla Google użyj hasła aplikacji)",
@@ -838,7 +857,10 @@
         "smtp_confirmed": "Potwierdzono serwer poczty",
         "temporary_password_ended": "Hasło tymczasowe przestało działać",
         "accounts_to_check": "Konta, do których ta osoba dawała dostęp: sprawdź je",
-        "campaign_goal_set": "Zmieniono maks. CPL kampanii"
+        "campaign_goal_set": "Zmieniono maks. CPL kampanii",
+        "report_logo_saved": "Zapisano logo raportów PDF",
+        "report_logo_removed": "Usunięto logo raportów PDF",
+        "report_color_set": "Zmieniono kolor raportów PDF"
       },
       "system": "System"
     },
@@ -1522,7 +1544,11 @@
     "weekly_cap": "Po tej podwyżce konto mogłoby przekroczyć tygodniowy limit wydatków. Wybierz niższą kwotę albo zmień limit w ustawieniach menedżera AI.",
     "budgets_unknown": "Konto ma limit wydatków, ale nie udało się odczytać wszystkich aktywnych budżetów (albo któryś jest na cały okres), więc nie wiadomo, czy ta podwyżka się w nim zmieści. Budżet nadal możesz zmienić w Kampaniach.",
     "spend_unknown": "Dzisiejsze wyniki tego konta nie są jeszcze zsynchronizowane, więc nie wiadomo, czy ta podwyżka zmieści się w limicie tygodniowym. Odśwież konto i spróbuj ponownie.",
-    "max_cpl_changed": "Maks. CPL tej kampanii zmienił się, odkąd powstała ta propozycja. Zamknij okno i kliknij „Odśwież” w planie, aby dostać nową."
+    "max_cpl_changed": "Maks. CPL tej kampanii zmienił się, odkąd powstała ta propozycja. Zamknij okno i kliknij „Odśwież” w planie, aby dostać nową.",
+    "logo_invalid": "Tego pliku nie da się użyć. Wgraj logo jako PNG albo JPEG.",
+    "logo_too_large": "Logo jest za duże. Może mieć do 500 KB i 2000 px z każdej strony.",
+    "logo_too_small": "Logo jest za małe. Dłuższy bok musi mieć co najmniej 120 px.",
+    "color_invalid": "Wpisz kod koloru: sześć znaków, np. #1d4f91."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -5289,6 +5315,136 @@
       "title": "Gdzie i komu się wyświetla",
       "intro": "Koszt wyniku porównujemy ze średnią całego konta.",
       "mixed": "Część wydatków poszła na inny cel niż leady z formularzy, więc Meta liczy tu różne wyniki i nie oceniamy ich kosztu."
+    }
+  },
+  "report": {
+    "title": "Raport z kampanii reklamowych",
+    "subtitle": "Reklamy na Facebooku i Instagramie",
+    "teamOnly": "Wersja dla zespołu. Nie wysyłaj jej klientowi.",
+    "period": "Okres",
+    "comparedWith": "W porównaniu z okresem {range}",
+    "coverArt": "{unit, select, week {Każda kreska to jeden tydzień} other {Każda kreska to jeden dzień}}, jej wysokość to wydatek.",
+    "page": "Strona {page} z {pages}",
+    "unnamed": "Bez nazwy",
+    "more": "i jeszcze {count}",
+    "sections": {
+      "summary": "Podsumowanie",
+      "trend": "{unit, select, week {Tydzień po tygodniu} other {Dzień po dniu}}",
+      "comment": "Komentarz",
+      "campaigns": "Kampanie",
+      "bestAds": "Najlepsze reklamy",
+      "weakestAds": "Najsłabsze reklamy",
+      "segments": "Kto i gdzie widział reklamy",
+      "funnel": "Od wyświetlenia do sprzedaży",
+      "attention": "Wymaga uwagi",
+      "words": "Co znaczą te słowa"
+    },
+    "leadsMayMiss": "Nie mamy pewności, że znamy wszystkie leady z tego okresu. Mogło ich być więcej, a wtedy koszt leada był niższy.",
+    "leadsMayMissShort": "Leadów mogło być więcej: nie mamy pewności, że znamy wszystkie.",
+    "figures": {
+      "spend": "Wydatki",
+      "leads": "Leady",
+      "cpl": "Koszt leada (CPL)",
+      "qualified": "Zakwalifikowane leady",
+      "won": "Wygrane",
+      "revenue": "Przychód",
+      "roasLeads": "ROAS z leadów",
+      "roasPurchases": "ROAS z zakupów (Meta)",
+      "reach": "Zasięg",
+      "frequency": "Częstotliwość",
+      "uniqueOutboundCtr": "Unikalny CTR wyjść"
+    },
+    "unknown": "brak danych",
+    "noLeads": "bez leadów w tym okresie",
+    "before": "wcześniej {value}",
+    "change": {
+      "none": "nie ma z czym porównać",
+      "new": "wcześniej nic",
+      "same": "bez zmian",
+      "better": "lepiej",
+      "worse": "gorzej",
+      "huge": "ponad +1000%"
+    },
+    "trend": {
+      "spend": "Wydatki {unit, select, week {na tydzień} other {na dzień}} ({currency})",
+      "leads": "Leady {unit, select, week {na tydzień} other {na dzień}}",
+      "highest": "Najwięcej: {value} ({date}).",
+      "empty": "Brak danych za ten okres.",
+      "gaps": "Kreska (–) oznacza dni bez danych."
+    },
+    "columns": {
+      "campaign": "Kampania",
+      "spend": "Wydatki ({currency})",
+      "leads": "Leady",
+      "cpl": "CPL ({currency})",
+      "qualified": "Zakwalif.",
+      "won": "Wygrane",
+      "maxCpl": "Maks. CPL ({currency})",
+      "verdict": "Werdykt",
+      "results": "Wyniki",
+      "costPerResult": "Koszt wyniku ({currency})",
+      "share": "Udział w wydatkach",
+      "object": "Co",
+      "why": "Dlaczego",
+      "step": "Etap",
+      "count": "Liczba",
+      "rate": "Z poprzedniego etapu",
+      "change": "Zmiana"
+    },
+    "otherGoal": "inny cel",
+    "notEnough": "za mało danych",
+    "noCampaigns": "W tym okresie nie było kampanii z wydatkami.",
+    "campaignsNote": "Kampanie z dopiskiem „inny cel” nie zbierają leadów z formularzy, więc nie mają kosztu leada.",
+    "segmentsNote": "Wyniki liczy Meta, dlatego mogą się różnić od liczby leadów w innych częściach raportu.",
+    "noPicture": "Bez podglądu",
+    "steps": {
+      "impressions": "Wyświetlenia",
+      "linkClicks": "Kliknięcia linku",
+      "leads": "Leady",
+      "meetings": "Spotkania",
+      "qualified": "Zakwalifikowane",
+      "won": "Wygrane"
+    },
+    "funnelNote": "Pasek i procent pokazują, jaka część poprzedniego etapu doszła do tego etapu.",
+    "worst": "najbardziej się pogorszył",
+    "nothingToFix": "Nic nie wymaga teraz uwagi.",
+    "words": {
+      "lead": {
+        "term": "Lead",
+        "text": "Osoba, która zostawiła kontakt w formularzu reklamy."
+      },
+      "cpl": {
+        "term": "Koszt leada (CPL)",
+        "text": "Wydatki podzielone przez liczbę leadów. Im niższy, tym lepiej."
+      },
+      "qualified": {
+        "term": "Zakwalifikowany lead",
+        "text": "Lead, z którym warto rozmawiać o sprzedaży."
+      },
+      "won": {
+        "term": "Wygrana",
+        "text": "Lead, który został klientem."
+      },
+      "roas": {
+        "term": "ROAS",
+        "text": "Przychód podzielony przez wydatki. 3× to 3 zł przychodu z każdej wydanej złotówki. „Z leadów” liczymy z wygranych, „z zakupów” podaje Meta."
+      },
+      "reach": {
+        "term": "Zasięg",
+        "text": "Ile różnych osób zobaczyło reklamy."
+      },
+      "frequency": {
+        "term": "Częstotliwość",
+        "text": "Ile razy średnio ta sama osoba widziała reklamy."
+      },
+      "ctr": {
+        "term": "Unikalny CTR wyjść",
+        "text": "Jaka część osób, które widziały reklamę, przeszła z niej na inną stronę."
+      },
+      "dash": {
+        "term": "Kreska (—)",
+        "text": "Nie mamy tej liczby albo nie da się jej policzyć. To nie to samo co zero."
+      }
     }
   }
 }

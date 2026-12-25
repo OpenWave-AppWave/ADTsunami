@@ -5,6 +5,14 @@
 
 export type UploadImageType = "image/png" | "image/jpeg" | "image/webp";
 
+/** The image type by its first bytes: PNG, JPEG or WEBP, else null. */
+export function sniffImage(bytes: Buffer): UploadImageType | null {
+  if (bytes.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) return "image/png";
+  if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "image/jpeg";
+  if (bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP") return "image/webp";
+  return null;
+}
+
 /** Where a scan's image data ends: the next marker that is not a stuffed FF00, a restart or a fill byte. */
 function endOfScan(b: Buffer, from: number) {
   for (let i = from; i + 1 < b.length; i++) if (b[i] === 0xff && b[i + 1] !== 0 && b[i + 1] !== 0xff && !(b[i + 1] >= 0xd0 && b[i + 1] <= 0xd7)) return i;

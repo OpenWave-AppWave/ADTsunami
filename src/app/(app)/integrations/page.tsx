@@ -14,6 +14,7 @@ import { listGrants, oauthPossible } from "@/lib/oauth-grants";
 import { connectionStatus, LEAD_SCOPES, zernioStatus } from "@/lib/connections";
 import { DEFAULT_LLM_MODEL, DEFAULT_STT_MODEL } from "@/lib/openrouter";
 import { openRouterStatus } from "@/lib/recordings";
+import { reportBrand } from "@/lib/report-brand";
 import { requireMember } from "@/lib/session";
 import { smtpStatus } from "@/lib/system-mail";
 import { webhookPanel } from "@/lib/zernio-webhooks";
@@ -23,6 +24,7 @@ import { Unreadable } from "./key-form";
 import { ConnectionStatus, MetaSection } from "./meta-form";
 import { OceanSection } from "./ocean-section";
 import { OpenRouterSection } from "./openrouter-section";
+import { ReportSection } from "./report-section";
 import { RunwareSection } from "./runware-section";
 import { SmtpConfirm, SmtpSection } from "./smtp-form";
 import { WebhookSection, WebhookSectionSkeleton } from "./webhook-section";
@@ -34,7 +36,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 // One group per purpose, as in the other Ocean apps. Other pages link to the groups and to the cards in them
 // (`/integrations#openrouter`), so the ids stay.
-const GROUPS = ["ads", "ai", "mail", "ocean", "api"] as const;
+const GROUPS = ["ads", "ai", "mail", "reports", "ocean", "api"] as const;
 type GroupId = (typeof GROUPS)[number];
 
 function Group({ id, title, intro, status, children }: { id: GroupId; title: string; intro: ReactNode; status?: ReactNode; children: ReactNode }) {
@@ -66,7 +68,7 @@ function Card({ id, title, intro, status, children }: { id: string; title: strin
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<{ zernio?: string | string[] }> }) {
   await requireMember();
-  const [smtp, connections, zernioKey, runware, openRouter, keys, assistants, oceanApps, query, t, format] = await Promise.all([
+  const [smtp, connections, zernioKey, runware, openRouter, keys, assistants, oceanApps, brand, query, t, format] = await Promise.all([
     smtpStatus(),
     connectionStatus(),
     zernioStatus(),
@@ -75,6 +77,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
     listKeys(),
     listGrants(),
     listConnections(),
+    reportBrand(),
     searchParams,
     getTranslations("integrations"),
     getFormatter(),
@@ -84,7 +87,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
 
   const off = <Badge variant="neutral">{t("status.off")}</Badge>;
   const key = (saved: { last4: string; readable: boolean } | null) => (saved ? <Badge variant={saved.readable ? "success" : "warning"}>{t("status.key", { last4: saved.last4 })}</Badge> : off);
-  const titles: Record<GroupId, string> = { ads: t("groups.ads.title"), ai: t("groups.ai.title"), mail: t("smtp.title"), ocean: t("ocean.title"), api: t("api.title") };
+  const titles: Record<GroupId, string> = { ads: t("groups.ads.title"), ai: t("groups.ai.title"), mail: t("smtp.title"), reports: t("reports.title"), ocean: t("ocean.title"), api: t("api.title") };
 
   return (
     <div className="grid max-w-work gap-10">
@@ -151,6 +154,12 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           {smtp && !smtp.readable && <Unreadable>{t("smtp.unreadable")}</Unreadable>}
           {smtp && smtp.readable && !smtp.trusted && <SmtpConfirm host={smtp.host} seen={smtp.updatedAt.toISOString()} />}
           <SmtpSection saved={smtp && { host: smtp.host, port: smtp.port, username: smtp.username, fromEmail: smtp.fromEmail, fromName: smtp.fromName, trusted: smtp.trusted, readable: smtp.readable }} />
+        </div>
+      </Group>
+
+      <Group id="reports" title={titles.reports} intro={t("reports.intro")}>
+        <div className="surface-panel p-4">
+          <ReportSection saved={{ ...brand, logo: brand.logo && { width: brand.logo.width, height: brand.logo.height } }} />
         </div>
       </Group>
 

@@ -96,6 +96,9 @@ export const ACCOUNT_EVENT_TYPES = [
   "offer_saved",
   "offer_audited",
   "build_published",
+  "report_logo_saved",
+  "report_logo_removed",
+  "report_color_set",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 
@@ -156,6 +159,7 @@ export const SETTING_NAMES = [
   "ai_text",
   "manager_rules",
   "manager_autopilot_global",
+  "report_brand",
 ] as const;
 
 /**
@@ -171,7 +175,8 @@ export const SETTING_NAMES = [
  * `publish_pages` (per Facebook Page: the privacy policy and website addresses last used to publish, feature 015),
  * `openrouter` (team API key, encrypted, with the speech-to-text and summary model ids, feature 018, and the monthly AI
  * budget, feature 019), `ai_text` (the manager's AI provider and model), `manager_rules` (the plan's thresholds),
- * `manager_autopilot_global` (the team's autopilot switch, default on).
+ * `manager_autopilot_global` (the team's autopilot switch, default on), `report_brand` (the colour and the logo, in base64,
+ * of PDF reports, feature 028).
  */
 export const appSetting = pgTable(
   "app_setting",

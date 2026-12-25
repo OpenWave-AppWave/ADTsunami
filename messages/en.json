@@ -688,7 +688,26 @@
       "modelsTitle": "Models",
       "budgetTitle": "AI manager"
     },
-    "keyUnreadable": "The saved key cannot be read, so it does not work. Save it again."
+    "keyUnreadable": "The saved key cannot be read, so it does not work. Save it again.",
+    "reports": {
+      "title": "PDF reports",
+      "intro": "The team’s logo and colour in PDF reports. Everybody shares them and every member can change them.",
+      "logo": "Logo on the cover",
+      "logoAlt": "The team’s logo",
+      "chooseLogo": "Choose a logo file",
+      "logoHelp": "PNG or JPEG, up to {size} KB and {side} px. Best on a transparent or white background.",
+      "logoSaved": "Logo saved.",
+      "removeLogo": "Remove logo",
+      "removeLogoTitle": "Remove the logo?",
+      "removeLogoBody": "New reports will have a cover without a logo. You can add it again later.",
+      "logoRemoved": "Logo removed.",
+      "color": "Colour",
+      "colorHelp": "A colour code, e.g. #1d4f91. An empty field means the default colour.",
+      "colorFits": "Charts and the strip on the cover will have this colour.",
+      "colorTooLight": "This colour is too light to be seen on white paper. Only the strip on the cover will have it, and charts will be dark grey.",
+      "saveColor": "Save colour",
+      "colorSaved": "Colour saved."
+    }
   },
   "connection": {
     "wrong_password": "wrong login or password (for Google use an app password)",
@@ -838,7 +857,10 @@
         "smtp_confirmed": "Mail server confirmed",
         "temporary_password_ended": "Temporary password ended",
         "accounts_to_check": "Accounts they let people into: check them",
-        "campaign_goal_set": "Changed the max CPL of a campaign"
+        "campaign_goal_set": "Changed the max CPL of a campaign",
+        "report_logo_saved": "PDF report logo saved",
+        "report_logo_removed": "PDF report logo removed",
+        "report_color_set": "PDF report colour changed"
       },
       "system": "System"
     },
@@ -1522,7 +1544,11 @@
     "weekly_cap": "With this raise the account could go over its weekly spend cap. Choose a lower amount or change the cap in the AI manager’s settings.",
     "budgets_unknown": "The account has a spend cap, but not every active budget could be read (or one is a lifetime budget), so nobody can tell whether this raise fits. You can still change the budget in Campaigns.",
     "spend_unknown": "Today’s results of this account are not synced yet, so nobody can tell whether this raise fits the weekly cap. Refresh the account and try again.",
-    "max_cpl_changed": "The max CPL of this campaign changed since this proposal was made. Close this and click “Refresh” in the plan to get a new proposal."
+    "max_cpl_changed": "The max CPL of this campaign changed since this proposal was made. Close this and click “Refresh” in the plan to get a new proposal.",
+    "logo_invalid": "This file cannot be used. Upload the logo as PNG or JPEG.",
+    "logo_too_large": "The logo is too large. It may have up to 500 KB and 2000 px on each side.",
+    "logo_too_small": "The logo is too small. Its longer side must have at least 120 px.",
+    "color_invalid": "Type a colour code: six characters, e.g. #1d4f91."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -5289,6 +5315,136 @@
       "title": "Where and to whom it is shown",
       "intro": "The cost per result is compared with the whole account's average.",
       "mixed": "Part of the spend went to something else than leads from forms, so Meta counts different results here and their cost is not judged."
+    }
+  },
+  "report": {
+    "title": "Ad campaign report",
+    "subtitle": "Ads on Facebook and Instagram",
+    "teamOnly": "Team version. Do not send it to the client.",
+    "period": "Period",
+    "comparedWith": "Compared with {range}",
+    "coverArt": "{unit, select, week {Each bar is one week} other {Each bar is one day}}, its height is the spend.",
+    "page": "Page {page} of {pages}",
+    "unnamed": "No name",
+    "more": "and {count} more",
+    "sections": {
+      "summary": "Summary",
+      "trend": "{unit, select, week {Week by week} other {Day by day}}",
+      "comment": "Comment",
+      "campaigns": "Campaigns",
+      "bestAds": "Best ads",
+      "weakestAds": "Weakest ads",
+      "segments": "Who saw the ads and where",
+      "funnel": "From impression to sale",
+      "attention": "Needs attention",
+      "words": "What these words mean"
+    },
+    "leadsMayMiss": "We are not sure that we know every lead from this period. There may have been more, and then the cost per lead was lower.",
+    "leadsMayMissShort": "There may have been more leads: we are not sure that we know them all.",
+    "figures": {
+      "spend": "Spend",
+      "leads": "Leads",
+      "cpl": "Cost per lead (CPL)",
+      "qualified": "Qualified leads",
+      "won": "Won",
+      "revenue": "Revenue",
+      "roasLeads": "ROAS from leads",
+      "roasPurchases": "ROAS from purchases (Meta)",
+      "reach": "Reach",
+      "frequency": "Frequency",
+      "uniqueOutboundCtr": "Unique outbound CTR"
+    },
+    "unknown": "no data",
+    "noLeads": "no leads in this period",
+    "before": "before: {value}",
+    "change": {
+      "none": "nothing to compare with",
+      "new": "nothing before",
+      "same": "no change",
+      "better": "better",
+      "worse": "worse",
+      "huge": "over +1000%"
+    },
+    "trend": {
+      "spend": "Spend {unit, select, week {per week} other {per day}} ({currency})",
+      "leads": "Leads {unit, select, week {per week} other {per day}}",
+      "highest": "Highest: {value} ({date}).",
+      "empty": "No data for this period.",
+      "gaps": "A dash (–) marks days without data."
+    },
+    "columns": {
+      "campaign": "Campaign",
+      "spend": "Spend ({currency})",
+      "leads": "Leads",
+      "cpl": "CPL ({currency})",
+      "qualified": "Qualified",
+      "won": "Won",
+      "maxCpl": "Max CPL ({currency})",
+      "verdict": "Verdict",
+      "results": "Results",
+      "costPerResult": "Cost per result ({currency})",
+      "share": "Share of spend",
+      "object": "What",
+      "why": "Why",
+      "step": "Step",
+      "count": "Count",
+      "rate": "From the step before",
+      "change": "Change"
+    },
+    "otherGoal": "other goal",
+    "notEnough": "not enough data",
+    "noCampaigns": "No campaign spent anything in this period.",
+    "campaignsNote": "Campaigns marked “other goal” do not collect leads from forms, so they have no cost per lead.",
+    "segmentsNote": "Meta counts these results, so they may differ from the number of leads elsewhere in the report.",
+    "noPicture": "No preview",
+    "steps": {
+      "impressions": "Impressions",
+      "linkClicks": "Link clicks",
+      "leads": "Leads",
+      "meetings": "Meetings",
+      "qualified": "Qualified",
+      "won": "Won"
+    },
+    "funnelNote": "The bar and the percentage show what part of the step before reached this one.",
+    "worst": "got worse the most",
+    "nothingToFix": "Nothing needs attention now.",
+    "words": {
+      "lead": {
+        "term": "Lead",
+        "text": "A person who left their contact details in an ad’s form."
+      },
+      "cpl": {
+        "term": "Cost per lead (CPL)",
+        "text": "Spend divided by the number of leads. The lower, the better."
+      },
+      "qualified": {
+        "term": "Qualified lead",
+        "text": "A lead worth talking to about a sale."
+      },
+      "won": {
+        "term": "Won",
+        "text": "A lead who became a customer."
+      },
+      "roas": {
+        "term": "ROAS",
+        "text": "Revenue divided by spend. 3× means 3 in revenue for every 1 spent. “From leads” counts won leads, “from purchases” comes from Meta."
+      },
+      "reach": {
+        "term": "Reach",
+        "text": "How many different people saw the ads."
+      },
+      "frequency": {
+        "term": "Frequency",
+        "text": "How many times the same person saw the ads on average."
+      },
+      "ctr": {
+        "term": "Unique outbound CTR",
+        "text": "What part of the people who saw an ad went from it to another site."
+      },
+      "dash": {
+        "term": "A dash (—)",
+        "text": "We do not have this number or it cannot be worked out. It is not the same as zero."
+      }
     }
   }
 }
