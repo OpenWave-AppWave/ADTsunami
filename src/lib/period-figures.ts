@@ -68,7 +68,7 @@ const budgetOf = (adAccountId: string) => `period-account:${adAccountId}`;
 
 type Read = { error: PeriodError | null };
 // shortcut: per process like the rate limits, for the one web container; move to Postgres if web scales out.
-const reads = new Map<string, Promise<Read>>();
+const reads = new Map<string, { answer: Promise<Read>; failed: boolean }>();
 
 async function read(adAccountId: string, { since, until }: Period, level: PeriodLevel, deps: ProviderDeps): Promise<Read> {
   const now = new Date();
@@ -100,22 +100,30 @@ async function read(adAccountId: string, { since, until }: Period, level: Period
 
 /**
  * Reads the `levels` that are not known yet for a member, one after another, and says what went wrong, if anything did:
- * never an exception, and never longer than `patienceMs`. The same read asked for twice goes out once.
+ * never an exception, and never longer than `patienceMs`. The same read asked for twice goes out once. `again`: a member
+ * pressed "Try again", so a failure still remembered is asked once more, within the same limits.
  */
-export async function readPeriod(memberId: string, adAccountId: string, period: Period, levels: PeriodLevel[], deps: ProviderDeps & { patienceMs?: number } = {}): Promise<PeriodError | null> {
+export async function readPeriod(memberId: string, adAccountId: string, period: Period, levels: PeriodLevel[], deps: ProviderDeps & { patienceMs?: number; again?: boolean } = {}): Promise<PeriodError | null> {
   const all = async (): Promise<PeriodError | null> => {
     const known = await knownPeriod(adAccountId, period, levels);
     for (const level of levels) {
       if (known[level]) continue;
       const key = `${adAccountId}|${level}|${period.since}|${period.until}`;
       let running = reads.get(key);
-      if (!running) {
+      if (!running || (running.failed && deps.again)) {
         if (!allow(`period:${memberId}`, READS_PER_HOUR, 3_600_000)) return "rate_limited";
-        running = withoutQueryValues(read(adAccountId, period, level, deps)).catch((): Read => ({ error: "unavailable" }));
-        reads.set(key, running);
-        void running.then(({ error }) => (error ? setTimeout(() => reads.delete(key), RETRY_MS).unref() : reads.delete(key)));
+        const started = { answer: withoutQueryValues(read(adAccountId, period, level, deps)).catch((): Read => ({ error: "unavailable" })), failed: false };
+        running = started;
+        reads.set(key, started);
+        // Another read may have taken its place by then.
+        const forget = () => void (reads.get(key) === started && reads.delete(key));
+        void started.answer.then(({ error }) => {
+          if (!error) return forget();
+          started.failed = true;
+          setTimeout(forget, RETRY_MS).unref();
+        });
       }
-      const { error } = await running;
+      const { error } = await running.answer;
       if (error) return error;
     }
     return null;

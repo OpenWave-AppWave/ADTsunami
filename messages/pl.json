@@ -1553,6 +1553,9 @@
     "color_invalid": "Wpisz kod koloru: sześć znaków, np. #1d4f91.",
     "report_empty": "W tym okresie i w poprzednim nie ma żadnych wydatków ani leadów, więc nie ma o czym pisać. Wybierz inny okres.",
     "report_days": "Nie mamy wszystkich dni z tego okresu, więc liczby byłyby niepełne. Pobierz starsze dane albo wybierz krótszy okres.",
+    "report_stale": "Dane konta kończą się przed końcem tego okresu, więc liczby byłyby niepełne. Odśwież konto i spróbuj ponownie albo wybierz wcześniejszy okres.",
+    "report_unread": "Nie udało się odczytać części zapisanych liczb, więc raport byłby niepełny. Spróbuj ponownie.",
+    "report_untracked": "To konto reklamowe nie jest już śledzone. Włącz jego śledzenie w Kontach reklamowych i spróbuj ponownie.",
     "report_range": "Tego okresu nie da się użyć. Początek musi być przed końcem, a koniec nie później niż dziś.",
     "report_missing": "Części danych nie udało się teraz odczytać.",
     "report_changed": "Ktoś zmienił ten raport w międzyczasie. Odśwież stronę i sprawdź, co się zmieniło.",
@@ -5403,7 +5406,7 @@
       "why": "Dlaczego",
       "step": "Etap",
       "count": "Liczba",
-      "rate": "Z poprzedniego etapu",
+      "rate": "Jaka część",
       "change": "Zmiana"
     },
     "otherGoal": "inny cel",
@@ -5420,8 +5423,6 @@
       "qualified": "Zakwalifikowane",
       "won": "Wygrane"
     },
-    "funnelNote": "Pasek i procent pokazują, jaka część poprzedniego etapu doszła do tego etapu.",
-    "worst": "najbardziej się pogorszył",
     "nothingToFix": "Nic nie wymaga teraz uwagi.",
     "words": {
       "lead": {
@@ -5462,7 +5463,8 @@
       }
     },
     "segmentsMixed": "Konto ma też kampanie o innym celu, więc Meta liczy tu różne wyniki.",
-    "segmentsUnread": "{dimension}: nie udało się odczytać tego podziału z Meta."
+    "segmentsUnread": "{dimension}: nie udało się odczytać tego podziału z Meta.",
+    "sameHour": "Ostatni dzień okresu jeszcze trwał, więc poprzedni okres liczymy do tej samej godziny. Jego wydatki i wyświetlenia z ostatniego dnia są szacowane."
   },
   "reports": {
     "new": "Raport PDF",
@@ -5554,7 +5556,8 @@
       "title": "Zmień konto, okres, szablon albo język",
       "help": "Zmiana cofa zatwierdzenie. Inne konto albo okres oznacza nowe liczby.",
       "submit": "Zmień",
-      "changed": "Zmieniono raport."
+      "changed": "Zmieniono raport.",
+      "untracked": "To konto nie jest już śledzone, więc nie da się odczytać nowych liczb ani zmienić raportu. Komentarz i gotowy PDF działają dalej. Żeby zmienić raport, włącz śledzenie konta w Kontach reklamowych."
     },
     "empty": {
       "title": "Nie ma jeszcze raportów",

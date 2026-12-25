@@ -7,7 +7,7 @@ import { type Frozen, frozenSegments, picturedAds, reportData } from "./figures"
 
 const none = { value: null, previous: null, change: null };
 const figure = (value: number, previous: number) => ({ value, previous, change: (value - previous) / previous });
-const summary: Summary = { state: "worse", cost: "up", leads: "down", figures: { spend: 500, leads: { now: 10, before: 12 }, cpl: { now: 50, before: 40 } }, cause: { figure: "cpl", direction: "up", name: "Zima", how: "own", part: 8, change: 10, before: 30, now: 55 } };
+const summary: Summary = { state: "worse", cost: "up", leads: "down", figures: { spend: 500, spendChange: 0.04, leads: { now: 10, before: 12 }, cpl: { now: 50, before: 40 } }, estimated: false, cause: { figure: "cpl", direction: "up", name: "Zima", how: "own", part: 8, change: 10, before: 30, now: 55 } };
 const ad = (id: string, verdict: "scale" | "stop") => ({ id, name: `Reklama ${id}`, campaign: id === "2" ? null : "Zima", image: null, spend: 100, leads: 2, cpl: 50, base: 987.65, basis: "target" as const, reason: null, verdict });
 const row = { name: "Zima", spend: 300, leads: 6, cpl: 50, qualified: 2, won: 1, maxCpl: 987.65 as number | null, verdict: "stop" as const, why: "cpl" as const };
 
@@ -17,6 +17,9 @@ const frozen = (over: Partial<AnalysisPanel> = {}, rest: Partial<Frozen> = {}): 
     period: { since: "2026-11-01", until: "2026-11-30" },
     previous: { since: "2026-10-02", until: "2026-10-31" },
     whole: { now: true, before: true },
+    untilNow: false,
+    storedUntil: null,
+    failed: [],
     empty: false,
     leadsComplete: true,
     unread: null,
@@ -54,9 +57,9 @@ describe("frozen figures as a report", () => {
       campaigns: [{ name: "Zima", leads: 6, cpl: 50, maxCpl: 987.65, verdict: "stop", otherGoal: false }],
       bestAds: [{ campaign: "Zima", picture: null }, { campaign: null }],
       segments: { age: null, gender: [] },
-      funnel: [{ step: "leads", worst: true }],
+      funnel: [{ step: "leads", of: "linkClicks", worst: true }],
     });
-    expect(pl.summary.replaceAll("\u00a0", " ")).toBe("Gorzej: lead kosztuje 50,00 zł, o 25% więcej, a leadów jest 10, o 2 mniej. Koszt leada najmocniej podniosła kampania „Zima”: +8,00 zł z +10,00 zł. Jej lead kosztuje teraz 55,00 zł, poprzednio 30,00 zł.");
+    expect(pl.summary.replaceAll("\u00a0", " ")).toBe("Gorzej: lead kosztuje 50,00 zł, o 25% więcej, a leadów z formularzy jest 10, o 2 mniej. Koszt leada na koncie wzrósł o 10,00 zł. Najwięcej dołożyła kampania „Zima”: 8,00 zł. Jej lead kosztuje teraz 55,00 zł, poprzednio 30,00 zł.");
     expect(pl.template === "team" && pl.attention.map((a) => a.why.replaceAll("\u00a0", " "))).toEqual([expect.stringContaining("maks. CPL kampanii (987,65 zł)"), "Częstotliwość z 7 dni: 5,8"]);
     expect(shownIn(reportData(frozen(), { ...choice, locale: "en" })).summary).toMatch(/^Worse: a lead costs/);
   });
@@ -66,7 +69,7 @@ describe("frozen figures as a report", () => {
     const text = JSON.stringify(shownIn(reportData(frozen(), client))) + commentRequest(frozen(), client);
     expect(text).not.toMatch(/987|maxCpl|verdict|attention|funnel|weakest|basis|stop/);
     expect(commentRequest(frozen(), { template: "team", locale: "pl" })).toContain("987.65");
-    const states: Summary["state"][] = ["incomplete", "noSpend", "otherGoals", "leadsUnknown", "noBefore", "started", "few", "noLeads", "first", "better", "worse", "mixed", "same"];
+    const states: Summary["state"][] = ["incomplete", "noSpend", "otherGoals", "leadsUnknown", "noBefore", "started", "few", "noLeads", "first", "better", "worse", "mixed", "budget", "same"];
     const hows = ["new", "stopped", "dried", "started", "own", "more", "less", "leads"] as const;
     for (const locale of ["pl", "en"] as const)
       for (const state of states)
@@ -98,6 +101,7 @@ describe("frozen figures as a report", () => {
     expect(series.points.at(-1)).toMatchObject({ date: points[83].date, leads: 7 });
     expect(series.points.reduce((all, p) => all + (p.spend ?? 0), 0)).toBe((89 * 90) / 2);
     expect(reportData(frozen({ series: { unit: "day", points: points.slice(0, 45) } }), choice).series).toMatchObject({ unit: "day", points: { length: 45 } });
+    expect(reportData(frozen({ series: { unit: "day", points: [] } }), choice).series).toEqual({ unit: "day", points: [] });
   });
 
   it("take pictures only of the ads a template shows", () => {

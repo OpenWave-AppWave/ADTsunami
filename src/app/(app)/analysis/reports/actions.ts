@@ -19,6 +19,8 @@ const requestInput = reportChoice.extend({
   until: z.string().max(10),
   /** What the member was told is missing and goes on without. */
   without: z.array(z.enum(MISSING)).max(MISSING.length),
+  /** Pressed "Try again": what failed a moment ago is read once more. */
+  again: z.boolean(),
 });
 export type ReportRequest = z.infer<typeof requestInput>;
 
@@ -26,27 +28,27 @@ export type ReportRequest = z.infer<typeof requestInput>;
 async function requested(memberId: string, input: ReportRequest) {
   const parsed = requestInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: "invalid" } as const;
-  const { account: id, template, locale, without, ...period } = parsed.data;
+  const { account: id, template, locale, without, again, ...period } = parsed.data;
   const account = (await statsScopes()).accounts.find((a) => a.id === id);
-  if (!account) return { ok: false, error: "not_found" } as const;
+  if (!account) return { ok: false, error: "report_untracked" } as const;
   const f = parseAnalysisFilters(period, syncWindow(account.timeZone).until, null);
   if (f.rangeInvalid) return { ok: false, error: "report_range" } as const;
   if (!allow(`report:${memberId}`, 30, 3_600_000)) return { ok: false, error: "rate_limited" } as const;
-  return { ok: true, request: { accountId: id, period: f.period, template, locale, without } } as const;
+  return { ok: true, request: { accountId: id, period: f.period, template, locale, without }, deps: { again } } as const;
 }
 
 /** Freezes the figures in a draft. Waits for Meta's live reads. */
 export async function createReportAction(input: ReportRequest): ReturnType<typeof createReport> {
   const { user } = await requireMember();
   const asked = await requested(user.id, input);
-  return asked.ok ? withoutQueryValues(createReport(user.id, asked.request)) : asked;
+  return asked.ok ? withoutQueryValues(createReport(user.id, asked.request, asked.deps)) : asked;
 }
 
 /** Another account, period, template or language; the approval goes. */
 export async function changeReportAction(id: string, version: number, input: ReportRequest): ReturnType<typeof changeReport> {
   const { user } = await requireMember();
   const asked = await requested(user.id, input);
-  return asked.ok ? withoutQueryValues(changeReport(user.id, id, z.number().int().parse(version), asked.request)) : asked;
+  return asked.ok ? withoutQueryValues(changeReport(user.id, id, z.number().int().parse(version), asked.request, asked.deps)) : asked;
 }
 
 /** The AI's draft of the comment, for the member's field; nothing is saved. */

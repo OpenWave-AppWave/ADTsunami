@@ -67,6 +67,7 @@ export function reportSample(over: Partial<TeamData> = {}, pictures: Uint8Array[
     period: { since: "2026-11-01", until: "2026-11-30" },
     previous: { since: "2026-10-02", until: "2026-10-31" },
     leadsComplete: true,
+    untilNow: false,
     headline: {
       spend: of(14870.35, 13120.8),
       leads: of(412, 338),
@@ -113,12 +114,12 @@ export function reportSample(over: Partial<TeamData> = {}, pictures: Uint8Array[
     },
     mixedResults: true,
     funnel: [
-      { step: "impressions", count: 444210, rate: null, change: 0.18, worst: false },
-      { step: "linkClicks", count: 6870, rate: 0.0155, change: -0.04, worst: false },
-      { step: "leads", count: 412, rate: 0.06, change: 0.09, worst: false },
-      { step: "meetings", count: 201, rate: 0.488, change: -0.12, worst: true },
-      { step: "qualified", count: 167, rate: 0.831, change: 0.03, worst: false },
-      { step: "won", count: 29, rate: 0.174, change: 0, worst: false },
+      { step: "impressions", count: 444210, rate: null, of: null, change: 0.18, worst: false },
+      { step: "linkClicks", count: 6870, rate: 0.0155, of: "impressions", change: -0.04, worst: false },
+      { step: "leads", count: 412, rate: 0.06, of: "linkClicks", change: 0.09, worst: false },
+      { step: "meetings", count: 201, rate: 0.488, of: "leads", change: -0.12, worst: true },
+      { step: "qualified", count: 167, rate: 0.405, of: "leads", change: 0.03, worst: false },
+      { step: "won", count: 29, rate: 0.07, of: "leads", change: 0, worst: false },
     ],
     attention: [
       { name: CAMPAIGNS[2], why: "Koszt leada 61,20 zł, a maksymalny to 45,00 zł." },

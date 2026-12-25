@@ -43,7 +43,7 @@ describe.concurrent("what a client may see", () => {
     expect(paths(clientReport)).toEqual([
       "template",
       "locale",
-      ...["account.name", "account.currency", "period.since", "period.until", "previous.since", "previous.until", "leadsComplete"],
+      ...["account.name", "account.currency", "period.since", "period.until", "previous.since", "previous.until", "leadsComplete", "untilNow"],
       ...figures.flatMap((name) => ["value", "previous", "change"].map((part) => `headline.${name}.${part}`)),
       ...["series.unit", "series.points[].date", "series.points[].spend", "series.points[].leads", "summary", "comment[]"],
       ...["name", "spend", "leads", "cpl", "qualified", "won", "otherGoal"].map((key) => `campaigns[].${key}`),
@@ -56,7 +56,7 @@ describe.concurrent("what a client may see", () => {
 
   it("holds nothing the team's report adds", async () => {
     const own = paths(teamReport).filter((path) => !paths(clientReport).includes(path));
-    expect(own).toEqual(["campaigns[].maxCpl", "campaigns[].verdict", "bestAds[].verdict", ...["name", "campaign", "spend", "leads", "cpl", "picture", "verdict"].map((key) => `weakestAds[].${key}`), ...["step", "count", "rate", "change", "worst"].map((key) => `funnel[].${key}`), "attention[].name", "attention[].why"]);
+    expect(own).toEqual(["campaigns[].maxCpl", "campaigns[].verdict", "bestAds[].verdict", ...["name", "campaign", "spend", "leads", "cpl", "picture", "verdict"].map((key) => `weakestAds[].${key}`), ...["step", "count", "rate", "of", "change", "worst"].map((key) => `funnel[].${key}`), "attention[].name", "attention[].why"]);
 
     const base = reportSample();
     const team = {

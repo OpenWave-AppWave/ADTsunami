@@ -147,9 +147,24 @@ it("says what Meta did not tell before anything is drafted, and drafts without i
   // Three weeks back there is no period before; two months back not even the period.
   expect(await createReport(member, { ...request, period: { since: day(21), until: day(1) } }, meta)).toMatchObject({ missing: ["before"] });
   expect(await createReport(member, { ...request, period: { since: day(60), until: day(1) } }, meta)).toEqual({ ok: false, error: "report_days" });
+  // The account's figures end before the period does.
+  await db.update(adAccount).set({ lastSyncedAt: new Date(Date.now() - 3 * 864e5) });
+  expect(await createReport(member, request, meta)).toEqual({ ok: false, error: "report_stale" });
+  await db.update(adAccount).set({ lastSyncedAt: new Date() });
   await db.execute(sql`delete from lead; delete from ad_day`);
   expect(await createReport(member, request, meta)).toEqual({ ok: false, error: "report_empty" });
-  expect(await createReport(member, { ...request, accountId: "9" }, meta)).toEqual({ ok: false, error: "not_found" });
+  expect(await createReport(member, { ...request, accountId: "9" }, meta)).toEqual({ ok: false, error: "report_untracked" });
+}, 60_000);
+
+it("compares no reach while the period runs into today, and says how the one before was counted", async () => {
+  const asked: string[] = [];
+  const made = await createReport(member, { ...request, period: { since: day(6), until: today } }, { breakdown, read: async (...args) => (asked.push(args[2].until), read!(...args)) });
+  const { frozen } = await row(made.ok ? made.id : "");
+  expect(asked).toEqual([today]);
+  expect(frozen).toMatchObject({ panel: { untilNow: true }, live: { reach: { value: 1000, previous: null, change: null }, roasPurchases: { previous: null } } });
+  await approveReport(member, made.ok ? made.id : "", 1, "", queue);
+  await make(queued[0]);
+  expect(flat(pdfPages(readFileSync((await reportFile(queued[0]))!.path)).join("\n"))).toContain("do tej samej godziny");
 }, 60_000);
 
 it("takes the approval and the file back with every change, also while it is made", async () => {

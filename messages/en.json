@@ -1553,6 +1553,9 @@
     "color_invalid": "Type a colour code: six characters, e.g. #1d4f91.",
     "report_empty": "Nothing was spent and no lead came in this period or the one before, so there is nothing to report. Choose another period.",
     "report_days": "Some days of this period are not stored, so the figures would be incomplete. Fetch older data or choose a shorter period.",
+    "report_stale": "The account's figures end before this period does, so they would be incomplete. Refresh the account and try again, or choose an earlier period.",
+    "report_unread": "Some of the stored figures could not be read, so the report would be incomplete. Try again.",
+    "report_untracked": "This ad account is no longer tracked. Track it again in Ad accounts and try again.",
     "report_range": "This period cannot be used. It must start before it ends, and end no later than today.",
     "report_missing": "Some of the data could not be read now.",
     "report_changed": "Somebody changed this report in the meantime. Refresh the page and check what changed.",
@@ -5403,7 +5406,7 @@
       "why": "Why",
       "step": "Step",
       "count": "Count",
-      "rate": "From the step before",
+      "rate": "What part",
       "change": "Change"
     },
     "otherGoal": "other goal",
@@ -5420,8 +5423,6 @@
       "qualified": "Qualified",
       "won": "Won"
     },
-    "funnelNote": "The bar and the percentage show what part of the step before reached this one.",
-    "worst": "got worse the most",
     "nothingToFix": "Nothing needs attention now.",
     "words": {
       "lead": {
@@ -5462,7 +5463,8 @@
       }
     },
     "segmentsMixed": "The account also has campaigns for other goals, so Meta counts different results here.",
-    "segmentsUnread": "{dimension}: this split could not be read from Meta."
+    "segmentsUnread": "{dimension}: this split could not be read from Meta.",
+    "sameHour": "The last day of the period was still running, so the previous period is counted up to the same hour. Its spend and impressions of the last day are estimated."
   },
   "reports": {
     "new": "PDF report",
@@ -5554,7 +5556,8 @@
       "title": "Change the account, period, template or language",
       "help": "A change takes the approval back. Another account or period means new figures.",
       "submit": "Change",
-      "changed": "Report changed."
+      "changed": "Report changed.",
+      "untracked": "This account is no longer tracked, so new figures cannot be read and the report cannot be changed. The comment and a finished PDF still work. To change the report, track the account again in Ad accounts."
     },
     "empty": {
       "title": "No reports yet",

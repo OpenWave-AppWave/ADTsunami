@@ -70,6 +70,8 @@ export const clientReport = z.object({
   previous: span,
   /** False when some leads may be missing: said in words beside every figure that rests on leads. */
   leadsComplete: z.boolean(),
+  /** The period runs into today, so the one before is counted up to the same hour, partly by estimate. */
+  untilNow: z.boolean(),
   headline: z.object({
     spend: figure,
     leads: figure,
@@ -106,8 +108,8 @@ export const teamReport = clientReport.extend({
   campaigns: z.array(campaign.extend({ maxCpl: amount, verdict: lane })),
   bestAds: z.array(ad.extend({ verdict: lane })),
   weakestAds: z.array(ad.extend({ verdict: lane })),
-  /** `rate`: the share of the step before that got here; `worst`: the step that got worse the most. */
-  funnel: z.array(z.object({ step: z.enum(FUNNEL_STEPS), count: amount, rate: amount, change, worst: z.boolean() })),
+  /** `rate`: the share of `of`; `worst`: the step that got worse the most. */
+  funnel: z.array(z.object({ step: z.enum(FUNNEL_STEPS), count: amount, rate: amount, of: z.enum(["impressions", "linkClicks", "leads"]).nullable(), change, worst: z.boolean() })),
   /** What needs attention: the object's name and why, with its number, in the report's language. */
   attention: z.array(z.object({ name: line(MAX_NAME), why: line(400) })),
 });

@@ -86,6 +86,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
                 {PRIMARY.map((key) => figure(key, "lg"))}
               </FigureRow>
               {!shown.leadsComplete && <p className="max-w-prose bg-warning-bg px-3 py-2 text-sm text-warning">{all("report.leadsMayMiss")}</p>}
+              {shown.untilNow && <p className="max-w-prose text-xs text-pretty text-muted-foreground">{all("report.sameHour")}</p>}
               <FigureRow className="@3xl/main:grid-cols-4">{SECONDARY.map((key) => figure(key, "md"))}</FigureRow>
             </div>
             <p className="max-w-prose text-sm text-text-secondary">
@@ -125,8 +126,14 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
           <details className="surface-panel group/change p-4">
             <summary className="cursor-pointer text-sm font-medium">{t("change.title")}</summary>
             <div className="grid gap-4 pt-4">
-              <p className="text-xs text-pretty text-muted-foreground">{t("change.help")}</p>
-              <ReportForm key={row.version} {...formOptions(accounts)} initial={{ account: row.adAccountId, period: "custom", since: row.since, until: row.until, template: row.template, locale: row.locale }} change={{ id: row.id, version: row.version }} />
+              {accounts.some((a) => a.id === row.adAccountId) ? (
+                <>
+                  <p className="text-xs text-pretty text-muted-foreground">{t("change.help")}</p>
+                  <ReportForm key={row.version} {...formOptions(accounts)} initial={{ account: row.adAccountId, period: "custom", since: row.since, until: row.until, template: row.template, locale: row.locale }} change={{ id: row.id, version: row.version }} />
+                </>
+              ) : (
+                <p className="text-sm text-pretty text-text-secondary">{t("change.untracked")}</p>
+              )}
             </div>
           </details>
           <Link href="/analysis/reports" className="justify-self-start text-sm text-text-secondary underline underline-offset-4 hover:text-foreground">

@@ -250,12 +250,12 @@ function Funnel({ k, report }: { k: Kit; report: TeamReport }) {
     {
       key: "rate",
       label: k.t("report.columns.rate"),
-      width: 160,
+      width: 180,
       cell: (s) =>
         s.rate !== null && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Gauge k={k} share={s.rate} width={110} />
-            <Text style={text(SIZE.table)}>{k.percent(s.rate, s.rate < 0.1 ? 2 : 0)}</Text>
+            <Gauge k={k} share={Math.min(1, s.rate)} width={80} />
+            <Text style={text(SIZE.table)}>{s.of && k.t(`analysis.funnel.of.${s.of}`, { rate: k.percent(s.rate, s.rate < 0.1 ? 2 : 0) })}</Text>
           </View>
         ),
     },
@@ -267,7 +267,7 @@ function Funnel({ k, report }: { k: Kit; report: TeamReport }) {
         <View>
           {/* The first step has none before it, so there is no share to compare. */}
           {s.rate !== null && <Delta k={k} change={s.change} better="up" />}
-          {s.worst && <Text style={text(SIZE.label, COLOR.destructive, 500)}>{k.t("report.worst")}</Text>}
+          {s.worst && <Text style={text(SIZE.label, COLOR.destructive, 500)}>{k.t("analysis.funnel.worst")}</Text>}
         </View>
       ),
     },
@@ -275,7 +275,7 @@ function Funnel({ k, report }: { k: Kit; report: TeamReport }) {
   return (
     <>
       <View wrap={false}>
-        <Heading title={k.t("report.sections.funnel")} notes={[k.t("report.funnelNote"), !report.leadsComplete && k.t("report.leadsMayMissShort")]} ahead={0} />
+        <Heading title={k.t("report.sections.funnel")} notes={[k.t("analysis.funnel.intro"), !report.leadsComplete && k.t("analysis.funnel.known")]} ahead={0} />
         <Table k={k} columns={columns} rows={report.funnel} />
       </View>
       <Gap />
@@ -393,6 +393,13 @@ function Report({ report, onPages }: { report: ShownReport; onPages: (count: num
           </Lines>
         )}
         <Headline k={k} report={report} />
+        {report.untilNow && (
+          <View style={{ marginTop: 14 }}>
+            <Lines width={PROSE} style={text(SIZE.label, COLOR.secondary)}>
+              {k.prose(k.t("report.sameHour"))}
+            </Lines>
+          </View>
+        )}
         <Gap />
 
         <Heading title={k.t("report.sections.trend", { unit: k.unit })} ahead={130} />

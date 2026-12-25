@@ -268,7 +268,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   the spend at the same cost are neither better nor worse. Reach is read after the page, the segments once they are in view. An old address with analysis filters
   (`/accounts/<id>?level=…`, `isAnalysisQuery`) leads to `/analysis/details`.
 - PDF reports (feature 028): a draft is made only when every live read answered, or the member was told what is missing and
-  goes on without it (`report_missing`); a period not stored whole is refused. Every change of what a report says goes through
+  goes on without it (`report_missing`); a period not stored whole, or a panel with a part in `failed`, is refused. Every change of what a report says goes through
   `change` (`reports.ts`): it raises `version`, takes the approval back and removes the file, also while the file is being made. Only the
   worker makes files (queue `reports`, one at a time), in `reports/` on the recordings volume; they go 7 days after they were
   made (`expireReports`, in the daily `recordings-sweep`) and are given out only by `/api/reports/<id>/file`, which asks for the session every time. A field added to the

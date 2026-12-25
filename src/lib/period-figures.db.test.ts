@@ -85,6 +85,10 @@ describe("readPeriod", () => {
     expect(await readPeriod(randomUUID(), ACCOUNT, period, both, { provider })).toBe("unavailable");
     expect(calls).toHaveLength(1);
     expect(await db.select().from(periodCache)).toEqual([]);
+    // Unless a member asks for it: then it goes out once, also for two who press together.
+    const good = source();
+    expect(await Promise.all([1, 2].map(() => readPeriod(randomUUID(), ACCOUNT, period, ["campaign"], { provider: good.provider, again: true })))).toEqual([null, null]);
+    expect(good.calls).toHaveLength(1);
     // Nor does an exception get out.
     const broken = async () => Promise.reject(new Error("boom"));
     expect(await readPeriod(randomUUID(), ACCOUNT, fresh(), both, { provider: broken })).toBe("unavailable");

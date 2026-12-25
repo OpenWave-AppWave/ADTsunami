@@ -36,7 +36,7 @@ const LISTED = 200;
 export const MISSING = ["before", "reach", "reachBefore", ...DIMENSIONS] as const;
 export type Missing = (typeof MISSING)[number];
 
-type Deps = { read?: typeof readPeriod; breakdown?: typeof breakdownFor; now?: Date };
+type Deps = { read?: typeof readPeriod; breakdown?: typeof breakdownFor; now?: Date; again?: boolean };
 
 /** ROAS of the purchases Meta counted; null while a day is not known or nothing was bought. */
 async function purchaseRoas(accountId: string, period: Period) {
@@ -57,14 +57,19 @@ export async function freeze(memberId: string, account: { id: string; name: stri
   const rules = await scoreRules();
   // What moved the account is in the summary sentence; its long list is not printed.
   const panel = { ...(await analysisPanel(account, period, rules, deps.now)), changes: null };
+  // Part of the spend under the name of the whole period would be a wrong number, not a missing one; the same for a list
+  // that is empty only because it could not be read.
+  if (!panel.whole.now) return { ok: false, error: panel.storedUntil ? "report_stale" : "report_days" };
+  if (panel.failed.length) return { ok: false, error: "report_unread" };
   if (panel.empty) return { ok: false, error: "report_empty" };
-  // Part of the spend under the name of the whole period would be a wrong number, not a missing one.
-  if (!panel.whole.now) return { ok: false, error: "report_days" };
   const missing: Missing[] = [];
   if (!panel.whole.before) missing.push("before");
+  // Meta counts whole days: a period that runs into today has nothing fair to be compared with, and nothing is missing.
+  const compared = panel.whole.before && !panel.untilNow;
+  const { again } = deps;
   const reach = async () => {
-    if (await read(memberId, account.id, period, ["account"])) return void missing.push("reach");
-    if (panel.whole.before && (await read(memberId, account.id, panel.previous, ["account"]))) missing.push("reachBefore");
+    if (await read(memberId, account.id, period, ["account"], { again })) return void missing.push("reach");
+    if (compared && (await read(memberId, account.id, panel.previous, ["account"], { again }))) missing.push("reachBefore");
   };
   const [, ...splits] = await Promise.all([
     reach(),
@@ -76,9 +81,9 @@ export async function freeze(memberId: string, account: { id: string; name: stri
   ]);
   const [now, before, roasNow, roasBefore] = await Promise.all([
     knownPeriod(account.id, period, ["account"]),
-    panel.whole.before ? knownPeriod(account.id, panel.previous, ["account"]) : {},
+    compared ? knownPeriod(account.id, panel.previous, ["account"]) : {},
     purchaseRoas(account.id, period),
-    panel.whole.before ? purchaseRoas(account.id, panel.previous) : null,
+    compared ? purchaseRoas(account.id, panel.previous) : null,
   ]);
   const figure = (value: number | null, previous: number | null): PanelFigure => ({ value, previous, change: delta(value, previous) });
   const ctr = (reads: typeof now) => {
@@ -102,7 +107,7 @@ type Drafted = Result<{ id: string }> | { ok: false; error: "report_missing"; mi
 
 async function figuresFor(memberId: string, { accountId, period, without }: Request, deps: Deps) {
   const account = (await statsScopes()).accounts.find((a) => a.id === accountId);
-  if (!account) return notFound;
+  if (!account) return { ok: false, error: "report_untracked" } as const;
   const made = await freeze(memberId, account, period, deps);
   if (!made.ok) return made;
   if (made.missing.some((part) => !without.includes(part))) return { ok: false, error: "report_missing", missing: made.missing } as const;

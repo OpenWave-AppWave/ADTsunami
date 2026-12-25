@@ -67,6 +67,7 @@ export function reportData({ panel, live, segments }: Frozen, { template, locale
     period: panel.period,
     previous: panel.previous,
     leadsComplete: panel.leadsComplete,
+    untilNow: panel.untilNow,
     headline: { ...panel.headline, ...live },
     series: seriesOf(panel.series.points),
     summary: [summaryText(say, panel.summary), causeText(say, panel.summary)].filter(Boolean).join(" "),
@@ -80,7 +81,7 @@ export function reportData({ panel, live, segments }: Frozen, { template, locale
     weakestAds: ads(panel.weakestAds),
     segments,
     mixedResults: panel.otherSpend > 0,
-    funnel: panel.funnel.map(({ step, count, rate, change, worst }) => ({ step, count, rate, change, worst })),
+    funnel: panel.funnel.map(({ step, count, rate, of, change, worst }) => ({ step, count, rate, of, change, worst })),
     attention: panel.attention.map((a) => ({ name: a.name, why: a.kind === "tired" ? a.reasons.map((r) => reasonText({ t: within("scores.reasons"), format, currency }, r)).join(". ") : attentionText(say, a) })),
     brand,
   };

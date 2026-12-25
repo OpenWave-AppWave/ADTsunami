@@ -21,7 +21,7 @@ import type { ReportRequest } from "./actions";
 const TEMPLATES = ["client", "team"] as const;
 const LANGUAGES = ["pl", "en"] as const;
 type Missing = ReportRequest["without"];
-type Choice = Omit<ReportRequest, "without">;
+type Choice = Omit<ReportRequest, "without" | "again">;
 
 /**
  * What a report is about. New: freezes the figures in a draft and opens it. `change`: the same for a draft that is there.
@@ -46,10 +46,10 @@ export function ReportForm({ accounts, periods, today, initial, change }: { acco
     setMissing(null);
     setError(null);
   };
-  const submit = (without: Missing) =>
+  const submit = (without: Missing, again = false) =>
     start(async () => {
       setError(null);
-      const result = change ? await runLong("changeReport", change.id, change.version, { ...choice, without }) : await runLong("createReport", { ...choice, without });
+      const result = change ? await runLong("changeReport", change.id, change.version, { ...choice, without, again }) : await runLong("createReport", { ...choice, without, again });
       if (!result.ok) {
         setMissing("missing" in result ? result.missing : null);
         return setError(result.error);
@@ -109,7 +109,7 @@ export function ReportForm({ accounts, periods, today, initial, change }: { acco
             <p>{t("missing.body")}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={() => submit([])}>
+            <Button type="button" onClick={() => submit([], true)}>
               {t("missing.again")}
             </Button>
             <Button type="button" variant="secondary" onClick={() => submit(missing)}>
@@ -126,9 +126,9 @@ export function ReportForm({ accounts, periods, today, initial, change }: { acco
       {error && !missing && (
         <div className="grid justify-items-start gap-2">
           <FormMessage error={errorText(error)} />
-          {error === "report_days" && (
-            <Link href={`/accounts/${choice.account}#backfill-title`} className="text-sm underline underline-offset-4">
-              {t("fetchDays")}
+          {(error === "report_days" || error === "report_stale") && (
+            <Link href={`/accounts/${choice.account}${error === "report_days" ? "#backfill-title" : ""}`} className="text-sm underline underline-offset-4">
+              {error === "report_days" ? t("fetchDays") : all("campaigns.openAccount")}
             </Link>
           )}
         </div>
