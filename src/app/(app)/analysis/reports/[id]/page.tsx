@@ -135,7 +135,12 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
                 </div>
               )}
               {state === "expired" && <p className="text-text-secondary">{t("status.expired")}</p>}
-              {(state === "failed" || state === "expired") && <Remake id={row.id} failed={state === "failed"} />}
+              {(state === "failed" || state === "expired") && (
+                <>
+                  <Remake id={row.id} failed={state === "failed"} />
+                  <p className="text-xs text-pretty text-muted-foreground">{t("againHelp")}</p>
+                </>
+              )}
             </Panel>
             <details className="surface-panel group/change p-4">
               <summary className="cursor-pointer text-sm font-medium">{t("change.title")}</summary>

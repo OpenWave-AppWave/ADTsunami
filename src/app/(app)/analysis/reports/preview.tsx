@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { AdImage } from "@/components/ad-parts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { AnalysisPanel } from "@/lib/analysis-panel";
-import { MAX_ROWS, type ShownReport } from "@/lib/report/data";
+import { currencyDigits, MAX_ROWS, type ShownReport } from "@/lib/report/data";
 import { DIMENSIONS } from "@/lib/report/figures";
 import { segmentLabel } from "@/lib/report/segment-label";
 
@@ -11,10 +11,11 @@ import { segmentLabel } from "@/lib/report/segment-label";
 export async function ReportLists({ shown, panel }: { shown: ShownReport; /** Which ads the pictures are of. */ panel: Pick<AnalysisPanel, "bestAds" | "weakestAds"> }) {
   const [t, all, format] = await Promise.all([getTranslations("reports.preview"), getTranslations(), getFormatter()]);
   const { currency } = shown.account;
+  const digits = currencyDigits(currency);
   const team = shown.template === "team" ? shown : null;
   const count = (v: number | null) => (v === null ? "—" : format.number(v, { maximumFractionDigits: 2 }));
   const money = (v: number | null) => (v === null ? "—" : format.number(v, { style: "currency", currency }));
-  const amount = (v: number | null) => (v === null ? "—" : format.number(v, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const amount = (v: number | null) => (v === null ? "—" : format.number(v, { minimumFractionDigits: digits, maximumFractionDigits: digits }));
   const name = (v: string) => v || all("report.unnamed");
   const known = (path: string) => (all.has(path as "report.unknown") ? all(path as "report.unknown") : null);
   const list = <T,>(label: string, rows: T[], most: number, heads: string[], cells: (row: T) => ReactNode[]) => (

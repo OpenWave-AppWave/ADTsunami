@@ -224,6 +224,9 @@ describe.concurrent("pictures", () => {
     const table = (length: number, bytes: number) => Buffer.concat([jpeg.subarray(0, 2), Buffer.from([0xff, 0xdb, 0, length]), Buffer.alloc(bytes), jpeg.subarray(2)]);
     expect(drawable(table(67, 65))?.format).toBe("jpg");
     expect(drawable(table(132, 130))?.format).toBe("jpg");
+    const deep = table(131, 129);
+    deep[6] = 0x10;
+    expect(drawable(deep)).toBeNull();
     for (const length of [30, 66, 68, 100]) expect(drawable(table(length, length - 2)), String(length)).toBeNull();
   });
 

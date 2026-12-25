@@ -5536,6 +5536,7 @@
     "download": "Download PDF",
     "downloadNamed": "Download PDF: {name}",
     "again": "Make it again",
+    "againHelp": "The figures and words will be the approved ones. The ads’ pictures, the logo and the colour will be the current ones.",
     "retry": "Try again",
     "preview": {
       "title": "What the report will say",

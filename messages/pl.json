@@ -5536,6 +5536,7 @@
     "download": "Pobierz PDF",
     "downloadNamed": "Pobierz PDF: {name}",
     "again": "Zrób ponownie",
+    "againHelp": "Liczby i teksty będą te zatwierdzone. Obrazki reklam, logo i kolor weźmiemy aktualne.",
     "retry": "Spróbuj ponownie",
     "preview": {
       "title": "Co będzie w raporcie",

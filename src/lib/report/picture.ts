@@ -48,9 +48,12 @@ function wholeTables(b: Buffer) {
   for (let i = 2; i + 4 <= b.length && b[i] === 0xff && b[i + 1] !== 0xda; ) {
     const [marker, end] = [b[i + 1], i + 2 + b.readUInt16BE(i + 2)];
     let at = i + 4;
-    if (marker === 0xdb) while (at < end) at += b[at] >> 4 ? 129 : 65;
-    else if (marker === 0xc4) while (at < end) at += 17 + (at + 17 <= end ? b.subarray(at + 1, at + 17).reduce((all, n) => all + n, 0) : 0);
-    else at = end;
+    if (marker === 0xdb) {
+      // Tables of 16 bits are allowed, but the library cannot read them and leaves the picture out.
+      for (; at < end; at += 65) if (b[at] >> 4) return false;
+    }
+    if (marker === 0xc4) while (at < end) at += 17 + (at + 17 <= end ? b.subarray(at + 1, at + 17).reduce((all, n) => all + n, 0) : 0);
+    if (marker !== 0xdb && marker !== 0xc4) at = end;
     if (at !== end) return false;
     i = end;
   }

@@ -118,6 +118,9 @@ export const teamReport = clientReport.extend({
   attention: z.array(z.object({ name: line(MAX_NAME), why: line(400) })),
 });
 
+/** Digits after the point of an amount in this currency: 0 for JPY. */
+export const currencyDigits = (currency: string) => new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
+
 const report = z.discriminatedUnion("template", [clientReport, teamReport]);
 export type ReportData = z.input<typeof report>;
 /** The fields of one template, cleaned: what the PDF is made from. */

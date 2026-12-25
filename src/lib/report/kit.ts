@@ -2,7 +2,7 @@ import { createFormatter, createTranslator, type NumberFormatOptions } from "nex
 import en from "../../../messages/en.json";
 import pl from "../../../messages/pl.json";
 import { markColor } from "./color";
-import type { ShownReport } from "./data";
+import { currencyDigits, type ShownReport } from "./data";
 import { drawable, MAX_ALL_BYTES } from "./picture";
 import { printable } from "./type";
 
@@ -21,7 +21,7 @@ export function kitOf(report: ShownReport) {
   // Thousands are always parted: Polish would write 5237,40 above 14 870,35.
   const number = (value: number, options: NumberFormatOptions = {}) => formatter.number(value, { useGrouping: "always", ...options }).replace("-", "\u2212");
   const noon = (iso: string) => new Date(`${iso}T12:00:00Z`);
-  const digits = new Intl.NumberFormat("en", { style: "currency", currency: account.currency }).resolvedOptions().maximumFractionDigits;
+  const digits = currencyDigits(account.currency);
   const shown = (value: number | null, write: (value: number) => string) => (value === null ? DASH : write(value));
   const huge = (value: number) => Math.abs(value) >= HUGE;
   let left = MAX_ALL_BYTES;
