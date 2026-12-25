@@ -281,6 +281,58 @@ test("something switched on is paused from the delete dialog first, which then g
   expect((await bodies()).slice(before).map((w) => [w.path, w.body.status])).toEqual([["/meta/7104", "PAUSED"]]);
 });
 
+test("a campaign gets its maximum cost per lead from three numbers, shown beside its cost, and an alert rule", async () => {
+  const m = t.maxCpl;
+  const name = "Zimowa wyprzedaż";
+  const fields = async (...numbers: string[]) => {
+    for (const [i, key] of (["customerValue", "marketingPct", "closeRate"] as const).entries()) await dialog().getByLabel(m.fields[key].replace("{currency}", "PLN")).fill(numbers[i]);
+  };
+  const before = (await bodies()).length;
+  await page.goto("/campaigns");
+  await row(name).getByRole("button", { name: new RegExp(`^${m.set}.*${name}`) }).click();
+  const save = dialog().getByRole("button", { name: m.save, exact: true });
+  await expect(dialog().getByLabel(m.fields.closeRate)).toBeVisible();
+  await expect(save).toBeDisabled();
+  await fields("5000", "20", "101");
+  await expect(dialog()).toContainText(m.percentInvalid);
+  await expect(save).toBeDisabled();
+  await fields("5,000", "20", "2,5");
+  await expect(dialog()).toContainText(m.amountInvalid);
+  await expect(save).toBeDisabled();
+  await fields("5000", "20", "2,5");
+  await expect(dialog()).toContainText("PLN 25.00");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(violations.map((v) => `${width}: ${v.id} ${v.nodes[0].html}`)).toEqual([]);
+    await page.screenshot({ path: `${SHOTS}/campaigns-max-cpl-${width}.png` });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await save.click();
+  await expect(dialog()).toBeHidden();
+  const set = row(name).getByRole("button", { name: new RegExp(`^PLN 25.00.*${name}`) });
+  await expect(set).toBeVisible();
+  await page.goto("/campaigns?level=adset");
+  await expect(row("Polska 25-45")).toContainText("PLN 25.00");
+  const { campaign } = JSON.parse(value(`select json_build_object('campaign', id) from campaign where name = '${name}'`));
+  await page.goto(`/campaigns/${campaign}`);
+  await expect(page.getByRole("region", { name: en.campaignPage.statusTitle })).toContainText("PLN 5,000.00 × 20% × 2.5%");
+  await page.screenshot({ path: `${SHOTS}/campaigns-page-max-cpl-1440.png`, fullPage: true });
+  await page.goto("/alerts");
+  await expect(page.getByRole("main")).toContainText(name);
+  await expect(page.getByRole("main")).toContainText("PLN 25.00");
+
+  // From the menu too; removing it takes the rule along.
+  await page.goto("/campaigns");
+  await menu(name, t.actions.maxCpl);
+  await expect(dialog().getByLabel(m.fields.closeRate)).toHaveValue("2.5");
+  await dialog().getByRole("button", { name: m.remove, exact: true }).click();
+  await expect(dialog()).toBeHidden();
+  await expect(row(name).getByRole("button", { name: new RegExp(`^${m.set}.*${name}`) })).toBeVisible();
+  expect(value("select count(*) from alert_rule where kind = 'cpl_above'")).toBe("0");
+  expect((await bodies()).length).toBe(before);
+});
+
 test("the view has no accessibility violations and fits a phone", async () => {
   test.setTimeout(120_000);
   for (const [scheme, width] of [["light", 1440], ["dark", 1440], ["light", 390], ["dark", 390]] as const) {

@@ -11,6 +11,7 @@ export const STATS = {
   spend: ["delivery", "money"],
   leads: ["results", "count"],
   cpl: ["results", "money"],
+  maxCpl: ["results", "money"],
   verdict: ["results", null],
   qualified: ["sales", "count"],
   costPerQualified: ["sales", "money"],
@@ -30,7 +31,7 @@ export const STATS = {
   costPerLandingPageView: ["clicks", "money"],
   hookRate: ["video", "percent"],
   holdRate: ["video", "percent"],
-} as const satisfies Record<Ratio | "spend" | "leads" | "verdict" | "qualified" | "won" | "results" | "impressions" | "clicks" | "linkClicks" | "landingPageViews", readonly [(typeof STAT_GROUPS)[number], Format | null]>;
+} as const satisfies Record<Ratio | "maxCpl" | "spend" | "leads" | "verdict" | "qualified" | "won" | "results" | "impressions" | "clicks" | "linkClicks" | "landingPageViews", readonly [(typeof STAT_GROUPS)[number], Format | null]>;
 export type Stat = keyof typeof STATS;
 /** A statistic with a number: every one but the verdict. */
 export type FigureKey = Exclude<Stat, "verdict">;
@@ -38,11 +39,11 @@ export const STAT_KEYS = Object.keys(STATS) as Stat[];
 export const FIGURE_KEYS = STAT_KEYS.filter((key): key is FigureKey => key !== "verdict");
 
 /** The words that need a sentence of explanation. */
-export const EXPLAINED = ["verdict", "qualified", "cac", "results", "cpm", "ctr", "linkCtr", "landingPageViews", "hookRate", "holdRate"] as const satisfies Stat[];
+export const EXPLAINED = ["maxCpl", "verdict", "qualified", "cac", "results", "cpm", "ctr", "linkCtr", "landingPageViews", "hookRate", "holdRate"] as const satisfies Stat[];
 export const isExplained = (key: Stat): key is (typeof EXPLAINED)[number] => (EXPLAINED as readonly Stat[]).includes(key);
 
 export const STAT_SETS = {
-  basic: ["spend", "leads", "cpl", "verdict", "qualified", "results", "impressions", "cpm", "linkClicks", "linkCtr", "costPerLinkClick"],
+  basic: ["spend", "leads", "cpl", "maxCpl", "verdict", "qualified", "results", "impressions", "cpm", "linkClicks", "linkCtr", "costPerLinkClick"],
   clicks: ["spend", "leads", "cpl", "clicks", "ctr", "cpc", "linkClicks", "linkCtr", "costPerLinkClick", "landingPageViews", "costPerLandingPageView"],
   video: ["spend", "leads", "cpl", "verdict", "impressions", "cpm", "linkClicks", "linkCtr", "hookRate", "holdRate"],
 } as const satisfies Record<string, Stat[]>;

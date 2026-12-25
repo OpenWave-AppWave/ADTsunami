@@ -27,7 +27,7 @@ export async function PlanTab({ accounts, allowed }: { accounts: ManagerAccount[
   const made = [...runs.values()].map((r) => r.createdAt).sort((a, b) => a.getTime() - b.getTime())[0];
   const noTarget = accounts.filter((a) => a.target === null);
   const unread = accounts.flatMap((a) => (a.leadsUnread ? [{ ...a, leadsUnread: a.leadsUnread }] : []));
-  const notJudged = noTarget.filter((a) => a.average30 === null && !a.leadsUnread);
+  const notJudged = noTarget.filter((a) => a.average30 === null && !a.leadsUnread && !a.ownMax);
   const aiErrors = [...new Set([...runs.values()].flatMap((r) => r.aiError ?? []))];
   const focus = several ? null : runs.get(accounts[0].id)?.focus;
   // Autopilot pauses single ads only: a whole ad set that loses keeps spending until a member decides.
@@ -162,7 +162,7 @@ async function Proposal({ row, account, label }: { row: PlanRow; account: Manage
     }),
   );
   // Only what was judged by its cost says against what.
-  if (s.cpl !== undefined) why.push(s.basis === "average" ? t("basis.average", { cost: money(s.average) }) : t("basis.target", { cost: money(s.target) }));
+  if (s.cpl !== undefined) why.push(s.basis === "average" ? t("basis.average", { cost: money(s.average) }) : s.basis === "campaign" ? t("basis.campaign", { cost: money(s.maxCpl) }) : t("basis.target", { cost: money(s.target) }));
 
   const e = s.effect;
   const effect =
@@ -190,6 +190,7 @@ async function Proposal({ row, account, label }: { row: PlanRow; account: Manage
   if (s.leads !== undefined) fact("leads", format.number(s.leads));
   if (s.cpl !== undefined) fact("cpl", money(s.cpl));
   if (s.target !== null) fact("target", money(s.target));
+  if (s.maxCpl !== undefined) fact("maxCpl", money(s.maxCpl));
   if (s.average !== undefined) fact("average", money(s.average));
   if (s.deliveryDays !== undefined) fact("deliveryDays", format.number(s.deliveryDays));
   if (s.ads !== undefined) fact("ads", format.number(s.ads));

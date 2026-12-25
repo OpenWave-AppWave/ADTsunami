@@ -297,6 +297,10 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   team notification. It acts only while `leadKnowledge` knows the leads of every ad of the account, the object holds no ad
   whose leads come in elsewhere, and its leads did not change since the proposal (`leads-known.ts`, asked first of all and
   again right before the write). Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
+- Maximum CPL of a campaign (feature 025): `campaign_goal`, only through `saveCampaignGoal` (`src/lib/campaign-goal.ts`),
+  which keeps its `cpl_above` alert rule in step. It replaces the account's target for the campaign and what is in it, in
+  every verdict (`ownBasis`, `src/lib/ad-verdict.ts`) and in the manager's engine (`basis: "campaign"`). Autopilot leaves
+  such a campaign to a person (`own_max_cpl`): it was confirmed for the account's target.
 - UI: tokens and glass utilities (`glass-panel`, `glass-dense`, `glass-float`) from `src/app/globals.css`, which
   mirrors `../design-system/css/globals.css`. Dense data sits on `glass-dense`. No hard-coded strings. Top-level pages
   use `PageHeader` and `EmptyState`; action feedback goes through toasts or `FormMessage`.

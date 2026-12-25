@@ -1,0 +1,113 @@
+import { randomBytes } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeEach, expect, it } from "vitest";
+import { accountEvent, adAccount, adDay, alert, alertRule, campaign, campaignGoal, lead } from "@/db/schema";
+import { evaluateAlerts } from "@/lib/alerts";
+import { campaignGoalForm, campaignGoalOf, saveCampaignGoal } from "@/lib/campaign-goal";
+import { db } from "@/lib/db";
+import { createMember } from "@/lib/team";
+
+// Feature 025. These tests own the ads, lead and alert tables.
+const tag = randomBytes(4).toString("hex");
+const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date());
+const input = { customerValue: 5000, marketingPct: 20, closeRate: 10, notify: true };
+let member: string;
+
+const clean = () => db.execute(sql`delete from alert; delete from alert_rule; delete from notification; delete from lead_event; delete from lead; delete from ad_day; delete from ad; delete from campaign; delete from ad_account`);
+const rules = () => db.select().from(alertRule);
+
+beforeEach(async () => {
+  await clean();
+  if (!member) {
+    const made = await createMember(`goal.${tag}@db-test.example`, "Goal", "db-test-password-1234");
+    if (!made.ok) throw new Error(made.error);
+    member = made.userId;
+  }
+  await db.insert(adAccount).values([
+    { id: "2501", name: "Konto", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true },
+    { id: "2502", name: "Nieśledzone", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: false },
+  ]);
+  await db.insert(campaign).values([
+    { id: "251", adAccountId: "2501", name: "Zima", status: "active" },
+    { id: "252", adAccountId: "2501", name: "Lato", status: "active" },
+    { id: "259", adAccountId: "2502", name: "Obca", status: "active" },
+  ]);
+});
+
+afterAll(async () => {
+  await clean();
+  await db.$client.end();
+});
+
+it("keeps the three numbers, their product and an event; changes and removes them", async () => {
+  expect(await saveCampaignGoal(member, "251", input)).toEqual({ ok: true });
+  expect(await campaignGoalOf("251")).toEqual({ ...input, maxCpl: 100 });
+  expect(await saveCampaignGoal(member, "251", { ...input, closeRate: 5 })).toEqual({ ok: true });
+  expect(await campaignGoalOf("251")).toMatchObject({ closeRate: 5, maxCpl: 50 });
+  expect(await saveCampaignGoal(member, "251", null)).toEqual({ ok: true });
+  expect(await campaignGoalOf("251")).toBeNull();
+  const events = await db.select({ detail: accountEvent.detail }).from(accountEvent).where(sql`${accountEvent.type} = 'campaign_goal_set' and ${accountEvent.actorId} = ${member}`).orderBy(accountEvent.createdAt);
+  expect(events.map((e) => e.detail)).toEqual(["Zima · max CPL 100", "Zima · max CPL 50", "Zima · max CPL —"]);
+});
+
+it("refuses numbers that make no limit, and campaigns that are not of a tracked account", async () => {
+  for (const wrong of [{ customerValue: 0 }, { customerValue: -5 }, { marketingPct: 0 }, { marketingPct: 101 }, { closeRate: 100.5 }, { closeRate: NaN }, { customerValue: "5000" }, { customerValue: 1, marketingPct: 0.01, closeRate: 0.01 }])
+    expect(await saveCampaignGoal(member, "251", { ...input, ...wrong }), JSON.stringify(wrong)).toEqual({ ok: false, error: "invalid" });
+  for (const id of ["259", "404", "x' or 1=1", null]) {
+    expect(await saveCampaignGoal(member, id, input)).toEqual({ ok: false, error: "not_found" });
+    expect(await campaignGoalForm(id)).toEqual({ ok: false, error: "not_found" });
+  }
+  expect(await db.select().from(campaignGoal)).toEqual([]);
+  expect(await rules()).toEqual([]);
+});
+
+it("keeps one alert rule in step with the limit, and leaves alone one a member made into something else", async () => {
+  await saveCampaignGoal(member, "251", input);
+  const [rule] = await rules();
+  expect(rule).toMatchObject({ kind: "cpl_above", scopeAccountId: "2501", scopeCampaignId: "251", threshold: "100.0000", windowDays: 7, active: true });
+  // A member's own channels stay.
+  await db.update(alertRule).set({ channels: ["email"], windowDays: 3 });
+  await saveCampaignGoal(member, "251", { ...input, closeRate: 5 });
+  expect(await rules()).toMatchObject([{ id: rule.id, threshold: "50.0000", channels: ["email"], windowDays: 3 }]);
+  await saveCampaignGoal(member, "251", { ...input, notify: false });
+  expect(await rules()).toMatchObject([{ id: rule.id, threshold: "100.0000", active: false }]);
+  expect(await campaignGoalOf("251")).toMatchObject({ maxCpl: 100, notify: false });
+  await saveCampaignGoal(member, "251", input);
+  expect(await rules()).toMatchObject([{ id: rule.id, channels: ["email"], active: true }]);
+  await saveCampaignGoal(member, "251", null);
+  expect(await rules()).toEqual([]);
+
+  for (const own of [{ kind: "frequency_above" as const, threshold: "3.0000" }, { threshold: "80.0000" }, { scopeCampaignId: "252" }]) {
+    await saveCampaignGoal(member, "251", input);
+    await db.update(alertRule).set(own);
+    expect(await campaignGoalOf("251"), JSON.stringify(own)).toMatchObject({ notify: false });
+    await saveCampaignGoal(member, "251", { ...input, closeRate: 5, notify: false });
+    await saveCampaignGoal(member, "251", null);
+    expect(await rules(), JSON.stringify(own)).toMatchObject([own]);
+    await db.delete(alertRule);
+  }
+});
+
+it("opens an alert once the campaign's cost per lead passes the limit, for that campaign only", async () => {
+  await saveCampaignGoal(member, "251", input);
+  const day = (campaignId: string, spend: string) => ({ adId: `${campaignId}1`, day: today, adAccountId: "2501", campaignId, spend, impressions: BigInt(1), clicks: BigInt(1), results: "1", resultType: "lead" });
+  await db.insert(adDay).values([day("251", "100"), day("252", "900")]);
+  await evaluateAlerts();
+  expect(await db.select().from(alert)).toEqual([]);
+  await db.update(adDay).set({ spend: "100.5" }).where(eq(adDay.campaignId, "251"));
+  await evaluateAlerts();
+  expect(await db.select().from(alert)).toMatchObject([{ subjectType: "campaign", subjectId: "251", value: "100.5000", threshold: "100.0000" }]);
+});
+
+it("suggests the share of leads won: the campaign's from 3 won up, else the account's", async () => {
+  const leads = (campaignId: string, won: number, of: number) =>
+    db.insert(lead).values(Array.from({ length: of }, (_, i) => ({ metaLeadId: randomBytes(6).toString("hex"), source: "zernio" as const, adAccountId: "2501", campaignId, adId: `${campaignId}1`, createdTime: new Date(), intakeAt: new Date(), stage: i < won ? ("won" as const) : ("new" as const) })));
+  expect(await campaignGoalForm("251")).toEqual({ ok: true, goal: null, won: null });
+  await leads("251", 2, 10);
+  await leads("252", 2, 10);
+  expect(await campaignGoalForm("251")).toMatchObject({ won: { rate: 20, from: "account" } });
+  await leads("251", 1, 1);
+  await leads("252", 0, 19);
+  expect(await campaignGoalForm("251")).toMatchObject({ won: { rate: 27.27, from: "campaign" } });
+  expect(await campaignGoalForm("252")).toMatchObject({ won: { rate: 12.5, from: "account" } });
+});

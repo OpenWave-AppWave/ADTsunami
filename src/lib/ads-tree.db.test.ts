@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ad, adAccount, adAccountGoal, adDay, adset, campaign, lead } from "@/db/schema";
-import { accountTotals, analysisRows, RATIOS, ratiosOf, type Sums, sumsOf } from "@/lib/ad-analysis";
+import { ad, adAccount, adAccountGoal, adDay, adset, campaign, campaignGoal, lead } from "@/db/schema";
+import { accountTotals, adAnalysis, analysisRows, RATIOS, ratiosOf, type Sums, sumsOf } from "@/lib/ad-analysis";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
 import { adsTree, parseTreeFilters, TREE_LEVELS, TREE_PAGE, TREE_SORTS, type TreeLevel } from "@/lib/ads-tree";
 import { db } from "@/lib/db";
@@ -155,6 +155,33 @@ describe("adsTree", () => {
     const inAdset = await tree({ level: "ad", adset: "24" });
     expect(inAdset).toMatchObject({ campaign: { id: "11", name: "Zima" }, adset: { id: "24", name: "Wyłączony" }, counts: { campaign: 1, adset: 1, ad: 1 }, totals: { spend: 0, leads: 0 } });
     expect(inAdset.rows.map((r) => r.id)).toEqual(["36"]);
+  });
+
+  it("judges a campaign with its own maximum CPL, and what is in it, by that, here and in the analysis", async () => {
+    const goal = (maxCpl: string) => db.insert(campaignGoal).values({ campaignId: "11", customerValue: "1", marketingPct: "1", closeRate: "1", maxCpl }).onConflictDoUpdate({ target: campaignGoal.campaignId, set: { maxCpl } });
+    const { period } = parseTreeFilters({}, TODAY);
+    const all = { period, campaign: null, adset: null, status: null, format: null, tired: false, leads: null, minSpend: null, maxCpl: null, lane: null, q: null, sort: "spend", dir: "desc" } as never as Parameters<typeof adAnalysis>[1];
+    try {
+      // A lead cost about 42 in the campaign and 50 on the ad: five times a maximum of 10, a quarter of one of 200.
+      for (const max of [200, 10]) {
+        await goal(String(max));
+        for (const [level, id] of [["campaign", "11"], ["adset", "21"], ["ad", "31"]] as const) {
+          const [here, there] = [await row(id, { level }), (await adAnalysis(account, { ...all, level }, DEFAULT_SCORE_RULES)).rows.find((r) => r.key === id)];
+          expect([here?.maxCpl, there?.maxCpl], level).toEqual([max, max]);
+          expect(here?.verdict, level).toEqual(there?.verdict);
+          expect(here?.verdict.lane === "stop", `${level} ${max}`).toBe(max === 10);
+        }
+      }
+      expect((await row("12", {}))?.maxCpl).toBeNull();
+      expect((await tree({ campaign: "11", level: "adset" })).totals).toMatchObject({ target: 10, maxCpl: 10 });
+      expect((await tree({ adset: "21", level: "ad" })).totals).toMatchObject({ target: 10, maxCpl: 10 });
+      expect((await tree()).totals).toMatchObject({ target: 40, maxCpl: null });
+      expect((await adAnalysis(account, { ...all, level: "ad", campaign: "11" }, DEFAULT_SCORE_RULES)).basis).toEqual({ kind: "campaign", cpl: 10 });
+      expect(await adAnalysis(account, { ...all, level: "ad", campaign: "11", status: "other", minSpend: 1e6 } as never, DEFAULT_SCORE_RULES)).toMatchObject({ basis: { kind: "campaign", cpl: 10 }, rows: [] });
+      expect((await adAnalysis(account, { ...all, level: "ad" }, DEFAULT_SCORE_RULES)).basis).toEqual({ kind: "target", cpl: 40 });
+    } finally {
+      await db.delete(campaignGoal);
+    }
   });
 
   it("answers an empty scope for ids of another account, or an ad set of another campaign", async () => {

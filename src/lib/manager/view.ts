@@ -4,6 +4,7 @@ import { accessFor, applyChange, type ChangeAccess, type ChangeOutcome, type Cha
 import { compareObject, sideFigures } from "@/lib/compare";
 import { significance, type SideTotals, type Test } from "@/lib/compare-view";
 import { counted, forLeads } from "@/lib/counted";
+import { campaignMaxOf } from "@/lib/campaign-max";
 import { db } from "@/lib/db";
 import { type LeadKnowledge, leadKnowledge, type LeadsUnread } from "@/lib/lead-access";
 import { raiseWithinCaps } from "@/lib/manager/budgets";
@@ -33,6 +34,8 @@ export type ManagerAccount = {
   closeRate90: number | null;
   /** Why the leads of some of its ads are not known: the plan proposes nothing for these and what holds them by their leads. */
   leadsUnread: LeadsUnread | null;
+  /** Some of its campaigns are judged by their own maximum CPL. */
+  ownMax: boolean;
 };
 
 /** Tracked ad accounts with their goals, autopilot, access and the figures their goals are suggested from. */
@@ -52,7 +55,8 @@ export async function managerAccounts(): Promise<ManagerAccount[]> {
       const { unsure, unread } = leads.get(a.id) as LeadKnowledge;
       const { rows } = await db.execute<Record<string, string | null>>(sql`
         with t as (select time_zone tz from ad_account where id = ${a.id}), today as (select (now() at time zone 'UTC' at time zone (select tz from t))::date d)
-        select (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${a.id} and d.day > (select today.d from today) - 30 and ${forLeads("d", unsure)}) spend30, count(*) leads30
+        select (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${a.id} and d.day > (select today.d from today) - 30 and ${forLeads("d", unsure)}) spend30, count(*) leads30,
+          (select count(*) from campaign_goal g join campaign c on c.id = g.campaign_id where c.ad_account_id = ${a.id}) own_max
         from lead l where l.ad_account_id = ${a.id} and ${counted} and ${forLeads("l", unsure)} and l.created_time > now() - interval '31 days'
           and (l.created_time at time zone 'UTC' at time zone (select tz from t))::date > (select d from today) - 30`);
       return {
@@ -62,15 +66,16 @@ export async function managerAccounts(): Promise<ManagerAccount[]> {
         average30: costBasis({ target: null, spend30: num(rows[0].spend30), leads30: num(rows[0].leads30) })?.cpl ?? null,
         closeRate90: await closeRate90(a.id),
         leadsUnread: unread,
+        ownMax: num(rows[0].own_max) > 0,
       };
     }),
   );
 }
 
-/** Won / leads over 90 days in %, when at least 3 were won (the close rate when none is set). */
-async function closeRate90(accountId: string) {
+/** Won / leads over 90 days in %, of the account or of one campaign, when at least 3 were won (the close rate when none is set). */
+export async function closeRate90(accountId: string, campaignId?: string) {
   const { rows } = await db.execute<{ won: string; leads: string }>(sql`
-    select count(*) filter (where l.stage = 'won') won, count(*) leads from lead l where l.ad_account_id = ${accountId} and ${counted} and l.created_time > now() - interval '90 days'`);
+    select count(*) filter (where l.stage = 'won') won, count(*) leads from lead l where l.ad_account_id = ${accountId} and ${counted} ${campaignId ? sql`and l.campaign_id = ${campaignId}` : sql``} and l.created_time > now() - interval '90 days'`);
   const won = num(rows[0].won);
   return won >= 3 ? Math.round((won / num(rows[0].leads)) * 10_000) / 100 : null;
 }
@@ -110,6 +115,8 @@ export async function applyRecommendation(memberId: string, id: string, request:
   if (p.type === "link" || p.type === "info") return { ok: false, error: "invalid" };
   const asked = p.type === "budget" ? request.field === "daily_budget" : request.field === "status" && request.after === (p.type === "pause" ? "paused" : "active");
   if (!asked || request.id !== row.objectId || request.type !== p.objectType || !row.snapshot.writable) return { ok: false, error: "invalid" };
+  // Judged by another maximum of the campaign than it has now: what it proposes may no longer hold.
+  if (p.type !== "resume" && (await campaignMaxOf(db, { type: p.objectType, id: row.objectId })) !== (row.snapshot.maxCpl ?? null)) return { ok: false, error: "max_cpl_changed" };
   let within: Awaited<ReturnType<typeof raiseWithinCaps>> | undefined;
   if (p.type === "budget") {
     const { currency } = row.snapshot;

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, type AnyColumn, asc, desc, eq, gt, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { accountEvent, adAccount, alert, type AlertChannel, type AlertKind, alertRule, type AlertSubjectType, appSetting, campaign, notification, user } from "@/db/schema";
 import type { AlertFacts } from "@/lib/alert-messages";
 import { costAbove, type Firing, frequencyAbove, lifetimeBudgetEnding, parseRule, spendCapUsed, spendWithoutLeads } from "@/lib/alert-rules";
@@ -8,7 +8,7 @@ import { counted, forLeads } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
 import { leadKnowledge } from "@/lib/lead-access";
-import type { Result } from "@/lib/team";
+import type { Result, Tx } from "@/lib/team";
 
 // Alerts (feature 010): rules members set on /alerts, and the worker's evaluation that opens and resolves alerts.
 
@@ -121,6 +121,36 @@ export async function deleteRule(memberId: string, id: string): Promise<Result> 
     await tx.insert(accountEvent).values({ type: "alert_rule_deleted", actorId: memberId, detail: ruleDetail(removed) });
     return { ok: true };
   });
+}
+
+/** The rule of a campaign's maximum CPL, at that maximum: a member who changed what it watches or from when made it theirs. */
+export const campaignRule = (campaignId: string, max: string | AnyColumn) => and(eq(alertRule.kind, "cpl_above"), eq(alertRule.scopeCampaignId, campaignId), eq(alertRule.threshold, max));
+
+/**
+ * Keeps the rule of a campaign's maximum CPL (feature 025) in step with it and returns its id: made once it is wanted,
+ * moved to the new `threshold`, switched off when not `active` (its channels and alerts stay), deleted without a maximum.
+ */
+export async function keepCampaignRule(tx: Tx, memberId: string, r: { rule: { id: string; threshold: string } | null; accountId: string; campaignId: string; threshold: number | null; active: boolean }): Promise<string | null> {
+  const mine = r.rule && and(eq(alertRule.id, r.rule.id), campaignRule(r.campaignId, r.rule.threshold));
+  const log = (type: (typeof RULE_EVENTS)[number], rule: Rule) => tx.insert(accountEvent).values({ type, actorId: memberId, detail: ruleDetail(rule) });
+  if (r.threshold === null) {
+    const [removed] = mine ? await tx.delete(alertRule).where(mine).returning() : [];
+    if (removed) await log("alert_rule_deleted", removed);
+    return null;
+  }
+  const values = { threshold: String(r.threshold), active: r.active, updatedById: memberId, updatedAt: new Date() };
+  const [changed] = mine ? await tx.update(alertRule).set(values).where(mine).returning() : [];
+  if (changed) {
+    await log("alert_rule_updated", changed);
+    return changed.id;
+  }
+  if (!r.active) return null;
+  const [made] = await tx
+    .insert(alertRule)
+    .values({ kind: "cpl_above", scopeAccountId: r.accountId, scopeCampaignId: r.campaignId, windowDays: 7, channels: ["email", "slack"], createdById: memberId, ...values })
+    .returning();
+  await log("alert_rule_created", made);
+  return made.id;
 }
 
 /** No notification about this alert (or its reopening) for 24 hours. */

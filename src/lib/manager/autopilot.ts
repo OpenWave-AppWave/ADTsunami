@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { adAccount, adAccountGoal, adChange, appSetting, AUTOPILOT_ACTIONS, type AutopilotAction, managerAutopilot, managerRecommendation } from "@/db/schema";
 import { accessFor, applyAutopilotChange } from "@/lib/ad-changes";
+import { campaignMaxOf } from "@/lib/campaign-max";
 import { db } from "@/lib/db";
 import { activeDailyBudgets, movedSince, roomThisWeek } from "@/lib/manager/budgets";
 import { budgetStep } from "@/lib/manager/engine";
@@ -15,7 +16,7 @@ import type { Tx } from "@/lib/team";
 // account's autopilot for the rest of the day.
 
 /** Refusals by a cap: the row waits (open, with the code), autopilot goes on with the next one. */
-const CAP_CODES: Record<string, true> = { action_off: true, change_in_progress: true, cooldown: true, step_too_large: true, daily_cap: true, budgets_unknown: true, weekly_cap: true, spend_unknown: true, already_set: true, not_open: true, leads_unknown: true, leads_newer: true, site_leads: true };
+const CAP_CODES: Record<string, true> = { action_off: true, change_in_progress: true, cooldown: true, step_too_large: true, daily_cap: true, budgets_unknown: true, weekly_cap: true, spend_unknown: true, already_set: true, not_open: true, leads_unknown: true, leads_newer: true, site_leads: true, own_max_cpl: true };
 const STOP_CODES: Record<string, true> = { autopilot_off: true, autopilot_daily_limit: true };
 
 export type AutopilotSummary = { applied: number; refused: number; stopped: string | null };
@@ -62,8 +63,12 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
     if (p.type !== "pause" && p.type !== "budget") continue;
     const up = row.kind === "scale_budget";
     if (dayOver()) break;
-    /** What we do not know of its leads, or whether they changed since the proposal. */
-    const unsureOf = (tx: Tx | typeof db) => leadsProblem(tx, accountId, { type: p.objectType, id: row.objectId }, { at: row.createdAt, leads: row.snapshot.leads, window: row.snapshot.window, raise: up }, clock());
+    /**
+     * A campaign with its own maximum CPL is left to a member: autopilot was confirmed for the account's target. So is a
+     * proposal judged by one that was taken away since. Else what
+     * we do not know of the object's leads, or whether they changed since the proposal.
+     */
+    const unsureOf = async (tx: Tx | typeof db) => (row.snapshot.basis === "campaign" || (await campaignMaxOf(tx, { type: p.objectType, id: row.objectId })) !== null ? "own_max_cpl" : leadsProblem(tx, accountId, { type: p.objectType, id: row.objectId }, { at: row.createdAt, leads: row.snapshot.leads, window: row.snapshot.window, raise: up }, clock()));
     // First of all, so that the row names this reason and nothing is read or tried in vain; asked again before the write.
     const early = await unsureOf(db);
     if (early) {

@@ -75,6 +75,40 @@ describe("an object some of whose leads may not have reached us", () => {
   });
 });
 
+describe("a campaign with its own maximum CPL (feature 025)", () => {
+  const maxCpl = 100;
+  const pays = { spend: 160, spend7: 160, days7: 5 };
+
+  it("is judged by it instead of the account's target or average, and says so", () => {
+    const f = (own: number | null, target: number | null = 50) =>
+      facts({ target, ads: [ad({ ...pays, maxCpl: own })], budgets: [holder({ spend7: 480, leads7: 4, daysNearBudget: 0, maxCpl: own })] });
+    // Without a lead for 160 and at 120 a lead: too much for a target of 50, not for a maximum of 100.
+    expect(kinds(f(null))).toEqual(["pause_ad", "cut_budget"]);
+    expect(kinds(f(maxCpl))).toEqual([]);
+    const strict = recommend("1001", f(20));
+    expect(strict.map((r) => r.kind)).toEqual(["pause_ad", "cut_budget"]);
+    for (const r of strict) expect(r.snapshot).toMatchObject({ basis: "campaign", maxCpl: 20, target: 50 });
+    // Also where the account has nothing to compare with.
+    expect(kinds({ ...f(20, null), leads30: 0 })).toEqual(["pause_ad", "cut_budget"]);
+    expect(kinds({ ...f(null, null), leads30: 0 })).toEqual([]);
+  });
+
+  it("an ad set too, while another campaign keeps the account's target", () => {
+    const pair = (campaignId: string, own: number | null) => [set({ id: `${campaignId}1`, campaignId, ...pays, maxCpl: own }), set({ id: `${campaignId}2`, campaignId, spend: 50, leads: 5, maxCpl: own })];
+    const adsets = [...pair("1", maxCpl), ...pair("2", null)];
+    const ads = adsets.flatMap((s) => ["a", "b"].map((n) => ad({ id: s.id + n, adsetId: s.id, spend: s.spend / 2, leads: s.leads, maxCpl: s.maxCpl })));
+    expect(only(facts({ adsets, ads }), "pause_adset").map((r) => r.objectId)).toEqual(["21"]);
+  });
+
+  it("may be raised without an account target, never above the caps", () => {
+    const f = (over: Partial<AccountFacts>) => facts({ target: null, budgets: [holder({ maxCpl })], ...over });
+    expect(only(f({}), "scale_budget")[0]).toMatchObject({ proposed: { before: 100, after: 120 }, snapshot: { basis: "campaign", maxCpl } });
+    expect(kinds(f({ budgets: [holder()] }))).toEqual([]);
+    expect(only(f({ dailyCap: 110 }), "scale_budget")[0].proposed).toMatchObject({ after: 110 });
+    expect(kinds(f({ dailyCap: 110, budgetsKnown: false }))).toEqual([]);
+  });
+});
+
 describe("pause_ad", () => {
   it("pauses an ad that spent 2 × target without a lead, not one a cent short", () => {
     expect(only(facts({ ads: [ad({ spend: 100 })] }), "pause_ad")).toHaveLength(1);
