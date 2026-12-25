@@ -9,6 +9,7 @@ import { judgeSegments } from "@/lib/ad-verdict";
 import type { AnalysisPanel, PanelFigure } from "@/lib/analysis-panel";
 import { attentionText, causeText, summaryText } from "@/lib/analysis-panel-text";
 import type { Locale } from "@/lib/locale";
+import { lackingDays, weekly } from "@/lib/trend-weeks";
 import { MAX_ROWS, type ReportData } from "./data";
 
 export const DIMENSIONS = ["placement", "age", "gender"] as const;
@@ -32,12 +33,10 @@ export const frozenSegments = (segments: BreakdownSegment[], rules: ScoreRules):
     .map(({ key, spend, results, costPerResult, lane }) => ({ key, spend, results, costPerResult, enough: lane !== "unknown" }))
     .sort((a, b) => b.spend - a.spend);
 
-/** Longer periods are drawn per week, as the charts in the app; the weeks end on the period's last day, so the first may be shorter. */
-const DAYS_DRAWN = 45;
 const total = (values: (number | null)[]) => (values.includes(null) ? null : values.reduce<number>((all, v) => all + (v ?? 0), 0));
 function seriesOf(points: ReportData["series"]["points"]): ReportData["series"] {
-  if (points.length <= DAYS_DRAWN) return { unit: "day", points };
-  const first = points.length % 7 || 7;
+  if (!weekly(points.length)) return { unit: "day", points };
+  const first = 7 - lackingDays(points.length);
   const weeks = Array.from({ length: Math.ceil(points.length / 7) }, (_, i) => points.slice(Math.max(0, first + (i - 1) * 7), first + i * 7));
   return { unit: "week", points: weeks.map((days) => ({ date: days[0].date, spend: total(days.map((d) => d.spend)), leads: total(days.map((d) => d.leads)) })) };
 }

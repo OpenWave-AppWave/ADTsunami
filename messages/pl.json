@@ -3073,11 +3073,11 @@
       }
     },
     "trend": {
-      "title": "Trend dzienny",
+      "title": "Trend {unit, select, week {tygodniowy} other {dzienny}}",
       "spend": "Wydatki",
       "leads": "Leady",
-      "spendChart": "Wydatki dziennie",
-      "leadsChart": "Leady dziennie",
+      "spendChart": "Wydatki {unit, select, week {tygodniowo} other {dziennie}}",
+      "leadsChart": "Leady {unit, select, week {tygodniowo} other {dziennie}}",
       "leadsCount": "{count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}"
     },
     "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania.",

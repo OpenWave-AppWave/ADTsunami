@@ -250,7 +250,7 @@ const plain = (text: string) =>
 export async function reportFile(id: string) {
   const row = await reportFor(id);
   if (row?.state !== "ready") return null;
-  const path = filePath(id, ".pdf");
+  const path = pdfPath(id);
   const size = await sizeOf(path);
   if (size === undefined) return null;
   return { path, size, mime: "application/pdf", name: `${[row.locale === "pl" ? "raport" : "report", row.template === "team" && (row.locale === "pl" ? "zespol" : "team"), plain(row.accountName), row.since, row.until].filter(Boolean).join("-")}.pdf` };
@@ -259,10 +259,12 @@ export async function reportFile(id: string) {
 // ---- Making (worker, queue `reports`)
 
 const reportsDir = () => join(recordingsDir(), "reports");
-/** `.part`: being written, `.src` and `.jpg`: a picture on its way through ffmpeg. */
-const SUFFIXES = [".pdf", ".part", ".src", ".jpg"] as const;
-const filePath = (id: string, suffix: (typeof SUFFIXES)[number]) => join(reportsDir(), `${id}${suffix}`);
-const removeFiles = (ids: string[]) => Promise.all(ids.flatMap((id) => SUFFIXES.map((suffix) => rm(filePath(id, suffix), { force: true }))));
+const pdfPath = (id: string) => join(reportsDir(), `${id}.pdf`);
+/** Everything of these reports, also what an attempt left behind. */
+async function removeFiles(ids: string[]) {
+  const names = await readdir(reportsDir()).catch(() => [] as string[]);
+  await Promise.all(names.filter((name) => ids.includes(name.split(".")[0])).map((name) => rm(join(reportsDir(), name), { force: true })));
+}
 
 /** More than a report ever takes, with its pictures. */
 const ROOM = 20 * 1024 ** 2;
@@ -271,13 +273,13 @@ const SIDE = 240;
 const SMALL = 150_000;
 
 /** An ad's picture from our own tables as a small JPEG, or a small whole PNG as it is; none when it cannot be read. */
-async function pictureOf(reportId: string, adId: string): Promise<Uint8Array | null> {
+async function pictureOf(work: string, adId: string): Promise<Uint8Array | null> {
   const [row] = await db.select({ media: adMedia.bytes, thumbnail: ad.thumbnail }).from(ad).leftJoin(adMedia, and(eq(adMedia.adId, ad.id), eq(adMedia.position, 0))).where(eq(ad.id, adId));
   const bytes = row?.media ?? row?.thumbnail;
   if (!bytes) return null;
   // A JPEG is always written anew: a damaged one can pass every check of ours and still end the PDF.
   if (bytes.length <= SMALL && drawable(bytes)?.format === "png") return bytes;
-  const [source, small] = [filePath(reportId, ".src"), filePath(reportId, ".jpg")];
+  const [source, small] = [`${work}.src`, `${work}.jpg`];
   await writeFile(source, bytes);
   try {
     const scale = `scale=w='max(${SIDE},iw*${SIDE}/min(iw,ih))':h='max(${SIDE},ih*${SIDE}/min(iw,ih))',crop=${SIDE}:${SIDE}`;
@@ -297,28 +299,31 @@ const failureOf = (error: unknown) => (error instanceof ReportError ? error.code
 export async function makeReport(id: string, deps: { render?: typeof renderReport; freeBytes?: typeof freeSpace } = {}): Promise<"ready" | "failed" | "skipped"> {
   const [row] = isId(id) ? await db.update(report).set({ state: "making", attempts: sql`${report.attempts} + 1`, updatedAt: new Date() }).where(and(eq(report.id, id), eq(report.state, "waiting"))).returning() : [];
   if (!row) return "skipped";
-  const mine = and(eq(report.id, id), eq(report.state, "making"), eq(report.version, row.version));
+  const mine = and(eq(report.id, id), eq(report.state, "making"), eq(report.version, row.version), eq(report.attempts, row.attempts));
+  // Of this attempt alone: when a new worker starts, the old one may still be drawing the same report.
+  const work = join(reportsDir(), `${id}.${row.version}-${row.attempts}`);
+  const part = `${work}.part`;
   try {
     await mkdir(reportsDir(), { recursive: true });
     if (!hasRoom(await (deps.freeBytes ?? freeSpace)(), ROOM)) throw Object.assign(new Error("no room"), { code: "ENOSPC" });
     const pictures = new Map<string, Uint8Array>();
     for (const adId of picturedAds(row.frozen, row.template)) {
-      const picture = await pictureOf(id, adId);
+      const picture = await pictureOf(work, adId);
       if (picture) pictures.set(adId, picture);
     }
     const { logo, color } = await reportBrand();
     const pdf = await (deps.render ?? renderReport)(reportData(row.frozen, row, { brand: { logo: logo?.data ?? null, color }, pictures }));
-    await writeFile(filePath(id, ".part"), pdf);
+    await writeFile(part, pdf);
     const kept = await db.transaction(async (tx) => {
       const [done] = await tx.update(report).set({ state: "ready", madeAt: new Date(), sizeBytes: pdf.length, updatedAt: new Date() }).where(mine).returning({ id: report.id });
       // Inside: a member who changes it now waits, and then removes the file.
-      if (done) await rename(filePath(id, ".part"), filePath(id, ".pdf"));
+      if (done) await rename(part, pdfPath(id));
       return Boolean(done);
     });
-    if (!kept) await rm(filePath(id, ".part"), { force: true });
+    if (!kept) await rm(part, { force: true });
     return kept ? "ready" : "skipped";
   } catch (error) {
-    await removeFiles([id]);
+    await rm(part, { force: true });
     const code = failureOf(error);
     // The cause names no ad and no account; which kind it was is all a log needs.
     if (code === "report_failed") console.error(`report not made (${error instanceof ReportError && error.cause instanceof Error ? error.cause.name : error instanceof Error ? error.name : "error"})`);

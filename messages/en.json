@@ -3073,11 +3073,11 @@
       }
     },
     "trend": {
-      "title": "Daily trend",
+      "title": "{unit, select, week {Weekly} other {Daily}} trend",
       "spend": "Spend",
       "leads": "Leads",
-      "spendChart": "Daily spend",
-      "leadsChart": "Daily leads",
+      "spendChart": "{unit, select, week {Weekly} other {Daily}} spend",
+      "leadsChart": "{unit, select, week {Weekly} other {Daily}} leads",
       "leadsCount": "{count, plural, one {# lead} other {# leads}}"
     },
     "noCompare": "The previous period has no data, so there is nothing to compare these numbers with.",

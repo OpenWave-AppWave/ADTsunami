@@ -281,6 +281,38 @@ it("does not begin a third time what ended the worker twice", async () => {
   expect(await make(id)).toBe("ready");
 }, 60_000);
 
+it("lets an old worker that still draws neither replace nor remove what the new one makes", async () => {
+  const id = await draft();
+  await approveReport(member, id, 1, "", queue);
+  const old = Promise.withResolvers<Buffer>();
+  const failing = Promise.withResolvers<Buffer>();
+  const making = (attempts: number) => vi.waitFor(async () => expect(await row(id)).toMatchObject({ state: "making", attempts }), { timeout: 5000 });
+  const first = makeReport(id, { render: () => old.promise });
+  await making(1);
+  // The new worker takes it up while the first is at it.
+  expect(await pendingReports(true)).toEqual([id]);
+  const second = makeReport(id, { render: () => failing.promise });
+  await making(2);
+  old.resolve(Buffer.from("%PDF old"));
+  expect(await first).toBe("skipped");
+  expect(await row(id)).toMatchObject({ state: "making", attempts: 2 });
+  failing.resolve(Buffer.from("%PDF new"));
+  expect(await second).toBe("ready");
+  expect(readFileSync((await reportFile(id))!.path, "latin1")).toBe("%PDF new");
+
+  // The old one fails after the new one is done: the file stays.
+  await db.update(report).set({ state: "waiting", attempts: 0 }).where(eq(report.id, id));
+  const late = Promise.withResolvers<Buffer>();
+  const third = makeReport(id, { render: () => late.promise });
+  await making(1);
+  await pendingReports(true);
+  expect(await makeReport(id, { render: async () => Buffer.from("%PDF newer") })).toBe("ready");
+  late.reject(new ReportError("report_timeout"));
+  expect(await third).toBe("skipped");
+  expect(readFileSync((await reportFile(id))!.path, "latin1")).toBe("%PDF newer");
+  expect(files()).toEqual([`${id}.pdf`]);
+}, 60_000);
+
 it("fails in plain words without leaving a file, and is made again from the same figures", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const id = await draft();
