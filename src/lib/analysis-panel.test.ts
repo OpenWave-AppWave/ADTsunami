@@ -114,6 +114,10 @@ describe("summaryOf", () => {
     ["few", { spend: 200, leads: 3 }, { spend: 200, leads: 4 }],
     ["few", { spend: 200, leads: 1 }, { spend: 200, leads: 5 }],
     ["few", { spend: 200, leads: 9 }, { spend: 200, leads: 3 }],
+    // Both small, but a collapse or a jump is no matter of chance.
+    ["worse", { spend: 2000, leads: 4 }, { spend: 2000, leads: 100 }],
+    ["better", { spend: 2000, leads: 100 }, { spend: 2000, leads: 4 }],
+    ["few", { spend: 200, leads: 4 }, { spend: 200, leads: 19 }],
     // One lead fewer for the same money, and two more for slightly more money: chance.
     ["same", { spend: 200, leads: 5 }, { spend: 200, leads: 6 }],
     ["same", { spend: 212, leads: 12 }, { spend: 200, leads: 10 }],
@@ -134,6 +138,14 @@ describe("summaryOf", () => {
     expect(summary(now, before, { leads: false }).state).toBe("leadsUnknown");
     expect(summary(now, before, { before: false })).toMatchObject({ state: "noBefore", figures: { cpl: { now: 30, before: null } } });
     expect(summary(now, before, {}, both({}, {})).state).toBe("otherGoals");
+  });
+
+  it("says nothing of a cost while today weighs too much, or before it has any figures", () => {
+    const all = both({ spend: 240, leads: 15 }, { spend: 750, leads: 15 });
+    const known = { now: true, before: true, leads: true };
+    expect(summaryOf(all, all, known, null, 5, "tooEarly")).toMatchObject({ state: "tooEarly", cost: "same", cause: null, figures: { spendChange: null, leads: { now: 15, before: 15 }, cpl: { before: null } } });
+    const none = both({ spend: 0, leads: 1 }, { spend: 0, leads: 1 });
+    expect(summaryOf(none, none, { ...known, before: false }, null, 5, "notYet").state).toBe("notYet");
   });
 
   it("points at the campaign that moved the cost most the way it went, and says what about it did", () => {
@@ -160,7 +172,7 @@ describe("the cause", () => {
     const { cause } = found([cell("a", false, 100, 20), cell("a", true, 100, 20), ...more]);
     const kept = changesOf([cell("a", false, 100, 20), cell("a", true, 100, 20), ...more], isBought, names).rows.find((r) => r.id === "a")?.cpl?.part ?? 0;
     expect(kept).toBeGreaterThan(cause?.part ?? Number.NaN);
-    expect(cause).toMatchObject({ figure: "cpl", direction: "up", how: "new" });
+    expect(cause).toMatchObject({ figure: "cpl", direction: "up", how: "new", largest: false });
   });
 
   it("of fewer leads is of leads of forms, against their own total", () => {
@@ -188,10 +200,11 @@ describe("the sentences", () => {
   it("say who moved it without a part larger than the whole left unexplained, and that a day not over is an estimate", () => {
     const say = { ...says(LOCALES[0]), currency: "PLN" };
     const base = summary({ spend: 300, leads: 10 }, { spend: 200, leads: 10 });
-    const cause = { figure: "cpl", direction: "up", name: "X", how: "new", part: 10.33, change: 2.38, before: null, now: 40 } as const;
+    const cause = { figure: "cpl", direction: "up", name: "X", largest: true, how: "new", part: 10.33, change: 2.38, before: null, now: 40 } as const;
     expect(plain(causeText(say, { ...base, cause }))).toBe("Koszt leada na koncie wzrósł o 2,38 zł. Najwięcej dołożyła kampania „X”: 10,33 zł. W poprzednim okresie nic nie wydała. Inne kampanie obniżyły go o 7,95 zł.");
     expect(plain(causeText(say, { ...base, cause: { ...cause, direction: "down", how: "stopped", part: -2, change: -5 } }))).toBe("Koszt leada na koncie spadł o 5,00 zł. Najbardziej obniżyła go kampania „X”: o 2,00 zł. W tym okresie nic nie wydała.");
     expect(plain(causeText(say, { ...base, cause: { ...cause, figure: "leads", direction: "down", how: "leads", part: -12, change: -11 } }))).toBe("Leadów z formularzy jest o 11 mniej. Najwięcej ubyło w kampanii „X”: 12. W innych przybyło razem 1.");
+    expect(plain(causeText(say, { ...base, cause: { ...cause, largest: false, part: 1 } }))).toBe("Koszt leada na koncie wzrósł o 2,38 zł. Dołożyła się kampania „X”: 1,00 zł. W poprzednim okresie nic nie wydała.");
     expect(plain(summaryText(say, summary({ spend: 1000, leads: 50 }, { spend: 2000, leads: 100 })))).toBe("Koszt leada bez wyraźnej zmiany: 20,00 zł. Wydatki niższe o 50%, więc leadów z formularzy jest 50, o 50 mniej.");
     expect(plain(summaryText(say, { ...base, estimated: true }))).toContain("lead kosztuje 30,00 zł, o ok. 50% więcej");
     expect(plain(attentionText(say, { kind: "over", type: "campaign", id: "1", name: "Zima", campaign: null, cpl: 20.1, base: 20, basis: "target", stake: 1 }))).toBe("Lead za 20,10 zł, o 0,5% powyżej celu (20,00 zł)");
@@ -203,7 +216,7 @@ describe("the sentences", () => {
     const states = Object.keys(locale[1].analysis.summary) as (typeof base)["state"][];
     for (const state of states) for (const cost of ["up", "down", "same"] as const) for (const leads of ["up", "down", "same"] as const) expect(summaryText(say, { ...base, state, cost, leads })).not.toMatch(/[{}]|analysis\./);
     for (const how of Object.keys(locale[1].analysis.cause.how) as "own"[]) {
-      const text = causeText(say, { ...base, cause: { figure: "cpl", direction: "up", name: "A {b}", how, part: 2, change: 3, before: null, now: 4 } });
+      const text = causeText(say, { ...base, cause: { figure: "cpl", direction: "up", name: "A {b}", largest: true, how, part: 2, change: 3, before: null, now: 4 } });
       expect(text).toContain("A {b}");
       expect(text).not.toContain("analysis.");
     }
@@ -215,7 +228,7 @@ describe("funnelOf", () => {
   const before = { ...EMPTY, impressions: 10000, linkClicks: 200, leads: 40, meetings: 20, qualified: 12, won: 4 };
 
   it("rates clicks and leads by the step before and the rest by leads, and marks the one that fell most", () => {
-    const steps = funnelOf({ now, before, whole: true }, 5);
+    const steps = funnelOf({ now, before, whole: { now: true, before: true } }, 5);
     expect(steps.map((s) => s.rate)).toEqual([null, 0.02, 0.1, 0.5, 0.25, 0.05]);
     expect(steps.map((s) => (typeof s.change === "number" ? Number(s.change.toFixed(2)) : s.change))).toEqual([null, 0, -0.5, 0, -0.17, null]);
     expect(steps.filter((s) => s.worst).map((s) => s.step)).toEqual(["leads"]);
@@ -224,30 +237,36 @@ describe("funnelOf", () => {
   it("marks no small fall and none of a handful, and a share is never over the whole", () => {
     const many = { ...EMPTY, impressions: 1_000_000, linkClicks: 10_000, leads: 100, meetings: 5, qualified: 30, won: 5 };
     // Clicks fell 0.1 %, and the wins from 1 to 0.
-    const small = funnelOf({ now: { ...many, linkClicks: 9990, won: 0 }, before: { ...many, won: 1 }, whole: true }, 5);
+    const small = funnelOf({ now: { ...many, linkClicks: 9990, won: 0 }, before: { ...many, won: 1 }, whole: { now: true, before: true } }, 5);
     expect(small.some((s) => s.worst)).toBe(false);
     expect(small[5].change).toBeNull();
     expect(small[4]).toMatchObject({ of: "leads", rate: 0.3 });
-    expect(funnelOf({ now: { ...many, linkClicks: 7000, won: 0 }, before: { ...many, won: 1 }, whole: true }, 5).filter((s) => s.worst).map((s) => s.step)).toEqual(["linkClicks"]);
+    expect(funnelOf({ now: { ...many, linkClicks: 7000, won: 0 }, before: { ...many, won: 1 }, whole: { now: true, before: true } }, 5).filter((s) => s.worst).map((s) => s.step)).toEqual(["linkClicks"]);
   });
 
   it("does not compare a share of too few", () => {
-    const steps = funnelOf({ now: { ...now, qualified: 4, won: 0 }, before, whole: true }, 5);
+    const steps = funnelOf({ now: { ...now, qualified: 4, won: 0 }, before, whole: { now: true, before: true } }, 5);
     expect(steps[5]).toMatchObject({ count: 0, rate: 0, change: null, worst: false });
   });
 
   it("says no data for a step nobody records or a day that did not say, and goes on from the step before it", () => {
-    const steps = funnelOf({ now: { ...now, meetings: 0, linksUnknown: 1 }, before: { ...before, meetings: 0 }, whole: true }, 5);
+    const steps = funnelOf({ now: { ...now, meetings: 0, linksUnknown: 1 }, before: { ...before, meetings: 0 }, whole: { now: true, before: true } }, 5);
     expect(steps[1]).toMatchObject({ count: null, rate: null });
     expect(steps[2]).toMatchObject({ of: "impressions", rate: 0.002 });
     expect(steps[3]).toMatchObject({ count: null, rate: null, change: null });
     expect(steps[4]).toMatchObject({ of: "leads", rate: 0.25 });
     // Nothing came of any lead yet: that is a zero.
-    expect(funnelOf({ now: { ...now, meetings: 0, qualified: 0, won: 0 }, before: null, whole: true }, 5).slice(3).map((s) => s.count)).toEqual([0, 0, 0]);
+    expect(funnelOf({ now: { ...now, meetings: 0, qualified: 0, won: 0 }, before: null, whole: { now: true, before: true } }, 5).slice(3).map((s) => s.count)).toEqual([0, 0, 0]);
+  });
+
+  it("holds leads against no clicks of before that are only guessed, and what came of the leads against theirs", () => {
+    const steps = funnelOf({ now, before, whole: { now: true, before: false } }, 5);
+    expect(steps.map((s) => s.change === null)).toEqual([true, true, true, false, false, true]);
+    expect(steps[2]).toMatchObject({ rate: 0.1, previous: 40 });
   });
 
   it("does not hold leads of every day against clicks of some", () => {
-    expect(funnelOf({ now, before: null, whole: false }, 5).slice(0, 4).map((s) => [s.count, s.rate])).toEqual([[null, null], [null, null], [20, null], [10, 0.5]]);
+    expect(funnelOf({ now, before: null, whole: { now: false, before: false } }, 5).slice(0, 4).map((s) => [s.count, s.rate])).toEqual([[null, null], [null, null], [20, null], [10, 0.5]]);
   });
 });
 

@@ -40,7 +40,8 @@ export async function AttentionPanel({ panel: { account, attention, unread, whol
           ),
       )}
       {attention.length === 0 ? (
-        <p className="text-sm text-text-secondary">{t(whole.now ? "attention.none" : "attention.notJudged")}</p>
+        // Nothing to do is said only when everything was looked at.
+        !(whole.now && (failed.includes("rejected") || failed.includes("tired"))) && <p className="text-sm text-text-secondary">{t(whole.now ? "attention.none" : "attention.notJudged")}</p>
       ) : (
         <div className="glass-dense">
           <ol className={list}>{attention.slice(0, SHOWN).map(line)}</ol>

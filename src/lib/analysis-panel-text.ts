@@ -32,12 +32,12 @@ export function summaryText(say: Say, { state, cost, leads, figures, estimated }
 export function causeText(say: Say, { cause }: AnalysisPanel["summary"]): string | null {
   if (!cause) return null;
   const { money } = words(say);
-  const { figure, direction, name, how, part, change, before, now } = cause;
+  const { figure, direction, name, largest, how, part, change, before, now } = cause;
   const amount = (v: number) => (figure === "cpl" ? money(Math.abs(v)) : say.format.number(Math.abs(v)));
   // What the others did, when they pulled the other way: else the part is larger than the whole and reads as a mistake.
   const others = Math.abs(part) > Math.abs(change) && amount(part - change) !== amount(0) ? ` ${say.t(`cause.others.${figure}`, { direction, rest: amount(part - change) })}` : "";
   const why = figure === "cpl" ? ` ${say.t(`cause.how.${how}`, { now: now === null ? "—" : money(now), before: before === null ? "—" : money(before) })}` : "";
-  return `${say.t(`cause.${figure}`, { direction, name, part: amount(part), change: amount(change) })}${why}${others}`;
+  return `${say.t(`cause.${figure}`, { direction, name, rank: largest ? "most" : "some", part: amount(part), change: amount(change) })}${why}${others}`;
 }
 
 const against = (say: Say, cpl: number, base: number, basis: string) => {

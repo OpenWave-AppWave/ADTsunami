@@ -65,7 +65,9 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const money = { style: "currency", currency: account.currency } as const;
   const roas = (value: number) => all("stats.roasValue", { value: format.number(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) });
   const syncing = detail?.syncRequestedAt != null && detail.access === "ok" && detail.connectionStatus === "ok";
-  const missing = !panel.whole.now ? "now" : !panel.whole.before ? "before" : null;
+  const comparable = panel.whole.now && panel.whole.before;
+  // Today without a sync yet has no older data to fetch: the sentence says it.
+  const missing = comparable || summary.state === "notYet" ? null : panel.whole.now ? "before" : "now";
   const cause = causeText(say, summary);
 
   return (
@@ -94,7 +96,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-secondary">
         <span>
           {t("range", { range: range(f.period), previous: range(previous) })}
-          {f.period.until === today && ` ${t(missing ? "running" : "sameHour")}`}
+          {f.period.until === today && ` ${t(!comparable ? "running" : panel.tooEarly ? "sameHourLeads" : "sameHour")}`}
         </span>
         <span role="status">
           {syncing ? all("adAccount.refreshing") : detail?.lastSyncedAt ? all("campaigns.syncedAt", { time: format.dateTime(detail.lastSyncedAt, { dateStyle: "medium", timeStyle: "short" }) }) : all("accounts.notSynced")}
@@ -151,8 +153,8 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
                 </Suspense>
               </FigureRow>
               <div className="grid max-w-prose gap-1 text-xs text-muted-foreground empty:hidden">
-                {!missing && !panel.leadsComplete && <p>{t(panel.unread ? "notCompared" : "notComparedBefore")}</p>}
-                {!missing && panel.leadsComplete && headline.leads.previous !== 0 && <p>{t("sameAge")}</p>}
+                {comparable && !panel.leadsComplete && <p>{t(panel.unread ? "notCompared" : "notComparedBefore")}</p>}
+                {comparable && panel.leadsComplete && headline.leads.previous !== 0 && <p>{t("sameAge")}</p>}
                 {panel.otherSpend > 0 && summary.state !== "otherGoals" && <p>{all("campaigns.otherSpend", { amount: format.number(panel.otherSpend, money) })}</p>}
               </div>
               {missing && (

@@ -115,23 +115,58 @@ describe("analysisPanel", () => {
     expect((await panel()).headline).toMatchObject({ qualified: { value: 5, previous: 2, change: 1.5 }, won: { value: 0, previous: 2, change: -1 }, roasLeads: { value: 0, previous: 20 } });
   });
 
-  it("compares a day that is not over with the same hours of the one before", async () => {
-    // Noon, in an account whose days are UTC days; the last sync was at nine.
+  describe("a period that runs into today", () => {
+    // Noon, in an account whose days are UTC days.
     const noon = new Date(`${day(1)}T12:00:00Z`);
     const utc = { ...account, timeZone: "UTC" };
-    await track(utc, { lastSyncedAt: new Date(`${day(1)}T09:00:00Z`) });
-    await run("71", [0, 0], [0, 0]);
     const inside = { adAccountId: account.id, campaignId: "71", adsetId: "571", adId: "971" };
-    await db.insert(adDay).values([[1, 75], [2, 200]].map(([back, spend]) => ({ ...inside, day: day(back), spend: String(spend), impressions: BigInt(spend * 10), clicks: BigInt(0), linkClicks: BigInt(spend) })));
+    const spent = (back: number, spend: number) => ({ ...inside, day: day(back), spend: String(spend), impressions: BigInt(spend * 10), clicks: BigInt(0), linkClicks: BigInt(spend) });
     const at = (back: number, hour: string, n: number) => Array.from({ length: n }, () => ({ ...inside, metaLeadId: `p${++ids}`, source: "native" as const, createdTime: new Date(`${day(back)}T${hour}:00:00Z`) }));
-    await db.insert(lead).values([...at(1, "08", 6), ...at(2, "08", 6), ...at(2, "20", 6)]);
-    await knowLeads();
-    const p = await analysisPanel(utc, { since: day(1), until: day(1) }, DEFAULT_SCORE_RULES, noon);
-    // Three eighths of yesterday's 200, and its leads of the morning only.
-    expect(p).toMatchObject({ untilNow: true, whole: { now: true, before: true }, headline: { spend: { value: 75, previous: 75 }, leads: { value: 6, previous: 6 }, cpl: { change: 0 } }, changes: { leads: { change: 0 } }, summary: { state: "same", estimated: true } });
-    expect(p.funnel[0]).toMatchObject({ count: 750, previous: 750 });
-    // Yesterday against the day before it is over, and compared whole.
-    expect(await analysisPanel(utc, { since: day(2), until: day(2) }, DEFAULT_SCORE_RULES, noon)).toMatchObject({ untilNow: false, headline: { spend: { value: 200 }, leads: { value: 12 } }, summary: { estimated: false } });
+    const started = async (synced: string) => {
+      await track(utc, { lastSyncedAt: new Date(synced) });
+      await run("71", [0, 0], [0, 0]);
+    };
+
+    it("compares a week with the same hours of the one before", async () => {
+      await started(`${day(1)}T09:00:00Z`);
+      // The last day of the week before is day 8.
+      await db.insert(adDay).values([spent(1, 75), spent(3, 100), spent(8, 200), spent(10, 100)]);
+      await db.insert(lead).values([...at(1, "08", 6), ...at(8, "08", 6), ...at(8, "20", 6)]);
+      await knowLeads();
+      const p = await analysisPanel(utc, { since: day(7), until: day(1) }, DEFAULT_SCORE_RULES, noon);
+      // Three eighths of day 8's 200, up to the sync at nine, and its leads of the morning only.
+      expect(p).toMatchObject({ untilNow: true, tooEarly: false, whole: { now: true, before: true }, headline: { spend: { value: 175, previous: 175 }, leads: { value: 6, previous: 6 }, cpl: { change: 0 } }, changes: { leads: { change: 0 } }, summary: { state: "same", estimated: true } });
+      expect(p.funnel[0]).toMatchObject({ count: 1750, previous: 1750 });
+      expect(await analysisPanel(utc, { since: day(8), until: day(2) }, DEFAULT_SCORE_RULES, noon)).toMatchObject({ untilNow: false, headline: { spend: { value: 300 }, leads: { value: 12 } }, summary: { estimated: false } });
+    });
+
+    it("compares only the leads of a shorter one: by nine, ads have spent far less than nine hours' part", async () => {
+      await started(`${day(1)}T09:00:00Z`);
+      // Two equal days, 12 % of the money and of the leads by nine.
+      await db.insert(adDay).values([spent(1, 240), spent(2, 2000)]);
+      await db.insert(lead).values([...at(1, "08", 15), ...at(2, "08", 15), ...at(2, "20", 112)]);
+      await knowLeads();
+      const p = await analysisPanel(utc, { since: day(1), until: day(1) }, DEFAULT_SCORE_RULES, noon);
+      expect(p).toMatchObject({ tooEarly: true, whole: { now: true, before: true }, summary: { state: "tooEarly", cause: null }, changes: null });
+      expect(p.headline).toMatchObject({ spend: { value: 240, change: null }, leads: { value: 15, previous: 15, change: 0 }, cpl: { value: 16, change: null }, roasLeads: { change: null } });
+      expect(p.funnel.slice(0, 3).map((s) => [s.previous, s.change])).toEqual([[null, null], [null, null], [15, null]]);
+      // Six days are too few as well; a day that is over is compared.
+      expect((await analysisPanel(utc, { since: day(6), until: day(1) }, DEFAULT_SCORE_RULES, noon)).summary.state).toBe("tooEarly");
+      expect((await analysisPanel(utc, { since: day(2), until: day(2) }, DEFAULT_SCORE_RULES, noon)).tooEarly).toBe(false);
+    });
+
+    it("says after midnight that today has no figures yet, not that nothing was spent", async () => {
+      await started(`${day(2)}T23:40:00Z`);
+      await db.insert(adDay).values(spent(2, 200));
+      await db.insert(lead).values(at(2, "08", 6));
+      await knowLeads();
+      const night = new Date(`${day(1)}T00:20:00Z`);
+      expect(await analysisPanel(utc, { since: day(1), until: day(1) }, DEFAULT_SCORE_RULES, night)).toMatchObject({ summary: { state: "notYet" }, empty: false });
+      // Later in the day that is a sync that stopped, and nothing happened is no answer either.
+      expect(await analysisPanel(utc, { since: day(1), until: day(1) }, DEFAULT_SCORE_RULES, noon)).toMatchObject({ summary: { state: "incomplete" }, empty: false });
+      await db.update(adAccount).set({ lastSyncedAt: night });
+      expect((await analysisPanel(utc, { since: day(1), until: day(1) }, DEFAULT_SCORE_RULES, night)).summary.state).toBe("noSpend");
+    });
   });
 
   it("judges no costs over days the sync has not reached, says when the figures end, and draws only stored days", async () => {

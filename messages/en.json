@@ -5131,6 +5131,7 @@
     "range": "{range} compared with {previous}.",
     "running": "Today is still running.",
     "sameHour": "Today is still running, so the previous period is counted up to the same hour. Its spend and impressions of the last day are estimated.",
+    "sameHourLeads": "Today is still running, so the leads of the previous period are counted up to the same hour. Spend and costs are not compared.",
     "estimated": "about {change}",
     "unknownAccount": {
       "title": "This account is not tracked",
@@ -5168,11 +5169,13 @@
       "worse": "Worse: a lead costs {cpl}{cost, select, up {, {change} more} other {, about the same as before}}, and there are {count} leads from forms{leads, select, down {, {difference} fewer} other {, about as many as before}}.",
       "mixed": "{cost, select, up {Dearer, but more leads: a lead costs {cpl}, {change} more, and there are {count} leads from forms, {difference} more.} other {Cheaper, but fewer leads: a lead costs {cpl}, {change} less, and there are {count} leads from forms, {difference} fewer.}}",
       "same": "No clear change: a lead costs {cpl}, and there are {count} leads from forms.",
-      "budget": "No clear change in the cost per lead: {cpl}. {leads, select, up {The spend is {spendChange} higher, so there are {count} leads from forms, {difference} more.} other {The spend is {spendChange} lower, so there are {count} leads from forms, {difference} fewer.}}"
+      "budget": "No clear change in the cost per lead: {cpl}. {leads, select, up {The spend is {spendChange} higher, so there are {count} leads from forms, {difference} more.} other {The spend is {spendChange} lower, so there are {count} leads from forms, {difference} fewer.}}",
+      "notYet": "There are no figures for today yet. They come with the next sync.",
+      "tooEarly": "Today is still running and the period is short, so it is not judged. Leads from forms: {count} now, {countBefore} before, up to the same hour."
     },
     "cause": {
-      "cpl": "The account's cost per lead {direction, select, up {rose by {change}. The campaign “{name}” added the most} other {fell by {change}. The campaign “{name}” lowered it the most}}: {part}.",
-      "leads": "There are {change} {direction, select, up {more leads from forms. The campaign “{name}” gained the most} other {fewer leads from forms. The campaign “{name}” lost the most}}: {part}.",
+      "cpl": "The account's cost per lead {direction, select, up {rose by {change}. The campaign “{name}” {rank, select, most {added the most} other {added to it}}} other {fell by {change}. The campaign “{name}” {rank, select, most {lowered it the most} other {helped lower it}}}}: {part}.",
+      "leads": "There are {change} {direction, select, up {more leads from forms. The campaign “{name}” {rank, select, most {gained the most} other {gained some}}} other {fewer leads from forms. The campaign “{name}” {rank, select, most {lost the most} other {lost some}}}}: {part}.",
       "how": {
         "own": "Its lead now costs {now}, before {before}.",
         "more": "It got a larger share of the spend than before.",
@@ -5228,7 +5231,8 @@
       "others": "{count, plural, one {# more campaign} other {Other # campaigns}}",
       "total": "Whole account",
       "all": "All campaigns",
-      "totalKnown": "Total, without ads of unknown leads"
+      "totalKnown": "Total, without ads of unknown leads",
+      "tooEarly": "Today is still running and the period is short, so the change is not split into campaigns."
     },
     "versus": "A lead for {cpl}, {change} {direction, select, over {over} other {under}} the {basis, select, campaign {campaign's max CPL} target {target} other {account's average}} ({base})",
     "attention": {

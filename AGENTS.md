@@ -253,7 +253,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   up to it exactly (the method is in its comment); keep that when you touch it. Every cost and change needs both periods
   stored whole: from `ad_account.stored_since` on, and up to a sync that ran after the last day ended (today: within 6 hours).
   A period that runs into today is compared with the same hours of the one before: its leads are counted up to that hour and
-  the spend and views of its last day scaled by it, an estimate the page names; reach cannot be scaled and is not compared.
+  the spend and views of its last day scaled by it, an estimate the page names, and one too rough for a period under 7 days (`tooEarly`): there only leads are compared. Reach cannot be scaled and is not compared.
   Meetings, qualified and won leads of the period before count as they stood after the same time, so its numbers can be
   lower than in Statistics. The sentence blames nothing on chance: one or two leads are no change, and leads that went with
   the spend at the same cost are neither better nor worse. Reach is read after the page, the segments once they are in view. An old address with analysis filters

@@ -81,15 +81,15 @@ export async function leadKnowledge(accountIds: string[], { since, until }: { si
     ), windows as (
       select distinct v.day from (values (${from}::date), (${since}::date), (${until}::date - 6), (${until}::date - 13), (${until}::date - 29)) v(day) where v.day >= ${since}::date or v.day = ${from}::date
     ), r as materialized (
-      select d.ad_id ad, w.day, sum(d.results) results from ad_day d join windows w on d.day >= w.day
+      select d.ad_account_id account, d.ad_id ad, w.day, sum(d.results) results from ad_day d join windows w on d.day >= w.day
       where d.ad_account_id = any(${list(accountIds)}) and d.day between ${from} and ${until} and d.results > 0 and (d.result_type is null or (d.result_type like '%lead%' and not d.result_type like any(${list(ELSEWHERE)})))
-      group by 1, 2
+      group by 1, 2, 3
     ), n as materialized (
       -- A lead may come in the day after Meta counted its ad's result.
-      select l.ad_id ad, w.day, count(*) leads from lead l join ad_account s on s.id = l.ad_account_id join windows w on ${day} >= w.day
-      where l.ad_account_id = any(${list(accountIds)}) and ${day} <= ${until}::date + 1 group by 1, 2
+      select l.ad_account_id account, l.ad_id ad, w.day, count(*) leads from lead l join ad_account s on s.id = l.ad_account_id join windows w on ${day} >= w.day
+      where l.ad_account_id = any(${list(accountIds)}) and ${day} <= ${until}::date + 1 group by 1, 2, 3
     ), gone as (
-      select r.ad, array_agg(r.day) missing from r left join n on n.ad = r.ad and n.day = r.day where r.results > coalesce(n.leads, 0) group by 1
+      select r.account, r.ad, array_agg(r.day) missing from r left join n on n.account = r.account and n.ad = r.ad and n.day = r.day where r.results > coalesce(n.leads, 0) group by 1, 2
     ), judged as (
       select a.*,
         exists (select 1 from ad_day e where e.ad_id = a.ad and e.day between ${lookback} and ${until} and e.results > 0
@@ -107,7 +107,7 @@ export async function leadKnowledge(accountIds: string[], { since, until }: { si
             ), false)
         ) forms_read,
         coalesce(g.missing, '{}') missing
-      from a left join gone g on g.ad = a.ad
+      from a left join gone g on g.account = a.account and g.ad = a.ad
     ), pages as (
       select c.id, c.kind = 'native' and c.lead_scopes_ok is false refused, p->>'id' page, p->>'name' name, (p->>'readable')::boolean readable
       from meta_connection c left join lateral jsonb_array_elements(coalesce(c.lead_pages, '[]'::jsonb)) p on true

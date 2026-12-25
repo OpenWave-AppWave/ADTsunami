@@ -137,11 +137,11 @@ export type FunnelStep = {
   worst: boolean;
 };
 
-/** `minimum`: the fewest of a step, and of what it is a share of, that are compared. `whole`: every day was read; leads are there for all days, what was shown and clicked is not. */
-export function funnelOf({ now, before, whole }: { now: Cell; before: Cell | null; whole: boolean }, minimum: number): FunnelStep[] {
-  const read = (c: Cell, i: number) => ((i < 2 && !whole) || (FUNNEL_STEPS[i] === "linkClicks" && c.linksUnknown > 0) ? null : c[FUNNEL_STEPS[i]]);
+/** `minimum`: the fewest of a step, and of what it is a share of, that are compared. `whole`: every day was read, and to the same hour; leads are there for all days, what was shown and clicked is not. */
+export function funnelOf({ now, before, whole }: { now: Cell; before: Cell | null; whole: Both<boolean> }, minimum: number): FunnelStep[] {
+  const read = (c: Cell, i: number, shown: boolean) => ((i < 2 && !shown) || (FUNNEL_STEPS[i] === "linkClicks" && c.linksUnknown > 0) ? null : c[FUNNEL_STEPS[i]]);
   const unused = (i: number) => i > 2 && !now[FUNNEL_STEPS[i]] && !before?.[FUNNEL_STEPS[i]] && FUNNEL_STEPS.slice(i + 1).some((later) => now[later] || before?.[later]);
-  const steps = FUNNEL_STEPS.map((step, i) => ({ step, count: unused(i) ? null : read(now, i), previous: unused(i) || !before ? null : read(before, i) }));
+  const steps = FUNNEL_STEPS.map((step, i) => ({ step, count: unused(i) ? null : read(now, i, whole.now), previous: unused(i) || !before ? null : read(before, i, whole.before) }));
   const rows = steps.map((s, i) => {
     const from = i > 2 ? steps[2] : steps.slice(0, i).findLast((p) => p.count !== null);
     const rate = div(s.count, from?.count ?? null);
@@ -158,15 +158,17 @@ export type Cause = {
   figure: "cpl" | "leads";
   direction: "up" | "down";
   name: string;
+  /** None moved it more. False when a larger part was passed over, because that campaign did nothing itself. */
+  largest: boolean;
   how: "new" | "stopped" | "dried" | "started" | "own" | "more" | "less" | "leads";
   part: number;
   change: number;
   before: number | null;
   now: number | null;
 };
-/** The one sentence at the top. `few`: too few leads to call it better or worse; `budget`: leads went with the spend, at the same cost. */
+/** The one sentence at the top. `few`: too few leads to call it better or worse; `budget`: leads went with the spend, at the same cost; `notYet`: nothing of today is there; `tooEarly`: see `Until`. */
 export type Summary = {
-  state: "incomplete" | "noSpend" | "otherGoals" | "leadsUnknown" | "noBefore" | "started" | "few" | "noLeads" | "first" | "better" | "worse" | "mixed" | "budget" | "same";
+  state: "incomplete" | "notYet" | "noSpend" | "otherGoals" | "leadsUnknown" | "noBefore" | "tooEarly" | "started" | "few" | "noLeads" | "first" | "better" | "worse" | "mixed" | "budget" | "same";
   cost: Direction;
   leads: Direction;
   /** Leads and their cost are those of forms. `spendChange`: of the money spent on them. */
@@ -203,15 +205,27 @@ function causeOf(changes: Changes | null, cost: Direction, leads: Direction): Ca
     const how = howOf(r);
     if (!how) continue;
     const { part, before, now } = figure === "cpl" && r.cpl ? r.cpl : bought(r);
-    return { figure, direction, name: r.name as string, how, part, change: figure === "cpl" && changes.cpl ? changes.cpl.change : total(changes.rows, (row) => bought(row).part), before, now };
+    return { figure, direction, name: r.name as string, largest: !changes.rows.some((other) => partOf(other) * sign > partOf(r) * sign), how, part, change: figure === "cpl" && changes.cpl ? changes.cpl.change : total(changes.rows, (row) => bought(row).part), before, now };
   }
   return null;
 }
 
-export function summaryOf(all: Both, bought: Both, known: { now: boolean; before: boolean; leads: boolean }, changes: Changes | null, minLeads: number, estimated = false): Summary {
-  const cpl = { now: div(bought.now.spend, bought.now.leads), before: known.before ? div(bought.before.spend, bought.before.leads) : null };
+/**
+ * Where a period ends: before today, or in it. `tooEarly`: in it and short, so today weighs too much. Ads do not spend evenly
+ * over a day, so the part of the earlier day's spend taken for the same hours is far off, and with it every cost. `notYet`: it is
+ * today alone, and the sync has not run since midnight.
+ */
+type Until = "past" | "today" | "tooEarly" | "notYet";
+// Of a week, a day is little enough.
+const WEEK = 7;
+// Below the fewest leads that are judged, a count still says something against one this many times that.
+const CLEARLY_MORE = 4;
+
+export function summaryOf(all: Both, bought: Both, known: { now: boolean; before: boolean; leads: boolean }, changes: Changes | null, minLeads: number, until: Until = "past"): Summary {
+  const comparable = known.before && until !== "tooEarly" && until !== "notYet";
+  const cpl = { now: div(bought.now.spend, bought.now.leads), before: comparable ? div(bought.before.spend, bought.before.leads) : null };
   const leads = { now: bought.now.leads, before: bought.before.leads };
-  const spendChange = known.before && bought.before.spend > 0 ? bought.now.spend / bought.before.spend - 1 : null;
+  const spendChange = comparable && bought.before.spend > 0 ? bought.now.spend / bought.before.spend - 1 : null;
   // A cost that moved only by the chance of one or two leads did not move: the money has to say the same.
   const chance = Math.abs(leads.now - leads.before) <= FEW_LEADS;
   const moved = directionOf(delta(cpl.now, cpl.before));
@@ -219,21 +233,23 @@ export function summaryOf(all: Both, bought: Both, known: { now: boolean; before
   const count = chance ? "same" : directionOf(delta(leads.now, leads.before));
   const state = ((): Summary["state"] => {
     if (!known.now) return "incomplete";
+    if (until === "notYet") return "notYet";
     if (all.now.spend === 0) return "noSpend";
     if (bought.now.spend === 0) return "otherGoals";
     if (!known.leads) return "leadsUnknown";
     if (!known.before) return "noBefore";
+    if (until === "tooEarly") return "tooEarly";
     if (bought.before.spend === 0) return "started";
     if (leads.now === 0 && leads.before >= minLeads) return "noLeads";
     if (leads.before === 0 && leads.now >= minLeads) return "first";
-    if (Math.min(leads.now, leads.before) < minLeads) return "few";
+    if (Math.min(leads.now, leads.before) < minLeads && Math.max(leads.now, leads.before) < CLEARLY_MORE * minLeads) return "few";
     if (cost === "same" && count === "same") return "same";
     if (cost === "same" && count === directionOf(spendChange)) return "budget";
     if (cost !== "up" && count !== "down") return "better";
     return cost !== "down" && count !== "up" ? "worse" : "mixed";
   })();
   const compared = state === "better" || state === "worse" || state === "mixed";
-  return { state, cost, leads: count, figures: { spend: all.now.spend, spendChange, leads, cpl }, estimated, cause: compared ? causeOf(changes, cost, count) : null };
+  return { state, cost, leads: count, figures: { spend: all.now.spend, spendChange, leads, cpl }, estimated: until !== "past", cause: compared ? causeOf(changes, cost, count) : null };
 }
 
 export type PanelAd = { id: string; name: string; campaign: string | null; image: AnalysisRow["image"]; spend: number; leads: number; cpl: number | null; base: number | null; basis: Basis["kind"]; reason: AnalysisRow["verdict"]["reasons"][number] | null; verdict: Lane };
@@ -345,6 +361,9 @@ export async function analysisPanel(account: Account, period: Period, rules: Sco
   const whole = { now: since(period.since) && upTo(period.until), before: since(previous.since) && upTo(previous.until) };
   // Spend is as old as the last sync: the last day before counts up to the hour of it.
   const share = untilNow ? (synced?.day === today ? synced.gone : 0) : null;
+  const tooEarly = untilNow && daysBetween(period.since, period.until) + 1 < WEEK;
+  const until: Until = !untilNow ? "past" : period.since === today && synced !== null && synced.day < today ? "notYet" : tooEarly ? "tooEarly" : "today";
+  const storedUntil = since(period.since) && !upTo(period.until) ? (stored.at?.toISOString() ?? null) : null;
   const rowsOf = async (level: AnalysisLevel) => adAnalysis(account, { ...parseAnalysisFilters({ level }, today, null), period }, rules, await leadsKnowledge);
   const failed: ("rejected" | "tired" | "trend")[] = [];
   // Parts nothing else rests on: one that cannot be read is empty and named, and the rest stands.
@@ -382,7 +401,7 @@ export async function analysisPanel(account: Account, period: Period, rules: Sco
   };
   const cost = (when: "now" | "before") => (whole.now ? div(bought[when].spend, bought[when].leads) : null);
   const roas = (when: "now" | "before") => (whole.now && leadsKnown.now && (bought[when].won === 0 || bought[when].valued > 0) ? div(bought[when].revenue, bought[when].spend) : null);
-  const changes = whole.now && whole.before ? changesOf(cells.filter(isKnown), isBought, names) : null;
+  const changes = whole.now && whole.before && !tooEarly ? changesOf(cells.filter(isKnown), isBought, names) : null;
   const ranked = rankedAds(whole.now ? ads.rows : [], ads.basis, ads.accountCpq);
 
   const costs = costly(whole.now ? byCampaign.rows : [], whole.now ? ads.rows : [], new Map(cells.map((c) => [c.ad ?? "", c.campaign])), ads.basis);
@@ -396,26 +415,28 @@ export async function analysisPanel(account: Account, period: Period, rules: Sco
     whole,
     /** The period runs into today: the one before is counted up to the same hour, its last day's spend and views by estimate. */
     untilNow,
+    /** It runs into today and is short: leads are compared up to the same hour, but nothing that rests on the spend. */
+    tooEarly,
     /** When the figures end, if they end before the period does. */
-    storedUntil: since(period.since) && !upTo(period.until) ? (stored.at?.toISOString() ?? null) : null,
+    storedUntil,
     /** Parts that could not be read. */
     failed,
-    /** Nothing was spent and no lead came in either period. */
-    empty: KEYS.every((key) => all.now[key] === 0 && all.before[key] === 0),
+    /** Nothing was spent and no lead came in either period, as far as a sync could tell. */
+    empty: until !== "notYet" && storedUntil === null && KEYS.every((key) => all.now[key] === 0 && all.before[key] === 0),
     leadsComplete: leadsKnown.both,
     unread: known.unread,
     /** What went to campaigns and ads for something else than leads of forms. */
     otherSpend: all.now.spend - bought.now.spend,
     headline: {
-      spend: figure((when) => all[when].spend),
+      spend: figure((when) => all[when].spend, !tooEarly),
       leads: figure((when) => all[when].leads, leadsKnown.both),
-      cpl: figure(cost, leadsKnown.both),
+      cpl: figure(cost, leadsKnown.both && !tooEarly),
       qualified: figure((when) => all[when].qualified, leadsKnown.both),
       won: figure((when) => all[when].won, leadsKnown.both),
-      roasLeads: figure(roas, leadsKnown.both),
+      roasLeads: figure(roas, leadsKnown.both && !tooEarly),
     },
-    summary: summaryOf(all, bought, { ...whole, leads: leadsKnown.both }, changes, rules.minLeads, untilNow),
-    /** Without the ads whose leads are not known. Null when either period is not stored whole. */
+    summary: summaryOf(all, bought, { ...whole, leads: leadsKnown.both }, changes, rules.minLeads, until),
+    /** Without the ads whose leads are not known. Null when either period is not stored whole, or it is too early. */
     changes,
     attention: [
       ...costs,
@@ -423,7 +444,7 @@ export async function analysisPanel(account: Account, period: Period, rules: Sco
       ...tired.filter((r) => !named.has(r.id)).map(({ name, ...r }): Attention => ({ kind: "tired", type: "ad", ...r, name: name ?? r.id })),
     ],
     /** Of campaigns for leads only, without the ads whose leads are not known. */
-    funnel: funnelOf({ now: judged.now, before: whole.now && whole.before ? judged.before : null, whole: whole.now }, rules.minLeads),
+    funnel: funnelOf({ now: judged.now, before: whole.now && whole.before ? judged.before : null, whole: { now: whole.now, before: !tooEarly } }, rules.minLeads),
     basis: ads.basis,
     bestAds: ranked.best,
     weakestAds: ranked.weakest,

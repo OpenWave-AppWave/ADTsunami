@@ -9,7 +9,7 @@ import { adsTree, parseTreeFilters } from "@/lib/ads-tree";
 import { evaluateAlerts, openAlerts } from "@/lib/alerts";
 import { db } from "@/lib/db";
 import { digestData } from "@/lib/digest";
-import { leadsOf } from "@/lib/lead-access";
+import { leadKnowledge, leadsOf } from "@/lib/lead-access";
 import { readCursor, writeCursor } from "@/lib/lead-cursors";
 import { suggestedBudget } from "@/lib/manager/builder";
 import { addDays } from "@/lib/report-period";
@@ -94,6 +94,12 @@ describe("leadKnowledge", () => {
     expect((await known()).unread?.why).toBe("missing");
     await db.insert(lead).values({ ...old, metaLeadId: "new1", createdTime: new Date(), excludedAt: new Date() });
     expect(await unread()).toBeNull();
+  });
+
+  it("does not take a lead filed under another account for the ad's own, when both are asked for", async () => {
+    await db.insert(adAccount).values({ ...account, id: "2302", name: "Konto 2302", status: 1, tracked: true, connectionId, lastSyncedAt: new Date() });
+    await db.execute(sql`update lead set ad_account_id = '2302' where meta_lead_id in (select meta_lead_id from lead limit 1)`);
+    expect((await leadKnowledge([account.id, "2302"], period)).get(account.id)?.unread).toEqual({ why: "missing", pages: [], ads: 1 });
   });
 
   it("asks also for the forms the ad's leads came through lately, and for a creative read lately", async () => {

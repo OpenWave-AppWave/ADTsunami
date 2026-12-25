@@ -13,7 +13,7 @@ const number = "text-right tabular-nums";
 const wide = "hidden @xl:table-cell";
 
 /** FR-3: the change of the leads and of their cost as the campaigns' parts, which add up to the last row. */
-export async function ChangesPanel({ panel: { account, changes, leadsComplete }, period, className }: { panel: AnalysisPanel; period: URLSearchParams; className?: string }) {
+export async function ChangesPanel({ panel: { account, changes, leadsComplete, tooEarly }, period, className }: { panel: AnalysisPanel; period: URLSearchParams; className?: string }) {
   const [t, format] = await Promise.all([getTranslations("analysis.changes"), getFormatter()]);
   const money = (v: number) => format.number(v, { style: "currency", currency: account.currency });
   const signedMoney = (v: number) => format.number(v, { style: "currency", currency: account.currency, signDisplay: "exceptZero" });
@@ -98,7 +98,7 @@ export async function ChangesPanel({ panel: { account, changes, leadsComplete },
       variant="plain"
       aria-labelledby="panel-changes"
       title={<span id="panel-changes">{t("title")}</span>}
-      description={t(!changes ? "noBefore" : changes.rows.length ? "intro" : "none")}
+      description={t(!changes ? (tooEarly ? "tooEarly" : "noBefore") : changes.rows.length ? "intro" : "none")}
       action={
         changes &&
         changes.rows.length > 0 && (

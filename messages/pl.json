@@ -5131,6 +5131,7 @@
     "range": "{range} w porównaniu z {previous}.",
     "running": "Dzisiejszy dzień jeszcze trwa.",
     "sameHour": "Dzisiejszy dzień jeszcze trwa, więc poprzedni okres liczymy do tej samej godziny. Jego wydatki i wyświetlenia z ostatniego dnia są szacowane.",
+    "sameHourLeads": "Dzisiejszy dzień jeszcze trwa, więc leady z poprzedniego okresu liczymy do tej samej godziny. Wydatków i kosztów nie porównujemy.",
     "estimated": "ok. {change}",
     "unknownAccount": {
       "title": "Tego konta nie śledzimy",
@@ -5168,11 +5169,13 @@
       "worse": "Gorzej: lead kosztuje {cpl}{cost, select, up {, o {change} więcej} other {, prawie tyle co poprzednio}}, a leadów z formularzy jest {count}{leads, select, down {, o {difference} mniej} other {, prawie tyle samo}}.",
       "mixed": "{cost, select, up {Drożej, ale leadów więcej: lead kosztuje {cpl}, o {change} więcej, a leadów z formularzy jest {count}, o {difference} więcej.} other {Taniej, ale leadów mniej: lead kosztuje {cpl}, o {change} mniej, a leadów z formularzy jest {count}, o {difference} mniej.}}",
       "same": "Bez wyraźnej zmiany: lead kosztuje {cpl}, a leadów z formularzy jest {count}.",
-      "budget": "Koszt leada bez wyraźnej zmiany: {cpl}. {leads, select, up {Wydatki wyższe o {spendChange}, więc leadów z formularzy jest {count}, o {difference} więcej.} other {Wydatki niższe o {spendChange}, więc leadów z formularzy jest {count}, o {difference} mniej.}}"
+      "budget": "Koszt leada bez wyraźnej zmiany: {cpl}. {leads, select, up {Wydatki wyższe o {spendChange}, więc leadów z formularzy jest {count}, o {difference} więcej.} other {Wydatki niższe o {spendChange}, więc leadów z formularzy jest {count}, o {difference} mniej.}}",
+      "notYet": "Dzisiejszych danych jeszcze nie ma. Pojawią się po najbliższej synchronizacji.",
+      "tooEarly": "Dzisiejszy dzień jeszcze trwa, a okres jest krótki, więc go nie oceniamy. Leady z formularzy: teraz {count}, poprzednio do tej samej godziny {countBefore}."
     },
     "cause": {
-      "cpl": "Koszt leada na koncie {direction, select, up {wzrósł o {change}. Najwięcej dołożyła} other {spadł o {change}. Najbardziej obniżyła go}} kampania „{name}”: {direction, select, up {{part}} other {o {part}}}.",
-      "leads": "Leadów z formularzy jest o {change} {direction, select, up {więcej. Najwięcej przybyło} other {mniej. Najwięcej ubyło}} w kampanii „{name}”: {part}.",
+      "cpl": "Koszt leada na koncie {direction, select, up {wzrósł o {change}. {rank, select, most {Najwięcej dołożyła} other {Dołożyła się}}} other {spadł o {change}. {rank, select, most {Najbardziej obniżyła go} other {Obniżyła go też}}}} kampania „{name}”: {direction, select, up {{part}} other {o {part}}}.",
+      "leads": "Leadów z formularzy jest o {change} {direction, select, up {więcej. {rank, select, most {Najwięcej przybyło} other {Przybyło też}}} other {mniej. {rank, select, most {Najwięcej ubyło} other {Ubyło też}}}} w kampanii „{name}”: {part}.",
       "how": {
         "own": "Jej lead kosztuje teraz {now}, poprzednio {before}.",
         "more": "Dostała większą część wydatków niż poprzednio.",
@@ -5228,7 +5231,8 @@
       "others": "{count, plural, one {Jeszcze # kampania} few {Pozostałe # kampanie} many {Pozostałe # kampanii} other {Pozostałe # kampanii}}",
       "total": "Całe konto",
       "all": "Wszystkie kampanie",
-      "totalKnown": "Razem, bez reklam o nieznanych leadach"
+      "totalKnown": "Razem, bez reklam o nieznanych leadach",
+      "tooEarly": "Dzisiejszy dzień jeszcze trwa, a okres jest krótki, więc nie dzielimy zmiany na kampanie."
     },
     "versus": "Lead za {cpl}, o {change} {direction, select, over {powyżej} other {poniżej}} {basis, select, campaign {maks. CPL kampanii} target {celu} other {średniej konta}} ({base})",
     "attention": {
