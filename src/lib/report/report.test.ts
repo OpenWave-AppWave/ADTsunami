@@ -43,7 +43,7 @@ describe.concurrent("what a client may see", () => {
     expect(paths(clientReport)).toEqual([
       "template",
       "locale",
-      ...["account.name", "account.currency", "period.since", "period.until", "previous.since", "previous.until", "leadsComplete", "untilNow"],
+      ...["account.name", "account.currency", "period.since", "period.until", "previous.since", "previous.until", "leadsComplete", "untilNow", "tooEarly"],
       ...figures.flatMap((name) => ["value", "previous", "change"].map((part) => `headline.${name}.${part}`)),
       ...["series.unit", "series.points[].date", "series.points[].spend", "series.points[].leads", "summary", "comment[]"],
       ...["name", "spend", "leads", "cpl", "qualified", "won", "otherGoal"].map((key) => `campaigns[].${key}`),

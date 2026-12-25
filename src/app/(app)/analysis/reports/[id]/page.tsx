@@ -86,8 +86,8 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
                 {PRIMARY.map((key) => figure(key, "lg"))}
               </FigureRow>
               {!shown.leadsComplete && <p className="max-w-prose bg-warning-bg px-3 py-2 text-sm text-warning">{all("report.leadsMayMiss")}</p>}
-              {shown.untilNow && <p className="max-w-prose text-xs text-pretty text-muted-foreground">{all("report.sameHour")}</p>}
               <FigureRow className="@3xl/main:grid-cols-4">{SECONDARY.map((key) => figure(key, "md"))}</FigureRow>
+              {shown.untilNow && <p className="max-w-prose text-xs text-pretty text-muted-foreground">{all(shown.tooEarly ? "report.sameHourLeads" : "report.sameHour")}</p>}
             </div>
             <p className="max-w-prose text-sm text-text-secondary">
               {t("preview.contents", { campaigns: shown.campaigns.length, best: Math.min(MAX_ROWS.ads, shown.bestAds.length) })}

@@ -82,7 +82,7 @@ function Figure({ k, report, name, width, size }: { k: Kit; report: ShownReport;
       <View style={{ height: size * 1.35, justifyContent: "center" }}>
         <Text style={text(fitted(shown, width, [size, size * 0.8, size * 0.64, SIZE.table]), COLOR.ink, 400, 1.2)}>{shown}</Text>
       </View>
-      {value === null ? <Text style={text(SIZE.label, COLOR.secondary)}>{k.t(name === "cpl" && report.headline.leads.value === 0 ? "report.noLeads" : "report.unknown")}</Text> : <Delta k={k} change={change} better={BETTER[name]} />}
+      {value === null ? <Text style={text(SIZE.label, COLOR.secondary)}>{k.t(name === "cpl" && report.headline.leads.value === 0 ? "report.noLeads" : "report.unknown")}</Text> : !report.tooEarly && <Delta k={k} change={change} better={BETTER[name]} />}
       {previous !== null && <Text style={text(SIZE.label, COLOR.muted)}>{k.t("report.before", { value: write(previous) })}</Text>}
     </View>
   );
@@ -244,6 +244,18 @@ function Segments({ k, report }: { k: Kit; report: ShownReport }) {
 
 function Funnel({ k, report }: { k: Kit; report: TeamReport }) {
   if (!report.funnel.length) return null;
+  const change: Column<TeamReport["funnel"][number]> = {
+    key: "change",
+    label: k.t("report.columns.change"),
+    width: 120,
+    cell: (s) => (
+      <View>
+        {/* The first step has none before it, so there is no share to compare. */}
+        {s.rate !== null && <Delta k={k} change={s.change} better="up" />}
+        {s.worst && <Text style={text(SIZE.label, COLOR.destructive, 500)}>{k.t("analysis.funnel.worst")}</Text>}
+      </View>
+    ),
+  };
   const columns: Column<TeamReport["funnel"][number]>[] = [
     { key: "step", label: k.t("report.columns.step"), cell: (s) => <Text style={text(SIZE.table, COLOR.ink, s.worst ? 500 : 400)}>{k.t(`report.steps.${s.step}`)}</Text> },
     { key: "count", label: k.t("report.columns.count"), width: 70, align: "right", cell: (s, w) => cell(k.count(s.count), w) },
@@ -259,18 +271,7 @@ function Funnel({ k, report }: { k: Kit; report: TeamReport }) {
           </View>
         ),
     },
-    {
-      key: "change",
-      label: k.t("report.columns.change"),
-      width: 120,
-      cell: (s) => (
-        <View>
-          {/* The first step has none before it, so there is no share to compare. */}
-          {s.rate !== null && <Delta k={k} change={s.change} better="up" />}
-          {s.worst && <Text style={text(SIZE.label, COLOR.destructive, 500)}>{k.t("analysis.funnel.worst")}</Text>}
-        </View>
-      ),
-    },
+    ...(report.tooEarly ? [] : [change]),
   ];
   return (
     <>
@@ -396,7 +397,7 @@ function Report({ report, onPages }: { report: ShownReport; onPages: (count: num
         {report.untilNow && (
           <View style={{ marginTop: 14 }}>
             <Lines width={PROSE} style={text(SIZE.label, COLOR.secondary)}>
-              {k.prose(k.t("report.sameHour"))}
+              {k.prose(k.t(report.tooEarly ? "report.sameHourLeads" : "report.sameHour"))}
             </Lines>
           </View>
         )}

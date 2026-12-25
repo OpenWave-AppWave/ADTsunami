@@ -5464,7 +5464,8 @@
     },
     "segmentsMixed": "Konto ma też kampanie o innym celu, więc Meta liczy tu różne wyniki.",
     "segmentsUnread": "{dimension}: nie udało się odczytać tego podziału z Meta.",
-    "sameHour": "Ostatni dzień okresu jeszcze trwał, więc poprzedni okres liczymy do tej samej godziny. Jego wydatki i wyświetlenia z ostatniego dnia są szacowane."
+    "sameHour": "Ostatni dzień okresu jeszcze trwał, więc poprzedni okres liczymy do tej samej godziny. Jego wydatki i wyświetlenia z ostatniego dnia są szacowane.",
+    "sameHourLeads": "Ostatni dzień okresu jeszcze trwał, więc leady z poprzedniego okresu liczymy do tej samej godziny. Wydatków i kosztów nie porównujemy."
   },
   "reports": {
     "new": "Raport PDF",

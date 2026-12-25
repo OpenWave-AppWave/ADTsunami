@@ -150,6 +150,10 @@ it("says what Meta did not tell before anything is drafted, and drafts without i
   // The account's figures end before the period does.
   await db.update(adAccount).set({ lastSyncedAt: new Date(Date.now() - 3 * 864e5) });
   expect(await createReport(member, request, meta)).toEqual({ ok: false, error: "report_stale" });
+  // Just after midnight, with a sync from the evening: nothing of the new day is known, and that is no 0.
+  const tomorrow = addDays(today, 1);
+  await db.update(adAccount).set({ lastSyncedAt: new Date(`${today}T20:30:00Z`) });
+  expect(await createReport(member, { ...request, period: { since: tomorrow, until: tomorrow } }, { ...meta, now: new Date(`${tomorrow}T01:00:00Z`) })).toEqual({ ok: false, error: "report_stale" });
   await db.update(adAccount).set({ lastSyncedAt: new Date() });
   await db.execute(sql`delete from lead; delete from ad_day`);
   expect(await createReport(member, request, meta)).toEqual({ ok: false, error: "report_empty" });
@@ -165,6 +169,18 @@ it("compares no reach while the period runs into today, and says how the one bef
   await approveReport(member, made.ok ? made.id : "", 1, "", queue);
   await make(queued[0]);
   expect(flat(pdfPages(readFileSync((await reportFile(queued[0]))!.path)).join("\n"))).toContain("do tej samej godziny");
+}, 60_000);
+
+it("calls nothing better or worse in a short period that runs into today", async () => {
+  const id = await draft({ template: "team", period: { since: day(5), until: today } } as never);
+  expect((await row(id)).frozen.panel).toMatchObject({ tooEarly: true, headline: { leads: { value: 13, previous: 10 } } });
+  await approveReport(member, id, 1, "", queue);
+  await make(id);
+  const text = flat(pdfPages(readFileSync((await reportFile(id))!.path)).join("\n"));
+  expect(text).toMatch(/Wydatków i kosztów nie ?porównujemy\./);
+  expect(text).toContain("wcześniej 10");
+  // "Im niższy, tym lepiej" in the glossary is of no figure.
+  expect(text.replace(/tym ?lepiej/, "")).not.toMatch(/lepiej|gorzej|Największy spadek|nie ma z czym porównać/);
 }, 60_000);
 
 it("takes the approval and the file back with every change, also while it is made", async () => {

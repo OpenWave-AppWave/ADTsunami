@@ -7,7 +7,7 @@ import { type Frozen, frozenSegments, picturedAds, reportData } from "./figures"
 
 const none = { value: null, previous: null, change: null };
 const figure = (value: number, previous: number) => ({ value, previous, change: (value - previous) / previous });
-const summary: Summary = { state: "worse", cost: "up", leads: "down", figures: { spend: 500, spendChange: 0.04, leads: { now: 10, before: 12 }, cpl: { now: 50, before: 40 } }, estimated: false, cause: { figure: "cpl", direction: "up", name: "Zima", how: "own", part: 8, change: 10, before: 30, now: 55 } };
+const summary: Summary = { state: "worse", cost: "up", leads: "down", figures: { spend: 500, spendChange: 0.04, leads: { now: 10, before: 12 }, cpl: { now: 50, before: 40 } }, estimated: false, cause: { figure: "cpl", direction: "up", name: "Zima", largest: true, how: "own", part: 8, change: 10, before: 30, now: 55 } };
 const ad = (id: string, verdict: "scale" | "stop") => ({ id, name: `Reklama ${id}`, campaign: id === "2" ? null : "Zima", image: null, spend: 100, leads: 2, cpl: 50, base: 987.65, basis: "target" as const, reason: null, verdict });
 const row = { name: "Zima", spend: 300, leads: 6, cpl: 50, qualified: 2, won: 1, maxCpl: 987.65 as number | null, verdict: "stop" as const, why: "cpl" as const };
 
@@ -18,6 +18,7 @@ const frozen = (over: Partial<AnalysisPanel> = {}, rest: Partial<Frozen> = {}): 
     previous: { since: "2026-10-02", until: "2026-10-31" },
     whole: { now: true, before: true },
     untilNow: false,
+    tooEarly: false,
     storedUntil: null,
     failed: [],
     empty: false,
@@ -69,7 +70,7 @@ describe("frozen figures as a report", () => {
     const text = JSON.stringify(shownIn(reportData(frozen(), client))) + commentRequest(frozen(), client);
     expect(text).not.toMatch(/987|maxCpl|verdict|attention|funnel|weakest|basis|stop/);
     expect(commentRequest(frozen(), { template: "team", locale: "pl" })).toContain("987.65");
-    const states: Summary["state"][] = ["incomplete", "noSpend", "otherGoals", "leadsUnknown", "noBefore", "started", "few", "noLeads", "first", "better", "worse", "mixed", "budget", "same"];
+    const states: Summary["state"][] = ["incomplete", "notYet", "tooEarly", "noSpend", "otherGoals", "leadsUnknown", "noBefore", "started", "few", "noLeads", "first", "better", "worse", "mixed", "budget", "same"];
     const hows = ["new", "stopped", "dried", "started", "own", "more", "less", "leads"] as const;
     for (const locale of ["pl", "en"] as const)
       for (const state of states)
@@ -77,6 +78,19 @@ describe("frozen figures as a report", () => {
           // Only a cost has a "how" of its own.
           for (const of of how === "leads" ? (["leads"] as const) : (["cpl", "leads"] as const))
             expect(reportData(frozen({ summary: { ...summary, state, cause: { ...summary.cause!, figure: of, how } } }), { ...client, locale }).summary).not.toMatch(/maks|max|limit|docelow|target|werdykt|verdict|analysis\./i);
+  });
+
+  it("call nothing better or worse while a short period runs into today", () => {
+    const early = { untilNow: true, tooEarly: true, summary: { ...summary, state: "tooEarly" as const, cause: null } };
+    for (const template of ["client", "team"] as const) {
+      const report = shownIn(reportData(frozen(early), { ...choice, template }));
+      expect(report).toMatchObject({ tooEarly: true, headline: { leads: { value: 10, previous: 12 } } });
+      expect(Object.values(report.headline).map((f) => f.change)).toEqual(Array(11).fill(null));
+      if (report.template === "team") expect(report.funnel).toMatchObject([{ rate: 0.1, change: null, worst: false }]);
+      expect(report.summary).not.toMatch(/lepiej|gorzej|więcej|mniej/i);
+    }
+    // Without the period before there is nothing to say of how it was counted.
+    expect(reportData(frozen({ ...early, whole: { now: true, before: false } }), choice)).toMatchObject({ untilNow: false, tooEarly: false });
   });
 
   it("print no 0 where leads may be missing, and no cost or verdict of a campaign for something else", () => {

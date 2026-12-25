@@ -59,7 +59,9 @@ export async function freeze(memberId: string, account: { id: string; name: stri
   const panel = { ...(await analysisPanel(account, period, rules, deps.now)), changes: null };
   // Part of the spend under the name of the whole period would be a wrong number, not a missing one; the same for a list
   // that is empty only because it could not be read.
-  if (!panel.whole.now) return { ok: false, error: panel.storedUntil ? "report_stale" : "report_days" };
+  // Of today alone nothing is known before the day's first sync (`notYet`): its zeros are no figures.
+  if (panel.storedUntil || panel.summary.state === "notYet") return { ok: false, error: "report_stale" };
+  if (!panel.whole.now) return { ok: false, error: "report_days" };
   if (panel.failed.length) return { ok: false, error: "report_unread" };
   if (panel.empty) return { ok: false, error: "report_empty" };
   const missing: Missing[] = [];

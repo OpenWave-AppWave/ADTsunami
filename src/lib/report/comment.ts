@@ -23,14 +23,15 @@ Rules:
 - Use only the numbers given, rounded sensibly and in the account's currency. null means it is not known: do not mention it, never call it zero. A "change" is a fraction (0.12 is 12% more).
 - When "leadsComplete" is false, some leads may be missing: do not say that leads or their cost got better or worse.
 - When "untilNow" is true, the period still runs and the one before is counted up to the same hour, partly by estimate: call changes of the spend and of the costs approximate.
+- When "tooEarly" is true, the period is too short and still running: give the figures, and call nothing better, worse, up or down.
 - Do not invent reasons, plans, promises or people. A cost per lead that falls is good news.
 - "reader" says who reads it: for "client" write to the client politely and say nothing of targets, limits, verdicts or internal work; for "team" be direct.`;
 
 /** What the AI is asked: the report as its reader sees it (`shownIn`), so a client's holds no limit or verdict at all. */
 export function commentRequest(frozen: Frozen, choice: Omit<ReportChoice, "comment">) {
   const report = shownIn(reportData(frozen, { ...choice, comment: "" }));
-  const { period, previous, account, leadsComplete, untilNow, headline, campaigns } = report;
-  return `TASK: report_comment\n${JSON.stringify({ language: report.locale, reader: report.template, currency: account.currency, period, previous, leadsComplete, untilNow, figures: headline, campaigns: campaigns.slice(0, CAMPAIGNS), otherCampaigns: Math.max(0, campaigns.length - CAMPAIGNS) })}`;
+  const { period, previous, account, leadsComplete, untilNow, tooEarly, headline, campaigns } = report;
+  return `TASK: report_comment\n${JSON.stringify({ language: report.locale, reader: report.template, currency: account.currency, period, previous, leadsComplete, untilNow, tooEarly, figures: headline, campaigns: campaigns.slice(0, CAMPAIGNS), otherCampaigns: Math.max(0, campaigns.length - CAMPAIGNS) })}`;
 }
 
 export async function draftComment(memberId: string, frozen: Frozen, choice: Omit<ReportChoice, "comment">, deps: { ask?: typeof aiJson } = {}): Promise<Result<{ comment: string }>> {

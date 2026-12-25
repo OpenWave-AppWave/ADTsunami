@@ -55,6 +55,8 @@ export function reportData({ panel, live, segments }: Frozen, { template, locale
   const t = createTranslator({ locale, messages: locale === "pl" ? pl : en }) as unknown as ChangeT;
   const format = createFormatter({ locale, timeZone: "UTC" });
   const { currency } = panel.account;
+  const compared = panel.whole.before;
+  const headline = { ...panel.headline, ...live };
   const within = (namespace: string): ChangeT => (key, values) => t(`${namespace}.${key}`, values);
   const say = { t: within("analysis"), format, currency };
   // A count of 0 where some leads may be missing says nothing.
@@ -67,8 +69,9 @@ export function reportData({ panel, live, segments }: Frozen, { template, locale
     period: panel.period,
     previous: panel.previous,
     leadsComplete: panel.leadsComplete,
-    untilNow: panel.untilNow,
-    headline: { ...panel.headline, ...live },
+    untilNow: compared && panel.untilNow,
+    tooEarly: compared && panel.tooEarly,
+    headline: panel.tooEarly ? (Object.fromEntries(Object.entries(headline).map(([name, figure]) => [name, { ...figure, change: null }])) as typeof headline) : headline,
     series: seriesOf(panel.series.points),
     summary: [summaryText(say, panel.summary), causeText(say, panel.summary)].filter(Boolean).join(" "),
     comment: paragraphs(comment),
@@ -81,7 +84,7 @@ export function reportData({ panel, live, segments }: Frozen, { template, locale
     weakestAds: ads(panel.weakestAds),
     segments,
     mixedResults: panel.otherSpend > 0,
-    funnel: panel.funnel.map(({ step, count, rate, of, change, worst }) => ({ step, count, rate, of, change, worst })),
+    funnel: panel.funnel.map(({ step, count, rate, of, change, worst }) => ({ step, count, rate, of, change: panel.tooEarly ? null : change, worst: worst && !panel.tooEarly })),
     attention: panel.attention.map((a) => ({ name: a.name, why: a.kind === "tired" ? a.reasons.map((r) => reasonText({ t: within("scores.reasons"), format, currency }, r)).join(". ") : attentionText(say, a) })),
     brand,
   };

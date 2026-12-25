@@ -72,6 +72,8 @@ export const clientReport = z.object({
   leadsComplete: z.boolean(),
   /** The period runs into today, so the one before is counted up to the same hour, partly by estimate. */
   untilNow: z.boolean(),
+  /** It is short as well: leads stand beside those of the same hours before, and nothing is called better or worse. */
+  tooEarly: z.boolean(),
   headline: z.object({
     spend: figure,
     leads: figure,

@@ -68,6 +68,7 @@ export function reportSample(over: Partial<TeamData> = {}, pictures: Uint8Array[
     previous: { since: "2026-10-02", until: "2026-10-31" },
     leadsComplete: true,
     untilNow: false,
+    tooEarly: false,
     headline: {
       spend: of(14870.35, 13120.8),
       leads: of(412, 338),

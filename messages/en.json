@@ -5464,7 +5464,8 @@
     },
     "segmentsMixed": "The account also has campaigns for other goals, so Meta counts different results here.",
     "segmentsUnread": "{dimension}: this split could not be read from Meta.",
-    "sameHour": "The last day of the period was still running, so the previous period is counted up to the same hour. Its spend and impressions of the last day are estimated."
+    "sameHour": "The last day of the period was still running, so the previous period is counted up to the same hour. Its spend and impressions of the last day are estimated.",
+    "sameHourLeads": "The last day of the period was still running, so the leads of the previous period are counted up to the same hour. Spend and costs are not compared."
   },
   "reports": {
     "new": "PDF report",
