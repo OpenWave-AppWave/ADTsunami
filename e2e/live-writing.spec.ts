@@ -49,7 +49,7 @@ test.beforeAll(async ({ browser }) => {
   if (!(await runware.getByText(/••••0001/).isVisible())) {
     await runware.getByLabel(en.integrations.runware.fields.key, { exact: true }).fill("runware-good-key-0001");
     await runware.getByLabel("Your ADTsunami password").fill(member.password);
-    await button(page, en.integrations.runware.save).click();
+    await runware.getByRole("button", { name: en.integrations.runware.save, exact: true }).click();
     await expect(toasts(page).getByText(en.integrations.runware.saved)).toBeVisible();
   }
 });

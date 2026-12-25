@@ -299,7 +299,8 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
   const known = offerShape.optional().safeParse(base);
   const onTheWay = offerShape.optional().safeParse(sent);
   if (!parsed.success || !known.success || !onTheWay.success || (id !== null && !isId(id))) return invalid;
-  const { dropUpload, hint, join: asked } = parsed.data;
+  // `typed` is the offer alone: what else a save says must not count as a change of it, or it asks for other texts.
+  const { dropUpload, hint, join: asked, ...typed } = parsed.data;
   // One that was kept already was checked when it was chosen, and the fourth step reads it live.
   const newJoin = asked !== undefined && !(known.data && JSON.stringify(asked) === JSON.stringify(known.data.join));
   const target = newJoin && asked ? await targetFor(parsed.data.accountId ?? "", asked) : null;
@@ -313,7 +314,7 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
     if (id !== null && !row) return notFound;
     const flow = row ? await flowOf(row, tx) : { ...NO_FLOW, hint: hint || null };
     const before = row && { ...row, brief: briefSchema.parse(row.brief) };
-    const mine: Offer = { ...parsed.data, join: asked === undefined ? flow.join : asked };
+    const mine: Offer = { ...typed, join: asked === undefined ? flow.join : asked };
     const { offer, conflicts } = before && known.data ? mergeOffer(known.data, mine, offerOf(before, flow), flow.filled, onTheWay.data) : { offer: mine, conflicts: [] };
     const { accountId, brief, referenceAdId, join } = offer;
     // A campaign has its goal already.

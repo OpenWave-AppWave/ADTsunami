@@ -492,6 +492,9 @@ describe("a run of texts", () => {
     expect((await seen(id)).kept.stale).toBe(false);
     expect(await saveBrief(id, offer({ offer: OFFER }), memberId)).toMatchObject({ kept: { stale: true } });
     expect(await saveBrief(id, offer({ offer: "Budujemy baseny" }), memberId)).toMatchObject({ kept: { stale: false } });
+    // Another account asks for no other texts, also when the page says what it knew before.
+    const { offer: known } = (await seen(id)).kept;
+    expect(await saveBrief(id, { ...known, accountId: "2001", dropUpload: false }, memberId, known)).toMatchObject({ changed: false, kept: { stale: false } });
   });
 });
 
