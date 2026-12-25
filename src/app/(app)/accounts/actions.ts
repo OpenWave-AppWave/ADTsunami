@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { removeAdAccount, requestSync, restoreAdAccount, setSource, setTracked } from "@/lib/ad-accounts";
+import { REFRESH_GAP_MS, removeAdAccount, requestSync, restoreAdAccount, setSource, setTracked } from "@/lib/ad-accounts";
 import { requestBackfill } from "@/lib/ad-backfill";
 import { createView, deleteView, renameView } from "@/lib/analysis-views";
 import { withoutQueryValues } from "@/lib/db";
@@ -38,6 +38,8 @@ export async function requestRefreshAction(id: string) {
   const { user } = await requireMember();
   const parsed = accountId.safeParse(id);
   if (!parsed.success) return { ok: false, error: "not_found" } as const;
+  // `requestSync` measures the gap from a request that still waits; a quick sync has already answered it.
+  if (!allow(`refresh-account:${parsed.data}`, 1, REFRESH_GAP_MS)) return { ok: false, error: "refresh_too_soon" } as const;
   const result = await withoutQueryValues(requestSync(parsed.data, user.id));
   if (result.ok) await queueRefresh(parsed.data);
   revalidatePath(`/accounts/${parsed.data}`);

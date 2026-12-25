@@ -7,7 +7,7 @@ import { queueNotification } from "@/lib/notifications";
 import { allow } from "@/lib/rate-limit";
 import type { Result, Tx } from "@/lib/team";
 
-const REFRESH_GAP_MS = 5 * 60_000;
+export const REFRESH_GAP_MS = 5 * 60_000;
 const REFRESHES_PER_HOUR = 20;
 
 const INT4 = 2 ** 31;

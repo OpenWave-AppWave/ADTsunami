@@ -232,13 +232,14 @@ describe("tracking and sync", () => {
     expect(synced.syncLease).toBeNull();
   });
 
-  it("a refresh syncs that account alone, reads everything at the same time and leaves one being synced to the other", async () => {
+  it("a refresh syncs that account alone, reads the lists at the same time and leaves one being synced to the other", async () => {
     const started: string[] = [];
     let open = () => {};
     const all = new Promise<void>((resolve) => (open = resolve));
     const read = <T,>(name: string, value: T) => async () => {
       if (started.push(name) === 4) open();
-      await all;
+      // The results first; the lists wait for each other.
+      if (name !== "days") await all;
       return { ok: true as const, value };
     };
     const source = await provider({ ok: true, value: { rows: [], pressure: null } })();
@@ -248,7 +249,7 @@ describe("tracking and sync", () => {
     expect(started).toEqual([]);
     await db.update(adAccount).set({ syncRequestedAt: new Date(Date.now() - 1000) }).where(eq(adAccount.id, accountId));
     expect(await Promise.all([refreshAccount(accountId, deps), refreshAccount(accountId, deps)])).toEqual(expect.arrayContaining([true, false]));
-    expect(started.toSorted()).toEqual(["ads", "adsets", "campaigns", "days"]);
+    expect(started).toEqual(["days", "campaigns", "adsets", "ads"]);
     const after = await db.select({ id: adAccount.id, at: adAccount.lastAttemptAt }).from(adAccount).orderBy(adAccount.id);
     expect(after.filter((x, i) => x.at?.getTime() !== before[i].at?.getTime()).map((x) => x.id)).toEqual([accountId]);
   });

@@ -153,6 +153,8 @@ export async function runBackfill(claim: Claim, deps: { provider?: (c: Connectio
     const stop = chunk.since === limit;
     const written = await db.transaction(async (tx) => {
       const now = new Date();
+      // The account first, as the sync does: a refresh may be writing the same campaigns and ads.
+      await tx.execute(sql`select 1 from ad_account where id = ${claim.id} for no key update`);
       const [still] = await tx
         .update(adBackfill)
         .set({

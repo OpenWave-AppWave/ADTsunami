@@ -151,18 +151,15 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
   // The day of the last sync was read in part: unless this window reads it again, what is stored has a hole there.
   const unbroken = account.lastSyncedAt !== null && syncWindow(account.timeZone, account.lastSyncedAt).until >= since;
   const deadline = claim.claimedAt.getTime() + DEADLINE_MS;
-  // At the same time: a member may be waiting for them, and each takes seconds.
-  const [result, listed, adsets, ads] = await Promise.all([
-    provider.days(account.id, since, until, deadline),
-    provider.campaigns(account.id, account.currency, deadline),
-    provider.adsets(account.id, account.currency, deadline),
-    provider.ads(account.id, deadline),
-  ]);
+  const result = await provider.days(account.id, since, until, deadline);
   if (!result.ok) {
     await failed(claim, connection, result.error, account.failures);
     return "failed";
   }
   const { rows, pressure } = result.value;
+  // After the results, or an ad made meanwhile would have results and be missing here, which means deleted. Together:
+  // a member may be waiting, and each takes seconds.
+  const [listed, adsets, ads] = await Promise.all([provider.campaigns(account.id, account.currency, deadline), provider.adsets(account.id, account.currency, deadline), provider.ads(account.id, deadline)]);
   // Statuses are side reads: when one fails the results still land and the stored statuses stay as they were.
   const statuses = listed.ok ? listed.value : [];
   for (const [what, read] of [["campaigns", listed], ["ad sets", adsets], ["ads", ads]] as const) {
@@ -446,11 +443,15 @@ export async function refreshAccount(id: string, deps: ProviderDeps = {}): Promi
 export async function runAdsSync(now = new Date(), signal?: AbortSignal) {
   const listed = await withoutQueryValues(relistDue(2, now, signal));
   // Listing may take minutes: claims get a fresh clock, so their lease and deadline are whole.
-  const claims = await withoutQueryValues(claimDue(ACCOUNTS_PER_TICK, new Date()));
-  let synced = 0;
-  await eachAlone("ads-sync: an account", claims, async (claim) => ((await syncAccount(claim)) === "synced" ? synced++ : 0), signal);
+  // Claimed one by one: an account that only waits for its turn stays free for a member's refresh.
+  let [claimed, synced] = [0, 0];
+  for (; claimed < ACCOUNTS_PER_TICK; claimed++) {
+    const claims = await withoutQueryValues(claimDue(1, new Date()));
+    if (!claims.length) break;
+    await eachAlone("ads-sync: an account", claims, async (claim) => ((await syncAccount(claim)) === "synced" ? synced++ : 0), signal);
+  }
   await db.delete(zernioConnect).where(lt(zernioConnect.expiresAt, now));
-  return { listed, claimed: claims.length, synced };
+  return { listed, claimed, synced };
 }
 
 const CAMPAIGN_REACH_TTL_MS = 60 * 60_000;

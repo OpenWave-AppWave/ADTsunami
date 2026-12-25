@@ -106,6 +106,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
   const filtered = Boolean(f.q || f.state);
   const clearHref = href({ q: null, state: null });
   const synced = tree.total > 0 || filtered || detail?.lastSyncedAt;
+  const waits = [detail?.waitUntil, detail?.connectionWaitUntil].some((until) => until && until > new Date());
   const syncing = detail?.syncRequestedAt != null && detail.access === "ok" && detail.connectionStatus === "ok";
 
   return (
@@ -171,7 +172,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             {t("openAccount")}
           </Link>
         </p>
-        {syncing && <AutoRefresh everyMs={2000} />}
+        {syncing && <AutoRefresh everyMs={waits ? 15_000 : 2000} />}
       </section>
 
       <SectionTabs label={t("levels.label")} current={href({})} tabs={TREE_LEVELS.map((level) => ({ href: href({ level }), label: t(`levels.${level}`), count: tree.counts[level] }))} />

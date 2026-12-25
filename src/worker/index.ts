@@ -64,8 +64,11 @@ await boss.work<{ id: string }>(REFRESH_QUEUE, { localConcurrency: 2, batchSize:
   void beat();
   if (!(await withoutQueryValues(refreshAccount(job.data.id)))) return;
   await boss.send("alerts");
-  await boss.send("manager", { daily: false });
-  await withoutQueryValues(scoreAccount(job.data.id));
+  try {
+    await withoutQueryValues(scoreAccount(job.data.id));
+  } finally {
+    await boss.send("manager", { daily: false });
+  }
 }));
 // The AI manager (feature 019), one run at a time: every tracked account at 07:30 Europe/Warsaw (with
 // the AI's texts), and after syncs those without a run for 6 hours (no AI); autopilot follows each account's run.

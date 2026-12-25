@@ -1,17 +1,20 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useTransition } from "react";
 
-/** Re-renders the page from the server every `everyMs` while the tab is visible (e.g. while a sync runs). */
+/** Re-renders the page from the server `everyMs` after it last did, while the tab is visible (e.g. while a sync runs). */
 export function AutoRefresh({ everyMs }: { everyMs: number }) {
   const router = useRouter();
+  const [rendering, startTransition] = useTransition();
   useEffect(() => {
+    // The next one waits until this one is on the page: a slow page must not pile them up.
+    if (rendering) return;
     const timer = setInterval(() => {
-      if (document.visibilityState === "visible") router.refresh();
+      if (document.visibilityState === "visible") startTransition(() => router.refresh());
     }, everyMs);
     return () => clearInterval(timer);
-  }, [router, everyMs]);
+  }, [router, everyMs, rendering]);
   return null;
 }
 
