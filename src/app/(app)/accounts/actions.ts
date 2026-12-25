@@ -6,6 +6,7 @@ import { removeAdAccount, requestSync, restoreAdAccount, setSource, setTracked }
 import { requestBackfill } from "@/lib/ad-backfill";
 import { createView, deleteView, renameView } from "@/lib/analysis-views";
 import { withoutQueryValues } from "@/lib/db";
+import { queueRefresh } from "@/lib/jobs";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
 
@@ -16,6 +17,7 @@ export async function setTrackedAction(id: string, tracked: boolean) {
   const parsed = z.object({ id: accountId, tracked: z.boolean() }).safeParse({ id, tracked });
   if (!parsed.success) return { ok: false, error: "not_found" } as const;
   const result = await withoutQueryValues(setTracked(parsed.data.id, parsed.data.tracked, user.id));
+  if (result.ok && parsed.data.tracked) await queueRefresh(parsed.data.id);
   revalidatePath("/accounts", "layout");
   return result;
 }
@@ -26,6 +28,7 @@ export async function setSourceAction(id: string, connectionId: string) {
   const parsed = z.object({ id: accountId, connectionId: z.uuid() }).safeParse({ id, connectionId });
   if (!parsed.success) return { ok: false, error: "not_found" } as const;
   const result = await withoutQueryValues(setSource(parsed.data.id, parsed.data.connectionId, user.id));
+  if (result.ok) await queueRefresh(parsed.data.id);
   revalidatePath("/accounts", "layout");
   return result;
 }
@@ -36,6 +39,7 @@ export async function requestRefreshAction(id: string) {
   const parsed = accountId.safeParse(id);
   if (!parsed.success) return { ok: false, error: "not_found" } as const;
   const result = await withoutQueryValues(requestSync(parsed.data, user.id));
+  if (result.ok) await queueRefresh(parsed.data);
   revalidatePath(`/accounts/${parsed.data}`);
   return result;
 }

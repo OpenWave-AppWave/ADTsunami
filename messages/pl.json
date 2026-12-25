@@ -1658,7 +1658,7 @@
     },
     "progress": {
       "label": "Synchronizuję wyniki tego konta",
-      "expect": "Synchronizacja zaczyna się zwykle w ciągu minuty i trwa na serwerze. Możesz zamknąć tę stronę: nowe liczby pojawią się tutaj same."
+      "expect": "Trwa to zwykle krócej niż minutę, przy dużym koncie dłużej. Możesz zamknąć tę stronę: nowe liczby pojawią się tutaj same."
     },
     "backfill": {
       "title": "Starsze dane",

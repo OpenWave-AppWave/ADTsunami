@@ -171,7 +171,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             {t("openAccount")}
           </Link>
         </p>
-        {syncing && <AutoRefresh everyMs={5000} />}
+        {syncing && <AutoRefresh everyMs={2000} />}
       </section>
 
       <SectionTabs label={t("levels.label")} current={href({})} tabs={TREE_LEVELS.map((level) => ({ href: href({ level }), label: t(`levels.${level}`), count: tree.counts[level] }))} />

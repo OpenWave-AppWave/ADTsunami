@@ -101,12 +101,12 @@ export const backoffMs = (failures: number) => Math.min(5 * 60_000 * 2 ** Math.m
 type Claim = { id: string; lease: string; claimedAt: Date };
 
 /** Claims up to `limit` due accounts with a fenced lease; ticks never overlap on an account. */
-export async function claimDue(limit = ACCOUNTS_PER_TICK, now = new Date()): Promise<Claim[]> {
+export async function claimDue(limit = ACCOUNTS_PER_TICK, now = new Date(), only: string | null = null): Promise<Claim[]> {
   const result = await db.execute<{ id: string; sync_lease: string }>(sql`
     update ad_account set sync_locked_until = ${new Date(now.getTime() + LEASE_MS)}, sync_lease = gen_random_uuid(), last_attempt_at = ${now}
     where id in (
       select a.id from ad_account a join meta_connection c on c.id = a.connection_id
-      where a.tracked and a.access = 'ok' and c.status = 'ok'
+      where a.tracked and a.access = 'ok' and c.status = 'ok' ${only ? sql`and a.id = ${only}` : sql``}
         and (c.wait_until is null or c.wait_until < ${now})
         and (a.sync_locked_until is null or a.sync_locked_until < ${now})
         and (a.wait_until is null or a.wait_until < ${now})
@@ -151,17 +151,20 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
   // The day of the last sync was read in part: unless this window reads it again, what is stored has a hole there.
   const unbroken = account.lastSyncedAt !== null && syncWindow(account.timeZone, account.lastSyncedAt).until >= since;
   const deadline = claim.claimedAt.getTime() + DEADLINE_MS;
-  const result = await provider.days(account.id, since, until, deadline);
+  // At the same time: a member may be waiting for them, and each takes seconds.
+  const [result, listed, adsets, ads] = await Promise.all([
+    provider.days(account.id, since, until, deadline),
+    provider.campaigns(account.id, account.currency, deadline),
+    provider.adsets(account.id, account.currency, deadline),
+    provider.ads(account.id, deadline),
+  ]);
   if (!result.ok) {
     await failed(claim, connection, result.error, account.failures);
     return "failed";
   }
   const { rows, pressure } = result.value;
   // Statuses are side reads: when one fails the results still land and the stored statuses stay as they were.
-  const listed = await provider.campaigns(account.id, account.currency, deadline);
   const statuses = listed.ok ? listed.value : [];
-  const adsets = await provider.adsets(account.id, account.currency, deadline);
-  const ads = await provider.ads(account.id, deadline);
   for (const [what, read] of [["campaigns", listed], ["ad sets", adsets], ["ads", ads]] as const) {
     if (!read.ok) console.warn(`ads-sync: the states of ${what} were not read: ${read.error.kind === "rate_limited" ? "rate_limited" : read.error.code}`);
   }
@@ -428,6 +431,12 @@ export async function relistNow(connectionId: string, now = new Date()): Promise
   const [connection] = await claimListing(sql`${metaConnection.id} = ${connectionId}`, 1, now);
   if (!connection) return "busy";
   return relist(connection, MEMBER_TIMEOUT_MS);
+}
+
+/** Syncs the one account a member asked for, unless it is being synced already or has to wait. */
+export async function refreshAccount(id: string, deps: ProviderDeps = {}): Promise<boolean> {
+  const [claim] = await claimDue(1, new Date(), id);
+  return claim !== undefined && (await syncAccount(claim, deps)) === "synced";
 }
 
 /**

@@ -141,7 +141,7 @@ export default async function AccountPage({ params, searchParams }: Props) {
           )}
           {/* A requested sync runs in the worker (it picks requests up every minute): the swell, no denominator. */}
           {syncing && !waitUntil && <TideProgress label={t("adAccount.progress.label")} expect={t("adAccount.progress.expect")} className="max-w-md" />}
-          {syncing && <AutoRefresh everyMs={5000} />}
+          {syncing && <AutoRefresh everyMs={2000} />}
         </section>
       </div>
 
