@@ -239,9 +239,10 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   (`readPeriod`), their totals only from Meta's row of the account, open campaign or ad set and only while the list holds
   everything that was shown in it, and frequency and the cost of a unique click use the impressions and spend of that same
   read. They are read only when shown, sorted by or exported (`needsPeriod`), after the page has rendered; a failed or slow
-  read shows "—" with one line why. These reads take at most 20 queries an hour per ad account, so the sync has room.
-- A period is whole only when `storedWhole` (`ad-backfill.ts`) says so: a day that was never fetched has no row to be
-  unknown in. Without it, or with a day of the row stored before they were read, outbound clicks, purchases and ROAS are
+  read shows "—" with one line why. Through Zernio these reads take at most 20 queries an hour per ad account, so the sync has room.
+- A period is whole only when `storedWhole` (`ad-backfill.ts`) says so, and everything that asks whether days are stored asks
+  it: a day that was never fetched has no row to be unknown in. It compares with `ad_account.stored_since`, which the sync
+  starts anew after a break longer than its window and "Fetch older data" moves back, month by month to Meta's limit. Without it, or with a day of the row stored before they were read, outbound clicks, purchases and ROAS are
   null (`sumsOf`, `ratiosOf`; `orderBy` in `ads-tree.ts` for sorting), and the page points to "Fetch older data". Purchases,
   their value and ROAS by Meta are null also when Meta reported no purchase at all, so null there never means one of the two for
   sure. ROAS from leads needs known leads that come into the app, and totals take only what leads are bought with (as `cac`).

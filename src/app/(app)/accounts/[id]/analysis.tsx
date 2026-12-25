@@ -64,7 +64,7 @@ const pageButtonOff = cn(pageButton, "pointer-events-none text-disabled shadow-[
  * lanes with their top rows), the spend-vs-CPL quadrant, the rows as a sortable table or as cards, and the breakdown of
  * what the filters name. Only for tracked accounts.
  */
-export async function Analysis({ account, params, access, fetchedSince }: { account: Account; params: Params; access: ChangeAccess; fetchedSince: string | null }) {
+export async function Analysis({ account, params, access, storedSince }: { account: Account; params: Params; access: ChangeAccess; storedSince: string | null }) {
   const { since: windowSince, until: today } = syncWindow(account.timeZone);
   const [choices, views, rules, t, all, format] = await Promise.all([analysisChoices(account.id), listViews(), scoreRules(), getTranslations("adAccount.analysis"), getTranslations(), getFormatter()]);
   const f = parseAnalysisFilters(params, today, choices.owned);
@@ -117,8 +117,8 @@ export async function Analysis({ account, params, access, fetchedSince }: { acco
   const current = sorted(analysisQuery(f));
   const shortcutOn = (key: Shortcut) => sorted(shortcutQuery(key)) === current;
 
-  // FR-103: days older than the sync window are final; days before the oldest stored one may be missing.
-  const oldest = fetchedSince && fetchedSince < windowSince ? fetchedSince : windowSince;
+  // FR-103: days older than the sync window are final; days before the first of those read without a break may be missing.
+  const oldest = storedSince && storedSince < windowSince ? storedSince : windowSince;
 
   const shown = data.rows.slice(0, ROW_LIMIT);
   const pages = Math.max(1, Math.ceil(data.rows.length / CARDS_PER_PAGE));

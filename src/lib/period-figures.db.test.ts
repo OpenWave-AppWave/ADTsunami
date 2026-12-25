@@ -10,6 +10,7 @@ import { knownPeriod, readPeriod } from "@/lib/period-figures";
 
 // Feature 026: Meta's figures of a whole period, read once per account, level and period. These tests own the ads tables.
 const connectionId = randomUUID();
+const zernioId = randomUUID();
 let ACCOUNT = "981";
 const FIGURES = { reach: 400, impressions: 1000, spend: 12.5, uniqueOutboundClicks: 8 };
 const both: PeriodLevel[] = ["campaign", "account"];
@@ -28,9 +29,9 @@ function source(answer: (level: PeriodLevel) => Outcome<PeriodById> | Promise<Ou
   }) as unknown as Provider;
   return { calls, provider };
 }
-async function newAccount() {
+async function newAccount(connection = connectionId) {
   const id = String(++accounts);
-  await db.insert(adAccount).values({ id, name: `Sklep ${id}`, status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId });
+  await db.insert(adAccount).values({ id, name: `Sklep ${id}`, status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId: connection });
   return id;
 }
 const waits = async () => (await db.select({ until: adAccount.waitUntil }).from(adAccount).where(eq(adAccount.id, ACCOUNT)))[0].until;
@@ -38,7 +39,7 @@ const clean = () => db.execute(sql`delete from ad_account; delete from meta_conn
 
 beforeAll(async () => {
   await clean();
-  await db.insert(metaConnection).values({ id: connectionId, kind: "native", label: "Native", accountsListedAt: new Date() });
+  await db.insert(metaConnection).values([{ id: connectionId, kind: "native", label: "Native" }, { id: zernioId, kind: "zernio", label: "Zernio", zernioAccountId: "z1" }]);
 });
 beforeEach(async () => {
   await db.delete(periodCache);
@@ -113,8 +114,9 @@ describe("readPeriod", () => {
     expect(calls).toEqual([]);
   });
 
-  it("allows a member 60 reads an hour, and all members together 20 queries of one account; what is known costs none", async () => {
+  it("allows a member 60 reads an hour, and all members together 20 queries of one Zernio account; what is known costs none", async () => {
     const { calls, provider } = source();
+    ACCOUNT = await newAccount(zernioId);
     const member = randomUUID();
     const days = Array.from({ length: 21 }, (_, i) => ({ since: `2025-01-${String(1 + i).padStart(2, "0")}`, until: "2025-12-31" }));
     const said = [];
@@ -128,9 +130,12 @@ describe("readPeriod", () => {
     expect(more).toEqual([...Array(60).fill(null), "rate_limited"]);
   });
 
-  it("counts every page of a long list against the account's hour", async () => {
+  it("counts every page of a long list against the account's hour, and leaves a native account to Meta's own limits", async () => {
     const long = Object.fromEntries(Array.from({ length: 9_600 }, (_, i) => [String(i + 1), FIGURES]));
     const { provider } = source(() => ({ ok: true, value: long }));
+    expect(await readPeriod(randomUUID(), ACCOUNT, fresh(), ["ad"], { provider })).toBeNull();
+    expect(await readPeriod(randomUUID(), ACCOUNT, fresh(), ["ad"], { provider })).toBeNull();
+    ACCOUNT = await newAccount(zernioId);
     expect(await readPeriod(randomUUID(), ACCOUNT, fresh(), ["ad"], { provider })).toBeNull();
     expect(await readPeriod(randomUUID(), ACCOUNT, fresh(), ["ad"], { provider })).toBe("rate_limited");
   });
@@ -152,7 +157,7 @@ describe("answers of Meta itself", () => {
     expect((await knownPeriod(ACCOUNT, period, ["account"])).account?.[ACCOUNT]).toMatchObject({ reach: 4 });
     ACCOUNT = await newAccount();
     await readPeriod(randomUUID(), ACCOUNT, fresh(), ["account"], { provider: native({ reach: "4", impressions: "9" }, throttle({ app_id_util_pct: 80 })) });
-    const connectionWaits = async () => (await db.select({ until: metaConnection.waitUntil }).from(metaConnection))[0].until;
+    const connectionWaits = async () => (await db.select({ until: metaConnection.waitUntil }).from(metaConnection).where(eq(metaConnection.id, connectionId)))[0].until;
     expect((await connectionWaits())?.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
     await db.update(metaConnection).set({ waitUntil: null });
   });

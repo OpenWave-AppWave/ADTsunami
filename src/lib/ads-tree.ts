@@ -274,16 +274,15 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
   const daysOf = (p: Period) => sql`d.ad_account_id = ${account.id} and d.day between ${p.since} and ${p.until}`;
   const leadsOf = (p: Period) => sql`l.ad_account_id = ${account.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${p.since} and ${p.until}`;
   const known = await knowledgeOf(account.id, f.period);
-  const [scope, totals, whole, stored] = await Promise.all([
+  const [scope, totals, whole, comparable] = await Promise.all([
     openScope(account.id, f),
     accountTotals(account, f.period, known),
     storedWhole(account.id, f.period.since),
-    db.execute<{ whole: boolean | null }>(sql`select min(d.day) <= ${earlier.since} whole from ad_day d where d.ad_account_id = ${account.id}`),
+    storedWhole(account.id, earlier.since),
   ]);
   const { unread } = known;
   if (!scope) return { rows: [], total: 0, counts: { campaign: 0, adset: 0, ad: 0 }, campaign: null, adset: null, totals: { ...totalled({}).sums, before: null, change: null, otherSpend: 0, target: totals.target, maxCpl: null }, whole, unread, listed: null };
   const elsewhere = [...known.elsewhere.ad];
-  const comparable = stored.rows[0].whole === true;
   const against = (now: Before, before: Before) => (comparable ? { before, change: changeOf(now, before) } : { before: null, change: null });
 
   const column = sql.raw(`${f.level}_id`);

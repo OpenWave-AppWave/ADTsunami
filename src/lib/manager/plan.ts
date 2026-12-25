@@ -1,5 +1,6 @@
 import { and, desc, eq, gt, inArray, lt, type SQL, sql } from "drizzle-orm";
 import { adAccount, adAccountGoal, managerRecommendation, managerRun } from "@/db/schema";
+import { backfillLimit, storedWhole } from "@/lib/ad-backfill";
 import { accessFor, livePlanCampaign } from "@/lib/ad-changes";
 import { scoreRules } from "@/lib/ad-scores";
 import { syncWindow } from "@/lib/ads-sync";
@@ -41,7 +42,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
 
   // The sync holds 30 days: an ad that spent nothing in them may be one that lost months ago. New for sure is what
   // ADTsunami made, and what spent nothing in the older data either once that was fetched.
-  const olderData = sql`exists (select 1 from ad_backfill b where b.ad_account_id = a.ad_account_id and b.status = 'done')`;
+  const olderData = await storedWhole(account.id, backfillLimit(today));
 
   const known = await leadsOf(account.id, { since: d29, until: today }, { now });
   const { rows: goals } = await db.execute<{ id: string; max: string }>(sql`select g.campaign_id id, g.max_cpl max from campaign_goal g join campaign c on c.id = g.campaign_id where c.ad_account_id = ${account.id}`);
@@ -66,7 +67,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
           coalesce(s.tired, false) tired, s.frequency, ${changedDaysAgo(sql`a.id, a.adset_id, a.campaign_id`)} changed,
           a.effective_status = 'DISAPPROVED' and coalesce(a.own_status, 'active') = 'active' and coalesce(g.own_status, 'active') = 'active' and coalesce(c.status, 'active') in ('active', 'with_issues', 'in_process') rejected,
           a.own_status = 'paused' and a.effective_status = 'PAUSED' and not exists (select 1 from ad_day x where x.ad_id = a.id and x.spend > 0) and not exists (select 1 from lead x where x.ad_id = a.id)
-            and (${olderData} or exists (select 1 from ad_change x where x.state = 'applied' and x.object_type = 'ad' and x.field in ('create', 'copy') and x.read_back = a.id)
+            and (${olderData}::boolean or exists (select 1 from ad_change x where x.state = 'applied' and x.object_type = 'ad' and x.field in ('create', 'copy') and x.read_back = a.id)
               or exists (select 1 from ad_change x, jsonb_each_text(x.made) m where x.ad_account_id = a.ad_account_id and x.field = 'copy' and m.value = a.id)) spare,
           (select extract(epoch from now() - max(x.applied_at)) / 86400 from ad_change x join ad o on o.id = x.object_id
             where o.adset_id = a.adset_id and o.id <> a.id and x.object_type = 'ad' and x.state = 'applied' and x.field = 'status' and x.after = 'active') fresh

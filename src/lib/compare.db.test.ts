@@ -27,7 +27,7 @@ beforeAll(async () => {
   await clean();
   await db.insert(metaConnection).values({ id: connectionId, kind: "native", label: "Native", accountsListedAt: new Date() });
   await db.insert(adAccount).values([
-    { id: "951", name: "Sklep 951", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId },
+    { id: "951", name: "Sklep 951", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, storedSince: "2026-11-25" },
     { id: "952", name: "Shop 952", status: 1, currency: "EUR", timeZone: "Europe/Berlin", tracked: true },
     { id: "953", name: "Old 953", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: false },
   ]);
@@ -145,7 +145,7 @@ describe("one side", () => {
     const [early, late] = await Promise.all([sideFigures(o, { since: "2026-11-20", until: "2026-11-30" }), sideFigures(o, { since: "2026-12-01", until: "2026-12-03" })]);
     expect([early.totals.spend, early.totals.leads, early.totals.days]).toEqual([70, 0, 11]);
     expect([late.totals.spend, late.totals.leads, late.totals.days]).toEqual([150, 3, 3]);
-    // The first stored day is 25 November, and nobody asked for older ones.
+    // Days were read back to 25 November.
     expect([early.totals.partial, late.totals.partial]).toEqual([true, undefined]);
     await db.update(campaign).set({ objective: "OUTCOME_SALES" }).where(eq(campaign.id, "9501"));
     try {

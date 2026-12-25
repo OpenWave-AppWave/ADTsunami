@@ -262,7 +262,7 @@ export default async function AccountPage({ params, searchParams }: Props) {
         </>
       )}
 
-      {account.tracked && <Analysis account={account} params={await searchParams} access={access} fetchedSince={backfill?.fetchedSince ?? null} />}
+      {account.tracked && <Analysis account={account} params={await searchParams} access={access} storedSince={account.storedSince} />}
     </div>
   );
 }

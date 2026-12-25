@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountEvent, ad, adAccount, adAccountGoal, adBackfill, adChange, adDay, adScore, adset, appSetting, campaign, campaignGoal, generationCost, lead, managerAutopilot, managerRecommendation, managerRun, managerTest, metaConnection, notification } from "@/db/schema";
+import { accountEvent, ad, adAccount, adAccountGoal, adChange, adDay, adScore, adset, appSetting, campaign, campaignGoal, generationCost, lead, managerAutopilot, managerRecommendation, managerRun, managerTest, metaConnection, notification } from "@/db/schema";
 import { setTracked } from "@/lib/ad-accounts";
 import { previewChange } from "@/lib/ad-changes";
 import { aiJson } from "@/lib/ai-text";
@@ -322,7 +322,7 @@ describe("feature 023: ad sets, replacements, rejected ads, the account's own av
   const addAd = (id: string, over: Partial<typeof ad.$inferInsert> = {}) => db.insert(ad).values({ id, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, name: `Reklama ${id}`, status: "active", ownStatus: "active", effectiveStatus: "ACTIVE", creative, creativeFetchedAt: new Date(), ...over });
   const spare = { status: "paused", ownStatus: "paused", effectiveStatus: "PAUSED" } as const;
   const tire = (adId: string) => db.insert(adScore).values({ adId, adAccountId: ACCOUNT, badge: "neutral", tired: true, windowDays: 14, spend: "90", leads: 0, qualified: 0, frequency: "3.4", reasons: [] });
-  const olderData = () => db.insert(adBackfill).values({ adAccountId: ACCOUNT, status: "done", requestedAt: new Date() });
+  const olderData = () => db.update(adAccount).set({ storedSince: "2020-01-01" }).where(eq(adAccount.id, ACCOUNT));
   /** A change of ours that landed `days` ago. */
   const changed = async ({ readBack = null, ...over }: Partial<typeof adChange.$inferInsert>, days = 0) => {
     const [row] = await db.insert(adChange).values({ connectionId, source: "native", adAccountId: ACCOUNT, objectType: "ad", objectId: LOSER, objectName: "x", field: "status", before: "paused", after: "active", requestedBy: memberId, idempotencyKey: randomUUID(), ...over }).returning();

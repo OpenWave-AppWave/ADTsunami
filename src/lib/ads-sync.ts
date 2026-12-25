@@ -148,6 +148,8 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
     return "failed";
   }
   const { since, until } = syncWindow(account.timeZone, claim.claimedAt);
+  // The day of the last sync was read in part: unless this window reads it again, what is stored has a hole there.
+  const unbroken = account.lastSyncedAt !== null && syncWindow(account.timeZone, account.lastSyncedAt).until >= since;
   const deadline = claim.claimedAt.getTime() + DEADLINE_MS;
   const result = await provider.days(account.id, since, until, deadline);
   if (!result.ok) {
@@ -171,6 +173,7 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
       .update(adAccount)
       .set({
         lastSyncedAt: now,
+        storedSince: unbroken ? sql`least(${adAccount.storedSince}, ${since}::date)` : since,
         lastSyncError: null,
         failures: 0,
         waitUntil: pressure === "account" ? pause : null,

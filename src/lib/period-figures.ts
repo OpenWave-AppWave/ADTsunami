@@ -21,10 +21,11 @@ const TTL_MS = 6 * 60 * 60_000;
 const RETRY_MS = 60_000;
 const READS_PER_HOUR = 60;
 /**
- * Queries an hour these reads may take of one ad account. Zernio allows 120, and the worker counts up to 100 of its own
- * for the sync, so this is what is left whatever anybody opens.
+ * Queries an hour these reads may take of one ad account through Zernio, which allows 120: the worker counts up to 100 of
+ * its own, so these alone never take the sync's. Breakdowns, Statistics and the comparison count apart from both. A
+ * native connection has Meta's usage headers instead (`pauseFor`).
  */
-const QUERIES_PER_ACCOUNT = 20;
+const ZERNIO_QUERIES = 20;
 /** Rows of one answer: a longer list takes a query for each part. */
 const PAGE_ROWS = 500;
 /** The longest anybody waits; the read goes on and is there the next time. */
@@ -62,7 +63,7 @@ export async function knownPeriod(adAccountId: string, { since, until }: Period,
   return Object.fromEntries(rows.filter((r) => now.getTime() - r.fetchedAt.getTime() < TTL_MS).map((r) => [r.level, r.objects]));
 }
 
-const spend = (adAccountId: string) => allow(budgetOf(adAccountId), QUERIES_PER_ACCOUNT, 3_600_000);
+const spend = (adAccountId: string) => allow(budgetOf(adAccountId), ZERNIO_QUERIES, 3_600_000);
 const budgetOf = (adAccountId: string) => `period-account:${adAccountId}`;
 
 type Read = { error: PeriodError | null };
@@ -74,6 +75,9 @@ async function read(adAccountId: string, { since, until }: Period, level: Period
   const [row] = await db.select({ waitUntil: adAccount.waitUntil, connection: metaConnection }).from(adAccount).innerJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId)).where(and(eq(adAccount.id, adAccountId), eq(metaConnection.status, "ok")));
   if (!row) return { error: "unavailable" };
   if ([row.waitUntil, row.connection.waitUntil].some((until) => until && until > now)) return { error: "rate_limited" };
+  const zernio = row.connection.kind === "zernio";
+  if (zernio && used(budgetOf(adAccountId)) >= ZERNIO_QUERIES) return { error: "rate_limited" };
+  if (zernio) spend(adAccountId);
   const provider = await (deps.provider ?? ((c) => providerFor(c, MEMBER_TIMEOUT_MS)))(row.connection);
   const result = await provider?.reach(level, adAccountId, since, until);
   if (!result?.ok) {
@@ -84,7 +88,7 @@ async function read(adAccountId: string, { since, until }: Period, level: Period
   }
   const { objects, pressure } = result.value;
   // The first part was counted when the read began.
-  for (let rows = PAGE_ROWS; rows < Object.keys(objects).length; rows += PAGE_ROWS) spend(adAccountId);
+  for (let rows = PAGE_ROWS; zernio && rows < Object.keys(objects).length; rows += PAGE_ROWS) spend(adAccountId);
   await pauseFor(pressure, adAccountId, row.connection.id);
   const values = { objects, fetchedAt: new Date() };
   await db.transaction(async (tx) => {
@@ -106,8 +110,7 @@ export async function readPeriod(memberId: string, adAccountId: string, period: 
       const key = `${adAccountId}|${level}|${period.since}|${period.until}`;
       let running = reads.get(key);
       if (!running) {
-        if (used(budgetOf(adAccountId)) >= QUERIES_PER_ACCOUNT || !allow(`period:${memberId}`, READS_PER_HOUR, 3_600_000)) return "rate_limited";
-        spend(adAccountId);
+        if (!allow(`period:${memberId}`, READS_PER_HOUR, 3_600_000)) return "rate_limited";
         running = withoutQueryValues(read(adAccountId, period, level, deps)).catch((): Read => ({ error: "unavailable" }));
         reads.set(key, running);
         void running.then(({ error }) => (error ? setTimeout(() => reads.delete(key), RETRY_MS).unref() : reads.delete(key)));

@@ -264,6 +264,8 @@ export const adAccount = pgTable(
     syncLease: uuid("sync_lease"),
     lastAttemptAt: timestamp("last_attempt_at"),
     lastSyncedAt: timestamp("last_synced_at"),
+    // Every day from this one on was read (`storedWhole`): the sync's windows without a break, and older data next to them.
+    storedSince: date("stored_since"),
     lastSyncError: text("last_sync_error"),
     // Zernio's sync.errorCategory after account.ads.sync_failed; cleared by sync_recovered or a sync through Zernio.
     zernioSyncProblem: text("zernio_sync_problem"),
@@ -735,7 +737,7 @@ export type BackfillStatus = (typeof BACKFILL_STATUSES)[number];
 
 /**
  * "Fetch older data" of one ad account: the worker reads calendar months older than the sync window, newest first.
- * `next_until`: last day of the next month to read (null once finished); `fetched_since`: the oldest day read so far.
+ * `next_until`: last day of the next month to read (null once finished); `fetched_since`: the oldest month with data.
  */
 export const adBackfill = pgTable(
   "ad_backfill",

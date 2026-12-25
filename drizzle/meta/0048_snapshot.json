@@ -428,6 +428,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "stored_since": {
+          "name": "stored_since",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
         "last_sync_error": {
           "name": "last_sync_error",
           "type": "text",

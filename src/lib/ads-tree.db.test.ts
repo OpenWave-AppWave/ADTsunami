@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ad, adAccount, adAccountGoal, adBackfill, adDay, adset, campaign, campaignGoal, lead } from "@/db/schema";
+import { ad, adAccount, adAccountGoal, adDay, adset, campaign, campaignGoal, lead } from "@/db/schema";
 import { accountTotals, adAnalysis, analysisRows, RATIOS, ratiosOf, type Sums, sumsOf } from "@/lib/ad-analysis";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
 import { adsTree, parseTreeFilters, TREE_LEVELS, TREE_PAGE, TREE_SORTS, type TreeLevel } from "@/lib/ads-tree";
+import { syncWindow } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
 import { type PeriodReads, periodLevels } from "@/lib/period-figures";
 import { addDays } from "@/lib/report-period";
@@ -12,6 +13,8 @@ import { FIGURE_KEYS } from "@/lib/tree-stats";
 import { knowLeads } from "@/test/leads-known";
 
 // Feature 022. These tests own the ads and lead tables (they start clean).
+// What a first sync today reads.
+const synced = { lastSyncedAt: new Date(), storedSince: syncWindow("Europe/Warsaw").since };
 const TODAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date());
 const account = { id: "2201", timeZone: "Europe/Warsaw", currency: "PLN" };
 const tree = (params: Record<string, string> = {}, of = account) => adsTree(of, parseTreeFilters(params, TODAY), DEFAULT_SCORE_RULES);
@@ -23,7 +26,7 @@ async function clean() {
 
 beforeAll(async () => {
   await clean();
-  await db.insert(adAccount).values([account, { id: "2202", timeZone: "Asia/Tokyo", currency: "JPY" }].map((a) => ({ ...a, name: `Konto ${a.id}`, status: 1, tracked: true, lastSyncedAt: new Date() })));
+  await db.insert(adAccount).values([account, { id: "2202", timeZone: "Asia/Tokyo", currency: "JPY" }].map((a) => ({ ...a, name: `Konto ${a.id}`, status: 1, tracked: true, ...synced })));
   await db.insert(campaign).values([
     { id: "11", adAccountId: "2201", name: "Zima", status: "active" },
     { id: "12", adAccountId: "2201", name: "Lato", status: "paused", lifetimeBudget: "1000" },
@@ -203,7 +206,7 @@ describe("adsTree", () => {
   });
 
   it("shows what the period before had, and nothing while that period is not stored whole", async () => {
-    // Stored since 45 days ago: whole for 7 days before the last 7, not for 30 before the last 30.
+    // Its 30 days were read: whole for 7 days before the last 7, not for 30 before the last 30, though a row is older.
     expect((await row("31", { level: "ad" }))?.before).toBeNull();
     expect((await tree()).totals).toMatchObject({ before: null, change: null });
     const earlier = { adId: "31", adAccountId: "2201", campaignId: "11", adsetId: "21", day: addDays(TODAY, -8), spend: "50", impressions: BigInt(1), clicks: BigInt(1) };
@@ -292,7 +295,7 @@ describe("reach, outbound clicks, purchases and ROAS", () => {
 
   beforeAll(async () => {
     const on = { ownStatus: "active", effectiveStatus: "ACTIVE" } as const;
-    await db.insert(adAccount).values({ ...shop, name: "Sklep", status: 1, tracked: true, lastSyncedAt: new Date() });
+    await db.insert(adAccount).values({ ...shop, name: "Sklep", status: 1, tracked: true, ...synced });
     await db.insert(campaign).values(["41", "42", "43"].map((id) => ({ id, adAccountId: "2203", name: `Kampania ${id}`, status: "active" as const })));
     await db.insert(adset).values(([["51", "41"], ["52", "41"], ["53", "42"], ["54", "43"]] as const).map(([id, campaignId]) => ({ id, campaignId, adAccountId: "2203", name: `Zestaw ${id}`, ...on })));
     await db.insert(ad).values(Object.entries(home).map(([id, [campaignId, adsetId]]) => ({ id, adAccountId: "2203", campaignId, adsetId, name: `Reklama ${id}`, ...on })));
@@ -401,7 +404,7 @@ describe("figures that must not look like more than they are", () => {
   const day = (adId: string, campaignId: string, back: number, spend: string, impressions: number, more: object = {}) => ({ adId, day: addDays(TODAY, -back), adAccountId: "2204", campaignId, spend, impressions: BigInt(impressions), clicks: BigInt(5), outboundClicks: BigInt(4), purchases: BigInt(0), purchaseValue: "0", ...more });
 
   beforeAll(async () => {
-    await db.insert(adAccount).values({ ...young, name: "Nowe", status: 1, tracked: true, lastSyncedAt: new Date() });
+    await db.insert(adAccount).values({ ...young, name: "Nowe", status: 1, tracked: true, ...synced });
     await db.insert(campaign).values((["71", "72", "73"] as const).map((id) => ({ id, adAccountId: "2204", name: `Kampania ${id}`, status: id === "73" ? ("archived" as const) : ("active" as const) })));
     await db.insert(ad).values((["71", "72", "73"] as const).map((id) => ({ id: `8${id}`, adAccountId: "2204", campaignId: id, name: `Reklama ${id}`, ownStatus: "active" as const, effectiveStatus: "ACTIVE" })));
     await db.insert(adDay).values([
@@ -428,17 +431,18 @@ describe("figures that must not look like more than they are", () => {
     // The sync's own 30 days are whole, though the first spend came later.
     expect(await view()).toMatchObject({ whole: true, listed: { purchases: 2 } });
     try {
-      const backfill = (values: Partial<typeof adBackfill.$inferInsert>) => db.insert(adBackfill).values({ adAccountId: "2204", status: "running", requestedAt: new Date(), ...values }).onConflictDoUpdate({ target: adBackfill.adAccountId, set: { status: "running", ...values } });
-      await backfill({ nextUntil: addDays(TODAY, -60) });
+      const readBackTo = (back: number) => db.update(adAccount).set({ storedSince: addDays(TODAY, -back) }).where(eq(adAccount.id, "2204"));
+      await readBackTo(60);
       expect((await view(old)).whole).toBe(false);
-      // Read past the period's first day, with nothing found there: known all the same.
-      await backfill({ nextUntil: addDays(TODAY, -95) });
-      expect((await view(old)).whole).toBe(true);
-      await backfill({ status: "done", nextUntil: null });
+      await db.insert(adDay).values(day("871", "71", 200, "1", 1));
+      // A row from long ago says nothing of the days after it.
+      expect((await view(old)).whole).toBe(false);
+      await readBackTo(95);
       expect((await view(old)).rows.find((r) => r.id === "71")).toMatchObject({ purchases: 2, roasMeta: 3, roasLeads: 100 });
       expect((await analysis(old)).find((r) => r.key === "871")).toMatchObject({ purchases: 2, roasLeads: 100 });
     } finally {
-      await db.delete(adBackfill);
+      await db.update(adAccount).set(synced).where(eq(adAccount.id, "2204"));
+      await db.delete(adDay).where(and(eq(adDay.adId, "871"), eq(adDay.day, addDays(TODAY, -200))));
     }
   });
 

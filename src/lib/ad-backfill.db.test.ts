@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { adAccount, adBackfill, adDay, campaign, campaignDay, metaConnection } from "@/db/schema";
-import { claimBackfills, requestBackfill, runBackfill } from "@/lib/ad-backfill";
+import { claimBackfills, requestBackfill, runBackfill, storedWhole } from "@/lib/ad-backfill";
 import type { CampaignDayRow, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { PRESSURE_PAUSE_MS, type Provider } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
@@ -65,6 +65,18 @@ async function startAndClaim(nextUntil = "2026-11-20") {
   return claim;
 }
 
+const LIMIT = "2023-12-01";
+/** Runs a claimed backfill round after round until it ends. */
+async function runAll(claim: Awaited<ReturnType<typeof startAndClaim>>, provider: () => Promise<Provider>) {
+  for (let round = 0; round < 20; round++) {
+    const status = await runBackfill(claim, { provider, now: NOW });
+    if (status !== "running") return status;
+    [claim] = await claimBackfills(2, NOW);
+  }
+  throw new Error("never ended");
+}
+const storedSince = async () => (await db.select({ day: adAccount.storedSince }).from(adAccount).where(eq(adAccount.id, ACCOUNT)))[0].day;
+
 async function clean() {
   await db.execute(
     sql`delete from ad_backfill; delete from breakdown_cache; delete from lead_event; delete from lead; delete from ad_day; delete from adset; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection`,
@@ -88,7 +100,8 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await db.execute(sql`delete from ad_backfill; delete from ad_day; delete from campaign_day`);
-  await db.update(adAccount).set({ waitUntil: null }).where(eq(adAccount.id, ACCOUNT));
+  // Synced for the first time today: its window alone is read.
+  await db.update(adAccount).set({ waitUntil: null, lastSyncedAt: NOW, storedSince: "2026-11-21" }).where(eq(adAccount.id, ACCOUNT));
 });
 
 afterAll(async () => {
@@ -107,6 +120,28 @@ describe("asking for older data", () => {
     expect(await state()).toMatchObject({ status: "running", nextUntil: "2026-09-30", requestedById: memberId });
   });
 
+  it("goes on from where the last one stopped, from newer days without the later figures, and from the window once all is there", async () => {
+    const ask = async () => {
+      await db.delete(adBackfill);
+      expect(await requestBackfill(ACCOUNT, memberId, new Date(NOW.getTime() + ++hour * 3_700_000 - 3_700_000))).toEqual({ ok: true });
+      return (await state()).nextUntil;
+    };
+    let hour = 0;
+    const NEVER_SYNCED = null;
+    const set = (day: string | null) => db.update(adAccount).set({ storedSince: day }).where(eq(adAccount.id, ACCOUNT));
+    // Stopped at an empty month before it went on to the limit.
+    await set("2026-10-01");
+    expect(await ask()).toBe("2026-09-30");
+    await db.insert(campaign).values({ id: "99611", adAccountId: ACCOUNT, name: "Zima" }).onConflictDoNothing();
+    await db.insert(adDay).values({ adId: "79611", day: "2026-10-20", adAccountId: ACCOUNT, campaignId: "99611", spend: "1", impressions: BigInt(1), clicks: BigInt(1) });
+    expect(await ask()).toBe("2026-10-20");
+    await db.delete(adDay);
+    await set(LIMIT);
+    expect(await ask()).toBe("2026-11-20");
+    await set(NEVER_SYNCED);
+    expect(await ask()).toBe("2026-11-20");
+  });
+
   it("allows 3 new runs per member per hour; a finished run starts again from the window and keeps how far it got", async () => {
     for (let i = 0; i < 3; i++) {
       expect(await requestBackfill(ACCOUNT, otherMemberId, NOW)).toEqual({ ok: true });
@@ -119,7 +154,7 @@ describe("asking for older data", () => {
 });
 
 describe("the worker's backfill", () => {
-  it("writes only months older than the window, newest first, and stops at the first empty whole month", async () => {
+  it("writes only months older than the window, newest first", async () => {
     const old = new Date("2026-12-19T00:00:00Z");
     await db.insert(campaign).values({ id: "99611", adAccountId: ACCOUNT, name: "Zima" }).onConflictDoNothing();
     await db.insert(adDay).values([
@@ -129,8 +164,8 @@ describe("the worker's backfill", () => {
     ]);
     const claim = await startAndClaim();
     const { calls, provider } = source(["2026-11", "2026-10"]);
-    expect(await runBackfill(claim, { provider, now: NOW })).toBe("done");
-    expect(calls).toEqual([
+    expect(await runAll(claim, provider)).toBe("done");
+    expect(calls.slice(0, 3)).toEqual([
       ["2026-11-01", "2026-11-20"],
       ["2026-10-01", "2026-10-31"],
       ["2026-09-01", "2026-09-30"],
@@ -147,32 +182,41 @@ describe("the worker's backfill", () => {
     expect(await db.select().from(campaignDay).where(eq(campaignDay.day, "2026-10-15"))).toEqual([]);
   });
 
-  it("goes past an empty part of a month before the window; a run again replaces rows and keeps the oldest day reached", async () => {
-    // No older data at all: done after the first whole month, nothing to show as fetched back to.
+  it("goes past empty months to the limit: an account that paused is read whole; a run again replaces rows", async () => {
+    // Nothing older at all: known only once the limit is reached, with nothing to show as fetched back to.
     const empty = source([]);
-    expect(await runBackfill(await startAndClaim(), { provider: empty.provider, now: NOW })).toBe("done");
-    expect(empty.calls).toHaveLength(2);
+    expect(await runAll(await startAndClaim(), empty.provider)).toBe("done");
+    expect(empty.calls).toHaveLength(36);
+    expect(empty.calls.at(-1)).toEqual([LIMIT, "2023-12-31"]);
     expect(await state()).toMatchObject({ status: "done", fetchedSince: null });
-    await runBackfill(await startAndClaim(), { provider: source(["2026-11", "2026-10"]).provider, now: NOW });
-    expect(await state()).toMatchObject({ status: "done", fetchedSince: "2026-10-01" });
-    const claim = await startAndClaim();
-    const { calls, provider } = source(["2026-10"]);
-    expect(await runBackfill(claim, { provider, now: NOW })).toBe("done");
-    expect(calls).toHaveLength(3);
-    expect(await state()).toMatchObject({ status: "done", fetchedSince: "2026-10-01" });
-    expect((await days()).map((d) => d.day)).toEqual(["2026-10-01"]);
+    expect(await storedWhole(ACCOUNT, LIMIT)).toBe(true);
+    // October without spend: September is read all the same.
+    expect(await runAll(await startAndClaim(), source(["2026-11", "2026-09"]).provider)).toBe("done");
+    expect(await state()).toMatchObject({ status: "done", fetchedSince: "2026-09-01" });
+    expect((await days()).map((d) => d.day)).toEqual(["2026-09-01", "2026-11-01"]);
+    await runAll(await startAndClaim(), source(["2026-09"]).provider);
+    expect(await state()).toMatchObject({ status: "done", fetchedSince: "2026-09-01" });
+    expect((await days()).map((d) => d.day)).toEqual(["2026-09-01"]);
   });
 
-  it("reads at most 3 months per claim and continues at the next claim", async () => {
+  it("reads at most 3 months per claim and continues at the next claim; the account is whole as far as it got", async () => {
     let claim = await startAndClaim();
-    const all = ["2026-11", "2026-10", "2026-09", "2026-08", "2026-07"];
-    const { calls, provider } = source(all);
+    const { calls, provider } = source(["2026-11", "2026-08"]);
+    expect(await storedWhole(ACCOUNT, "2026-11-20")).toBe(false);
     expect(await runBackfill(claim, { provider, now: NOW })).toBe("running");
-    expect(await state()).toMatchObject({ status: "running", nextUntil: "2026-08-31", fetchedSince: "2026-09-01", lease: null });
+    expect(await state()).toMatchObject({ status: "running", nextUntil: "2026-08-31", fetchedSince: "2026-11-01", lease: null });
+    expect([await storedWhole(ACCOUNT, "2026-09-01"), await storedWhole(ACCOUNT, "2026-08-31")]).toEqual([true, false]);
     [claim] = await claimBackfills(2, NOW);
-    expect(await runBackfill(claim, { provider, now: NOW })).toBe("done");
+    expect(await runBackfill(claim, { provider, now: NOW })).toBe("running");
     expect(calls.map(([since]) => since)).toEqual(["2026-11-01", "2026-10-01", "2026-09-01", "2026-08-01", "2026-07-01", "2026-06-01"]);
-    expect(await state()).toMatchObject({ fetchedSince: "2026-07-01" });
+    expect(await state()).toMatchObject({ fetchedSince: "2026-08-01" });
+  });
+
+  it("months past a hole do not make the days before it whole", async () => {
+    // It was reading August when a long break of the sync began the coverage anew.
+    await runBackfill(await startAndClaim("2026-08-31"), { provider: source(["2026-08"]).provider, now: NOW });
+    expect(await storedSince()).toBe("2026-11-21");
+    expect(await storedWhole(ACCOUNT, "2026-08-01")).toBe(false);
   });
 
   it("stops at the limit, 37 calendar months back", async () => {
