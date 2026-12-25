@@ -98,7 +98,7 @@ test("after a sync the worker scores the ads: a winner, a tired winner, a loser 
 });
 
 test("gallery cards show the badges, with their reasons on keyboard focus", async () => {
-  await page.goto("/accounts/1001?view=cards");
+  await page.goto("/analysis/details?account=1001&view=cards");
   const gallery = page.getByRole("region", { name: en.adAccount.analysis.results.titles.ad, exact: true });
   const card = (name: string) => gallery.getByRole("listitem").filter({ has: page.getByRole("link", { name }) });
   const winner = card("Zima - remarketing").getByRole("button", { name: badges.winner });
@@ -200,7 +200,7 @@ test("the team sets the scoring rules on the lead settings page", async () => {
 
 test("the new pages have no WCAG 2.1 AA violations and fit a phone screen", async () => {
   test.setTimeout(150_000);
-  const pages = { winners: "/winners", gallery: "/accounts/1001?view=cards", ad: "/ads/7101", settings: "/settings/leads#ad-scoring", handoff: "/generator/new?winner=7101&refresh=1" };
+  const pages = { winners: "/winners", gallery: "/analysis/details?account=1001&view=cards", ad: "/ads/7101", settings: "/settings/leads#ad-scoring", handoff: "/generator/new?winner=7101&refresh=1" };
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const path of Object.values(pages)) {

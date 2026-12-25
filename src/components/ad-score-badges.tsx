@@ -92,6 +92,15 @@ export function AdScoreBadges({ score, className }: { score: ScoreForBadges | nu
   );
 }
 
+/** Why an ad is tired, in one line. */
+export function TiredReasons({ reasons, currency }: { reasons: ScoreReason[]; currency: string }) {
+  const text = useReasonText(currency);
+  return reasons
+    .filter((r) => FATIGUE.includes(r.kind))
+    .map(text)
+    .join(". ");
+}
+
 /** Every reason of a score as a list (the ad page shows them in full). */
 export function AdScoreReasons({ score }: { score: ScoreForBadges }) {
   const text = useReasonText(score.currency);

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const PROTECTED_PAGES = ["/", "/team", "/account", "/new-password", "/integrations", "/accounts", "/accounts/1001"];
+const PROTECTED_PAGES = ["/", "/team", "/account", "/new-password", "/integrations", "/accounts", "/accounts/1001", "/analysis", "/analysis/details"];
 
 test("every application page redirects to sign-in without a session", async ({ request }) => {
   for (const path of PROTECTED_PAGES) {

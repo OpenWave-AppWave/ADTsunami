@@ -13,7 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 // Types only: the server modules stay out of the browser bundle.
 import type { Tree, TreeFilters } from "@/lib/ads-tree";
 import { type FigureKey, isExplained, type Stat } from "@/lib/tree-stats";
-import { LaneBadge } from "../accounts/[id]/analysis-parts";
+import { LaneBadge } from "../analysis/analysis-parts";
 import { Budget, DeliveryBadge, type ItemProps, type ListContext, type ListRow, MainChange, MaxCpl, parentsOf, RowMenu, RowVersusTarget, StatList, StatusSwitch, useFigure, useResultType } from "./row-parts";
 import { stickyActionCell, stickyActionHead, stickyNameCell } from "./sticky-actions";
 

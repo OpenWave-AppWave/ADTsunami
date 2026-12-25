@@ -2,7 +2,7 @@ import { GitCompare } from "lucide-react";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { AnimatedNumber } from "@/components/animated-number";
 import { AutoRefresh } from "@/components/auto-refresh";
@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { accountDetail, campaignResults } from "@/lib/ad-accounts";
+import { isAnalysisQuery, viewQuery } from "@/lib/ad-analysis";
 import { heldBudget } from "@/lib/ad-change-text";
 import { accessFor } from "@/lib/ad-changes";
 import { backfillState } from "@/lib/ad-backfill";
@@ -25,7 +26,7 @@ import { BackfillButton, RefreshButton, TrackButton } from "../account-controls"
 import { AccessBadge, AccountStatusBadge, CampaignStatusBadge, ZernioSyncBadge } from "../badges";
 import { ActionHint, ChangeControls, ChangeNotice } from "../../campaigns/change-controls";
 import { actionLabelsFrom, stickyActionCell, stickyActionHead } from "../../campaigns/sticky-actions";
-import { Analysis } from "./analysis";
+import { detailsHref, overviewHref } from "../../analysis/links";
 import { problemKey, syncErrorKey } from "../problems";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -46,6 +47,9 @@ export default async function AccountPage({ params, searchParams }: Props) {
   const account = await load(params);
   if (!account) notFound();
   const { since, until } = syncWindow(account.timeZone);
+  // The analysis was on this page until feature 027: a bookmark with its filters opens where they are now.
+  const query = await searchParams;
+  if (account.tracked && isAnalysisQuery(query)) redirect(detailsHref(account.id, viewQuery(new URLSearchParams(Object.entries(query).filter((e): e is [string, string] => typeof e[1] === "string")).toString(), until)));
   const [rows, access, backfill, t, format] = await Promise.all([campaignResults(account.id, since, until), accessFor(account.id), backfillState(account.id), getTranslations(), getFormatter()]);
   const now = new Date();
 
@@ -99,7 +103,14 @@ export default async function AccountPage({ params, searchParams }: Props) {
             timeZone: account.timeZone,
             code: (chunks) => <span className="font-mono">{chunks}</span>,
           })}
-          actions={account.tracked ? <RefreshButton id={account.id} /> : campaigns.length > 0 && <TrackButton id={account.id} name={account.name} />}
+          actions={account.tracked ? (
+            <>
+              <Link href={overviewHref(account.id)} className={buttonVariants({ variant: "secondary" })}>
+                {t("nav.analysis")}
+              </Link>
+              <RefreshButton id={account.id} />
+            </>
+          ) : campaigns.length > 0 && <TrackButton id={account.id} name={account.name} />}
         />
 
         <section aria-labelledby="account-status-title" className="grid gap-4">
@@ -261,8 +272,6 @@ export default async function AccountPage({ params, searchParams }: Props) {
           </Panel>
         </>
       )}
-
-      {account.tracked && <Analysis account={account} params={await searchParams} access={access} storedSince={account.storedSince} />}
     </div>
   );
 }

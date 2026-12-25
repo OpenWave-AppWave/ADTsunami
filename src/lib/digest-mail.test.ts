@@ -11,7 +11,7 @@ const render = (locale: "en" | "pl") => ({
   format: createFormatter({ locale, timeZone: "Europe/Warsaw" }),
   baseUrl: "https://app.test",
 });
-const figures = (spend: number, leads: number, extra: Partial<DigestData["currencies"][number]["now"]> = {}) => ({ spend, leads, meetings: 0, qualified: 0, won: 0, wonValued: 0, revenue: 0, impressions: 0, clicks: 0, ...extra });
+const figures = (spend: number, leads: number, extra: Partial<DigestData["currencies"][number]["now"]> = {}) => ({ whole: true, spend, leads, meetings: 0, qualified: 0, won: 0, wonValued: 0, revenue: 0, impressions: 0, clicks: 0, ...extra });
 const png = Buffer.from("png");
 // Intl separates currency codes and range dashes with non-breaking and thin spaces.
 const plain = (s: string) => s.replace(/[\u00a0\u202f\u2009]/g, " ");
@@ -106,7 +106,7 @@ describe("digestSlack", () => {
   });
 });
 
-const row = (key: string, spend: number, leads: number): BreakdownRow => ({ key, name: key, campaignName: null, adId: key, hasThumbnail: false, ads: 1, spend, impressions: 0, clicks: 0, leads, meetings: 0, qualified: 0, won: 0, revenue: 0 });
+const row = (key: string, spend: number, leads: number): BreakdownRow => ({ whole: true, key, name: key, campaignName: null, adId: key, hasThumbnail: false, ads: 1, spend, impressions: 0, clicks: 0, leads, meetings: 0, qualified: 0, won: 0, revenue: 0 });
 
 describe("rankAds", () => {
   it("best: lowest cost per lead with a lead; worst: spend of at least twice the average, no lead first", () => {

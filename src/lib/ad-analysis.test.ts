@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analysisQuery, matchesRow, parseAnalysisFilters, rateRow, type RawRow, sortRows, viewQuery } from "./ad-analysis";
+import { analysisQuery, isAnalysisQuery, matchesRow, parseAnalysisFilters, rateRow, type RawRow, sortRows, viewQuery } from "./ad-analysis";
 import { DEFAULT_SCORE_RULES } from "./ad-score-rules";
 
 const TODAY = "2026-12-20";
@@ -118,6 +118,15 @@ const raw = (extra: Partial<RawRow> = {}): RawRow => ({
 });
 const basis = { kind: "target" as const, cpl: 20 };
 const rate = (extra: Partial<RawRow> = {}) => rateRow(raw(extra), basis, null, DEFAULT_SCORE_RULES);
+
+describe("isAnalysisQuery", () => {
+  it("knows an old address of the analysis by any of its filters", () => {
+    expect(isAnalysisQuery({ level: "campaign" })).toBe(true);
+    expect(isAnalysisQuery({ view: "cards" })).toBe(true);
+    expect(isAnalysisQuery({})).toBe(false);
+    expect(isAnalysisQuery({ utm_source: "mail", lane: ["stop", "scale"] })).toBe(false);
+  });
+});
 
 describe("rateRow", () => {
   it("computes ratios over the days that carry the figure and leaves unreported ones empty (FR-003)", () => {

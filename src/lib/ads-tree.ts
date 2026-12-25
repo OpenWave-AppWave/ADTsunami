@@ -187,6 +187,14 @@ function listed(accountId: string, level: TreeLevel, scope: Scope, f: Pick<TreeF
     ) t where ${state}`;
 }
 
+/** Ads Meta rejected, with neither them nor anything above them switched off. */
+export async function rejectedAds(accountId: string): Promise<{ id: string; name: string; campaign: string | null }[]> {
+  const { rows } = await db.execute<{ id: string; name: string; campaign: string | null }>(sql`
+    select r.id, r.name, r.campaign_name campaign from (${listed(accountId, "ad", { campaign: null, adset: null, maxCpl: null }, { q: null, state: null })}) r
+    where r.delivery = 'rejected' and r.own is distinct from 'paused' and r.above_c is distinct from 'paused' and r.above_s is distinct from 'paused' order by r.name, r.id`);
+  return rows;
+}
+
 /** The open campaign and ad set of the account; null when the URL names one that is not the account's (or not together). */
 async function openScope(accountId: string, f: Pick<TreeFilters, "campaign" | "adset">): Promise<Scope | null> {
   if (f.adset) {

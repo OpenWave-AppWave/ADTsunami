@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SCORE_RULES as rules } from "./ad-score-rules";
-import { niceCeil, quadrantScale, verdict, verdictBasis } from "./ad-verdict";
+import { judgeSegments, niceCeil, quadrantScale, verdict, verdictBasis } from "./ad-verdict";
 
 // Default rules: floor 2 × basis or 5 leads; Scale at CPL ≤ 0.8 × basis with 3 leads, or cost per qualified ≤ 0.8 × the
 // account's with 2 qualified; Stop at CPL ≥ 1.5 × basis or no lead after 3 × basis.
@@ -62,6 +62,18 @@ describe("verdict", () => {
     const none = verdictBasis(null, { spend: 100, leads: 0 });
     expect(verdict({ spend: 500, leads: 4, qualified: 0 }, none, null, rules).reasons).toEqual([{ kind: "learning", spend: 500, leads: 4, minSpend: null, minLeads: 5 }]);
     expect(lane(500, 5, 0, null, none)).toBe("watch");
+  });
+});
+
+describe("judgeSegments", () => {
+  it("holds each cost per result against the average of all, only with enough spend or results", () => {
+    // 900 for 30 results: 30 each.
+    const judged = judgeSegments([{ key: "cheap", spend: 200, results: 14 }, { key: "dear", spend: 500, results: 10 }, { key: "close", spend: 180, results: 6 }, { key: "little", spend: 20, results: null }], rules);
+    expect(judged.map((s) => [s.key, s.lane, s.change === null ? null : Number(s.change.toFixed(2))])).toEqual([["cheap", "scale", -0.52], ["dear", "stop", 0.67], ["close", "watch", 0], ["little", "unknown", null]]);
+  });
+
+  it("judges nothing without a result", () => {
+    expect(judgeSegments([{ spend: 900, results: null }], rules)[0]).toMatchObject({ costPerResult: null, change: null, lane: "unknown" });
   });
 });
 

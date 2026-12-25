@@ -11,7 +11,7 @@ import type { InlineImage } from "@/lib/system-mail";
 import type { MailSection, SystemMailContent } from "@/lib/system-mail-html";
 
 /** One period's figures of one currency (stats totals). */
-export type DigestFigures = { spend: number; leads: number; meetings: number; qualified: number; won: number; wonValued: number; revenue: number; impressions: number; clicks: number };
+export type DigestFigures = { whole: boolean; spend: number; leads: number; meetings: number; qualified: number; won: number; wonValued: number; revenue: number; impressions: number; clicks: number };
 export type DigestAd = { id: string; name: string; spend: number; leads: number; image: InlineImage | null };
 export type DigestCurrency = { currency: string; now: DigestFigures; before: DigestFigures; best: DigestAd[]; worst: DigestAd[] };
 /**

@@ -40,6 +40,8 @@ for (const variant of VARIANTS) {
     if (lead) await audit(page, lead);
     // The statistics panel: its empty state, or the tiles, funnel and breakdown when an ad account is tracked.
     await audit(page, "/stats");
+    await audit(page, "/analysis");
+    await audit(page, "/analysis/details");
     // The comparison: its pick prompt or empty state (compare.spec.ts audits a full comparison).
     await audit(page, "/compare");
     await audit(page, "/alerts");

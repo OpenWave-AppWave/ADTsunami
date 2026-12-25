@@ -40,9 +40,11 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   secrets: `secrets.ts`. Meta Ads: `ads-http.ts` (the only outgoing door to Meta and Zernio), `meta-graph.ts`,
   `zernio.ts`, `meta-insights.ts` (one parser for both), `connections.ts`, `ad-accounts.ts`, `ads-sync.ts`; ad analysis
   (feature 020): `ad-backfill.ts` ("Fetch older data", month by month in the worker), `ad-breakdowns.ts` (placement,
-  age, gender on demand, cached 6 h, `/api/breakdowns`), `ad-analysis.ts` (the account page's analysis: filters in the
+  age, gender on demand, cached 6 h, `/api/breakdowns`), `ad-analysis.ts` (the analysis of `/analysis/details`: filters in the
   URL, rows per level), `ad-verdict.ts` (pure: Scale / Watch / Stop lanes from the "Ad scoring" rules against the target
-  CPL or the period's average) and `analysis-views.ts` (views saved for the team); changes to
+  CPL or the period's average) and `analysis-views.ts` (views saved for the team); the analysis panel `/analysis` (feature
+  027): `analysis-panel.ts` (`analysisPanel`: one plain object for an account and period, which the page only draws) and
+  `analysis-panel-text.ts` (its sentences); changes to
   campaigns, ad sets and ads (feature 014): `ad-changes.ts`; the campaigns view `/campaigns` (feature 022): `ads-tree.ts`
   (every campaign, ad set or ad of an account with its switch, budget, figures and verdict; filters in the URL; sums and
   ratios are those of `ad-analysis.ts`), `tree-stats.ts` (pure: the statistics to pick, and the cookies that remember them), `period-figures.ts`
@@ -245,7 +247,13 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   starts anew after a break longer than its window and "Fetch older data" moves back, month by month to Meta's limit. Without it, or with a day of the row stored before they were read, outbound clicks, purchases and ROAS are
   null (`sumsOf`, `ratiosOf`; `orderBy` in `ads-tree.ts` for sorting), and the page points to "Fetch older data". Purchases,
   their value and ROAS by Meta are null also when Meta reported no purchase at all, so null there never means one of the two for
-  sure. ROAS from leads needs known leads that come into the app, and totals take only what leads are bought with (as `cac`).
+  sure. In Statistics and the dashboard `Totals.whole` does the same for ROAS. ROAS from leads needs known leads that come into the app, and totals take only what leads are bought with (as `cac`).
+- The analysis panel (feature 027) adds no rule of its own: verdicts, tired ads, rejected ads (`rejectedAds`) and what is
+  known of leads come from where they are. `splitCost` splits the change of the cost per lead so that the campaigns' parts add
+  up to it exactly (the method is in its comment); keep that when you touch it. Every cost and change needs `storedWhole` of
+  both periods. Meetings, qualified and won leads of the period before count as they stood after the same time, so its
+  numbers can be lower than in Statistics. Reach and the segments are read after the page. An old address with analysis filters
+  (`/accounts/<id>?level=…`, `isAnalysisQuery`) leads to `/analysis/details`.
 - A list from Meta or Zernio that announces more without a cursor is an error. An empty list, or one that leaves out the
   parent of a living object, never marks anything deleted (`storeObjects`).
 - A new ad goes only on a Page the ad account may promote (`livePages`), read again before the summary. For an EU

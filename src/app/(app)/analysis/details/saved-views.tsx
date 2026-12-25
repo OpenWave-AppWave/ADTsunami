@@ -14,7 +14,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { AnalysisView } from "@/lib/analysis-views";
 import { useErrorText } from "@/lib/error-text";
 import { createViewAction, deleteViewAction, renameViewAction } from "../actions";
-import { chip } from "./analysis-parts";
+import { detailsHref } from "../links";
+import { chip } from "../analysis-parts";
 
 type Editing = { mode: "create" } | { mode: "rename"; view: AnalysisView } | null;
 
@@ -63,7 +64,7 @@ export function SavedViews({ accountId, views, query }: { accountId: string; vie
           return (
             <span key={v.id} className="inline-flex max-w-full items-center">
               {/* The view and its menu read as one chip: the menu's rule overlaps the link's by 1 px. */}
-              <Link href={v.query ? `/accounts/${accountId}?${v.query}` : `/accounts/${accountId}`} scroll={false} aria-current={current ? "true" : undefined} className={cn(chip(current), "rounded-e-none")}>
+              <Link href={detailsHref(accountId, v.query)} scroll={false} aria-current={current ? "true" : undefined} className={cn(chip(current), "rounded-e-none")}>
                 <span className="truncate">{v.name}</span>
               </Link>
               <DropdownMenu>

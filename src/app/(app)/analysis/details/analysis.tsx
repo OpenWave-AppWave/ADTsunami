@@ -46,8 +46,9 @@ import { syncWindow } from "@/lib/ads-sync";
 import { listViews } from "@/lib/analysis-views";
 import { withoutQueryValues } from "@/lib/db";
 import type { LeadsUnread } from "@/lib/lead-access";
+import { chip, LaneBadge } from "../analysis-parts";
+import { detailsHref } from "../links";
 import { AnalysisTable } from "./analysis-table";
-import { chip, LaneBadge } from "./analysis-parts";
 import { SavedViews } from "./saved-views";
 
 type Params = Record<string, string | string[] | undefined>;
@@ -77,7 +78,7 @@ export async function Analysis({ account, params, access, storedSince }: { accou
       if (value === null) next.delete(key);
       else next.set(key, value);
     }
-    return next.size ? `/accounts/${account.id}?${next}` : `/accounts/${account.id}`;
+    return detailsHref(account.id, next);
   };
   const money: Money = (v) => format.number(v, { style: "currency", currency: account.currency });
   const day = (iso: string) => format.dateTime(new Date(`${iso}T12:00:00Z`), { dateStyle: "medium", timeZone: "UTC" });
@@ -164,11 +165,11 @@ export async function Analysis({ account, params, access, storedSince }: { accou
             removeHref: href(c.remove),
             removeLabel: c.text,
           }))}
-          clearHref={`/accounts/${account.id}?${analysisQuery(cleared)}`}
+          clearHref={detailsHref(account.id, analysisQuery(cleared))}
         >
-          <LiveFilterForm keep={["tired", "sort", "dir", "view"]} aria-label={t("filters.label")} className="flex flex-wrap items-end gap-3">
+          <LiveFilterForm keep={["account", "tired", "sort", "dir", "view"]} aria-label={t("filters.label")} className="flex flex-wrap items-end gap-3">
             <Field label={t("filters.period")} id="analysis-period" className="@md/main:w-48">
-              <Select id="analysis-period" name="period" defaultValue={f.preset} options={PERIODS.map((p) => ({ value: p, label: t(`filters.presets.${p}`) }))} />
+              <Select id="analysis-period" name="period" defaultValue={f.preset} allValue="30d" options={PERIODS.map((p) => ({ value: p, label: t(`filters.presets.${p}`) }))} />
             </Field>
             {f.preset === "custom" && (
               <>
@@ -182,7 +183,7 @@ export async function Analysis({ account, params, access, storedSince }: { accou
             {/* On a phone everything after the period folds behind "Filtry (n)", so the lanes start on the first screen. */}
             <FilterMore active={[f.campaign, f.adset].filter(Boolean).length + moreSet}>
               <Field label={t("filters.level")} id="analysis-level" className="@md/main:w-40">
-                <Select id="analysis-level" name="level" defaultValue={f.level} options={ANALYSIS_LEVELS.map((l) => ({ value: l, label: t(`filters.levels.${l}`) }))} />
+                <Select id="analysis-level" name="level" defaultValue={f.level} allValue="ad" options={ANALYSIS_LEVELS.map((l) => ({ value: l, label: t(`filters.levels.${l}`) }))} />
               </Field>
               <Field label={t("filters.campaign")} id="analysis-campaign" className="@md/main:w-60">
                 <Combobox id="analysis-campaign" name="campaign" defaultValue={f.campaign ?? ""} markActive options={[{ value: "", label: t("filters.anyCampaign") }, ...choices.campaigns.map((c) => ({ value: c.id, label: c.name }))]} />
@@ -240,7 +241,7 @@ export async function Analysis({ account, params, access, storedSince }: { accou
           <div role="group" aria-label={t("shortcuts.label")} className="flex flex-wrap items-center gap-x-2 gap-y-3">
             <span className="me-1 text-xs text-muted-foreground">{t("shortcuts.label")}</span>
             {(Object.keys(SHORTCUTS) as Shortcut[]).map((key) => (
-              <Link key={key} href={`/accounts/${account.id}?${shortcutQuery(key)}`} scroll={false} aria-current={shortcutOn(key) ? "true" : undefined} className={chip(shortcutOn(key))}>
+              <Link key={key} href={detailsHref(account.id, shortcutQuery(key))} scroll={false} aria-current={shortcutOn(key) ? "true" : undefined} className={chip(shortcutOn(key))}>
                 {t(`shortcuts.${key}`)}
               </Link>
             ))}
@@ -249,7 +250,21 @@ export async function Analysis({ account, params, access, storedSince }: { accou
         </div>
 
         {f.period.since < windowSince && (
-          <StatusLine tone={f.period.since < oldest ? "stale" : "ok"} className="max-w-3xl" items={[t("window", { date: day(windowSince) }), f.period.since < oldest && t("notStored", { date: day(oldest) })]} />
+          <StatusLine
+            tone={f.period.since < oldest ? "stale" : "ok"}
+            className="max-w-3xl"
+            items={[
+              t("window", { date: day(windowSince) }),
+              f.period.since < oldest && (
+                <>
+                  {t("notStored", { date: day(oldest) })}{" "}
+                  <Link href={`/accounts/${account.id}#backfill-title`} className={cn(hitClass, "underline underline-offset-4 hover:text-foreground")}>
+                    {all("analysis.stored.fetch")}
+                  </Link>
+                </>
+              ),
+            ]}
+          />
         )}
       </div>
 

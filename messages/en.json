@@ -168,7 +168,8 @@
     "manager": "AI manager",
     "approvals": "To confirm",
     "approvalsWaiting": "{count, plural, one {# change to confirm} other {# changes to confirm}}",
-    "forms": "Forms"
+    "forms": "Forms",
+    "analysis": "Analysis"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -1786,7 +1787,7 @@
         "deleting": "Deleting the view…"
       },
       "window": "Meta no longer refreshes days before {date}: their figures are final.",
-      "notStored": "Days before {date} are not stored yet: use Fetch older data above.",
+      "notStored": "Days before {date} are not stored yet.",
       "lanes": {
         "scale": "Scale",
         "watch": "Watch",
@@ -2982,7 +2983,8 @@
       "leadsChart": "Daily leads",
       "leadsCount": "{count, plural, one {# lead} other {# leads}}"
     },
-    "noCompare": "The previous period has no data, so there is nothing to compare these numbers with."
+    "noCompare": "The previous period has no data, so there is nothing to compare these numbers with.",
+    "partial": "Some days of this period are missing, so ROAS is not worked out. Fetch older data on the ad account's page."
   },
   "winners": {
     "title": "Winners",
@@ -3183,7 +3185,8 @@
         "linkClicks": "Link clicks",
         "linkCtr": "Link CTR",
         "results": "Results",
-        "costPerResult": "Cost per result"
+        "costPerResult": "Cost per result",
+        "versus": "Against the average"
       },
       "loading": "Reading the breakdown from Meta…",
       "empty": "Meta reported nothing for this period.",
@@ -3241,7 +3244,9 @@
         "meta_unavailable": "Meta or Zernio is not answering right now. Try again in a few minutes.",
         "network": "The breakdown could not be loaded. Check the connection and try again."
       },
-      "loadingExpect": "Usually a few seconds. The table appears here."
+      "loadingExpect": "Usually a few seconds. The table appears here.",
+      "versus": "{change} {lane, select, scale {cheaper} stop {dearer} other {}}",
+      "notEnough": "Not enough data"
     }
   },
   "scores": {
@@ -5111,5 +5116,160 @@
     "forms": "We cannot be sure we have all leads of {count, plural, one {# ad} other {# ads}}: we do not know the form, or it has not been read lately. Until we do, these ads and what contains them are not judged by leads.",
     "missing": "Meta counts more leads of {count, plural, one {# ad} other {# ads}} than we have. These ads and what contains them are not judged by leads.",
     "fix": "Fix it in Integrations"
+  },
+  "analysis": {
+    "title": "Analysis",
+    "tabs": {
+      "label": "Parts of the analysis",
+      "overview": "Overview",
+      "details": "Details"
+    },
+    "account": "Ad account",
+    "period": "Period",
+    "range": "{range} compared with {previous}.",
+    "running": "Today is still running.",
+    "unknownAccount": {
+      "title": "This account is not tracked",
+      "body": "The account in the address does not exist or nobody tracks it. Pick another one from the list or start tracking it.",
+      "action": "Go to ad accounts"
+    },
+    "empty": {
+      "title": "Nothing happened",
+      "body": "There is no spend and no lead in this period or the one before.",
+      "action": "Show the last 90 days"
+    },
+    "stored": {
+      "now": "Some days of this period are missing. Costs, verdicts and changes are not shown, because part of the spend is not there.",
+      "before": "Some days of the previous period are missing, so there is nothing to compare with.",
+      "fetch": "Fetch older data"
+    },
+    "resultTitle": "Result of the period",
+    "summary": {
+      "incomplete": "We do not have the whole period, so we do not judge it.",
+      "noSpend": "The ads spent nothing in this period.",
+      "otherGoals": "All of the spend, {spend}, went to campaigns for something else than leads from forms.",
+      "leadsUnknown": "We do not know all the leads, so we cannot say whether it is better or worse. The spend is {spend}.",
+      "noBefore": "{count, plural, =0 {There is no lead yet, and the spend is {spend}.} one {A spend of {spend} brought # lead for {cpl}.} other {A spend of {spend} brought # leads at {cpl} each on average.}}",
+      "started": "{count, plural, =0 {The ads started in this period and there is no lead yet. The spend is {spend}.} one {The ads started in this period: # lead for {cpl}.} other {The ads started in this period: # leads at {cpl} each on average.}}",
+      "few": "Too few leads to say whether it is better or worse: {count} now, {countBefore} before.",
+      "noLeads": "Worse: {spend} spent without a single lead, and there were {countBefore} before.",
+      "first": "Better: {count, plural, one {# lead} other {# leads}} at {cpl} each, and there was none before.",
+      "better": "Better: a lead costs {cpl}{cost, select, down {, {change} less} other {, about the same as before}}, and there are {count} leads{leads, select, up {, {difference} more} other {, about as many as before}}.",
+      "worse": "Worse: a lead costs {cpl}{cost, select, up {, {change} more} other {, about the same as before}}, and there are {count} leads{leads, select, down {, {difference} fewer} other {, about as many as before}}.",
+      "mixed": "{cost, select, up {Dearer, but more leads: a lead costs {cpl}, {change} more, and there are {count} leads, {difference} more.} other {Cheaper, but fewer leads: a lead costs {cpl}, {change} less, and there are {count} leads, {difference} fewer.}}",
+      "same": "Little has changed: a lead costs {cpl}, and there are {count} leads."
+    },
+    "cause": {
+      "cpl": "The campaign “{name}” {direction, select, up {raised} other {lowered}} the cost per lead the most: {part} of {change}.",
+      "leads": "The campaign “{name}” {direction, select, up {raised} other {lowered}} the number of leads the most: {part} of {change}.",
+      "how": {
+        "own": "Its lead now costs {now}, before {before}.",
+        "more": "It got a larger share of the spend than before.",
+        "less": "It got a smaller share of the spend than before.",
+        "new": "It is a new campaign that was not there before.",
+        "stopped": "It no longer spends, and before it did.",
+        "dried": "This time it did not bring a single lead.",
+        "started": "It had no lead before, and now it has."
+      }
+    },
+    "sameAge": "Qualified and won leads of the previous period are counted after the same time as has passed now, so older leads get no head start.",
+    "opens": {
+      "campaigns": "open in Campaigns",
+      "stats": "open in Statistics"
+    },
+    "notCompared": "We do not know all the leads, so leads and their cost are not compared.",
+    "notComparedBefore": "We do not know all the leads of the previous period, so leads and their cost are not compared.",
+    "reach": {
+      "loading": "Reading from Meta…",
+      "rate_limited": "Too many reads from Meta. Try again in an hour.",
+      "slow": "Meta is taking long to answer. Refresh the page in a moment.",
+      "unavailable": "Could not be read from Meta. Refresh the page in a few minutes."
+    },
+    "changes": {
+      "title": "What changed",
+      "intro": "How much of the account's change comes from each campaign. The parts add up to the whole account's change.",
+      "known": "Counted without the ads whose leads we do not know, so the total may differ from the figures at the top.",
+      "noCost": "The cost per lead cannot be compared, because one of the periods had no lead or no spend.",
+      "none": "There were no leads in either period, so there is nothing to split.",
+      "noBefore": "There is nothing to compare with, because we do not have figures for the whole period.",
+      "columns": {
+        "campaign": "Campaign",
+        "leads": "Leads",
+        "cpl": "Cost per lead",
+        "own": "Own cost",
+        "moved": "Spend split"
+      },
+      "legend": "Own cost: this campaign's lead itself got dearer or cheaper. Spend split: a campaign dearer or cheaper than the account's average got a different share of the money.",
+      "fromTo": "{before} → {now}",
+      "fromToWords": "before {before}, now {now}",
+      "kinds": {
+        "new": "New",
+        "stopped": "Stopped",
+        "otherGoal": "Other goal"
+      },
+      "noCampaign": "Leads without a campaign",
+      "others": "{count, plural, one {# more campaign} other {Other # campaigns}}",
+      "total": "Whole account",
+      "all": "All campaigns",
+      "totalKnown": "Total, without ads of unknown leads"
+    },
+    "versus": "A lead for {cpl}, {change} {direction, select, over {over} other {under}} the {basis, select, campaign {campaign's max CPL} target {target} other {account's average}} ({base})",
+    "attention": {
+      "title": "Needs attention",
+      "intro": "What to look at first. Nothing is changed from here.",
+      "noLeads": "{spend} spent without a single lead",
+      "rejected": "Meta rejected it, so it is not shown",
+      "kinds": {
+        "over": "Too expensive",
+        "noLeads": "No leads",
+        "rejected": "Rejected",
+        "tired": "Tired"
+      },
+      "none": "Nothing with enough data to judge needs a reaction now.",
+      "notJudged": "Costs are not judged, because we do not have figures for the whole period.",
+      "more": "{count, plural, one {Show # more} other {Show # more}}"
+    },
+    "funnel": {
+      "title": "Funnel",
+      "intro": "Campaigns for leads only. The percentage says what part of the step before went on.",
+      "known": "Without the ads whose leads we do not know.",
+      "steps": {
+        "impressions": "Impressions",
+        "linkClicks": "Link clicks",
+        "leads": "Leads",
+        "meetings": "Meetings",
+        "qualified": "Qualified",
+        "won": "Won"
+      },
+      "of": {
+        "impressions": "{rate} of impressions",
+        "linkClicks": "{rate} of clicks",
+        "leads": "{rate} of leads",
+        "meetings": "{rate} of meetings",
+        "qualified": "{rate} of qualified"
+      },
+      "noData": "No data",
+      "worst": "Fell the most",
+      "empty": "Campaigns for leads had no impressions in this period.",
+      "stats": "Open Statistics"
+    },
+    "ads": {
+      "title": "Best and weakest ads",
+      "best": "Best",
+      "weakest": "Weakest",
+      "cpq": "A qualified lead for {cpq}, {change} under the account's average ({base})",
+      "facts": "{spend}, {leads, plural, one {# lead} other {# leads}}",
+      "noBest": "No ad is clearly cheaper than the rest.",
+      "noWeakest": "No ad is clearly too expensive.",
+      "notEnough": "{count, plural, =0 {There were no ads collecting leads from forms in this period.} one {Not enough data: # ad has spent too little and has too few leads to judge.} other {Not enough data: none of the # ads has enough spend or leads to judge.}}",
+      "allBest": "All to scale",
+      "allWeakest": "All to stop",
+      "unread": "Ads whose leads we do not know are not judged."
+    },
+    "segments": {
+      "title": "Where and to whom it is shown",
+      "intro": "The cost per result is compared with the whole account's average.",
+      "mixed": "The account also has campaigns for other goals, so Meta counts different results here and their cost is not judged."
+    }
   }
 }

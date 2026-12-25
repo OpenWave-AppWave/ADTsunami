@@ -88,8 +88,8 @@ async function openWithPreview(adId: string, name: string) {
   return preview;
 }
 
-test("the account page lists its ads as cards that open the ad page", async () => {
-  await page.goto("/accounts/1001?view=cards");
+test("the analysis lists the account's ads as cards that open the ad page", async () => {
+  await page.goto("/analysis/details?account=1001&view=cards");
   const gallery = page.getByRole("region", { name: en.adAccount.analysis.results.titles.ad, exact: true });
   // The Table / Cards switch in the region's header is a list of two links too (Ocean SegmentedControl): count the cards' list.
   const cards = gallery
@@ -125,7 +125,7 @@ test("a carousel shows its cards, texts and call to action after Refresh preview
   expect(media.headers()).toMatchObject({ "content-type": "image/png", "x-content-type-options": "nosniff", "cache-control": "private, max-age=86400" });
   await expect(page.getByText(t.status.active, { exact: true })).toBeVisible();
   // The gallery now shows the stored preview image and the status.
-  await page.goto("/accounts/1001?view=cards");
+  await page.goto("/analysis/details?account=1001&view=cards");
   const card = page.getByRole("region", { name: en.adAccount.analysis.results.titles.ad, exact: true }).getByRole("link", { name: /Zima - karuzela/ });
   await expect(card.locator('img[src="/api/ads/7101/media/0"]')).toBeVisible();
 });
@@ -232,7 +232,7 @@ test("the new pages pass axe at 390 and 1440 px, in light and dark", async () =>
     await page.emulateMedia({ colorScheme });
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      for (const path of ["/accounts/1001", "/ads/7101", "/ads/7102", `/leads/${leadId}`]) {
+      for (const path of ["/analysis/details?account=1001", "/ads/7101", "/ads/7102", `/leads/${leadId}`]) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
         const { violations } = await new AxeBuilder({ page }).withTags(WCAG_21_AA).analyze();

@@ -32,6 +32,10 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 
 **Analysis**
 - Home dashboard: key numbers, daily trend, leads waiting for contact, best and worst ads, alerts and sync status.
+- Analysis: one ad account against the period before. One sentence says whether it is better or worse, then come the
+  campaigns that changed the number and the cost of leads (their parts add up to the account's change), what needs
+  attention, the funnel, the best and weakest ads, and placements, age and gender. Its second tab holds every ad, ad set
+  and campaign with filters, verdicts and views saved for the team.
 - Statistics: CPL, cost per qualified lead, cost per meeting, CAC, ROAS, the lead funnel and breakdowns.
 - Comparison: two campaigns, ad sets or ads side by side, in one period or each in its own, with a test of whether
   the difference is real. Exports to CSV and can be shared as a link.
