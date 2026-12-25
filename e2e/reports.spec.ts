@@ -108,8 +108,8 @@ test("a change takes the approval and the file back, the team's version says mor
   expect(team.text).toContain(en.report.teamOnly);
 
   // Said before the click; also what is not saved yet goes.
+  // The form is still open from the last change.
   await page.getByLabel(t.comment.label).fill("Limit CPL to 45 PLN.");
-  await page.getByText(t.change.title).click();
   await page.getByRole("radio", { name: t.templates.client }).click();
   await expect(page.getByText(t.change.clearsTeam)).toBeVisible();
   await page.getByRole("button", { name: t.change.submit, exact: true }).click();
