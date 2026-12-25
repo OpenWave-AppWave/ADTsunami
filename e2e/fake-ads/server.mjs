@@ -9,6 +9,8 @@
 // OpenRouter (feature 018): /openrouter/api/v1/key, /audio/transcriptions (two speakers when diarize is asked) and
 // /chat/completions (the JSON summary, or the AI manager's explanations, feature 019); 401 without the good key. Requests are logged without the audio.
 // The comparison (feature 016): campaigns and ad sets answer setup reads; reach comes per ad set too.
+// Figures of a whole period (feature 026): reach, unique outbound clicks, impressions and spend of every level and of the
+// account. Scenario `period_fails`: Meta answers these reads, and no others, with an error.
 // The campaigns view (feature 022): an account's ad sets and ads as lists (Meta `/act_{id}/adsets|ads`, Zernio
 // `/ad-accounts/{id}/live-ad-sets|ads`), with every write made here.
 // Campaign control (feature 014): campaigns, ad sets and ads answer live reads (Meta `/{id}?fields=…`, Zernio
@@ -660,22 +662,29 @@ function olderRows(accountId, since, until) {
     ["7102", until, "8.00", 800, 16, null],
   ];
 }
+const PURCHASE_TYPES = ["offsite_conversion.fb_pixel_purchase", "purchase", "omni_purchase"];
 /**
  * Feature 020: link clicks (60 % of clicks), landing page views (40 %), and for video ads 3-second plays (30 % of
- * impressions) and ThruPlays (10 %). Zero counts are left out, as Meta does.
+ * impressions) and ThruPlays (10 %). Zero counts are left out, as Meta does. Feature 026: outbound clicks (half of the
+ * clicks), and for 7101 and 7001 a purchase per 50 clicks of 100.00 each, under all three of Meta's overlapping types.
  */
 function newFields(adId, impressions, clicks) {
   const video = CREATIVES[adId]?.format === "video";
+  const purchases = adId === "7101" || adId === "7001" ? Math.floor(clicks / 50) : 0;
+  const outbound = Math.round(clicks * 0.5);
   const actions = [
     ["link_click", Math.round(clicks * 0.6)],
     ["landing_page_view", Math.round(clicks * 0.4)],
     ["video_view", video ? Math.round(impressions * 0.3) : 0],
+    ...PURCHASE_TYPES.map((type) => [type, purchases]),
   ].filter(([, v]) => v > 0);
   const thruplays = video ? Math.round(impressions * 0.1) : 0;
   return {
     inline_link_clicks: String(Math.round(clicks * 0.6)),
     ...(actions.length && { actions: actions.map(([action_type, value]) => ({ action_type, value: String(value) })) }),
     ...(thruplays && { video_thruplay_watched_actions: [{ action_type: "video_view", value: String(thruplays) }] }),
+    ...(outbound && { outbound_clicks: [{ action_type: "outbound_click", value: String(outbound) }] }),
+    ...(purchases && { action_values: PURCHASE_TYPES.map((action_type) => ({ action_type, value: (purchases * 100).toFixed(2) })) }),
   };
 }
 /** Meta insights rows (level=ad, time_increment=1) of an ad account for the last two days of a range (14 in `winners`). */
@@ -729,25 +738,35 @@ const breakdownRows = (breakdowns) =>
   }));
 // Reach of any ad account over any period (a whole-period figure Meta does not split by day).
 const REACH = 12345;
-// Reach per campaign over any period (feature 010, frequency): its impressions in AD_DAYS shown 2.5 times per person.
-function campaignReach(accountId) {
-  const totals = new Map();
-  for (const [adId, , , impressions] of adDays(accountId)) totals.set(adOf(adId).campaignId, (totals.get(adOf(adId).campaignId) ?? 0) + impressions);
-  return [...totals].map(([campaignId, impressions]) => ({ campaign_id: campaignId, impressions, reach: Math.round(impressions / 2.5) }));
-}
-// Reach per ad set over any period (feature 016, the comparison): its impressions shown 2.5 times per person.
-function adsetReach(accountId) {
-  const totals = new Map();
-  for (const [adId, , , impressions] of adDays(accountId)) totals.set(adOf(adId).adsetId, (totals.get(adOf(adId).adsetId) ?? 0) + impressions);
-  return [...totals].map(([adsetId, impressions]) => ({ adset_id: adsetId, impressions, reach: Math.round(impressions / 2.5) }));
-}
-// Reach per ad over the last 7 days of a range (feature 012, fatigue): its impressions shown FREQUENCY times per person.
+// How often one person saw an ad (feature 012, fatigue); a campaign and an ad set 2.5 times (features 010 and 016).
 const FREQUENCY = { 7101: 3.5, 7102: 2.1, 7103: 1.6 };
-function adReach(accountId) {
+/**
+ * Rows of a whole period (features 010, 012, 016 and 026) for the fields asked: reach, impressions, spend and unique
+ * outbound clicks (40 % of the clicks; left out without any, as Meta does) of each campaign, ad set or ad, or of the
+ * account, over any period. An ad counts its last 7 days, as fatigue asks.
+ */
+function periodRows(accountId, level, fields) {
   const totals = new Map();
-  for (const [adId, offset, , impressions] of adDays(accountId)) if (offset >= -6) totals.set(adId, (totals.get(adId) ?? 0) + impressions);
-  return [...totals].map(([adId, impressions]) => ({ ad_id: adId, impressions, reach: Math.round(impressions / (FREQUENCY[adId] ?? 1.2)) }));
+  for (const [adId, offset, spend, impressions, clicks] of adDays(accountId)) {
+    if (level === "ad" && offset < -6) continue;
+    const id = { account: accountId, campaign: adOf(adId).campaignId, adset: adOf(adId).adsetId, ad: adId }[level];
+    const sum = totals.get(id) ?? { spend: 0, impressions: 0, clicks: 0 };
+    totals.set(id, { spend: sum.spend + Number(spend), impressions: sum.impressions + impressions, clicks: sum.clicks + clicks });
+  }
+  if (level === "account" && !totals.size) totals.set(accountId, { spend: 0, impressions: 0, clicks: 0 });
+  return [...totals].map(([id, sum]) => {
+    const unique = Math.round(sum.clicks * 0.4);
+    const row = {
+      [`${level}_id`]: id,
+      reach: String(level === "account" ? REACH : Math.round(sum.impressions / (level === "ad" ? (FREQUENCY[id] ?? 1.2) : 2.5))),
+      impressions: String(sum.impressions),
+      spend: sum.spend.toFixed(2),
+      ...(unique && { unique_outbound_clicks: [{ action_type: "outbound_click", value: String(unique) }] }),
+    };
+    return Object.fromEntries(Object.entries(row).filter(([field]) => fields.includes(field)));
+  });
 }
+const isPeriod = (fields, daily) => fields.includes("reach") && !daily;
 
 // Unique across resets and runs, as Meta ids are (the history of changes outlives the fake).
 const newId = () => `9${Date.now()}${String(state.next++).padStart(4, "0")}`;
@@ -989,15 +1008,10 @@ async function meta(req, res, url) {
       return graphError(res, 80000, 2446079, { "x-business-use-case-usage": JSON.stringify({ "1": [{ type: "ads_insights", call_count: 100, estimated_time_to_regain_access: 7 }] }) });
     }
     const level = url.searchParams.get("level");
-    if (level === "account" && url.searchParams.get("fields") === "reach") return send(res, 200, { data: [{ reach: String(REACH) }], paging: { cursors: { before: "b", after: "a" } } });
-    if (level === "campaign" && url.searchParams.get("fields") === "campaign_id,reach,impressions") {
-      return send(res, 200, { data: campaignReach(insights[1]).map((c) => ({ ...c, reach: String(c.reach), impressions: String(c.impressions) })), paging: { cursors: { before: "b", after: "a" } } });
-    }
-    if (level === "adset" && url.searchParams.get("fields") === "adset_id,reach,impressions") {
-      return send(res, 200, { data: adsetReach(insights[1]).map((a) => ({ ...a, reach: String(a.reach), impressions: String(a.impressions) })), paging: { cursors: { before: "b", after: "a" } } });
-    }
-    if (level === "ad" && url.searchParams.get("fields") === "ad_id,reach,impressions" && !url.searchParams.has("time_increment")) {
-      return send(res, 200, { data: adReach(insights[1]).map((a) => ({ ...a, reach: String(a.reach), impressions: String(a.impressions) })), paging: { cursors: { before: "b", after: "a" } } });
+    const fields = (url.searchParams.get("fields") ?? "").split(",");
+    if (isPeriod(fields, url.searchParams.has("time_increment"))) {
+      if (state.scenario === "period_fails") return graphError(res, 2);
+      return send(res, 200, { data: periodRows(insights[1], level, fields), paging: { cursors: { before: "b", after: "a" } } });
     }
     // Without the ad status filter Meta leaves deleted and archived ads out; the app always asks for them.
     const filtering = JSON.parse(url.searchParams.get("filtering") ?? "[]");
@@ -1346,10 +1360,7 @@ async function zernio(req, res, url) {
     const meta = { source: "fake", platform: "metaads" };
     const pagination = { nextCursor: null, hasMore: false };
     const accountId = String(input.adAccountId ?? "").replace(/^act_/, "");
-    if (input.level === "account" && input.fields?.length === 1 && input.fields[0] === "reach") return send(res, 200, { data: [{ reach: REACH }], meta, pagination });
-    if (input.level === "campaign" && input.fields?.join() === "campaign_id,reach,impressions") return send(res, 200, { data: campaignReach(accountId), meta, pagination });
-    if (input.level === "adset" && input.fields?.join() === "adset_id,reach,impressions") return send(res, 200, { data: adsetReach(accountId), meta, pagination });
-    if (input.level === "ad" && input.fields?.join() === "ad_id,reach,impressions" && input.timeIncrement === undefined) return send(res, 200, { data: adReach(accountId), meta, pagination });
+    if (isPeriod(input.fields ?? [], input.timeIncrement !== undefined)) return send(res, 200, { data: periodRows(accountId, input.level, input.fields), meta, pagination });
     if (input.breakdowns) {
       const rows = breakdownRows(input.breakdowns.join(","));
       return rows ? send(res, 200, { data: rows, meta, pagination }) : zernioError(res, 400, "invalid_field_value");

@@ -1,4 +1,4 @@
-import { type BreakdownSegment, type CampaignStatus, OWN_STATUSES, type OwnStatus } from "@/db/schema";
+import { type BreakdownSegment, type CampaignStatus, OWN_STATUSES, type OwnStatus, type PeriodFigures } from "@/db/schema";
 
 /** What Meta says of a video in an ad account's library: only a `ready` one can be an ad's. */
 export type VideoState = "processing" | "ready" | "error";
@@ -44,6 +44,10 @@ export type CampaignDayRow = {
   /** 3-second video plays. */
   videoPlays: bigint | null;
   thruplays: bigint | null;
+  /** Feature 026: the same; purchases and their value (decimal string, account currency) are of one type of purchase. */
+  outboundClicks: bigint | null;
+  purchases: bigint | null;
+  purchaseValue: string | null;
 };
 
 /**
@@ -83,6 +87,8 @@ export type BreakdownLevel = (typeof BREAKDOWN_LEVELS)[number];
 /** Reach and impressions over a whole period by campaign, ad set or ad id (insights `level=campaign|adset|ad`). */
 export type ReachById = Record<string, { reach: number; impressions: number }>;
 export type ReachLevel = "campaign" | "adset" | "ad";
+/** The same read with everything it brings (feature 026); level `account` has one entry, under the ad account's id. */
+export type PeriodById = Record<string, PeriodFigures>;
 
 export type ProviderError =
   /** connection: the token or key no longer works (needs reconnect); account: no access to one ad account. Never retried. */

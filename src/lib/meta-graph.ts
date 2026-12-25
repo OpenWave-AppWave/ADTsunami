@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
-import type { AdObject } from "@/db/schema";
+import type { AdObject, PeriodLevel } from "@/db/schema";
 import { type EditableAd, type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseEditableAd, parseLiveObject, parseSetup, parseTree } from "@/lib/ad-object";
 import { type LiveAdset, parseLiveAdset } from "@/lib/ad-join";
 import type { Place } from "@/lib/ad-edit-text";
@@ -34,10 +34,10 @@ import {
 } from "@/lib/ads-http";
 import { type CreativeRead, graphPreviewHtml, parseGraphCreative, type PreviewFormat, previewSrc } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { type AdAccountInfo, type AdInfo, type AdPixel, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type Outcome, ownStatus, type ProviderError, type ReachById, type ReachLevel, type VideoState, type Window } from "@/lib/ads-types";
+import { type AdAccountInfo, type AdInfo, type AdPixel, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type Outcome, ownStatus, type ProviderError, type PeriodById, type VideoState, type Window } from "@/lib/ads-types";
 import { type FormStatus, formStatus, LIVE_FORM_FIELDS, type LiveForm, readLiveForm } from "@/lib/lead-form";
 import { metaAmountToMajor } from "@/lib/meta-currency";
-import { BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows } from "@/lib/meta-insights";
+import { addPeriodRows, BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows, PERIOD_FIELDS, periodRow } from "@/lib/meta-insights";
 import { isTimeZone } from "@/lib/report-period";
 import { toStorable } from "@/lib/storable";
 
@@ -629,14 +629,14 @@ export async function searchLocations(credentials: NativeCredentials, q: string,
   };
 }
 
-const reachRow = z.object({ campaign_id: GRAPH_ID.optional(), adset_id: GRAPH_ID.optional(), ad_id: GRAPH_ID.optional(), reach: z.string().regex(/^\d{1,18}$/).optional(), impressions: z.string().regex(/^\d{1,18}$/).optional() });
-
 /**
- * Reach and impressions of each campaign (feature 010, frequency alerts), ad set (feature 016, the comparison) or ad
- * (feature 012, fatigue) of an ad account over a whole period.
+ * What Meta counts over a whole period, of the ad account or of each of its campaigns, ad sets or ads: reach, unique
+ * outbound clicks (people, so they add up neither over days nor over objects) and the impressions and spend beside them.
+ * Read for frequency alerts (feature 010), fatigue (012), the comparison (016) and the campaigns view (026). Deleted and
+ * archived ads count, as in the sync.
  */
-export async function insightsReach(credentials: NativeCredentials, accountId: string, level: ReachLevel, since: string, until: string, options: Options = {}): Promise<Outcome<ReachById>> {
-  const found: ReachById = {};
+export async function insightsReach(credentials: NativeCredentials, accountId: string, level: PeriodLevel, since: string, until: string, options: Options = {}): Promise<Outcome<PeriodById>> {
+  const found: PeriodById = {};
   let after: string | undefined;
   for (let n = 0; n < MAX_PAGES; n++) {
     if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
@@ -644,8 +644,9 @@ export async function insightsReach(credentials: NativeCredentials, accountId: s
       bearer: credentials.token,
       query: {
         level,
-        fields: `${level}_id,reach,impressions`,
+        fields: [...(level === "account" ? [] : [`${level}_id`]), ...PERIOD_FIELDS].join(","),
         time_range: JSON.stringify({ since, until }),
+        filtering: ALL_CAMPAIGN_STATUSES,
         limit: "500",
         appsecret_proof: appsecretProof(credentials.token, credentials.appSecret),
         ...(after && { after }),
@@ -653,12 +654,9 @@ export async function insightsReach(credentials: NativeCredentials, accountId: s
       timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
     });
     if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
-    const parsed = page(reachRow).safeParse(result.body);
+    const parsed = page(periodRow).safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
-    for (const r of parsed.data.data) {
-      const id = r[`${level}_id`];
-      if (id) found[id] = { reach: Number(r.reach ?? 0), impressions: Number(r.impressions ?? 0) };
-    }
+    addPeriodRows(found, parsed.data.data, level, accountId);
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
     if (!after) return { ok: true, value: found };
   }
@@ -710,20 +708,6 @@ export async function insightsBreakdown(
   if (after) return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
   const breakdown = parseBreakdownRows(rows, dimension);
   return breakdown ? { ok: true, value: { ...breakdown, pressure } } : { ok: false, error: { kind: "invalid", code: "invalid_response" } };
-}
-
-/** Reach of an ad account over a whole period (people, not additive over days); null when Meta reports none. */
-export async function accountReach(credentials: NativeCredentials, accountId: string, since: string, until: string, options: Options = {}): Promise<Outcome<number | null>> {
-  const result = await adsRequest("meta", "GET", `/act_${accountId}/insights`, {
-    bearer: credentials.token,
-    query: { level: "account", fields: "reach", time_range: JSON.stringify({ since, until }), appsecret_proof: appsecretProof(credentials.token, credentials.appSecret) },
-    timeoutMs: options.timeoutMs ?? MEMBER_TIMEOUT_MS,
-  });
-  if (!result.ok || result.status !== 200) return { ok: false, error: classifyGraphError(result, true) };
-  const parsed = z.object({ data: z.array(z.object({ reach: z.string().regex(/^\d{1,18}$/).optional() })) }).safeParse(result.body);
-  if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
-  const reach = parsed.data.data[0]?.reach;
-  return { ok: true, value: reach === undefined ? null : Number(reach) };
 }
 
 // ---- Publishing (feature 015): reads only; every create goes through adsWrite

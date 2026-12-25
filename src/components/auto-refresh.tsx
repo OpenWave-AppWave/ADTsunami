@@ -14,3 +14,10 @@ export function AutoRefresh({ everyMs }: { everyMs: number }) {
   }, [router, everyMs]);
   return null;
 }
+
+/** Renders the page from the server once more, when something it had to go without has arrived. */
+export function RefreshOnce() {
+  const router = useRouter();
+  useEffect(() => router.refresh(), [router]);
+  return null;
+}

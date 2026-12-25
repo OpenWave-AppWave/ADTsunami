@@ -66,7 +66,7 @@ function reachProvider(fail = { on: false }) {
   const calls: string[][] = [];
   const provider = async () =>
     ({
-      adReach: async (accountId: string, since: string, until: string) => {
+      reach: async (_level: string, accountId: string, since: string, until: string) => {
         calls.push([accountId, since, until]);
         return fail.on ? { ok: false as const, error: { kind: "transient" as const, code: "x" } } : { ok: true as const, value: REACH };
       },

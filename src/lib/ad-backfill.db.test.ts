@@ -34,6 +34,9 @@ const row = (day: string, adId = "79611"): CampaignDayRow => ({
   landingPageViews: BigInt(8),
   videoPlays: null,
   thruplays: null,
+  outboundClicks: BigInt(9),
+  purchases: BigInt(3),
+  purchaseValue: "120.50",
 });
 
 /** A source with data in the given months (one row on each month's first day of the range); every call is recorded. */
@@ -52,7 +55,7 @@ function source(months: string[], answer?: (since: string) => Outcome<Window> | 
 }
 
 const state = async () => (await db.select().from(adBackfill).where(eq(adBackfill.adAccountId, ACCOUNT)))[0];
-const days = async () => (await db.select({ day: adDay.day, fetchedAt: adDay.fetchedAt, linkClicks: adDay.linkClicks }).from(adDay).where(eq(adDay.adAccountId, ACCOUNT)).orderBy(adDay.day));
+const days = async () => (await db.select({ day: adDay.day, fetchedAt: adDay.fetchedAt, linkClicks: adDay.linkClicks, outboundClicks: adDay.outboundClicks, purchases: adDay.purchases, purchaseValue: adDay.purchaseValue }).from(adDay).where(eq(adDay.adAccountId, ACCOUNT)).orderBy(adDay.day));
 /** A running backfill (as a request leaves it, without counting against the member's limit), claimed at the fixed clock. */
 async function startAndClaim(nextUntil = "2026-11-20") {
   const start = { status: "running" as const, nextUntil, failures: 0, error: null, waitUntil: null, finishedAt: null, requestedAt: NOW, requestedById: memberId };
@@ -134,10 +137,10 @@ describe("the worker's backfill", () => {
     ]);
     expect(await state()).toMatchObject({ status: "done", nextUntil: null, fetchedSince: "2026-10-01", lease: null, lockedUntil: null });
     expect(await days()).toEqual([
-      { day: "2026-10-01", fetchedAt: expect.any(Date), linkClicks: BigInt(12) },
-      { day: "2026-11-01", fetchedAt: expect.any(Date), linkClicks: BigInt(12) },
+      { day: "2026-10-01", fetchedAt: expect.any(Date), linkClicks: BigInt(12), outboundClicks: BigInt(9), purchases: BigInt(3), purchaseValue: "120.500000" },
+      { day: "2026-11-01", fetchedAt: expect.any(Date), linkClicks: BigInt(12), outboundClicks: BigInt(9), purchases: BigInt(3), purchaseValue: "120.500000" },
       // The window's day is left as the sync wrote it.
-      { day: "2026-11-21", fetchedAt: old, linkClicks: null },
+      { day: "2026-11-21", fetchedAt: old, linkClicks: null, outboundClicks: null, purchases: null, purchaseValue: null },
     ]);
     const [sum] = await db.select().from(campaignDay).where(and(eq(campaignDay.adAccountId, ACCOUNT), eq(campaignDay.day, "2026-10-01")));
     expect(sum).toMatchObject({ campaignId: "99611", spend: "10.000000", results: "2.0000" });

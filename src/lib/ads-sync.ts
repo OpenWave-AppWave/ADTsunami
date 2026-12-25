@@ -1,9 +1,9 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { ad, adAccount, adDay, adset, adWindow, campaign, campaignDay, campaignReach as campaignReachTable, metaConnection, reachCache, zernioConnect } from "@/db/schema";
+import { ad, adAccount, adDay, adset, adWindow, campaign, campaignDay, campaignReach as campaignReachTable, metaConnection, type PeriodLevel, reachCache, zernioConnect } from "@/db/schema";
 import { applyListing } from "@/lib/ad-accounts";
 import { MEMBER_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "@/lib/ads-http";
-import type { AdAccountInfo, AdList, AdsetInfo, Breakdown, BreakdownLevel, CampaignDayRow, CampaignInfo, ReachById, ReachLevel, Outcome, ProviderError, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, AdList, AdsetInfo, Breakdown, BreakdownLevel, CampaignDayRow, CampaignInfo, PeriodById, ReachById, ReachLevel, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { markBroken, nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db, withoutQueryValues } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
@@ -32,10 +32,8 @@ export type Provider = {
   campaigns: (accountId: string, currency: string, deadline: number) => Promise<Outcome<CampaignInfo[]>>;
   adsets: (accountId: string, currency: string, deadline: number) => Promise<Outcome<AdsetInfo[]>>;
   ads: (accountId: string, deadline: number) => Promise<Outcome<AdList>>;
-  reach: (accountId: string, since: string, until: string) => Promise<Outcome<number | null>>;
-  campaignReach: (accountId: string, since: string, until: string) => Promise<Outcome<ReachById>>;
-  adsetReach: (accountId: string, since: string, until: string) => Promise<Outcome<ReachById>>;
-  adReach: (accountId: string, since: string, until: string) => Promise<Outcome<ReachById>>;
+  /** What Meta counts over the whole period, of the account or of each object of a level. */
+  reach: (level: PeriodLevel, accountId: string, since: string, until: string) => Promise<Outcome<PeriodById>>;
   /** `pressure`: Meta's usage headers asked to slow down (Zernio passes none). */
   breakdown: (accountId: string, level: BreakdownLevel, objectId: string | null, dimension: Dimension, since: string, until: string) => Promise<Outcome<Breakdown & { pressure?: Window["pressure"] }>>;
 };
@@ -55,10 +53,7 @@ export async function providerFor(connection: Connection, timeoutMs = WORKER_TIM
       campaigns: (id, currency, deadline) => graph.campaigns(credentials, id, currency, options(deadline)),
       adsets: (id, currency, deadline) => graph.adsets(credentials, id, currency, options(deadline)),
       ads: (id, deadline) => graph.ads(credentials, id, options(deadline)),
-      reach: (id, since, until) => graph.accountReach(credentials, id, since, until, options()),
-      campaignReach: (id, since, until) => graph.insightsReach(credentials, id, "campaign", since, until, options()),
-      adsetReach: (id, since, until) => graph.insightsReach(credentials, id, "adset", since, until, options()),
-      adReach: (id, since, until) => graph.insightsReach(credentials, id, "ad", since, until, options()),
+      reach: (level, id, since, until) => graph.insightsReach(credentials, id, level, since, until, options()),
       breakdown: (id, level, objectId, dimension, since, until) => graph.insightsBreakdown(credentials, id, level, objectId, dimension, since, until, options()),
     };
   }
@@ -71,10 +66,7 @@ export async function providerFor(connection: Connection, timeoutMs = WORKER_TIM
     campaigns: (id, _currency, deadline) => zernio.liveCampaigns(setting.key, accountId, id, options(deadline)),
     adsets: (id, _currency, deadline) => zernio.liveAdsets(setting.key, accountId, id, options(deadline)),
     ads: (id, deadline) => zernio.storedAds(setting.key, accountId, id, options(deadline)),
-    reach: (id, since, until) => zernio.accountReach(setting.key, accountId, id, since, until, options()),
-    campaignReach: (id, since, until) => zernio.insightsReach(setting.key, accountId, id, "campaign", since, until, options()),
-    adsetReach: (id, since, until) => zernio.insightsReach(setting.key, accountId, id, "adset", since, until, options()),
-    adReach: (id, since, until) => zernio.insightsReach(setting.key, accountId, id, "ad", since, until, options()),
+    reach: (level, id, since, until) => zernio.insightsReach(setting.key, accountId, id, level, since, until, options()),
     breakdown: (id, level, objectId, dimension, since, until) => zernio.insightsBreakdown(setting.key, accountId, id, level, objectId, dimension, since, until, options()),
   };
 }
@@ -354,6 +346,9 @@ export async function rewriteDays(tx: Tx, accountId: string, since: string, unti
         landingPageViews: r.landingPageViews,
         videoPlays: r.videoPlays,
         thruplays: r.thruplays,
+        outboundClicks: r.outboundClicks,
+        purchases: r.purchases,
+        purchaseValue: r.purchaseValue,
         fetchedAt: now,
       })),
     );
@@ -452,7 +447,7 @@ export async function campaignReach(
   const [row] = await db.select({ connection: metaConnection }).from(adAccount).innerJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId)).where(and(eq(adAccount.id, adAccountId), eq(metaConnection.status, "ok")));
   if (!row) return cached?.campaigns ?? null;
   const provider = await (deps.provider ?? ((c: Connection) => providerFor(c)))(row.connection);
-  const result = provider ? await withoutQueryValues(provider.campaignReach(adAccountId, since, day)) : null;
+  const result = provider ? await withoutQueryValues(provider.reach("campaign", adAccountId, since, day)) : null;
   if (!result?.ok) return cached?.campaigns ?? null;
   const values = { adAccountId, windowDays, day, campaigns: result.value, fetchedAt: now };
   await db.insert(campaignReachTable).values(values).onConflictDoUpdate({ target: [campaignReachTable.adAccountId, campaignReachTable.windowDays, campaignReachTable.day], set: { campaigns: result.value, fetchedAt: now } });
@@ -480,7 +475,7 @@ export async function adWindowReach(adAccountId: string, today: string, deps: Pr
   const [row] = await db.select({ connection: metaConnection }).from(adAccount).innerJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId)).where(and(eq(adAccount.id, adAccountId), eq(metaConnection.status, "ok")));
   if (!row) return fallback;
   const provider = await (deps.provider ?? ((c: Connection) => providerFor(c)))(row.connection);
-  const result = provider ? await withoutQueryValues(provider.adReach(adAccountId, addDays(today, -6), today)) : null;
+  const result = provider ? await withoutQueryValues(provider.reach("ad", adAccountId, addDays(today, -6), today)) : null;
   if (!result?.ok) return fallback;
   const readAt = new Date();
   await db.transaction(async (tx) => {
@@ -510,10 +505,11 @@ export async function accountReach(adAccountId: string, since: string, until: st
   const [row] = await db.select({ connection: metaConnection }).from(adAccount).innerJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId)).where(and(eq(adAccount.id, adAccountId), eq(metaConnection.status, "ok")));
   if (!row) return cached?.reach ?? null;
   const provider = await (deps.provider ?? ((c: Connection) => providerFor(c, MEMBER_TIMEOUT_MS)))(row.connection);
-  const result = provider ? await withoutQueryValues(provider.reach(adAccountId, since, until)) : null;
+  const result = provider ? await withoutQueryValues(provider.reach("account", adAccountId, since, until)) : null;
   if (!result?.ok) return cached?.reach ?? null;
-  await db.insert(reachCache).values({ key, reach: result.value, fetchedAt: new Date() }).onConflictDoUpdate({ target: reachCache.key, set: { reach: result.value, fetchedAt: new Date() } });
-  return result.value;
+  const reach = result.value[adAccountId]?.reach ?? null;
+  await db.insert(reachCache).values({ key, reach, fetchedAt: new Date() }).onConflictDoUpdate({ target: reachCache.key, set: { reach, fetchedAt: new Date() } });
+  return reach;
 }
 
 /**
@@ -528,8 +524,7 @@ export async function objectReach(level: ReachLevel, adAccountId: string, id: st
   const [row] = await db.select({ connection: metaConnection }).from(adAccount).innerJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId)).where(and(eq(adAccount.id, adAccountId), eq(metaConnection.status, "ok")));
   if (!row) return cached?.reach ?? null;
   const provider = await (deps.provider ?? ((c: Connection) => providerFor(c, MEMBER_TIMEOUT_MS)))(row.connection);
-  const read = provider && { campaign: provider.campaignReach, adset: provider.adsetReach, ad: provider.adReach }[level];
-  const result = read ? await withoutQueryValues(read(adAccountId, since, until)) : null;
+  const result = provider ? await withoutQueryValues(provider.reach(level, adAccountId, since, until)) : null;
   if (!result?.ok) return cached?.reach ?? null;
   const reach = result.value[id]?.reach ?? null;
   await db.insert(reachCache).values({ key, reach, fetchedAt: new Date() }).onConflictDoUpdate({ target: reachCache.key, set: { reach, fetchedAt: new Date() } });

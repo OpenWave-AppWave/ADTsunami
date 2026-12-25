@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { BreakdownSegment } from "@/db/schema";
-import type { CampaignDayRow } from "@/lib/ads-types";
+import type { BreakdownSegment, PeriodLevel } from "@/db/schema";
+import type { CampaignDayRow, PeriodById } from "@/lib/ads-types";
 import { toStorable } from "@/lib/storable";
 
 /** The insights fields both sources request (Meta directly, or through Zernio's raw query). */
@@ -21,6 +21,9 @@ export const INSIGHTS_FIELDS = [
   "inline_link_clicks",
   "actions",
   "video_thruplay_watched_actions",
+  // Feature 026: clicks that lead away from Meta, and the value of purchases (their number is in `actions`).
+  "outbound_clicks",
+  "action_values",
 ] as const;
 
 const decimal = z.string().regex(/^\d{1,14}(\.\d{1,8})?$/);
@@ -29,6 +32,7 @@ const count = z.string().regex(/^\d{1,18}$/);
 // Meta reports results as [{indicator: "actions:lead", values: [{value: "5"}]}] (inner shape not documented in full).
 const result = z.object({ indicator: z.string().max(200).optional(), values: z.array(z.object({ value: z.union([decimal, z.number().nonnegative()]) })).optional() });
 const actions = z.array(z.object({ action_type: z.string().max(200), value: z.union([count, z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)]) }));
+const actionValues = z.array(z.object({ action_type: z.string().max(200), value: z.union([decimal, z.number().nonnegative().max(1e13)]) }));
 
 const row = z.object({
   campaign_id: z.string().regex(/^\d{1,32}$/),
@@ -69,6 +73,34 @@ function actionOf(raw: unknown, type: string): bigint | null {
   return found ? BigInt(found.value) : BigInt(0);
 }
 
+// The types overlap (each holds the next), so they are never added up: the widest one a row has counts.
+const PURCHASES = ["omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase"];
+
+/** Purchases of one row and their value, both of the same type; null for what came in a shape we do not know. */
+function purchasesOf(rawActions: unknown, rawValues: unknown): Pick<CampaignDayRow, "purchases" | "purchaseValue"> {
+  const counted = actions.safeParse(rawActions ?? []);
+  if (!counted.success) return { purchases: null, purchaseValue: null };
+  const type = PURCHASES.find((p) => counted.data.some((a) => a.action_type === p));
+  if (!type) return { purchases: BigInt(0), purchaseValue: "0" };
+  const values = actionValues.safeParse(rawValues ?? []);
+  return { purchases: actionOf(rawActions, type), purchaseValue: values.success ? String(values.data.find((a) => a.action_type === type)?.value ?? 0) : null };
+}
+
+const people = z.union([count, z.number().int().nonnegative()]);
+const id = z.string().regex(/^\d{1,32}$/);
+/** One row of a whole period (no daily split), the same natively and through Zernio, which passes on Meta's. */
+export const periodRow = z.object({ campaign_id: id.optional(), adset_id: id.optional(), ad_id: id.optional(), reach: people.optional(), impressions: people.optional(), spend: decimal.optional(), unique_outbound_clicks: z.unknown().optional() });
+export const PERIOD_FIELDS = ["reach", "impressions", "spend", "unique_outbound_clicks"] as const;
+
+/** Rows of a period into `found`, by the id of their level; the account's one row under `accountId`. */
+export function addPeriodRows(found: PeriodById, rows: z.infer<typeof periodRow>[], level: PeriodLevel, accountId: string) {
+  for (const r of rows) {
+    const key = level === "account" ? accountId : r[`${level}_id`];
+    const unique = actionOf(r.unique_outbound_clicks, "outbound_click");
+    if (key) found[key] = { reach: Number(r.reach ?? 0), impressions: Number(r.impressions ?? 0), spend: Number(r.spend ?? 0), uniqueOutboundClicks: unique === null ? null : Number(unique) };
+  }
+}
+
 /** Parses Meta insights rows (level=ad, time_increment=1); null when any row does not have the expected shape. */
 export function parseInsightRows(rows: unknown[]): CampaignDayRow[] | null {
   const parsed: CampaignDayRow[] = [];
@@ -95,6 +127,8 @@ export function parseInsightRows(rows: unknown[]): CampaignDayRow[] | null {
       landingPageViews: actionOf(extra.actions, "landing_page_view"),
       videoPlays: actionOf(extra.actions, "video_view"),
       thruplays: actionOf(extra.video_thruplay_watched_actions, "video_view"),
+      outboundClicks: actionOf(extra.outbound_clicks, "outbound_click"),
+      ...purchasesOf(extra.actions, extra.action_values),
     });
   }
   return parsed;

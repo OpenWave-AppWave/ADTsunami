@@ -45,7 +45,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   CPL or the period's average) and `analysis-views.ts` (views saved for the team); changes to
   campaigns, ad sets and ads (feature 014): `ad-changes.ts`; the campaigns view `/campaigns` (feature 022): `ads-tree.ts`
   (every campaign, ad set or ad of an account with its switch, budget, figures and verdict; filters in the URL; sums and
-  ratios are those of `ad-analysis.ts`), `tree-stats.ts` (pure: the statistics to pick, and the cookies that remember them); lead forms
+  ratios are those of `ad-analysis.ts`), `tree-stats.ts` (pure: the statistics to pick, and the cookies that remember them), `period-figures.ts`
+  (feature 026: reach and unique outbound clicks, read from Meta per account, level and period, kept 6 h in
+  `period_cache`); lead forms
   `/campaigns/forms` (feature 022): `lead-form.ts` (pure: the form as members edit it, Meta's limits, both request bodies
   and the way back from a live form), `lead-forms.ts` (list, create, archive), `lead-form-proposal.ts` (the AI's draft),
   `form-words.ts` (what a lead's keys said, for forms made here);
@@ -233,6 +235,12 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   no proposal that rests on leads, no verdict or score unless it does well even without the missing ones, no place in an
   average or the digest's ranking; alerts take Meta's count when it is higher. Such places show `LeadsUnreadNote` or the same in
   words. Everything else on the account is judged as always; only autopilot stops for the whole account.
+- People do not add up over days or objects: reach and unique outbound clicks come only from one read of the whole period
+  (`readPeriod`), their totals only from Meta's row of the account, open campaign or ad set, and frequency and the cost of
+  a unique click use the impressions and spend of that same read. They are read only when shown, sorted by or exported
+  (`needsPeriod`), after the page has rendered; a failed or slow read shows "—" with one line why. Outbound clicks
+  and purchases of `ad_day` are unknown for the whole period when one of its days is (`sumsOf`, and `READ_AS` in
+  `ads-tree.ts` for sorting), and purchases also when Meta reported none. ROAS from leads needs leads that are known.
 - A list from Meta or Zernio that announces more without a cursor is an error. An empty list, or one that leaves out the
   parent of a living object, never marks anything deleted (`storeObjects`).
 - A new ad goes only on a Page the ad account may promote (`livePages`), read again before the summary. For an EU

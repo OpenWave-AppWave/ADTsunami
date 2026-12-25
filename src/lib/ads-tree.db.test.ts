@@ -6,6 +6,7 @@ import { accountTotals, adAnalysis, analysisRows, RATIOS, ratiosOf, type Sums, s
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
 import { adsTree, parseTreeFilters, TREE_LEVELS, TREE_PAGE, TREE_SORTS, type TreeLevel } from "@/lib/ads-tree";
 import { db } from "@/lib/db";
+import { type PeriodReads, periodLevels } from "@/lib/period-figures";
 import { addDays } from "@/lib/report-period";
 import { FIGURE_KEYS } from "@/lib/tree-stats";
 import { knowLeads } from "@/test/leads-known";
@@ -116,7 +117,7 @@ describe("adsTree", () => {
     const f = { period: parseTreeFilters({}, TODAY).period, campaign: null, adset: null, status: null, format: null, tired: false };
     // Video figures count for video ads only, and days that did not report a figure leave its ratio alone.
     await db.update(ad).set({ creative: { format: "video", leadFormId: "3001" } as never }).where(eq(ad.id, "31"));
-    await db.update(adDay).set({ linkClicks: BigInt(8), landingPageViews: BigInt(4), videoPlays: BigInt(300), thruplays: BigInt(60) }).where(and(inArray(adDay.adId, ["31", "33"]), gte(adDay.day, addDays(TODAY, -1))));
+    await db.update(adDay).set({ linkClicks: BigInt(8), landingPageViews: BigInt(4), videoPlays: BigInt(300), thruplays: BigInt(60), outboundClicks: BigInt(5), purchases: BigInt(2), purchaseValue: "99.5" }).where(and(inArray(adDay.adId, ["31", "33"]), gte(adDay.day, addDays(TODAY, -1))));
     const SUMS = Object.keys(sumsOf({})) as (keyof Sums)[];
     const figures = (r: Sums) => SUMS.map((key) => [key, r[key]]);
     for (const level of TREE_LEVELS) {
@@ -265,5 +266,126 @@ describe("adsTree", () => {
     expect([first.rows.length, first.total, second.rows.map((r) => r.id)]).toEqual([TREE_PAGE, TREE_PAGE + 3, ["5050", "5051", "5052"]]);
     // The export asks for every row at once.
     expect((await adsTree(account, parseTreeFilters({ level: "ad", q: "seria" }, TODAY), DEFAULT_SCORE_RULES, 10_000)).rows).toHaveLength(TREE_PAGE + 3);
+  });
+});
+
+// Feature 026, on an account of its own: three campaigns with an ad set and an ad each, the first with two of both.
+describe("reach, outbound clicks, purchases and ROAS", () => {
+  const shop = { id: "2203", timeZone: "Europe/Warsaw", currency: "PLN" };
+  const of = (reach: number, impressions: number, unique: number | null, spend = 10) => ({ reach, impressions, spend, uniqueOutboundClicks: unique });
+  // People overlap: the ad set reached 700, its ads 500 and 400; the account 1000, its campaigns 900 and 300.
+  const PERIOD: PeriodReads = {
+    account: { "2203": of(1000, 3000, 80, 200) },
+    campaign: { "41": of(900, 2250, 60, 150), "42": of(300, 600, 0), "43": of(0, 0, 0, 0) },
+    adset: { "51": of(700, 1400, 50, 100), "52": of(350, 850, 15, 50) },
+    ad: { "61": of(500, 900, 30, 60), "62": of(400, 500, 25, 40), "63": of(0, 850, 15, 50) },
+  };
+  const view = (params: Record<string, string> = {}, period = PERIOD) => adsTree(shop, parseTreeFilters(params, TODAY), DEFAULT_SCORE_RULES, TREE_PAGE, period);
+  const get = async (id: string, params: Record<string, string>, period = PERIOD) => (await view(params, period)).rows.find((r) => r.id === id);
+  const home = { "61": ["41", "51"], "62": ["41", "51"], "63": ["41", "52"], "64": ["42", "53"], "65": ["43", "54"] } as const;
+  type Day = { outbound?: number | null; purchases?: number | null; value?: string | null; spend?: string };
+  const day = (adId: keyof typeof home, back: number, { outbound = 0, purchases = 0, value = "0", spend = "10" }: Day = {}) => ({
+    adId, day: addDays(TODAY, -back), adAccountId: "2203", campaignId: home[adId][0], adsetId: home[adId][1], spend, impressions: BigInt(100), clicks: BigInt(5),
+    outboundClicks: outbound === null ? null : BigInt(outbound), purchases: purchases === null ? null : BigInt(purchases), purchaseValue: value,
+  });
+  const won = (adId: keyof typeof home, value: string | null, currency: string | null, stage: "won" | "new" = "won") => ({ source: "zernio" as const, metaLeadId: randomBytes(6).toString("hex"), adAccountId: "2203", campaignId: home[adId][0], adsetId: home[adId][1], adId, createdTime: new Date(), intakeAt: new Date(), stage, value, currency });
+
+  beforeAll(async () => {
+    const on = { ownStatus: "active", effectiveStatus: "ACTIVE" } as const;
+    await db.insert(adAccount).values({ ...shop, name: "Sklep", status: 1, tracked: true });
+    await db.insert(campaign).values(["41", "42", "43"].map((id) => ({ id, adAccountId: "2203", name: `Kampania ${id}`, status: "active" as const })));
+    await db.insert(adset).values(([["51", "41"], ["52", "41"], ["53", "42"], ["54", "43"]] as const).map(([id, campaignId]) => ({ id, campaignId, adAccountId: "2203", name: `Zestaw ${id}`, ...on })));
+    await db.insert(ad).values(Object.entries(home).map(([id, [campaignId, adsetId]]) => ({ id, adAccountId: "2203", campaignId, adsetId, name: `Reklama ${id}`, ...on })));
+    await db.insert(adDay).values([
+      day("61", 0, { outbound: 7, purchases: 2, value: "300.50" }),
+      day("61", 1, { outbound: 3 }),
+      day("62", 0, { outbound: 4 }),
+      day("64", 0, { outbound: 6, purchases: 1, value: "50" }),
+      // Stored before these were read.
+      day("64", 2, { outbound: null, purchases: null, value: null }),
+    ]);
+    await db.insert(lead).values([won("61", "500", "PLN"), won("61", null, null), won("61", "900", "EUR"), won("62", null, null), won("62", "80", "EUR"), won("64", null, null, "new")]);
+    await knowLeads();
+  });
+
+  it("takes people from Meta's row of the object, with the impressions and the spend of the same read", async () => {
+    expect(await get("51", { level: "adset" })).toMatchObject({ reach: 700, frequency: 2, uniqueOutboundClicks: 50, uniqueOutboundCtr: 50 / 700, costPerUniqueOutboundClick: 2, impressions: 300 });
+    expect(await get("61", { level: "ad" })).toMatchObject({ reach: 500, frequency: 1.8 });
+    // Nobody reached is a zero; impressions without anybody reached is a figure Meta left out; no row at all is not known.
+    expect(await get("43", {})).toMatchObject({ reach: 0, frequency: null, uniqueOutboundCtr: null, costPerUniqueOutboundClick: null });
+    expect(await get("63", { level: "ad" })).toMatchObject({ reach: null, frequency: null, uniqueOutboundClicks: 15 });
+    expect(await get("64", { level: "ad" })).toMatchObject({ reach: null, frequency: null, uniqueOutboundClicks: null });
+    expect(await get("61", { level: "ad" }, {})).toMatchObject({ reach: null, frequency: null, uniqueOutboundCtr: null, spend: 20 });
+  });
+
+  it("totals are Meta's own row of what is open, never a sum, and unknown for a searched or filtered list", async () => {
+    expect((await view()).listed).toMatchObject({ reach: 1000, frequency: 3, uniqueOutboundClicks: 80, costPerUniqueOutboundClick: 2.5 });
+    expect((await view({ level: "ad" })).listed).toMatchObject({ reach: 1000 });
+    expect((await view({ level: "adset", campaign: "41" })).listed).toMatchObject({ reach: 900, frequency: 2.5 });
+    expect((await view({ level: "ad", adset: "51" })).listed).toMatchObject({ reach: 700, frequency: 2 });
+    for (const some of [{ q: "reklama" }, { state: "on" }] as Record<string, string>[]) expect((await view({ level: "ad", ...some })).listed, JSON.stringify(some)).toMatchObject({ reach: null, frequency: null, uniqueOutboundClicks: null, spend: 50 });
+    // The campaign of an open ad set shows that ad set's days, so its people too.
+    expect((await view({ level: "campaign", adset: "51" })).rows).toMatchObject([{ id: "41", spend: 30, reach: 700 }]);
+  });
+
+  it("names the levels to read: the rows' and the one the total comes from", () => {
+    const levels = (params: Record<string, string>, total?: boolean) => periodLevels(parseTreeFilters(params, TODAY), total);
+    expect(levels({})).toEqual(["campaign", "account"]);
+    expect(levels({ level: "ad", campaign: "41" })).toEqual(["ad", "campaign"]);
+    expect(levels({ level: "campaign", campaign: "41" })).toEqual(["campaign"]);
+    expect(levels({ level: "ad", adset: "51" })).toEqual(["ad", "adset"]);
+    expect(levels({ level: "campaign", adset: "51" })).toEqual(["adset"]);
+    expect(levels({ level: "ad", q: "x" })).toEqual(["ad"]);
+    expect(levels({ level: "adset", state: "off" })).toEqual(["adset"]);
+    expect(levels({ level: "ad" }, false)).toEqual(["ad"]);
+  });
+
+  it("purchases are unknown when Meta reported none or a day is missing, also in the total", async () => {
+    expect(await get("61", { level: "ad" })).toMatchObject({ outboundClicks: 10, purchases: 2, purchaseValue: 300.5, roasMeta: 300.5 / 20 });
+    expect(await get("62", { level: "ad" })).toMatchObject({ outboundClicks: 4, purchases: null, purchaseValue: null, roasMeta: null });
+    expect(await get("64", { level: "ad" })).toMatchObject({ outboundClicks: null, purchases: null, purchaseValue: null, roasMeta: null, spend: 20 });
+    // An ad that never ran takes nothing from the sum; one with an unknown day does.
+    expect((await view({ level: "ad", campaign: "41" })).listed).toMatchObject({ outboundClicks: 14, purchases: 2, purchaseValue: 300.5, roasMeta: 300.5 / 30 });
+    expect((await view()).listed).toMatchObject({ outboundClicks: null, purchases: null, roasMeta: null, spend: 50 });
+    expect((await view({ period: "today" })).listed).toMatchObject({ outboundClicks: 17, purchases: 3, purchaseValue: 350.5 });
+  });
+
+  it("revenue is won leads' amounts in the account's currency, unknown when none has one", async () => {
+    expect(await get("61", { level: "ad" })).toMatchObject({ won: 3, revenue: 500, roasLeads: 25 });
+    expect(await get("62", { level: "ad" })).toMatchObject({ won: 2, revenue: null, roasLeads: null });
+    expect(await get("64", { level: "ad" })).toMatchObject({ won: 0, revenue: 0, roasLeads: 0 });
+    // Nothing spent: nothing to divide by.
+    expect(await get("65", { level: "ad" })).toMatchObject({ spend: 0, revenue: 0, roasLeads: null, roasMeta: null });
+    expect((await view()).listed).toMatchObject({ revenue: 500, roasLeads: 10 });
+    expect((await view({ level: "ad", q: "reklama 62" })).listed).toMatchObject({ revenue: null, roasLeads: null });
+  });
+
+  it("ROAS from leads is unknown where leads are not known, up to the total", async () => {
+    await db.update(ad).set({ creative: null }).where(eq(ad.id, "64"));
+    try {
+      expect(await get("64", { level: "ad" })).toMatchObject({ roasLeads: null });
+      expect(await get("42", {})).toMatchObject({ roasLeads: null });
+      expect(await get("41", {})).toMatchObject({ roasLeads: 500 / 30 });
+      const all = await view();
+      expect([all.listed?.roasLeads, all.totals.roasLeads]).toEqual([null, null]);
+      expect((await view({ level: "ad", campaign: "41" })).listed).toMatchObject({ roasLeads: 500 / 30 });
+      for (const dir of ["asc", "desc"]) expect((await view({ sort: "roasLeads", dir })).rows.map((r) => r.id), dir).toEqual(["41", "42", "43"]);
+      expect((await analysisRows(shop, { ...parseTreeFilters({}, TODAY), level: "ad", campaign: null, adset: null, status: null, format: null, tired: false })).find((r) => r.key === "61")).toMatchObject({ purchases: 2, revenue: 500 });
+    } finally {
+      await knowLeads();
+    }
+  });
+
+  it("sorts by each of them, what is not known last either way", async () => {
+    const ids = async (sort: string, dir: string) => (await view({ level: "ad", sort, dir })).rows.map((r) => r.id);
+    expect(await ids("reach", "desc")).toEqual(["61", "62", "63", "64", "65"]);
+    expect(await ids("reach", "asc")).toEqual(["62", "61", "63", "64", "65"]);
+    for (const level of TREE_LEVELS)
+      for (const sort of FIGURE_KEYS)
+        for (const dir of ["asc", "desc"] as const) {
+          const values = (await view({ level, sort, dir })).rows.map((r) => r[sort]);
+          const known = values.filter((v) => v !== null);
+          expect(values, `${level} ${sort} ${dir}`).toEqual([...[...known].sort((a, b) => (dir === "asc" ? a - b : b - a)), ...values.slice(known.length).map(() => null)]);
+        }
   });
 });

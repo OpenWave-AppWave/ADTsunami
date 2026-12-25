@@ -1,19 +1,25 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { isExplained, type Stat, STAT_GROUPS, STAT_KEYS, STAT_SETS, STATS, type StatSet, STATS_COOKIE, statsCookie } from "@/lib/tree-stats";
+import { isExplained, needsPeriod, type Stat, STAT_GROUPS, STAT_KEYS, STAT_SETS, STATS, type StatSet, STATS_COOKIE, statsCookie } from "@/lib/tree-stats";
 import { setCookie } from "@/lib/use-cookie";
 import { chip } from "../accounts/[id]/analysis-parts";
 
-/** Which statistics the table and the cards show: three ready sets, or one by one. Remembered in this browser. */
+/** Which statistics the table and the cards show: four ready sets, or one by one. Remembered in this browser. */
 export function StatsPicker({ picked }: { picked: Stat[] }) {
   const t = useTranslations("campaigns");
   const id = useId();
-  const pick = (stats: readonly Stat[]) => setCookie(STATS_COOKIE, statsCookie(STAT_KEYS.filter((key) => stats.includes(key))));
+  const router = useRouter();
+  const pick = (stats: readonly Stat[]) => {
+    setCookie(STATS_COOKIE, statsCookie(STAT_KEYS.filter((key) => stats.includes(key))));
+    // The page reads these from Meta only when one is shown: it has not brought them yet.
+    if (needsPeriod(stats) && !needsPeriod(picked)) router.refresh();
+  };
   const isSet = (set: readonly Stat[]) => set.length === picked.length && set.every((key) => picked.includes(key));
   return (
     <Popover>

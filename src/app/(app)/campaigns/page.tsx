@@ -1,10 +1,12 @@
+import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { cn } from "cn";
-import { AutoRefresh } from "@/components/auto-refresh";
+import { AutoRefresh, RefreshOnce } from "@/components/auto-refresh";
 import { CampaignTabs } from "@/components/campaign-tabs";
 import { DateField } from "@/components/date-field";
 import { EmptyState } from "@/components/empty-state";
@@ -28,9 +30,10 @@ import { adsTree, EXPORT_MAX, parseTreeFilters, TREE_LEVELS, TREE_PAGE, TREE_STA
 import { syncWindow } from "@/lib/ads-sync";
 import { withoutQueryValues } from "@/lib/db";
 import { newAdLink } from "@/lib/new-ad-link";
+import { knownPeriod, periodLevels, readPeriod } from "@/lib/period-figures";
 import { requireMember } from "@/lib/session";
 import { statsScopes } from "@/lib/stats";
-import { STATS_COOKIE, VIEW_COOKIE } from "@/lib/tree-stats";
+import { needsPeriod, parseStats, STATS_COOKIE, VIEW_COOKIE } from "@/lib/tree-stats";
 import { RefreshButton } from "../accounts/account-controls";
 import { CampaignList } from "./campaign-list";
 import { ChangeNotice } from "./change-controls";
@@ -45,7 +48,7 @@ type SearchParams = Record<string, string | string[] | undefined>;
 
 /** One ad account's campaigns, ad sets and ads (feature 022), each with its switch, budget, results and actions; every filter lives in the URL. */
 export default async function CampaignsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  await requireMember();
+  const { user } = await requireMember();
   const [params, store, { accounts }, t, all, format] = await Promise.all([searchParams, cookies(), statsScopes(), getTranslations("campaigns"), getTranslations(), getFormatter()]);
   const account = accounts.find((a) => a.id === params.account) ?? accounts[0];
   if (!account) {
@@ -71,7 +74,10 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
   const { until: today } = syncWindow(account.timeZone);
   // The address says the view, else the one chosen last.
   const f = parseTreeFilters({ ...params, view: params.view ?? store.get(VIEW_COOKIE)?.value }, today);
-  const [tree, access, detail] = await Promise.all([scoreRules().then((rules) => withoutQueryValues(adsTree(account, f, rules))), accessFor(account.id), accountDetail(account.id)]);
+  // Reach and what goes with it come from Meta: only when shown, and the page never waits for them (`PeriodNote`).
+  const levels = needsPeriod([...parseStats(store.get(STATS_COOKIE)?.value), f.sort]) ? periodLevels(f) : [];
+  const [rules, period] = await Promise.all([scoreRules(), withoutQueryValues(knownPeriod(account.id, f.period, levels))]);
+  const [tree, access, detail] = await Promise.all([withoutQueryValues(adsTree(account, f, rules, TREE_PAGE, period)), accessFor(account.id), accountDetail(account.id)]);
 
   // Only a scope of this account travels on.
   const applied: TreeFilters = { ...f, campaign: tree.campaign?.id ?? null, adset: tree.adset?.id ?? null };
@@ -255,6 +261,19 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             </ol>
           </nav>
         )}
+        {tree.rows.length > 0 && levels.some((level) => !period[level]) && (
+          // A boundary of its own for every render: one that is already shown would hold the rows until the read is over.
+          <Suspense
+            key={randomUUID()}
+            fallback={
+              <p role="status" className="text-sm text-text-secondary">
+                {t("period.loading")}
+              </p>
+            }
+          >
+            <PeriodNote read={readPeriod(user.id, account.id, f.period, levels)} />
+          </Suspense>
+        )}
         {tree.rows.length > 0 ? (
           <CampaignList
             key={href({}, f.page)}
@@ -320,5 +339,17 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
         )}
       </section>
     </div>
+  );
+}
+
+/** Once Meta's figures of the whole period are read, the page renders again with them; else one line says why they are missing. */
+async function PeriodNote({ read }: { read: ReturnType<typeof readPeriod> }) {
+  const [t, error] = await Promise.all([getTranslations("campaigns.period"), read]);
+  return error ? (
+    <p role="status" className="max-w-prose text-sm text-text-secondary">
+      {t(error)}
+    </p>
+  ) : (
+    <RefreshOnce />
   );
 }

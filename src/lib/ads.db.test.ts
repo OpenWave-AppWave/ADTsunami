@@ -58,11 +58,13 @@ const dayRow = (campaignId: string, day: string, spend: string, adId = `${campai
   landingPageViews: BigInt(9),
   videoPlays: BigInt(0),
   thruplays: BigInt(0),
+  outboundClicks: BigInt(11),
+  purchases: BigInt(2),
+  purchaseValue: "199.90",
 });
 const noCampaigns = async () => ({ ok: true as const, value: [] });
 const notRead = async () => ({ ok: false as const, error: { kind: "transient" as const, code: "timeout" } });
-const noReach = async () => ({ ok: true as const, value: null });
-const noCampaignReach = async () => ({ ok: true as const, value: {} });
+const noReach = async () => ({ ok: true as const, value: {} });
 const noBreakdown = async () => ({ ok: true as const, value: { segments: [], resultType: null } });
 const provider = (days: Outcome<Window>, campaigns: () => Promise<Outcome<CampaignInfo[]>> = noCampaigns) => async () => ({
   list: listOk([]),
@@ -71,9 +73,6 @@ const provider = (days: Outcome<Window>, campaigns: () => Promise<Outcome<Campai
   adsets: notRead,
   ads: notRead,
   reach: noReach,
-  campaignReach: noCampaignReach,
-  adsetReach: noCampaignReach,
-  adReach: noCampaignReach,
   breakdown: noBreakdown,
 });
 
@@ -297,9 +296,6 @@ describe("tracking and sync", () => {
       adsets: notRead,
       ads: notRead,
       reach: noReach,
-      campaignReach: noCampaignReach,
-      adsetReach: noCampaignReach,
-      adReach: noCampaignReach,
       breakdown: noBreakdown,
     });
     await syncAccount(claim, { provider: replacedMeanwhile });

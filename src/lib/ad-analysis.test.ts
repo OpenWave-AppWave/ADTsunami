@@ -103,9 +103,17 @@ const raw = (extra: Partial<RawRow> = {}): RawRow => ({
   videoImpressions: null,
   thruplays: null,
   holdPlays: null,
+  outboundClicks: null,
+  purchases: null,
+  purchaseValue: null,
   leads: 0,
   qualified: 0,
   won: 0,
+  revenue: 0,
+  reach: null,
+  reachImpressions: null,
+  uniqueOutboundClicks: null,
+  uniqueOutboundSpend: null,
   ...extra,
 });
 const basis = { kind: "target" as const, cpl: 20 };

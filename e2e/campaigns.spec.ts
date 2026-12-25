@@ -87,6 +87,10 @@ test("the table as it is filtered is saved as CSV, and a refresh can be asked fo
   const lines = (await readFile(await download.path(), "utf8")).trim().split("\r\n");
   expect(lines).toHaveLength(4);
   expect(lines[0]).toContain('"level","id","name"');
+  // Reach is read for the file too: 8,500 impressions of the carousel shown 3.5 times to each person.
+  const cells = lines.map((line) => line.split(",").map((cell) => cell.replaceAll('"', "")));
+  const carousel = cells.find((line) => line.includes("Zima - karuzela")) ?? [];
+  expect(["reach", "outbound_clicks", "unique_outbound_clicks", "purchases", "purchase_value"].map((name) => carousel[cells[0].indexOf(name)])).toEqual(["2429", "115", "92", "4", "400"]);
   expect(lines.join()).toContain("Zima - remarketing");
   expect(lines.join()).not.toContain("Marka - film");
   await expect(page.getByText(/^Data from /)).toBeVisible();
@@ -123,6 +127,71 @@ test("cards and the picked statistics are remembered, and the same in the table"
   await expect(table().getByRole("columnheader", { name: t.columns.hookRate })).toHaveAttribute("aria-sort", "descending");
   await expect(table().getByRole("columnheader", { name: t.columns.cpm })).toHaveCount(0);
 
+  await page.getByRole("button", { name: t.stats.open, exact: true }).click();
+  await picker().getByRole("button", { name: t.stats.sets.basic, exact: true }).click();
+  await page.keyboard.press("Escape");
+});
+
+/** What a row, or the line with the totals, says under a header of the table. */
+async function figure(line: ReturnType<typeof row>, column: string) {
+  const at = (await table().getByRole("columnheader").allTextContents()).findIndex((text) => text.trim() === column);
+  expect(at, column).toBeGreaterThan(-1);
+  return (await line.locator("td, th").nth(at).textContent())?.replace(/\s+/g, " ").trim();
+}
+const totalsLine = () => table().getByRole("row").filter({ hasText: t.listed });
+
+test("reach, frequency and ROAS stand in the table; people are never added up, and a read that fails says so", async () => {
+  await page.goto("/campaigns");
+  const winter = row("Zimowa wyprzedaż");
+  await expect.poll(() => figure(winter, t.columns.reach)).toBe("6,000");
+  expect(await figure(winter, t.columns.frequency)).toBe("2.5");
+  expect(await figure(winter, t.columns.uniqueOutboundCtr)).toBe("2.67%");
+  // Four purchases of 100.00, which Meta lists under three types at once, for PLN 200.00.
+  expect(await figure(winter, t.columns.roasMeta)).toBe("2.00×");
+  expect(await figure(row("Brand awareness"), t.columns.roasMeta)).toBe("—");
+  // Meta's own row of the account: its campaigns reached 6,000 and 8,000.
+  expect(await figure(totalsLine(), t.columns.reach)).toBe("12,345");
+  await expect(page.getByText(t.period.loading)).toHaveCount(0);
+
+  await page.goto("/campaigns?q=zimowa&sort=reach");
+  await expect.poll(() => figure(row("Zimowa wyprzedaż"), t.columns.reach)).toBe("6,000");
+  expect(await figure(totalsLine(), t.columns.reach)).toBe("—");
+  await expect(table().getByRole("columnheader", { name: t.columns.reach, exact: true })).toHaveAttribute("aria-sort", "descending");
+
+  // The name and the menu stay in view at the end of a wide table.
+  await page.goto("/campaigns");
+  await expect(row("Zimowa wyprzedaż")).toBeVisible();
+  const box = table().locator("xpath=..");
+  await box.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+  const [frame, name, menuButton] = await Promise.all([box.boundingBox(), row("Zimowa wyprzedaż").getByRole("link", { name: "Zimowa wyprzedaż", exact: true }).boundingBox(), row("Zimowa wyprzedaż").getByRole("button", { name: t.actions.menu.replace("{name}", "Zimowa wyprzedaż") }).boundingBox()]);
+  expect(name!.x).toBeGreaterThanOrEqual(frame!.x);
+  expect(menuButton!.x + menuButton!.width).toBeLessThanOrEqual(frame!.x + frame!.width);
+  await page.screenshot({ path: `${SHOTS}/campaigns-wide-1440.png` });
+
+  await fake("/__scenario", { scenario: "period_fails" });
+  try {
+    await page.goto("/campaigns?level=ad&period=7d");
+    await expect(page.getByText(t.period.unavailable)).toBeVisible();
+    expect(await figure(row("Zima - karuzela"), t.columns.reach)).toBe("—");
+    expect(await figure(row("Zima - karuzela"), t.columns.spend)).toContain("110.00");
+  } finally {
+    await fake("/__scenario", { scenario: "ok" });
+  }
+});
+
+test("a figure from Meta picked where none was shown is brought in", async () => {
+  await page.goto("/campaigns");
+  await page.getByRole("button", { name: t.stats.open, exact: true }).click();
+  await picker().getByRole("button", { name: t.stats.sets.sales, exact: true }).click();
+  await expect(picker().getByRole("checkbox", { name: t.columns.reach, exact: true })).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await expect(table().getByRole("columnheader", { name: t.columns.purchaseValue, exact: true })).toBeVisible();
+  expect(await figure(row("Zimowa wyprzedaż"), t.columns.purchaseValue)).toBe("PLN 400.00");
+  await page.getByRole("button", { name: t.stats.open, exact: true }).click();
+  await picker().getByRole("checkbox", { name: t.columns.reach, exact: true }).check();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => figure(row("Zimowa wyprzedaż"), t.columns.reach)).toBe("6,000");
   await page.getByRole("button", { name: t.stats.open, exact: true }).click();
   await picker().getByRole("button", { name: t.stats.sets.basic, exact: true }).click();
   await page.keyboard.press("Escape");

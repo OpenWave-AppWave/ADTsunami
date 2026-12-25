@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBreakdownRows, parseInsightRows } from "./meta-insights";
+import { addPeriodRows, parseBreakdownRows, parseInsightRows, periodRow } from "./meta-insights";
 
 const base = { campaign_id: "120001", campaign_name: "Black Friday", adset_id: "120002", adset_name: "Women 25-44", ad_id: "120003", ad_name: "Carousel", spend: "12.345678", impressions: "1500", clicks: "40", date_start: "2026-12-01" };
 
@@ -38,7 +38,30 @@ describe("parseInsightRows", () => {
       landingPageViews: BigInt(22),
       videoPlays: BigInt(450),
       thruplays: BigInt(120),
+      outboundClicks: BigInt(0),
+      purchases: BigInt(0),
+      purchaseValue: "0",
     });
+  });
+
+  it("reads outbound clicks, and purchases with their value of one type only, the widest the row has", () => {
+    const of = (...types: string[]) => types.map((action_type, i) => ({ action_type, value: String(i + 2) }));
+    const worth = (...types: string[]) => types.map((action_type, i) => ({ action_type, value: `${i + 1}00.255` }));
+    const PIXEL = "offsite_conversion.fb_pixel_purchase";
+    const read = (extra: object) => {
+      const { outboundClicks, purchases, purchaseValue } = (parseInsightRows([{ ...base, ...extra }]) ?? [])[0];
+      return [outboundClicks, purchases, purchaseValue].map((v) => (v === null ? null : Number(v)));
+    };
+    expect(read({ outbound_clicks: [{ action_type: "outbound_click", value: "17" }] })).toEqual([17, 0, 0]);
+    // The types overlap: the same purchase stands under each of them.
+    expect(read({ actions: of(PIXEL, "purchase", "omni_purchase"), action_values: worth(PIXEL, "purchase", "omni_purchase") })).toEqual([0, 4, 300.255]);
+    expect(read({ actions: of(PIXEL, "purchase"), action_values: worth(PIXEL, "purchase") })).toEqual([0, 3, 200.255]);
+    expect(read({ actions: of(PIXEL), action_values: worth(PIXEL) })).toEqual([0, 2, 100.255]);
+    // The value is of the counted type, never of another one.
+    expect(read({ actions: of("omni_purchase"), action_values: worth(PIXEL) })).toEqual([0, 2, 0]);
+    // A shape we do not know is not a zero, and leaves the rest alone.
+    expect(read({ outbound_clicks: "17", actions: of("purchase"), action_values: [{ action_type: "purchase", value: "-5" }] })).toEqual([null, 2, null]);
+    expect(read({ outbound_clicks: [{ action_type: "outbound_click", value: "1.5" }], actions: { purchase: 2 }, action_values: worth("purchase") })).toEqual([null, null, null]);
   });
 
   it("keeps unknown results unknown, not zero", () => {
@@ -72,6 +95,26 @@ describe("parseInsightRows", () => {
     const [row] = parseInsightRows([{ ...base, campaign_name: "a\0b".padEnd(400, "x") }]) ?? [];
     expect(row.campaignName).not.toContain("\0");
     expect(row.campaignName.length).toBe(200);
+  });
+});
+
+describe("addPeriodRows", () => {
+  it("keeps a period's rows by id, the account's one row under its own; what Meta leaves out is 0, an unknown shape unknown", () => {
+    const rows = [
+      { adset_id: "81", reach: "400", impressions: "1000", spend: "12.50", unique_outbound_clicks: [{ action_type: "outbound_click", value: "8" }] },
+      { adset_id: "82", reach: 5, impressions: 6 },
+      { adset_id: "83", reach: "1", impressions: "1", spend: "1", unique_outbound_clicks: "x" },
+    ].map((r) => periodRow.parse(r));
+    const found = {};
+    addPeriodRows(found, rows, "adset", "77");
+    expect(found).toEqual({
+      "81": { reach: 400, impressions: 1000, spend: 12.5, uniqueOutboundClicks: 8 },
+      "82": { reach: 5, impressions: 6, spend: 0, uniqueOutboundClicks: 0 },
+      "83": { reach: 1, impressions: 1, spend: 1, uniqueOutboundClicks: null },
+    });
+    const account = {};
+    addPeriodRows(account, [periodRow.parse({ reach: "9", impressions: "10", spend: "2" })], "account", "77");
+    expect(Object.keys(account)).toEqual(["77"]);
   });
 });
 

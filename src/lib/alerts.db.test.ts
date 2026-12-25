@@ -279,7 +279,7 @@ describe("campaign reach cache", () => {
     const value = { c801: { reach: 100, impressions: 400 } };
     const provider = async () =>
       ({
-        campaignReach: async () => (calls++, fail ? { ok: false as const, error: { kind: "transient" as const, code: "x" } } : { ok: true as const, value }),
+        reach: async () => (calls++, fail ? { ok: false as const, error: { kind: "transient" as const, code: "x" } } : { ok: true as const, value }),
       }) as never;
     expect(await campaignReach("801", 7, "2026-12-10", "2026-12-16", { provider, now: NOW })).toEqual(value);
     expect(await campaignReach("801", 7, "2026-12-10", "2026-12-16", { provider, now: later(59) })).toEqual(value);

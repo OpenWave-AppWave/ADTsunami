@@ -123,10 +123,12 @@ export function RowMenu({ row, level, accountId, currency, here, changeable, sho
 /** A statistic as it is written: money in the account's currency, "—" when it is not known. */
 export function useFigure(currency: string) {
   const format = useFormatter();
+  const t = useTranslations("stats");
   return (key: FigureKey, of: Record<FigureKey, number | null>) => {
     const value = of[key];
     if (value === null) return "—";
     const kind = STATS[key][1];
+    if (kind === "times") return t("roasValue", { value: format.number(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) });
     return format.number(value, kind === "money" ? { style: "currency", currency } : kind === "percent" ? { style: "percent", maximumFractionDigits: 2 } : { maximumFractionDigits: 2 });
   };
 }

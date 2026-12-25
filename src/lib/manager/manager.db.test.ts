@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountEvent, ad, adAccount, adAccountGoal, adBackfill, adChange, adDay, adScore, adset, appSetting, campaign, generationCost, lead, managerAutopilot, managerRecommendation, managerRun, managerTest, metaConnection, notification } from "@/db/schema";
+import { accountEvent, ad, adAccount, adAccountGoal, adBackfill, adChange, adDay, adScore, adset, appSetting, campaign, campaignGoal, generationCost, lead, managerAutopilot, managerRecommendation, managerRun, managerTest, metaConnection, notification } from "@/db/schema";
 import { setTracked } from "@/lib/ad-accounts";
 import { previewChange } from "@/lib/ad-changes";
 import { aiJson } from "@/lib/ai-text";
@@ -182,6 +182,18 @@ describe("runPlan", () => {
     };
     await saveCampaignGoal(memberId, CAMPAIGN, { customerValue: 10_000, marketingPct: 10, closeRate: 10, notify: false });
     expect(await apply()).toEqual({ ok: false, error: "max_cpl_changed" });
+    expect(writes).toEqual([]);
+    await saveCampaignGoal(memberId, CAMPAIGN, null);
+    // One being saved while the member confirms: the confirmation waits for it, right before its row is recorded.
+    let applying: ReturnType<typeof apply> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${ACCOUNT}`}))`);
+      await tx.insert(campaignGoal).values({ campaignId: CAMPAIGN, customerValue: "1000", marketingPct: "10", closeRate: "10", maxCpl: "10" });
+      applying = apply();
+      const waiting = async () => (await db.execute(sql`select 1 from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)).rows.length;
+      await expect.poll(waiting, { timeout: 10_000 }).toBe(1);
+    });
+    expect(await applying).toEqual({ ok: false, error: "max_cpl_changed" });
     expect(writes).toEqual([]);
     await saveCampaignGoal(memberId, CAMPAIGN, null);
     expect(await apply()).toMatchObject({ ok: true });

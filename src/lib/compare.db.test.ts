@@ -205,8 +205,10 @@ describe("object reach", () => {
     const calls: string[] = [];
     const provider = async () =>
       ({
-        adsetReach: async (accountId: string, since: string, until: string) => (calls.push(`adset|${accountId}|${since}|${until}`), { ok: true as const, value: { "8501": { reach: 4000, impressions: 15000 } } }),
-        campaignReach: async () => (calls.push("campaign"), { ok: false as const, error: { kind: "transient" as const, code: "x" } }),
+        reach: async (level: string, accountId: string, since: string, until: string) =>
+          level === "adset"
+            ? (calls.push(`adset|${accountId}|${since}|${until}`), { ok: true as const, value: { "8501": { reach: 4000, impressions: 15000 } } })
+            : (calls.push(level), { ok: false as const, error: { kind: "transient" as const, code: "x" } }),
       }) as never;
     expect(await objectReach("adset", "951", "8501", period.since, period.until, { provider })).toBe(4000);
     expect(await objectReach("adset", "951", "8501", period.since, period.until, { provider })).toBe(4000);
