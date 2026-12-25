@@ -11,7 +11,8 @@ import { createMember } from "@/lib/team";
 import { storeVideo } from "@/test/own-video";
 import { samplePng } from "@/test/media-samples";
 import { signedIn } from "@/test/signed-in";
-import { accountChoices, adPictures, askedTarget, choosePicture, chooseText, chooseVideo, createAd, fillDetails, listAds, orderPictures, placeChoice, placeStart, savePlace, startAccount, summaryOf, takeAdPicture, writeTexts } from "./flow";
+import { writeNow } from "@/test/written";
+import { accountChoices, adPictures, askedTarget, choosePicture, chooseText, chooseVideo, createAd, listAds, orderPictures, placeChoice, placeStart, savePlace, startAccount, summaryOf, takeAdPicture } from "./flow";
 import { knowLeads } from "@/test/leads-known";
 import type { CopyPackage } from "./schema";
 import { type BriefInput, duplicateBrief, getBrief, saveBrief, saveRunwareKey, setUploadReference } from "./service";
@@ -136,7 +137,8 @@ const FILLED = { offerName: "Ogród bez pracy", avatar: "Właściciele domów", 
 /** An ad with its text and picture chosen. */
 async function withPicture(compliance: CopyPackage["ads"][number]["compliance"] = []) {
   const id = await newAd();
-  const written = await writeTexts(id, memberId, undefined, { ...ai({ offer_details: FILLED }), text: runware(pkg(compliance)) });
+  await writeNow(id, memberId, { kind: "details", ...ai({ offer_details: FILLED }) });
+  const written = await writeNow(id, memberId, { text: runware(pkg(compliance)) });
   if (!written.ok) throw new Error(written.error);
   const { primaryText, headline, description, cta } = pkg().ads[1];
   await chooseText(id, memberId, { versionId: written.versionId, adIndex: 1, text: { primaryText, headline, description, cta } });
@@ -192,55 +194,35 @@ afterEach(async () => {
 afterAll(() => db.$client.end());
 
 describe("the texts", () => {
-  it("come from the offer alone, with the details filled in beside them", async () => {
+  it("come from the offer alone, and nobody fills its details in without being asked", async () => {
     const id = await newAd();
     const { ask, sent } = ai({ offer_details: FILLED });
-    expect((await writeTexts(id, memberId, "krócej", { ask, text: runware(pkg()) })).ok).toBe(true);
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toContain(OFFER);
+    expect((await writeNow(id, memberId, { hint: "krócej", ask, text: runware(pkg()) })).ok).toBe(true);
+    expect(sent).toEqual([]);
     const found = await opened(id);
-    expect(found).toMatchObject({ name: "Ogród bez pracy", step: "text", brief: { offer: OFFER, offerName: "Ogród bez pracy", avatar: "Właściciele domów", proof: "" }, flow: { hint: "krócej", pick: null } });
-    expect(found.brief.ctaGoal.length).toBeLessThanOrEqual(200);
+    expect(found).toMatchObject({ step: "text", brief: { offer: OFFER, offerName: "", avatar: "" }, flow: { hint: "krócej", pick: null } });
     expect(found.versions).toHaveLength(1);
-  });
-
-  it("do not wait for details nobody could write", async () => {
-    const id = await newAd();
-    expect((await writeTexts(id, memberId, undefined, { ...ai({}), text: runware(pkg()) })).ok).toBe(true);
-    expect((await opened(id)).brief.avatar).toBe("");
   });
 
   it("are written by OpenRouter for a team that chose it and has no Runware key, and by nobody without any", async () => {
     const id = await newAd();
     await db.delete(appSetting).where(eq(appSetting.name, "runware"));
-    const { ask, sent } = ai({ ad_copy: pkg(), offer_details: FILLED });
-    expect(await writeTexts(id, memberId, undefined, { ask })).toEqual({ ok: false, error: "ai_not_configured" });
+    const { ask, sent } = ai({ ad_copy: pkg() });
+    expect(await writeNow(id, memberId, { ask })).toEqual({ ok: false, error: "ai_not_configured" });
     await db.insert(appSetting).values([
       { name: "openrouter", value: "{}" },
       { name: "ai_text", value: JSON.stringify({ provider: "openrouter", model: "google/x" }) },
     ]);
-    expect((await writeTexts(id, memberId, undefined, { ask })).ok).toBe(true);
+    expect((await writeNow(id, memberId, { ask })).ok).toBe(true);
     expect(sent.some((user) => user.startsWith("TASK: ad_copy") && user.includes(OFFER))).toBe(true);
     expect((await opened(id)).versions[0]).toMatchObject({ cost: 0.004, pkg: { ads: [{ headline: "Nagłówek 1" }, {}, {}] } });
-  });
-
-  it("lose the AI's details with the offer they came from, but keep what a member wrote", async () => {
-    const id = await newAd();
-    await fillDetails(id, memberId, ai({ offer_details: FILLED }));
-    const { brief } = await opened(id);
-    const { sent, ask } = ai({ offer_details: { offerName: "Basen" } });
-    // Described already: nothing to ask.
-    await fillDetails(id, memberId, { ask });
-    expect(sent).toEqual([]);
-    await saveBrief(id, input({ brief: { ...brief, offer: "Budujemy baseny", avatar: "Hotele" } }), memberId);
-    expect((await opened(id)).brief).toMatchObject({ offerName: "", ctaGoal: "", avatar: "Hotele" });
   });
 
   it("are picked as they are, or corrected as a new version; another text drops the picture", async () => {
     const { id, versionId, imageId } = await withPicture();
     expect((await opened(id)).versions).toHaveLength(1);
     const text = { primaryText: "Tekst 2: zielony trawnik bez pracy.", headline: "Mój nagłówek", description: "Wycena", cta: "book_now" as const };
-    expect(await chooseText(id, memberId, { versionId, adIndex: 1, text })).toEqual({ ok: true });
+    expect(await chooseText(id, memberId, { versionId, adIndex: 1, text })).toMatchObject({ ok: true, pick: { adIndex: 1 } });
     const corrected = await opened(id);
     expect(corrected.versions.map((v) => [v.n, v.edited])).toEqual([[2, true], [1, false]]);
     expect(corrected.versions[0].pkg.ads[1]).toMatchObject({ headline: "Mój nagłówek", cta: "book_now", image: { concept: "Ogród 2 o zachodzie" } });
@@ -255,7 +237,7 @@ describe("the texts", () => {
   it("can be a member's own, without any AI", async () => {
     const id = await newAd();
     const text = { primaryText: "Zielony trawnik.", headline: "Ogród bez pracy", description: "", cta: "sign_up" as const };
-    expect(await chooseText(id, memberId, { versionId: null, adIndex: 0, text })).toEqual({ ok: true });
+    expect(await chooseText(id, memberId, { versionId: null, adIndex: 0, text })).toMatchObject({ ok: true });
     const { versions, step } = await opened(id);
     expect(step).toBe("image");
     expect(versions[0].pkg.ads).toHaveLength(1);
@@ -428,7 +410,7 @@ describe("a place kept from before", () => {
     const headline = "Bezpłatna wycena nawadniania dla właścicieli domów z dużym ogrodem w Poznaniu";
     const form = pkg().form!;
     const long = { ...pkg(), form: { ...form, intro: { ...form.intro, headline }, thankYou: { ...form.thankYou, headline } } };
-    const written = await writeTexts(id, memberId, undefined, { ...ai({}), text: runware(long) });
+    const written = await writeNow(id, memberId, { text: runware(long) });
     if (!written.ok) throw new Error(written.error);
     await chooseText(id, memberId, { versionId: written.versionId, adIndex: 0, text: { primaryText: "Tekst 1: zielony trawnik bez pracy.", headline: "Nagłówek 1", description: "Wycena", cta: "get_quote" } });
     const start = await placeStart(memberId, id);
@@ -443,7 +425,7 @@ describe("the goal of an ad (feature 022)", () => {
   /** An ad for a goal with its text and picture chosen, before its place. */
   async function pictured(goal: "traffic" | "sales" | "messages") {
     const id = await newAd({ goal });
-    const written = await writeTexts(id, memberId, undefined, { ...ai({}), text: async () => ({ ok: true as const, value: { text: JSON.stringify(texts), cost: 0.02 } }) });
+    const written = await writeNow(id, memberId, { text: async () => ({ ok: true as const, value: { text: JSON.stringify(texts), cost: 0.02 } }) });
     if (!written.ok) throw new Error(written.error);
     const [{ primaryText, headline, description, cta }] = (await opened(id)).versions[0].pkg.ads;
     await chooseText(id, memberId, { versionId: written.versionId, adIndex: 0, text: { primaryText, headline, description, cta } });

@@ -56,6 +56,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   a new ad `/generator` (feature 024: offer, text, picture, place, summary): `ad-generator/steps.ts` (pure: the steps, what
   `ad_brief.flow` keeps of each and which one an ad has reached), `ad-generator/flow.ts` (what every step does, its
   defaults, the summary and the creation), `ad-generator/service.ts` (texts, pictures, Runware's key and budget),
+  `ad-generator/writing.ts` (feature 029: what the AI writes for it in the worker, one `ad_writing` row per run) with
+  `parts.ts` (pure: what can be shown of an unfinished answer),
   `ad-generator/target.ts` with `ad-join.ts` (the campaign and ad set a link asks for, and whether an ad set can take the ad),
   `manager/builder.ts` (the suggested budget, less what running lead campaigns have), `ad-goals.ts` (pure: what an ad is
   for, with each goal's campaign objectives and buttons); publishing it (feature 015): `ad-publish.ts` (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body); editing what an ad shows (feature
@@ -98,7 +100,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   under "To confirm" (`erasure.ts`, `erasure_request`), never an erasure by itself. `recordings.ts`: call recordings a
   member picked go after their lead; the event describes them, Hydrophone fetches the file in signed 16 MB parts
   (`/api/v1/connections/files`, only what was sent to it, until it says it has it).
-- `src/worker`: pg-boss worker (`ads-refresh` at once after a member's click, `ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
+- `src/worker`: pg-boss worker (`ads-refresh` and `ad-writing` at once after a member's click, `ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
   `notifications` tick).
   Every handler runs through `safely()` (`beating` does it): pg-boss keeps the errors of failed jobs in its own tables,
@@ -231,6 +233,22 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   together on the server from what is kept (`publishable`), never from the browser; a publish then points the place at the
   campaign and form it made (`placeAfter`), with no budget. A summary counts only until another publish of the ad starts. A visible field needs a reason: what
   can be read (last campaign, the Page's last form, the goal) is a default, the rest waits in a `Fold`.
+- What the AI writes for a new ad (feature 029: `details` on request, `texts` on the second step) is a run of the worker,
+  never of a request: `startWriting` inserts an `ad_writing` row and queues it, `runWriting` claims it once, streams the
+  provider's answer (`onText`, `src/lib/sse.ts`) and keeps `parts` every 0.4 s. One run per ad and kind (unique index); its
+  cost is the `generation_cost` row with its id as `task_uuid` (unique), reserved before the provider is asked, so a
+  repeated job never pays. No run is tried again by itself. A run without a sign of life for 30 s, or never begun for 5
+  minutes, is ended by whoever looks (`endDead`). `parts` is only for the screen: a text of it can be picked once it is
+  whole, valid and within Meta's limits (`TextPart.ad`), and becomes an `ad_copy_version` with the whole set or, from a
+  run that stopped, when the member goes on with it.
+- Who wrote a detail: `flow.filled` keeps the AI's words, and a detail that reads otherwise is the member's; the AI writes
+  only into empty details and its own (`keepDetails`). Its details for an offer that changed since (`filledFor`) stay on
+  screen but not in the texts' prompt (`briefOf`). Texts know what they were written from (`sourceOf`, `flow.textsFor`): a new
+  thing the prompt uses belongs into it, or nobody is told that the texts are for an earlier offer.
+- The first two steps save by themselves (`useAutosave`, through `runLeaving`, never as a Server Action, which would render
+  the page under the member's hands). A save says what the page knew before (`base` of `saveBrief`, `knownPick` and `knownText`
+  of `keepText`): only what the member changed is saved, and a field somebody else changed meanwhile is a conflict they
+  decide. Corrections typed within 10 minutes replace their own version while nothing was made from it.
 - The goal of a new ad (feature 022, `ad-goals.ts`): leads, traffic, sales or messages, kept in `ad_brief.flow.goal` (none
   kept: leads). It picks the prompt, the buttons, what step 4 asks (`completeFor`: a form, a pixel with its event, a chat)
   and the bodies (`delivery`, `storySpec`, `zernioGoal`); another goal drops the place and asks for other texts. Pixels and
@@ -371,7 +389,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `OPENROUTER_API_URL` on that host only (`resolveBases`, `runwareUrl`, `slackBase` and `openRouterUrl` refuse anything
   else). `POST /__scenario` switches
   answers (`ok`, `revoked`, `rate`, `write_forbidden`), `GET /__log` lists requests with the bodies of writes (SR-008
-  check, `adWrites` in `e2e/fixtures.ts`), `POST /fake/zernio/emit` sends a signed
+  check, `adWrites` in `e2e/fixtures.ts`), `POST /fake/ai` sets how fast the AI's streamed answers come and how the next one fails, `POST /fake/zernio/emit` sends a signed
   Zernio webhook event, `GET /fake/slack` lists the Slack messages received.
   `/fake/ocean/*` plays another Ocean app (`OCEAN_TEST_HOSTS`, `OCEAN_TEST_BASE_URL`; refused on a public https address).
   Specs that reset the fake or the ads tables are chained in `SHARED_ADS_STATE` (`e2e/playwright.config.ts`) and run

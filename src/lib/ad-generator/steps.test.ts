@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { GOAL_CTAS } from "@/lib/ad-goals";
 import { CHAT_LIMITS, LEAD_CTAS, LINK_CTAS, type Place, placeInput, type PublishPlan } from "@/lib/ad-publish-plan";
 import type { Cta } from "./schema";
-import { addressesOf, autoName, CHAT_WORDS, CTA_CODES, type Flow, flowSchema, freeName, NO_FLOW, noteKey, openStep, outcomeOf, placeAfter, reachedStep, siteAfter, siteOf, tickedNotes } from "./steps";
+import { briefSchema } from "./schema";
+import { addressesOf, adoptOffer, autoName, CHAT_WORDS, CTA_CODES, type Flow, flowSchema, freeName, mergeOffer, NO_FLOW, noteKey, type Offer, openStep, outcomeOf, placeAfter, reachedStep, settleOffer, siteAfter, siteOf, tickedNotes } from "./steps";
 
 const pick = { versionId: "2a5e1d3c-3b1f-4b55-8f0a-5d7c9e0b1a22", adIndex: 1 };
 const imageId = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e44";
@@ -19,6 +20,37 @@ const place = {
   ageMax: 55,
   form: { kind: "existing" as const, id: "6001" },
 };
+
+describe("the first step while more than one hand writes it", () => {
+  const offer = (brief: Partial<Offer["brief"]> = {}): Offer => ({ name: "Ogród", goal: "leads", brief: { ...briefSchema.parse({ offer: "Ogrody" }), ...brief }, accountId: null, referenceAdId: null, referenceCopy: "", join: null });
+  const known = offer();
+
+  it("follows what is kept, but not under the member's hands", () => {
+    const now = offer({ avatar: "Od AI", proof: "Od AI", bonuses: "Od AI" });
+    const { typed, base } = adoptOffer(offer({ avatar: "Moje" }), known, now, "proof");
+    expect(typed.brief).toMatchObject({ avatar: "Moje", proof: "", bonuses: "Od AI" });
+    expect(base.brief).toMatchObject({ avatar: "", proof: "", bonuses: "Od AI" });
+    // Out of the field again, it takes what was written there meanwhile.
+    expect(adoptOffer(typed, base, now, null).typed.brief.proof).toBe("Od AI");
+  });
+
+  it("goes on from what it has just saved, so that the next words are no conflict with it", () => {
+    const now = offer({ avatar: "Moje" });
+    const { typed, base } = adoptOffer(offer({ avatar: "Moje słowa" }), known, now, "avatar", offer({ avatar: "Moje " }));
+    expect(typed.brief.avatar).toBe("Moje słowa");
+    expect(mergeOffer(base, typed, now, null)).toEqual({ offer: typed, conflicts: [] });
+  });
+
+  it("lets a member's words win over the AI's, and nobody's over another member's", () => {
+    const now = offer({ avatar: "Od AI", proof: "Cudze" });
+    const { offer: merged, conflicts } = mergeOffer(known, offer({ avatar: "Moje", proof: "Moje" }), now, { avatar: "Od AI" });
+    expect(merged.brief).toMatchObject({ avatar: "Moje", proof: "Cudze" });
+    expect(conflicts).toEqual(["proof"]);
+    // Kept over theirs, once the member said so.
+    const base = settleOffer(known, now, conflicts);
+    expect(mergeOffer(base, offer({ avatar: "Moje", proof: "Moje" }), now, { avatar: "Od AI" }).conflicts).toEqual([]);
+  });
+});
 
 describe("the step of an ad", () => {
   it("is the first one that waits for a choice", () => {

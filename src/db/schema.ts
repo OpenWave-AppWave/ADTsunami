@@ -3,6 +3,7 @@ import { bigint, boolean, check, customType, date, index, integer, jsonb, numeri
 import type { Brief, CopyPackage } from "../lib/ad-generator/schema";
 import type { Flow } from "../lib/ad-generator/steps";
 import type { Flag } from "../lib/ad-generator/enforce";
+import type { WritingParts } from "../lib/ad-generator/parts";
 import type { Progress, PublishPlan } from "../lib/ad-publish-plan";
 import type { AdCreative, AdStatus } from "../lib/ad-preview";
 import { AD_BADGES, type AdBadge, type ScoreReason } from "../lib/ad-score-rules";
@@ -1149,6 +1150,47 @@ export const adCopyVersion = pgTable(
   (table) => [uniqueIndex("ad_copy_version_brief_n_idx").on(table.briefId, table.n), index("ad_copy_version_created_idx").on(table.createdAt)],
 );
 
+export const WRITING_KINDS = ["details", "texts"] as const;
+export type WritingKind = (typeof WRITING_KINDS)[number];
+export const WRITING_STATES = ["waiting", "writing", "done", "failed", "cancelled"] as const;
+
+/**
+ * One run of the AI for a new ad (feature 029): the offer's details or a set of texts, written by the worker. `parts` is
+ * what is written so far, never what an ad goes on with: finished details go into the brief, and a whole set of texts
+ * becomes an `ad_copy_version`. What it cost is the row of `generation_cost` with its id as `task_uuid`, unique, so no
+ * run pays twice.
+ */
+export const adWriting = pgTable(
+  "ad_writing",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    briefId: uuid("brief_id")
+      .notNull()
+      .references(() => adBrief.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: WRITING_KINDS }).notNull(),
+    state: text("state", { enum: WRITING_STATES }).notNull().default("waiting"),
+    error: text("error"),
+    hint: text("hint"),
+    // What the texts are written from (`sourceOf`), read when the worker starts.
+    source: text("source"),
+    parts: jsonb("parts").$type<WritingParts>().notNull().default({}),
+    versionId: uuid("version_id").references(() => adCopyVersion.id, { onDelete: "set null" }),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    // The worker's last sign of life; a run without one for too long has died.
+    beatAt: timestamp("beat_at"),
+    // Set once nobody works on it any more and its cost is settled: a cancelled run ends a moment after its state.
+    finishedAt: timestamp("finished_at"),
+  },
+  (table) => [
+    check("ad_writing_kind_check", sql`${table.kind} in (${inList(WRITING_KINDS)})`),
+    check("ad_writing_state_check", sql`${table.state} in (${inList(WRITING_STATES)}) and (${table.state} = 'failed') = (${table.error} is not null) and (${table.state} not in ('waiting', 'writing') or ${table.finishedAt} is null)`),
+    uniqueIndex("ad_writing_active_idx").on(table.briefId, table.kind).where(sql`state in ('waiting', 'writing')`),
+    index("ad_writing_brief_idx").on(table.briefId, table.kind, table.createdAt),
+    index("ad_writing_open_idx").on(table.createdAt).where(sql`finished_at is null`),
+  ],
+);
+
 export const AD_VIDEO_STATUSES = ["uploading", "checking", "ready", "refused"] as const;
 
 /**
@@ -1226,7 +1268,8 @@ export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 /**
  * Every AI task's cost (feature 006; feature 019 adds the manager, offer audit and builder kinds and OpenRouter,
- * feature 022 the form builder, feature 028 a report's comment; `builder` is what "New ad" (024) asks the team's text AI: an offer's details, and the texts without a Runware key):
+ * feature 022 the form builder, feature 028 a report's comment; `builder` is what "New ad" (024) asks the team's text AI: an offer's details, and the texts without a Runware key;
+ * `task_uuid`: Runware's task of a picture, or the `ad_writing` run):
  * reserved with the estimate before the task is sent, settled when the provider reports it. Each provider's monthly
  * budget counts its own rows. No foreign key: deleting a brief never lowers the month's spend or the hourly image count.
  */

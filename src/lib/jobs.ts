@@ -6,6 +6,9 @@ export const RECORDINGS_QUEUE = "recordings";
 /** The worker's queue of members' own videos to check and clean (one job per video id). */
 export const VIDEOS_QUEUE = "ad-videos";
 
+/** The worker's queue of texts and details the AI writes for new ads (one job per run id). */
+export const WRITING_QUEUE = "ad-writing";
+
 /** The worker's queue that sends events to the other Ocean apps (one job covers everything due). */
 export const OCEAN_QUEUE = "ocean-events";
 
@@ -41,6 +44,8 @@ async function send(queue: string, data: object) {
 export const queueRecording = (id: string) => send(RECORDINGS_QUEUE, { id });
 /** An own video to check; a lost job is sent again the same way. */
 export const queueVideo = (id: string) => send(VIDEOS_QUEUE, { id });
+/** A run of the AI for a new ad; a lost job is sent again by the queue's round every minute. */
+export const queueWriting = (id: string) => send(WRITING_QUEUE, { id });
 /** An account to sync now; a lost job is made up for by the next minute's round. */
 export const queueRefresh = (id: string) => send(REFRESH_QUEUE, { id });
 /** Events were written to the outbox; the worker looks every minute as well. */

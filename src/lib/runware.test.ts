@@ -64,6 +64,43 @@ describe("tasks", () => {
     expect(await textInference("k", input, { waitMs: 20, pollMs: 5 })).toEqual({ ok: false, error: { code: "runware_timeout", retryable: true } });
   });
 
+  /** A streamed answer cut into pieces of a few bytes, so that lines and letters break anywhere. */
+  const streamed = (...lines: string[]) => {
+    const bytes = new TextEncoder().encode(lines.map((line) => `${line}\n\n`).join(""));
+    const body = new ReadableStream({
+      start(controller) {
+        for (let i = 0; i < bytes.length; i += 7) controller.enqueue(bytes.slice(i, i + 7));
+        controller.close();
+      },
+    });
+    return vi.fn(async () => new Response(body, { headers: { "Content-Type": "text/event-stream; charset=utf-8" } }));
+  };
+  const piece = (text: string) => `data: ${JSON.stringify({ delta: { text }, finishReason: null })}`;
+
+  it("streams the text to whoever follows it, with the cost from the last event", async () => {
+    const fetch = streamed(": ping", `data: ${JSON.stringify({ delta: { reasoningContent: "hm" } })}`, piece("Zażó"), piece("łć"), `data: ${JSON.stringify({ delta: {}, finishReason: "stop", cost: 0.031 })}`, "data: [DONE]");
+    vi.stubGlobal("fetch", fetch);
+    const seen: string[] = [];
+    expect(await textInference("k", input, { onText: (text) => seen.push(text) })).toEqual({ ok: true, value: { text: "Zażółć", cost: 0.031 } });
+    expect(seen).toEqual(["Zażó", "Zażółć"]);
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)[0]).toMatchObject({ deliveryMethod: "stream", includeCost: true });
+  });
+
+  it("does not take a stream for whole that was cut off, refused on the way, or never began", async () => {
+    const onText = () => {};
+    vi.stubGlobal("fetch", streamed(piece("Zaż")));
+    expect(await textInference("k", input, { onText })).toEqual({ ok: false, error: { code: "runware_unavailable", retryable: true } });
+    vi.stubGlobal("fetch", streamed(piece("Zaż"), `data: ${JSON.stringify({ errors: [{ code: "rejectedContent" }] })}`));
+    expect(await textInference("k", input, { onText })).toMatchObject({ ok: false, error: { code: "runware_content_refused", free: true } });
+    vi.stubGlobal("fetch", answer(402, { errors: [{ code: "insufficientCredits" }] }));
+    expect(await textInference("k", input, { onText })).toMatchObject({ ok: false, error: { code: "runware_balance", free: true } });
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    expect(await textInference("k", input, { onText, signal: AbortSignal.abort() })).toMatchObject({ ok: false, error: { free: true } });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("queues images asynchronously and treats a re-sent task as queued", async () => {
     vi.stubGlobal("fetch", answer(200, { data: [{ taskType: "imageInference", taskUUID: "u1", status: "processing" }] }));
     expect(await startImage("k", { taskUUID: "u1", model: "m", prompt: "p", width: 1080, height: 1350, references: [] })).toEqual({ ok: true, value: null });

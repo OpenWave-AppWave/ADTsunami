@@ -12,6 +12,7 @@ import { accountChoices, adPictures, placeStart, startAccount, startingAds, summ
 import { type BriefDetail, getBrief } from "@/lib/ad-generator/service";
 import { joinOf, openStep, outcomeOf, reachedStep, STEPS } from "@/lib/ad-generator/steps";
 import { targetFor } from "@/lib/ad-generator/target";
+import { writingOf } from "@/lib/ad-generator/writing";
 import { briefVideos } from "@/lib/ad-videos";
 import { briefPublishes } from "@/lib/ad-publish";
 import { withoutQueryValues } from "@/lib/db";
@@ -92,14 +93,16 @@ async function Reading() {
 }
 
 async function Offer({ ad, memberId }: StepProps) {
-  const [{ accounts, usual }, ads, blocked] = await Promise.all([accountChoices(memberId, ad.brief.language), startingAds(), aiBlocks()]);
+  const [{ accounts, usual }, ads, blocked, kept] = await Promise.all([accountChoices(memberId, ad.brief.language), startingAds(), aiBlocks(), withoutQueryValues(writingOf(ad.id))]);
+  if (!kept) notFound();
   const { reference } = ad;
   const { accountId, unavailable } = await startAccount(ad.flow.accountId, { accounts, usual });
   const target = ad.flow.join && ad.flow.accountId === accountId ? await withoutQueryValues(targetFor(accountId ?? "", ad.flow.join)) : null;
   return (
     <OfferStep
       id={ad.id}
-      start={{ name: ad.name, goal: ad.flow.goal, brief: ad.brief, accountId, referenceAdId: reference?.kind === "winner" ? reference.adId : null, referenceCopy: ad.referenceCopy ?? "", join: target?.ok ? target.join : null }}
+      start={{ ...kept.kept.offer, accountId, join: target?.ok ? target.join : null }}
+      kept={kept}
       target={target?.ok ? target : null}
       accounts={accounts}
       unavailable={unavailable}
@@ -113,17 +116,21 @@ async function Offer({ ad, memberId }: StepProps) {
 
 async function Texts({ ad, version }: StepProps) {
   const { goal, pick, hint } = ad.flow;
-  const shown = ad.versions.find((v) => v.id === version) ?? ad.versions.find((v) => v.id === pick?.versionId) ?? ad.versions[0];
-  const blocked = await aiBlocks();
+  const pinned = ad.versions.find((v) => v.id === version);
+  const shown = pinned ?? ad.versions.find((v) => v.id === pick?.versionId) ?? ad.versions[0];
+  const [blocked, start] = await Promise.all([aiBlocks(), withoutQueryValues(writingOf(ad.id))]);
+  if (!start) notFound();
   return (
     <TextStep
-      // Written anew or another version asked for: other cards. A correction is the same card in a new version.
-      key={`${version}:${shown ? ad.versions.filter((v) => !v.edited).length : "none"}`}
+      // Another version asked for: other cards. Texts written anew take their place in the same ones.
+      key={pinned?.id ?? "now"}
       id={ad.id}
       goal={goal}
       versionId={shown?.id ?? null}
       ads={shown?.pkg.ads ?? []}
       picked={pick && pick.versionId === shown?.id ? pick.adIndex : null}
+      start={start}
+      pinned={pinned !== undefined}
       hint={hint ?? ""}
       blocked={blocked.texts}
       more={shown && <More id={ad.id} versions={ad.versions} shown={shown} />}

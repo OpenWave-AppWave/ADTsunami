@@ -8,11 +8,11 @@ import { withoutMetadata } from "@/lib/image-metadata";
 import type { RunwareOutcome } from "@/lib/runware";
 import { createMember } from "@/lib/team";
 import { samplePng, sampleWebp } from "@/test/media-samples";
+import { writeNow } from "@/test/written";
 import {
   type BriefInput,
   deleteBrief,
   exportMarkdown,
-  generateCopy,
   getBrief,
   imageFile,
   pollPendingImages,
@@ -84,7 +84,7 @@ async function newBrief(change: Partial<BriefInput> = {}) {
 }
 
 async function newVersion(briefId: string) {
-  const generated = await generateCopy(briefId, memberId, undefined, { text: async () => ok({ text: JSON.stringify(pkg()), cost: 0.02 }) });
+  const generated = await writeNow(briefId, memberId, { text: async () => ok({ text: JSON.stringify(pkg()), cost: 0.02 }) });
   if (!generated.ok) throw new Error(generated.error);
   return generated.versionId;
 }
@@ -121,7 +121,7 @@ describe("Runware key and budget", () => {
     expect(await removeRunwareKey(memberId)).toEqual({ ok: true });
     expect(await runwareStatus()).toBeNull();
     expect(await setRunwareBudget(5, memberId)).toEqual({ ok: false, error: "runware_not_configured" });
-    expect(await generateCopy(await newBrief(), memberId)).toEqual({ ok: false, error: "runware_not_configured" });
+    expect(await writeNow(await newBrief(), memberId)).toEqual({ ok: false, error: "ai_not_configured" });
   });
 
   it("adds up this UTC month's costs from the ledger and stops at the budget", async () => {
@@ -139,7 +139,7 @@ describe("Runware key and budget", () => {
 
     await setRunwareBudget(0.55, memberId);
     const start = async () => ok(null);
-    expect(await generateCopy(briefId, memberId)).toEqual({ ok: false, error: "budget_reached" });
+    expect(await writeNow(briefId, memberId)).toEqual({ ok: false, error: "budget_reached" });
     expect(await startImages(versionId, 0, "google:gemini-nano-banana@3", "square", 2, memberId, { start })).toEqual({ ok: false, error: "budget_reached" });
     expect((await startImages(versionId, 0, "google:gemini-nano-banana@3", "square", 1, memberId, { start })).ok).toBe(true);
     await setRunwareBudget(0, memberId);
@@ -167,9 +167,9 @@ describe("briefs", () => {
   it("creates, updates and deletes with versions and images, and says when the texts would be written from something else", async () => {
     expect(await saveBrief(null, input({ brief: { offer: "x" } }), memberId)).toEqual({ ok: false, error: "invalid" });
     const id = await newBrief();
-    expect(await saveBrief(id, input(), memberId)).toEqual({ ok: true, id, changed: false });
-    expect(await saveBrief(id, input({ name: "Salon 2" }), memberId)).toEqual({ ok: true, id, changed: false });
-    expect(await saveBrief(id, input({ name: "Salon 2", brief: { offer: "Nowa oferta", language: "en", avatar: "" } }), memberId)).toEqual({ ok: true, id, changed: true });
+    expect(await saveBrief(id, input(), memberId)).toMatchObject({ ok: true, id, changed: false });
+    expect(await saveBrief(id, input({ name: "Salon 2" }), memberId)).toMatchObject({ ok: true, id, changed: false });
+    expect(await saveBrief(id, input({ name: "Salon 2", brief: { offer: "Nowa oferta", language: "en", avatar: "" } }), memberId)).toMatchObject({ ok: true, id, changed: true });
     expect(await getBrief(id)).toMatchObject({ name: "Salon 2", brief: { offer: "Nowa oferta", language: "en", avatar: "" }, reference: null, referenceCopy: null, versions: [], images: [] });
     await newVersion(id);
     await newBrief();
@@ -196,7 +196,7 @@ describe("briefs", () => {
     const id = await newBrief();
     await db.insert(ad).values({ id: "777", name: "Winner", thumbnail: JPEG, thumbnailType: "image/jpeg" });
     expect(await saveBrief(id, input({ referenceAdId: "778" }), memberId)).toEqual({ ok: false, error: "not_found" });
-    expect(await saveBrief(id, input({ referenceAdId: "777" }), memberId)).toEqual({ ok: true, id, changed: true });
+    expect(await saveBrief(id, input({ referenceAdId: "777" }), memberId)).toMatchObject({ ok: true, id, changed: true });
     expect((await getBrief(id))?.reference).toEqual({ kind: "winner", adId: "777", adName: "Winner", hasThumbnail: true });
 
     expect(await setUploadReference(id, { bytes: Buffer.from("<svg onload=alert(1)>"), type: "image/png" }, memberId)).toEqual({ ok: false, error: "image_invalid" });
@@ -214,9 +214,9 @@ describe("briefs", () => {
 
     expect(await saveBrief(id, input({ referenceCopy: "x".repeat(5001) }), memberId)).toEqual({ ok: false, error: "invalid" });
     // Saving the step again keeps the picture until the member drops it.
-    expect(await saveBrief(id, input({ referenceCopy: "  Zostaw kontakt  " }), memberId)).toEqual({ ok: true, id, changed: true });
+    expect(await saveBrief(id, input({ referenceCopy: "  Zostaw kontakt  " }), memberId)).toMatchObject({ ok: true, id, changed: true });
     expect(await getBrief(id)).toMatchObject({ reference: { kind: "upload" }, referenceCopy: "Zostaw kontakt" });
-    expect(await saveBrief(id, input({ referenceCopy: "Zostaw kontakt", dropUpload: true }), memberId)).toEqual({ ok: true, id, changed: true });
+    expect(await saveBrief(id, input({ referenceCopy: "Zostaw kontakt", dropUpload: true }), memberId)).toMatchObject({ ok: true, id, changed: true });
     expect(await getBrief(id)).toMatchObject({ reference: null, referenceCopy: "Zostaw kontakt" });
   });
 });
@@ -227,7 +227,8 @@ describe("copy", () => {
     await setUploadReference(id, { bytes: PNG }, memberId);
     const calls: { user: string; images?: string[]; model: string }[] = [];
     const long = "Pełny kalendarz w trzydzieści dni bez reklam i bez stresu";
-    const result = await generateCopy(id, memberId, "więcej o gwarancji", {
+    const result = await writeNow(id, memberId, {
+      hint: "więcej o gwarancji",
       text: async (key, input) => {
         expect(key).toBe(KEY);
         calls.push(input);
@@ -249,7 +250,7 @@ describe("copy", () => {
     const id = await newBrief();
     const answers = ["Oto reklamy: {not json", JSON.stringify(pkg())];
     const users: string[] = [];
-    const repaired = await generateCopy(id, memberId, undefined, {
+    const repaired = await writeNow(id, memberId, {
       text: async (_key, input) => {
         users.push(input.user);
         return ok({ text: answers[users.length - 1], cost: 0.03 });
@@ -260,7 +261,7 @@ describe("copy", () => {
     expect((await getBrief(id))?.versions[0].cost).toBeCloseTo(0.06);
 
     let attempts = 0;
-    const invalid = await generateCopy(id, memberId, undefined, {
+    const invalid = await writeNow(id, memberId, {
       text: async () => {
         attempts += 1;
         return ok({ text: '{"hooks": []}', cost: 0.01 });
@@ -268,7 +269,7 @@ describe("copy", () => {
     });
     expect(invalid).toEqual({ ok: false, error: "generation_invalid" });
     expect(attempts).toBe(2);
-    expect(await generateCopy(id, memberId, undefined, { text: async () => fail("runware_unavailable", true) })).toEqual({ ok: false, error: "runware_unavailable" });
+    expect(await writeNow(id, memberId, { text: async () => fail("runware_unavailable", true) })).toEqual({ ok: false, error: "runware_unavailable" });
     expect((await getBrief(id))?.versions).toHaveLength(1);
   });
 
@@ -277,8 +278,8 @@ describe("copy", () => {
     await db.insert(ad).values({ id: "777", name: "Winner", creative: { ...creative, cards: [], bodies: [], titles: [] } });
     const users: string[] = [];
     const text = async (_key: string, { user }: { user: string }) => (users.push(user), ok({ text: JSON.stringify(pkg()), cost: 0.01 }));
-    await generateCopy(await newBrief({ referenceAdId: "777" }), memberId, undefined, { text });
-    await generateCopy(await newBrief({ referenceAdId: "777", referenceCopy: "Wklejony tekst" }), memberId, undefined, { text });
+    await writeNow(await newBrief({ referenceAdId: "777" }), memberId, { text });
+    await writeNow(await newBrief({ referenceAdId: "777", referenceCopy: "Wklejony tekst" }), memberId, { text });
     expect(users[0]).toContain(JSON.stringify("Zima -30%\nKurtki od 199 zł."));
     expect(users[1]).toContain('"Wklejony tekst"');
     expect(users[1]).not.toContain("Kurtki");

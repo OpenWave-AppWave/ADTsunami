@@ -13,6 +13,32 @@ describe("openRouterUrl (test hook)", () => {
   });
 });
 
+describe("a streamed chat", () => {
+  const input = { model: "a/b", system: "rules", user: "brief", maxTokens: 100 };
+  const streamed = (...lines: string[]) => vi.fn(async () => new Response(lines.map((line) => `${line}\n\n`).join(""), { headers: { "Content-Type": "text/event-stream" } }));
+  const chunk = (content: string, more = {}) => `data: ${JSON.stringify({ choices: [{ delta: { content } }], ...more })}`;
+
+  it("asks for the same privacy and price, hands the words over as they come, and knows the cost from the last chunk", async () => {
+    const fetch = streamed(": OPENROUTER PROCESSING", chunk("{\"a\""), chunk(":1}"), chunk("", { usage: { cost: 0.004 } }), "data: [DONE]");
+    vi.stubGlobal("fetch", fetch);
+    const seen: string[] = [];
+    expect(await chatJson("k", { ...input, maxPrice: { prompt: 5, completion: 25 } }, { onText: (text) => seen.push(text) })).toEqual({ ok: true, value: { text: '{"a":1}', cost: 0.004 } });
+    expect(seen).toEqual(['{"a"', '{"a":1}']);
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({ stream: true, usage: { include: true }, provider: { zdr: true, max_price: { prompt: 5, completion: 25 } } });
+  });
+
+  it("is not whole when it stops halfway or ends with an error, and then says the cost only if it was told", async () => {
+    const onText = () => {};
+    vi.stubGlobal("fetch", streamed(chunk("{")));
+    expect(await chatJson("k", input, { onText })).toEqual({ ok: false, error: { code: "openrouter_unavailable" } });
+    vi.stubGlobal("fetch", streamed(chunk("{"), `data: ${JSON.stringify({ error: { code: 429 }, choices: [{ delta: { content: "" }, finish_reason: "error" }], usage: { cost: 0.001 } })}`));
+    expect(await chatJson("k", input, { onText })).toEqual({ ok: false, error: { code: "rate_limited", cost: 0.001 } });
+    vi.stubGlobal("fetch", async () => answer(402, {}));
+    expect(await chatJson("k", input, { onText })).toMatchObject({ ok: false, error: { code: "openrouter_balance", free: true } });
+  });
+});
+
 describe("call", () => {
   it("refuses paths outside the allow-list before sending", async () => {
     const fetch = vi.fn();

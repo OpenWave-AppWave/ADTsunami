@@ -4,8 +4,11 @@ import { getTranslations } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
-import { choosePicture, chooseText, chooseVideo, createAd, metaPreview, orderPictures, pictureOrder, placeChoice, readJoin, savePlace, takeAdPicture, textChoice, writeTexts } from "@/lib/ad-generator/flow";
+import { WRITING_KINDS, type WritingKind } from "@/db/schema";
+import { choosePicture, chooseText, chooseVideo, createAd, keepText, metaPreview, orderPictures, pictureOrder, placeChoice, readJoin, savePlace, takeAdPicture, textChoice } from "@/lib/ad-generator/flow";
 import { type BriefInput, briefInput, deleteBrief, duplicateBrief, saveBrief } from "@/lib/ad-generator/service";
+import type { Offer } from "@/lib/ad-generator/steps";
+import { cancelTexts, startWriting } from "@/lib/ad-generator/writing";
 import { type Goal, GOALS } from "@/lib/ad-goals";
 import { PREVIEW_FORMATS } from "@/lib/ad-preview";
 import { continuePublish, deleteCreated, type RunOptions } from "@/lib/ad-publish";
@@ -19,12 +22,12 @@ const id = z.uuid();
 const invalid = { ok: false, error: "invalid" } as const;
 const refresh = () => revalidatePath("/generator", "layout");
 
-/** The first step: a new ad without `briefId`. */
-export async function saveBriefAction(briefId: string | null, input: BriefInput): ReturnType<typeof saveBrief> {
+/** The first step: a new ad without `briefId`; `base`: the step as the page knew it, so that nobody else's words are lost. */
+export async function saveBriefAction(briefId: string | null, input: BriefInput, base?: Offer): ReturnType<typeof saveBrief> {
   const { user } = await requireMember();
   const parsed = z.object({ briefId: id.nullable(), input: briefInput }).safeParse({ briefId, input });
   if (!parsed.success) return invalid;
-  const result = await withoutQueryValues(saveBrief(parsed.data.briefId, parsed.data.input, user.id));
+  const result = await withoutQueryValues(saveBrief(parsed.data.briefId, parsed.data.input, user.id, base));
   if (result.ok) refresh();
   return result;
 }
@@ -49,17 +52,32 @@ export async function deleteBriefAction(briefId: string) {
   return result;
 }
 
-/** New texts for an ad by the AI (up to a minute); `hint`: what they should be like. */
-export async function writeTextsAction(briefId: string, hint?: string): ReturnType<typeof writeTexts> {
+const writingRequest = z.object({ briefId: id, kind: z.enum(WRITING_KINDS), options: z.strictObject({ hint: z.string().trim().max(500).optional(), first: z.boolean().optional() }).optional() });
+/** Asks the worker for an offer's details or new texts (`hint`: what they should be like); `first`: only when nobody has yet. */
+export async function startWritingAction(briefId: string, kind: WritingKind, options?: { hint?: string; first?: boolean }): ReturnType<typeof startWriting> {
   const { user } = await requireMember();
-  const parsed = z.object({ briefId: id, hint: z.string().trim().max(500).optional() }).safeParse({ briefId, hint });
+  const parsed = writingRequest.safeParse({ briefId, kind, options });
   if (!parsed.success) return invalid;
-  const result = await withoutQueryValues(writeTexts(parsed.data.briefId, user.id, parsed.data.hint));
-  refresh();
+  return withoutQueryValues(startWriting(parsed.data.briefId, parsed.data.kind, user.id, parsed.data.options));
+}
+
+/** "Przerwij" while texts are written. */
+export async function cancelTextsAction(briefId: string): ReturnType<typeof cancelTexts> {
+  await requireMember();
+  return withoutQueryValues(cancelTexts(briefId));
+}
+
+/** Keeps the text a member picked and corrects, while they do it. */
+export async function keepTextAction(briefId: string, choice: z.input<typeof textChoice>): ReturnType<typeof keepText> {
+  const { user } = await requireMember();
+  const parsed = z.object({ briefId: id, choice: textChoice }).safeParse({ briefId, choice });
+  if (!parsed.success) return invalid;
+  const result = await withoutQueryValues(keepText(parsed.data.briefId, user.id, parsed.data.choice));
+  if (result.ok) refresh();
   return result;
 }
 
-/** The second step: the picked text with the member's corrections, or a text of their own. */
+/** The second step, done: the picked text with the member's corrections, or a text of their own. */
 export async function chooseTextAction(briefId: string, choice: z.input<typeof textChoice>): ReturnType<typeof chooseText> {
   const { user } = await requireMember();
   const parsed = z.object({ briefId: id, choice: textChoice }).safeParse({ briefId, choice });

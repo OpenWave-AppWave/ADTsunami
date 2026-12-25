@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, ad, adBrief, adCopyVersion, adImage, adPublish, adVideo, type AiProvider, appSetting, generationCost, user } from "@/db/schema";
@@ -16,8 +16,8 @@ import { type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
 import { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, type Format, IMAGE_MODELS, MAX_PHOTO, MAX_PHOTO_PIXELS, MAX_PHOTO_SIDE, MIN_PHOTO_SIDE, TEXT_MODEL, UPLOAD } from "./constants";
 import { enforceLimits, type Flag } from "./enforce";
 import { imagePrompt, parseCopy, systemPrompt, userMessage } from "./prompt";
-import { briefSchema, type CopyPackage } from "./schema";
-import { autoName, DETAILS, type Flow, flowSchema, joinShape, NO_FLOW, placeAfter } from "./steps";
+import { type Brief, briefSchema, type CopyPackage } from "./schema";
+import { autoName, briefOf, type Flow, flowSchema, joinShape, mergeOffer, NO_FLOW, type Offer, type OfferKey, placeAfter } from "./steps";
 import { targetFor } from "./target";
 
 export { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, IMAGE_MODELS, TEXT_MODEL } from "./constants";
@@ -72,12 +72,12 @@ export async function monthSpent(tx: Tx | typeof db = db, provider: AiProvider =
  * Reserves the estimate of `tasks` in the ledger when the budget (and, for images, the member's hourly limit) allows it.
  * Serialised by a lock, so two generations started at once cannot both pass the checks. Returns the reserved rows.
  */
-async function reserve(kind: "copy" | "image", tasks: { taskUuid: string | null; estimate: number }[], budgetUsd: number, memberId: string): Promise<Result<{ ids: string[] }>> {
+async function reserve(kind: "copy" | "image", tasks: { taskUuid: string; estimate: number }[], budgetUsd: number, memberId: string | null): Promise<Result<{ ids: string[] }>> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('runware_budget'))`);
     const estimate = tasks.reduce((sum, t) => sum + t.estimate, 0);
     if ((await monthSpent(tx)) + estimate > budgetUsd + 1e-9) return { ok: false, error: "budget_reached" };
-    if (kind === "image") {
+    if (kind === "image" && memberId) {
       const [recent] = await tx
         .select({ n: sql<number>`count(*)::int` })
         .from(generationCost)
@@ -164,6 +164,20 @@ export const briefInput = z.strictObject({
   join: joinShape.nullable().optional(),
 });
 export type BriefInput = z.input<typeof briefInput>;
+const offerShape = briefInput.pick({ name: true, goal: true, brief: true, accountId: true, referenceAdId: true, referenceCopy: true }).extend({ join: joinShape.nullable() });
+
+/** What an ad's texts are written from, as one short value: another one asks for other texts. */
+export function sourceOf({ brief, referenceAdId, referenceCopy, flow }: { brief: Brief; referenceAdId: string | null; referenceCopy: string | null; flow: Flow }): string {
+  const parts = [flow.goal, Object.entries(briefOf(brief, flow)).sort(([a], [b]) => (a < b ? -1 : 1)), referenceAdId, referenceCopy || null, referenceAdId ? null : flow.upload];
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+
+/** Remembers what the newest texts were written from, before it changes; texts from before feature 029 do not know. */
+export async function rememberSource(tx: Tx, row: { id: string; brief: Brief; referenceAdId: string | null; referenceCopy: string | null }, flow: Flow) {
+  if (flow.textsFor) return;
+  const [written] = await tx.select({ id: adCopyVersion.id }).from(adCopyVersion).where(eq(adCopyVersion.briefId, row.id)).limit(1);
+  if (written) flow.textsFor = sourceOf({ ...row, flow });
+}
 
 /** A brief's images as its pages show them. */
 const imageColumns = {
@@ -245,8 +259,8 @@ export async function flowOf(brief: { id: string; flow: Partial<Flow> | null }, 
 }
 
 /** Keeps a member's choices of an ad beside the ones it has. */
-export async function keepFlow(id: string, change: Partial<Flow>, memberId: string): Promise<Result> {
-  return db.transaction(async (tx) => {
+export async function keepFlow(id: string, change: Partial<Flow>, memberId: string, on: Tx | typeof db = db): Promise<Result> {
+  return on.transaction(async (tx) => {
     const [row] = await tx.select({ id: adBrief.id, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, id)).for("update");
     if (!row) return notFound;
     const flow = { ...(await flowOf(row, tx)), ...change };
@@ -265,49 +279,69 @@ export async function keepMade(id: string, made: Parameters<typeof placeAfter>[1
   });
 }
 
+const offerOf = (row: { name: string; brief: Brief; referenceAdId: string | null; referenceCopy: string | null }, { goal, accountId, join }: Flow): Offer => ({ name: row.name, goal, brief: row.brief, accountId, referenceAdId: row.referenceAdId, referenceCopy: row.referenceCopy ?? "", join });
+
+/** The first step of an ad as it is kept, with which of its details the AI wrote and for which offer. */
+export type KeptOffer = { offer: Offer; filled: Flow["filled"]; filledFor: Flow["filledFor"]; /** The texts were written from something else. */ stale: boolean };
+export function keptOffer(row: { name: string; brief: Brief; referenceAdId: string | null; referenceCopy: string | null }, flow: Flow): KeptOffer {
+  return { offer: offerOf(row, flow), filled: flow.filled, filledFor: flow.filledFor, stale: flow.textsFor !== null && flow.textsFor !== sourceOf({ ...row, flow }) };
+}
+
+export type SavedBrief = { id: string; /** The texts would be written from something else now. */ changed: boolean; kept: KeptOffer; /** Fields somebody else changed meanwhile: they stay as they are. */ conflicts: OfferKey[] };
+
 /**
- * Saves the first step, as a new ad without `id`. `changed`: the texts would be written from something else now. Details
- * the AI wrote for another offer go with it, unless a member changed them; another account or goal starts its place anew,
- * without the budget meant for the former one.
+ * Saves the first step, as a new ad without `id`. With `base`, the step as this page knew it, only what the member
+ * changed since is saved, and never over other words somebody else saved meanwhile. Another account or goal starts its
+ * place anew, without the budget meant for the former one, which waits in `flow.former`.
  */
-export async function saveBrief(id: string | null, input: unknown, memberId: string): Promise<Result<{ id: string; changed: boolean }>> {
+export async function saveBrief(id: string | null, input: unknown, memberId: string, base?: unknown): Promise<Result<SavedBrief>> {
   const parsed = briefInput.safeParse(input);
-  if (!parsed.success || (id !== null && !isId(id))) return invalid;
-  const { accountId, referenceAdId, dropUpload, hint, join } = parsed.data;
-  const target = join && (await targetFor(accountId ?? "", join));
+  const known = offerShape.optional().safeParse(base);
+  if (!parsed.success || !known.success || (id !== null && !isId(id))) return invalid;
+  const { dropUpload, hint, join: asked } = parsed.data;
+  // One that was kept already was checked when it was chosen, and the fourth step reads it live.
+  const newJoin = asked !== undefined && !(known.data && JSON.stringify(asked) === JSON.stringify(known.data.join));
+  const target = newJoin && asked ? await targetFor(parsed.data.accountId ?? "", asked) : null;
   if (target && !target.ok) return target;
-  // A campaign has its goal already.
-  const goal = target ? target.goal : parsed.data.goal;
-  const brief = { ...parsed.data.brief };
-  const referenceCopy = parsed.data.referenceCopy || null;
-  if (referenceAdId) {
-    const [found] = await db.select({ id: ad.id }).from(ad).where(eq(ad.id, referenceAdId));
+  if (parsed.data.referenceAdId) {
+    const [found] = await db.select({ id: ad.id }).from(ad).where(eq(ad.id, parsed.data.referenceAdId));
     if (!found) return notFound;
   }
   return db.transaction(async (tx) => {
     const [row] = id === null ? [] : await tx.select().from(adBrief).where(eq(adBrief.id, id)).for("update");
     if (id !== null && !row) return notFound;
     const flow = row ? await flowOf(row, tx) : { ...NO_FLOW, hint: hint || null };
-    const old = row && briefSchema.parse(row.brief);
-    if (old && old.offer !== brief.offer) {
-      for (const key of DETAILS) if (brief[key] && brief[key] === flow.filled?.[key]) brief[key] = "";
-      flow.filled = null;
+    const before = row && { ...row, brief: briefSchema.parse(row.brief) };
+    const mine: Offer = { ...parsed.data, join: asked === undefined ? flow.join : asked };
+    const { offer, conflicts } = before && known.data ? mergeOffer(known.data, mine, offerOf(before, flow), flow.filled) : { offer: mine, conflicts: [] };
+    const { accountId, brief, referenceAdId, join } = offer;
+    // A campaign has its goal already.
+    const goal = target ? target.goal : offer.goal;
+    const referenceCopy = offer.referenceCopy || null;
+    const source = before && sourceOf({ ...before, flow });
+    const ownName = before && autoName(briefOf(before.brief, flow));
+    if (before) await rememberSource(tx, before, flow);
+    // What the AI wrote stays, and is known to be for another offer.
+    if (before && before.brief.offer !== brief.offer && flow.filled) flow.filledFor ??= before.brief.offer;
+    if (flow.goal !== goal || flow.accountId !== accountId) {
+      const { former } = flow;
+      if (flow.place || flow.join || flow.start) flow.former = { goal: flow.goal, accountId: flow.accountId, join: flow.join, place: flow.place, start: flow.start };
+      const { join, place, start } = former && former.goal === goal && former.accountId === accountId ? former : NO_FLOW;
+      Object.assign(flow, { goal, accountId, join, place, start });
     }
-    const otherGoal = flow.goal !== goal;
-    if (otherGoal || flow.accountId !== accountId) Object.assign(flow, { goal, accountId, join: null, place: null, start: null });
-    if (join !== undefined && JSON.stringify(join) !== JSON.stringify(flow.join)) Object.assign(flow, { join, place: null });
-    const typed = parsed.data.name;
+    if (newJoin && JSON.stringify(join) !== JSON.stringify(flow.join)) Object.assign(flow, { join, place: null });
+    if (referenceAdId || dropUpload) flow.upload = null;
     // A name nobody typed follows the offer.
-    const name = typed && !(old && typed === row.name && typed === autoName(old)) ? typed : autoName(brief);
-    const changed =
-      !row || otherGoal || JSON.stringify(old) !== JSON.stringify(brief) || row.referenceAdId !== referenceAdId || row.referenceCopy !== referenceCopy || (dropUpload && row.referenceImage !== null);
+    const name = offer.name && !(before && offer.name === before.name && offer.name === ownName) ? offer.name : autoName(briefOf(brief, flow));
+    const changed = source !== sourceOf({ brief, referenceAdId, referenceCopy, flow }) || (dropUpload && Boolean(row?.referenceImage));
     const values = { name, brief, referenceAdId, referenceCopy, flow, updatedById: memberId, updatedAt: new Date(), ...((referenceAdId || dropUpload) && { referenceImage: null, referenceType: null }) };
+    const kept = keptOffer(values, flow);
     if (row) {
       await tx.update(adBrief).set(values).where(eq(adBrief.id, row.id));
-      return { ok: true, id: row.id, changed };
+      return { ok: true, id: row.id, changed, kept, conflicts };
     }
     const [made] = await tx.insert(adBrief).values({ ...values, createdById: memberId }).returning({ id: adBrief.id });
-    return { ok: true, id: made.id, changed };
+    return { ok: true, id: made.id, changed, kept, conflicts };
   });
 }
 
@@ -316,11 +350,11 @@ export async function duplicateBrief(id: string, copyOf: (name: string) => strin
   if (!isId(id)) return invalid;
   const [row] = await db.select({ id: adBrief.id, name: adBrief.name, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, id));
   if (!row) return notFound;
-  const { goal, accountId, hint, filled } = await flowOf(row);
+  const { goal, accountId, hint, filled, filledFor, upload } = await flowOf(row);
   // In one statement: the example's picture (up to 10 MB) never leaves the database.
   const { rows } = await db.execute<{ id: string }>(sql`
     insert into ad_brief (name, brief, reference_ad_id, reference_image, reference_type, reference_copy, flow, created_by_id, updated_by_id)
-    select ${copyOf(row.name).slice(0, 200)}, brief, reference_ad_id, reference_image, reference_type, reference_copy, ${JSON.stringify({ ...NO_FLOW, goal, accountId, hint, filled })}::jsonb, ${memberId}, ${memberId}
+    select ${copyOf(row.name).slice(0, 200)}, brief, reference_ad_id, reference_image, reference_type, reference_copy, ${JSON.stringify({ ...NO_FLOW, goal, accountId, hint, filled, filledFor, upload })}::jsonb, ${memberId}, ${memberId}
     from ad_brief where id = ${id} returning id`);
   return rows[0] ? { ok: true, id: rows[0].id } : notFound;
 }
@@ -344,18 +378,25 @@ export async function setUploadReference(id: string, upload: { bytes: Buffer; ty
   const type = sniffImage(upload.bytes);
   const image = type && withoutMetadata(upload.bytes, type);
   if (!type || !image) return { ok: false, error: "image_invalid" };
-  const [row] = await db
-    .update(adBrief)
-    .set({ referenceImage: image, referenceType: type, referenceAdId: null, updatedById: memberId, updatedAt: new Date() })
-    .where(eq(adBrief.id, id))
-    .returning({ id: adBrief.id });
-  return row ? { ok: true } : notFound;
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ id: adBrief.id, brief: adBrief.brief, referenceAdId: adBrief.referenceAdId, referenceCopy: adBrief.referenceCopy, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, id)).for("update");
+    if (!row) return notFound;
+    const flow = await flowOf(row, tx);
+    await rememberSource(tx, { ...row, brief: briefSchema.parse(row.brief) }, flow);
+    flow.upload = randomUUID();
+    await tx.update(adBrief).set({ referenceImage: image, referenceType: type, referenceAdId: null, flow, updatedById: memberId, updatedAt: new Date() }).where(eq(adBrief.id, id));
+    return { ok: true };
+  });
 }
 
-/** The brief with its goal and its reference as the prompt needs it: the image as a data URI. */
-export async function referenceFor(briefId: string) {
+/** What an ad's texts are written from: the image as a data URI, and one value that stands for all of it (`source`). */
+export type CopySource = { brief: Brief; goal: Flow["goal"]; hint: string | null; image: string | null; reference: { copy: string | null; hasImage: boolean } | null; source: string };
+
+/** The brief with its goal and its reference as the prompt needs it. */
+export async function referenceFor(briefId: string): Promise<CopySource | null> {
   const [row] = await db
     .select({
+      id: adBrief.id,
       brief: adBrief.brief,
       flow: adBrief.flow,
       copy: adBrief.referenceCopy,
@@ -375,7 +416,9 @@ export async function referenceFor(briefId: string) {
   // What a known ad says is read by the worker; text a member pasted comes first.
   const copy = row.copy || [row.creative?.title, row.creative?.body].filter(Boolean).join("\n") || null;
   const reference = row.referenceAdId || image || copy ? { copy, hasImage: Boolean(image) } : null;
-  return { brief: briefSchema.parse(row.brief), goal: flowSchema.parse(row.flow ?? {}).goal, image, reference };
+  const flow = await flowOf(row);
+  const brief = briefSchema.parse(row.brief);
+  return { brief: briefOf(brief, flow), goal: flow.goal, hint: flow.hint, image, reference, source: sourceOf({ brief, referenceAdId: row.referenceAdId, referenceCopy: row.copy, flow }) };
 }
 
 /**
@@ -425,8 +468,8 @@ export async function winnerAds() {
 // ---- Copy
 
 /** Stores a new version of a brief (numbered under a lock on the brief); null when the brief is gone. */
-export async function insertVersion(briefId: string, values: { content: CopyPackage; flags: Flag[]; edited: boolean; model: string; cost: number; createdById: string }) {
-  return db.transaction(async (tx) => {
+export async function insertVersion(briefId: string, values: { content: CopyPackage; flags: Flag[]; edited: boolean; model: string; cost: number; createdById: string | null }, on: Tx | typeof db = db) {
+  return on.transaction(async (tx) => {
     const [brief] = await tx.select({ id: adBrief.id }).from(adBrief).where(eq(adBrief.id, briefId)).for("update");
     if (!brief) return null;
     const [{ n }] = await tx
@@ -444,26 +487,25 @@ export async function insertVersion(briefId: string, values: { content: CopyPack
 
 export const copiesLeft = (memberId: string) => allow(`generator-copy:${memberId}`, COPY_PER_HOUR, HOUR);
 
-/** One copy package from the brief (and its reference), validated, with Meta's limits applied, stored as a new version. */
-export async function generateCopy(briefId: string, memberId: string, focus?: string, deps: { text?: typeof runware.textInference } = {}): Promise<Result<{ versionId: string }>> {
-  const focusText = z.string().trim().max(500).optional().safeParse(focus);
-  if (!isId(briefId) || !focusText.success) return invalid;
+/** A run of the AI (`ad_writing`): who asked, where its text goes while it is written, and what stops it. */
+export type WritingRun = { id: string; memberId: string | null; onText: (text: string) => void; signal: AbortSignal };
+/** A whole set of texts, validated and within Meta's limits. */
+export type WrittenTexts = { pkg: CopyPackage; flags: Flag[]; model: string; cost: number };
+
+/** One copy package from Runware, which also sees the reference picture. Paid once per run: its id is the ledger's `task_uuid`. */
+export async function generateCopy(source: CopySource, focus: string | null, { id, memberId, onText, signal }: WritingRun, infer: typeof runware.textInference = runware.textInference): Promise<Result<WrittenTexts>> {
   const setting = await runwareSetting();
   if (!setting) return { ok: false, error: "runware_not_configured" };
-  const source = await referenceFor(briefId);
-  if (!source) return notFound;
-  if (!copiesLeft(memberId)) return { ok: false, error: "rate_limited" };
   // Two calls at most (answer and repair): both are reserved, the ledger then holds what was charged.
-  const reserved = await reserve("copy", [{ taskUuid: null, estimate: 2 * COPY_ESTIMATE_USD }], setting.budgetUsd, memberId);
+  const reserved = await reserve("copy", [{ taskUuid: id, estimate: 2 * COPY_ESTIMATE_USD }], setting.budgetUsd, memberId);
   if (!reserved.ok) return reserved;
   const ledger = { id: reserved.ids[0] };
 
-  const infer = deps.text ?? runware.textInference;
   const system = systemPrompt(source.goal);
-  const message = userMessage(source.brief, source.reference, focusText.data || undefined);
+  const message = userMessage(source.brief, source.reference, focus || undefined);
   let cost = 0;
   const done = async <T>(result: T) => (await settleCost(ledger, cost), result);
-  const first = await infer(setting.key, { model: TEXT_MODEL, system, user: message, maxTokens: MAX_TOKENS, ...(source.image && { images: [source.image] }) });
+  const first = await infer(setting.key, { model: TEXT_MODEL, system, user: message, maxTokens: MAX_TOKENS, ...(source.image && { images: [source.image] }) }, { onText, signal });
   // Not refused by Runware: it may have run, so its estimate stays.
   if (!first.ok) cost += first.error.free ? 0 : COPY_ESTIMATE_USD;
   if (!first.ok) return done({ ok: false as const, error: first.error.code });
@@ -471,17 +513,14 @@ export async function generateCopy(briefId: string, memberId: string, focus?: st
   let pkg = parseCopy(first.value.text, source.goal);
   if (!pkg) {
     const user = `${message}\n\nYour previous answer (data):\n${first.value.text.slice(0, 60_000)}\n\nIt was not one valid JSON object of the required shape. Answer again with only that JSON object, nothing else.`;
-    const repair = await infer(setting.key, { model: TEXT_MODEL, system, user, maxTokens: MAX_TOKENS });
+    const repair = await infer(setting.key, { model: TEXT_MODEL, system, user, maxTokens: MAX_TOKENS }, { signal });
     if (!repair.ok) cost += repair.error.free ? 0 : COPY_ESTIMATE_USD;
     if (!repair.ok) return done({ ok: false as const, error: repair.error.code });
     cost += repair.value.cost ?? COPY_ESTIMATE_USD;
     pkg = parseCopy(repair.value.text, source.goal);
   }
   await settleCost(ledger, cost);
-  if (!pkg) return { ok: false, error: "generation_invalid" };
-  const enforced = enforceLimits(pkg, source.goal);
-  const versionId = await insertVersion(briefId, { content: enforced.pkg, flags: enforced.flags, edited: false, model: TEXT_MODEL, cost, createdById: memberId });
-  return versionId ? { ok: true, versionId } : notFound;
+  return pkg ? { ok: true, ...enforceLimits(pkg, source.goal), model: TEXT_MODEL, cost } : { ok: false, error: "generation_invalid" };
 }
 
 /** Every text of a version as Markdown (FR-007). */

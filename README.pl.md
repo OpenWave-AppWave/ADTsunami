@@ -92,6 +92,10 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 - AI pisze trzy teksty do wyboru (dla leadów też formularz błyskawiczny), z samej oferty albo na wzór Twojej zwycięskiej reklamy.
   Obrazy pochodzą z [Runware](https://runware.ai), w ramach ustawionego przez Ciebie miesięcznego budżetu; możesz też
   użyć własnego zdjęcia lub filmu (MP4 albo MOV, do 200 MB i 4 minut) albo obrazu z innej reklamy. Bez klucza AI tekst napiszesz samodzielnie.
+- Widzisz słowa w chwili, gdy AI je pisze. Gotowy tekst możesz wybrać i poprawić, gdy pozostałe jeszcze powstają, a wyjście
+  ze strony niczego nie przerywa: lista reklam pokaże, kiedy teksty będą gotowe.
+- „Uzupełnij z AI” opisze szczegóły oferty za Ciebie. To, co wpiszesz lub poprawisz, zostaje bez zmian.
+- To, co piszesz, zapisuje się samo. Gdy dwie osoby zmienią to samo pole, aplikacja zapyta, czyje słowa mają zostać.
 - Strona, odbiorcy, formularz i budżet dzienny są już wypełnione na podstawie ostatniej kampanii i celu leadów.
 - Zestaw do kampanii albo reklamę do zestawu dodasz prosto z widoku kampanii. Reklama w istniejącym zestawie dzieli jego
   budżet, odbiorców i daty.

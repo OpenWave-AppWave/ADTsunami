@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { EmptyState } from "@/components/empty-state";
 import { Gauge } from "@/components/gauge";
 import { PageHeader } from "@/components/page-header";
@@ -10,6 +11,8 @@ import { buttonVariants } from "@/components/ui/button";
 import { type AdRow, listAds } from "@/lib/ad-generator/flow";
 import { runwareStatus } from "@/lib/ad-generator/service";
 import { STEPS } from "@/lib/ad-generator/steps";
+import { writingStates } from "@/lib/ad-generator/writing";
+import { withoutQueryValues } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import { AdMenu } from "./ad-menu";
 
@@ -20,7 +23,7 @@ export async function generateMetadata(): Promise<Metadata> {
 /** Where new ads start (feature 024): the unfinished ones with the step they are at, then the ones made in Meta. */
 export default async function NewAdsPage() {
   await requireMember();
-  const [ads, runware, t, format] = await Promise.all([listAds(), runwareStatus(), getTranslations("newAd"), getFormatter()]);
+  const [ads, writing, runware, t, format] = await Promise.all([listAds(), withoutQueryValues(writingStates()), runwareStatus(), getTranslations("newAd"), getFormatter()]);
   const usd = (value: number) => format.number(value, { style: "currency", currency: "USD" });
   const start = (
     <Link href="/generator/new" className={buttonVariants({ size: "lg" })}>
@@ -45,7 +48,11 @@ export default async function NewAdsPage() {
                   <p className="truncate text-xs text-muted-foreground">{ad.offer}</p>
                 </div>
                 <p className="text-sm text-text-secondary">
-                  {ad.publish ? (
+                  {writing.get(ad.id) === "writing" ? (
+                    <Badge variant="info">{t("list.writing")}</Badge>
+                  ) : ad.step === "text" && writing.get(ad.id) === "ready" ? (
+                    <Badge variant="success">{t("list.ready")}</Badge>
+                  ) : ad.publish ? (
                     <Badge variant={ad.publish.state === "created" ? "success" : ad.publish.state === "failed" ? "danger" : "neutral"}>{t(`list.states.${ad.publish.state}`)}</Badge>
                   ) : (
                     t("list.step", { n: STEPS.indexOf(ad.step) + 1, of: STEPS.length, step: t(`steps.${ad.step}.short`) })
@@ -66,6 +73,7 @@ export default async function NewAdsPage() {
 
   return (
     <div className="grid max-w-work gap-10">
+      {ads.some((ad) => writing.get(ad.id) === "writing") && <AutoRefresh everyMs={4000} />}
       <PageHeader title={t("list.title")} description={t("list.intro")} />
       <div className="grid justify-items-start gap-5">
         {start}

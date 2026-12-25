@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { PgBoss } from "pg-boss";
 import { deleteUnusedPhotos, pollPendingImages } from "@/lib/ad-generator/service";
+import { runWriting, waitingRuns } from "@/lib/ad-generator/writing";
 import { runBackfills } from "@/lib/ad-backfill";
 import { eachAlone } from "@/lib/each-alone";
 import { refreshCreatives } from "@/lib/ad-previews";
@@ -13,7 +14,7 @@ import { sendDueDigests } from "@/lib/digest";
 import { queueLeadReminders } from "@/lib/lead-alerts";
 import { queueErasures } from "@/lib/connect/erasure-out";
 import { runOutbox } from "@/lib/connect/outbox";
-import { OCEAN_QUEUE, RECORDINGS_QUEUE, REFRESH_QUEUE, REPORTS_QUEUE, VIDEOS_QUEUE } from "@/lib/jobs";
+import { OCEAN_QUEUE, RECORDINGS_QUEUE, REFRESH_QUEUE, REPORTS_QUEUE, VIDEOS_QUEUE, WRITING_QUEUE } from "@/lib/jobs";
 import { runLeadsSync } from "@/lib/leads-import";
 import { runAutopilot } from "@/lib/manager/autopilot";
 import { dueAccounts, runPlan } from "@/lib/manager/plan";
@@ -111,6 +112,20 @@ await boss.schedule("ad-images", "* * * * *", null, { tz: "UTC" });
 await boss.work("ad-images", beating(async (signal) => {
   const finished = await pollPendingImages(undefined, signal);
   if (finished) console.log(`ad-images: ${finished} finished`);
+}));
+// What the AI writes for new ads (feature 029): a member watches it, so it starts within a second, and a few ads are
+// written side by side. Never tried again by itself, because every try is paid. A job without an id is the round of
+// every minute: it ends runs whose worker died and sends lost ones again.
+await boss.createQueue(WRITING_QUEUE, { expireInSeconds: 900, retryLimit: 0 });
+await boss.schedule(WRITING_QUEUE, "* * * * *", null, { tz: "UTC" });
+await boss.work<{ id: string } | null>(WRITING_QUEUE, { localConcurrency: 5, batchSize: 1, pollingIntervalSeconds: 1 }, safely(async ([job]) => {
+  void beat();
+  if (job.data?.id) {
+    const outcome = await withoutQueryValues(runWriting(job.data.id, { stop: job.signal }));
+    if (outcome !== "skipped") console.log(`ad-writing: one ${outcome}`);
+    return;
+  }
+  for (const id of await withoutQueryValues(waitingRuns())) await boss.send(WRITING_QUEUE, { id });
 }));
 // Members' own videos for ads (feature 022): checked one at a time, on a queue of their own, because a member waits for
 // it and a transcription may take a quarter of an hour. Lost jobs are sent again at start and hourly.

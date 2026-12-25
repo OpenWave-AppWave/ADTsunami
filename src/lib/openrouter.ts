@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { RecordingSegment, RecordingSummary } from "@/db/schema";
 import { readCapped } from "@/lib/read-capped";
+import { readEvents } from "@/lib/sse";
 import { toStorable } from "@/lib/storable";
 
 /**
@@ -35,9 +36,20 @@ export type OpenRouterOutcome<T> = { ok: true; value: T } | { ok: false; error: 
 /** Whether an HTTP status says that nothing ran: after a time limit or a server's error (a gateway's too) it may have. */
 export const refused = (status: number) => status >= 400 && status < 500 && status !== 408;
 
-/** One call to an allowed path; JSON answers only. Errors become codes the app shows (never the provider's text). */
-export async function call(key: string, path: Path, body?: object, timeoutMs = 30_000): Promise<OpenRouterOutcome<unknown>> {
+const refusalCode = (status: number) =>
+  status === 401 || status === 403 ? "openrouter_key_refused"
+  : status === 402 ? "openrouter_balance"
+  : status === 429 ? "rate_limited"
+  : status === 400 || status === 422 ? "openrouter_refused"
+  : status === 408 || status >= 500 ? "openrouter_unavailable"
+  : `openrouter_http_${status}`;
+
+/** The only request to OpenRouter: an allowed path. Errors become codes the app shows (never the provider's text). */
+async function send(key: string, path: Path, body: object | undefined, timeoutMs: number, signal?: AbortSignal): Promise<OpenRouterOutcome<Response>> {
   if (!PATHS.includes(path)) throw new Error(`OpenRouter path ${path} is not allowed`);
+  // Given up before anything was sent: nothing ran.
+  if (signal?.aborted) return { ok: false, error: { code: "openrouter_unavailable", free: true } };
+  const timeout = AbortSignal.timeout(timeoutMs);
   let response: Response;
   try {
     response = await fetch(`${openRouterUrl()}${path}`, {
@@ -45,24 +57,22 @@ export async function call(key: string, path: Path, body?: object, timeoutMs = 3
       headers: { Authorization: `Bearer ${key}`, Accept: "application/json", ...(body && { "Content-Type": "application/json" }) },
       body: body && JSON.stringify(body),
       redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
   } catch (error) {
     return { ok: false, error: { code: error instanceof DOMException && error.name === "TimeoutError" ? "openrouter_timeout" : "openrouter_unavailable" } };
   }
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
-    const status = response.status;
-    const code =
-      status === 401 || status === 403 ? "openrouter_key_refused"
-      : status === 402 ? "openrouter_balance"
-      : status === 429 ? "rate_limited"
-      : status === 400 || status === 422 ? "openrouter_refused"
-      : status === 408 || status >= 500 ? "openrouter_unavailable"
-      : `openrouter_http_${status}`;
-    return { ok: false, error: { code, status, ...(refused(status) && { free: true }) } };
-  }
-  const read = await readCapped(response, MAX_ANSWER);
+  if (response.ok) return { ok: true, value: response };
+  await response.body?.cancel().catch(() => {});
+  const { status } = response;
+  return { ok: false, error: { code: refusalCode(status), status, ...(refused(status) && { free: true }) } };
+}
+
+/** One call to an allowed path; JSON answers only. */
+export async function call(key: string, path: Path, body?: object, timeoutMs = 30_000, signal?: AbortSignal): Promise<OpenRouterOutcome<unknown>> {
+  const answer = await send(key, path, body, timeoutMs, signal);
+  if (!answer.ok) return answer;
+  const read = await readCapped(answer.value, MAX_ANSWER);
   if (read === null) return { ok: false, error: { code: "openrouter_unavailable" } };
   if (!read) return { ok: false, error: { code: "openrouter_invalid_response" } };
   try {
@@ -225,12 +235,47 @@ export function chatJsonBody(input: ChatJsonInput) {
   };
 }
 
+/** `onText`: the answer is streamed, and this is called with everything written so far each time more of it arrives. */
+export type ChatOptions = { onText?: (text: string) => void; signal?: AbortSignal };
+
+const MAX_TEXT = 200_000;
+// Every stream ends with a chunk that carries `usage`; an error after the start comes as a chunk too, with status 200.
+const chatChunk = z.object({
+  choices: z.array(z.object({ delta: z.object({ content: z.string().nullish() }).optional() })).optional(),
+  usage: z.object({ cost: z.number().nonnegative().max(1000).optional().catch(undefined) }).nullish().catch(undefined),
+  error: z.object({ code: z.union([z.number(), z.string()]).optional() }).nullish(),
+});
+
+/** The same request as `chatJson`, its answer read while it is written. One that was cut off has no cost: nobody knows what it came to. */
+async function streamedChat(key: string, input: ChatJsonInput, onText: (text: string) => void, signal?: AbortSignal): Promise<OpenRouterOutcome<{ text: string; cost: number | null }>> {
+  const answer = await send(key, "/chat/completions", { ...chatJsonBody(input), stream: true }, CHAT_TIMEOUT_MS, signal);
+  if (!answer.ok) return answer;
+  let text = "";
+  let cost: number | undefined;
+  let failed: { code?: number | string } | undefined;
+  const end = await readEvents(answer.value.body, (event) => {
+    const { choices, usage, error } = chatChunk.parse(event);
+    failed ??= error ?? undefined;
+    cost = usage?.cost ?? cost;
+    const more = choices?.[0]?.delta?.content;
+    if (!more) return;
+    text += more;
+    if (text.length > MAX_TEXT) throw new Error("too long");
+    onText(text);
+  });
+  const known = cost !== undefined && { cost };
+  if (failed) return { ok: false, error: { code: typeof failed.code === "number" ? refusalCode(failed.code) : "openrouter_unavailable", ...known } };
+  if (end !== "whole") return { ok: false, error: { code: end === "timeout" ? "openrouter_timeout" : "openrouter_unavailable", ...known } };
+  return text ? { ok: true, value: { text, cost: cost ?? null } } : { ok: false, error: { code: "openrouter_invalid_response", ...known } };
+}
+
 /**
  * One chat completion that must answer one JSON object (feature 019, the AI manager): the model's text and what
  * OpenRouter charged (null when it did not say). The caller validates the text.
  */
-export async function chatJson(key: string, input: ChatJsonInput): Promise<OpenRouterOutcome<{ text: string; cost: number | null }>> {
-  const result = await call(key, "/chat/completions", chatJsonBody(input), CHAT_TIMEOUT_MS);
+export async function chatJson(key: string, input: ChatJsonInput, { onText, signal }: ChatOptions = {}): Promise<OpenRouterOutcome<{ text: string; cost: number | null }>> {
+  if (onText) return streamedChat(key, input, onText, signal);
+  const result = await call(key, "/chat/completions", chatJsonBody(input), CHAT_TIMEOUT_MS, signal);
   if (!result.ok) return result;
   const answer = usageAnswer.safeParse(result.value);
   const text = answer.success ? answer.data.choices[0].message.content : null;
