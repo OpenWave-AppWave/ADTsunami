@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { LANES } from "@/lib/ad-verdict";
 import { LOCALES } from "@/lib/locale";
+import { MAX_COMMENT, MAX_PARAGRAPHS } from "@/lib/report/limits";
 
 /**
  * What a PDF report holds (feature 028): every figure already computed, `null` where it is not known (printed as a dash,
@@ -43,7 +44,7 @@ const campaign = z.object({
 });
 const ad = z.object({
   name: line(MAX_NAME),
-  campaign: line(MAX_NAME),
+  campaign: line(MAX_NAME).nullable(),
   spend: amount,
   leads: amount,
   cpl: amount,
@@ -84,11 +85,14 @@ export const clientReport = z.object({
   }),
   /** Oldest first; `date` is the day or the first day of the week. */
   series: z.object({ unit: z.enum(["day", "week"]), points: z.array(z.object({ date: day, spend: amount, leads: amount })).max(MAX_POINTS) }),
-  summary: line(600),
-  comment: z.array(line(3000)).max(30),
+  summary: line(1000),
+  comment: z.array(line(MAX_COMMENT)).max(MAX_PARAGRAPHS),
   campaigns: z.array(campaign),
   bestAds: z.array(ad),
-  segments: z.object({ placement: z.array(segment), age: z.array(segment), gender: z.array(segment) }),
+  /** `null`: Meta did not say, which the report says too. */
+  segments: z.object({ placement: z.array(segment).nullable(), age: z.array(segment).nullable(), gender: z.array(segment).nullable() }),
+  /** Campaigns for something else than leads spent too: Meta's results are then of several kinds. */
+  mixedResults: z.boolean(),
   /** The team's look; the logo as stored by `report-brand.ts`. */
   brand: z.object({ logo: bytes, color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable() }),
 });

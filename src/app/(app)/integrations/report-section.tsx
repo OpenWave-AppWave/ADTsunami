@@ -10,7 +10,7 @@ import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { useErrorText } from "@/lib/error-text";
 import { DEFAULT_COLOR, markColor } from "@/lib/report/color";
-import { MAX_LOGO, MAX_LOGO_SIDE } from "@/lib/report/logo";
+import { MAX_LOGO, MAX_LOGO_SIDE } from "@/lib/report/limits";
 import { useLongTask } from "@/lib/use-long-task";
 import { removeReportLogoAction, setReportColorAction } from "./actions";
 import type { ReplaceableForm } from "./key-form";

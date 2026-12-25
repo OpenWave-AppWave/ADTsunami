@@ -1700,6 +1700,9 @@ export const FORM_PROPOSAL = {
   thankYou: { headline: "Mamy Twoje zgłoszenie", text: "Zadzwonimy w ciągu jednego dnia roboczego.", button: "Zobacz ogrody" },
 };
 
+/** Feature 028: the comment of a PDF report (the user message starts with `TASK: report_comment`). */
+const REPORT_COMMENT = { paragraphs: ["Zimowa kampania przyniosła większość nowych kontaktów.", "W przyszłym miesiącu warto sprawdzić nowe zdjęcia."] };
+
 /** Feature 019 phase B: the offer audit's scorecard (the user message starts with `TASK: offer_audit`). */
 export const AUDIT = {
   scores: {
@@ -1739,6 +1742,7 @@ export function taskAnswer(userText) {
   if (text.startsWith("TASK: offer_details")) return OFFER_DETAILS;
   if (text.startsWith("TASK: ad_copy")) return COPY_PACKAGE;
   if (text.startsWith("TASK: lead_form")) return FORM_PROPOSAL;
+  if (text.startsWith("TASK: report_comment")) return REPORT_COMMENT;
   return null;
 }
 

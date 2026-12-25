@@ -6,7 +6,9 @@ import type { Flag } from "../lib/ad-generator/enforce";
 import type { Progress, PublishPlan } from "../lib/ad-publish-plan";
 import type { AdCreative, AdStatus } from "../lib/ad-preview";
 import { AD_BADGES, type AdBadge, type ScoreReason } from "../lib/ad-score-rules";
+import type { Locale } from "../lib/locale";
 import type { Proposed, Snapshot } from "../lib/manager/engine";
+import type { Frozen } from "../lib/report/figures";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -99,6 +101,8 @@ export const ACCOUNT_EVENT_TYPES = [
   "report_logo_saved",
   "report_logo_removed",
   "report_color_set",
+  "report_approved",
+  "report_deleted",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 
@@ -799,6 +803,48 @@ export const analysisView = pgTable(
   (table) => [uniqueIndex("analysis_view_name_idx").on(sql`lower(${table.name})`), check("analysis_view_name_check", sql`char_length(${table.name}) between 1 and 60`)],
 );
 
+export const REPORT_STATES = ["draft", "waiting", "making", "ready", "failed", "expired"] as const;
+export type ReportState = (typeof REPORT_STATES)[number];
+export const REPORT_TEMPLATES = ["client", "team"] as const;
+export type ReportTemplate = (typeof REPORT_TEMPLATES)[number];
+
+/**
+ * A PDF report (feature 028): the figures as they stood when it was drafted (`frozen`, never a person), its comment and
+ * where its file is. Only an approved one is made; every change of what it says raises `version` and takes the approval
+ * back. `expired`: the file went after 7 days, the figures stay. No foreign key to the account, whose reports outlive it;
+ * `author` is the member's name at that time.
+ */
+export const report = pgTable(
+  "report",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    adAccountId: text("ad_account_id").notNull(),
+    accountName: text("account_name").notNull(),
+    since: date("since").notNull(),
+    until: date("until").notNull(),
+    template: text("template", { enum: REPORT_TEMPLATES }).notNull(),
+    locale: text("locale").$type<Locale>().notNull(),
+    frozen: jsonb("frozen").$type<Frozen>().notNull(),
+    comment: text("comment").notNull().default(""),
+    version: integer("version").notNull().default(1),
+    state: text("state", { enum: REPORT_STATES }).notNull().default("draft"),
+    error: text("error"),
+    sizeBytes: integer("size_bytes"),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    author: text("author").notNull(),
+    approvedById: text("approved_by_id").references(() => user.id, { onDelete: "set null" }),
+    approvedAt: timestamp("approved_at"),
+    madeAt: timestamp("made_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check("report_state_check", sql`${table.state} in (${inList(REPORT_STATES)}) and (${table.state} = 'failed') = (${table.error} is not null) and (${table.state} = 'draft') = (${table.approvedAt} is null)`),
+    check("report_template_check", sql`${table.template} in (${inList(REPORT_TEMPLATES)}) and ${table.locale} in ('pl', 'en')`),
+    index("report_created_idx").on(table.createdAt),
+  ],
+);
+
 // ---- Alerts and reports (feature 010)
 
 export const ALERT_KINDS = ["cpl_above", "spend_no_leads", "frequency_above", "budget_ending", "cost_per_qualified_above", "cost_per_meeting_above"] as const;
@@ -1172,13 +1218,13 @@ export const adImage = pgTable(
   ],
 );
 
-export const GENERATION_KINDS = ["copy", "image", "manager", "audit", "builder", "form"] as const;
+export const GENERATION_KINDS = ["copy", "image", "manager", "audit", "builder", "form", "report"] as const;
 export const AI_PROVIDERS = ["runware", "openrouter"] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 /**
  * Every AI task's cost (feature 006; feature 019 adds the manager, offer audit and builder kinds and OpenRouter,
- * feature 022 the form builder; `builder` is what "New ad" (024) asks the team's text AI: an offer's details, and the texts without a Runware key):
+ * feature 022 the form builder, feature 028 a report's comment; `builder` is what "New ad" (024) asks the team's text AI: an offer's details, and the texts without a Runware key):
  * reserved with the estimate before the task is sent, settled when the provider reports it. Each provider's monthly
  * budget counts its own rows. No foreign key: deleting a brief never lowers the month's spend or the hourly image count.
  */

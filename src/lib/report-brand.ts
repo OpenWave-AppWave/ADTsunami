@@ -4,7 +4,7 @@ import { accountEvent, appSetting, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { imageSize, sniffImage, withoutMetadata } from "@/lib/image-metadata";
 import { writeSetting } from "@/lib/lead-alerts";
-import { MAX_LOGO, MAX_LOGO_SIDE, MIN_LOGO_SIDE } from "@/lib/report/logo";
+import { MAX_LOGO, MAX_LOGO_SIDE, MIN_LOGO_SIDE } from "@/lib/report/limits";
 import { drawable } from "@/lib/report/picture";
 import type { Result, Tx } from "@/lib/team";
 

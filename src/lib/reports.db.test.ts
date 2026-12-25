@@ -1,0 +1,269 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { accountEvent, ad, adAccount, adDay, adMedia, adset, campaign, lead, leadEvent, report, user } from "@/db/schema";
+import { syncWindow } from "@/lib/ads-sync";
+import type { aiJson } from "@/lib/ai-text";
+import { db } from "@/lib/db";
+import { eraseLead } from "@/lib/leads";
+import { draftComment } from "@/lib/report/comment";
+import { renderReport, ReportError } from "@/lib/report/render";
+import { addDays } from "@/lib/report-period";
+import { approveReport, changeReport, createReport, deleteReport, expireReports, listReports, makeReport, pendingReports, remakeReport, reportFile, reportFor, saveComment } from "@/lib/reports";
+import { createMember } from "@/lib/team";
+import { knowLeads } from "@/test/leads-known";
+import { flat, pdfPages } from "@/test/pdf-text";
+
+// Feature 028. These tests own the ads, lead and report tables. Files go to a temporary RECORDINGS_DIR, and the PDF is
+// made by the bundle the image runs.
+const dir = mkdtempSync(join(tmpdir(), "reports-"));
+const thread = join(dir, "report.mjs");
+const today = syncWindow("Europe/Warsaw").until;
+const day = (back: number) => addDays(today, -back);
+const week = { since: day(7), until: day(1) };
+const PERSON = { fullName: "Zenobia SEKRETNA", email: "zenobia.sekretna@example.com", phone: "+48600700800", answers: [{ key: "q", question: "Kiedy?", answer: "SEKRET-ODPOWIEDZ" }] };
+let member: string;
+let other: string;
+const queued: string[] = [];
+const queue = async (id: string) => void queued.push(id);
+const make = (id: string) => makeReport(id, { render: (data) => renderReport(data, { thread }) });
+
+const clean = () => db.execute(sql`delete from report; delete from lead_event; delete from lead; delete from period_cache; delete from breakdown_cache; delete from ad_score; delete from ad_media; delete from ad_day; delete from adset; delete from ad; delete from campaign; delete from ad_account`);
+
+type Read = NonNullable<Parameters<typeof createReport>[2]>["read"];
+type Breakdown = NonNullable<Parameters<typeof createReport>[2]>["breakdown"];
+/** Meta answers: reach of both periods, and every split. */
+const read: Read = async (_, account, { since, until }) => {
+  await db.execute(sql`insert into period_cache (ad_account_id, level, since, until, objects, fetched_at) values (${account}, 'account', ${since}, ${until}, ${JSON.stringify({ [account]: { reach: 1000, impressions: 2500, spend: 300, uniqueOutboundClicks: 20 } })}::jsonb, now()) on conflict do nothing`);
+  return null;
+};
+const breakdown: Breakdown = async (_, { dimension }) => ({ ok: true, fetchedAt: new Date(), breakdown: { resultType: "lead", segments: [{ key: dimension === "placement" ? "facebook:feed" : dimension === "age" ? "35-44" : "female", spend: 300, impressions: 9, linkClicks: null, results: 6 }] } });
+const meta = { read, breakdown };
+const request = { accountId: "2801", period: week, template: "client" as const, locale: "pl" as const, without: [] };
+async function draft(over: Partial<typeof request> | { template: "team" } = {}) {
+  const made = await createReport(member, { ...request, ...over }, meta);
+  if (!made.ok) throw new Error(made.error);
+  return made.id;
+}
+const row = async (id: string) => (await reportFor(id))!;
+const files = () => (existsSync(join(dir, "reports")) ? readdirSync(join(dir, "reports")) : []);
+
+beforeAll(async () => {
+  execFileSync("pnpm", ["build:server", `--outdir=${dir}`], { stdio: "ignore" });
+  process.env.RECORDINGS_DIR = dir;
+  const tag = randomBytes(4).toString("hex");
+  const people = await Promise.all(["Ala", "Olek"].map((name) => createMember(`report-${name}.${tag}@db-test.example`, name, "db-test-password-1234")));
+  [member, other] = people.map((p) => (p.ok ? p.userId : ""));
+}, 60_000);
+beforeEach(async () => {
+  await clean();
+  rmSync(join(dir, "reports"), { recursive: true, force: true });
+  queued.length = 0;
+  await db.insert(adAccount).values({ id: "2801", name: 'Łódzka "Klinika"/Zdrowie', currency: "PLN", timeZone: "Europe/Warsaw", status: 1, tracked: true, lastSyncedAt: new Date(), storedSince: day(29), createdAt: new Date(Date.now() - 90 * 864e5) });
+  await db.insert(campaign).values({ id: "281", adAccountId: "2801", name: "Zimowa", objective: "OUTCOME_LEADS", status: "active" });
+  await db.insert(adset).values({ id: "5281", adAccountId: "2801", campaignId: "281", name: "Set", ownStatus: "active", effectiveStatus: "ACTIVE" });
+  await db.insert(ad).values([1, 2].map((n) => ({ id: `928${n}`, adAccountId: "2801", campaignId: "281", adsetId: "5281", name: `Reklama ${n}`, status: "active" as const, ownStatus: "active" as const, effectiveStatus: "ACTIVE" })));
+  for (const [adId, back, spend, leads] of [["9281", 3, 100, 10], ["9281", 10, 100, 5], ["9282", 3, 400, 3], ["9282", 10, 100, 5]] as const) {
+    const inside = { adAccountId: "2801", campaignId: "281", adsetId: "5281", adId };
+    await db.insert(adDay).values({ ...inside, day: day(back), spend: String(spend), impressions: BigInt(spend * 10), clicks: BigInt(spend), linkClicks: BigInt(spend), purchases: BigInt(2), purchaseValue: "900" });
+    await db.insert(lead).values(Array.from({ length: leads }, (_, i) => ({ ...inside, ...PERSON, metaLeadId: `r${adId}${back}${i}`, source: "native" as const, createdTime: new Date(`${day(back)}T12:00:00Z`) })));
+  }
+  await knowLeads();
+});
+afterAll(async () => {
+  await clean();
+  await db.$client.end();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+it("freezes the figures, is approved, made and downloaded, and stays the same when the account changes", async () => {
+  const id = await draft();
+  expect(await row(id)).toMatchObject({ state: "draft", author: "Ala", accountName: 'Łódzka "Klinika"/Zdrowie', ...week, frozen: { panel: { headline: { spend: { value: 500, previous: 200 }, leads: { value: 13, previous: 10 } }, changes: null }, live: { reach: { value: 1000 }, uniqueOutboundCtr: { value: 0.02 }, roasPurchases: { value: 1800 / 500 } } } });
+  await db.update(adDay).set({ spend: "99999" });
+
+  expect(await approveReport(member, id, 1, "Dobry tydzień.", queue)).toEqual({ ok: true });
+  expect(queued).toEqual([id]);
+  // Twice: the second press approves nothing more.
+  expect(await approveReport(member, id, 1, "Dobry tydzień.", queue)).toEqual({ ok: false, error: "report_changed" });
+  expect(await reportFile(id)).toBeNull();
+  expect(await make(id)).toBe("ready");
+  expect(await make(id)).toBe("skipped");
+
+  const file = (await reportFile(id))!;
+  expect(file.name).toBe(`raport-lodzka-klinikazdrowie-${week.since}-${week.until}.pdf`);
+  const pdf = readFileSync(file.path);
+  expect(pdf.length).toBe(file.size);
+  const text = flat(pdfPages(pdf).join("\n"));
+  for (const words of ["500,00 zł", "Dobry tydzień.", "Zimowa", "Reklama 1", "3,6×", "Kobiety"]) expect(text).toContain(words);
+  expect(files()).toEqual([`${id}.pdf`]);
+  expect((await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(eq(accountEvent.actorId, member))).at(-1)).toMatchObject({ type: "report_approved", detail: expect.stringContaining("client") });
+}, 60_000);
+
+it("holds no person: not in the frozen row, the AI's input or the PDF, and erasing a lead changes nothing", async () => {
+  const [one] = await db.select().from(lead).limit(1);
+  await db.insert(leadEvent).values({ leadId: one.id, type: "note", body: "SEKRET-NOTATKA" });
+  const ids = [await draft(), await draft({ template: "team" })];
+  const secrets = /sekret|zenobia|48600700800|Kiedy\?/i;
+  let asked = "";
+  const ask = (async (input: { system: string; user: string }) => {
+    asked += input.system + input.user;
+    return { ok: true, data: { paragraphs: ["Leadów jest więcej.", "Warto pilnować kosztu."] }, provider: "runware", model: "m", costUsd: 0 };
+  }) as unknown as typeof aiJson;
+  for (const id of ids) {
+    const before = await row(id);
+    expect(JSON.stringify(before)).not.toMatch(secrets);
+    expect(await draftComment(member, before.frozen, before, { ask })).toEqual({ ok: true, comment: "Leadów jest więcej.\n\nWarto pilnować kosztu." });
+    // The draft is only an answer.
+    expect((await row(id)).comment).toBe("");
+    await approveReport(member, id, 1, "", queue);
+    await make(id);
+    expect(flat(pdfPages(readFileSync((await reportFile(id))!.path)).join("\n"))).not.toMatch(secrets);
+  }
+  expect(asked).toContain("Zimowa");
+  expect(asked).not.toMatch(secrets);
+  const kept = await row(ids[0]);
+  await eraseLead(one.id, member);
+  expect((await row(ids[0])).frozen).toEqual(kept.frozen);
+}, 60_000);
+
+it("says what Meta did not tell before anything is drafted, and drafts without it only when told so", async () => {
+  const deaf = { read: async () => "rate_limited" as const, breakdown: (async (_, r) => (r.dimension === "age" ? { ok: false, error: "meta_unavailable" } : breakdown!(_, r))) as Breakdown };
+  expect(await createReport(member, request, deaf)).toEqual({ ok: false, error: "report_missing", missing: ["reach", "age"] });
+  // What it was told does not cover what is missing now.
+  expect(await createReport(member, { ...request, without: ["reach"] }, deaf)).toMatchObject({ error: "report_missing" });
+  expect(await db.$count(report)).toBe(0);
+  const made = await createReport(member, { ...request, without: ["reach", "age"] }, deaf);
+  const { frozen } = await row(made.ok ? made.id : "");
+  expect([frozen.live.reach.value, frozen.segments.age]).toEqual([null, null]);
+  await approveReport(member, made.ok ? made.id : "", 1, "", queue);
+  await make(queued[0]);
+  const text = flat(pdfPages(readFileSync((await reportFile(queued[0]))!.path)).join("\n"));
+  expect(text).toContain("Wiek: nie udało się odczytać tego podziału z Meta.");
+  expect(text).toContain("Zasięg—brak danych");
+  // Three weeks back there is no period before; two months back not even the period.
+  expect(await createReport(member, { ...request, period: { since: day(21), until: day(1) } }, meta)).toMatchObject({ missing: ["before"] });
+  expect(await createReport(member, { ...request, period: { since: day(60), until: day(1) } }, meta)).toEqual({ ok: false, error: "report_days" });
+  await db.execute(sql`delete from lead; delete from ad_day`);
+  expect(await createReport(member, request, meta)).toEqual({ ok: false, error: "report_empty" });
+  expect(await createReport(member, { ...request, accountId: "9" }, meta)).toEqual({ ok: false, error: "not_found" });
+}, 60_000);
+
+it("takes the approval and the file back with every change, also while it is made", async () => {
+  const id = await draft();
+  const approve = async () => approveReport(member, id, (await row(id)).version, (await row(id)).comment, queue);
+  const longer = { since: day(8), until: day(2) };
+  const changes: [string, (version: number) => Promise<{ ok: boolean }>][] = [
+    ["comment", (v) => saveComment(id, v, "Inny komentarz")],
+    ["template", (v) => changeReport(member, id, v, { ...request, template: "team" } as never, meta)],
+    ["language", (v) => changeReport(member, id, v, { ...request, template: "team", locale: "en" } as never, meta)],
+    ["period", (v) => changeReport(member, id, v, { ...request, period: longer }, meta)],
+  ];
+  for (const [what, run] of changes) {
+    expect(await approve(), what).toEqual({ ok: true });
+    expect(await make(id), what).toBe("ready");
+    const { version } = await row(id);
+    expect(await run(version), what).toEqual({ ok: true, id });
+    expect(await row(id), what).toMatchObject({ state: "draft", approvedAt: null, approvedById: null, version: version + 1 });
+    expect(files(), what).toEqual([]);
+  }
+  expect(await row(id)).toMatchObject({ comment: "Inny komentarz", ...longer, locale: "pl" });
+  // Somebody else's change since the page was opened.
+  expect(await saveComment(id, 1, "Stara karta")).toEqual({ ok: false, error: "report_changed" });
+
+  await approve();
+  const outcome = await makeReport(id, {
+    render: async () => {
+      await saveComment(id, (await row(id)).version, "W trakcie");
+      return Buffer.from("%PDF");
+    },
+  });
+  expect([outcome, (await row(id)).state, files()]).toEqual(["skipped", "draft", []]);
+}, 60_000);
+
+it("fails in plain words without leaving a file, and is made again from the same figures", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const id = await draft();
+  const fails: [Parameters<typeof makeReport>[1], string][] = [
+    [{ freeBytes: async () => 5e8 }, "report_disk_full"],
+    [{ render: async () => Promise.reject(new ReportError("report_timeout")) }, "report_timeout"],
+    [{ render: async () => Promise.reject(Object.assign(new Error("write"), { code: "ENOSPC" })) }, "report_disk_full"],
+    [{ render: async () => Promise.reject(new Error("Zimowa broke it")) }, "report_failed"],
+  ];
+  await approveReport(member, id, 1, "", queue);
+  for (const [deps, error] of fails) {
+    expect(await makeReport(id, deps)).toBe("failed");
+    expect(await row(id)).toMatchObject({ state: "failed", error });
+    expect(files()).toEqual([]);
+    expect(await remakeReport(id, queue)).toEqual({ ok: true });
+  }
+  expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("Zimowa");
+  vi.restoreAllMocks();
+
+  const { frozen } = await row(id);
+  await make(id);
+  // A week later the file goes; the report stays.
+  expect(await expireReports()).toBe(0);
+  writeFileSync(join(dir, "reports", `${crypto.randomUUID()}.part`), "left behind");
+  expect(await expireReports(new Date(Date.now() + 7 * 864e5 + 60_000))).toBe(1);
+  expect([files(), await reportFile(id)]).toEqual([[], null]);
+  expect(await row(id)).toMatchObject({ state: "expired", frozen });
+  expect(await remakeReport(id, queue)).toEqual({ ok: true });
+  expect(await make(id)).toBe("ready");
+}, 60_000);
+
+it("finds lost jobs, keeps the queue short and one report's length in bounds", async () => {
+  const ids = await Promise.all(Array.from({ length: 6 }, () => draft()));
+  const sent = await Promise.all(ids.map((id) => approveReport(member, id, 1, "", queue)));
+  expect(sent.filter((r) => r.ok)).toHaveLength(5);
+  expect(sent.find((r) => !r.ok)).toEqual({ ok: false, error: "report_busy" });
+  await db.update(report).set({ state: "making" }).where(eq(report.id, queued[0]));
+  expect(await pendingReports(false)).toHaveLength(4);
+  expect(await pendingReports(true)).toHaveLength(5);
+
+  const left = ids.find((id) => !queued.includes(id))!;
+  expect(await saveComment(left, 1, "x".repeat(6001))).toEqual({ ok: false, error: "report_comment_long" });
+  expect(await approveReport(member, left, 1, "a\n".repeat(61), queue)).toEqual({ ok: false, error: "report_comment_long" });
+  expect(await saveComment("nope", 1, "")).toEqual({ ok: false, error: "not_found" });
+});
+
+it("puts the ads' own pictures in, made small, and an empty tile for what cannot be read", async () => {
+  const webp = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=size=1200x900:duration=1:rate=1", "-frames:v", "1", "-f", "webp", "-"], { maxBuffer: 1e7 });
+  await db.insert(adMedia).values({ adId: "9281", position: 0, bytes: webp, type: "image/webp" });
+  await db.update(ad).set({ thumbnail: Buffer.from("not a picture"), thumbnailType: "image/png" }).where(eq(ad.id, "9282"));
+  const frozenAds = async (id: string) => (await row(id)).frozen.panel;
+  const id = await draft({ template: "team" });
+  const panel = await frozenAds(id);
+  // Whatever the verdicts say of so few leads, both ads are shown.
+  const shown = { ...panel.bestAds[0], id: "9281", name: "Reklama 1", campaign: "Zimowa", spend: 1, leads: 1, cpl: 1, verdict: "scale" as const };
+  await db.update(report).set({ frozen: { ...(await row(id)).frozen, panel: { ...panel, bestAds: [shown, { ...shown, id: "9282" }], weakestAds: [] } } }).where(eq(report.id, id));
+  await approveReport(member, id, 1, "", queue);
+  let bytes = 0;
+  const outcome = await makeReport(id, {
+    render: async (data) => {
+      bytes = data.bestAds[0].picture?.length ?? 0;
+      expect(data.bestAds[1].picture).toBeNull();
+      return renderReport(data, { thread });
+    },
+  });
+  expect(outcome).toBe("ready");
+  expect(bytes).toBeGreaterThan(500);
+  expect(bytes).toBeLessThan(60_000);
+  expect(readFileSync((await reportFile(id))!.path).toString("latin1").match(/\/Subtype \/Image/g)).toHaveLength(1);
+  expect(files()).toEqual([`${id}.pdf`]);
+}, 60_000);
+
+it("lists every member's reports, keeps the name of one who is gone, and deletes the file with the report", async () => {
+  const made = await createReport(other, request, meta);
+  const id = made.ok ? made.id : "";
+  await approveReport(member, id, 1, "", queue);
+  await make(id);
+  await db.update(report).set({ createdById: null });
+  expect(await listReports()).toMatchObject([{ id, author: "Olek", state: "ready", template: "client" }]);
+  expect(await db.select({ name: user.name }).from(user).where(eq(user.id, other))).toEqual([{ name: "Olek" }]);
+  expect(await deleteReport(member, id)).toEqual({ ok: true });
+  expect([files(), await listReports(), await deleteReport(member, id)]).toEqual([[], [], { ok: false, error: "not_found" }]);
+}, 60_000);

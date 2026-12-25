@@ -31,6 +31,7 @@ const headline = (figure: TeamData["headline"]["spend"]) => Object.fromEntries(O
 
 function paths(schema: z.ZodType, at = ""): string[] {
   if (schema instanceof z.ZodObject) return Object.entries(schema.shape).flatMap(([key, value]) => paths(value as z.ZodType, at ? `${at}.${key}` : key));
+  if (schema instanceof z.ZodNullable && schema.unwrap() instanceof z.ZodArray) return paths(schema.unwrap() as z.ZodType, at);
   if (schema instanceof z.ZodArray) return paths(schema.element as z.ZodType, `${at}[]`);
   return [at];
 }
@@ -48,6 +49,7 @@ describe.concurrent("what a client may see", () => {
       ...["name", "spend", "leads", "cpl", "qualified", "won", "otherGoal"].map((key) => `campaigns[].${key}`),
       ...["name", "campaign", "spend", "leads", "cpl", "picture"].map((key) => `bestAds[].${key}`),
       ...["placement", "age", "gender"].flatMap((dimension) => segment.map((key) => `segments.${dimension}[].${key}`)),
+      "mixedResults",
       ...["brand.logo", "brand.color"],
     ]);
   });

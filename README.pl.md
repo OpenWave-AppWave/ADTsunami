@@ -40,6 +40,11 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   są kampanie, które zmieniły liczbę i koszt leadów (ich części sumują się do zmiany konta), to, co wymaga uwagi, lejek,
   najlepsze i najsłabsze reklamy oraz miejsca, wiek i płeć. Druga karta pokazuje wszystkie reklamy, zestawy i kampanie z
   filtrami, werdyktami i widokami zapisanymi dla zespołu.
+- Raporty PDF: z Analizy robisz raport dla klienta albo dla zespołu, po polsku albo po angielsku. „Raport PDF” zapamiętuje
+  liczby z okresu w szkicu, Ty dopisujesz komentarz (AI może napisać szkic), zatwierdzasz i pobierasz plik. W wersji dla
+  klienta nie ma werdyktów, maks. CPL, celów ani niczego o osobach. Każda zmiana cofa zatwierdzenie. Plik znika po 7
+  dniach, a raport zostaje i można go zrobić ponownie z tych samych liczb. Logo zespołu (PNG albo JPEG) i kolor
+  ustawiasz raz w Integracje → Raporty PDF.
 - Statystyki: CPL, koszt zakwalifikowanego leada, koszt spotkania, CAC, ROAS, lejek leadów i podziały.
 - Porównanie: dwie kampanie, zestawy reklam albo reklamy obok siebie, w jednym okresie albo każda w swoim, z testem,
   czy różnica jest prawdziwa. Wynik eksportujesz do CSV i udostępniasz linkiem.

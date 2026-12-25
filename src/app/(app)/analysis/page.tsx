@@ -29,7 +29,7 @@ import { AttentionPanel } from "./attention-panel";
 import { ChangesPanel } from "./changes-panel";
 import { FunnelPanel } from "./funnel-panel";
 import { accountOf, AnalysisFrame } from "./frame";
-import { overviewHref, periodQuery } from "./links";
+import { newReportHref, overviewHref, periodQuery } from "./links";
 import { RankedAds } from "./ranked-ads";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -93,7 +93,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
         </>
       }
     >
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-secondary">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-secondary">
         <span>
           {t("range", { range: range(f.period), previous: range(previous) })}
           {f.period.until === today && ` ${t(!comparable ? "running" : panel.tooEarly ? "sameHourLeads" : "sameHour")}`}
@@ -104,7 +104,12 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
         <Link href={`/accounts/${account.id}`} className={textLink}>
           {all("campaigns.openAccount")}
         </Link>
-      </p>
+        {!panel.empty && (
+          <Link href={newReportHref(account.id, period)} className={cn(buttonVariants({ variant: "secondary" }), "sm:ml-auto")}>
+            {all("reports.new")}
+          </Link>
+        )}
+      </div>
       {syncing && <AutoRefresh everyMs={5000} />}
 
       {panel.empty ? (

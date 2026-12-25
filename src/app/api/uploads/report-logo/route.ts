@@ -2,7 +2,7 @@ import { memberForRead, memberForRequest, unauthorized } from "@/lib/api-auth";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { readCapped } from "@/lib/read-capped";
-import { MAX_LOGO } from "@/lib/report/logo";
+import { MAX_LOGO } from "@/lib/report/limits";
 import { reportBrand, saveReportLogo } from "@/lib/report-brand";
 
 const STATUS: Record<string, number> = { logo_too_large: 413, logo_invalid: 415, logo_too_small: 422 };

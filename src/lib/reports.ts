@@ -1,0 +1,328 @@
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { z } from "zod";
+import { accountEvent, ad, adMedia, report, REPORT_TEMPLATES, user } from "@/db/schema";
+import { DAY_SUMS, sumsOf, videoAds } from "@/lib/ad-analysis";
+import { storedWhole } from "@/lib/ad-backfill";
+import { breakdownFor } from "@/lib/ad-breakdowns";
+import { scoreRules } from "@/lib/ad-scores";
+import { analysisPanel, type PanelFigure, reachFigures } from "@/lib/analysis-panel";
+import { db } from "@/lib/db";
+import { queueReport } from "@/lib/jobs";
+import { LOCALES } from "@/lib/locale";
+import { freeSpace, hasRoom, only, recordingsDir, runMedia, sizeOf } from "@/lib/media-files";
+import { knownPeriod, periodSums, readPeriod } from "@/lib/period-figures";
+import { DIMENSIONS, type Frozen, frozenSegments, paragraphs, picturedAds, reportData } from "@/lib/report/figures";
+import { MAX_COMMENT, MAX_PARAGRAPHS } from "@/lib/report/limits";
+import { drawable } from "@/lib/report/picture";
+import { renderReport, ReportError } from "@/lib/report/render";
+import { reportBrand } from "@/lib/report-brand";
+import { delta, type Period, statsScopes } from "@/lib/stats";
+import type { Result } from "@/lib/team";
+
+// PDF reports (feature 028): a draft freezes the figures of one ad account and period, a member writes the comment and
+// approves it, and the worker makes the file. Members share all of them.
+
+const isId = (id: unknown): id is string => z.uuid().safeParse(id).success;
+const notFound = { ok: false, error: "not_found" } as const;
+/** Reports being made or waiting, for the whole team. */
+const MAX_OPEN = 5;
+const LISTED = 200;
+
+// ---- The figures
+
+/** What a report could not be given: Meta's live reads, and the days of the period before. */
+export const MISSING = ["before", "reach", "reachBefore", ...DIMENSIONS] as const;
+export type Missing = (typeof MISSING)[number];
+
+type Deps = { read?: typeof readPeriod; breakdown?: typeof breakdownFor; now?: Date };
+
+/** ROAS of the purchases Meta counted; null while a day is not known or nothing was bought. */
+async function purchaseRoas(accountId: string, period: Period) {
+  const [whole, { rows }] = await Promise.all([
+    storedWhole(accountId, period.since),
+    db.execute<Record<string, unknown>>(sql`with ${videoAds(accountId)} select ${DAY_SUMS} from ad_day d left join v on v.id = d.ad_id where d.ad_account_id = ${accountId} and d.day between ${period.since} and ${period.until}`),
+  ]);
+  const { purchaseValue, spend } = sumsOf(rows[0], "", whole);
+  return purchaseValue === null || spend <= 0 ? null : purchaseValue / spend;
+}
+
+/**
+ * The figures of an account and period as a report keeps them. What Meta did not say, or is not stored, is named in
+ * `missing`: the member decides whether to go on without it.
+ */
+export async function freeze(memberId: string, account: { id: string; name: string; currency: string; timeZone: string }, period: Period, deps: Deps = {}): Promise<Result<{ frozen: Frozen; missing: Missing[] }>> {
+  const [read, breakdown] = [deps.read ?? readPeriod, deps.breakdown ?? breakdownFor];
+  const rules = await scoreRules();
+  // What moved the account is in the summary sentence; its long list is not printed.
+  const panel = { ...(await analysisPanel(account, period, rules, deps.now)), changes: null };
+  if (panel.empty) return { ok: false, error: "report_empty" };
+  // Part of the spend under the name of the whole period would be a wrong number, not a missing one.
+  if (!panel.whole.now) return { ok: false, error: "report_days" };
+  const missing: Missing[] = [];
+  if (!panel.whole.before) missing.push("before");
+  const reach = async () => {
+    if (await read(memberId, account.id, period, ["account"])) return void missing.push("reach");
+    if (panel.whole.before && (await read(memberId, account.id, panel.previous, ["account"]))) missing.push("reachBefore");
+  };
+  const [, ...splits] = await Promise.all([
+    reach(),
+    ...DIMENSIONS.map(async (dimension) => {
+      const answer = await breakdown(memberId, { adAccountId: account.id, level: "account", objectId: null, dimension, ...period });
+      if (!answer.ok) missing.push(dimension);
+      return answer.ok ? frozenSegments(answer.breakdown.segments, rules) : null;
+    }),
+  ]);
+  const [now, before, roasNow, roasBefore] = await Promise.all([
+    knownPeriod(account.id, period, ["account"]),
+    panel.whole.before ? knownPeriod(account.id, panel.previous, ["account"]) : {},
+    purchaseRoas(account.id, period),
+    panel.whole.before ? purchaseRoas(account.id, panel.previous) : null,
+  ]);
+  const figure = (value: number | null, previous: number | null): PanelFigure => ({ value, previous, change: delta(value, previous) });
+  const ctr = (reads: typeof now) => {
+    const { reach: people, uniqueOutboundClicks } = periodSums(reads.account?.[account.id]);
+    return people && uniqueOutboundClicks !== null ? uniqueOutboundClicks / people : null;
+  };
+  return {
+    ok: true,
+    missing: MISSING.filter((part) => missing.includes(part)),
+    frozen: { panel, live: { ...reachFigures(account.id, now, before), uniqueOutboundCtr: figure(ctr(now), ctr(before)), roasPurchases: figure(roasNow, roasBefore) }, segments: { placement: splits[0], age: splits[1], gender: splits[2] } },
+  };
+}
+
+// ---- Drafts
+
+export const reportChoice = z.object({ template: z.enum(REPORT_TEMPLATES), locale: z.enum(LOCALES) });
+type Choice = z.infer<typeof reportChoice>;
+/** `without`: what the member was told is missing and goes on without. */
+type Request = Choice & { accountId: string; period: Period; without: Missing[] };
+type Drafted = Result<{ id: string }> | { ok: false; error: "report_missing"; missing: Missing[] };
+
+async function figuresFor(memberId: string, { accountId, period, without }: Request, deps: Deps) {
+  const account = (await statsScopes()).accounts.find((a) => a.id === accountId);
+  if (!account) return notFound;
+  const made = await freeze(memberId, account, period, deps);
+  if (!made.ok) return made;
+  if (made.missing.some((part) => !without.includes(part))) return { ok: false, error: "report_missing", missing: made.missing } as const;
+  return { ok: true, values: { adAccountId: account.id, accountName: account.name, ...period, frozen: made.frozen } } as const;
+}
+
+export async function createReport(memberId: string, request: Request, deps: Deps = {}): Promise<Drafted> {
+  const figures = await figuresFor(memberId, request, deps);
+  if (!figures.ok) return figures;
+  const [member] = await db.select({ name: user.name }).from(user).where(eq(user.id, memberId));
+  const [row] = await db.insert(report).values({ ...figures.values, template: request.template, locale: request.locale, createdById: memberId, author: member.name }).returning({ id: report.id });
+  return { ok: true, id: row.id };
+}
+
+// A draft again: whoever approved it approved something else.
+const undone = { state: "draft" as const, approvedAt: null, approvedById: null, error: null, madeAt: null, sizeBytes: null };
+
+/** Changes what a report says, as long as nobody else changed it since `version`; the approval and the file go. */
+async function change(id: string, version: number, values: Partial<typeof report.$inferInsert>): Promise<Result<{ id: string }>> {
+  const [row] = await db
+    .update(report)
+    .set({ ...values, ...undone, version: sql`${report.version} + 1`, updatedAt: new Date() })
+    .where(and(eq(report.id, id), eq(report.version, version)))
+    .returning({ id: report.id });
+  if (!row) return { ok: false, error: (await reportFor(id)) ? "report_changed" : "not_found" };
+  await removeFiles([id]);
+  return { ok: true, id };
+}
+
+/** Another template, language, account or period. The figures are read again only for another account or period. */
+export async function changeReport(memberId: string, id: string, version: number, request: Request, deps: Deps = {}): Promise<Drafted> {
+  const row = await reportFor(id);
+  if (!row) return notFound;
+  const { template, locale, accountId, period } = request;
+  if (row.adAccountId === accountId && row.since === period.since && row.until === period.until) {
+    return row.template === template && row.locale === locale ? { ok: true, id } : change(id, version, { template, locale });
+  }
+  const figures = await figuresFor(memberId, request, deps);
+  return figures.ok ? change(id, version, { ...figures.values, template, locale }) : figures;
+}
+
+const commentProblem = (comment: string) => (comment.length > MAX_COMMENT || paragraphs(comment).length > MAX_PARAGRAPHS ? "report_comment_long" : null);
+
+export async function saveComment(id: string, version: number, comment: string): Promise<Result<{ id: string }>> {
+  if (!isId(id)) return notFound;
+  const problem = commentProblem(comment);
+  if (problem) return { ok: false, error: problem };
+  return (await reportFor(id))?.comment === comment ? { ok: true, id } : change(id, version, { comment });
+}
+
+/** Puts a report in the queue unless the team already has `MAX_OPEN` there. */
+async function enqueue(where: ReturnType<typeof and>, values: Partial<typeof report.$inferInsert>, approvedBy: string | null, queue: typeof queueReport): Promise<Result> {
+  const sent = await db.transaction(async (tx): Promise<Result<{ id: string }>> => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('report_queue'))`);
+    const open = await tx.$count(report, inArray(report.state, ["waiting", "making"]));
+    if (open >= MAX_OPEN) return { ok: false, error: "report_busy" };
+    const [row] = await tx.update(report).set({ ...values, state: "waiting", error: null, updatedAt: new Date() }).where(where).returning();
+    if (!row) return { ok: false, error: "report_changed" };
+    if (approvedBy) await tx.insert(accountEvent).values({ type: "report_approved", actorId: approvedBy, detail: detailOf(row) });
+    return { ok: true, id: row.id };
+  });
+  if (!sent.ok) return sent;
+  await queue(sent.id);
+  return { ok: true };
+}
+const detailOf = (row: Pick<typeof report.$inferSelect, "accountName" | "since" | "until" | "template">) => `${row.accountName.slice(0, 80)}, ${row.since} – ${row.until}, ${row.template}`;
+
+/** A member's approval of exactly what they saw (`version`) with the comment as it stands in their field: the PDF is made. */
+export async function approveReport(memberId: string, id: string, version: number, comment: string, queue = queueReport): Promise<Result> {
+  if (!isId(id)) return notFound;
+  const problem = commentProblem(comment);
+  if (problem) return { ok: false, error: problem };
+  return enqueue(and(eq(report.id, id), eq(report.version, version), eq(report.state, "draft")), { comment, version: version + 1, approvedAt: new Date(), approvedById: memberId }, memberId, queue);
+}
+
+/** The same report once more, from the frozen figures: after a failure, or when its file went after 7 days. */
+export async function remakeReport(id: string, queue = queueReport): Promise<Result> {
+  return isId(id) ? enqueue(and(eq(report.id, id), inArray(report.state, ["failed", "expired"])), {}, null, queue) : notFound;
+}
+
+export async function deleteReport(memberId: string, id: string): Promise<Result> {
+  if (!isId(id)) return notFound;
+  const gone = await db.transaction(async (tx) => {
+    const [row] = await tx.delete(report).where(eq(report.id, id)).returning();
+    if (row) await tx.insert(accountEvent).values({ type: "report_deleted", actorId: memberId, detail: detailOf(row) });
+    return Boolean(row);
+  });
+  if (!gone) return notFound;
+  await removeFiles([id]);
+  return { ok: true };
+}
+
+// ---- What pages show
+
+export async function reportFor(id: string) {
+  return isId(id) ? ((await db.select().from(report).where(eq(report.id, id)))[0] ?? null) : null;
+}
+
+export const listReports = () =>
+  db
+    .select({ id: report.id, accountName: report.accountName, since: report.since, until: report.until, template: report.template, locale: report.locale, state: report.state, author: report.author, createdAt: report.createdAt, madeAt: report.madeAt })
+    .from(report)
+    .orderBy(desc(report.createdAt))
+    .limit(LISTED);
+
+/** Letters any system keeps in a file name. */
+const plain = (text: string) =>
+  text
+    .replace(/[łŁ]/g, "l")
+    .normalize("NFKD")
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+    .replace(/[\s_-]+/g, "-")
+    .slice(0, 60)
+    .toLowerCase();
+
+/** The finished file and the name it is saved under. */
+export async function reportFile(id: string) {
+  const row = await reportFor(id);
+  if (row?.state !== "ready") return null;
+  const path = filePath(id, ".pdf");
+  const size = await sizeOf(path);
+  if (size === undefined) return null;
+  return { path, size, mime: "application/pdf", name: `${[row.locale === "pl" ? "raport" : "report", plain(row.accountName), row.since, row.until].filter(Boolean).join("-")}.pdf` };
+}
+
+// ---- Making (worker, queue `reports`)
+
+const reportsDir = () => join(recordingsDir(), "reports");
+/** `.part`: being written, `.src` and `.jpg`: a picture on its way through ffmpeg. */
+const SUFFIXES = [".pdf", ".part", ".src", ".jpg"] as const;
+const filePath = (id: string, suffix: (typeof SUFFIXES)[number]) => join(reportsDir(), `${id}${suffix}`);
+const removeFiles = (ids: string[]) => Promise.all(ids.flatMap((id) => SUFFIXES.map((suffix) => rm(filePath(id, suffix), { force: true }))));
+
+/** More than a report ever takes, with its pictures. */
+const ROOM = 20 * 1024 ** 2;
+/** Printed 2 cm wide: 300 dots an inch. */
+const SIDE = 240;
+const SMALL = 150_000;
+
+/** An ad's picture from our own tables, made small when it is large or of a kind a PDF cannot hold; none when it cannot be read. */
+async function pictureOf(reportId: string, adId: string): Promise<Uint8Array | null> {
+  const [row] = await db.select({ media: adMedia.bytes, thumbnail: ad.thumbnail }).from(ad).leftJoin(adMedia, and(eq(adMedia.adId, ad.id), eq(adMedia.position, 0))).where(eq(ad.id, adId));
+  const bytes = row?.media ?? row?.thumbnail;
+  if (!bytes) return null;
+  if (bytes.length <= SMALL && drawable(bytes)) return bytes;
+  const [source, small] = [filePath(reportId, ".src"), filePath(reportId, ".jpg")];
+  await writeFile(source, bytes);
+  try {
+    const scale = `scale=w='max(${SIDE},iw*${SIDE}/min(iw,ih))':h='max(${SIDE},ih*${SIDE}/min(iw,ih))',crop=${SIDE}:${SIDE}`;
+    await runMedia("ffmpeg", ["-nostdin", "-v", "error", "-y", "-threads", "1", ...only("png_pipe,jpeg_pipe,webp_pipe,gif"), "-i", source, "-frames:v", "1", "-vf", scale, "-map_metadata", "-1", "-q:v", "3", "-pix_fmt", "yuvj420p", "-f", "image2", "-update", "1", small], { timeout: 20_000 });
+    return await readFile(small);
+  } catch {
+    return null;
+  } finally {
+    await Promise.all([rm(source, { force: true }), rm(small, { force: true })]);
+  }
+}
+
+/** Why a report was not made, as the member reads it. */
+const failureOf = (error: unknown) => (error instanceof ReportError ? error.code : (error as NodeJS.ErrnoException | null)?.code === "ENOSPC" ? "report_disk_full" : "report_failed");
+
+/** Makes one waiting report; what changed or was deleted meanwhile leaves no file. */
+export async function makeReport(id: string, deps: { render?: typeof renderReport; freeBytes?: typeof freeSpace } = {}): Promise<"ready" | "failed" | "skipped"> {
+  const [row] = isId(id) ? await db.update(report).set({ state: "making", updatedAt: new Date() }).where(and(eq(report.id, id), eq(report.state, "waiting"))).returning() : [];
+  if (!row) return "skipped";
+  const mine = and(eq(report.id, id), eq(report.state, "making"), eq(report.version, row.version));
+  try {
+    await mkdir(reportsDir(), { recursive: true });
+    if (!hasRoom(await (deps.freeBytes ?? freeSpace)(), ROOM)) throw Object.assign(new Error("no room"), { code: "ENOSPC" });
+    const pictures = new Map<string, Uint8Array>();
+    for (const adId of picturedAds(row.frozen, row.template)) {
+      const picture = await pictureOf(id, adId);
+      if (picture) pictures.set(adId, picture);
+    }
+    const { logo, color } = await reportBrand();
+    const pdf = await (deps.render ?? renderReport)(reportData(row.frozen, row, { brand: { logo: logo?.data ?? null, color }, pictures }));
+    await writeFile(filePath(id, ".part"), pdf);
+    const kept = await db.transaction(async (tx) => {
+      const [done] = await tx.update(report).set({ state: "ready", madeAt: new Date(), sizeBytes: pdf.length, updatedAt: new Date() }).where(mine).returning({ id: report.id });
+      // Inside: a member who changes it now waits, and then removes the file.
+      if (done) await rename(filePath(id, ".part"), filePath(id, ".pdf"));
+      return Boolean(done);
+    });
+    if (!kept) await rm(filePath(id, ".part"), { force: true });
+    return kept ? "ready" : "skipped";
+  } catch (error) {
+    await removeFiles([id]);
+    const code = failureOf(error);
+    // The cause names no ad and no account; which kind it was is all a log needs.
+    if (code === "report_failed") console.error(`report not made (${error instanceof ReportError && error.cause instanceof Error ? error.cause.name : error instanceof Error ? error.name : "error"})`);
+    const [failed] = await db.update(report).set({ state: "failed", error: code, updatedAt: new Date() }).where(mine).returning({ id: report.id });
+    return failed ? "failed" : "skipped";
+  }
+}
+
+const MINUTE = 60_000;
+
+/**
+ * Reports whose job was lost. `started`: the worker has just started, so nobody is making the ones that say so; later
+ * only one that says so for 15 minutes was left behind.
+ */
+export async function pendingReports(started: boolean, now = new Date()): Promise<string[]> {
+  await db.update(report).set({ state: "waiting" }).where(and(eq(report.state, "making"), started ? undefined : lt(report.updatedAt, new Date(now.getTime() - 15 * MINUTE))));
+  return (await db.select({ id: report.id }).from(report).where(eq(report.state, "waiting")).orderBy(report.updatedAt)).map((r) => r.id);
+}
+
+/** Worker (daily): removes files made over 7 days ago, whose figures stay, and files no report has. Returns how many reports lost theirs. */
+export async function expireReports(now = new Date()): Promise<number> {
+  const gone = await db
+    .update(report)
+    .set({ state: "expired", updatedAt: now })
+    .where(and(eq(report.state, "ready"), lt(report.madeAt, new Date(now.getTime() - 7 * 24 * 60 * MINUTE))))
+    .returning({ id: report.id });
+  await removeFiles(gone.map((r) => r.id));
+  const files = (await readdir(reportsDir()).catch(() => [] as string[])).filter((name) => isId(name.split(".")[0]));
+  const ready = new Set((await db.select({ id: report.id }).from(report).where(eq(report.state, "ready"))).map((r) => `${r.id}.pdf`));
+  for (const name of files) {
+    const path = join(reportsDir(), name);
+    if (!ready.has(name) && ((await stat(path).catch(() => null))?.mtimeMs ?? Infinity) < now.getTime() - 60 * MINUTE) await rm(path, { force: true });
+  }
+  return gone.length;
+}

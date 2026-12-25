@@ -12,7 +12,7 @@ services:
       <<: *app-env
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is required}
     # Call recordings (feature 018) and members' videos for ads (022, up to 2 GB): uploads are written here, the worker
-    # works on them from here.
+    # works on them from here. The worker puts the PDF reports (028) here too.
     volumes:
       - recordings:/data/recordings
     healthcheck:

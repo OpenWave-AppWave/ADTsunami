@@ -68,7 +68,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   runs `report.mjs`, a bundle of its own (`thread.ts`, with the fonts inside), in a worker thread with a time and memory
   limit; only that bundle may import the library, `document.tsx` or the fonts. Pictures come as bytes, never as an
   address. Text is broken into lines by `Lines`, and the space between sections is a `Gap`, never a margin. The team's
-  logo and colour: `report-brand.ts`, set in Integrations.
+  logo and colour: `report-brand.ts`, set in Integrations. `reports.ts` keeps the reports of `/analysis/reports`: `freeze` reads
+  the figures once (`report.frozen`: numbers in no language and names of campaigns and ads, never a person), `figures.ts`
+  (pure) turns them into either template and language, `comment.ts` asks the AI for a comment from what the reader will see.
 - `src/lib/ocean`: Ocean Connect, code shared by the three Ocean apps (events and their schemas, signatures, the client
   for another app's address, retries, API keys, REST and OpenAPI, tokens for personal data). The same files live in
   every app: change them here first, keep imports relative (`node:*` and `zod` only, `@modelcontextprotocol/server` in
@@ -265,6 +267,12 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   lower than in Statistics. The sentence blames nothing on chance: one or two leads are no change, and leads that went with
   the spend at the same cost are neither better nor worse. Reach is read after the page, the segments once they are in view. An old address with analysis filters
   (`/accounts/<id>?level=…`, `isAnalysisQuery`) leads to `/analysis/details`.
+- PDF reports (feature 028): a draft is made only when every live read answered, or the member was told what is missing and
+  goes on without it (`report_missing`); a period not stored whole is refused. Every change of what a report says goes through
+  `change` (`reports.ts`): it raises `version`, takes the approval back and removes the file, also while the file is being made. Only the
+  worker makes files (queue `reports`, one at a time), in `reports/` on the recordings volume; they go 7 days after they were
+  made (`expireReports`, in the daily `recordings-sweep`) and are given out only by `/api/reports/<id>/file`, which asks for the session every time. A field added to the
+  analysis panel that a report prints must stay readable for drafts frozen before it.
 - A list from Meta or Zernio that announces more without a cursor is an error. An empty list, or one that leaves out the
   parent of a living object, never marks anything deleted (`storeObjects`).
 - A new ad goes only on a Page the ad account may promote (`livePages`), read again before the summary. For an EU

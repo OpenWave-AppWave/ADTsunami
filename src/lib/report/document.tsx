@@ -15,7 +15,7 @@ const MAX_PAGES = 30;
 type Change = ShownReport["headline"]["spend"]["change"];
 type Campaign = ShownReport["campaigns"][number] & Partial<TeamReport["campaigns"][number]>;
 type Ad = ShownReport["bestAds"][number] & Partial<TeamReport["bestAds"][number]>;
-type Segment = ShownReport["segments"]["age"][number];
+type Segment = NonNullable<ShownReport["segments"]["age"]>[number];
 type Better = "up" | "down" | null;
 
 /** The longest line of prose. */
@@ -161,7 +161,7 @@ function Ads({ k, title, ads, leadsComplete }: { k: Kit; title: string; ads: Ad[
       {cell(value, width)}
     </View>
   );
-  const high = (ad: Ad) => heightOf(k.name(ad.name), NAME, SIZE.table, 500) + heightOf(k.name(ad.campaign), NAME, SIZE.label) + 20;
+  const high = (ad: Ad) => heightOf(k.name(ad.name), NAME, SIZE.table, 500) + (ad.campaign ? heightOf(k.name(ad.campaign), NAME, SIZE.label) : 0) + 20;
   return (
     <>
       <Heading title={title} notes={[!leadsComplete && k.t("report.leadsMayMissShort")]} ahead={Math.max(TILE, high(ads[0])) + 22} />
@@ -179,9 +179,11 @@ function Ads({ k, title, ads, leadsComplete }: { k: Kit; title: string; ads: Ad[
             )}
             <View style={{ width: NAME, gap: 2 }}>
               {words(k.name(ad.name), NAME, 500)}
-              <Lines width={NAME} style={text(SIZE.label, COLOR.secondary)}>
-                {k.name(ad.campaign)}
-              </Lines>
+              {ad.campaign && (
+                <Lines width={NAME} style={text(SIZE.label, COLOR.secondary)}>
+                  {k.name(ad.campaign)}
+                </Lines>
+              )}
               {ad.verdict && <Verdict k={k} lane={ad.verdict} />}
             </View>
             {figure(k.t("report.figures.spend"), k.money(ad.spend), AD_FIGURES.spend)}
@@ -196,7 +198,7 @@ function Ads({ k, title, ads, leadsComplete }: { k: Kit; title: string; ads: Ad[
 }
 
 function Segments({ k, report }: { k: Kit; report: ShownReport }) {
-  const dimensions = (["placement", "age", "gender"] as const).filter((dimension) => report.segments[dimension].length);
+  const dimensions = (["placement", "age", "gender"] as const).filter((dimension) => report.segments[dimension]?.length !== 0);
   const known = (group: "platforms" | "positions" | "ages" | "genders", key: string) => {
     const path = `ads.breakdown.${group}.${key}` as Parameters<typeof k.t.has>[0];
     return /^\w+$/.test(key) && k.t.has(path) ? k.t(path as never) : k.name(key.replaceAll("_", " "));
@@ -207,7 +209,7 @@ function Segments({ k, report }: { k: Kit; report: ShownReport }) {
     return [known("platforms", platform), position && known("positions", position)].filter(Boolean).join(", ");
   };
   return dimensions.map((dimension, i) => {
-    const rows = report.segments[dimension];
+    const rows = report.segments[dimension] ?? [];
     const spend = rows.reduce((sum, row) => sum + (row.spend ?? 0), 0);
     const share = (row: Segment) => (row.spend === null || !spend ? null : row.spend / spend);
     const currency = { currency: k.currency };
@@ -231,8 +233,8 @@ function Segments({ k, report }: { k: Kit; report: ShownReport }) {
     return (
       <Fragment key={dimension}>
         <View wrap={false}>
-          {i === 0 && <Heading title={k.t("report.sections.segments")} notes={[k.t("report.segmentsNote")]} ahead={0} />}
-          <Table k={k} columns={columns} rows={rows} most={MAX_ROWS.segments} />
+          {i === 0 && <Heading title={k.t("report.sections.segments")} notes={[k.t("report.segmentsNote"), report.mixedResults && k.t("report.segmentsMixed")]} ahead={0} />}
+          {report.segments[dimension] ? <Table k={k} columns={columns} rows={rows} most={MAX_ROWS.segments} /> : <Text style={text(SIZE.table, COLOR.secondary)}>{k.t("report.segmentsUnread", { dimension: k.t(`ads.breakdown.dimensions.${dimension}`) })}</Text>}
         </View>
         <Gap />
       </Fragment>
@@ -263,7 +265,8 @@ function Funnel({ k, report }: { k: Kit; report: TeamReport }) {
       width: 120,
       cell: (s) => (
         <View>
-          <Delta k={k} change={s.change} better="up" />
+          {/* The first step has none before it, so there is no share to compare. */}
+          {s.rate !== null && <Delta k={k} change={s.change} better="up" />}
           {s.worst && <Text style={text(SIZE.label, COLOR.destructive, 500)}>{k.t("report.worst")}</Text>}
         </View>
       ),

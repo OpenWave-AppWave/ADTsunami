@@ -11,6 +11,8 @@ export const OCEAN_QUEUE = "ocean-events";
 
 /** The worker's queue of ad accounts a member asked to refresh (one job per account id), apart from the sync's minute rounds. */
 export const REFRESH_QUEUE = "ads-refresh";
+/** The worker's queue of PDF reports to make (one job per report id). */
+export const REPORTS_QUEUE = "reports";
 
 let boss: Promise<PgBoss> | undefined;
 
@@ -43,3 +45,5 @@ export const queueVideo = (id: string) => send(VIDEOS_QUEUE, { id });
 export const queueRefresh = (id: string) => send(REFRESH_QUEUE, { id });
 /** Events were written to the outbox; the worker looks every minute as well. */
 export const queueOceanEvents = () => send(OCEAN_QUEUE, {});
+/** An approved report to make; a lost job is sent again the same way. */
+export const queueReport = (id: string) => send(REPORTS_QUEUE, { id });

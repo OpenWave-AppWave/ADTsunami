@@ -26,6 +26,7 @@ import {
   readJoinAction,
   writeTextsAction,
 } from "@/app/(app)/generator/actions";
+import { changeReportAction, createReportAction, draftCommentAction } from "@/app/(app)/analysis/reports/actions";
 import { previewEnrolmentAction, previewSendAction } from "@/app/(app)/leads/actions";
 import { refreshAdPreviewAction } from "@/app/(app)/ads/actions";
 import {
@@ -117,5 +118,8 @@ export const LONG_ACTIONS = {
   recomputePlan: recomputePlanAction,
   applyRecommendation: applyRecommendationAction,
   auditOffer: auditOfferAction,
+  createReport: createReportAction,
+  changeReport: changeReportAction,
+  draftComment: draftCommentAction,
 };
 export type LongActions = typeof LONG_ACTIONS;

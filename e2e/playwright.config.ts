@@ -36,6 +36,8 @@ const SHARED_ADS_STATE = [
   "ad-analysis.spec.ts",
   // The analysis panel (feature 027) with its own native connection; takes away the campaign it adds.
   "analysis.spec.ts",
+  // PDF reports (feature 028) from the analysis, with a connection of their own.
+  "reports.spec.ts",
   // The AI manager (feature 019): its own fake scenario, a campaign whose ids change every run.
   "manager.spec.ts",
   // Phase B: the offer audit and a new ad from the offer, publishing a paused campaign to the fake Meta through 015.

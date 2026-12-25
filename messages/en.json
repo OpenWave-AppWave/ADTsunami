@@ -860,7 +860,9 @@
         "campaign_goal_set": "Changed the max CPL of a campaign",
         "report_logo_saved": "PDF report logo saved",
         "report_logo_removed": "PDF report logo removed",
-        "report_color_set": "PDF report colour changed"
+        "report_color_set": "PDF report colour changed",
+        "report_approved": "PDF report approved",
+        "report_deleted": "PDF report deleted"
       },
       "system": "System"
     },
@@ -1548,7 +1550,19 @@
     "logo_invalid": "This file cannot be used. Upload the logo as PNG or JPEG.",
     "logo_too_large": "The logo is too large. It may have up to 500 KB and 2000 px on each side.",
     "logo_too_small": "The logo is too small. Its longer side must have at least 120 px.",
-    "color_invalid": "Type a colour code: six characters, e.g. #1d4f91."
+    "color_invalid": "Type a colour code: six characters, e.g. #1d4f91.",
+    "report_empty": "Nothing was spent and no lead came in this period or the one before, so there is nothing to report. Choose another period.",
+    "report_days": "Some days of this period are not stored, so the figures would be incomplete. Fetch older data or choose a shorter period.",
+    "report_range": "This period cannot be used. It must start before it ends, and end no later than today.",
+    "report_missing": "Some of the data could not be read now.",
+    "report_changed": "Somebody changed this report in the meantime. Refresh the page and check what changed.",
+    "report_comment_long": "The comment is too long. It may have up to 6000 characters and 60 paragraphs.",
+    "report_busy": "The team has 5 reports being made. Wait until one is ready and try again.",
+    "report_disk_full": "The server has no room for the file. Ask whoever runs the server to free some.",
+    "report_timeout": "Making the PDF took too long and was stopped. Try again or choose a shorter period.",
+    "report_too_long": "The report would have more than 30 pages. Shorten the comment.",
+    "report_failed": "Something went wrong while making the PDF. Try again.",
+    "report_invalid": "These figures cannot be made into a report. Create a new draft."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -5149,7 +5163,8 @@
     "tabs": {
       "label": "Parts of the analysis",
       "overview": "Overview",
-      "details": "Details"
+      "details": "Details",
+      "reports": "Reports"
     },
     "filters": "Account and filters",
     "account": "Ad account",
@@ -5445,6 +5460,119 @@
         "term": "A dash (—)",
         "text": "We do not have this number or it cannot be worked out. It is not the same as zero."
       }
-    }
+    },
+    "segmentsMixed": "The account also has campaigns for other goals, so Meta counts different results here.",
+    "segmentsUnread": "{dimension}: this split could not be read from Meta."
+  },
+  "reports": {
+    "new": "PDF report",
+    "list": "Reports",
+    "newTitle": "New PDF report",
+    "newIntro": "We collect the figures of the period and keep them in a draft. Then you add a comment, approve the report and download the PDF.",
+    "account": "Ad account",
+    "period": "Period",
+    "template": "Who it is for",
+    "templates": {
+      "client": "For the client",
+      "team": "For the team"
+    },
+    "templateHelp": {
+      "client": "Results, campaigns, best ads and audience. No verdicts, max CPL or internal matters.",
+      "team": "The same with verdicts, max CPL, the funnel, the weakest ads and what needs attention."
+    },
+    "language": "Language of the report",
+    "languages": {
+      "pl": "Polish",
+      "en": "English"
+    },
+    "create": "Create draft",
+    "reading": "Collecting the figures of the period",
+    "readingExpect": "Reach and audience are read live from Meta. It usually takes a few seconds, a minute at most.",
+    "running": "Today is not over, so its figures will change. The draft keeps them as they are now.",
+    "missing": {
+      "title": "This is not available now",
+      "body": "Try again in a moment. You can also make the report without it: the PDF will show that it is missing.",
+      "before": "Days of the period before, so there is nothing to compare with",
+      "reach": "Reach, frequency and unique outbound CTR",
+      "reachBefore": "Reach of the period before, so no change of reach",
+      "placement": "The split by placement",
+      "age": "The split by age",
+      "gender": "The split by gender",
+      "again": "Try again",
+      "without": "Create without it"
+    },
+    "fetchDays": "Fetch older data",
+    "back": "All reports",
+    "title": "Report: {account}",
+    "compared": "{range} compared with {previous}",
+    "drafted": "Drafted by {name}, {date}. The figures are from that moment and will not change.",
+    "states": {
+      "draft": "Draft",
+      "waiting": "Waiting",
+      "making": "Being made",
+      "ready": "Ready",
+      "failed": "Failed",
+      "expired": "File removed"
+    },
+    "status": {
+      "title": "PDF",
+      "draft": "The PDF is made once you approve the report.",
+      "waiting": "The report is waiting in the queue",
+      "making": "Making the PDF",
+      "expect": "Usually a few seconds. You can close this page, the PDF will be in the list of reports.",
+      "ready": "The PDF is ready.",
+      "until": "The file will be removed on {date}. The report stays, and you can make it again from the same figures.",
+      "expired": "The file was removed after 7 days. The figures and the comment are still here.",
+      "failed": "The PDF could not be made."
+    },
+    "download": "Download PDF",
+    "downloadNamed": "Download PDF: {name}",
+    "again": "Make it again",
+    "retry": "Try again",
+    "preview": {
+      "title": "What the report will say",
+      "summary": "The sentence at the top",
+      "contents": "Campaigns: {campaigns}. Best ads: {best}.",
+      "contentsTeam": "Weakest ads: {weakest}. Needs attention: {attention}."
+    },
+    "comment": {
+      "title": "Comment",
+      "label": "Comment in the report",
+      "help": "Leave it empty for a report without a comment. An empty line starts a new paragraph.",
+      "client": "The client will read the sentence at the top and this comment. Check that they hold nothing internal, such as a max CPL or your margin.",
+      "ai": "Write a draft with AI",
+      "aiHelp": "The AI sees only the report’s figures and the campaigns’ names. Its draft goes under your text.",
+      "writing": "The AI is writing a draft",
+      "written": "The draft is in the field. Read it and correct it.",
+      "save": "Save comment",
+      "saved": "Comment saved.",
+      "approve": "Approve and make PDF",
+      "approved": "Approved. The PDF will be ready in a moment.",
+      "undo": "The report is approved. Changing the comment takes the approval back, and the PDF has to be made again."
+    },
+    "change": {
+      "title": "Change the account, period, template or language",
+      "help": "A change takes the approval back. Another account or period means new figures.",
+      "submit": "Change",
+      "changed": "Report changed."
+    },
+    "empty": {
+      "title": "No reports yet",
+      "body": "A report is the figures of one account and period, your comment and the team’s logo in one PDF."
+    },
+    "look": "Set the logo and colour of reports in <link>Integrations</link>.",
+    "columns": {
+      "report": "Report",
+      "template": "Who it is for",
+      "author": "Author",
+      "created": "Created",
+      "state": "State",
+      "actions": "Actions"
+    },
+    "remove": "Delete",
+    "removeNamed": "Delete report: {name}",
+    "removeTitle": "Delete this report?",
+    "removeBody": "{name}. Its figures, comment and PDF file will be gone. This cannot be undone.",
+    "removed": "Report deleted."
   }
 }
