@@ -1,9 +1,13 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, appSetting, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { imageSize, sniffImage, withoutMetadata } from "@/lib/image-metadata";
 import { writeSetting } from "@/lib/lead-alerts";
+import { only, runMedia } from "@/lib/media-files";
 import { MAX_LOGO, MAX_LOGO_SIDE, MIN_LOGO_SIDE } from "@/lib/report/limits";
 import { drawable } from "@/lib/report/picture";
 import type { Result, Tx } from "@/lib/team";
@@ -38,6 +42,21 @@ async function change(tx: Tx, memberId: string, next: Partial<Stored>) {
   return before;
 }
 
+/** Whether a JPEG can be read to its last row; a damaged one would be missing from every report. */
+async function readable(image: Buffer): Promise<boolean> {
+  const dir = await mkdtemp(join(tmpdir(), "logo-"));
+  try {
+    const file = join(dir, "logo");
+    await writeFile(file, image);
+    await runMedia("ffmpeg", ["-nostdin", "-v", "error", "-xerror", "-err_detect", "explode", "-threads", "1", ...only("jpeg_pipe"), "-i", file, "-frames:v", "1", "-f", "null", "-"], { timeout: 10_000 });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 /** Stores a logo without its metadata; the bytes decide its type, and only one a report can draw is taken. */
 export async function saveReportLogo(memberId: string, upload: Buffer): Promise<Result> {
   if (upload.length > MAX_LOGO) return { ok: false, error: "logo_too_large" };
@@ -48,7 +67,7 @@ export async function saveReportLogo(memberId: string, upload: Buffer): Promise<
   if (!size) return { ok: false, error: "logo_invalid" };
   if (Math.max(size.width, size.height) > MAX_LOGO_SIDE) return { ok: false, error: "logo_too_large" };
   if (Math.max(size.width, size.height) < MIN_LOGO_SIDE) return { ok: false, error: "logo_too_small" };
-  if (!drawable(image)) return { ok: false, error: "logo_invalid" };
+  if (!drawable(image) || (type === "image/jpeg" && !(await readable(image)))) return { ok: false, error: "logo_invalid" };
   await db.transaction(async (tx) => {
     await change(tx, memberId, { logo: { type, data: image.toString("base64"), ...size } });
     await tx.insert(accountEvent).values({ type: "report_logo_saved", actorId: memberId, detail: `${size.width} × ${size.height}` });

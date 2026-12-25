@@ -68,8 +68,10 @@ export const clientReport = z.object({
   account: z.object({ name: line(MAX_NAME), currency: z.string().regex(/^[A-Z]{3}$/) }),
   period: span,
   previous: span,
-  /** False when some leads may be missing: said in words beside every figure that rests on leads. */
-  leadsComplete: z.boolean(),
+  /** Whose leads may be missing: this period's ("now"), or only those of the one before. */
+  leadsMissing: z.enum(["now", "before"]).nullable(),
+  /** The period before is stored whole: there is something to compare with. */
+  compared: z.boolean(),
   /** The period runs into today, so the one before is counted up to the same hour, partly by estimate. */
   untilNow: z.boolean(),
   /** It is short as well: leads stand beside those of the same hours before, and nothing is called better or worse. */
@@ -95,8 +97,8 @@ export const clientReport = z.object({
   bestAds: z.array(ad),
   /** `null`: Meta did not say, which the report says too. */
   segments: z.object({ placement: z.array(segment).nullable(), age: z.array(segment).nullable(), gender: z.array(segment).nullable() }),
-  /** Campaigns for something else than leads spent too: Meta's results are then of several kinds. */
-  mixedResults: z.boolean(),
+  /** Spent on something else than leads of forms: no part of the cost per lead, and Meta's results are then of several kinds. */
+  otherSpend: z.number(),
   /** The team's look; the logo as stored by `report-brand.ts`. */
   brand: z.object({ logo: bytes, color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable() }),
 });

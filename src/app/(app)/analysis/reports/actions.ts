@@ -6,9 +6,8 @@ import { parseAnalysisFilters, PERIODS } from "@/lib/ad-analysis";
 import { syncWindow } from "@/lib/ads-sync";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
-import { draftComment } from "@/lib/report/comment";
 import { MAX_COMMENT } from "@/lib/report/limits";
-import { approveReport, changeReport, createReport, deleteReport, MISSING, remakeReport, reportChoice, reportFor, saveComment } from "@/lib/reports";
+import { approveReport, changeReport, createReport, deleteReport, draftFor, MISSING, remakeReport, reportChoice, saveComment } from "@/lib/reports";
 import { requireMember } from "@/lib/session";
 import { statsScopes } from "@/lib/stats";
 
@@ -51,11 +50,10 @@ export async function changeReportAction(id: string, version: number, input: Rep
   return asked.ok ? withoutQueryValues(changeReport(user.id, id, z.number().int().parse(version), asked.request, asked.deps)) : asked;
 }
 
-/** The AI's draft of the comment, for the member's field; nothing is saved. */
-export async function draftCommentAction(id: string): ReturnType<typeof draftComment> {
+/** The AI's draft of the comment for the report as the member sees it, for their field; nothing is saved. */
+export async function draftCommentAction(id: string, version: number): ReturnType<typeof draftFor> {
   const { user } = await requireMember();
-  const row = await withoutQueryValues(reportFor(id));
-  return row ? withoutQueryValues(draftComment(user.id, row.frozen, row)) : { ok: false, error: "not_found" };
+  return withoutQueryValues(draftFor(user.id, id, z.number().int().parse(version)));
 }
 
 const written = z.object({ id: z.uuid(), version: z.number().int(), comment: z.string().max(MAX_COMMENT * 2) });

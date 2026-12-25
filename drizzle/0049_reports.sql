@@ -11,6 +11,7 @@ CREATE TABLE "report" (
 	"version" integer DEFAULT 1 NOT NULL,
 	"state" text DEFAULT 'draft' NOT NULL,
 	"error" text,
+	"attempts" integer DEFAULT 0 NOT NULL,
 	"size_bytes" integer,
 	"created_by_id" text,
 	"author" text NOT NULL,

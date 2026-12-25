@@ -829,6 +829,8 @@ export const report = pgTable(
     version: integer("version").notNull().default(1),
     state: text("state", { enum: REPORT_STATES }).notNull().default("draft"),
     error: text("error"),
+    /** Times the worker began to make it since it was last asked to: one that ends the worker is not begun a third time. */
+    attempts: integer("attempts").notNull().default(0),
     sizeBytes: integer("size_bytes"),
     createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
     author: text("author").notNull(),

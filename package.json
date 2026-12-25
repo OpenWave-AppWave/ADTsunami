@@ -7,7 +7,7 @@
     "dev": "next dev -p 3001",
     "dev:worker": "pnpm build:server && node --env-file=.env dist/worker.mjs",
     "build": "next build",
-    "build:server": "esbuild worker=src/worker/index.ts cli=src/cli/index.ts migrate=src/db/migrate.ts report=src/lib/report/thread.ts --bundle --loader:.ttf=dataurl --alias:#binary-trie=./node_modules/.pnpm/node_modules/unicode-properties/binaryTrie.browser.js --platform=node --target=node24 --format=esm --outdir=dist --out-extension:.js=.mjs --external:pg-native --banner:js=\"import { createRequire as nodeRequire } from 'node:module'; const require = nodeRequire(import.meta.url);\"",
+    "build:server": "node scripts/build-server.mjs",
     "db:generate": "drizzle-kit generate --config drizzle/drizzle.config.ts",
     "db:migrate": "pnpm build:server && node --env-file=.env dist/migrate.mjs",
     "cli": "pnpm build:server && node --env-file=.env dist/cli.mjs",

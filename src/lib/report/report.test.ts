@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -43,13 +44,13 @@ describe.concurrent("what a client may see", () => {
     expect(paths(clientReport)).toEqual([
       "template",
       "locale",
-      ...["account.name", "account.currency", "period.since", "period.until", "previous.since", "previous.until", "leadsComplete", "untilNow", "tooEarly"],
+      ...["account.name", "account.currency", "period.since", "period.until", "previous.since", "previous.until", "leadsMissing", "compared", "untilNow", "tooEarly"],
       ...figures.flatMap((name) => ["value", "previous", "change"].map((part) => `headline.${name}.${part}`)),
       ...["series.unit", "series.points[].date", "series.points[].spend", "series.points[].leads", "summary", "comment[]"],
       ...["name", "spend", "leads", "cpl", "qualified", "won", "otherGoal"].map((key) => `campaigns[].${key}`),
       ...["name", "campaign", "spend", "leads", "cpl", "picture"].map((key) => `bestAds[].${key}`),
       ...["placement", "age", "gender"].flatMap((dimension) => segment.map((key) => `segments.${dimension}[].${key}`)),
-      "mixedResults",
+      "otherSpend",
       ...["brand.logo", "brand.color"],
     ]);
   });
@@ -97,6 +98,34 @@ describe.concurrent("the pages", () => {
     expect(await cpl(0.2)).toMatch(/30,00 zł\+20%gorzej/);
   });
 
+  it("call a change under 5% neither better nor worse, as the sentence at the top", async () => {
+    const leads = async (change: number) => flat((await pagesOf(bare({ headline: { ...headline(unknown), leads: { value: 241, previous: 249, change } } })))[1]);
+    expect(await leads(-0.032)).toMatch(/241−3,2%wcześniej 249/);
+    expect(await leads(-0.05)).toMatch(/241−5%gorzej/);
+  });
+
+  it("say how the figures were counted where it is not what one expects", async () => {
+    const page = async (over: Partial<TeamData>) => (await pagesOf(forClient(reportSample(over)))).map(flat);
+    const usual = await page({});
+    expect(usual[0]).toContain("W porównaniu z okresem");
+    expect(usual[1]).toMatch(/1 240,50 zł poszło na kampanie o innym celu niż leady\. ?Koszt leada ich nie obejmuje/);
+    expect(usual[1]).toContain("po tym samym czasie");
+    expect(usual.join("")).not.toMatch(/Pierwszy tydzień|z każdej wydanej złotówki/);
+    const alone = await page({ compared: false, otherSpend: 0 });
+    expect(alone[0]).not.toContain("W porównaniu");
+    expect(alone[1]).not.toMatch(/poszło na kampanie|po tym samym czasie/);
+    const week = (date: string) => ({ date, spend: 10, leads: 1 });
+    expect((await page({ series: { unit: "week", points: ["2026-11-01", "2026-11-02", "2026-11-09"].map(week) } })).join("")).toContain("Pierwszy tydzień jest krótszy.");
+    expect((await page({ series: { unit: "week", points: ["2026-11-01", "2026-11-08"].map(week) } })).join("")).not.toContain("Pierwszy tydzień jest krótszy.");
+  });
+
+  it("name the team's version in the document's title", async () => {
+    // Texts of the document's own are UTF-16.
+    const holds = async (data: ReportData) => (await renderReport(data, { thread })).includes(Buffer.from("zespół", "utf16le").swap16());
+    expect(await holds(bare())).toBe(true);
+    expect(await holds(forClient(bare()))).toBe(false);
+  });
+
   it("carry one campaign or sixty, with the table's head on every page it takes", async () => {
     const one = await pagesOf(forClient(bare({ campaigns: campaigns(1) })));
     expect(one.length).toBe(3);
@@ -124,12 +153,16 @@ describe.concurrent("the pages", () => {
   });
 
   it("warn in both templates, beside the figures, that some leads may be missing", async () => {
-    for (const data of [reportSample({ leadsComplete: false }), forClient(reportSample({ leadsComplete: false }))]) {
+    for (const data of [reportSample({ leadsMissing: "now" }), forClient(reportSample({ leadsMissing: "now" }))]) {
       const pages = await pagesOf(data);
       expect(flat(pages[1])).toContain("Nie mamy pewności, że znamy wszystkie leady");
       expect(flat(pages.slice(2).join("\n")).match(/Leadów mogło być więcej/g)?.length).toBeGreaterThanOrEqual(2);
     }
     expect(flat((await pagesOf(reportSample())).join("\n"))).not.toMatch(/Nie mamy pewności|Leadów mogło być więcej/);
+    // Only the period before: nothing is said against this one.
+    const before = flat((await pagesOf(forClient(reportSample({ leadsMissing: "before" })))).join("\n"));
+    expect(before).toContain("Nie znamy wszystkich leadów z poprzedniego okresu");
+    expect(before).not.toMatch(/Nie mamy pewności|Leadów mogło być więcej/);
   });
 
   it("write amounts in the account's currency, huge ones shortened", async () => {
@@ -186,14 +219,24 @@ describe.concurrent("pictures", () => {
     expect(drawable(vast)).toBeNull();
   });
 
+  it("must have whole tables, which ffmpeg does not ask of a JPEG", () => {
+    const jpeg = sampleJpeg();
+    const table = (length: number, bytes: number) => Buffer.concat([jpeg.subarray(0, 2), Buffer.from([0xff, 0xdb, 0, length]), Buffer.alloc(bytes), jpeg.subarray(2)]);
+    expect(drawable(table(67, 65))?.format).toBe("jpg");
+    expect(drawable(table(132, 130))?.format).toBe("jpg");
+    for (const length of [30, 66, 68, 100]) expect(drawable(table(length, length - 2)), String(length)).toBeNull();
+  });
+
   it("never come from an address, not even one in a name", async () => {
     let asked = 0;
-    const server = createServer((_, response) => {
-      asked++;
+    // Of its own: other programs of the same machine may try any port.
+    const path = `/${randomUUID()}.png`;
+    const server = createServer((request, response) => {
+      if (request.url === path) asked++;
       response.end();
     });
     await new Promise<void>((ready) => void server.listen(0, "127.0.0.1", ready));
-    const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/a.png`;
+    const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`;
     const picture = Buffer.from(address);
     await renderReport(bare({ account: { name: address, currency: "PLN" }, summary: `<img src="${address}">`, bestAds: [{ ...ad, name: address, campaign: address, picture }], brand: { logo: picture, color: null } }), { thread });
     server.close();

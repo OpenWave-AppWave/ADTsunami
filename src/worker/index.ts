@@ -124,17 +124,16 @@ const requeueVideos = async () => {
   for (const id of await withoutQueryValues(pendingVideos())) await boss.send(VIDEOS_QUEUE, { id });
 };
 await requeueVideos();
-// Hourly, with reports whose job was lost: uploads of videos that nobody finished, which hold the team's share, and videos that nothing uses.
+// Hourly: uploads of videos that nobody finished, which hold the team's share, and videos that nothing uses.
 await boss.createQueue("video-cleanup", { policy: "stately", expireInSeconds: 600 });
 await boss.schedule("video-cleanup", "41 * * * *", null, { tz: "UTC" });
 await boss.work("video-cleanup", beating(async () => {
   const videos = await withoutQueryValues(deleteUnusedVideos());
   if (videos) console.log(`video-cleanup: ${videos} unused videos removed`);
   await requeueVideos();
-  await requeueReports(false);
 }));
 // PDF reports (feature 028), one at a time: drawing one takes up to 400 MB for a few seconds. A member waits for it, so the
-// queue is looked at every second. Lost jobs are sent again at start and hourly.
+// queue is looked at every second. Lost jobs are sent again at start and every minute.
 await boss.createQueue(REPORTS_QUEUE, { expireInSeconds: 600, retryLimit: 1 });
 await boss.work<{ id: string }>(REPORTS_QUEUE, { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: 1 }, safely(async ([job]) => {
   void beat();
@@ -145,6 +144,9 @@ const requeueReports = async (started: boolean) => {
   for (const id of await withoutQueryValues(pendingReports(started))) await boss.send(REPORTS_QUEUE, { id });
 };
 await requeueReports(true);
+await boss.createQueue("reports-lost", { policy: "stately", expireInSeconds: 300 });
+await boss.schedule("reports-lost", "* * * * *", null, { tz: "UTC" });
+await boss.work("reports-lost", beating(() => requeueReports(false)));
 // Daily: members' photos that nothing uses (feature 022).
 await boss.createQueue("photo-cleanup", { policy: "stately", expireInSeconds: 600 });
 await boss.schedule("photo-cleanup", "27 3 * * *", null, { tz: "UTC" });

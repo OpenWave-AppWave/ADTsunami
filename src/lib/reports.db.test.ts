@@ -9,11 +9,11 @@ import { accountEvent, ad, adAccount, adDay, adMedia, adset, campaign, lead, lea
 import { syncWindow } from "@/lib/ads-sync";
 import type { aiJson } from "@/lib/ai-text";
 import { db } from "@/lib/db";
+import { imageSize } from "@/lib/image-metadata";
 import { eraseLead } from "@/lib/leads";
-import { draftComment } from "@/lib/report/comment";
 import { renderReport, ReportError } from "@/lib/report/render";
 import { addDays } from "@/lib/report-period";
-import { approveReport, changeReport, createReport, deleteReport, expireReports, listReports, makeReport, pendingReports, remakeReport, reportFile, reportFor, saveComment } from "@/lib/reports";
+import { approveReport, changeReport, createReport, deleteReport, draftFor, expireReports, listReports, makeReport, pendingReports, remakeReport, reportFile, reportFor, saveComment } from "@/lib/reports";
 import { createMember } from "@/lib/team";
 import { knowLeads } from "@/test/leads-known";
 import { flat, pdfPages } from "@/test/pdf-text";
@@ -116,7 +116,7 @@ it("holds no person: not in the frozen row, the AI's input or the PDF, and erasi
   for (const id of ids) {
     const before = await row(id);
     expect(JSON.stringify(before)).not.toMatch(secrets);
-    expect(await draftComment(member, before.frozen, before, { ask })).toEqual({ ok: true, comment: "Leadów jest więcej.\n\nWarto pilnować kosztu." });
+    expect(await draftFor(member, id, 1, { ask })).toEqual({ ok: true, version: 1, comment: "Leadów jest więcej.\n\nWarto pilnować kosztu." });
     // The draft is only an answer.
     expect((await row(id)).comment).toBe("");
     await approveReport(member, id, 1, "", queue);
@@ -191,7 +191,7 @@ it("takes the approval and the file back with every change, also while it is mad
     ["comment", (v) => saveComment(id, v, "Inny komentarz")],
     ["template", (v) => changeReport(member, id, v, { ...request, template: "team" } as never, meta)],
     ["language", (v) => changeReport(member, id, v, { ...request, template: "team", locale: "en" } as never, meta)],
-    ["period", (v) => changeReport(member, id, v, { ...request, period: longer }, meta)],
+    ["period", (v) => changeReport(member, id, v, { ...request, template: "team", period: longer } as never, meta)],
   ];
   for (const [what, run] of changes) {
     expect(await approve(), what).toEqual({ ok: true });
@@ -213,6 +213,72 @@ it("takes the approval and the file back with every change, also while it is mad
     },
   });
   expect([outcome, (await row(id)).state, files()]).toEqual(["skipped", "draft", []]);
+}, 60_000);
+
+it("keeps a comment from readers it was not written for, and drops an AI draft of a report that changed", async () => {
+  await db.insert(adAccount).values({ id: "2802", name: "Inny klient", currency: "PLN", timeZone: "Europe/Warsaw", status: 1, tracked: true, lastSyncedAt: new Date(), storedSince: day(29), createdAt: new Date(Date.now() - 90 * 864e5) });
+  await db.insert(campaign).values({ id: "282", adAccountId: "2802", name: "Inna", objective: "OUTCOME_LEADS", status: "active" });
+  await db.insert(ad).values({ id: "9290", adAccountId: "2802", campaignId: "282", name: "Inna", status: "active" });
+  await db.insert(adDay).values({ adAccountId: "2802", campaignId: "282", adId: "9290", day: day(3), spend: "50", impressions: BigInt(1), clicks: BigInt(1) });
+  const id = await draft({ template: "team" });
+  const change = async (over: object) => changeReport(member, id, (await row(id)).version, { ...request, ...over }, meta);
+  const write = async (comment: string) => saveComment(id, (await row(id)).version, comment);
+  await write("Limit CPL to 45 zł.");
+  await change({ template: "team", locale: "en" });
+  expect((await row(id)).comment).toBe("Limit CPL to 45 zł.");
+  await change({ template: "client", locale: "en" });
+  expect((await row(id)).comment).toBe("");
+  await write("Dla klienta A.");
+  expect(await change({ accountId: "2802" })).toEqual({ ok: true, id });
+  expect(await row(id)).toMatchObject({ comment: "", accountName: "Inny klient" });
+  // From the client to the team nothing is given away.
+  await write("Dla klienta.");
+  await change({ accountId: "2802", template: "team" });
+  expect((await row(id)).comment).toBe("Dla klienta.");
+
+  const { version } = await row(id);
+  let asked = 0;
+  const ask = (async () => {
+    asked++;
+    await change({ accountId: "2802", template: "client" });
+    return { ok: true, data: { paragraphs: ["Maks. CPL to 45 zł."] }, provider: "runware", model: "m", costUsd: 0 };
+  }) as unknown as typeof aiJson;
+  expect(await draftFor(member, id, version, { ask })).toEqual({ ok: false, error: "report_draft_stale" });
+  // Nor is it asked for a report the member does not see any more.
+  expect(await draftFor(member, id, version, { ask })).toEqual({ ok: false, error: "report_draft_stale" });
+  expect(asked).toBe(1);
+}, 60_000);
+
+it("names the team's file, and makes one again whose file is lost", async () => {
+  const id = await draft({ template: "team" });
+  await approveReport(member, id, 1, "", queue);
+  await make(id);
+  const file = (await reportFile(id))!;
+  expect(file.name).toBe(`raport-zespol-lodzka-klinikazdrowie-${week.since}-${week.until}.pdf`);
+  expect(await listReports()).toMatchObject([{ state: "ready", lost: false }]);
+  expect(await remakeReport(id, queue)).toEqual({ ok: false, error: "report_changed" });
+  rmSync(file.path);
+  expect(await listReports()).toMatchObject([{ state: "ready", lost: true }]);
+  expect(await remakeReport(id, queue)).toEqual({ ok: true });
+  expect(await make(id)).toBe("ready");
+}, 60_000);
+
+it("does not begin a third time what ended the worker twice", async () => {
+  const id = await draft();
+  await approveReport(member, id, 1, "", queue);
+  // The worker is killed: nobody writes how it went.
+  const killed = () => void makeReport(id, { render: () => new Promise(() => {}) });
+  const making = () => vi.waitFor(async () => expect((await row(id)).state).toBe("making"), { timeout: 5000 });
+  killed();
+  await making();
+  expect(await pendingReports(true)).toEqual([id]);
+  killed();
+  await making();
+  expect(await pendingReports(true)).toEqual([]);
+  expect(await row(id)).toMatchObject({ state: "failed", error: "report_failed" });
+  // A member may ask again, and it counts from the start.
+  expect(await remakeReport(id, queue)).toEqual({ ok: true });
+  expect(await make(id)).toBe("ready");
 }, 60_000);
 
 it("fails in plain words without leaving a file, and is made again from the same figures", async () => {
@@ -252,7 +318,9 @@ it("finds lost jobs, keeps the queue short and one report's length in bounds", a
   expect(sent.filter((r) => r.ok)).toHaveLength(5);
   expect(sent.find((r) => !r.ok)).toEqual({ ok: false, error: "report_busy" });
   await db.update(report).set({ state: "making" }).where(eq(report.id, queued[0]));
-  expect(await pendingReports(false)).toHaveLength(4);
+  // Every minute: only one that waits for a minute has lost its job.
+  expect(await pendingReports(false)).toEqual([]);
+  expect(await pendingReports(false, new Date(Date.now() + 61_000))).toHaveLength(4);
   expect(await pendingReports(true)).toHaveLength(5);
 
   const left = ids.find((id) => !queued.includes(id))!;
@@ -265,25 +333,29 @@ it("puts the ads' own pictures in, made small, and an empty tile for what cannot
   const webp = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=size=1200x900:duration=1:rate=1", "-frames:v", "1", "-f", "webp", "-"], { maxBuffer: 1e7 });
   await db.insert(adMedia).values({ adId: "9281", position: 0, bytes: webp, type: "image/webp" });
   await db.update(ad).set({ thumbnail: Buffer.from("not a picture"), thumbnailType: "image/png" }).where(eq(ad.id, "9282"));
+  // Small and by every check of ours fine, but the library would read it as it is.
+  const jpeg = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=size=90x60:duration=1:rate=1", "-frames:v", "1", "-f", "mjpeg", "-"]);
+  await db.insert(ad).values({ id: "9283", adAccountId: "2801", campaignId: "281", name: "Reklama 3", status: "active", thumbnail: jpeg, thumbnailType: "image/jpeg" });
   const frozenAds = async (id: string) => (await row(id)).frozen.panel;
   const id = await draft({ template: "team" });
   const panel = await frozenAds(id);
   // Whatever the verdicts say of so few leads, both ads are shown.
   const shown = { ...panel.bestAds[0], id: "9281", name: "Reklama 1", campaign: "Zimowa", spend: 1, leads: 1, cpl: 1, verdict: "scale" as const };
-  await db.update(report).set({ frozen: { ...(await row(id)).frozen, panel: { ...panel, bestAds: [shown, { ...shown, id: "9282" }], weakestAds: [] } } }).where(eq(report.id, id));
+  await db.update(report).set({ frozen: { ...(await row(id)).frozen, panel: { ...panel, bestAds: [shown, { ...shown, id: "9282" }, { ...shown, id: "9283" }], weakestAds: [] } } }).where(eq(report.id, id));
   await approveReport(member, id, 1, "", queue);
   let bytes = 0;
   const outcome = await makeReport(id, {
     render: async (data) => {
       bytes = data.bestAds[0].picture?.length ?? 0;
       expect(data.bestAds[1].picture).toBeNull();
+      expect(imageSize(Buffer.from(data.bestAds[2].picture!), "image/jpeg")).toEqual({ width: 240, height: 240 });
       return renderReport(data, { thread });
     },
   });
   expect(outcome).toBe("ready");
   expect(bytes).toBeGreaterThan(500);
   expect(bytes).toBeLessThan(60_000);
-  expect(readFileSync((await reportFile(id))!.path).toString("latin1").match(/\/Subtype \/Image/g)).toHaveLength(1);
+  expect(readFileSync((await reportFile(id))!.path).toString("latin1").match(/\/Subtype \/Image/g)).toHaveLength(2);
   expect(files()).toEqual([`${id}.pdf`]);
 }, 60_000);
 

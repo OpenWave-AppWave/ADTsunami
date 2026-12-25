@@ -2,7 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { ad, adAccount, adScore, campaign } from "@/db/schema";
 import { adAnalysis, type AnalysisLevel, type AnalysisRow, parseAnalysisFilters } from "@/lib/ad-analysis";
 import { improvement, type ScoreReason, type ScoreRules } from "@/lib/ad-score-rules";
-import { type Basis, type Lane, ownBasis } from "@/lib/ad-verdict";
+import { type Basis, type Lane, NOTABLE, ownBasis } from "@/lib/ad-verdict";
 import { syncWindow } from "@/lib/ads-sync";
 import { rejectedAds } from "@/lib/ads-tree";
 import { counted, otherObjective } from "@/lib/counted";
@@ -118,9 +118,6 @@ export function changesOf(cells: AdCell[], bought: (c: AdCell) => boolean, names
     rows,
   };
 }
-
-// A smaller change is not worth calling better or worse.
-const NOTABLE = 0.05;
 
 export const FUNNEL_STEPS = ["impressions", "linkClicks", "leads", "meetings", "qualified", "won"] as const;
 export type FunnelStep = {

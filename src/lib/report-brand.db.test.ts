@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
@@ -51,6 +52,16 @@ it("decides by the bytes: no SVG, WEBP, broken or oversized picture, and no meta
     [plainPng(2001, 10), "logo_too_large"],
     [plainPng(100, 40), "logo_too_small"],
   ];
+  // What a camera or an editor writes is taken; one cut in its rows or in a table is not, though ffmpeg lets the second pass.
+  const jpeg = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "mandelbrot=size=400x160:rate=1", "-frames:v", "1", "-f", "mjpeg", "-"]);
+  expect(await saveReportLogo(member, jpeg)).toEqual({ ok: true });
+  await clean();
+  const table = jpeg.indexOf(Buffer.from([0xff, 0xdb]));
+  const length = jpeg.readUInt16BE(table + 2);
+  refused.push(
+    [Buffer.concat([jpeg.subarray(0, table + 2), Buffer.from([0, 30]), jpeg.subarray(table + 4, table + 32), jpeg.subarray(table + 2 + length)]), "logo_invalid"],
+    [Buffer.concat([jpeg.subarray(0, Math.floor(jpeg.length / 2)), Buffer.from([0xff, 0xd9])]), "logo_invalid"],
+  );
   for (const [file, error] of refused) expect(await saveReportLogo(member, file)).toEqual({ ok: false, error });
   expect((await reportBrand()).logo).toBeNull();
 

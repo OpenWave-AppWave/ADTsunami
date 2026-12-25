@@ -48,7 +48,8 @@ export default async function ReportsPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {reports.map((r) => {
+            {reports.map(({ lost, ...row }) => {
+              const r = { ...row, state: lost ? ("expired" as const) : row.state };
               const range = rangeOf(format, r);
               const name = `${r.accountName}, ${range}`;
               const created = format.dateTime(r.createdAt, { dateStyle: "medium", timeStyle: "short" });

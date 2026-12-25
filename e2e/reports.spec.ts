@@ -80,9 +80,11 @@ test("what Meta does not say is named before a draft is made", async () => {
 
 test("a client's report: comment, approval, the PDF, and nothing of the team's or of a person in it", async () => {
   await expect(page.getByText(t.comment.client)).toBeVisible();
+  // Every campaign is there to be read before the approval.
+  await expect(page.getByRole("table", { name: en.report.sections.campaigns }).getByRole("row")).not.toHaveCount(1);
   await page.getByLabel(t.comment.label).fill("A good week.\n\nMore next time.");
   await page.getByRole("button", { name: t.comment.approve }).click();
-  await expect(file().getByText(t.status.ready)).toBeVisible({ timeout: 30_000 });
+  await expect(file().getByText(t.status.ready).last()).toBeVisible({ timeout: 30_000 });
   await audit();
   const { name, text } = await download();
   expect(name).toMatch(/^report-sklep-online-\d{4}-\d\d-\d\d-\d{4}-\d\d-\d\d\.pdf$/);
@@ -90,7 +92,7 @@ test("a client's report: comment, approval, the PDF, and nothing of the team's o
   for (const words of [en.report.teamOnly, en.report.sections.attention, en.report.columns.verdict, "Zenobia", "zenobia@", "Rita"]) expect(text).not.toContain(words);
 });
 
-test("a change takes the approval and the file back, and the team's version says more", async () => {
+test("a change takes the approval and the file back, the team's version says more, and its comment does not reach the client", async () => {
   await page.getByText(t.change.title).click();
   await page.getByRole("radio", { name: t.templates.team }).click();
   await page.getByRole("button", { name: t.change.submit, exact: true }).click();
@@ -100,8 +102,21 @@ test("a change takes the approval and the file back, and the team's version says
   expect((await page.request.get(`/api/reports/${id}/file`)).status()).toBe(404);
   await expect(page.getByLabel(t.comment.label)).toHaveValue("A good week.\n\nMore next time.");
   await page.getByRole("button", { name: t.comment.approve }).click();
-  await expect(file().getByText(t.status.ready)).toBeVisible({ timeout: 30_000 });
-  expect((await download()).text).toContain(en.report.teamOnly);
+  await expect(file().getByText(t.status.ready).last()).toBeVisible({ timeout: 30_000 });
+  const team = await download();
+  expect(team.name).toMatch(/^report-team-sklep-online-/);
+  expect(team.text).toContain(en.report.teamOnly);
+
+  // Said before the click; also what is not saved yet goes.
+  await page.getByLabel(t.comment.label).fill("Limit CPL to 45 PLN.");
+  await page.getByText(t.change.title).click();
+  await page.getByRole("radio", { name: t.templates.client }).click();
+  await expect(page.getByText(t.change.clearsTeam)).toBeVisible();
+  await page.getByRole("button", { name: t.change.submit, exact: true }).click();
+  await expect(file().getByText(t.status.draft)).toBeVisible();
+  await expect(page.getByLabel(t.comment.label)).toHaveValue("");
+  await page.getByRole("button", { name: t.comment.approve }).click();
+  await expect(file().getByText(t.status.ready, { exact: true }).last()).toBeVisible({ timeout: 30_000 });
 });
 
 test("strangers get no file; after the file went it is made again; the list deletes it", async ({ browser }) => {
@@ -113,7 +128,7 @@ test("strangers get no file; after the file went it is made again; the list dele
   sql(`update report set state = 'expired' where id = '${id}'`);
   await page.reload();
   await file().getByRole("button", { name: t.again }).click();
-  await expect(file().getByText(t.status.ready)).toBeVisible({ timeout: 30_000 });
+  await expect(file().getByText(t.status.ready).last()).toBeVisible({ timeout: 30_000 });
 
   await page.goto("/analysis");
   await page.getByRole("navigation", { name: en.analysis.tabs.label }).getByRole("link", { name: t.list }).click();

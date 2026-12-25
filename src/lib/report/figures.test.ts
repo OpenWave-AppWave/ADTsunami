@@ -87,7 +87,7 @@ describe("frozen figures as a report", () => {
       expect(report).toMatchObject({ tooEarly: true, headline: { leads: { value: 10, previous: 12 } } });
       expect(Object.values(report.headline).map((f) => f.change)).toEqual(Array(11).fill(null));
       if (report.template === "team") expect(report.funnel).toMatchObject([{ rate: 0.1, change: null, worst: false }]);
-      expect(report.summary).not.toMatch(/lepiej|gorzej|więcej|mniej/i);
+      expect(report.summary).not.toMatch(/lepiej|gorzej|więcej|mniej|dzisiejszy/i);
     }
     // Without the period before there is nothing to say of how it was counted.
     expect(reportData(frozen({ ...early, whole: { now: true, before: false } }), choice)).toMatchObject({ untilNow: false, tooEarly: false });
@@ -99,11 +99,29 @@ describe("frozen figures as a report", () => {
       { ...row, leads: 3, why: "otherGoal" as const },
       { ...row, leads: 0, qualified: 0, won: 0, cpl: null, why: "noLeads" as const },
     ];
-    expect(reportData(frozen({ campaigns, leadsComplete: false, otherSpend: 5 }), choice)).toMatchObject({
-      leadsComplete: false,
-      mixedResults: true,
+    expect(reportData(frozen({ campaigns, leadsComplete: false, unread: { why: "permission", pages: [], ads: 1 }, otherSpend: 5 }), choice)).toMatchObject({
+      leadsMissing: "now",
+      otherSpend: 5,
       campaigns: [{ leads: null, won: null, verdict: null, otherGoal: false }, { leads: 3, cpl: null, verdict: null, otherGoal: true }, { leads: 0, won: 0, verdict: "stop" }],
     });
+  });
+
+  it("do not count what is not known: no 0 leads, no 0 on a day, and whose leads may be missing", () => {
+    const nothing = { value: 0, previous: null, change: null };
+    const headline = { ...frozen().panel.headline, leads: nothing, qualified: nothing, won: nothing, revenue: nothing, cpl: none };
+    const points = [{ date: "2026-11-01", spend: 500, leads: 0 }];
+    const blind = reportData(frozen({ headline, leadsComplete: false, unread: { why: "permission", pages: [], ads: 1 }, series: { unit: "day", points } }), choice);
+    for (const name of ["leads", "qualified", "won", "revenue"] as const) expect(blind.headline[name].value, name).toBeNull();
+    expect(blind.series.points).toEqual([{ date: "2026-11-01", spend: 500, leads: null }]);
+    // Leads that did come are a number, and a period that is known whole has its 0.
+    expect(reportData(frozen({ leadsComplete: false, unread: { why: "permission", pages: [], ads: 1 } }), choice).headline.leads.value).toBe(10);
+    const before = reportData(frozen({ headline, leadsComplete: false, series: { unit: "day", points } }), choice);
+    expect(before).toMatchObject({ leadsMissing: "before", headline: { leads: { value: 0 } }, series: { points: [{ leads: 0 }] } });
+    expect(reportData(frozen(), choice)).toMatchObject({ leadsMissing: null, compared: true });
+  });
+
+  it("tell the AI what the cost per lead leaves out", () => {
+    expect(JSON.parse(commentRequest(frozen({ otherSpend: 123.45 }), { template: "client", locale: "pl" }).split("\n")[1])).toMatchObject({ otherSpend: 123.45 });
   });
 
   it("draw long periods per week, ending on the last day, and lose nothing", () => {

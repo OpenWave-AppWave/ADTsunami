@@ -40,6 +40,23 @@ function completePng(b: Buffer, width: number, height: number) {
   return true;
 }
 
+/**
+ * Whether the tables of a cleaned JPEG fill their segments exactly. The library reads whole ones whatever the length says, and
+ * after a cut one it loses the picture or the whole PDF; ffmpeg lets such a file pass.
+ */
+function wholeTables(b: Buffer) {
+  for (let i = 2; i + 4 <= b.length && b[i] === 0xff && b[i + 1] !== 0xda; ) {
+    const [marker, end] = [b[i + 1], i + 2 + b.readUInt16BE(i + 2)];
+    let at = i + 4;
+    if (marker === 0xdb) while (at < end) at += b[at] >> 4 ? 129 : 65;
+    else if (marker === 0xc4) while (at < end) at += 17 + (at + 17 <= end ? b.subarray(at + 1, at + 17).reduce((all, n) => all + n, 0) : 0);
+    else at = end;
+    if (at !== end) return false;
+    i = end;
+  }
+  return true;
+}
+
 /** A picture the PDF can hold, or null: the bytes decide, so a WEBP, an SVG or a broken file is never drawn. */
 export function drawable(bytes: Uint8Array | null): { data: Buffer; format: "png" | "jpg" } | null {
   if (!bytes || bytes.length > MAX_BYTES) return null;
@@ -49,6 +66,6 @@ export function drawable(bytes: Uint8Array | null): { data: Buffer; format: "png
   const data = withoutMetadata(file, type);
   const size = data && imageSize(data, type);
   if (!size || !size.width || !size.height || size.width * size.height > MAX_PIXELS) return null;
-  if (type === "image/png" && !completePng(data, size.width, size.height)) return null;
+  if (type === "image/png" ? !completePng(data, size.width, size.height) : !wholeTables(data)) return null;
   return { data, format: type === "image/png" ? "png" : "jpg" };
 }

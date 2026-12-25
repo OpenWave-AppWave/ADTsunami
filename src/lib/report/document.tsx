@@ -1,10 +1,11 @@
 import { Fragment } from "react";
 import { Document, Image, Page, Path, Rect, renderToBuffer, Svg, Text, View } from "@react-pdf/renderer";
-import type { Lane } from "@/lib/ad-verdict";
+import { type Lane, NOTABLE } from "@/lib/ad-verdict";
 import { CoverBars, DayBars, Gauge } from "./chart";
 import { MAX_ROWS, type ShownReport, type TeamReport } from "./data";
 import { type Kit, kitOf } from "./kit";
 import { Gap, heightOf, Lines } from "./lines";
+import { segmentLabel } from "./segment-label";
 import { COLOR, CONTENT, SHEET, SIZE, text } from "./style";
 import { cell, type Column, headAndRow, restOf, Table } from "./table";
 import { cut, fitted, loadFonts } from "./type";
@@ -51,7 +52,7 @@ const words = (value: string, width: number, weight: 400 | 500 = 400) => (
 function Delta({ k, change, better }: { k: Kit; change: Change; better: Better }) {
   const style = text(SIZE.label, COLOR.secondary);
   if (change === null || change === "new" || change === 0) return <Text style={style}>{k.t(`report.change.${change === null ? "none" : change === 0 ? "same" : "new"}`)}</Text>;
-  const good = better === null ? null : change > 0 === (better === "up");
+  const good = better === null || Math.abs(change) < NOTABLE ? null : change > 0 === (better === "up");
   const color = good === null ? COLOR.secondary : good ? COLOR.success : COLOR.destructive;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
@@ -98,7 +99,7 @@ function Headline({ k, report }: { k: Kit; report: ShownReport }) {
           <Figure key={name} k={k} report={report} name={name} width={third} size={SIZE.figure} />
         ))}
       </View>
-      {!report.leadsComplete && <Text style={{ ...text(SIZE.table, COLOR.warning), backgroundColor: COLOR.warningBg, paddingVertical: 7, paddingHorizontal: 10 }}>{k.t("report.leadsMayMiss")}</Text>}
+      {report.leadsMissing && <Text style={{ ...text(SIZE.table, COLOR.warning), backgroundColor: COLOR.warningBg, paddingVertical: 7, paddingHorizontal: 10 }}>{k.t(report.leadsMissing === "now" ? "report.leadsMayMiss" : "analysis.notComparedBefore")}</Text>}
       {SECONDARY.map((row) => (
         <View key={row[0]} wrap={false} style={{ flexDirection: "row", gap: 16 }}>
           {row.map((name) => (
@@ -141,7 +142,7 @@ function Campaigns({ k, report }: { k: Kit; report: ShownReport }) {
   ];
   return (
     <>
-      <Heading title={k.t("report.sections.campaigns")} notes={[!report.leadsComplete && k.t("report.leadsMayMissShort"), report.campaigns.some((c) => c.otherGoal) && k.t("report.campaignsNote")]} ahead={report.campaigns.length ? headAndRow(heightOf(k.name(report.campaigns[0].name), restOf(columns))) : 20} />
+      <Heading title={k.t("report.sections.campaigns")} notes={[report.leadsMissing === "now" && k.t("report.leadsMayMissShort"), report.campaigns.some((c) => c.otherGoal) && k.t("report.campaignsNote")]} ahead={report.campaigns.length ? headAndRow(heightOf(k.name(report.campaigns[0].name), restOf(columns))) : 20} />
       {report.campaigns.length ? <Table k={k} columns={columns} rows={report.campaigns as Campaign[]} most={MAX_ROWS.campaigns} /> : <Text style={text(SIZE.prose, COLOR.secondary)}>{k.t("report.noCampaigns")}</Text>}
       <Gap />
     </>
@@ -153,7 +154,7 @@ const TILE = 58;
 const AD_FIGURES = { spend: 74, leads: 44, cpl: 66 };
 const NAME = CONTENT - TILE - AD_FIGURES.spend - AD_FIGURES.leads - AD_FIGURES.cpl - 4 * 12;
 
-function Ads({ k, title, ads, leadsComplete }: { k: Kit; title: string; ads: Ad[]; leadsComplete: boolean }) {
+function Ads({ k, title, ads, unread }: { k: Kit; title: string; ads: Ad[]; unread: boolean }) {
   if (!ads.length) return null;
   const figure = (label: string, value: string, width: number) => (
     <View style={{ width }}>
@@ -164,7 +165,7 @@ function Ads({ k, title, ads, leadsComplete }: { k: Kit; title: string; ads: Ad[
   const high = (ad: Ad) => heightOf(k.name(ad.name), NAME, SIZE.table, 500) + (ad.campaign ? heightOf(k.name(ad.campaign), NAME, SIZE.label) : 0) + 20;
   return (
     <>
-      <Heading title={title} notes={[!leadsComplete && k.t("report.leadsMayMissShort")]} ahead={Math.max(TILE, high(ads[0])) + 22} />
+      <Heading title={title} notes={[unread && k.t("report.leadsMayMissShort")]} ahead={Math.max(TILE, high(ads[0])) + 22} />
       {ads.slice(0, MAX_ROWS.ads).map((ad, i, shown) => {
         const picture = k.picture(ad.picture);
         return (
@@ -199,22 +200,14 @@ function Ads({ k, title, ads, leadsComplete }: { k: Kit; title: string; ads: Ad[
 
 function Segments({ k, report }: { k: Kit; report: ShownReport }) {
   const dimensions = (["placement", "age", "gender"] as const).filter((dimension) => report.segments[dimension]?.length !== 0);
-  const known = (group: "platforms" | "positions" | "ages" | "genders", key: string) => {
-    const path = `ads.breakdown.${group}.${key}` as Parameters<typeof k.t.has>[0];
-    return /^\w+$/.test(key) && k.t.has(path) ? k.t(path as never) : k.name(key.replaceAll("_", " "));
-  };
-  const label = (dimension: (typeof dimensions)[number], key: string) => {
-    if (dimension !== "placement") return known(dimension === "age" ? "ages" : "genders", key);
-    const [platform, position] = key.split(":");
-    return [known("platforms", platform), position && known("positions", position)].filter(Boolean).join(", ");
-  };
+  const known = (path: string) => (k.t.has(path as Parameters<typeof k.t.has>[0]) ? k.t(path as never) : null);
   return dimensions.map((dimension, i) => {
     const rows = report.segments[dimension] ?? [];
     const spend = rows.reduce((sum, row) => sum + (row.spend ?? 0), 0);
     const share = (row: Segment) => (row.spend === null || !spend ? null : row.spend / spend);
     const currency = { currency: k.currency };
     const columns: Column<Segment>[] = [
-      { key: "name", label: k.t(`ads.breakdown.dimensions.${dimension}`), cell: (row, w) => words(label(dimension, row.key), w) },
+      { key: "name", label: k.t(`ads.breakdown.dimensions.${dimension}`), cell: (row, w) => words(segmentLabel(dimension, row.key, known, k.name), w) },
       {
         key: "share",
         label: k.t("report.columns.share"),
@@ -233,7 +226,7 @@ function Segments({ k, report }: { k: Kit; report: ShownReport }) {
     return (
       <Fragment key={dimension}>
         <View wrap={false}>
-          {i === 0 && <Heading title={k.t("report.sections.segments")} notes={[k.t("report.segmentsNote"), report.mixedResults && k.t("report.segmentsMixed")]} ahead={0} />}
+          {i === 0 && <Heading title={k.t("report.sections.segments")} notes={[k.t("report.segmentsNote"), report.otherSpend > 0 && k.t("report.segmentsMixed")]} ahead={0} />}
           {report.segments[dimension] ? <Table k={k} columns={columns} rows={rows} most={MAX_ROWS.segments} /> : <Text style={text(SIZE.table, COLOR.secondary)}>{k.t("report.segmentsUnread", { dimension: k.t(`ads.breakdown.dimensions.${dimension}`) })}</Text>}
         </View>
         <Gap />
@@ -276,7 +269,7 @@ function Funnel({ k, report }: { k: Kit; report: TeamReport }) {
   return (
     <>
       <View wrap={false}>
-        <Heading title={k.t("report.sections.funnel")} notes={[k.t("analysis.funnel.intro"), !report.leadsComplete && k.t("analysis.funnel.known")]} ahead={0} />
+        <Heading title={k.t("report.sections.funnel")} notes={[k.t("analysis.funnel.intro"), report.leadsMissing !== null && k.t("analysis.funnel.known")]} ahead={0} />
         <Table k={k} columns={columns} rows={report.funnel} />
       </View>
       <Gap />
@@ -345,7 +338,7 @@ function Cover({ k, report }: { k: Kit; report: ShownReport }) {
           {name}
         </Lines>
         <Text style={{ ...text(SIZE.section), marginTop: 18 }}>{k.range(report.period)}</Text>
-        <Text style={{ ...text(SIZE.prose, COLOR.secondary), marginTop: 4 }}>{k.t("report.comparedWith", { range: k.range(report.previous) })}</Text>
+        {report.compared && <Text style={{ ...text(SIZE.prose, COLOR.secondary), marginTop: 4 }}>{k.t("report.comparedWith", { range: k.range(report.previous) })}</Text>}
         {report.template === "team" && <Text style={{ ...text(SIZE.prose, COLOR.destructive, 500), marginTop: 18 }}>{k.t("report.teamOnly")}</Text>}
       </View>
       {points.length > 0 && (
@@ -365,11 +358,19 @@ function Cover({ k, report }: { k: Kit; report: ShownReport }) {
 function Report({ report, onPages }: { report: ShownReport; onPages: (count: number) => void }) {
   const k = kitOf(report);
   const team = report.template === "team" ? report : null;
-  const { series } = report;
+  const { series, headline } = report;
+  // How the figures above were counted, where it is not what one would expect.
+  const notes = [
+    report.otherSpend > 0 && k.t("campaigns.otherSpend", { amount: k.money(report.otherSpend) }),
+    report.untilNow && k.t(report.tooEarly ? "report.sameHourLeads" : "report.sameHour"),
+    report.compared && !report.leadsMissing && headline.leads.previous !== 0 && k.t("report.sameAge"),
+  ].filter((note) => note !== false);
+  // The weeks end on the period's last day.
+  const shortFirst = series.unit === "week" && series.points.length > 1 && Date.parse(series.points[1].date) - Date.parse(series.points[0].date) < 7 * 86_400_000;
   const account = k.name(report.account.name);
   const small = text(SIZE.label, COLOR.muted, 400, 1.2);
   return (
-    <Document title={`${account}, ${k.period}`} subject={k.t("report.title")} creator="ADTsunami" producer="ADTsunami" language={report.locale} pdfVersion="1.7">
+    <Document title={[account, k.period, team && k.t("report.teamTitle")].filter(Boolean).join(", ")} subject={k.t("report.title")} creator="ADTsunami" producer="ADTsunami" language={report.locale} pdfVersion="1.7">
       <Cover k={k} report={report} />
       <Page size="A4" style={{ backgroundColor: "#ffffff", paddingTop: SHEET.top, paddingBottom: SHEET.bottom, paddingHorizontal: SHEET.side }}>
         <View fixed style={{ position: "absolute", top: 32, left: SHEET.side, width: CONTENT, flexDirection: "row", justifyContent: "space-between", gap: 24 }}>
@@ -394,16 +395,18 @@ function Report({ report, onPages }: { report: ShownReport; onPages: (count: num
           </Lines>
         )}
         <Headline k={k} report={report} />
-        {report.untilNow && (
-          <View style={{ marginTop: 14 }}>
-            <Lines width={PROSE} style={text(SIZE.label, COLOR.secondary)}>
-              {k.prose(k.t(report.tooEarly ? "report.sameHourLeads" : "report.sameHour"))}
-            </Lines>
+        {notes.length > 0 && (
+          <View style={{ marginTop: 14, gap: 4 }}>
+            {notes.map((note) => (
+              <Lines key={note} width={PROSE} style={text(SIZE.label, COLOR.secondary)}>
+                {k.prose(note)}
+              </Lines>
+            ))}
           </View>
         )}
         <Gap />
 
-        <Heading title={k.t("report.sections.trend", { unit: k.unit })} ahead={130} />
+        <Heading title={k.t("report.sections.trend", { unit: k.unit })} notes={[shortFirst && k.t("report.trend.shortFirst")]} ahead={130} />
         <DayBars k={k} points={series.points} of="spend" title={k.t("report.trend.spend", { unit: k.unit, currency: k.currency })} write={k.money} />
         <Gap height={16} />
         <DayBars k={k} points={series.points} of="leads" title={k.t("report.trend.leads", { unit: k.unit })} write={k.count} />
@@ -419,8 +422,8 @@ function Report({ report, onPages }: { report: ShownReport; onPages: (count: num
 
         {team && <Attention k={k} report={team} />}
         <Campaigns k={k} report={report} />
-        <Ads k={k} title={k.t("report.sections.bestAds")} ads={report.bestAds} leadsComplete={report.leadsComplete} />
-        {team && <Ads k={k} title={k.t("report.sections.weakestAds")} ads={team.weakestAds} leadsComplete={report.leadsComplete} />}
+        <Ads k={k} title={k.t("report.sections.bestAds")} ads={report.bestAds} unread={report.leadsMissing === "now"} />
+        {team && <Ads k={k} title={k.t("report.sections.weakestAds")} ads={team.weakestAds} unread={report.leadsMissing === "now"} />}
         {team && <Funnel k={k} report={team} />}
         <Segments k={k} report={report} />
         <Words k={k} />

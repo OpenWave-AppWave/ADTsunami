@@ -1,4 +1,4 @@
-/** A font as a data URI: only the bundle of `pnpm build:server` imports them (`--loader:.ttf=dataurl`). */
+/** A font as a data URI: only the bundle of `pnpm build:server` imports them (its loader for .ttf). */
 declare module "*.ttf" {
   const uri: string;
   export default uri;

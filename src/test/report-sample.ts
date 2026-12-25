@@ -66,7 +66,8 @@ export function reportSample(over: Partial<TeamData> = {}, pictures: Uint8Array[
     account: { name: "Słoneczny Dach Sp. z o.o.", currency: "PLN" },
     period: { since: "2026-11-01", until: "2026-11-30" },
     previous: { since: "2026-10-02", until: "2026-10-31" },
-    leadsComplete: true,
+    leadsMissing: null,
+    compared: true,
     untilNow: false,
     tooEarly: false,
     headline: {
@@ -113,7 +114,7 @@ export function reportSample(over: Partial<TeamData> = {}, pictures: Uint8Array[
         { key: "unknown", spend: 148, results: 3, costPerResult: 49.33, enough: false },
       ],
     },
-    mixedResults: true,
+    otherSpend: 1240.5,
     funnel: [
       { step: "impressions", count: 444210, rate: null, of: null, change: 0.18, worst: false },
       { step: "linkClicks", count: 6870, rate: 0.0155, of: "impressions", change: -0.04, worst: false },
@@ -146,7 +147,7 @@ export function worstSample(pictures: Uint8Array[] = []): TeamData {
   return {
     ...base,
     account: { name: LONG, currency: "PLN" },
-    leadsComplete: false,
+    leadsMissing: "now",
     headline,
     series: { unit: "day", points: Array.from({ length: 45 }, (_, i) => ({ date: day(i), spend: i % 9 === 4 ? null : i === 20 ? 9_500_000 : 200_000 * (i % 5), leads: i < 20 ? null : i % 4 })) },
     summary: `Podsumowanie z bardzo długim słowem ${"a".repeat(180)} i emoji 🎉.`,

@@ -18,7 +18,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 | Install | `pnpm install --frozen-lockfile` |
 | Local stack (db, web, worker, GreenMail, fake ads APIs) | `docker compose up --build -d --wait` with `COMPOSE_FILE=compose.yaml:compose.dev.yaml` in `.env` (web on 3001, Postgres on 5434, GreenMail IMAPS on 3994, fake Meta/Zernio/Runware on 3002) |
 | Dev on the host | `docker compose up -d db && pnpm db:migrate`, then `pnpm dev` (port 3001) and `pnpm dev:worker` |
-| Build | `pnpm build && pnpm build:server` (worker, cli, migrate and report bundles in `dist/`) |
+| Build | `pnpm build && pnpm build:server` (worker, cli, migrate and report bundles in `dist/`, by `scripts/build-server.mjs`) |
 | Lint / types | `pnpm lint`, `pnpm typecheck` |
 | Unit tests | `pnpm test` |
 | Data-layer tests | `pnpm test:db` (needs the compose db) |
@@ -269,8 +269,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   (`/accounts/<id>?level=…`, `isAnalysisQuery`) leads to `/analysis/details`.
 - PDF reports (feature 028): a draft is made only when every live read answered, or the member was told what is missing and
   goes on without it (`report_missing`); a period not stored whole, or a panel with a part in `failed`, is refused. Every change of what a report says goes through
-  `change` (`reports.ts`): it raises `version`, takes the approval back and removes the file, also while the file is being made. Only the
-  worker makes files (queue `reports`, one at a time), in `reports/` on the recordings volume; they go 7 days after they were
+  `change` (`reports.ts`): it raises `version`, takes the approval back and removes the file, also while the file is being made; a comment written for
+  the team or about another account goes with it, and an AI draft counts only for the `version` it was asked for. What a reader gets is all on the page before the approval (`preview.tsx`). Only the
+  worker makes files (queue `reports`, one at a time, twice at most when it ended the worker; `reports-lost` looks for lost jobs every minute), in `reports/` on the recordings volume; they go 7 days after they were
   made (`expireReports`, in the daily `recordings-sweep`) and are given out only by `/api/reports/<id>/file`, which asks for the session every time. A field added to the
   analysis panel that a report prints must stay readable for drafts frozen before it.
 - A list from Meta or Zernio that announces more without a cursor is an error. An empty list, or one that leaves out the

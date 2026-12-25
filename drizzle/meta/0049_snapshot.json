@@ -1,5 +1,5 @@
 {
-  "id": "35d3da0a-9021-4983-aacd-6f3fa46dc470",
+  "id": "0ed26c42-37d1-45f3-8dbd-cec57cd62aa0",
   "prevId": "2a95284c-d59e-4bf3-8193-ba7e88f6cd6b",
   "version": "7",
   "dialect": "postgresql",
@@ -7503,6 +7503,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "size_bytes": {
           "name": "size_bytes",

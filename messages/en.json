@@ -1558,12 +1558,13 @@
     "report_untracked": "This ad account is no longer tracked. Track it again in Ad accounts and try again.",
     "report_range": "This period cannot be used. It must start before it ends, and end no later than today.",
     "report_missing": "Some of the data could not be read now.",
-    "report_changed": "Somebody changed this report in the meantime. Refresh the page and check what changed.",
+    "report_changed": "Somebody changed this report in the meantime. Check what changed and try again.",
+    "report_draft_stale": "The report changed before the AI finished writing, so its draft was dropped. Ask for a new one.",
     "report_comment_long": "The comment is too long. It may have up to 6000 characters and 60 paragraphs.",
     "report_busy": "The team has 5 reports being made. Wait until one is ready and try again.",
     "report_disk_full": "The server has no room for the file. Ask whoever runs the server to free some.",
     "report_timeout": "Making the PDF took too long and was stopped. Try again or choose a shorter period.",
-    "report_too_long": "The report would have more than 30 pages. Shorten the comment.",
+    "report_too_long": "The report would have more than 30 pages. Shorten the comment, choose a shorter period or make the client version.",
     "report_failed": "Something went wrong while making the PDF. Try again.",
     "report_invalid": "These figures cannot be made into a report. Create a new draft."
   },
@@ -5341,7 +5342,7 @@
     "teamOnly": "Team version. Do not send it to the client.",
     "period": "Period",
     "comparedWith": "Compared with {range}",
-    "coverArt": "{unit, select, week {Each bar is one week} other {Each bar is one day}}, its height is the spend.",
+    "coverArt": "{unit, select, week {Each bar is one week (the first may be shorter)} other {Each bar is one day}}, its height is the spend.",
     "page": "Page {page} of {pages}",
     "unnamed": "No name",
     "more": "and {count} more",
@@ -5388,7 +5389,8 @@
       "leads": "Leads {unit, select, week {per week} other {per day}}",
       "highest": "Highest: {value} ({date}).",
       "empty": "No data for this period.",
-      "gaps": "A dash (–) marks days without data."
+      "gaps": "A dash (–) marks days without data.",
+      "shortFirst": "The first week is shorter."
     },
     "columns": {
       "campaign": "Campaign",
@@ -5431,7 +5433,7 @@
       },
       "cpl": {
         "term": "Cost per lead (CPL)",
-        "text": "Spend divided by the number of leads. The lower, the better."
+        "text": "Spend on campaigns for leads divided by the number of their leads. The lower, the better."
       },
       "qualified": {
         "term": "Qualified lead",
@@ -5443,7 +5445,7 @@
       },
       "roas": {
         "term": "ROAS",
-        "text": "Revenue divided by spend. 3× means 3 in revenue for every 1 spent. “From leads” counts won leads, “from purchases” comes from Meta."
+        "text": "Revenue divided by spend: 3× is revenue three times the spend. “From leads” counts won leads and the spend on campaigns for leads, “from purchases” comes from Meta."
       },
       "reach": {
         "term": "Reach",
@@ -5465,7 +5467,10 @@
     "segmentsMixed": "The account also has campaigns for other goals, so Meta counts different results here.",
     "segmentsUnread": "{dimension}: this split could not be read from Meta.",
     "sameHour": "The last day of the period was still running, so the previous period is counted up to the same hour. Its spend and impressions of the last day are estimated.",
-    "sameHourLeads": "The last day of the period was still running, so the leads of the previous period are counted up to the same hour. Spend and costs are not compared."
+    "sameHourLeads": "The last day of the period was still running, so the leads of the previous period are counted up to the same hour. Spend and costs are not compared.",
+    "teamTitle": "team",
+    "tooEarly": "The last day of the period was still running and the period is short, so it is not judged. Leads from forms: {count}, {countBefore} before, up to the same hour.",
+    "sameAge": "Qualified and won leads and ROAS from leads of the previous period are counted as they stood after the same time. They may be lower than in an earlier report."
   },
   "reports": {
     "new": "PDF report",
@@ -5525,7 +5530,7 @@
       "expect": "Usually a few seconds. You can close this page, the PDF will be in the list of reports.",
       "ready": "The PDF is ready.",
       "until": "The file will be removed on {date}. The report stays, and you can make it again from the same figures.",
-      "expired": "The file was removed after 7 days. The figures and the comment are still here.",
+      "expired": "The file is gone: we remove it after 7 days. The figures and the comment are still here.",
       "failed": "The PDF could not be made."
     },
     "download": "Download PDF",
@@ -5535,14 +5540,14 @@
     "preview": {
       "title": "What the report will say",
       "summary": "The sentence at the top",
-      "contents": "Campaigns: {campaigns}. Best ads: {best}.",
-      "contentsTeam": "Weakest ads: {weakest}. Needs attention: {attention}."
+      "contentsTeam": "The team version also has the funnel and the list “Needs attention” ({attention}).",
+      "adFigures": "Spend {spend}, leads {leads}, cost per lead {cpl}"
     },
     "comment": {
       "title": "Comment",
       "label": "Comment in the report",
       "help": "Leave it empty for a report without a comment. An empty line starts a new paragraph.",
-      "client": "The client will read the sentence at the top and this comment. Check that they hold nothing internal, such as a max CPL or your margin.",
+      "client": "The client will read the whole report: the sentence at the top, the names of campaigns and ads with their figures, and this comment. Check that they hold nothing internal, such as a max CPL or your margin.",
       "ai": "Write a draft with AI",
       "aiHelp": "The AI sees only the report’s figures and the campaigns’ names. Its draft goes under your text.",
       "writing": "The AI is writing a draft",
@@ -5551,14 +5556,21 @@
       "saved": "Comment saved.",
       "approve": "Approve and make PDF",
       "approved": "Approved. The PDF will be ready in a moment.",
-      "undo": "The report is approved. Changing the comment takes the approval back, and the PDF has to be made again."
+      "undo": "The report is approved. Changing the comment takes the approval back, and the PDF has to be made again.",
+      "theirs": "Somebody saved another comment in the meantime:",
+      "theirsNone": "Somebody removed the saved comment in the meantime.",
+      "useTheirs": "Use this comment",
+      "keepMine": "Keep mine"
     },
     "change": {
       "title": "Change the account, period, template or language",
       "help": "A change takes the approval back. Another account or period means new figures.",
       "submit": "Change",
       "changed": "Report changed.",
-      "untracked": "This account is no longer tracked, so new figures cannot be read and the report cannot be changed. The comment and a finished PDF still work. To change the report, track the account again in Ad accounts."
+      "untracked": "This account is no longer tracked, so new figures cannot be read and the report cannot be changed. The comment and a finished PDF still work. To change the report, track the account again in Ad accounts.",
+      "clearsTeam": "The comment written for the team will be removed, so that the client does not see it.",
+      "clearsAccount": "The comment will be removed, because it is about another account.",
+      "writing": "The AI is writing a comment for this report. You can change the report when it is done."
     },
     "empty": {
       "title": "No reports yet",

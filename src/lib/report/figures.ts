@@ -34,14 +34,18 @@ export const frozenSegments = (segments: BreakdownSegment[], rules: ScoreRules):
 
 /** Longer periods are drawn per week, as the charts in the app; the weeks end on the period's last day, so the first may be shorter. */
 const DAYS_DRAWN = 45;
-function seriesOf(points: AnalysisPanel["series"]["points"]): ReportData["series"] {
+const total = (values: (number | null)[]) => (values.includes(null) ? null : values.reduce<number>((all, v) => all + (v ?? 0), 0));
+function seriesOf(points: ReportData["series"]["points"]): ReportData["series"] {
   if (points.length <= DAYS_DRAWN) return { unit: "day", points };
   const first = points.length % 7 || 7;
   const weeks = Array.from({ length: Math.ceil(points.length / 7) }, (_, i) => points.slice(Math.max(0, first + (i - 1) * 7), first + i * 7));
-  return { unit: "week", points: weeks.map((days) => ({ date: days[0].date, spend: days.reduce((all, d) => all + d.spend, 0), leads: days.reduce((all, d) => all + d.leads, 0) })) };
+  return { unit: "week", points: weeks.map((days) => ({ date: days[0].date, spend: total(days.map((d) => d.spend)), leads: total(days.map((d) => d.leads)) })) };
 }
 
 export type ReportChoice = { template: ReportTemplate; locale: Locale; comment: string };
+// A count of 0 where some leads may be missing says nothing.
+const counted = (value: number | null, unread: boolean) => (unread && value === 0 ? null : value);
+
 type Look = { brand: ReportData["brand"]; /** Pictures by ad id. */ pictures: Map<string, Uint8Array> };
 
 /** The words of a comment as paragraphs. */
@@ -56,11 +60,11 @@ export function reportData({ panel, live, segments }: Frozen, { template, locale
   const format = createFormatter({ locale, timeZone: "UTC" });
   const { currency } = panel.account;
   const compared = panel.whole.before;
-  const headline = { ...panel.headline, ...live };
+  const unread = panel.unread !== null;
+  const known = Object.fromEntries((["leads", "qualified", "won", "revenue"] as const).map((name) => [name, { ...panel.headline[name], value: counted(panel.headline[name].value, unread) }])) as Pick<AnalysisPanel["headline"], "leads" | "qualified" | "won" | "revenue">;
+  const headline = { ...panel.headline, ...known, ...live };
   const within = (namespace: string): ChangeT => (key, values) => t(`${namespace}.${key}`, values);
   const say = { t: within("analysis"), format, currency };
-  // A count of 0 where some leads may be missing says nothing.
-  const counted = (value: number, unread: boolean) => (unread && value === 0 ? null : value);
   const ads = (list: AnalysisPanel["bestAds"]) => list.map((a) => ({ name: a.name, campaign: a.campaign, spend: a.spend, leads: a.leads, cpl: a.cpl, picture: pictures.get(a.id) ?? null, verdict: a.verdict }));
   return {
     template,
@@ -68,22 +72,25 @@ export function reportData({ panel, live, segments }: Frozen, { template, locale
     account: { name: panel.account.name, currency },
     period: panel.period,
     previous: panel.previous,
-    leadsComplete: panel.leadsComplete,
+    leadsMissing: unread ? "now" : panel.leadsComplete ? null : "before",
+    compared,
     untilNow: compared && panel.untilNow,
     tooEarly: compared && panel.tooEarly,
     headline: panel.tooEarly ? (Object.fromEntries(Object.entries(headline).map(([name, figure]) => [name, { ...figure, change: null }])) as typeof headline) : headline,
-    series: seriesOf(panel.series.points),
-    summary: [summaryText(say, panel.summary), causeText(say, panel.summary)].filter(Boolean).join(" "),
+    // Days without a lead are not known to be so when none of the period is.
+    series: seriesOf(known.leads.value === null ? panel.series.points.map((p) => ({ ...p, leads: null })) : panel.series.points),
+    // Read later than today: the panel's own sentence says "today".
+    summary: panel.summary.state === "tooEarly" ? t("report.tooEarly", { count: panel.summary.figures.leads.now, countBefore: panel.summary.figures.leads.before }) : [summaryText(say, panel.summary), causeText(say, panel.summary)].filter(Boolean).join(" "),
     comment: paragraphs(comment),
     campaigns: panel.campaigns.map(({ why, ...c }) => {
       const otherGoal = why === "otherGoal";
-      const unread = otherGoal || why === "leadsUnread";
-      return { ...c, leads: counted(c.leads, unread), cpl: otherGoal ? null : c.cpl, qualified: counted(c.qualified, unread), won: counted(c.won, unread), otherGoal, verdict: unread ? null : c.verdict };
+      const blind = otherGoal || why === "leadsUnread";
+      return { ...c, leads: counted(c.leads, blind), cpl: otherGoal ? null : c.cpl, qualified: counted(c.qualified, blind), won: counted(c.won, blind), otherGoal, verdict: blind ? null : c.verdict };
     }),
     bestAds: ads(panel.bestAds),
     weakestAds: ads(panel.weakestAds),
     segments,
-    mixedResults: panel.otherSpend > 0,
+    otherSpend: panel.otherSpend,
     funnel: panel.funnel.map(({ step, count, rate, of, change, worst }) => ({ step, count, rate, of, change: panel.tooEarly ? null : change, worst: worst && !panel.tooEarly })),
     attention: panel.attention.map((a) => ({ name: a.name, why: a.kind === "tired" ? a.reasons.map((r) => reasonText({ t: within("scores.reasons"), format, currency }, r)).join(". ") : attentionText(say, a) })),
     brand,

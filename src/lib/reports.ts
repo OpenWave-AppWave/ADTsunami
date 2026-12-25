@@ -1,6 +1,6 @@
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, ad, adMedia, report, REPORT_TEMPLATES, user } from "@/db/schema";
 import { DAY_SUMS, sumsOf, videoAds } from "@/lib/ad-analysis";
@@ -13,6 +13,7 @@ import { queueReport } from "@/lib/jobs";
 import { LOCALES } from "@/lib/locale";
 import { freeSpace, hasRoom, only, recordingsDir, runMedia, sizeOf } from "@/lib/media-files";
 import { knownPeriod, periodSums, readPeriod } from "@/lib/period-figures";
+import { draftComment } from "@/lib/report/comment";
 import { DIMENSIONS, type Frozen, frozenSegments, paragraphs, picturedAds, reportData } from "@/lib/report/figures";
 import { MAX_COMMENT, MAX_PARAGRAPHS } from "@/lib/report/limits";
 import { drawable } from "@/lib/report/picture";
@@ -139,16 +140,29 @@ async function change(id: string, version: number, values: Partial<typeof report
   return { ok: true, id };
 }
 
-/** Another template, language, account or period. The figures are read again only for another account or period. */
+/**
+ * Another template, language, account or period. The figures are read again only for another account or period. A comment
+ * written for the team or about another account goes: nobody else may read it.
+ */
 export async function changeReport(memberId: string, id: string, version: number, request: Request, deps: Deps = {}): Promise<Drafted> {
   const row = await reportFor(id);
   if (!row) return notFound;
   const { template, locale, accountId, period } = request;
   if (row.adAccountId === accountId && row.since === period.since && row.until === period.until) {
-    return row.template === template && row.locale === locale ? { ok: true, id } : change(id, version, { template, locale });
+    return row.template === template && row.locale === locale ? { ok: true, id } : change(id, version, { template, locale, ...(row.template === "team" && template === "client" && { comment: "" }) });
   }
   const figures = await figuresFor(memberId, request, deps);
-  return figures.ok ? change(id, version, { ...figures.values, template, locale }) : figures;
+  return figures.ok ? change(id, version, { ...figures.values, template, locale, ...((row.adAccountId !== accountId || (row.template === "team" && template === "client")) && { comment: "" }) }) : figures;
+}
+
+/** The AI's draft for the report as it was at `version`; once somebody changed it, what was written for it is dropped. */
+export async function draftFor(memberId: string, id: string, version: number, deps?: Parameters<typeof draftComment>[3]): Promise<Result<{ comment: string; version: number }>> {
+  const row = await reportFor(id);
+  if (!row) return notFound;
+  if (row.version !== version) return { ok: false, error: "report_draft_stale" };
+  const draft = await draftComment(memberId, row.frozen, row, deps);
+  if (!draft.ok) return draft;
+  return (await reportFor(id))?.version === version ? { ...draft, version } : { ok: false, error: "report_draft_stale" };
 }
 
 const commentProblem = (comment: string) => (comment.length > MAX_COMMENT || paragraphs(comment).length > MAX_PARAGRAPHS ? "report_comment_long" : null);
@@ -166,7 +180,7 @@ async function enqueue(where: ReturnType<typeof and>, values: Partial<typeof rep
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('report_queue'))`);
     const open = await tx.$count(report, inArray(report.state, ["waiting", "making"]));
     if (open >= MAX_OPEN) return { ok: false, error: "report_busy" };
-    const [row] = await tx.update(report).set({ ...values, state: "waiting", error: null, updatedAt: new Date() }).where(where).returning();
+    const [row] = await tx.update(report).set({ ...values, state: "waiting", attempts: 0, error: null, updatedAt: new Date() }).where(where).returning();
     if (!row) return { ok: false, error: "report_changed" };
     if (approvedBy) await tx.insert(accountEvent).values({ type: "report_approved", actorId: approvedBy, detail: detailOf(row) });
     return { ok: true, id: row.id };
@@ -185,9 +199,11 @@ export async function approveReport(memberId: string, id: string, version: numbe
   return enqueue(and(eq(report.id, id), eq(report.version, version), eq(report.state, "draft")), { comment, version: version + 1, approvedAt: new Date(), approvedById: memberId }, memberId, queue);
 }
 
-/** The same report once more, from the frozen figures: after a failure, or when its file went after 7 days. */
+/** The same report once more, from the frozen figures: after a failure, or when its file is gone. */
 export async function remakeReport(id: string, queue = queueReport): Promise<Result> {
-  return isId(id) ? enqueue(and(eq(report.id, id), inArray(report.state, ["failed", "expired"])), {}, null, queue) : notFound;
+  if (!isId(id)) return notFound;
+  const lost = !(await reportFile(id));
+  return enqueue(and(eq(report.id, id), inArray(report.state, lost ? ["failed", "expired", "ready"] : ["failed", "expired"])), {}, null, queue);
 }
 
 export async function deleteReport(memberId: string, id: string): Promise<Result> {
@@ -208,12 +224,16 @@ export async function reportFor(id: string) {
   return isId(id) ? ((await db.select().from(report).where(eq(report.id, id)))[0] ?? null) : null;
 }
 
-export const listReports = () =>
-  db
+/** The newest reports; `lost`: ready, but its file is not on the volume any more. */
+export async function listReports() {
+  const rows = await db
     .select({ id: report.id, accountName: report.accountName, since: report.since, until: report.until, template: report.template, locale: report.locale, state: report.state, author: report.author, createdAt: report.createdAt, madeAt: report.madeAt })
     .from(report)
     .orderBy(desc(report.createdAt))
     .limit(LISTED);
+  const files = new Set(await readdir(reportsDir()).catch(() => [] as string[]));
+  return rows.map((r) => ({ ...r, lost: r.state === "ready" && !files.has(`${r.id}.pdf`) }));
+}
 
 /** Letters any system keeps in a file name. */
 const plain = (text: string) =>
@@ -233,7 +253,7 @@ export async function reportFile(id: string) {
   const path = filePath(id, ".pdf");
   const size = await sizeOf(path);
   if (size === undefined) return null;
-  return { path, size, mime: "application/pdf", name: `${[row.locale === "pl" ? "raport" : "report", plain(row.accountName), row.since, row.until].filter(Boolean).join("-")}.pdf` };
+  return { path, size, mime: "application/pdf", name: `${[row.locale === "pl" ? "raport" : "report", row.template === "team" && (row.locale === "pl" ? "zespol" : "team"), plain(row.accountName), row.since, row.until].filter(Boolean).join("-")}.pdf` };
 }
 
 // ---- Making (worker, queue `reports`)
@@ -250,12 +270,13 @@ const ROOM = 20 * 1024 ** 2;
 const SIDE = 240;
 const SMALL = 150_000;
 
-/** An ad's picture from our own tables, made small when it is large or of a kind a PDF cannot hold; none when it cannot be read. */
+/** An ad's picture from our own tables as a small JPEG, or a small whole PNG as it is; none when it cannot be read. */
 async function pictureOf(reportId: string, adId: string): Promise<Uint8Array | null> {
   const [row] = await db.select({ media: adMedia.bytes, thumbnail: ad.thumbnail }).from(ad).leftJoin(adMedia, and(eq(adMedia.adId, ad.id), eq(adMedia.position, 0))).where(eq(ad.id, adId));
   const bytes = row?.media ?? row?.thumbnail;
   if (!bytes) return null;
-  if (bytes.length <= SMALL && drawable(bytes)) return bytes;
+  // A JPEG is always written anew: a damaged one can pass every check of ours and still end the PDF.
+  if (bytes.length <= SMALL && drawable(bytes)?.format === "png") return bytes;
   const [source, small] = [filePath(reportId, ".src"), filePath(reportId, ".jpg")];
   await writeFile(source, bytes);
   try {
@@ -274,7 +295,7 @@ const failureOf = (error: unknown) => (error instanceof ReportError ? error.code
 
 /** Makes one waiting report; what changed or was deleted meanwhile leaves no file. */
 export async function makeReport(id: string, deps: { render?: typeof renderReport; freeBytes?: typeof freeSpace } = {}): Promise<"ready" | "failed" | "skipped"> {
-  const [row] = isId(id) ? await db.update(report).set({ state: "making", updatedAt: new Date() }).where(and(eq(report.id, id), eq(report.state, "waiting"))).returning() : [];
+  const [row] = isId(id) ? await db.update(report).set({ state: "making", attempts: sql`${report.attempts} + 1`, updatedAt: new Date() }).where(and(eq(report.id, id), eq(report.state, "waiting"))).returning() : [];
   if (!row) return "skipped";
   const mine = and(eq(report.id, id), eq(report.state, "making"), eq(report.version, row.version));
   try {
@@ -308,13 +329,20 @@ export async function makeReport(id: string, deps: { render?: typeof renderRepor
 
 const MINUTE = 60_000;
 
+/** One that ended the worker this many times would end it at every start. */
+const MAX_ATTEMPTS = 2;
+
 /**
- * Reports whose job was lost. `started`: the worker has just started, so nobody is making the ones that say so; later
- * only one that says so for 15 minutes was left behind.
+ * Reports whose job was lost. `started`: the worker has just started, so nobody is making the ones that say so, and all
+ * that wait are sent; later only one that says so for 15 minutes was left behind, and one that waits for a minute.
  */
 export async function pendingReports(started: boolean, now = new Date()): Promise<string[]> {
-  await db.update(report).set({ state: "waiting" }).where(and(eq(report.state, "making"), started ? undefined : lt(report.updatedAt, new Date(now.getTime() - 15 * MINUTE))));
-  return (await db.select({ id: report.id }).from(report).where(eq(report.state, "waiting")).orderBy(report.updatedAt)).map((r) => r.id);
+  const before = (minutes: number) => (started ? undefined : lt(report.updatedAt, new Date(now.getTime() - minutes * MINUTE)));
+  const left = and(eq(report.state, "making"), before(15));
+  await db.update(report).set({ state: "failed", error: "report_failed", updatedAt: now }).where(and(left, gte(report.attempts, MAX_ATTEMPTS)));
+  const again = await db.update(report).set({ state: "waiting" }).where(left).returning({ id: report.id });
+  const waiting = await db.select({ id: report.id }).from(report).where(and(eq(report.state, "waiting"), before(1))).orderBy(report.updatedAt);
+  return [...new Set([...waiting, ...again].map((r) => r.id))];
 }
 
 /** Worker (daily): removes files made over 7 days ago, whose figures stay, and files no report has. Returns how many reports lost theirs. */
