@@ -177,9 +177,14 @@ type TextChoice = z.input<typeof textChoice>;
 const changedElsewhere = { ok: false, error: "changed_elsewhere" } as const;
 const alike = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 export const wordsOf = ({ primaryText, headline, description, cta }: AdText): AdText => ({ primaryText, headline, description, cta });
+/** The same words, whatever spaces stand at the ends: a version keeps none. */
+const sameWords = (a: AdText | null, b: AdText | null) => {
+  const trimmed = (text: AdText | null) => text && Object.values(wordsOf(text)).map((part) => part.trim());
+  return alike(trimmed(a), trimmed(b));
+};
 /** Whether somebody else changed words since a page read them (`known`): then nobody's go without a question. */
 const movedOn = (now: AdText | null, known: AdText | null, { text, sent, adIndex }: TextChoice) =>
-  now !== null && !alike(now, known && wordsOf(known)) && !alike(now, wordsOf(text)) && !(sent?.adIndex === adIndex && alike(now, wordsOf(sent.text)));
+  now !== null && !sameWords(now, known) && !sameWords(now, text) && !(sent?.adIndex === adIndex && sameWords(now, sent.text));
 /** Corrections typed in one go are one version of the history, not one for every pause. */
 const ONE_GO_MS = 10 * 60_000;
 
@@ -217,14 +222,14 @@ export async function chooseText(id: string, memberId: string, choice: TextChoic
     const none = { imageId: null, videoId: null, before: null, ...served } as const;
     const run = choice.run ? await runOf(tx, id, choice.run) : null;
     if (choice.run && !run) return notFound;
-    if (adIndex === null && choice.knownText !== undefined && movedOn(flow.own && wordsOf(flow.own), choice.knownText, choice)) return changedElsewhere;
+    if (adIndex === null && choice.knownText !== undefined && movedOn(flow.own, choice.knownText, choice)) return changedElsewhere;
     if (run && !run.versionId) {
       // Only finished texts count, and only once nothing more is coming.
       const finished = run.state === "failed" || run.state === "cancelled" ? (run.parts.ads ?? []).flatMap(({ ad }, i) => (ad ? [{ ad, i }] : [])) : [];
       if (!finished.some(({ i }) => adIndex === null || i === adIndex)) return invalid;
       const typed = flow.draft?.run === run.id ? flow.draft.texts : {};
-      const now = adIndex === null ? undefined : typed[adIndex];
-      if (choice.knownText !== undefined && movedOn(now ? wordsOf(now) : null, choice.knownText, choice)) return changedElsewhere;
+      const now = adIndex === null ? null : (typed[adIndex] ?? null);
+      if (choice.knownText !== undefined && movedOn(now, choice.knownText, choice)) return changedElsewhere;
       const ads: Written[] = finished.map(({ ad, i }) => ({ ...ad, ...(i === adIndex ? words.data : withWords(ad, typed[i])) }));
       const own = adIndex === null ? words : adText.safeParse(flow.own);
       if (own.success) ads.push(ownAd(own.data, brief));
@@ -249,8 +254,8 @@ export async function chooseText(id: string, memberId: string, choice: TextChoic
       const isAt = (index: number | null) => (index === null ? picked && ownAt(picked) : index) === flow.pick?.adIndex;
       if (!flow.pick || !now) return changedElsewhere;
       // Saved already, and only the answer was lost: not a change of somebody else's.
-      if (isAt(adIndex) && alike(wordsOf(now), wordsOf(wanted))) return { ok: true, pick: flow.pick };
-      if (!sent || !isAt(sent.adIndex) || !alike(wordsOf(now), wordsOf({ ...sent.text, cta: fittingCta(goal, sent.text.cta) }))) return changedElsewhere;
+      if (isAt(adIndex) && sameWords(now, wanted)) return { ok: true, pick: flow.pick };
+      if (!sent || !isAt(sent.adIndex) || !sameWords(now, { ...sent.text, cta: fittingCta(goal, sent.text.cta) })) return changedElsewhere;
       versionId = flow.pick.versionId;
     }
     const version = await versionIn(id, versionId, tx);
@@ -262,7 +267,7 @@ export async function chooseText(id: string, memberId: string, choice: TextChoic
     if (run && chosen && choice.knownText !== undefined) {
       // As the page had it: the AI's words, with what was typed over them by then.
       const read = adIndex === null ? choice.knownText : withWords(run.parts.ads?.[adIndex]?.ad ?? chosen, choice.knownText ?? undefined);
-      if (movedOn(wordsOf(chosen), read, choice)) return changedElsewhere;
+      if (movedOn(chosen, read, choice)) return changedElsewhere;
     }
     const same = flow.pick?.versionId === versionId && flow.pick.adIndex === at;
     let kept: string | null = versionId;
@@ -312,7 +317,7 @@ export async function keepText(id: string, memberId: string, choice: TextChoice)
     if (!own && !found?.parts.ads?.[adIndex]?.ad) return invalid;
     const texts = found && flow.draft?.run === found.id ? flow.draft.texts : {};
     const now = own ? flow.own : (texts[adIndex] ?? null);
-    if (knownText !== undefined && movedOn(now && wordsOf(now), knownText, choice)) return changedElsewhere;
+    if (knownText !== undefined && movedOn(now, knownText, choice)) return changedElsewhere;
     const saved = await keepFlow(
       id,
       {

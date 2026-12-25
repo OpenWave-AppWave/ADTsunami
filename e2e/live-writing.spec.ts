@@ -169,10 +169,30 @@ test("a member's own text is enough to go on; the AI is asked beside it only on 
   await button(page, t.text.beside).click();
   await expect(version(page, 1, HEADLINE)).toBeEnabled({ timeout: 30_000 });
   await expect(button(page, t.text.next)).toBeEnabled({ timeout: 40_000 });
-  await page.getByRole("radio", { name: t.text.optionOwn.replace("{headline}", "My own"), exact: true }).click();
+  // It was marked before the AI's came, and still is.
+  await expect(page.getByRole("radio", { name: t.text.optionOwn.replace("{headline}", "My own"), exact: true })).toBeChecked();
   await nextStep(page, "image");
   await page.goto(`/generator/${adId}?step=text`);
   await expect(page.getByRole("radio")).toHaveCount(4);
+  // Cleared for a moment and typed anew: nobody else's words are in question.
+  await button(page, t.text.edit).click();
+  await headline(page).fill("");
+  await expect.poll(() => value(`select flow->'own'->>'headline' from ad_brief where id = '${adId}' and flow->'own' <> 'null';`)).toBe("");
+  await headline(page).fill("My newer one");
+  await expect(page.getByText(t.saving.saved, { exact: true })).toBeVisible();
+  await expect(button(page, t.saving.mine)).toHaveCount(0);
+});
+
+test("without an answer from the app the page stops saying that the AI writes", async () => {
+  await ai({ pace: 1_000 });
+  await asked();
+  await expect(page.getByRole("progressbar", { name: t.text.writing })).toBeVisible();
+  await page.route("**/writing", (route) => route.fulfill({ status: 503, body: "" }));
+  await expect(page.getByText(t.ai.unknown)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await page.unroute("**/writing");
+  await expect(page.getByRole("progressbar", { name: t.text.writing })).toBeVisible();
+  await button(page, t.text.stop).click();
 });
 
 test("words typed on a new ad while it is being kept go along to its own address", async () => {

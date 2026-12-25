@@ -8,17 +8,23 @@ const BUSY_MS = 1_000;
 // Somebody else may start something, or change what is kept.
 const IDLE_MS = 10_000;
 const PAUSE_MS = 1_000;
+/** So many questions in a row without an answer, and nobody knows any more whether the AI still writes. */
+const UNANSWERED = 5;
+const ANSWER_MS = 5_000;
 
 export const isActive = (run: RunView | null | undefined): run is RunView & { state: "waiting" | "writing" } => run?.state === "waiting" || run?.state === "writing";
 
 /**
  * What the AI writes for an ad and what is kept of its first steps, asked for again every second while something is
  * written, else now and then. `change` runs what this page changes itself: answers from before it are out of date.
+ * `lost`: the server does not answer (no connection, signed out), so what `writing` says of a run may be long over.
  */
 export function useWriting(id: string | undefined, initial: Writing | null) {
   const router = useRouter();
   const [writing, setWriting] = useState(initial);
   const [round, setRound] = useState(0);
+  const [lost, setLost] = useState(false);
+  const missed = useRef(0);
   const changes = useRef(0);
   const busy = [writing?.details, writing?.texts].some((run) => run && !run.settled);
 
@@ -28,11 +34,13 @@ export function useWriting(id: string | undefined, initial: Writing | null) {
     let timer: ReturnType<typeof setTimeout>;
     const ask = async () => {
       const asked = changes.current;
-      const response = await fetch(`/api/generator/briefs/${id}/writing`).catch(() => null);
+      const response = await fetch(`/api/generator/briefs/${id}/writing`, { signal: AbortSignal.timeout(ANSWER_MS) }).catch(() => null);
       // Deleted: the page says so.
       if (!stopped && response?.status === 404) return router.refresh();
       const now = response?.ok ? ((await response.json().catch(() => null)) as Writing | null) : null;
       if (stopped) return;
+      missed.current = now ? 0 : missed.current + 1;
+      setLost(missed.current >= UNANSWERED);
       if (now && asked === changes.current) setWriting(now);
       timer = setTimeout(turn, busy ? BUSY_MS : IDLE_MS);
     };
@@ -57,7 +65,7 @@ export function useWriting(id: string | undefined, initial: Writing | null) {
       changes.current += 1;
     }
   }, []);
-  return { writing, setWriting, change, askNow: useCallback(() => setRound((n) => n + 1), []) };
+  return { writing, lost, setWriting, change, askNow: useCallback(() => setRound((n) => n + 1), []) };
 }
 
 /** Whether a save ended without the server's answer: what it carried may be kept all the same. */

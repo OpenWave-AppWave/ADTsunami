@@ -1002,6 +1002,7 @@
     "ai": {
       "setUp": "Otwórz Integracje",
       "spent": "AI w tym miesiącu: {spent} z {budget}",
+      "unknown": "Nie wiemy, czy AI jeszcze pisze, bo aplikacja nie odpowiada. Sprawdź połączenie z internetem albo odśwież stronę. To, co AI już napisało, jest zapisane.",
       "noTexts": "AI nie jest podłączone, więc tekst napiszesz samodzielnie. Aby pisało za Ciebie, zapisz klucz Runware albo wybierz OpenRouter do tekstów.",
       "noPictures": "Generowanie obrazów wymaga klucza Runware. Bez niego wgrasz własne zdjęcie.",
       "budget": "Miesięczny budżet AI jest wykorzystany. Wróci {date} albo po zwiększeniu go w Integracjach."

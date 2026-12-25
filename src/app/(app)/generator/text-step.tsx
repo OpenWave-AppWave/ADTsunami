@@ -23,7 +23,7 @@ import { runLeaving, runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { chooseTextAction } from "./actions";
 import { isActive, type Saved, unanswered, useAutosave, useWriting } from "./live";
-import { type AiBlock, AiNotice, Elsewhere, NoteText, RunCost, SaveNote, StepBar, useGo } from "./parts";
+import { type AiBlock, AiNotice, Elsewhere, NoteText, RunCost, SaveNote, StepBar, Unknown, useGo } from "./parts";
 
 type Ad = CopyPackage["ads"][number];
 
@@ -84,7 +84,7 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
   const format = useFormatter();
   const router = useRouter();
   const live = useWriting(id, start);
-  const { writing: now, setWriting, change, askNow } = live;
+  const { writing: now, lost, setWriting, change, askNow } = live;
   const writing = now ?? start;
   const { draft } = writing;
   const run = writing.texts;
@@ -110,7 +110,7 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
   const [mine, setMine] = useState<Mine | null>(null);
   const typed = shownRun && draft?.run === shownRun.id ? draft : null;
   const chosenBefore = shownRun ? typed && (typed.adIndex ?? OWN) : picked === ownIndex ? OWN : picked;
-  const here: Mine = mine?.set === set ? mine : { set, index: chosenBefore ?? 0, edits: {}, editing: false };
+  const here: Mine = mine?.set === set ? mine : { set, index: chosenBefore ?? (ownKept && !pinned ? OWN : 0), edits: {}, editing: false };
   const index = writesOwn ? OWN : cards.some((card) => card.index === here.index) ? here.index : (cards[0]?.index ?? 0);
   const { editing } = here;
   /** A text as it stands now: this member's words, else the ones kept, whoever typed them, else as it was written. */
@@ -178,10 +178,10 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
         chain.current = { set: of, versionId: pick.versionId, pick };
         setBasis(pick);
         setWriting((w) => w && { ...w, pick, ...(i === OWN && { own: null }) });
-      } else if (!versioned) {
+      } else {
         // Kept beside the texts from now on, where another member may go on with them.
         setWriting((w) => w && (i === OWN ? { ...w, own: text } : { ...w, draft: { run: of, adIndex: i, texts: { ...(w.draft?.run === of ? w.draft.texts : {}), [i]: text } } }));
-        setMine((m) => (m?.set === of && m.edits[i] === text ? { ...m, edits: Object.fromEntries(Object.entries(m.edits).filter(([key]) => key !== String(i))) } : m));
+        if (!versioned) setMine((m) => (m?.set === of && m.edits[i] === text ? { ...m, edits: Object.fromEntries(Object.entries(m.edits).filter(([key]) => key !== String(i))) } : m));
       }
       setConflict(false);
       setError(null);
@@ -195,13 +195,13 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
     last.current = { set, into: shownRun ? "run" : "version", index: i, text, known: waiting ? waiting.known : knownAt(i) };
     pending.current = [...pending.current.filter((p) => !same(p)), last.current];
     autosave.later();
-    // Another text's words are not left waiting for a pause.
-    if (pending.current.length > 1) void autosave.flush();
   };
   const choose = (i: number) => {
     const text = textAt(i);
     setMine({ ...here, index: i, editing: !isText(text) });
     keep(i, text);
+    // The words of the text left behind do not wait for a pause.
+    if (pending.current.length > 1) void autosave.flush();
   };
   const edit = (part: Partial<AdText>) => {
     const text = { ...textAt(index), ...part };
@@ -229,7 +229,8 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
   const { flush } = autosave;
   useEffect(() => {
     if (arrived) void flush().then(() => router.refresh());
-  }, [arrived, flush, router]);
+    // Asked again with every answer until the page has the texts: a refresh can get lost.
+  }, [arrived, now, flush, router]);
 
   const theirs = () => {
     pending.current = [];
@@ -312,7 +313,8 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
     >
       <div className="grid content-start gap-6">
         <div className="contents">
-          <TideProgress active={busy} label={t(versionId ? "rewriting" : "writing")} expect={t("expect")} />
+          {active && lost && <Unknown />}
+          <TideProgress active={(active || asked) && !lost} label={t(versionId ? "rewriting" : "writing")} expect={t("expect")} />
           {active && !pinned && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <Button type="button" variant="secondary" size="sm" pending={asked} onClick={cancel}>
@@ -381,9 +383,9 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
                 return (
                   <div key={i} aria-busy={!card.ready || undefined} className={cn("surface-panel relative grid min-w-0 content-start", chosen ? "shadow-[inset_0_0_0_2px_var(--foreground)]" : card.ready && "hover:shadow-[inset_0_0_0_1px_var(--input)]")}>
                     <label className={cn("flex min-h-11 items-center gap-2 px-4 pt-1 text-sm font-medium", card.ready && "cursor-pointer")}>
-                      <Radio name="ad-text" className="z-1" aria-label={own ? t("optionOwn", { headline: text.headline }) : card.ready ? t("option", { n: i + 1, headline: text.headline }) : t(active ? "unfinished" : "cut", { n: i + 1 })} disabled={!card.ready} checked={chosen} onChange={() => choose(i)} />
+                      <Radio name="ad-text" className="z-1" aria-label={own ? t("optionOwn", { headline: text.headline }) : card.ready ? t("option", { n: i + 1, headline: text.headline }) : t(active && !lost ? "unfinished" : "cut", { n: i + 1 })} disabled={!card.ready} checked={chosen} onChange={() => choose(i)} />
                       {own ? t("own") : t("version", { n: i + 1 })}
-                      {!card.ready && <span className="ml-auto text-xs font-normal text-muted-foreground">{t(active ? "beingWritten" : "notFinished")}</span>}
+                      {!card.ready && <span className="ml-auto text-xs font-normal text-muted-foreground">{t(active && !lost ? "beingWritten" : "notFinished")}</span>}
                       {/* The whole card picks its text, except while its fields are open. */}
                       {card.ready && !open && <span aria-hidden="true" className="absolute inset-0" />}
                     </label>

@@ -1002,6 +1002,7 @@
     "ai": {
       "setUp": "Open Integrations",
       "spent": "AI this month: {spent} of {budget}",
+      "unknown": "We do not know whether the AI is still writing, because the app does not answer. Check your internet connection or refresh the page. What the AI has written so far is saved.",
       "noTexts": "The AI is not connected, so you write the text yourself. To have it written for you, save a Runware key or choose OpenRouter for texts.",
       "noPictures": "Generating pictures needs a Runware key. Without one you upload your own photo.",
       "budget": "This month's AI budget is used up. It is back on {date}, or once you raise it in Integrations."

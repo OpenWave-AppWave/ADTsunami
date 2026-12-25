@@ -27,7 +27,7 @@ import { runLeaving, runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { saveBriefAction } from "./actions";
 import { isActive, type Saved, unanswered, useAutosave, useWriting } from "./live";
-import { type AiBlock, AiNotice, Elsewhere, Fold, isStaying, RunCost, SaveNote, stayed, stayHere, StepBar, useGo } from "./parts";
+import { type AiBlock, AiNotice, Elsewhere, Fold, isStaying, RunCost, SaveNote, stayed, stayHere, StepBar, Unknown, useGo } from "./parts";
 
 const MAX_UPLOAD = 10 * 1024 * 1024;
 const MIN_OFFER = 3;
@@ -72,7 +72,7 @@ export function OfferStep({ id, start, kept, hint, accounts, unavailable, target
   const errorText = useErrorText("newAd");
   const format = useFormatter();
   const router = useRouter();
-  const { writing, setWriting, change, askNow } = useWriting(id, kept ?? null);
+  const { writing, lost, setWriting, change, askNow } = useWriting(id, kept ?? null);
   // What is on screen, and the kept step it started from: the difference is what this page saves.
   const [first] = useState({ typed: start, base: kept?.kept.offer ?? start });
   const [{ typed: values, base }, setBoth] = useState(first);
@@ -425,7 +425,8 @@ export function OfferStep({ id, start, kept, hint, accounts, unavailable, target
                 {!filling && <p className="max-w-prose flex-1 basis-56 text-xs text-muted-foreground">{t("details.fillHelp")}</p>}
               </div>
               <div className="w-full">
-                <TideProgress active={filling} label={t("details.filling")} expect={t("details.expect")} />
+                {filling && lost && <Unknown />}
+                <TideProgress active={filling && !lost} label={t("details.filling")} expect={t("details.expect")} />
               </div>
             </div>
           )}

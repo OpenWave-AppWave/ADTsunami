@@ -64,6 +64,15 @@ export function StepBar({ back, children }: { back?: string; children: ReactNode
   );
 }
 
+/** Instead of the progress when the server does not answer: nobody knows whether the AI still writes. */
+export function Unknown() {
+  return (
+    <p role="status" className="max-w-prose text-sm text-warning">
+      {useTranslations("newAd.ai")("unknown")}
+    </p>
+  );
+}
+
 /** Whether what was typed is kept. Not announced: it changes with every pause. */
 export function SaveNote({ state, className }: { state: SaveState; className?: string }) {
   const t = useTranslations("newAd.saving");

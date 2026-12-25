@@ -647,6 +647,9 @@ describe("what a member types", () => {
     expect(await keepText(id, memberId, { ...at, text: words(1, "Drugi"), sent })).toMatchObject({ ok: true });
     expect((await getBrief(id))?.versions[0].pkg.ads[0].headline).toBe("Drugi");
     expect(await keepText(id, memberId, { ...at, text: words(1, "Trzeci"), sent })).toEqual({ ok: false, error: "changed_elsewhere" });
+    // Sent in the middle of a sentence, it ended with a space, which a version does not keep.
+    const spaced = { adIndex: 0, text: words(1, "Drugi ") };
+    expect(await keepText(id, memberId, { ...at, text: words(1, "Drugi raz"), sent: spaced })).toMatchObject({ ok: true });
   });
 
   it("without the AI waits as the member's own until it is a text", async () => {
