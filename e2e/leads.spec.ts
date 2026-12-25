@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { choose, createMember, expect, type Member, signIn, test, toasts } from "./fixtures";
+import { accountSynced, choose, createMember, expect, type Member, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Leads (feature 004) against the fake Zernio and Meta (compose.dev.yaml, service fake-ads on 127.0.0.1:3002): a
@@ -23,7 +23,6 @@ const fake = (path: string, body?: object) =>
 const addLead = (lead: { source: "zernio" | "native" } & Record<string, unknown>): Promise<{ status: number | null }> => fake("/fake/leads", lead);
 /** One value from a single-column query (psql's unaligned, tuples-only output). */
 const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-tAc", statement).trim();
-const adsSync = () => JSON.parse(compose("exec", "-T", "web", "node", "cli.mjs", "ads-sync").trim().split("\n").at(-1) ?? "{}");
 // The worker runs the leads sync every minute: a lead's ad and thumbnail are read on the next tick.
 const WORKER_TICK = { timeout: 90_000, intervals: [3_000] };
 
@@ -63,7 +62,7 @@ test.beforeAll(async ({ browser }) => {
   await page.goto("/accounts");
   await page.getByRole("checkbox", { name: "Track Zernio Shop" }).check();
   await expect(page.getByRole("checkbox", { name: "Track Zernio Shop" })).toBeChecked();
-  expect(adsSync()).toMatchObject({ synced: 1 });
+  await accountSynced(value, "2001");
 
   // Native, as meta-connection.spec.ts saves it: the good token also holds the lead permissions.
   await page.goto("/integrations");

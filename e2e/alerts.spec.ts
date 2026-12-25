@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { choose, createMember, expect, type Member, openFields, posted, signIn, test, toasts } from "./fixtures";
+import { accountSynced, choose, createMember, expect, type Member, openFields, posted, signIn, test, toasts } from "./fixtures";
 import { compose, decodedBody, inbox, knowLeads, sql } from "./mail";
 
 // Alerts and reports (feature 010) against the fake Meta (compose.dev.yaml, service fake-ads). Sklep Online (act_1001,
@@ -77,7 +77,7 @@ test.beforeAll(async ({ browser }) => {
   await page.goto("/accounts");
   await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
   await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
-  expect(JSON.parse(cli("ads-sync"))).toMatchObject({ synced: 1 });
+  await accountSynced(value, "1001");
   const since = value("select min(day) from ad_day where ad_account_id = '1001';");
   const until = value("select max(day) from ad_day where ad_account_id = '1001';");
   // One lead of ad 7101 per synced day, already handled by intake (no new-lead email); noon in Warsaw.

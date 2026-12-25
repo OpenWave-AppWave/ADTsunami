@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { choose, createMember, expect, posted, signIn, test, toasts } from "./fixtures";
+import { accountSynced, choose, createMember, expect, posted, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // The statistics panel (feature 005) against the fake Meta (compose.dev.yaml, service fake-ads on 127.0.0.1:3002).
@@ -32,7 +32,6 @@ const fake = (path: string, body?: object) =>
   fetch(`${FAKE}${path}`, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then((r) => r.json());
 /** One value from a single-column query (psql's unaligned, tuples-only output). */
 const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-tAc", statement).trim();
-const adsSync = () => JSON.parse(compose("exec", "-T", "web", "node", "cli.mjs", "ads-sync").trim().split("\n").at(-1) ?? "{}");
 // The worker runs the leads sync (native poll, ads' creatives and thumbnails) every minute.
 const WORKER_TICK = { timeout: 150_000, intervals: [5_000] };
 
@@ -74,7 +73,7 @@ test.beforeAll(async ({ browser }) => {
   await page.goto("/accounts");
   await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
   await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
-  expect(adsSync()).toMatchObject({ synced: 1 });
+  await accountSynced(value, "1001");
   since = value("select min(day) from ad_day where ad_account_id = '1001';");
   until = value("select max(day) from ad_day where ad_account_id = '1001';");
   expect(value("select count(*) from ad_day where ad_account_id = '1001';")).toBe("7");

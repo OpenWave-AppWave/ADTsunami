@@ -7,7 +7,7 @@ import { requestBackfill } from "@/lib/ad-backfill";
 import { createView, deleteView, renameView } from "@/lib/analysis-views";
 import { withoutQueryValues } from "@/lib/db";
 import { queueRefresh } from "@/lib/jobs";
-import { allow } from "@/lib/rate-limit";
+import { allow, giveBack } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
 
 const accountId = z.string().regex(/^\d{1,32}$/);
@@ -39,9 +39,11 @@ export async function requestRefreshAction(id: string) {
   const parsed = accountId.safeParse(id);
   if (!parsed.success) return { ok: false, error: "not_found" } as const;
   // `requestSync` measures the gap from a request that still waits; a quick sync has already answered it.
-  if (!allow(`refresh-account:${parsed.data}`, 1, REFRESH_GAP_MS)) return { ok: false, error: "refresh_too_soon" } as const;
+  const gap = `refresh-account:${parsed.data}`;
+  if (!allow(gap, 1, REFRESH_GAP_MS)) return { ok: false, error: "refresh_too_soon" } as const;
   const result = await withoutQueryValues(requestSync(parsed.data, user.id));
   if (result.ok) await queueRefresh(parsed.data);
+  else giveBack(gap);
   revalidatePath(`/accounts/${parsed.data}`);
   return result;
 }

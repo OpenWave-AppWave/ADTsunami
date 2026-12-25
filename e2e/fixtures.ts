@@ -90,6 +90,10 @@ export async function signIn(page: Page, member: Pick<Member, "email" | "passwor
 }
 
 /** One request the fake ads server logged (`GET /__log`); writes keep their body (feature 014). */
+/** Tracking an account or asking for a refresh starts its sync in the worker at once; this waits until it is done. */
+export const accountSynced = (value: (query: string) => string, id: string) =>
+  expect.poll(() => value(`select last_synced_at is not null and sync_requested_at is null from ad_account where id = '${id}';`), { timeout: 30_000 }).toBe("t");
+
 export type FakeRequest = { method: string; path: string; query: string[]; body?: Record<string, unknown>; idempotencyKey?: string | null };
 
 /**

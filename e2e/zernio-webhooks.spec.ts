@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, type Member, openFields, signIn, test, toasts } from "./fixtures";
+import { accountSynced, createMember, expect, type Member, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, inbox, sql } from "./mail";
 
 // Zernio webhooks against the fake Zernio (compose.dev.yaml, service fake-ads on 127.0.0.1:3002), which keeps the
@@ -106,8 +106,7 @@ test("a campaign status change from Zernio shows on the account page", async () 
   await page.goto("/accounts");
   await page.getByRole("checkbox", { name: "Track Zernio Shop" }).check();
   await expect(page.getByRole("checkbox", { name: "Track Zernio Shop" })).toBeChecked();
-  const synced = compose("exec", "-T", "web", "node", "cli.mjs", "ads-sync").trim().split("\n").at(-1) ?? "{}";
-  expect(JSON.parse(synced)).toMatchObject({ synced: 1 });
+  await accountSynced(value, "2001");
   await page.goto("/accounts/2001");
   // The account page also shows the ad analysis (feature 020); campaigns have their own section.
   const row = page.getByRole("region", { name: en.adAccount.campaignsTitle, exact: true }).getByRole("row", { name: /Zimowa wyprzedaż/ });
