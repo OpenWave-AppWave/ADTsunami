@@ -688,7 +688,26 @@
       "modelsTitle": "Models",
       "budgetTitle": "AI manager"
     },
-    "keyUnreadable": "The saved key cannot be read, so it does not work. Save it again."
+    "keyUnreadable": "The saved key cannot be read, so it does not work. Save it again.",
+    "reports": {
+      "title": "PDF reports",
+      "intro": "The team’s logo and colour in PDF reports. Everybody shares them and every member can change them.",
+      "logo": "Logo on the cover",
+      "logoAlt": "The team’s logo",
+      "chooseLogo": "Choose a logo file",
+      "logoHelp": "PNG or JPEG, up to {size} KB and {side} px. Best on a transparent or white background.",
+      "logoSaved": "Logo saved.",
+      "removeLogo": "Remove logo",
+      "removeLogoTitle": "Remove the logo?",
+      "removeLogoBody": "New reports will have a cover without a logo. You can add it again later.",
+      "logoRemoved": "Logo removed.",
+      "color": "Colour",
+      "colorHelp": "A colour code, e.g. #1d4f91. An empty field means the default colour.",
+      "colorFits": "Charts and the strip on the cover will have this colour.",
+      "colorTooLight": "This colour is too light to be seen on white paper. Only the strip on the cover will have it, and charts will be dark grey.",
+      "saveColor": "Save colour",
+      "colorSaved": "Colour saved."
+    }
   },
   "connection": {
     "wrong_password": "wrong login or password (for Google use an app password)",
@@ -838,7 +857,12 @@
         "smtp_confirmed": "Mail server confirmed",
         "temporary_password_ended": "Temporary password ended",
         "accounts_to_check": "Accounts they let people into: check them",
-        "campaign_goal_set": "Changed the max CPL of a campaign"
+        "campaign_goal_set": "Changed the max CPL of a campaign",
+        "report_logo_saved": "PDF report logo saved",
+        "report_logo_removed": "PDF report logo removed",
+        "report_color_set": "PDF report colour changed",
+        "report_approved": "PDF report approved",
+        "report_deleted": "PDF report deleted"
       },
       "system": "System"
     },
@@ -1522,7 +1546,27 @@
     "weekly_cap": "With this raise the account could go over its weekly spend cap. Choose a lower amount or change the cap in the AI manager’s settings.",
     "budgets_unknown": "The account has a spend cap, but not every active budget could be read (or one is a lifetime budget), so nobody can tell whether this raise fits. You can still change the budget in Campaigns.",
     "spend_unknown": "Today’s results of this account are not synced yet, so nobody can tell whether this raise fits the weekly cap. Refresh the account and try again.",
-    "max_cpl_changed": "The max CPL of this campaign changed since this proposal was made. Close this and click “Refresh” in the plan to get a new proposal."
+    "max_cpl_changed": "The max CPL of this campaign changed since this proposal was made. Close this and click “Refresh” in the plan to get a new proposal.",
+    "logo_invalid": "This file cannot be used. Upload the logo as PNG or JPEG.",
+    "logo_too_large": "The logo is too large. It may have up to 500 KB and 2000 px on each side.",
+    "logo_too_small": "The logo is too small. Its longer side must have at least 120 px.",
+    "color_invalid": "Type a colour code: six characters, e.g. #1d4f91.",
+    "report_empty": "Nothing was spent and no lead came in this period or the one before, so there is nothing to report. Choose another period.",
+    "report_days": "Some days of this period are not stored, so the figures would be incomplete. Fetch older data or choose a shorter period.",
+    "report_stale": "The account's figures end before this period does, so they would be incomplete. Refresh the account and try again, or choose an earlier period.",
+    "report_unread": "Some of the stored figures could not be read, so the report would be incomplete. Try again.",
+    "report_untracked": "This ad account is no longer tracked. Track it again in Ad accounts and try again.",
+    "report_range": "This period cannot be used. It must start before it ends, and end no later than today.",
+    "report_missing": "Some of the data could not be read now.",
+    "report_changed": "Somebody changed this report in the meantime. Check what changed and try again.",
+    "report_draft_stale": "The report changed before the AI finished writing, so its draft was dropped. Ask for a new one.",
+    "report_comment_long": "The comment is too long. It may have up to 6000 characters and 60 paragraphs.",
+    "report_busy": "The team has 5 reports being made. Wait until one is ready and try again.",
+    "report_disk_full": "The server has no room for the file. Ask whoever runs the server to free some.",
+    "report_timeout": "Making the PDF took too long and was stopped. Try again or choose a shorter period.",
+    "report_too_long": "The report would have more than 30 pages. Shorten the comment, choose a shorter period or make the client version.",
+    "report_failed": "Something went wrong while making the PDF. Try again.",
+    "report_invalid": "These figures cannot be made into a report. Create a new draft."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -5123,7 +5167,8 @@
     "tabs": {
       "label": "Parts of the analysis",
       "overview": "Overview",
-      "details": "Details"
+      "details": "Details",
+      "reports": "Reports"
     },
     "filters": "Account and filters",
     "account": "Ad account",
@@ -5290,5 +5335,261 @@
       "intro": "The cost per result is compared with the whole account's average.",
       "mixed": "Part of the spend went to something else than leads from forms, so Meta counts different results here and their cost is not judged."
     }
+  },
+  "report": {
+    "title": "Ad campaign report",
+    "subtitle": "Ads on Facebook and Instagram",
+    "teamOnly": "Team version. Do not send it to the client.",
+    "period": "Period",
+    "comparedWith": "Compared with {range}",
+    "coverArt": "{unit, select, week {Each bar is one week (the first may be shorter)} other {Each bar is one day}}, its height is the spend.",
+    "page": "Page {page} of {pages}",
+    "unnamed": "No name",
+    "more": "and {count} more",
+    "sections": {
+      "summary": "Summary",
+      "trend": "{unit, select, week {Week by week} other {Day by day}}",
+      "comment": "Comment",
+      "campaigns": "Campaigns",
+      "bestAds": "Best ads",
+      "weakestAds": "Weakest ads",
+      "segments": "Who saw the ads and where",
+      "funnel": "From impression to sale",
+      "attention": "Needs attention",
+      "words": "What these words mean"
+    },
+    "leadsMayMiss": "We are not sure that we know every lead from this period. There may have been more, and then the cost per lead was lower.",
+    "leadsMayMissShort": "There may have been more leads: we are not sure that we know them all.",
+    "figures": {
+      "spend": "Spend",
+      "leads": "Leads",
+      "cpl": "Cost per lead (CPL)",
+      "qualified": "Qualified leads",
+      "won": "Won",
+      "revenue": "Revenue",
+      "roasLeads": "ROAS from leads",
+      "roasPurchases": "ROAS from purchases (Meta)",
+      "reach": "Reach",
+      "frequency": "Frequency",
+      "uniqueOutboundCtr": "Unique outbound CTR"
+    },
+    "unknown": "no data",
+    "noLeads": "no leads in this period",
+    "before": "before: {value}",
+    "change": {
+      "none": "nothing to compare with",
+      "new": "nothing before",
+      "same": "no change",
+      "better": "better",
+      "worse": "worse",
+      "huge": "over +1000%"
+    },
+    "trend": {
+      "spend": "Spend {unit, select, week {per week} other {per day}} ({currency})",
+      "leads": "Leads {unit, select, week {per week} other {per day}}",
+      "highest": "Highest: {value} ({date}).",
+      "empty": "No data for this period.",
+      "gaps": "A dash (–) marks days without data.",
+      "shortFirst": "The first week is shorter."
+    },
+    "columns": {
+      "campaign": "Campaign",
+      "spend": "Spend ({currency})",
+      "leads": "Leads",
+      "cpl": "CPL ({currency})",
+      "qualified": "Qualified",
+      "won": "Won",
+      "maxCpl": "Max CPL ({currency})",
+      "verdict": "Verdict",
+      "results": "Results",
+      "costPerResult": "Cost per result ({currency})",
+      "share": "Share of spend",
+      "object": "What",
+      "why": "Why",
+      "step": "Step",
+      "count": "Count",
+      "rate": "What part",
+      "change": "Change"
+    },
+    "otherGoal": "other goal",
+    "notEnough": "not enough data",
+    "noCampaigns": "No campaign spent anything in this period.",
+    "campaignsNote": "Campaigns marked “other goal” do not collect leads from forms, so they have no cost per lead.",
+    "segmentsNote": "Meta counts these results, so they may differ from the number of leads elsewhere in the report.",
+    "noPicture": "No preview",
+    "steps": {
+      "impressions": "Impressions",
+      "linkClicks": "Link clicks",
+      "leads": "Leads",
+      "meetings": "Meetings",
+      "qualified": "Qualified",
+      "won": "Won"
+    },
+    "nothingToFix": "Nothing needs attention now.",
+    "words": {
+      "lead": {
+        "term": "Lead",
+        "text": "A person who left their contact details in an ad’s form."
+      },
+      "cpl": {
+        "term": "Cost per lead (CPL)",
+        "text": "Spend on campaigns for leads divided by the number of their leads. The lower, the better."
+      },
+      "qualified": {
+        "term": "Qualified lead",
+        "text": "A lead worth talking to about a sale."
+      },
+      "won": {
+        "term": "Won",
+        "text": "A lead who became a customer."
+      },
+      "roas": {
+        "term": "ROAS",
+        "text": "Revenue divided by spend: 3× is revenue three times the spend. “From leads” counts won leads and the spend on campaigns for leads, “from purchases” comes from Meta."
+      },
+      "reach": {
+        "term": "Reach",
+        "text": "How many different people saw the ads."
+      },
+      "frequency": {
+        "term": "Frequency",
+        "text": "How many times the same person saw the ads on average."
+      },
+      "ctr": {
+        "term": "Unique outbound CTR",
+        "text": "What part of the people who saw an ad went from it to another site."
+      },
+      "dash": {
+        "term": "A dash (—)",
+        "text": "We do not have this number or it cannot be worked out. It is not the same as zero."
+      }
+    },
+    "segmentsMixed": "The account also has campaigns for other goals, so Meta counts different results here.",
+    "segmentsUnread": "{dimension}: this split could not be read from Meta.",
+    "sameHour": "The last day of the period was still running, so the previous period is counted up to the same hour. Its spend and impressions of the last day are estimated.",
+    "sameHourLeads": "The last day of the period was still running, so the leads of the previous period are counted up to the same hour. Spend and costs are not compared.",
+    "teamTitle": "team",
+    "tooEarly": "The last day of the period was still running and the period is short, so it is not judged. Leads from forms: {count}, {countBefore} before, up to the same hour.",
+    "sameAge": "Qualified and won leads and ROAS from leads of the previous period are counted as they stood after the same time. They may be lower than in an earlier report."
+  },
+  "reports": {
+    "new": "PDF report",
+    "list": "Reports",
+    "newTitle": "New PDF report",
+    "newIntro": "We collect the figures of the period and keep them in a draft. Then you add a comment, approve the report and download the PDF.",
+    "account": "Ad account",
+    "period": "Period",
+    "template": "Who it is for",
+    "templates": {
+      "client": "For the client",
+      "team": "For the team"
+    },
+    "templateHelp": {
+      "client": "Results, campaigns, best ads and audience. No verdicts, max CPL or internal matters.",
+      "team": "The same with verdicts, max CPL, the funnel, the weakest ads and what needs attention."
+    },
+    "language": "Language of the report",
+    "languages": {
+      "pl": "Polish",
+      "en": "English"
+    },
+    "create": "Create draft",
+    "reading": "Collecting the figures of the period",
+    "readingExpect": "Reach and audience are read live from Meta. It usually takes a few seconds, a minute at most.",
+    "running": "Today is not over, so its figures will change. The draft keeps them as they are now.",
+    "missing": {
+      "title": "This is not available now",
+      "body": "Try again in a moment. You can also make the report without it: the PDF will show that it is missing.",
+      "before": "Days of the period before, so there is nothing to compare with",
+      "reach": "Reach, frequency and unique outbound CTR",
+      "reachBefore": "Reach of the period before, so no change of reach",
+      "placement": "The split by placement",
+      "age": "The split by age",
+      "gender": "The split by gender",
+      "again": "Try again",
+      "without": "Create without it"
+    },
+    "fetchDays": "Fetch older data",
+    "back": "All reports",
+    "title": "Report: {account}",
+    "compared": "{range} compared with {previous}",
+    "drafted": "Drafted by {name}, {date}. The figures are from that moment and will not change.",
+    "states": {
+      "draft": "Draft",
+      "waiting": "Waiting",
+      "making": "Being made",
+      "ready": "Ready",
+      "failed": "Failed",
+      "expired": "File removed"
+    },
+    "status": {
+      "title": "PDF",
+      "draft": "The PDF is made once you approve the report.",
+      "waiting": "The report is waiting in the queue",
+      "making": "Making the PDF",
+      "expect": "Usually a few seconds. You can close this page, the PDF will be in the list of reports.",
+      "ready": "The PDF is ready.",
+      "until": "The file will be removed on {date}. The report stays, and you can make it again from the same figures.",
+      "expired": "The file is gone: we remove it after 7 days. The figures and the comment are still here.",
+      "failed": "The PDF could not be made."
+    },
+    "download": "Download PDF",
+    "downloadNamed": "Download PDF: {name}",
+    "again": "Make it again",
+    "againHelp": "The figures and words will be the approved ones. The ads’ pictures, the logo and the colour will be the current ones.",
+    "retry": "Try again",
+    "preview": {
+      "title": "What the report will say",
+      "summary": "The sentence at the top",
+      "contentsTeam": "The team version also has the funnel and the list “Needs attention” ({attention}).",
+      "adFigures": "Spend {spend}, leads {leads}, cost per lead {cpl}"
+    },
+    "comment": {
+      "title": "Comment",
+      "label": "Comment in the report",
+      "help": "Leave it empty for a report without a comment. An empty line starts a new paragraph.",
+      "client": "The client will read the whole report: the sentence at the top, the names of campaigns and ads with their figures, and this comment. Check that they hold nothing internal, such as a max CPL or your margin.",
+      "ai": "Write a draft with AI",
+      "aiHelp": "The AI sees only the report’s figures and the campaigns’ names. Its draft goes under your text.",
+      "writing": "The AI is writing a draft",
+      "written": "The draft is in the field. Read it and correct it.",
+      "save": "Save comment",
+      "saved": "Comment saved.",
+      "approve": "Approve and make PDF",
+      "approved": "Approved. The PDF will be ready in a moment.",
+      "undo": "The report is approved. Changing the comment takes the approval back, and the PDF has to be made again.",
+      "theirs": "Somebody saved another comment in the meantime:",
+      "theirsNone": "Somebody removed the saved comment in the meantime.",
+      "useTheirs": "Use this comment",
+      "keepMine": "Keep mine"
+    },
+    "change": {
+      "title": "Change the account, period, template or language",
+      "help": "A change takes the approval back. Another account or period means new figures.",
+      "submit": "Change",
+      "changed": "Report changed.",
+      "untracked": "This account is no longer tracked, so new figures cannot be read and the report cannot be changed. The comment and a finished PDF still work. To change the report, track the account again in Ad accounts.",
+      "clearsTeam": "The comment written for the team will be removed, so that the client does not see it.",
+      "clearsAccount": "The comment will be removed, because it is about another account.",
+      "writing": "The AI is writing a comment for this report. You can change the report when it is done."
+    },
+    "empty": {
+      "title": "No reports yet",
+      "body": "A report is the figures of one account and period, your comment and the team’s logo in one PDF."
+    },
+    "look": "Set the logo and colour of reports in <link>Integrations</link>.",
+    "columns": {
+      "report": "Report",
+      "template": "Who it is for",
+      "author": "Author",
+      "created": "Created",
+      "state": "State",
+      "actions": "Actions"
+    },
+    "remove": "Delete",
+    "removeNamed": "Delete report: {name}",
+    "removeTitle": "Delete this report?",
+    "removeBody": "{name}. Its figures, comment and PDF file will be gone. This cannot be undone.",
+    "removed": "Report deleted."
   }
 }

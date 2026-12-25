@@ -36,6 +36,11 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   campaigns that changed the number and the cost of leads (their parts add up to the account's change), what needs
   attention, the funnel, the best and weakest ads, and placements, age and gender. Its second tab holds every ad, ad set
   and campaign with filters, verdicts and views saved for the team.
+- PDF reports: from Analysis you make a report for the client or for the team, in Polish or English. "PDF report" keeps the
+  period's figures in a draft, you add a comment (the AI can draft it), approve it and download the file. The client's
+  version has no verdicts, max CPL, targets or anything about people. Every change takes the approval back. The file goes
+  after 7 days; the report stays and can be made again from the same figures. Set the team's logo (PNG or JPEG) and colour
+  once in Integrations → PDF reports.
 - Statistics: CPL, cost per qualified lead, cost per meeting, CAC, ROAS, the lead funnel and breakdowns.
 - Comparison: two campaigns, ad sets or ads side by side, in one period or each in its own, with a test of whether
   the difference is real. Exports to CSV and can be shared as a link.

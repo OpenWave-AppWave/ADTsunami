@@ -7,6 +7,9 @@ import { type AdBadge, classifyAd, type ScoreReason, type ScoreRules } from "@/l
 export const LANES = ["scale", "watch", "stop", "unknown"] as const;
 export type Lane = (typeof LANES)[number];
 
+/** A smaller change is not worth calling better or worse. */
+export const NOTABLE = 0.05;
+
 /** What a verdict compares with: the campaign's own maximum CPL, the target CPL, or the account average (null when the account has no leads). */
 export type Basis = { kind: "campaign" | "target" | "average"; cpl: number | null };
 

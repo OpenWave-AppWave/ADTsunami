@@ -18,7 +18,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 | Install | `pnpm install --frozen-lockfile` |
 | Local stack (db, web, worker, GreenMail, fake ads APIs) | `docker compose up --build -d --wait` with `COMPOSE_FILE=compose.yaml:compose.dev.yaml` in `.env` (web on 3001, Postgres on 5434, GreenMail IMAPS on 3994, fake Meta/Zernio/Runware on 3002) |
 | Dev on the host | `docker compose up -d db && pnpm db:migrate`, then `pnpm dev` (port 3001) and `pnpm dev:worker` |
-| Build | `pnpm build && pnpm build:server` (worker, cli, migrate bundles in `dist/`) |
+| Build | `pnpm build && pnpm build:server` (worker, cli, migrate and report bundles in `dist/`, by `scripts/build-server.mjs`) |
 | Lint / types | `pnpm lint`, `pnpm typecheck` |
 | Unit tests | `pnpm test` |
 | Data-layer tests | `pnpm test:db` (needs the compose db) |
@@ -62,6 +62,15 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   022): `ad-content.ts` (pure: what of an ad may change, the new creative) and `ad-content-edit.ts` (preview and apply);
   members' own videos (feature 022): `ad-videos.ts` (upload, checking, files, deletion), `ad-video-library.ts` (into an ad
   account's library) and `media-files.ts` (parts, ffmpeg and byte ranges, shared with call recordings).
+- `src/lib/report` (feature 028): PDF reports with `@react-pdf/renderer`, no browser. `data.ts` says what a report holds;
+  `clientReport` is the whole list of what a client may see, `teamReport` adds the team's fields, and `shownIn` drops the
+  rest: a new field for the team never goes into `clientReport`, whose list a test repeats. `renderReport` (`render.ts`)
+  runs `report.mjs`, a bundle of its own (`thread.ts`, with the fonts inside), in a worker thread with a time and memory
+  limit; only that bundle may import the library, `document.tsx` or the fonts. Pictures come as bytes, never as an
+  address. Text is broken into lines by `Lines`, and the space between sections is a `Gap`, never a margin. The team's
+  logo and colour: `report-brand.ts`, set in Integrations. `reports.ts` keeps the reports of `/analysis/reports`: `freeze` reads
+  the figures once (`report.frozen`: numbers in no language and names of campaigns and ads, never a person), `figures.ts`
+  (pure) turns them into either template and language, `comment.ts` asks the AI for a comment from what the reader will see.
 - `src/lib/ocean`: Ocean Connect, code shared by the three Ocean apps (events and their schemas, signatures, the client
   for another app's address, retries, API keys, REST and OpenAPI, tokens for personal data). The same files live in
   every app: change them here first, keep imports relative (`node:*` and `zod` only, `@modelcontextprotocol/server` in
@@ -258,6 +267,13 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   lower than in Statistics. The sentence blames nothing on chance: one or two leads are no change, and leads that went with
   the spend at the same cost are neither better nor worse. Reach is read after the page, the segments once they are in view. An old address with analysis filters
   (`/accounts/<id>?level=…`, `isAnalysisQuery`) leads to `/analysis/details`.
+- PDF reports (feature 028): a draft is made only when every live read answered, or the member was told what is missing and
+  goes on without it (`report_missing`); a period not stored whole, or a panel with a part in `failed`, is refused. Every change of what a report says goes through
+  `change` (`reports.ts`): it raises `version`, takes the approval back and removes the file, also while the file is being made; a comment written for
+  the team or about another account goes with it, and an AI draft counts only for the `version` it was asked for. What a reader gets is all on the page before the approval (`preview.tsx`). Only the
+  worker makes files (queue `reports`, one at a time, twice at most when it ended the worker; `reports-lost` looks for lost jobs every minute), in `reports/` on the recordings volume; they go 7 days after they were
+  made (`expireReports`, in the daily `recordings-sweep`) and are given out only by `/api/reports/<id>/file`, which asks for the session every time. A field added to the
+  analysis panel that a report prints must stay readable for drafts frozen before it.
 - A list from Meta or Zernio that announces more without a cursor is an error. An empty list, or one that leaves out the
   parent of a living object, never marks anything deleted (`storeObjects`).
 - A new ad goes only on a Page the ad account may promote (`livePages`), read again before the summary. For an EU

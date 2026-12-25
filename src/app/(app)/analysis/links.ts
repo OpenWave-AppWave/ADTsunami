@@ -8,6 +8,7 @@ const link = (path: string) => (account: string, query?: URLSearchParams | strin
 };
 export const overviewHref = link("/analysis");
 export const detailsHref = link("/analysis/details");
+export const newReportHref = link("/analysis/reports/new");
 
 /** The period alone: always said, because the two tabs start with different ones. */
 export function periodQuery({ preset, period }: Pick<AnalysisFilters, "preset" | "period">) {

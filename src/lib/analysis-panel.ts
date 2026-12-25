@@ -2,7 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { ad, adAccount, adScore, campaign } from "@/db/schema";
 import { adAnalysis, type AnalysisLevel, type AnalysisRow, parseAnalysisFilters } from "@/lib/ad-analysis";
 import { improvement, type ScoreReason, type ScoreRules } from "@/lib/ad-score-rules";
-import { type Basis, type Lane, ownBasis } from "@/lib/ad-verdict";
+import { type Basis, type Lane, NOTABLE, ownBasis } from "@/lib/ad-verdict";
 import { syncWindow } from "@/lib/ads-sync";
 import { rejectedAds } from "@/lib/ads-tree";
 import { counted, otherObjective } from "@/lib/counted";
@@ -118,9 +118,6 @@ export function changesOf(cells: AdCell[], bought: (c: AdCell) => boolean, names
     rows,
   };
 }
-
-// A smaller change is not worth calling better or worse.
-const NOTABLE = 0.05;
 
 export const FUNNEL_STEPS = ["impressions", "linkClicks", "leads", "meetings", "qualified", "won"] as const;
 export type FunnelStep = {
@@ -434,6 +431,8 @@ export async function analysisPanel(account: Account, period: Period, rules: Sco
       qualified: figure((when) => all[when].qualified, leadsKnown.both),
       won: figure((when) => all[when].won, leadsKnown.both),
       roasLeads: figure(roas, leadsKnown.both && !tooEarly),
+      /** Unknown while leads were won and none has an amount in the account's currency. */
+      revenue: figure((when) => (all[when].won === 0 || all[when].valued > 0 ? all[when].revenue : null), leadsKnown.both),
     },
     summary: summaryOf(all, bought, { ...whole, leads: leadsKnown.both }, changes, rules.minLeads, until),
     /** Without the ads whose leads are not known. Null when either period is not stored whole, or it is too early. */
@@ -445,6 +444,8 @@ export async function analysisPanel(account: Account, period: Period, rules: Sco
     ],
     /** Of campaigns for leads only, without the ads whose leads are not known. */
     funnel: funnelOf({ now: judged.now, before: whole.now && whole.before ? judged.before : null, whole: { now: whole.now, before: !tooEarly } }, rules.minLeads),
+    /** Every campaign that spent or brought a lead, the largest spend first (feature 028). */
+    campaigns: byCampaign.rows.map((r) => ({ name: r.name, spend: r.spend, leads: r.leads, cpl: r.cpl, qualified: r.qualified, won: r.won, maxCpl: r.maxCpl, verdict: r.verdict.lane, why: r.verdict.reasons[0]?.kind ?? null })),
     basis: ads.basis,
     bestAds: ranked.best,
     weakestAds: ranked.weakest,

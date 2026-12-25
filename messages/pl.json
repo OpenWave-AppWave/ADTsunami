@@ -688,7 +688,26 @@
       "modelsTitle": "Modele",
       "budgetTitle": "Menedżer AI"
     },
-    "keyUnreadable": "Zapisanego klucza nie da się odczytać, więc nie działa. Zapisz go jeszcze raz."
+    "keyUnreadable": "Zapisanego klucza nie da się odczytać, więc nie działa. Zapisz go jeszcze raz.",
+    "reports": {
+      "title": "Raporty PDF",
+      "intro": "Logo i kolor zespołu w raportach PDF. Są wspólne dla wszystkich i może je zmienić każdy członek zespołu.",
+      "logo": "Logo na okładce",
+      "logoAlt": "Logo zespołu",
+      "chooseLogo": "Wybierz plik z logo",
+      "logoHelp": "PNG albo JPEG, do {size} KB i {side} px. Najlepiej na przezroczystym albo białym tle.",
+      "logoSaved": "Zapisano logo.",
+      "removeLogo": "Usuń logo",
+      "removeLogoTitle": "Usunąć logo?",
+      "removeLogoBody": "Nowe raporty będą miały okładkę bez logo. Możesz je później dodać ponownie.",
+      "logoRemoved": "Usunięto logo.",
+      "color": "Kolor",
+      "colorHelp": "Kod koloru, np. #1d4f91. Puste pole oznacza kolor domyślny.",
+      "colorFits": "Ten kolor będą miały wykresy i pasek na okładce.",
+      "colorTooLight": "Ten kolor jest za jasny, żeby było go widać na białej kartce. Będzie nim tylko pasek na okładce, a wykresy będą ciemnoszare.",
+      "saveColor": "Zapisz kolor",
+      "colorSaved": "Zapisano kolor."
+    }
   },
   "connection": {
     "wrong_password": "nieprawidłowy login lub hasło (dla Google użyj hasła aplikacji)",
@@ -838,7 +857,12 @@
         "smtp_confirmed": "Potwierdzono serwer poczty",
         "temporary_password_ended": "Hasło tymczasowe przestało działać",
         "accounts_to_check": "Konta, do których ta osoba dawała dostęp: sprawdź je",
-        "campaign_goal_set": "Zmieniono maks. CPL kampanii"
+        "campaign_goal_set": "Zmieniono maks. CPL kampanii",
+        "report_logo_saved": "Zapisano logo raportów PDF",
+        "report_logo_removed": "Usunięto logo raportów PDF",
+        "report_color_set": "Zmieniono kolor raportów PDF",
+        "report_approved": "Zatwierdzono raport PDF",
+        "report_deleted": "Usunięto raport PDF"
       },
       "system": "System"
     },
@@ -1522,7 +1546,27 @@
     "weekly_cap": "Po tej podwyżce konto mogłoby przekroczyć tygodniowy limit wydatków. Wybierz niższą kwotę albo zmień limit w ustawieniach menedżera AI.",
     "budgets_unknown": "Konto ma limit wydatków, ale nie udało się odczytać wszystkich aktywnych budżetów (albo któryś jest na cały okres), więc nie wiadomo, czy ta podwyżka się w nim zmieści. Budżet nadal możesz zmienić w Kampaniach.",
     "spend_unknown": "Dzisiejsze wyniki tego konta nie są jeszcze zsynchronizowane, więc nie wiadomo, czy ta podwyżka zmieści się w limicie tygodniowym. Odśwież konto i spróbuj ponownie.",
-    "max_cpl_changed": "Maks. CPL tej kampanii zmienił się, odkąd powstała ta propozycja. Zamknij okno i kliknij „Odśwież” w planie, aby dostać nową."
+    "max_cpl_changed": "Maks. CPL tej kampanii zmienił się, odkąd powstała ta propozycja. Zamknij okno i kliknij „Odśwież” w planie, aby dostać nową.",
+    "logo_invalid": "Tego pliku nie da się użyć. Wgraj logo jako PNG albo JPEG.",
+    "logo_too_large": "Logo jest za duże. Może mieć do 500 KB i 2000 px z każdej strony.",
+    "logo_too_small": "Logo jest za małe. Dłuższy bok musi mieć co najmniej 120 px.",
+    "color_invalid": "Wpisz kod koloru: sześć znaków, np. #1d4f91.",
+    "report_empty": "W tym okresie i w poprzednim nie ma żadnych wydatków ani leadów, więc nie ma o czym pisać. Wybierz inny okres.",
+    "report_days": "Nie mamy wszystkich dni z tego okresu, więc liczby byłyby niepełne. Pobierz starsze dane albo wybierz krótszy okres.",
+    "report_stale": "Dane konta kończą się przed końcem tego okresu, więc liczby byłyby niepełne. Odśwież konto i spróbuj ponownie albo wybierz wcześniejszy okres.",
+    "report_unread": "Nie udało się odczytać części zapisanych liczb, więc raport byłby niepełny. Spróbuj ponownie.",
+    "report_untracked": "To konto reklamowe nie jest już śledzone. Włącz jego śledzenie w Kontach reklamowych i spróbuj ponownie.",
+    "report_range": "Tego okresu nie da się użyć. Początek musi być przed końcem, a koniec nie później niż dziś.",
+    "report_missing": "Części danych nie udało się teraz odczytać.",
+    "report_changed": "Ktoś zmienił ten raport w międzyczasie. Sprawdź, co się zmieniło, i spróbuj ponownie.",
+    "report_draft_stale": "Raport zmienił się, zanim AI skończyło pisać, więc szkic odrzuciliśmy. Poproś o nowy.",
+    "report_comment_long": "Komentarz jest za długi. Może mieć do 6000 znaków i 60 akapitów.",
+    "report_busy": "Zespół robi teraz 5 raportów. Poczekaj, aż któryś będzie gotowy, i spróbuj ponownie.",
+    "report_disk_full": "Na serwerze brakuje miejsca na plik. Poproś osobę, która prowadzi serwer, żeby je zwolniła.",
+    "report_timeout": "Robienie PDF trwało zbyt długo i zostało przerwane. Spróbuj ponownie albo wybierz krótszy okres.",
+    "report_too_long": "Raport miałby ponad 30 stron. Skróć komentarz, wybierz krótszy okres albo zrób wersję dla klienta.",
+    "report_failed": "Coś poszło nie tak przy robieniu PDF. Spróbuj ponownie.",
+    "report_invalid": "Z tych liczb nie da się zrobić raportu. Utwórz nowy szkic."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -5123,7 +5167,8 @@
     "tabs": {
       "label": "Części analizy",
       "overview": "Przegląd",
-      "details": "Szczegóły"
+      "details": "Szczegóły",
+      "reports": "Raporty"
     },
     "filters": "Konto i filtry",
     "account": "Konto reklamowe",
@@ -5290,5 +5335,261 @@
       "intro": "Koszt wyniku porównujemy ze średnią całego konta.",
       "mixed": "Część wydatków poszła na inny cel niż leady z formularzy, więc Meta liczy tu różne wyniki i nie oceniamy ich kosztu."
     }
+  },
+  "report": {
+    "title": "Raport z kampanii reklamowych",
+    "subtitle": "Reklamy na Facebooku i Instagramie",
+    "teamOnly": "Wersja dla zespołu. Nie wysyłaj jej klientowi.",
+    "period": "Okres",
+    "comparedWith": "W porównaniu z okresem {range}",
+    "coverArt": "{unit, select, week {Każda kreska to jeden tydzień (pierwszy może być krótszy)} other {Każda kreska to jeden dzień}}, jej wysokość to wydatek.",
+    "page": "Strona {page} z {pages}",
+    "unnamed": "Bez nazwy",
+    "more": "i jeszcze {count}",
+    "sections": {
+      "summary": "Podsumowanie",
+      "trend": "{unit, select, week {Tydzień po tygodniu} other {Dzień po dniu}}",
+      "comment": "Komentarz",
+      "campaigns": "Kampanie",
+      "bestAds": "Najlepsze reklamy",
+      "weakestAds": "Najsłabsze reklamy",
+      "segments": "Kto i gdzie widział reklamy",
+      "funnel": "Od wyświetlenia do sprzedaży",
+      "attention": "Wymaga uwagi",
+      "words": "Co znaczą te słowa"
+    },
+    "leadsMayMiss": "Nie mamy pewności, że znamy wszystkie leady z tego okresu. Mogło ich być więcej, a wtedy koszt leada był niższy.",
+    "leadsMayMissShort": "Leadów mogło być więcej: nie mamy pewności, że znamy wszystkie.",
+    "figures": {
+      "spend": "Wydatki",
+      "leads": "Leady",
+      "cpl": "Koszt leada (CPL)",
+      "qualified": "Zakwalifikowane leady",
+      "won": "Wygrane",
+      "revenue": "Przychód",
+      "roasLeads": "ROAS z leadów",
+      "roasPurchases": "ROAS z zakupów (Meta)",
+      "reach": "Zasięg",
+      "frequency": "Częstotliwość",
+      "uniqueOutboundCtr": "Unikalny CTR wyjść"
+    },
+    "unknown": "brak danych",
+    "noLeads": "bez leadów w tym okresie",
+    "before": "wcześniej {value}",
+    "change": {
+      "none": "nie ma z czym porównać",
+      "new": "wcześniej nic",
+      "same": "bez zmian",
+      "better": "lepiej",
+      "worse": "gorzej",
+      "huge": "ponad +1000%"
+    },
+    "trend": {
+      "spend": "Wydatki {unit, select, week {na tydzień} other {na dzień}} ({currency})",
+      "leads": "Leady {unit, select, week {na tydzień} other {na dzień}}",
+      "highest": "Najwięcej: {value} ({date}).",
+      "empty": "Brak danych za ten okres.",
+      "gaps": "Kreska (–) oznacza dni bez danych.",
+      "shortFirst": "Pierwszy tydzień jest krótszy."
+    },
+    "columns": {
+      "campaign": "Kampania",
+      "spend": "Wydatki ({currency})",
+      "leads": "Leady",
+      "cpl": "CPL ({currency})",
+      "qualified": "Zakwalif.",
+      "won": "Wygrane",
+      "maxCpl": "Maks. CPL ({currency})",
+      "verdict": "Werdykt",
+      "results": "Wyniki",
+      "costPerResult": "Koszt wyniku ({currency})",
+      "share": "Udział w wydatkach",
+      "object": "Co",
+      "why": "Dlaczego",
+      "step": "Etap",
+      "count": "Liczba",
+      "rate": "Jaka część",
+      "change": "Zmiana"
+    },
+    "otherGoal": "inny cel",
+    "notEnough": "za mało danych",
+    "noCampaigns": "W tym okresie nie było kampanii z wydatkami.",
+    "campaignsNote": "Kampanie z dopiskiem „inny cel” nie zbierają leadów z formularzy, więc nie mają kosztu leada.",
+    "segmentsNote": "Wyniki liczy Meta, dlatego mogą się różnić od liczby leadów w innych częściach raportu.",
+    "noPicture": "Bez podglądu",
+    "steps": {
+      "impressions": "Wyświetlenia",
+      "linkClicks": "Kliknięcia linku",
+      "leads": "Leady",
+      "meetings": "Spotkania",
+      "qualified": "Zakwalifikowane",
+      "won": "Wygrane"
+    },
+    "nothingToFix": "Nic nie wymaga teraz uwagi.",
+    "words": {
+      "lead": {
+        "term": "Lead",
+        "text": "Osoba, która zostawiła kontakt w formularzu reklamy."
+      },
+      "cpl": {
+        "term": "Koszt leada (CPL)",
+        "text": "Wydatki na kampanie na leady podzielone przez liczbę ich leadów. Im niższy, tym lepiej."
+      },
+      "qualified": {
+        "term": "Zakwalifikowany lead",
+        "text": "Lead, z którym warto rozmawiać o sprzedaży."
+      },
+      "won": {
+        "term": "Wygrana",
+        "text": "Lead, który został klientem."
+      },
+      "roas": {
+        "term": "ROAS",
+        "text": "Przychód podzielony przez wydatki: 3× to przychód trzy razy większy niż wydatki. „Z leadów” liczymy z wygranych i z wydatków na kampanie na leady, „z zakupów” podaje Meta."
+      },
+      "reach": {
+        "term": "Zasięg",
+        "text": "Ile różnych osób zobaczyło reklamy."
+      },
+      "frequency": {
+        "term": "Częstotliwość",
+        "text": "Ile razy średnio ta sama osoba widziała reklamy."
+      },
+      "ctr": {
+        "term": "Unikalny CTR wyjść",
+        "text": "Jaka część osób, które widziały reklamę, przeszła z niej na inną stronę."
+      },
+      "dash": {
+        "term": "Kreska (—)",
+        "text": "Nie mamy tej liczby albo nie da się jej policzyć. To nie to samo co zero."
+      }
+    },
+    "segmentsMixed": "Konto ma też kampanie o innym celu, więc Meta liczy tu różne wyniki.",
+    "segmentsUnread": "{dimension}: nie udało się odczytać tego podziału z Meta.",
+    "sameHour": "Ostatni dzień okresu jeszcze trwał, więc poprzedni okres liczymy do tej samej godziny. Jego wydatki i wyświetlenia z ostatniego dnia są szacowane.",
+    "sameHourLeads": "Ostatni dzień okresu jeszcze trwał, więc leady z poprzedniego okresu liczymy do tej samej godziny. Wydatków i kosztów nie porównujemy.",
+    "teamTitle": "zespół",
+    "tooEarly": "Ostatni dzień okresu jeszcze trwał, a okres jest krótki, więc go nie oceniamy. Leady z formularzy: {count}, poprzednio do tej samej godziny {countBefore}.",
+    "sameAge": "Zakwalifikowane, wygrane i ROAS z leadów z poprzedniego okresu liczymy tak, jak wyglądały po tym samym czasie. Mogą być niższe niż we wcześniejszym raporcie."
+  },
+  "reports": {
+    "new": "Raport PDF",
+    "list": "Raporty",
+    "newTitle": "Nowy raport PDF",
+    "newIntro": "Zbierzemy liczby z wybranego okresu i zapiszemy je w szkicu. Potem dopiszesz komentarz, zatwierdzisz raport i pobierzesz PDF.",
+    "account": "Konto reklamowe",
+    "period": "Okres",
+    "template": "Dla kogo",
+    "templates": {
+      "client": "Dla klienta",
+      "team": "Dla zespołu"
+    },
+    "templateHelp": {
+      "client": "Wyniki, kampanie, najlepsze reklamy i odbiorcy. Bez werdyktów, maks. CPL i spraw wewnętrznych.",
+      "team": "To samo oraz werdykty, maks. CPL, lejek, najsłabsze reklamy i to, co wymaga uwagi."
+    },
+    "language": "Język raportu",
+    "languages": {
+      "pl": "Polski",
+      "en": "Angielski"
+    },
+    "create": "Utwórz szkic",
+    "reading": "Zbieramy liczby z okresu",
+    "readingExpect": "Zasięg i odbiorców czytamy na żywo z Meta. Zwykle trwa to kilka sekund, najwyżej minutę.",
+    "running": "Dzisiejszy dzień jeszcze trwa, więc jego liczby się zmienią. Szkic zapamięta stan z tej chwili.",
+    "missing": {
+      "title": "Tego teraz nie ma",
+      "body": "Spróbuj ponownie za chwilę. Możesz też zrobić raport bez tych danych: w PDF będzie widać, że ich brakuje.",
+      "before": "Dni z poprzedniego okresu, więc nie będzie z czym porównać",
+      "reach": "Zasięg, częstotliwość i unikalny CTR wyjść",
+      "reachBefore": "Zasięg z poprzedniego okresu, więc bez zmiany zasięgu",
+      "placement": "Podział na miejsca wyświetlania",
+      "age": "Podział na wiek",
+      "gender": "Podział na płeć",
+      "again": "Spróbuj ponownie",
+      "without": "Utwórz bez tych danych"
+    },
+    "fetchDays": "Pobierz starsze dane",
+    "back": "Wszystkie raporty",
+    "title": "Raport: {account}",
+    "compared": "{range} w porównaniu z {previous}",
+    "drafted": "Szkic: {name}, {date}. Liczby są z tej chwili i już się nie zmienią.",
+    "states": {
+      "draft": "Szkic",
+      "waiting": "Czeka",
+      "making": "Powstaje",
+      "ready": "Gotowy",
+      "failed": "Nieudany",
+      "expired": "Plik usunięty"
+    },
+    "status": {
+      "title": "PDF",
+      "draft": "PDF powstanie, gdy zatwierdzisz raport.",
+      "waiting": "Raport czeka w kolejce",
+      "making": "Robimy PDF",
+      "expect": "Zwykle kilka sekund. Możesz zamknąć tę stronę, PDF będzie na liście raportów.",
+      "ready": "PDF jest gotowy.",
+      "until": "Plik usuniemy {date}. Raport zostanie i zrobisz go ponownie z tych samych liczb.",
+      "expired": "Pliku już nie ma: usuwamy go po 7 dniach. Liczby i komentarz zostały.",
+      "failed": "Nie udało się zrobić PDF."
+    },
+    "download": "Pobierz PDF",
+    "downloadNamed": "Pobierz PDF: {name}",
+    "again": "Zrób ponownie",
+    "againHelp": "Liczby i teksty będą te zatwierdzone. Obrazki reklam, logo i kolor weźmiemy aktualne.",
+    "retry": "Spróbuj ponownie",
+    "preview": {
+      "title": "Co będzie w raporcie",
+      "summary": "Zdanie na początku",
+      "contentsTeam": "W wersji dla zespołu są jeszcze lejek i lista „Wymaga uwagi” ({attention}).",
+      "adFigures": "Wydatki {spend}, leady {leads}, koszt leada {cpl}"
+    },
+    "comment": {
+      "title": "Komentarz",
+      "label": "Komentarz w raporcie",
+      "help": "Zostaw puste, jeśli raport ma być bez komentarza. Pusta linia zaczyna nowy akapit.",
+      "client": "Klient przeczyta cały raport: zdanie na początku, nazwy kampanii i reklam z ich liczbami i ten komentarz. Sprawdź, czy nie ma w nich spraw wewnętrznych, na przykład maks. CPL albo Twojej marży.",
+      "ai": "Napisz szkic z AI",
+      "aiHelp": "AI widzi tylko liczby z raportu i nazwy kampanii. Szkic dopisze się pod Twoim tekstem.",
+      "writing": "AI pisze szkic",
+      "written": "Szkic jest w polu. Przeczytaj go i popraw.",
+      "save": "Zapisz komentarz",
+      "saved": "Zapisano komentarz.",
+      "approve": "Zatwierdź i zrób PDF",
+      "approved": "Zatwierdzono. PDF zaraz będzie gotowy.",
+      "undo": "Raport jest zatwierdzony. Zmiana komentarza cofnie zatwierdzenie i trzeba będzie zrobić PDF jeszcze raz.",
+      "theirs": "Ktoś zapisał w tym czasie inny komentarz:",
+      "theirsNone": "Ktoś w tym czasie usunął zapisany komentarz.",
+      "useTheirs": "Weź ten komentarz",
+      "keepMine": "Zostaw mój"
+    },
+    "change": {
+      "title": "Zmień konto, okres, szablon albo język",
+      "help": "Zmiana cofa zatwierdzenie. Inne konto albo okres oznacza nowe liczby.",
+      "submit": "Zmień",
+      "changed": "Zmieniono raport.",
+      "untracked": "To konto nie jest już śledzone, więc nie da się odczytać nowych liczb ani zmienić raportu. Komentarz i gotowy PDF działają dalej. Żeby zmienić raport, włącz śledzenie konta w Kontach reklamowych.",
+      "clearsTeam": "Komentarz napisany dla zespołu zniknie, żeby klient go nie zobaczył.",
+      "clearsAccount": "Komentarz zniknie, bo dotyczy innego konta.",
+      "writing": "AI pisze teraz komentarz do tego raportu. Zmienisz raport, gdy skończy."
+    },
+    "empty": {
+      "title": "Nie ma jeszcze raportów",
+      "body": "Raport to liczby z jednego konta i okresu, Twój komentarz i logo zespołu w jednym PDF."
+    },
+    "look": "Logo i kolor raportów ustawisz w <link>Integracjach</link>.",
+    "columns": {
+      "report": "Raport",
+      "template": "Dla kogo",
+      "author": "Autor",
+      "created": "Utworzony",
+      "state": "Stan",
+      "actions": "Działania"
+    },
+    "remove": "Usuń",
+    "removeNamed": "Usuń raport: {name}",
+    "removeTitle": "Usunąć ten raport?",
+    "removeBody": "{name}. Znikną liczby, komentarz i plik PDF. Tego nie da się cofnąć.",
+    "removed": "Usunięto raport."
   }
 }

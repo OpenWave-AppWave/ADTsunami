@@ -15,10 +15,16 @@ type Accounts = StatsScopes["accounts"];
 /** The account the address names, the one that spent most without one, and null when it names one that is not tracked. */
 export const accountOf = (accounts: Accounts, param: string | string[] | undefined) => (param === undefined ? accounts[0] : accounts.find((a) => a.id === param)) ?? null;
 
-/** The header of both tabs of the analysis (feature 027): the ad account, what else a tab lets one pick, and the tabs. */
+/** The parts of the analysis: the overview, the details and the PDF reports (feature 028). */
+export async function AnalysisTabs({ tab, account, period }: { tab: "overview" | "details" | "reports"; account?: string; period?: URLSearchParams }) {
+  const t = await getTranslations("analysis.tabs");
+  const tabs = { overview: account ? overviewHref(account, period) : "/analysis", details: account ? detailsHref(account, period) : "/analysis/details", reports: "/analysis/reports" };
+  return <SectionTabs label={t("label")} current={tabs[tab]} tabs={(["overview", "details", "reports"] as const).map((key) => ({ href: tabs[key], label: t(key) }))} />;
+}
+
+/** The header of the first two tabs of the analysis (feature 027): the ad account, what else a tab lets one pick, and the tabs. */
 export async function AnalysisFrame({ accounts, account, tab, period, keep, controls, children }: { accounts: Accounts; account: Accounts[number] | null; tab: "overview" | "details"; period?: URLSearchParams; keep: string[]; controls?: ReactNode; children?: ReactNode }) {
   const [t, campaigns] = await Promise.all([getTranslations("analysis"), getTranslations("campaigns.empty")]);
-  const tabs = { overview: account ? overviewHref(account.id, period) : "/analysis", details: account ? detailsHref(account.id, period) : "/analysis/details" };
   return (
     <div className="group/live grid grid-cols-1 gap-5">
       <PageHeader
@@ -32,7 +38,7 @@ export async function AnalysisFrame({ accounts, account, tab, period, keep, cont
           )
         }
       />
-      <SectionTabs label={t("tabs.label")} current={tabs[tab]} tabs={(["overview", "details"] as const).map((key) => ({ href: tabs[key], label: t(`tabs.${key}`) }))} />
+      <AnalysisTabs tab={tab} account={account?.id} period={period} />
       {account ? (
         children
       ) : (

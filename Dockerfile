@@ -22,7 +22,7 @@ RUN apk add --no-cache "ffmpeg>=9.1" && mkdir -p /data/recordings && chown node:
 COPY --from=build /app/public ./public
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
-COPY --from=build /app/dist/worker.mjs /app/dist/cli.mjs /app/dist/migrate.mjs ./
+COPY --from=build /app/dist/worker.mjs /app/dist/cli.mjs /app/dist/migrate.mjs /app/dist/report.mjs ./
 COPY --from=build /app/src/server/limit-requests.cjs ./
 COPY --from=build /app/drizzle ./drizzle
 USER node

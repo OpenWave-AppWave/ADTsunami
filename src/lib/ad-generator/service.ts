@@ -7,7 +7,7 @@ import { removeVideoFiles } from "@/lib/ad-videos";
 import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
-import { imageSize, withoutMetadata } from "@/lib/image-metadata";
+import { imageSize, sniffImage, withoutMetadata } from "@/lib/image-metadata";
 import { buildOf } from "@/lib/manager/builder";
 import { allow } from "@/lib/rate-limit";
 import * as runware from "@/lib/runware";
@@ -332,14 +332,6 @@ export async function deleteBrief(id: string): Promise<Result> {
   const [row] = await db.delete(adBrief).where(eq(adBrief.id, id)).returning({ id: adBrief.id });
   if (row) await removeVideoFiles(videos.map((v) => v.id));
   return row ? { ok: true } : notFound;
-}
-
-/** The image type by its first bytes (SR-003): PNG, JPEG or WEBP, else null. */
-export function sniffImage(bytes: Buffer): "image/png" | "image/jpeg" | "image/webp" | null {
-  if (bytes.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) return "image/png";
-  if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "image/jpeg";
-  if (bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP") return "image/webp";
-  return null;
 }
 
 /**
