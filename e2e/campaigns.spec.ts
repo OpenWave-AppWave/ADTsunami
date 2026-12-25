@@ -296,6 +296,9 @@ test("a campaign gets its maximum cost per lead from three numbers, shown beside
   await fields("5000", "20", "101");
   await expect(dialog()).toContainText(m.percentInvalid);
   await expect(save).toBeDisabled();
+  await fields("5,000", "20", "2,5");
+  await expect(dialog()).toContainText(m.amountInvalid);
+  await expect(save).toBeDisabled();
   await fields("5000", "20", "2,5");
   await expect(dialog()).toContainText("PLN 25.00");
   for (const width of [1440, 390]) {

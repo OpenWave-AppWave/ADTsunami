@@ -5,7 +5,7 @@ import { campaignRule, keepCampaignRule } from "@/lib/alerts";
 import { db } from "@/lib/db";
 import { closeRate90 } from "@/lib/manager/view";
 import { maxCpl } from "@/lib/max-cpl";
-import type { Result, Tx } from "@/lib/team";
+import type { Result } from "@/lib/team";
 
 // The most a lead of one campaign may cost (feature 025), from what a member assumes about its customers. It takes the
 // place of the account's target CPL for the campaign and what is in it. Nothing here is sent to Meta.
@@ -31,7 +31,7 @@ export async function campaignGoalOf(campaignId: string) {
   const [row] = await db
     .select({ customerValue: campaignGoal.customerValue, marketingPct: campaignGoal.marketingPct, closeRate: campaignGoal.closeRate, maxCpl: campaignGoal.maxCpl, notify: sql<boolean>`coalesce(${alertRule.active}, false)` })
     .from(campaignGoal)
-    .leftJoin(alertRule, and(eq(alertRule.id, campaignGoal.alertRuleId), campaignRule(campaignId)))
+    .leftJoin(alertRule, and(eq(alertRule.id, campaignGoal.alertRuleId), campaignRule(campaignId, campaignGoal.maxCpl)))
     .where(eq(campaignGoal.campaignId, campaignId));
   return row ? { customerValue: Number(row.customerValue), marketingPct: Number(row.marketingPct), closeRate: Number(row.closeRate), maxCpl: Number(row.maxCpl), notify: row.notify } : null;
 }
@@ -54,10 +54,10 @@ export async function saveCampaignGoal(memberId: string, id: unknown, input: unk
   return db.transaction(async (tx) => {
     // Autopilot asks for it under the same lock before it writes.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${found.accountId}`}))`);
-    const [before] = await tx.select({ ruleId: campaignGoal.alertRuleId }).from(campaignGoal).where(eq(campaignGoal.campaignId, found.id));
+    const [before] = await tx.select({ ruleId: campaignGoal.alertRuleId, max: campaignGoal.maxCpl }).from(campaignGoal).where(eq(campaignGoal.campaignId, found.id));
     if (!goal && !before) return { ok: true };
     const max = goal && maxCpl(goal.customerValue, goal.marketingPct, goal.closeRate);
-    const alertRuleId = await keepCampaignRule(tx, memberId, { ruleId: before?.ruleId ?? null, accountId: found.accountId, campaignId: found.id, threshold: goal?.notify ? max : null });
+    const alertRuleId = await keepCampaignRule(tx, memberId, { rule: before?.ruleId ? { id: before.ruleId, threshold: before.max } : null, accountId: found.accountId, campaignId: found.id, threshold: max, active: goal?.notify ?? false });
     if (goal) {
       const values = { customerValue: String(goal.customerValue), marketingPct: String(goal.marketingPct), closeRate: String(goal.closeRate), maxCpl: String(max), alertRuleId, updatedById: memberId, updatedAt: new Date() };
       await tx.insert(campaignGoal).values({ campaignId: found.id, ...values }).onConflictDoUpdate({ target: campaignGoal.campaignId, set: values });
@@ -65,11 +65,4 @@ export async function saveCampaignGoal(memberId: string, id: unknown, input: unk
     await tx.insert(accountEvent).values({ type: "campaign_goal_set", actorId: memberId, detail: `${found.name.slice(0, 80)} · max CPL ${max ?? "—"}` });
     return { ok: true };
   });
-}
-
-/** Whether the object is a campaign with its own maximum, or inside one. */
-export async function hasCampaignGoal(tx: Tx | typeof db, object: { type: "campaign" | "adset" | "ad"; id: string }) {
-  const of = { campaign: sql`${object.id}`, adset: sql`(select campaign_id from adset where id = ${object.id})`, ad: sql`(select campaign_id from ad where id = ${object.id})` }[object.type];
-  const { rows } = await tx.execute<{ own: boolean }>(sql`select exists (select 1 from campaign_goal where campaign_id = ${of}) own`);
-  return rows[0].own;
 }

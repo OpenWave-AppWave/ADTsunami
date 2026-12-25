@@ -5,6 +5,7 @@ import { backfillLimit } from "@/lib/ad-backfill";
 import type { ScoreRules } from "@/lib/ad-score-rules";
 import { type Basis, LANES, type Lane, ownBasis, verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
 import { counted, forLeads, otherObjective } from "@/lib/counted";
+import { campaignMaxOf } from "@/lib/campaign-max";
 import { db } from "@/lib/db";
 import { type LeadKnowledge, leadsOf } from "@/lib/lead-access";
 import { type Period, presetPeriod } from "@/lib/stats";
@@ -393,9 +394,10 @@ export function sortRows(rows: AnalysisRow[], sort: SortKey, dir: "asc" | "desc"
  */
 export async function adAnalysis(account: Account, f: AnalysisFilters, rules: ScoreRules) {
   const leads = await leadsOf(account.id, f.period);
-  const [raw, totals] = await Promise.all([analysisRows(account, f), accountTotals(account, f.period, leads)]);
-  // One campaign open: all rows share its maximum, if it has one.
-  const basis = ownBasis(f.campaign || f.adset ? raw[0]?.maxCpl : null, verdictBasis(totals.target, totals.basis));
+  const open = f.campaign ? { type: "campaign" as const, id: f.campaign } : f.adset ? { type: "adset" as const, id: f.adset } : null;
+  const [raw, totals, max] = await Promise.all([analysisRows(account, f), accountTotals(account, f.period, leads), open && campaignMaxOf(db, open)]);
+  // One campaign open: everything in it is judged by its maximum, if it has one.
+  const basis = ownBasis(max, verdictBasis(totals.target, totals.basis));
   const accountCpq = div(totals.basis.spend, totals.basis.qualified);
   const rated = raw.map((r) => rateRow({ ...r, otherGoal: r.otherGoal || leads.elsewhere[f.level].has(r.key) }, basis, accountCpq, rules, leads.unknown[f.level].has(r.key))).filter((r) => matchesRow(r, f));
   const lanes = LANES.map((lane) => {

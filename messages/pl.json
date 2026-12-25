@@ -1520,7 +1520,8 @@
     "daily_cap": "Po tej podwyżce budżety dzienne konta przekroczyłyby jego dzienny limit wydatków. Wybierz niższą kwotę albo zmień limit w ustawieniach menedżera AI.",
     "weekly_cap": "Po tej podwyżce konto mogłoby przekroczyć tygodniowy limit wydatków. Wybierz niższą kwotę albo zmień limit w ustawieniach menedżera AI.",
     "budgets_unknown": "Konto ma limit wydatków, ale nie udało się odczytać wszystkich aktywnych budżetów (albo któryś jest na cały okres), więc nie wiadomo, czy ta podwyżka się w nim zmieści. Budżet nadal możesz zmienić w Kampaniach.",
-    "spend_unknown": "Dzisiejsze wyniki tego konta nie są jeszcze zsynchronizowane, więc nie wiadomo, czy ta podwyżka zmieści się w limicie tygodniowym. Odśwież konto i spróbuj ponownie."
+    "spend_unknown": "Dzisiejsze wyniki tego konta nie są jeszcze zsynchronizowane, więc nie wiadomo, czy ta podwyżka zmieści się w limicie tygodniowym. Odśwież konto i spróbuj ponownie.",
+    "max_cpl_changed": "Maks. CPL tej kampanii zmienił się, odkąd powstała ta propozycja. Zamknij okno i kliknij „Odśwież” w planie, aby dostać nową."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -3697,8 +3698,8 @@
         "campaign": "Ilu na 100 leadów zostaje klientami. W tej kampanii z ostatnich 90 dni wychodzi {rate}.",
         "account": "Ilu na 100 leadów zostaje klientami. Na całym koncie z ostatnich 90 dni wychodzi {rate}."
       },
-      "amountInvalid": "Wpisz kwotę większą od zera.",
-      "percentInvalid": "Wpisz liczbę od 0,01 do 100.",
+      "amountInvalid": "Wpisz kwotę większą od zera, na przykład 5000 albo 5000,50.",
+      "percentInvalid": "Wpisz liczbę od 0,01 do 100, najwyżej z dwoma miejscami po przecinku.",
       "result": "Maks. CPL",
       "formula": "{value} × {share} × {rate}",
       "fill": "Wpisz trzy liczby, a policzymy limit.",

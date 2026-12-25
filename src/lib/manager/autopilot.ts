@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { adAccount, adAccountGoal, adChange, appSetting, AUTOPILOT_ACTIONS, type AutopilotAction, managerAutopilot, managerRecommendation } from "@/db/schema";
 import { accessFor, applyAutopilotChange } from "@/lib/ad-changes";
-import { hasCampaignGoal } from "@/lib/campaign-goal";
+import { campaignMaxOf } from "@/lib/campaign-max";
 import { db } from "@/lib/db";
 import { activeDailyBudgets, movedSince, roomThisWeek } from "@/lib/manager/budgets";
 import { budgetStep } from "@/lib/manager/engine";
@@ -64,10 +64,11 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
     const up = row.kind === "scale_budget";
     if (dayOver()) break;
     /**
-     * A campaign with its own maximum CPL is left to a member: autopilot was confirmed for the account's target. Else what
+     * A campaign with its own maximum CPL is left to a member: autopilot was confirmed for the account's target. So is a
+     * proposal judged by one that was taken away since. Else what
      * we do not know of the object's leads, or whether they changed since the proposal.
      */
-    const unsureOf = async (tx: Tx | typeof db) => ((await hasCampaignGoal(tx, { type: p.objectType, id: row.objectId })) ? "own_max_cpl" : leadsProblem(tx, accountId, { type: p.objectType, id: row.objectId }, { at: row.createdAt, leads: row.snapshot.leads, window: row.snapshot.window, raise: up }, clock()));
+    const unsureOf = async (tx: Tx | typeof db) => (row.snapshot.basis === "campaign" || (await campaignMaxOf(tx, { type: p.objectType, id: row.objectId })) !== null ? "own_max_cpl" : leadsProblem(tx, accountId, { type: p.objectType, id: row.objectId }, { at: row.createdAt, leads: row.snapshot.leads, window: row.snapshot.window, raise: up }, clock()));
     // First of all, so that the row names this reason and nothing is read or tried in vain; asked again before the write.
     const early = await unsureOf(db);
     if (early) {

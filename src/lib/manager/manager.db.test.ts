@@ -172,6 +172,21 @@ describe("runPlan", () => {
     expect(JSON.parse(explanationInput({ currency: "PLN", phase: "track" }, rows)).recommendations[0].numbers).toMatchObject({ basis: "campaign", maxCpl: 10 });
   });
 
+  it("a proposal judged by another maximum than the campaign has now is not applied", async () => {
+    await runPlan(ACCOUNT, { ai: false, memberId: null });
+    const id = (await byKind("pause_ad"))?.id as string;
+    const apply = async () => {
+      const preview = await previewChange(memberId, { type: "ad", id: LOSER });
+      if (!preview.ok) throw new Error(preview.error);
+      return applyRecommendation(memberId, id, { key: preview.preview.key, type: "ad", id: LOSER, field: "status", before: "active", after: "paused" });
+    };
+    await saveCampaignGoal(memberId, CAMPAIGN, { customerValue: 10_000, marketingPct: 10, closeRate: 10, notify: false });
+    expect(await apply()).toEqual({ ok: false, error: "max_cpl_changed" });
+    expect(writes).toEqual([]);
+    await saveCampaignGoal(memberId, CAMPAIGN, null);
+    expect(await apply()).toMatchObject({ ok: true });
+  });
+
   it("a recommendation decided today is not proposed again the same day", async () => {
     await runPlan(ACCOUNT, { ai: false, memberId: null });
     const row = await byKind("new_test");
@@ -821,8 +836,11 @@ describe("autopilot", () => {
     await runPlan(ACCOUNT, { ai: false, memberId: null });
     expect(await runAutopilot(ACCOUNT)).toEqual({ applied: 0, refused: 3, stopped: null });
     expect(writes).toEqual([]);
-    // Without it autopilot works as before.
+    // Taken away without a new plan: what it was judged by is not what autopilot was confirmed for.
     expect(await saveCampaignGoal(memberId, CAMPAIGN, null)).toEqual({ ok: true });
+    expect(await runAutopilot(ACCOUNT)).toEqual({ applied: 0, refused: 3, stopped: null });
+    expect(writes).toEqual([]);
+    // Without it autopilot works as before.
     await runPlan(ACCOUNT, { ai: false, memberId: null });
     expect(await runAutopilot(ACCOUNT)).toMatchObject({ applied: 2 });
   });

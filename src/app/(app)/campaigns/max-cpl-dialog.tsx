@@ -18,7 +18,11 @@ import { campaignGoalAction, saveCampaignGoalAction } from "./actions";
 
 type DialogProps = { id: string; name: string; currency: string; open: boolean; onClose: () => void; opener: HTMLElement | null };
 
-const parse = (v: string) => (v.trim() === "" ? NaN : Number(v.replace(/[\s\u00a0]/g, "").replace(",", ".")));
+// Two decimals, as they are stored. "5,000" is a thousand to one member and five to another, so it is no number here.
+const parse = (v: string) => {
+  const plain = v.replace(/\s/g, "");
+  return /^\d+([.,]\d{1,2})?$/.test(plain) ? Number(plain.replace(",", ".")) : NaN;
+};
 const FIELDS = ["customerValue", "marketingPct", "closeRate"] as const;
 const inRange = (key: (typeof FIELDS)[number], v: number) => (key === "customerValue" ? v > 0 && v <= 1e9 : v >= 0.01 && v <= 100);
 

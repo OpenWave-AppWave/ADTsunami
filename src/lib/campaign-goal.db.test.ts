@@ -70,14 +70,22 @@ it("keeps one alert rule in step with the limit, and leaves alone one a member m
   await saveCampaignGoal(member, "251", { ...input, closeRate: 5 });
   expect(await rules()).toMatchObject([{ id: rule.id, threshold: "50.0000", channels: ["email"], windowDays: 3 }]);
   await saveCampaignGoal(member, "251", { ...input, notify: false });
-  expect(await rules()).toEqual([]);
+  expect(await rules()).toMatchObject([{ id: rule.id, threshold: "100.0000", active: false }]);
   expect(await campaignGoalOf("251")).toMatchObject({ maxCpl: 100, notify: false });
-
   await saveCampaignGoal(member, "251", input);
-  await db.update(alertRule).set({ kind: "frequency_above", threshold: "3" });
-  expect(await campaignGoalOf("251")).toMatchObject({ notify: false });
+  expect(await rules()).toMatchObject([{ id: rule.id, channels: ["email"], active: true }]);
   await saveCampaignGoal(member, "251", null);
-  expect(await rules()).toMatchObject([{ kind: "frequency_above", threshold: "3.0000" }]);
+  expect(await rules()).toEqual([]);
+
+  for (const own of [{ kind: "frequency_above" as const, threshold: "3.0000" }, { threshold: "80.0000" }, { scopeCampaignId: "252" }]) {
+    await saveCampaignGoal(member, "251", input);
+    await db.update(alertRule).set(own);
+    expect(await campaignGoalOf("251"), JSON.stringify(own)).toMatchObject({ notify: false });
+    await saveCampaignGoal(member, "251", { ...input, closeRate: 5, notify: false });
+    await saveCampaignGoal(member, "251", null);
+    expect(await rules(), JSON.stringify(own)).toMatchObject([own]);
+    await db.delete(alertRule);
+  }
 });
 
 it("opens an alert once the campaign's cost per lead passes the limit, for that campaign only", async () => {

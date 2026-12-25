@@ -1520,7 +1520,8 @@
     "daily_cap": "With this raise the account’s daily budgets would go over its daily spend cap. Choose a lower amount or change the cap in the AI manager’s settings.",
     "weekly_cap": "With this raise the account could go over its weekly spend cap. Choose a lower amount or change the cap in the AI manager’s settings.",
     "budgets_unknown": "The account has a spend cap, but not every active budget could be read (or one is a lifetime budget), so nobody can tell whether this raise fits. You can still change the budget in Campaigns.",
-    "spend_unknown": "Today’s results of this account are not synced yet, so nobody can tell whether this raise fits the weekly cap. Refresh the account and try again."
+    "spend_unknown": "Today’s results of this account are not synced yet, so nobody can tell whether this raise fits the weekly cap. Refresh the account and try again.",
+    "max_cpl_changed": "The max CPL of this campaign changed since this proposal was made. Close this and click “Refresh” in the plan to get a new proposal."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -3697,8 +3698,8 @@
         "campaign": "How many of 100 leads become customers. The last 90 days of this campaign give {rate}.",
         "account": "How many of 100 leads become customers. The last 90 days of the whole account give {rate}."
       },
-      "amountInvalid": "Enter an amount above zero.",
-      "percentInvalid": "Enter a number from 0.01 to 100.",
+      "amountInvalid": "Enter an amount above zero, for example 5000 or 5000.50.",
+      "percentInvalid": "Enter a number from 0.01 to 100 with at most two decimals.",
       "result": "Max CPL",
       "formula": "{value} × {share} × {rate}",
       "fill": "Enter the three numbers to get the limit.",

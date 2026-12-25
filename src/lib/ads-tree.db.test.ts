@@ -177,6 +177,7 @@ describe("adsTree", () => {
       expect((await tree({ adset: "21", level: "ad" })).totals).toMatchObject({ target: 10, maxCpl: 10 });
       expect((await tree()).totals).toMatchObject({ target: 40, maxCpl: null });
       expect((await adAnalysis(account, { ...all, level: "ad", campaign: "11" }, DEFAULT_SCORE_RULES)).basis).toEqual({ kind: "campaign", cpl: 10 });
+      expect(await adAnalysis(account, { ...all, level: "ad", campaign: "11", status: "other", minSpend: 1e6 } as never, DEFAULT_SCORE_RULES)).toMatchObject({ basis: { kind: "campaign", cpl: 10 }, rows: [] });
       expect((await adAnalysis(account, { ...all, level: "ad" }, DEFAULT_SCORE_RULES)).basis).toEqual({ kind: "target", cpl: 40 });
     } finally {
       await db.delete(campaignGoal);

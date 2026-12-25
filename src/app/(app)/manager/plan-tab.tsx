@@ -27,7 +27,7 @@ export async function PlanTab({ accounts, allowed }: { accounts: ManagerAccount[
   const made = [...runs.values()].map((r) => r.createdAt).sort((a, b) => a.getTime() - b.getTime())[0];
   const noTarget = accounts.filter((a) => a.target === null);
   const unread = accounts.flatMap((a) => (a.leadsUnread ? [{ ...a, leadsUnread: a.leadsUnread }] : []));
-  const notJudged = noTarget.filter((a) => a.average30 === null && !a.leadsUnread);
+  const notJudged = noTarget.filter((a) => a.average30 === null && !a.leadsUnread && !a.ownMax);
   const aiErrors = [...new Set([...runs.values()].flatMap((r) => r.aiError ?? []))];
   const focus = several ? null : runs.get(accounts[0].id)?.focus;
   // Autopilot pauses single ads only: a whole ad set that loses keeps spending until a member decides.

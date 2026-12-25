@@ -48,6 +48,9 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 - Jeden widok konta reklamowego: kampanie, w kampanii zestawy reklam, w zestawie reklamy, każde z włącznikiem,
   budżetem, wynikami i werdyktem, jako tabela albo karty z kreacjami. Statystyki wybierasz sam, a główne liczby pokazują
   zmianę względem poprzedniego okresu. Naraz można wstrzymać albo wznowić do 20 pozycji.
+- Przy kampanii ustawiasz maksymalny koszt leada: wartość klienta albo zysk brutto × % budżetu na marketing × konwersja
+  leada na klienta. Widać go obok kosztu leada, według niego oceniamy tę kampanię w werdyktach i w menedżerze AI, a po
+  jego przekroczeniu zespół może dostać powiadomienie.
 - Edytujesz nazwę, daty, strategię stawek, odbiorców i umiejscowienia, duplikujesz kampanię, zestaw reklam albo
   reklamę (kopia startuje wstrzymana), a archiwizujesz albo usuwasz po wpisaniu nazwy.
 - W reklamie zmieniasz teksty, przycisk, link, formularz, zdjęcie (wygenerowany obraz albo własne) i film, a obok
