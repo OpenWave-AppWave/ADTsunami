@@ -100,6 +100,10 @@ export type SideTotals = {
   days: number;
   /** Holds an ad whose leads we do not know or that come in elsewhere (`leadKnowledge`): nothing here is judged by leads. */
   leadsUnknown?: boolean;
+  /** Days of the period are not stored (`storedWhole`): what is stored cannot stand against Meta's reach or all won leads. */
+  partial?: boolean;
+  /** Its campaign is for something else than leads: what won leads brought says nothing against its spend. */
+  otherGoal?: boolean;
 };
 
 type Unit = "money" | "count" | "percent" | "decimal" | "roas";
@@ -144,7 +148,7 @@ export function metricValues(t: SideTotals, perDay = false): Record<MetricKey, n
     spend: t.spend,
     impressions: t.impressions,
     reach: t.reach,
-    frequency: t.reach ? t.impressions / t.reach : null,
+    frequency: t.reach && !t.partial ? t.impressions / t.reach : null,
     clicks: t.clicks,
     ctr: div(t.clicks, t.impressions),
     cpc: div(t.spend, t.clicks),
@@ -162,7 +166,7 @@ export function metricValues(t: SideTotals, perDay = false): Record<MetricKey, n
     wonRate: div(t.won, t.qualified),
     cac: div(t.spend, t.won),
     revenue: t.revenue,
-    roas: div(t.revenue, t.spend),
+    roas: t.partial || t.otherGoal || (t.won > 0 && t.wonValued === 0) ? null : div(t.revenue, t.spend),
   };
   if (t.leadsUnknown) for (const key of COST_OF_LEADS) values[key] = null;
   if (perDay && t.days > 0) for (const key of ADDITIVE) values[key] = values[key] === null ? null : (values[key] as number) / t.days;

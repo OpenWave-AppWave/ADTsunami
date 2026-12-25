@@ -128,8 +128,8 @@ describe("insightsReach", () => {
       return json({ data: [{ campaign_id: "9", reach: "10", impressions: "25", spend: "3.00", unique_outbound_clicks: [{ action_type: "outbound_click", value: "2" }] }] });
     });
     const figures = { reach: 10, impressions: 25, spend: 3, uniqueOutboundClicks: 2 };
-    expect(await insightsReach(credentials, "77", "campaign", "2026-12-01", "2026-12-07")).toEqual({ ok: true, value: { "9": figures } });
-    expect(await insightsReach(credentials, "77", "account", "2026-12-01", "2026-12-07")).toEqual({ ok: true, value: { "77": figures } });
+    expect(await insightsReach(credentials, "77", "campaign", "2026-12-01", "2026-12-07")).toEqual({ ok: true, value: { objects: { "9": figures }, pressure: null } });
+    expect(await insightsReach(credentials, "77", "account", "2026-12-01", "2026-12-07")).toEqual({ ok: true, value: { objects: { "77": figures }, pressure: null } });
     expect(urls.map((u) => [u.searchParams.get("level"), u.searchParams.get("fields")])).toEqual([
       ["campaign", "campaign_id,reach,impressions,spend,unique_outbound_clicks"],
       ["account", "reach,impressions,spend,unique_outbound_clicks"],

@@ -2,6 +2,7 @@
 
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useTranslations } from "next-intl";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { cn } from "cn";
@@ -12,7 +13,7 @@ import { Select } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 // Types only: the server modules stay out of the browser bundle.
 import type { Tree, TreeFilters } from "@/lib/ads-tree";
-import { type FigureKey, parseStats, STATS_COOKIE, TREE_VIEWS, type TreeView, VIEW_COOKIE } from "@/lib/tree-stats";
+import { type FigureKey, needsWhole, parseStats, STATS_COOKIE, TREE_VIEWS, type TreeView, VIEW_COOKIE } from "@/lib/tree-stats";
 import { setCookie, useCookie } from "@/lib/use-cookie";
 import { BulkStatus } from "./bulk-status";
 import { CampaignCard } from "./campaign-card";
@@ -27,6 +28,8 @@ type Props = ListContext & {
   rows: ListRow[];
   total: number;
   listed: Tree["listed"];
+  /** Every day of the period was read. */
+  whole: boolean;
   sort: Sort;
   dir: Dir;
   view: TreeView;
@@ -51,7 +54,7 @@ function change(here: string, values: Record<string, string | null>) {
  * The campaigns, ad sets or ads of an account (feature 022) as a table or as cards, with the statistics the member
  * picked, their order, and the selection for pausing or resuming several at once.
  */
-export function CampaignList({ rows, total, listed, sort, dir, view, stats, maxBulk, ...context }: Props) {
+export function CampaignList({ rows, total, listed, whole, sort, dir, view, stats, maxBulk, ...context }: Props) {
   const t = useTranslations("campaigns");
   const controls = useTranslations("changes.controls");
   const results = useTranslations("adAccount.analysis.results");
@@ -121,6 +124,18 @@ export function CampaignList({ rows, total, listed, sort, dir, view, stats, maxB
           className="ms-auto"
         />
       </div>
+
+      {!whole && needsWhole([...picked, sort]) && (
+        <p className="max-w-prose text-sm text-text-secondary">
+          {t.rich("partial", {
+            link: (chunks) => (
+              <Link href={`/accounts/${accountId}#backfill-title`} className="underline underline-offset-4 hover:text-foreground">
+                {chunks}
+              </Link>
+            ),
+          })}
+        </p>
+      )}
 
       {view === "cards" ? (
         <ul aria-label={t(`levels.${level}`)} className="grid grid-cols-1 gap-5 @xl/main:grid-cols-2 @4xl/main:grid-cols-3 @7xl/main:grid-cols-4">

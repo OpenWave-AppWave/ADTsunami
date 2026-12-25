@@ -256,11 +256,14 @@ curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v
 - `POST` needs an `Idempotency-Key` header: the same request sent again applies once. `PATCH /leads/{id}` needs the
   `version` you read; `409` means the lead changed meanwhile.
 - `GET /ad-accounts/{id}/analysis` says what cost per lead its verdicts compare with in `basis`: `target` (the account's
-  target), `average` (the account's own average of the period) or `campaign` (one campaign's own maximum, when the answer is
-  about that campaign alone). An item whose campaign has its own maximum carries it in `maxCostPerLeadMinor` and is judged
-  by that instead of `basis`; `null` means the campaign has none.
+  target) or `average` (the account's own average of the period). An item whose campaign has its own maximum carries it in
+  `maxCostPerLeadMinor` and is judged by that instead; `null` means the campaign has none.
 - In the same answer `roasLeads` is the amounts of won leads (`revenueMinor`) divided by spend, and `roasMeta` the
-  purchases Meta credits to the ads (`purchaseValueMinor`) divided by spend. `null` means not known, not zero.
+  purchases Meta credits to the ads (`purchaseValueMinor`) divided by spend. `purchases`, `purchaseValueMinor` and
+  `roasMeta` are `null` when Meta reported no purchase in the period, and also when some of its days are not known: the
+  two are not told apart. `outboundClicks` is `null` only when days are not known. `roasLeads` is `null` when days or leads
+  are not known, when the campaign or ad is not for leads that come into the app, when no won lead has an amount in the
+  account's currency, and without spend.
 - To follow changes, ask `GET /leads` with `updatedSince` set to a minute before your previous round began, and skip an
   `id` and `updatedAt` you already have.
 - A key can make 120 requests a minute. Deactivating a member, resetting their password by email or giving them a

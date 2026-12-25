@@ -3,7 +3,7 @@ import { ad, adAccount, adset, breakdownCache, campaign, metaConnection } from "
 import { MEMBER_TIMEOUT_MS } from "@/lib/ads-http";
 import type { Breakdown, BreakdownLevel } from "@/lib/ads-types";
 import { backfillLimit } from "@/lib/ad-backfill";
-import { type Connection, later, PRESSURE_PAUSE_MS, type Provider, providerFor, syncWindow } from "@/lib/ads-sync";
+import { type Connection, later, pauseFor, type Provider, providerFor, syncWindow } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
 import type { Dimension } from "@/lib/meta-insights";
 import { allow } from "@/lib/rate-limit";
@@ -66,10 +66,7 @@ export async function breakdownFor(memberId: string, request: BreakdownRequest, 
     }
     return { ok: false, error: error.kind === "invalid" ? "not_available" : "meta_unavailable" };
   }
-  // Usage close to Meta's limits pauses the account (or the whole connection) as the sync does.
-  const pause = new Date(now.getTime() + PRESSURE_PAUSE_MS);
-  if (result.value.pressure === "account") await db.update(adAccount).set({ waitUntil: later(adAccount.waitUntil, pause) }).where(eq(adAccount.id, adAccountId));
-  if (result.value.pressure === "connection") await db.update(metaConnection).set({ waitUntil: later(metaConnection.waitUntil, pause) }).where(eq(metaConnection.id, row.connection.id));
+  await pauseFor(result.value.pressure, adAccountId, row.connection.id, now);
   const values = { segments: result.value.segments, resultType: result.value.resultType, fetchedAt: now };
   await db.transaction(async (tx) => {
     await tx.delete(breakdownCache).where(and(eq(breakdownCache.adAccountId, adAccountId), lt(breakdownCache.fetchedAt, new Date(now.getTime() - TTL_MS))));

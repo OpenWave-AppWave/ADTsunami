@@ -67,6 +67,29 @@ export async function backfillState(adAccountId: string) {
   return row ?? null;
 }
 
+/**
+ * Whether every day of the account from `since` on was read: the sync's window, what older rows and "Fetch older data"
+ * reach back to, or all there is once that is done. A first row after `since` alone says nothing: the account may have
+ * spent nothing before, or nobody asked.
+ */
+export async function storedWhole(adAccountId: string, since: string): Promise<boolean> {
+  const [row] = await db
+    .select({
+      syncedAt: adAccount.lastSyncedAt,
+      timeZone: adAccount.timeZone,
+      status: adBackfill.status,
+      nextUntil: adBackfill.nextUntil,
+      fetchedSince: adBackfill.fetchedSince,
+      first: sql<string | null>`(select min(d.day)::text from ad_day d where d.ad_account_id = ${adAccount.id})`,
+    })
+    .from(adAccount)
+    .leftJoin(adBackfill, eq(adBackfill.adAccountId, adAccount.id))
+    .where(eq(adAccount.id, adAccountId));
+  if (!row) return false;
+  if (row.status === "done") return true;
+  return [row.first, row.fetchedSince, row.nextUntil && addDays(row.nextUntil, 1), row.syncedAt && syncWindow(row.timeZone, row.syncedAt).since].some((day) => day && day <= since);
+}
+
 /** Claims running backfills of tracked accounts whose source is not waiting, each under a fenced lease. */
 export async function claimBackfills(limit = ACCOUNTS_PER_TICK, now = new Date()): Promise<Claim[]> {
   const result = await db.execute<{ ad_account_id: string; lease: string }>(sql`

@@ -34,7 +34,7 @@ import {
 } from "@/lib/ads-http";
 import { type CreativeRead, graphPreviewHtml, parseGraphCreative, type PreviewFormat, previewSrc } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { type AdAccountInfo, type AdInfo, type AdPixel, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type Outcome, ownStatus, type ProviderError, type PeriodById, type VideoState, type Window } from "@/lib/ads-types";
+import { type AdAccountInfo, type AdInfo, type AdPixel, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type Outcome, ownStatus, type ProviderError, type PeriodAnswer, type PeriodById, type VideoState, type Window } from "@/lib/ads-types";
 import { type FormStatus, formStatus, LIVE_FORM_FIELDS, type LiveForm, readLiveForm } from "@/lib/lead-form";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { addPeriodRows, BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows, PERIOD_FIELDS, periodRow } from "@/lib/meta-insights";
@@ -635,9 +635,10 @@ export async function searchLocations(credentials: NativeCredentials, q: string,
  * Read for frequency alerts (feature 010), fatigue (012), the comparison (016) and the campaigns view (026). Deleted and
  * archived ads count, as in the sync.
  */
-export async function insightsReach(credentials: NativeCredentials, accountId: string, level: PeriodLevel, since: string, until: string, options: Options = {}): Promise<Outcome<PeriodById>> {
+export async function insightsReach(credentials: NativeCredentials, accountId: string, level: PeriodLevel, since: string, until: string, options: Options = {}): Promise<Outcome<PeriodAnswer>> {
   const found: PeriodById = {};
   let after: string | undefined;
+  let pressure: Window["pressure"] = null;
   for (let n = 0; n < MAX_PAGES; n++) {
     if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("meta", "GET", `/act_${accountId}/insights`, {
@@ -657,8 +658,9 @@ export async function insightsReach(credentials: NativeCredentials, accountId: s
     const parsed = page(periodRow).safeParse(result.body);
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     addPeriodRows(found, parsed.data.data, level, accountId);
+    pressure = pressure === "connection" ? pressure : (usagePressure(result.headers) ?? pressure);
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
-    if (!after) return { ok: true, value: found };
+    if (!after) return { ok: true, value: { objects: found, pressure } };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
 }

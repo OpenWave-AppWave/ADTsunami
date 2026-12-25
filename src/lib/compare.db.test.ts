@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ad, adAccount, adDay, adset, campaign, lead, metaConnection } from "@/db/schema";
 import { objectReach } from "@/lib/ads-sync";
@@ -145,6 +145,16 @@ describe("one side", () => {
     const [early, late] = await Promise.all([sideFigures(o, { since: "2026-11-20", until: "2026-11-30" }), sideFigures(o, { since: "2026-12-01", until: "2026-12-03" })]);
     expect([early.totals.spend, early.totals.leads, early.totals.days]).toEqual([70, 0, 11]);
     expect([late.totals.spend, late.totals.leads, late.totals.days]).toEqual([150, 3, 3]);
+    // The first stored day is 25 November, and nobody asked for older ones.
+    expect([early.totals.partial, late.totals.partial]).toEqual([true, undefined]);
+    await db.update(campaign).set({ objective: "OUTCOME_SALES" }).where(eq(campaign.id, "9501"));
+    try {
+      const ofAd = await compareObject("ad", "7501");
+      if (!ofAd) throw new Error("not found");
+      expect((await sideFigures(ofAd, period)).totals.otherGoal).toBe(true);
+    } finally {
+      await db.update(campaign).set({ objective: "OUTCOME_LEADS" }).where(eq(campaign.id, "9501"));
+    }
   });
 
   it("reports the funnel and how fast leads were first contacted", async () => {
@@ -207,7 +217,7 @@ describe("object reach", () => {
       ({
         reach: async (level: string, accountId: string, since: string, until: string) =>
           level === "adset"
-            ? (calls.push(`adset|${accountId}|${since}|${until}`), { ok: true as const, value: { "8501": { reach: 4000, impressions: 15000 } } })
+            ? (calls.push(`adset|${accountId}|${since}|${until}`), { ok: true as const, value: { objects: { "8501": { reach: 4000, impressions: 15000 } } } })
             : (calls.push(level), { ok: false as const, error: { kind: "transient" as const, code: "x" } }),
       }) as never;
     expect(await objectReach("adset", "951", "8501", period.since, period.until, { provider })).toBe(4000);

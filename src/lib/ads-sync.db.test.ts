@@ -65,7 +65,7 @@ describe("ad sets and ads of the account (feature 022)", () => {
       campaigns: async () => ({ ok: true, value: [{ id: "61", name: "Campaign 61", objective: null, status: "active", dailyBudget: null, lifetimeBudget: null, budgetRemaining: null }] }),
       adsets: async () => (await during(), adsets),
       ads: async () => ads,
-      reach: async () => ({ ok: true, value: {} }),
+      reach: async () => ({ ok: true, value: { objects: {} } }),
       breakdown: async () => ({ ok: true, value: { segments: [], resultType: null } }),
     };
     expect(await syncAccount(claim, { provider: async () => provider })).toBe("synced");

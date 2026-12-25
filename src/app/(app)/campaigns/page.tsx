@@ -271,7 +271,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
               </p>
             }
           >
-            <PeriodNote read={readPeriod(user.id, account.id, f.period, levels)} />
+            <PeriodNote read={readPeriod(user.id, account.id, f.period, levels)} known={() => knownPeriod(account.id, f.period, levels)} shown={Object.keys(period).length} />
           </Suspense>
         )}
         {tree.rows.length > 0 ? (
@@ -288,6 +288,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             stats={store.get(STATS_COOKIE)?.value}
             total={tree.total}
             listed={tree.listed}
+            whole={tree.whole}
             changeable={access === "ok"}
             maxBulk={BULK_MAX}
             here={href({}, f.page)}
@@ -342,14 +343,20 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
   );
 }
 
-/** Once Meta's figures of the whole period are read, the page renders again with them; else one line says why they are missing. */
-async function PeriodNote({ read }: { read: ReturnType<typeof readPeriod> }) {
+/**
+ * Once Meta's figures of the whole period are read, the page renders again with them; else one line says why they are
+ * missing, and what was read before that is shown all the same (`shown`: how many levels the page already has).
+ */
+async function PeriodNote({ read, known, shown }: { read: ReturnType<typeof readPeriod>; known: () => ReturnType<typeof knownPeriod>; shown: number }) {
   const [t, error] = await Promise.all([getTranslations("campaigns.period"), read]);
-  return error ? (
-    <p role="status" className="max-w-prose text-sm text-text-secondary">
-      {t(error)}
-    </p>
-  ) : (
-    <RefreshOnce />
+  if (!error) return <RefreshOnce />;
+  const more = Object.keys(await known().catch(() => ({}))).length > shown;
+  return (
+    <>
+      {more && <RefreshOnce />}
+      <p role="status" className="max-w-prose text-sm text-text-secondary">
+        {t(error)}
+      </p>
+    </>
   );
 }

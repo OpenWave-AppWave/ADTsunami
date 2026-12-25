@@ -9,7 +9,11 @@ CREATE TABLE "period_cache" (
 	CONSTRAINT "period_cache_level_check" CHECK ("period_cache"."level" in ('account', 'campaign', 'adset', 'ad'))
 );
 --> statement-breakpoint
-ALTER TABLE "ad_day" ADD COLUMN "outbound_clicks" bigint;--> statement-breakpoint
-ALTER TABLE "ad_day" ADD COLUMN "purchases" bigint;--> statement-breakpoint
-ALTER TABLE "ad_day" ADD COLUMN "purchase_value" numeric(20, 6);--> statement-breakpoint
+-- Before the columns: a running sync locks ad_account first and ad_day later, so the other order can deadlock with it.
 ALTER TABLE "period_cache" ADD CONSTRAINT "period_cache_ad_account_id_ad_account_id_fk" FOREIGN KEY ("ad_account_id") REFERENCES "public"."ad_account"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "ad_day" ADD COLUMN "outbound_clicks" bigint;
+--> statement-breakpoint
+ALTER TABLE "ad_day" ADD COLUMN "purchases" bigint;
+--> statement-breakpoint
+ALTER TABLE "ad_day" ADD COLUMN "purchase_value" numeric(20, 6);

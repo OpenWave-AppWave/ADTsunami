@@ -236,11 +236,15 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   average or the digest's ranking; alerts take Meta's count when it is higher. Such places show `LeadsUnreadNote` or the same in
   words. Everything else on the account is judged as always; only autopilot stops for the whole account.
 - People do not add up over days or objects: reach and unique outbound clicks come only from one read of the whole period
-  (`readPeriod`), their totals only from Meta's row of the account, open campaign or ad set, and frequency and the cost of
-  a unique click use the impressions and spend of that same read. They are read only when shown, sorted by or exported
-  (`needsPeriod`), after the page has rendered; a failed or slow read shows "—" with one line why. Outbound clicks
-  and purchases of `ad_day` are unknown for the whole period when one of its days is (`sumsOf`, and `READ_AS` in
-  `ads-tree.ts` for sorting), and purchases also when Meta reported none. ROAS from leads needs leads that are known.
+  (`readPeriod`), their totals only from Meta's row of the account, open campaign or ad set and only while the list holds
+  everything that was shown in it, and frequency and the cost of a unique click use the impressions and spend of that same
+  read. They are read only when shown, sorted by or exported (`needsPeriod`), after the page has rendered; a failed or slow
+  read shows "—" with one line why. These reads take at most 20 queries an hour per ad account, so the sync has room.
+- A period is whole only when `storedWhole` (`ad-backfill.ts`) says so: a day that was never fetched has no row to be
+  unknown in. Without it, or with a day of the row stored before they were read, outbound clicks, purchases and ROAS are
+  null (`sumsOf`, `ratiosOf`; `orderBy` in `ads-tree.ts` for sorting), and the page points to "Fetch older data". Purchases,
+  their value and ROAS by Meta are null also when Meta reported no purchase at all, so null there never means one of the two for
+  sure. ROAS from leads needs known leads that come into the app, and totals take only what leads are bought with (as `cac`).
 - A list from Meta or Zernio that announces more without a cursor is an error. An empty list, or one that leaves out the
   parent of a living object, never marks anything deleted (`storeObjects`).
 - A new ad goes only on a Page the ad account may promote (`livePages`), read again before the summary. For an EU

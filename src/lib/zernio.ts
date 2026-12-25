@@ -23,7 +23,7 @@ import {
   type SEARCH_LOCALES,
   waitFor,
 } from "@/lib/ads-http";
-import { type AdAccountInfo, type AdInfo, type AdPixel, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type ListedAd, type Outcome, ownStatus, type ProviderError, type PeriodById, type VideoState, type Window } from "@/lib/ads-types";
+import { type AdAccountInfo, type AdInfo, type AdPixel, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type ListedAd, type Outcome, ownStatus, type ProviderError, type PeriodAnswer, type PeriodById, type VideoState, type Window } from "@/lib/ads-types";
 import { LIVE_FORM_FIELDS, type LiveForm, readLiveForm } from "@/lib/lead-form";
 import { formItem, type ListedForm, listedForm } from "@/lib/meta-graph";
 import { addPeriodRows, BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows, PERIOD_FIELDS, periodRow } from "@/lib/meta-insights";
@@ -795,7 +795,7 @@ export async function searchLocations(key: string, accountId: string, adAccountI
 const periodPage = z.object({ data: z.array(periodRow).max(500), pagination });
 
 /** What Meta counts over a whole period, of the ad account or of each object of one level, through Zernio's raw Meta query (`insightsReach` of meta-graph.ts). */
-export async function insightsReach(key: string, accountId: string, adAccountId: string, level: PeriodLevel, since: string, until: string, options: Options = {}): Promise<Outcome<PeriodById>> {
+export async function insightsReach(key: string, accountId: string, adAccountId: string, level: PeriodLevel, since: string, until: string, options: Options = {}): Promise<Outcome<PeriodAnswer>> {
   const found: PeriodById = {};
   let cursor: string | undefined;
   for (let n = 0; n < 20; n++) {
@@ -811,7 +811,7 @@ export async function insightsReach(key: string, accountId: string, adAccountId:
     if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
     addPeriodRows(found, parsed.data.data, level, adAccountId);
     cursor = nextOf(parsed.data.pagination);
-    if (!cursor) return { ok: true, value: found };
+    if (!cursor) return { ok: true, value: { objects: found } };
   }
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
 }

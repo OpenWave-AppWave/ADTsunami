@@ -64,7 +64,7 @@ const dayRow = (campaignId: string, day: string, spend: string, adId = `${campai
 });
 const noCampaigns = async () => ({ ok: true as const, value: [] });
 const notRead = async () => ({ ok: false as const, error: { kind: "transient" as const, code: "timeout" } });
-const noReach = async () => ({ ok: true as const, value: {} });
+const noReach = async () => ({ ok: true as const, value: { objects: {} } });
 const noBreakdown = async () => ({ ok: true as const, value: { segments: [], resultType: null } });
 const provider = (days: Outcome<Window>, campaigns: () => Promise<Outcome<CampaignInfo[]>> = noCampaigns) => async () => ({
   list: listOk([]),

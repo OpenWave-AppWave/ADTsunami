@@ -221,8 +221,8 @@ describe("insightsReach", () => {
       return json({ data: [{ ad_id: body.cursor ? "2" : "1", reach: 10, impressions: 20, unique_outbound_clicks: [{ action_type: "outbound_click", value: "3" }] }], pagination: { nextCursor: more ? "c1" : null, hasMore: more } });
     });
     const figures = { reach: 10, impressions: 20, spend: 0, uniqueOutboundClicks: 3 };
-    expect(await insightsReach("key", "acc_1", "7788", "ad", "2026-12-01", "2026-12-07")).toEqual({ ok: true, value: { "1": figures, "2": figures } });
-    expect(await insightsReach("key", "acc_1", "7788", "account", "2026-12-01", "2026-12-07")).toEqual({ ok: true, value: { "7788": figures } });
+    expect(await insightsReach("key", "acc_1", "7788", "ad", "2026-12-01", "2026-12-07")).toEqual({ ok: true, value: { objects: { "1": figures, "2": figures } } });
+    expect(await insightsReach("key", "acc_1", "7788", "account", "2026-12-01", "2026-12-07")).toEqual({ ok: true, value: { objects: { "7788": figures } } });
     expect(bodies.map((b) => (b.fields as string[]).join())).toEqual(["ad_id,reach,impressions,spend,unique_outbound_clicks", "ad_id,reach,impressions,spend,unique_outbound_clicks", "reach,impressions,spend,unique_outbound_clicks"]);
   });
 });

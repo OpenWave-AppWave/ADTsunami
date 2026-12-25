@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { PeriodFigures } from "@/db/schema";
-import { accountTotals, DAY_SUMS, LEAD_SUMS, FORMATS, parseAnalysisFilters, type PERIODS, type Ratio, RATIOS, ratiosOf, type Sums, sumsOf, videoAds } from "@/lib/ad-analysis";
+import { accountTotals, DAY_SUMS, LEAD_SUMS, FORMATS, parseAnalysisFilters, type PERIODS, type Ratio, RATIOS, ratiosOf, type Sums, sumsOf, videoAds, wonAmounts } from "@/lib/ad-analysis";
+import { storedWhole } from "@/lib/ad-backfill";
 import type { ScoreRules } from "@/lib/ad-score-rules";
 import { ownBasis, verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
 import { counted, forLeads, otherObjective } from "@/lib/counted";
@@ -128,9 +129,14 @@ export type Tree = {
    * their leads; its target (`maxCpl`: the open campaign's own) is null while leads are missing and it is over it. Results of more than one kind do not add up and stay null.
    */
   totals: Figures & { otherSpend: number; target: number | null; maxCpl: number | null };
+  /** Every day of the period was read. Else purchases, outbound clicks, ROAS and the total of people are not known. */
+  whole: boolean;
   /** Why the leads of some ads are not known: no row that holds one is judged by those that may be missing. */
   unread: LeadsUnread | null;
-  /** The same of the listed rows, all pages of them; null without any. What does not add up is Meta's row of the scope, unknown in a searched or filtered list. */
+  /**
+   * The same of the listed rows, all pages of them; null without any. What does not add up is Meta's row of the scope,
+   * unknown in a searched or filtered list and while the list leaves out something that was shown (an archived campaign).
+   */
   listed: (Sums & Record<Ratio, number | null> & { maxCpl: null }) | null;
 };
 
@@ -213,26 +219,30 @@ const READ_AS: Partial<Record<keyof Sums, string>> = {
 };
 const columnOf = (key: keyof Sums) => `(${READ_AS[key] ?? `f.${snake(key)}`})`;
 
-function orderBy(sort: TreeFilters["sort"]): SQL {
+/** What a period with missing days would show as if it were all of it. */
+const OF_ALL_DAYS: TreeFilters["sort"][] = ["outboundClicks", "purchases", "purchaseValue", "roasMeta", "roasLeads"];
+
+function orderBy(sort: TreeFilters["sort"], whole: boolean): SQL {
+  if (!whole && OF_ALL_DAYS.includes(sort)) return sql`null::numeric`;
   if (sort === "name") return sql`f.name`;
   if (sort === "budget") return sql`coalesce(f.daily_budget, f.lifetime_budget)`;
   if (sort === "maxCpl") return sql`f.max_cpl`;
   if (!(sort in RATIOS)) return sql.raw(columnOf(sort as keyof Sums));
   const [amount, by] = RATIOS[sort as Ratio];
   const ratio = `${columnOf(amount)}::numeric / nullif(${columnOf(by)}, 0)`;
-  return sql.raw(sort === "roasLeads" ? `case when not f.leads_unread then ${ratio} end` : ratio);
+  return sql.raw(sort === "roasLeads" ? `case when f.for_leads and not f.leads_unread then ${ratio} end` : ratio);
 }
 
 /**
  * Totals of many campaigns: `bought_` columns hold what leads were bought with, `mixed` whether results are of more than
- * one kind; `whole` is Meta's own row of all of it, the only total of what does not add up.
+ * one kind; `people` is Meta's own row of all of it, the only total of what does not add up; `whole`: no day is missing.
  */
-function totalled(r: Record<string, unknown>, prefix = "", whole?: PeriodFigures, leadsUnread = false) {
-  const all = sumsOf(r, prefix);
-  const sums = { ...all, ...periodSums(whole), results: r[`${prefix}mixed`] ? null : all.results };
+function totalled(r: Record<string, unknown>, { prefix = "", people, leadsUnread = false, whole = true }: { prefix?: string; people?: PeriodFigures; leadsUnread?: boolean; whole?: boolean } = {}) {
+  const all = sumsOf(r, prefix, whole);
+  const sums = { ...all, ...periodSums(people), results: r[`${prefix}mixed`] ? null : all.results };
   const bought = sumsOf(r, `${prefix}bought_`);
-  const { cpl, costPerQualified, cac } = ratiosOf(bought);
-  return { sums: { ...sums, ...ratiosOf(sums, leadsUnread), cpl, costPerQualified, cac }, otherSpend: all.spend - bought.spend };
+  const { cpl, costPerQualified, cac, roasLeads } = ratiosOf(bought, leadsUnread || !whole);
+  return { sums: { ...sums, ...ratiosOf(sums), cpl, costPerQualified, cac, roasLeads }, otherSpend: all.spend - bought.spend };
 }
 
 const NOTHING: Before = { spend: 0, leads: 0, cpl: null };
@@ -264,13 +274,14 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
   const daysOf = (p: Period) => sql`d.ad_account_id = ${account.id} and d.day between ${p.since} and ${p.until}`;
   const leadsOf = (p: Period) => sql`l.ad_account_id = ${account.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${p.since} and ${p.until}`;
   const known = await knowledgeOf(account.id, f.period);
-  const [scope, totals, stored] = await Promise.all([
+  const [scope, totals, whole, stored] = await Promise.all([
     openScope(account.id, f),
     accountTotals(account, f.period, known),
+    storedWhole(account.id, f.period.since),
     db.execute<{ whole: boolean | null }>(sql`select min(d.day) <= ${earlier.since} whole from ad_day d where d.ad_account_id = ${account.id}`),
   ]);
   const { unread } = known;
-  if (!scope) return { rows: [], total: 0, counts: { campaign: 0, adset: 0, ad: 0 }, campaign: null, adset: null, totals: { ...totalled({}).sums, before: null, change: null, otherSpend: 0, target: totals.target, maxCpl: null }, unread, listed: null };
+  if (!scope) return { rows: [], total: 0, counts: { campaign: 0, adset: 0, ad: 0 }, campaign: null, adset: null, totals: { ...totalled({}).sums, before: null, change: null, otherSpend: 0, target: totals.target, maxCpl: null }, whole, unread, listed: null };
   const elsewhere = [...known.elsewhere.ad];
   const comparable = stored.rows[0].whole === true;
   const against = (now: Before, before: Before) => (comparable ? { before, change: changeOf(now, before) } : { before: null, change: null });
@@ -279,9 +290,9 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
   const children = (parent: SQL, table: SQL) => sql`select ${parent} k, count(*) n from ${table} where ad_account_id = ${account.id} and coalesce(own_status, '') not in ('archived', 'deleted') group by 1`;
   const childCounts = { campaign: children(sql`campaign_id`, sql`adset`), adset: children(sql`adset_id`, sql`ad`), ad: sql`select null::text k, 0 n` }[f.level];
   const inScope = (alias: "d" | "l") => (scope.adset ? sql` and ${sql.raw(alias)}.adset_id = ${scope.adset.id}` : scope.campaign ? sql` and ${sql.raw(alias)}.campaign_id = ${scope.campaign.id}` : sql``);
-  const whole = scope.adset ? period.adset?.[scope.adset.id] : scope.campaign ? period.campaign?.[scope.campaign.id] : period.account?.[account.id];
+  const people = scope.adset ? period.adset?.[scope.adset.id] : scope.campaign ? period.campaign?.[scope.campaign.id] : period.account?.[account.id];
   // The campaign of an open ad set shows the figures of that ad set alone, as its days and leads do.
-  const own = scope.adset && scope.campaign && f.level === "campaign" ? { [scope.campaign.id]: whole } : (period[f.level] ?? {});
+  const own = scope.adset && scope.campaign && f.level === "campaign" ? { [scope.campaign.id]: people } : (period[f.level] ?? {});
   // With leads missing a cost is at most what it says: under the target it is, over it nobody knows.
   const inside = scope.adset ? known.unknown.adset.has(scope.adset.id) : scope.campaign ? known.unknown.campaign.has(scope.campaign.id) : unread !== null;
   const scopeTotals = async () =>
@@ -294,13 +305,12 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
             from ad_day d left join v on v.id = d.ad_id where ${daysOf(f.period)}${inScope("d")}
           ) a, (
             select ${LEAD_SUMS}, count(*) filter (where ${forLeads("l", elsewhere)}) bought_leads, count(*) filter (where l.qualified_at is not null and ${forLeads("l", elsewhere)}) bought_qualified,
-              count(*) filter (where l.stage = 'won' and ${forLeads("l", elsewhere)}) bought_won
+              count(*) filter (where l.stage = 'won' and ${forLeads("l", elsewhere)}) bought_won,
+              ${wonAmounts(forLeads("l", elsewhere))} bought_revenue
             from lead l where ${leadsOf(f.period)}${inScope("l")}
           ) b`)
       ).rows[0],
-      "",
-      whole,
-      inside,
+      { people, leadsUnread: inside, whole },
     );
   const scopeBefore = async (): Promise<Before> => {
     const [r] = (
@@ -332,11 +342,11 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
       )
       select g.*, ${f.level === "ad" ? sql`(select y.creative->>'format' from ad y where y.id = g.id) format, ${hasImage(sql`g.id`)}` : sql`null format, false has_media, false has_thumbnail`}
       from (
-        select f.*, a.*, row_number() over (order by ${orderBy(f.sort)} ${sql.raw(f.dir)} nulls last, f.name, f.id) n
+        select f.*, a.*, row_number() over (order by ${orderBy(f.sort, whole)} ${sql.raw(f.dir)} nulls last, f.name, f.id) n
         from f, (
           select ${columns(SUM_KEYS.map((key) => `sum(${snake(key)}) all_${snake(key)}`))}, min(result_type) <> max(result_type) all_mixed, bool_or(leads_unread) all_leads_unread,
             ${columns(UNKNOWN.map((key) => `sum(${key}) all_${key}`))},
-            ${columns((["spend", ...LEAD_KEYS] as const).map((key) => `sum(${key}) filter (where for_leads) all_bought_${key}`))}
+            ${columns((["spend", ...LEAD_KEYS, "revenue"] as const).map((key) => `sum(${key}) filter (where for_leads) all_bought_${key}`))}
           from f
         ) a
         order by n limit ${limit} offset ${(f.page - 1) * limit}
@@ -345,6 +355,8 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
     scopeTotals(),
     comparable ? scopeBefore() : NOTHING,
   ]);
+  // Meta's row holds everything of the scope; a list that leaves out what was shown (archived, deleted) has other sums.
+  const covers = whole && !f.q && !f.state && Number(page.rows[0]?.all_impressions ?? 0) === now.sums.impressions;
   const creatives = f.view === "cards" && f.level !== "ad" ? await bestAds(column, page.rows.map((r) => r.id as string), daysOf(f.period)) : null;
   const wanted = scope.maxCpl ?? totals.target;
   const target = inside && !(now.sums.cpl !== null && wanted !== null && now.sums.cpl <= wanted) ? null : wanted;
@@ -353,9 +365,9 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
   const tabs = { campaign: Number(counts.rows[0].campaign), adset: Number(counts.rows[0].adset), ad: Number(counts.rows[0].ad) };
   return {
     rows: page.rows.map((r) => {
-      const sums = sumsOf(r);
+      const sums = sumsOf(r, "", whole);
       const leadsUnread = r.leads_unread === true;
-      const figures = { ...sums, ...ratiosOf(sums, leadsUnread) };
+      const figures = { ...sums, ...ratiosOf(sums, leadsUnread || r.for_leads === false || !whole) };
       const [spend, leads] = [Number(r.before_spend ?? 0), Number(r.before_leads ?? 0)];
       const major = (r.daily_budget ?? r.lifetime_budget) as string | null;
       // Stored with two decimals, which a currency without them does not take.
@@ -385,7 +397,8 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
     campaign: scope.campaign,
     adset: scope.adset,
     totals: { ...now.sums, ...against(now.sums, before), otherSpend: now.otherSpend, target, maxCpl: scope.maxCpl },
+    whole,
     unread,
-    listed: page.rows[0] ? { ...totalled(page.rows[0], "all_", f.q || f.state ? undefined : whole, page.rows[0].all_leads_unread === true).sums, maxCpl: null } : null,
+    listed: page.rows[0] ? { ...totalled(page.rows[0], { prefix: "all_", people: covers ? people : undefined, leadsUnread: page.rows[0].all_leads_unread === true, whole }).sums, maxCpl: null } : null,
   };
 }

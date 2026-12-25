@@ -89,6 +89,8 @@ export type ReachById = Record<string, { reach: number; impressions: number }>;
 export type ReachLevel = "campaign" | "adset" | "ad";
 /** The same read with everything it brings (feature 026); level `account` has one entry, under the ad account's id. */
 export type PeriodById = Record<string, PeriodFigures>;
+/** `pressure`: Meta's usage headers asked to slow down (Zernio passes none). */
+export type PeriodAnswer = { objects: PeriodById; pressure?: Window["pressure"] };
 
 export type ProviderError =
   /** connection: the token or key no longer works (needs reconnect); account: no access to one ad account. Never retried. */

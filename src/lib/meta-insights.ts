@@ -92,6 +92,9 @@ const id = z.string().regex(/^\d{1,32}$/);
 export const periodRow = z.object({ campaign_id: id.optional(), adset_id: id.optional(), ad_id: id.optional(), reach: people.optional(), impressions: people.optional(), spend: decimal.optional(), unique_outbound_clicks: z.unknown().optional() });
 export const PERIOD_FIELDS = ["reach", "impressions", "spend", "unique_outbound_clicks"] as const;
 
+/** The people a row says were reached; null without a row, and when there are impressions nobody saw: Meta left the reach out. */
+export const reachOf = (p: { reach: number; impressions: number } | undefined) => (!p || (p.reach === 0 && p.impressions > 0) ? null : p.reach);
+
 /** Rows of a period into `found`, by the id of their level; the account's one row under `accountId`. */
 export function addPeriodRows(found: PeriodById, rows: z.infer<typeof periodRow>[], level: PeriodLevel, accountId: string) {
   for (const r of rows) {

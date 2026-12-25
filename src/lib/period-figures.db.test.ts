@@ -1,25 +1,37 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { adAccount, metaConnection, type PeriodLevel, periodCache } from "@/db/schema";
 import type { Outcome, PeriodById } from "@/lib/ads-types";
-import type { Provider } from "@/lib/ads-sync";
+import { accountReach, objectReach, type Provider } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
+import { insightsReach } from "@/lib/meta-graph";
 import { knownPeriod, readPeriod } from "@/lib/period-figures";
 
 // Feature 026: Meta's figures of a whole period, read once per account, level and period. These tests own the ads tables.
 const connectionId = randomUUID();
-const ACCOUNT = "981";
+let ACCOUNT = "981";
 const FIGURES = { reach: 400, impressions: 1000, spend: 12.5, uniqueOutboundClicks: 8 };
 const both: PeriodLevel[] = ["campaign", "account"];
 let n = 0;
+let accounts = 9810;
 /** A period no other test asked for: a failed read is not repeated for a minute. */
 const fresh = () => ({ since: `2026-01-${String(++n).padStart(2, "0")}`, until: "2026-02-28" });
 
 function source(answer: (level: PeriodLevel) => Outcome<PeriodById> | Promise<Outcome<PeriodById>> = (level) => ({ ok: true, value: { [level === "account" ? ACCOUNT : "9"]: FIGURES } })) {
   const calls: string[] = [];
-  const provider = async () => ({ reach: async (level: PeriodLevel, id: string, since: string, until: string) => (calls.push(`${level}|${id}|${since}|${until}`), answer(level)) }) as unknown as Provider;
+  const provider = async () => ({ reach: async (level: PeriodLevel, id: string, since: string, until: string) => {
+      calls.push(`${level}|${id}|${since}|${until}`);
+      const said = await answer(level);
+      return said.ok ? { ok: true, value: { objects: said.value } } : said;
+    },
+  }) as unknown as Provider;
   return { calls, provider };
+}
+async function newAccount() {
+  const id = String(++accounts);
+  await db.insert(adAccount).values({ id, name: `Sklep ${id}`, status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId });
+  return id;
 }
 const waits = async () => (await db.select({ until: adAccount.waitUntil }).from(adAccount).where(eq(adAccount.id, ACCOUNT)))[0].until;
 const clean = () => db.execute(sql`delete from ad_account; delete from meta_connection`);
@@ -27,12 +39,13 @@ const clean = () => db.execute(sql`delete from ad_account; delete from meta_conn
 beforeAll(async () => {
   await clean();
   await db.insert(metaConnection).values({ id: connectionId, kind: "native", label: "Native", accountsListedAt: new Date() });
-  await db.insert(adAccount).values({ id: ACCOUNT, name: "Sklep 981", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId });
 });
 beforeEach(async () => {
   await db.delete(periodCache);
-  await db.update(adAccount).set({ waitUntil: null }).where(eq(adAccount.id, ACCOUNT));
+  // An account of its own for every test: what one read counts against the account's hour.
+  ACCOUNT = await newAccount();
 });
+afterEach(() => vi.unstubAllGlobals());
 afterAll(async () => {
   await clean();
   await db.$client.end();
@@ -100,15 +113,55 @@ describe("readPeriod", () => {
     expect(calls).toEqual([]);
   });
 
-  it("allows a member 60 reads an hour; what is known costs none", async () => {
+  it("allows a member 60 reads an hour, and all members together 20 queries of one account; what is known costs none", async () => {
     const { calls, provider } = source();
     const member = randomUUID();
-    const days = Array.from({ length: 61 }, (_, i) => ({ since: `2025-0${1 + Math.floor(i / 28)}-${String(1 + (i % 28)).padStart(2, "0")}`, until: "2025-12-31" }));
+    const days = Array.from({ length: 21 }, (_, i) => ({ since: `2025-01-${String(1 + i).padStart(2, "0")}`, until: "2025-12-31" }));
     const said = [];
-    for (const period of days) said.push(await readPeriod(member, ACCOUNT, period, ["ad"], { provider }));
-    expect(said).toEqual([...Array(60).fill(null), "rate_limited"]);
-    expect(calls).toHaveLength(60);
+    for (const period of days) said.push(await readPeriod(randomUUID(), ACCOUNT, period, ["ad"], { provider }));
+    expect(said).toEqual([...Array(20).fill(null), "rate_limited"]);
+    expect(calls).toHaveLength(20);
+    expect(await waits()).toBeNull();
     expect(await readPeriod(member, ACCOUNT, days[0], ["ad"], { provider })).toBeNull();
-    expect(await readPeriod(randomUUID(), ACCOUNT, days[60], ["ad"], { provider })).toBeNull();
+    const more = [];
+    for (let i = 0; i < 61; i++) more.push(await readPeriod(member, await newAccount(), days[0], ["ad"], { provider }));
+    expect(more).toEqual([...Array(60).fill(null), "rate_limited"]);
+  });
+
+  it("counts every page of a long list against the account's hour", async () => {
+    const long = Object.fromEntries(Array.from({ length: 9_600 }, (_, i) => [String(i + 1), FIGURES]));
+    const { provider } = source(() => ({ ok: true, value: long }));
+    expect(await readPeriod(randomUUID(), ACCOUNT, fresh(), ["ad"], { provider })).toBeNull();
+    expect(await readPeriod(randomUUID(), ACCOUNT, fresh(), ["ad"], { provider })).toBe("rate_limited");
+  });
+});
+
+describe("answers of Meta itself", () => {
+  /** The native read with Meta's answer stubbed. */
+  const native = (row: object, headers: Record<string, string> = {}) => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ data: [row] }), { headers }));
+    const credentials = { appId: "1", appSecret: "s", token: "t" };
+    return async () => ({ reach: (level: PeriodLevel, id: string, since: string, until: string) => insightsReach(credentials, id, level, since, until) }) as unknown as Provider;
+  };
+
+  it("usage close to Meta's limit pauses the account, or its whole connection, and the figures are kept", async () => {
+    const throttle = (usage: object) => ({ "x-fb-ads-insights-throttle": JSON.stringify(usage) });
+    const period = fresh();
+    expect(await readPeriod(randomUUID(), ACCOUNT, period, ["account"], { provider: native({ reach: "4", impressions: "9" }, throttle({ acc_id_util_pct: 80 })) })).toBeNull();
+    expect((await waits())?.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
+    expect((await knownPeriod(ACCOUNT, period, ["account"])).account?.[ACCOUNT]).toMatchObject({ reach: 4 });
+    ACCOUNT = await newAccount();
+    await readPeriod(randomUUID(), ACCOUNT, fresh(), ["account"], { provider: native({ reach: "4", impressions: "9" }, throttle({ app_id_util_pct: 80 })) });
+    const connectionWaits = async () => (await db.select({ until: metaConnection.waitUntil }).from(metaConnection))[0].until;
+    expect((await connectionWaits())?.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
+    await db.update(metaConnection).set({ waitUntil: null });
+  });
+
+  it("a reach Meta leaves out is unknown in Statistics and in the comparison too, never 0", async () => {
+    const { since, until } = fresh();
+    expect(await accountReach(ACCOUNT, since, until, { provider: native({ impressions: "5000", spend: "10" }) })).toBeNull();
+    expect(await objectReach("campaign", ACCOUNT, `${ACCOUNT}1`, since, until, { provider: native({ campaign_id: `${ACCOUNT}1`, impressions: "5000" }) })).toBeNull();
+    const other = fresh();
+    expect(await accountReach(ACCOUNT, other.since, other.until, { provider: native({ reach: "0", impressions: "0" }) })).toBe(0);
   });
 });

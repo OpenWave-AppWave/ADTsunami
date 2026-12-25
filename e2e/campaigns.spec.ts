@@ -134,8 +134,9 @@ test("cards and the picked statistics are remembered, and the same in the table"
 
 /** What a row, or the line with the totals, says under a header of the table. */
 async function figure(line: ReturnType<typeof row>, column: string) {
+  // The table comes after the page's skeleton, and a throw inside `expect.poll` would end the waiting.
+  await expect(table().getByRole("columnheader", { name: column, exact: true })).toBeVisible();
   const at = (await table().getByRole("columnheader").allTextContents()).findIndex((text) => text.trim() === column);
-  expect(at, column).toBeGreaterThan(-1);
   return (await line.locator("td, th").nth(at).textContent())?.replace(/\s+/g, " ").trim();
 }
 const totalsLine = () => table().getByRole("row").filter({ hasText: t.listed });
@@ -157,6 +158,12 @@ test("reach, frequency and ROAS stand in the table; people are never added up, a
   await expect.poll(() => figure(row("Zimowa wyprzedaż"), t.columns.reach)).toBe("6,000");
   expect(await figure(totalsLine(), t.columns.reach)).toBe("—");
   await expect(table().getByRole("columnheader", { name: t.columns.reach, exact: true })).toHaveAttribute("aria-sort", "descending");
+
+  // Older than what was fetched: part of a period does not stand as all of it, and one line says where to get the rest.
+  await page.goto("/campaigns?period=90d");
+  const partial = page.getByText(t.partial.split("<link>")[0].trim());
+  await expect(partial.getByRole("link")).toHaveAttribute("href", "/accounts/1001#backfill-title");
+  expect(await figure(row("Zimowa wyprzedaż"), t.columns.roasMeta)).toBe("—");
 
   // The name and the menu stay in view at the end of a wide table.
   await page.goto("/campaigns");

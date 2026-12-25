@@ -2686,7 +2686,8 @@
         "cac": "CAC",
         "revenue": "Przychód",
         "roas": "ROAS"
-      }
+      },
+      "partial": "Konto {account}: nie mamy wszystkich dni z tego okresu, dlatego nie liczymy częstotliwości ani ROAS. <link>Pobierz starsze dane</link>"
     },
     "delta": {
       "up": "Więcej o {value} niż A",
@@ -3631,7 +3632,7 @@
         "hookRate": "Jaka część wyświetleń filmu trwała co najmniej 3 sekundy.",
         "holdRate": "Jaka część odtworzeń od 3 sekund dotarła do końca filmu albo do 15 sekund.",
         "maxCpl": "Najwyższy koszt leada, na jaki kampanię stać. Ustawiasz go przy kampanii.",
-        "reach": "Ile osób zobaczyło reklamę choć raz. Osób nie da się dodawać, więc sumę podaje Meta. Przy wyszukiwaniu i filtrze stanu sumy nie ma.",
+        "reach": "Ile osób zobaczyło reklamę choć raz. Osób nie da się dodawać, więc sumę podaje Meta. Nie ma jej, gdy lista nie pokazuje wszystkiego: przy wyszukiwaniu, filtrze albo ukrytych zarchiwizowanych kampaniach.",
         "frequency": "Ile razy średnio jedna osoba zobaczyła reklamę w tym okresie.",
         "outboundClicks": "Kliknięcia, które wyprowadziły poza aplikacje Meta, na przykład na Twoją stronę.",
         "uniqueOutboundClicks": "Ile osób kliknęło i wyszło poza aplikacje Meta. Każda osoba liczy się raz.",
@@ -3641,7 +3642,7 @@
         "purchaseValue": "Kwota tych zakupów według Meta, w walucie konta.",
         "roasMeta": "Wartość zakupów według Meta podzielona przez wydatki, w walucie konta. Meta liczy zakupy w czasie ustawionym w zestawie reklam, domyślnie do 7 dni po kliknięciu i do 1 dnia po wyświetleniu.",
         "revenue": "Kwoty wygranych leadów pozyskanych w tym okresie, w walucie konta. Kwoty w innych walutach się nie liczą.",
-        "roasLeads": "Kwoty wygranych leadów z tej aplikacji podzielone przez wydatki, w walucie konta. Liczą się leady pozyskane w tym okresie, bez względu na to, kiedy kupiły, więc czas, w którym Meta liczy zakupy, nie ma tu znaczenia."
+        "roasLeads": "Kwoty wygranych leadów z tej aplikacji podzielone przez wydatki, w walucie konta. Liczą się leady pozyskane w tym okresie, bez względu na to, kiedy kupiły, więc czas, w którym Meta liczy zakupy, nie ma tu znaczenia. Bez kampanii o innym celu i reklam, z których leady trafiają poza aplikację."
       }
     },
     "switch": "Wyświetlanie: {name}",
@@ -3739,7 +3740,8 @@
       "rate_limited": "Zasięgu i unikalnych kliknięć na razie nie ma, bo było za dużo odczytów z Meta. Spróbuj za godzinę.",
       "slow": "Meta długo nie podaje zasięgu i unikalnych kliknięć. Odśwież stronę za chwilę.",
       "unavailable": "Nie udało się odczytać z Meta zasięgu i unikalnych kliknięć. Odśwież stronę za kilka minut."
-    }
+    },
+    "partial": "Nie mamy wszystkich dni z tego okresu, dlatego nie pokazujemy zakupów, kliknięć wychodzących, ROAS ani sumy zasięgu. <link>Pobierz starsze dane</link>"
   },
   "campaignPage": {
     "fallbackTitle": "Kampania",

@@ -240,6 +240,25 @@ describe("evaluation", () => {
     expect((await evaluateAlerts(later(120), deps)).resolved).toBe(1);
   });
 
+  it("frequency: nothing opens for an archived or deleted campaign, and an open alert of one is resolved", async () => {
+    await rule({ kind: "frequency_above", threshold: 3, windowDays: 7, scope: "account:801" });
+    const deps = { reach: async () => ({ c801: { reach: 1000, impressions: 5000 } }) };
+    const [{ status }] = await db.select({ status: campaign.status }).from(campaign).where(eq(campaign.id, "c801"));
+    const set = (to: typeof status) => db.update(campaign).set({ status: to }).where(eq(campaign.id, "c801"));
+    try {
+      await set("archived");
+      expect((await evaluateAlerts(NOW, deps)).opened).toBe(0);
+      await set("active");
+      expect((await evaluateAlerts(later(60), deps)).opened).toBe(1);
+      // Impressions of nobody: Meta left the reach out, which does not close an alert.
+      expect((await evaluateAlerts(later(90), { reach: async () => ({ c801: { reach: 0, impressions: 5000 } }) })).resolved).toBe(0);
+      await set("deleted");
+      expect((await evaluateAlerts(later(120), deps)).resolved).toBe(1);
+    } finally {
+      await set(status);
+    }
+  });
+
   it("frequency: a figure its column cannot hold is not judged, and the rules after it still are", async () => {
     await rule({ kind: "frequency_above", threshold: 3, windowDays: 7, scope: "account:801" });
     await rule({ kind: "budget_ending", threshold: 90 });
@@ -279,7 +298,7 @@ describe("campaign reach cache", () => {
     const value = { c801: { reach: 100, impressions: 400 } };
     const provider = async () =>
       ({
-        reach: async () => (calls++, fail ? { ok: false as const, error: { kind: "transient" as const, code: "x" } } : { ok: true as const, value }),
+        reach: async () => (calls++, fail ? { ok: false as const, error: { kind: "transient" as const, code: "x" } } : { ok: true as const, value: { objects: value } }),
       }) as never;
     expect(await campaignReach("801", 7, "2026-12-10", "2026-12-16", { provider, now: NOW })).toEqual(value);
     expect(await campaignReach("801", 7, "2026-12-10", "2026-12-16", { provider, now: later(59) })).toEqual(value);
