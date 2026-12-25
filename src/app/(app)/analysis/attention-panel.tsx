@@ -11,7 +11,7 @@ const SHOWN = 5;
 const TONE = { over: "danger", noLeads: "danger", rejected: "danger", tired: "warning" } as const;
 
 /** FR-4: what to look at first, each with why and a way to it. Nothing is changed from here. */
-export async function AttentionPanel({ panel: { account, attention, unread, whole }, className }: { panel: AnalysisPanel; className?: string }) {
+export async function AttentionPanel({ panel: { account, attention, unread, whole, failed }, className }: { panel: AnalysisPanel; className?: string }) {
   const [t, format] = await Promise.all([getTranslations("analysis"), getFormatter()]);
   const say = { t, format, currency: account.currency };
   const line = (a: Attention) => (
@@ -31,6 +31,14 @@ export async function AttentionPanel({ panel: { account, attention, unread, whol
   return (
     <Panel variant="plain" aria-labelledby="panel-attention" title={<span id="panel-attention">{t("attention.title")}</span>} description={t("attention.intro")} className={className} bodyClassName="grid gap-3">
       {unread && <LeadsUnreadNote unread={unread} />}
+      {(["rejected", "tired"] as const).map(
+        (part) =>
+          failed.includes(part) && (
+            <p key={part} role="status" className="text-sm text-destructive">
+              {t(`failed.${part}`)}
+            </p>
+          ),
+      )}
       {attention.length === 0 ? (
         <p className="text-sm text-text-secondary">{t(whole.now ? "attention.none" : "attention.notJudged")}</p>
       ) : (

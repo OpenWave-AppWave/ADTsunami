@@ -25,7 +25,7 @@ export async function AnalysisFrame({ accounts, account, tab, period, keep, cont
         title={t("title")}
         actions={
           accounts.length > 0 && (
-            <LiveFilterForm aria-label={t("tabs.label")} keep={keep} className="flex max-w-full flex-wrap items-end gap-2 max-sm:w-full">
+            <LiveFilterForm aria-label={t("filters")} keep={keep} className="flex max-w-full flex-wrap items-end gap-2 max-sm:w-full">
               <Select name="account" aria-label={t("account")} defaultValue={account?.id ?? ""} allValue={accounts[0].id} placeholder={t("account")} options={accounts.map((a) => ({ value: a.id, label: a.name }))} className="w-64 max-w-full min-w-0 max-sm:flex-1" />
               {controls}
             </LiveFilterForm>

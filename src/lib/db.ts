@@ -3,7 +3,8 @@ import { drizzle } from "drizzle-orm/node-postgres";
 
 // Without a timeout a stalled database would hang every request, health checks included.
 export const db = drizzle({
-  connection: { connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 },
+  // Queries over an account run for tenths of a second and are planned as if for minutes: compiling them took most of the time.
+  connection: { connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000, options: "-c jit=off" },
 });
 
 // A connection the database ends (a restart, a failover) is an event, and one nobody listens to ends the process: the

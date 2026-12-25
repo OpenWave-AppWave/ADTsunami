@@ -115,6 +115,68 @@ describe("analysisPanel", () => {
     expect((await panel()).headline).toMatchObject({ qualified: { value: 5, previous: 2, change: 1.5 }, won: { value: 0, previous: 2, change: -1 }, roasLeads: { value: 0, previous: 20 } });
   });
 
+  it("compares a day that is not over with the same hours of the one before", async () => {
+    // Noon, in an account whose days are UTC days; the last sync was at nine.
+    const noon = new Date(`${day(1)}T12:00:00Z`);
+    const utc = { ...account, timeZone: "UTC" };
+    await track(utc, { lastSyncedAt: new Date(`${day(1)}T09:00:00Z`) });
+    await run("71", [0, 0], [0, 0]);
+    const inside = { adAccountId: account.id, campaignId: "71", adsetId: "571", adId: "971" };
+    await db.insert(adDay).values([[1, 75], [2, 200]].map(([back, spend]) => ({ ...inside, day: day(back), spend: String(spend), impressions: BigInt(spend * 10), clicks: BigInt(0), linkClicks: BigInt(spend) })));
+    const at = (back: number, hour: string, n: number) => Array.from({ length: n }, () => ({ ...inside, metaLeadId: `p${++ids}`, source: "native" as const, createdTime: new Date(`${day(back)}T${hour}:00:00Z`) }));
+    await db.insert(lead).values([...at(1, "08", 6), ...at(2, "08", 6), ...at(2, "20", 6)]);
+    await knowLeads();
+    const p = await analysisPanel(utc, { since: day(1), until: day(1) }, DEFAULT_SCORE_RULES, noon);
+    // Three eighths of yesterday's 200, and its leads of the morning only.
+    expect(p).toMatchObject({ untilNow: true, whole: { now: true, before: true }, headline: { spend: { value: 75, previous: 75 }, leads: { value: 6, previous: 6 }, cpl: { change: 0 } }, changes: { leads: { change: 0 } }, summary: { state: "same", estimated: true } });
+    expect(p.funnel[0]).toMatchObject({ count: 750, previous: 750 });
+    // Yesterday against the day before it is over, and compared whole.
+    expect(await analysisPanel(utc, { since: day(2), until: day(2) }, DEFAULT_SCORE_RULES, noon)).toMatchObject({ untilNow: false, headline: { spend: { value: 200 }, leads: { value: 12 } }, summary: { estimated: false } });
+  });
+
+  it("judges no costs over days the sync has not reached, says when the figures end, and draws only stored days", async () => {
+    const stopped = new Date(`${day(3)}T12:00:00Z`);
+    await track(account, { lastSyncedAt: stopped });
+    await run("81", [300, 10], [300, 10]);
+    await knowLeads();
+    const p = await panel();
+    expect(p).toMatchObject({ whole: { now: false, before: true }, storedUntil: stopped.toISOString(), summary: { state: "incomplete" }, headline: { cpl: { value: null } }, changes: null });
+    expect(p.series.points.map((d) => d.date)).toEqual([7, 6, 5, 4, 3].map(day));
+    // A period that ended before the sync stopped is as good as ever.
+    expect((await panel(account, { since: day(10), until: day(5) })).whole.now).toBe(true);
+    await db.update(adAccount).set({ lastSyncedAt: now, storedSince: day(4) });
+    expect(await panel()).toMatchObject({ whole: { now: false }, storedUntil: null, series: { points: [{ date: day(4) }, { date: day(3), spend: 300, leads: 10 }, { date: day(2) }, { date: day(1) }] } });
+    // Today: an hour without a sync is usual, a morning is not.
+    const live = { since: day(6), until: today };
+    await db.update(adAccount).set({ lastSyncedAt: new Date(now.getTime() - 36e5), storedSince: day(29) });
+    expect((await panel(account, live)).whole.now).toBe(true);
+    await db.update(adAccount).set({ lastSyncedAt: new Date(now.getTime() - 7 * 36e5) });
+    expect((await panel(account, live)).whole.now).toBe(false);
+  });
+
+  it("tells unread leads of the period before from those of this one", async () => {
+    await track();
+    await run("85", [300, 10], [300, 10]);
+    await run("86", [0, 0], [300, 10]);
+    await knowLeads();
+    await db.execute(sql`update ad set creative = creative || '{"leadFormId":"3999"}' where id = '986'`);
+    const p = await panel();
+    expect(p).toMatchObject({ leadsComplete: false, unread: null, summary: { state: "leadsUnknown" }, headline: { cpl: { value: 30 } } });
+    expect(p.changes?.rows.map((r) => r.id)).toEqual(["85"]);
+  });
+
+  it("keeps the rest when one part cannot be read, and names it", async () => {
+    await track();
+    await run("88", [300, 10], [300, 10]);
+    await knowLeads();
+    await db.execute(sql`alter table ad_score rename to ad_score_away`);
+    try {
+      expect(await panel()).toMatchObject({ failed: ["tired"], headline: { spend: { value: 300 } }, summary: { state: "same" } });
+    } finally {
+      await db.execute(sql`alter table ad_score_away rename to ad_score`);
+    }
+  });
+
   it("lists what needs attention once each: costs, rejected and tired ads that still run", async () => {
     await track();
     await db.insert(adAccountGoal).values({ adAccountId: account.id, targetCpl: "20" });

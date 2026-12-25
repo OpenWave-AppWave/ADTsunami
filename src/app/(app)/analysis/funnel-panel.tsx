@@ -8,15 +8,15 @@ import { Badge } from "@/components/ui/badge";
 import { hitClass } from "@/components/ui/control";
 import type { AnalysisPanel, FunnelStep } from "@/lib/analysis-panel";
 
-/** FR-5: from an impression to a won lead: how many got to each step, what part of the step before, and where it got worse. */
-export async function FunnelPanel({ panel: { funnel, leadsComplete }, href }: { panel: AnalysisPanel; href: string }) {
+/** FR-5: from an impression to a won lead: how many got to each step, what part of the step before (of the leads, after them), and where it got worse. */
+export async function FunnelPanel({ panel: { funnel, leadsComplete }, href }: { panel: AnalysisPanel; href: string | null }) {
   const [t, all, format] = await Promise.all([getTranslations("analysis.funnel"), getTranslations("stats.delta"), getFormatter()]);
   const percent = (v: number) => format.number(v, { style: "percent", maximumFractionDigits: v < 0.1 ? 2 : 0 });
   const step = (s: FunnelStep) => (
     <li key={s.step} className="grid grid-cols-[minmax(0,1fr)_auto] content-start items-baseline gap-x-4 gap-y-1 p-3 @3xl/main:grid-cols-1">
       <span className="text-sm text-text-secondary">{t(`steps.${s.step}`)}</span>
       <span className="figure text-right text-2xl @3xl/main:text-left">{s.count === null ? <span className="text-sm text-muted-foreground">{t("noData")}</span> : format.number(s.count)}</span>
-      {s.rate !== null && s.of && s.of !== "won" && (
+      {s.rate !== null && s.of && (
         <span className="col-span-full grid gap-1.5">
           <Gauge value={Math.min(1, s.rate)} of={1} />
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-secondary">
@@ -35,9 +35,11 @@ export async function FunnelPanel({ panel: { funnel, leadsComplete }, href }: { 
       title={<span id="panel-funnel">{t("title")}</span>}
       description={`${t("intro")}${leadsComplete ? "" : ` ${t("known")}`}`}
       action={
-        <Link href={href} className={cn(hitClass, "text-sm text-text-secondary underline decoration-text-decor underline-offset-4 hover:text-foreground")}>
-          {t("stats")}
-        </Link>
+        href && (
+          <Link href={href} className={cn(hitClass, "text-sm text-text-secondary underline decoration-text-decor underline-offset-4 hover:text-foreground")}>
+            {t("stats")}
+          </Link>
+        )
       }
     >
       {funnel.some((s) => s.count) ? (

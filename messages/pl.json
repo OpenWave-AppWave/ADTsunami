@@ -3245,8 +3245,9 @@
         "network": "Nie udało się wczytać podziału. Sprawdź połączenie i spróbuj ponownie."
       },
       "loadingExpect": "Zwykle kilka sekund. Tabela pojawi się tutaj.",
-      "versus": "{change} {lane, select, scale {taniej} stop {drożej} other {}}",
-      "notEnough": "Za mało danych"
+      "versus": "{direction, select, over {o {change} drożej} other {o {change} taniej}}",
+      "notEnough": "Za mało danych",
+      "noResults": "bez wyników"
     }
   },
   "scores": {
@@ -5124,10 +5125,13 @@
       "overview": "Przegląd",
       "details": "Szczegóły"
     },
+    "filters": "Konto i filtry",
     "account": "Konto reklamowe",
     "period": "Okres",
     "range": "{range} w porównaniu z {previous}.",
     "running": "Dzisiejszy dzień jeszcze trwa.",
+    "sameHour": "Dzisiejszy dzień jeszcze trwa, więc poprzedni okres liczymy do tej samej godziny. Jego wydatki i wyświetlenia z ostatniego dnia są szacowane.",
+    "estimated": "ok. {change}",
     "unknownAccount": {
       "title": "Tego konta nie śledzimy",
       "body": "Konto z adresu nie istnieje albo nikt go nie śledzi. Wybierz inne z listy albo zacznij je śledzić.",
@@ -5141,7 +5145,13 @@
     "stored": {
       "now": "Nie mamy wszystkich dni z tego okresu. Kosztów, ocen i zmian nie pokazujemy, bo brakuje części wydatków.",
       "before": "Nie mamy wszystkich dni z poprzedniego okresu, więc nie ma z czym porównać.",
-      "fetch": "Pobierz starsze dane"
+      "fetch": "Pobierz starsze dane",
+      "ends": "Dane konta kończą się {time}, przed końcem tego okresu. Kosztów, ocen i zmian nie pokazujemy, bo brakuje części wydatków."
+    },
+    "failed": {
+      "trend": "Nie udało się wczytać wykresu dzień po dniu. Odśwież stronę.",
+      "rejected": "Nie udało się sprawdzić, które reklamy Meta odrzuciła. Odśwież stronę.",
+      "tired": "Nie udało się sprawdzić, które reklamy są zmęczone. Odśwież stronę."
     },
     "resultTitle": "Wynik okresu",
     "summary": {
@@ -5150,29 +5160,34 @@
       "otherGoals": "Całe wydatki, {spend}, poszły na kampanie o innym celu niż leady z formularzy.",
       "leadsUnknown": "Nie znamy wszystkich leadów, więc nie powiemy, czy jest lepiej czy gorzej. Wydatki to {spend}.",
       "noBefore": "{count, plural, =0 {Nie ma jeszcze leada, a wydatki to {spend}.} one {Wydatki {spend} dały # leada za {cpl}.} few {Wydatki {spend} dały # leady, średnio po {cpl}.} many {Wydatki {spend} dały # leadów, średnio po {cpl}.} other {Wydatki {spend} dały # leada, średnio po {cpl}.}}",
-      "started": "{count, plural, =0 {Reklamy ruszyły w tym okresie i nie ma jeszcze leada. Wydatki to {spend}.} one {Reklamy ruszyły w tym okresie: # lead za {cpl}.} few {Reklamy ruszyły w tym okresie: # leady, średnio po {cpl}.} many {Reklamy ruszyły w tym okresie: # leadów, średnio po {cpl}.} other {Reklamy ruszyły w tym okresie: # leada, średnio po {cpl}.}}",
-      "few": "Za mało leadów, żeby powiedzieć, czy jest lepiej czy gorzej: teraz {count}, poprzednio {countBefore}.",
-      "noLeads": "Gorzej: {spend} wydane i ani jednego leada, a poprzednio było ich {countBefore}.",
+      "started": "{count, plural, =0 {W poprzednim okresie nie było wydatków, a w tym nie ma jeszcze leada. Wydatki to {spend}.} one {W poprzednim okresie nie było wydatków. Teraz jest # lead za {cpl}.} few {W poprzednim okresie nie było wydatków. Teraz są # leady, średnio po {cpl}.} many {W poprzednim okresie nie było wydatków. Teraz jest # leadów, średnio po {cpl}.} other {W poprzednim okresie nie było wydatków. Teraz jest # leada, średnio po {cpl}.}}",
+      "few": "Za mało leadów z formularzy, żeby powiedzieć, czy jest lepiej czy gorzej: teraz {count}, poprzednio {countBefore}.",
+      "noLeads": "Gorzej: wydaliśmy {spend} i nie przyszedł ani jeden lead. Poprzednio było ich {countBefore}.",
       "first": "Lepiej: {count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}} po {cpl}, a poprzednio ani jednego.",
-      "better": "Lepiej: lead kosztuje {cpl}{cost, select, down {, o {change} mniej} other {, prawie tyle co poprzednio}}, a leadów jest {count}{leads, select, up {, o {difference} więcej} other {, prawie tyle samo}}.",
-      "worse": "Gorzej: lead kosztuje {cpl}{cost, select, up {, o {change} więcej} other {, prawie tyle co poprzednio}}, a leadów jest {count}{leads, select, down {, o {difference} mniej} other {, prawie tyle samo}}.",
-      "mixed": "{cost, select, up {Drożej, ale leadów więcej: lead kosztuje {cpl}, o {change} więcej, a leadów jest {count}, o {difference} więcej.} other {Taniej, ale leadów mniej: lead kosztuje {cpl}, o {change} mniej, a leadów jest {count}, o {difference} mniej.}}",
-      "same": "Bez większych zmian: lead kosztuje {cpl}, a leadów jest {count}."
+      "better": "Lepiej: lead kosztuje {cpl}{cost, select, down {, o {change} mniej} other {, prawie tyle co poprzednio}}, a leadów z formularzy jest {count}{leads, select, up {, o {difference} więcej} other {, prawie tyle samo}}.",
+      "worse": "Gorzej: lead kosztuje {cpl}{cost, select, up {, o {change} więcej} other {, prawie tyle co poprzednio}}, a leadów z formularzy jest {count}{leads, select, down {, o {difference} mniej} other {, prawie tyle samo}}.",
+      "mixed": "{cost, select, up {Drożej, ale leadów więcej: lead kosztuje {cpl}, o {change} więcej, a leadów z formularzy jest {count}, o {difference} więcej.} other {Taniej, ale leadów mniej: lead kosztuje {cpl}, o {change} mniej, a leadów z formularzy jest {count}, o {difference} mniej.}}",
+      "same": "Bez wyraźnej zmiany: lead kosztuje {cpl}, a leadów z formularzy jest {count}.",
+      "budget": "Koszt leada bez wyraźnej zmiany: {cpl}. {leads, select, up {Wydatki wyższe o {spendChange}, więc leadów z formularzy jest {count}, o {difference} więcej.} other {Wydatki niższe o {spendChange}, więc leadów z formularzy jest {count}, o {difference} mniej.}}"
     },
     "cause": {
-      "cpl": "Koszt leada najmocniej {direction, select, up {podniosła} other {obniżyła}} kampania „{name}”: {part} z {change}.",
-      "leads": "Liczbę leadów najmocniej {direction, select, up {podniosła} other {obniżyła}} kampania „{name}”: {part} z {change}.",
+      "cpl": "Koszt leada na koncie {direction, select, up {wzrósł o {change}. Najwięcej dołożyła} other {spadł o {change}. Najbardziej obniżyła go}} kampania „{name}”: {direction, select, up {{part}} other {o {part}}}.",
+      "leads": "Leadów z formularzy jest o {change} {direction, select, up {więcej. Najwięcej przybyło} other {mniej. Najwięcej ubyło}} w kampanii „{name}”: {part}.",
       "how": {
         "own": "Jej lead kosztuje teraz {now}, poprzednio {before}.",
         "more": "Dostała większą część wydatków niż poprzednio.",
         "less": "Dostała mniejszą część wydatków niż poprzednio.",
-        "new": "To nowa kampania, poprzednio jej nie było.",
-        "stopped": "Nic już nie wydaje, a poprzednio wydawała.",
+        "new": "W poprzednim okresie nic nie wydała.",
+        "stopped": "W tym okresie nic nie wydała.",
         "dried": "Tym razem nie przyniosła ani jednego leada.",
         "started": "Poprzednio nie miała żadnego leada, teraz ma."
+      },
+      "others": {
+        "cpl": "Inne kampanie {direction, select, up {obniżyły} other {podniosły}} go o {rest}.",
+        "leads": "W innych {direction, select, up {ubyło} other {przybyło}} razem {rest}."
       }
     },
-    "sameAge": "Zakwalifikowane i wygrane z poprzedniego okresu liczymy po takim samym czasie, jaki minął teraz, żeby starsze leady nie miały przewagi.",
+    "sameAge": "Zakwalifikowane, wygrane i ROAS z poprzedniego okresu liczymy tak, jak wyglądały po tym samym czasie. Mogą być niższe niż w Statystykach.",
     "opens": {
       "campaigns": "otwórz w Kampaniach",
       "stats": "otwórz w Statystykach"
@@ -5183,7 +5198,9 @@
       "loading": "Wczytujemy z Meta…",
       "rate_limited": "Za dużo odczytów z Meta. Spróbuj za godzinę.",
       "slow": "Meta długo nie odpowiada. Odśwież stronę za chwilę.",
-      "unavailable": "Nie udało się odczytać z Meta. Odśwież stronę za kilka minut."
+      "unavailable": "Nie udało się odczytać z Meta. Odśwież stronę za kilka minut.",
+      "before": "Nie ma z czym porównać. {reason}",
+      "running": "Bez porównania, bo dzisiejszy dzień jeszcze trwa"
     },
     "changes": {
       "title": "Co się zmieniło",
@@ -5203,8 +5220,8 @@
       "fromTo": "{before} → {now}",
       "fromToWords": "poprzednio {before}, teraz {now}",
       "kinds": {
-        "new": "Nowa",
-        "stopped": "Zatrzymana",
+        "new": "Bez wydatków w poprzednim okresie",
+        "stopped": "Bez wydatków w tym okresie",
         "otherGoal": "Inny cel"
       },
       "noCampaign": "Leady bez kampanii",
@@ -5231,7 +5248,7 @@
     },
     "funnel": {
       "title": "Lejek",
-      "intro": "Tylko kampanie na leady. Procent mówi, jaka część poprzedniego kroku doszła dalej.",
+      "intro": "Tylko kampanie na leady. Kliknięcia to część wyświetleń, a leady to część kliknięć. Spotkania, zakwalifikowane i wygrane to część wszystkich leadów.",
       "known": "Bez reklam, których leadów nie znamy.",
       "steps": {
         "impressions": "Wyświetlenia",
@@ -5244,9 +5261,7 @@
       "of": {
         "impressions": "{rate} wyświetleń",
         "linkClicks": "{rate} kliknięć",
-        "leads": "{rate} leadów",
-        "meetings": "{rate} spotkań",
-        "qualified": "{rate} zakwalifikowanych"
+        "leads": "{rate} leadów"
       },
       "noData": "Brak danych",
       "worst": "Największy spadek",
@@ -5259,7 +5274,7 @@
       "weakest": "Najsłabsze",
       "cpq": "Zakwalifikowany lead za {cpq}, o {change} poniżej średniej konta ({base})",
       "facts": "{spend}, {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}",
-      "noBest": "Żadna reklama nie jest wyraźnie tańsza od reszty.",
+      "noBest": "Żadna reklama nie jest wyraźnie tańsza od celu lub średniej.",
       "noWeakest": "Żadna reklama nie jest wyraźnie za droga.",
       "notEnough": "{count, plural, =0 {W tym okresie nie było reklam zbierających leady z formularzy.} one {Za mało danych: # reklama wydała za mało i ma za mało leadów, żeby ją ocenić.} few {Za mało danych: żadna z # reklam nie ma dość wydatków ani leadów, żeby ją ocenić.} many {Za mało danych: żadna z # reklam nie ma dość wydatków ani leadów, żeby ją ocenić.} other {Za mało danych: żadna z # reklam nie ma dość wydatków ani leadów, żeby ją ocenić.}}",
       "allBest": "Wszystkie do skalowania",
@@ -5269,7 +5284,7 @@
     "segments": {
       "title": "Gdzie i komu się wyświetla",
       "intro": "Koszt wyniku porównujemy ze średnią całego konta.",
-      "mixed": "Konto ma też kampanie o innym celu, więc Meta liczy tu różne wyniki i nie oceniamy ich kosztu."
+      "mixed": "Część wydatków poszła na inny cel niż leady z formularzy, więc Meta liczy tu różne wyniki i nie oceniamy ich kosztu."
     }
   }
 }

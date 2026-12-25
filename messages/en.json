@@ -3245,8 +3245,9 @@
         "network": "The breakdown could not be loaded. Check the connection and try again."
       },
       "loadingExpect": "Usually a few seconds. The table appears here.",
-      "versus": "{change} {lane, select, scale {cheaper} stop {dearer} other {}}",
-      "notEnough": "Not enough data"
+      "versus": "{change} {direction, select, over {dearer} other {cheaper}}",
+      "notEnough": "Not enough data",
+      "noResults": "no results"
     }
   },
   "scores": {
@@ -5124,10 +5125,13 @@
       "overview": "Overview",
       "details": "Details"
     },
+    "filters": "Account and filters",
     "account": "Ad account",
     "period": "Period",
     "range": "{range} compared with {previous}.",
     "running": "Today is still running.",
+    "sameHour": "Today is still running, so the previous period is counted up to the same hour. Its spend and impressions of the last day are estimated.",
+    "estimated": "about {change}",
     "unknownAccount": {
       "title": "This account is not tracked",
       "body": "The account in the address does not exist or nobody tracks it. Pick another one from the list or start tracking it.",
@@ -5141,7 +5145,13 @@
     "stored": {
       "now": "Some days of this period are missing. Costs, verdicts and changes are not shown, because part of the spend is not there.",
       "before": "Some days of the previous period are missing, so there is nothing to compare with.",
-      "fetch": "Fetch older data"
+      "fetch": "Fetch older data",
+      "ends": "The account's figures end on {time}, before this period does. Costs, verdicts and changes are not shown, because part of the spend is not there."
+    },
+    "failed": {
+      "trend": "The day by day chart could not be loaded. Refresh the page.",
+      "rejected": "Could not check which ads Meta rejected. Refresh the page.",
+      "tired": "Could not check which ads are tired. Refresh the page."
     },
     "resultTitle": "Result of the period",
     "summary": {
@@ -5150,29 +5160,34 @@
       "otherGoals": "All of the spend, {spend}, went to campaigns for something else than leads from forms.",
       "leadsUnknown": "We do not know all the leads, so we cannot say whether it is better or worse. The spend is {spend}.",
       "noBefore": "{count, plural, =0 {There is no lead yet, and the spend is {spend}.} one {A spend of {spend} brought # lead for {cpl}.} other {A spend of {spend} brought # leads at {cpl} each on average.}}",
-      "started": "{count, plural, =0 {The ads started in this period and there is no lead yet. The spend is {spend}.} one {The ads started in this period: # lead for {cpl}.} other {The ads started in this period: # leads at {cpl} each on average.}}",
-      "few": "Too few leads to say whether it is better or worse: {count} now, {countBefore} before.",
-      "noLeads": "Worse: {spend} spent without a single lead, and there were {countBefore} before.",
+      "started": "{count, plural, =0 {There was no spend in the previous period, and there is no lead yet in this one. The spend is {spend}.} one {There was no spend in the previous period. Now there is # lead for {cpl}.} other {There was no spend in the previous period. Now there are # leads at {cpl} each on average.}}",
+      "few": "Too few leads from forms to say whether it is better or worse: {count} now, {countBefore} before.",
+      "noLeads": "Worse: we spent {spend} and not a single lead came. There were {countBefore} before.",
       "first": "Better: {count, plural, one {# lead} other {# leads}} at {cpl} each, and there was none before.",
-      "better": "Better: a lead costs {cpl}{cost, select, down {, {change} less} other {, about the same as before}}, and there are {count} leads{leads, select, up {, {difference} more} other {, about as many as before}}.",
-      "worse": "Worse: a lead costs {cpl}{cost, select, up {, {change} more} other {, about the same as before}}, and there are {count} leads{leads, select, down {, {difference} fewer} other {, about as many as before}}.",
-      "mixed": "{cost, select, up {Dearer, but more leads: a lead costs {cpl}, {change} more, and there are {count} leads, {difference} more.} other {Cheaper, but fewer leads: a lead costs {cpl}, {change} less, and there are {count} leads, {difference} fewer.}}",
-      "same": "Little has changed: a lead costs {cpl}, and there are {count} leads."
+      "better": "Better: a lead costs {cpl}{cost, select, down {, {change} less} other {, about the same as before}}, and there are {count} leads from forms{leads, select, up {, {difference} more} other {, about as many as before}}.",
+      "worse": "Worse: a lead costs {cpl}{cost, select, up {, {change} more} other {, about the same as before}}, and there are {count} leads from forms{leads, select, down {, {difference} fewer} other {, about as many as before}}.",
+      "mixed": "{cost, select, up {Dearer, but more leads: a lead costs {cpl}, {change} more, and there are {count} leads from forms, {difference} more.} other {Cheaper, but fewer leads: a lead costs {cpl}, {change} less, and there are {count} leads from forms, {difference} fewer.}}",
+      "same": "No clear change: a lead costs {cpl}, and there are {count} leads from forms.",
+      "budget": "No clear change in the cost per lead: {cpl}. {leads, select, up {The spend is {spendChange} higher, so there are {count} leads from forms, {difference} more.} other {The spend is {spendChange} lower, so there are {count} leads from forms, {difference} fewer.}}"
     },
     "cause": {
-      "cpl": "The campaign “{name}” {direction, select, up {raised} other {lowered}} the cost per lead the most: {part} of {change}.",
-      "leads": "The campaign “{name}” {direction, select, up {raised} other {lowered}} the number of leads the most: {part} of {change}.",
+      "cpl": "The account's cost per lead {direction, select, up {rose by {change}. The campaign “{name}” added the most} other {fell by {change}. The campaign “{name}” lowered it the most}}: {part}.",
+      "leads": "There are {change} {direction, select, up {more leads from forms. The campaign “{name}” gained the most} other {fewer leads from forms. The campaign “{name}” lost the most}}: {part}.",
       "how": {
         "own": "Its lead now costs {now}, before {before}.",
         "more": "It got a larger share of the spend than before.",
         "less": "It got a smaller share of the spend than before.",
-        "new": "It is a new campaign that was not there before.",
-        "stopped": "It no longer spends, and before it did.",
+        "new": "It spent nothing in the previous period.",
+        "stopped": "It spent nothing in this period.",
         "dried": "This time it did not bring a single lead.",
         "started": "It had no lead before, and now it has."
+      },
+      "others": {
+        "cpl": "The other campaigns {direction, select, up {lowered} other {raised}} it by {rest}.",
+        "leads": "The others together {direction, select, up {lost} other {gained}} {rest}."
       }
     },
-    "sameAge": "Qualified and won leads of the previous period are counted after the same time as has passed now, so older leads get no head start.",
+    "sameAge": "Qualified and won leads and ROAS of the previous period are counted as they stood after the same time. They may be lower than in Statistics.",
     "opens": {
       "campaigns": "open in Campaigns",
       "stats": "open in Statistics"
@@ -5183,7 +5198,9 @@
       "loading": "Reading from Meta…",
       "rate_limited": "Too many reads from Meta. Try again in an hour.",
       "slow": "Meta is taking long to answer. Refresh the page in a moment.",
-      "unavailable": "Could not be read from Meta. Refresh the page in a few minutes."
+      "unavailable": "Could not be read from Meta. Refresh the page in a few minutes.",
+      "before": "Nothing to compare with. {reason}",
+      "running": "Not compared, because today is still running"
     },
     "changes": {
       "title": "What changed",
@@ -5203,8 +5220,8 @@
       "fromTo": "{before} → {now}",
       "fromToWords": "before {before}, now {now}",
       "kinds": {
-        "new": "New",
-        "stopped": "Stopped",
+        "new": "No spend in the previous period",
+        "stopped": "No spend in this period",
         "otherGoal": "Other goal"
       },
       "noCampaign": "Leads without a campaign",
@@ -5231,7 +5248,7 @@
     },
     "funnel": {
       "title": "Funnel",
-      "intro": "Campaigns for leads only. The percentage says what part of the step before went on.",
+      "intro": "Campaigns for leads only. Clicks are a part of impressions, and leads a part of clicks. Meetings, qualified and won are a part of all leads.",
       "known": "Without the ads whose leads we do not know.",
       "steps": {
         "impressions": "Impressions",
@@ -5244,9 +5261,7 @@
       "of": {
         "impressions": "{rate} of impressions",
         "linkClicks": "{rate} of clicks",
-        "leads": "{rate} of leads",
-        "meetings": "{rate} of meetings",
-        "qualified": "{rate} of qualified"
+        "leads": "{rate} of leads"
       },
       "noData": "No data",
       "worst": "Fell the most",
@@ -5259,7 +5274,7 @@
       "weakest": "Weakest",
       "cpq": "A qualified lead for {cpq}, {change} under the account's average ({base})",
       "facts": "{spend}, {leads, plural, one {# lead} other {# leads}}",
-      "noBest": "No ad is clearly cheaper than the rest.",
+      "noBest": "No ad is clearly cheaper than the target or the average.",
       "noWeakest": "No ad is clearly too expensive.",
       "notEnough": "{count, plural, =0 {There were no ads collecting leads from forms in this period.} one {Not enough data: # ad has spent too little and has too few leads to judge.} other {Not enough data: none of the # ads has enough spend or leads to judge.}}",
       "allBest": "All to scale",
@@ -5269,7 +5284,7 @@
     "segments": {
       "title": "Where and to whom it is shown",
       "intro": "The cost per result is compared with the whole account's average.",
-      "mixed": "The account also has campaigns for other goals, so Meta counts different results here and their cost is not judged."
+      "mixed": "Part of the spend went to something else than leads from forms, so Meta counts different results here and their cost is not judged."
     }
   }
 }

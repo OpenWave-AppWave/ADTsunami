@@ -35,8 +35,8 @@ export async function ChangesPanel({ panel: { account, changes, leadsComplete },
     </span>
   );
   type Part = { leads: number; cpl: { part: number; own: number; moved: number } | null };
-  /** One line of the table, twice: on a phone its name and what the cost is made of stand above the numbers. `under`: from what to what; `bars` off in the total. */
-  const line = (key: string, name: ReactNode, { leads, cpl }: Part, under: { leads?: ReactNode; cpl?: ReactNode } = {}, bars = true) => {
+  /** One line of the table, twice: on a phone its name and what the cost is made of stand above the numbers, whose row is headed by the name (`plain`) unseen. `under`: from what to what; `bars` off in the total. */
+  const line = (key: string, plain: string, name: ReactNode, { leads, cpl }: Part, under: { leads?: ReactNode; cpl?: ReactNode } = {}, bars = true) => {
     const quiet = cn(wide, number, bars && "text-text-secondary");
     const amount = (text: string, value: number, of: keyof typeof scale) => (
       <span className="grid justify-items-end gap-0.5">
@@ -48,7 +48,7 @@ export async function ChangesPanel({ panel: { account, changes, leadsComplete },
     return (
       <Fragment key={key}>
         <TableRow className="border-0 @xl:hidden">
-          <TableCell colSpan={3} className="h-auto pt-2.5 pb-0 whitespace-normal">
+          <TableCell colSpan={hasCost ? 3 : 2} className="h-auto pt-2.5 pb-0 whitespace-normal">
             {name}
             {cpl && (
               <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-text-secondary">
@@ -62,9 +62,10 @@ export async function ChangesPanel({ panel: { account, changes, leadsComplete },
           </TableCell>
         </TableRow>
         <TableRow>
-          <TableCell className="w-full whitespace-normal @xl:max-w-0">
+          <TableHead scope="row" className="h-auto w-full py-1.5 text-sm font-normal whitespace-normal text-foreground @xl:max-w-0">
+            <span className="sr-only @xl:hidden">{plain}</span>
             <span className="hidden @xl:block">{name}</span>
-          </TableCell>
+          </TableHead>
           <TableCell className={number}>{amount(signed(leads), leads, "leads")}</TableCell>
           {hasCost && (
             <>
@@ -87,7 +88,7 @@ export async function ChangesPanel({ panel: { account, changes, leadsComplete },
           {r.name}
         </Link>
       )}
-      {r.kind !== "running" && <Badge variant={r.kind === "new" ? "info" : "neutral"}>{t(`kinds.${r.kind}`)}</Badge>}
+      {r.kind !== "running" && <Badge variant={r.kind === "new" ? "info" : "neutral"} className="h-auto min-h-5 whitespace-normal">{t(`kinds.${r.kind}`)}</Badge>}
       {r.otherGoal && r.id !== null && <Badge variant="neutral">{t("kinds.otherGoal")}</Badge>}
     </span>
   );
@@ -127,10 +128,10 @@ export async function ChangesPanel({ panel: { account, changes, leadsComplete },
             </TableHeader>
             <TableBody>
               {rows.map((r) =>
-                line(r.id ?? "", campaign(r), { leads: r.leads.part, cpl: r.cpl }, { leads: fromTo(format.number(r.leads.before), format.number(r.leads.now)), cpl: r.cpl && fromTo(cost(r.cpl.before), cost(r.cpl.now)) }),
+                line(r.id ?? "", (r.id && r.name) || t("noCampaign"), campaign(r), { leads: r.leads.part, cpl: r.cpl }, { leads: fromTo(format.number(r.leads.before), format.number(r.leads.now)), cpl: r.cpl && fromTo(cost(r.cpl.before), cost(r.cpl.now)) }),
               )}
               {rest.length > 0 &&
-                line("rest", t("others", { count: rest.length }), {
+                line("rest", t("others", { count: rest.length }), t("others", { count: rest.length }), {
                   leads: add((r) => r.leads.part),
                   cpl: hasCost ? { part: add((r) => r.cpl?.part ?? 0), own: add((r) => r.cpl?.own ?? 0), moved: add((r) => r.cpl?.moved ?? 0) } : null,
                 })}
@@ -138,6 +139,7 @@ export async function ChangesPanel({ panel: { account, changes, leadsComplete },
             <TableFooter className="border-foreground">
               {line(
                 "total",
+                t(leadsComplete ? "total" : "totalKnown"),
                 t(leadsComplete ? "total" : "totalKnown"),
                 { leads: changes.leads.change, cpl: changes.cpl && { ...changes.cpl, part: changes.cpl.change } },
                 { leads: fromTo(format.number(changes.leads.before), format.number(changes.leads.now)), cpl: changes.cpl && fromTo(cost(changes.cpl.before), cost(changes.cpl.now)) },

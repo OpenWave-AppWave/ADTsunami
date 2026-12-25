@@ -7,13 +7,13 @@ import type { AnalysisPanel, Attention, PanelAd } from "@/lib/analysis-panel";
 type Say = { t: ChangeT; format: ChangeFormat; currency: string };
 const words = ({ format, currency }: Say) => ({
   money: (v: number) => format.number(v, { style: "currency", currency }),
-  signed: (v: number) => format.number(v, { style: "currency", currency, signDisplay: "exceptZero" }),
-  share: (v: number) => format.number(Math.abs(v), { style: "percent", maximumFractionDigits: 0 }),
+  share: (v: number) => format.number(Math.abs(v), { style: "percent", maximumFractionDigits: Math.abs(v) < 0.01 ? 1 : 0 }),
 });
 
 /** What happened, in one sentence. */
-export function summaryText(say: Say, { state, cost, leads, figures }: AnalysisPanel["summary"]): string {
+export function summaryText(say: Say, { state, cost, leads, figures, estimated }: AnalysisPanel["summary"]): string {
   const { money, share } = words(say);
+  const change = (v: number) => (estimated ? say.t("estimated", { change: share(v) }) : share(v));
   const { spend, leads: count, cpl } = figures;
   return say.t(`summary.${state}`, {
     spend: money(spend),
@@ -21,7 +21,8 @@ export function summaryText(say: Say, { state, cost, leads, figures }: AnalysisP
     countBefore: count.before,
     difference: Math.abs(count.now - count.before),
     cpl: cpl.now === null ? "—" : money(cpl.now),
-    change: cpl.now === null || !cpl.before ? "" : share(cpl.now / cpl.before - 1),
+    change: cpl.now === null || !cpl.before ? "" : change(cpl.now / cpl.before - 1),
+    spendChange: figures.spendChange === null ? "" : change(figures.spendChange),
     cost,
     leads,
   });
@@ -30,11 +31,13 @@ export function summaryText(say: Say, { state, cost, leads, figures }: AnalysisP
 /** Which campaign moved it the most, and how; null when none stands out. */
 export function causeText(say: Say, { cause }: AnalysisPanel["summary"]): string | null {
   if (!cause) return null;
-  const { money, signed } = words(say);
+  const { money } = words(say);
   const { figure, direction, name, how, part, change, before, now } = cause;
-  const amount = (v: number) => (figure === "cpl" ? signed(v) : say.format.number(v, { signDisplay: "exceptZero" }));
+  const amount = (v: number) => (figure === "cpl" ? money(Math.abs(v)) : say.format.number(Math.abs(v)));
+  // What the others did, when they pulled the other way: else the part is larger than the whole and reads as a mistake.
+  const others = Math.abs(part) > Math.abs(change) && amount(part - change) !== amount(0) ? ` ${say.t(`cause.others.${figure}`, { direction, rest: amount(part - change) })}` : "";
   const why = figure === "cpl" ? ` ${say.t(`cause.how.${how}`, { now: now === null ? "—" : money(now), before: before === null ? "—" : money(before) })}` : "";
-  return `${say.t(`cause.${figure}`, { direction, name, part: amount(part), change: amount(change) })}${why}`;
+  return `${say.t(`cause.${figure}`, { direction, name, part: amount(part), change: amount(change) })}${why}${others}`;
 }
 
 const against = (say: Say, cpl: number, base: number, basis: string) => {

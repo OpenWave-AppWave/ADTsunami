@@ -79,10 +79,13 @@ test("the menu opens the overview: one sentence, the figures with their change, 
   await page.goto("/");
   await page.getByRole("navigation", { name: en.nav.label }).getByRole("link", { name: en.nav.analysis, exact: true }).click();
   await expect(page).toHaveURL(/\/analysis$/);
-  await expect(page.getByText("Worse: a lead costs PLN 20.00, 56% more, and there are 10 leads, 4 fewer.")).toBeVisible();
+  await expect(page.getByText("Worse: a lead costs PLN 20.00, about 56% more, and there are 10 leads from forms, 4 fewer.")).toBeVisible();
   await expect(figure(en.campaigns.columns.spend)).toContainText("230.00");
   await expect(figure(en.campaigns.columns.cpl)).toContainText(en.stats.delta.worse);
   await expect(figure(en.campaigns.columns.reach)).toContainText("12,345");
+  // Today is not over: people reached have no fair period to be held against.
+  await expect(figure(en.campaigns.columns.reach)).toContainText(t.reach.running);
+  await expect(page.getByText(t.sameHour)).toBeVisible();
   // Awareness spends too, which says nothing about the cost of a lead.
   await expect(region(t.resultTitle)).toContainText("PLN 30.00");
   await audit();
@@ -93,7 +96,7 @@ test("what changed adds up to the account's change; every part opens what it is 
   const rows = changes.getByRole("table").locator("tbody tr:visible");
   await expect(rows).toHaveCount(2);
   await expect(rows.filter({ hasText: "Wiosna" })).toContainText(t.changes.kinds.stopped);
-  const cost = async (row: ReturnType<typeof rows.nth>) => Number(plain(await row.locator("td").nth(2).innerText()).match(/^([+-]?)PLN ([\d.]+)/)?.slice(1).join(""));
+  const cost = async (row: ReturnType<typeof rows.nth>) => Number(plain(await row.locator("td").nth(1).innerText()).match(/^([+-]?)PLN ([\d.]+)/)?.slice(1).join(""));
   const total = changes.getByRole("table").locator("tfoot tr:visible");
   expect(await cost(total)).toBe(7.14);
   expect((await cost(rows.nth(0))) + (await cost(rows.nth(1)))).toBeCloseTo(7.14, 1);
@@ -103,6 +106,9 @@ test("what changed adds up to the account's change; every part opens what it is 
   await expect(region(t.ads.title).getByRole("listitem").filter({ hasText: "Zima - remarketing" }).getByRole("link")).toHaveAttribute("href", "/ads/7103");
   // The account also pays for awareness, so Meta's results are of two kinds and are not judged.
   await expect(region(t.segments.title)).toContainText(t.segments.mixed);
+  // Read from Meta only once someone gets there.
+  await expect(region(t.segments.title).getByRole("button", { name: en.ads.breakdown.show })).toBeVisible();
+  await region(t.segments.title).scrollIntoViewIfNeeded();
   await expect(region(t.segments.title).getByRole("row", { name: /Facebook Feed/ })).toContainText("PLN 60.00");
 });
 
@@ -124,6 +130,8 @@ test("an old address of the analysis keeps its filters, and a saved view opens i
   await page.goto("/accounts/1001?level=campaign&period=7d&sort=cpl&utm=x");
   await expect(page).toHaveURL(/\/analysis\/details\?account=1001&period=7d&level=campaign&sort=cpl$/);
   await expect(page.getByRole("table").locator("th[aria-sort]")).toContainText(en.adAccount.analysis.results.columns.cpl);
+  await page.goto("/accounts/1001?level=ad&period=7d&view=cards&page=3");
+  await expect(page).toHaveURL(/\/analysis\/details\?.*page=3/);
   sql("insert into analysis_view (name, query) values ('Panel: stop', 'period=7d&lane=stop');");
   await page.goto("/analysis/details?account=1001");
   await page.getByRole("link", { name: "Panel: stop", exact: true }).click();
@@ -142,6 +150,7 @@ test("a read of Meta that fails says so in its own place and leaves the rest", a
   await page.route("**/api/breakdowns?*", (route) => route.fulfill({ status: 502, json: { ok: false, error: "meta_unavailable" } }));
   await page.goto("/analysis?account=1001&period=this_month");
   await expect(figure(en.campaigns.columns.reach)).toContainText(t.reach.unavailable);
+  await region(t.segments.title).scrollIntoViewIfNeeded();
   await expect(region(t.segments.title).getByText(en.ads.breakdown.errors.meta_unavailable)).toBeVisible();
   await expect(figure(en.campaigns.columns.spend)).toContainText("PLN");
   await fake("/__scenario", { scenario: "ok" });

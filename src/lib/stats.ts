@@ -323,11 +323,15 @@ async function namesFor(level: Level, keys: string[]) {
 /** Spend and leads per day of the period (US4). */
 export async function trend(scope: Scope, p: Period): Promise<{ day: string; spend: number; leads: number }[]> {
   const rows = await db.execute<{ day: string; spend: string; leads: string }>(sql`
-    select g.day::date::text as day,
-      coalesce((select sum(spend) from ad_day d where d.ad_account_id in ${scopeAccounts(scope)} and d.day = g.day::date), 0) spend,
-      (select count(*) from lead l join ad_account a on a.id = l.ad_account_id
-        where l.ad_account_id in ${scopeAccounts(scope)} and ${counted} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date = g.day::date) leads
-    from generate_series(${p.since}::date, ${p.until}::date, interval '1 day') g(day)
+    with s as (
+      select d.day, sum(d.spend) spend from ad_day d where d.ad_account_id in ${scopeAccounts(scope)} and d.day between ${p.since} and ${p.until} group by 1
+    ), n as (
+      select (l.created_time at time zone 'UTC' at time zone a.time_zone)::date as day, count(*) leads
+      from lead l join ad_account a on a.id = l.ad_account_id
+      where l.ad_account_id in ${scopeAccounts(scope)} and ${counted} group by 1
+    )
+    select g.day::date::text as day, coalesce(s.spend, 0) spend, coalesce(n.leads, 0) leads
+    from generate_series(${p.since}::date, ${p.until}::date, interval '1 day') g(day) left join s on s.day = g.day::date left join n on n.day = g.day::date
     order by 1`);
   return rows.rows.map((r) => ({ day: r.day, spend: num(r.spend), leads: num(r.leads) }));
 }

@@ -49,7 +49,12 @@ export default async function AccountPage({ params, searchParams }: Props) {
   const { since, until } = syncWindow(account.timeZone);
   // The analysis was on this page until feature 027: a bookmark with its filters opens where they are now.
   const query = await searchParams;
-  if (account.tracked && isAnalysisQuery(query)) redirect(detailsHref(account.id, viewQuery(new URLSearchParams(Object.entries(query).filter((e): e is [string, string] => typeof e[1] === "string")).toString(), until)));
+  if (account.tracked && isAnalysisQuery(query)) {
+    const view = new URLSearchParams(viewQuery(new URLSearchParams(Object.entries(query).filter((e): e is [string, string] => typeof e[1] === "string")).toString(), until));
+    // A saved view starts on the first page of cards; a bookmark kept its own.
+    if (typeof query.page === "string") view.set("page", query.page);
+    redirect(detailsHref(account.id, view));
+  }
   const [rows, access, backfill, t, format] = await Promise.all([campaignResults(account.id, since, until), accessFor(account.id), backfillState(account.id), getTranslations(), getFormatter()]);
   const now = new Date();
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useFormatter, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import type { BreakdownSegment } from "@/db/schema";
 import { SegmentedControl } from "@/components/segmented-control";
@@ -18,12 +18,12 @@ type State = { status: "loading" } | { status: "ready"; segments: BreakdownSegme
 
 type Props = {
   account: string; level: BreakdownLevel; object: string | null; since: string; until: string; currency: string; /** What is split over which days (the ad page's own text by default). */ intro?: string;
-  /** Read at once, with each cost against the average of all by the team's rules; null: read at once, not judged. */
+  /** Read once it comes into view, with each cost against the average of all by the team's rules; null: the same, not judged. */
   judge?: ScoreRules | null;
 };
 
 /**
- * Meta's figures of one object split by placement, age or gender (feature 020). Nothing is read until the member asks, except with `judge`;
+ * Meta's figures of one object split by placement, age or gender (feature 020). Nothing is read until the member asks, or with `judge` comes to it;
  * each dimension is read once per visit (the server keeps answers 6 hours). Leads from the CRM cannot be split.
  */
 export function BreakdownPanel({ account, level, object, since, until, currency, intro, judge }: Props) {
@@ -31,8 +31,8 @@ export function BreakdownPanel({ account, level, object, since, until, currency,
   const all = useTranslations();
   const errorText = useErrorText("ads.breakdown");
   const format = useFormatter();
-  const [dimension, setDimension] = useState<Dimension | null>(judge === undefined ? null : "placement");
-  const [states, setStates] = useState<Partial<Record<Dimension, State>>>(judge === undefined ? {} : { placement: { status: "loading" } });
+  const [dimension, setDimension] = useState<Dimension | null>(null);
+  const [states, setStates] = useState<Partial<Record<Dimension, State>>>({});
 
   const read = async (next: Dimension): Promise<State> => {
     let state: State = { status: "failed", error: "network" };
@@ -52,15 +52,21 @@ export function BreakdownPanel({ account, level, object, since, until, currency,
     const state = await read(next);
     setStates((s) => ({ ...s, [next]: state }));
   };
+  const start = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (judge !== undefined) void read("placement").then((placement) => setStates((s) => ({ ...s, placement })));
-    // Once: another object or period is another panel (its key).
+    if (judge === undefined || !start.current) return;
+    const seen = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) void load("placement");
+    });
+    seen.observe(start.current);
+    return () => seen.disconnect();
+    // Once: the observed part is gone after the first read, and another object or period is another panel (its key).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!dimension) {
     return (
-      <div className="grid justify-items-start gap-2">
+      <div ref={start} className="grid justify-items-start gap-2">
         <p className="max-w-prose text-sm text-text-secondary">{intro ?? t("intro")}</p>
         <Button type="button" variant="secondary" onClick={() => void load("placement")}>
           {t("show")}
@@ -123,7 +129,7 @@ export function BreakdownPanel({ account, level, object, since, until, currency,
                   <TableCell className="hidden text-right tabular-nums @sm:table-cell">{ratio(s.spend, s.results ?? 0, money)}</TableCell>
                   {judge && (
                     <TableCell className={cn("text-right tabular-nums", s.lane === "scale" ? "text-success" : s.lane === "stop" ? "text-destructive" : "text-muted-foreground")}>
-                      {s.lane === "unknown" ? t("notEnough") : s.change === null ? "—" : t("versus", { lane: s.lane, change: format.number(s.change, { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 0 }) })}
+                      {s.lane === "unknown" ? t("notEnough") : s.change === null ? (s.spend > 0 && !s.results ? t("noResults") : "—") : t("versus", { direction: s.change > 0 ? "over" : "under", change: format.number(Math.abs(s.change), { style: "percent", maximumFractionDigits: Math.abs(s.change) < 0.01 ? 1 : 0 }) })}
                     </TableCell>
                   )}
                 </TableRow>

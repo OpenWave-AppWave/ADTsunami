@@ -250,9 +250,13 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   sure. In Statistics and the dashboard `Totals.whole` does the same for ROAS. ROAS from leads needs known leads that come into the app, and totals take only what leads are bought with (as `cac`).
 - The analysis panel (feature 027) adds no rule of its own: verdicts, tired ads, rejected ads (`rejectedAds`) and what is
   known of leads come from where they are. `splitCost` splits the change of the cost per lead so that the campaigns' parts add
-  up to it exactly (the method is in its comment); keep that when you touch it. Every cost and change needs `storedWhole` of
-  both periods. Meetings, qualified and won leads of the period before count as they stood after the same time, so its
-  numbers can be lower than in Statistics. Reach and the segments are read after the page. An old address with analysis filters
+  up to it exactly (the method is in its comment); keep that when you touch it. Every cost and change needs both periods
+  stored whole: from `ad_account.stored_since` on, and up to a sync that ran after the last day ended (today: within 6 hours).
+  A period that runs into today is compared with the same hours of the one before: its leads are counted up to that hour and
+  the spend and views of its last day scaled by it, an estimate the page names; reach cannot be scaled and is not compared.
+  Meetings, qualified and won leads of the period before count as they stood after the same time, so its numbers can be
+  lower than in Statistics. The sentence blames nothing on chance: one or two leads are no change, and leads that went with
+  the spend at the same cost are neither better nor worse. Reach is read after the page, the segments once they are in view. An old address with analysis filters
   (`/accounts/<id>?level=…`, `isAnalysisQuery`) leads to `/analysis/details`.
 - A list from Meta or Zernio that announces more without a cursor is an error. An empty list, or one that leaves out the
   parent of a living object, never marks anything deleted (`storeObjects`).

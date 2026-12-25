@@ -36,6 +36,14 @@ describe("splitCost", () => {
     expect(parts.every((p) => Math.abs(p.own) < 1e-9 && p.moved > 0)).toBe(true);
   });
 
+  it("lets the period with more of the money say what it buys", () => {
+    // 1 of test money brought 3 leads by chance; then 1,000 brought 25 at 40, and only that is news.
+    const [kept, test] = splitCost([bought(1000, 50, 1000, 50), bought(1, 3, 1000, 25)]) ?? [];
+    expect(test.own + test.moved).toBeGreaterThan(5);
+    expect(Math.abs(test.own)).toBeLessThan(2);
+    expect(kept.own).toBeCloseTo(0, 9);
+  });
+
   it("counts a new or stopped campaign as moved money, by whether it is better than the account", () => {
     const [, cheap] = splitCost([bought(100, 2, 100, 2), bought(0, 0, 100, 10)]) ?? [];
     expect(cheap.own).toBe(0);
@@ -83,6 +91,10 @@ describe("changesOf", () => {
     expect(changes.rows.find((r) => r.id === "o")?.cpl).toBeNull();
   });
 
+  it("keeps the leads of forms apart from the ones that came of something else", () => {
+    expect(changes.rows.find((r) => r.id === "o")).toMatchObject({ leads: { now: 2 }, bought: { now: { spend: 0, leads: 0 } } });
+  });
+
   it("still splits the leads when the cost has nothing to be compared with", () => {
     const first = changesOf([cell("n", true, 100, 4), cell("o", true, 50, 0)], isBought, names);
     expect(first).toMatchObject({ cpl: null, leads: { before: 0, now: 4, change: 4 }, rows: [{ id: "n", kind: "new", cpl: null }] });
@@ -100,6 +112,14 @@ describe("summaryOf", () => {
     ["mixed", { spend: 100, leads: 10 }, { spend: 400, leads: 20 }],
     ["same", { spend: 202, leads: 20 }, { spend: 200, leads: 20 }],
     ["few", { spend: 200, leads: 3 }, { spend: 200, leads: 4 }],
+    ["few", { spend: 200, leads: 1 }, { spend: 200, leads: 5 }],
+    ["few", { spend: 200, leads: 9 }, { spend: 200, leads: 3 }],
+    // One lead fewer for the same money, and two more for slightly more money: chance.
+    ["same", { spend: 200, leads: 5 }, { spend: 200, leads: 6 }],
+    ["same", { spend: 212, leads: 12 }, { spend: 200, leads: 10 }],
+    // Half the money, half the leads.
+    ["budget", { spend: 1000, leads: 50 }, { spend: 2000, leads: 100 }],
+    ["budget", { spend: 2000, leads: 100 }, { spend: 1000, leads: 50 }],
     ["noLeads", { spend: 200, leads: 0 }, { spend: 200, leads: 6 }],
     ["first", { spend: 200, leads: 6 }, { spend: 200, leads: 0 }],
     ["started", { spend: 200, leads: 6 }, { spend: 0, leads: 0 }],
@@ -126,6 +146,30 @@ describe("summaryOf", () => {
   });
 });
 
+describe("the cause", () => {
+  const known = { now: true, before: true, leads: true };
+  const found = (cells: AdCell[]) => {
+    const own = (when: boolean) => cells.filter((c) => c.now === when && isBought(c)).reduce((sum, c) => ({ spend: sum.spend + c.spend, leads: sum.leads + c.leads }), { spend: 0, leads: 0 });
+    const all = both(own(true), own(false));
+    return summaryOf(all, all, known, changesOf(cells, isBought, names), 5);
+  };
+
+  it("is never a campaign whose money and cost stood still", () => {
+    // The cheap one did nothing; its share fell because three others were added, each a smaller part of the change than it.
+    const more = ["n", "s", "x"].map((id) => cell(id, true, 100, 3));
+    const { cause } = found([cell("a", false, 100, 20), cell("a", true, 100, 20), ...more]);
+    const kept = changesOf([cell("a", false, 100, 20), cell("a", true, 100, 20), ...more], isBought, names).rows.find((r) => r.id === "a")?.cpl?.part ?? 0;
+    expect(kept).toBeGreaterThan(cause?.part ?? Number.NaN);
+    expect(cause).toMatchObject({ figure: "cpl", direction: "up", how: "new" });
+  });
+
+  it("of fewer leads is of leads of forms, against their own total", () => {
+    // The awareness campaign lost 30 leads of its own, which the sentence does not count.
+    const fewer = found([cell("a", false, 400, 200), cell("a", true, 402, 191), cell("s", false, 200, 100), cell("s", true, 192, 94), cell("o", false, 50, 30), cell("o", true, 50, 0)]);
+    expect(fewer).toMatchObject({ state: "worse", figures: { leads: { before: 300, now: 285 } }, cause: { figure: "leads", name: "Kept", part: -9, change: -15 } });
+  });
+});
+
 describe("the sentences", () => {
   const says = ([locale, messages]: (typeof LOCALES)[number]) => ({ t: createTranslator({ locale, messages: messages as typeof en, namespace: "analysis" }) as unknown as ChangeT, format: createFormatter({ locale, timeZone: "UTC" }), currency: "JPY" });
   const LOCALES = [["pl", pl], ["en", en]] as const;
@@ -134,11 +178,23 @@ describe("the sentences", () => {
   it("are whole in both languages, in a currency without decimals", () => {
     const [polish, english] = LOCALES.map(says);
     const worse = summary({ spend: 30000, leads: 10 }, { spend: 24000, leads: 12 });
-    expect(plain(summaryText(polish, worse))).toBe("Gorzej: lead kosztuje 3000 JPY, o 50% więcej, a leadów jest 10, o 2 mniej.");
-    expect(plain(summaryText(english, worse))).toBe("Worse: a lead costs ¥3,000, 50% more, and there are 10 leads, 2 fewer.");
-    expect(plain(summaryText(polish, summary({ spend: 30000, leads: 0 }, { spend: 24000, leads: 12 })))).toBe("Gorzej: 30 000 JPY wydane i ani jednego leada, a poprzednio było ich 12.");
+    expect(plain(summaryText(polish, worse))).toBe("Gorzej: lead kosztuje 3000 JPY, o 50% więcej, a leadów z formularzy jest 10, prawie tyle samo.");
+    expect(plain(summaryText(english, worse))).toBe("Worse: a lead costs ¥3,000, 50% more, and there are 10 leads from forms, about as many as before.");
+    expect(plain(summaryText(polish, summary({ spend: 30000, leads: 0 }, { spend: 24000, leads: 12 })))).toBe("Gorzej: wydaliśmy 30 000 JPY i nie przyszedł ani jeden lead. Poprzednio było ich 12.");
     expect(plain(attentionText(polish, { kind: "over", type: "campaign", id: "1", name: "Zima", campaign: null, cpl: 6000, base: 4000, basis: "campaign", stake: 1 }))).toBe("Lead za 6000 JPY, o 50% powyżej maks. CPL kampanii (4000 JPY)");
     expect(plain(adText(english, { id: "1", name: "Ad", campaign: null, image: null, spend: 1, leads: 1, cpl: 2000, base: 4000, basis: "average", verdict: "scale", reason: { kind: "cpl", value: 2000, base: 4000 } }))).toBe("A lead for ¥2,000, 50% under the account's average (¥4,000)");
+  });
+
+  it("say who moved it without a part larger than the whole left unexplained, and that a day not over is an estimate", () => {
+    const say = { ...says(LOCALES[0]), currency: "PLN" };
+    const base = summary({ spend: 300, leads: 10 }, { spend: 200, leads: 10 });
+    const cause = { figure: "cpl", direction: "up", name: "X", how: "new", part: 10.33, change: 2.38, before: null, now: 40 } as const;
+    expect(plain(causeText(say, { ...base, cause }))).toBe("Koszt leada na koncie wzrósł o 2,38 zł. Najwięcej dołożyła kampania „X”: 10,33 zł. W poprzednim okresie nic nie wydała. Inne kampanie obniżyły go o 7,95 zł.");
+    expect(plain(causeText(say, { ...base, cause: { ...cause, direction: "down", how: "stopped", part: -2, change: -5 } }))).toBe("Koszt leada na koncie spadł o 5,00 zł. Najbardziej obniżyła go kampania „X”: o 2,00 zł. W tym okresie nic nie wydała.");
+    expect(plain(causeText(say, { ...base, cause: { ...cause, figure: "leads", direction: "down", how: "leads", part: -12, change: -11 } }))).toBe("Leadów z formularzy jest o 11 mniej. Najwięcej ubyło w kampanii „X”: 12. W innych przybyło razem 1.");
+    expect(plain(summaryText(say, summary({ spend: 1000, leads: 50 }, { spend: 2000, leads: 100 })))).toBe("Koszt leada bez wyraźnej zmiany: 20,00 zł. Wydatki niższe o 50%, więc leadów z formularzy jest 50, o 50 mniej.");
+    expect(plain(summaryText(say, { ...base, estimated: true }))).toContain("lead kosztuje 30,00 zł, o ok. 50% więcej");
+    expect(plain(attentionText(say, { kind: "over", type: "campaign", id: "1", name: "Zima", campaign: null, cpl: 20.1, base: 20, basis: "target", stake: 1 }))).toBe("Lead za 20,10 zł, o 0,5% powyżej celu (20,00 zł)");
   });
 
   it.each(LOCALES)("say every state and cause (%s)", (...locale) => {
@@ -158,11 +214,21 @@ describe("funnelOf", () => {
   const now = { ...EMPTY, impressions: 10000, linkClicks: 200, leads: 20, meetings: 10, qualified: 5, won: 1 };
   const before = { ...EMPTY, impressions: 10000, linkClicks: 200, leads: 40, meetings: 20, qualified: 12, won: 4 };
 
-  it("rates every step by the one before, and marks the one that fell most", () => {
+  it("rates clicks and leads by the step before and the rest by leads, and marks the one that fell most", () => {
     const steps = funnelOf({ now, before, whole: true }, 5);
-    expect(steps.map((s) => s.rate)).toEqual([null, 0.02, 0.1, 0.5, 0.5, 0.2]);
-    expect(steps.map((s) => (typeof s.change === "number" ? Number(s.change.toFixed(2)) : s.change))).toEqual([null, 0, -0.5, 0, -0.17, -0.4]);
+    expect(steps.map((s) => s.rate)).toEqual([null, 0.02, 0.1, 0.5, 0.25, 0.05]);
+    expect(steps.map((s) => (typeof s.change === "number" ? Number(s.change.toFixed(2)) : s.change))).toEqual([null, 0, -0.5, 0, -0.17, null]);
     expect(steps.filter((s) => s.worst).map((s) => s.step)).toEqual(["leads"]);
+  });
+
+  it("marks no small fall and none of a handful, and a share is never over the whole", () => {
+    const many = { ...EMPTY, impressions: 1_000_000, linkClicks: 10_000, leads: 100, meetings: 5, qualified: 30, won: 5 };
+    // Clicks fell 0.1 %, and the wins from 1 to 0.
+    const small = funnelOf({ now: { ...many, linkClicks: 9990, won: 0 }, before: { ...many, won: 1 }, whole: true }, 5);
+    expect(small.some((s) => s.worst)).toBe(false);
+    expect(small[5].change).toBeNull();
+    expect(small[4]).toMatchObject({ of: "leads", rate: 0.3 });
+    expect(funnelOf({ now: { ...many, linkClicks: 7000, won: 0 }, before: { ...many, won: 1 }, whole: true }, 5).filter((s) => s.worst).map((s) => s.step)).toEqual(["linkClicks"]);
   });
 
   it("does not compare a share of too few", () => {
