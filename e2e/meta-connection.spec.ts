@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, createMember, expect, type FakeRequest, openFields, signIn, test, toasts } from "./fixtures";
+import { accountSynced, adWrites, createMember, expect, type FakeRequest, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 
 // Runs against the fake Meta and Zernio APIs (compose.dev.yaml, service fake-ads on 127.0.0.1:3002). One native
@@ -10,6 +10,7 @@ test.describe.configure({ mode: "serial" });
 const FAKE = "http://127.0.0.1:3002";
 const fake = (path: string, body?: object) =>
   fetch(`${FAKE}${path}`, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then((r) => r.json());
+const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-tAc", statement).trim();
 const adsSync = () => JSON.parse(compose("exec", "-T", "web", "node", "cli.mjs", "ads-sync").trim().split("\n").at(-1) ?? "{}");
 const APP_ID = "1234567890";
 const APP_SECRET = "0123456789abcdef0123456789abcdef";
@@ -62,7 +63,7 @@ test("ad accounts are listed untracked; tracking one syncs its 30-day campaign r
   await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).not.toBeChecked();
   await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
   await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
-  expect(adsSync()).toMatchObject({ synced: 1 });
+  await accountSynced(value, "1001");
 
   await page.goto("/accounts/1001");
   await expect(page.getByRole("heading", { name: "Sklep Online", level: 1 })).toBeVisible();

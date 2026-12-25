@@ -4,16 +4,16 @@ import { deleteUnusedPhotos, pollPendingImages } from "@/lib/ad-generator/servic
 import { runBackfills } from "@/lib/ad-backfill";
 import { eachAlone } from "@/lib/each-alone";
 import { refreshCreatives } from "@/lib/ad-previews";
-import { scoreDueAccounts } from "@/lib/ad-scores";
+import { scoreAccount, scoreDueAccounts } from "@/lib/ad-scores";
 import { checkVideo, deleteUnusedVideos, pendingVideos } from "@/lib/ad-videos";
-import { runAdsSync } from "@/lib/ads-sync";
+import { refreshAccount, runAdsSync } from "@/lib/ads-sync";
 import { evaluateAlerts } from "@/lib/alerts";
 import { db, withoutQueryValues } from "@/lib/db";
 import { sendDueDigests } from "@/lib/digest";
 import { queueLeadReminders } from "@/lib/lead-alerts";
 import { queueErasures } from "@/lib/connect/erasure-out";
 import { runOutbox } from "@/lib/connect/outbox";
-import { OCEAN_QUEUE, RECORDINGS_QUEUE, VIDEOS_QUEUE } from "@/lib/jobs";
+import { OCEAN_QUEUE, RECORDINGS_QUEUE, REFRESH_QUEUE, VIDEOS_QUEUE } from "@/lib/jobs";
 import { runLeadsSync } from "@/lib/leads-import";
 import { runAutopilot } from "@/lib/manager/autopilot";
 import { dueAccounts, runPlan } from "@/lib/manager/plan";
@@ -56,6 +56,19 @@ await boss.work("ads-sync", beating(async (signal) => {
   if (s.synced) await boss.send("manager", { daily: false });
   const backfilled = await withoutQueryValues(runBackfills(undefined, signal));
   if (backfilled) console.log(`ads-sync: read older data of ${backfilled} accounts`);
+}));
+// "Refresh" (one job per click, limited in `requestSync`): at once and on a queue of its own, since a round above may be
+// busy with other accounts or older data for minutes. The lease keeps the two from syncing one account twice.
+await boss.createQueue(REFRESH_QUEUE, { expireInSeconds: 900, retryLimit: 0 });
+await boss.work<{ id: string }>(REFRESH_QUEUE, { localConcurrency: 2, batchSize: 1, pollingIntervalSeconds: 1 }, safely(async ([job]) => {
+  void beat();
+  if (!(await withoutQueryValues(refreshAccount(job.data.id)))) return;
+  await boss.send("alerts");
+  try {
+    await withoutQueryValues(scoreAccount(job.data.id));
+  } finally {
+    await boss.send("manager", { daily: false });
+  }
 }));
 // The AI manager (feature 019), one run at a time: every tracked account at 07:30 Europe/Warsaw (with
 // the AI's texts), and after syncs those without a run for 6 hours (no AI); autopilot follows each account's run.

@@ -1658,7 +1658,7 @@
     },
     "progress": {
       "label": "Syncing this account's results",
-      "expect": "A sync usually starts within a minute and runs on the server. You can close this page: the new figures appear here by themselves."
+      "expect": "It usually takes less than a minute, longer for a large account. You can close this page: the new figures appear here by themselves."
     },
     "backfill": {
       "title": "Older data",

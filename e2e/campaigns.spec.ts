@@ -96,6 +96,9 @@ test("the table as it is filtered is saved as CSV, and a refresh can be asked fo
   await expect(page.getByText(/^Data from /)).toBeVisible();
   await page.getByRole("button", { name: en.adAccount.refresh, exact: true }).click();
   await expect(toasts(page).getByText(en.adAccount.refreshRequested)).toBeVisible();
+  // It starts at once instead of with the worker's next round, and the page brings the figures by itself.
+  await expect(page.getByText(en.adAccount.refreshing)).toBeVisible();
+  await expect(page.getByText(en.adAccount.refreshing)).toBeHidden({ timeout: 15_000 });
 });
 
 const card = (name: string) => page.getByRole("list", { name: t.levels.ad, exact: true }).getByRole("listitem").filter({ has: page.getByRole("link", { name, exact: true }) });

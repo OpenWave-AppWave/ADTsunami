@@ -114,6 +114,8 @@ export async function scoreAccount(accountId: string, deps: ScoreDeps = {}) {
   const { baseline, ads } = await computeScores(account, rules, today, reach);
   const computedAt = new Date();
   await db.transaction(async (tx) => {
+    // The minute's round and a refresh may score the account at the same moment.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`ad_score:${account.id}`}))`);
     const kept = ads.map((a) => a.adId);
     await tx.delete(adScore).where(and(eq(adScore.adAccountId, account.id), kept.length ? sql`${adScore.adId} not in (${sql.join(kept.map((id) => sql`${id}`), sql`, `)})` : undefined));
     if (ads.length) {

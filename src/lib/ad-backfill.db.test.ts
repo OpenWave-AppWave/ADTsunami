@@ -293,3 +293,18 @@ describe("the worker's backfill", () => {
     await db.update(adAccount).set({ tracked: true }).where(eq(adAccount.id, ACCOUNT));
   });
 });
+
+it("waits for a refresh that is writing the same campaigns instead of deadlocking with it", async () => {
+  await db.insert(campaign).values({ id: "99611", adAccountId: ACCOUNT, name: "Zima" }).onConflictDoNothing();
+  const claim = await startAndClaim();
+  let backfill: Promise<string> | undefined;
+  // `syncAccount`: the account first, its campaigns later, in one transaction.
+  await db.transaction(async (tx) => {
+    await tx.update(adAccount).set({ lastSyncedAt: NOW }).where(eq(adAccount.id, ACCOUNT));
+    backfill = runBackfill(claim, { provider: source(["2026-11", "2026-10", "2026-09"]).provider, now: NOW });
+    await expect.poll(async () => (await db.execute(sql`select 1 from pg_locks where not granted`)).rows.length).toBeGreaterThan(0);
+    await tx.update(campaign).set({ name: "Zima 2" }).where(eq(campaign.id, "99611"));
+  });
+  expect(await backfill).toBe("running");
+  expect(await days()).toHaveLength(3);
+});

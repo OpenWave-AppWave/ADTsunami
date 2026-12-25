@@ -5,7 +5,7 @@ import { signedIn } from "@/test/signed-in";
 import { accountEvent, ad, adAccount, adAccountReach, adDay, appSetting, campaignDay, lead, metaConnection, removedAdAccount, zernioConnect } from "@/db/schema";
 import { applyListing, listRemovedAccounts, removeAdAccount, requestSync, restoreAdAccount, setSource, setTracked } from "@/lib/ad-accounts";
 import type { AdAccountInfo, CampaignDayRow, CampaignInfo, Outcome, Window } from "@/lib/ads-types";
-import { claimDue, syncAccount, syncWindow } from "@/lib/ads-sync";
+import { claimDue, refreshAccount, syncAccount, syncWindow } from "@/lib/ads-sync";
 import {
   completeZernioConnect,
   nativeCredentials,
@@ -213,12 +213,12 @@ describe("tracking and sync", () => {
     expect(again.syncRequestedAt?.getTime()).toBe(tracked.syncRequestedAt?.getTime());
   });
 
+  const rows = [dayRow("700", "2026-12-01", "10.50"), dayRow("700", "2026-12-02", "4.25"), dayRow("700", "2026-12-02", "0.75", "7009"), dayRow("701", "2026-12-02", "1")];
   it("claims an account once, rewrites its window and keeps older days", async () => {
     const claims = await claimDue();
     expect(claims.map((c) => c.id)).toContain(accountId);
     expect((await claimDue()).map((c) => c.id)).not.toContain(accountId);
     const claim = claims.find((c) => c.id === accountId)!;
-    const rows = [dayRow("700", "2026-12-01", "10.50"), dayRow("700", "2026-12-02", "4.25"), dayRow("700", "2026-12-02", "0.75", "7009"), dayRow("701", "2026-12-02", "1")];
     expect(await syncAccount(claim, { provider: provider({ ok: true, value: { rows, pressure: null } }) })).toBe("synced");
     const stored = await db.select().from(campaignDay).where(eq(campaignDay.adAccountId, accountId));
     expect(stored).toHaveLength(3);
@@ -230,6 +230,28 @@ describe("tracking and sync", () => {
     expect(synced.lastSyncedAt).not.toBeNull();
     expect(synced.syncRequestedAt).toBeNull();
     expect(synced.syncLease).toBeNull();
+  });
+
+  it("a refresh syncs that account alone, reads the lists at the same time and leaves one being synced to the other", async () => {
+    const started: string[] = [];
+    let open = () => {};
+    const all = new Promise<void>((resolve) => (open = resolve));
+    const read = <T,>(name: string, value: T) => async () => {
+      if (started.push(name) === 4) open();
+      // The results first; the lists wait for each other.
+      if (name !== "days") await all;
+      return { ok: true as const, value };
+    };
+    const source = await provider({ ok: true, value: { rows: [], pressure: null } })();
+    const deps = { provider: async () => ({ ...source, days: read("days", { rows, pressure: null }), campaigns: read("campaigns", []), adsets: read("adsets", []), ads: read("ads", { ads: [], complete: false }) }) };
+    const before = await db.select({ id: adAccount.id, at: adAccount.lastAttemptAt }).from(adAccount).orderBy(adAccount.id);
+    expect(await refreshAccount(accountId, deps)).toBe(false);
+    expect(started).toEqual([]);
+    await db.update(adAccount).set({ syncRequestedAt: new Date(Date.now() - 1000) }).where(eq(adAccount.id, accountId));
+    expect(await Promise.all([refreshAccount(accountId, deps), refreshAccount(accountId, deps)])).toEqual(expect.arrayContaining([true, false]));
+    expect(started).toEqual(["days", "campaigns", "adsets", "ads"]);
+    const after = await db.select({ id: adAccount.id, at: adAccount.lastAttemptAt }).from(adAccount).orderBy(adAccount.id);
+    expect(after.filter((x, i) => x.at?.getTime() !== before[i].at?.getTime()).map((x) => x.id)).toEqual([accountId]);
   });
 
   it("a stale lease cannot overwrite the window", async () => {

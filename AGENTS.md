@@ -87,7 +87,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   under "To confirm" (`erasure.ts`, `erasure_request`), never an erasure by itself. `recordings.ts`: call recordings a
   member picked go after their lead; the event describes them, Hydrophone fetches the file in signed 16 MB parts
   (`/api/v1/connections/files`, only what was sent to it, until it says it has it).
-- `src/worker`: pg-boss worker (`ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
+- `src/worker`: pg-boss worker (`ads-refresh` at once after a member's click, `ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
   `notifications` tick).
   Every handler runs through `safely()` (`beating` does it): pg-boss keeps the errors of failed jobs in its own tables,

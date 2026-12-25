@@ -9,6 +9,9 @@ export const VIDEOS_QUEUE = "ad-videos";
 /** The worker's queue that sends events to the other Ocean apps (one job covers everything due). */
 export const OCEAN_QUEUE = "ocean-events";
 
+/** The worker's queue of ad accounts a member asked to refresh (one job per account id), apart from the sync's minute rounds. */
+export const REFRESH_QUEUE = "ads-refresh";
+
 let boss: Promise<PgBoss> | undefined;
 
 /**
@@ -36,5 +39,7 @@ async function send(queue: string, data: object) {
 export const queueRecording = (id: string) => send(RECORDINGS_QUEUE, { id });
 /** An own video to check; a lost job is sent again the same way. */
 export const queueVideo = (id: string) => send(VIDEOS_QUEUE, { id });
+/** An account to sync now; a lost job is made up for by the next minute's round. */
+export const queueRefresh = (id: string) => send(REFRESH_QUEUE, { id });
 /** Events were written to the outbox; the worker looks every minute as well. */
 export const queueOceanEvents = () => send(OCEAN_QUEUE, {});
