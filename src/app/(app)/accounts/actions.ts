@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { REFRESH_GAP_MS, removeAdAccount, requestSync, restoreAdAccount, setSource, setTracked } from "@/lib/ad-accounts";
 import { requestBackfill } from "@/lib/ad-backfill";
-import { createView, deleteView, renameView } from "@/lib/analysis-views";
 import { withoutQueryValues } from "@/lib/db";
 import { queueRefresh } from "@/lib/jobs";
 import { allow, giveBack } from "@/lib/rate-limit";
@@ -55,29 +54,6 @@ export async function requestBackfillAction(id: string) {
   if (!parsed.success) return { ok: false, error: "not_found" } as const;
   const result = await withoutQueryValues(requestBackfill(parsed.data, user.id));
   revalidatePath(`/accounts/${parsed.data}`);
-  return result;
-}
-
-/** Saves the analysis filters under a name for the whole team (feature 020). */
-export async function createViewAction(name: string, query: string) {
-  const { user } = await requireMember();
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date());
-  const result = await withoutQueryValues(createView(user.id, { name, query }, today));
-  if (result.ok) revalidatePath("/accounts", "layout");
-  return result;
-}
-
-export async function renameViewAction(id: string, name: string) {
-  await requireMember();
-  const result = await withoutQueryValues(renameView({ id, name }));
-  if (result.ok) revalidatePath("/accounts", "layout");
-  return result;
-}
-
-export async function deleteViewAction(id: string) {
-  await requireMember();
-  const result = await withoutQueryValues(deleteView(id));
-  if (result.ok) revalidatePath("/accounts", "layout");
   return result;
 }
 

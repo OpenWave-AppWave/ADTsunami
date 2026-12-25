@@ -152,6 +152,9 @@ export function analysisQuery(f: AnalysisFilters): URLSearchParams {
   return query;
 }
 
+/** Whether an address asks for the analysis: any of its filters is in it. */
+export const isAnalysisQuery = (params: Params) => ["period", "since", "until", "level", "campaign", "adset", "status", "format", "leads", "minSpend", "maxCpl", "lane", "tired", "q", "sort", "dir", "view", "page"].some((key) => typeof params[key] === "string");
+
 /** A saved view's query (SR-102): only known keys with values of the right shape; ids are checked when applied. */
 export function viewQuery(raw: string, today: string) {
   return analysisQuery(parseAnalysisFilters(Object.fromEntries(new URLSearchParams(raw.slice(0, 2000))), today, null)).toString();
@@ -432,8 +435,8 @@ export function sortRows(rows: AnalysisRow[], sort: SortKey, dir: "asc" | "desc"
  * row the other filters let through), the quadrant's rows and the listed rows (the lane filter applied), sorted. `unread`:
  * why the leads of some ads are not known; no row that holds one is judged by those that may be missing.
  */
-export async function adAnalysis(account: Account, f: AnalysisFilters, rules: ScoreRules) {
-  const [leads, whole] = await Promise.all([leadsOf(account.id, f.period), storedWhole(account.id, f.period.since)]);
+export async function adAnalysis(account: Account, f: AnalysisFilters, rules: ScoreRules, known?: LeadKnowledge) {
+  const [leads, whole] = await Promise.all([known ?? leadsOf(account.id, f.period), storedWhole(account.id, f.period.since)]);
   const open = f.campaign ? { type: "campaign" as const, id: f.campaign } : f.adset ? { type: "adset" as const, id: f.adset } : null;
   const [raw, totals, max] = await Promise.all([analysisRows(account, f, whole), accountTotals(account, f.period, leads), open && campaignMaxOf(db, open)]);
   // One campaign open: everything in it is judged by its maximum, if it has one.

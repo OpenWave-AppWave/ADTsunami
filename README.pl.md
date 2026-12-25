@@ -36,6 +36,10 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 **Analiza**
 - Pulpit: najważniejsze liczby, trend dzienny, leady czekające na kontakt, najlepsze i najsłabsze reklamy, alerty i
   stan synchronizacji.
+- Analiza: jedno konto reklamowe w porównaniu z poprzednim okresem. Jedno zdanie mówi, czy jest lepiej czy gorzej, dalej
+  są kampanie, które zmieniły liczbę i koszt leadów (ich części sumują się do zmiany konta), to, co wymaga uwagi, lejek,
+  najlepsze i najsłabsze reklamy oraz miejsca, wiek i płeć. Druga karta pokazuje wszystkie reklamy, zestawy i kampanie z
+  filtrami, werdyktami i widokami zapisanymi dla zespołu.
 - Statystyki: CPL, koszt zakwalifikowanego leada, koszt spotkania, CAC, ROAS, lejek leadów i podziały.
 - Porównanie: dwie kampanie, zestawy reklam albo reklamy obok siebie, w jednym okresie albo każda w swoim, z testem,
   czy różnica jest prawdziwa. Wynik eksportujesz do CSV i udostępniasz linkiem.

@@ -30,9 +30,11 @@ function pages() {
     "/campaigns/forms",
     "/campaigns/forms/new",
     "/accounts",
-    // The ad analysis (feature 020): lanes, quadrant and the table by default; the same ads as cards.
     ...detail("/accounts/:id", account),
-    ...detail("/accounts/:id?view=cards", account),
+    "/analysis",
+    // The ad analysis (feature 020): lanes, quadrant and the table by default; the same ads as cards.
+    "/analysis/details",
+    "/analysis/details?view=cards",
     ...detail("/ads/:id", ad),
     ...detail("/campaigns/:id", campaign),
     "/stats",

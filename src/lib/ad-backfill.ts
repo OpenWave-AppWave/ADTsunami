@@ -1,4 +1,4 @@
-import { and, eq, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { adAccount, adBackfill, adDay, metaConnection } from "@/db/schema";
 import type { ProviderError } from "@/lib/ads-types";
 import { backoffMs, type Connection, later, PRESSURE_PAUSE_MS, type Provider, providerFor, rewriteDays, storeObjects, syncWindow } from "@/lib/ads-sync";
@@ -78,10 +78,10 @@ export async function backfillState(adAccountId: string) {
   return row ?? null;
 }
 
-/** Whether every day of the account from `since` on was read. Rows alone do not say it: a day without spend has none, nor has a day nobody read. */
-export async function storedWhole(adAccountId: string, since: string): Promise<boolean> {
-  const [row] = await db.select({ storedSince: adAccount.storedSince }).from(adAccount).where(eq(adAccount.id, adAccountId));
-  return Boolean(row?.storedSince && row.storedSince <= since);
+/** Whether every day of the account (of all of them) from `since` on was read. Rows alone do not say it: a day without spend has none, nor has a day nobody read. */
+export async function storedWhole(adAccountId: string | string[], since: string): Promise<boolean> {
+  const rows = await db.select({ storedSince: adAccount.storedSince }).from(adAccount).where(inArray(adAccount.id, [adAccountId].flat()));
+  return rows.length > 0 && rows.every((row) => row.storedSince !== null && row.storedSince <= since);
 }
 
 /** Claims running backfills of tracked accounts whose source is not waiting, each under a fenced lease. */

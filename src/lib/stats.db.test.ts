@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ad, adAccount, adDay, campaign, lead } from "@/db/schema";
 import { db } from "@/lib/db";
@@ -15,7 +15,7 @@ async function clean() {
 
 beforeAll(async () => {
   await clean();
-  const account = (id: string, currency: string) => ({ id, name: `Account ${id}`, status: 1, currency, timeZone: "Europe/Warsaw", tracked: true });
+  const account = (id: string, currency: string) => ({ id, name: `Account ${id}`, status: 1, currency, timeZone: "Europe/Warsaw", tracked: true, storedSince: "2026-11-11" });
   await db.insert(adAccount).values([account("901", "PLN"), account("902", "PLN"), account("903", "EUR")]);
   await db.insert(campaign).values([
     { id: "c1", adAccountId: "901", name: "Winter sale" },
@@ -78,6 +78,7 @@ describe("period totals (PLN accounts, 1–10 December)", () => {
   it("adds up spend, leads, the funnel, revenue and the medians", async () => {
     const t = await periodTotals({ kind: "currency", currency: "PLN" }, period, false);
     expect(t).toEqual({
+      whole: true,
       spend: 200,
       impressions: 20000,
       clicks: 300,
@@ -109,6 +110,20 @@ describe("period totals (PLN accounts, 1–10 December)", () => {
     expect(r.cac).toBe(100);
     expect(r.roas).toBe(5);
     expect(r.averageDeal).toBe(1000);
+  });
+
+  it("does not know the ROAS of a period one of its accounts was not read whole for", async () => {
+    // Both were read back to 11 November.
+    const older = { since: "2026-11-05", until: "2026-12-10" };
+    const pln = { kind: "currency", currency: "PLN" } as const;
+    expect(ratios(await periodTotals(pln, older, false)).roas).toBeNull();
+    expect((await breakdown("campaign", pln, older)).map((r) => ratios({ ...r, wonValued: r.won }).roas)).toEqual([null, null]);
+    await db.update(adAccount).set({ storedSince: older.since }).where(eq(adAccount.id, "901"));
+    expect(ratios(await periodTotals(pln, older, false)).roas).toBeNull();
+    expect(ratios(await periodTotals({ kind: "account", id: "901" }, older, false)).roas).toBe(4);
+    await db.update(adAccount).set({ storedSince: older.since }).where(eq(adAccount.id, "902"));
+    // 1,000 won over all of the 300 spent.
+    expect(ratios(await periodTotals(pln, older, false)).roas).toBeCloseTo(1000 / 300, 10);
   });
 
   it("includes organic leads only when asked, and scopes one account", async () => {

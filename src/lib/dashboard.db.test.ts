@@ -61,7 +61,7 @@ afterAll(async () => {
 describe("same time yesterday", () => {
   it("scales yesterday's spend by the part of the day gone in each account's time zone and counts leads up to 24 hours ago", async () => {
     // 100 × 1/2 (Warsaw, noon) + 80 × 1/4 (New York, 6:00).
-    expect(await sameTimeYesterday({ kind: "currency", currency: "PLN" }, today, now)).toEqual({ spend: 70, impressions: 0, clicks: 0, leads: 4, meetings: 1, qualified: 1, won: 1, wonValued: 1, revenue: 200 });
+    expect(await sameTimeYesterday({ kind: "currency", currency: "PLN" }, today, now)).toMatchObject({ spend: 70, impressions: 0, clicks: 0, leads: 4, meetings: 1, qualified: 1, won: 1, wonValued: 1, revenue: 200 });
   });
 
   it("keeps currencies and accounts apart", async () => {

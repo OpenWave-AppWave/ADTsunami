@@ -3,6 +3,7 @@ import { parseDashboardPeriod, pickTopAndBottomAds } from "@/lib/dashboard";
 import type { BreakdownRow } from "@/lib/stats";
 
 const row = (key: string, spend: number, leads: number): BreakdownRow => ({
+  whole: true,
   key,
   name: `Ad ${key}`,
   campaignName: null,

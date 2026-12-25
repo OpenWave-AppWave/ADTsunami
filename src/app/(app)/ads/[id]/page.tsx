@@ -62,7 +62,7 @@ export default async function AdPage({ params }: Props) {
   const name = found.name ?? found.id;
   const when = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
   const totals = results.totals;
-  const r = ratios({ ...totals, wonValued: totals.won, revenue: totals.revenue ?? 0 });
+  const r = ratios({ ...totals, whole: true, wonValued: totals.won, revenue: totals.revenue ?? 0 });
   const creative = found.creative;
   const cta = creative?.cta ? ((CTA_TYPES as readonly string[]).includes(creative.cta) ? t(`preview.cta.${creative.cta}`) : humaniseCta(creative.cta)) : null;
 

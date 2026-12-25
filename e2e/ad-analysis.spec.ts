@@ -169,10 +169,11 @@ test("Fetch older data fills older months on the account page without touching t
   await audit();
 });
 
-// Phase B: the analysis on the account page. The AI manager's target CPL is PLN 20.00 (floor PLN 40.00 or 5 leads):
+// Phase B: the analysis, the second tab of "Analysis" since feature 027. The AI manager's target CPL is PLN 20.00 (floor PLN 40.00 or 5 leads):
 // with these leads 7103 (PLN 34.50, 5 leads, CPL 6.90) scales, 7101 (PLN 110.00, 4 leads, CPL 27.50) is watched,
 // 7102 (PLN 55.50, 1 lead) stops and 7104 (PLN 30.00, no lead) has too little data.
 const ta = en.adAccount.analysis;
+const DETAILS = "/analysis/details?account=1001";
 const LEADS: [string, string, string, number][] = [
   ["7101", "8101", "9001", 4],
   ["7102", "8101", "9001", 1],
@@ -196,7 +197,7 @@ test.describe("phase B", () => {
     await page.goto("/ads/7104");
     await page.getByRole("button", { name: en.ads.page.refresh }).click();
     await expect(page.getByText(en.ads.page.refreshed).first()).toBeVisible();
-    await page.goto("/accounts/1001");
+    await page.goto(DETAILS);
     await expect(analysis().getByText("Judged against the target CPL PLN 20.00 from the AI manager.")).toBeVisible();
     await expect(lane(ta.lanes.scale)).toContainText("Zima - remarketing");
     await expect(lane(ta.lanes.watch)).toContainText("Zima - karuzela");
@@ -240,7 +241,7 @@ test.describe("phase B", () => {
   });
 
   test("a saved view applies its filters for the whole team, and can be renamed and deleted", async () => {
-    await page.goto("/accounts/1001?format=video&lane=stop");
+    await page.goto(`${DETAILS}&format=video&lane=stop`);
     const views = analysis().getByRole("group", { name: ta.views.label });
     await views.getByRole("button", { name: ta.views.save }).click();
     await analysis().getByLabel(ta.views.name).fill("Wideo do wyłączenia");
@@ -248,9 +249,9 @@ test.describe("phase B", () => {
     await expect(page.getByText("View saved: Wideo do wyłączenia.").first()).toBeVisible();
     expect(value("select query from analysis_view;")).toBe("format=video&lane=stop");
 
-    await page.goto("/accounts/1001");
+    await page.goto(DETAILS);
     await views.getByRole("link", { name: "Wideo do wyłączenia" }).click();
-    await expect(page).toHaveURL(/\/accounts\/1001\?format=video&lane=stop$/);
+    await expect(page).toHaveURL(/\/analysis\/details\?account=1001&format=video&lane=stop$/);
     await expect.poll(listed).toEqual(["Zima - wideo"]);
     await expect(views.getByRole("link", { name: "Wideo do wyłączenia" })).toHaveAttribute("aria-current", "true");
 
@@ -269,7 +270,7 @@ test.describe("phase B", () => {
   test("Pause selected previews every ad live in one confirmation and writes one history row per paused ad", async () => {
     const memberId = value(`select id from "user" where email = '${memberEmail}';`);
     const writesBefore = adWrites(await fake("/__log")).length;
-    await page.goto("/accounts/1001");
+    await page.goto(DETAILS);
     for (const name of ["Zima - karuzela", "Zima - wideo", "Zima - remarketing"]) await results().getByRole("checkbox", { name: `Select ${name}` }).check();
     const bar = analysis().getByRole("region", { name: ta.results.selectionLabel });
     await expect(bar).toContainText("3 ads selected");
@@ -299,7 +300,7 @@ test.describe("phase B", () => {
   test("the breakdown in the analysis splits what the filters name over the analysis period", async () => {
     const reads = async () => ((await fake("/__log")) as FakeRequest[]).filter((r) => r.path === "/meta/act_1001/insights" && r.query.includes("breakdowns")).length;
     const before = await reads();
-    await page.goto("/accounts/1001?campaign=9001");
+    await page.goto(`${DETAILS}&campaign=9001`);
     const panel = analysis().getByRole("region", { name: ta.breakdown.title });
     await expect(panel.getByText(/Meta's figures for the campaign Zimowa wyprzedaż in /)).toBeVisible();
     await panel.getByRole("button", { name: tp.show }).click();
@@ -309,7 +310,7 @@ test.describe("phase B", () => {
   });
 
   test("the analysis reads well on a phone and a wide screen", async () => {
-    await page.goto("/accounts/1001");
+    await page.goto(DETAILS);
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await page.reload();

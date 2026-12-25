@@ -14,7 +14,7 @@ import type { AnalysisLevel, AnalysisRow, SortKey } from "@/lib/ad-analysis";
 import { BulkStatus } from "../../campaigns/bulk-status";
 import { ChangeControls } from "../../campaigns/change-controls";
 import { actionLabelsFrom, stickyActionCell, stickyActionHead, stickyNameCell } from "../../campaigns/sticky-actions";
-import { LaneBadge } from "./analysis-parts";
+import { LaneBadge } from "../analysis-parts";
 
 type Props = {
   accountId: string;

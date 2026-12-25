@@ -252,6 +252,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
             ))}
           </FigureRow>
           {!compared && <p className="mt-1 text-xs text-muted-foreground">{t("noCompare")}</p>}
+          {!current.whole && <p className="mt-1 max-w-prose text-sm text-text-secondary">{t("partial")}</p>}
         </section>
 
         <div className="grid gap-x-8 gap-y-10 @5xl/main:grid-cols-6">

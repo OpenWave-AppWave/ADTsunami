@@ -35,6 +35,7 @@ import { requireMember } from "@/lib/session";
 import { statsScopes } from "@/lib/stats";
 import { needsPeriod, parseStats, STATS_COOKIE, VIEW_COOKIE } from "@/lib/tree-stats";
 import { RefreshButton } from "../accounts/account-controls";
+import { overviewHref, periodQuery } from "../analysis/links";
 import { CampaignList } from "./campaign-list";
 import { ChangeNotice } from "./change-controls";
 import { MainChange } from "./row-parts";
@@ -170,6 +171,9 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
           </Link>
           <Link href={`/accounts/${account.id}`} className={cn(hitClass, "underline decoration-text-decor underline-offset-4 hover:text-foreground hover:decoration-current")}>
             {t("openAccount")}
+          </Link>
+          <Link href={overviewHref(account.id, periodQuery(f))} className={cn(hitClass, "underline decoration-text-decor underline-offset-4 hover:text-foreground hover:decoration-current")}>
+            {all("nav.analysis")}
           </Link>
         </p>
         {syncing && <AutoRefresh everyMs={waits ? 15_000 : 2000} />}

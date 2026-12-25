@@ -1,6 +1,7 @@
-import { desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { ad, adAccount, adset, campaign } from "@/db/schema";
+import { storedWhole } from "@/lib/ad-backfill";
 import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { addDays } from "@/lib/report-period";
@@ -78,6 +79,9 @@ export async function statsScopes(): Promise<StatsScopes> {
 
 const scopeAccounts = (scope: Scope): SQL =>
   scope.kind === "account" ? sql`(${scope.id})` : sql`(select id from ad_account where tracked and currency = ${scope.currency})`;
+/** Whether every day of the scope's accounts was read: won leads cover all of a period, so over part of its spend they would look like more than they are. */
+const wholeScope = async (scope: Scope, p: Period) =>
+  storedWhole(scope.kind === "account" ? scope.id : (await db.select({ id: adAccount.id }).from(adAccount).where(and(eq(adAccount.tracked, true), eq(adAccount.currency, scope.currency)))).map((a) => a.id), p.since);
 const scopeCurrency = (scope: Scope): SQL => (scope.kind === "account" ? sql`(select currency from ad_account where id = ${scope.id})` : sql`${scope.currency}`);
 
 /** Leads that count, of the scope and created in the period, by the day of their ad account's time zone (cohort). */
@@ -88,6 +92,8 @@ function leadCohort(scope: Scope, p: Period, includeOrganic: boolean): SQL {
 }
 
 export type Totals = {
+  /** Every day of the period was read; else ROAS is not known. */
+  whole: boolean;
   spend: number;
   impressions: number;
   clicks: number;
@@ -141,6 +147,7 @@ export async function periodTotals(scope: Scope, p: Period, includeOrganic: bool
       where ${leadCohort(scope, p, includeOrganic)}`)
   ).rows;
   return {
+    whole: await wholeScope(scope, p),
     spend: num(ads.spend),
     impressions: num(ads.impressions),
     clicks: num(ads.clicks),
@@ -162,7 +169,7 @@ export async function periodTotals(scope: Scope, p: Period, includeOrganic: bool
   };
 }
 
-export type Compared = Pick<Totals, "spend" | "impressions" | "clicks" | "leads" | "meetings" | "qualified" | "won" | "wonValued" | "revenue">;
+export type Compared = Pick<Totals, "whole" | "spend" | "impressions" | "clicks" | "leads" | "meetings" | "qualified" | "won" | "wonValued" | "revenue">;
 
 /**
  * Yesterday up to this time of day (feature 011), to compare with today so far: leads created yesterday (account time
@@ -191,12 +198,12 @@ export async function sameTimeYesterday(scope: Scope, today: string, now: Date):
       from lead l join ad_account a on a.id = l.ad_account_id
       where ${leadCohort(scope, { since: yesterday, until: yesterday }, false)} and l.created_time <= ${cutoff}::timestamp`)
   ).rows;
-  return { spend: num(ads.spend), impressions: 0, clicks: 0, leads: num(leads.leads), meetings: num(leads.meetings), qualified: num(leads.qualified), won: num(leads.won), wonValued: num(leads.won_valued), revenue: num(leads.revenue) };
+  return { whole: await wholeScope(scope, { since: yesterday, until: yesterday }), spend: num(ads.spend), impressions: 0, clicks: 0, leads: num(leads.leads), meetings: num(leads.meetings), qualified: num(leads.qualified), won: num(leads.won), wonValued: num(leads.won_valued), revenue: num(leads.revenue) };
 }
 
 const div = (a: number, b: number) => (b > 0 ? a / b : null);
 
-/** FR-003: derived metrics; null when the denominator is 0 (shown as "—"). */
+/** FR-003: derived metrics; null when the denominator is 0, and ROAS also while days of the spend are missing (shown as "—"). */
 export function ratios(t: Compared) {
   return {
     cpm: div(t.spend * 1000, t.impressions),
@@ -207,7 +214,7 @@ export function ratios(t: Compared) {
     costPerMeeting: div(t.spend, t.meetings),
     costPerQualified: div(t.spend, t.qualified),
     cac: div(t.spend, t.won),
-    roas: div(t.revenue, t.spend),
+    roas: t.whole ? div(t.revenue, t.spend) : null,
     averageDeal: div(t.revenue, t.wonValued),
   };
 }
@@ -223,6 +230,8 @@ export function delta(current: number | null, previous: number | null): number |
 }
 
 export type BreakdownRow = {
+  /** As in `Totals`: one answer for every row. */
+  whole: boolean;
   key: string;
   name: string;
   campaignName: string | null;
@@ -263,11 +272,12 @@ export async function breakdown(level: Level, scope: Scope, p: Period): Promise<
     order by s.spend desc nulls last
     limit 200`);
   const keys = rows.rows.map((r) => r.k as string);
-  const names = await namesFor(level, keys);
+  const [names, whole] = await Promise.all([namesFor(level, keys), wholeScope(scope, p)]);
   return rows.rows.map((r) => {
     const k = r.k as string;
     const n = names.get(k);
     return {
+      whole,
       key: k,
       name: n?.name ?? k,
       campaignName: n?.campaignName ?? null,
@@ -313,11 +323,15 @@ async function namesFor(level: Level, keys: string[]) {
 /** Spend and leads per day of the period (US4). */
 export async function trend(scope: Scope, p: Period): Promise<{ day: string; spend: number; leads: number }[]> {
   const rows = await db.execute<{ day: string; spend: string; leads: string }>(sql`
-    select g.day::date::text as day,
-      coalesce((select sum(spend) from ad_day d where d.ad_account_id in ${scopeAccounts(scope)} and d.day = g.day::date), 0) spend,
-      (select count(*) from lead l join ad_account a on a.id = l.ad_account_id
-        where l.ad_account_id in ${scopeAccounts(scope)} and ${counted} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date = g.day::date) leads
-    from generate_series(${p.since}::date, ${p.until}::date, interval '1 day') g(day)
+    with s as (
+      select d.day, sum(d.spend) spend from ad_day d where d.ad_account_id in ${scopeAccounts(scope)} and d.day between ${p.since} and ${p.until} group by 1
+    ), n as (
+      select (l.created_time at time zone 'UTC' at time zone a.time_zone)::date as day, count(*) leads
+      from lead l join ad_account a on a.id = l.ad_account_id
+      where l.ad_account_id in ${scopeAccounts(scope)} and ${counted} group by 1
+    )
+    select g.day::date::text as day, coalesce(s.spend, 0) spend, coalesce(n.leads, 0) leads
+    from generate_series(${p.since}::date, ${p.until}::date, interval '1 day') g(day) left join s on s.day = g.day::date left join n on n.day = g.day::date
     order by 1`);
   return rows.rows.map((r) => ({ day: r.day, spend: num(r.spend), leads: num(r.leads) }));
 }

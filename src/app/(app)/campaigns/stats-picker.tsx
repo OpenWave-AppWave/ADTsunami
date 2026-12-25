@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { isExplained, needsPeriod, type Stat, STAT_GROUPS, STAT_KEYS, STAT_SETS, STATS, type StatSet, STATS_COOKIE, statsCookie } from "@/lib/tree-stats";
 import { setCookie } from "@/lib/use-cookie";
-import { chip } from "../accounts/[id]/analysis-parts";
+import { chip } from "../analysis/analysis-parts";
 
 /** Which statistics the table and the cards show: four ready sets, or one by one. Remembered in this browser. */
 export function StatsPicker({ picked }: { picked: Stat[] }) {

@@ -8,7 +8,7 @@ import { AdImage } from "@/components/ad-parts";
 import { FigureValue } from "@/components/figure";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { FigureKey } from "@/lib/tree-stats";
-import { LaneBadge } from "../accounts/[id]/analysis-parts";
+import { LaneBadge } from "../analysis/analysis-parts";
 import { Budget, DeliveryBadge, type ItemProps, type ListRow, MainChange, parentsOf, RowMenu, RowVersusTarget, StatList, StatusSwitch, switchable, useFigure } from "./row-parts";
 
 const MAIN = ["spend", "leads", "cpl"] as const;

@@ -207,6 +207,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <div className="grid">
             <FigureRow primary className="grid-cols-2 @min-[28rem]/main:grid-cols-3">{primary.map((x) => show(x, "lg"))}</FigureRow>
             {!compared && <p className="text-xs text-muted-foreground">{t("noCompare")}</p>}
+            {returns.length > 0 && !current.whole && <p className="max-w-prose text-sm text-text-secondary">{ts("partial")}</p>}
           </div>
           <div className="grid gap-4">
             <h2 className="text-base font-medium">{t("funnel.title")}</h2>
