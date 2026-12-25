@@ -4180,7 +4180,7 @@
       "leads_unknown": "We cannot be sure that all leads of this account were read, so autopilot changes nothing on it. Check the number of leads in Ads Manager before you apply this proposal.",
       "leads_newer": "The leads changed since this proposal was made. Autopilot waits for a new plan.",
       "site_leads": "Meta counts results here from outside its own forms, for example leads on a website, and we do not see them. Autopilot leaves this alone.",
-      "own_max_cpl": "This campaign has its own max CPL, and autopilot was confirmed for the target of the whole account. Decide on this proposal yourself."
+      "own_max_cpl": "This proposal was judged by the campaign's own max CPL, or the campaign has one now, and autopilot was confirmed for the target of the whole account. The decision is yours."
     },
     "tests": {
       "title": "Tests: {name}",

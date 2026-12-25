@@ -4180,7 +4180,7 @@
       "leads_unknown": "Nie mamy pewności, że odczytaliśmy wszystkie leady tego konta, więc autopilot nic na nim nie zmienia. Zanim zastosujesz tę propozycję, sprawdź liczbę leadów w Menedżerze reklam.",
       "leads_newer": "Od powstania tej propozycji leady się zmieniły. Autopilot poczeka na nowy plan.",
       "site_leads": "Meta liczy tu wyniki spoza swoich formularzy, na przykład leady ze strony, a my ich nie widzimy. Autopilot tego nie rusza.",
-      "own_max_cpl": "Ta kampania ma własny maks. CPL, a autopilota potwierdzono dla celu całego konta. Zdecyduj o tej propozycji samodzielnie."
+      "own_max_cpl": "Tę propozycję policzono według maks. CPL kampanii albo kampania ma go teraz, a autopilota potwierdzono dla celu całego konta. Decyzja należy do Ciebie."
     },
     "tests": {
       "title": "Testy: {name}",
