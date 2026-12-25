@@ -188,6 +188,7 @@ export async function accountDetail(id: string) {
       tracked: adAccount.tracked,
       access: adAccount.access,
       lastSyncedAt: adAccount.lastSyncedAt,
+      storedSince: adAccount.storedSince,
       lastSyncError: adAccount.lastSyncError,
       syncRequestedAt: adAccount.syncRequestedAt,
       waitUntil: adAccount.waitUntil,

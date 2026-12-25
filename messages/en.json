@@ -2686,7 +2686,8 @@
         "cac": "CAC",
         "revenue": "Revenue",
         "roas": "ROAS"
-      }
+      },
+      "partial": "Account {account}: some days of this period are missing, so frequency and ROAS are not worked out. <link>Fetch older data</link>"
     },
     "delta": {
       "up": "Up {value} on A",
@@ -3579,7 +3580,18 @@
       "costPerLandingPageView": "Cost per page visit",
       "hookRate": "Hook rate",
       "holdRate": "Hold rate",
-      "maxCpl": "Max CPL"
+      "maxCpl": "Max CPL",
+      "reach": "Reach",
+      "frequency": "Frequency",
+      "outboundClicks": "Outbound clicks",
+      "uniqueOutboundClicks": "Unique outbound clicks",
+      "uniqueOutboundCtr": "Unique outbound CTR",
+      "costPerUniqueOutboundClick": "Cost per unique outbound click",
+      "purchases": "Purchases",
+      "purchaseValue": "Purchase value",
+      "roasMeta": "ROAS by Meta",
+      "revenue": "Revenue from leads",
+      "roasLeads": "ROAS from leads"
     },
     "listed": "Total listed",
     "noBefore": "The previous period has no complete data, so these numbers have nothing to compare with.",
@@ -3598,7 +3610,8 @@
         "label": "Ready sets",
         "basic": "Basic",
         "clicks": "Clicks and page",
-        "video": "Video"
+        "video": "Video",
+        "sales": "Sales"
       },
       "groups": {
         "delivery": "Delivery",
@@ -3618,7 +3631,18 @@
         "landingPageViews": "Clicks after which the page had time to load.",
         "hookRate": "The share of a video's impressions that played for at least 3 seconds.",
         "holdRate": "The share of plays of 3 seconds or more that reached the end or 15 seconds.",
-        "maxCpl": "The most a lead of the campaign may cost. You set it on the campaign."
+        "maxCpl": "The most a lead of the campaign may cost. You set it on the campaign.",
+        "reach": "How many people saw the ad at least once. People cannot be added up, so the total comes from Meta. There is none when the list does not show everything: with a search, a filter or hidden archived campaigns.",
+        "frequency": "How many times one person saw the ad in this period, on average.",
+        "outboundClicks": "Clicks that led away from Meta's apps, to your website for example.",
+        "uniqueOutboundClicks": "How many people clicked and left Meta's apps. Each person counts once.",
+        "uniqueOutboundCtr": "The share of people who saw the ad that clicked and left Meta's apps.",
+        "costPerUniqueOutboundClick": "Spend divided by the number of people who clicked and left Meta's apps.",
+        "purchases": "Purchases Meta credits to the ads. A dash means that Meta reported none or that not every day is known.",
+        "purchaseValue": "The amount of these purchases as Meta counts it, in the account's currency.",
+        "roasMeta": "Purchase value as Meta counts it divided by spend, in the account's currency. Meta counts purchases within the time set on the ad set, by default up to 7 days after a click and 1 day after a view.",
+        "revenue": "Amounts of won leads that came in during this period, in the account's currency. Amounts in other currencies are left out.",
+        "roasLeads": "Amounts of won leads in this app divided by spend, in the account's currency. It takes the leads that came in during this period, whenever they bought, so the time within which Meta counts purchases does not matter here. Leaves out campaigns with another goal and ads whose leads go elsewhere."
       }
     },
     "switch": "Delivery: {name}",
@@ -3710,7 +3734,14 @@
       "remove": "Remove limit",
       "saved": "Max CPL saved: {name}",
       "removed": "Max CPL removed: {name}"
-    }
+    },
+    "period": {
+      "loading": "Reading reach and unique clicks from Meta. They will show up in a moment.",
+      "rate_limited": "Reach and unique clicks are missing for now, because there were too many reads from Meta. Try again in an hour.",
+      "slow": "Meta is taking long to answer with reach and unique clicks. Refresh the page in a moment.",
+      "unavailable": "Reach and unique clicks could not be read from Meta. Refresh the page in a few minutes."
+    },
+    "partial": "Some days of this period are missing, so purchases, outbound clicks, ROAS and the total reach are not shown. <link>Fetch older data</link>"
   },
   "campaignPage": {
     "fallbackTitle": "Campaign",

@@ -46,8 +46,9 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 
 **Zarządzanie kampaniami**
 - Jeden widok konta reklamowego: kampanie, w kampanii zestawy reklam, w zestawie reklamy, każde z włącznikiem,
-  budżetem, wynikami i werdyktem, jako tabela albo karty z kreacjami. Statystyki wybierasz sam, a główne liczby pokazują
-  zmianę względem poprzedniego okresu. Naraz można wstrzymać albo wznowić do 20 pozycji.
+  budżetem, wynikami i werdyktem, jako tabela albo karty z kreacjami. Statystyki wybierasz sam, w tym zasięg,
+  częstotliwość, unikalne kliknięcia wychodzące, zakupy oraz ROAS według Meta i z wygranych leadów. Główne liczby
+  pokazują zmianę względem poprzedniego okresu. Naraz można wstrzymać albo wznowić do 20 pozycji.
 - Przy kampanii ustawiasz maksymalny koszt leada: wartość klienta albo zysk brutto × % budżetu na marketing × konwersja
   leada na klienta. Widać go obok kosztu leada, według niego oceniamy tę kampanię w werdyktach i w menedżerze AI, a po
   jego przekroczeniu zespół może dostać powiadomienie.
@@ -262,6 +263,15 @@ curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v
   daty są w ISO i w UTC, a listy kontynuuje `nextCursor`.
 - `POST` wymaga nagłówka `Idempotency-Key`: to samo zapytanie wysłane drugi raz zadziała raz. `PATCH /leads/{id}`
   wymaga odczytanej wcześniej `version`; `409` oznacza, że lead zmienił się w międzyczasie.
+- `GET /ad-accounts/{id}/analysis` podaje w `basis`, z jakim kosztem leada porównuje werdykty: `target` (cel konta) albo
+  `average` (średnia konta z tego okresu). Pozycja z kampanii, która ma własne maksimum, ma je w `maxCostPerLeadMinor` i to
+  według niego jest oceniana; `null` oznacza, że kampania go nie ma.
+- W tej samej odpowiedzi `roasLeads` to kwoty wygranych leadów (`revenueMinor`) podzielone przez wydatki, a `roasMeta` to
+  zakupy, które Meta przypisała reklamom (`purchaseValueMinor`), podzielone przez wydatki. `purchases`,
+  `purchaseValueMinor` i `roasMeta` mają `null`, gdy Meta nie podała w tym okresie żadnego zakupu, a także gdy nie znamy
+  wszystkich dni: tych dwóch przypadków nie rozróżniamy. `outboundClicks` ma `null` tylko wtedy, gdy nie znamy wszystkich
+  dni. `roasLeads` ma `null`, gdy nie znamy wszystkich dni albo leadów, gdy kampania lub reklama nie zbiera leadów do
+  aplikacji, gdy żaden wygrany lead nie ma kwoty w walucie konta i gdy nie było wydatków.
 - Żeby śledzić zmiany, pytaj `GET /leads` z `updatedSince` ustawionym na minutę przed początkiem poprzedniej rundy i
   pomijaj `id` z `updatedAt`, które już masz.
 - Klucz może wysłać 120 zapytań na minutę. Dezaktywacja członka, reset jego hasła e-mailem i nadanie hasła

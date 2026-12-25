@@ -4,6 +4,7 @@ import type { AlertFacts } from "@/lib/alert-messages";
 import { costAbove, type Firing, frequencyAbove, lifetimeBudgetEnding, parseRule, spendCapUsed, spendWithoutLeads } from "@/lib/alert-rules";
 import { campaignReach } from "@/lib/ads-sync";
 import type { ReachById } from "@/lib/ads-types";
+import { reachOf } from "@/lib/meta-insights";
 import { counted, forLeads } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
@@ -228,7 +229,7 @@ export async function alertToNotify(id: string, now = new Date()): Promise<Alert
 
 /** `unsure`: some of its leads may not have reached us, so a cost per qualified lead or meeting is at most what it says. */
 type Facts = { spend: number; leads: number; qualified: number | null; meetings: number | null; unsure: boolean };
-type Window = { accounts: Map<string, Facts & { since: string; today: string }>; campaigns: Map<string, Facts & { accountId: string; impressions: number }> };
+type Window = { accounts: Map<string, Facts & { since: string; today: string }>; campaigns: Map<string, Facts & { accountId: string; impressions: number; gone: boolean }> };
 type Budgets = { caps: Map<string, { spent: number; cap: number }>; lifetime: Map<string, { accountId: string; remaining: number; lastThreeDays: number }> };
 type Outcome = { firing: Map<string, Firing & { type: AlertSubjectType; id: string }>; unknown: Set<string> };
 
@@ -250,7 +251,7 @@ async function windowFacts(days: number, now: Date): Promise<Window> {
   const dates = accounts.rows.flatMap((a) => [a.since, a.today]).sort();
   const known = await leadKnowledge(accounts.rows.map((a) => a.id), { since: dates[0], until: dates[dates.length - 1] }, { now });
   const elsewhere = [...known.values()].flatMap((k) => [...k.elsewhere.ad]);
-  const rows = await db.execute<Record<string, string | null>>(sql`
+  const rows = await db.execute<Record<string, string | null> & { gone: boolean }>(sql`
       with acc as (
         select id, time_zone, (${at}::timestamptz at time zone time_zone)::date today from ad_account where tracked
       ), spend as (
@@ -271,7 +272,7 @@ async function windowFacts(days: number, now: Date): Promise<Window> {
         group by 1, 2
       )
       select coalesce(s.account_id, le.account_id) account_id, nullif(coalesce(s.campaign_id, le.campaign_id), '') campaign_id,
-        s.spend, s.impressions, s.insight_leads, le.leads, le.qualified, le.meetings,
+        coalesce((select c.status in ('archived', 'deleted') from campaign c where c.id = s.campaign_id), false) gone, s.spend, s.impressions, s.insight_leads, le.leads, le.qualified, le.meetings,
         s.for_spend, s.for_insight_leads, le.for_leads, le.for_qualified, le.for_meetings
       from spend s full join leads le on le.account_id = s.account_id and le.campaign_id = s.campaign_id`);
   const access = new Map(accounts.rows.map((a) => [a.id, a.lead_access]));
@@ -294,7 +295,7 @@ async function windowFacts(days: number, now: Date): Promise<Window> {
       if (total.qualified !== null) total.qualified += Number(r.for_qualified ?? 0);
       if (total.meetings !== null) total.meetings += Number(r.for_meetings ?? 0);
     }
-    if (r.campaign_id) window.campaigns.set(r.campaign_id as string, { ...f, accountId, impressions: Number(r.impressions ?? 0) });
+    if (r.campaign_id) window.campaigns.set(r.campaign_id as string, { ...f, accountId, impressions: Number(r.impressions ?? 0), gone: r.gone });
   }
   return window;
 }
@@ -356,14 +357,16 @@ async function judge(rule: Rule, ctx: Context): Promise<Outcome> {
     }
     for (const id of accounts) set("account", id, check(window.accounts.get(id) as Facts));
   } else if (rule.kind === "frequency_above") {
-    const watched = scopedCampaign
+    // Meta still tells the frequency of an archived or deleted campaign, which nobody can do anything about.
+    const watched = (scopedCampaign
       ? [[scopedCampaign, rule.scopeAccountId as string] as const]
-      : [...window.campaigns].filter(([, c]) => c.impressions > 0 && accounts.includes(c.accountId)).map(([id, c]) => [id, c.accountId] as const);
+      : [...window.campaigns].filter(([, c]) => c.impressions > 0 && accounts.includes(c.accountId)).map(([id, c]) => [id, c.accountId] as const)
+    ).filter(([id]) => !window.campaigns.get(id)?.gone);
     for (const [id, accountId] of watched) {
       const account = window.accounts.get(accountId);
       const reach = account ? await ctx.reach(accountId, rule.windowDays, account.since, account.today) : null;
       const r = reach?.[id];
-      set("campaign", id, reach === null ? undefined : r ? frequencyAbove(r.impressions, r.reach, threshold) : null);
+      set("campaign", id, reach === null || (r && reachOf(r) === null) ? undefined : r ? frequencyAbove(r.impressions, r.reach, threshold) : null);
     }
   } else {
     const budgets = await ctx.budgets();

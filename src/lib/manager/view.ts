@@ -115,15 +115,19 @@ export async function applyRecommendation(memberId: string, id: string, request:
   if (p.type === "link" || p.type === "info") return { ok: false, error: "invalid" };
   const asked = p.type === "budget" ? request.field === "daily_budget" : request.field === "status" && request.after === (p.type === "pause" ? "paused" : "active");
   if (!asked || request.id !== row.objectId || request.type !== p.objectType || !row.snapshot.writable) return { ok: false, error: "invalid" };
-  // Judged by another maximum of the campaign than it has now: what it proposes may no longer hold.
-  if (p.type !== "resume" && (await campaignMaxOf(db, { type: p.objectType, id: row.objectId })) !== (row.snapshot.maxCpl ?? null)) return { ok: false, error: "max_cpl_changed" };
-  let within: Awaited<ReturnType<typeof raiseWithinCaps>> | undefined;
+  let caps: Awaited<ReturnType<typeof raiseWithinCaps>> | undefined;
   if (p.type === "budget") {
     const { currency } = row.snapshot;
     if (request.before !== majorToMetaAmount(String(p.before), currency)?.toString()) return { ok: false, error: "plan_outdated" };
-    if (BigInt(request.after) > BigInt(request.before)) within = await raiseWithinCaps(row.adAccountId, row.objectId, Number(metaAmountToMajor(BigInt(request.after), currency)));
+    if (BigInt(request.after) > BigInt(request.before)) caps = await raiseWithinCaps(row.adAccountId, row.objectId, Number(metaAmountToMajor(BigInt(request.after), currency)));
   }
-  const result = await applyChange(memberId, request, within);
+  const result = await applyChange(memberId, request, async (tx) => {
+    // The lock under which a member saves a campaign's maximum: it cannot change between this look and the recorded row.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${row.adAccountId}`}))`);
+    // Judged by another maximum of the campaign than it has now: what it proposes may no longer hold.
+    if (p.type !== "resume" && (await campaignMaxOf(tx, { type: p.objectType, id: row.objectId })) !== (row.snapshot.maxCpl ?? null)) return "max_cpl_changed";
+    return caps ? caps(tx) : null;
+  });
   if (!result.ok) return result;
   const [change] = await db.select({ id: adChange.id }).from(adChange).where(eq(adChange.idempotencyKey, request.key));
   await db

@@ -1,5 +1,5 @@
-import { and, eq, sql } from "drizzle-orm";
-import { adAccount, adBackfill, metaConnection } from "@/db/schema";
+import { and, eq, isNull, lte, sql } from "drizzle-orm";
+import { adAccount, adBackfill, adDay, metaConnection } from "@/db/schema";
 import type { ProviderError } from "@/lib/ads-types";
 import { backoffMs, type Connection, later, PRESSURE_PAUSE_MS, type Provider, providerFor, rewriteDays, storeObjects, syncWindow } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
@@ -9,8 +9,8 @@ import { addDays } from "@/lib/report-period";
 
 /**
  * "Fetch older data" (feature 020): a member asks, the worker reads calendar months older than the sync window, newest
- * first, with the sync's own insights call, and rewrites only those months' days. It stops at the first whole month
- * without rows or at the limit, and keeps Meta's and Zernio's limits like the sync.
+ * first, with the sync's own insights call, and rewrites only those months' days. It goes on to the limit, past months
+ * without spend (an account may have paused), and keeps Meta's and Zernio's limits like the sync.
  */
 
 // Meta keeps insights for 37 months: the current month and the 36 before it.
@@ -33,22 +33,33 @@ export function backfillLimit(today: string): string {
   return `${Math.floor(months / 12)}-${String((months % 12) + 1).padStart(2, "0")}-01`;
 }
 
-/** The month to read that ends on `until`, cut at `limit`; `whole` when it is a whole calendar month. Null past the limit. */
-export function backfillChunk(until: string, limit: string): { since: string; until: string; whole: boolean } | null {
+/** The month to read that ends on `until`, cut at `limit`. Null past the limit. */
+export function backfillChunk(until: string, limit: string): { since: string; until: string } | null {
   if (until < limit) return null;
-  const since = monthStart(until) < limit ? limit : monthStart(until);
-  return { since, until, whole: since === monthStart(until) && addDays(until, 1).endsWith("-01") };
+  return { since: monthStart(until) < limit ? limit : monthStart(until), until };
 }
 
-/** A member's "Fetch older data": starts a backfill from the day before the sync window; one at a time per account. */
+/**
+ * A member's "Fetch older data", one at a time per account: goes on from where the last one stopped, or from the newest
+ * day stored without the figures of feature 026, and once everything is there reads it all again from the sync window.
+ */
 export async function requestBackfill(adAccountId: string, memberId: string, now = new Date()): Promise<Result> {
-  const [account] = await db.select({ tracked: adAccount.tracked, timeZone: adAccount.timeZone }).from(adAccount).where(eq(adAccount.id, adAccountId));
+  const [account] = await db.select({ tracked: adAccount.tracked, timeZone: adAccount.timeZone, storedSince: adAccount.storedSince }).from(adAccount).where(eq(adAccount.id, adAccountId));
   if (!account) return { ok: false, error: "not_found" };
   if (!account.tracked) return { ok: false, error: "not_tracked" };
   const [current] = await db.select({ status: adBackfill.status }).from(adBackfill).where(eq(adBackfill.adAccountId, adAccountId));
   if (current?.status === "running") return { ok: true };
   if (!allow(`backfill:${memberId}`, BACKFILLS_PER_HOUR, 60 * 60_000, now.getTime())) return { ok: false, error: "rate_limited" };
-  const nextUntil = addDays(syncWindow(account.timeZone, now).since, -1);
+  const window = syncWindow(account.timeZone, now);
+  const newest = addDays(window.since, -1);
+  const [old] = await db
+    .select({ day: sql<string | null>`max(${adDay.day})::text` })
+    .from(adDay)
+    .where(and(eq(adDay.adAccountId, adAccountId), lte(adDay.day, newest), isNull(adDay.outboundClicks)));
+  const read = account.storedSince ?? window.since;
+  const stopped = read > backfillLimit(window.until) ? addDays(read, -1) : null;
+  const from = [stopped, old.day].filter((day) => day !== null).sort().at(-1) ?? newest;
+  const nextUntil = from < newest ? from : newest;
   const start = { status: "running" as const, nextUntil, error: null, failures: 0, waitUntil: null, requestedById: memberId, requestedAt: now, finishedAt: null, updatedAt: now };
   // A run that started meanwhile is left alone (the request is answered as done either way).
   await db
@@ -65,6 +76,12 @@ export async function backfillState(adAccountId: string) {
     .from(adBackfill)
     .where(eq(adBackfill.adAccountId, adAccountId));
   return row ?? null;
+}
+
+/** Whether every day of the account from `since` on was read. Rows alone do not say it: a day without spend has none, nor has a day nobody read. */
+export async function storedWhole(adAccountId: string, since: string): Promise<boolean> {
+  const [row] = await db.select({ storedSince: adAccount.storedSince }).from(adAccount).where(eq(adAccount.id, adAccountId));
+  return Boolean(row?.storedSince && row.storedSince <= since);
 }
 
 /** Claims running backfills of tracked accounts whose source is not waiting, each under a fenced lease. */
@@ -133,7 +150,7 @@ export async function runBackfill(claim: Claim, deps: { provider?: (c: Connectio
       break;
     }
     const { rows, pressure } = result.value;
-    const stop = (rows.length === 0 && chunk.whole) || chunk.since === limit;
+    const stop = chunk.since === limit;
     const written = await db.transaction(async (tx) => {
       const now = new Date();
       const [still] = await tx
@@ -155,6 +172,8 @@ export async function runBackfill(claim: Claim, deps: { provider?: (c: Connectio
       if (!still) return false;
       await storeObjects(tx, account.id, rows, [], now, now);
       await rewriteDays(tx, account.id, chunk.since, chunk.until, rows, now);
+      // Only what reaches the days already read: past a hole it is no part of them.
+      await tx.update(adAccount).set({ storedSince: chunk.since }).where(and(eq(adAccount.id, account.id), sql`${adAccount.storedSince} between ${chunk.since}::date and ${chunk.until}::date + 1`));
       return true;
     }).catch(async (error) => {
       await fail({ kind: "invalid", code: "invalid_response" });

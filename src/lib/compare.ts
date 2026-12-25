@@ -1,9 +1,10 @@
 import { eq, sql } from "drizzle-orm";
 import { campaign } from "@/db/schema";
 import type { ObjectSetup } from "@/lib/ad-object";
+import { storedWhole } from "@/lib/ad-backfill";
 import { objectReach } from "@/lib/ads-sync";
 import type { CompareKind, DayFigures, SideTotals } from "@/lib/compare-view";
-import { counted } from "@/lib/counted";
+import { counted, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { leadsOf as knowledgeOf } from "@/lib/lead-access";
 import { majorToMetaAmount } from "@/lib/meta-currency";
@@ -94,8 +95,11 @@ export async function sideFigures(o: CompareObject, p: Period): Promise<SideFigu
   const leadsOf = sql`from lead l join ad_account a on a.id = l.ad_account_id
     where l.ad_account_id = ${o.accountId} and l.${column} = ${o.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${p.since} and ${p.until}`;
   const firstContact = sql`extract(epoch from l.first_contact_at - l.created_time)`;
-  const [known, days, leads] = await Promise.all([
+  const campaignOf = { campaign: sql`${o.id}`, adset: sql`(select campaign_id from adset where id = ${o.id})`, ad: sql`(select campaign_id from ad where id = ${o.id})` }[o.kind];
+  const [known, whole, goal, days, leads] = await Promise.all([
     knowledgeOf(o.accountId, p),
+    storedWhole(o.accountId, p.since),
+    db.execute<{ other: boolean }>(sql`select ${otherObjective("g")} other from campaign g where g.id = ${campaignOf}`),
     db.execute<Record<string, string | null>>(sql`
       with d as (
         select day, sum(spend) spend, sum(impressions) impressions, sum(clicks) clicks, sum(results) results from ad_day
@@ -140,6 +144,8 @@ export async function sideFigures(o: CompareObject, p: Period): Promise<SideFigu
       revenue: num(l.revenue),
       days: dayRows.length,
       ...((known.unknown[o.kind].has(o.id) || known.elsewhere[o.kind].has(o.id)) && { leadsUnknown: true }),
+      ...(!whole && { partial: true }),
+      ...(goal.rows[0]?.other && { otherGoal: true }),
     },
     funnel: {
       medianFirstContactS: numOrNull(l.median_first_contact),

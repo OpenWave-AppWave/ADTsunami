@@ -264,6 +264,8 @@ export const adAccount = pgTable(
     syncLease: uuid("sync_lease"),
     lastAttemptAt: timestamp("last_attempt_at"),
     lastSyncedAt: timestamp("last_synced_at"),
+    // Every day from this one on was read (`storedWhole`): the sync's windows without a break, and older data next to them.
+    storedSince: date("stored_since"),
     lastSyncError: text("last_sync_error"),
     // Zernio's sync.errorCategory after account.ads.sync_failed; cleared by sync_recovered or a sync through Zernio.
     zernioSyncProblem: text("zernio_sync_problem"),
@@ -668,6 +670,10 @@ export const adDay = pgTable(
     // 3-second video plays (actions → video_view) and ThruPlays.
     videoPlays: bigint("video_plays", { mode: "bigint" }),
     thruplays: bigint("thruplays", { mode: "bigint" }),
+    // Feature 026: null in the same cases. Purchases and their value (account currency) as Meta attributes them, of one type.
+    outboundClicks: bigint("outbound_clicks", { mode: "bigint" }),
+    purchases: bigint("purchases", { mode: "bigint" }),
+    purchaseValue: numeric("purchase_value", { precision: 20, scale: 6 }),
     fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
   },
   (table) => [
@@ -703,6 +709,27 @@ export const reachCache = pgTable("reach_cache", {
   fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
 });
 
+export const PERIOD_LEVELS = ["account", "campaign", "adset", "ad"] as const;
+export type PeriodLevel = (typeof PERIOD_LEVELS)[number];
+/** What Meta counts over a whole period: people, and beside them its own impressions and spend, so that a ratio is of one read. */
+export type PeriodFigures = { reach: number; impressions: number; spend: number; uniqueOutboundClicks: number | null };
+
+/** The figures of every object of one level of an ad account over a period that do not add up (feature 026), by id, kept 6 hours. */
+export const periodCache = pgTable(
+  "period_cache",
+  {
+    adAccountId: text("ad_account_id")
+      .notNull()
+      .references(() => adAccount.id, { onDelete: "cascade" }),
+    level: text("level", { enum: PERIOD_LEVELS }).notNull(),
+    since: date("since").notNull(),
+    until: date("until").notNull(),
+    objects: jsonb("objects").$type<Record<string, PeriodFigures>>().notNull(),
+    fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.adAccountId, table.level, table.since, table.until] }), check("period_cache_level_check", sql`${table.level} in (${inList(PERIOD_LEVELS)})`)],
+);
+
 // ---- Ad analysis (feature 020)
 
 export const BACKFILL_STATUSES = ["running", "done", "failed"] as const;
@@ -710,7 +737,7 @@ export type BackfillStatus = (typeof BACKFILL_STATUSES)[number];
 
 /**
  * "Fetch older data" of one ad account: the worker reads calendar months older than the sync window, newest first.
- * `next_until`: last day of the next month to read (null once finished); `fetched_since`: the oldest day read so far.
+ * `next_until`: last day of the next month to read (null once finished); `fetched_since`: the oldest month with data.
  */
 export const adBackfill = pgTable(
   "ad_backfill",

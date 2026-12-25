@@ -60,6 +60,16 @@ it("a side whose leads are not known wins and loses nothing by leads or their co
   expect(compareMetric(metric("clicks"), 100, 300, true, true).winner).toBe("b");
 });
 
+it("frequency and ROAS are unknown while days are not stored, and ROAS where won leads say nothing against the spend", () => {
+  const known = totals({ spend: 100, impressions: 5000, reach: 2500, won: 2, wonValued: 1, revenue: 500 });
+  expect(metricValues(known)).toMatchObject({ frequency: 2, roas: 5 });
+  // Reach and won leads are of the whole period, impressions and spend only of its stored days.
+  expect(metricValues({ ...known, partial: true })).toMatchObject({ frequency: null, roas: null, reach: 2500, revenue: 500 });
+  expect(metricValues({ ...known, otherGoal: true })).toMatchObject({ frequency: 2, roas: null });
+  expect(metricValues({ ...known, wonValued: 0, revenue: 0 }).roas).toBeNull();
+  expect(metricValues({ ...known, won: 0, wonValued: 0, revenue: 0 }).roas).toBe(0);
+});
+
 describe("metric direction and difference", () => {
   it("lower CPL wins, higher CTR wins, spend has no winner", () => {
     expect(compareMetric(metric("cpl"), 100, 80, true)).toEqual({ diff: -0.2, winner: "b" });

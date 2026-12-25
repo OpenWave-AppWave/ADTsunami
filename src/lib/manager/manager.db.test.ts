@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountEvent, ad, adAccount, adAccountGoal, adBackfill, adChange, adDay, adScore, adset, appSetting, campaign, generationCost, lead, managerAutopilot, managerRecommendation, managerRun, managerTest, metaConnection, notification } from "@/db/schema";
+import { accountEvent, ad, adAccount, adAccountGoal, adChange, adDay, adScore, adset, appSetting, campaign, campaignGoal, generationCost, lead, managerAutopilot, managerRecommendation, managerRun, managerTest, metaConnection, notification } from "@/db/schema";
 import { setTracked } from "@/lib/ad-accounts";
 import { previewChange } from "@/lib/ad-changes";
 import { aiJson } from "@/lib/ai-text";
@@ -184,6 +184,18 @@ describe("runPlan", () => {
     expect(await apply()).toEqual({ ok: false, error: "max_cpl_changed" });
     expect(writes).toEqual([]);
     await saveCampaignGoal(memberId, CAMPAIGN, null);
+    // One being saved while the member confirms: the confirmation waits for it, right before its row is recorded.
+    let applying: ReturnType<typeof apply> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${ACCOUNT}`}))`);
+      await tx.insert(campaignGoal).values({ campaignId: CAMPAIGN, customerValue: "1000", marketingPct: "10", closeRate: "10", maxCpl: "10" });
+      applying = apply();
+      const waiting = async () => (await db.execute(sql`select 1 from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)).rows.length;
+      await expect.poll(waiting, { timeout: 10_000 }).toBe(1);
+    });
+    expect(await applying).toEqual({ ok: false, error: "max_cpl_changed" });
+    expect(writes).toEqual([]);
+    await saveCampaignGoal(memberId, CAMPAIGN, null);
     expect(await apply()).toMatchObject({ ok: true });
   });
 
@@ -310,7 +322,7 @@ describe("feature 023: ad sets, replacements, rejected ads, the account's own av
   const addAd = (id: string, over: Partial<typeof ad.$inferInsert> = {}) => db.insert(ad).values({ id, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, name: `Reklama ${id}`, status: "active", ownStatus: "active", effectiveStatus: "ACTIVE", creative, creativeFetchedAt: new Date(), ...over });
   const spare = { status: "paused", ownStatus: "paused", effectiveStatus: "PAUSED" } as const;
   const tire = (adId: string) => db.insert(adScore).values({ adId, adAccountId: ACCOUNT, badge: "neutral", tired: true, windowDays: 14, spend: "90", leads: 0, qualified: 0, frequency: "3.4", reasons: [] });
-  const olderData = () => db.insert(adBackfill).values({ adAccountId: ACCOUNT, status: "done", requestedAt: new Date() });
+  const olderData = () => db.update(adAccount).set({ storedSince: "2020-01-01" }).where(eq(adAccount.id, ACCOUNT));
   /** A change of ours that landed `days` ago. */
   const changed = async ({ readBack = null, ...over }: Partial<typeof adChange.$inferInsert>, days = 0) => {
     const [row] = await db.insert(adChange).values({ connectionId, source: "native", adAccountId: ACCOUNT, objectType: "ad", objectId: LOSER, objectName: "x", field: "status", before: "paused", after: "active", requestedBy: memberId, idempotencyKey: randomUUID(), ...over }).returning();

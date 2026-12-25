@@ -205,7 +205,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       <div className="grid gap-10 transition-opacity group-has-[[data-pending]]/live:opacity-60">
         <section aria-label={t("tiles.title")} className="grid gap-10">
           <div className="grid">
-            <FigureRow primary>{primary.map((x) => show(x, "lg"))}</FigureRow>
+            <FigureRow primary className="grid-cols-2 @min-[28rem]/main:grid-cols-3">{primary.map((x) => show(x, "lg"))}</FigureRow>
             {!compared && <p className="text-xs text-muted-foreground">{t("noCompare")}</p>}
           </div>
           <div className="grid gap-4">

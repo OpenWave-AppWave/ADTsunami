@@ -41,8 +41,9 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 
 **Campaign control**
 - One view of an ad account: its campaigns, the ad sets inside a campaign and the ads inside an ad set, each with its
-  switch, budget, results and verdict, as a table or as cards with the creatives. You pick the statistics, and the main
-  figures show the change against the period before. Up to 20 can be paused or resumed at once.
+  switch, budget, results and verdict, as a table or as cards with the creatives. You pick the statistics, among them reach,
+  frequency, unique outbound clicks, purchases, and ROAS both as Meta counts it and from your won leads. The main figures
+  show the change against the period before. Up to 20 can be paused or resumed at once.
 - Set the most a lead of a campaign may cost: customer value or gross profit × marketing budget % × lead-to-customer
   conversion %. It shows beside the campaign's cost per lead, verdicts and the AI manager judge the campaign by it, and the
   team can be notified when it is passed.
@@ -254,6 +255,15 @@ curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v
   are ISO in UTC, lists continue with `nextCursor`.
 - `POST` needs an `Idempotency-Key` header: the same request sent again applies once. `PATCH /leads/{id}` needs the
   `version` you read; `409` means the lead changed meanwhile.
+- `GET /ad-accounts/{id}/analysis` says what cost per lead its verdicts compare with in `basis`: `target` (the account's
+  target) or `average` (the account's own average of the period). An item whose campaign has its own maximum carries it in
+  `maxCostPerLeadMinor` and is judged by that instead; `null` means the campaign has none.
+- In the same answer `roasLeads` is the amounts of won leads (`revenueMinor`) divided by spend, and `roasMeta` the
+  purchases Meta credits to the ads (`purchaseValueMinor`) divided by spend. `purchases`, `purchaseValueMinor` and
+  `roasMeta` are `null` when Meta reported no purchase in the period, and also when some of its days are not known: the
+  two are not told apart. `outboundClicks` is `null` only when days are not known. `roasLeads` is `null` when days or leads
+  are not known, when the campaign or ad is not for leads that come into the app, when no won lead has an amount in the
+  account's currency, and without spend.
 - To follow changes, ask `GET /leads` with `updatedSince` set to a minute before your previous round began, and skip an
   `id` and `updatedAt` you already have.
 - A key can make 120 requests a minute. Deactivating a member, resetting their password by email or giving them a

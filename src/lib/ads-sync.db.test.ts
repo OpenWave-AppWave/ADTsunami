@@ -52,10 +52,9 @@ it("a listing that failed is tried again later and later, not every minute; a me
 describe("ad sets and ads of the account (feature 022)", () => {
   const ACCOUNT = "2211";
   const refused = { ok: false as const, error: { kind: "transient" as const, code: "timeout" } };
-  const empty = async () => ({ ok: true as const, value: {} });
   const adsetInfo = (id: string, extra: Partial<AdsetInfo> = {}): AdsetInfo => ({ id, name: `Set ${id}`, campaignId: "61", ownStatus: "active", effectiveStatus: "ACTIVE", dailyBudget: "50.00", lifetimeBudget: null, ...extra });
   const listed = (id: string, extra: Partial<ListedAd> = {}): ListedAd => ({ id, name: `Ad ${id}`, adsetId: "71", campaignId: "61", ownStatus: "active", effectiveStatus: "ACTIVE", readAt: null, ...extra });
-  const day = (adId: string): CampaignDayRow => ({ adId, adName: `Ad ${adId}`, adsetId: "71", adsetName: "Set 71", campaignId: "61", campaignName: "Campaign 61", objective: null, day: syncWindow("Europe/Warsaw").until, spend: "5", impressions: BigInt(10), clicks: BigInt(1), results: null, resultType: null, linkClicks: null, landingPageViews: null, videoPlays: null, thruplays: null });
+  const day = (adId: string): CampaignDayRow => ({ adId, adName: `Ad ${adId}`, adsetId: "71", adsetName: "Set 71", campaignId: "61", campaignName: "Campaign 61", objective: null, day: syncWindow("Europe/Warsaw").until, spend: "5", impressions: BigInt(10), clicks: BigInt(1), results: null, resultType: null, linkClicks: null, landingPageViews: null, videoPlays: null, thruplays: null, outboundClicks: null, purchases: null, purchaseValue: null });
 
   async function sync(adsets: Outcome<AdsetInfo[]>, ads: Outcome<AdList>, rows: CampaignDayRow[] = [], during = async () => {}) {
     await db.update(adAccount).set({ lastSyncedAt: null }).where(eq(adAccount.id, ACCOUNT));
@@ -66,10 +65,7 @@ describe("ad sets and ads of the account (feature 022)", () => {
       campaigns: async () => ({ ok: true, value: [{ id: "61", name: "Campaign 61", objective: null, status: "active", dailyBudget: null, lifetimeBudget: null, budgetRemaining: null }] }),
       adsets: async () => (await during(), adsets),
       ads: async () => ads,
-      reach: async () => ({ ok: true, value: null }),
-      campaignReach: empty,
-      adsetReach: empty,
-      adReach: empty,
+      reach: async () => ({ ok: true, value: { objects: {} } }),
       breakdown: async () => ({ ok: true, value: { segments: [], resultType: null } }),
     };
     expect(await syncAccount(claim, { provider: async () => provider })).toBe("synced");
@@ -78,6 +74,23 @@ describe("ad sets and ads of the account (feature 022)", () => {
   const oneAd = async (adId: string) => (await db.select().from(ad).where(eq(ad.id, adId)))[0];
   const oneSet = async (adsetId: string) => (await db.select().from(adset).where(eq(adset.id, adsetId)))[0];
   const full = (...ads: ListedAd[]) => ({ ok: true as const, value: { ads, complete: true } });
+
+  it("keeps the first day of unbroken coverage, and starts it anew after a break longer than the window", async () => {
+    const { since } = syncWindow("Europe/Warsaw");
+    const back = (days: number) => new Date(Date.now() - days * 86_400_000);
+    const after = async (lastSyncedAt: Date | null, storedSince: string | null) => {
+      await db.update(adAccount).set({ lastSyncedAt, storedSince, syncRequestedAt: new Date(Date.now() - 1000) }).where(eq(adAccount.id, ACCOUNT));
+      const [claim] = (await claimDue()).filter((c) => c.id === ACCOUNT);
+      const provider = { days: async () => ({ ok: true, value: { rows: [], pressure: null } }), campaigns: async () => refused, adsets: async () => refused, ads: async () => refused } as unknown as Provider;
+      expect(await syncAccount(claim, { provider: async () => provider })).toBe("synced");
+      return (await db.select({ day: adAccount.storedSince }).from(adAccount).where(eq(adAccount.id, ACCOUNT)))[0].day;
+    };
+    expect(await after(null, null)).toBe(since);
+    expect(await after(back(1), "2024-05-01")).toBe("2024-05-01");
+    expect(await after(back(28), "2024-05-01")).toBe("2024-05-01");
+    // Untracked, or its connection broken: the days between are in no window.
+    expect(await after(back(32), "2024-05-01")).toBe(since);
+  });
 
   beforeEach(async () => {
     await db.execute(sql`delete from ad_day; delete from campaign_day; delete from ad; delete from adset; delete from campaign; delete from ad_account`);

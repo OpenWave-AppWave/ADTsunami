@@ -120,7 +120,7 @@ export default async function AdPage({ params }: Props) {
       </div>
 
       <Panel variant="plain" aria-labelledby="ad-results-title" title={<span id="ad-results-title">{t("page.resultsTitle")}</span>} bodyClassName="grid gap-4">
-        <FigureRow primary>
+        <FigureRow primary className="grid-cols-2 @min-[28rem]/main:grid-cols-3">
           {primary.map((f) => (
             <Figure key={f.key} size="lg" label={t(`page.metrics.${f.key}`)} value={f.value} />
           ))}

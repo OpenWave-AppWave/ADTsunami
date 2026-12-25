@@ -1,7 +1,7 @@
 import { eq, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { adset, campaign } from "@/db/schema";
-import { backfillLimit } from "@/lib/ad-backfill";
+import { backfillLimit, storedWhole } from "@/lib/ad-backfill";
 import type { ScoreRules } from "@/lib/ad-score-rules";
 import { type Basis, LANES, type Lane, ownBasis, verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
 import { counted, forLeads, otherObjective } from "@/lib/counted";
@@ -195,9 +195,21 @@ export type RawRow = {
   videoImpressions: number | null;
   thruplays: number | null;
   holdPlays: number | null;
+  /** Null while a day of the period is not known (stored before it was read): part of it must not look like all. */
+  outboundClicks: number | null;
+  /** The same, and null when Meta reported no purchase in the whole period. */
+  purchases: number | null;
+  purchaseValue: number | null;
   leads: number;
   qualified: number;
   won: number;
+  /** Won leads' amounts in the account's currency; null when some were won and none has one. */
+  revenue: number | null;
+  /** Of Meta's own read of the whole period (`periodSums`), null without it: people do not add up over days or objects. */
+  reach: number | null;
+  reachImpressions: number | null;
+  uniqueOutboundClicks: number | null;
+  uniqueOutboundSpend: number | null;
 };
 
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
@@ -210,16 +222,24 @@ export const DAY_SUMS = sql`sum(d.spend) spend, sum(d.impressions) impressions, 
         sum(d.video_plays) filter (where v.id is not null) video_plays,
         sum(d.impressions) filter (where v.id is not null and d.video_plays is not null) video_impressions,
         sum(d.thruplays) filter (where v.id is not null) thruplays,
-        sum(d.video_plays) filter (where v.id is not null and d.thruplays is not null) hold_plays`;
+        sum(d.video_plays) filter (where v.id is not null and d.thruplays is not null) hold_plays,
+        sum(d.outbound_clicks) outbound_clicks, count(*) filter (where d.outbound_clicks is null) outbound_unknown,
+        sum(d.purchases) purchases, count(*) filter (where d.purchases is null) purchases_unknown,
+        sum(d.purchase_value) purchase_value, count(*) filter (where d.purchase_value is null) purchase_value_unknown`;
 /** The account's video ads, `v` of `DAY_SUMS`: found once, because reading the creative again for every day of every ad took half a minute with 5,000 ads. */
 export const videoAds = (accountId: string) => sql`v as materialized (select x.id from ad x where (x.ad_account_id = ${accountId} or x.ad_account_id is null) and x.creative->>'format' = 'video')`;
-export const LEAD_SUMS = sql`count(*) leads, count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won`;
+/** Won leads' amounts in the currency of their ad account, of all or of those `of` picks. */
+export const wonAmounts = (of: SQL = sql`true`) => sql`sum(l.value) filter (where l.stage = 'won' and l.currency = (select a.currency from ad_account a where a.id = l.ad_account_id) and ${of})`;
+export const LEAD_SUMS = sql`count(*) leads, count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won,
+        ${wonAmounts()} revenue`;
 
 export type Sums = Omit<RawRow, "key" | "name" | "parent" | "otherGoal" | "maxCpl" | "status" | "format" | "image" | "resultType">;
 
-/** `prefix`: more than one set of sums in a row. */
-export function sumsOf(r: Record<string, unknown>, prefix = ""): Sums {
+/** `prefix`: more than one set of sums in a row. `whole`: every day of the period was read (`storedWhole`); days without a row do not count themselves as unknown. */
+export function sumsOf(r: Record<string, unknown>, prefix = "", whole = true): Sums {
   const at = (column: string) => r[prefix + column];
+  const unknown = (column: string) => !whole || num(at(column)) > 0;
+  const purchases = unknown("purchases_unknown") ? null : num(at("purchases")) || null;
   return {
     spend: num(at("spend")),
     impressions: num(at("impressions")),
@@ -234,9 +254,17 @@ export function sumsOf(r: Record<string, unknown>, prefix = ""): Sums {
     videoImpressions: orNull(at("video_impressions")),
     thruplays: orNull(at("thruplays")),
     holdPlays: orNull(at("hold_plays")),
+    outboundClicks: unknown("outbound_unknown") ? null : orNull(at("outbound_clicks")),
+    purchases,
+    purchaseValue: purchases === null || unknown("purchase_value_unknown") ? null : num(at("purchase_value")),
     leads: num(at("leads")),
     qualified: num(at("qualified")),
     won: num(at("won")),
+    revenue: num(at("won")) ? orNull(at("revenue")) : 0,
+    reach: orNull(at("reach")),
+    reachImpressions: orNull(at("reach_impressions")),
+    uniqueOutboundClicks: orNull(at("unique_outbound_clicks")),
+    uniqueOutboundSpend: orNull(at("unique_outbound_spend")),
   };
 }
 
@@ -256,8 +284,9 @@ const STATUS_SQL: Record<(typeof AD_STATUSES)[number], SQL> = {
  * Rows of one level over the period: every object with days or leads in it. Status, format and "tired" pick ads; a
  * campaign or an ad set then adds up only those ads. Hook and hold rate count video ads only.
  */
-export async function analysisRows(account: Account, f: Pick<AnalysisFilters, "period" | "level" | "campaign" | "adset" | "status" | "format" | "tired">): Promise<RawRow[]> {
+export async function analysisRows(account: Account, f: Pick<AnalysisFilters, "period" | "level" | "campaign" | "adset" | "status" | "format" | "tired">, whole?: boolean): Promise<RawRow[]> {
   const { since, until } = f.period;
+  const complete = whole ?? (await storedWhole(account.id, since));
   const adFilters = [f.status && STATUS_SQL[f.status], f.format && FORMAT_SQL[f.format], f.tired && sql`exists (select 1 from ad_score s where s.ad_id = x.id and s.tired)`].filter((p): p is SQL => Boolean(p));
   const picked = adFilters.length ? sql`(select x.id from ad x where x.ad_account_id = ${account.id} and ${sql.join(adFilters, sql` and `)})` : null;
   const column = { ad: "ad_id", adset: "adset_id", campaign: "campaign_id" }[f.level];
@@ -294,7 +323,8 @@ export async function analysisRows(account: Account, f: Pick<AnalysisFilters, "p
       group by 1
     ), k as (select k from d union select k from l)
     select k.k key, d.spend, d.impressions, d.clicks, d.results, d.result_type, d.link_clicks, d.link_impressions, d.link_spend, d.landing_page_views, d.landing_spend,
-      d.video_plays, d.video_impressions, d.thruplays, d.hold_plays, l.leads, l.qualified, l.won, ${otherObjective("c")} other_goal, (select g.max_cpl from campaign_goal g where g.campaign_id = c.id) max_cpl, ${names}
+      d.video_plays, d.video_impressions, d.thruplays, d.hold_plays, d.outbound_clicks, d.outbound_unknown, d.purchases, d.purchases_unknown, d.purchase_value, d.purchase_value_unknown,
+      l.leads, l.qualified, l.won, l.revenue, ${otherObjective("c")} other_goal, (select g.max_cpl from campaign_goal g where g.campaign_id = c.id) max_cpl, ${names}
       left join d on d.k = k.k left join l on l.k = k.k
     where k.k is not null`);
   return rows.map((r) => ({
@@ -306,7 +336,7 @@ export async function analysisRows(account: Account, f: Pick<AnalysisFilters, "p
     status: r.status as string | null,
     format: r.format as string | null,
     image: r.has_media ? "media" : r.has_thumbnail ? "thumbnail" : null,
-    ...sumsOf(r),
+    ...sumsOf(r, "", complete),
     resultType: r.result_type as string | null,
   }));
 }
@@ -346,23 +376,33 @@ export const RATIOS = {
   cpl: ["spend", "leads", 1],
   costPerQualified: ["spend", "qualified", 1],
   cac: ["spend", "won", 1],
+  frequency: ["reachImpressions", "reach", 1],
+  uniqueOutboundCtr: ["uniqueOutboundClicks", "reach", 1],
+  costPerUniqueOutboundClick: ["uniqueOutboundSpend", "uniqueOutboundClicks", 1],
+  roasMeta: ["purchaseValue", "spend", 1],
+  roasLeads: ["revenue", "spend", 1],
 } as const satisfies Record<string, readonly [keyof Sums, keyof Sums, number]>;
 export type Ratio = keyof typeof RATIOS;
 
-export function ratiosOf(s: Sums) {
-  return Object.fromEntries(
+/**
+ * `noRoasLeads`: what won leads brought says nothing against the spend. Some of its leads may not have reached us, they come
+ * in elsewhere, it is for something else than leads, or days of the spend are missing.
+ */
+export function ratiosOf(s: Sums, noRoasLeads = false) {
+  const ratios = Object.fromEntries(
     Object.entries(RATIOS).map(([key, [amount, by, times]]) => {
       const value = s[amount];
       return [key, div(value === null ? null : value * times, s[by])];
     }),
   ) as Record<Ratio, number | null>;
+  return noRoasLeads ? { ...ratios, roasLeads: null } : ratios;
 }
 
 /** A row with its ratios (null: "—") and its verdict. */
 export type AnalysisRow = RawRow & Record<Ratio, number | null> & { verdict: Verdict };
 
-export function rateRow(r: RawRow, basis: Basis, accountCpq: number | null, rules: ScoreRules, unread = false): AnalysisRow {
-  return { ...r, ...ratiosOf(r), verdict: verdict({ ...r, leadsUnread: unread }, ownBasis(r.maxCpl, basis), accountCpq, rules) };
+export function rateRow(r: RawRow, basis: Basis, accountCpq: number | null, rules: ScoreRules, unread = false, whole = true): AnalysisRow {
+  return { ...r, ...ratiosOf(r, unread || r.otherGoal || !whole), verdict: verdict({ ...r, leadsUnread: unread }, ownBasis(r.maxCpl, basis), accountCpq, rules) };
 }
 
 /** The row filters that need the sums: has leads, min spend, max CPL (rows without a CPL do not pass) and the name. */
@@ -393,13 +433,13 @@ export function sortRows(rows: AnalysisRow[], sort: SortKey, dir: "asc" | "desc"
  * why the leads of some ads are not known; no row that holds one is judged by those that may be missing.
  */
 export async function adAnalysis(account: Account, f: AnalysisFilters, rules: ScoreRules) {
-  const leads = await leadsOf(account.id, f.period);
+  const [leads, whole] = await Promise.all([leadsOf(account.id, f.period), storedWhole(account.id, f.period.since)]);
   const open = f.campaign ? { type: "campaign" as const, id: f.campaign } : f.adset ? { type: "adset" as const, id: f.adset } : null;
-  const [raw, totals, max] = await Promise.all([analysisRows(account, f), accountTotals(account, f.period, leads), open && campaignMaxOf(db, open)]);
+  const [raw, totals, max] = await Promise.all([analysisRows(account, f, whole), accountTotals(account, f.period, leads), open && campaignMaxOf(db, open)]);
   // One campaign open: everything in it is judged by its maximum, if it has one.
   const basis = ownBasis(max, verdictBasis(totals.target, totals.basis));
   const accountCpq = div(totals.basis.spend, totals.basis.qualified);
-  const rated = raw.map((r) => rateRow({ ...r, otherGoal: r.otherGoal || leads.elsewhere[f.level].has(r.key) }, basis, accountCpq, rules, leads.unknown[f.level].has(r.key))).filter((r) => matchesRow(r, f));
+  const rated = raw.map((r) => rateRow({ ...r, otherGoal: r.otherGoal || leads.elsewhere[f.level].has(r.key) }, basis, accountCpq, rules, leads.unknown[f.level].has(r.key), whole)).filter((r) => matchesRow(r, f));
   const lanes = LANES.map((lane) => {
     const rows = rated.filter((r) => r.verdict.lane === lane);
     return { lane, count: rows.length, top: sortRows(rows, "spend", "desc").slice(0, 3) };

@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResult } from "./ads-http";
-import { ads, adsets, appsecretProof, campaignDays, campaigns, classifyGraphError, debugToken, formLeads, listAdAccounts, rateLimitWait, readAd, splitRange, usagePressure } from "./meta-graph";
+import { ads, adsets, appsecretProof, campaignDays, campaigns, classifyGraphError, debugToken, formLeads, insightsReach, listAdAccounts, rateLimitWait, readAd, splitRange, usagePressure } from "./meta-graph";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -117,6 +117,25 @@ describe("campaignDays", () => {
       ++call === 1 ? json({ data: [row("11", "2026-12-01")], paging: { cursors: { after: "a" }, next: "x" } }) : new Response(JSON.stringify({ error: { code: 190, error_subcode: 460 } }), { status: 400 }),
     );
     expect(await campaignDays(credentials, "42", "2026-12-01", "2026-12-02")).toEqual({ ok: false, error: { kind: "auth", scope: "connection", code: "meta_190" } });
+  });
+});
+
+describe("insightsReach", () => {
+  it("asks once for a whole level, deleted ads too, with everything a period does not add up to", async () => {
+    const urls: URL[] = [];
+    vi.stubGlobal("fetch", async (url: URL) => {
+      urls.push(url);
+      return json({ data: [{ campaign_id: "9", reach: "10", impressions: "25", spend: "3.00", unique_outbound_clicks: [{ action_type: "outbound_click", value: "2" }] }] });
+    });
+    const figures = { reach: 10, impressions: 25, spend: 3, uniqueOutboundClicks: 2 };
+    expect(await insightsReach(credentials, "77", "campaign", "2026-12-01", "2026-12-07")).toEqual({ ok: true, value: { objects: { "9": figures }, pressure: null } });
+    expect(await insightsReach(credentials, "77", "account", "2026-12-01", "2026-12-07")).toEqual({ ok: true, value: { objects: { "77": figures }, pressure: null } });
+    expect(urls.map((u) => [u.searchParams.get("level"), u.searchParams.get("fields")])).toEqual([
+      ["campaign", "campaign_id,reach,impressions,spend,unique_outbound_clicks"],
+      ["account", "reach,impressions,spend,unique_outbound_clicks"],
+    ]);
+    expect(urls[0].searchParams.has("time_increment")).toBe(false);
+    expect(urls[0].searchParams.get("filtering")).toContain("DELETED");
   });
 });
 

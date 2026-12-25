@@ -145,12 +145,16 @@ test("Fetch older data fills older months on the account page without touching t
   expect(value("select status || ' ' || coalesce(fetched_since::text, '-') from ad_backfill where ad_account_id = '1001';")).toBe("running -");
 
   sql("update ad_account set wait_until = null where id = '1001';");
-  // The worker reads up to 3 months a round; the CLI runs a round now (the worker may run one meanwhile).
+  // The worker reads up to 3 months a round, back to Meta's 37 (12 rounds); the CLI runs a round now (the worker may run one meanwhile).
+  test.setTimeout(180_000);
   await expect
-    .poll(() => {
-      adsSync();
-      return value("select status from ad_backfill where ad_account_id = '1001';");
-    })
+    .poll(
+      () => {
+        adsSync();
+        return value("select status from ad_backfill where ad_account_id = '1001';");
+      },
+      { timeout: 150_000 },
+    )
     .toBe("done");
   const now = new Date();
   const oldest = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1));

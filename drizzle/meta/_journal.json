@@ -337,6 +337,13 @@
       "when": 1798202760574,
       "tag": "0047_campaign_max_cpl",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798220907768,
+      "tag": "0048_more_metrics",
+      "breakpoints": true
     }
   ]
 }

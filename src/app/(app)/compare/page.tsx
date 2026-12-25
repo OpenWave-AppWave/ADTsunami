@@ -258,6 +258,20 @@ async function Comparison({ view, a, b, memberId, t, format, range }: { view: Co
       <Panel variant="plain" aria-label={t("kpi.title")} title={t("kpi.title")} bodyClassName="grid gap-3">
         {!same && <p className="text-sm text-text-secondary">{t("kpi.currencies", { a: a.currency, b: b.currency })}</p>}
         {(fa.totals.leadsUnknown || fb.totals.leadsUnknown) && <p className="text-sm text-warning">{t("kpi.leadsUnknown")}</p>}
+        {([[a, fa], [b, fb]] as const)
+          .filter(([, side], i) => side.totals.partial && !(i === 1 && fa.totals.partial && a.accountId === b.accountId))
+          .map(([o]) => (
+            <p key={o.accountId} className="text-sm text-text-secondary">
+              {t.rich("kpi.partial", {
+                account: o.accountName,
+                link: (chunks) => (
+                  <Link href={`/accounts/${o.accountId}#backfill-title`} className="underline underline-offset-4 hover:text-foreground">
+                    {chunks}
+                  </Link>
+                ),
+              })}
+            </p>
+          ))}
         <Table>
           <TableCaption className="caption-bottom text-xs">{t(view.perDay ? "kpi.captionPerDay" : "kpi.caption")}</TableCaption>
           <TableHeader>

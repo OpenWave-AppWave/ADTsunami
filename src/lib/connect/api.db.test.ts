@@ -58,7 +58,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await clean();
-  await db.insert(adAccount).values({ id: "901", name: "Garden", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true });
+  await db.insert(adAccount).values({ id: "901", name: "Garden", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, storedSince: "2026-12-01" });
   await db.insert(campaign).values({ id: "71", adAccountId: "901", name: "Spring" });
   await db.insert(ad).values({ id: "11", adAccountId: "901", campaignId: "71", adsetId: "61", name: "Carousel" });
   await db.insert(adDay).values({ adId: "11", day: "2026-12-01", adAccountId: "901", campaignId: "71", adsetId: "61", spend: "100.50", impressions: BigInt(1000), clicks: BigInt(20) });
@@ -201,7 +201,7 @@ describe("reading", () => {
     expect((await call(keys.read, `/stats?adAccountId=901&${range}`)).body).toMatchObject({ currency: "PLN", spendMinor: 10050, revenueMinor: 190000, leads: 2, won: 1, costPerLeadMinor: 5025, customerCostMinor: 10050 });
     expect((await call(keys.read, `/stats/trend?currency=PLN&${range}`)).body.items).toEqual([{ day: "2026-12-01", spendMinor: 10050, leads: 2 }, { day: "2026-12-02", spendMinor: 0, leads: 0 }]);
     expect((await call(keys.read, `/stats/breakdown?currency=PLN&level=ad&${range}`)).body.items).toEqual([expect.objectContaining({ id: "11", name: "Carousel", campaignName: "Spring", spendMinor: 10050, leads: 2 })]);
-    expect((await call(keys.read, `/ad-accounts/901/analysis?${range}`)).body).toMatchObject({ since: "2026-12-01", currency: "PLN", basis: { kind: "average", costPerLeadMinor: 5025 }, items: [{ id: "11", lane: expect.any(String), spendMinor: 10050 }] });
+    expect((await call(keys.read, `/ad-accounts/901/analysis?${range}`)).body).toMatchObject({ since: "2026-12-01", currency: "PLN", basis: { kind: "average", costPerLeadMinor: 5025 }, items: [{ id: "11", lane: expect.any(String), spendMinor: 10050, purchases: null, purchaseValueMinor: null, roasMeta: null, revenueMinor: 190000, roasLeads: 1900 / 100.5 }] });
   });
 
   it("refuses filters it does not understand", async () => {
