@@ -298,6 +298,17 @@ export async function campaignDays(credentials: NativeCredentials, accountId: st
   const rows: CampaignDayRow[] = [];
   let pressure: Window["pressure"] = null;
   let after: string | undefined;
+  const parts = splitRange(since, until);
+  const inParts = async (): Promise<Outcome<Window>> => {
+    const all: CampaignDayRow[] = [];
+    for (const [from, to] of parts) {
+      const part = await campaignDays(credentials, accountId, from, to, options);
+      if (!part.ok) return part;
+      for (const row of part.value.rows) all.push(row);
+      pressure = pressure === "connection" ? pressure : (part.value.pressure ?? pressure);
+    }
+    return { ok: true, value: { rows: all, pressure } };
+  };
   for (let n = 0; n < MAX_PAGES; n++) {
     if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("meta", "GET", `/act_${accountId}/insights`, {
@@ -317,18 +328,8 @@ export async function campaignDays(credentials: NativeCredentials, accountId: st
     if (!result.ok || result.status !== 200) {
       const error = graphError.safeParse(result.ok ? result.body : null);
       const tooMuchData = error.success && error.data.error.code === 100 && error.data.error.error_subcode === 1487534;
-      const parts = splitRange(since, until);
       // Too much data for one synchronous call: ask for the range in parts (down to single days).
-      if (tooMuchData && parts.length > 1) {
-        const all: CampaignDayRow[] = [];
-        for (const [from, to] of parts) {
-          const part = await campaignDays(credentials, accountId, from, to, options);
-          if (!part.ok) return part;
-          all.push(...part.value.rows);
-          pressure = pressure === "connection" ? pressure : (part.value.pressure ?? pressure);
-        }
-        return { ok: true, value: { rows: all, pressure } };
-      }
+      if (tooMuchData && parts.length > 1) return inParts();
       return { ok: false, error: classifyGraphError(result, true) };
     }
     const parsed = page(z.unknown()).safeParse(result.body);
@@ -340,6 +341,8 @@ export async function campaignDays(credentials: NativeCredentials, accountId: st
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
     if (!after) return { ok: true, value: { rows, pressure } };
   }
+  // More ads than the pages of one range hold (some 1,600 that ran on each of 30 days): its parts have fewer each.
+  if (parts.length > 1) return inParts();
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
 }
 

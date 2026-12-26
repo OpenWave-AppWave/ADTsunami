@@ -111,6 +111,19 @@ describe("campaignDays", () => {
     expect(result.ok && result.value.rows).toHaveLength(3);
   });
 
+  it("splits the range when it has more pages than are read of one", async () => {
+    const ranges: { since: string; until: string }[] = [];
+    vi.stubGlobal("fetch", async (url: URL) => {
+      const range = JSON.parse(url.searchParams.get("time_range") ?? "");
+      ranges.push(range);
+      return json({ data: [row("11", range.since)], ...(range.since === "2026-11-17" && range.until === "2026-12-16" && { paging: { cursors: { after: "a" }, next: "x" } }) });
+    });
+    const result = await campaignDays(credentials, "42", "2026-11-17", "2026-12-16");
+    // Nothing of the range that was given up is kept: its rows come again with the parts.
+    expect(result.ok && result.value.rows.map((r) => r.day)).toEqual(["2026-11-17", "2026-11-27", "2026-12-07"]);
+    expect(ranges).toHaveLength(103);
+  });
+
   it("returns the error, not part of the window, when a later page fails", async () => {
     let call = 0;
     vi.stubGlobal("fetch", async () =>
