@@ -106,6 +106,17 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 - Kampanii o innym celu niż leady nie oceniamy po koszcie leada: nie mają werdyktu ani propozycji wstrzymania.
 - Reklama powstaje w Meta wstrzymana. Nie wydaje pieniędzy, dopóki jej nie włączysz.
 
+**Inspiracje i konkurencja**
+- Szukaj w Bibliotece reklam Meta po słowach albo po stronie firmy: co reklama pokazuje i mówi, dokąd prowadzi, od ilu dni
+  działa i ile osób w UE zobaczyło ją choć raz. Są tam tylko reklamy wyświetlane w UE lub Wielkiej Brytanii, przez rok od
+  zakończenia. Nikt nie widzi cudzych wydatków ani leadów; długo działająca reklama to wskazówka, a nie dowód.
+- Obserwuj do 50 stron. Aplikacja czyta je raz dziennie i pokazuje, które reklamy są nowe, które się zakończyły i które
+  działają ponad 30 dni. Nowości przychodzą w jednym e-mailu dziennie, a jeśli zespół chce, także na Slacka.
+- Zapisuj reklamy z notatką dla całego zespołu. Zapisana reklama zostaje, gdy zniknie z biblioteki Meta.
+- „Rozłóż pomysł”: AI nazywa haczyk, obietnicę, dowód i to, co warto przejąć. Własną reklamę zaczniesz od tego jednym
+  kliknięciem. Cudzy obraz i cudze słowa nie trafiają do Twojej: tekst, który powtarza 7 słów z rzędu, powstaje jeszcze raz,
+  a jeśli nadal powtarza, jest oznaczony.
+
 **Zespół**
 - Logowanie e-mailem i hasłem, zaproszenia, reset hasła e-mailem, hasła tymczasowe, dezaktywacja i dziennik zdarzeń.
   Interfejs jest po polsku i po angielsku.
@@ -264,6 +275,10 @@ Na wdrożeniu z publicznym adresem https zapisanie klucza ustawia też w Zernio 
 statusu i nowe leady przychodzą wtedy w kilka sekund. **Integracje → Zernio → Webhooki** pokazuje stan webhooka i ma
 przyciski Wyślij test, Napraw i Usuń webhooki. Do ustawienia webhooków potrzebny jest klucz właściciela albo administratora
 konta Zernio.
+
+Przez ten sam klucz działa Biblioteka reklam (**Inspiracje**), bez żadnego połączonego konta. Zernio wymaga do niej karty
+zapisanej w rozliczeniach, choć same wyszukiwania są bezpłatne, i pozwala na 40 na godzinę dla całego zespołu; odczyt
+obserwowanych stron zużywa najwyżej 20 z nich.
 
 ### Po podłączeniu
 
