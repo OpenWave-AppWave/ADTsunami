@@ -109,7 +109,7 @@ run() {
 database() {
   stack 0
   docker compose up -d --wait db
-  pnpm test:db --reporter=default --reporter=json --outputFile.json="$LOGS/database.json"
+  pnpm test:db --sequence.shuffle.files --sequence.seed="$SEED" --reporter=default --reporter=json --outputFile.json="$LOGS/database.json"
   VITEST_DB=1 pnpm exec vitest list --config src/test/vitest.config.mts --no-static-parse --json="$LOGS/database-listed.json"
   node scripts/gate-check.mjs vitest "$LOGS/database-listed.json" "$LOGS/database.json"
   docker compose down -v -t 1
@@ -128,7 +128,16 @@ part() {
   PLAYWRIGHT_JSON_OUTPUT_NAME=$LOGS/part-$1.json pnpm test:e2e --reporter=list,json --retries=0 --max-failures=1 --forbid-only
 }
 
-echo "$COMMIT"
+# The order in which a job's files began, also of a red one: with it a run can be repeated.
+order() {
+  local kind=playwright
+  if [ "$1" = database ]; then kind=vitest; fi
+  if [ -s "$LOGS/$1.json" ]; then node scripts/gate-check.mjs "$kind" order "$LOGS/$1.json" | tee "$LOGS/$1.order" | sed 's/^/     order: /'; fi
+}
+# Another order of the database tests with every commit, the same one for the same commit.
+SEED=$((16#${COMMIT:0:7}))
+
+echo "$COMMIT, database tests in the order of seed $SEED"
 run image image
 run listed listed
 # Some unit tests measure time, and browsers on a busy machine see pages before they answer: the unit tests share the
@@ -142,10 +151,12 @@ while ((${#name[@]})); do
   unset "name[$pid]"
   if ((code)); then
     tail -n 60 "$LOGS/$job.log"
+    order "$job"
     echo "RED: $job after $took s (exit code $code)"
     exit 1
   fi
   echo "ok   $job, $took s"
+  if [[ $job = database || $job = part-* ]]; then order "$job"; fi
   if [ "$job" = unit ]; then
     run types pnpm typecheck
     run lint pnpm lint

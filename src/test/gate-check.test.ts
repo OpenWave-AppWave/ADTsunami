@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { problems, read } from "../../scripts/gate-check.mjs";
+import { order, problems, read } from "../../scripts/gate-check.mjs";
 
 const spec = (title: string, status: string, ...results: string[]) => ({ title, tests: [{ projectName: "app", status, results: results.map((s) => ({ status: s })) }] });
 const report = (...specs: ReturnType<typeof spec>[]) => read.playwright({ suites: [{ title: "a.spec.ts", specs: [], suites: [{ title: "phase", specs }] }] });
@@ -23,4 +23,11 @@ it("matches Vitest's list with its results, tests of one name counted", () => {
   expect(problems(list, ran("passed", "passed"))).toEqual([]);
   expect(problems(list, ran("passed"))).toEqual(["did not run: src/a.db.test.ts › group > same"]);
   expect(problems(list, ran("passed", "pending"))).toEqual(["pending: src/a.db.test.ts › group > same"]);
+});
+
+it("names the files in the order they began", () => {
+  const file = (name: string, startTime: number) => ({ name: `${process.cwd()}/src/${name}`, startTime, assertionResults: [{ ancestorTitles: [], title: "x", status: "passed" }] });
+  expect(order(read.vitest({ testResults: [file("b.db.test.ts", 3), file("c.db.test.ts", 1), file("a.db.test.ts", 2)] }))).toEqual(["src/c.db.test.ts", "src/a.db.test.ts", "src/b.db.test.ts"]);
+  const suite = (name: string, ...starts: string[]) => ({ title: name, file: name, specs: starts.map((startTime) => ({ title: startTime, tests: [{ projectName: "p", status: "expected", results: [{ status: "passed", startTime }] }] })) });
+  expect(order(read.playwright({ suites: [suite("a.spec.ts", "2026-12-26T09:02:00Z", "2026-12-26T09:05:00Z"), suite("b.spec.ts", "2026-12-26T09:01:00Z"), suite("c.spec.ts")] }))).toEqual(["b.spec.ts", "a.spec.ts"]);
 });

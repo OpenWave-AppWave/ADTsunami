@@ -475,7 +475,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   Postgres shows of the whole server (`pg_locks`, `pg_stat_activity`) is asked for `current_database()` only.
 - `scripts/gate.sh` checks the current commit: types, lint, unit and database tests, one image, then every part of the e2e
   specs on a stack of its own, side by side. The first failure ends it red; `scripts/gate-check.mjs` compares what ran with
-  what is listed, so a test skipped, missing or tried again is red too. It holds `/run/lock/ocean-e2e.lock` and removes its
+  what is listed, so a test skipped, missing or tried again is red too. It prints the order in
+  which files ran; the database tests are shuffled by a seed taken from the commit
+  (`pnpm test:db --sequence.shuffle.files --sequence.seed=<seed>` repeats it). It holds `/run/lock/ocean-e2e.lock` and removes its
   stacks (`adtgate-*`) however it ends.
 - Mail e2e runs against GreenMail from `compose.dev.yaml` (login `jan` / `greenmail-pass-123`, host `greenmail`,
   SMTPS 3465; IMAPS on host port 3994, account = recipient address, password = address).
