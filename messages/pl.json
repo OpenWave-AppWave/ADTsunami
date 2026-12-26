@@ -4306,7 +4306,7 @@
     "dismiss": "Odrzuć",
     "dismissTitle": "Odrzucić propozycję?",
     "dismissReason": "Powód (opcjonalnie)",
-    "dismissHolds": "Przez {days} dni nie zaproponujemy tego ponownie i autopilot też tego nie zrobi. Jeśli odrzucasz wstrzymanie zestawu, autopilot zostawi w tym czasie także jego reklamy i budżet. W planie może się pojawić propozycja innego rodzaju.",
+    "dismissHolds": "Przez {days} dni nie zaproponujemy tego ponownie i autopilot też tego nie zrobi. Jeśli odrzucasz wstrzymanie zestawu, autopilot zostawi w tym czasie także jego reklamy i jego własny budżet. W planie może się pojawić propozycja innego rodzaju.",
     "recompute": "Odśwież",
     "recomputed": {
       "title": "Plan przeliczony: {count, plural, one {# propozycja} few {# propozycje} many {# propozycji} other {# propozycji}}.",
@@ -4479,7 +4479,7 @@
         "confirmNever": "Nigdy nie wznawia, nie tworzy ani nie usuwa niczego.",
         "confirm": "Włącz autopilota",
         "offHint": "Działania i limity zapiszą się, gdy go włączysz.",
-        "confirmAdset": "Gdy przegrywa cały zestaw, niczego nie zmienia: plan proponuje wstrzymanie zestawu i czeka na Ciebie. Ostatniej wyświetlanej reklamy w zestawie też nie wstrzymuje."
+        "confirmAdset": "Gdy plan proponuje wstrzymać cały zestaw, autopilot nie rusza jego reklam ani jego własnego budżetu i czeka na Ciebie. W pozostałych zestawach może wstrzymać pojedyncze reklamy, ale nigdy ostatniej, która się wyświetla."
       },
       "team": {
         "title": "Wyłącznik zespołu",

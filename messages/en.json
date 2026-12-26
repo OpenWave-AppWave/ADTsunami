@@ -4306,7 +4306,7 @@
     "dismiss": "Dismiss",
     "dismissTitle": "Dismiss the proposal?",
     "dismissReason": "Reason (optional)",
-    "dismissHolds": "We will not propose this again for {days} days, and autopilot will not do it either. If you dismiss pausing an ad set, autopilot also leaves its ads and its budget alone for that time. A different kind of proposal can still appear in the plan.",
+    "dismissHolds": "We will not propose this again for {days} days, and autopilot will not do it either. If you dismiss pausing an ad set, autopilot also leaves its ads and its own budget alone for that time. A different kind of proposal can still appear in the plan.",
     "recompute": "Refresh",
     "recomputed": {
       "title": "Plan recomputed: {count, plural, one {# proposal} other {# proposals}}.",
@@ -4479,7 +4479,7 @@
         "confirmNever": "It never resumes, creates or deletes anything.",
         "confirm": "Turn autopilot on",
         "offHint": "The actions and caps are saved when you switch it on.",
-        "confirmAdset": "When a whole ad set loses, it changes nothing: the plan proposes pausing the ad set and waits for you. Nor does it pause the last ad an ad set still shows."
+        "confirmAdset": "When the plan proposes pausing a whole ad set, autopilot leaves its ads and its own budget alone and waits for you. In other ad sets it can pause single ads, but never the last one that is showing."
       },
       "team": {
         "title": "Team kill switch",
