@@ -178,12 +178,12 @@ describe("a form Meta has, back in the builder", () => {
   it("is read in a moment however long its texts and however many its equal answers are", () => {
     const started = performance.now();
     const base = live(form());
-    const marks = readLiveForm({ ...base, questions: Array.from({ length: 100 }, () => ({ type: "CUSTOM", label: `a${"\u0301".repeat(4800)}`, key: "a" })) });
+    const marks = readLiveForm({ ...base, questions: Array.from({ length: 200 }, () => ({ type: "CUSTOM", label: `a${"\u0301".repeat(2400)}${"\u0323".repeat(2400)}`, key: "a" })) });
     expect(marks?.lost.find((l) => l.code === "keys")?.detail).toContain("a, a");
     const equal = (n: number) => readLiveForm({ ...base, questions: Array.from({ length: 5 }, () => ({ type: "CUSTOM", label: "Miasto", key: "miasto", options: Array.from({ length: n }, () => ({ value: "Tak", key: "tak" })) })) });
-    expect(equal(1000)?.form.questions[4].options).toHaveLength(1000);
+    expect(equal(10_000)?.form.questions[4].options).toHaveLength(10_000);
     // More answers than any form has: it cannot be read, as with more questions than that.
-    expect(equal(1001)).toBeNull();
+    expect(equal(10_001)).toBeNull();
     expect(performance.now() - started).toBeLessThan(1500);
   });
 

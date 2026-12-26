@@ -271,15 +271,16 @@ async function removeFiles(ids: string[]) {
 const ROOM = 20 * 1024 ** 2;
 const SMALL = 150_000;
 
-/** An ad's picture from our own tables as a small JPEG, or a small whole PNG as it is; none when it cannot be read. */
+/** An ad's picture from our own tables as a small JPEG, or a whole PNG as it is when it is small or no small copy can be made; none when it cannot be read. */
 async function pictureOf(adId: string): Promise<Uint8Array | null> {
   const [row] = await db.select({ media: adMedia.bytes, thumbnail: ad.thumbnail }).from(ad).leftJoin(adMedia, and(eq(adMedia.adId, ad.id), eq(adMedia.position, 0))).where(eq(ad.id, adId));
   const bytes = row?.media ?? row?.thumbnail;
   if (!bytes) return null;
   // A JPEG is always written anew: a damaged one can pass every check of ours and still end the PDF.
-  if (bytes.length <= SMALL && drawable(bytes)?.format === "png") return bytes;
+  const whole = drawable(bytes)?.format === "png" ? bytes : null;
+  if (whole && bytes.length <= SMALL) return whole;
   // A report without a picture is better than none.
-  return smallPicture(bytes).catch(() => null);
+  return (await smallPicture(bytes).catch(() => null)) ?? whole;
 }
 
 /** Why a report was not made, as the member reads it. */

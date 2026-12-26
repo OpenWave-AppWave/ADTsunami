@@ -95,7 +95,8 @@ export const KEY_LENGTH = 60;
  * when the text has no letter or digit.
  */
 function keyWords(words: string) {
-  const plain = words.toLowerCase().replace(/ł/g, "l").replace(/[\ufe00-\ufe0f\u20e3]/g, "").normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC");
+  // The longest text that gets a key, a consent, has 1,000 characters; the time `normalize` takes grows with the square of the length.
+  const plain = words.slice(0, FORM_LIMITS.consent).toLowerCase().replace(/ł/g, "l").replace(/[\ufe00-\ufe0f\u20e3]/g, "").normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC");
   const key = [...plain.replace(/[^\p{L}\p{M}\p{Nd}]+/gu, "_")].slice(0, KEY_LENGTH).join("").replace(/^_+|_+$/g, "");
   return /[\p{L}\p{Nd}]/u.test(key) ? key : "";
 }
@@ -302,7 +303,7 @@ const liveForm = z.object({
   locale: z.string().nullish(),
   page_id: id.nullish(),
   questions: z
-    .array(z.object({ type: z.string().max(100), key: optional, label: optional, options: z.array(z.object({ value: optional, key: optional })).max(1000).nullish(), inline_context: optional, conditional_questions_group_id: z.unknown().optional(), conditional_questions_choices: z.unknown().optional() }))
+    .array(z.object({ type: z.string().max(100), key: optional, label: optional, options: z.array(z.object({ value: optional, key: optional })).max(10_000).nullish(), inline_context: optional, conditional_questions_group_id: z.unknown().optional(), conditional_questions_choices: z.unknown().optional() }))
     .max(200)
     .nullish(),
   context_card: z.object({ title: optional, style: optional, content: z.array(outside).nullish(), button_text: optional, cover_photo: z.unknown().optional() }).nullish(),

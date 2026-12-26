@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** Text from outside (Meta, Zernio, an AI) as Postgres can store it: no NUL, well-formed UTF-16, at most `max` characters, none of them cut in half. */
+/** Text from outside (Meta, Zernio, an AI) as Postgres can store it: no NUL, well-formed UTF-16, at most `max` characters. A single emoji on the limit goes whole; a joined one (a family, a flag) may lose a part. */
 export const toStorable = (value: string, max = 200) =>
   value
     .replace(/\0/g, "")

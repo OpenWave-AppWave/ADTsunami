@@ -525,6 +525,14 @@ describe("an offer's details", () => {
     expect((await getBrief(id))?.brief).toMatchObject({ offerName: "Ogród bez pracy", avatar: "Hotele", dreamOutcome: "Goście wracają", ctaGoal: "Umówić wycenę", proof: "" });
   });
 
+  it("are kept without what the database refuses in a text", async () => {
+    const id = await newAd();
+    const run = await start(id, {}, "details");
+    const ask = (async ({ schema }: AiJsonInput<unknown>) => ({ ok: true, data: schema.parse({ ...ANSWER, avatar: "Właściciele\0 domów", dreamOutcome: "Zielony\ud83d trawnik" }), provider: "runware", model: "m:x", costUsd: 0.01 })) as never;
+    expect(await runWriting(run, { ask })).toBe("done");
+    expect((await getBrief(id))?.brief).toMatchObject({ avatar: "Właściciele domów", dreamOutcome: "Zielony\ufffd trawnik" });
+  });
+
   it("asked for again never touch what a member typed or corrected, for the same offer too", async () => {
     const id = await newAd({ proof: "400 ogrodów" });
     const first = detailsAi(ANSWER);
