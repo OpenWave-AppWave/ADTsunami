@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, lte, type SQL, sql } from "drizzle-orm";
 import { adAccount, adBackfill, adDay, metaConnection } from "@/db/schema";
 import type { ProviderError } from "@/lib/ads-types";
-import { backoffMs, type Connection, later, PRESSURE_PAUSE_MS, type Provider, providerFor, rewriteDays, storeObjects, syncWindow } from "@/lib/ads-sync";
+import { backoffMs, type Connection, later, outOfTime, PRESSURE_PAUSE_MS, type Provider, providerFor, rewriteDays, storeObjects, syncWindow } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
 import { allow } from "@/lib/rate-limit";
@@ -203,6 +203,7 @@ export async function runBackfill(claim: Claim, deps: { provider?: (c: Connectio
     }
     const result = await provider.days(account.id, chunk.since, chunk.until, deadline);
     if (!result.ok) {
+      if (result.error.kind === "transient" && result.error.code === "deadline") await outOfTime(account.id);
       await fail(result.error);
       break;
     }

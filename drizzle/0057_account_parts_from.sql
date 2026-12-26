@@ -1,0 +1,1 @@
+ALTER TABLE "ad_account" ADD COLUMN "parts_from" integer;

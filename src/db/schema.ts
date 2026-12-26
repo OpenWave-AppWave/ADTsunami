@@ -278,6 +278,9 @@ export const adAccount = pgTable(
     // Every day from this one on was read (`periodGap`): the sync's windows without a break, and older data next to them.
     storedSince: date("stored_since"),
     lastSyncError: text("last_sync_error"),
+    // Set: its days are read in parts, for a read of them ran out of time. 0 until a sync worked again, then the fewest rows
+    // of a sync that keep it so (`partsFrom`).
+    partsFrom: integer("parts_from"),
     // Zernio's sync.errorCategory after account.ads.sync_failed; cleared by sync_recovered or a sync through Zernio.
     zernioSyncProblem: text("zernio_sync_problem"),
     failures: integer("failures").notNull().default(0),

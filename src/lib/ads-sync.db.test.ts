@@ -2,11 +2,13 @@ import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ad, adAccount, adBackfill, adDay, adset, campaign, metaConnection } from "@/db/schema";
+import { claimBackfills, runBackfill } from "@/lib/ad-backfill";
 import { claimDue, type Provider, providerFor, relistNow, runAdsSync, storeObjects, syncAccount, syncWindow } from "@/lib/ads-sync";
 import { accountDetail, type SyncOf, syncState } from "@/lib/ad-accounts";
-import type { AdList, AdsetInfo, CampaignDayRow, ListedAd, Outcome } from "@/lib/ads-types";
+import type { AdList, AdsetInfo, CampaignDayRow, ListedAd, Outcome, Window } from "@/lib/ads-types";
 import { saveNativeConnection } from "@/lib/connections";
 import { db } from "@/lib/db";
+import { addDays } from "@/lib/report-period";
 import { createMember } from "@/lib/team";
 import { signedIn } from "@/test/signed-in";
 
@@ -98,7 +100,7 @@ describe("ad sets and ads of the account (feature 022)", () => {
     await db.insert(adAccount).values({ id: ACCOUNT, name: "Konto 2211", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId: id });
   });
 
-  it("reads the days in parts once they are known to be many, or the last read ran out of time", async () => {
+  it("reads the days in parts once they are known to be many, and after a read ran out of time until the account is much smaller", async () => {
     works = true;
     const [connection] = await db.select().from(metaConnection).where(eq(metaConnection.id, id));
     const { since, until } = syncWindow("Europe/Warsaw");
@@ -108,12 +110,27 @@ describe("ad sets and ads of the account (feature 022)", () => {
       return listings - before;
     };
     expect(await reads()).toBe(1);
-    await db.update(adAccount).set({ lastSyncError: "deadline" }).where(eq(adAccount.id, ACCOUNT));
-    expect(await reads()).toBe(3);
-    await db.update(adAccount).set({ lastSyncError: null }).where(eq(adAccount.id, ACCOUNT));
-    await db.insert(adBackfill).values({ adAccountId: ACCOUNT, status: "running", error: "deadline", requestedAt: new Date() });
-    expect(await reads()).toBe(3);
-    await db.delete(adBackfill);
+    const syncs = async (answer: Outcome<Window>) => {
+      await db.update(adAccount).set({ lastSyncedAt: null, waitUntil: null }).where(eq(adAccount.id, ACCOUNT));
+      const [claim] = (await claimDue()).filter((c) => c.id === ACCOUNT);
+      const provider = { days: async () => answer, campaigns: async () => refused, adsets: async () => refused, ads: async () => refused } as unknown as Provider;
+      expect(await syncAccount(claim, { provider: async () => provider })).toBe(answer.ok ? "synced" : "failed");
+      return reads();
+    };
+    const brings = (n: number) => syncs({ ok: true, value: { rows: Array.from({ length: n }, (_, i) => day(`8${i}`)), pressure: null } });
+    const fails = (code: string) => syncs({ ok: false, error: { kind: "transient", code } });
+    expect(await fails("timeout")).toBe(1);
+    expect(await fails("deadline")).toBe(3);
+    // Another failure in between changes nothing, and neither does a read in parts that worked.
+    expect([await fails("timeout"), await brings(10), await brings(12), await brings(5)]).toEqual([3, 3, 3, 3]);
+    // Less than half of what it had when it was read again after the failure.
+    expect([await brings(4), await brings(10)]).toEqual([1, 1]);
+    // The same after a month of "Fetch older data".
+    await db.insert(adBackfill).values({ adAccountId: ACCOUNT, status: "running", nextUntil: addDays(since, -1), requestedAt: new Date() });
+    const [older] = await claimBackfills();
+    await runBackfill(older, { provider: async () => ({ days: async () => ({ ok: false, error: { kind: "transient", code: "deadline" } }) }) as unknown as Provider });
+    expect([await reads(), await brings(10), await brings(4)]).toEqual([3, 3, 1]);
+    await db.execute(sql`delete from ad_backfill; delete from ad_day`);
     const store = (from: number, to: number) => db.execute(sql`insert into ad_day (ad_id, day, ad_account_id, campaign_id, spend, impressions, clicks) select 'm' || n, ${until}, ${ACCOUNT}, '61', 1, 1, 1 from generate_series(${from}::int, ${to}::int) n`);
     await store(1, 45_000);
     expect(await reads()).toBe(1);
