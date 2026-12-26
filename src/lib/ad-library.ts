@@ -16,7 +16,9 @@ import {
   MAX_NOTE,
   MAX_WORDS,
   pageOfLink,
+  type PageView,
   runningDays,
+  type SavedMark,
 } from "@/lib/ad-library-rows";
 import { fetchPicture, isThumbnailUrl, MAX_MEDIA_IMAGE, MEMBER_TIMEOUT_MS } from "@/lib/ads-http";
 import { backoffMs } from "@/lib/ads-sync";
@@ -25,7 +27,7 @@ import { aiJson } from "@/lib/ai-text";
 import { zernioSetting } from "@/lib/connections";
 import { copiedPassage } from "@/lib/copied-words";
 import { db } from "@/lib/db";
-import { queueLibrary } from "@/lib/jobs";
+import { queueLibrary, queueLibraryRound } from "@/lib/jobs";
 import { readSetting } from "@/lib/lead-alerts";
 import type { Locale } from "@/lib/locale";
 import { toolFailure } from "@/lib/media-files";
@@ -174,9 +176,12 @@ async function store(rows: LibraryRow[], active: boolean, now: Date, today: stri
     });
 }
 
-/** Ads as the lists show them, in no order. */
-async function adsWhere(where: SQL | undefined, now = new Date(), limit = 1000): Promise<LibraryAd[]> {
-  const rows = await db
+/** The saved row of an ad, without one that was taken out. */
+const keptRow = and(eq(librarySaved.adId, libraryAd.id), isNull(librarySaved.removedAt));
+
+/** Ads as the lists show them. */
+async function adsWhere(where: SQL | undefined, { now = new Date(), order = [], limit }: { now?: Date; order?: SQL[]; limit?: number } = {}): Promise<LibraryAd[]> {
+  const query = db
     .select({
       id: libraryAd.id,
       pageId: libraryAd.pageId,
@@ -188,10 +193,8 @@ async function adsWhere(where: SQL | undefined, now = new Date(), limit = 1000):
       euReach: libraryAd.euReach,
       pictureState: libraryAd.pictureState,
       idea: libraryAd.idea,
-      firstSeenAt: libraryAd.firstSeenAt,
       lastSeenAt: libraryAd.lastSeenAt,
       seenAt: libraryAd.followedSeenAt,
-      endedAt: libraryAd.followedEndedAt,
       followedSince: libraryPage.createdAt,
       firstReadAt: libraryPage.firstReadAt,
       note: librarySaved.note,
@@ -200,25 +203,21 @@ async function adsWhere(where: SQL | undefined, now = new Date(), limit = 1000):
     })
     .from(libraryAd)
     .leftJoin(libraryPage, eq(libraryPage.id, libraryAd.pageId))
-    .leftJoin(librarySaved, eq(librarySaved.adId, libraryAd.id))
+    .leftJoin(librarySaved, keptRow)
     .leftJoin(user, eq(user.id, librarySaved.savedById))
     .where(where)
-    .orderBy(desc(libraryAd.active), desc(libraryAd.startedOn), libraryAd.id)
-    .limit(limit);
+    .orderBy(...order, libraryAd.id);
+  const rows = await (limit === undefined ? query : query.limit(limit));
   const today = todayOf(now);
-  return rows.map(({ pictureState, seenAt, endedAt, followedSince, firstReadAt, note, savedAt, savedBy, firstSeenAt, lastSeenAt, ...ad }) => {
-    // What the first reading of a Page brought is no news.
-    const news = (at: Date | null) => (at && firstReadAt && at > firstReadAt ? at.toISOString() : null);
+  return rows.map(({ pictureState, seenAt, followedSince, firstReadAt, note, savedAt, savedBy, lastSeenAt, ...ad }) => {
     return {
       ...ad,
       days: runningDays(ad, today),
       hasPicture: pictureState !== "none",
       saved: savedAt && { note: note ?? "", by: savedBy, at: savedAt.toISOString() },
       followed: followedSince !== null,
-      newAt: news(seenAt),
-      endedAt: news(endedAt),
-      firstSeenAt: firstSeenAt.toISOString(),
-      lastSeenAt: lastSeenAt.toISOString(),
+      // What the first reading of a Page brought is no news.
+      newAt: seenAt && firstReadAt && seenAt > firstReadAt ? seenAt.toISOString() : null,
       gone: leftLibrary({ ...ad, lastSeenOn: todayOf(lastSeenAt) }, today),
     };
   });
@@ -233,7 +232,7 @@ const found = new Map<string, { at: number; ids: string[]; cursor: string | null
  * it only ever goes back to Zernio's fixed address.
  */
 export async function searchLibrary(memberId: string, query: LibraryQuery, cursor: string | null = null, { now = new Date(), search = searchAdLibrary }: { now?: Date; search?: Search } = {}): Promise<LibraryFound> {
-  const page = query.page ?? pageOfLink(query.q);
+  const page = pageOfLink(query.q);
   if ((!page && (!query.q || looksLikeLink(query.q))) || (cursor?.length ?? 0) > 2000) return { ok: false, error: "library_words", until: null };
   const { country, status, media, language } = query;
   const request: LibraryRequest = { ...(page ? { pageIds: [page] } : { q: query.q.slice(0, MAX_WORDS).trim() }), country, status, media, language, cursor };
@@ -247,8 +246,15 @@ export async function searchLibrary(memberId: string, query: LibraryQuery, curso
     known = { at: now.getTime(), ids: [...new Set(result.value.rows.map((r) => r.id))], cursor: result.value.cursor };
     found.set(key, known);
   }
-  const ads = new Map(known.ids.length ? (await adsWhere(inArray(libraryAd.id, known.ids), now)).map((ad) => [ad.id, ad]) : []);
+  const ads = new Map(known.ids.length ? (await adsWhere(inArray(libraryAd.id, known.ids), { now })).map((ad) => [ad.id, ad]) : []);
   return { ok: true, ads: known.ids.flatMap((id) => ads.get(id) ?? []), cursor: known.cursor };
+}
+
+/** What the team did with ads a page already shows, whose list may be older; from our database only. Ads that are gone are left out. */
+export async function libraryMarks(adIds: string[]): Promise<Record<string, Pick<LibraryAd, "saved" | "followed" | "idea">>> {
+  const ids = adIds.filter(isId).slice(0, 1000);
+  const ads = ids.length ? await adsWhere(inArray(libraryAd.id, ids)) : [];
+  return Object.fromEntries(ads.map(({ id, saved, followed, idea }) => [id, { saved, followed, idea }]));
 }
 
 // ---- Followed Pages
@@ -272,18 +278,27 @@ export type FollowedPage = {
   long: number;
 };
 
+/** What the first reading of a Page noticed is no news. */
+const noticed = (column: typeof libraryAd.followedSeenAt | typeof libraryAd.followedEndedAt, days: number, now: Date) => sql`${column} > ${libraryPage.firstReadAt} and ${column} > ${after(now, -days * DAY)}`;
+const countOf = (rule: SQL) => sql<number>`count(${libraryAd.id}) filter (where ${rule})::int`;
+/** Which ads of a followed Page each of its lists holds, and in which order. */
+const VIEWS: Record<PageView, { rule: (now: Date) => SQL; order: SQL[] }> = {
+  running: { rule: () => sql`${libraryAd.active}`, order: [sql`${libraryAd.startedOn} asc nulls last`] },
+  new: { rule: (now) => noticed(libraryAd.followedSeenAt, 7, now), order: [sql`${libraryAd.startedOn} desc nulls last`] },
+  long: { rule: (now) => sql`${libraryAd.active} and ${todayOf(now)}::date - ${libraryAd.startedOn} > ${LONG_DAYS}`, order: [sql`${libraryAd.startedOn} asc nulls last`] },
+  ended: { rule: () => sql`not ${libraryAd.active}`, order: [sql`${libraryAd.stoppedOn} desc nulls last`] },
+};
+
 async function followed(where: SQL | undefined, now: Date): Promise<FollowedPage[]> {
-  const within = (column: typeof libraryAd.followedSeenAt | typeof libraryAd.followedEndedAt, days: number) =>
-    sql<number>`count(*) filter (where ${column} > ${libraryPage.firstReadAt} and ${column} > ${after(now, -days * DAY)})::int`;
   const rows = await db
     .select({
       page: libraryPage,
       followedBy: user.name,
-      running: sql<number>`count(${libraryAd.id}) filter (where ${libraryAd.active})::int`,
-      new1: within(libraryAd.followedSeenAt, 1),
-      new7: within(libraryAd.followedSeenAt, 7),
-      ended7: within(libraryAd.followedEndedAt, 7),
-      long: sql<number>`count(*) filter (where ${libraryAd.active} and ${todayOf(now)}::date - ${libraryAd.startedOn} > ${LONG_DAYS})::int`,
+      running: countOf(VIEWS.running.rule(now)),
+      new1: countOf(noticed(libraryAd.followedSeenAt, 1, now)),
+      new7: countOf(VIEWS.new.rule(now)),
+      ended7: countOf(noticed(libraryAd.followedEndedAt, 7, now)),
+      long: countOf(VIEWS.long.rule(now)),
     })
     .from(libraryPage)
     .leftJoin(user, eq(user.id, libraryPage.followedById))
@@ -304,11 +319,22 @@ async function followed(where: SQL | undefined, now: Date): Promise<FollowedPage
 
 export const competitors = (now = new Date()): Promise<FollowedPage[]> => followed(undefined, now);
 
-/** One followed Page with its running ads and those that ended within a year; null when nobody follows it. */
-export async function competitor(pageId: string, now = new Date()): Promise<{ page: FollowedPage; ads: LibraryAd[] } | null> {
+/** One followed Page with the first `limit` ads of one of its lists, in its order, and how many each list holds; null when nobody follows it. */
+export async function competitor(pageId: string, { view, limit }: { view: PageView; limit: number }, now = new Date()): Promise<{ page: FollowedPage; ads: LibraryAd[]; counts: Record<PageView, number> } | null> {
   if (!isId(pageId)) return null;
-  const [page] = await followed(eq(libraryPage.id, pageId), now);
-  return page ? { page, ads: await adsWhere(eq(libraryAd.pageId, pageId), now) } : null;
+  const mine = eq(libraryAd.pageId, pageId);
+  const [[page], [{ ended }], ads] = await Promise.all([
+    followed(eq(libraryPage.id, pageId), now),
+    db.select({ ended: countOf(VIEWS.ended.rule(now)) }).from(libraryAd).where(mine),
+    adsWhere(and(mine, VIEWS[view].rule(now)), { now, order: VIEWS[view].order, limit }),
+  ]);
+  return page ? { page, ads, counts: { running: page.running, new: page.new7, long: page.long, ended } } : null;
+}
+
+/** Somebody mended what kept Pages from being read (the key, the card), or wants to know now: they are due at once. */
+export async function retryPages(queue: () => Promise<unknown> = queueLibraryRound): Promise<void> {
+  const { rowCount } = await db.update(libraryPage).set({ error: null, retryAt: null, failures: 0 }).where(isNotNull(libraryPage.error));
+  if (rowCount) await queue();
 }
 
 /** Follows a Page by its id or a pasted link. Errors: `library_page_link`, `library_too_many`. Following twice is fine; a Page whose follower has left gets a new one. */
@@ -354,52 +380,87 @@ export async function unfollowPage(memberId: string, pageId: string, now = new D
 
 const noteInput = z.string().trim().max(MAX_NOTE).transform((note) => toStorable(note, MAX_NOTE));
 
-/** Errors: `invalid`, `not_found`, and `library_already_saved` when somebody saved it with another note, which stays. */
-export async function saveAd(memberId: string, adId: string, note = ""): Promise<Result> {
+/** The saved row of an ad as the cards show it, or null. */
+async function savedMark(on: Tx, adId: string): Promise<SavedMark | null> {
+  const [row] = await on
+    .select({ note: librarySaved.note, by: user.name, at: librarySaved.createdAt })
+    .from(librarySaved)
+    .leftJoin(user, eq(user.id, librarySaved.savedById))
+    .where(and(eq(librarySaved.adId, adId), isNull(librarySaved.removedAt)));
+  return row ? { ...row, at: row.at.toISOString() } : null;
+}
+
+/** Saves an ad for the team. One that somebody saved already stays theirs, with their note: the answer says how it is kept. */
+export async function saveAd(memberId: string, adId: string, note = ""): Promise<Result<{ saved: SavedMark }>> {
   const text = noteInput.safeParse(note);
   if (!isId(adId) || !text.success) return invalid;
   return db.transaction(async (tx) => {
     // Locked: the clean-up must not take it away meanwhile.
     const [ad] = await tx.select({ pageName: libraryAd.pageName }).from(libraryAd).where(eq(libraryAd.id, adId)).for("update");
     if (!ad) return notFound;
+    await tx.delete(librarySaved).where(and(eq(librarySaved.adId, adId), isNotNull(librarySaved.removedAt)));
     const [made] = await tx.insert(librarySaved).values({ adId, note: text.data, savedById: memberId }).onConflictDoNothing().returning({ adId: librarySaved.adId });
     if (made) await tx.insert(accountEvent).values({ type: "library_ad_saved", actorId: memberId, detail: `${ad.pageName} ${adId}` });
-    else if (text.data) {
-      const [there] = await tx.select({ note: librarySaved.note }).from(librarySaved).where(eq(librarySaved.adId, adId));
-      if (there?.note !== text.data) return { ok: false, error: "library_already_saved" };
-    }
-    return { ok: true };
+    const saved = await savedMark(tx, adId);
+    return saved ? { ok: true, saved } : notFound;
   });
 }
 
-export async function saveNote(memberId: string, adId: string, note: string): Promise<Result> {
+/** `seen`: the note this one was written over. When another one is there by now, it stays and comes back with `library_note_changed`. */
+export async function saveNote(memberId: string, adId: string, note: string, seen: string): Promise<Result<{ saved: SavedMark }> | { ok: false; error: "library_note_changed"; saved: SavedMark }> {
   const text = noteInput.safeParse(note);
-  if (!isId(adId) || !text.success) return invalid;
-  const [row] = await db.update(librarySaved).set({ note: text.data, updatedAt: new Date() }).where(eq(librarySaved.adId, adId)).returning({ adId: librarySaved.adId });
-  return row ? { ok: true } : notFound;
+  if (!isId(adId) || !text.success || typeof seen !== "string") return invalid;
+  return db.transaction(async (tx) => {
+    await tx.select({ adId: librarySaved.adId }).from(librarySaved).where(eq(librarySaved.adId, adId)).for("update");
+    const saved = await savedMark(tx, adId);
+    if (!saved) return notFound;
+    // The same words are no conflict: an answer may have been lost.
+    if (saved.note === text.data) return { ok: true, saved };
+    if (saved.note !== seen) return { ok: false, error: "library_note_changed", saved };
+    await tx.update(librarySaved).set({ note: text.data, updatedAt: new Date() }).where(eq(librarySaved.adId, adId));
+    return { ok: true, saved: { ...saved, note: text.data } };
+  });
 }
 
-/** Takes an ad out of the saved ones; it can be saved again for a week. */
+/** Takes an ad out of the saved ones: for a day `restoreAd` brings it back as it was, and it can be saved anew for a week. */
 export async function forgetAd(memberId: string, adId: string, now = new Date()): Promise<Result> {
   if (!isId(adId)) return invalid;
   return db.transaction(async (tx) => {
-    const [row] = await tx.delete(librarySaved).where(eq(librarySaved.adId, adId)).returning({ adId: librarySaved.adId });
+    // The ad before its saved row, as in `saveAd`.
+    const [ad] = await tx.select({ pageName: libraryAd.pageName }).from(libraryAd).where(eq(libraryAd.id, adId)).for("update");
+    const [row] = ad ? await tx.update(librarySaved).set({ removedAt: now }).where(and(eq(librarySaved.adId, adId), isNull(librarySaved.removedAt))).returning({ adId: librarySaved.adId }) : [];
     if (!row) return notFound;
-    const [ad] = await tx.update(libraryAd).set({ keepUntil: sql`greatest(${libraryAd.keepUntil}, ${after(now, FOUND_DAYS * DAY).toISOString()}::timestamp)` }).where(eq(libraryAd.id, adId)).returning({ pageName: libraryAd.pageName });
+    await tx.update(libraryAd).set({ keepUntil: sql`greatest(${libraryAd.keepUntil}, ${after(now, FOUND_DAYS * DAY).toISOString()}::timestamp)` }).where(eq(libraryAd.id, adId));
     await tx.insert(accountEvent).values({ type: "library_ad_forgotten", actorId: memberId, detail: `${ad.pageName} ${adId}` });
     return { ok: true };
   });
 }
 
-/** The team's saved ads, newest first, with the companies and members there are to filter by. */
-export type SavedAds = { ads: LibraryAd[]; pages: { id: string; name: string }[]; members: { id: string; name: string }[] };
-export async function saved({ pageId, memberId }: { pageId?: string | null; memberId?: string | null } = {}): Promise<SavedAds> {
-  const [ads, pages, members] = await Promise.all([
-    adsWhere(and(isNotNull(librarySaved.adId), pageId ? eq(libraryAd.pageId, pageId) : undefined, memberId ? eq(librarySaved.savedById, memberId) : undefined)),
-    db.selectDistinctOn([libraryAd.pageId], { id: libraryAd.pageId, name: libraryAd.pageName }).from(librarySaved).innerJoin(libraryAd, eq(libraryAd.id, librarySaved.adId)).orderBy(libraryAd.pageId, desc(libraryAd.lastSeenAt)),
-    db.selectDistinct({ id: user.id, name: user.name }).from(librarySaved).innerJoin(user, eq(user.id, librarySaved.savedById)).orderBy(user.name),
+/** Undoes `forgetAd`: the note, its author and the day are as before. An ad saved anew meanwhile stays as it is. */
+export async function restoreAd(memberId: string, adId: string): Promise<Result> {
+  if (!isId(adId)) return invalid;
+  return db.transaction(async (tx) => {
+    const [ad] = await tx.select({ pageName: libraryAd.pageName }).from(libraryAd).where(eq(libraryAd.id, adId)).for("update");
+    const [row] = ad ? await tx.select({ removedAt: librarySaved.removedAt }).from(librarySaved).where(eq(librarySaved.adId, adId)) : [];
+    if (!row) return notFound;
+    if (!row.removedAt) return { ok: true };
+    await tx.update(librarySaved).set({ removedAt: null }).where(eq(librarySaved.adId, adId));
+    await tx.insert(accountEvent).values({ type: "library_ad_saved", actorId: memberId, detail: `${ad.pageName} ${adId}` });
+    return { ok: true };
+  });
+}
+
+/** The first `limit` of the team's saved ads, newest first, how many there are, and the companies and members there are to filter by. */
+export type SavedAds = { ads: LibraryAd[]; count: number; pages: { id: string; name: string }[]; members: { id: string; name: string }[] };
+export async function saved({ pageId, memberId, limit }: { pageId?: string | null; memberId?: string | null; limit?: number } = {}): Promise<SavedAds> {
+  const where = and(isNull(librarySaved.removedAt), isNotNull(librarySaved.adId), pageId ? eq(libraryAd.pageId, pageId) : undefined, memberId ? eq(librarySaved.savedById, memberId) : undefined);
+  const [ads, [{ count }], pages, members] = await Promise.all([
+    adsWhere(where, { order: [desc(librarySaved.createdAt)], limit }),
+    db.select({ count: sql<number>`count(*)::int` }).from(librarySaved).innerJoin(libraryAd, eq(libraryAd.id, librarySaved.adId)).where(where),
+    db.selectDistinctOn([libraryAd.pageId], { id: libraryAd.pageId, name: libraryAd.pageName }).from(librarySaved).innerJoin(libraryAd, keptRow).orderBy(libraryAd.pageId, desc(libraryAd.lastSeenAt)),
+    db.selectDistinct({ id: user.id, name: user.name }).from(librarySaved).innerJoin(user, eq(user.id, librarySaved.savedById)).where(isNull(librarySaved.removedAt)).orderBy(user.name),
   ]);
-  return { ads: ads.sort((a, b) => (b.saved?.at ?? "").localeCompare(a.saved?.at ?? "")), pages: pages.sort((a, b) => a.name.localeCompare(b.name)), members };
+  return { ads, count, pages: pages.sort((a, b) => a.name.localeCompare(b.name)), members };
 }
 
 // ---- The idea of an ad
@@ -511,7 +572,7 @@ export async function fetchPictures(signal?: AbortSignal, deps: PictureDeps = {}
   const due = await db
     .select({ id: libraryAd.id })
     .from(libraryAd)
-    .where(and(eq(libraryAd.pictureState, "due"), or(sql`exists (select 1 from ${libraryPage} p where p.id = ${libraryAd.pageId})`, sql`exists (select 1 from ${librarySaved} s where s.ad_id = ${libraryAd.id})`)))
+    .where(and(eq(libraryAd.pictureState, "due"), or(sql`exists (select 1 from ${libraryPage} p where p.id = ${libraryAd.pageId})`, sql`exists (select 1 from ${librarySaved} s where s.ad_id = ${libraryAd.id} and s.removed_at is null)`)))
     .orderBy(sql`random()`)
     .limit(300);
   for (const { id } of due) {
@@ -741,6 +802,7 @@ export async function queueNews(now = new Date()): Promise<number> {
  */
 export async function pruneLibrary(now = new Date()): Promise<number> {
   await db.delete(libraryCall).where(lt(libraryCall.at, after(now, -25 * HOUR)));
+  await db.delete(librarySaved).where(lt(librarySaved.removedAt, after(now, -DAY)));
   const yearAgo = after(now, -ENDED_DAYS * DAY);
   const isFollowed = sql`exists (select 1 from ${libraryPage} p where p.id = ${libraryAd.pageId})`;
   const { rowCount } = await db.delete(libraryAd).where(

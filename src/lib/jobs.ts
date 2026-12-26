@@ -54,5 +54,7 @@ export const queueRefresh = (id: string) => send(REFRESH_QUEUE, { id });
 export const queueOceanEvents = () => send(OCEAN_QUEUE, {});
 /** A Page just followed, to read now; a lost job is made up for by the next round. */
 export const queueLibrary = (pageId: string) => send(LIBRARY_QUEUE, { pageId });
+/** A round of the followed Pages now instead of at the next quarter. */
+export const queueLibraryRound = () => send(LIBRARY_QUEUE, {});
 /** An approved report to make; a lost job is sent again the same way. */
 export const queueReport = (id: string) => send(REPORTS_QUEUE, { id });

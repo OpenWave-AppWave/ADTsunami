@@ -12,12 +12,15 @@ import {
   followPage,
   forgetAd,
   ideaFor,
+  libraryMarks,
   libraryState,
   newsBetween,
   pictureOf,
   pruneLibrary,
   queueNews,
   readPages,
+  restoreAd,
+  retryPages,
   saveAd,
   saved,
   saveLibraryNews,
@@ -26,7 +29,7 @@ import {
   takeApart,
   unfollowPage,
 } from "@/lib/ad-library";
-import { isEndedLately, isLongRunning, isNewAd, libraryQuery, libraryRow } from "@/lib/ad-library-rows";
+import { isLongRunning, isNewAd, libraryQuery, libraryRow } from "@/lib/ad-library-rows";
 import { mediaFor } from "@/lib/ad-previews";
 import type { aiJson } from "@/lib/ai-text";
 import type { Outcome } from "@/lib/ads-types";
@@ -66,6 +69,7 @@ const query = (change: object = {}) => libraryQuery.parse({ q: `ogród ${randomU
 const find = async (now = NOON, change: object = {}, who = member) => searchLibrary(who, query(change), null, { now, search });
 const follow = async (pageId: string, who = member) => expect(await followPage(who, pageId, async () => {})).toEqual({ ok: true, pageId });
 const read = (now: Date, using = search) => readPages({ clock: () => now, search: using });
+const view = async (name: "running" | "new" | "long" | "ended", now: Date) => (await competitor("7", { view: name, limit: 99 }, now))?.ads.map((ad) => ad.id);
 const stored = async (id: string) => (await db.select().from(libraryAd).where(eq(libraryAd.id, id)))[0];
 const events = async () => (await db.select({ type: accountEvent.type }).from(accountEvent).where(eq(accountEvent.actorId, member))).map((e) => e.type).filter((type) => type.startsWith("library"));
 const calls = (count: number, now: Date, by: "member" | "worker", memberId: string | null = null) => db.insert(libraryCall).values(Array.from({ length: count }, (_, i) => ({ at: new Date(now.getTime() - 50 * 60_000 + i * 1000), by, memberId })));
@@ -207,15 +211,58 @@ describe("followed Pages", () => {
     const now = at(1);
     const [page] = await competitors(now);
     expect(page).toMatchObject({ running: 2, new1: 1, new7: 1, ended7: 1, long: 0 });
-    const shown = await competitor("7", now);
-    const ids = (of: (ad: NonNullable<typeof shown>["ads"][number]) => boolean) => shown?.ads.filter(of).map((ad) => ad.id);
-    // The list and the counts beside it say the same.
-    expect([ids((ad) => ad.active), ids((ad) => isNewAd(ad, 7, now.getTime())), ids((ad) => isEndedLately(ad, 7, now.getTime())), ids(isLongRunning)]).toEqual([["3", "2"], ["3"], ["1"], []]);
-    expect(shown?.ads.find((ad) => ad.id === "1")).toMatchObject({ active: false, stoppedOn: "2026-12-10", days: 70 });
+    expect([await view("running", now), await view("new", now), await view("ended", now), await view("long", now)]).toEqual([["2", "3"], ["3"], ["1"], []]);
+    const ended = await competitor("7", { view: "ended", limit: 5 }, now);
+    expect(ended).toMatchObject({ ads: [{ id: "1", active: false, stoppedOn: "2026-12-10", days: 70 }], counts: { running: 2, new: 1, long: 0, ended: 1 } });
     // It runs again: not ended, and not new.
     running.push({ id: "1", page: "7", since: "2026-10-01" });
     await read(at(2, -5));
-    expect((await competitor("7", at(2)))?.ads.find((ad) => ad.id === "1")).toMatchObject({ active: true, stoppedOn: null, endedAt: null, newAt: null });
+    expect((await competitor("7", { view: "long", limit: 5 }, at(2)))?.ads).toMatchObject([{ id: "1", active: true, stoppedOn: null, newAt: null }]);
+    expect(await competitors(at(2))).toMatchObject([{ ended7: 0 }]);
+  });
+
+  it("show each list in its order and cut to what the page asks for, with counts of the whole", async () => {
+    await follow("7");
+    await read(at(-1));
+    running = [
+      { id: "1", page: "7", since: "2026-10-01" },
+      { id: "2", page: "7", since: "2026-09-01" },
+      { id: "3", page: "7", since: "2026-12-08" },
+      { id: "4", page: "7", since: "2026-12-09" },
+      { id: "5", page: "7", since: "none" },
+      { id: "6", page: "7", since: "2026-11-01" },
+      { id: "7", page: "7", since: "2026-11-02" },
+    ];
+    await read(NOON);
+    running = running.slice(0, 6);
+    await read(at(1));
+    running = running.slice(0, 5);
+    await read(at(2));
+    const now = at(2);
+    expect([await view("running", now), await view("long", now), await view("new", now), await view("ended", now)]).toEqual([["2", "1", "3", "4", "5"], ["2", "1"], ["4", "3", "5"], ["6", "7"]]);
+    const cut = await competitor("7", { view: "running", limit: 2 }, now);
+    expect(cut?.ads.map((ad) => ad.id)).toEqual(["2", "1"]);
+    expect(cut?.counts).toEqual({ running: 5, long: 2, new: 3, ended: 2 });
+    // The same rule as the cards' and the list of companies'.
+    const all = [...((await competitor("7", { view: "running", limit: 99 }, now))?.ads ?? []), ...((await competitor("7", { view: "ended", limit: 99 }, now))?.ads ?? [])];
+    expect([all.filter((ad) => isNewAd(ad, 7, now.getTime())).length, all.filter(isLongRunning).length]).toEqual([3, 2]);
+    expect(await competitors(now)).toMatchObject([{ running: 5, new7: 3, long: 2 }]);
+    expect(await competitor("8", { view: "running", limit: 2 })).toBeNull();
+  });
+
+  it("are due at once when somebody has mended what kept them from being read", async () => {
+    await follow("7");
+    await follow("8");
+    await read(NOON, failing({ kind: "auth", scope: "connection", code: "zernio_key_refused" }));
+    expect(await read(at(0, 0.01))).toBe(0);
+    let rounds = 0;
+    const queue = async () => void rounds++;
+    await retryPages(queue);
+    expect(await competitors()).toMatchObject([{ error: null }, { error: null }]);
+    expect(await read(at(0, 0.02))).toBe(2);
+    // Nothing is wrong: nothing to read again.
+    await retryPages(queue);
+    expect(rounds).toBe(1);
   });
 
   it("end no ad on one empty answer, however long ago they were seen, only on a second one on another day", async () => {
@@ -242,11 +289,11 @@ describe("followed Pages", () => {
     await read(NOON);
     running = [{ id: "1", page: "7", since: "2026-10-01" }, { id: "2", page: "7", since: "2026-12-10" }];
     await read(at(1));
-    expect((await competitor("7", at(1)))?.ads.filter((ad) => ad.newAt).map((ad) => ad.id)).toEqual(["2"]);
+    expect(await view("new", at(1))).toEqual(["2"]);
     // Not read for three weeks: what began since the last reading is new all the same.
     running.push({ id: "3", page: "7", since: "2026-12-12" });
     await read(at(21));
-    expect((await competitor("7", at(21)))?.ads.filter((ad) => ad.newAt).map((ad) => ad.id).sort()).toEqual(["2", "3"]);
+    expect(await view("new", at(21))).toEqual(["3"]);
   });
 
   it("are read without the one Zernio refuses", async () => {
@@ -431,7 +478,7 @@ describe("how long ads of others stay", () => {
   it("7 days after a search; a saved one until it is taken out", async () => {
     running = [{ id: "1", page: "7" }, { id: "2", page: "7" }, { id: "3", page: "7" }];
     await find();
-    expect(await saveAd(member, "1", " dobry\0 początek ")).toEqual({ ok: true });
+    expect(await saveAd(member, "1", " dobry\0 początek ")).toMatchObject({ ok: true, saved: { note: "dobry początek", by: "Ola" } });
     running = [{ id: "3", page: "7" }];
     await find(at(3));
     expect(await left(at(6.9))).toEqual(["1", "2", "3"]);
@@ -439,7 +486,7 @@ describe("how long ads of others stay", () => {
     expect(await left(at(10.1))).toEqual(["1"]);
     expect(await left(at(3000))).toEqual(["1"]);
     expect(await forgetAd(member, "1", at(3000))).toEqual({ ok: true });
-    // A mistake can be taken back for a week.
+    // It can be saved again for a week.
     expect(await left(at(3006))).toEqual(["1"]);
     expect(await left(at(3008))).toEqual([]);
     expect(await events()).toEqual(["library_ad_saved", "library_ad_forgotten"]);
@@ -496,23 +543,73 @@ describe("how long ads of others stay", () => {
   });
 });
 
-it("keeps saved ads for the team, with whoever saved one first", async () => {
-  running = [{ id: "1", page: "7" }, { id: "2", page: "8" }];
-  await find();
-  await Promise.all([saveAd(member, "1", "pierwszy"), saveAd(other, "2")]);
-  // A note is never dropped on the quiet; without one there is nothing to lose.
-  expect(await saveAd(other, "1", "drugi")).toEqual({ ok: false, error: "library_already_saved" });
-  expect(await saveAd(other, "1")).toEqual({ ok: true });
-  expect(await saveAd(other, "1", " pierwszy ")).toEqual({ ok: true });
-  expect(await saveNote(other, "1", "wspólna")).toEqual({ ok: true });
-  expect(await saveNote(other, "3", "x")).toEqual({ ok: false, error: "not_found" });
-  expect(await saveAd(member, "999")).toEqual({ ok: false, error: "not_found" });
-  expect(await saveAd(member, "1", "x".repeat(501))).toEqual({ ok: false, error: "invalid" });
-  const all = await saved();
-  expect(all.pages).toEqual([{ id: "7", name: "Firma 7" }, { id: "8", name: "Firma 8" }]);
-  expect(all.members.map((m) => m.name)).toEqual(["Jan", "Ola"]);
-  expect((await saved({ pageId: "7" })).ads).toMatchObject([{ id: "1", saved: { note: "wspólna", by: "Ola" } }]);
-  expect((await saved({ memberId: other })).ads.map((ad) => ad.id)).toEqual(["2"]);
+describe("saved ads", () => {
+  beforeEach(async () => {
+    running = [{ id: "1", page: "7" }, { id: "2", page: "8" }];
+    await find();
+  });
+
+  it("are the team's: whoever saved one first, their row stays and everybody gets to see it", async () => {
+    const [first] = await Promise.all([saveAd(member, "1", "pierwszy"), saveAd(other, "2")]);
+    expect(first).toMatchObject({ ok: true, saved: { note: "pierwszy", by: "Ola" } });
+    expect(await saveAd(other, "1", "drugi")).toEqual(first);
+    expect(await saveAd(member, "999")).toEqual({ ok: false, error: "not_found" });
+    expect(await saveAd(member, "1", "x".repeat(501))).toEqual({ ok: false, error: "invalid" });
+    const all = await saved();
+    expect(all).toMatchObject({ count: 2, pages: [{ id: "7", name: "Firma 7" }, { id: "8", name: "Firma 8" }] });
+    expect(all.members.map((m) => m.name)).toEqual(["Jan", "Ola"]);
+    expect(await saved({ pageId: "7" })).toMatchObject({ count: 1, ads: [{ id: "1", saved: { note: "pierwszy", by: "Ola" } }] });
+    expect((await saved({ memberId: other })).ads.map((ad) => ad.id)).toEqual(["2"]);
+    await db.update(librarySaved).set({ createdAt: at(-1) }).where(eq(librarySaved.adId, "2"));
+    expect(await saved({ limit: 1 })).toMatchObject({ count: 2, ads: [{ id: "1" }] });
+  });
+
+  it("take a note only over the one its writer saw", async () => {
+    await saveAd(member, "1", "stara");
+    const both = await Promise.all([saveNote(member, "1", "Oli", "stara"), saveNote(other, "1", "Jana", "stara")]);
+    const [kept, late] = both[0].ok ? both : [both[1], both[0]];
+    const note = both[0].ok ? "Oli" : "Jana";
+    expect(kept).toMatchObject({ ok: true, saved: { note, by: "Ola" } });
+    expect(late).toMatchObject({ ok: false, error: "library_note_changed", saved: { note } });
+    // The same words again, after an answer that was lost.
+    expect(await saveNote(member, "1", note, "stara")).toMatchObject({ ok: true, saved: { note } });
+    expect(await saveNote(other, "2", "x", "")).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("come back as they were when taking one out was a mistake", async () => {
+    await saveAd(member, "1", "ważna");
+    await db.update(librarySaved).set({ createdAt: at(-5) });
+    const before = await saved();
+    expect(await forgetAd(other, "1")).toEqual({ ok: true });
+    expect(await saved()).toEqual({ ads: [], pages: [], members: [], count: 0 });
+    expect(await libraryMarks(["1"])).toMatchObject({ 1: { saved: null } });
+    expect(await saveNote(other, "1", "x", "ważna")).toEqual({ ok: false, error: "not_found" });
+    expect(await forgetAd(other, "1")).toEqual({ ok: false, error: "not_found" });
+    expect(await restoreAd(other, "1")).toEqual({ ok: true });
+    expect(await saved()).toEqual(before);
+    // Saved anew instead: a row of its own, which a late undo leaves alone.
+    await forgetAd(member, "1");
+    expect(await saveAd(other, "1")).toMatchObject({ ok: true, saved: { note: "", by: "Jan" } });
+    expect(await restoreAd(member, "1")).toEqual({ ok: true });
+    expect((await saved()).ads).toMatchObject([{ saved: { note: "", by: "Jan" } }]);
+    // A day later nothing is left to bring back.
+    await forgetAd(member, "1");
+    await pruneLibrary(new Date(Date.now() + 23 * HOUR));
+    expect(await db.select().from(librarySaved)).toHaveLength(1);
+    await pruneLibrary(new Date(Date.now() + 25 * HOUR));
+    expect(await db.select().from(librarySaved)).toEqual([]);
+    expect(await restoreAd(member, "1")).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("are marked on ads a page already shows, without asking Zernio", async () => {
+    await saveAd(member, "1");
+    await follow("8");
+    asked = [];
+    expect(await libraryMarks(["1", "2", "3", "x"])).toMatchObject({ 1: { saved: { by: "Ola" }, followed: false, idea: null }, 2: { saved: null, followed: true, idea: null } });
+    expect(Object.keys(await libraryMarks(["1", "3", "x"]))).toEqual(["1"]);
+    expect(await libraryMarks([])).toEqual({});
+    expect(asked).toEqual([]);
+  });
 });
 
 describe("pictures", () => {

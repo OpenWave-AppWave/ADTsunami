@@ -30,6 +30,9 @@ export const ideaSchema = z.object({
 });
 export type LibraryIdea = z.infer<typeof ideaSchema>;
 
+/** Who saved an ad, when, and the team's note. */
+export type SavedMark = { note: string; by: string | null; at: string };
+
 /** An ad as every list shows it: plain JSON, times as ISO strings, days as YYYY-MM-DD. */
 export type LibraryAd = {
   id: string;
@@ -47,15 +50,11 @@ export type LibraryAd = {
   /** Whether `/api/library/<id>/picture` may have one: it can still answer 404. */
   hasPicture: boolean;
   idea: LibraryIdea | null;
-  saved: { note: string; by: string | null; at: string } | null;
+  saved: SavedMark | null;
   /** Its Page is followed. */
   followed: boolean;
   /** When the daily reading met it as a new ad; null for ads that were there at the first reading or came from a search. */
   newAt: string | null;
-  /** When the daily reading noticed that it ended. */
-  endedAt: string | null;
-  firstSeenAt: string;
-  lastSeenAt: string;
   /** Meta keeps an ad for one year after it ran: only our copy is left. */
   gone: boolean;
 };
@@ -72,8 +71,6 @@ export const LONG_DAYS = 30;
 export const libraryQuery = z.object({
   /** Words, or a pasted link of a Page in the Ad Library (`pageOfLink`). */
   q: z.string().trim().max(500).default("").catch(""),
-  /** A Page instead of words. */
-  page: z.string().regex(LIBRARY_ID).nullable().default(null).catch(null),
   country: z.enum([...LIBRARY_COUNTRIES, "ALL"]).default("PL").catch("PL"),
   status: z.enum(["active", "ended"]).default("active").catch("active"),
   media: z.enum(["all", "image", "video"]).default("all").catch("all"),
@@ -126,9 +123,11 @@ export function orderAds<T extends Pick<LibraryAd, "days" | "euReach" | "started
   return [...ads].sort((a, b) => Number(value(b)) - Number(value(a)));
 }
 
-/** A followed Page's lists, each from the same ads: new within `days`, ended within `days`, running for over 30 days. */
+/** New within `days` by the daily reading, and running for over 30 days: the same rules as the counts and lists of a followed Page. */
 export const isNewAd = (ad: Pick<LibraryAd, "newAt">, days: number, now = Date.now()) => ad.newAt !== null && now - Date.parse(ad.newAt) < days * DAY;
-export const isEndedLately = (ad: Pick<LibraryAd, "endedAt">, days: number, now = Date.now()) => ad.endedAt !== null && now - Date.parse(ad.endedAt) < days * DAY;
+export const PAGE_VIEWS = ["running", "new", "long", "ended"] as const;
+/** The lists of a followed Page: `new`: within 7 days; `ended`: all that ended and are still kept. */
+export type PageView = (typeof PAGE_VIEWS)[number];
 export const isLongRunning = (ad: Pick<LibraryAd, "active" | "days">) => ad.active && ad.days !== null && ad.days > LONG_DAYS;
 
 // ---- Zernio's rows

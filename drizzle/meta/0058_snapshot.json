@@ -1,5 +1,5 @@
 {
-  "id": "8c2ce6fa-c2e9-4322-88f2-72356f5a1576",
+  "id": "04090fc2-36d0-45de-87b2-40871f30fa83",
   "prevId": "5d42cdbf-691e-4d32-ac09-6378f4b2f1b6",
   "version": "7",
   "dialect": "postgresql",
@@ -5845,6 +5845,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "removed_at": {
+          "name": "removed_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},

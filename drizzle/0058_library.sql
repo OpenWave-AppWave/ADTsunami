@@ -47,7 +47,8 @@ CREATE TABLE "library_saved" (
 	"note" text DEFAULT '' NOT NULL,
 	"saved_by_id" text,
 	"created_at" timestamp DEFAULT now() NOT NULL,
-	"updated_at" timestamp DEFAULT now() NOT NULL
+	"updated_at" timestamp DEFAULT now() NOT NULL,
+	"removed_at" timestamp
 );
 --> statement-breakpoint
 ALTER TABLE "account_event" DROP CONSTRAINT "account_event_type_check";--> statement-breakpoint

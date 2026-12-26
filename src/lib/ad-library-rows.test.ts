@@ -72,7 +72,7 @@ it("reads the Page of a pasted link of the library and of nothing else", () => {
 });
 
 it("falls back to the default for whatever the address says wrongly", () => {
-  expect(libraryQuery.parse({ q: " kawa ", country: "US", status: "x", media: ["image"], language: "polski", page: "1;2" })).toEqual({ q: "kawa", page: null, country: "PL", status: "active", media: "all", language: "" });
+  expect(libraryQuery.parse({ q: " kawa ", country: "US", status: "x", media: ["image"], language: "polski" })).toEqual({ q: "kawa", country: "PL", status: "active", media: "all", language: "" });
 });
 
 it("counts days until today only for an ad that still runs, and does not guess an end", () => {

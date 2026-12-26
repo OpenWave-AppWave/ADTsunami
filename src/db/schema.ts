@@ -1200,7 +1200,7 @@ export const libraryPage = pgTable("library_page", {
   error: text("error"),
 });
 
-/** The team's saved ads: one row an ad, whoever saved it first. */
+/** The team's saved ads: one row an ad, whoever saved it first. One taken out (`removed_at`) counts nowhere and can be brought back for a day. */
 export const librarySaved = pgTable("library_saved", {
   adId: text("ad_id")
     .primaryKey()
@@ -1209,6 +1209,7 @@ export const librarySaved = pgTable("library_saved", {
   savedById: text("saved_by_id").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  removedAt: timestamp("removed_at"),
 });
 
 export const LIBRARY_CALLERS = ["member", "worker"] as const;
