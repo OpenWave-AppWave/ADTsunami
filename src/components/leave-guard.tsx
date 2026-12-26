@@ -32,10 +32,10 @@ function goBackTo(key: string) {
 
 /**
  * Asks before the page is left while `unsaved`: a click on a link gets the dialog this returns (render it anywhere), a
- * reload or a closed tab the browser's own question. `router.push` after a save is never held, nor is a link that opens
- * another tab. Back and Forward are held through the Navigation API, which leaves the history as it is. shortcut: a
- * browser without it holds none of them, and none lets a page hold two in a row with nothing touched between: the
- * second Back leaves.
+ * reload or a closed tab the browser's own question. Saved meanwhile, the question closes and the page stays.
+ * `router.push` after a save is never held, nor is a link that opens another tab. Back and Forward are held through the
+ * Navigation API, which leaves the history as it is. shortcut: a browser without it holds none of them, and none lets a
+ * page hold two in a row with nothing touched between: the second Back leaves.
  */
 export function useLeaveGuard(unsaved: boolean): ReactNode {
   const t = useTranslations("leave");
@@ -47,15 +47,17 @@ export function useLeaveGuard(unsaved: boolean): ReactNode {
   const back = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!unsaved) return;
+    let opening: ReturnType<typeof setTimeout>;
     const hold: Ask = (to, from) => {
       setTo(to);
-      // Asked already: only where it leads is new.
-      if (question.current?.contains(from)) return;
-      const layer = from?.closest("[role=menu], [role=dialog]");
-      back.current = layer ? document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(layer.id)}"]`) : (from as HTMLElement | null);
-      // A menu that never heard of the click would lie over the question, and leave the page deaf after it.
-      layer?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      setTimeout(() => setOpen(true));
+      // Asked already, or still fading out after "stay": only where it leads is new.
+      if (!question.current?.contains(from)) {
+        const layer = from?.closest("[role=menu], [role=dialog]");
+        back.current = layer ? document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(layer.id)}"]`) : (from as HTMLElement | null);
+        // A menu that never heard of the click would lie over the question, and leave the page deaf after it.
+        layer?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      }
+      opening = setTimeout(() => setOpen(true));
     };
     const onClick = (event: MouseEvent) => {
       const link = event.target instanceof Element ? event.target.closest("a") : null;
@@ -82,6 +84,8 @@ export function useLeaveGuard(unsaved: boolean): ReactNode {
       window.removeEventListener("beforeunload", onUnload);
       window.navigation?.removeEventListener("navigate", onNavigate);
       asking.delete(hold);
+      clearTimeout(opening);
+      setOpen(false);
     };
   }, [unsaved]);
   return (

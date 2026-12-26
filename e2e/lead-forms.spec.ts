@@ -159,6 +159,11 @@ test("Back and Forward ask before they drop a form nobody saved, and lead where 
   await go(-1);
   await expect(question).toBeVisible();
   await answer(en.leave.stay);
+  // Again at once, while the question still fades out.
+  await go(-1);
+  await settled();
+  await expect(question).toBeVisible();
+  await answer(en.leave.stay);
   await expect(question).toBeHidden();
   await expect(page).toHaveURL(/\/campaigns\/forms\/new$/);
   await expect(name).toHaveValue("Unsaved");
@@ -184,6 +189,42 @@ test("Back and Forward ask before they drop a form nobody saved, and lead where 
   await expect(page).toHaveURL(/\/campaigns\/forms$/);
   await go(2);
   await expect(page).toHaveURL(/\/alerts$/);
+
+  // "Skip to content" moves the focus and leaves no step behind: one Back leaves the page.
+  await page.getByRole("link", { name: en.shell.skipToContent, exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#main")).toBeFocused();
+  await expect(page).toHaveURL(/\/alerts$/);
+  await go(-1);
+  await expect(page).toHaveURL(/\/campaigns\/forms\/new$/);
+  await expect(name).toBeVisible();
+});
+
+test("the question closes once what it asked about is saved", async () => {
+  const lead = `/leads/${value(`select id from lead where meta_lead_id = 'e2e-form-${run}';`)}`;
+  await page.goto(lead);
+  await page.getByRole("link", { name: en.nav.alerts, exact: true }).click();
+  await expect(page).toHaveURL(/\/alerts$/);
+  await page.goBack();
+  const note = page.getByLabel(en.leads.detail.note.label, { exact: true });
+  await note.fill("Zadzwonić w piątek");
+  let answered = () => {};
+  const slow = new Promise<void>((done) => (answered = done));
+  await page.route(`**${lead}`, async (route) => {
+    if (route.request().method() === "POST") await slow;
+    await route.continue();
+  });
+  const sent = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith(lead));
+  await page.locator("form").filter({ has: note }).getByRole("button", { name: en.leads.detail.note.save, exact: true }).click();
+  await sent;
+  await page.evaluate(() => history.go(1));
+  await expect(dialog()).toBeVisible();
+  answered();
+  await expect(toasts(page).getByText(en.leads.detail.note.saved)).toBeVisible();
+  await expect(dialog()).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`${lead}$`));
+  await expect(note).toHaveValue("");
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("a corrected copy names what it loses; Meta's refusal leaves everything typed", async () => {

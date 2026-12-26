@@ -42,6 +42,21 @@ export function AppFrameShell({
 
   useEffect(() => forgetUnsavedAds(user.id), [user.id]);
 
+  // "Skip to content" is a plain link: the entry it would add to the history is one the router does not know, so Back
+  // changed the address and left the page. Done here because `app-shell.tsx` comes from the design system.
+  useEffect(() => {
+    const skip = (event: MouseEvent) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || !(event.target instanceof Element && event.target.closest('a[href="#main"]'))) return;
+      const main = document.getElementById("main");
+      if (!main) return;
+      event.preventDefault();
+      main.focus({ preventScroll: true });
+      main.scrollIntoView();
+    };
+    document.addEventListener("click", skip);
+    return () => document.removeEventListener("click", skip);
+  }, []);
+
   const group = (g: (typeof NAV_GROUPS)[number]): NavGroup => ({
     label: g.key ? t(`groups.${g.key}`) : undefined,
     items: g.items.map(({ href, key, icon }) => ({
