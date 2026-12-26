@@ -28,6 +28,8 @@ const SHARED_ADS_STATE = [
   "publish.spec.ts",
   // Texts and details written live (feature 029), with the key the publish spec leaves; sets how the fake AI writes.
   "live-writing.spec.ts",
+  // Ads of others (feature 031): the team's limits and followed Pages, and a new ad from an idea; saves the keys it needs.
+  "inspirations.spec.ts",
   // Ads for visits, sales and messages (feature 022); leaves no campaign for them behind.
   "ad-goals.spec.ts",
   // Members' own videos (feature 022) in a new ad and in one that runs, natively and through Zernio.
