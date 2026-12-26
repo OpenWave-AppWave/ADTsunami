@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // No page uses next/image: the optimizer would decode images for anybody who asks, also without a session.
   images: { unoptimized: true },
+  // Next.js brings the library of that optimizer all the same, 19 MB of the image.
+  outputFileTracingExcludes: { "**": ["node_modules/.pnpm/sharp@*/**", "node_modules/.pnpm/@img+*/**"] },
   // The former publish wizard is the fourth step of an ad (feature 024).
   async redirects() {
     return [{ source: "/generator/:id/publish", destination: "/generator/:id?step=place", permanent: false }];

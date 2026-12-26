@@ -451,11 +451,11 @@ export async function processRecording(id: string, deps: ProcessDeps = {}): Prom
       await rm(filePath(id, ".ogg"), { force: true });
       return fail("transcode_failed", error);
     }
-    if ((await stat(filePath(id, ".ogg"))).size > MAX_STT_BYTES) {
+    if ((await stat(/* turbopackIgnore: true */ filePath(id, ".ogg"))).size > MAX_STT_BYTES) {
       await rm(filePath(id, ".ogg"), { force: true });
       return fail("audio_too_large");
     }
-    const audio = await readFile(filePath(id, ".ogg"));
+    const audio = await readFile(/* turbopackIgnore: true */ filePath(id, ".ogg"));
     const heard = await (deps.transcribe ?? openrouter.transcribe)(setting.key, setting.sttModel, audio.toString("base64"));
     if (!heard.ok) return fail(heard.error.code);
     ({ text: transcript, segments } = heard.value);
