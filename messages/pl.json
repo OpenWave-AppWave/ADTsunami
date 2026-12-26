@@ -833,6 +833,7 @@
         "ad_scoring_saved": "Zmieniono zasady oceny reklam",
         "ad_change_applied": "Zmiana w kampanii",
         "ad_change_failed": "Nieudana zmiana w kampanii",
+        "ad_change_unknown": "Zmiana w kampanii o nieznanym wyniku",
         "change_notifications_saved": "Zmieniono powiadomienia o zmianach w kampaniach",
         "password_changed": "Zmieniono hasło",
         "ad_account_removed": "Usunięto konto reklamowe z ADTsunami",
@@ -1497,6 +1498,8 @@
     "change_refused": "Meta nie przyjęła zmiany. Sprawdź ten obiekt w Menedżerze reklam.",
     "not_changeable": "W Meta jest zarchiwizowane albo usunięte, więc nie da się tego wstrzymać ani wznowić.",
     "interrupted": "Przerwane przed poznaniem wyniku. Sprawdź aktualny stan na stronie obiektu albo w Meta.",
+    "change_unknown": "Meta nie odpowiedziała, więc nie wiadomo, czy zmiana została wprowadzona. Sprawdź aktualny stan.",
+    "change_settling": "Meta nie odpowiedziała na poprzednią zmianę tego budżetu, więc może ona jeszcze dojść do skutku. Teraz nic nie wysłano. Sprawdź kwotę ponownie za kilka minut.",
     "change_read_failed": "Nie udało się odczytać aktualnej wartości z Meta. Odśwież stronę i spróbuj ponownie.",
     "publish_busy": "Ta publikacja trwa w innej karcie. Odśwież stronę za minutę.",
     "publish_waiting": "Meta wciąż tworzy reklamę. Za minutę wybierz „Dokończ publikację”.",
@@ -1596,6 +1599,8 @@
     "publish_parts_left": "Meta nie przyjęła tej reklamy, a jej część mogła tam zostać. Nie wysyłamy jej ponownie, żeby nic nie powstało dwa razy. Sprawdź Menedżer reklam, a potem potwierdź nowe podsumowanie.",
     "plan_outdated": "Budżet w Meta jest już inny niż ten, dla którego powstała ta propozycja. Zamknij okno i kliknij „Odśwież” w planie, aby dostać nową.",
     "daily_cap": "Po tej podwyżce budżety dzienne konta przekroczyłyby jego dzienny limit wydatków. Wybierz niższą kwotę albo zmień limit w ustawieniach menedżera AI.",
+    "raise_most": "Teraz możesz ustawić najwyżej {amount} dziennie.",
+    "raise_none": "Teraz w limicie nie mieści się żadna podwyżka.",
     "weekly_cap": "Po tej podwyżce konto mogłoby przekroczyć tygodniowy limit wydatków. Wybierz niższą kwotę albo zmień limit w ustawieniach menedżera AI.",
     "budgets_unknown": "Konto ma limit wydatków, ale nie udało się odczytać wszystkich aktywnych budżetów (albo któryś jest na cały okres), więc nie wiadomo, czy ta podwyżka się w nim zmieści. Budżet nadal możesz zmienić w Kampaniach.",
     "spend_unknown": "Dzisiejsze wyniki tego konta nie są jeszcze zsynchronizowane, więc nie wiadomo, czy ta podwyżka zmieści się w limicie tygodniowym. Odśwież konto i spróbuj ponownie.",
@@ -1891,7 +1896,8 @@
         "stop": "Wyłącz",
         "unknown": "Za mało danych",
         "otherGoal": "Inny cel",
-        "leadsUnread": "Bez oceny"
+        "leadsUnread": "Bez oceny",
+        "changed": "Zmieniona {date}. Wybierz okres od następnego dnia."
       },
       "laneHelp": {
         "scale": "Taniej niż punkt odniesienia: daj im większy budżet.",
@@ -1922,7 +1928,8 @@
         "noBasis": "Brak odniesienia: konto nie ma leadów w tym okresie",
         "noSpend": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, ale brak zapisanego wydatku w tym okresie",
         "otherGoal": "Nie zbiera leadów z formularzy: bez oceny po koszcie leada",
-        "leadsUnread": "Nie mamy pewności, że są tu wszystkie leady: bez oceny po leadach"
+        "leadsUnread": "Nie mamy pewności, że są tu wszystkie leady: bez oceny po leadach",
+        "changed": "Zmieniona w tym okresie: żeby ją ocenić, wybierz okres od następnego dnia"
       },
       "quadrant": {
         "title": "Wydatek a koszt leada",
@@ -2054,13 +2061,13 @@
     "unknownProblem": "Meta albo Zernio odrzuciło połączenie.",
     "footer": "Wysłano do wszystkich aktywnych członków zespołu w ADTsunami.",
     "adChange": {
-      "subject": "Zmiana w Meta Ads: {name}",
+      "subject": "{outcome, select, unknown {Nie wiadomo, czy zmieniono w Meta Ads} other {Zmiana w Meta Ads}}: {name}",
       "preheader": "{change}",
-      "heading": "Zmiana w kampaniach",
+      "heading": "{outcome, select, unknown {Możliwa zmiana w kampaniach} other {Zmiana w kampaniach}}",
       "intro": "{object} „{name}” ({account}). {change}. Zatwierdza: {member}.",
       "button": "Otwórz historię zmian",
       "body": "{object} „{name}” ({account}). {change}. Zatwierdza: {member}.\n\nHistoria zmian: {url}",
-      "slack": "*Zmiana w Meta Ads*\n{object} „{name}” ({account}). {change}. Zatwierdza: {member}. <{url}|Historia zmian>"
+      "slack": "*{outcome, select, unknown {Nie wiadomo, czy zmieniono w Meta Ads} other {Zmiana w Meta Ads}}*\n{object} „{name}” ({account}). {change}. Zatwierdza: {member}. <{url}|Historia zmian>"
     },
     "connectionBroken": {
       "subject": "Połączenie z Meta wymaga ponownego połączenia: {label}",
@@ -3262,7 +3269,9 @@
       "title": "Ocena reklamy",
       "neutral": "Wyniki blisko średniej konta.",
       "computed": "Z ostatnich {days} dni, policzono {date}.",
-      "none": "Brak oceny: reklama nie ma wydatków ani leadów w ocenianym okresie albo jej konto nie jest śledzone."
+      "changed": "Zmieniona {date}. Liczymy tylko dni po tej zmianie.",
+      "none": "Brak oceny: reklama nie ma wydatków ani leadów w ocenianym okresie albo jej konto nie jest śledzone.",
+      "noneSince": "Brak oceny: od tej zmiany reklama nie ma jeszcze pełnego dnia z wydatkami ani leadów."
     },
     "breakdown": {
       "title": "Podział",
@@ -3402,7 +3411,11 @@
     "states": {
       "pending": "W toku",
       "applied": "Wprowadzona",
-      "failed": "Nieudana"
+      "failed": "Nieudana",
+      "unknown": "Nie wiadomo"
+    },
+    "errors": {
+      "change_unknown": "Meta wtedy nie odpowiedziała, więc nie wiadomo, czy zmiana została wprowadzona. Aktualny stan jest na stronie obiektu."
     },
     "effect": {
       "pause": "{type, select, campaign {Kampania} adset {Zestaw reklam} other {Reklama}} przestanie wyświetlać reklamy. Wydatki dziś do tej pory: {spend}.",
@@ -4096,13 +4109,15 @@
         "running": "W toku",
         "created": "Utworzone, wstrzymane",
         "failed": "Niedokończone",
-        "deleted": "Usunięte"
+        "deleted": "Usunięte",
+        "missing": "Nie znaleziono"
       },
       "intro": {
         "running": "Ta publikacja zatrzymała się w trakcie. Poniżej widać, co już powstało w Meta. Dokończ ją albo utwórz reklamę jeszcze raz z tych samych tekstów.",
         "created": "Wszystko powstało wstrzymane.",
         "failed": "Publikacja zatrzymała się przed końcem. Poniżej widać, co już istnieje: dokończ ją albo usuń utworzone.",
-        "deleted": "To, co ta publikacja utworzyła w Meta, zostało usunięte."
+        "deleted": "To, co ta publikacja utworzyła w Meta, zostało usunięte.",
+        "missing": "Nie znajdujemy już tych obiektów w Meta, więc nie ma tu czego usuwać. Jeśli nie wiesz, co się z nimi stało, sprawdź to w Menedżerze reklam."
       },
       "stepsTitle": "Co powstało w Meta",
       "steps": {
@@ -4118,6 +4133,7 @@
         "done": "Utworzone",
         "pending": "W toku",
         "failed": "Błąd",
+        "unknown": "Nie wiadomo",
         "applied": "Utworzone",
         "notYet": "Jeszcze nie"
       },
@@ -4131,6 +4147,7 @@
       "deleteBody": "Usuwa w Meta wstrzymaną kampanię, zestaw reklam i reklamę. Obraz, film i formularz zostają, jeśli powstały, bo nic nie wydają. Działa tylko wtedy, gdy wszystko jest nadal wstrzymane.",
       "deleteConfirm": "Usuń w Meta",
       "deleted": "Usunięte w Meta.",
+      "missing": "Nie znajdujemy już tych obiektów w Meta.",
       "activateTitle": "Włącz reklamę",
       "activateIntro": "Każdy przełącznik czyta obiekt na żywo z Meta i prosi o potwierdzenie. Reklama wyświetla się dopiero, gdy kampania, zestaw reklam i reklama są aktywne.",
       "existingCampaign": "{name} to wybrana przez ciebie kampania; jej przełącznik zostaje bez zmian.",
@@ -4172,6 +4189,7 @@
       "teamOff": "Autopilot wyłączony dla całego zespołu",
       "stopped": "Autopilot zatrzymany do jutra: {reason}",
       "rowError": "Autopilot tego nie zrobił: {error}",
+      "rowUnknown": "Autopilot próbował to zrobić, ale nie dostał odpowiedzi, więc nie wiadomo, czy się udało. Sprawdź aktualny stan w Kampaniach.",
       "waiting": "{count, plural, one {Jeden przegrywający zestaw czeka na Twoją decyzję} few {# przegrywające zestawy czekają na Twoją decyzję} many {# przegrywających zestawów czeka na Twoją decyzję} other {# przegrywającego zestawu czeka na Twoją decyzję}}: autopilot nie wstrzymuje całych zestawów.",
       "adsetWaits": "Autopilot tego nie zrobi. Zestaw wydaje dalej, dopóki nie zdecydujesz."
     },
@@ -4288,6 +4306,7 @@
     "dismiss": "Odrzuć",
     "dismissTitle": "Odrzucić propozycję?",
     "dismissReason": "Powód (opcjonalnie)",
+    "dismissHolds": "Przez {days} dni nie zaproponujemy tego ponownie i autopilot też tego nie zrobi. Jeśli odrzucasz wstrzymanie zestawu, autopilot zostawi w tym czasie także jego reklamy i jego własny budżet. W planie może się pojawić propozycja innego rodzaju.",
     "recompute": "Odśwież",
     "recomputed": {
       "title": "Plan przeliczony: {count, plural, one {# propozycja} few {# propozycje} many {# propozycji} other {# propozycji}}.",
@@ -4308,12 +4327,18 @@
       "autopilot_daily_limit": "Dzisiejszy limit zmian autopilota jest wykorzystany.",
       "autopilot_off": "Autopilot jest wyłączony.",
       "not_open": "Ta propozycja jest już zamknięta.",
+      "network": "Odpowiedź nie dotarła, więc nie wiemy, czy to się zapisało. Poczekaj, aż strona się odświeży, i sprawdź, co pokazuje.",
       "action_off": "Autopilot nie ma już tego działania w ustawieniach.",
       "budgets_unknown": "Nie udało się odczytać wszystkich budżetów konta (albo któryś jest na cały okres), więc autopilot niczego nie podnosi. Budżet nadal możesz zmienić w Kampaniach.",
       "spend_unknown": "Wyniki tego konta nie były dziś jeszcze zsynchronizowane, więc autopilot niczego nie podnosi.",
       "leads_unknown": "Nie mamy pewności, że odczytaliśmy wszystkie leady tego konta, więc autopilot nic na nim nie zmienia. Zanim zastosujesz tę propozycję, sprawdź liczbę leadów w Menedżerze reklam.",
       "leads_newer": "Od powstania tej propozycji leady się zmieniły. Autopilot poczeka na nowy plan.",
       "site_leads": "Meta liczy tu wyniki spoza swoich formularzy, na przykład leady ze strony, a my ich nie widzimy. Autopilot tego nie rusza.",
+      "dismissed": "W ostatnich 7 dniach odrzucono taką samą propozycję albo wstrzymanie całego zestawu.",
+      "adset_waits": "Przegrywa cały zestaw i jego wstrzymanie czeka w planie na Twoją decyzję. Do tego czasu autopilot nie rusza jego reklam ani budżetu.",
+      "last_ad": "To ostatnia reklama, która się w tym zestawie wyświetla. Wstrzymanie jej zatrzyma cały zestaw, więc decyzja należy do Ciebie.",
+      "no_running_ad": "Żadna reklama z tego budżetu się teraz nie wyświetla, więc autopilot go nie zmienia.",
+      "ads_unread": "Nie udało się sprawdzić, które reklamy się teraz wyświetlają, więc autopilot nic nie zmienił.",
       "own_max_cpl": "Tę propozycję policzono według maks. CPL kampanii albo kampania ma go teraz, a autopilota potwierdzono dla celu całego konta. Decyzja należy do Ciebie."
     },
     "tests": {
@@ -4428,7 +4453,7 @@
       },
       "autopilot": {
         "title": "Autopilot",
-        "body": "Sam wstrzymuje pojedyncze przegrywające reklamy i zmienia istniejące budżety w twardych limitach. Nie wstrzymuje całych zestawów: przegrywający zestaw czeka w planie na Twoją decyzję. Każda zmiana trafia do historii i powiadomień.",
+        "body": "Sam wstrzymuje pojedyncze przegrywające reklamy i zmienia istniejące budżety w twardych limitach. Nie wstrzymuje całych zestawów ani ostatniej reklamy, która się w zestawie wyświetla: to czeka w planie na Twoją decyzję. Każda zmiana trafia do historii i powiadomień.",
         "stateOn": "Autopilot włączony",
         "stateOff": "Autopilot wyłączony",
         "readOnly": "Brak uprawnień do zmian na tym koncie: autopilot niedostępny.",
@@ -4454,7 +4479,7 @@
         "confirmNever": "Nigdy nie wznawia, nie tworzy ani nie usuwa niczego.",
         "confirm": "Włącz autopilota",
         "offHint": "Działania i limity zapiszą się, gdy go włączysz.",
-        "confirmAdset": "Gdy przegrywa cały zestaw, niczego nie zmienia: plan proponuje wstrzymanie zestawu i czeka na Ciebie."
+        "confirmAdset": "Gdy plan proponuje wstrzymać cały zestaw, autopilot nie rusza jego reklam ani jego własnego budżetu i czeka na Ciebie. W pozostałych zestawach może wstrzymać pojedyncze reklamy, ale nigdy ostatniej, która się wyświetla."
       },
       "team": {
         "title": "Wyłącznik zespołu",
@@ -5345,6 +5370,7 @@
         "tired": "Zmęczona"
       },
       "none": "Nic, co ma dość danych do oceny, nie wymaga teraz reakcji.",
+      "noneOfJudged": "Nic z tego, co oceniliśmy, nie wymaga teraz reakcji.",
       "notJudged": "Kosztów nie oceniamy, bo nie mamy danych z całego okresu.",
       "more": "{count, plural, one {Pokaż jeszcze #} few {Pokaż jeszcze #} many {Pokaż jeszcze #} other {Pokaż jeszcze #}}"
     },
@@ -5378,6 +5404,8 @@
       "facts": "{spend}, {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}",
       "noBest": "Żadna reklama nie jest wyraźnie tańsza od celu lub średniej.",
       "noWeakest": "Żadna reklama nie jest wyraźnie za droga.",
+      "noWeakestOfJudged": "Żadna z ocenionych reklam nie jest wyraźnie za droga.",
+      "changed": "{count, plural, one {# reklamy nie oceniamy, bo zmieniła się w tym okresie. Żeby ją ocenić, wybierz okres od dnia po zmianie.} other {# reklam nie oceniamy, bo zmieniły się w tym okresie. Żeby je ocenić, wybierz okres od dnia po zmianie.}}",
       "notEnough": "{count, plural, =0 {W tym okresie nie było reklam zbierających leady z formularzy.} one {Za mało danych: # reklama wydała za mało i ma za mało leadów, żeby ją ocenić.} few {Za mało danych: żadna z # reklam nie ma dość wydatków ani leadów, żeby ją ocenić.} many {Za mało danych: żadna z # reklam nie ma dość wydatków ani leadów, żeby ją ocenić.} other {Za mało danych: żadna z # reklam nie ma dość wydatków ani leadów, żeby ją ocenić.}}",
       "allBest": "Wszystkie do skalowania",
       "allWeakest": "Wszystkie do wyłączenia",
@@ -5479,6 +5507,7 @@
       "won": "Wygrane"
     },
     "nothingToFix": "Nic nie wymaga teraz uwagi.",
+    "nothingOfJudged": "Nic z tego, co oceniono, nie wymaga teraz uwagi. {count, plural, one {# reklama jest bez oceny, bo zmieniła się w tym okresie.} few {# reklamy są bez oceny, bo zmieniły się w tym okresie.} many {# reklam jest bez oceny, bo zmieniły się w tym okresie.} other {# reklamy jest bez oceny, bo zmieniły się w tym okresie.}}",
     "words": {
       "lead": {
         "term": "Lead",

@@ -23,6 +23,8 @@ const ALLOWED: Record<string, string[]> = {
   "@/lib/ad-accounts": ["accountDetail", "listAccounts"],
   "@/lib/ad-analysis": ["adAnalysis", "ANALYSIS_LEVELS", "parseAnalysisFilters", "ROW_LIMIT"],
   "@/lib/ad-changes": ["changeHistory"],
+  // Pure: codes named in the API's description.
+  "@/lib/ad-change-text": ["UNKNOWN_OUTCOMES"],
   // Pure: reads what a history row says, writes nothing.
   "@/lib/ad-edit-text": ["recordedChanges"],
   "@/lib/ad-scores": ["scoreRules", "winners"],

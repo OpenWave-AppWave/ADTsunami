@@ -9,7 +9,9 @@ import { Textarea } from "@/components/textarea";
 import { useToast } from "@/components/toast";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { answered, readAgain } from "@/lib/answered";
 import { useErrorText } from "@/lib/error-text";
+import { DISMISSED_DAYS } from "@/lib/manager/engine";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import type { ManagerAccount } from "@/lib/manager/view";
@@ -36,8 +38,11 @@ export function TargetForm({ account: a, body }: { account: Pick<ManagerAccount,
         e.preventDefault();
         start(async () => {
           setError(undefined);
-          const result = await saveGoalAction(a.id, { targetCpl: Number(value.replace(/[\s\u00a0]/g, "").replace(",", ".")) });
-          if (!result.ok) return setError(errorText(result.error));
+          const result = await answered(saveGoalAction(a.id, { targetCpl: Number(value.replace(/[\s\u00a0]/g, "").replace(",", ".")) }));
+          if (!result.ok) {
+            readAgain(result.error, router.refresh);
+            return setError(errorText(result.error));
+          }
           const plan = await runLong("recomputePlan", a.id, false);
           toast(plan.ok ? { title: t("setTarget.saved") } : { title: t("setTarget.notRecomputed", { error: errorText(plan.error) }), variant: "warning" });
           router.refresh();
@@ -80,7 +85,7 @@ export function RecomputeButton({ accounts }: { accounts: { id: string; name: st
           const failed = results.flatMap((r, i) => (r.ok ? [] : [`${accounts[i].name}: ${errorText(r.error)}`]));
           if (failed.length) toast({ title: failed.join(" "), variant: "error" });
           const done = results.filter((r) => r.ok);
-          if (!done.length) return;
+          if (!done.length) return results.forEach((r) => !r.ok && readAgain(r.error, router.refresh));
           const states = new Set(done.map((r) => r.ai));
           const aiError = [...states].find((s) => s !== "done" && s !== "limited" && s !== "skipped");
           const ai = aiError ? t("recomputed.aiFailed", { error: errorText(aiError) }) : states.has("done") ? t("recomputed.ai") : states.has("limited") ? t("recomputed.limited") : "";
@@ -119,8 +124,11 @@ export function DismissButton({ id, title }: { id: string; title: string }) {
             e.preventDefault();
             start(async () => {
               setError(null);
-              const result = await dismissRecommendationAction(id, reason);
-              if (!result.ok) return setError(errorText(result.error));
+              const result = await answered(dismissRecommendationAction(id, reason));
+              if (!result.ok) {
+                readAgain(result.error, router.refresh);
+                return setError(errorText(result.error));
+              }
               setOpen(false);
               router.refresh();
             });
@@ -130,6 +138,7 @@ export function DismissButton({ id, title }: { id: string; title: string }) {
             <AlertDialogTitle>{t("dismissTitle")}</AlertDialogTitle>
             <AlertDialogDescription>{title}</AlertDialogDescription>
           </AlertDialogHeader>
+          <p className="text-sm">{t("dismissHolds", { days: DISMISSED_DAYS })}</p>
           <Textarea id={`dismiss-${id}`} label={t("dismissReason")} maxLength={300} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
           <FormMessage error={error} />
           <AlertDialogFooter>

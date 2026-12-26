@@ -10,6 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { answered, readAgain } from "@/lib/answered";
 import { useErrorText } from "@/lib/error-text";
 import { useLongTask } from "@/lib/use-long-task";
 import { createTestAction, decideTestAction } from "./actions";
@@ -39,8 +40,11 @@ export function NewTestForm({ accountId, ads, defaultVariable }: { accountId: st
           e.preventDefault();
           start(async () => {
             setMessage({});
-            const result = await createTestAction({ accountId, variable, hypothesis, adAId: adA, adBId: adB });
-            if (!result.ok) return setMessage({ error: errorText(result.error) });
+            const result = await answered(createTestAction({ accountId, variable, hypothesis, adAId: adA, adBId: adB }));
+            if (!result.ok) {
+              readAgain(result.error, router.refresh);
+              return setMessage({ error: errorText(result.error) });
+            }
             setHypothesis("");
             setMessage({ success: t("created") });
             router.refresh();
@@ -92,8 +96,11 @@ export function DecideTest({ id, a, b }: { id: string; a: string; b: string }) {
   const decide = (status: "won_a" | "won_b" | "no_winner" | "stopped") => {
     setChosen(status);
     start(async () => {
-      const result = await decideTestAction({ id, status });
-      if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
+      const result = await answered(decideTestAction({ id, status }));
+      if (!result.ok) {
+        readAgain(result.error, router.refresh);
+        return toast({ title: errorText(result.error), variant: "error" });
+      }
       toast({ title: t(`decided.${status}`) });
       router.refresh();
     });

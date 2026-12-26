@@ -174,6 +174,7 @@ test("Apply pauses through the live preview dialog; Dismiss takes a reason; both
 
   const pauseB = pauseCard("Test - haczyk B");
   await pauseB.getByRole("button", { name: control(t.dismiss, t.kinds.pause_ad.card.replace("{name}", "Test - haczyk B")) }).click();
+  await expect(dialog()).toContainText(t.dismissHolds.replace("{days}", "7"));
   await dialog().getByLabel(t.dismissReason).fill("Czekamy na formularz");
   await dialog().getByRole("button", { name: t.dismiss }).click();
   await expect(pauseB).toBeHidden();

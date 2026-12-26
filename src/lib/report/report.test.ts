@@ -57,7 +57,7 @@ describe.concurrent("what a client may see", () => {
 
   it("holds nothing the team's report adds", async () => {
     const own = paths(teamReport).filter((path) => !paths(clientReport).includes(path));
-    expect(own).toEqual(["campaigns[].maxCpl", "campaigns[].verdict", "bestAds[].verdict", ...["name", "campaign", "spend", "leads", "cpl", "picture", "verdict"].map((key) => `weakestAds[].${key}`), ...["step", "count", "rate", "of", "change", "worst"].map((key) => `funnel[].${key}`), "attention[].name", "attention[].why"]);
+    expect(own).toEqual(["campaigns[].maxCpl", "campaigns[].verdict", "bestAds[].verdict", ...["name", "campaign", "spend", "leads", "cpl", "picture", "verdict"].map((key) => `weakestAds[].${key}`), ...["step", "count", "rate", "of", "change", "worst"].map((key) => `funnel[].${key}`), "attention[].name", "attention[].why", "changedAds"]);
 
     const base = reportSample();
     const team = {

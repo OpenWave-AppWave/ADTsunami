@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ad, adChange, type AdObject, adset, campaign, type OwnStatus } from "@/db/schema";
 import { changeByKey, type ChangeTarget, closeStale, currencyProblem, finish, type Found, reachable, readError, readTree, recordChange, recordPreview, type Refused, refusalDetail, shownPreview, type Source, syncSoon, writeAuth, writeError } from "@/lib/ad-changes";
 import { canonical } from "@/lib/ad-edit-text";
+import { isUnknown } from "@/lib/ad-change-text";
 import type { ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
@@ -57,7 +58,7 @@ async function copiedLately(tx: Tx, memberId: string): Promise<number> {
     .select({ before: adChange.before, state: adChange.state, made: adChange.made, errorCode: adChange.errorCode })
     .from(adChange)
     .where(and(eq(adChange.requestedBy, memberId), eq(adChange.field, "copy"), sql`${adChange.requestedAt} > now() - interval '10 minutes'`));
-  const nothing = (r: (typeof rows)[number]) => r.state === "failed" && !r.made && !["copy_unknown", "copy_lost", "copy_running", "interrupted"].includes(r.errorCode ?? "");
+  const nothing = (r: (typeof rows)[number]) => r.state === "failed" && !r.made && !isUnknown(r.errorCode);
   return rows.reduce((n, r) => n + (nothing(r) ? 0 : size(JSON.parse(r.before) as CopyPlan)), 0);
 }
 
@@ -260,7 +261,7 @@ export async function applyCopy(memberId: string, { key, type, id, name }: z.inf
       if (copy) await storeCopy(tx, type, id, copy, run.named ? name : plan.name, run.state, now);
     },
   });
-  if (copy || problem === "copy_unknown" || problem === "copy_lost" || problem === "copy_running") await syncSoon(found.adAccountId);
+  if (copy) await syncSoon(found.adAccountId);
   const of = size(plan);
   const wasOn = run.wasOn && pausedAgain(problem) && { wasOn: true as const };
   if (!problem) return { ok: true, id: copy, made: of, of, ...wasOn };

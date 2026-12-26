@@ -92,6 +92,7 @@ export function reportData({ panel, live, segments }: Frozen, { template, locale
     otherSpend: panel.otherSpend,
     funnel: panel.funnel.map(({ step, count, rate, of, change, worst }) => ({ step, count, rate, of, change: panel.tooEarly ? null : change, worst: worst && !panel.tooEarly })),
     attention: panel.attention.map((a) => ({ name: a.name, why: a.kind === "tired" ? a.reasons.map((r) => reasonText({ t: within("scores.reasons"), format, currency }, r)).join(". ") : attentionText(say, a) })),
+    changedAds: panel.changedAds,
     brand,
   };
 }

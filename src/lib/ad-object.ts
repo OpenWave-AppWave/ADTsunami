@@ -219,26 +219,27 @@ export function parseEditableAd(body: unknown): EditableAd | null {
   };
 }
 
-/** What a campaign or an ad set holds (feature 022: a copy, a removal), without archived and deleted children. `more`: Meta had further ones. */
-export type ObjectTree = Pick<LiveObject, "name" | "accountId" | "status"> & { adsets: string[]; ads: { id: string; adsetId: string }[]; more: boolean };
+/** What a campaign or an ad set holds (feature 022: a copy, a removal), without archived and deleted children; `delivery`: an ad's effective_status, `ended`: the end of its ad set has passed. `more`: Meta had further ones. */
+export type ObjectTree = Pick<LiveObject, "name" | "accountId" | "status"> & { adsets: string[]; ads: { id: string; adsetId: string; delivery: string | null; ended: boolean }[]; more: boolean };
 const children = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item).max(500), paging: z.object({ next: z.string().optional() }).optional() }).optional();
 const child = z.object({ id: ID, status: z.string().max(50).optional() });
-const tree = node.extend({ name: longName.optional(), adsets: children(child), ads: children(child.extend({ adset_id: ID })) });
+const tree = node.extend({ name: longName.optional(), adsets: children(child.extend({ end_time: z.string().max(40).optional() })), ads: children(child.extend({ adset_id: ID, effective_status: z.string().max(50).optional() })) });
 
 /** A Graph object read with CAMPAIGN_TREE_FIELDS or ADSET_TREE_FIELDS, or null when it is not in that shape. */
 export function parseTree(body: unknown): ObjectTree | null {
   const parsed = tree.safeParse(body);
   if (!parsed.success) return null;
-  const { id, name, account_id, status, adsets, ads } = parsed.data;
+  const { id, name, account_id, status, end_time, adsets, ads } = parsed.data;
   const kept = (adsets?.data ?? []).filter((s) => switchState(s.status) !== "other").map((s) => s.id);
   // Read as an ad set it has no list of ad sets: its ads hang on itself.
   const parents = adsets ? kept : [id];
+  const over = new Set([{ id, end_time }, ...(adsets?.data ?? [])].filter((s) => Date.parse(endOf(s.end_time) ?? "") <= Date.now()).map((s) => s.id));
   return {
     name: name ?? null,
     accountId: account_id ?? null,
     status: switchState(status),
     adsets: kept,
-    ads: (ads?.data ?? []).filter((a) => switchState(a.status) !== "other" && parents.includes(a.adset_id)).map((a) => ({ id: a.id, adsetId: a.adset_id })),
+    ads: (ads?.data ?? []).filter((a) => switchState(a.status) !== "other" && parents.includes(a.adset_id)).map((a) => ({ id: a.id, adsetId: a.adset_id, delivery: a.effective_status ?? null, ended: over.has(a.adset_id) })),
     more: Boolean(adsets?.paging?.next ?? ads?.paging?.next),
   };
 }

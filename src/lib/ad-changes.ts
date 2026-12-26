@@ -21,7 +21,7 @@ import {
 import type { LiveObject, ObjectSetup, ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { type HeldBudget, needsNameConfirmation, sameName, type Spending, spendingMoved, usedUp } from "@/lib/ad-change-text";
+import { type HeldBudget, isUnknown, needsNameConfirmation, sameName, type Spending, spendingMoved, usedUp } from "@/lib/ad-change-text";
 import { recordedChanges } from "@/lib/ad-edit-text";
 import { adsWrite, type HttpResult, WORKER_TIMEOUT_MS, type WriteAuth } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
@@ -45,6 +45,11 @@ export const CHANGES_PER_WINDOW = 20;
 const WINDOW = "10 minutes";
 // Longer than a write and its read-back can take (two 30 s calls): an older pending change was interrupted.
 export const STALE = "5 minutes";
+/**
+ * A change that is at Meta, or may be: a write whose outcome nobody knows counts like one that landed, and so does an
+ * edit Meta took but did not keep whole. (`*_unavailable` closed such writes before `change_unknown` did.)
+ */
+export const MAY_HAVE_LANDED = sql`(${adChange.state} <> 'failed' or ${adChange.errorCode} like '%\\_unavailable' or ${adChange.errorCode} in ('change_unknown', 'interrupted', 'edit_not_kept'))`;
 // How long a dialog's preview may be confirmed (constitution IV: the member saw these values).
 export const PREVIEW_FOR = "10 minutes";
 const BUDGET_FIELDS = ["daily_budget", "lifetime_budget"] as const;
@@ -312,8 +317,11 @@ export const changeRequest = z
   })
   .refine((r) => (r.field === "status" ? r.after === "active" || r.after === "paused" : r.type !== "ad" && /^[1-9]\d{0,17}$/.test(r.after)));
 export type ChangeRequest = z.infer<typeof changeRequest>;
-/** `detail`: Meta's own explanation of a refusal, as plain text. */
-export type Refused = { ok: false; error: string; detail?: string };
+/**
+ * `detail`: Meta's own explanation of a refusal, as plain text. `most`: for `daily_cap` and `weekly_cap`, the highest
+ * daily budget (major units) that still fits the caps; null: no raise fits.
+ */
+export type Refused = { ok: false; error: string; detail?: string; most?: number | null };
 export type ChangeOutcome = { ok: true; readBack: string | null } | Refused;
 
 type Row = typeof adChange.$inferSelect;
@@ -385,6 +393,8 @@ export type Applied = {
   movedTo?: (value: string | null) => string | null;
   /** The guard makes other writes first, which take long: the object is read once more after it. */
   again?: boolean;
+  /** Asked after the `again` read, from the database alone: that read may have taken as long as the first. */
+  last?: () => Promise<string | null>;
   /** The code of a refused write that another write of the same change came before, when the object is surely as it was. */
   failed?: string;
   /** Further rows of ours that follow the outcome. */
@@ -452,6 +462,20 @@ export async function recordChange(
 }
 
 /**
+ * Refuses another change of a budget while an unanswered one may still land: Meta shows the old amount until then. The
+ * member sees the present amount and tries again later. Repeating a switch changes nothing, so it needs no wait.
+ */
+const settled = async (tx: Tx, { id, field, before }: ChangeRequest) => {
+  if (field === "status") return null;
+  const [open] = await tx
+    .select({ id: adChange.id })
+    .from(adChange)
+    .where(and(eq(adChange.objectId, id), eq(adChange.field, field), eq(adChange.before, before), eq(adChange.errorCode, "change_unknown"), sql`${adChange.requestedAt} > now() - ${STALE}::interval`))
+    .limit(1);
+  return open ? "change_settling" : null;
+};
+
+/**
  * Confirms a previewed change: needs the preview the member saw under the dialog's key (the value before is the one it
  * showed), checks a Zernio budget's currency live, records the pending row while holding the member's limit (20 per 10
  * minutes, counted under a lock; its key makes a retry find it instead of writing again; one pending change per
@@ -483,7 +507,7 @@ export async function applyChange(memberId: string, request: ChangeRequest, with
   const resuming = request.after === "active";
   const spends = resuming ? await shownPreview(request.key, SPENDS, memberId, request.type, request.id) : null;
   if (resuming && !spends?.value) return { ok: false, error: spends ? "resume_budget_unknown" : "preview_expired" };
-  const recorded = await recordChange(memberId, { found, source, key: request.key, request, before, name, currency }, within);
+  const recorded = await recordChange(memberId, { found, source, key: request.key, request, before, name, currency }, async (tx) => (await settled(tx, request)) ?? (await within?.(tx)) ?? null);
   if ("ok" in recorded) return recorded;
   let live: LiveObject | null = null;
   const look = async () => {
@@ -564,7 +588,7 @@ export async function applyBulkStatus(memberId: string, { type, after, items }: 
  * through `adsWrite`, reads the value back and records the outcome.
  */
 export async function send(changeId: string, source: Source, applied: Applied, guard?: () => Promise<string | null>): Promise<ChangeOutcome> {
-  const { found, request, before, look, again, reached, failed, movedTo } = applied;
+  const { found, request, before, look, again, last, reached, failed, movedTo } = applied;
   const moved = (seen: Outcome<Look>) =>
     !seen.ok
       ? readError(seen.error, source.kind)
@@ -576,9 +600,11 @@ export async function send(changeId: string, source: Source, applied: Applied, g
   let refused = moved(live) ?? (await guard?.()) ?? null;
   if (!refused && again) {
     live = await look();
-    refused = moved(live);
+    refused = moved(live) ?? (await last?.()) ?? null;
   }
   if (refused) {
+    // Nothing was sent, so the row must not read as a write that got no answer (`MAY_HAVE_LANDED`).
+    if (refused.endsWith("_unavailable")) refused = "change_read_failed";
     await finish(changeId, refused, live.ok ? live.value.value : null, live.ok && refused !== "not_found" && live.value.value !== before ? live.value.object : null, applied);
     return { ok: false, error: refused };
   }
@@ -589,14 +615,14 @@ export async function send(changeId: string, source: Source, applied: Applied, g
   const there = (seen: Outcome<Look>) => seen.ok && seen.value.value !== null && (reached ? reached(seen.value.value) : seen.value.value === request.after);
   const unknown = problem?.endsWith("_unavailable") ?? false;
   let back = await look();
-  if ((problem === null || unknown) && reached && back.ok && !there(back)) {
+  if ((unknown || (problem === null && reached)) && back.ok && !there(back)) {
     // Meta may answer the old value for a moment.
     await new Promise((resolve) => setTimeout(resolve, 1500));
     back = await look();
   }
   const readBack = back.ok ? back.value.value : null;
   // A write that timed out may still have landed, and one that was taken may have changed nothing: the value read back decides.
-  const refusal = problem === null ? (reached && back.ok && !there(back) ? (request.field === "delete" ? "remove_refused" : "edit_not_kept") : null) : unknown && there(back) ? null : problem;
+  const refusal = problem === null ? (reached && back.ok && !there(back) ? (request.field === "delete" ? "remove_refused" : "edit_not_kept") : null) : !unknown ? problem : there(back) ? null : "change_unknown";
   // Without an answer the write may still land: only a refused one surely left the object as it was.
   const error = failed && refusal !== null && refusal !== "edit_not_kept" && !unknown && readBack === before ? failed : refusal;
   await finish(changeId, error, readBack, back.ok ? back.value.object : null, applied);
@@ -617,10 +643,32 @@ function inWords({ type, field, after }: Asked, before: string, currency: string
   return `${field}: ${shown(before)} → ${shown(after)}`;
 }
 
+/** Queues the team's message about a change. */
+async function tell(tx: Tx, changeId: string) {
+  const [slack] = await tx.select({ name: appSetting.name }).from(appSetting).where(eq(appSetting.name, "slack"));
+  await tx.insert(notification).values((slack ? (["email", "slack"] as const) : (["email"] as const)).map((channel) => ({ kind: "ad_change" as const, channel, subjectId: changeId })));
+}
+
+/**
+ * Closes the row of a step that made something (a publish's, a video's). One whose outcome nobody knows is told to the
+ * team, and the next sync shows what became of it, as `finish` does for every other change.
+ */
+export async function closeChange(changeId: string, outcome: { readBack: string } | { errorCode: string }, tx?: Tx): Promise<void> {
+  if (!tx) return db.transaction((own) => closeChange(changeId, outcome, own));
+  const [row] = await tx
+    .update(adChange)
+    .set("readBack" in outcome ? { state: "applied", appliedAt: new Date(), readBack: outcome.readBack } : { state: "failed", errorCode: outcome.errorCode })
+    .where(and(eq(adChange.id, changeId), eq(adChange.state, "pending")))
+    .returning({ adAccountId: adChange.adAccountId });
+  if (!row || "readBack" in outcome || !isUnknown(outcome.errorCode)) return;
+  await syncSoon(row.adAccountId, tx);
+  if (await changeNotificationsOn(tx)) await tell(tx, changeId);
+}
+
 /** Records the outcome once, with the team history, our cached copy (from the read-back) and the team's notification. */
 export async function finish(changeId: string, problem: string | null, readBack: string | null, live: LiveObject | null, { found, request, before, name, memberId, also }: Omit<Applied, "look">) {
-  // Meta took an edit it did not keep whole: something may be different now, so the team hears of it too.
-  const notify = (problem === null || problem === "edit_not_kept") && (memberId === null || (await changeNotificationsOn()));
+  // Something may be different now, so the team hears of these too.
+  const notify = (problem === null || problem === "edit_not_kept" || isUnknown(problem)) && (memberId === null || (await changeNotificationsOn()));
   await db.transaction(async (tx) => {
     const now = new Date();
     const [row] = await tx
@@ -653,15 +701,14 @@ export async function finish(changeId: string, problem: string | null, readBack:
     await also?.(tx, now, problem);
     const detail = `${memberId === null ? "autopilot · " : ""}${request.type} ${request.id} ${name.replace(/[\r\n]+/g, " ").slice(0, 120)} · ${inWords(request, before, found.currency)}${problem ? ` · ${problem}` : ""}`;
     await tx.insert(accountEvent).values({ type: problem ? "ad_change_failed" : "ad_change_applied", actorId: memberId, detail });
-    if (!notify) return;
-    const [slack] = await tx.select({ name: appSetting.name }).from(appSetting).where(eq(appSetting.name, "slack"));
-    await tx.insert(notification).values((slack ? (["email", "slack"] as const) : (["email"] as const)).map((channel) => ({ kind: "ad_change" as const, channel, subjectId: changeId })));
+    if (isUnknown(problem)) await syncSoon(found.adAccountId, tx);
+    if (notify) await tell(tx, changeId);
   });
 }
 
 /** Asks the worker to sync a tracked account at its next tick, after a change it alone can read whole; a member's own refreshes are not spent. */
-export async function syncSoon(adAccountId: string) {
-  await db.update(adAccount).set({ syncRequestedAt: new Date() }).where(and(eq(adAccount.id, adAccountId), eq(adAccount.tracked, true)));
+export async function syncSoon(adAccountId: string, tx: Tx | typeof db = db) {
+  await tx.update(adAccount).set({ syncRequestedAt: new Date() }).where(and(eq(adAccount.id, adAccountId), eq(adAccount.tracked, true)));
 }
 
 // ---- Autopilot (feature 019, constitution IV)
@@ -680,6 +727,8 @@ export type AutopilotChange = {
   check: (tx: Tx, before: string, after: string) => Promise<string | null>;
   /** Asked once more right before `adsWrite` (the switches); an error code closes the row failed with it. */
   guard: () => Promise<string | null>;
+  /** Asked after the last live read of a budget, from the database alone (`Applied.last`). */
+  last: () => Promise<string | null>;
 };
 export type AutopilotOutcome = ChangeOutcome & { changeId?: string };
 
@@ -749,15 +798,15 @@ export async function applyAutopilotChange(change: AutopilotChange): Promise<Aut
     return { ok: false, error: "change_in_progress" };
   }
   if ("error" in recorded) return { ok: false, error: recorded.error };
-  return { ...(await send(recorded.id, source, { found, request, before, name, memberId: null, look: () => lookAt(source, request) }, change.guard)), changeId: recorded.id };
+  return { ...(await send(recorded.id, source, { found, request, before, name, memberId: null, look: () => lookAt(source, request), again: change.field !== "status", last: change.last }, change.guard)), changeId: recorded.id };
 }
 
 // ---- The team setting: email and Slack about changes (default on)
 
 const notifyStored = z.object({ enabled: z.boolean() });
 
-export async function changeNotificationsOn() {
-  return (await readSetting("change_notifications", notifyStored))?.enabled ?? true;
+export async function changeNotificationsOn(tx?: Tx) {
+  return (await readSetting("change_notifications", notifyStored, tx))?.enabled ?? true;
 }
 
 export async function saveChangeNotifications(memberId: string, enabled: boolean): Promise<Result> {

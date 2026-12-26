@@ -600,6 +600,9 @@ describe("copying", () => {
     };
     expect(await lost((call) => (call.path.endsWith("/copies") ? json({ error: { code: "internal_error" } }, 500) : null))).toEqual({ ok: false, error: "copy_lost", made: 0 });
     expect(await lost((call) => (call.path.startsWith("/jobs/") ? json({ id: "j", status: "failed", result: null, errors: [{ code: "outcome_unknown", message: "x" }] }) : null))).toEqual({ ok: false, error: "copy_lost", made: 0 });
+    const lostRows = await db.select({ id: adChange.id }).from(adChange).where(and(eq(adChange.requestedBy, memberId), eq(adChange.errorCode, "copy_lost")));
+    expect(lostRows).toHaveLength(2);
+    for (const { id } of lostRows) expect(await db.select({ channel: notification.channel }).from(notification).where(eq(notification.subjectId, id))).toEqual([{ channel: "email" }]);
 
     // The server stopped half-way, once before and once after it knew the copy's id.
     for (const made of [null, "9901"]) {
@@ -786,6 +789,29 @@ describe("archiving and deleting", () => {
     expect(await applyRemove(memberId, (await removalOf({ type: "campaign", id: "100" }, "deleted", "Zima")).request)).toMatchObject({ ok: true });
   });
 
+  it.each([["111", NATIVE], ["211", ZERNIO]])("does not take an ad it lost sight of for a deleted one: %s", async (id, account) => {
+    let reads = true;
+    let gone = false;
+    const unknown = () => (account === NATIVE ? json({ error: { code: 100, error_subcode: 33 } }, 400) : json({ error: { code: "resource_not_found" } }, 404));
+    answer = (call) => {
+      if (call.path.includes(`act_${account}`) && (call.path.endsWith("/dsa-defaults") || account === NATIVE)) {
+        return !reads ? unknown() : account === NATIVE ? json({ id: `act_${NATIVE}` }) : json({ beneficiary: null, payor: null });
+      }
+      const write = account === NATIVE ? call.method === "POST" && call.path === `/${id}` : call.method === "DELETE";
+      if (write) gone = true;
+      if (write) return json({ error: { code: account === NATIVE ? 2 : "internal_error" } }, 500);
+      return gone && call.path.includes(`/${id}`) ? unknown() : null;
+    };
+    const first = await removalOf({ type: "ad", id }, "deleted", "Reklama 1");
+    reads = false;
+    expect(await applyRemove(memberId, first.request)).toEqual({ ok: false, error: "change_unknown" });
+    // With the account in sight, an ad that was there right before the write went with it.
+    gone = false;
+    const second = await removalOf({ type: "ad", id }, "deleted", "Reklama 1");
+    reads = true;
+    expect(await applyRemove(memberId, second.request)).toMatchObject({ ok: true });
+  });
+
   it("does not take an unreadable switch for a deletion", async () => {
     const { request } = await removalOf({ type: "ad", id: "211" }, "deleted", "Reklama 1");
     let asked = false;
@@ -796,7 +822,7 @@ describe("archiving and deleting", () => {
       }
       return asked && call.path.endsWith("/live-status") ? json({ configuredStatus: null, platformStatus: "PENDING_REVIEW", statusReadAt: "now" }) : null;
     };
-    expect(await applyRemove(memberId, request)).toEqual({ ok: false, error: "zernio_unavailable" });
+    expect(await applyRemove(memberId, request)).toEqual({ ok: false, error: "change_unknown" });
     expect(await rowOf(request.key)).toMatchObject({ state: "failed", readBack: null });
     expect((await db.select().from(ad).where(eq(ad.id, "211")))[0].ownStatus).not.toBe("deleted");
   });

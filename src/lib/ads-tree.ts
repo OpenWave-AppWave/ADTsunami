@@ -3,6 +3,7 @@ import type { PeriodFigures } from "@/db/schema";
 import { accountTotals, DAY_SUMS, LEAD_SUMS, FORMATS, parseAnalysisFilters, type PERIODS, type Ratio, RATIOS, ratiosOf, type Sums, sumsOf, videoAds, wonAmounts } from "@/lib/ad-analysis";
 import { storedWhole } from "@/lib/ad-backfill";
 import type { ScoreRules } from "@/lib/ad-score-rules";
+import { renewedIn } from "@/lib/ad-scores";
 import { ownBasis, verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
 import { counted, forLeads, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
@@ -327,7 +328,7 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
     ).rows;
     return { spend: Number(r.spend ?? 0), leads: Number(r.leads), cpl: Number(r.bought_leads) ? Number(r.bought_spend ?? 0) / Number(r.bought_leads) : null };
   };
-  const [page, counts, now, before] = await Promise.all([
+  const [page, counts, now, before, renewed] = await Promise.all([
     db.execute<Record<string, string | boolean | null>>(sql`
       with ${videoAds(account.id)}, t as (${listed(account.id, f.level, scope, f)}), s as (
         select d.${column} k, ${DAY_SUMS} from ad_day d left join v on v.id = d.ad_id where ${daysOf(f.period)}${inScope("d")} group by 1
@@ -361,6 +362,7 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
     db.execute<Record<TreeLevel, string>>(sql`select ${sql.join(TREE_LEVELS.map((level) => sql`(select count(*) from (${listed(account.id, level, scope, f)}) v) ${sql.raw(level)}`), sql`, `)}`),
     scopeTotals(),
     comparable ? scopeBefore() : NOTHING,
+    f.level === "ad" ? renewedIn(account, f.period, true) : null,
   ]);
   // Meta's row holds everything of the scope; a list that leaves out what was shown (archived, deleted) has other sums.
   const covers = whole && !f.q && !f.state && Number(page.rows[0]?.all_impressions ?? 0) === now.sums.impressions;
@@ -392,7 +394,7 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
         ...against(figures, { spend, leads, cpl: leads ? spend / leads : null }),
         resultType: r.result_type as string | null,
         maxCpl: own,
-        verdict: verdict({ ...figures, otherGoal: r.for_leads === false, leadsUnread }, ownBasis(own, basis), accountCpq, rules),
+        verdict: verdict({ ...figures, otherGoal: r.for_leads === false, leadsUnread, changedOn: renewed?.get(r.id as string) }, ownBasis(own, basis), accountCpq, rules),
         image: imageOf(r),
         format: f.level === "ad" && r.format ? (FORMATS.find((v) => v === r.format) ?? "other") : null,
         creatives: creatives?.get(r.id as string) ?? [],

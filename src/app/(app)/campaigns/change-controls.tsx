@@ -49,8 +49,8 @@ export type ChangeControlsProps = {
   children?: (show: ShowChange) => ReactNode;
 };
 
-/** What was shown is over: the dialog reads it anew. */
-export const READ_AGAIN = ["changed_meanwhile", "preview_expired", "resume_budget_changed", "resume_budget_unknown"];
+/** What was shown is over, or may be: the dialog reads it anew. */
+export const READ_AGAIN = ["changed_meanwhile", "preview_expired", "resume_budget_changed", "resume_budget_unknown", "change_unknown", "change_settling"];
 
 const labelHidden = (trigger: HTMLElement | null) => {
   const label = trigger?.querySelector("[data-label]");
@@ -84,6 +84,7 @@ export function ChangeControls(props: ChangeControlsProps) {
   const t = useTranslations("changes");
   const common = useTranslations("common");
   const errorText = useErrorText();
+  const errors = useTranslations("errors");
   const reasonText = useErrorText("changes.spends");
   const format = useFormatter();
   const toast = useToast();
@@ -107,7 +108,7 @@ export function ChangeControls(props: ChangeControlsProps) {
       setPreview(null);
       setError(null);
       const result = await runLong("previewAdChange", type, id);
-      if (!result.ok) return setError(errorText(result.error));
+      if (!result.ok) return setError([message, errorText(result.error)].filter(Boolean).join(" "));
       const held = result.preview.dailyBudget ?? result.preview.lifetimeBudget;
       setPreview(result.preview);
       setAmount(recommendation?.amount ?? (held ? metaAmountToMajor(BigInt(held), result.preview.currency) : ""));
@@ -186,7 +187,11 @@ export function ChangeControls(props: ChangeControlsProps) {
         if (onChanged) onChanged();
         else router.refresh();
       } else if (READ_AGAIN.includes(result.error)) load(errorText(result.error));
-      else setError(errorText(result.error));
+      else {
+        const most = "most" in result ? result.most : undefined;
+        const fits = most === undefined ? null : most === null ? errors("raise_none") : errors("raise_most", { amount: format.number(most, { style: "currency", currency }) });
+        setError([errorText(result.error), fits].filter(Boolean).join(" "));
+      }
     });
 
   const statusLabel = t(status === "active" ? "controls.pause" : activate ? "controls.activate" : "controls.resume");

@@ -17,8 +17,10 @@ import { buttonVariants } from "@/components/ui/button";
 import { CTA_TYPES, humaniseCta } from "@/lib/ad-preview";
 import { accessFor, changeHistory } from "@/lib/ad-changes";
 import { adForTeam, adResults, mediaPositions } from "@/lib/ad-previews";
-import { scoresFor } from "@/lib/ad-scores";
+import { renewedIn, scoreRules, scoresFor } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
+import { syncWindow } from "@/lib/ads-sync";
+import { addDays } from "@/lib/report-period";
 import { ratios } from "@/lib/stats";
 import { requireMember } from "@/lib/session";
 import { TrendChart } from "../../stats/trend-chart";
@@ -59,6 +61,11 @@ export default async function AdPage({ params }: Props) {
     getFormatter(),
   ]);
   const score = scores.get(found.id);
+  // The score counts only the days after the last change (`renewals`).
+  const { until } = syncWindow(found.timeZone);
+  const days = score?.windowDays ?? (await scoreRules()).windowDays;
+  const changedOn = (await renewedIn({ id: found.adAccountId, timeZone: found.timeZone }, { since: addDays(until, 1 - days), until })).get(found.id);
+  const changed = changedOn && format.dateTime(new Date(changedOn), { dateStyle: "medium", timeZone: "UTC" });
   const name = found.name ?? found.id;
   const when = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
   const totals = results.totals;
@@ -179,14 +186,14 @@ export default async function AdPage({ params }: Props) {
             </Section>
           )}
 
-          <Section id="ad-score" title={t("score.title")} description={score ? t("score.computed", { days: score.windowDays, date: when(score.computedAt) }) : undefined}>
+          <Section id="ad-score" title={t("score.title")} description={changed ? t("score.changed", { date: changed }) : score ? t("score.computed", { days: score.windowDays, date: when(score.computedAt) }) : undefined}>
             {score ? (
               <div className="grid gap-3">
                 {score.badge === "neutral" && !score.tired ? <p className="text-sm">{t("score.neutral")}</p> : <AdScoreBadges score={score} />}
                 <AdScoreReasons score={score} />
               </div>
             ) : (
-              <p className="max-w-prose text-sm text-text-secondary">{t("score.none")}</p>
+              <p className="max-w-prose text-sm text-text-secondary">{t(changed ? "score.noneSince" : "score.none")}</p>
             )}
           </Section>
 

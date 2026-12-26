@@ -285,7 +285,7 @@ function Attention({ k, report }: { k: Kit; report: TeamReport }) {
   return (
     <>
       <Heading title={k.t("report.sections.attention")} ahead={report.attention.length ? headAndRow(Math.max(heightOf(k.name(report.attention[0].name), 190, SIZE.table, 500), heightOf(k.prose(report.attention[0].why), restOf(columns)))) : 20} />
-      {report.attention.length ? <Table k={k} columns={columns} rows={report.attention} most={MAX_ROWS.attention} /> : <Text style={text(SIZE.prose, COLOR.secondary)}>{k.t("report.nothingToFix")}</Text>}
+      {report.attention.length ? <Table k={k} columns={columns} rows={report.attention} most={MAX_ROWS.attention} /> : <Text style={text(SIZE.prose, COLOR.secondary)}>{report.changedAds ? k.t("report.nothingOfJudged", { count: report.changedAds }) : k.t("report.nothingToFix")}</Text>}
       <Gap />
     </>
   );

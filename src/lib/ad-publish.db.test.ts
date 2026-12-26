@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { eq, inArray, like, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adBrief, adChange, adCopyVersion, adImage, adPublish, adset, adVideo, appSetting, campaign, changePreview, metaConnection } from "@/db/schema";
+import { ad, adAccount, adBrief, adChange, adCopyVersion, adImage, adPublish, adset, adVideo, appSetting, campaign, changePreview, metaConnection, notification } from "@/db/schema";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import { applyChange, previewChange } from "@/lib/ad-changes";
 import { continuePublish, deleteCreated, previewPublish, publishForPage, publishTargets, startPublish } from "@/lib/ad-publish";
@@ -31,8 +31,8 @@ let imageId: string;
 
 type Write = { method: string; path: string; body: string; key: string | null };
 let writes: Write[];
-/** The edge that answers badly next ("refuse": Meta's 400, "timeout": no answer), until cleared. */
-let failing: { edge: string; how: "refuse" | "timeout" } | null;
+/** The edge that answers badly next ("refuse": Meta's 400, "timeout": no answer, "lost": done, but no answer), until cleared. */
+let failing: { edge: string; how: "refuse" | "timeout" | "lost" } | null;
 /** Switches Meta holds now, by object id (created objects start paused). */
 let switches: Map<string, string>;
 /** What each campaign and ad set holds natively (its ad sets or ads), by parent id. */
@@ -50,6 +50,9 @@ let instagram: { id: string; username: string } | null;
 let promotable: string[];
 let named: boolean;
 let unread: string | null;
+/** Objects the source does not know, and whether it still reads the ad account: Meta answers a lost right like a deletion. */
+let hidden: Set<string>;
+let accountRead: boolean;
 /** An ad set that was there before, in a campaign of its own per account, as Meta answers it now (`joinable` changes it). */
 const JOINED: Record<string, { campaign: string; adset: string }> = { [NATIVE]: { campaign: "96000", adset: "96001" }, [ZERNIO]: { campaign: "97000", adset: "97001" } };
 let joinable: Record<string, unknown>;
@@ -139,7 +142,7 @@ function zernio(method: string, path: string) {
     switches.set(path.split("/").at(-1) as string, "DELETED");
     return json({ success: true });
   }
-  if (path.endsWith("/live-status")) return json({ configuredStatus: switches.get(path.split("/")[2]) ?? "PAUSED", platformStatus: "PAUSED", statusReadAt: new Date().toISOString() });
+  if (path.endsWith("/live-status")) return json({ configuredStatus: switches.get(path.split("/")[2]) ?? "PAUSED", platformStatus: switches.get(path.split("/")[2]) ?? "PAUSED", statusReadAt: new Date().toISOString() });
   if (path === `/ad-accounts/act_${ZERNIO}`) return json({ id: "za_1", platformAdAccountId: `act_${ZERNIO}`, currency: zernioCurrency });
   const id = path.split("/").at(-1) as string;
   if (id === JOINED[ZERNIO].adset) return json({ platformFields: { ...joinedNow(ZERNIO), ads: { data: (children.get(id) ?? []).map((ad) => ({ id: ad, adset_id: id, status: "PAUSED" })) } } });
@@ -207,6 +210,12 @@ async function published(request: PublishInput) {
   if (!summary.ok) throw new Error(summary.error);
   return startPublish(memberId, request);
 }
+/** Whether the team was told of a change, and the account's next sync asked for. */
+async function toldOf(changeId: string, accountId: string) {
+  const told = await db.select({ id: notification.id }).from(notification).where(eq(notification.subjectId, changeId));
+  const [{ at }] = await db.select({ at: adAccount.syncRequestedAt }).from(adAccount).where(eq(adAccount.id, accountId));
+  return [told.length, at !== null];
+}
 const changesOf = (id: string) => db.select().from(adChange).where(like(adChange.objectId, `${id}:%`)).orderBy(adChange.requestedAt);
 /** The Meta edges written to, in order ("campaigns", "adsets", …; a status write by its object id). */
 const edges = () => writes.map((w) => w.path.split("/").at(-1));
@@ -266,6 +275,8 @@ beforeEach(() => {
   promotable = [PAGE];
   named = true;
   unread = null;
+  hidden = new Set();
+  accountRead = true;
   videoAnswer = "ready";
   storage = "https://z.r2.cloudflarestorage.com/temp/a.mp4?sig=1";
   meanwhile = null;
@@ -285,9 +296,14 @@ beforeEach(() => {
     if (method !== "GET") {
       writes.push({ method, path, body: text, key: new Headers(init.headers).get("idempotency-key") });
       if (failing && path.endsWith(`/${failing.edge}`)) {
-        if (failing.how === "timeout") throw new DOMException("t", "TimeoutError");
+        if (failing.how === "lost") void (zernioCall ? zernio(method, path) : meta(method, path, text));
+        if (failing.how !== "refuse") throw new DOMException("t", "TimeoutError");
         return zernioCall ? json({ error: { code: "invalid_field_value" } }, 400) : json({ error: { message: "no", type: "OAuthException", code: 100 } }, 400);
       }
+    }
+    if (method === "GET") {
+      const lost = hidden.has(path.split("/")[zernioCall ? 2 : 1]) || (!accountRead && path.includes("/act_"));
+      if (lost) return zernioCall ? json({ error: { code: "resource_not_found" } }, 404) : json({ error: { message: "Unsupported get request", type: "GraphMethodException", code: 100, error_subcode: 33 } }, 400);
     }
     if (text.includes("upload_phase=transfer")) await meanwhile?.();
     return zernioCall ? zernio(method, path) : meta(method, path, text);
@@ -356,6 +372,21 @@ describe("publishing natively", () => {
     failing = null;
     expect(await continuePublish(memberId, request.key)).toEqual({ ok: false, error: "outcome_unknown" });
     expect(edges().filter((e) => e === "campaigns")).toHaveLength(1);
+  });
+
+  it.each([[NATIVE, "campaigns", "outcome_unknown"], [ZERNIO, "ads", "change_unknown"]] as const)("tells the team of a step whose outcome nobody knows and asks for a sync: %s", async (account, edge, errorCode) => {
+    await db.update(adAccount).set({ syncRequestedAt: null }).where(eq(adAccount.id, account));
+    const request = input(account);
+    failing = { edge, how: "timeout" };
+    await published(request);
+    const row = (await changesOf(request.key)).find((c) => c.state === "failed");
+    expect(row?.errorCode).toBe(errorCode);
+    expect(await toldOf(row?.id ?? "", account)).toEqual([1, true]);
+    expect((await publishForPage(request.key, memberId))?.steps.map((s) => s.state)).toContain("unknown");
+    // Nobody may say that everything is deleted; through Zernio the step's key still makes another try safe.
+    expect(await deleteCreated(memberId, request.key)).toEqual({ ok: false, error: "delete_unknown" });
+    failing = null;
+    expect(await continuePublish(memberId, request.key)).toEqual(account === ZERNIO ? { ok: true, running: false } : { ok: false, error: "outcome_unknown" });
   });
 
   it("does not make a campaign again whose id was lost between Meta's answer and our note of it", async () => {
@@ -953,6 +984,87 @@ describe("deleting what a publish created", () => {
     writes = [];
     expect(await deleteCreated(memberId, mine.key)).toEqual({ ok: true });
     expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual([`POST /${made.progress.ad?.id}`]);
+  });
+
+  it.each([NATIVE, ZERNIO])("takes a deletion whose answer was lost for what it was: %s", async (account) => {
+    const mine = input(account);
+    await published(mine);
+    const { progress } = await publish(mine.key);
+    const top = (account === NATIVE ? progress.campaign : progress.ad)?.id ?? "";
+    const deletions = () => db.select().from(adChange).where(sql`${adChange.objectId} = ${top} and ${adChange.field} = 'delete' and ${adChange.requestedAt} > now() - interval '1 minute'`).orderBy(adChange.requestedAt);
+    const before = (await deletions()).length;
+    await db.update(adAccount).set({ syncRequestedAt: null }).where(eq(adAccount.id, account));
+
+    // Nobody knows: it is still there right after.
+    failing = { edge: top, how: "timeout" };
+    expect(await deleteCreated(memberId, mine.key)).toEqual({ ok: false, error: "change_unknown" });
+    expect(await publish(mine.key)).toMatchObject({ state: "created", runningUntil: null });
+    const unknown = (await deletions())[before];
+    expect(unknown).toMatchObject({ state: "failed", errorCode: "change_unknown" });
+    expect(await toldOf(unknown.id, account)).toEqual([1, true]);
+
+    // It is gone: that is a deletion, whatever became of the answer.
+    failing = { edge: top, how: "lost" };
+    expect(await deleteCreated(memberId, mine.key)).toEqual({ ok: true });
+    expect((await deletions())[before + 1]).toMatchObject({ state: "applied", readBack: "deleted" });
+    expect((await publish(mine.key)).state).toBe("deleted");
+  });
+
+  it("goes on with the rest when something was already deleted or archived, and closes when nothing is left", async () => {
+    const mine = input();
+    await published(mine);
+    const { progress } = await publish(mine.key);
+    switches.set(progress.ad?.id ?? "", "DELETED");
+    writes = [];
+    expect(await deleteCreated(memberId, mine.key)).toEqual({ ok: true });
+    expect(writes.map((w) => w.path)).toEqual([`/${progress.campaign?.id}`]);
+
+    // Its ad gone and somebody else's ad set in the campaign: only ours goes.
+    const shared = input();
+    await published(shared);
+    const made = (await publish(shared.key)).progress;
+    switches.set(made.ad?.id ?? "", "ARCHIVED");
+    children.set(made.campaign?.id ?? "", [made.adset?.id ?? "", "99998"]);
+    writes = [];
+    expect(await deleteCreated(memberId, shared.key)).toEqual({ ok: true });
+    expect(writes.map((w) => w.path)).toEqual([`/${made.adset?.id}`]);
+
+    // With the campaign went all of it, whatever its parts say of themselves.
+    const gone = input();
+    await published(gone);
+    switches.set((await publish(gone.key)).progress.campaign?.id ?? "", "DELETED");
+    writes = [];
+    expect(await deleteCreated(memberId, gone.key)).toEqual({ ok: true });
+    expect(writes).toEqual([]);
+    expect((await publish(gone.key)).state).toBe("deleted");
+  });
+
+  it.each([NATIVE, ZERNIO])("never calls deleted what it only lost sight of: %s", async (account) => {
+    const mine = input(account);
+    await published(mine);
+    const { progress } = await publish(mine.key);
+    hidden = new Set([progress.campaign, progress.adset, progress.ad].flatMap((o) => o?.id ?? []));
+    writes = [];
+
+    // The account is out of reach too: the right is gone, and the publish stays open.
+    accountRead = false;
+    expect(await deleteCreated(memberId, mine.key)).toEqual({ ok: false, error: "no_access" });
+    expect(await publish(mine.key)).toMatchObject({ state: "created", runningUntil: null });
+
+    accountRead = true;
+    expect(await deleteCreated(memberId, mine.key)).toEqual({ ok: true, missing: true });
+    expect(await publish(mine.key)).toMatchObject({ state: "deleted", errorCode: "objects_missing" });
+    expect(writes).toEqual([]);
+  });
+
+  it("through Zernio deletes the campaign an ad deleted elsewhere left behind", async () => {
+    const mine = input(ZERNIO);
+    await published(mine);
+    switches.set("88003", "DELETED");
+    writes = [];
+    expect(await deleteCreated(memberId, mine.key)).toEqual({ ok: true });
+    expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual(["DELETE /campaigns/88001"]);
+    expect((await publish(mine.key)).state).toBe("deleted");
   });
 
   it("continues or deletes only through the connection the publish ran on", async () => {

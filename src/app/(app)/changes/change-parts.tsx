@@ -2,12 +2,12 @@ import { useFormatter, useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { Panel } from "@/components/panel";
 import { Badge } from "@/components/ui/badge";
-import { changeValue } from "@/lib/ad-change-text";
+import { changeValue, shownState } from "@/lib/ad-change-text";
 import type { HistoryRow } from "@/lib/ad-changes";
 import { rowChanges } from "@/lib/ad-edit-words";
 import { errorText } from "@/lib/error-text";
 
-const STATE_TONE = { applied: "success", failed: "danger", pending: "neutral" } as const;
+const STATE_TONE = { applied: "success", failed: "danger", pending: "neutral", unknown: "warning" } as const;
 
 /**
  * Where an object of the history is shown: a create on its publish's page (its object id names the publish), a lead form
@@ -65,13 +65,14 @@ export function ChangeSummary({ row }: { row: HistoryRow }) {
   );
 }
 
-/** Done, failed (with why) or in progress. */
+/** Done, failed or not known (with why), or in progress. */
 export function ChangeResult({ row }: { row: HistoryRow }) {
   const t = useTranslations();
+  const state = shownState(row);
   return (
     <span className="grid justify-items-start gap-0.5">
-      <Badge variant={STATE_TONE[row.state]}>{t(`changes.states.${row.state}`)}</Badge>
-      {row.state === "failed" && <span className="text-xs text-text-secondary">{errorText(t, row.errorCode ?? "generic")}</span>}
+      <Badge variant={STATE_TONE[state]}>{t(`changes.states.${state}`)}</Badge>
+      {row.state === "failed" && <span className="text-xs text-text-secondary">{errorText(t, row.errorCode ?? "generic", "changes")}</span>}
     </span>
   );
 }

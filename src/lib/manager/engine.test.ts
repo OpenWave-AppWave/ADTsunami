@@ -252,8 +252,9 @@ describe("scale_budget", () => {
   it("stays within what the week may still take, today's rest and every full day until Monday", () => {
     // Wednesday, 60 % of 1,000 spent, 50 of it today: 400 left for the rest of today and 4 days, 90 a day.
     expect(weekRoom(1000, 600, 50, 4)).toBe(90);
-    // Sunday: only the rest of today counts, whatever was spent today.
-    expect(weekRoom(1000, 900, 100, 0)).toBe(200);
+    // Sunday: only the rest of today counts, whatever was spent today, but the budgets go on after Monday.
+    expect(weekRoom(1000, 950, 50, 0)).toBe(100);
+    expect(weekRoom(1000, 900, 100, 0)).toBeCloseTo(1000 / 7);
     // Today already took more than a day may: the days after it decide; and over the cap nothing is left.
     expect(weekRoom(1000, 800, 300, 4)).toBe(50);
     expect([weekRoom(1000, 1001, 10, 0), weekRoom(1000, 1001, 10, 3)]).toEqual([0, 0]);
@@ -269,6 +270,13 @@ describe("scale_budget", () => {
     // Not synced today, or a budget not read: nobody knows.
     expect(only(facts({ ...wednesday, weekSpend: 100, todaySpend: null }), "scale_budget")).toHaveLength(0);
     expect(only(facts({ ...wednesday, weekSpend: 100, todaySpend: 50, budgetsKnown: false }), "scale_budget")).toHaveLength(0);
+  });
+
+  it("never raises above a seventh of the weekly cap, on Sunday as on Monday", () => {
+    const week = { weeklyCap: 700, budgets: [good] };
+    expect(only(facts({ ...week, weekSpend: 620, todaySpend: 60, daysLeft: 0 }), "scale_budget")).toEqual([]);
+    expect(only(facts({ ...week, weekSpend: 0, todaySpend: 0, daysLeft: 6 }), "scale_budget")).toEqual([]);
+    expect(only(facts({ ...week, weeklyCap: 770, weekSpend: 620, todaySpend: 60, daysLeft: 0 }), "scale_budget")[0].proposed).toMatchObject({ after: 110 });
   });
 
   it("is blocked by the weekly ceiling, which shows instead", () => {

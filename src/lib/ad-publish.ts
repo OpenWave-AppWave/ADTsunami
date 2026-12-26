@@ -7,7 +7,9 @@ import { canonical } from "@/lib/ad-edit-text";
 import { MAX_PHOTO } from "@/lib/ad-generator/constants";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import { keepMade, pictureBytes } from "@/lib/ad-generator/service";
-import { type Connection, changeAccess, closeStale, connectionColumns, currencyProblem, PREVIEW_FOR, read, readError, readTree, recordPreview, shownPreview, type Source, sourceFor } from "@/lib/ad-changes";
+import { shownState, UNKNOWN_OUTCOMES } from "@/lib/ad-change-text";
+import { type Connection, changeAccess, closeChange, closeStale, connectionColumns, currencyProblem, PREVIEW_FOR, read, readError, readTree, recordPreview, shownPreview, type Source, sourceFor, syncSoon } from "@/lib/ad-changes";
+import { lookAtSwitch } from "@/lib/ad-remove";
 import type { LiveObject } from "@/lib/ad-object";
 import type { PreviewFormat } from "@/lib/ad-preview";
 import {
@@ -449,11 +451,6 @@ async function runSteps(memberId: string, row: Row, videoWaitMs: number): Promis
 
 /** Notes how far a run got, and that it goes on. */
 const saveProgress = (id: string, progress: Progress, tx: Tx | typeof db = db) => tx.update(adPublish).set({ progress, runningUntil: sql`now() + ${LEASE}::interval`, updatedAt: new Date() }).where(eq(adPublish.id, id));
-const closeChange = (changeId: string, outcome: { applied: true; readBack: string } | { applied: false; errorCode: string }, tx: Tx | typeof db = db) =>
-  tx
-    .update(adChange)
-    .set(outcome.applied ? { state: "applied", appliedAt: new Date(), readBack: outcome.readBack } : { state: "failed", errorCode: outcome.errorCode })
-    .where(and(eq(adChange.id, changeId), eq(adChange.state, "pending")));
 /** How a step ended, in its row and in the publish together: a row that says "applied" without its id in the progress would be made a second time. */
 const settleStep = (id: string, progress: Progress, changeId: string, outcome: Parameters<typeof closeChange>[1]) =>
   db.transaction(async (tx) => {
@@ -529,7 +526,7 @@ async function runStep({ row, step, progress, source, memberId }: StepRun): Prom
   if (earlier?.change) {
     const [last] = await db.select({ state: adChange.state, errorCode: adChange.errorCode }).from(adChange).where(eq(adChange.id, earlier.change));
     if (last?.state === "pending" && earlier.job && source.kind === "zernio") return followJob({ row, step, progress, source, memberId }, earlier.change, earlier.job);
-    if (last?.state === "pending") await closeChange(earlier.change, { applied: false, errorCode: "interrupted" });
+    if (last?.state === "pending") await closeChange(earlier.change, { errorCode: "interrupted" });
     // Zernio answers a step's key with what it made, but for a job whose own outcome it does not know.
     const unknown = last?.errorCode === "outcome_unknown" || (source.kind === "native" && (last?.state === "pending" || last?.errorCode === "interrupted"));
     if (unknown && NO_BLIND_RETRY[step]) return "outcome_unknown";
@@ -583,12 +580,13 @@ async function runStep({ row, step, progress, source, memberId }: StepRun): Prom
   const result = await adsWrite(change.id, auth);
   if (!result.ok || result.status < 200 || result.status >= 300) {
     const code = createError(source.kind, result);
-    await closeChange(change.id, { applied: false, errorCode: code });
+    // Not `outcome_unknown`: the step's key makes trying again safe through Zernio.
+    await closeChange(change.id, { errorCode: code === "zernio_unavailable" ? "change_unknown" : code });
     return code.startsWith("meta_") ? "publish_refused" : code;
   }
   const made = created(source.kind, step, result.body);
   if (!made) {
-    await closeChange(change.id, { applied: false, errorCode: source.kind === "native" ? "outcome_unknown" : "invalid_response" });
+    await closeChange(change.id, { errorCode: source.kind === "native" ? "outcome_unknown" : "change_unknown" });
     return source.kind === "native" ? "outcome_unknown" : "zernio_unavailable";
   }
   if (!made.id) {
@@ -597,7 +595,7 @@ async function runStep({ row, step, progress, source, memberId }: StepRun): Prom
     return followJob({ row, step, progress, source, memberId }, change.id, made.job ?? "");
   }
   progress[step] = { change: change.id, ...made };
-  await settleStep(row.id, progress, change.id, { applied: true, readBack: made.id });
+  await settleStep(row.id, progress, change.id, { readBack: made.id });
   return null;
 }
 
@@ -614,14 +612,14 @@ async function followJob({ row, progress, source }: StepRun, changeId: string, j
       const lost = error === "zernio_outcome_unknown" || error === "zernio_job_abandoned";
       const nothing = !lost && leftNothing(details);
       if (nothing) progress.ad = { change: changeId, emptied: (progress.ad?.emptied ?? 0) + 1 };
-      await settleStep(row.id, progress, changeId, { applied: false, errorCode: lost ? "outcome_unknown" : nothing ? (error ?? "zernio_job_failed") : "publish_parts_left" });
+      await settleStep(row.id, progress, changeId, { errorCode: lost ? "outcome_unknown" : nothing ? (error ?? "zernio_job_failed") : "publish_parts_left" });
       return lost ? "outcome_unknown" : nothing ? "publish_refused" : "publish_parts_left";
     }
     if (status === "succeeded" && adId) {
       progress.ad = { change: changeId, job: jobId, id: adId };
       // An ad set the ad joined is not this publish's: "Delete created" must never see it.
       if (!row.plan.adset) Object.assign(progress, await jobParents(row, source, adsetId, campaignId));
-      await settleStep(row.id, progress, changeId, { applied: true, readBack: adId });
+      await settleStep(row.id, progress, changeId, { readBack: adId });
       return null;
     }
   }
@@ -694,8 +692,8 @@ function createdObjects(row: Pick<Row, "plan" | "progress">): Created[] {
 
 const adsetAds = z.object({ ads: z.object({ data: z.array(z.object({ id: z.string() })).max(200) }).optional() });
 
-// The codes of a create that may have been made all the same.
-const MAYBE_MADE = ["outcome_unknown", "publish_parts_left", "interrupted", "zernio_unavailable", "invalid_response"];
+// The codes of a create that may have been made all the same (the last two closed Zernio's before `change_unknown` did).
+const MAYBE_MADE: string[] = [...UNKNOWN_OUTCOMES, "publish_parts_left", "zernio_unavailable", "invalid_response"];
 /** Why nobody knows yet whether a campaign, ad set or ad of this publish exists: it is still being made, or its answer never came; null when all is known. */
 async function unfinished({ progress }: Pick<Row, "progress">): Promise<string | null> {
   const open = (["campaign", "adset", "ad"] as const).flatMap((step) => (progress[step]?.change && !progress[step].id ? [progress[step].change] : []));
@@ -714,30 +712,51 @@ async function adsIn(credentials: graph.NativeCredentials, adsetId: string): Pro
 }
 
 /**
- * The highest object natively deleting takes nothing else with: the campaign when its only ad set is this publish's
- * and that ad set's only ad is this publish's, else the ad set when its only ad is ours, else the ad.
+ * What of a publish's objects (top first) is still there, read live: all of it must be paused. What an archived or
+ * deleted one held went with it. `missing`: Meta does not know one of them, which does not say that it was deleted.
+ */
+async function remaining(source: Source, adAccountId: string, objects: Created[]): Promise<{ lives: Map<string, LiveObject>; missing: boolean } | { error: string }> {
+  const lives = new Map<string, LiveObject>();
+  let missing = false;
+  for (const object of objects) {
+    const seen = await lookAtSwitch(source, object, adAccountId);
+    if (!seen.ok) return { error: readError(seen.error, source.kind) };
+    const { object: live, value } = seen.value;
+    if (isGone(value)) break;
+    if (!live) {
+      missing = true;
+      continue;
+    }
+    if (value !== "paused") return { error: "not_paused" };
+    lives.set(object.id, live);
+  }
+  return { lives, missing };
+}
+const isGone = (value: string | null) => value === "archived" || value === "deleted";
+
+/**
+ * The highest object still there (`lives`) that natively deleting takes nothing else with: the campaign when its only
+ * ad set is this publish's and that ad set's only ad is this publish's, else the ad set when its only ad is ours, else the ad.
  */
 async function ownTop(credentials: graph.NativeCredentials, objects: Created[], lives: Map<string, LiveObject>): Promise<Created | { error: string }> {
-  const [campaignMade, adsetMade, adMade] = (["campaign", "adset", "ad"] as const).map((type) => objects.find((o) => o.type === type));
-  let adsetOurs = !adsetMade;
-  if (adsetMade) {
-    const ads = await adsIn(credentials, adsetMade.id);
+  const [campaignLeft, adsetLeft, adLeft] = (["campaign", "adset", "ad"] as const).map((type) => objects.find((o) => o.type === type && lives.has(o.id)));
+  const ours = new Set(objects.map((o) => o.id));
+  let adsetOurs = !adsetLeft;
+  if (adsetLeft) {
+    const ads = await adsIn(credentials, adsetLeft.id);
     if (!ads.ok) return { error: readError(ads.error, "native") };
-    adsetOurs = ads.value.every((ad) => ad === adMade?.id);
+    adsetOurs = ads.value.every((ad) => ours.has(ad));
   }
-  const campaignOurs = campaignMade && adsetOurs && (lives.get(campaignMade.id)?.adsets ?? []).every((s) => s.id === adsetMade?.id);
-  return (campaignOurs ? campaignMade : adsetOurs ? (adsetMade ?? adMade) : adMade) ?? { error: "not_only_ours" };
+  const campaignOurs = campaignLeft && adsetOurs && (lives.get(campaignLeft.id)?.adsets ?? []).every((s) => ours.has(s.id));
+  return (campaignOurs ? campaignLeft : adsetOurs ? (adsetLeft ?? adLeft) : adLeft) ?? { error: "not_only_ours" };
 }
 
-/** What "Delete created" may delete as everything is now, read live, or why it may not. */
-async function deletable(source: Source, { plan, progress }: Pick<Row, "plan" | "progress">, objects: Created[]): Promise<Created | { error: string }> {
-  const lives = new Map<string, LiveObject>();
-  for (const object of objects) {
-    const live = await read(source, object);
-    if (!live.ok) return { error: readError(live.error, source.kind) };
-    if (live.value.status !== "paused") return { error: "not_paused" };
-    lives.set(object.id, live.value);
-  }
+/** What "Delete created" may delete as everything is now, read live, or why it may not; `gone` when nothing is left (`missing`: not found, instead of reported as deleted). */
+async function deletable(source: Source, { adAccountId, plan, progress }: Pick<Row, "adAccountId" | "plan" | "progress">, objects: Created[]): Promise<Created | { error: string } | { gone: "deleted" | "missing" }> {
+  const left = await remaining(source, adAccountId, objects);
+  if ("error" in left) return left;
+  const { lives, missing } = left;
+  if (!lives.size) return { gone: missing ? "missing" : "deleted" };
   if (source.kind === "native") return ownTop(source.credentials, objects, lives);
   // Zernio takes an ad set or a campaign it once made away with its last ad: one that was there before must keep another.
   const joined = plan.adset ? ({ type: "adset", id: plan.adset.id } as const) : plan.campaign.kind === "existing" ? ({ type: "campaign", id: plan.campaign.id } as const) : null;
@@ -746,7 +765,16 @@ async function deletable(source: Source, { plan, progress }: Pick<Row, "plan" | 
     if (!held.ok) return { error: readError(held.error, source.kind) };
     if (held.value.ads.every((a) => a.id === progress.ad?.id)) return { error: `${joined.type}_would_go` };
   }
-  return objects.find((o) => o.type === "ad") as Created;
+  const adLeft = objects.find((o) => o.type === "ad" && lives.has(o.id));
+  if (adLeft) return adLeft;
+  // Its ad was deleted elsewhere: the highest of the rest that holds nothing else.
+  const ours = new Set(objects.map((o) => o.id));
+  for (const object of objects.filter((o) => lives.has(o.id))) {
+    const held = await readTree(source, object);
+    if (!held.ok) return { error: readError(held.error, source.kind) };
+    if (!held.value.more && [...held.value.adsets, ...held.value.ads.map((a) => a.id)].every((id) => ours.has(id))) return object;
+  }
+  return { error: "not_only_ours" };
 }
 
 /**
@@ -754,11 +782,13 @@ async function deletable(source: Source, { plan, progress }: Pick<Row, "plan" | 
  * when the pending row holds the object, so that nothing switched on in between goes) and only
  * through the connection it was published with. Natively the highest object that holds nothing else goes (a campaign
  * takes its ad set and ad with it, an ad set its ad); a campaign or ad set that also holds other ad sets or ads stays.
+ * What was archived or deleted elsewhere is left out; with nothing left the publish closes as deleted, or, when Meta
+ * does not know its objects any more, with `objects_missing`: nobody saw that they were deleted.
  * Refused while nobody knows whether one of its objects was made at all.
- * Through Zernio the ad (Zernio deletes the ad set and campaign it made only once they hold nothing else). Images, videos
+ * Through Zernio the ad, while it is there (Zernio deletes the ad set and campaign it made only once they hold nothing else). Images, videos
  * and forms stay (they spend nothing).
  */
-export async function deleteCreated(memberId: string, id: string): Promise<Result> {
+export async function deleteCreated(memberId: string, id: string): Promise<Result<{ missing?: true }>> {
   // `running` with its lease over: a run the server did not live to finish.
   const row = await claim(id, ["created", "failed", "running"]);
   if (!row) return { ok: false, error: "publish_busy" };
@@ -778,6 +808,13 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
   const objects = createdObjects(row);
   if (!objects.length || (source.kind === "zernio" && !objects.some((o) => o.type === "ad"))) return done("deleted", null);
   const top = await deletable(source, row, objects);
+  if ("gone" in top) {
+    // Our copy still shows them: the sync reads what became of them.
+    await syncSoon(row.adAccountId);
+    if (top.gone === "deleted") return done("deleted", null);
+    await release(id, "deleted", "objects_missing");
+    return { ok: true, missing: true };
+  }
   if ("error" in top) return done(row.state, top.error);
   // A resume still on its way, of the object itself or of one that goes with it, may switch it on after the last read.
   for (const object of objects) await closeStale(db, object.id);
@@ -803,19 +840,25 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
     .returning({ id: adChange.id });
   if (!change) return done(row.state, "change_in_progress");
   const still = await deletable(source, row, objects);
-  const moved = "error" in still ? still.error : still.id === top.id ? null : "changed_meanwhile";
+  const moved = "error" in still ? still.error : "id" in still && still.id === top.id ? null : "changed_meanwhile";
   if (moved) {
-    await closeChange(change.id, { applied: false, errorCode: moved });
+    await closeChange(change.id, { errorCode: moved });
     return done(row.state, moved);
   }
   const auth = source.kind === "native" ? { bearer: source.credentials.token, appsecretProof: graph.appsecretProof(source.credentials.token, source.credentials.appSecret) } : { bearer: source.key };
   const result = await adsWrite(change.id, auth);
   if (!result.ok || result.status < 200 || result.status >= 300) {
     const code = createError(source.kind, result);
-    await closeChange(change.id, { applied: false, errorCode: code });
-    return done(row.state, code.startsWith("meta_") || code.startsWith("zernio_") ? "delete_refused" : code === "outcome_unknown" ? "meta_unavailable" : code);
+    const unanswered = code === "outcome_unknown" || code === "zernio_unavailable";
+    // Without an answer it may be deleted all the same: the object itself says. It was read right before, so one that is missing now went with it.
+    const after = unanswered ? await lookAtSwitch(source, top, row.adAccountId) : null;
+    if (!after?.ok || !(isGone(after.value.value) || after.value.value === "missing")) {
+      const error = unanswered ? "change_unknown" : code;
+      await closeChange(change.id, { errorCode: error });
+      return done(row.state, code.startsWith("meta_") || (code.startsWith("zernio_") && !unanswered) ? "delete_refused" : error);
+    }
   }
-  await closeChange(change.id, { applied: true, readBack: "deleted" });
+  await closeChange(change.id, { readBack: "deleted" });
   const now = new Date();
   if (top.type === "campaign") await db.update(campaign).set({ status: "deleted", statusAt: now, updatedAt: now }).where(eq(campaign.id, top.id));
   // Meta deletes what an object holds with it.
@@ -864,7 +907,7 @@ export async function publishForPage(id: string, memberId: string) {
     steps: steps.map((step) => {
       const progress = publish.progress[step];
       const change = changes.find((c) => c.id === progress?.change);
-      return { step, id: progress?.id ?? null, state: progress?.id ? ("done" as const) : (change?.state ?? null), errorCode: change?.errorCode ?? null };
+      return { step, id: progress?.id ?? null, state: progress?.id ? ("done" as const) : change ? shownState(change) : null, errorCode: change?.errorCode ?? null };
     }),
     objects: objects.map((o) => ({ ...o, status: (switches.find((s) => s.objectId === o.id)?.after ?? "paused") as "active" | "paused" })),
   };

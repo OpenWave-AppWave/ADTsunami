@@ -386,7 +386,7 @@ function graphObject(id, accountId) {
     const c = withBudget(campaign);
     const status = campaignStatus(c);
     const account = c.accountId ?? accountId;
-    const adsets = [...Object.values(ADSETS), ...state.created.adsets.values()].filter((a) => a.campaignId === id && a.accountId === account).map((a) => graphObject(a.id, account));
+    const adsets = [...Object.values(ADSETS), ...state.created.adsets.values(), managerAdset()].filter((a) => a?.campaignId === id && a.accountId === account).map((a) => graphObject(a.id, account));
     return { id, name: c.name, account_id: account, status, effective_status: status, daily_budget: minor(c.dailyBudget), lifetime_budget: minor(c.lifetimeBudget), budget_remaining: minor(c.budgetRemaining), adsets: { data: adsets } };
   }
   const parentStatus = (campaignId) => campaignStatus(campaignOf(campaignId) ?? { status: "ACTIVE" });
@@ -468,7 +468,9 @@ function liveObject(id, accountId, fields) {
   if (!object) return null;
   if (fields.includes("ads.limit(200){id,adset_id")) {
     const ads = accountObjects("ads", object.account_id).filter((a) => !a.deleted && (a.adset_id === id || a.campaign_id === id));
-    return { ...object, ads: { data: ads.map((a) => ({ id: a.id, adset_id: a.adset_id, status: a.status })) } };
+    const end = (adset) => setupObject(adset, accountId)?.end_time;
+    const adsets = object.adsets && { adsets: { data: object.adsets.data.map((s) => ({ ...s, end_time: end(s.id) })) } };
+    return { ...object, end_time: end(id), ...adsets, ads: { data: ads.map((a) => ({ id: a.id, adset_id: a.adset_id, status: a.status, effective_status: a.effective_status })) } };
   }
   if (fields.includes("object_story_spec")) {
     const ad = adOf(id);

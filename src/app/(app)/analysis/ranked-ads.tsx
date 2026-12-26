@@ -11,17 +11,17 @@ import { detailsHref } from "./links";
 const SHOWN = 3;
 
 /** FR-6: the best and the weakest ads by their verdicts, with their pictures. */
-export async function RankedAds({ panel: { account, bestAds, weakestAds, judgedAds, judgeableAds, unread, whole }, period }: { panel: AnalysisPanel; period: URLSearchParams }) {
+export async function RankedAds({ panel: { account, bestAds, weakestAds, judgedAds, judgeableAds, changedAds, unread, whole }, period }: { panel: AnalysisPanel; period: URLSearchParams }) {
   const [t, all, format] = await Promise.all([getTranslations("analysis"), getTranslations("analysis.attention"), getFormatter()]);
   const say = { t, format, currency: account.currency };
   const groups = [
     { key: "best", none: "noBest", more: "allBest", lane: "scale", list: bestAds },
-    { key: "weakest", none: "noWeakest", more: "allWeakest", lane: "stop", list: weakestAds },
+    { key: "weakest", none: changedAds ? "noWeakestOfJudged" : "noWeakest", more: "allWeakest", lane: "stop", list: weakestAds },
   ] as const;
   return (
     <Panel variant="plain" aria-labelledby="panel-ads" title={<span id="panel-ads">{t("ads.title")}</span>}>
       {!whole.now || judgedAds === 0 ? (
-        <p className="text-sm text-text-secondary">{!whole.now ? all("notJudged") : judgeableAds === 0 && unread ? t("ads.unread") : t("ads.notEnough", { count: judgeableAds })}</p>
+        !(whole.now && judgeableAds === 0 && changedAds) && <p className="text-sm text-text-secondary">{!whole.now ? all("notJudged") : judgeableAds === 0 && unread ? t("ads.unread") : t("ads.notEnough", { count: judgeableAds })}</p>
       ) : (
         <div className="grid grid-cols-1 gap-x-8 gap-y-6 @3xl/main:grid-cols-2">
           {groups.map(({ key, none, more, lane, list }) => (
@@ -63,6 +63,7 @@ export async function RankedAds({ panel: { account, bestAds, weakestAds, judgedA
           ))}
         </div>
       )}
+      {whole.now && changedAds > 0 && <p className="mt-4 max-w-prose text-sm text-text-secondary first:mt-0">{t("ads.changed", { count: changedAds })}</p>}
     </Panel>
   );
 }

@@ -266,8 +266,13 @@ describe("creating", () => {
     expect(found).toEqual({ ok: true, readBack: [...forms.keys()][0] });
     answer = (call) => (call.method === "POST" ? json({ error: { code: 2 } }, 500) : null);
     const key = await previewed(NATIVE_PAGE, newForm({ name: "Inny" }));
+    await db.update(adAccount).set({ syncRequestedAt: null });
     expect(await applyForm(memberId, key)).toEqual({ ok: false, error: "form_unknown" });
-    expect(await rowOf(key)).toMatchObject({ state: "failed", errorCode: "form_unknown" });
+    const row = await rowOf(key);
+    expect(row).toMatchObject({ state: "failed", errorCode: "form_unknown" });
+    // The team hears of it, and the next sync is asked for.
+    expect(await db.select({ channel: notification.channel }).from(notification).where(eq(notification.subjectId, row.id))).toEqual([{ channel: "email" }]);
+    expect((await db.select({ at: adAccount.syncRequestedAt }).from(adAccount).where(eq(adAccount.id, row.adAccountId)))[0].at).not.toBeNull();
     expect(sent).toHaveLength(2);
   });
 

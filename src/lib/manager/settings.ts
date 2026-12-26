@@ -1,10 +1,10 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, ad, adAccount, adAccountGoal, AUTOPILOT_ACTIONS, managerAutopilot, managerTest, TEST_VARIABLES } from "@/db/schema";
+import { accountEvent, ad, adAccount, adAccountGoal, AUTOPILOT_ACTIONS, managerAutopilot, managerRecommendation, managerTest, TEST_VARIABLES } from "@/db/schema";
 import { accessFor } from "@/lib/ad-changes";
 import { db } from "@/lib/db";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
-import { DEFAULT_MANAGER_RULES, type ManagerRules, managerRulesSchema } from "@/lib/manager/engine";
+import { DEFAULT_MANAGER_RULES, DISMISSED_DAYS, type ManagerRules, managerRulesSchema } from "@/lib/manager/engine";
 import { addDays, localTime } from "@/lib/report-period";
 import { actorIsActive, type Allowed, type Result } from "@/lib/team";
 
@@ -17,6 +17,9 @@ export function planDay(now = new Date()) {
   const { date, weekday } = localTime(now, MANAGER_TIME_ZONE);
   return { date, monday: addDays(date, -(weekday - 1)) };
 }
+
+/** Proposals a member dismissed within `DISMISSED_DAYS`: they hold for the plan and for autopilot. */
+export const dismissedLately = (now: Date) => and(eq(managerRecommendation.status, "dismissed"), gt(managerRecommendation.decidedAt, new Date(now.getTime() - DISMISSED_DAYS * 86_400_000)));
 
 const isAccountId = (id: unknown): id is string => typeof id === "string" && /^\d{1,32}$/.test(id);
 const invalid = { ok: false, error: "invalid" } as const;

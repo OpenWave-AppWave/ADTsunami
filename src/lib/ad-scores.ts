@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { accountEvent, ad, adAccount, adScore, adWindow } from "@/db/schema";
 import { type AdBadge, type AdFigures, type Baseline, classifyAd, DEFAULT_SCORE_RULES, improvement, type Score, type ScoreReason, type ScoreRules, scoreRulesSchema } from "@/lib/ad-score-rules";
 import type { ReachById } from "@/lib/ads-types";
+import { MAY_HAVE_LANDED } from "@/lib/ad-changes";
 import { adWindowReach, type ProviderDeps, syncWindow } from "@/lib/ads-sync";
 import { counted, forLeads, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
@@ -40,7 +41,36 @@ const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 const ratio = (a: unknown, b: unknown) => (num(b) > 0 ? num(a) / num(b) : null);
 
 /**
- * Every ad of the account with spend or leads in the window, judged against the account over the same window. Fatigue
+ * When each ad of an account last became another ad through ADTsunami (`renewed_id`, `renewed_on` the day, `renewed_at`):
+ * an edit of what people see (more than its name), or a new audience or placements of its ad set. What it spent and
+ * brought until the end of that day was, at least in part, the ad before, and says nothing of this one. `resumed`: being
+ * switched on counts as well, for the plan alone: what a member started again on purpose is not paused for its old spend.
+ */
+export const renewals = (account: Account, resumed = false) => sql`(
+  select a.id renewed_id, max(c.at) renewed_at, (max(c.at) at time zone 'UTC' at time zone ${account.timeZone})::date renewed_on
+  from (
+    select object_id, max(coalesce(applied_at, requested_at)) at from ad_change
+    where ad_account_id = ${account.id} and ${MAY_HAVE_LANDED}
+      and case when field = 'edit' and object_type = 'ad' then after::jsonb - 'name' <> '{}'::jsonb
+        when field = 'edit' and object_type = 'adset' then jsonb_exists(after::jsonb, 'targeting')
+        else ${resumed}::boolean and object_type = 'ad' and field = 'status' and after = 'active' end
+    group by 1
+  ) c join ad a on a.ad_account_id = ${account.id} and (a.id = c.object_id or a.adset_id = c.object_id)
+  group by 1)`;
+
+/**
+ * The ads that became another one within a period (`renewals`), and the day. `mixed`: only those with spend or leads of the
+ * period from before that day, whose figures are of both and cannot be judged; a new one has no others.
+ */
+export async function renewedIn(account: Account, { since, until }: { since: string; until: string }, mixed = false): Promise<Map<string, string>> {
+  const before = sql`and (exists (select 1 from ad_day d where d.ad_id = renewed_id and d.day >= ${since} and d.day < renewed_on and d.spend > 0)
+    or exists (select 1 from lead l where l.ad_id = renewed_id and ${counted} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date >= ${since} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date < renewed_on))`;
+  const { rows } = await db.execute<{ id: string; day: string }>(sql`select renewed_id id, renewed_on::text as day from ${renewals(account)} n where renewed_on between ${since} and ${until} ${mixed ? before : sql``}`);
+  return new Map(rows.map((r) => [r.id, r.day]));
+}
+
+/**
+ * Every ad of the account with spend or leads in the window since it was last changed (`renewals`), judged against the account over the same window. Fatigue
  * looks at fixed spans ending today: frequency over 7 days (`reach`), CTR of the last 3 days against the 7 before them,
  * CPL of the last 7 days against the 7 before them.
  */
@@ -52,13 +82,13 @@ export async function computeScores(account: Account, rules: ScoreRules, today: 
   const known = await leadsOf(account.id, { since, until: today });
   const [{ rows }, { rows: totals }] = await Promise.all([
     db.execute<Record<string, string | boolean | null>>(sql`
-      with d as (
+      with n as ${renewals(account)}, d as (
         select ad_id,
           sum(spend) filter (where day >= ${since}) spend,
           sum(impressions) filter (where day >= ${d2}) imp_recent, sum(clicks) filter (where day >= ${d2}) clk_recent,
           sum(impressions) filter (where day between ${d9} and ${d3}) imp_before, sum(clicks) filter (where day between ${d9} and ${d3}) clk_before,
           sum(spend) filter (where day >= ${d6}) spend_recent, sum(spend) filter (where day between ${d13} and ${d7}) spend_before
-        from ad_day where ad_account_id = ${account.id} and day between ${from} and ${today}
+        from ad_day left join n on n.renewed_id = ad_id where ad_account_id = ${account.id} and day between ${from} and ${today} and (renewed_on is null or day > renewed_on)
         group by 1
       ), l as (
         select ad_id,
@@ -66,8 +96,8 @@ export async function computeScores(account: Account, rules: ScoreRules, today: 
           count(*) filter (where day >= ${since} and qualified_at is not null) qualified,
           count(*) filter (where day >= ${d6}) leads_recent,
           count(*) filter (where day between ${d13} and ${d7}) leads_before
-        from (select l.ad_id, l.qualified_at, ${leadDay} as day from lead l where l.ad_account_id = ${account.id} and ${counted} and l.ad_id is not null) x
-        where day between ${from} and ${today}
+        from (select l.ad_id, l.qualified_at, ${leadDay} as day from lead l where l.ad_account_id = ${account.id} and ${counted} and l.ad_id is not null) x left join n on n.renewed_id = ad_id
+        where day between ${from} and ${today} and (renewed_on is null or day > renewed_on)
         group by 1
       )
       select ad.id ad_id, d.spend, d.imp_recent, d.clk_recent, d.imp_before, d.clk_before, d.spend_recent, d.spend_before, l.leads, l.qualified, l.leads_recent, l.leads_before, exists (select 1 from campaign g where g.id = ad.campaign_id and ${otherObjective("g")}) other_goal
