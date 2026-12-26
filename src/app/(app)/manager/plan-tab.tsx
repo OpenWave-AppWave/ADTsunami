@@ -8,6 +8,7 @@ import { Panel } from "@/components/panel";
 import { buttonVariants } from "@/components/ui/button";
 import { isUnknown } from "@/lib/ad-change-text";
 import { errorText } from "@/lib/error-text";
+import { budgetStep } from "@/lib/manager/engine";
 import { planDay } from "@/lib/manager/settings";
 import { type ManagerAccount, type PlanRow, planRows } from "@/lib/manager/view";
 import { majorToMetaAmount } from "@/lib/meta-currency";
@@ -86,7 +87,7 @@ export async function PlanTab({ accounts, allowed }: { accounts: ManagerAccount[
           <ol className="grid gap-3" aria-labelledby="plan-summary">
             {open.map((r) => (
               <li key={r.id} className="min-w-0">
-                <Proposal row={r} account={byId.get(r.adAccountId) as ManagerAccount} label={several} />
+                <Proposal row={r} account={byId.get(r.adAccountId) as ManagerAccount} label={several} pilot={allowed} />
               </li>
             ))}
           </ol>
@@ -111,6 +112,7 @@ export async function PlanTab({ accounts, allowed }: { accounts: ManagerAccount[
                   {several && <span>{byId.get(r.adAccountId)?.name}</span>}
                   <span>{r.status === "applied" ? t("applied", { name: r.decidedByName ?? tt("changes.autopilot") }) : t("dismissed", { name: r.decidedByName ?? "—" })}</span>
                   {r.dismissReason && <span>{r.dismissReason}</span>}
+                  {r.snapshot.covered?.waiting && <span>{tt("changes.list.insteadOf", { names: r.snapshot.covered.waiting.join(", ") })}</span>}
                 </li>
               ))}
             </ul>
@@ -133,7 +135,7 @@ async function DecidedTitle({ row }: { row: PlanRow }) {
 }
 
 /** One proposal: what to do, why with its numbers, the expected effect, the decision, and the whole snapshot folded. */
-async function Proposal({ row, account, label }: { row: PlanRow; account: ManagerAccount; label: boolean }) {
+async function Proposal({ row, account, label, pilot }: { row: PlanRow; account: ManagerAccount; label: boolean; /** The team lets autopilot act. */ pilot: boolean }) {
   const [t, tt, format, title] = await Promise.all([getTranslations("manager"), getTranslations(), getFormatter(), titleOf(row)]);
   const { snapshot: s, proposed: p, kind } = row;
   const money = (v: number | null | undefined) => (v === null || v === undefined ? "—" : format.number(v, { style: "currency", currency: s.currency }));
@@ -142,6 +144,7 @@ async function Proposal({ row, account, label }: { row: PlanRow; account: Manage
   const share = (v: number | null | undefined) => (v === null || v === undefined ? "—" : format.number(v, { style: "percent", maximumFractionDigits: 2 }));
   const minutes = s.medianContactMinutes === null || s.medianContactMinutes === undefined ? "—" : format.number(s.medianContactMinutes, { maximumFractionDigits: 0 });
   const frequency = s.frequency === null || s.frequency === undefined ? "—" : format.number(s.frequency, { maximumFractionDigits: 1 });
+  const [cut, policy] = [row.instead?.proposed, pilot ? account.autopilot : null];
   const change = p.type === "pause" || p.type === "resume" || p.type === "budget";
 
   const why = s.reasons.map((reason) =>
@@ -231,6 +234,9 @@ async function Proposal({ row, account, label }: { row: PlanRow; account: Manage
         )}
         {row.errorCode && <p className="text-warning">{isUnknown(row.errorCode) ? t("autopilot.rowUnknown") : t("autopilot.rowError", { error: errorText(tt, row.errorCode, "manager") })}</p>}
         {kind === "pause_adset" && account.autopilot?.enabled && <p className="text-warning">{t("autopilot.adsetWaits")}</p>}
+        {cut?.type === "budget" && policy?.enabled && policy.actions.includes("cut_budget") && (
+          <p className="text-warning">{t("autopilot.mayCut", { level: cut.objectType, after: money(budgetStep(cut.before, Math.min(row.instead?.snapshot.stepPct ?? 0, policy.maxStepPct), -1)) })}</p>
+        )}
         {change && !s.writable && <p className="text-warning">{t("readOnly")}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">

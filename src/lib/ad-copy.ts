@@ -213,7 +213,7 @@ export async function applyCopy(memberId: string, { key, type, id, name }: z.inf
   let known = await changeByKey(key, request, memberId);
   if (known && known !== "foreign" && known.state === "pending") {
     // One the server did not live to finish would answer "still running" for ever.
-    await closeStale(db, id);
+    await db.transaction((tx) => closeStale(tx, id));
     known = await changeByKey(key, request, memberId);
   }
   if (known === "foreign") return { ok: false, error: "invalid" };
@@ -237,7 +237,7 @@ export async function applyCopy(memberId: string, { key, type, id, name }: z.inf
   const { found, source } = reached;
   const wrong = await noCurrency(source, found);
   if (wrong) return { ok: false, error: wrong };
-  const recorded = await recordChange(memberId, { found, source, key, request, before, name: plan.name, currency: null }, async (tx) => ((await copiedLately(tx, memberId)) + size(plan) > COPIED_PER_WINDOW ? "rate_limited" : null));
+  const recorded = await recordChange(memberId, { found, source, key, request, before, name: plan.name, currency: null }, async (tx) => ((await copiedLately(tx, memberId)) + size(plan) > COPIED_PER_WINDOW ? "copy_limit" : null));
   if ("ok" in recorded) return recorded.ok ? { ok: false, error: "change_in_progress" } : recorded;
 
   const tree = await readTree(source, { type, id });

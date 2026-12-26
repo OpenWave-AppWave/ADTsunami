@@ -19,6 +19,7 @@ describe("classifyZernioError", () => {
     expect(classifyZernioError(fail(403, "insufficient_permissions"))).toEqual({ kind: "auth", scope: "connection", code: "zernio_key_scope" });
     expect(classifyZernioError({ ok: true, status: 400, headers: new Headers(), body: { error: { code: "invalid_field_value", param: "hostedSelection" } } })).toEqual({ kind: "invalid", code: "zernio_invalid_field_value_hostedselection" });
     expect(classifyZernioError(fail(402, "payment_required"))).toEqual({ kind: "invalid", code: "zernio_payment_required" });
+    expect(classifyZernioError(fail(403, "ads_allowance_exceeded"))).toEqual({ kind: "invalid", code: "zernio_payment_required" });
     expect(classifyZernioError(fail(403, "usage_limit_reached"))).toEqual({ kind: "invalid", code: "zernio_usage_limit_reached" });
     expect(classifyZernioError(fail(503, "temporarily_unavailable")).kind).toBe("transient");
   });
@@ -230,9 +231,9 @@ describe("insightsReach", () => {
 describe("live ad sets and stored ads (feature 022)", () => {
   it("reads ad sets with budgets in whole units and the own switch from configuredStatus", async () => {
     vi.stubGlobal("fetch", async () =>
-      json({ data: [{ platformAdSetId: "1", adSetName: null, platformCampaignId: "9", platformAdSetStatus: "CAMPAIGN_PAUSED", configuredStatus: "ACTIVE", status: "paused", dailyBudget: 50.5, lifetimeBudget: null }], pagination: { nextCursor: null, hasMore: false } }),
+      json({ data: [{ platformAdSetId: "1", adSetName: null, platformCampaignId: "9", platformAdSetStatus: "CAMPAIGN_PAUSED", configuredStatus: "ACTIVE", status: "paused", dailyBudget: 50.5, lifetimeBudget: null, schedule: { startDate: "2026-12-01T00:00:00Z", endDate: "2026-12-31T22:59:00Z" } }, { platformAdSetId: "2", adSetName: "B", platformCampaignId: "9", platformAdSetStatus: "ACTIVE", configuredStatus: "ACTIVE", dailyBudget: 1, lifetimeBudget: null, schedule: "soon" }], pagination: { nextCursor: null, hasMore: false } }),
     );
-    expect(await liveAdsets("k", "acc_1", "42")).toEqual({ ok: true, value: [{ id: "1", name: "1", campaignId: "9", ownStatus: "active", effectiveStatus: "CAMPAIGN_PAUSED", dailyBudget: "50.50", lifetimeBudget: null }] });
+    expect(await liveAdsets("k", "acc_1", "42")).toEqual({ ok: true, value: [{ id: "1", name: "1", campaignId: "9", ownStatus: "active", effectiveStatus: "CAMPAIGN_PAUSED", dailyBudget: "50.50", lifetimeBudget: null, endTime: new Date("2026-12-31T22:59:00Z") }, { id: "2", name: "B", campaignId: "9", ownStatus: "active", effectiveStatus: "ACTIVE", dailyBudget: "1.00", lifetimeBudget: null, endTime: null }] });
     // Zernio refuses either list when it asks for deleted objects.
     const statuses: (string | null)[] = [];
     vi.stubGlobal("fetch", async (url: URL) => (statuses.push(new URL(url).searchParams.get("status")), json({ data: [] })));

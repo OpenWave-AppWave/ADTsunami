@@ -8,6 +8,7 @@ import { ConfirmRemove } from "@/app/(app)/integrations/meta-form";
 import { useErrorText } from "@/lib/error-text";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
+import { MailOff } from "@/components/mail-off";
 import { useToast } from "@/components/toast";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -35,6 +36,7 @@ export function RuleForm({
   kinds,
   windows,
   channels,
+  mailOff,
   defaults,
   accounts,
   campaigns,
@@ -44,6 +46,8 @@ export function RuleForm({
   kinds: readonly AlertKind[];
   windows: readonly number[];
   channels: readonly AlertChannel[];
+  /** The team has no mail server. */
+  mailOff: boolean;
   defaults: Partial<Record<AlertKind, number>>;
   accounts: Option[];
   campaigns: (Option & { accountName: string })[];
@@ -158,6 +162,11 @@ export function RuleForm({
         <p id="rule-channels-help" className="text-xs text-muted-foreground">
           {t("form.slackHelp")}
         </p>
+        {mailOff && sendBy.includes("email") && (
+          <div className="mt-2">
+            <MailOff />
+          </div>
+        )}
       </fieldset>
       <label className={CHECK_ROW}>
         <Checkbox checked={active} onChange={(e) => setActive(e.target.checked)} />

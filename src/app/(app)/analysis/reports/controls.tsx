@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ConfirmRemove } from "@/app/(app)/integrations/meta-form";
 import { FormMessage } from "@/components/form-message";
+import { useLeaveGuard } from "@/components/leave-guard";
 import { Textarea } from "@/components/textarea";
 import { TideProgress } from "@/components/tide-progress";
 import { useToast } from "@/components/toast";
@@ -108,8 +109,11 @@ export function CommentEditor({ id, account, version, saved, draft, client }: { 
   const [approving, startApproving] = useLongTask();
   const busy = writing || saving || approving || theirs !== null;
   const changed = comment !== saved;
+  /** Saved here, while the page is still on its way back with it. */
+  const [done, setDone] = useState(saved);
+  const guard = useLeaveGuard(changed && comment !== done);
 
-  const send = (run: () => Promise<{ ok: true } | { ok: false; error: string }>, done: string) => async () => {
+  const send = (run: () => Promise<{ ok: true } | { ok: false; error: string }>, message: string) => async () => {
     setError(null);
     setSent(comment);
     const result = await run();
@@ -119,7 +123,8 @@ export function CommentEditor({ id, account, version, saved, draft, client }: { 
       if (result.error === "report_changed") router.refresh();
       return;
     }
-    toast({ title: done });
+    setDone(comment);
+    toast({ title: message });
     router.refresh();
   };
   return (
@@ -200,6 +205,7 @@ export function CommentEditor({ id, account, version, saved, draft, client }: { 
         </Button>
       </div>
       <FormMessage error={error ?? undefined} />
+      {guard}
     </div>
   );
 }

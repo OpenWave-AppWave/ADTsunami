@@ -133,7 +133,8 @@ export default async function AdPage({ params }: Props) {
             <Figure key={f.key} size="lg" label={t(`page.metrics.${f.key}`)} value={f.value} />
           ))}
         </FigureRow>
-        <FigureRow>
+        {/* Six columns of amounts need more than a tablet has. */}
+        <FigureRow className="@3xl/main:grid-cols-4 @5xl/main:grid-cols-5 @7xl/main:grid-cols-6">
           {secondary.map((f) => (
             <Figure key={f.key} label={t(`page.metrics.${f.key}`)} value={f.value} />
           ))}

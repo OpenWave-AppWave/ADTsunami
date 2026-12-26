@@ -334,17 +334,17 @@ describe("resuming says what it may spend, read live", () => {
 
   it.each(["1", "2"])("finds the budget that applies, on the object or above or below it: account %s", async (n) => {
     set(`${n}01`, { daily_budget: "7000" });
-    expect(await spends("ad", `${n}11`)).toEqual({ from: "adset", budgets: [daily(`${n}01`, "7000")] });
-    expect(await spends("adset", `${n}01`)).toEqual({ from: "adset", budgets: [daily(`${n}01`, "7000")] });
+    expect(await spends("ad", `${n}11`)).toEqual({ heldBy: [], from: "adset", budgets: [daily(`${n}01`, "7000")] });
+    expect(await spends("adset", `${n}01`)).toEqual({ heldBy: [], from: "adset", budgets: [daily(`${n}01`, "7000")] });
     // Only its switched-on ad sets count: 01 is paused now.
-    expect(await spends("campaign", `${n}00`)).toEqual({ from: "adsets", budgets: [daily(`${n}02`, "5000")] });
+    expect(await spends("campaign", `${n}00`)).toEqual({ heldBy: [], from: "adsets", budgets: [daily(`${n}02`, "5000")] });
     set(`${n}02`, { status: "PAUSED" });
-    expect(await spends("campaign", `${n}00`)).toEqual({ from: "adsets", budgets: [] });
+    expect(await spends("campaign", `${n}00`)).toEqual({ heldBy: ["adsets"], from: "adsets", budgets: [] });
 
     set(`${n}00`, { daily_budget: "0", lifetime_budget: "90000", budget_remaining: "1000" });
     for (const s of ["1", "2"]) set(`${n}0${s}`, { daily_budget: "0" });
-    const shared = { from: "campaign", budgets: [{ id: `${n}00`, daily: null, lifetime: "90000", left: "1000" }] };
-    expect([await spends("campaign", `${n}00`), await spends("adset", `${n}01`), await spends("ad", `${n}11`)]).toEqual([shared, shared, shared]);
+    const shared = { heldBy: ["adsets"], from: "campaign", budgets: [{ id: `${n}00`, daily: null, lifetime: "90000", left: "1000" }] };
+    expect([await spends("campaign", `${n}00`), await spends("adset", `${n}01`), await spends("ad", `${n}11`)]).toEqual([shared, { ...shared, heldBy: ["campaign"] }, { ...shared, heldBy: ["campaign", "adset"] }]);
   });
 
   /** The dialog's preview of a paused object, and its confirmation. */
@@ -436,10 +436,40 @@ describe("resuming says what it may spend, read live", () => {
     }
   });
 
+  it("tells what else is off, and asks again when that was switched on since", async () => {
+    for (const n of ["1", "2"]) {
+      set(`${n}00`, { status: "PAUSED" });
+      set(`${n}01`, { status: "PAUSED", end_time: "2020-01-01T00:00:00+0100" });
+      expect(await spends("ad", `${n}11`)).toMatchObject({ heldBy: ["campaign", "adset", "ended"] });
+      expect(await spends("adset", `${n}01`)).toMatchObject({ heldBy: ["campaign", "ended"] });
+      set(`${n}02`, { status: "PAUSED" });
+      expect(await spends("campaign", `${n}00`)).toMatchObject({ heldBy: ["adsets"] });
+      set(`${n}01`, { status: "ACTIVE", end_time: undefined });
+      const { confirm } = await resume("ad", `${n}11`);
+      set(`${n}00`, { status: "ACTIVE" });
+      expect(await confirm()).toEqual({ ok: false, error: "resume_budget_changed" });
+    }
+    expect(writes()).toEqual([]);
+  });
+
+  it.each([["111", "DISAPPROVED", "rejected"], ["111", "PENDING_REVIEW", "in_review"], ["211", "DISAPPROVED", "rejected"], ["211", "PENDING_REVIEW", "in_review"]] as const)("does not promise that ad %s starts while Meta says %s", async (id, said, hold) => {
+    answer = (call) => {
+      if (call.method !== "GET" || !call.path.includes(`/${id}`)) return null;
+      return id === "111" ? json({ ...graphNode(id), effective_status: said }) : json({ configuredStatus: world.get(id)?.status, platformStatus: said, statusReadAt: "now" });
+    };
+    expect(await spends("ad", id)).toMatchObject({ heldBy: [hold] });
+  });
+
+  it("tells an obstacle that came after the dialog with the answer", async () => {
+    const { confirm } = await resume("ad", "111");
+    set("100", { status: "PAUSED" });
+    expect(await confirm()).toEqual({ ok: true, readBack: "active", heldBy: ["campaign"] });
+  });
+
   it("leaves out ad sets that have ended", async () => {
     set("101", { end_time: "2026-11-30T23:59:00+0100" });
     set("102", { end_time: "2099-11-30T23:59:00+0100" });
-    expect(await spends("campaign", "100")).toEqual({ from: "adsets", budgets: [daily("102", "5000")] });
+    expect(await spends("campaign", "100")).toEqual({ heldBy: [], from: "adsets", budgets: [daily("102", "5000")] });
   });
 
   it("in bulk resumes what can be, and refuses the rest one by one", async () => {
@@ -461,7 +491,7 @@ describe("resuming says what it may spend, read live", () => {
     };
     const preview = await previewBulkStatus(memberId, NATIVE, "ad", ["111", "112", "113"]);
     if (!preview.ok) throw new Error(preview.error);
-    const shared = { from: "adset", budgets: [daily("101", "5000")] };
+    const shared = { heldBy: [], from: "adset", budgets: [daily("101", "5000")] };
     expect(preview).toMatchObject({ currency: "PLN", objects: [{ spends: shared }, { spends: shared }, { status: "active", spends: null }] });
     expect(parents).toBe(1);
   });
@@ -680,7 +710,7 @@ describe("copying", () => {
     await past("copy_unknown");
     // 49 + 49 so far: an ad set with its two ads would be 101, an ad alone 99.
     const over = await copyOf({ type: "adset", id: "101" }, "Kopia");
-    expect(await applyCopy(memberId, over.request)).toEqual({ ok: false, error: "rate_limited" });
+    expect(await applyCopy(memberId, over.request)).toEqual({ ok: false, error: "copy_limit" });
     expect(await rowOf(over.request.key)).toBeUndefined();
     expect(await applyCopy(memberId, (await copyOf({ type: "ad", id: "111" }, "Kopia")).request)).toMatchObject({ ok: true });
   });

@@ -12,9 +12,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 // Types only: the server modules stay out of the browser bundle.
 import type { Tree, TreeFilters } from "@/lib/ads-tree";
-import { type FigureKey, isExplained, type Stat } from "@/lib/tree-stats";
+import { type FigureKey, isExplained, onPhone, type Stat } from "@/lib/tree-stats";
 import { LaneBadge } from "../analysis/analysis-parts";
-import { Budget, DeliveryBadge, type ItemProps, type ListContext, type ListRow, MainChange, MaxCpl, parentsOf, RowMenu, RowVersusTarget, StatList, StatusSwitch, useFigure, useResultType } from "./row-parts";
+import { Budget, DeliveryBadge, isOff, type ItemProps, type ListContext, type ListRow, MainChange, MaxCpl, parentsOf, RowMenu, RowVersusTarget, StatList, StatusSwitch, useFigure, useResultType } from "./row-parts";
 import { stickyActionCell, stickyActionHead, stickyNameCell } from "./sticky-actions";
 
 type Sort = TreeFilters["sort"];
@@ -171,7 +171,7 @@ function Row({ picked, ...props }: ItemProps & { picked: Stat[] }) {
         <div className="flex w-[min(20rem,100cqw_-_11.5rem)] items-start gap-3 whitespace-normal @2xl:w-52 @5xl:w-64">
           {level === "ad" && (
             <div className="hidden shrink-0 @2xl:block">
-              <AdImage adId={row.id} image={row.image} alt="" className="size-10 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
+              <AdImage small adId={row.id} image={row.image} alt="" className="size-10 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
             </div>
           )}
           <div className="grid min-w-0 flex-1 justify-items-start gap-0.5">
@@ -187,8 +187,8 @@ function Row({ picked, ...props }: ItemProps & { picked: Stat[] }) {
             <DeliveryBadge delivery={row.delivery} level={level} />
             <div className="grid w-full justify-items-start gap-1 text-xs @2xl:hidden">
               {level !== "ad" && <Budget {...props} />}
-              {picked.includes("verdict") && <LaneBadge verdict={row.verdict} />}
-              <StatList of={row} stats={picked.filter((key): key is FigureKey => key !== "verdict")} level={level} currency={currency} target={target} />
+              {picked.includes("verdict") && <LaneBadge verdict={row.verdict} off={isOff(row)} />}
+              <StatList of={row} stats={onPhone(picked.filter((key): key is FigureKey => key !== "verdict"), picked)} level={level} currency={currency} target={target} />
             </div>
           </div>
         </div>
@@ -201,7 +201,7 @@ function Row({ picked, ...props }: ItemProps & { picked: Stat[] }) {
       {picked.map((key) =>
         key === "verdict" ? (
           <TableCell key={key} className={wide}>
-            <LaneBadge verdict={row.verdict} />
+            <LaneBadge verdict={row.verdict} off={isOff(row)} />
           </TableCell>
         ) : (
           <TableCell key={key} className={number}>

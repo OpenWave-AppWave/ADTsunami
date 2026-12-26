@@ -110,5 +110,9 @@ it("says first what no other period would change: another goal, then missing day
   expect(why({ changedOn, leadsUnread: true, daysMissing: true })).toEqual(["unknown", "daysMissing"]);
   expect(why({ changedOn, leadsUnread: true })).toEqual(["unknown", "leadsUnread"]);
   expect(why({ changedOn })).toEqual(["unknown", "changed"]);
+  // Cheap enough to be judged without the leads it may lack: its sums are of two ads all the same.
+  const cheap = { spend: 50, leads: 5, qualified: 0, leadsUnread: true };
+  expect(verdict(cheap, target, null, rules).lane).toBe("scale");
+  expect(verdict({ ...cheap, changedOn }, target, null, rules)).toEqual({ lane: "unknown", reasons: [{ kind: "changed", on: changedOn }] });
   expect(why({})).toEqual(["stop", "cpl"]);
 });

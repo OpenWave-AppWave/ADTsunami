@@ -58,12 +58,17 @@ export const EXPLAINED = ["maxCpl", "verdict", "qualified", "cac", "results", "c
 export const isExplained = (key: Stat): key is (typeof EXPLAINED)[number] => (EXPLAINED as readonly Stat[]).includes(key);
 
 export const STAT_SETS = {
-  basic: ["spend", "leads", "cpl", "maxCpl", "verdict", "qualified", "roasLeads", "roasMeta", "results", "impressions", "reach", "frequency", "cpm", "linkClicks", "linkCtr", "costPerLinkClick", "uniqueOutboundCtr"],
-  clicks: ["spend", "leads", "cpl", "clicks", "ctr", "cpc", "linkClicks", "linkCtr", "costPerLinkClick", "landingPageViews", "costPerLandingPageView"],
+  basic: ["spend", "leads", "cpl", "maxCpl", "verdict", "qualified", "roasLeads", "roasMeta", "reach", "frequency"],
+  clicks: ["spend", "leads", "cpl", "results", "impressions", "reach", "frequency", "cpm", "clicks", "ctr", "cpc", "linkClicks", "linkCtr", "costPerLinkClick", "landingPageViews", "costPerLandingPageView", "uniqueOutboundCtr"],
   video: ["spend", "leads", "cpl", "verdict", "impressions", "cpm", "linkClicks", "linkCtr", "hookRate", "holdRate"],
   sales: ["spend", "leads", "cpl", "qualified", "costPerQualified", "won", "cac", "revenue", "roasLeads", "purchases", "purchaseValue", "roasMeta"],
 } as const satisfies Record<string, Stat[]>;
 export type StatSet = keyof typeof STAT_SETS;
+
+const isBasic = (picked: readonly Stat[]) => picked.length === STAT_SETS.basic.length && STAT_SETS.basic.every((key) => picked.includes(key));
+const NOT_ON_A_PHONE: readonly Stat[] = ["roasLeads", "roasMeta", "reach", "frequency"];
+/** What of the picked statistics a phone shows: the basic set in a few lines, so that more than one campaign fits; any other pick whole. */
+export const onPhone = <K extends Stat>(shown: readonly K[], picked: readonly Stat[]): K[] => shown.filter((key) => !isBasic(picked) || !NOT_ON_A_PHONE.includes(key));
 
 export const STATS_COOKIE = "campaign_stats";
 export const VIEW_COOKIE = "campaign_view";

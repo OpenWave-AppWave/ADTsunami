@@ -86,7 +86,7 @@ export function classifyAd(f: AdFigures, base: Baseline, rules: ScoreRules): Sco
   const cpl = f.leads > 0 ? f.spend / f.leads : null;
   const cpq = f.qualified > 0 ? f.spend / f.qualified : null;
   if (f.otherGoal) return { badge: "learning", tired: false, cpl, cpq, reasons: [{ kind: "otherGoal" }] };
-  if (f.leadsUnread && !(cpl !== null && positive(base.cpl) && atMost(cpl, base.cpl))) return { badge: "learning", tired: false, cpl, cpq, reasons: [{ kind: "leadsUnread" }] };
+  if (f.leadsUnread && !(positive(cpl) && positive(base.cpl) && atMost(cpl, base.cpl))) return { badge: "learning", tired: false, cpl, cpq, reasons: [{ kind: "leadsUnread" }] };
   if (!enoughData(f.spend, f.leads, base.cpl, rules)) {
     const minSpend = positive(base.cpl) ? rules.minSpendMultiple * base.cpl : null;
     return { badge: "learning", tired: false, cpl, cpq, reasons: [{ kind: "learning", spend: f.spend, leads: f.leads, minSpend, minLeads: rules.minLeads }] };
@@ -94,8 +94,9 @@ export function classifyAd(f: AdFigures, base: Baseline, rules: ScoreRules): Sco
   const reasons: ScoreReason[] = [];
   const cplReason = cpl !== null && positive(base.cpl) ? ({ kind: "cpl", value: cpl, base: base.cpl } as const) : null;
   const cpqReason = cpq !== null && positive(base.cpq) ? ({ kind: "cpq", value: cpq, base: base.cpq } as const) : null;
-  const winByCpl = cplReason !== null && f.leads >= rules.winnerMinLeads && atMost(cplReason.value, rules.winnerRatio * cplReason.base);
-  const winByCpq = cpqReason !== null && f.qualified >= rules.winnerMinQualified && atMost(cpqReason.value, rules.winnerRatio * cpqReason.base);
+  // Leads without spend are no cheap ones: their figures are missing.
+  const winByCpl = f.spend > 0 && cplReason !== null && f.leads >= rules.winnerMinLeads && atMost(cplReason.value, rules.winnerRatio * cplReason.base);
+  const winByCpq = f.spend > 0 && cpqReason !== null && f.qualified >= rules.winnerMinQualified && atMost(cpqReason.value, rules.winnerRatio * cpqReason.base);
   const loseByCpl = cplReason !== null && atLeast(cplReason.value, rules.loserRatio * cplReason.base);
   const loseByNoLeads = f.leads === 0 && positive(base.cpl) && atLeast(f.spend, rules.loserNoLeadsMultiple * base.cpl);
   let badge: AdBadge = "neutral";

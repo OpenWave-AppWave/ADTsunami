@@ -59,7 +59,7 @@ export async function ReportLists({ shown, panel }: { shown: ShownReport; /** Wh
         {rows.slice(0, MAX_ROWS.ads).map((ad, i) => (
           <li key={i} className="flex min-w-0 items-start gap-3 p-3 text-sm">
             <span className="size-16 shrink-0">
-              <AdImage adId={of[i].id} image={of[i].image} alt="" />
+              <AdImage small adId={of[i].id} image={of[i].image} alt="" />
             </span>
             <span className="grid min-w-0 flex-1 gap-0.5 [overflow-wrap:anywhere]">
               <span className="font-medium">{name(ad.name)}</span>

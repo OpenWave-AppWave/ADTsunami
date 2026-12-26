@@ -111,11 +111,28 @@ test("natively, pausing a campaign shows its live state and effect, then writes 
   await expect(page.getByText("Paused: Zimowa wyprzedaż.", { exact: true })).toBeVisible();
   await expect(dialog()).toBeHidden();
   await expect(row).toContainText(en.adAccount.campaignStatus.paused);
-  await expect(row.getByRole("button", { name: control("Resume", "Zimowa wyprzedaż") })).toBeVisible();
+  await expect(row.getByRole("button", { name: control(en.changes.controls.resume, "Zimowa wyprzedaż") })).toBeVisible();
 
   const proof = createHmac("sha256", APP_SECRET).update(GOOD_TOKEN).digest("hex");
   expect(adWrites(await fake("/__log"))).toEqual([{ method: "POST", path: "/meta/9001", query: [], body: { status: "PAUSED", appsecret_proof: proof }, contentType: "application/x-www-form-urlencoded" }]);
   expect(value(`select state || ' ' || before || ' ' || after || ' ' || read_back from ad_change where requested_by = '${memberId}';`)).toBe("applied active paused paused");
+});
+
+test("a refused budget keeps the typed amount, gives Meta's own words and reads the campaign anew", async () => {
+  await page.goto("/campaigns/9001");
+  await page.getByRole("button", { name: control("Change budget", "Zimowa wyprzedaż") }).click();
+  const amount = dialog().getByLabel("New daily budget (PLN)");
+  await amount.fill("160");
+  await page.route("**/api/run/applyAdChange", (route) => route.fulfill({ json: { ok: false, error: "budget_refused", detail: "The minimum is PLN 200.00" } }));
+  const again = page.waitForRequest("**/api/run/previewAdChange");
+  await dialog().getByRole("button", { name: t.dialog.confirmBudget, exact: true }).click();
+  await again;
+  await expect(dialog().getByRole("alert")).toHaveText(en.errors.budget_refused);
+  await expect(dialog()).toContainText("The minimum is PLN 200.00");
+  await expect(amount).toHaveValue("160");
+  await expect(dialog().getByRole("button", { name: t.dialog.confirmBudget, exact: true })).toBeEnabled();
+  await page.unroute("**/api/run/applyAdChange");
+  await dialog().getByRole("button", { name: en.common.cancel }).click();
 });
 
 test("natively, a large budget change needs the campaign's name; the history lists both changes", async () => {
@@ -244,6 +261,8 @@ test("the new pages and the dialog have no WCAG 2.1 AA violations and fit a phon
       await page.goto(path);
       await page.waitForLoadState("networkidle");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} at ${width}`).toBe(true);
+      // On a phone the result has no column of its own, but a change that failed says so.
+      if (name === "changes") await expect(page.getByRole("row", { name: /Brand awareness/ }).getByText(t.states.failed, { exact: true }).locator("visible=true").first()).toBeVisible();
       const file = `${SHOTS}/014-${name}-${width}.png`;
       await (name === "settings" ? page.locator("#campaign-changes").screenshot({ path: file }) : page.screenshot({ path: file, fullPage: true }));
     }

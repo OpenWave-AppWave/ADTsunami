@@ -6,7 +6,7 @@ import { withoutQueryValues } from "@/lib/db";
 export async function GET(request: Request, { params }: RouteContext<"/api/ads/[id]/media/[position]">) {
   if (!(await memberForRead(request))) return unauthorized();
   const { id, position } = await params;
-  const image = /^\d{1,2}$/.test(position) ? await withoutQueryValues(mediaFor(id, Number(position))) : null;
+  const image = /^\d{1,2}$/.test(position) ? await withoutQueryValues(mediaFor(id, Number(position), new URL(request.url).searchParams.has("small"))) : null;
   if (!image) return new Response(null, { status: 404 });
   return new Response(new Uint8Array(image.bytes), {
     headers: {

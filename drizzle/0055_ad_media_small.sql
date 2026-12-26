@@ -1,0 +1,1 @@
+ALTER TABLE "ad_media" ADD COLUMN "small" "bytea";

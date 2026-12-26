@@ -11,7 +11,7 @@ import { TideProgress } from "@/components/tide-progress";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { publishForPage } from "@/lib/ad-publish";
-import { adsManagerUrl } from "@/lib/ad-publish-plan";
+import { adsManagerUrl } from "@/lib/ads-manager-url";
 import { withoutQueryValues } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import { Fold } from "../../parts";
@@ -36,6 +36,9 @@ export default async function PublishResultPage({ params }: Props) {
   const { plan } = detail;
   const reason = detail.errorCode && errorText(tAll, detail.errorCode);
   const objects = detail.state === "deleted" ? [] : detail.objects;
+  // What was there before and is off comes first: the ad runs only when all three are on.
+  const switches = [...detail.above, ...objects];
+  const paused = switches.filter((o) => o.status === "paused");
   // Closed because Meta does not know the objects any more: nobody saw that they were deleted.
   const missing = detail.state === "deleted" && detail.errorCode === "objects_missing";
   // A run holds a lease while it works; a running publish whose lease ran out is not moving, so it gets no water.
@@ -154,11 +157,17 @@ export default async function PublishResultPage({ params }: Props) {
         <Panel variant="plain" aria-labelledby="publish-activate-title" title={<span id="publish-activate-title">{t("result.activateTitle")}</span>} bodyClassName="grid gap-5">
           <div className="grid max-w-prose gap-1 text-sm text-text-secondary">
             <p>{t("result.activateIntro")}</p>
+            {objects.some((o) => o.status === "active") && (
+              <p className={paused.length ? "text-warning" : undefined}>
+                {paused.length ? t("result.stillPaused", { levels: paused.map((o) => t(`result.steps.${o.type}`).toLocaleLowerCase()).join(", ") }) : t("result.allOn")}
+              </p>
+            )}
+            {detail.review && <p className="text-warning">{t(`result.${detail.review}`)}</p>}
             {plan.adset ? <p>{t("result.existingAdset", { name: plan.adset.name, campaign: plan.campaign.name })}</p> : plan.campaign.kind === "existing" && <p>{t("result.existingCampaign", { name: plan.campaign.name })}</p>}
           </div>
           {detail.access === "ok" ? (
             <ul className="grid gap-4 text-sm">
-              {objects.map((o) => (
+              {switches.map((o) => (
                 <li key={o.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
                   <span className="grid min-w-0 gap-0.5">
                     <span className="text-xs text-muted-foreground">{t(`result.steps.${o.type}`)}</span>

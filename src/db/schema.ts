@@ -339,6 +339,8 @@ export const campaign = pgTable(
     dailyBudget: numeric("daily_budget", { precision: 20, scale: 2 }),
     lifetimeBudget: numeric("lifetime_budget", { precision: 20, scale: 2 }),
     budgetRemaining: numeric("budget_remaining", { precision: 20, scale: 2 }),
+    // When the sync last found another switch or budget than ours: somebody changed it in Ads Manager. No later than that.
+    changedAt: timestamp("changed_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [index("campaign_account_idx").on(table.adAccountId), check("campaign_status_check", sql`${table.status} in (${inList(CAMPAIGN_STATUSES)})`)],
@@ -465,6 +467,8 @@ export const ad = pgTable(
     ownStatus: text("own_status", { enum: OWN_STATUSES }),
     effectiveStatus: text("effective_status"),
     statusAt: timestamp("status_at"),
+    // As on campaign.
+    changedAt: timestamp("changed_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [
@@ -484,6 +488,8 @@ export const adMedia = pgTable(
     position: integer("position").notNull(),
     bytes: bytea("bytes").notNull(),
     type: text("type").notNull(),
+    /** Of position 0: a square JPEG of 240 px for lists, made by the worker (`makeSmall`); null until then, and again once `bytes` changes (trigger). */
+    small: bytea("small"),
     fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
   },
   (table) => [primaryKey({ columns: [table.adId, table.position] }), check("ad_media_position_check", sql`${table.position} between 0 and 10`)],
@@ -561,7 +567,7 @@ export const lead = pgTable(
     index("lead_stage_idx").on(table.stage),
     index("lead_owner_idx").on(table.ownerId),
     index("lead_campaign_idx").on(table.campaignId),
-    index("lead_ad_account_idx").on(table.adAccountId),
+    index("lead_account_created_idx").on(table.adAccountId, table.createdTime),
     index("lead_ad_idx").on(table.adId),
     index("lead_follow_up_idx").on(table.followUpAt).where(sql`follow_up_at is not null`),
     index("lead_meeting_idx").on(table.meetingAt).where(sql`meeting_at is not null`),
@@ -720,6 +726,10 @@ export const adset = pgTable(
     // Major units of the account currency; null when the campaign holds the budget.
     dailyBudget: numeric("daily_budget", { precision: 20, scale: 2 }),
     lifetimeBudget: numeric("lifetime_budget", { precision: 20, scale: 2 }),
+    // When it stops; null without an end, or not read yet.
+    endTime: timestamp("end_time"),
+    // As on campaign.
+    changedAt: timestamp("changed_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [index("adset_account_idx").on(table.adAccountId), check("adset_own_status_check", sql`${table.ownStatus} in (${inList(OWN_STATUSES)})`)],

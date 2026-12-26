@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type AccountFacts, type AdFact, accountPhase, type AdsetFact, type BudgetFact, budgetStep, byStake, DEFAULT_MANAGER_RULES, explanationSchema, hormozi, managerRulesSchema, nextVariable, recommend, weekRoom } from "./engine";
+import { type AccountFacts, type AdFact, accountPhase, type AdsetFact, type BudgetFact, budgetStep, byStake, DEFAULT_MANAGER_RULES, explanationSchema, hormozi, managerRulesSchema, nextVariable, recommend, stillCovered, weekRoom } from "./engine";
 
 const ad = (over: Partial<AdFact> = {}): AdFact => ({ id: "7101", name: "Ad", adsetId: "8101", active: true, rejected: false, spare: false, spend: 0, leads: 0, deliveryDays: 5, spend7: 0, days7: 0, adsetChangedDaysAgo: null, tired: false, frequency: null, freshAdDaysAgo: null, ...over });
 const set = (over: Partial<AdsetFact> = {}): AdsetFact => ({ id: "8101", name: "Set", campaignId: "9001", spend: 0, leads: 0, deliveryDays: 5, spend7: 0, days7: 0, changedDaysAgo: null, ...over });
@@ -43,7 +43,7 @@ describe("a campaign for another goal than leads (feature 022)", () => {
       facts({
         ads: ["1", "2"].map((id) => ad({ id, ...spent, otherGoal: goal })).concat(ad({ id: "3", adsetId: "8102", spend: 100, leads: 5 })),
         adsets: [set({ ...spent, otherGoal: goal }), set({ id: "8102", spend: 100, leads: 5 })],
-        budgets: [holder({ spend7: 900, leads7: 0, otherGoal: goal })],
+        budgets: [holder({ spend7: 1800, leads7: 0, otherGoal: goal })],
       });
     expect(kinds(f(false))).toEqual(["pause_adset", "cut_budget"]);
     expect(kinds(f(otherGoal))).toEqual([]);
@@ -63,7 +63,7 @@ describe("an object some of whose leads may not have reached us", () => {
         uncontactedOver24h: 3,
         ads: ["1", "2"].map((id) => ad({ id, ...spent, leadsUnread })).concat(ad({ id: "3", adsetId: "8102", spend: 100, leads: 5, rejected: true }), ad({ id: "4", adsetId: "8103", ...spent })),
         adsets: [set({ ...spent, leadsUnread }), set({ id: "8102", spend: 100, leads: 5 })],
-        budgets: [holder({ spend7: 900, leads7: 0, leadsUnread }), holder({ id: "9002", leadsUnread })],
+        budgets: [holder({ spend7: 1800, leads7: 0, leadsUnread }), holder({ id: "9002", leadsUnread })],
       });
     for (const target of [50, null]) {
       expect(kinds(f(false, target))).toEqual(expect.arrayContaining(["pause_adset", "cut_budget", "new_test"]));
@@ -72,6 +72,48 @@ describe("an object some of whose leads may not have reached us", () => {
     }
     expect(kinds(facts({ budgets: [holder()] }))).toEqual(["scale_budget"]);
     expect(kinds(facts({ budgets: [holder({ leadsUnread: true })] }))).toEqual([]);
+  });
+});
+
+describe("one saving is counted once", () => {
+  const spent = { leads: 0, days7: 7 };
+  // 213 a day against a budget of 200: a pause of 149 and one of 64 a day leave nothing to cut.
+  const f = (second: Partial<AdFact> = {}) =>
+    facts({
+      ads: [ad({ id: "1", campaignId: "9001", spend: 1043, spend7: 1043, ...spent }), ad({ id: "2", campaignId: "9001", spend: 448, spend7: 448, ...spent, ...second })],
+      budgets: [holder({ daily: 200, spend7: 1491, leads7: 0 })],
+    });
+  // What a member sees; a covered cut is kept for autopilot.
+  const kinds = (of: AccountFacts) => recommend("1001", of).filter((r) => !r.snapshot.covered).map((r) => r.kind);
+  it("shows no cut of a budget that the pauses beside it already bring under the lower one", () => {
+    expect(kinds(f())).toEqual(["pause_ad", "pause_ad"]);
+    // What is left, 64 a day, is under 160 as well.
+    expect(kinds(f({ leads: 40 }))).toEqual(["pause_ad"]);
+    const holdsIt = (over: Partial<BudgetFact>) => kinds({ ...f(), budgets: [holder({ daily: 200, spend7: 1491, leads7: 0, ...over })] });
+    expect(holdsIt({ type: "adset", id: "8101" })).toEqual(["pause_ad", "pause_ad"]);
+    // A budget of something else, or one that is still passed without them.
+    expect(holdsIt({ id: "9002" })).toEqual(["pause_ad", "pause_ad", "cut_budget"]);
+    expect(holdsIt({ spend7: 3000 })).toEqual(["pause_ad", "pause_ad", "cut_budget"]);
+  });
+
+  it("keeps such a cut for autopilot, covered as long as the pauses made leave no more than the lower budget", () => {
+    const [cut] = only(f(), "cut_budget");
+    expect(cut.snapshot).toMatchObject({ budgetAfter: 160, covered: { spent: 213, by: [{ id: "1", name: "Ad", spent: 149 }, { id: "2", name: "Ad", spent: 64 }] } });
+    // One saving stands in the plan once: with the pauses.
+    expect([cut.snapshot.effect, cut.snapshot.stake]).toEqual([undefined, undefined]);
+    const covered = (...paused: string[]) => stillCovered(cut.snapshot, new Set(paused));
+    expect([covered(), covered("2"), covered("1"), covered("1", "2")]).toEqual([false, true, true, true]);
+    expect(stillCovered({ ...cut.snapshot, covered: undefined }, new Set(["1", "2"]))).toBe(false);
+  });
+
+  it("an ad set to pause counts for its campaign, a dismissed pause for nothing", () => {
+    const sets = facts({
+      adsets: [set({ spend: 900, spend7: 900, days7: 7 }), set({ id: "8102", spend: 100, leads: 5 })],
+      ads: ["1", "2"].map((id) => ad({ id, campaignId: "9001" })).concat(ad({ id: "3", adsetId: "8102", campaignId: "9001", spend: 100, leads: 5 })),
+      budgets: [holder({ spend7: 1000, leads7: 0 })],
+    });
+    expect(kinds(sets)).toEqual(["pause_adset"]);
+    expect(recommend("1001", sets, DEFAULT_MANAGER_RULES, new Set(["pause_adset:8101"])).map((r) => r.kind)).toEqual(["cut_budget"]);
   });
 });
 

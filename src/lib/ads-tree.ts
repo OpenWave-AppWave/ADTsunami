@@ -5,8 +5,8 @@ import type { Gap } from "@/lib/ad-backfill";
 import type { ScoreRules } from "@/lib/ad-score-rules";
 import { renewedIn } from "@/lib/ad-scores";
 import { ownBasis, verdict, type Verdict } from "@/lib/ad-verdict";
-import { counted, forLeads, otherObjective } from "@/lib/counted";
-import { db } from "@/lib/db";
+import { counted, createdOn, forLeads, otherObjective } from "@/lib/counted";
+import { db, foldedLike } from "@/lib/db";
 import { leadsOf as knowledgeOf, type LeadsUnread } from "@/lib/lead-access";
 import { majorToMetaAmount } from "@/lib/meta-currency";
 import { type PeriodReads, periodSums } from "@/lib/period-figures";
@@ -178,7 +178,6 @@ type Scope = { campaign: Named | null; adset: Named | null; maxCpl: number | nul
 
 /** The level's objects inside the scope, the search and the state, with their delivery and switch (`on` in SQL is `is_on`). */
 function listed(accountId: string, level: TreeLevel, scope: Scope, f: Pick<TreeFilters, "q" | "state">): SQL {
-  const like = f.q && `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const state = f.state === "archived" ? sql`delivery in ('archived', 'deleted')` : f.state ? sql`is_on = ${f.state === "on"}` : sql`delivery not in ('archived', 'deleted')`;
   return sql`select * from (
       select r.*, case when r.delivery not in ('archived', 'deleted') then r.own = 'active' end is_on from (
@@ -186,7 +185,7 @@ function listed(accountId: string, level: TreeLevel, scope: Scope, f: Pick<TreeF
         where o.account_id = ${accountId}
           ${scope.campaign ? sql`and o.scope_c = ${scope.campaign.id}` : sql``}
           ${scope.adset && level !== "campaign" ? sql`and o.scope_s = ${scope.adset.id}` : sql``}
-          ${like ? sql`and o.name ilike ${like}` : sql``}
+          ${f.q ? sql`and ${foldedLike(sql`o.name`, f.q)}` : sql``}
       ) r
     ) t where ${state}`;
 }
@@ -284,7 +283,7 @@ async function bestAds(column: SQL, parents: string[], days: SQL): Promise<Map<s
 export async function adsTree(account: { id: string; timeZone: string; currency: string }, f: TreeFilters, rules: ScoreRules, limit = TREE_PAGE, period: PeriodReads = {}, at = new Date()): Promise<Tree> {
   const earlier = previousPeriod(f.period);
   const daysOf = (p: Period) => sql`d.ad_account_id = ${account.id} and d.day between ${p.since} and ${p.until}`;
-  const leadsOf = (p: Period) => sql`l.ad_account_id = ${account.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${p.since} and ${p.until}`;
+  const leadsOf = (p: Period) => sql`l.ad_account_id = ${account.id} and ${counted} and ${createdOn(account.timeZone, p.since, p.until)}`;
   const sp = await scopePeriod({ kind: "account", id: account.id }, f.period, at);
   const [known, cells] = await Promise.all([knowledgeOf(account.id, f.period, { now: at, earlier: earlier.since }), sp.same.length ? cellsOf(sp, { of: "before" }) : []]);
   const [scope, judging] = await Promise.all([openScope(account.id, f), judgingOf(account, f.period, known, at)]);

@@ -1,6 +1,7 @@
 "use client";
 
-import { useFormatter, useTranslations } from "next-intl";
+import { ChevronRight } from "lucide-react";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -18,14 +19,12 @@ import { hormozi, type ManagerRules } from "@/lib/manager/engine";
 import type { ManagerAccount } from "@/lib/manager/view";
 import { useLongTask } from "@/lib/use-long-task";
 import { saveAiTextAction, saveAutopilotAction, saveGoalAction, saveRulesAction, setAutopilotAllowedAction } from "./actions";
+import { amount, typedNumber } from "./typed";
 
 type Ai = { available: AiProvider[]; setting: { provider: AiProvider; model: string }; saved: boolean; defaults: Record<AiProvider, string>; suggestions: Record<AiProvider, string[]> };
 type Message = { error?: string; success?: string };
 const PROVIDERS = ["runware", "openrouter"] as const;
 const MODEL_PATTERN: Record<AiProvider, string> = { runware: "[a-z0-9\\-]+:[a-z0-9._@\\-]+", openrouter: "[a-z0-9._\\-]+/[a-z0-9._:\\-]+" };
-/** A typed amount ("1 500,50") as a number; empty is null, anything else NaN (refused by the server). */
-const amount = (v: string) => (v.trim() === "" ? null : Number(v.replace(/[\s\u00a0]/g, "").replace(",", ".")));
-const text = (v: string | number | null | undefined) => (v === null || v === undefined ? "" : String(Number(v)));
 
 /** Shared by the forms: a long task that shows its outcome under the form and refreshes the page. */
 function useSave(okText: string) {
@@ -171,6 +170,8 @@ function AccountCard({ account: a }: { account: ManagerAccount }) {
 function GoalForm({ account: a }: { account: ManagerAccount }) {
   const t = useTranslations("manager.settings.goal");
   const format = useFormatter();
+  const locale = useLocale();
+  const text = (v: string | number | null | undefined) => typedNumber(v, locale);
   const g = a.goal;
   const [values, setValues] = useState({
     targetCpl: text(g?.targetCpl),
@@ -233,7 +234,7 @@ function GoalForm({ account: a }: { account: ManagerAccount }) {
           <>
             <p className="tabular-nums">{helper.maxCpl === null ? t("hormozi.cacOnly", { cac: money(helper.maxCac) }) : t("hormozi.result", { cac: money(helper.maxCac), cpl: money(helper.maxCpl) })}</p>
             {helper.maxCpl !== null && (
-              <Button type="button" variant="secondary" size="sm" onClick={() => setValues((v) => ({ ...v, targetCpl: String(helper.maxCpl) }))}>
+              <Button type="button" variant="secondary" size="sm" onClick={() => setValues((v) => ({ ...v, targetCpl: text(helper.maxCpl) }))}>
                 {t("hormozi.use")}
               </Button>
             )}
@@ -444,20 +445,28 @@ const RULE_KEYS = [
 
 function RulesCard({ rules }: { rules: ManagerRules }) {
   const t = useTranslations("manager.settings.rules");
-  const [values, setValues] = useState<Record<string, string>>(Object.fromEntries(RULE_KEYS.map((k) => [k, String(rules[k])])));
+  const locale = useLocale();
+  const [values, setValues] = useState<Record<string, string>>(Object.fromEntries(RULE_KEYS.map((k) => [k, typedNumber(rules[k], locale)])));
   const { message, pending, save } = useSave(t("saved"));
+  // Most teams never change these: folded, so that the page ends with what they do set.
   return (
-    <Panel variant="plain" aria-labelledby="manager-rules" title={<span id="manager-rules">{t("title")}</span>} description={t("body")}>
+    <details className="group/fold border-y border-border">
+      <summary className="flex min-h-11 w-full cursor-pointer list-none items-center gap-2 py-2 hover:bg-accent [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground group-open/fold:rotate-90" />
+        <h2 className="text-base font-medium">{t("title")}</h2>
+      </summary>
       <form
-        className="grid gap-5"
+        className="grid gap-5 pt-2 pb-6"
         onSubmit={(e) => {
           e.preventDefault();
           save(() => saveRulesAction(Object.fromEntries(RULE_KEYS.map((k) => [k, amount(values[k]) ?? Number.NaN]))));
         }}
       >
-        <div className="grid items-start gap-5 @xl/main:grid-cols-3 *:min-w-0">
+        <p className="max-w-prose text-sm text-text-secondary">{t("body")}</p>
+        {/* One under another: some sentences go on from the one above. */}
+        <div className="grid gap-5">
           {RULE_KEYS.map((k) => (
-            <Field key={k} id={`rule-${k}`} label={t(`fields.${k}`)} inputMode="decimal" autoComplete="off" maxLength={10} required value={values[k]} onChange={(e) => setValues((v) => ({ ...v, [k]: e.target.value }))} />
+            <Field key={k} id={`rule-${k}`} label={t(`fields.${k}`)} inputMode="decimal" autoComplete="off" maxLength={10} required value={values[k]} onChange={(e) => setValues((v) => ({ ...v, [k]: e.target.value }))} className="max-w-32 tabular-nums" />
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -467,6 +476,6 @@ function RulesCard({ rules }: { rules: ManagerRules }) {
           <FormMessage error={message.error} success={message.success} />
         </div>
       </form>
-    </Panel>
+    </details>
   );
 }

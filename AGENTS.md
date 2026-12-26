@@ -111,7 +111,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   that is there: a new option for one needs `updateQueue` too.
 - `src/components`: app components; `src/components/ui`: shadcn components adapted to DESIGN.md (copied from
   `../design-system/components`).
-- `messages/{pl,en}.json`: every UI string; both files keep the same keys.
+- `messages/{pl,en}.json`: every UI string; both files keep the same keys. The browser gets a language as one file that it
+  keeps until the next release (`src/components/messages.tsx`, the only provider of texts), never inside a page.
 - Tests: `src/**/*.test.ts` (unit), `src/**/*.db.test.ts` (Postgres), `e2e/*.spec.ts` (Playwright, helpers in
   `e2e/fixtures.ts`, `e2e/mail.ts`).
 
@@ -144,6 +145,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - Answers from outside are read with `readCapped`; a list with more rows or pages than allowed is an error, never cut
   short with `ok: true` (autopilot counts budgets with it). Large uploads skip the proxy (`matcher` in `src/proxy.ts`),
   which keeps bodies up to 1 MB in memory before anybody is asked who they are.
+- A list shows ads with `<AdImage small>`: the worker keeps a 240 px copy beside each main picture (`ad_media.small`, `makeSmall`).
+  The database takes the copy away when `bytes` changes (trigger `ad_media_small`).
 - Uploaded images are stored and sent on only after `withoutMetadata` (`src/lib/image-metadata.ts`: PNG, JPEG, WEBP),
   and uploads are rate-limited per member.
 - Password reset by email goes only through `team.ts` (`requestPasswordReset`, `resetPassword`); the public action
@@ -172,6 +175,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   transaction that ends access, changes the mail server (alone) or makes an invite or a reset link (`making`). Lock order
   after it: member,
   grants, keys, proposals; a lead before its proposals.
+- Every message to Slack goes through `postToSlack` (`lead-alerts.ts`): it keeps a refusal in the setting (`refusedAt`), which
+  the dashboard and the Slack settings show until a message goes out or a webhook is saved anew.
 - Settings somebody could turn against the team (Slack, autopilot, Zernio logins, invites) take `allowed` and ask
   `stillSignedIn` in the transaction that saves them; API writes ask `keyStillWorks` in theirs.
 - New passwords always pass `validateNewPassword` (12–128 chars, breach check that fails open).
@@ -185,6 +190,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   the browser with `runLong("<name>", …)`: Next.js runs Server Actions one at a time per tab. A failed run returns
   `http_<status>` or `network`. Wrap the call in `useLongTask()` (`src/lib/use-long-task.ts`), never `useTransition`:
   React links async transitions, so a running action would hold every link click until it finishes.
+- A heavy page that waits for a sync uses `RefreshOnChange` with `syncState`, never `AutoRefresh`: it asks a short address and
+  renders again only when something changed. What such a page newly shows of a sync goes into `syncState`.
 - Meta and Zernio are reached only through `adsRequest` (`src/lib/ads-http.ts`): fixed hosts, credentials in the
   `Authorization` header, cursor paging against the fixed host (never a URL from a response), and a runtime allow-list
   of read calls; it refuses every write to ad objects. Changes to an ad account go only through `adsWrite`, which sends
@@ -255,7 +262,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   only into empty details and its own (`keepDetails`). Its details for an offer that changed since (`filledFor`) stay on
   screen but not in the texts' prompt (`briefOf`). Texts know what they were written from (`sourceOf`, `flow.textsFor`): a new
   thing the prompt uses belongs into it, or nobody is told that the texts are for an earlier offer.
-- The first two steps save by themselves (`useAutosave`, through `runLeaving`, never as a Server Action, which would render
+- The first, second and fourth steps save by themselves (`useAutosave`, through `runLeaving`, never as a Server Action, which would render
   the page under the member's hands). A save says what the page knew before (`base` of `saveBrief`, `knownPick` and `knownText`
   of `keepText`; `sent`: what it sent last and had no answer for): only what the member changed is saved, and a field somebody
   else changed meanwhile is a conflict they decide. An account, campaign, Page or form that is only out of reach is never
@@ -342,7 +349,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   The pending row is inserted first (under a per-member lock that also counts the rate limit), then the object is
   read live; a value that moved meanwhile closes the row `changed_meanwhile`. Nothing is resumed without the budget it
   may spend: the live budgets that apply (`ChangePreview.spends`) are shown, recorded with the preview and read again
-  right before the write (`resume_budget_unknown`, `resume_budget_changed`).
+  right before the write (`resume_budget_unknown`, `resume_budget_changed`). `spends.heldBy` says what still keeps it from
+  running (campaign or ad set off, ended), in every text about resuming. A key that was answered is spent: the dialog reads
+  anew and keeps the typed amount. `change_limit` and `provider_limit` (`LIMITS`) also end a bulk change.
 - A write without an answer whose value does not show afterwards closes `failed` with `change_unknown`: the history calls
   it "Not known" (`shownState`), the team is told, a sync is asked for, and `MAY_HAVE_LANDED` counts it as a change. For 5
   minutes no other change of that budget goes out while Meta still shows the old amount (`change_settling`). A new code
@@ -393,10 +402,19 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   whose ads can be shown: `adsProblem` (`running-ads.ts`) reads the ads' delivery live, first of all and right before the
   write, and nothing is changed when it cannot be read. A dismissal holds `DISMISSED_DAYS` for the same kind and object
   (`dismissedLately`, in the plan and under autopilot's lock). A daily budget never gets more room than a seventh of the
-  weekly cap (`weekRoom`). Autopilot leaves an ad set with an open or lately dismissed `pause_adset` alone, its ads and budget too. An ad is
-  judged only by the days after it last became another ad (`renewals`: an edit of more than its name, a new audience of
-  its ad set; for the plan also being switched on) by the plan and the scores; the campaigns view and the
-  analysis say `changed` instead of Stop or Scale for an ad changed within their period (`renewedIn`). Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
+  weekly cap (`weekRoom`). Autopilot leaves an ad set with an open or lately dismissed `pause_adset` alone, its ads and
+  budget too. An ad is judged only by the days after it last became another ad (`renewals`: an edit of more than its name,
+  a new audience of its ad set; for the plan, `renewals(account, true)`, also being switched on) by the plan and the
+  scores; the campaigns view and the analysis say `changed` instead of Stop or Scale for an ad whose figures of their
+  period are of both versions (`renewedIn`). `campaign`,
+  `adset` and `ad.changed_at` keep when the sync last found another switch or budget than ours (Ads Manager): quiet days
+  and autopilot's cooldown take the later of that and our own change. Ad sets whose `end_time` has passed, and campaigns
+  whose ad sets all have (`allEnded`), count in no card, budget or cap. A budget cut that the pauses
+  beside it already cover is kept as a row with `snapshot.covered`: no list or count for members shows it
+  (`shownToMembers`), and autopilot makes it unless what covers it is
+  off already, read live (`stillCovered` in `adsProblem`). The waiting pause card says so before (`PlanRow.instead`), the
+  history, the message and "done today" after (`INSTEAD_OF`). `changes-lost` in the worker closes changes interrupted over
+  10 minutes ago, every minute. Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
 - Maximum CPL of a campaign (feature 025): `campaign_goal`, only through `saveCampaignGoal` (`src/lib/campaign-goal.ts`),
   which keeps its `cpl_above` alert rule in step. It replaces the account's target for the campaign and what is in it, in
   every verdict (`ownBasis`, `src/lib/ad-verdict.ts`) and in the manager's engine (`basis: "campaign"`). Autopilot leaves
@@ -404,6 +422,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - UI: tokens and glass utilities (`glass-panel`, `glass-dense`, `glass-float`) from `src/app/globals.css`, which
   mirrors `../design-system/css/globals.css`. Dense data sits on `glass-dense`. No hard-coded strings. Top-level pages
   use `PageHeader` and `EmptyState`; action feedback goes through toasts or `FormMessage`.
+- Polish words on screen, one per thing: Koszt leada (never CPL; its limit: Maks. koszt leada), Cel, Zakwalifikowane, Wydatki, Stan,
+  Działania, Kolumny, Duplikuj, Wstrzymaj / Włącz. Only the PDF report keeps CPL, which its glossary explains.
 
 ## Git workflow
 

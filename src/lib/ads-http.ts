@@ -98,7 +98,7 @@ export const LOCATION_TYPES = JSON.stringify(Object.keys(GEO_KEYS));
 export const SEARCH_LOCALES = ["pl_PL", "en_US"] as const;
 
 /** Every ad set and ad of an account with its switch and budget (feature 022), for the campaigns view. */
-export const ADSET_LIST_FIELDS = "id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget";
+export const ADSET_LIST_FIELDS = "id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget,end_time";
 export const AD_LIST_FIELDS = "id,name,adset_id,campaign_id,status,effective_status";
 
 /** What an ad for sales or messages needs (feature 022): the account's pixels, and whether a Page's WhatsApp number takes ads. */

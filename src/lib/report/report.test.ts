@@ -69,7 +69,7 @@ describe.concurrent("what a client may see", () => {
       autopilot: "SEKRET-AUTOPILOT",
       author: "SEKRET-OSOBA",
     };
-    const teamOnly = ["987,65", "SEKRET-SLABA", "SEKRET-UWAGA", "SEKRET-POWOD", "7 654 321", "Maks. CPL", "Werdykt", "Skaluj", "Obserwuj", "Wyłącz", "Najsłabsze reklamy", "Wymaga uwagi", "Od wyświetlenia do sprzedaży", "Wersja dla zespołu"];
+    const teamOnly = ["987,65", "SEKRET-SLABA", "SEKRET-UWAGA", "SEKRET-POWOD", "7 654 321", "Maks. CPL", "Werdykt", "Skaluj", "Obserwuj", "Wstrzymaj", "Najsłabsze reklamy", "Wymaga uwagi", "Od wyświetlenia do sprzedaży", "Wersja dla zespołu"];
     const [client, forTeam] = (await Promise.all([pagesOf(forClient(team)), pagesOf(team)])).map((pages) => flat(pages.join("\n")));
     for (const words of teamOnly) {
       expect(forTeam).toContain(words);
@@ -150,6 +150,11 @@ describe.concurrent("the pages", () => {
     expect(blank).toContain("Pusta———————");
     const zero = flat((await pagesOf(bare({ headline: headline({ value: 0, previous: 0, change: 0 }), summary: "" })))[1]);
     expect(zero).toContain("0,00 złbez zmian");
+    // Neither an arrow nor "0%" for one too small to be written.
+    const tiny = flat((await pagesOf(bare({ headline: headline({ value: 1000, previous: 1000.2, change: -0.0002 }), summary: "" })))[1]);
+    expect(tiny).toContain("1 000,00 złbez zmian");
+    expect(tiny).not.toMatch(/[+\u2212]?0%(gorzej|lepiej|wcześniej)/);
+    expect(flat((await pagesOf(bare({ headline: headline({ value: 1000, previous: 999, change: 0.001 }), summary: "" })))[1])).toContain("+0,1%");
   });
 
   it("warn in both templates, beside the figures, that some leads may be missing", async () => {

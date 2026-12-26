@@ -143,7 +143,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
             <div className="grid items-end gap-3 @xl/main:grid-cols-2 @4xl/main:flex @4xl/main:flex-wrap @4xl/main:gap-x-4">
               <div className="grid min-w-0 gap-1.5 @4xl/main:w-56">
                 <Label htmlFor="compare-period">{t(view.split ? "filters.periodDefault" : "filters.period")}</Label>
-                <Select id="compare-period" name="period" defaultValue={view.preset} options={COMPARE_PRESETS.map((p) => ({ value: p, label: t(`filters.presets.${p}`) }))} />
+                <Select id="compare-period" name="period" defaultValue={view.preset} allValue={view.preset} options={COMPARE_PRESETS.map((p) => ({ value: p, label: t(`filters.presets.${p}`) }))} />
               </div>
               {view.preset === "custom" && (
                 <>
@@ -473,7 +473,7 @@ function Significance({ a, b, ca, cb, ctx }: { a: SideTotals; b: SideTotals; ca:
                       {leader && <span className="text-xs text-text-secondary">{t("significance.leader", { side: leader })}</span>}
                     </span>
                   ) : (
-                    <span className="text-xs text-text-secondary">{key === "cpl" && ca !== cb ? t("kpi.differentCurrencies") : "—"}</span>
+                    <span className="text-xs text-text-secondary">{key === "cpl" && ca !== cb ? t("kpi.differentCurrencies") : a.leadsUnknown || b.leadsUnknown ? t("significance.leadsUnknown") : "—"}</span>
                   )}
                 </TableCell>
               </TableRow>
@@ -565,7 +565,7 @@ function BestList({ side, o, rows, scores, ctx: { t, format } }: { side: "A" | "
         <ol aria-label={t("ads.listLabel", { side })} className="grid gap-4">
           {rows.map((r) => (
             <li key={r.id} className="flex min-w-0 items-start gap-3">
-              <AdImage adId={r.id} image={r.hasThumbnail ? "thumbnail" : null} alt={t("ads.thumbAlt", { name: r.name })} className="size-10 shrink-0 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
+              <AdImage small adId={r.id} image={r.hasThumbnail ? "thumbnail" : null} alt={t("ads.thumbAlt", { name: r.name })} className="size-10 shrink-0 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
               <div className="grid min-w-0 flex-1 gap-0.5">
                 {r.known ? (
                   <Link href={`/ads/${encodeURIComponent(r.id)}`} className="truncate text-sm font-medium underline-offset-4 hover:underline">

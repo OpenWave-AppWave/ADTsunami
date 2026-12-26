@@ -133,7 +133,7 @@ test("the last 7 days: the key numbers match the statistics for the same window"
   expect(stats.spend).toBe("PLN 230.00");
   await page.goto(HOME);
   await expectTiles(stats);
-  await expect(page.getByRole("region", { name: t.trend.title })).toBeVisible();
+  await expect(page.getByRole("region", { name: new RegExp(`^${t.trend.title}`) })).toBeVisible();
 });
 
 test("the funnel runs from leads in the stage colours, and the spend bars read out a day by keyboard and as a table @screen:home @component:funnel @component:day-bars", async () => {
@@ -143,7 +143,7 @@ test("the funnel runs from leads in the stage colours, and the spend bars read o
   await expect(steps.first()).toContainText("100% of leads");
   await expect(steps.nth(1)).toContainText(ts.tiles.meetings);
 
-  const trend = page.getByRole("region", { name: t.trend.title });
+  const trend = page.getByRole("region", { name: new RegExp(`^${t.trend.title}`) });
   const bars = trend.getByRole("group", { name: /^Daily spend, / });
   await expect(trend).toContainText("Total in the period: PLN 230.00");
   await bars.focus();

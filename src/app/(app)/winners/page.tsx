@@ -69,6 +69,22 @@ export default async function WinnersPage({ searchParams }: { searchParams: Prom
   const times = (value: number) => format.number(value, { maximumFractionDigits: 2 });
   const filtered = Boolean(accountId) || !includeTired || windowDays !== rules.windowDays;
 
+  /** Beside the row, or under the name where the table is narrow. */
+  const actions = (r: (typeof rows)[number], className: string) => (
+    <span className={className}>
+      <Link href={`/generator/new?winner=${r.adId}`} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+        {t("use")}
+        <span className="sr-only">: {r.name}</span>
+      </Link>
+      {r.tired && (
+        <Link href={`/generator/new?winner=${r.adId}&refresh=1`} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          {t("refresh")}
+          <span className="sr-only">: {r.name}</span>
+        </Link>
+      )}
+    </span>
+  );
+
   return (
     <div className="group/live grid gap-10">
       {header}
@@ -92,6 +108,7 @@ export default async function WinnersPage({ searchParams }: { searchParams: Prom
               id="winners-window"
               name="window"
               defaultValue={String(windowDays)}
+              allValue={String(windowDays)}
               className={cn(windowDays !== rules.windowDays && "font-medium shadow-[inset_0_0_0_1px_var(--foreground)]")}
               options={SCORE_WINDOWS.map((n) => ({ value: String(n), label: t("filters.days", { count: n }) }))}
             />
@@ -146,7 +163,7 @@ export default async function WinnersPage({ searchParams }: { searchParams: Prom
                 <TableHead className="hidden text-right @2xl:table-cell">{t("columns.qualified")}</TableHead>
                 <TableHead className="hidden text-right @4xl:table-cell">{t("columns.frequency")}</TableHead>
                 <TableHead className="hidden @xl:table-cell">{t("columns.tired")}</TableHead>
-                <TableHead>
+                <TableHead className="hidden @md:table-cell">
                   <span className="sr-only">{t("columns.actions")}</span>
                 </TableHead>
               </TableRow>
@@ -155,13 +172,16 @@ export default async function WinnersPage({ searchParams }: { searchParams: Prom
               {rows.map((r) => (
                 <TableRow key={r.adId}>
                   <TableCell className="hidden @md:table-cell">
-                    <AdImage adId={r.adId} image={r.image} alt={t("thumbAlt", { name: r.name })} className="size-10 max-w-none rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
+                    <AdImage small adId={r.adId} image={r.image} alt={t("thumbAlt", { name: r.name })} className="size-10 max-w-none rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
                   </TableCell>
                   <TableCell>
-                    {/* The cap sits inside the cell (a <td>'s max-width is undefined); on a phone the name gets what CPL and the actions leave. */}
-                    <Link href={`/ads/${r.adId}`} className="block max-w-[min(16rem,100cqw_-_16rem)] min-w-16 truncate font-medium underline-offset-4 hover:underline">
-                      {r.name}
-                    </Link>
+                    {/* The cap sits inside the cell (a <td>'s max-width is undefined); on a phone the name gets what CPL leaves, with the actions under it. */}
+                    <div className="grid max-w-[min(16rem,100cqw_-_9.5rem)] min-w-16 justify-items-start gap-2 @md:max-w-[min(16rem,100cqw_-_19.5rem)]">
+                      <Link href={`/ads/${r.adId}`} className="line-clamp-2 max-w-full font-medium break-words whitespace-normal underline-offset-4 hover:underline @md:line-clamp-1">
+                        {r.name}
+                      </Link>
+                      {actions(r, "flex flex-wrap gap-1.5 @md:hidden")}
+                    </div>
                   </TableCell>
                   <TableCell className="hidden text-text-secondary @3xl:table-cell">
                     <span className="block max-w-48 truncate">{r.accountName}</span>
@@ -184,19 +204,8 @@ export default async function WinnersPage({ searchParams }: { searchParams: Prom
                   <TableCell className="hidden text-right tabular-nums @2xl:table-cell">{format.number(r.qualified)}</TableCell>
                   <TableCell className="hidden text-right tabular-nums @4xl:table-cell">{r.frequency === null ? "—" : format.number(r.frequency, { maximumFractionDigits: 1 })}</TableCell>
                   <TableCell className="hidden @xl:table-cell">{r.tired ? <AdScoreBadges score={{ badge: "neutral", tired: true, reasons: r.reasons, currency: r.currency }} /> : <span className="text-muted-foreground">{t("notTired")}</span>}</TableCell>
-                  <TableCell>
-                    <span className="flex flex-col items-end gap-1.5">
-                      <Link href={`/generator/new?winner=${r.adId}`} className={buttonVariants({ variant: "secondary", size: "sm" })}>
-                        {t("use")}
-                        <span className="sr-only">: {r.name}</span>
-                      </Link>
-                      {r.tired && (
-                        <Link href={`/generator/new?winner=${r.adId}&refresh=1`} className={buttonVariants({ variant: "ghost", size: "sm" })}>
-                          {t("refresh")}
-                          <span className="sr-only">: {r.name}</span>
-                        </Link>
-                      )}
-                    </span>
+                  <TableCell className="hidden @md:table-cell">
+                    {actions(r, "flex flex-col items-end gap-1.5")}
                   </TableCell>
                 </TableRow>
               ))}

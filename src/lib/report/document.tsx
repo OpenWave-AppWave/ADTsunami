@@ -51,7 +51,9 @@ const words = (value: string, width: number, weight: 400 | 500 = 400) => (
 /** A change as an arrow, a signed percentage and a word: the colour only repeats what the word says. */
 function Delta({ k, change, better }: { k: Kit; change: Change; better: Better }) {
   const style = text(SIZE.label, COLOR.secondary);
-  if (change === null || change === "new" || change === 0) return <Text style={style}>{k.t(`report.change.${change === null ? "none" : change === 0 ? "same" : "new"}`)}</Text>;
+  if (change === null || change === "new") return <Text style={style}>{k.t(`report.change.${change === null ? "none" : "new"}`)}</Text>;
+  // One that rounds to 0% has no direction to show.
+  if (!/[1-9]/.test(k.signed(change))) return <Text style={style}>{k.t("report.change.same")}</Text>;
   const good = better === null || Math.abs(change) < NOTABLE ? null : change > 0 === (better === "up");
   const color = good === null ? COLOR.secondary : good ? COLOR.success : COLOR.destructive;
   return (

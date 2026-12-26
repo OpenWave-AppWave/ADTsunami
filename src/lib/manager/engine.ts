@@ -55,6 +55,7 @@ export type AdFact = {
   /** "Unknown", not "zero": some of its leads may not have reached us (`LeadKnowledge.unknown`), so nothing is proposed by them. */
   leadsUnread?: boolean;
   adsetId: string | null;
+  campaignId?: string | null;
   active: boolean;
   /** Meta rejected it, and neither it nor anything above it is switched off. */
   rejected: boolean;
@@ -70,7 +71,7 @@ export type AdFact = {
   /** Over the last 7 days, and how many of them had spend. */
   spend7: number;
   days7: number;
-  /** Days since it, its ad set or its campaign was last changed through ADTsunami; null: never. */
+  /** Days since it, its ad set or its campaign was last changed here, or its switch or budget in Ads Manager; null: not that we know. */
   adsetChangedDaysAgo: number | null;
   tired: boolean;
   /** Over 7 days (012); null without a reach reading. */
@@ -94,7 +95,7 @@ export type AdsetFact = {
   deliveryDays: number;
   spend7: number;
   days7: number;
-  /** Days since it, its campaign or one of its ads was last changed through ADTsunami; null: never. */
+  /** Days since it, its campaign or one of its ads was last changed, as on the ad. */
   changedDaysAgo: number | null;
 };
 
@@ -113,7 +114,7 @@ export type BudgetFact = {
   leads7: number;
   /** Days of the 7 it spent at least `scaleSpentShare` of its budget. */
   daysNearBudget: number;
-  /** Days since it or anything in or above it was last changed through ADTsunami; null: never. */
+  /** Days since it or anything in or above it was last changed, as on the ad. */
   changedDaysAgo: number | null;
 };
 
@@ -176,6 +177,12 @@ export type Snapshot = {
   stake?: number;
   /** The campaign's own maximum CPL, when that was the basis. */
   maxCpl?: number;
+  /**
+   * A cut whose saving the pauses proposed beside it bring already (`stillCovered`): what was spent a day, and by what they
+   * pause. Members do not see it, or one saving would stand there twice; autopilot makes it when the pauses are not made, and
+   * keeps the names of those that still waited then (`waiting`).
+   */
+  covered?: { spent: number; by: { id: string; name: string; spent: number }[]; waiting?: string[] };
   /** The tired ad a `swap_creative` replaces. */
   tired?: { id: string; name: string };
   frequency?: number | null;
@@ -233,6 +240,12 @@ const cplOf = (spend: number, leads: number) => (leads > 0 ? spend / leads : nul
 const about = (v: number) => (v >= 10 ? Math.round(v) : round2(v));
 /** What an object spends on a day it runs, over the last 7 days; 0 when it spent nothing. */
 const perDay = (o: { spend7: number; days7: number }) => (o.days7 > 0 ? o.spend7 / o.days7 : 0);
+
+/** Whether what is off (`paused`) brings a covered cut's saving: without it no more is spent than the lower budget. */
+export function stillCovered({ covered, budgetAfter }: Pick<Snapshot, "covered" | "budgetAfter">, paused: Set<string>) {
+  const made = covered?.by.filter((o) => paused.has(o.id)) ?? [];
+  return covered !== undefined && made.length > 0 && atMost(made.reduce((left, o) => left - o.spent, covered.spent), budgetAfter ?? 0);
+}
 
 export type CostBasis = { basis: "campaign" | "target" | "average"; cpl: number };
 
@@ -347,6 +360,10 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
     out.push({ kind: "pause_ad", level: "ad", objectId: ad.id, objectName: ad.name, snapshot: judged(ad, reason), proposed: { type: "pause", objectType: "ad" } });
   }
 
+  /** What the pauses proposed above take of a budget, by the last 7 days. */
+  const pausedOf = (b: BudgetFact) =>
+    [...f.ads.filter((a) => paused.has(a.id) && (b.type === "campaign" ? a.campaignId : a.adsetId) === b.id), ...f.adsets.filter((s) => stopped.has(s.id) && s.campaignId === b.id)].filter((o) => o.spend7 > 0).map((o) => ({ id: o.id, name: o.name, spent: o.spend7 / b.days7 }));
+
   const ceiling = f.weeklyCap !== null && atLeast(f.weekSpend, rules.ceilingShare * f.weeklyCap);
   // Raised one after another: a member may accept all of them, so each leaves less room for the next.
   let total = f.budgetsTotal;
@@ -360,9 +377,12 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
     if ((cpl === null || atLeast(cpl, rules.cutCpl * cost.cpl)) && atLeast(b.spend7, rules.cutSpend * cost.cpl)) {
       const after = budgetStep(b.daily, rules.stepPct, -1);
       if (after < b.daily) {
+        // One saving, one card: what the pauses leave may already spend no more than the lower budget.
+        const covered = { spent: perDay(b), by: pausedOf(b) };
+        const isCovered = stillCovered({ covered, budgetAfter: after }, new Set(covered.by.map((o) => o.id)));
         // It saves only what is really spent above the new budget.
         const less = Math.min(b.daily, perDay(b)) - after;
-        out.push({ kind: "cut_budget", level: b.type, objectId: b.id, objectName: b.name, snapshot: { ...figures, budgetAfter: after, reasons: [cpl === null ? "no_leads" : "cpl_high"], ...saves(less), ...stake(b.daily - after) }, proposed: { type: "budget", objectType: b.type, before: b.daily, after } });
+        out.push({ kind: "cut_budget", level: b.type, objectId: b.id, objectName: b.name, snapshot: { ...figures, budgetAfter: after, reasons: [cpl === null ? "no_leads" : "cpl_high"], ...(isCovered ? { covered } : { ...saves(less), ...stake(b.daily - after) }) }, proposed: { type: "budget", objectType: b.type, before: b.daily, after } });
       }
       continue;
     }

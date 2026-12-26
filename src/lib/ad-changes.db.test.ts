@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountEvent, adAccount, adChange, campaign, changePreview, metaConnection, notification } from "@/db/schema";
-import { applyChange, CHANGES_PER_WINDOW, type ChangeRequest, LIVE_READS_PER_MINUTE, liveCampaign, MAY_HAVE_LANDED, previewChange } from "@/lib/ad-changes";
+import { applyChange, CHANGES_PER_WINDOW, type ChangeRequest, closeInterrupted, LIVE_READS_PER_MINUTE, liveCampaign, MAY_HAVE_LANDED, previewChange, refusalDetail, writeError } from "@/lib/ad-changes";
 import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
 import { db } from "@/lib/db";
 import { appsecretProof } from "@/lib/meta-graph";
@@ -147,7 +147,7 @@ describe("applyChange", () => {
 
     answer = async () => json({ error: { message: "too low", type: "OAuthException", code: 100, error_subcode: 1885272 } }, 400);
     const refused = await budget("100");
-    expect(await applyChange(memberId, { ...refused, confirmName: " kampania  TESTOWA" })).toEqual({ ok: false, error: "budget_refused" });
+    expect(await applyChange(memberId, { ...refused, confirmName: " kampania  TESTOWA" })).toEqual({ ok: false, error: "budget_refused", detail: "too low" });
     expect(writes.map((w) => w.body.split("&")[0])).toEqual(["daily_budget=100"]);
     const [row] = (await rows()).filter((r) => r.idempotencyKey === refused.key);
     expect(row).toMatchObject({ state: "failed", errorCode: "budget_refused", before: "15000", after: "100", currency: "PLN", readBack: "15000", appliedAt: null });
@@ -198,7 +198,7 @@ describe("applyChange", () => {
     const recent = Array.from({ length: CHANGES_PER_WINDOW }, (_, i) => ({ connectionId, source: "native" as const, adAccountId: ACCOUNT, campaignId: CAMPAIGN, objectType: "ad" as const, objectId: `${Date.now()}${i}`, objectName: "Ad", field: "status" as const, before: "active", after: "paused", requestedBy: member.userId, idempotencyKey: randomUUID() }));
     const ids = await db.insert(adChange).values(recent).returning({ id: adChange.id });
     for (const { id } of ids) await db.update(adChange).set({ state: "failed", errorCode: "interrupted" }).where(eq(adChange.id, id));
-    expect(await applyChange(member.userId, await previewed(pause(), member.userId))).toEqual({ ok: false, error: "rate_limited" });
+    expect(await applyChange(member.userId, await previewed(pause(), member.userId))).toEqual({ ok: false, error: "change_limit" });
     expect(writes).toEqual([]);
   });
 
@@ -212,7 +212,7 @@ describe("applyChange", () => {
     // Both previews first (the fake shares one live status), then the two changes at the same moment.
     const requests = await Promise.all([previewed(pause(), member.userId), previewed({ ...pause(), id: OTHER_CAMPAIGN }, member.userId)]);
     const both = await Promise.all(requests.map((r) => applyChange(member.userId, r)));
-    expect(both.map((r) => (r.ok ? "ok" : r.error)).sort()).toEqual(["ok", "rate_limited"]);
+    expect(both.map((r) => (r.ok ? "ok" : r.error)).sort()).toEqual(["change_limit", "ok"]);
     expect(writes).toHaveLength(1);
   });
 });
@@ -297,6 +297,65 @@ describe("a write Meta did not answer", () => {
   });
 });
 
+describe("what a confirmation answers", () => {
+  let me: string;
+  beforeAll(async () => {
+    const member = await createMember(`changes.answers.${randomBytes(3).toString("hex")}@db-test.example`, "Asking Tester", "db-test-password-1234");
+    if (!member.ok) throw new Error("member");
+    me = member.userId;
+  });
+  const budget = (after: string): ChangeRequest => ({ key: randomUUID(), type: "campaign", id: CAMPAIGN, field: "daily_budget", before: "15000", after });
+
+  it("gives Meta's own words for a refused switch or budget, as plain text and cut", async () => {
+    answer = async () => json({ error: { message: "technical", code: 100, error_user_title: "Budżet", error_user_msg: `<b>Minimum</b> to 80,00 zł. ${"x".repeat(400)}` } }, 400);
+    for (const [request, error] of [[budget("16000"), "budget_refused"], [pause(), "change_refused"]] as const) {
+      const result = await applyChange(me, await previewed(request, me));
+      if (result.ok) throw new Error("taken");
+      expect(result).toMatchObject({ error, detail: expect.stringMatching(/^Budżet: Minimum to 80,00 zł\. x+/) });
+      expect(result.detail?.length).toBeLessThanOrEqual(300);
+    }
+    // Its key is spent; the next one, read anew, goes through with the amount typed then.
+    answer = accept;
+    expect(await applyChange(me, await previewed(budget("16500"), me))).toEqual({ ok: true, readBack: "16500" });
+  });
+
+  it.each([["an old value for a moment", 2, "paused"], ["the old value for longer", 9, "active"]] as const)("reads again when Meta still shows %s after it took a pause", async (_, later, readBack) => {
+    await db.update(adAccount).set({ syncRequestedAt: null }).where(eq(adAccount.id, ACCOUNT));
+    await db.update(campaign).set({ statusAt: null }).where(eq(campaign.id, CAMPAIGN));
+    answer = async () => {
+      landsAt = reads + later;
+      return json({ success: true });
+    };
+    expect(await applyChange(me, await previewed(pause(), me))).toEqual({ ok: true, readBack });
+    const [copy] = await db.select({ status: campaign.status, statusAt: campaign.statusAt }).from(campaign).where(eq(campaign.id, CAMPAIGN));
+    const [{ at }] = await db.select({ at: adAccount.syncRequestedAt }).from(adAccount).where(eq(adAccount.id, ACCOUNT));
+    // The old value is not written into our copy as if it were new: the next sync reads it.
+    expect([copy.status, copy.statusAt === null, at !== null]).toEqual(readBack === "paused" ? ["paused", false, false] : ["active", true, true]);
+  });
+
+  it("shows no token or key that stands in Meta's words", () => {
+    const detail = (message: string) => refusalDetail({ error: { message } });
+    const token = "EAAB" + "x9".repeat(40);
+    expect(detail(`Error validating access_token=${token}, try again`)).toBe("Error validating …, try again");
+    expect(detail(`Bad EAABshort12 and key ${"ab12".repeat(10)}.`)).toBe("Bad … and key ….");
+    // Ids, amounts and long words stay.
+    expect(detail("Ad set 23850000000000123: minimum 80,00 zł (error_subcode 1885272)")).toBe("Ad set 23850000000000123: minimum 80,00 zł (error_subcode 1885272)");
+  });
+
+  it("says that Meta asks to wait, not to try in a minute", async () => {
+    answer = async () => json({ error: { message: "limit", code: 17 } }, 400);
+    expect(await applyChange(me, await previewed(pause(), me))).toEqual({ ok: false, error: "provider_limit" });
+  });
+
+  it("reads Zernio's code before its status", () => {
+    const said = (status: number, code: string, field: "status" | "daily_budget" = "daily_budget") => writeError("zernio", { ok: true, status, headers: new Headers(), body: { error: { code } } }, field);
+    expect([said(403, "ads_allowance_exceeded"), said(403, "ads_allowance_exceeded", "status"), said(402, "payment_required")]).toEqual(Array(3).fill("zernio_payment_required"));
+    expect(said(403, "usage_limit_reached")).toBe("zernio_usage_limit_reached");
+    expect(said(403, "ads_connection_read_only")).toBe("no_write_permission");
+    expect(said(409, "conflict")).toBe("budget_not_here");
+  });
+});
+
 describe("the campaign page's live read", () => {
   it(`reads Meta at most ${LIVE_READS_PER_MINUTE} times a minute per member, then shows our copy`, async () => {
     const member = randomUUID();
@@ -304,6 +363,24 @@ describe("the campaign page's live read", () => {
     expect(await liveCampaign(member, CAMPAIGN)).toBeNull();
     expect(reads).toBe(LIVE_READS_PER_MINUTE);
     expect(await liveCampaign(randomUUID(), CAMPAIGN)).not.toBeNull();
+  });
+});
+
+describe("a change the server did not live to finish", () => {
+  const stuck = async (objectId: string, minutes: number, field: "status" | "create" = "status") => {
+    const row = { connectionId, source: "native" as const, adAccountId: ACCOUNT, objectType: "campaign" as const, objectId, objectName: "Przerwana", field, before: field === "status" ? "active" : "", after: field === "status" ? "paused" : "{}", requestedBy: memberId, idempotencyKey: randomUUID(), requestedAt: new Date(Date.now() - minutes * 60_000) };
+    return (await db.insert(adChange).values(row).returning({ id: adChange.id }))[0].id;
+  };
+  const stateOf = async (id: string) => (await db.select({ code: adChange.errorCode }).from(adChange).where(eq(adChange.id, id)))[0].code;
+
+  it("is closed as interrupted, told and noted in the team history; one that a slow copy may still be running and one that makes something are left", async () => {
+    const [old, young, making] = [await stuck("94101", 11), await stuck("94102", 9), await stuck("94103", 11, "create")];
+    expect(await closeInterrupted()).toBeGreaterThanOrEqual(1);
+    expect([await stateOf(old), await stateOf(young), await stateOf(making)]).toEqual(["interrupted", null, null]);
+    expect(await db.select({ channel: notification.channel }).from(notification).where(eq(notification.subjectId, old))).toEqual([{ channel: "email" }]);
+    const events = await db.select({ detail: accountEvent.detail }).from(accountEvent).where(and(eq(accountEvent.actorId, memberId), eq(accountEvent.type, "ad_change_failed")));
+    expect(events.map((e) => e.detail)).toContain("campaign 94101 Przerwana · status: active → paused · interrupted");
+    for (const id of [young, making]) await db.update(adChange).set({ state: "failed", errorCode: "refused" }).where(eq(adChange.id, id));
   });
 });
 

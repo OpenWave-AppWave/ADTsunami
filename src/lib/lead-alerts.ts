@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import type { LeadAlertKind } from "@/lib/lead-messages";
 import { isLocale, type Locale } from "@/lib/locale";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
-import { postSlack, slackWebhookUrl } from "@/lib/slack";
+import { postSlack, type SlackError, slackWebhookUrl } from "@/lib/slack";
 import { actorIsActive, type Allowed, type Result, type Tx } from "@/lib/team";
 
 // Speed to lead (feature 009): team settings, the member's own alert preference, routing and alerts of new leads, and
@@ -20,7 +20,8 @@ const resolved = sql`(${lead.organic} or ${lead.adAccountId} is not null)`;
 const routingStored = z.object({ enabled: z.boolean(), memberIds: z.array(z.string()), next: z.number().int().min(0) });
 // Feature 017 added the meeting reminder: settings saved before it read with its default.
 const alertsStored = z.object({ slaMinutes: z.number().int().min(1).max(1440), includeContact: z.boolean(), meetingReminderMinutes: z.number().int().min(5).max(1440).default(60) });
-const slackStored = z.object({ url: z.string(), last4: z.string(), locale: z.string() });
+// `refusedAt`: the last message Slack refused, until a later one goes out or a webhook is saved anew.
+const slackStored = z.object({ url: z.string(), last4: z.string(), locale: z.string(), refusedAt: z.iso.datetime().optional() });
 export const DEFAULT_ALERTS = { slaMinutes: 15, includeContact: false, meetingReminderMinutes: 60 };
 
 /** Team settings stored as JSON in `app_setting` (features 009, 010, 012, 014, 019 and 028). */
@@ -55,7 +56,7 @@ export async function leadSettings() {
   return {
     routing: { enabled: routing?.enabled ?? false, memberIds: routing?.memberIds ?? null },
     alerts,
-    slack: saved ? { last4: saved.last4, updatedAt: slack[0].updatedAt, updatedBy: slack[0].updatedBy } : null,
+    slack: saved ? { last4: saved.last4, updatedAt: slack[0].updatedAt, updatedBy: slack[0].updatedBy, refusedAt: saved.refusedAt ? new Date(saved.refusedAt) : null } : null,
   };
 }
 
@@ -112,18 +113,41 @@ export async function removeSlack(memberId: string, allowed: Allowed = (tx) => a
   });
 }
 
-/** The decrypted Slack webhook and its message language, for the outbox only. */
-export type SlackTarget = { url: string; locale: Locale };
+/** The decrypted Slack webhook and its message language, for the outbox only; `sealed`: the address as it is stored. */
+export type SlackTarget = { url: string; locale: Locale; sealed: string };
 export async function slackWebhook(): Promise<SlackTarget | null> {
   const saved = await readSetting("slack", slackStored);
-  return saved ? { url: decryptSecret(saved.url, SLACK_AAD), locale: isLocale(saved.locale) ? saved.locale : "pl" } : null;
+  return saved ? { url: decryptSecret(saved.url, SLACK_AAD), locale: isLocale(saved.locale) ? saved.locale : "pl", sealed: saved.url } : null;
+}
+
+/** When Slack last refused a message and none went out since; null when it takes them, or no webhook is saved. */
+export async function slackRefusedAt(): Promise<Date | null> {
+  const refusedAt = (await readSetting("slack", slackStored))?.refusedAt;
+  return refusedAt ? new Date(refusedAt) : null;
+}
+
+/**
+ * Posts to the team's webhook and keeps in its setting whether Slack refused the message, so that the team sees it. Only
+ * for the address that was used: one saved meanwhile refused nothing. `updated_at` stays the time a member saved it.
+ */
+export async function postToSlack({ url, sealed }: SlackTarget, text: string, post = postSlack): Promise<SlackError | null> {
+  const error = await post(url, text);
+  if (error === "slack_unavailable") return error;
+  const value = error ? sql`jsonb_set(value::jsonb, '{refusedAt}', to_jsonb(${new Date().toISOString()}::text))` : sql`value::jsonb - 'refusedAt'`;
+  try {
+    await db.execute(sql`update app_setting set value = (${value})::text where name = 'slack' and value::jsonb ->> 'url' = ${sealed} ${error ? sql`` : sql`and value::jsonb ->> 'refusedAt' is not null`}`);
+  } catch {
+    // Not worth an error: the caller would post the message again.
+    console.error("slack: its answer was not kept");
+  }
+  return error;
 }
 
 /** Posts `text` to the saved Slack webhook. */
 export async function sendSlackTest(text: string): Promise<Result> {
   const slack = await slackWebhook();
   if (!slack) return { ok: false, error: "not_found" };
-  const error = await postSlack(slack.url, text);
+  const error = await postToSlack(slack, text);
   return error ? { ok: false, error } : { ok: true };
 }
 

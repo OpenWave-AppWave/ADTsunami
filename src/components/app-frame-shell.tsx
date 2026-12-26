@@ -11,6 +11,7 @@ import { SIDEBAR_COLLAPSED, SIDEBAR_COOKIE } from "@/components/sidebar-cookie";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { GLYPHS, LogoMark, Wordmark } from "@/components/wave-mark";
 import { authClient } from "@/lib/auth-client";
+import { forgetUnsavedAds } from "@/lib/unsaved-ad";
 
 // Server Components cannot rewrite cookies; one request per page load lets better-auth renew the 7-day session cookie.
 let renewed = false;
@@ -24,7 +25,7 @@ export function AppFrameShell({
   children,
 }: {
   collapsed: boolean;
-  user: { name: string; email: string };
+  user: { id: string; name: string; email: string };
   newLeads: number;
   /** Changes AI assistants proposed that wait for a member. */
   proposals: number;
@@ -38,6 +39,8 @@ export function AppFrameShell({
     renewed = true;
     void authClient.getSession();
   }, []);
+
+  useEffect(() => forgetUnsavedAds(user.id), [user.id]);
 
   const group = (g: (typeof NAV_GROUPS)[number]): NavGroup => ({
     label: g.key ? t(`groups.${g.key}`) : undefined,
@@ -55,6 +58,7 @@ export function AppFrameShell({
 
   async function signOut() {
     await authClient.signOut();
+    forgetUnsavedAds();
     router.replace("/sign-in");
     router.refresh();
   }

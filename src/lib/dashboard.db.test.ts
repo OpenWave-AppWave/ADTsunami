@@ -94,6 +94,21 @@ describe("waiting for contact", () => {
     expect([waiting.meetingsToday, waiting.nextMeetings]).toEqual([0, []]);
   });
 
+  it("of many waiting leads lists the five longest by their first names, those of one moment always in the same order", async () => {
+    await db.execute(sql`delete from lead`);
+    const id = (n: number) => `00000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
+    const names = ["  Ewa Nowak", "Jan\u00a0Maria Kowal", null, "Ola\tLis", "Piotr", "Adam Wilk"];
+    // The first six came at the same moment, two days ago; the last ones are the newest. Written in the opposite order.
+    await db.insert(lead).values(
+      Array.from({ length: 30 }, (_, n) => ({ id: id(n), metaLeadId: `N${n}`, source: "zernio" as const, adAccountId: "901", fullName: n < 6 ? names[n] : `Nowy Lead ${n}`, createdTime: new Date(now.getTime() - (n < 6 ? 2 * 86_400_000 : (30 - n) * 60_000)) })).reverse(),
+    );
+    const waiting = await waitingForContact(memberId, now);
+    expect(waiting.oldest.map((l) => [l.id, l.firstName])).toEqual([[id(0), "Ewa"], [id(1), "Jan"], [id(2), null], [id(3), "Ola"], [id(4), "Piotr"]]);
+    expect(waiting.oldest[0].createdTime).toEqual(new Date(now.getTime() - 2 * 86_400_000));
+    // Waiting from 1 to 24 minutes, and the six.
+    expect(waiting.ages).toEqual({ "5m": 25, "1h": 6, "24h": 6 });
+  });
+
   it("counts today's booked meetings (Warsaw day) and lists the next three with their time and first name only (feature 017)", async () => {
     await db.execute(sql`delete from lead`);
     const meeting = (metaLeadId: string, meetingAt: string, extra: Partial<typeof lead.$inferInsert> = {}) => ({

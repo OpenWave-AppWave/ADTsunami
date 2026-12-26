@@ -17,6 +17,7 @@ import { knowLeads } from "@/test/leads-known";
 import type { CopyPackage } from "./schema";
 import { type BriefInput, duplicateBrief, getBrief, saveBrief, saveRunwareKey, setUploadReference } from "./service";
 import { openStep, reachedStep } from "./steps";
+import { writingOf } from "./writing";
 
 // Feature 024. Meta is a stubbed fetch holding one Page with one form, one ad set and whatever a publish creates; the AI
 // is a stub passed in. These tests own the ad account 4241 and every brief.
@@ -360,7 +361,7 @@ describe("where and for how much", () => {
     expect(await choosePicture(id, memberId, video.coverId)).toEqual({ ok: false, error: "not_found" });
     const start = await placeStart(memberId, id);
     if (!start.ok) throw new Error(start.error);
-    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, pageId: PAGE, pageName: "Ogrody", instagramId: null, websiteUrl: "https://ogrody.example", dailyBudget: "50", form: { kind: "existing", id: "6241" } }, words: null })).toEqual({ ok: true });
+    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, pageId: PAGE, pageName: "Ogrody", instagramId: null, websiteUrl: "https://ogrody.example", dailyBudget: "50", form: { kind: "existing", id: "6241" } }, words: null })).toMatchObject({ ok: true });
     expect(await summaryOf(id, memberId)).toMatchObject({ ok: true, plan: { imageId: video.coverId, video: { id: video.id, durationMs: 12_000 } } });
     expect(await choosePicture(id, memberId, imageId)).toEqual({ ok: true });
     const shown = await summaryOf(id, memberId);
@@ -374,13 +375,57 @@ describe("where and for how much", () => {
     if (!start.ok) throw new Error(start.error);
     const place = { ...start.draft, dailyBudget: "33", form: { kind: "existing" as const, id: "6241" } };
     const words = { introHeadline: "Wycena", introText: "Dwa pytania.", thanksHeadline: "Dziękujemy", thanksText: "Oddzwonimy.", thanksButton: "Strona" };
-    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place, words })).toEqual({ ok: true });
+    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place, words })).toMatchObject({ ok: true });
     expect((await opened(id)).versions).toHaveLength(1);
-    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place, words: { ...words, thanksHeadline: "Super!" } })).toEqual({ ok: true });
+    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place, words: { ...words, thanksHeadline: "Super!" } })).toMatchObject({ ok: true });
     const found = await opened(id);
     expect(found).toMatchObject({ step: "check", flow: { imageId, place: { dailyBudget: "33" } } });
     expect(found.versions[0].pkg.form?.thankYou.headline).toBe("Super!");
     expect(await placeStart(memberId, id)).toMatchObject({ ok: true, draft: { dailyBudget: "33" } });
+  });
+
+  it("keeps what another member saved meanwhile until this one decides", async () => {
+    const { id } = await withPicture();
+    const start = await placeStart(memberId, id);
+    if (!start.ok) throw new Error(start.error);
+    const { mark } = start;
+    const budget = (dailyBudget: string) => ({ accountId: ACCOUNT, place: { ...start.draft, dailyBudget, form: { kind: "existing" as const, id: "6241" } }, words: null });
+    const kept = async () => (await opened(id)).flow.place?.dailyBudget;
+    const elsewhere = { ok: false, error: "changed_elsewhere" };
+    // Both opened the step; the first one keeps 120.
+    const first = await savePlace(id, memberId, { ...budget("120"), known: mark, auto: true });
+    if (!first.ok) throw new Error(first.error);
+    expect(await savePlace(id, memberId, { ...budget("60"), known: mark, auto: true })).toEqual(elsewhere);
+    expect(await savePlace(id, memberId, { ...budget("60"), known: mark })).toEqual(elsewhere);
+    expect(await kept()).toBe("120");
+    // The first one goes on from what they kept, also when an answer is lost.
+    expect(await savePlace(id, memberId, { ...budget("130"), known: first.mark, auto: true })).toMatchObject({ ok: true });
+    expect(await savePlace(id, memberId, { ...budget("130"), known: first.mark, auto: true })).toMatchObject({ ok: true });
+    const next = await savePlace(id, memberId, { ...budget("140"), known: first.mark, sent: budget("130"), auto: true });
+    expect(next).toMatchObject({ ok: true });
+    // What the step opens with now is what the last save answered.
+    const again = await placeStart(memberId, id);
+    expect(again.ok && next.ok && again.mark === next.mark).toBe(true);
+    // Decided: theirs give way.
+    expect(await savePlace(id, memberId, { ...budget("60"), auto: true })).toMatchObject({ ok: true });
+    expect(await kept()).toBe("60");
+  });
+
+  it("makes one version of the form's words typed in one go, and answers what comes after them", async () => {
+    const { id } = await withPicture();
+    const start = await placeStart(memberId, id);
+    if (!start.ok) throw new Error(start.error);
+    const place = { ...start.draft, dailyBudget: "33", form: { kind: "new" as const, name: "Nowy", privacyUrl: "https://ogrody.example/prywatnosc", questions: [0] } };
+    let known = start.mark;
+    for (const thanksHeadline of ["S", "Sup", "Super!"]) {
+      const saved = await savePlace(id, memberId, { accountId: ACCOUNT, place, words: { ...start.words, thanksHeadline }, known, auto: true });
+      if (!saved.ok) throw new Error(saved.error);
+      known = saved.mark;
+    }
+    const found = await opened(id);
+    expect(found.versions).toHaveLength(2);
+    expect(found.versions[0].pkg.form?.thankYou.headline).toBe("Super!");
+    expect((await writingOf(id))?.texts?.versionId).toBe(found.versions[0].id);
   });
 });
 
@@ -505,7 +550,7 @@ describe("the goal of an ad (feature 022)", () => {
     pixels = [{ id: "777", name: "Sklep" }];
     const { id, start } = await pictured("sales");
     expect(start.draft).toMatchObject({ websiteUrl: "", pixel: { id: "777", event: "PURCHASE" } });
-    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, websiteUrl: "https://sklep.example", dailyBudget: "33" }, words: null })).toEqual({ ok: true });
+    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, websiteUrl: "https://sklep.example", dailyBudget: "33" }, words: null })).toMatchObject({ ok: true });
     expect(await summaryOf(id, memberId)).toMatchObject({ ok: true, plan: { goal: "sales", cta: "SHOP_NOW", pixel: { id: "777", name: "Sklep", event: "PURCHASE" } } });
     // The pixel left the account since: nothing to confirm, and the step has no choice to keep.
     pixels = [{ id: "778", name: "Nowy" }];
@@ -516,7 +561,7 @@ describe("the goal of an ad (feature 022)", () => {
   it("keeps the WhatsApp chat a member chose when Meta does not answer about its number, and drops it when it is gone", async () => {
     const { id, start } = await pictured("messages");
     const chat = { app: "whatsapp" as const, greeting: "Dzień dobry!", questions: ["Ile to kosztuje?"] };
-    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, pageId: PAGE, pageName: "Ogrody", instagramId: null, dailyBudget: "33", chat }, words: null })).toEqual({ ok: true });
+    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, pageId: PAGE, pageName: "Ogrody", instagramId: null, dailyBudget: "33", chat }, words: null })).toMatchObject({ ok: true });
     try {
       whatsapp = null;
       expect((await placeStart(memberId, id)).ok).toBe(false);
@@ -530,7 +575,7 @@ describe("the goal of an ad (feature 022)", () => {
   it.each(["traffic", "messages"] as const)("creates an ad from its steps and points the next one at its campaign: %s", async (goal) => {
     const { id, start } = await pictured(goal);
     const page = { pageId: PAGE, pageName: "Ogrody", instagramId: null };
-    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, ...page, dailyBudget: "33", websiteUrl: "https://ogrody.example/oferta" }, words: null })).toEqual({ ok: true });
+    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, ...page, dailyBudget: "33", websiteUrl: "https://ogrody.example/oferta" }, words: null })).toMatchObject({ ok: true });
     const shown = await summaryOf(id, memberId);
     if (!shown.ok) throw new Error(shown.error);
     expect(shown.plan).toMatchObject(goal === "traffic" ? { goal, cta: "GET_QUOTE", websiteUrl: "https://ogrody.example/oferta" } : { goal, cta: "MESSAGE_PAGE", websiteUrl: `https://www.facebook.com/${PAGE}`, chat: { app: "messenger", questions: ["Ile to kosztuje?", "Jak zacząć?"] } });
@@ -621,7 +666,7 @@ describe("a campaign or an ad set the ad was asked for in", () => {
     if (!start.ok) throw new Error(start.error);
     expect(start).toMatchObject({ refused: null, joined: { id: "7301", pageId: PAGE, app: null, budget: { kind: "daily", units: "6000" }, ageMin: 30 }, draft: { pageId: PAGE, campaign: { kind: "existing", id: "7300", adsetId: "7301" }, dailyBudget: "" } });
     const form = { kind: "new" as const, name: "Nowy formularz", privacyUrl: "https://ogrody.example/prywatnosc", questions: [0] };
-    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, websiteUrl: "https://ogrody.example", form }, words: null })).toEqual({ ok: true });
+    expect(await savePlace(id, memberId, { accountId: ACCOUNT, place: { ...start.draft, websiteUrl: "https://ogrody.example", form }, words: null })).toMatchObject({ ok: true });
     expect(await opened(id)).toMatchObject({ step: "check", flow: { join: IN_ADSET } });
     const shown = await summaryOf(id, memberId);
     if (!shown.ok) throw new Error(shown.error);
@@ -718,6 +763,29 @@ describe("creating the ad", () => {
     meanwhile = () => savePlace(id, memberId, { accountId: ACCOUNT, place: { ...place!, dailyBudget: "70", ageMax: 40 }, words: null });
     expect((await createAd(id, memberId, shown.key, [])).ok).toBe(true);
     expect((await opened(id)).flow.place).toMatchObject({ dailyBudget: "70", ageMax: 40, campaign: { kind: "existing" } });
+  });
+
+  it("is not pointed at its old place again by a page opened before it was created, nor kept by itself meanwhile", async () => {
+    const id = await ready();
+    const old = await placeStart(memberId, id);
+    const shown = await summaryOf(id, memberId);
+    if (!old.ok || !shown.ok) throw new Error("not ready");
+    const typed = { accountId: ACCOUNT, place: { ...old.draft, dailyBudget: "70" }, words: null };
+    const elsewhere = { ok: false, error: "changed_elsewhere" };
+    const during: unknown[] = [];
+    meanwhile = async () => {
+      during.push(await savePlace(id, memberId, { ...typed, known: old.mark, auto: true }));
+      // Opened while it is being created: known, and still nothing is kept unasked.
+      const open = await placeStart(memberId, id);
+      if (open.ok) during.push(await savePlace(id, memberId, { ...typed, known: open.mark, auto: true }));
+    };
+    expect((await createAd(id, memberId, shown.key, [])).ok).toBe(true);
+    expect(during).toEqual([elsewhere, elsewhere]);
+    const made = { form: { kind: "existing" }, campaign: { kind: "existing" }, dailyBudget: "" };
+    expect((await opened(id)).flow.place).toMatchObject(made);
+    expect(await savePlace(id, memberId, { ...typed, known: old.mark, auto: true })).toEqual(elsewhere);
+    expect(await savePlace(id, memberId, { ...typed, known: old.mark })).toEqual(elsewhere);
+    expect((await opened(id)).flow.place).toMatchObject(made);
   });
 
   it("asks to look again when a choice changed after the summary, and moves a start that has passed", async () => {

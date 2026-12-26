@@ -5,6 +5,7 @@ import Link from "next/link";
 import { type ReactNode, Suspense } from "react";
 import { cn } from "cn";
 import { AdScoreBadges } from "@/components/ad-score-badges";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { DeltaChange, type DeltaWords } from "@/components/delta-change";
 import { EmptyState } from "@/components/empty-state";
 import { LiveFilterForm } from "@/components/live-filter-form";
@@ -20,6 +21,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { accountDetail } from "@/lib/ad-accounts";
 import { readObject } from "@/lib/period-figures";
 import { requireMember } from "@/lib/session";
 import { adsWithPreview } from "@/lib/ad-previews";
@@ -70,6 +72,10 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   // Ad rows carry the ad's winner, loser and fatigue badges (feature 012).
   const scores = level === "ad" ? await scoresFor(rows.map((r) => r.key)) : new Map<string, AdScoreView>();
   const currency = scope.kind === "account" ? (scopes.accounts.find((a) => a.id === scope.id)?.currency ?? "") : scope.currency;
+
+  // Nothing yet is not zero: before the first sync there are no figures to show.
+  const inScope = scopes.accounts.filter((a) => (scope.kind === "account" ? a.id === scope.id : a.currency === scope.currency));
+  const firstSync = current.spend === 0 && current.leads === 0 && (await Promise.all(inScope.map((a) => accountDetail(a.id)))).every((a) => !a?.lastSyncedAt);
 
   // Only what the page applied travels on: tabs, sort links and the export repeat the validated view.
   const preset = (PRESETS as readonly string[]).includes(view.preset) ? view.preset : "30d";
@@ -201,7 +207,8 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
             <Select
               id="stats-scope"
               name="scope"
-              defaultValue={query.get("scope") ?? ""}
+              defaultValue={scopeParam(scope)}
+              allValue={scopeParam(scope)}
               groups={[
                 { label: t("filters.currencies"), options: scopes.currencies.map((c) => ({ value: `currency:${c.currency}`, label: t("filters.allIn", { currency: c.currency }) })) },
                 { label: t("filters.accounts"), options: scopes.accounts.map((a) => ({ value: `account:${a.id}`, label: t("filters.account", { name: a.name, currency: a.currency }) })) },
@@ -210,7 +217,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
           </div>
           <div className="grid min-w-0 gap-1.5 @4xl/main:w-48">
             <Label htmlFor="stats-period">{t("filters.period")}</Label>
-            <Select id="stats-period" name="period" defaultValue={preset} options={PRESETS.map((p) => ({ value: p, label: t(`filters.presets.${p}`) }))} />
+            <Select id="stats-period" name="period" defaultValue={preset} allValue={preset} options={PRESETS.map((p) => ({ value: p, label: t(`filters.presets.${p}`) }))} />
           </div>
           {preset === "custom" && (
             <>
@@ -232,6 +239,8 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
         <p className="text-xs text-text-secondary">{t("periodLabel", { range: range(period), previous: range(previous) })}</p>
       </section>
 
+      {firstSync && <FirstSync />}
+      {!firstSync && (
       <div className="grid gap-10 transition-opacity group-has-[[data-pending]]/live:opacity-60">
         <section aria-label={t("tiles.title")}>
           <FigureRow>
@@ -366,7 +375,19 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
           )}
         </Panel>
       </div>
+      )}
     </div>
+  );
+}
+
+/** As the home page says it, in place of every figure. */
+async function FirstSync() {
+  const t = await getTranslations("dashboard.empty");
+  return (
+    <>
+      <EmptyState title={t("syncTitle")} description={t("syncBody")} />
+      <AutoRefresh everyMs={15_000} />
+    </>
   );
 }
 

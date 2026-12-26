@@ -11,3 +11,5 @@ playwright-report
 .claude
 .specify
 specs
+# Only drizzle-kit reads them; the migrations need the journal beside them.
+drizzle/meta/*_snapshot.json

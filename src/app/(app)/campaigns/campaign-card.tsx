@@ -9,12 +9,12 @@ import { FigureValue } from "@/components/figure";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { FigureKey } from "@/lib/tree-stats";
 import { LaneBadge } from "../analysis/analysis-parts";
-import { Budget, DeliveryBadge, type ItemProps, type ListRow, MainChange, parentsOf, RowMenu, RowVersusTarget, StatList, StatusSwitch, switchable, useFigure } from "./row-parts";
+import { Budget, DeliveryBadge, isOff, type ItemProps, type ListRow, MainChange, parentsOf, RowMenu, RowVersusTarget, StatList, StatusSwitch, switchable, useFigure } from "./row-parts";
 
 const MAIN = ["spend", "leads", "cpl"] as const;
 
 /** One campaign, ad set or ad as a card: what it looks like, its switch, the main figures, then the picked statistics. */
-export function CampaignCard({ stats, ...props }: ItemProps & { stats: FigureKey[] }) {
+export function CampaignCard({ stats, phone, ...props }: ItemProps & { stats: FigureKey[]; /** Those of them a phone shows. */ phone: FigureKey[] }) {
   const { row, level, currency, target, scope, changeable, selected, onSelect } = props;
   const t = useTranslations("campaigns");
   const all = useTranslations("adAccount.analysis");
@@ -83,11 +83,11 @@ export function CampaignCard({ stats, ...props }: ItemProps & { stats: FigureKey
           <div className="grid min-w-0 content-start justify-items-start gap-1.5">
             <dt className="text-xs text-text-secondary">{t("columns.verdict")}</dt>
             <dd>
-              <LaneBadge verdict={row.verdict} />
+              <LaneBadge verdict={row.verdict} off={isOff(row)} />
             </dd>
           </div>
         </dl>
-        {rest.length > 0 && <StatList of={row} stats={rest} level={level} currency={currency} className="@sm:grid-cols-2" />}
+        {rest.length > 0 && <StatList of={row} stats={rest} phone={phone} level={level} currency={currency} className="@sm:grid-cols-2" />}
       </div>
     </li>
   );

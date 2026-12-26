@@ -77,10 +77,11 @@ export function LeadThumb({ adId, adName, hasThumbnail, organic, size }: { adId:
   const t = useTranslations("leads");
   if (adId && !organic) {
     const base = `/api/ads/${encodeURIComponent(adId)}`;
+    const main = `${base}/media/0${size === 40 ? "?small" : ""}`;
     return (
       <Thumb
         size={size}
-        sources={hasThumbnail ? [`${base}/media/0`, `${base}/thumbnail`] : [`${base}/media/0`]}
+        sources={hasThumbnail ? [main, `${base}/thumbnail`] : [main]}
         alt={adName ? t("thumbAlt", { name: adName }) : t("thumbAltUnnamed")}
         emptyLabel={t("noPreview")}
       />

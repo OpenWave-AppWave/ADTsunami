@@ -6,10 +6,11 @@ import pl from "../../messages/pl.json";
 import { ad, adAccount, adChange, adWriting, appSetting, campaign, lead, type LeadAlertPreference, managerRecommendation, managerRun, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, notificationPause, oceanInbox, oceanProposal, reachCache, user, zernioDelivery } from "@/db/schema";
 import { type ChangeT, isUnknown, UNKNOWN_OUTCOMES } from "@/lib/ad-change-text";
 import { rowChanges } from "@/lib/ad-edit-words";
+import { INSTEAD_OF } from "@/lib/ad-changes";
 import { db } from "@/lib/db";
 import { alertMail, alertSlack } from "@/lib/alert-messages";
 import { alertToNotify } from "@/lib/alerts";
-import { alertSettings, type SlackTarget, slackWebhook } from "@/lib/lead-alerts";
+import { alertSettings, postToSlack, type SlackTarget, slackWebhook } from "@/lib/lead-alerts";
 import { batchMail, batchSlack, LEAD_ALERT_KINDS, type LeadAlertKind, leadAlertMail, leadAlertSlack, type LeadFacts, type Render } from "@/lib/lead-messages";
 import { isLocale, type Locale } from "@/lib/locale";
 import { postSlack, slackEscape } from "@/lib/slack";
@@ -120,7 +121,7 @@ async function prepare(row: Row, members: Member[], team: () => Promise<Team>): 
   }
   if (row.kind === "ad_change") {
     const [c] = await db
-      .select({ objectType: adChange.objectType, name: adChange.objectName, field: adChange.field, before: adChange.before, after: adChange.after, currency: adChange.currency, errorCode: adChange.errorCode, account: adAccount.name, member: user.name })
+      .select({ objectType: adChange.objectType, name: adChange.objectName, field: adChange.field, before: adChange.before, after: adChange.after, currency: adChange.currency, errorCode: adChange.errorCode, account: adAccount.name, member: user.name, insteadOf: INSTEAD_OF })
       .from(adChange)
       .leftJoin(user, eq(user.id, adChange.requestedBy))
       .leftJoin(adAccount, eq(adAccount.id, adChange.adAccountId))
@@ -301,7 +302,7 @@ type Round = { members: () => Promise<Member[]>; team: () => Promise<Team>; slac
 async function slackAll(round: Round, text: (locale: Locale) => string, label: string): Promise<Delivery> {
   const target = await round.slackTarget();
   if (!target) return { went: "nothing" };
-  const error = await round.post(target.url, text(target.locale));
+  const error = await postToSlack(target, text(target.locale), round.post);
   if (error) console.error(`notification ${label}: Slack not sent (${error})`);
   // An address Slack refuses is no better later.
   return { went: error === "slack_unavailable" ? "down" : error ? "nothing" : "sent" };

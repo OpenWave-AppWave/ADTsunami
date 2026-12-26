@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useRef, useState } from "react";
 import { DateField } from "@/components/date-field";
 import { Field } from "@/components/field";
+import { useLeaveGuard } from "@/components/leave-guard";
 import { Panel } from "@/components/panel";
 import { SegmentedControl } from "@/components/segmented-control";
 import { TideProgress } from "@/components/tide-progress";
@@ -72,6 +73,10 @@ export function EditForm({ form, back }: { form: Form; back: string }) {
   const [paused, setPaused] = useState(false);
   const [checking, startChecking] = useLongTask();
   const [saving, startSaving] = useLongTask();
+  const [done, setDone] = useState(false);
+  const typed = JSON.stringify([name, start, end, endless, strategy, amount, roas, audience, ages, automatic, picked]);
+  const [first] = useState(typed);
+  const guard = useLeaveGuard(typed !== first && !done);
 
   /** The bid as it would be sent; "invalid" when its limit cannot be read. */
   const bidValue = (): Bid | null | "invalid" => {
@@ -119,6 +124,7 @@ export function EditForm({ form, back }: { form: Form; back: string }) {
       setRefused(null);
       const result = await runLong("applyEdit", { key: review.key, type, id });
       if (result.ok) {
+        setDone(true);
         toast({ title: t("saved", { name: name.trim() }) });
         router.push(back);
         return;
@@ -439,6 +445,7 @@ export function EditForm({ form, back }: { form: Form; back: string }) {
         }}
         opener={submit}
       />
+      {guard}
     </form>
   );
 }

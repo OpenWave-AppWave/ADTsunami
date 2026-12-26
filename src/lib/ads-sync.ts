@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { ad, adAccount, adDay, adset, adWindow, campaign, campaignDay, campaignReach as campaignReachTable, metaConnection, type PeriodLevel, zernioConnect } from "@/db/schema";
 import { applyListing } from "@/lib/ad-accounts";
@@ -59,6 +59,18 @@ async function periodOf(provider: Provider | null, connection: Connection, level
   return result.value.objects;
 }
 
+/**
+ * Whether a range is read in parts from the start: what is stored of it is near what one read may bring, or the last read
+ * of the account (its sync, or "Fetch older data") ran out of time, as the first one of a very large account does.
+ */
+async function manyDays(accountId: string, since: string, until: string): Promise<boolean> {
+  const { rows } = await db.execute<{ many: boolean }>(sql`
+    select exists (select 1 from ad_account where id = ${accountId} and last_sync_error = 'deadline')
+      or exists (select 1 from ad_backfill where ad_account_id = ${accountId} and error = 'deadline')
+      or exists (select 1 from ad_day where ad_account_id = ${accountId} and day between ${since} and ${until} offset ${graph.MANY_DAYS}) many`);
+  return rows[0].many;
+}
+
 /** The calls for one connection, with its credentials; null when a Zernio connection has no team key any more. */
 export async function providerFor(connection: Connection, timeoutMs = WORKER_TIMEOUT_MS): Promise<Provider | null> {
   // However many pages: done before the lease of the job that asks ends.
@@ -67,7 +79,7 @@ export async function providerFor(connection: Connection, timeoutMs = WORKER_TIM
     const credentials = nativeCredentials(connection);
     return {
       list: () => graph.listAdAccounts(credentials, options()),
-      days: (id, since, until, deadline) => graph.campaignDays(credentials, id, since, until, options(deadline)),
+      days: async (id, since, until, deadline) => graph.campaignDays(credentials, id, since, until, { ...options(deadline), many: await manyDays(id, since, until) }),
       campaigns: (id, currency, deadline) => graph.campaigns(credentials, id, currency, options(deadline)),
       adsets: (id, currency, deadline) => graph.adsets(credentials, id, currency, options(deadline)),
       ads: (id, deadline) => graph.ads(credentials, id, options(deadline)),
@@ -208,6 +220,10 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /** Whether an incoming status is at least as new as the stored one (rows without a status never are). */
 const newer = (table: typeof adset | typeof ad) => sql`(excluded.status_at is not null and (${table.statusAt} is null or excluded.status_at >= ${table.statusAt}))`;
 
+/** When somebody else changed an object: its switch was turned, or its budget moved, between two reads (a change of ours is in the row already). One that held no budget got it from the level that lost it. */
+const changedAt = (table: typeof campaign | typeof adset | typeof ad, moved: SQL) => sql`case when ${table.statusAt} < excluded.status_at and (${moved}) then excluded.status_at else ${table.changedAt} end`;
+const turned = (table: typeof adset | typeof ad) => sql`excluded.own_status <> ${table.ownStatus} and 'active' in (excluded.own_status, ${table.ownStatus})`;
+
 /** Ad sets or ads of the account that a complete list, asked for at `readAt`, no longer names (`alive`): they were deleted. */
 async function markDeleted(tx: Tx, table: typeof adset | typeof ad, accountId: string, alive: Set<string>, readAt: Date, now: Date) {
   await tx
@@ -256,16 +272,19 @@ export async function storeObjects(tx: Tx, accountId: string, rows: CampaignDayR
           objective: sql`coalesce(excluded.objective, ${campaign.objective})`,
           status: sql`case when excluded.status is not null and (${campaign.statusAt} is null or excluded.status_at >= ${campaign.statusAt}) then excluded.status else ${campaign.status} end`,
           statusAt: sql`case when excluded.status is not null and (${campaign.statusAt} is null or excluded.status_at >= ${campaign.statusAt}) then excluded.status_at else ${campaign.statusAt} end`,
+          // Meta tells a campaign's delivery, of which only "paused" is surely its switch.
+          changedAt: changedAt(campaign, sql`excluded.status <> ${campaign.status} and 'paused' in (excluded.status, ${campaign.status})`),
           updatedAt: now,
         },
       });
     // Budgets come only with the status read: a campaign seen only in the results keeps what it had.
     if (statuses.length) {
       await tx.execute(sql`
-        update campaign c set daily_budget = v.daily::numeric, lifetime_budget = v.lifetime::numeric, budget_remaining = v.remaining::numeric
+        update campaign c set daily_budget = v.daily::numeric, lifetime_budget = v.lifetime::numeric, budget_remaining = v.remaining::numeric,
+          changed_at = case when coalesce(c.daily_budget, c.lifetime_budget) is not null and (round(v.daily::numeric, 2) is distinct from c.daily_budget or round(v.lifetime::numeric, 2) is distinct from c.lifetime_budget) then ${readAt.toISOString()}::timestamp else c.changed_at end
         from jsonb_to_recordset(${JSON.stringify(statuses.map((s) => ({ id: s.id, daily: s.dailyBudget, lifetime: s.lifetimeBudget, remaining: s.budgetRemaining })))}::jsonb)
           as v(id text, daily text, lifetime text, remaining text)
-        where c.id = v.id and c.ad_account_id = ${accountId}`);
+        where c.id = v.id and c.ad_account_id = ${accountId} and (c.status_at is null or c.status_at <= ${readAt.toISOString()}::timestamp)`);
       // The list is whole (an error otherwise): a campaign it leaves out was deleted, unless it was made while it was read.
       await tx.execute(sql`
         update campaign set status = 'deleted', status_at = ${readAt.toISOString()}::timestamp, updated_at = ${now.toISOString()}::timestamp
@@ -280,8 +299,8 @@ export async function storeObjects(tx: Tx, accountId: string, rows: CampaignDayR
   const gone = { ownStatus: "deleted", effectiveStatus: "DELETED", statusAt: readAt } as const;
   const adsets = new Map<string, typeof adset.$inferInsert>();
   for (const r of rows) if (r.adsetId) adsets.set(r.adsetId, { id: r.adsetId, campaignId: r.campaignId, adAccountId: accountId, name: r.adsetName ?? r.adsetId, ...(states.adsets?.length && !alive.adsets.has(r.adsetId) && gone), updatedAt: now });
-  for (const { id, campaignId, ownStatus, effectiveStatus, dailyBudget, lifetimeBudget, name } of states.adsets ?? []) {
-    adsets.set(id, { id, campaignId, adAccountId: accountId, name: adsets.get(id)?.name ?? name, ownStatus, effectiveStatus, dailyBudget, lifetimeBudget, statusAt: readAt, updatedAt: now });
+  for (const { id, campaignId, ownStatus, effectiveStatus, dailyBudget, lifetimeBudget, endTime, name } of states.adsets ?? []) {
+    adsets.set(id, { id, campaignId, adAccountId: accountId, name: adsets.get(id)?.name ?? name, ownStatus, effectiveStatus, dailyBudget, lifetimeBudget, endTime, statusAt: readAt, updatedAt: now });
   }
   for (const chunk of chunks([...adsets.values()], 1000)) {
     await tx
@@ -296,6 +315,8 @@ export async function storeObjects(tx: Tx, accountId: string, rows: CampaignDayR
           effectiveStatus: sql`case when ${newer(adset)} then excluded.effective_status else ${adset.effectiveStatus} end`,
           dailyBudget: sql`case when ${newer(adset)} then excluded.daily_budget else ${adset.dailyBudget} end`,
           lifetimeBudget: sql`case when ${newer(adset)} then excluded.lifetime_budget else ${adset.lifetimeBudget} end`,
+          endTime: sql`case when ${newer(adset)} then excluded.end_time else ${adset.endTime} end`,
+          changedAt: changedAt(adset, sql`${turned(adset)} or (coalesce(${adset.dailyBudget}, ${adset.lifetimeBudget}) is not null and (excluded.daily_budget is distinct from ${adset.dailyBudget} or excluded.lifetime_budget is distinct from ${adset.lifetimeBudget}))`),
           statusAt: sql`case when ${newer(adset)} then excluded.status_at else ${adset.statusAt} end`,
           updatedAt: now,
         },
@@ -337,6 +358,7 @@ export async function storeObjects(tx: Tx, accountId: string, rows: CampaignDayR
           campaignName: sql`coalesce(excluded.campaign_name, ${ad.campaignName})`,
           ownStatus: sql`case when ${newer(ad)} then excluded.own_status else ${ad.ownStatus} end`,
           effectiveStatus: sql`case when ${newer(ad)} then excluded.effective_status else ${ad.effectiveStatus} end`,
+          changedAt: changedAt(ad, turned(ad)),
           statusAt: sql`case when ${newer(ad)} then excluded.status_at else ${ad.statusAt} end`,
           updatedAt: now,
         },

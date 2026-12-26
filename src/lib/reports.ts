@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -11,7 +11,7 @@ import { analysisPanel, type PanelFigure, reachFigures } from "@/lib/analysis-pa
 import { db } from "@/lib/db";
 import { queueReport } from "@/lib/jobs";
 import { LOCALES } from "@/lib/locale";
-import { freeSpace, hasRoom, only, recordingsDir, runMedia, sizeOf } from "@/lib/media-files";
+import { freeSpace, hasRoom, recordingsDir, sizeOf } from "@/lib/media-files";
 import { knownPeriod, periodSums, readPeriod } from "@/lib/period-figures";
 import { draftComment } from "@/lib/report/comment";
 import { DIMENSIONS, type Frozen, frozenSegments, paragraphs, picturedAds, reportData } from "@/lib/report/figures";
@@ -19,6 +19,7 @@ import { MAX_COMMENT, MAX_PARAGRAPHS } from "@/lib/report/limits";
 import { drawable } from "@/lib/report/picture";
 import { renderReport, ReportError } from "@/lib/report/render";
 import { reportBrand } from "@/lib/report-brand";
+import { smallPicture } from "@/lib/small-picture";
 import { delta, type Period, statsScopes } from "@/lib/stats";
 import type { Result } from "@/lib/team";
 
@@ -268,28 +269,17 @@ async function removeFiles(ids: string[]) {
 
 /** More than a report ever takes, with its pictures. */
 const ROOM = 20 * 1024 ** 2;
-/** Printed 2 cm wide: 300 dots an inch. */
-const SIDE = 240;
 const SMALL = 150_000;
 
 /** An ad's picture from our own tables as a small JPEG, or a small whole PNG as it is; none when it cannot be read. */
-async function pictureOf(work: string, adId: string): Promise<Uint8Array | null> {
+async function pictureOf(adId: string): Promise<Uint8Array | null> {
   const [row] = await db.select({ media: adMedia.bytes, thumbnail: ad.thumbnail }).from(ad).leftJoin(adMedia, and(eq(adMedia.adId, ad.id), eq(adMedia.position, 0))).where(eq(ad.id, adId));
   const bytes = row?.media ?? row?.thumbnail;
   if (!bytes) return null;
   // A JPEG is always written anew: a damaged one can pass every check of ours and still end the PDF.
   if (bytes.length <= SMALL && drawable(bytes)?.format === "png") return bytes;
-  const [source, small] = [`${work}.src`, `${work}.jpg`];
-  await writeFile(source, bytes);
-  try {
-    const scale = `scale=w='max(${SIDE},iw*${SIDE}/min(iw,ih))':h='max(${SIDE},ih*${SIDE}/min(iw,ih))',crop=${SIDE}:${SIDE}`;
-    await runMedia("ffmpeg", ["-nostdin", "-v", "error", "-y", "-threads", "1", ...only("png_pipe,jpeg_pipe,webp_pipe,gif"), "-i", source, "-frames:v", "1", "-vf", scale, "-map_metadata", "-1", "-q:v", "3", "-pix_fmt", "yuvj420p", "-f", "image2", "-update", "1", small], { timeout: 20_000 });
-    return await readFile(small);
-  } catch {
-    return null;
-  } finally {
-    await Promise.all([rm(source, { force: true }), rm(small, { force: true })]);
-  }
+  // A report without a picture is better than none.
+  return smallPicture(bytes).catch(() => null);
 }
 
 /** Why a report was not made, as the member reads it. */
@@ -308,7 +298,7 @@ export async function makeReport(id: string, deps: { render?: typeof renderRepor
     if (!hasRoom(await (deps.freeBytes ?? freeSpace)(), ROOM)) throw Object.assign(new Error("no room"), { code: "ENOSPC" });
     const pictures = new Map<string, Uint8Array>();
     for (const adId of picturedAds(row.frozen, row.template)) {
-      const picture = await pictureOf(work, adId);
+      const picture = await pictureOf(adId);
       if (picture) pictures.set(adId, picture);
     }
     const { logo, color } = await reportBrand();

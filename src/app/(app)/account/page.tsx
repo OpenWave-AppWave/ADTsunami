@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { LocaleSwitcher } from "@/components/locale-switcher";
+import { MailOff } from "@/components/mail-off";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { DIGEST_PREFERENCES, LEAD_ALERT_PREFERENCES } from "@/db/schema";
@@ -27,7 +28,8 @@ export default async function AccountPage() {
       <Panel variant="plain" aria-labelledby="password-title" title={<span id="password-title">{t("account.passwordTitle")}</span>}>
         <PasswordForm keys={keys} assistants={assistants} mailWaits={mail !== null && !mail.trusted && mail.updatedById === user.id} />
       </Panel>
-      <Panel variant="plain" aria-labelledby="notifications-title" title={<span id="notifications-title">{t("account.notifications.title")}</span>}>
+      <Panel variant="plain" aria-labelledby="notifications-title" title={<span id="notifications-title">{t("account.notifications.title")}</span>} bodyClassName="grid gap-5">
+        {mail === null && <MailOff />}
         <NotificationsForm preferences={preferences} leadAlertOptions={LEAD_ALERT_PREFERENCES} digestOptions={DIGEST_PREFERENCES} />
       </Panel>
       <Panel variant="plain" aria-labelledby="display-title" title={<span id="display-title">{t("account.display")}</span>} bodyClassName="grid gap-6">

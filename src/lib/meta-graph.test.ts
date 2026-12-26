@@ -111,6 +111,24 @@ describe("campaignDays", () => {
     expect(result.ok && result.value.rows).toHaveLength(3);
   });
 
+  it("splits the range when it has more pages than are read of one", async () => {
+    const ranges: { since: string; until: string }[] = [];
+    vi.stubGlobal("fetch", async (url: URL) => {
+      const range = JSON.parse(url.searchParams.get("time_range") ?? "");
+      ranges.push(range);
+      return json({ data: [row("11", range.since)], ...(range.since === "2026-11-17" && range.until === "2026-12-16" && { paging: { cursors: { after: "a" }, next: "x" } }) });
+    });
+    const result = await campaignDays(credentials, "42", "2026-11-17", "2026-12-16");
+    // Nothing of the range that was given up is kept: its rows come again with the parts.
+    expect(result.ok && result.value.rows.map((r) => r.day)).toEqual(["2026-11-17", "2026-11-27", "2026-12-07"]);
+    expect(ranges).toHaveLength(103);
+    // Known to be too long: nothing is read for nothing.
+    ranges.length = 0;
+    const again = await campaignDays(credentials, "42", "2026-11-17", "2026-12-16", { many: true });
+    expect(again.ok && again.value.rows).toHaveLength(3);
+    expect(ranges).toHaveLength(3);
+  });
+
   it("returns the error, not part of the window, when a later page fails", async () => {
     let call = 0;
     vi.stubGlobal("fetch", async () =>
@@ -245,14 +263,14 @@ describe("adsets and ads (feature 022)", () => {
     vi.stubGlobal("fetch", async (url: URL) => {
       asked.push(new URL(url));
       return asked.length === 1
-        ? json({ data: [{ id: "1", name: "Pol\u0000ska", campaign_id: "9", status: "ACTIVE", effective_status: "campaign_paused", daily_budget: "5000", lifetime_budget: "0" }], paging: { cursors: { after: "c" }, next: "https://x" } })
-        : json({ data: [{ id: "2", name: "Niemcy", campaign_id: "9", status: "ARCHIVED", effective_status: "ARCHIVED" }] });
+        ? json({ data: [{ id: "1", name: "Pol\u0000ska", campaign_id: "9", status: "ACTIVE", effective_status: "campaign_paused", daily_budget: "5000", lifetime_budget: "0", end_time: "2026-12-31T23:59:00+0100" }], paging: { cursors: { after: "c" }, next: "https://x" } })
+        : json({ data: [{ id: "2", name: "Niemcy", campaign_id: "9", status: "ARCHIVED", effective_status: "ARCHIVED", end_time: "1970-01-01T00:00:00+0000" }] });
     });
     expect(await adsets(credentials, "42", "PLN")).toEqual({
       ok: true,
       value: [
-        { id: "1", name: "Polska", campaignId: "9", ownStatus: "active", effectiveStatus: "CAMPAIGN_PAUSED", dailyBudget: "50.00", lifetimeBudget: null },
-        { id: "2", name: "Niemcy", campaignId: "9", ownStatus: "archived", effectiveStatus: "ARCHIVED", dailyBudget: null, lifetimeBudget: null },
+        { id: "1", name: "Polska", campaignId: "9", ownStatus: "active", effectiveStatus: "CAMPAIGN_PAUSED", dailyBudget: "50.00", lifetimeBudget: null, endTime: new Date("2026-12-31T22:59:00Z") },
+        { id: "2", name: "Niemcy", campaignId: "9", ownStatus: "archived", effectiveStatus: "ARCHIVED", dailyBudget: null, lifetimeBudget: null, endTime: null },
       ],
     });
     expect(asked[1].searchParams.get("after")).toBe("c");

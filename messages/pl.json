@@ -162,7 +162,9 @@
     "approvals": "Do potwierdzenia",
     "approvalsWaiting": "{count, plural, one {# zmiana do potwierdzenia} few {# zmiany do potwierdzenia} many {# zmian do potwierdzenia} other {# zmiany do potwierdzenia}}",
     "forms": "Formularze",
-    "analysis": "Analiza"
+    "analysis": "Analiza",
+    "analysisDetails": "Analiza: szczegóły",
+    "reports": "Raporty PDF"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -224,9 +226,10 @@
       "top": "Najlepsze",
       "bottom": "Najsłabsze",
       "empty": "Żadna reklama nie ma jeszcze dość danych w tym okresie. Wybierz dłuższy okres albo wróć tu za kilka dni.",
-      "cpl": "CPL {value}",
+      "cpl": "{value} za lead",
       "figures": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, wydatki {spend}"
     },
+    "slackSilent": "Slack odrzucił naszą wiadomość {when}, więc nic tam nie dociera. Zapisz nowy webhook.",
     "workerSilent": "Praca w tle stoi{when, select, none {} other { (ostatnio działała {when})}}: nie ma nowych wyników, alertów, raportów ani tekstów od AI, a leady mogą przychodzić później. Powiadom osobę, która prowadzi serwer.",
     "sync": {
       "title": "Synchronizacja",
@@ -538,7 +541,7 @@
       "removed": "Połączenie z Meta usunięte.",
       "changes": {
         "title": "Zmiany w kampaniach",
-        "ok": "Token może wstrzymywać i wznawiać kampanie oraz zmieniać budżety, zawsze po potwierdzeniu tutaj przez kogoś z zespołu.",
+        "ok": "Token może wstrzymywać i włączać kampanie oraz zmieniać budżety, zawsze po potwierdzeniu tutaj przez kogoś z zespołu.",
         "readOnly": "Token ma tylko odczyt. Aby wstrzymywać kampanie i zmieniać budżety, wygeneruj token z uprawnieniem ads_management i zapisz go tu ponownie."
       },
       "leads": {
@@ -549,7 +552,8 @@
         "pagesTitle": "Strony na Facebooku",
         "noPages": "Token nie zarządza żadną stroną na Facebooku, więc leadów nie da się odczytać bezpośrednio. Daj użytkownikowi systemowemu dostęp do stron z reklamami kontaktowymi i zapisz połączenie ponownie.",
         "readable": "Leady dostępne",
-        "notReadable": "Brak dostępu do leadów"
+        "notReadable": "Brak dostępu do leadów",
+        "checkingPages": "Sprawdzamy strony na Facebooku, to potrwa kilka minut."
       }
     },
     "runware": {
@@ -699,6 +703,10 @@
       "colorTooLight": "Ten kolor jest za jasny, żeby było go widać na białej kartce. Będzie nim tylko pasek na okładce, a wykresy będą ciemnoszare.",
       "saveColor": "Zapisz kolor",
       "colorSaved": "Zapisano kolor."
+    },
+    "pickAccounts": {
+      "body": "Żadne konto z tego połączenia nie jest jeszcze śledzone. Wybierz, które mają się tu pojawić.",
+      "action": "Wybierz konta do śledzenia"
     }
   },
   "connection": {
@@ -739,12 +747,12 @@
     "members": {
       "title": "Członkowie",
       "name": "Osoba",
-      "status": "Status",
+      "status": "Stan",
       "lastSignIn": "Ostatnie logowanie",
-      "actions": "Akcje",
+      "actions": "Działania",
       "active": "Aktywny",
       "deactivated": "Dezaktywowany",
-      "actionsFor": "Akcje dla {name}",
+      "actionsFor": "Działania dla {name}",
       "deactivatedTitle": "Dezaktywowani ({count})",
       "deactivatedRecent": "Ostatnio dezaktywowani: {shown} z {count}.",
       "showAllDeactivated": "Pokaż wszystkich ({count})",
@@ -850,7 +858,7 @@
         "smtp_confirmed": "Potwierdzono serwer poczty",
         "temporary_password_ended": "Hasło tymczasowe przestało działać",
         "accounts_to_check": "Konta, do których ta osoba dawała dostęp: sprawdź je",
-        "campaign_goal_set": "Zmieniono maks. CPL kampanii",
+        "campaign_goal_set": "Zmieniono maks. koszt leada kampanii",
         "report_logo_saved": "Zapisano logo raportów PDF",
         "report_logo_removed": "Usunięto logo raportów PDF",
         "report_color_set": "Zmieniono kolor raportów PDF",
@@ -1174,6 +1182,7 @@
     },
     "place": {
       "label": "Miejsce i budżet",
+      "changedElsewhere": "Ktoś zmienił w tym czasie ten krok albo utworzył tę reklamę, może Ty w drugim oknie. Czyje ustawienia mają zostać?",
       "account": "Konto reklamowe: {name}",
       "page": "Strona na Facebooku",
       "noPages": "To konto nie ma dostępu do żadnej strony na Facebooku. Nadaj go w Meta i odśwież tę stronę.",
@@ -1356,7 +1365,7 @@
       "saved": "Zapisano",
       "failed": "Nie udało się zapisać",
       "short": "Jeszcze niezapisane",
-      "conflict": "Niezapisane, zdecyduj niżej",
+      "conflict": "Niezapisane, zdecyduj",
       "theirs": "Pokaż tamte zmiany",
       "mine": "Zostaw moje",
       "counting": "Sprawdzamy, ile to kosztowało.",
@@ -1407,6 +1416,9 @@
     "reset_invalid": "Link jest już nieważny. Poproś o nowy.",
     "smtp_password_required": "Podaj hasło: zmienił się serwer albo login.",
     "rate_limited": "Za dużo prób w krótkim czasie. Spróbuj ponownie za minutę.",
+    "change_limit": "W ciągu 10 minut można wprowadzić najwyżej 20 zmian i ten limit jest wykorzystany. Spróbuj za kilka minut.",
+    "copy_limit": "Za dużo kopiowania naraz: najwyżej 100 kampanii, zestawów reklam i reklam w ciągu 10 minut. Spróbuj za kilka minut.",
+    "provider_limit": "Meta albo Zernio prosi o przerwę, bo zapytań było za dużo. Może to potrwać od kilku minut do kilku godzin, więc spróbuj później.",
     "meta_secret_required": "Podaj klucz tajny aplikacji i token dostępu: dla tego App ID nic jeszcze nie zapisano.",
     "meta_app_refused": "Meta odrzuciła App ID albo klucz tajny aplikacji. Sprawdź oba w ustawieniach podstawowych aplikacji.",
     "token_invalid": "Według Meta token dostępu jest nieważny albo wygasł. Wygeneruj nowy.",
@@ -1480,12 +1492,12 @@
     "change_in_progress": "To jest właśnie zmieniane. Poczekaj chwilę i sprawdź wynik.",
     "changed_meanwhile": "Wartość w Meta zmieniła się w międzyczasie. Okno pokazuje teraz aktualną: sprawdź ją i potwierdź jeszcze raz.",
     "already_set": "Meta ma już tę wartość. Nic nie zmieniono.",
-    "name_mismatch": "Nazwa się nie zgadza. Wpisz ją dokładnie tak, jak jest pokazana, aby potwierdzić dużą zmianę.",
+    "name_mismatch": "Nazwa się nie zgadza. Wpisz ją tak, jak jest pokazana, aby potwierdzić dużą zmianę.",
     "budget_invalid": "Wpisz budżet jako kwotę większą od zera, z najwyżej tyloma miejscami po przecinku, ile ma waluta.",
     "budget_not_here": "Budżet nie jest ustawiony na tym poziomie. Zmień go w kampanii albo w jej zestawach reklam.",
-    "budget_refused": "Meta nie przyjęła tego budżetu, na przykład poniżej minimum. Wpisz wyższą kwotę.",
+    "budget_refused": "Meta nie przyjęła tego budżetu. Powodem może być kwota poniżej minimum.",
     "change_refused": "Meta nie przyjęła zmiany. Sprawdź ten obiekt w Menedżerze reklam.",
-    "not_changeable": "W Meta jest zarchiwizowane albo usunięte, więc nie da się tego wstrzymać ani wznowić.",
+    "not_changeable": "W Meta jest zarchiwizowane albo usunięte, więc nie da się tego wstrzymać ani włączyć.",
     "interrupted": "Przerwane przed poznaniem wyniku. Sprawdź aktualny stan na stronie obiektu albo w Meta.",
     "change_unknown": "Meta nie odpowiedziała, więc nie wiadomo, czy zmiana została wprowadzona. Sprawdź aktualny stan.",
     "change_settling": "Meta nie odpowiedziała na poprzednią zmianę tego budżetu, więc może ona jeszcze dojść do skutku. Teraz nic nie wysłano. Sprawdź kwotę ponownie za kilka minut.",
@@ -1583,17 +1595,18 @@
     "ended_active": "Ten zestaw reklam jest nadal włączony i nie działa tylko dlatego, że minęła jego data końca. Z inną datą od razu znów zacząłby wydawać. Wstrzymaj go, zmień datę, a potem włącz: najpierw zobaczysz jego budżet.",
     "copy_unchecked": "Kopia powstała, ale nie wiemy, czy jest wstrzymana. Sprawdź ją teraz w Meta.",
     "copy_currency_unknown": "Zernio nie potwierdziło waluty tego konta, a kopia ma własny budżet. Nic nie skopiowano. Odśwież połączenie w Integracjach i spróbuj ponownie.",
-    "resume_budget_unknown": "Nie udało się odczytać, ile by to wydawało, więc nie zostało wznowione.",
-    "resume_budget_changed": "Budżet zmienił się od czasu podglądu, więc nic nie wznowiono. Sprawdź nową kwotę i potwierdź jeszcze raz.",
+    "resume_budget_unknown": "Nie udało się odczytać, ile by to wydawało, więc nie zostało włączone.",
+    "resume_budget_changed": "Budżet zmienił się od czasu podglądu, więc nic nie włączono. Sprawdź nową kwotę i potwierdź jeszcze raz.",
     "publish_parts_left": "Meta nie przyjęła tej reklamy, a jej część mogła tam zostać. Nie wysyłamy jej ponownie, żeby nic nie powstało dwa razy. Sprawdź Menedżer reklam, a potem potwierdź nowe podsumowanie.",
     "plan_outdated": "Budżet w Meta jest już inny niż ten, dla którego powstała ta propozycja. Zamknij okno i kliknij „Odśwież” w planie, aby dostać nową.",
     "daily_cap": "Po tej podwyżce budżety dzienne konta przekroczyłyby jego dzienny limit wydatków. Wybierz niższą kwotę albo zmień limit w ustawieniach menedżera AI.",
+    "not_open": "Tę propozycję ktoś już rozpatrzył albo zastąpił ją nowy plan. Zamknij okno i odśwież stronę.",
     "raise_most": "Teraz możesz ustawić najwyżej {amount} dziennie.",
     "raise_none": "Teraz w limicie nie mieści się żadna podwyżka.",
     "weekly_cap": "Po tej podwyżce konto mogłoby przekroczyć tygodniowy limit wydatków. Wybierz niższą kwotę albo zmień limit w ustawieniach menedżera AI.",
     "budgets_unknown": "Konto ma limit wydatków, ale nie udało się odczytać wszystkich aktywnych budżetów (albo któryś jest na cały okres), więc nie wiadomo, czy ta podwyżka się w nim zmieści. Budżet nadal możesz zmienić w Kampaniach.",
     "spend_unknown": "Dzisiejsze wyniki tego konta nie są jeszcze zsynchronizowane, więc nie wiadomo, czy ta podwyżka zmieści się w limicie tygodniowym. Odśwież konto i spróbuj ponownie.",
-    "max_cpl_changed": "Maks. CPL tej kampanii zmienił się, odkąd powstała ta propozycja. Zamknij okno i kliknij „Odśwież” w planie, aby dostać nową.",
+    "max_cpl_changed": "Maks. koszt leada tej kampanii zmienił się, odkąd powstała ta propozycja. Zamknij okno i kliknij „Odśwież” w planie, aby dostać nową.",
     "logo_invalid": "Tego pliku nie da się użyć. Wgraj logo jako PNG albo JPEG.",
     "logo_too_large": "Logo jest za duże. Może mieć do 500 KB i 2000 px z każdej strony.",
     "logo_too_small": "Logo jest za małe. Dłuższy bok musi mieć co najmniej 120 px.",
@@ -1623,14 +1636,14 @@
     "emptyAction": "Otwórz Integracje",
     "table": {
       "account": "Konto reklamowe",
-      "status": "Status",
+      "status": "Stan",
       "currency": "Waluta",
       "timeZone": "Strefa czasowa",
       "spent": "Wydano łącznie",
       "source": "Źródło",
       "track": "Śledź",
       "updated": "Ostatnia aktualizacja",
-      "actions": "Akcje"
+      "actions": "Działania"
     },
     "status": {
       "1": "Aktywne",
@@ -1692,7 +1705,7 @@
     "refresh": "Odśwież",
     "refreshRequested": "Odświeżanie zlecone. Nowe liczby pojawią się tutaj, gdy synchronizacja się skończy.",
     "statusTitle": "Stan synchronizacji",
-    "status": "Status",
+    "status": "Stan",
     "source": "Źródło",
     "lastUpdated": "Ostatnia aktualizacja",
     "window": "Okres",
@@ -1724,12 +1737,12 @@
       "ctr": "CTR",
       "cpc": "CPC",
       "results": "Wyniki",
-      "status": "Status"
+      "status": "Stan"
     },
     "resultTypes": {
       "lead": "Leady",
       "link_click": "Kliknięcia linku",
-      "landing_page_view": "Wyświetlenia strony docelowej",
+      "landing_page_view": "Wejścia na stronę",
       "purchase": "Zakupy",
       "omni_purchase": "Zakupy",
       "offsite_conversion_fb_pixel_purchase": "Zakupy",
@@ -1773,7 +1786,7 @@
     },
     "analysis": {
       "title": "Analiza reklam",
-      "intro": "Co zadziałało, a co nie w okresie {range}: dane Meta razem z leadami z CRM.",
+      "intro": "Co zadziałało, a co nie w okresie {range}: dane Meta razem z Twoimi leadami.",
       "levelWord": "{level, select, ad {{count, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}} adset {{count, plural, one {# zestaw reklam} few {# zestawy reklam} many {# zestawów reklam} other {# zestawu reklam}}} other {{count, plural, one {# kampania} few {# kampanie} many {# kampanii} other {# kampanii}}}}",
       "filters": {
         "label": "Filtry analizy",
@@ -1823,8 +1836,8 @@
         "anyLeads": "Z leadami i bez",
         "withLeads": "Z leadami",
         "withoutLeads": "Bez leadów",
-        "minSpend": "Wydatek co najmniej ({currency})",
-        "maxCpl": "CPL najwyżej ({currency})",
+        "minSpend": "Wydatki co najmniej ({currency})",
+        "maxCpl": "Koszt leada najwyżej ({currency})",
         "q": "Szukaj po nazwie"
       },
       "chips": {
@@ -1835,8 +1848,8 @@
         "status": "Stan: {value}",
         "format": "Format: {value}",
         "lane": "Werdykt: {value}",
-        "minSpend": "Wydatek ≥ {value}",
-        "maxCpl": "CPL ≤ {value}",
+        "minSpend": "Wydatki ≥ {value}",
+        "maxCpl": "Koszt leada ≤ {value}",
         "tired": "Zmęczone kreacje",
         "q": "Nazwa: {value}",
         "clear": "Wyczyść filtry"
@@ -1844,7 +1857,7 @@
       "shortcuts": {
         "label": "Skróty",
         "toScale": "Do skalowania",
-        "toStop": "Do wyłączenia",
+        "toStop": "Do wstrzymania",
         "tired": "Zmęczone",
         "video": "Tylko wideo",
         "noLeads": "Bez leadów"
@@ -1881,56 +1894,63 @@
       "lanes": {
         "scale": "Skaluj",
         "watch": "Obserwuj",
-        "stop": "Wyłącz",
+        "stop": "Wstrzymaj",
         "unknown": "Za mało danych",
         "otherGoal": "Inny cel",
         "leadsUnread": "Bez oceny",
-        "changed": "Zmieniona {date}. Wybierz okres od następnego dnia."
+        "changed": "Zmieniona {date}. Wybierz okres od następnego dnia.",
+        "byQualified": "Tani zakwalifikowany lead",
+        "past": {
+          "scale": "Wynik był dobry",
+          "watch": "Wynik był średni",
+          "stop": "Wynik był słaby"
+        }
       },
       "laneHelp": {
-        "scale": "Taniej niż punkt odniesienia: daj im większy budżet.",
-        "watch": "Blisko punktu odniesienia: niech działają, sprawdź je później.",
-        "stop": "Za drogo albo brak leadów mimo wydatku: wstrzymaj je.",
-        "unknown": "Za mały wydatek i za mało leadów, żeby ocenić."
+        "scale": "Taniej niż cel albo średnia konta: daj im większy budżet.",
+        "watch": "Blisko celu albo średniej konta: niech działają, sprawdź je później.",
+        "stop": "Za drogo albo brak leadów mimo wydatków: wstrzymaj je.",
+        "unknown": "Za małe wydatki i za mało leadów, żeby ocenić."
       },
       "decision": {
         "title": "Co zadziałało, a co nie",
-        "basisTarget": "Oceniane względem docelowego CPL {value} z menedżera AI.",
-        "basisAverage": "Oceniane względem średniego CPL konta {value} w tym okresie.",
+        "basisTarget": "Oceniane względem celu z menedżera AI: {value} za lead.",
+        "basisAverage": "Oceniane względem średniego kosztu leada na koncie w tym okresie: {value}.",
         "basisNone": "W tym okresie nie ma leadów, więc nie ma jeszcze względem czego oceniać.",
-        "floor": "Werdykt wymaga wydatku {spend} albo {leads, plural, one {# leada} few {# leadów} many {# leadów} other {# leada}} (zasady oceny reklam).",
+        "floor": "Werdykt wymaga {spend} wydatków albo {leads, plural, one {# leada} few {# leadów} many {# leadów} other {# leada}} (zasady oceny reklam).",
         "empty": "Brak w tym okresie.",
-        "cpl": "CPL {value}",
-        "vsBasis": "{change} wobec odniesienia",
+        "cpl": "{value} za lead",
+        "vsBasis": "{change} wobec celu lub średniej",
         "spend": "wydano {value}",
         "showAll": "Pokaż wszystkie ({count}) w „{lane}”",
-        "basisCampaign": "Oceniane względem maks. CPL tej kampanii: {value}.",
-        "ownLimits": "Kampanie z własnym maks. CPL i to, co w nich jest, oceniamy według niego."
+        "basisCampaign": "Oceniane względem maks. kosztu leada tej kampanii: {value}.",
+        "ownLimits": "Kampanie z własnym maks. kosztem leada i to, co w nich jest, oceniamy według niego.",
+        "off": "Teraz wstrzymane"
       },
       "reasons": {
-        "cpl": "CPL {value} wobec {base} ({change})",
-        "cpq": "Koszt kwalifikowanego leada {value} wobec {base} konta ({change})",
+        "cpl": "Koszt leada {value} wobec {base} ({change})",
+        "cpq": "Koszt zakwalifikowanego leada {value} wobec {base} konta ({change})",
         "noLeads": "Brak leada po wydaniu {spend}",
         "noLeadsYet": "Jeszcze brak leada po wydaniu {spend}",
         "learning": "Na razie {spend} i {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}; potrzeba {minSpend} albo {minLeads} leadów",
-        "noBasis": "Brak odniesienia: konto nie ma leadów w tym okresie",
-        "noSpend": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, ale brak zapisanego wydatku w tym okresie",
+        "noBasis": "Nie ma z czym porównać: konto nie ma leadów w tym okresie",
+        "noSpend": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, ale brak zapisanych wydatków w tym okresie",
         "otherGoal": "Nie zbiera leadów z formularzy: bez oceny po koszcie leada",
         "leadsUnread": "Nie mamy pewności, że są tu wszystkie leady: bez oceny po leadach",
         "changed": "Zmieniona w tym okresie: żeby ją ocenić, wybierz okres od następnego dnia",
         "daysMissing": "Brakuje dni z tego okresu: bez oceny"
       },
       "quadrant": {
-        "title": "Wydatek a koszt leada",
-        "description": "{rows} z werdyktem: wydatek rośnie w prawo, koszt leada w górę.",
+        "title": "Wydatki a koszt leada",
+        "description": "{rows} z werdyktem: wydatki rosną w prawo, koszt leada w górę.",
         "empty": "Nic nie ma jeszcze dość danych do wykresu.",
-        "spend": "Wydatek",
+        "spend": "Wydatki",
         "noLeads": "Bez leadów",
-        "basis": "Odniesienie {value}",
-        "basisLegend": "CPL odniesienia",
+        "basis": "Cel lub średnia {value}",
+        "basisLegend": "Cel lub średnia konta",
         "list": "Pokaż wykres jako listę",
-        "item": "{name}: {lane}, wydatek {spend}, CPL {cpl}",
-        "capped": "Narysowano tylko {shown} z największym wydatkiem, z {count}."
+        "item": "{name}: {lane}, wydatki {spend}, koszt leada {cpl}",
+        "capped": "Narysowano tylko {shown} z największymi wydatkami, z {count}."
       },
       "results": {
         "titles": {
@@ -1945,7 +1965,7 @@
         "noChanges": "To połączenie nie może zmieniać reklam, więc wstrzymywanie stąd jest niedostępne.",
         "empty": {
           "title": "Nic nie pasuje",
-          "body": "W tym okresie żaden wydatek ani lead nie pasuje do filtrów. Zmień okres albo wyczyść filtry."
+          "body": "W tym okresie żadne wydatki ani leady nie pasują do filtrów. Zmień okres albo wyczyść filtry."
         },
         "tableLabel": "{level, select, ad {Reklamy} adset {Zestawy reklam} other {Kampanie}} w analizie",
         "columns": {
@@ -1953,22 +1973,22 @@
           "verdict": "Werdykt",
           "status": "Stan",
           "actions": "Działania",
-          "spend": "Wydatek",
+          "spend": "Wydatki",
           "impressions": "Wyświetlenia",
           "cpm": "CPM",
           "linkClicks": "Kliknięcia linku",
           "linkCtr": "CTR linku",
           "ctr": "CTR (wszystkie kliknięcia)",
           "costPerLinkClick": "Koszt kliknięcia linku",
-          "landingPageViews": "Wyświetlenia strony docelowej",
-          "costPerLandingPageView": "Koszt wyświetlenia strony docelowej",
+          "landingPageViews": "Wejścia na stronę",
+          "costPerLandingPageView": "Koszt wejścia na stronę",
           "hookRate": "Hook rate",
           "holdRate": "Hold rate",
           "results": "Wyniki",
-          "leads": "Leady w CRM",
-          "cpl": "CPL",
-          "qualified": "Kwalifikowane",
-          "costPerQualified": "Koszt kwalifikowanego leada",
+          "leads": "Leady",
+          "cpl": "Koszt leada",
+          "qualified": "Zakwalifikowane",
+          "costPerQualified": "Koszt zakwalifikowanego leada",
           "won": "Wygrane",
           "cac": "CAC"
         },
@@ -1983,36 +2003,39 @@
       },
       "bulk": {
         "objects": "{type, select, campaign {{count, plural, one {# kampanię} few {# kampanie} many {# kampanii} other {# kampanii}}} adset {{count, plural, one {# zestaw reklam} few {# zestawy reklam} many {# zestawów reklam} other {# zestawu reklam}}} other {{count, plural, one {# reklamę} few {# reklamy} many {# reklam} other {# reklamy}}}}",
-        "title": "{after, select, paused {Wstrzymać} other {Wznowić}} {objects}?",
+        "title": "{after, select, paused {Wstrzymać} other {Włączyć}} {objects}?",
         "reading": "Odczytuję zaznaczone z Meta…",
-        "description": "{after, select, paused {Każda pozycja jest wstrzymywana osobno, tuż przedtem sprawdzana w Meta i dostaje własny wpis w historii zmian.} other {Znów zaczną wyświetlać reklamy i wydawać budżet. Każda pozycja jest wznawiana osobno, tuż przedtem sprawdzana w Meta i dostaje własny wpis w historii zmian.}}",
+        "description": "{after, select, paused {Każda pozycja jest wstrzymywana osobno, tuż przedtem sprawdzana w Meta i dostaje własny wpis w historii zmian.} other {Zostaną włączone i znów będą mogły wydawać budżet. Każda pozycja jest włączana osobno, tuż przedtem sprawdzana w Meta i dostaje własny wpis w historii zmian.}}",
         "resultsIntro": "Co się stało z każdą pozycją:",
         "results": "Wynik dla każdej pozycji",
         "toPause": "Zostaną wstrzymane",
-        "toResume": "Zostaną wznowione",
+        "toResume": "Zostaną włączone",
         "now": "{after, select, paused {{type, select, adset {Aktywny → Wstrzymany} other {Aktywna → Wstrzymana}}} other {{type, select, adset {Wstrzymany → Aktywny} other {Wstrzymana → Aktywna}}}}",
         "alreadyPaused": "Już wstrzymane, pominięte",
         "alreadyActive": "Już aktywne, pominięte",
         "notChangeable": "Zarchiwizowane albo usunięte, pominięte",
         "unreadable": "Nie dało się odczytać, pominięte",
         "noBudget": "Nie wiemy, ile by wydawały, pominięte",
-        "nothing": "{after, select, paused {Nie ma czego wstrzymać: żadna z zaznaczonych pozycji nie jest teraz aktywna.} other {Nie ma czego wznowić: żadna z zaznaczonych pozycji nie jest teraz wstrzymana.}}",
-        "confirm": "{after, select, paused {Wstrzymaj} other {Wznów}} {objects}",
+        "nothing": "{after, select, paused {Nie ma czego wstrzymać: żadna z zaznaczonych pozycji nie jest teraz aktywna.} other {Nie ma czego włączyć: żadna z zaznaczonych pozycji nie jest teraz wstrzymana.}}",
+        "confirm": "{after, select, paused {Wstrzymaj} other {Włącz}} {objects}",
         "paused": "Wstrzymano",
-        "resumed": "Wznowiono",
-        "done": "{after, select, paused {Wstrzymano} other {Wznowiono}} {objects}.",
-        "partial": "{after, select, paused {Wstrzymano} other {Wznowiono}} {done} z {count}: w oknie widać, co zatrzymało resztę.",
+        "resumed": "Włączono",
+        "done": "{after, select, paused {Wstrzymano} other {Włączono}} {objects}.",
+        "partial": "{after, select, paused {Wstrzymano} other {Włączono}} {done} z {count}: w oknie widać, co zatrzymało resztę.",
+        "left": "{after, select, paused {Wstrzymano} other {Włączono}} {done} z {count}. Bez zmian zostało: {left}.",
+        "notAsked": "Bez zmian",
+        "held": "{count, plural, one {# z nich na razie nie ruszy} few {# z nich na razie nie ruszą} other {# z nich na razie nie ruszy}}: w oknie widać dlaczego.",
         "close": "Zamknij",
         "errors": {
           "too_many_ads": "Zaznacz najwyżej 20 pozycji naraz."
         },
         "readingExpect": "Zwykle kilka sekund. Nic się jeszcze nie zmienia: najpierw zobaczysz, co się zmieni.",
-        "changing": "{after, select, paused {Wstrzymuję} other {Wznawiam}} {objects} w Meta…",
+        "changing": "{after, select, paused {Wstrzymuję} other {Włączam}} {objects} w Meta…",
         "changingExpect": "Każda pozycja osobno, tuż przedtem sprawdzana w Meta. Zostaw to okno otwarte do końca.",
         "stages": {
           "read": "Odczyt z Meta",
           "confirm": "Twoje potwierdzenie",
-          "change": "{after, select, paused {Wstrzymanie} other {Wznowienie}}"
+          "change": "{after, select, paused {Wstrzymanie} other {Włączenie}}"
         },
         "next": "Zamknij okno, a tabela pokaże nowe stany."
       },
@@ -2027,12 +2050,25 @@
     }
   },
   "palette": {
-    "open": "Szukaj…",
+    "open": "Przejdź do strony…",
     "title": "Paleta poleceń",
     "label": "Szukaj stron",
     "placeholder": "Przejdź do strony…",
     "pages": "Strony",
-    "empty": "Nic nie znaleziono."
+    "empty": "Nic nie znaleziono.",
+    "words": {
+      "reports": "raport, pdf, dla klienta",
+      "account": "hasło, język, motyw, powiadomienia, e-mail",
+      "leadSettings": "slack, powiadomienia, przydzielanie, czas kontaktu, zasady oceny",
+      "integrations": "meta, zernio, poczta, smtp, klucz api, openrouter, runware, logo",
+      "campaigns": "budżet, zestawy reklam, lista reklam",
+      "manager": "budżet, autopilot, cel kosztu leada, plan",
+      "stats": "koszt leada, cpl, roas, lejek, csv",
+      "alerts": "reguły, próg",
+      "team": "zaproszenia, członkowie, dostęp",
+      "accounts": "śledzenie, synchronizacja, starsze dane",
+      "analysisDetails": "ocena reklam, miejsca wyświetlania, wiek, płeć"
+    }
   },
   "shell": {
     "banner": {
@@ -2286,8 +2322,8 @@
         "help": "Tylko dla zakwalifikowanych lub wygranych leadów.",
         "ref": "Link lub identyfikator w CRM",
         "refHelp": "Opcjonalnie: link http(s) albo identyfikator leada w Twoim CRM.",
-        "save": "Zapisz status CRM",
-        "saved": "Status CRM zapisany.",
+        "save": "Zapisz stan CRM",
+        "saved": "Zapisano, czy lead jest w CRM.",
         "open": "Otwórz w CRM"
       },
       "won": {
@@ -2325,6 +2361,7 @@
       },
       "history": {
         "title": "Historia",
+        "none": "Nic się tu jeszcze nie działo. Zmiany etapu, kontakty i notatki pojawią się w tym miejscu.",
         "system": "ADTsunami",
         "formerMember": "Były członek zespołu",
         "origin": {
@@ -2770,7 +2807,7 @@
         "results": "Wyniki (Meta)",
         "leads": "Leady",
         "leadRate": "Leady na kliknięcie",
-        "cpl": "CPL",
+        "cpl": "Koszt leada",
         "meetings": "Spotkania",
         "meetingRate": "Leady ze spotkaniem",
         "costPerMeeting": "Koszt spotkania",
@@ -2799,7 +2836,7 @@
     },
     "significance": {
       "title": "Czy różnica jest prawdziwa?",
-      "intro": "Różnica może być przypadkiem. Te testy sprawdzają wskaźniki, za którymi stoi dość danych: CTR, leady na kliknięcie, zakwalifikowane i wygrane leady oraz leady na wydaną kwotę (CPL).",
+      "intro": "Różnica może być przypadkiem. Te testy sprawdzają wskaźniki, za którymi stoi dość danych: CTR, leady na kliknięcie, zakwalifikowane i wygrane leady oraz koszt leada.",
       "test": "Wskaźnik",
       "result": "Wynik",
       "leader": "lepiej wypada {side}",
@@ -2809,14 +2846,15 @@
         "meetingRate": "Spotkania z leadów",
         "qualifiedRate": "Zakwalifikowane z leadów",
         "wonRate": "Wygrane z zakwalifikowanych",
-        "cpl": "CPL (leady na wydaną kwotę)"
+        "cpl": "Koszt leada (leady na wydaną kwotę)"
       },
       "verdicts": {
         "90": "Prawdopodobna (90%)",
         "95": "Istotna (95%)",
         "none": "Brak wyraźnej różnicy",
         "low": "Za mało danych"
-      }
+      },
+      "leadsUnknown": "Nie znamy wszystkich leadów"
     },
     "trend": {
       "title": "Dzień po dniu",
@@ -2829,7 +2867,7 @@
         "cpc": "CPC",
         "cpm": "CPM",
         "leads": "Leady",
-        "cpl": "CPL"
+        "cpl": "Koszt leada"
       },
       "legend": "{side}: {name}",
       "ownScales": "Różne waluty: każda linia ma własną skalę.",
@@ -2869,7 +2907,7 @@
       "listLabel": "Najlepsze reklamy {side}",
       "thumbAlt": "Podgląd: {name}",
       "figures": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, wydano {spend}",
-      "cpl": "CPL {value}"
+      "cpl": "{value} za lead"
     },
     "previews": {
       "title": "Reklamy obok siebie",
@@ -2979,7 +3017,7 @@
       "ctr": "CTR",
       "cpc": "CPC",
       "leads": "Leady",
-      "cpl": "CPL",
+      "cpl": "Koszt leada",
       "meetings": "Spotkania",
       "meetingRate": "Leady ze spotkaniem",
       "costPerMeeting": "Koszt spotkania",
@@ -3056,7 +3094,7 @@
         "cpc": "CPC",
         "cpm": "CPM",
         "leads": "Leady",
-        "cpl": "CPL",
+        "cpl": "Koszt leada",
         "meetings": "Spotkania",
         "costPerMeeting": "Koszt spotkania",
         "qualified": "Zakwalifikowane",
@@ -3097,7 +3135,7 @@
       "tired": "Zmęczone kreacje",
       "hideTired": "Ukryj zmęczone kreacje"
     },
-    "rule": "Zwycięzca: CPL najwyżej {ratio} × średnia konta przy co najmniej {leads} leadach albo koszt kwalifikowanego leada najwyżej {ratio} × średnia przy {qualified} kwalifikowanych, z ostatnich {days} dni. Reklama z CPL powyżej maks. CPL kampanii nie jest zwycięzcą.",
+    "rule": "Zwycięzca: koszt leada najwyżej {ratio} × średnia konta przy co najmniej {leads} leadach albo koszt zakwalifikowanego leada najwyżej {ratio} × średnia przy {qualified} zakwalifikowanych, z ostatnich {days} dni. Reklama z kosztem leada powyżej maks. kosztu leada kampanii nie jest zwycięzcą.",
     "changeRules": "Zmień zasady",
     "list": {
       "title": "Zwycięskie reklamy: {count}",
@@ -3112,9 +3150,9 @@
       "preview": "Podgląd",
       "ad": "Reklama",
       "account": "Konto",
-      "cpl": "CPL vs średnia",
+      "cpl": "Koszt leada vs średnia",
       "leads": "Leady",
-      "qualified": "Kwalifikowane",
+      "qualified": "Zakwalifikowane",
       "frequency": "Częstotliwość",
       "tired": "Zmęczenie",
       "actions": "Działania"
@@ -3132,7 +3170,7 @@
       "in_review": "W weryfikacji",
       "rejected": "Odrzucona",
       "other": "Inna",
-      "unknown": "Status jeszcze nieodczytany"
+      "unknown": "Stan jeszcze nieodczytany"
     },
     "preview": {
       "label": "Podgląd reklamy {name}",
@@ -3215,7 +3253,7 @@
       "refresh": "Odśwież podgląd",
       "refreshed": "Podgląd odświeżony: tak reklama wygląda teraz w Meta.",
       "detailsTitle": "Szczegóły",
-      "status": "Status",
+      "status": "Stan",
       "format": "Format",
       "formats": {
         "image": "Obraz",
@@ -3245,7 +3283,7 @@
         "cpm": "CPM",
         "linkClicks": "Kliknięcia linku",
         "linkCtr": "CTR linku",
-        "landingPageViews": "Wyświetlenia strony docelowej",
+        "landingPageViews": "Wejścia na stronę",
         "hookRate": "Hook rate (odtworzenia 3 s)",
         "holdRate": "Hold rate (ThruPlay)"
       },
@@ -3286,7 +3324,7 @@
       "loading": "Odczytuję podział z Meta…",
       "empty": "Meta nie podała nic dla tego okresu.",
       "retry": "Spróbuj ponownie",
-      "crmNote": "Leadów z CRM nie da się podzielić według miejsca, wieku ani płci: Meta nie podaje, z której grupy przyszedł lead, więc dzielimy tylko dane Meta.",
+      "crmNote": "Leadów nie da się podzielić według miejsca, wieku ani płci: Meta nie podaje, z której grupy przyszedł lead, więc dzielimy tylko dane Meta.",
       "resultType": "Wyniki: {type}.",
       "fetchedAt": "Odczytane z Meta {time}.",
       "platforms": {
@@ -3340,7 +3378,7 @@
         "network": "Nie udało się wczytać podziału. Sprawdź połączenie i spróbuj ponownie."
       },
       "loadingExpect": "Zwykle kilka sekund. Tabela pojawi się tutaj.",
-      "versus": "{direction, select, over {o {change} drożej} other {o {change} taniej}}",
+      "versus": "{direction, select, over {o {change} drożej} same {bez różnicy} other {o {change} taniej}}",
       "notEnough": "Za mało danych",
       "noResults": "bez wyników"
     }
@@ -3355,23 +3393,23 @@
       "leadsUnread": "Bez oceny"
     },
     "reasons": {
-      "cpl": "CPL {value} vs średnia konta {base} ({change})",
-      "cpq": "Koszt kwalifikowanego leada {value} vs średnia konta {base} ({change})",
-      "noLeads": "Wydano {spend} bez leada (średni CPL konta {base})",
+      "cpl": "Koszt leada {value} vs średnia konta {base} ({change})",
+      "cpq": "Koszt zakwalifikowanego leada {value} vs średnia konta {base} ({change})",
+      "noLeads": "Wydano {spend} bez leada (średni koszt leada na koncie {base})",
       "learning": "Wydano {spend}, {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}. Ocena od {minSpend} wydatków albo {minLeads} leadów.",
       "noBaseline": "Konto nie ma jeszcze leadów w tym okresie, więc nie ma średniej do porównania.",
       "frequency": "Częstotliwość z 7 dni: {value}",
       "ctrDrop": "CTR z 3 dni {recent} vs {before} w 7 dniach wcześniej ({change})",
-      "cplRise": "CPL z 7 dni {recent} vs {before} tydzień wcześniej ({change})",
+      "cplRise": "Koszt leada z 7 dni {recent} vs {before} tydzień wcześniej ({change})",
       "otherGoal": "Ta reklama nie zbiera leadów z formularzy, więc nie oceniamy jej po leadach i ich koszcie.",
       "leadsUnread": "Nie mamy pewności, że znamy wszystkie leady tej reklamy, więc nie oceniamy jej po leadach i ich koszcie.",
       "daysMissing": "Brakuje dni z ocenianego okresu, więc nie oceniamy reklamy.",
-      "overMax": "Nie jest zwycięzcą: CPL {value} przekracza maks. CPL kampanii, {base} ({change})."
+      "overMax": "Nie jest zwycięzcą: koszt leada {value} przekracza maks. koszt leada kampanii, {base} ({change})."
     }
   },
   "changes": {
     "title": "Historia zmian",
-    "description": "Każda reklama utworzona, skopiowana, zmieniona, wstrzymana, wznowiona lub usunięta i każda zmiana budżetu z ADTsunami: kto, co, kiedy oraz wartość przed i po.",
+    "description": "Każda reklama utworzona, skopiowana, zmieniona, wstrzymana, włączona lub usunięta i każda zmiana budżetu z ADTsunami: kto, co, kiedy oraz wartość przed i po.",
     "objects": {
       "campaign": "Kampania",
       "adset": "Zestaw reklam",
@@ -3411,6 +3449,7 @@
     "effect": {
       "pause": "{type, select, campaign {Kampania} adset {Zestaw reklam} other {Reklama}} przestanie wyświetlać reklamy. Wydatki dziś do tej pory: {spend}.",
       "resume": "{type, select, campaign {Kampania} adset {Zestaw reklam} other {Reklama}} znów zacznie wyświetlać reklamy i wydawać budżet. Wydatki dziś do tej pory: {spend}.",
+      "resumeHeld": "{type, select, campaign {Kampania zostanie włączona} adset {Zestaw reklam zostanie włączony} other {Reklama zostanie włączona}}. Wydatki dziś do tej pory: {spend}.",
       "daily": "Budżet dzienny: {before} → {after} ({change}).",
       "dailySpend": "Meta wyda średnio około {amount} dziennie: w niektóre dni do 75% więcej, ale nigdy ponad 7 razy tyle w tygodniu.",
       "lifetime": "Budżet całkowity: {before} → {after} ({change}).",
@@ -3421,32 +3460,41 @@
       "daily": "{amount} dziennie",
       "lifetime": "{amount} łącznie (zostało {left})",
       "both": "{daily} oraz {lifetime}",
+      "held": "Na razie nie ruszy: {why}.",
+      "why": {
+        "campaign": "kampania jest wstrzymana",
+        "adset": "zestaw reklam jest wstrzymany",
+        "ended": "zestaw reklam już się zakończył",
+        "adsets": "żaden zestaw reklam w tej kampanii nie może teraz działać",
+        "rejected": "Meta odrzuciła tę reklamę",
+        "in_review": "Meta jeszcze sprawdza tę reklamę"
+      },
       "own": "Może wydawać budżet ustawiony w {type, select, campaign {tej kampanii} other {tym zestawie reklam}}: {budget}.",
       "adsets": "{count, plural, one {Może wydawać budżet jedynego włączonego zestawu reklam: {budget}.} few {Może wydawać budżety # włączonych zestawów reklam, razem {budget}.} many {Może wydawać budżety # włączonych zestawów reklam, razem {budget}.} other {Może wydawać budżety # włączonego zestawu reklam, razem {budget}.}}",
       "ofAdset": "Może wydawać budżet zestawu reklam: {budget}. Jest wspólny dla wszystkich reklam w zestawie.",
       "ofCampaign": "Może wydawać budżet kampanii: {budget}. Jest wspólny dla całej kampanii.",
       "none": "Żaden zestaw reklam w tej kampanii nie może teraz działać: każdy jest wstrzymany albo się zakończył. Nic nie wyda, dopóki któregoś nie włączysz.",
-      "blocked": "Nie można tego wznowić, bo nie wiemy, ile by wydawało. {reason}",
+      "blocked": "Nie można tego włączyć, bo nie wiemy, ile by wydawało. {reason}",
       "again": "Odczytaj ponownie",
       "total": "Wszystko razem może wydawać {budget}.",
       "errors": {
         "currency_unknown": "Zernio nie potwierdziło waluty tego konta.",
         "budget_missing": "Meta nie pokazuje żadnego budżetu: ani w kampanii, ani w zestawie reklam.",
-        "too_many_adsets": "Ta kampania ma za dużo zestawów reklam, żeby zsumować tu ich budżety. Wznów ją w Menedżerze reklam.",
+        "too_many_adsets": "Ta kampania ma za dużo zestawów reklam, żeby zsumować tu ich budżety. Włącz ją w Menedżerze reklam.",
         "change_read_failed": "Nie udało się odczytać budżetu z Meta."
       }
     },
     "controls": {
       "pause": "Wstrzymaj",
-      "resume": "Wznów",
+      "resume": "Włącz",
       "budget": "Zmień budżet",
       "readOnly": "Ta integracja ma dostęp tylko do odczytu. Aby zmieniać kampanie i budżety, dodaj jej uprawnienie ads_management.",
       "unavailable": "Połączenie z tym kontem reklamowym nie działa. Napraw je w Integracjach, a zmiany znów będą możliwe.",
-      "activate": "Aktywuj"
+      "activate": "Włącz"
     },
     "dialog": {
       "pauseTitle": "Wstrzymać „{name}”?",
-      "resumeTitle": "Wznowić „{name}”?",
+      "resumeTitle": "Włączyć „{name}”?",
       "budgetTitle": "Zmienić budżet „{name}”?",
       "reading": "Sprawdzam aktualny stan w Meta…",
       "object": "Co",
@@ -3455,7 +3503,7 @@
       "differs": "Meta pokazuje inną wartość niż ta strona ({shown}). Podgląd używa wartości z Meta.",
       "alreadyPaused": "W Meta jest już wstrzymane. Nie ma czego zmieniać.",
       "alreadyActive": "W Meta jest już aktywne. Nie ma czego zmieniać.",
-      "notChangeable": "W Meta jest zarchiwizowane albo usunięte, więc nie da się tego wstrzymać ani wznowić.",
+      "notChangeable": "W Meta jest zarchiwizowane albo usunięte, więc nie da się tego wstrzymać ani włączyć.",
       "noBudget": "Na tym poziomie nie ma budżetu. Zmień go w kampanii albo w jej zestawach reklam.",
       "currencyChanged": "Waluta konta została poprawiona po otwarciu tej strony. Odśwież stronę i spróbuj ponownie.",
       "amount": "Nowy {field, select, daily_budget {budżet dzienny} other {budżet całkowity}} ({currency})",
@@ -3463,11 +3511,11 @@
       "confirmName": "Wpisz „{name}”, aby potwierdzić",
       "confirmNameHelp": "To duża zmiana: o ponad 50% w górę albo do mniej niż połowy.",
       "confirmPause": "Wstrzymaj {type, select, campaign {kampanię} adset {zestaw reklam} other {reklamę}}",
-      "confirmResume": "Wznów {type, select, campaign {kampanię} adset {zestaw reklam} other {reklamę}}",
+      "confirmResume": "Włącz {type, select, campaign {kampanię} adset {zestaw reklam} other {reklamę}}",
       "confirmBudget": "Zmień budżet",
       "close": "Zamknij",
       "paused": "Wstrzymano: {name}.",
-      "resumed": "Wznowiono: {name}.",
+      "resumed": "Włączono: {name}.",
       "budgetChanged": "Budżet zmieniony: {name}."
     },
     "filters": {
@@ -3485,7 +3533,8 @@
       "readBack": "Odczyt z Meta zaraz po: {value}",
       "createdIdLabel": "ID w Meta:",
       "changed": "{label}: {before} → {after}",
-      "copied": "Kopia o nazwie „{name}”"
+      "copied": "Kopia o nazwie „{name}”",
+      "insteadOf": "Zamiast wstrzymania, które czeka na decyzję: {names}"
     },
     "columns": {
       "when": "Kiedy",
@@ -3687,7 +3736,7 @@
       "costPerLandingPageView": "Koszt wejścia na stronę",
       "hookRate": "Hook rate",
       "holdRate": "Hold rate",
-      "maxCpl": "Maks. CPL",
+      "maxCpl": "Maks. koszt leada",
       "reach": "Zasięg",
       "frequency": "Częstotliwość",
       "outboundClicks": "Kliknięcia wychodzące",
@@ -3711,7 +3760,7 @@
       "desc": "Malejąco, zmień na rosnąco"
     },
     "stats": {
-      "open": "Statystyki",
+      "open": "Kolumny",
       "sets": {
         "label": "Gotowe zestawy",
         "basic": "Podstawowe",
@@ -3727,7 +3776,7 @@
         "sales": "Sprzedaż"
       },
       "help": {
-        "verdict": "Co zrobić: skalować, obserwować czy wyłączyć. Liczone z kosztu leada.",
+        "verdict": "Co zrobić: skalować, obserwować czy wstrzymać. Liczone z kosztu leada i zakwalifikowanego leada.",
         "qualified": "Leady, które zespół uznał za dobre.",
         "cac": "Wydatki podzielone przez wygrane leady.",
         "results": "To, na co nastawiona jest kampania, według Meta: na przykład leady albo kliknięcia linku.",
@@ -3777,12 +3826,12 @@
       "menu": "Działania: {name}",
       "details": "Szczegóły",
       "edit": "Edytuj",
-      "copy": "Zduplikuj",
+      "copy": "Duplikuj",
       "remove": "Usuń…",
       "addCampaign": "Dodaj kampanię",
       "addAdset": "Dodaj zestaw",
       "addAd": "Dodaj reklamę",
-      "maxCpl": "Maks. CPL…"
+      "maxCpl": "Maks. koszt leada…"
     },
     "selection": {
       "all": "Zaznacz wszystkie na tej stronie",
@@ -3803,16 +3852,16 @@
     },
     "exportTooMany": "CSV mieści do {max, number} wierszy, a ten widok ma {count, number}. Zawęź go, aby pobrać plik.",
     "limit": {
-      "value": "Maks. CPL: {value}",
-      "over": "{change} powyżej maks. CPL",
-      "under": "{change} poniżej maks. CPL",
-      "on": "Równo z maks. CPL"
+      "value": "Maks. koszt leada: {value}",
+      "over": "{change} powyżej maksimum",
+      "under": "{change} poniżej maksimum",
+      "on": "Równo z maksimum"
     },
     "maxCpl": {
-      "menu": "Maks. CPL",
+      "menu": "Maks. koszt leada",
       "set": "Ustaw",
-      "title": "Maks. CPL: {name}",
-      "description": "Ile najwięcej może kosztować lead z tej kampanii. Kwota zastępuje docelowy CPL konta w ocenach reklam i w menedżerze AI. W Meta nic się nie zmieni.",
+      "title": "Maks. koszt leada: {name}",
+      "description": "Ile najwięcej może kosztować lead z tej kampanii. Kwota zastępuje cel konta w ocenach reklam i w menedżerze AI. W Meta nic się nie zmieni.",
       "reading": "Odczytuję ustawienia…",
       "fields": {
         "customerValue": "Wartość klienta lub zysk brutto ({currency})",
@@ -3830,16 +3879,16 @@
       },
       "amountInvalid": "Wpisz kwotę większą od zera, na przykład 5000 albo 5000,50.",
       "percentInvalid": "Wpisz liczbę od 0,01 do 100, najwyżej z dwoma miejscami po przecinku.",
-      "result": "Maks. CPL",
+      "result": "Maks. koszt leada",
       "formula": "{value} × {share} × {rate}",
       "fill": "Wpisz trzy liczby, a policzymy limit.",
       "tooSmall": "Wychodzi mniej niż 0,01. Sprawdź liczby.",
-      "notify": "Powiadom, gdy CPL przekroczy limit",
+      "notify": "Powiadom, gdy koszt leada przekroczy limit",
       "notifyHelp": "Liczymy z ostatnich 7 dni. To zwykła reguła: kanały i okres zmienisz w Alertach.",
       "save": "Zapisz limit",
       "remove": "Usuń limit",
-      "saved": "Zapisano maks. CPL: {name}",
-      "removed": "Usunięto maks. CPL: {name}"
+      "saved": "Zapisano maks. koszt leada: {name}",
+      "removed": "Usunięto maks. koszt leada: {name}"
     },
     "period": {
       "loading": "Wczytujemy z Meta zasięg i unikalne kliknięcia. Zaraz się pojawią.",
@@ -3874,14 +3923,15 @@
       "budget": "Budżet",
       "actions": "Działania"
     },
-    "edit": "Edytuj"
+    "edit": "Edytuj",
+    "reading": "Czytamy stan z Meta. Na razie widać dane z ostatniej synchronizacji."
   },
   "leadSettings": {
     "title": "Obsługa leadów",
     "description": "Kto dostaje nowe leady, ile czasu jest na pierwszy kontakt i gdzie trafiają alerty.",
     "changes": {
       "title": "Zmiany w kampaniach",
-      "intro": "Kto dowiaduje się o wstrzymanych i wznowionych kampaniach, zestawach reklam i reklamach oraz o zmienionych budżetach.",
+      "intro": "Kto dowiaduje się o wstrzymanych i włączonych kampaniach, zestawach reklam i reklamach oraz o zmienionych budżetach.",
       "enabled": "Powiadamiaj o zmianach w kampaniach",
       "help": "E-mail do wszystkich aktywnych osób z zespołu po każdej zmianie i wiadomość na Slacku, jeśli Slack jest ustawiony.",
       "save": "Zapisz powiadomienia",
@@ -3911,6 +3961,7 @@
       "title": "Slack",
       "intro": "Alerty o leadach na kanale Slacka przez przychodzący webhook (Incoming Webhook).",
       "saved": "Webhook zapisany: …{last4}",
+      "refused": "Slack odrzucił naszą wiadomość ({date}), więc nic tam nie dociera. Webhook pewnie usunięto w Slacku: utwórz tam nowy i wklej jego adres poniżej.",
       "none": "Nie zapisano jeszcze webhooka, więc alerty o leadach wychodzą tylko e-mailem.",
       "url": "Adres webhooka",
       "urlHelp": "Zaczyna się od https://hooks.slack.com/services/. Jest zapisywany w postaci zaszyfrowanej.",
@@ -3948,28 +3999,28 @@
         "tired": "Zmęczona kreacja"
       },
       "fields": {
-        "minSpendMultiple": "Wydatki od (× CPL konta)",
+        "minSpendMultiple": "Wydatki od (× średni koszt leada)",
         "minLeads": "Albo leady od",
-        "winnerRatio": "CPL najwyżej (× średnia)",
+        "winnerRatio": "Koszt leada najwyżej (× średnia)",
         "winnerMinLeads": "Przy leadach od",
-        "winnerMinQualified": "Albo kwalifikowane od",
-        "loserRatio": "CPL od (× średnia)",
-        "loserNoLeadsMultiple": "Bez leada wydatki od (× CPL)",
+        "winnerMinQualified": "Albo zakwalifikowane od",
+        "loserRatio": "Koszt leada od (× średnia)",
+        "loserNoLeadsMultiple": "Bez leada wydatki od (× średni koszt leada)",
         "tiredFrequency": "Częstotliwość od",
         "tiredCtrRatio": "CTR najwyżej (× wcześniej)",
-        "tiredCplRatio": "Albo CPL od (× wcześniej)"
+        "tiredCplRatio": "Albo koszt leada od (× wcześniej)"
       },
       "help": {
         "minSpendMultiple": "Przed tym reklama ma odznakę „Za mało danych”.",
         "minLeads": "Wystarczy jedno z dwóch.",
-        "winnerRatio": "Ten sam próg dla kosztu kwalifikowanego leada.",
-        "winnerMinLeads": "Zwycięzca według CPL.",
-        "winnerMinQualified": "Zwycięzca według kosztu kwalifikowanego leada.",
-        "loserRatio": "CPL wyższy od średniej konta.",
+        "winnerRatio": "Ten sam próg dla kosztu zakwalifikowanego leada.",
+        "winnerMinLeads": "Zwycięzca według kosztu leada.",
+        "winnerMinQualified": "Zwycięzca według kosztu zakwalifikowanego leada.",
+        "loserRatio": "Koszt leada wyższy od średniej konta.",
         "loserNoLeadsMultiple": "Reklama, która wydała tyle i nie ma leada.",
         "tiredFrequency": "Średnio tyle razy jedna osoba widziała reklamę w 7 dni.",
         "tiredCtrRatio": "CTR z 3 dni wobec 7 dni wcześniej.",
-        "tiredCplRatio": "CPL z 7 dni wobec tygodnia wcześniej."
+        "tiredCplRatio": "Koszt leada z 7 dni wobec tygodnia wcześniej."
       },
       "save": "Zapisz ocenę reklam",
       "saved": "Zasady zapisane. Oceny przeliczą się w ciągu minuty."
@@ -4014,7 +4065,7 @@
       "value": "Wartość",
       "threshold": "Próg",
       "since": "Od",
-      "actions": "Akcje",
+      "actions": "Działania",
       "snooze": "Wycisz na 24 h",
       "snoozeLabel": "Wycisz na 24 h: {rule}, {subject}",
       "snoozed": "Wyciszony do {time}",
@@ -4034,7 +4085,7 @@
       "window": "Okres",
       "channels": "Kanały",
       "status": "Stan",
-      "actions": "Akcje",
+      "actions": "Działania",
       "on": "Włączona",
       "off": "Wyłączona",
       "currentBudget": "Bieżący budżet",
@@ -4141,6 +4192,10 @@
       "deleted": "Usunięte w Meta.",
       "missing": "Nie znajdujemy już tych obiektów w Meta.",
       "activateTitle": "Włącz reklamę",
+      "stillPaused": "Reklama jeszcze nie działa. Nadal wstrzymane: {levels}. Włącz tutaj to, czego brakuje.",
+      "rejected": "Meta odrzuciła tę reklamę, więc nie działa, nawet gdy wszystko jest włączone. Powód jest w Menedżerze reklam.",
+      "in_review": "Meta jeszcze sprawdza tę reklamę. Zacznie działać dopiero potem.",
+      "allOn": "Kampania, zestaw reklam i reklama są włączone.",
       "activateIntro": "Każdy przełącznik czyta obiekt na żywo z Meta i prosi o potwierdzenie. Reklama wyświetla się dopiero, gdy kampania, zestaw reklam i reklama są aktywne.",
       "existingCampaign": "{name} to wybrana przez ciebie kampania; jej przełącznik zostaje bez zmian.",
       "back": "Wróć do tekstów",
@@ -4159,7 +4214,7 @@
   },
   "manager": {
     "title": "Menedżer AI",
-    "description": "Codzienny plan dla każdego śledzonego konta: co wyłączyć, co skalować, co przetestować. Liczby liczy kod, AI tylko tłumaczy.",
+    "description": "Codzienny plan dla każdego śledzonego konta: co wstrzymać, co skalować, co przetestować. Liczby liczy kod, AI tylko tłumaczy.",
     "noAccounts": {
       "title": "Brak śledzonych kont",
       "body": "Menedżer pracuje na kontach reklamowych, które śledzisz. Włącz śledzenie konta, aby zobaczyć plan.",
@@ -4183,11 +4238,12 @@
       "rowError": "Autopilot tego nie zrobił: {error}",
       "rowUnknown": "Autopilot próbował to zrobić, ale nie dostał odpowiedzi, więc nie wiadomo, czy się udało. Sprawdź aktualny stan w Kampaniach.",
       "waiting": "{count, plural, one {Jeden przegrywający zestaw czeka na Twoją decyzję} few {# przegrywające zestawy czekają na Twoją decyzję} many {# przegrywających zestawów czeka na Twoją decyzję} other {# przegrywającego zestawu czeka na Twoją decyzję}}: autopilot nie wstrzymuje całych zestawów.",
-      "adsetWaits": "Autopilot tego nie zrobi. Zestaw wydaje dalej, dopóki nie zdecydujesz."
+      "adsetWaits": "Autopilot tego nie zrobi. Zestaw wydaje dalej, dopóki nie zdecydujesz.",
+      "mayCut": "Jeśli nie zastosujesz tej propozycji, autopilot może zamiast tego zmniejszyć budżet {level, select, adset {zestawu} other {kampanii}} do {after} dziennie."
     },
     "setTarget": {
-      "title": "Ustaw docelowy koszt leada",
-      "label": "Docelowy koszt leada: {name}",
+      "title": "Ustaw cel kosztu leada",
+      "label": "Cel kosztu leada: {name}",
       "body": "Bez celu plan porównuje ze średnią konta z 30 dni ({cpl} za lead) i nie proponuje wydawania więcej.",
       "noData": "Bez celu i z mniej niż 5 leadami w 30 dni plan nie ocenia kosztu leada.",
       "save": "Zapisz cel",
@@ -4200,12 +4256,12 @@
     "dismissed": "odrzucone ({name})",
     "kinds": {
       "pause_adset": {
-        "short": "pauza zestawu",
+        "short": "wstrzymanie zestawu",
         "card": "Wstrzymaj zestaw „{name}”"
       },
       "pause_ad": {
         "title": "Wstrzymaj reklamę",
-        "short": "pauza reklamy",
+        "short": "wstrzymanie reklamy",
         "card": "Wstrzymaj reklamę „{name}”"
       },
       "cut_budget": {
@@ -4263,7 +4319,7 @@
       "ctr_drop": "CTR z 7 dni {ctr7} wobec {ctr30} z 30 dni: przetestuj {variable}.",
       "no_test": "W tym tygodniu nie ma testu. Przetestuj: {variable}.",
       "week_cap": "Wydano {weekSpend} z tygodniowego limitu {weeklyCap}. Do poniedziałku bez zwiększania budżetów.",
-      "rejected": "Meta odrzuciła tę reklamę i jej nie wyświetla. Popraw ją albo wyłącz, jeśli nie jest już potrzebna.",
+      "rejected": "Meta odrzuciła tę reklamę i jej nie wyświetla. Popraw ją albo wstrzymaj, jeśli nie jest już potrzebna.",
       "tired_swap": "„{tired}” się męczy: częstotliwość z 7 dni to {frequency}, a wyniki słabną. Ta reklama czeka wstrzymana w tym samym zestawie i według naszych danych jeszcze nic nie wydała."
     },
     "figures": {
@@ -4272,7 +4328,7 @@
       "spend": "Wydatki",
       "leads": "Leady",
       "cpl": "Koszt leada",
-      "target": "Docelowy koszt leada",
+      "target": "Cel kosztu leada",
       "average": "Średni koszt leada z 30 dni",
       "deliveryDays": "Dni z wydatkami",
       "ads": "Aktywne reklamy",
@@ -4291,7 +4347,7 @@
       "variable": "Zmienna do testu",
       "tired": "Liczby dotyczą zmęczonej reklamy",
       "object": "Obiekt",
-      "maxCpl": "Maks. CPL kampanii"
+      "maxCpl": "Maks. koszt leada kampanii"
     },
     "readOnly": "Brak uprawnień do zmian: to tylko porada.",
     "apply": "Zastosuj",
@@ -4311,7 +4367,7 @@
       "ai_not_configured": "Najpierw zapisz klucz Runware albo OpenRouter w Integracjach.",
       "ai_invalid": "AI odpowiedziało w złym formacie.",
       "invalid_model": "Wpisz identyfikator modelu w formacie wybranego dostawcy.",
-      "autopilot_needs_goals": "Autopilot potrzebuje docelowego CPL oraz dziennego i tygodniowego limitu wydatków. Ustaw je w zakładce Ustawienia.",
+      "autopilot_needs_goals": "Autopilot potrzebuje celu kosztu leada oraz dziennego i tygodniowego limitu wydatków. Ustaw je w zakładce Ustawienia.",
       "cooldown": "Obiekt był zmieniany niedawno (okres spokoju).",
       "daily_cap": "Zmiana przekroczyłaby dzienny limit wydatków.",
       "weekly_cap": "Zwiększenie przekroczyłoby tygodniowy limit wydatków.",
@@ -4331,7 +4387,8 @@
       "last_ad": "To ostatnia reklama, która się w tym zestawie wyświetla. Wstrzymanie jej zatrzyma cały zestaw, więc decyzja należy do Ciebie.",
       "no_running_ad": "Żadna reklama z tego budżetu się teraz nie wyświetla, więc autopilot go nie zmienia.",
       "ads_unread": "Nie udało się sprawdzić, które reklamy się teraz wyświetlają, więc autopilot nic nie zmienił.",
-      "own_max_cpl": "Tę propozycję policzono według maks. CPL kampanii albo kampania ma go teraz, a autopilota potwierdzono dla celu całego konta. Decyzja należy do Ciebie."
+      "changed_meanwhile": "Od powstania planu wartość w Meta się zmieniła, więc autopilot jej nie ruszył. Nowy plan policzy to jeszcze raz.",
+      "own_max_cpl": "Tę propozycję policzono według maks. kosztu leada kampanii albo kampania ma go teraz, a autopilota potwierdzono dla celu całego konta. Decyzja należy do Ciebie."
     },
     "tests": {
       "title": "Testy: {name}",
@@ -4359,13 +4416,13 @@
       "dates": "{from} – {to}",
       "columns": {
         "ad": "Reklama",
-        "spend": "Wydatek",
+        "spend": "Wydatki",
         "leads": "Leady",
-        "cpl": "CPL",
+        "cpl": "Koszt leada",
         "ctr": "CTR"
       },
       "leadsUnknown": "Nie mamy pewności, że znamy wszystkie leady obu stron, więc nie porównujemy ich po leadach ani ich koszcie.",
-      "significance": "Istotność – CPL: {cpl}; CTR: {ctr}.",
+      "significance": "Istotność – koszt leada: {cpl}; CTR: {ctr}.",
       "verdict": {
         "90": "{side} prawdopodobnie lepsza (90%)",
         "95": "{side} lepsza (95%)",
@@ -4418,7 +4475,7 @@
       "goal": {
         "title": "Cele i ekonomia",
         "fields": {
-          "targetCpl": "Docelowy CPL ({currency})",
+          "targetCpl": "Cel kosztu leada ({currency})",
           "profit30d": "Zysk brutto z klienta w 30 dni ({currency})",
           "closeRate": "Konwersja lead → klient (%)",
           "monthlyLeadGoal": "Cel leadów miesięcznie",
@@ -4427,16 +4484,16 @@
         },
         "targetHelp": "Podpowiedź: średni koszt leada z 30 dni to {cpl}.",
         "targetHelpNoData": "Bez celu plan porównuje ze średnią konta z 30 dni, gdy jest z czego (od 5 leadów).",
-        "profitHelp": "Opcjonalnie, do wyliczenia maksymalnego CPL.",
+        "profitHelp": "Opcjonalnie, do wyliczenia maksymalnego kosztu leada.",
         "closeRateHelp": "Opcjonalnie. Puste: liczymy z 90 dni, gdy są co najmniej 3 wygrane.",
         "closeRateHelp90": "Puste: z 90 dni wychodzi {rate}.",
         "capHelp": "Wymagany do autopilota.",
         "hormozi": {
           "title": "Limit z marży",
-          "result": "Maks. koszt klienta {cac} (zysk z 30 dni ≥ 2 × CAC), więc maks. CPL {cpl}.",
-          "cacOnly": "Maks. koszt klienta {cac}. Podaj konwersję, aby wyliczyć CPL.",
-          "use": "Użyj jako docelowy CPL",
-          "empty": "Podaj zysk z klienta w 30 dni, aby wyliczyć maksymalny CPL."
+          "result": "Maks. koszt klienta {cac} (zysk z 30 dni ≥ 2 × ten koszt), więc maks. koszt leada {cpl}.",
+          "cacOnly": "Maks. koszt klienta {cac}. Podaj konwersję, aby wyliczyć koszt leada.",
+          "use": "Użyj jako celu",
+          "empty": "Podaj zysk z klienta w 30 dni, aby wyliczyć maksymalny koszt leada."
         },
         "save": "Zapisz cele",
         "saved": "Cele zapisane.",
@@ -4448,7 +4505,7 @@
         "stateOn": "Autopilot włączony",
         "stateOff": "Autopilot wyłączony",
         "readOnly": "Brak uprawnień do zmian na tym koncie: autopilot niedostępny.",
-        "needsGoals": "Ustaw docelowy CPL oraz dzienny i tygodniowy limit wydatków, aby włączyć autopilota.",
+        "needsGoals": "Ustaw cel kosztu leada oraz dzienny i tygodniowy limit wydatków, aby włączyć autopilota.",
         "actions": "Co może robić",
         "fields": {
           "maxStepPct": "Największy krok budżetu (%)",
@@ -4465,8 +4522,8 @@
         "confirmStep": "Krok budżetu najwyżej {step}%",
         "confirmCooldown": "Ten sam obiekt najwyżej raz na {days} dni",
         "confirmPerDay": "Najwyżej {count} zmian dziennie",
-        "confirmCaps": "Docelowy CPL {target}, limit dzienny {daily}, tygodniowy {weekly}",
-        "confirmNever": "Nigdy nie wznawia, nie tworzy ani nie usuwa niczego.",
+        "confirmCaps": "Cel kosztu leada {target}, limit dzienny {daily}, tygodniowy {weekly}",
+        "confirmNever": "Nigdy nie włącza, nie tworzy ani nie usuwa niczego.",
         "confirm": "Włącz autopilota",
         "offHint": "Działania i limity zapiszą się, gdy go włączysz.",
         "confirmAdset": "Gdy plan proponuje wstrzymać cały zestaw, autopilot nie rusza jego reklam ani jego własnego budżetu i czeka na Ciebie. W pozostałych zestawach może wstrzymać pojedyncze reklamy, ale nigdy ostatniej, która się wyświetla."
@@ -4481,26 +4538,26 @@
         "saved": "Zapisano."
       },
       "rules": {
-        "title": "Progi planu",
-        "body": "Mnożniki odnoszą się do docelowego kosztu leada konta, a bez celu do jego średniej z 30 dni. Zwiększanie budżetu i więcej reklam plan proponuje tylko z ustawionym celem.",
+        "title": "Zaawansowane: kiedy plan coś proponuje",
+        "body": "„Cel” to cel kosztu leada ustawiony dla konta, a bez niego średnia konta z 30 dni. Zwiększanie budżetu i więcej reklam plan proponuje tylko z ustawionym celem.",
         "fields": {
-          "pauseNoLeadsSpend": "Pauza bez leadów: wydatek ≥ × docelowy CPL",
-          "pauseHighSpend": "Pauza przy drogich leadach: wydatek ≥ × docelowy CPL",
-          "pauseHighCpl": "…gdy CPL ≥ × docelowy CPL",
-          "minDeliveryDays": "Reklama emituje się co najmniej (dni)",
-          "quietDays": "Bez zmian obiektu od (dni)",
-          "cutCpl": "Cięcie: CPL 7 dni ≥ × docelowy",
-          "cutSpend": "Cięcie: wydatek 7 dni ≥ × docelowy CPL",
-          "scaleCpl": "Skalowanie: CPL 7 dni ≤ × docelowy",
-          "scaleMinLeads": "Skalowanie: co najmniej leadów w 7 dni",
-          "scaleSpentShare": "Skalowanie: dzień wydaje ≥ część budżetu (0–1)",
-          "scaleDays": "…w tylu dniach z 7",
-          "stepPct": "Krok zmiany budżetu (%)",
-          "nurtureMedianMinutes": "Obsługa leadów: mediana kontaktu powyżej (min)",
-          "nurtureUncontacted": "Obsługa leadów: leadów bez kontaktu ponad 24 h",
-          "moreAdsMin": "Więcej reklam, gdy aktywnych z wydatkiem mniej niż",
-          "ceilingShare": "Limit tygodnia: ostrzeż od części limitu (0–1)",
-          "ctrDrop": "Test hooka, gdy CTR 7 dni < × CTR 30 dni"
+          "pauseNoLeadsSpend": "Wstrzymaj, gdy nie ma leada, a wydatki to co najmniej tyle × cel",
+          "pauseHighSpend": "Przy drogich leadach czekaj, aż wydatki będą co najmniej tyle × cel",
+          "pauseHighCpl": "Wtedy wstrzymaj, gdy lead kosztuje co najmniej tyle × cel",
+          "minDeliveryDays": "Nie oceniaj reklamy, która wydawała krócej niż tyle dni",
+          "quietDays": "Nie ruszaj niczego, co zmieniono w ciągu tylu ostatnich dni",
+          "cutCpl": "Zmniejsz budżet, gdy lead z 7 dni kosztuje co najmniej tyle × cel",
+          "cutSpend": "Ale tylko, gdy wydatki z 7 dni to co najmniej tyle × cel",
+          "scaleCpl": "Zwiększ budżet, gdy lead z 7 dni kosztuje najwyżej tyle × cel",
+          "scaleMinLeads": "Ale tylko, gdy w 7 dni było co najmniej tyle leadów",
+          "scaleSpentShare": "I gdy w ciągu dnia schodzi co najmniej taka część budżetu (0,8 to 80%)",
+          "scaleDays": "Przez co najmniej tyle dni z ostatnich 7",
+          "stepPct": "Zmieniaj budżet jednorazowo o tyle procent",
+          "nurtureMedianMinutes": "Przypomnij o obsłudze leadów, gdy pierwszy kontakt trwa zwykle dłużej niż tyle minut",
+          "nurtureUncontacted": "Albo gdy co najmniej tyle leadów czeka na kontakt ponad 24 godziny",
+          "moreAdsMin": "Zaproponuj więcej reklam, gdy wydaje mniej niż tyle reklam",
+          "ceilingShare": "Ostrzeż, gdy wydatki tygodnia doszły do takiej części limitu (0,9 to 90%)",
+          "ctrDrop": "Zaproponuj test początku reklamy, gdy CTR z 7 dni spadnie poniżej tyle × CTR z 30 dni"
         },
         "save": "Zapisz progi",
         "saved": "Progi zapisane."
@@ -4588,7 +4645,7 @@
     "basis": {
       "target": "Cel na tym koncie to {cost} za lead.",
       "average": "Cel nie jest ustawiony, więc porównujemy ze średnią konta z 30 dni: {cost} za lead.",
-      "campaign": "Maks. CPL tej kampanii to {cost}."
+      "campaign": "Maks. koszt leada tej kampanii to {cost}."
     },
     "details": "Szczegóły"
   },
@@ -4769,7 +4826,7 @@
     },
     "copy": {
       "title": "Zduplikować „{name}”?",
-      "paused": "{type, select, ad {Kopia trafi do tego samego zestawu reklam i zacznie wstrzymana. Nic nie wyda, dopóki jej nie wznowisz.} other {Kopia zacznie wstrzymana i nic nie wyda, dopóki jej nie wznowisz.}}",
+      "paused": "{type, select, ad {Kopia trafi do tego samego zestawu reklam i zacznie wstrzymana. Nic nie wyda, dopóki jej nie włączysz.} other {Kopia zacznie wstrzymana i nic nie wyda, dopóki jej nie włączysz.}}",
       "contents": "W kopii znajdą się: {type, select, campaign {{adsets, plural, one {# zestaw reklam} few {# zestawy reklam} many {# zestawów reklam} other {# zestawu reklam}}, {ads, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}} other {{ads, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}}}.",
       "name": "Nazwa kopii",
       "defaultName": "{name} – kopia",
@@ -4777,7 +4834,7 @@
       "readingExpect": "Zwykle kilka sekund. Nic się jeszcze nie zmienia.",
       "copying": "Tworzę kopię w Meta…",
       "copyingExpect": "Przy wielu reklamach może to potrwać kilka minut. Zostaw to okno otwarte do końca.",
-      "confirm": "Zduplikuj {type, select, campaign {kampanię} adset {zestaw reklam} other {reklamę}}",
+      "confirm": "Duplikuj {type, select, campaign {kampanię} adset {zestaw reklam} other {reklamę}}",
       "askAgain": "Zapytaj ponownie",
       "askAgainHint": "Nie mamy jeszcze wyniku. Zapytaj ponownie za chwilę: jeśli kopiowanie już się zaczęło, druga kopia nie powstanie.",
       "done": "{type, select, ad {Kopia gotowa i wstrzymana: {name}.} other {Kopia gotowa i wstrzymana: {name}. Jej zawartość pokaże się po synchronizacji, za około minutę.}}",
@@ -5349,7 +5406,7 @@
       "totalKnown": "Razem, bez reklam o nieznanych leadach",
       "tooEarly": "Dzisiejszy dzień jeszcze trwa, a okres jest krótki, więc nie dzielimy zmiany na kampanie."
     },
-    "versus": "Lead za {cpl}, o {change} {direction, select, over {powyżej} other {poniżej}} {basis, select, campaign {maks. CPL kampanii} target {celu} other {średniej konta}} ({base})",
+    "versus": "Lead za {cpl}, {direction, select, same {tyle co {basis, select, campaign {maks. koszt leada kampanii} target {cel} other {średnia konta}}} over {o {change} powyżej {basis, select, campaign {maks. kosztu leada kampanii} target {celu} other {średniej konta}}} other {o {change} poniżej {basis, select, campaign {maks. kosztu leada kampanii} target {celu} other {średniej konta}}}} ({base})",
     "attention": {
       "title": "Wymaga uwagi",
       "intro": "Co sprawdzić najpierw. Stąd niczego nie zmieniasz.",
@@ -5400,7 +5457,7 @@
       "changed": "{count, plural, one {# reklamy nie oceniamy, bo zmieniła się w tym okresie. Żeby ją ocenić, wybierz okres od dnia po zmianie.} other {# reklam nie oceniamy, bo zmieniły się w tym okresie. Żeby je ocenić, wybierz okres od dnia po zmianie.}}",
       "notEnough": "{count, plural, =0 {W tym okresie nie było reklam zbierających leady z formularzy.} one {Za mało danych: # reklama wydała za mało i ma za mało leadów, żeby ją ocenić.} few {Za mało danych: żadna z # reklam nie ma dość wydatków ani leadów, żeby ją ocenić.} many {Za mało danych: żadna z # reklam nie ma dość wydatków ani leadów, żeby ją ocenić.} other {Za mało danych: żadna z # reklam nie ma dość wydatków ani leadów, żeby ją ocenić.}}",
       "allBest": "Wszystkie do skalowania",
-      "allWeakest": "Wszystkie do wyłączenia",
+      "allWeakest": "Wszystkie do wstrzymania",
       "unread": "Nie oceniamy reklam, których leadów nie znamy."
     },
     "segments": {
@@ -5415,7 +5472,7 @@
     "teamOnly": "Wersja dla zespołu. Nie wysyłaj jej klientowi.",
     "period": "Okres",
     "comparedWith": "W porównaniu z okresem {range}",
-    "coverArt": "{unit, select, week {Każda kreska to jeden tydzień (pierwszy może być krótszy)} other {Każda kreska to jeden dzień}}, jej wysokość to wydatek.",
+    "coverArt": "{unit, select, week {Każda kreska to jeden tydzień (pierwszy może być krótszy)} other {Każda kreska to jeden dzień}}, jej wysokość to wydatki.",
     "page": "Strona {page} z {pages}",
     "unnamed": "Bez nazwy",
     "more": "i jeszcze {count}",
@@ -5559,8 +5616,8 @@
       "team": "Dla zespołu"
     },
     "templateHelp": {
-      "client": "Wyniki, kampanie, najlepsze reklamy i odbiorcy. Bez werdyktów, maks. CPL i spraw wewnętrznych.",
-      "team": "To samo oraz werdykty, maks. CPL, lejek, najsłabsze reklamy i to, co wymaga uwagi."
+      "client": "Wyniki, kampanie, najlepsze reklamy i odbiorcy. Bez werdyktów, maks. kosztu leada i spraw wewnętrznych.",
+      "team": "To samo oraz werdykty, maks. koszt leada, lejek, najsłabsze reklamy i to, co wymaga uwagi."
     },
     "language": "Język raportu",
     "languages": {
@@ -5622,7 +5679,7 @@
       "title": "Komentarz",
       "label": "Komentarz w raporcie",
       "help": "Zostaw puste, jeśli raport ma być bez komentarza. Pusta linia zaczyna nowy akapit.",
-      "client": "Klient przeczyta cały raport: zdanie na początku, nazwy kampanii i reklam z ich liczbami i ten komentarz. Sprawdź, czy nie ma w nich spraw wewnętrznych, na przykład maks. CPL albo Twojej marży.",
+      "client": "Klient przeczyta cały raport: zdanie na początku, nazwy kampanii i reklam z ich liczbami i ten komentarz. Sprawdź, czy nie ma w nich spraw wewnętrznych, na przykład maks. kosztu leada albo Twojej marży.",
       "ai": "Napisz szkic z AI",
       "aiHelp": "AI widzi tylko liczby z raportu i nazwy kampanii. Szkic dopisze się pod Twoim tekstem.",
       "writing": "AI pisze szkic",
@@ -5681,5 +5738,15 @@
     "noBefore": "Poprzedni okres nie ma pełnych danych, więc liczby są bez porównania.",
     "empty": "Poprzedni okres nie ma danych, więc liczby są bez porównania.",
     "withoutLeads": "Zmiany leadów i kosztów nie obejmują: {accounts}. Nie znamy tam wszystkich leadów."
+  },
+  "mailOff": {
+    "text": "Poczta nie jest ustawiona, więc e-maile nie wychodzą.",
+    "fix": "Ustaw pocztę"
+  },
+  "leave": {
+    "title": "Wyjść bez zapisywania?",
+    "body": "To, co tu zmieniono, nie jest zapisane i zniknie.",
+    "stay": "Zostań",
+    "leave": "Wyjdź bez zapisywania"
   }
 }

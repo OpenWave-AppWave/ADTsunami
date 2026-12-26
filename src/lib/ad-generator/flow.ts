@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ad, adAccount, adBrief, adCopyVersion, adImage, adMedia, adPublish, adset, adVideo, adWriting, campaign } from "@/db/schema";
@@ -272,11 +272,7 @@ export async function chooseText(id: string, memberId: string, choice: TextChoic
     const same = flow.pick?.versionId === versionId && flow.pick.adIndex === at;
     let kept: string | null = versionId;
     if (beside || !alike(wordsOf(chosen), wordsOf(wanted))) {
-      // The set a run wrote is known by its newest version.
-      const runs = await tx.select({ id: adWriting.id }).from(adWriting).where(and(eq(adWriting.versionId, versionId), eq(adWriting.state, "done")));
-      if (same && version.edited && version.createdById === memberId && version.createdAt.getTime() > Date.now() - ONE_GO_MS) await dropUnused(tx, versionId);
-      kept = await corrected(id, memberId, version, beside ? { ads: [...version.pkg.ads, ownAd(wanted, brief)] } : withAd(version.pkg, at, wanted), goal, tx);
-      if (runs.length) await tx.update(adWriting).set({ versionId: kept }).where(inArray(adWriting.id, runs.map((r) => r.id)));
+      kept = await retyped(tx, id, memberId, { ...version, id: versionId, picked: same }, beside ? { ads: [...version.pkg.ads, ownAd(wanted, brief)] } : withAd(version.pkg, at, wanted), goal);
     }
     if (!kept) return notFound;
     const pick = { versionId: kept, adIndex: at };
@@ -285,6 +281,16 @@ export async function chooseText(id: string, memberId: string, choice: TextChoic
     const [picture] = before && alike(before.pick, pick) && before.imageId ? await tx.select({ id: adImage.id }).from(adImage).where(eq(adImage.id, before.imageId)) : [];
     return keep(pick, { ...served, imageId: picture ? picture.id : null, videoId: picture && before ? before.videoId : null, before: flow.pick && flow.imageId ? { pick: flow.pick, imageId: flow.imageId, videoId: flow.videoId } : before });
   });
+}
+
+/** A version with words a member typed over it (`picked`: it is the one the ad goes on with): typed in one go, they take the place of their own last ones. */
+async function retyped(tx: Tx, id: string, memberId: string, from: NonNullable<Awaited<ReturnType<typeof versionIn>>> & { id: string; picked: boolean }, change: Partial<CopyPackage>, goal: Goal): Promise<string | null> {
+  // The set a run wrote is known by its newest version.
+  const runs = await tx.select({ id: adWriting.id }).from(adWriting).where(and(eq(adWriting.versionId, from.id), eq(adWriting.state, "done")));
+  if (from.picked && from.edited && from.createdById === memberId && from.createdAt.getTime() > Date.now() - ONE_GO_MS) await dropUnused(tx, from.id);
+  const kept = await corrected(id, memberId, from, change, goal, tx);
+  if (kept && runs.length) await tx.update(adWriting).set({ versionId: kept }).where(inArray(adWriting.id, runs.map((r) => r.id)));
+  return kept;
 }
 
 /** Deletes a version that nothing was made from. */
@@ -435,6 +441,8 @@ export type PlaceStart = {
   proposal: FormProposal;
   /** The words of the new form as they start: the AI may write longer headlines than Meta takes. */
   words: FormWords;
+  /** What all this was read from (`markOf`): a save sends it back. */
+  mark: string;
 };
 
 /** An existing ad set as the fourth step needs it: what it decides for the ad, and what it is. */
@@ -472,6 +480,8 @@ const clampAge = (age: number | null, none: number) => Math.min(65, Math.max(18,
  * An ad from before feature 024 may have no account yet: it gets the one the member used last.
  */
 export async function placeStart(memberId: string, id: string): Promise<Result<PlaceStart>> {
+  // Read first: a publish that starts meanwhile counts as one this page does not know.
+  const publish = isId(id) ? await lastPublish(id) : null;
   const found = await getBrief(id);
   const { goal = "leads", accountId, place, join, pick, start } = found?.flow ?? {};
   const version = found?.versions.find((v) => v.id === pick?.versionId);
@@ -486,6 +496,7 @@ export async function placeStart(memberId: string, id: string): Promise<Result<P
   const { pages, campaigns, pixels } = targets;
   const proposal = proposalOf(version.pkg, text, language);
   const { intro, thankYou } = proposal;
+  const mark = markOf(found.flow, proposal, publish);
   const words: FormWords = {
     introHeadline: cut(intro.headline, FORM_LIMITS.headline),
     introText: intro.text,
@@ -502,7 +513,7 @@ export async function placeStart(memberId: string, id: string): Promise<Result<P
   const kept = place && pages.find((p) => p.id === place.pageId);
   // A Page a member chose is not swapped for another on the quiet.
   const page = kept ?? own ?? (place ? undefined : (pages.find((p) => p.id === last.pageId) ?? pages[0]));
-  const common = { joined: refused ? null : joined, refused, pageGone: place && !page ? place.pageName : null, goal, account, pages, campaigns, pixels, suggestion, language, proposal, words };
+  const common = { joined: refused ? null : joined, refused, pageGone: place && !page ? place.pageName : null, goal, account, pages, campaigns, pixels, suggestion, language, proposal, words, mark };
   const suggested = suggestion ? String(suggestion.amount) : "";
   /** What only the ad's goal asks for, as it starts, with the addresses known for the Page: the form, the site (with the pixel) or the chat. */
   const fresh = async (): Promise<Pick<Place, "websiteUrl" | "form" | "pixel" | "chat">> => {
@@ -564,29 +575,80 @@ const formWords = z
   .refine((w) => Boolean(w.introHeadline) === Boolean(w.introText));
 export type FormWords = z.infer<typeof formWords>;
 
-export const placeChoice = z.strictObject({ accountId: z.string().regex(/^\d{1,32}$/), place: placeInput, /** The words of a new form; null when the ad opens an existing one, or none. */ words: formWords.nullable() });
+const placeShape = z.strictObject({ accountId: z.string().regex(/^\d{1,32}$/), place: placeInput, /** The words of a new form; null when the ad opens an existing one, or none. */ words: formWords.nullable() });
+export const placeChoice = placeShape.extend({
+  /** What the page started from (`PlaceStart.mark`, then what its last save answered); left out, whatever is there gives way. */
+  known: z.string().max(200).optional(),
+  /** What the same page sent just before and had no answer for, because that was lost or the page is being closed. */
+  sent: placeShape.optional(),
+  /** Kept by itself, not because the member went on. */
+  auto: z.boolean().default(false),
+});
 
-/** Keeps where the ad goes, once it has what the goal needs; other words of the new form are a correction of the text's version. */
-export async function savePlace(id: string, memberId: string, { accountId, place, words }: z.infer<typeof placeChoice>): Promise<Result> {
-  const picked = await pickedText(id);
-  if (!picked) return notFound;
-  const { version, goal, language } = picked;
-  if (!completeFor(goal, place)) return invalid;
-  let { pick } = picked;
-  if (words && goal === "leads") {
-    const form = proposalOf(version.pkg, version.pkg.ads[pick.adIndex], language);
-    const intro = { headline: words.introHeadline, text: words.introText };
-    const thankYou = { headline: words.thanksHeadline, text: words.thanksText, cta: words.thanksButton };
-    const same = intro.headline === form.intro.headline && intro.text === form.intro.text && thankYou.headline === form.thankYou.headline && thankYou.text === form.thankYou.text && thankYou.cta === form.thankYou.cta;
-    const versionId = same ? pick.versionId : await corrected(id, memberId, version, { form: { ...form, intro, thankYou } }, goal);
+type LastPublish = { id: string; running: boolean } | null;
+/** The ad's newest publish. One that stopped with its server runs no longer. */
+async function lastPublish(id: string, on: Tx | typeof db = db): Promise<LastPublish> {
+  const running = sql<boolean>`${adPublish.state} = 'running' and (coalesce(${adPublish.runningUntil} > now(), false) or ${adPublish.updatedAt} > now() - interval '15 minutes')`;
+  const [row] = await on.select({ id: adPublish.id, running }).from(adPublish).where(eq(adPublish.briefId, id)).orderBy(desc(adPublish.createdAt)).limit(1);
+  return row ?? null;
+}
+
+/** The fourth step as it is kept, in short: the newest publish, and everything a member chooses there or chooses by. */
+function markOf({ goal, accountId, join, place }: Pick<Flow, "goal" | "accountId" | "join" | "place">, { intro, thankYou, questions }: FormProposal, publish: LastPublish) {
+  const kept = [goal, accountId, join, place, intro.headline, intro.text, thankYou.headline, thankYou.text, thankYou.cta, questions];
+  return `${publish?.id ?? ""}.${createHash("sha256").update(JSON.stringify(kept)).digest("hex")}`;
+}
+
+const withFormWords = (form: FormProposal, words: FormWords): FormProposal => ({
+  ...form,
+  intro: { headline: words.introHeadline, text: words.introText },
+  thankYou: { headline: words.thanksHeadline, text: words.thanksText, cta: words.thanksButton },
+});
+
+/**
+ * Keeps where the ad goes, once it has what the goal needs; other words of the new form are a correction of the text's
+ * version. Refused when the step is not what the page started from (`known`), or the ad was created since; by itself
+ * (`auto`) nothing is kept while the ad is being created either. Answers what the next save starts from.
+ */
+export async function savePlace(id: string, memberId: string, choice: z.input<typeof placeChoice>): Promise<Result<{ mark: string }>> {
+  return db.transaction(async (tx) => {
+    // A publish starts under the same lock.
+    const locked = await lockedAd(tx, id);
+    const flow = locked?.flow;
+    const version = flow?.pick && (await versionIn(id, flow.pick.versionId, tx));
+    const text = flow?.pick && version?.pkg.ads[flow.pick.adIndex];
+    if (!locked || !flow?.pick || !version || !text) return notFound;
+    const { goal, pick } = flow;
+    if (!completeFor(goal, choice.place)) return invalid;
+    const { language } = briefSchema.parse(locked.row.brief);
+    const proposal = proposalOf(version.pkg, text, language);
+    const wording = (words: FormWords | null) => (words && goal === "leads" ? withFormWords(proposal, words) : proposal);
+    const placed = ({ accountId, place }: Pick<typeof choice, "accountId" | "place">) => ({
+      accountId,
+      // Chosen here, it is where the ad goes from its first step on.
+      join: !flow.join ? null : place.campaign.kind === "existing" ? { campaignId: place.campaign.id, adsetId: place.campaign.adsetId ?? null } : null,
+      // A chat has no site: its ad stands on the Page it talks for.
+      place: placeInput.parse(goal === "messages" ? { ...place, websiteUrl: CHAT_APPS.messenger.link(place.pageId) } : place),
+    });
+    const publish = await lastPublish(id, tx);
+    const markWith = (made: Pick<typeof choice, "accountId" | "place" | "words">) => markOf({ goal, ...placed(made) }, wording(made.words), publish);
+    const now = markOf(flow, proposal, publish);
+    if (choice.known !== undefined) {
+      const created = choice.known.split(".")[0] !== (publish?.id ?? "");
+      if (created || (choice.auto && publish?.running)) return changedElsewhere;
+      // Saved already, and only the answer was lost: not a change of somebody else's.
+      if (now !== choice.known && now !== markWith(choice) && !(choice.sent && now === markWith(choice.sent))) return changedElsewhere;
+    }
+    const form = wording(choice.words);
+    const words = ({ intro, thankYou }: FormProposal) => [intro.headline, intro.text, thankYou.headline, thankYou.text, thankYou.cta];
+    const versionId = alike(words(form), words(proposal)) ? pick.versionId : await retyped(tx, id, memberId, { ...version, id: pick.versionId, picked: true }, { form }, goal);
     if (!versionId) return notFound;
-    pick = { ...pick, versionId };
-  }
-  // A chat has no site: its ad stands on the Page it talks for.
-  const { campaign } = place;
-  // Chosen here, it is where the ad goes from its first step on.
-  const join = !picked.join ? null : campaign.kind === "existing" ? { campaignId: campaign.id, adsetId: campaign.adsetId ?? null } : null;
-  return keepFlow(id, { accountId, join, place: goal === "messages" ? { ...place, websiteUrl: CHAT_APPS.messenger.link(place.pageId) } : place, pick }, memberId);
+    const next = placed(choice);
+    const kept = await keepFlow(id, { ...next, pick: { ...pick, versionId } }, memberId, tx);
+    if (!kept.ok) return kept;
+    const made = versionId === pick.versionId ? version : await versionIn(id, versionId, tx);
+    return { ok: true, mark: markOf({ goal, ...next }, made ? proposalOf(made.pkg, text, language) : proposal, publish) };
+  });
 }
 
 // ---- Step 5: the summary, and creating it

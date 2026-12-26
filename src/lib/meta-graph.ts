@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import type { AdObject, PeriodLevel } from "@/db/schema";
-import { type EditableAd, type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseEditableAd, parseLiveObject, parseSetup, parseTree } from "@/lib/ad-object";
+import { type EditableAd, endDate, type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseEditableAd, parseLiveObject, parseSetup, parseTree } from "@/lib/ad-object";
 import { type LiveAdset, parseLiveAdset } from "@/lib/ad-join";
 import type { Place } from "@/lib/ad-edit-text";
 import {
@@ -141,6 +141,9 @@ const accountItem = z.object({
   spend_cap: z.string().regex(/^\d{1,20}$/).optional(),
 });
 const MAX_PAGES = 100;
+const INSIGHT_ROWS = 500;
+/** Rows of days that one range may have: from about here on `campaignDays` has to be asked in parts. */
+export const MANY_DAYS = 0.9 * MAX_PAGES * INSIGHT_ROWS;
 
 /** Every ad account the token reaches (cursor paging against the fixed host, never Meta's `next` URL). */
 export async function listAdAccounts(credentials: NativeCredentials, options: Options = {}): Promise<Outcome<AdAccountInfo[]>> {
@@ -251,7 +254,7 @@ const ADSET_STATUSES = ["ACTIVE", "PAUSED", "ARCHIVED", "CAMPAIGN_PAUSED", "IN_P
 const AD_STATUSES = [...ADSET_STATUSES, "ADSET_PAUSED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO"];
 const objectId = z.string().regex(/^\d{1,32}$/);
 const objectItem = z.object({ id: objectId, name: z.string(), campaign_id: objectId, status: z.string().max(50).optional(), effective_status: z.string().max(50).optional() });
-const adsetItem = objectItem.extend({ daily_budget: offsetAmount, lifetime_budget: offsetAmount });
+const adsetItem = objectItem.extend({ daily_budget: offsetAmount, lifetime_budget: offsetAmount, end_time: z.string().max(40).optional().catch(undefined) });
 const listedAdItem = objectItem.extend({ adset_id: objectId });
 const objectState = (o: z.infer<typeof objectItem>) => ({ ownStatus: ownStatus(o.status), effectiveStatus: o.effective_status?.toUpperCase() ?? null });
 
@@ -261,7 +264,7 @@ export async function adsets(credentials: NativeCredentials, accountId: string, 
   if (!listed.ok) return listed;
   return {
     ok: true,
-    value: listed.value.map((s) => ({ id: s.id, name: toStorable(s.name), campaignId: s.campaign_id, ...objectState(s), dailyBudget: budget(s.daily_budget, currency), lifetimeBudget: budget(s.lifetime_budget, currency) })),
+    value: listed.value.map((s) => ({ id: s.id, name: toStorable(s.name), campaignId: s.campaign_id, ...objectState(s), dailyBudget: budget(s.daily_budget, currency), lifetimeBudget: budget(s.lifetime_budget, currency), endTime: endDate(s.end_time) })),
   };
 }
 
@@ -293,11 +296,24 @@ export function splitRange(since: string, until: string): [string, string][] {
   return parts;
 }
 
-/** Campaign results per day for an inclusive day range; the whole range or an error, never part of it. */
-export async function campaignDays(credentials: NativeCredentials, accountId: string, since: string, until: string, options: Options = {}): Promise<Outcome<Window>> {
+/** Campaign results per day for an inclusive day range; the whole range or an error, never part of it. `many`: it is known to have more than fit (`MANY_DAYS`). */
+export async function campaignDays(credentials: NativeCredentials, accountId: string, since: string, until: string, { many = false, ...options }: Options & { many?: boolean } = {}): Promise<Outcome<Window>> {
   const rows: CampaignDayRow[] = [];
   let pressure: Window["pressure"] = null;
   let after: string | undefined;
+  const parts = splitRange(since, until);
+  const inParts = async (): Promise<Outcome<Window>> => {
+    const all: CampaignDayRow[] = [];
+    for (const [from, to] of parts) {
+      const part = await campaignDays(credentials, accountId, from, to, options);
+      if (!part.ok) return part;
+      for (const row of part.value.rows) all.push(row);
+      pressure = pressure === "connection" ? pressure : (part.value.pressure ?? pressure);
+    }
+    return { ok: true, value: { rows: all, pressure } };
+  };
+  // Not only once the pages have run out: those would be read for nothing, and the time for them is short.
+  if (many && parts.length > 1) return inParts();
   for (let n = 0; n < MAX_PAGES; n++) {
     if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("meta", "GET", `/act_${accountId}/insights`, {
@@ -308,7 +324,7 @@ export async function campaignDays(credentials: NativeCredentials, accountId: st
         time_range: JSON.stringify({ since, until }),
         fields: INSIGHTS_FIELDS.join(","),
         filtering: ALL_CAMPAIGN_STATUSES,
-        limit: "500",
+        limit: String(INSIGHT_ROWS),
         appsecret_proof: appsecretProof(credentials.token, credentials.appSecret),
         ...(after && { after }),
       },
@@ -317,18 +333,8 @@ export async function campaignDays(credentials: NativeCredentials, accountId: st
     if (!result.ok || result.status !== 200) {
       const error = graphError.safeParse(result.ok ? result.body : null);
       const tooMuchData = error.success && error.data.error.code === 100 && error.data.error.error_subcode === 1487534;
-      const parts = splitRange(since, until);
       // Too much data for one synchronous call: ask for the range in parts (down to single days).
-      if (tooMuchData && parts.length > 1) {
-        const all: CampaignDayRow[] = [];
-        for (const [from, to] of parts) {
-          const part = await campaignDays(credentials, accountId, from, to, options);
-          if (!part.ok) return part;
-          all.push(...part.value.rows);
-          pressure = pressure === "connection" ? pressure : (part.value.pressure ?? pressure);
-        }
-        return { ok: true, value: { rows: all, pressure } };
-      }
+      if (tooMuchData && parts.length > 1) return inParts();
       return { ok: false, error: classifyGraphError(result, true) };
     }
     const parsed = page(z.unknown()).safeParse(result.body);
@@ -340,6 +346,8 @@ export async function campaignDays(credentials: NativeCredentials, accountId: st
     after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
     if (!after) return { ok: true, value: { rows, pressure } };
   }
+  // More ads than the pages of one range hold (some 1,600 that ran on each of 30 days): its parts have fewer each.
+  if (parts.length > 1) return inParts();
   return { ok: false, error: { kind: "invalid", code: "too_many_pages" } };
 }
 

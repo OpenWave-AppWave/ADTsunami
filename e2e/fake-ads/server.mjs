@@ -1039,7 +1039,7 @@ async function meta(req, res, url) {
     if (wanted.includes("DELETED")) return graphError(res, 100, 1815001);
     const fields = url.searchParams.get("fields").split(",");
     const rows = accountObjects(listKind, listAccount).filter((o) => !o.deleted && wanted.includes(o.effective_status));
-    return send(res, 200, { data: rows.map((o) => Object.fromEntries(fields.map((f) => [f, o[f]]))), paging: { cursors: { before: "b", after: "a" } } });
+    return send(res, 200, { data: rows.map((o) => Object.fromEntries(fields.map((f) => [f, f === "end_time" ? setupObject(o.id, listAccount)?.end_time : o[f]]))), paging: { cursors: { before: "b", after: "a" } } });
   }
   const insights = path.match(/^\/act_(\d+)\/insights$/);
   if (insights) {
@@ -1234,7 +1234,7 @@ async function zernio(req, res, url) {
     const budget = (value) => (value === "0" ? null : Number(value) / 100);
     const rows = accountObjects("adsets", zernioListAccount).filter((o) => !o.deleted && wanted.includes(o.effective_status));
     return send(res, 200, {
-      data: rows.map((o) => ({ platformAdSetId: o.id, adSetName: o.name, platformCampaignId: o.campaign_id, platformAdSetStatus: o.effective_status, configuredStatus: o.status, status: o.effective_status.toLowerCase(), dailyBudget: budget(o.daily_budget), lifetimeBudget: budget(o.lifetime_budget), budgetRemaining: budget(o.budget_remaining) })),
+      data: rows.map((o) => ({ platformAdSetId: o.id, adSetName: o.name, platformCampaignId: o.campaign_id, platformAdSetStatus: o.effective_status, configuredStatus: o.status, status: o.effective_status.toLowerCase(), dailyBudget: budget(o.daily_budget), lifetimeBudget: budget(o.lifetime_budget), budgetRemaining: budget(o.budget_remaining), schedule: { startDate: START, endDate: setupObject(o.id, zernioListAccount)?.end_time ?? null } })),
       pagination: { nextCursor: null, hasMore: false },
       meta: { platform: "metaads", currency: "EUR", readAt: new Date().toISOString() },
     });

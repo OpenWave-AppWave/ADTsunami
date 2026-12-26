@@ -106,7 +106,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
 
       {!managed && meetingOutcomeDue(lead, now) && <MeetingOutcome key={lead.version} id={lead.id} version={lead.version} />}
 
-      <div className="grid items-start gap-x-12 gap-y-10 @4xl/main:grid-cols-[minmax(0,1fr)_20rem] @5xl/main:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid items-start gap-x-12 gap-y-10 @4xl/main:grid-cols-[minmax(0,1fr)_20rem] @4xl/main:grid-rows-[auto_1fr] @5xl/main:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid min-w-0 gap-10 @container">
           <Section surface id="lead-contact" title={t("detail.contactTitle")}>
             <Facts
@@ -143,7 +143,164 @@ export default async function LeadPage({ params, searchParams }: Props) {
               ]}
             />
           </Section>
+        </div>
 
+        {/* Right after the contact on a phone, beside all of it on a wide page: first what follows a call, then the rest. */}
+        <div className="grid min-w-0 gap-10 @4xl/main:col-start-2 @4xl/main:row-span-2 @4xl/main:row-start-1">
+          {erased && notices.length > 0 && (
+            <Section surface id="lead-erased-elsewhere" title={t("erasedElsewhere.title")}>
+              <div className="grid justify-items-start gap-3 text-sm" aria-live="polite">
+                {notices.some((n) => n.state === "sending") && <AutoRefresh everyMs={3000} />}
+                <ul className="grid gap-1.5">
+                  {notices.map((n) => (
+                    <li key={n.app}>{t(`erasedElsewhere.${n.state}`, { app: APP_NAMES[n.app] })}</li>
+                  ))}
+                </ul>
+                {notices.some((n) => n.state === "failed") && <ResendErasure id={lead.id} />}
+              </div>
+            </Section>
+          )}
+          <Section surface id="lead-log-contact" title={t("detail.contact.title")}>
+            <LogContactForm id={lead.id} erased={erased} kinds={CONTACT_KINDS} />
+          </Section>
+          <Section surface id="lead-follow-up" title={t("detail.followUp.title")}>
+            <div className="grid gap-5">
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                {lead.followUpAt ? (
+                  <>
+                    <time dateTime={lead.followUpAt.toISOString()}>{t("detail.followUp.current", { date: when(lead.followUpAt) })}</time>
+                    {lead.followUpAt <= now && !lead.excludedAt && <Badge variant="warning">{t("detail.followUp.overdue")}</Badge>}
+                  </>
+                ) : (
+                  <span className="text-text-secondary">{t("detail.followUp.none")}</span>
+                )}
+              </p>
+              <FollowUpForm key={lead.version} id={lead.id} version={lead.version} planned={lead.followUpAt !== null} />
+            </div>
+          </Section>
+          {(lead.stage === "meeting_booked" || lead.meetingAt) && (
+            <Section surface id="lead-meeting" title={t("detail.meeting.title")}>
+              <div className="grid gap-5">
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  {lead.meetingAt ? (
+                    <>
+                      <time dateTime={lead.meetingAt.toISOString()}>{t("detail.meeting.current", { date: when(lead.meetingAt) })}</time>
+                      {lead.meetingAt <= now && <Badge variant="neutral">{t("detail.meeting.passed")}</Badge>}
+                    </>
+                  ) : (
+                    <span className="text-text-secondary">{t("detail.meeting.none")}</span>
+                  )}
+                </p>
+                <MeetingForm key={lead.version} id={lead.id} version={lead.version} booked={lead.meetingAt !== null} />
+              </div>
+            </Section>
+          )}
+          <Section surface id="lead-work" title={t("detail.workTitle")}>
+            <LeadControls
+              key={lead.version}
+              id={lead.id}
+              stages={LEAD_STAGES}
+              version={lead.version}
+              stage={lead.stage}
+              ownerId={lead.ownerId}
+              ownerName={detail.owner?.name ?? null}
+              owners={owners}
+              memberId={user.id}
+              inCrm={lead.inCrm}
+              crmRef={lead.crmRef}
+              value={lead.value}
+              currency={lead.currency}
+              defaultCurrency={adAccount?.currency ?? null}
+              erased={erased}
+              managed={managed}
+            />
+          </Section>
+          {!erased && (
+            <Section surface id="lead-note" title={t("detail.note.title")}>
+              <NoteForm id={lead.id} />
+            </Section>
+          )}
+          {crm && !erased && (
+            <Section surface id="lead-hydrophone" title={t("send.title1")}>
+              <div className="grid justify-items-start gap-3 text-sm" aria-live="polite">
+                {(!send || send.state === "deal_deleted") && (
+                  <>
+                    <p className="text-text-secondary">{t(send ? "send.dealDeleted" : "send.notSent")}</p>
+                    {!send && <SendToHydrophone ids={[lead.id]} label={t("send.open")} />}
+                  </>
+                )}
+                {send?.state === "sending" && (
+                  <>
+                    <Badge variant="neutral">{t("send.sending")}</Badge>
+                    <p className="text-text-secondary">{t("send.sendingBody")}</p>
+                    <AutoRefresh everyMs={3000} />
+                  </>
+                )}
+                {send?.state === "failed" && (
+                  <>
+                    <Badge variant="warning">{t("send.failed")}</Badge>
+                    <p className="text-text-secondary">{errorText(texts, send.error, "leads.send")}</p>
+                    {refusedForGood(send) ? null : send.again ? <ResendLead id={lead.id} /> : <SendToHydrophone ids={[lead.id]} label={t("send.open")} />}
+                  </>
+                )}
+                {send?.state === "sent" && (
+                  <>
+                    <Badge variant="success">{t("send.sent")}</Badge>
+                    {send.deal && (
+                      <p>
+                        {t("send.dealStage", { stage: send.deal.stage })}
+                        {send.deal.state !== "open" && ` (${t(`stages.${send.deal.state}`)})`}
+                      </p>
+                    )}
+                    <p className="text-text-secondary">{t(send.deal?.problem ? "send.wonWithoutValue" : "send.sentBody")}</p>
+                    {send.url && (
+                      <a href={send.url} target="_blank" rel="noopener noreferrer" className={linkClass}>
+                        {t("send.openDeal")}
+                      </a>
+                    )}
+                  </>
+                )}
+              </div>
+            </Section>
+          )}
+          {mail && !erased && (
+            <Section surface id="lead-mailocean" title="MailOcean">
+              <div className="grid justify-items-start gap-4 text-sm">
+                {enrolments.some((e) => e.state === "sending") && <AutoRefresh everyMs={3000} />}
+                {enrolments.length > 0 && (
+                  <ul className="grid gap-4" aria-live="polite">
+                    {enrolments.map((e) => (
+                      <li key={e.id} className="grid justify-items-start gap-1.5">
+                        <span className="font-medium [overflow-wrap:anywhere]">{e.campaign}</span>
+                        <Badge variant={e.state === "failed" ? "warning" : e.state === "sending" ? "neutral" : "success"}>{t(`enroll.state.${e.state}`)}</Badge>
+                        {e.error && <p className="text-text-secondary">{errorText(texts, e.error, "leads.enroll")}</p>}
+                        <p className="text-xs text-muted-foreground">{t("enroll.confirmedBy", { name: e.by ?? t("detail.history.formerMember"), date: when(e.at) })}</p>
+                        {e.url && (
+                          <a href={e.url} target="_blank" rel="noopener noreferrer" className={linkClass}>
+                            {t("enroll.openContact")}
+                          </a>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {lead.email ? (
+                  <>
+                    {!enrolments.length && <p className="text-text-secondary">{t("enroll.intro")}</p>}
+                    <EnrolLead id={lead.id} />
+                  </>
+                ) : (
+                  <p className="text-text-secondary">{t("enroll.errors.no_email")}</p>
+                )}
+              </div>
+            </Section>
+          )}
+          <Section surface id="lead-counting" title={t("counting.title")}>
+            <CountingControl id={lead.id} excluded={lead.excludedAt !== null} />
+          </Section>
+        </div>
+
+        <div className="grid min-w-0 gap-10 @container">
           {!erased && !lead.contentMissing && (
             <Section surface id="lead-answers" title={t("detail.answersTitle")}>
               {lead.answers.length === 0 ? (
@@ -227,160 +384,6 @@ export default async function LeadPage({ params, searchParams }: Props) {
             </div>
           )}
         </div>
-
-        <div className="grid min-w-0 gap-10">
-          {crm && !erased && (
-            <Section surface id="lead-hydrophone" title={t("send.title1")}>
-              <div className="grid justify-items-start gap-3 text-sm" aria-live="polite">
-                {(!send || send.state === "deal_deleted") && (
-                  <>
-                    <p className="text-text-secondary">{t(send ? "send.dealDeleted" : "send.notSent")}</p>
-                    {!send && <SendToHydrophone ids={[lead.id]} label={t("send.open")} />}
-                  </>
-                )}
-                {send?.state === "sending" && (
-                  <>
-                    <Badge variant="neutral">{t("send.sending")}</Badge>
-                    <p className="text-text-secondary">{t("send.sendingBody")}</p>
-                    <AutoRefresh everyMs={3000} />
-                  </>
-                )}
-                {send?.state === "failed" && (
-                  <>
-                    <Badge variant="warning">{t("send.failed")}</Badge>
-                    <p className="text-text-secondary">{errorText(texts, send.error, "leads.send")}</p>
-                    {refusedForGood(send) ? null : send.again ? <ResendLead id={lead.id} /> : <SendToHydrophone ids={[lead.id]} label={t("send.open")} />}
-                  </>
-                )}
-                {send?.state === "sent" && (
-                  <>
-                    <Badge variant="success">{t("send.sent")}</Badge>
-                    {send.deal && (
-                      <p>
-                        {t("send.dealStage", { stage: send.deal.stage })}
-                        {send.deal.state !== "open" && ` (${t(`stages.${send.deal.state}`)})`}
-                      </p>
-                    )}
-                    <p className="text-text-secondary">{t(send.deal?.problem ? "send.wonWithoutValue" : "send.sentBody")}</p>
-                    {send.url && (
-                      <a href={send.url} target="_blank" rel="noopener noreferrer" className={linkClass}>
-                        {t("send.openDeal")}
-                      </a>
-                    )}
-                  </>
-                )}
-              </div>
-            </Section>
-          )}
-          {mail && !erased && (
-            <Section surface id="lead-mailocean" title="MailOcean">
-              <div className="grid justify-items-start gap-4 text-sm">
-                {enrolments.some((e) => e.state === "sending") && <AutoRefresh everyMs={3000} />}
-                {enrolments.length > 0 && (
-                  <ul className="grid gap-4" aria-live="polite">
-                    {enrolments.map((e) => (
-                      <li key={e.id} className="grid justify-items-start gap-1.5">
-                        <span className="font-medium [overflow-wrap:anywhere]">{e.campaign}</span>
-                        <Badge variant={e.state === "failed" ? "warning" : e.state === "sending" ? "neutral" : "success"}>{t(`enroll.state.${e.state}`)}</Badge>
-                        {e.error && <p className="text-text-secondary">{errorText(texts, e.error, "leads.enroll")}</p>}
-                        <p className="text-xs text-muted-foreground">{t("enroll.confirmedBy", { name: e.by ?? t("detail.history.formerMember"), date: when(e.at) })}</p>
-                        {e.url && (
-                          <a href={e.url} target="_blank" rel="noopener noreferrer" className={linkClass}>
-                            {t("enroll.openContact")}
-                          </a>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {lead.email ? (
-                  <>
-                    {!enrolments.length && <p className="text-text-secondary">{t("enroll.intro")}</p>}
-                    <EnrolLead id={lead.id} />
-                  </>
-                ) : (
-                  <p className="text-text-secondary">{t("enroll.errors.no_email")}</p>
-                )}
-              </div>
-            </Section>
-          )}
-          {erased && notices.length > 0 && (
-            <Section surface id="lead-erased-elsewhere" title={t("erasedElsewhere.title")}>
-              <div className="grid justify-items-start gap-3 text-sm" aria-live="polite">
-                {notices.some((n) => n.state === "sending") && <AutoRefresh everyMs={3000} />}
-                <ul className="grid gap-1.5">
-                  {notices.map((n) => (
-                    <li key={n.app}>{t(`erasedElsewhere.${n.state}`, { app: APP_NAMES[n.app] })}</li>
-                  ))}
-                </ul>
-                {notices.some((n) => n.state === "failed") && <ResendErasure id={lead.id} />}
-              </div>
-            </Section>
-          )}
-          <Section surface id="lead-work" title={t("detail.workTitle")}>
-            <LeadControls
-              key={lead.version}
-              id={lead.id}
-              stages={LEAD_STAGES}
-              version={lead.version}
-              stage={lead.stage}
-              ownerId={lead.ownerId}
-              ownerName={detail.owner?.name ?? null}
-              owners={owners}
-              memberId={user.id}
-              inCrm={lead.inCrm}
-              crmRef={lead.crmRef}
-              value={lead.value}
-              currency={lead.currency}
-              defaultCurrency={adAccount?.currency ?? null}
-              erased={erased}
-              managed={managed}
-            />
-          </Section>
-          <Section surface id="lead-counting" title={t("counting.title")}>
-            <CountingControl id={lead.id} excluded={lead.excludedAt !== null} />
-          </Section>
-          {(lead.stage === "meeting_booked" || lead.meetingAt) && (
-            <Section surface id="lead-meeting" title={t("detail.meeting.title")}>
-              <div className="grid gap-5">
-                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                  {lead.meetingAt ? (
-                    <>
-                      <time dateTime={lead.meetingAt.toISOString()}>{t("detail.meeting.current", { date: when(lead.meetingAt) })}</time>
-                      {lead.meetingAt <= now && <Badge variant="neutral">{t("detail.meeting.passed")}</Badge>}
-                    </>
-                  ) : (
-                    <span className="text-text-secondary">{t("detail.meeting.none")}</span>
-                  )}
-                </p>
-                <MeetingForm key={lead.version} id={lead.id} version={lead.version} booked={lead.meetingAt !== null} />
-              </div>
-            </Section>
-          )}
-          <Section surface id="lead-follow-up" title={t("detail.followUp.title")}>
-            <div className="grid gap-5">
-              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                {lead.followUpAt ? (
-                  <>
-                    <time dateTime={lead.followUpAt.toISOString()}>{t("detail.followUp.current", { date: when(lead.followUpAt) })}</time>
-                    {lead.followUpAt <= now && !lead.excludedAt && <Badge variant="warning">{t("detail.followUp.overdue")}</Badge>}
-                  </>
-                ) : (
-                  <span className="text-text-secondary">{t("detail.followUp.none")}</span>
-                )}
-              </p>
-              <FollowUpForm key={lead.version} id={lead.id} version={lead.version} planned={lead.followUpAt !== null} />
-            </div>
-          </Section>
-          <Section surface id="lead-log-contact" title={t("detail.contact.title")}>
-            <LogContactForm id={lead.id} erased={erased} kinds={CONTACT_KINDS} />
-          </Section>
-          {!erased && (
-            <Section surface id="lead-note" title={t("detail.note.title")}>
-              <NoteForm id={lead.id} />
-            </Section>
-          )}
-        </div>
       </div>
     </div>
   );
@@ -431,6 +434,7 @@ async function History({ entries }: { entries: LeadHistoryEntry[] }) {
     if (e.type === "note") return "note" as const;
     return "system" as const;
   };
+  if (entries.length === 0) return <p className="max-w-prose text-sm text-text-secondary">{t("detail.history.none")}</p>;
   // Newest first, read from the top: what happened and when, and what a person wrote framed as their words.
   return (
     <TimelineList

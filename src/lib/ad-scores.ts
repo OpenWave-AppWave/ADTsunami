@@ -53,7 +53,7 @@ const ratio = (a: unknown, b: unknown) => (num(b) > 0 ? num(a) / num(b) : null);
  * When each ad of an account last became another ad through ADTsunami (`renewed_id`, `renewed_on` the day, `renewed_at`):
  * an edit of what people see (more than its name), or a new audience or placements of its ad set. What it spent and
  * brought until the end of that day was, at least in part, the ad before, and says nothing of this one. `resumed`: being
- * switched on counts as well, for the plan alone: what a member started again on purpose is not paused for its old spend.
+ * switched on (in Ads Manager, too) counts as well, for the plan alone: what a member started again on purpose is not paused for its old spend.
  */
 export const renewals = (account: Account, resumed = false) => sql`(
   select a.id renewed_id, max(c.at) renewed_at, (max(c.at) at time zone 'UTC' at time zone ${account.timeZone})::date renewed_on
@@ -64,6 +64,7 @@ export const renewals = (account: Account, resumed = false) => sql`(
         when field = 'edit' and object_type = 'adset' then jsonb_exists(after::jsonb, 'targeting')
         else ${resumed}::boolean and object_type = 'ad' and field = 'status' and after = 'active' end
     group by 1
+    ${resumed ? sql`union all select id, changed_at from ad where ad_account_id = ${account.id} and own_status = 'active' and changed_at is not null` : sql``}
   ) c join ad a on a.ad_account_id = ${account.id} and (a.id = c.object_id or a.adset_id = c.object_id)
   group by 1)`;
 

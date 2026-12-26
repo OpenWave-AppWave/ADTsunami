@@ -134,6 +134,12 @@ export default async function ChangesPage({ searchParams }: { searchParams: Prom
                   <TableCell>
                     <div className="max-w-64 min-w-28 break-words whitespace-normal">
                       <ChangeSummary row={row} />
+                      {/* On a phone the result has no column: a change that did not go through must not look done. */}
+                      {row.state !== "applied" && (
+                        <div className="mt-1.5 @sm:hidden">
+                          <ChangeResult row={row} />
+                        </div>
+                      )}
                     </div>
                   </TableCell>
                   <TableCell className="hidden whitespace-normal @sm:table-cell">

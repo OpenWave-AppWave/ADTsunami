@@ -4,18 +4,22 @@ import { cn } from "cn";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { Button } from "@/components/ui/button";
 import { hitClass } from "@/components/ui/control";
 import { authClient } from "@/lib/auth-client";
+import { forgetUnsavedAds } from "@/lib/unsaved-ad";
 
 export function SignInForm({ next, canReset }: { next: string; canReset: boolean }) {
   const t = useTranslations();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  // Also a session that ended by itself leaves nothing for whoever signs in next.
+  useEffect(() => forgetUnsavedAds(), []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

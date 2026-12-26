@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ad, adAccount, adBrief, adChange, type AdChangeObject, adCopyVersion, adImage, adMedia, type AdObject, adPublish, adset, adVideo, campaign, metaConnection, user } from "@/db/schema";
 import { canonical } from "@/lib/ad-edit-text";
@@ -8,10 +8,10 @@ import { MAX_PHOTO } from "@/lib/ad-generator/constants";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import { keepMade, pictureBytes } from "@/lib/ad-generator/service";
 import { shownState, UNKNOWN_OUTCOMES } from "@/lib/ad-change-text";
-import { type Connection, changeAccess, closeChange, closeStale, connectionColumns, currencyProblem, PREVIEW_FOR, read, readError, readTree, recordPreview, shownPreview, type Source, sourceFor, syncSoon } from "@/lib/ad-changes";
+import { type Connection, changeAccess, closeChange, closeStale, connectionColumns, currencyProblem, PREVIEW_FOR, read, readError, readTree, recordPreview, shownPreview, type Source, sourceFor, syncSoon, writeAuth } from "@/lib/ad-changes";
 import { lookAtSwitch } from "@/lib/ad-remove";
 import type { LiveObject } from "@/lib/ad-object";
-import type { PreviewFormat } from "@/lib/ad-preview";
+import { adStatus, type PreviewFormat } from "@/lib/ad-preview";
 import {
   buildPlan,
   EU_COUNTRIES,
@@ -34,7 +34,7 @@ import { videoInLibrary } from "@/lib/ad-video-library";
 import { readyVideo } from "@/lib/ad-videos";
 import { ADSET_ADS_FIELDS, adsRequest, adsWrite, type HttpResult } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
-import type { AdPixel, Outcome } from "@/lib/ads-types";
+import { type AdPixel, type Outcome, ZERNIO_BILLING } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import { metaAmountToMajor } from "@/lib/meta-currency";
@@ -473,9 +473,10 @@ const STEP_NAMES: Record<PublishStep, (plan: PublishPlan) => string> = {
 
 /** A failed create as a code members see; natively an outcome that may have landed is `outcome_unknown`. */
 function createError(source: Source["kind"], result: HttpResult): string {
-  if (source === "zernio" && result.ok && result.status === 403) return "no_write_permission";
   const error = source === "native" ? graph.classifyGraphError(result, true) : zernio.classifyZernioError(result);
-  if (error.kind === "rate_limited") return "rate_limited";
+  if (error.kind === "invalid" && ZERNIO_BILLING.has(error.code)) return error.code;
+  if (source === "zernio" && result.ok && result.status === 403) return "no_write_permission";
+  if (error.kind === "rate_limited") return "provider_limit";
   if (error.kind === "transient") return source === "native" ? "outcome_unknown" : "zernio_unavailable";
   if (error.kind === "auth") return /^meta_(10|2\d\d)$/.test(error.code) || error.code === "zernio_key_scope" ? "no_write_permission" : "reconnect_required";
   return error.code;
@@ -540,15 +541,14 @@ async function runStep({ row, step, progress, source, memberId }: StepRun): Prom
     if (canonical(joinedPart(now.adset)) !== canonical(plan.adset)) return "adset_changed";
   }
 
-  let auth: { bearer: string; appsecretProof?: string };
-  if (source.kind === "zernio") auth = { bearer: source.key };
-  else if (step === "form") {
+  let auth = writeAuth(source);
+  if (source.kind === "native" && step === "form") {
     const pages = await graph.publishPages(source.credentials);
     if (!pages.ok) return readError(pages.error, "native");
     const token = pages.value.find((p) => p.id === plan.pageId)?.token;
     if (!token) return "page_not_found";
     auth = { bearer: token, appsecretProof: graph.appsecretProof(token, source.credentials.appSecret) };
-  } else auth = { bearer: source.credentials.token, appsecretProof: graph.appsecretProof(source.credentials.token, source.credentials.appSecret) };
+  }
 
   const body = source.kind === "native" ? nativeBody(step, plan, progress) : zernioBody(step, plan, progress);
   const emptied = earlier?.emptied ?? 0;
@@ -817,7 +817,9 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
   }
   if ("error" in top) return done(row.state, top.error);
   // A resume still on its way, of the object itself or of one that goes with it, may switch it on after the last read.
-  for (const object of objects) await closeStale(db, object.id);
+  await db.transaction(async (tx) => {
+    for (const object of objects) await closeStale(tx, object.id);
+  });
   const [busy] = await db.select({ id: adChange.id }).from(adChange).where(and(inArray(adChange.objectId, objects.map((o) => o.id)), eq(adChange.state, "pending")));
   if (busy) return done(row.state, "change_in_progress");
   const [change] = await db
@@ -845,8 +847,7 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
     await closeChange(change.id, { errorCode: moved });
     return done(row.state, moved);
   }
-  const auth = source.kind === "native" ? { bearer: source.credentials.token, appsecretProof: graph.appsecretProof(source.credentials.token, source.credentials.appSecret) } : { bearer: source.key };
-  const result = await adsWrite(change.id, auth);
+  const result = await adsWrite(change.id, writeAuth(source));
   if (!result.ok || result.status < 200 || result.status >= 300) {
     const code = createError(source.kind, result);
     const unanswered = code === "outcome_unknown" || code === "zernio_unavailable";
@@ -855,7 +856,7 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
     if (!after?.ok || !(isGone(after.value.value) || after.value.value === "missing")) {
       const error = unanswered ? "change_unknown" : code;
       await closeChange(change.id, { errorCode: error });
-      return done(row.state, code.startsWith("meta_") || (code.startsWith("zernio_") && !unanswered) ? "delete_refused" : error);
+      return done(row.state, code.startsWith("meta_") || (code.startsWith("zernio_") && !unanswered && !ZERNIO_BILLING.has(code)) ? "delete_refused" : error);
     }
   }
   await closeChange(change.id, { readBack: "deleted" });
@@ -871,8 +872,9 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
 // ---- The result page
 
 /**
- * A publish with its account, member, the latest change of each step and each created object's switch (from the history).
- * `continueRefused`: why the member looking at it may not finish it.
+ * A publish with its account, member, the latest change of each step and each created object's switch as our copy has it
+ * (paused before it has one). `above`: the campaign or ad set that was there before, when it is off. `review`: Meta rejected the ad or still
+ * reviews it. `continueRefused`: why the member looking at it may not finish it.
  */
 export async function publishForPage(id: string, memberId: string) {
   if (!z.uuid().safeParse(id).success) return null;
@@ -888,16 +890,23 @@ export async function publishForPage(id: string, memberId: string) {
   const steps = publishSteps(publish.plan);
   const changeIds = steps.map((s) => publish.progress[s]?.change).filter((c): c is string => Boolean(c));
   const objects = createdObjects(publish);
-  const [changes, switches] = await Promise.all([
+  const campaignId = campaignOf(publish.plan, publish.progress) ?? "";
+  const adsetId = publish.plan.adset?.id ?? publish.progress.adset?.id ?? "";
+  const [changes, campaigns, adsets, ads] = await Promise.all([
     changeIds.length ? db.select({ id: adChange.id, state: adChange.state, errorCode: adChange.errorCode }).from(adChange).where(inArray(adChange.id, changeIds)) : [],
-    objects.length
-      ? db
-          .select({ objectId: adChange.objectId, after: adChange.after })
-          .from(adChange)
-          .where(and(inArray(adChange.objectId, objects.map((o) => o.id)), eq(adChange.field, "status"), eq(adChange.state, "applied"), gt(adChange.requestedAt, publish.createdAt)))
-          .orderBy(desc(adChange.requestedAt))
-      : [],
+    db.select({ status: campaign.status }).from(campaign).where(eq(campaign.id, campaignId)),
+    db.select({ status: adset.ownStatus }).from(adset).where(eq(adset.id, adsetId)),
+    db.select({ status: ad.ownStatus, effective: ad.effectiveStatus }).from(ad).where(eq(ad.id, publish.progress.ad?.id ?? "")),
   ]);
+  // A campaign's one status also says how it runs: every other one means that it is on.
+  const off = (status: string | null | undefined) => status === "paused" || status === "archived" || status === "deleted";
+  const review = adStatus(ads[0]?.effective);
+  const switches = { campaign: campaigns[0]?.status, adset: adsets[0]?.status, ad: ads[0]?.status };
+  const { plan } = publish;
+  const before = [
+    ...(plan.campaign.kind === "existing" ? [{ type: "campaign" as const, id: plan.campaign.id, name: plan.campaign.name }] : []),
+    ...(plan.adset ? [{ type: "adset" as const, id: plan.adset.id, name: plan.adset.name }] : []),
+  ];
   return {
     ...publish,
     accountName: row.accountName ?? publish.adAccountId,
@@ -909,10 +918,11 @@ export async function publishForPage(id: string, memberId: string) {
       const change = changes.find((c) => c.id === progress?.change);
       return { step, id: progress?.id ?? null, state: progress?.id ? ("done" as const) : change ? shownState(change) : null, errorCode: change?.errorCode ?? null };
     }),
-    objects: objects.map((o) => ({ ...o, status: (switches.find((s) => s.objectId === o.id)?.after ?? "paused") as "active" | "paused" })),
+    objects: objects.map((o) => ({ ...o, status: off(switches[o.type] ?? "paused") ? ("paused" as const) : ("active" as const) })),
+    review: review === "rejected" || review === "in_review" ? review : null,
+    above: before.filter((o) => off(switches[o.type])).map((o) => ({ ...o, status: "paused" as const })),
   };
 }
-export type PublishDetail = NonNullable<Awaited<ReturnType<typeof publishForPage>>>;
 
 /** The publishes of one brief, newest first, for its page. */
 export async function briefPublishes(briefId: string) {

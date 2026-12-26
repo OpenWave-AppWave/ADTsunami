@@ -5,7 +5,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { AnimatedNumber } from "@/components/animated-number";
-import { AutoRefresh } from "@/components/auto-refresh";
+import { AutoRefresh, RefreshOnChange } from "@/components/auto-refresh";
 import { TideProgress } from "@/components/tide-progress";
 import { EmptyState } from "@/components/empty-state";
 import { Figure, FigureRow } from "@/components/figure";
@@ -15,7 +15,7 @@ import { StatusLine } from "@/components/status-line";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { accountDetail, campaignResults } from "@/lib/ad-accounts";
+import { accountDetail, campaignResults, syncState } from "@/lib/ad-accounts";
 import { isAnalysisQuery, viewQuery } from "@/lib/ad-analysis";
 import { heldBudget } from "@/lib/ad-change-text";
 import { accessFor } from "@/lib/ad-changes";
@@ -160,7 +160,7 @@ export default async function AccountPage({ params, searchParams }: Props) {
           )}
           {/* A requested sync runs in the worker (it picks requests up every minute): the swell, no denominator. */}
           {syncing && !waitUntil && <TideProgress label={t("adAccount.progress.label")} expect={t("adAccount.progress.expect")} className="max-w-md" />}
-          {syncing && <AutoRefresh everyMs={waitUntil ? 15_000 : 2000} />}
+          {syncing && <RefreshOnChange url={`/api/accounts/${account.id}/sync`} state={syncState(account)} everyMs={waitUntil ? 15_000 : 2000} />}
         </section>
       </div>
 

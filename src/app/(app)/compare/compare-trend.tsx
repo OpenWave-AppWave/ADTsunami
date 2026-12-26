@@ -138,14 +138,14 @@ export async function CompareTrend({ today, a, b, metric, sameDays }: { today: s
           <Label htmlFor="compare-metric" className="font-normal text-text-secondary">
             {t("metric")}
           </Label>
-          <Select id="compare-metric" name="metric" defaultValue={metric} options={TREND_METRICS.map((m) => ({ value: m, label: t(`metrics.${m}`) }))} className="w-36" />
+          <Select id="compare-metric" name="metric" defaultValue={metric} allValue={metric} options={TREND_METRICS.map((m) => ({ value: m, label: t(`metrics.${m}`) }))} className="w-36" />
         </LiveFilterForm>
       }
-      bodyClassName="grid gap-4"
+      bodyClassName="grid grid-cols-[minmax(0,1fr)] gap-4"
     >
       <ul className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-text-secondary">
         {legend.map(({ side, of, values, mark }) => (
-          <li key={side} className="inline-flex min-w-0 items-center gap-2">
+          <li key={side} className="inline-flex max-w-full min-w-0 items-center gap-2">
             {mark}
             <span className="truncate">{t("legend", { side, name: of.name })}</span>
             {own && <span className="figure shrink-0 text-muted-foreground">{t("max", { value: value(top(values), of.currency) })}</span>}

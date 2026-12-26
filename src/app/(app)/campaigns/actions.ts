@@ -14,6 +14,7 @@ import { campaignGoalForm, type CampaignGoalInput, saveCampaignGoal } from "@/li
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
+import { smtpStatus } from "@/lib/system-mail";
 
 const target = z.object({ type: z.enum(["campaign", "adset", "ad"]), id: z.string().regex(/^\d{1,32}$/) });
 
@@ -157,9 +158,10 @@ export async function applyRemoveAction(input: z.input<typeof removeRequest>): R
 
 // ---- The most a lead of a campaign may cost (feature 025): our own setting, nothing goes to Meta.
 
-export async function campaignGoalAction(id: string): ReturnType<typeof campaignGoalForm> {
+export async function campaignGoalAction(id: string) {
   await requireMember();
-  return withoutQueryValues(campaignGoalForm(id));
+  const [form, mail] = await Promise.all([withoutQueryValues(campaignGoalForm(id)), smtpStatus()]);
+  return form.ok ? { ...form, mailOff: mail === null } : form;
 }
 
 export async function saveCampaignGoalAction(id: string, input: CampaignGoalInput | null) {

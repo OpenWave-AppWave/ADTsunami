@@ -7,10 +7,11 @@ import { applyAd } from "@/lib/ad-creatives";
 import { applyListing } from "@/lib/ad-accounts";
 import type { AdAccountInfo } from "@/lib/ads-types";
 import { db } from "@/lib/db";
-import { queueLeadReminders, saveAlertSettings, saveNotificationPreferences, saveRouting, saveSlack } from "@/lib/lead-alerts";
+import { leadSettings, postToSlack, queueLeadReminders, saveAlertSettings, saveNotificationPreferences, saveRouting, saveSlack, slackRefusedAt, slackWebhook } from "@/lib/lead-alerts";
 import { logContact, setFollowUp, updateLead } from "@/lib/leads";
 import { importZernioLead } from "@/lib/leads-import";
 import { pruneOld, sendPendingNotifications } from "@/lib/notifications";
+import type { SlackError } from "@/lib/slack";
 import type { SystemMessage } from "@/lib/system-mail";
 import { createMember } from "@/lib/team";
 import type { ZernioLead } from "@/lib/zernio";
@@ -185,6 +186,34 @@ describe("new-lead alerts", () => {
     expect(ours(out.mails).sort()).toEqual(Object.keys(ids).map((k) => emails(k as keyof typeof ids)).sort());
     expect(out.mails.every((m) => !m.subject.startsWith("Nowy lead") && !m.subject.startsWith("New lead"))).toBe(true);
     expect(await pending()).toHaveLength(0);
+  });
+
+  it("tell the team that Slack refuses messages, until one goes out again or another webhook is saved", async () => {
+    const webhook = () => saveSlack(ids.a, "https://hooks.slack.com/services/T1/B2/abc123", "pl");
+    const answered = async (error: SlackError | null) => {
+      await importLead();
+      await sendPendingNotifications(outbox().send, async () => error);
+      return slackRefusedAt();
+    };
+    await webhook();
+    const [saved] = await db.select({ at: appSetting.updatedAt }).from(appSetting).where(eq(appSetting.name, "slack"));
+    const refused = await answered("slack_refused");
+    expect(Date.now() - (refused?.getTime() ?? 0)).toBeLessThan(60_000);
+    expect((await leadSettings()).slack?.refusedAt).toEqual(refused);
+    // It is still the webhook a member saved then, and an outage says nothing about it.
+    expect((await db.select({ at: appSetting.updatedAt }).from(appSetting).where(eq(appSetting.name, "slack")))[0]).toEqual(saved);
+    expect(await answered("slack_unavailable")).toEqual(refused);
+    await db.delete(notificationPause);
+    expect(await answered(null)).toBeNull();
+
+    expect(await answered("slack_refused")).not.toBeNull();
+    await webhook();
+    expect(await slackRefusedAt()).toBeNull();
+    // One saved while the old one was being used refused nothing.
+    const old = (await slackWebhook())!;
+    await webhook();
+    await postToSlack(old, "x", async () => "slack_refused");
+    expect(await slackRefusedAt()).toBeNull();
   });
 
   it("retry a failed Slack post for 24 hours with a growing pause, without resending the email", async () => {

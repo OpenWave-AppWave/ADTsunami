@@ -97,7 +97,7 @@ async function exportShown(): Promise<string> {
 async function expectImageLoads(image: Locator) {
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
   const src = await image.getAttribute("src");
-  expect(src).toMatch(/^\/api\/ads\/[^/]+\/(media\/0|thumbnail)$/);
+  expect(src).toMatch(/^\/api\/ads\/[^/]+\/(media\/0\?small|thumbnail)$/);
   const response = await page.request.get(new URL(src ?? "", page.url()).href);
   expect(response.status()).toBe(200);
   expect(response.headers()["content-type"]).toMatch(/^image\//);

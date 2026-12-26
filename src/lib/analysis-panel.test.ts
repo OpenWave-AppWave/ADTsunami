@@ -193,7 +193,7 @@ describe("the sentences", () => {
     expect(plain(summaryText(polish, worse))).toBe("Gorzej: lead kosztuje 3000 JPY, o 50% więcej, a leadów z formularzy jest 10, prawie tyle samo.");
     expect(plain(summaryText(english, worse))).toBe("Worse: a lead costs ¥3,000, 50% more, and there are 10 leads from forms, about as many as before.");
     expect(plain(summaryText(polish, summary({ spend: 30000, leads: 0 }, { spend: 24000, leads: 12 })))).toBe("Gorzej: wydaliśmy 30 000 JPY i nie przyszedł ani jeden lead z formularza. Poprzednio było ich 12.");
-    expect(plain(attentionText(polish, { kind: "over", type: "campaign", id: "1", name: "Zima", campaign: null, cpl: 6000, base: 4000, basis: "campaign", stake: 1 }))).toBe("Lead za 6000 JPY, o 50% powyżej maks. CPL kampanii (4000 JPY)");
+    expect(plain(attentionText(polish, { kind: "over", type: "campaign", id: "1", name: "Zima", campaign: null, cpl: 6000, base: 4000, basis: "campaign", stake: 1 }))).toBe("Lead za 6000 JPY, o 50% powyżej maks. kosztu leada kampanii (4000 JPY)");
     expect(plain(adText(english, { id: "1", name: "Ad", campaign: null, image: null, spend: 1, leads: 1, cpl: 2000, base: 4000, basis: "average", verdict: "scale", reason: { kind: "cpl", value: 2000, base: 4000 } }))).toBe("A lead for ¥2,000, 50% under the account's average (¥4,000)");
   });
 
@@ -208,6 +208,7 @@ describe("the sentences", () => {
     expect(plain(summaryText(say, summary({ spend: 1000, leads: 50 }, { spend: 2000, leads: 100 })))).toBe("Koszt leada bez wyraźnej zmiany: 20,00 zł. Wydatki niższe o 50%, więc leadów z formularzy jest 50, o 50 mniej.");
     expect(plain(summaryText(say, { ...base, estimated: true }))).toContain("lead kosztuje 30,00 zł, o ok. 50% więcej");
     expect(plain(attentionText(say, { kind: "over", type: "campaign", id: "1", name: "Zima", campaign: null, cpl: 20.1, base: 20, basis: "target", stake: 1 }))).toBe("Lead za 20,10 zł, o 0,5% powyżej celu (20,00 zł)");
+    expect(plain(attentionText(say, { kind: "over", type: "campaign", id: "1", name: "Zima", campaign: null, cpl: 20.004, base: 20, basis: "target", stake: 1 }))).toBe("Lead za 20,00 zł, tyle co cel (20,00 zł)");
   });
 
   it.each(LOCALES)("say every state and cause (%s)", (...locale) => {

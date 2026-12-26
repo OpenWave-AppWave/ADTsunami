@@ -1,6 +1,7 @@
 "use client";
 
 import { useFormatter, useTranslations } from "next-intl";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useState } from "react";
 import { problemKey } from "@/app/(app)/accounts/problems";
@@ -20,7 +21,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { useErrorText } from "@/lib/error-text";
@@ -38,6 +39,8 @@ export type ConnectionView = {
   updatedAt: Date;
   updatedBy: string | null;
   accounts: number;
+  /** How many of them the team follows. */
+  tracked: number;
   /** Native only: whether the token has the lead permissions (null until checked). Both: the Pages leads come from. */
   leadScopesOk: boolean | null;
   leadPages: { id: string; name: string; readable: boolean; campaign?: string | null }[] | null;
@@ -50,7 +53,7 @@ export type ConnectionView = {
 /** Native leads: the permissions the token lacks, or the Pages it can and cannot read leads from (FR-012). */
 function LeadAccess({ connection, leadScopes }: { connection: ConnectionView; leadScopes: readonly string[] }) {
   const t = useTranslations("integrations.meta.leads");
-  const pages = connection.leadPages ?? [];
+  const pages = connection.leadPages;
   return (
     <div className="grid gap-1.5 text-sm">
       <h4 className="text-xs text-muted-foreground">{t("title")}</h4>
@@ -61,7 +64,11 @@ function LeadAccess({ connection, leadScopes }: { connection: ConnectionView; le
       ) : (
         <>
           <p className="text-text-secondary">{t("ok")}</p>
-          {pages.length === 0 ? (
+          {pages === null ? (
+            <p role="status" className="max-w-prose text-text-secondary">
+              {t("checkingPages")}
+            </p>
+          ) : pages.length === 0 ? (
             <p className="max-w-prose text-warning">{t("noPages")}</p>
           ) : (
             <ul aria-label={t("pagesTitle")} className="mt-1 grid gap-1.5">
@@ -75,6 +82,20 @@ function LeadAccess({ connection, leadScopes }: { connection: ConnectionView; le
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** The next step after connecting, until an account of the connection is followed: without one nothing is read. */
+export function PickAccounts({ connection }: { connection: Pick<ConnectionView, "accounts" | "tracked"> }) {
+  const t = useTranslations("integrations.pickAccounts");
+  if (connection.accounts === 0 || connection.tracked > 0) return null;
+  return (
+    <div className="grid justify-items-start gap-2 text-sm">
+      <p className="max-w-prose text-text-secondary">{t("body")}</p>
+      <Link href="/accounts" className={buttonVariants()}>
+        {t("action")}
+      </Link>
     </div>
   );
 }
@@ -210,6 +231,7 @@ export function MetaSection({ saved, expiresSoon, leadScopes }: { saved: Connect
             <p className={saved.canWrite ? "max-w-prose text-text-secondary" : "max-w-prose text-warning"}>{t(saved.canWrite ? "meta.changes.ok" : "meta.changes.readOnly")}</p>
           </div>
           <LeadAccess connection={saved} leadScopes={leadScopes} />
+          <PickAccounts connection={saved} />
         </>
       )}
       <Replaceable

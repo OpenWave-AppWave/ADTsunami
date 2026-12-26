@@ -208,18 +208,20 @@ test("natively: activating goes through the 014 confirmation, one switch at a ti
   test.setTimeout(90_000);
   const activation = section(t.result.activateTitle);
   for (const [label, confirm] of [
-    [t.result.steps.ad, "Resume ad"],
-    [t.result.steps.adset, "Resume ad set"],
-    [t.result.steps.campaign, "Resume campaign"],
+    [t.result.steps.ad, "Turn on ad"],
+    [t.result.steps.adset, "Turn on ad set"],
+    [t.result.steps.campaign, "Turn on campaign"],
   ] as const) {
     const row = activation.getByRole("listitem").filter({ has: page.getByText(label, { exact: true }) });
-    await row.getByRole("button", { name: /^Activate\W/ }).click();
+    await row.getByRole("button", { name: new RegExp(`^${en.changes.controls.activate}\\W`) }).click();
     await expect(dialog()).toContainText(`${en.changes.dialog.now}${en.changes.values.paused}`);
     // Whichever is switched on, it is the new ad set's budget that starts spending.
     await expect(dialog()).toContainText(/PLN\s50\.00 a day/);
     await dialog().getByRole("button", { name: confirm }).click();
     await expect(dialog()).toBeHidden();
     await expect(row.getByRole("button", { name: /^Pause\W/ })).toBeVisible();
+    // The page says which level still keeps the ad from running.
+    await expect(activation).toContainText(label === t.result.steps.ad ? "Still paused: campaign, ad set." : label === t.result.steps.adset ? "Still paused: campaign." : t.result.allOn);
   }
   const writes = adWrites(await fake("/__log")).slice(6);
   const ids = JSON.parse(value(`select progress from ad_publish where created_by_id = '${memberId}';`));
@@ -288,9 +290,9 @@ test("through Zernio: one image, one form and one paused ad job, each with its s
 
   // The ad switched on through Zernio, after the 014 confirmation.
   const row = section(t.result.activateTitle).getByRole("listitem").filter({ has: page.getByText(t.result.steps.ad, { exact: true }) });
-  await row.getByRole("button", { name: /^Activate\W/ }).click();
+  await row.getByRole("button", { name: new RegExp(`^${en.changes.controls.activate}\\W`) }).click();
   await expect(dialog()).toContainText("It may spend the ad set's budget: €40.00 a day.");
-  await dialog().getByRole("button", { name: "Resume ad" }).click();
+  await dialog().getByRole("button", { name: "Turn on ad" }).click();
   await expect(row.getByRole("button", { name: /^Pause\W/ })).toBeVisible();
   const last = adWrites(await fake("/__log")).at(-1);
   expect(last).toMatchObject({ method: "PATCH", path: `/zernio/ads/${progress.ad.id}`, body: { status: "active" } });

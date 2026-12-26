@@ -24,25 +24,31 @@ export const LANE_STYLE: Record<Lane, { variant: "success" | "info" | "danger" |
   unknown: { variant: "neutral", icon: CircleDashed },
 };
 
+/** Whether an ad or campaign with this status stands still; an ad set's is not known in the analysis. */
+export const standsStill = (status: string | null) => status === "paused" || status === "archived" || status === "deleted";
+
 /** A row's verdict as a badge: its own icon tells it apart from the ad's status badge beside it, and the word says it, also why a campaign for another goal, or one with leads or days missing, has none. */
-export function LaneBadge({ verdict: { lane, reasons } }: { verdict: Verdict }) {
+export function LaneBadge({ verdict: { lane, reasons }, off = false }: { verdict: Verdict; /** Switched off: nothing is to be done with it, so how it did is told in words. */ off?: boolean }) {
   const t = useTranslations("adAccount.analysis.lanes");
-  const { variant, icon: Icon } = LANE_STYLE[lane];
   const format = useFormatter();
+  const { variant, icon: Icon } = LANE_STYLE[lane];
   const [reason] = reasons;
   const why = reason?.kind;
-  if (reason?.kind === "changed")
-    return (
-      <span className="inline-grid justify-items-start gap-0.5">
-        <Badge variant={variant} icon={<Icon aria-hidden />}>
-          {t("leadsUnread")}
-        </Badge>
-        <span className="text-xs font-normal text-text-secondary">{t("changed", { date: format.dateTime(new Date(reason.on), { day: "numeric", month: "short", timeZone: "UTC" }) })}</span>
-      </span>
+  const badge =
+    off && lane !== "unknown" ? (
+      <Badge variant="neutral">{t(`past.${lane}`)}</Badge>
+    ) : (
+      <Badge variant={variant} icon={<Icon aria-hidden />}>
+        {t(why === "otherGoal" ? why : why === "leadsUnread" || why === "daysMissing" || why === "changed" ? "leadsUnread" : lane)}
+      </Badge>
     );
+  // The cost of a lead stands beside it and may be above the target: a good verdict that comes from qualified leads alone says so.
+  const note = reason?.kind === "changed" ? t("changed", { date: format.dateTime(new Date(reason.on), { day: "numeric", month: "short", timeZone: "UTC" }) }) : why === "cpq" && t("byQualified");
+  if (!note) return badge;
   return (
-    <Badge variant={variant} icon={<Icon aria-hidden />}>
-      {t(why === "otherGoal" ? why : why === "leadsUnread" || why === "daysMissing" ? "leadsUnread" : lane)}
-    </Badge>
+    <span className="inline-grid justify-items-start gap-0.5">
+      {badge}
+      <span className="text-xs font-normal text-text-secondary">{note}</span>
+    </span>
   );
 }

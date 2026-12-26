@@ -4,9 +4,10 @@ import { gapOf } from "@/lib/ad-backfill";
 import type { Flow } from "@/lib/ad-generator/steps";
 import { type Goal, OBJECTIVES } from "@/lib/ad-goals";
 import { syncWindow } from "@/lib/ads-sync";
-import { counted, forLeads } from "@/lib/counted";
+import { counted, createdOn, forLeads } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { leadsOf } from "@/lib/lead-access";
+import { allEnded } from "@/lib/manager/budgets";
 import { costBasis } from "@/lib/manager/engine";
 import { builderBudget, daysInMonth, leftBudget } from "@/lib/manager/offer-rules";
 import { addDays } from "@/lib/report-period";
@@ -35,11 +36,11 @@ async function lastBudget(accountId: string, goal: Goal): Promise<{ daily: numbe
   return row ? { ...row, daily: Number(row.daily) } : null;
 }
 
-/** The daily budgets of an account's running lead campaigns, their own or those of their running ad sets (our synced copy), without those whose leads all come in `elsewhere`: they bring none of the month's. */
+/** The daily budgets of an account's running lead campaigns, their own or those of their running ad sets (our synced copy), without what has ended, and without those whose leads all come in `elsewhere`: they bring none of the month's. */
 async function runningBudgets(accountId: string, elsewhere: Set<string>): Promise<number> {
   const { rows } = await db.execute<{ daily: string }>(sql`
-    select coalesce(sum(coalesce(c.daily_budget, (select sum(s.daily_budget) from adset s where s.campaign_id = c.id and s.own_status = 'active'))), 0) daily
-    from campaign c where c.ad_account_id = ${accountId} and c.status = 'active' and c.objective in ('OUTCOME_LEADS', 'LEAD_GENERATION') and not c.id = any(${sql.param([...elsewhere])}::text[])`);
+    select coalesce(sum(coalesce(c.daily_budget, (select sum(s.daily_budget) from adset s where s.campaign_id = c.id and s.own_status = 'active' and coalesce(s.end_time > now(), true)))), 0) daily
+    from campaign c where c.ad_account_id = ${accountId} and c.status = 'active' and not ${allEnded(sql`c.id`)} and c.objective in ('OUTCOME_LEADS', 'LEAD_GENERATION') and not c.id = any(${sql.param([...elsewhere])}::text[])`);
   return Number(rows[0].daily);
 }
 
@@ -69,7 +70,7 @@ export async function suggestedBudget(accountId: string, goal: Goal = "leads", n
   const [known, gap] = await Promise.all([leadsOf(accountId, { since, until: today }, { now }), gapOf(accountId, { since, until: today }, now)]);
   const { rows } = await db.execute<{ spend: string; leads: string }>(sql`select
     (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${accountId} and d.day between ${since} and ${today} and ${forLeads("d", known.unsure)}) spend,
-    (select count(*) from lead l where l.ad_account_id = ${accountId} and ${counted} and ${forLeads("l", known.unsure)} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${since} and ${today}) leads`);
+    (select count(*) from lead l where l.ad_account_id = ${accountId} and ${counted} and ${forLeads("l", known.unsure)} and ${createdOn(account.timeZone, since, today)}) leads`);
   const cost = costBasis({ target: account.target === null ? null : Number(account.target), spend30: Number(rows[0].spend), leads30: gap ? 0 : Number(rows[0].leads) });
   if (!cost) return fromLast();
   const [year, month] = today.split("-").map(Number);

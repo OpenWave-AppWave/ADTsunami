@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { hitClass } from "@/components/ui/control";
 import { money as budgetMoney } from "@/lib/ad-change-text";
 // Types only: the server modules stay out of the browser bundle.
+import { unchanged } from "@/lib/ad-verdict";
 import type { Delivery, TreeLevel, TreeRow } from "@/lib/ads-tree";
 import { newAdLink } from "@/lib/new-ad-link";
 import { type FigureKey, STATS } from "@/lib/tree-stats";
@@ -32,6 +33,8 @@ export type ListContext = {
 };
 export type ItemProps = ListContext & { row: ListRow; selected: boolean; onSelect: (on: boolean) => void; show: ShowChange };
 
+/** Neither it nor what it is in runs now. */
+export const isOff = ({ delivery }: TreeRow) => ["off", "parent_off", "archived", "deleted"].includes(delivery);
 export const switchable = (row: TreeRow, changeable: boolean) => changeable && row.on !== null;
 export const parentsOf = (row: TreeRow, scope: ListContext["scope"]) => [!scope.campaign && !scope.adset && row.campaign?.name, !scope.adset && row.adset?.name].filter((name): name is string => Boolean(name));
 
@@ -165,26 +168,26 @@ export function MainChange({ of, figure, quiet = false }: { of: Pick<TreeRow, "c
   const d = of.change?.[figure] ?? null;
   if (d === null) return null;
   if (!quiet) return <DeltaChange d={d} better={BETTER[figure]} words={words} format={format} />;
+  if (d === "new") return <span className="sr-only">{words("new")}</span>;
+  if (unchanged(d, 0)) return <span className="text-xs text-muted-foreground">{words("same")}</span>;
   const share = (value: number, signDisplay?: "exceptZero") => format.number(value, { style: "percent", maximumFractionDigits: 0, signDisplay });
   return (
     <span className="text-xs text-muted-foreground">
-      <span aria-hidden={d !== "new"} className={d === "new" ? "sr-only" : undefined}>
-        {d === "new" ? words("new") : share(d, "exceptZero")}
-      </span>
-      {d !== "new" && <span className="sr-only">{d === 0 ? words("same") : words(d > 0 ? "up" : "down", { value: share(Math.abs(d)) })}</span>}
+      <span aria-hidden>{share(d, "exceptZero")}</span>
+      <span className="sr-only">{words(d > 0 ? "up" : "down", { value: share(Math.abs(d)) })}</span>
     </span>
   );
 }
 
 /** Statistics as label and number lines. */
-export function StatList({ of, stats, level, currency, target, className }: { of: ListRow; stats: FigureKey[]; level: TreeLevel; currency: string; target?: number | null; className?: string }) {
+export function StatList({ of, stats, phone = stats, level, currency, target, className }: { of: ListRow; stats: FigureKey[]; /** Those of them a phone shows. */ phone?: FigureKey[]; level: TreeLevel; currency: string; target?: number | null; className?: string }) {
   const t = useTranslations("campaigns.columns");
   const figure = useFigure(currency);
   const resultType = useResultType();
   return (
     <dl className={cn("grid w-full gap-x-6 gap-y-1 text-xs", className)}>
       {stats.map((key) => (
-        <div key={key} className="flex min-w-0 items-baseline justify-between gap-3">
+        <div key={key} className={cn("min-w-0 items-baseline justify-between gap-3", phone.includes(key) ? "flex" : "hidden @xl/main:flex")}>
           <dt className="min-w-0 text-text-secondary">
             {t(key)}
             {key === "results" && of.results !== null && <span className="text-muted-foreground"> ({resultType(of.resultType)})</span>}

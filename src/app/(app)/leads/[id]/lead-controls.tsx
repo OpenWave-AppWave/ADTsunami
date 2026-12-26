@@ -9,6 +9,7 @@ import { DateField } from "@/components/date-field";
 import { Field } from "@/components/field";
 import { Figure } from "@/components/figure";
 import { FormMessage } from "@/components/form-message";
+import { useLeaveGuard } from "@/components/leave-guard";
 import { Textarea } from "@/components/textarea";
 import { useToast } from "@/components/toast";
 import {
@@ -591,6 +592,7 @@ export function LogContactForm({ id, erased, kinds }: { id: string; erased: bool
   const [pending, run] = useLeadMutation();
   const [kind, setKind] = useState<ContactKind>(kinds[0]);
   const [note, setNote] = useState("");
+  const guard = useLeaveGuard(note.trim() !== "");
   return (
     <form
       className="grid gap-3"
@@ -610,6 +612,7 @@ export function LogContactForm({ id, erased, kinds }: { id: string; erased: bool
           {t("save")}
         </Button>
       </div>
+      {guard}
     </form>
   );
 }
@@ -618,6 +621,7 @@ export function NoteForm({ id }: { id: string }) {
   const t = useTranslations("leads.detail.note");
   const [pending, run] = useLeadMutation();
   const [body, setBody] = useState("");
+  const guard = useLeaveGuard(body.trim() !== "");
   return (
     <form
       className="grid gap-3"
@@ -633,6 +637,7 @@ export function NoteForm({ id }: { id: string }) {
           {t("save")}
         </Button>
       </div>
+      {guard}
     </form>
   );
 }

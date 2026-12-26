@@ -25,7 +25,7 @@ export async function RankedAds({ panel: { account, bestAds, weakestAds, judgedA
       ) : (
         <div className="grid grid-cols-1 gap-x-8 gap-y-6 @3xl/main:grid-cols-2">
           {groups.map(({ key, none, more, lane, list }) => (
-            <section key={key} aria-labelledby={`panel-ads-${key}`} className="grid content-start gap-2">
+            <section key={key} aria-labelledby={`panel-ads-${key}`} className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
               <div className="flex min-h-8 items-center justify-between gap-4">
                 <h3 id={`panel-ads-${key}`} className="text-xs font-medium text-text-secondary">
                   {t(`ads.${key}`)}
@@ -43,9 +43,9 @@ export async function RankedAds({ panel: { account, bestAds, weakestAds, judgedA
                   {list.slice(0, SHOWN).map((ad) => (
                     <li key={ad.id} className="flex min-w-0 items-start gap-3 p-3 hover:bg-accent">
                       <span className="size-16 shrink-0">
-                        <AdImage adId={ad.id} image={ad.image} alt="" />
+                        <AdImage small adId={ad.id} image={ad.image} alt="" />
                       </span>
-                      <span className="grid min-w-0 flex-1 gap-0.5 text-sm">
+                      <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-0.5 text-sm">
                         <Link href={`/ads/${ad.id}`} className="line-clamp-2 font-medium break-words underline-offset-4 hover:underline">
                           {ad.name}
                         </Link>

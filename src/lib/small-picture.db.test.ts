@@ -1,0 +1,40 @@
+import { crc32, deflateSync } from "node:zlib";
+import { describe, expect, it } from "vitest";
+import { smallPicture } from "./small-picture";
+
+// Needs no database, but ffmpeg, which only the runner of these tests has.
+
+/** A grey PNG that says it is this large; `rows`: how many of its rows are really there. */
+function png(width: number, height: number, rows = height): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    size.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([size, body, sum]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head[8] = 8;
+  return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", head), chunk("IDAT", deflateSync(Buffer.alloc((width + 1) * rows))), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/** Width and height from a JPEG's frame header. */
+function sizeOf(jpeg: Buffer) {
+  const at = jpeg.findIndex((byte, i) => byte === 0xff && (jpeg[i + 1] === 0xc0 || jpeg[i + 1] === 0xc2));
+  return [jpeg.readUInt16BE(at + 7), jpeg.readUInt16BE(at + 5)];
+}
+
+describe("smallPicture", () => {
+  it.each([[1080, 1080], [1200, 628], [100, 400], [30_000, 2]])("makes a square of 240 px of %i × %i", async (width, height) => {
+    expect(sizeOf((await smallPicture(png(width, height))) as Buffer)).toEqual([240, 240]);
+  });
+
+  it("refuses what is no picture, and one that claims a size nobody needs", async () => {
+    expect(await smallPicture(Buffer.from("no picture"))).toBeNull();
+    // A GIF of 1 × 1 that ends before its first frame.
+    expect(await smallPicture(Buffer.concat([Buffer.from("GIF89a"), Buffer.from([1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255, 0x3b])]))).toBeNull();
+    expect(await smallPicture(png(16_000, 16_000, 1))).toBeNull();
+  });
+});

@@ -26,6 +26,7 @@ import { alertFigures } from "@/lib/alert-messages";
 import { openAlerts } from "@/lib/alerts";
 import { DASHBOARD_PERIODS, dashboardView, syncOverview, teamIsAlone } from "@/lib/dashboard";
 import { workerState } from "@/lib/health";
+import { slackRefusedAt } from "@/lib/lead-alerts";
 import { LEAD_AGES, waitingForContact } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
 import { daysBetween, type Figures, scopeParam } from "@/lib/stats";
@@ -45,7 +46,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const params = await searchParams;
   const one = (key: string) => (typeof params[key] === "string" ? (params[key] as string) : undefined);
   const now = new Date();
-  const [view, connections, alone, mail, waiting, alerts, worker, t, ts, tl, tAlerts, format] = await Promise.all([
+  const [view, connections, alone, mail, waiting, alerts, worker, slackRefused, t, ts, tl, tAlerts, format] = await Promise.all([
     dashboardView({ scope: one("scope"), period: one("period"), since: one("since"), until: one("until") }, now),
     syncOverview(),
     teamIsAlone(),
@@ -53,6 +54,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     waitingForContact(user.id, now),
     openAlerts(5),
     workerState(now),
+    slackRefusedAt(),
     getTranslations("dashboard"),
     getTranslations("stats"),
     getTranslations("leads"),
@@ -61,6 +63,18 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   ]);
   const { scopes, scope, today, key: period, period: dates, rangeInvalid, figures } = view;
   const workerSilent = !worker.up && <StatusLine tone="stale" className="max-w-prose" items={[t("workerSilent", { when: worker.at ? format.relativeTime(worker.at, now) : "none" })]} />;
+  // After a webhook is taken back at Slack nothing arrives there any more, and nobody in the channel can tell.
+  const slackSilent = slackRefused && (
+    <StatusLine
+      tone="error"
+      className="max-w-prose"
+      items={[
+        <Link key="slack" href="/settings/leads#slack" className={linkClass}>
+          {t("slackSilent", { when: format.relativeTime(slackRefused, now) })}
+        </Link>,
+      ]}
+    />
+  );
   // Every reset link goes through this server, so the team sees when it stops and, for a week, when it was changed.
   const mailStopped = mail?.trusted === false;
   const mailIsNew = mail && now.getTime() - mail.updatedAt.getTime() < 7 * 86_400_000;
@@ -83,6 +97,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       <div className="grid gap-10">
         <PageHeader title={t("title")} />
         {workerSilent}
+        {slackSilent}
         <EmptyState
           title={t(`empty.${key}Title`)}
           description={t(`empty.${key}Body`)}
@@ -107,10 +122,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const base = dates.since === today ? t("compare.today") : t("compare.previous", { days: daysBetween(dates.since, dates.until) + 1 });
   const words: DeltaWords = (key, values) => (key === "up" || key === "down" ? t(`delta.${key}`, { value: values?.value ?? "", base }) : t(`delta.${key}`));
   const date = (iso: string) => new Date(`${iso}T00:00:00Z`);
-  const range =
-    dates.since === dates.until
-      ? format.dateTime(date(dates.since), { dateStyle: "medium", timeZone: "UTC" })
-      : format.dateTimeRange(date(dates.since), date(dates.until), { dateStyle: "medium", timeZone: "UTC" });
+  const rangeOf = (since: string, until: string) =>
+    since === until ? format.dateTime(date(since), { dateStyle: "medium", timeZone: "UTC" }) : format.dateTimeRange(date(since), date(until), { dateStyle: "medium", timeZone: "UTC" });
+  const range = rangeOf(dates.since, dates.until);
   // Statistics has every preset but today, which it shows as a one-day custom range.
   const statsQuery = new URLSearchParams({ scope: scopeParam(scope) });
   if (period === "today" || period === "custom") {
@@ -153,6 +167,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const broken = connections.some((c) => c.status === "needs_reconnect");
   const firstAge = LEAD_AGES[0];
   const lastDay = figures.days.length - 1;
+  // The chart shows at least 14 days, so it may be of a longer period than the figures above it: then its title says which.
+  const shownRange = rangeOf(figures.days[0]?.day ?? dates.since, dates.until);
+  const trendTitle = t(shownRange === range ? "trend.title" : "trend.label", { range: shownRange });
   const scopeGroups = [
     { label: ts("filters.currencies"), options: scopes.currencies.map((c) => ({ value: `currency:${c.currency}`, label: ts("filters.allIn", { currency: c.currency }) })) },
     { label: ts("filters.accounts"), options: scopes.accounts.map((a) => ({ value: `account:${a.id}`, label: ts("filters.account", { name: a.name, currency: a.currency }) })) },
@@ -173,11 +190,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <LiveFilterForm aria-label={t("filters.label")} className="flex flex-wrap items-end gap-3">
           <div className="grid w-full max-w-xs min-w-0 gap-1.5 sm:w-72">
             <Label htmlFor="home-scope">{t("filters.scope")}</Label>
-            <Select id="home-scope" name="scope" defaultValue={scopeParam(scope)} groups={scopeGroups} />
+            <Select id="home-scope" name="scope" defaultValue={scopeParam(scope)} allValue={scopeParam(scope)} groups={scopeGroups} />
           </div>
           <div className="grid w-44 min-w-0 gap-1.5">
             <Label htmlFor="home-period">{t("filters.periodsLabel")}</Label>
-            <Select id="home-period" name="period" defaultValue={period} options={DASHBOARD_PERIODS.map((p) => ({ value: p, label: t(`filters.periods.${p}`) }))} />
+            <Select id="home-period" name="period" defaultValue={period} allValue={period} options={DASHBOARD_PERIODS.map((p) => ({ value: p, label: t(`filters.periods.${p}`) }))} />
           </div>
           {period === "custom" && (
             <>
@@ -192,6 +209,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           </p>
         )}
         {workerSilent}
+        {slackSilent}
         <StatusLine
           tone={broken || mailStopped ? "error" : "ok"}
           items={[
@@ -239,10 +257,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <div className="grid gap-x-8 gap-y-10 @5xl/main:grid-cols-6">
           <div className="grid min-w-0 content-start gap-10 @5xl/main:col-span-4">
             {figures.days.length > 0 && (
-              <Panel variant="plain" aria-label={t("trend.title")} title={t("trend.title")}>
+              <Panel variant="plain" aria-label={trendTitle} title={trendTitle}>
                 <DayBars
                   points={figures.days.map((d) => ({ label: format.dateTime(date(d.day), { day: "numeric", month: "short", timeZone: "UTC" }), value: d.spend }))}
-                  label={t("trend.label", { range })}
+                  label={t("trend.label", { range: shownRange })}
                   currency={currency}
                   todayIndex={figures.days[lastDay]?.day === today ? lastDay : undefined}
                 />
@@ -263,7 +281,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                         <ol aria-labelledby={`home-ads-${side}`} className="grid gap-4">
                           {figures[side].map((r) => (
                             <li key={r.key} className="flex min-w-0 items-start gap-3">
-                              <AdImage adId={r.key} image={r.hasThumbnail ? "thumbnail" : null} alt={ts("breakdown.thumbAlt", { name: r.name })} className="size-10 shrink-0 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
+                              <AdImage small adId={r.key} image={r.hasThumbnail ? "thumbnail" : null} alt={ts("breakdown.thumbAlt", { name: r.name })} className="size-10 shrink-0 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
                               <div className="grid min-w-0 flex-1 gap-0.5">
                                 {figures.statuses.has(r.key) ? (
                                   <Link href={`/ads/${encodeURIComponent(r.key)}`} className="truncate text-sm font-medium underline-offset-4 hover:underline">

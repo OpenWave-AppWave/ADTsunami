@@ -154,6 +154,7 @@ describe("matchesRow", () => {
     expect(matchesRow(rate({ leads: 4 }), { ...none, maxCpl: 20 })).toBe(false);
     expect(matchesRow(rate(), { ...none, maxCpl: 1000 })).toBe(false);
     expect(matchesRow(rate({ name: "Zima - Wideo" }), { ...none, q: "wideo" })).toBe(true);
+    expect(matchesRow(rate({ name: "Ciepła – Łódź" }), { ...none, q: "ciepla - lodz" })).toBe(true);
     expect(matchesRow(rate(), { ...none, q: "lato" })).toBe(false);
   });
 });

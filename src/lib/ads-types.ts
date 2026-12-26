@@ -67,7 +67,7 @@ export type CampaignInfo = {
 /** An ad set's or ad's own switch and Meta's effective_status in upper case (feature 022), null when the source sent none. */
 type ObjectState = { ownStatus: OwnStatus | null; effectiveStatus: string | null };
 /** An ad set as the source lists it; budgets in major units, null when the campaign holds them. */
-export type AdsetInfo = ObjectState & { id: string; name: string; campaignId: string; dailyBudget: string | null; lifetimeBudget: string | null };
+export type AdsetInfo = ObjectState & { id: string; name: string; campaignId: string; dailyBudget: string | null; lifetimeBudget: string | null; /** When it stops; null without an end. */ endTime: Date | null };
 /** An ad as the source lists it; `readAt`: when the source read it from Meta, null for right now. */
 export type ListedAd = ObjectState & { id: string; name: string; adsetId: string | null; campaignId: string | null; readAt: Date | null };
 /** `complete`: an ad of the account that is not listed no longer exists (Zernio's copy may only not have it yet). */
@@ -104,6 +104,9 @@ export type ProviderError =
 
 /** A Meta pixel (dataset) of an ad account: when it last heard from its website, null when it never did. */
 export type AdPixel = { id: string; name: string; lastFiredAt: string | null };
+
+/** Zernio's own reasons the team can act on (billing, allowance): shown as they are. */
+export const ZERNIO_BILLING = new Set(["zernio_payment_required", "zernio_usage_limit_reached", "zernio_ads_addon_required"]);
 
 export type Outcome<T> = { ok: true; value: T } | { ok: false; error: ProviderError };
 

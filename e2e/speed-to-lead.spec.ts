@@ -101,10 +101,21 @@ test("the lead handling page sets the rotation and a Slack webhook that gets a t
   await slack.getByLabel("Your ADTsunami password").fill(member.password);
   await slack.getByRole("button", { name: s.slack.save }).click();
   await expect(slack.getByRole("alert")).toHaveText(en.errors.slack_url_invalid);
+  // A webhook taken back at Slack: said here and on the dashboard, until a new one is saved.
+  await slack.getByLabel(s.slack.url).fill("https://hooks.slack.com/services/T0E2E/B0E2E/gone");
+  await slack.getByLabel("Your ADTsunami password").fill(member.password);
+  await slack.getByRole("button", { name: s.slack.save }).click();
+  await slack.getByRole("button", { name: s.slack.test }).click();
+  const refused = slack.getByText(/^Slack refused our message on/);
+  await expect(refused).toBeVisible();
+  await page.goto("/");
+  await page.getByRole("link", { name: /^Slack refused our last message/ }).click();
+  await expect(refused).toBeVisible();
   await slack.getByLabel(s.slack.url).fill(SLACK_URL);
   await slack.getByLabel("Your ADTsunami password").fill(member.password);
   await slack.getByRole("button", { name: s.slack.save }).click();
   await expect(slack.getByText(s.slack.saved.replace("{last4}", run.slice(-4)))).toBeVisible();
+  await expect(refused).toHaveCount(0);
   await slack.getByRole("button", { name: s.slack.test }).click();
   await expect(slack.getByRole("status")).toHaveText(s.slack.testSent);
   const messages = await slackMessages();

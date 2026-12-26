@@ -48,7 +48,7 @@ export async function AppFrame({ user, children }: { user: { id: string; name: s
     <ToastProvider>
       <AppFrameShell
         collapsed={store.get(SIDEBAR_COOKIE)?.value === SIDEBAR_COLLAPSED}
-        user={{ name: user.name, email: user.email }}
+        user={user}
         newLeads={newLeads}
         proposals={proposals + erasures}
         banner={banner || undefined}

@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adDay, adset, campaign, metaConnection } from "@/db/schema";
-import { claimDue, type Provider, relistNow, runAdsSync, syncAccount, syncWindow } from "@/lib/ads-sync";
+import { ad, adAccount, adBackfill, adDay, adset, campaign, metaConnection } from "@/db/schema";
+import { claimDue, type Provider, providerFor, relistNow, runAdsSync, storeObjects, syncAccount, syncWindow } from "@/lib/ads-sync";
+import { accountDetail, type SyncOf, syncState } from "@/lib/ad-accounts";
 import type { AdList, AdsetInfo, CampaignDayRow, ListedAd, Outcome } from "@/lib/ads-types";
 import { saveNativeConnection } from "@/lib/connections";
 import { db } from "@/lib/db";
@@ -52,7 +53,7 @@ it("a listing that failed is tried again later and later, not every minute; a me
 describe("ad sets and ads of the account (feature 022)", () => {
   const ACCOUNT = "2211";
   const refused = { ok: false as const, error: { kind: "transient" as const, code: "timeout" } };
-  const adsetInfo = (id: string, extra: Partial<AdsetInfo> = {}): AdsetInfo => ({ id, name: `Set ${id}`, campaignId: "61", ownStatus: "active", effectiveStatus: "ACTIVE", dailyBudget: "50.00", lifetimeBudget: null, ...extra });
+  const adsetInfo = (id: string, extra: Partial<AdsetInfo> = {}): AdsetInfo => ({ id, name: `Set ${id}`, campaignId: "61", ownStatus: "active", effectiveStatus: "ACTIVE", dailyBudget: "50.00", lifetimeBudget: null, endTime: null, ...extra });
   const listed = (id: string, extra: Partial<ListedAd> = {}): ListedAd => ({ id, name: `Ad ${id}`, adsetId: "71", campaignId: "61", ownStatus: "active", effectiveStatus: "ACTIVE", readAt: null, ...extra });
   const day = (adId: string): CampaignDayRow => ({ adId, adName: `Ad ${adId}`, adsetId: "71", adsetName: "Set 71", campaignId: "61", campaignName: "Campaign 61", objective: null, day: syncWindow("Europe/Warsaw").until, spend: "5", impressions: BigInt(10), clicks: BigInt(1), results: null, resultType: null, linkClicks: null, landingPageViews: null, videoPlays: null, thruplays: null, outboundClicks: null, purchases: null, purchaseValue: null });
 
@@ -97,12 +98,100 @@ describe("ad sets and ads of the account (feature 022)", () => {
     await db.insert(adAccount).values({ id: ACCOUNT, name: "Konto 2211", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId: id });
   });
 
+  it("reads the days in parts once they are known to be many, or the last read ran out of time", async () => {
+    works = true;
+    const [connection] = await db.select().from(metaConnection).where(eq(metaConnection.id, id));
+    const { since, until } = syncWindow("Europe/Warsaw");
+    const reads = async () => {
+      const before = listings;
+      expect(await ((await providerFor(connection)) as Provider).days(ACCOUNT, since, until, Date.now() + 60_000)).toMatchObject({ ok: true });
+      return listings - before;
+    };
+    expect(await reads()).toBe(1);
+    await db.update(adAccount).set({ lastSyncError: "deadline" }).where(eq(adAccount.id, ACCOUNT));
+    expect(await reads()).toBe(3);
+    await db.update(adAccount).set({ lastSyncError: null }).where(eq(adAccount.id, ACCOUNT));
+    await db.insert(adBackfill).values({ adAccountId: ACCOUNT, status: "running", error: "deadline", requestedAt: new Date() });
+    expect(await reads()).toBe(3);
+    await db.delete(adBackfill);
+    const store = (from: number, to: number) => db.execute(sql`insert into ad_day (ad_id, day, ad_account_id, campaign_id, spend, impressions, clicks) select 'm' || n, ${until}, ${ACCOUNT}, '61', 1, 1, 1 from generate_series(${from}::int, ${to}::int) n`);
+    await store(1, 45_000);
+    expect(await reads()).toBe(1);
+    await store(45_001, 45_001);
+    expect(await reads()).toBe(3);
+  });
+
+  it("a page that waits for a sync sees every end of it, also the same failure again", async () => {
+    const state = async () => syncState((await accountDetail(ACCOUNT)) as SyncOf);
+    const ends: Outcome<never>[] = [
+      { ok: false, error: { kind: "transient", code: "timeout" } },
+      { ok: false, error: { kind: "transient", code: "timeout" } },
+      { ok: false, error: { kind: "rate_limited", until: new Date(Date.now() + 3_600_000) } },
+      { ok: false, error: { kind: "auth", scope: "account", code: "meta_10" } },
+    ];
+    for (const end of ends) {
+      await db.update(adAccount).set({ syncRequestedAt: new Date(Date.now() - 1000), waitUntil: null }).where(eq(adAccount.id, ACCOUNT));
+      const [claim] = (await claimDue()).filter((c) => c.id === ACCOUNT);
+      const running = await state();
+      const provider = { days: async () => end, campaigns: async () => refused, adsets: async () => refused, ads: async () => refused } as unknown as Provider;
+      expect(await syncAccount(claim, { provider: async () => provider })).toBe("failed");
+      expect(await state()).not.toBe(running);
+    }
+    // A wait that is over changes nothing in the row, but the page says it waits.
+    const waiting = { ...((await accountDetail(ACCOUNT)) as SyncOf), waitUntil: new Date("2026-12-16T12:00:00Z") };
+    expect(syncState(waiting, new Date("2026-12-16T11:59:00Z"))).not.toBe(syncState(waiting, new Date("2026-12-16T12:01:00Z")));
+  });
+
   it("stores every listed object, also one without results, with its switch and budget", async () => {
     await sync({ ok: true, value: [adsetInfo("71"), adsetInfo("72", { ownStatus: "paused", effectiveStatus: "PAUSED", dailyBudget: null })] }, full(listed("81"), listed("82", { adsetId: "72", effectiveStatus: "ADSET_PAUSED" })), [day("81")]);
     expect(await oneSet("72")).toMatchObject({ name: "Set 72", campaignId: "61", ownStatus: "paused", effectiveStatus: "PAUSED", dailyBudget: null });
     expect(await oneSet("71")).toMatchObject({ dailyBudget: "50.00" });
     expect(await oneAd("82")).toMatchObject({ adAccountId: ACCOUNT, name: "Ad 82", adsetName: "Set 72", campaignName: "Campaign 61", ownStatus: "active", effectiveStatus: "ADSET_PAUSED" });
     expect((await oneAd("81")).ownStatus).toBe("active");
+  });
+
+  it("keeps the end of an ad set, and when somebody else turned a switch or moved a budget", async () => {
+    const end = new Date("2027-01-31T22:59:00Z");
+    const listing = (over: Partial<AdsetInfo>, one: Partial<ListedAd> = {}) => sync({ ok: true, value: [adsetInfo("71", { endTime: end, ...over })] }, full(listed("81", one)));
+    await listing({});
+    expect(await oneSet("71")).toMatchObject({ endTime: end, changedAt: null });
+    // Meta's delivery alone says nothing of a change.
+    await listing({ effectiveStatus: "CAMPAIGN_PAUSED" }, { effectiveStatus: "PENDING_REVIEW" });
+    expect([(await oneSet("71")).changedAt, (await oneAd("81")).changedAt]).toEqual([null, null]);
+    const budget = await listing({ dailyBudget: "75.00", endTime: null });
+    expect(await oneSet("71")).toMatchObject({ endTime: null, changedAt: budget });
+    const off = await listing({ dailyBudget: "75.00" }, { ownStatus: "paused" });
+    expect([(await oneSet("71")).changedAt, (await oneAd("81")).changedAt]).toEqual([budget, off]);
+    // To a budget for the whole run, then up to the campaign.
+    const total = await listing({ dailyBudget: null, lifetimeBudget: "500.00" }, { ownStatus: "paused" });
+    expect((await oneSet("71")).changedAt).toEqual(total);
+    const up = await listing({ dailyBudget: null }, { ownStatus: "paused" });
+    expect((await oneSet("71")).changedAt).toEqual(up);
+    await listing({ dailyBudget: "75.00" }, { ownStatus: "paused" });
+    // A change of ours is in the row before the sync reads it.
+    await db.update(adset).set({ dailyBudget: "90", statusAt: new Date() }).where(eq(adset.id, "71"));
+    await listing({ dailyBudget: "90.00" }, { ownStatus: "paused" });
+    expect((await oneSet("71")).changedAt).toEqual(up);
+  });
+
+  it("a campaign's budget moved elsewhere is noticed, and an older list never brings the former one back", async () => {
+    const list = (status: "active" | "paused", daily: string | null, readAt: Date) =>
+      db.transaction((tx) => storeObjects(tx, ACCOUNT, [], [{ id: "61", name: "Campaign 61", objective: null, status, dailyBudget: daily, lifetimeBudget: null, budgetRemaining: null }], readAt, readAt));
+    const one = async () => (await db.select().from(campaign).where(eq(campaign.id, "61")))[0];
+    const at = (minutes: number) => new Date(Date.UTC(2026, 11, 1, 12, minutes));
+    await list("active", "100.00", at(0));
+    expect(await one()).toMatchObject({ dailyBudget: "100.00", changedAt: null });
+    await list("active", "150.00", at(1));
+    expect(await one()).toMatchObject({ dailyBudget: "150.00", changedAt: at(1) });
+    await list("active", "100.00", at(0));
+    expect(await one()).toMatchObject({ dailyBudget: "150.00", changedAt: at(1) });
+    await list("paused", "150.00", at(2));
+    expect(await one()).toMatchObject({ status: "paused", changedAt: at(2) });
+    // Down to its ad sets.
+    await list("paused", null, at(3));
+    expect(await one()).toMatchObject({ dailyBudget: null, changedAt: at(3) });
+    await list("paused", null, at(4));
+    expect((await one()).changedAt).toEqual(at(3));
   });
 
   it("a failed side read keeps the stored states and the results still land", async () => {

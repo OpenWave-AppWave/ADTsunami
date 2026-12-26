@@ -16,10 +16,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 // Types only: the server modules stay out of the browser bundle.
 import type { AdObject } from "@/db/schema";
 import type { ChangePreview } from "@/lib/ad-changes";
-import { changeEffect, changeValue, money, needsNameConfirmation, nothingToConfirm, sameName } from "@/lib/ad-change-text";
+import { changeEffect, changeValue, heldText, money, needsNameConfirmation, nothingToConfirm, sameName, strayName } from "@/lib/ad-change-text";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
+import { MetaSays, type Refused } from "./refusal";
+import { unanswered } from "./use-preview";
 
 type BudgetField = "daily_budget" | "lifetime_budget";
 export type ChangeMode = "status" | "budget";
@@ -49,7 +51,7 @@ export type ChangeControlsProps = {
   children?: (show: ShowChange) => ReactNode;
 };
 
-/** What was shown is over, or may be: the dialog reads it anew. */
+/** What was shown is over, or may be: the bulk dialog offers to read it anew. */
 export const READ_AGAIN = ["changed_meanwhile", "preview_expired", "resume_budget_changed", "resume_budget_unknown", "change_unknown", "change_settling"];
 
 const labelHidden = (trigger: HTMLElement | null) => {
@@ -92,41 +94,51 @@ export function ChangeControls(props: ChangeControlsProps) {
   // `mode` outlives `open`, so the dialog keeps its words while it fades out.
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ChangeMode>("status");
+  // What the member asked for: the page may learn the live state while the dialog is open, and the question stays the same.
+  const [intent, setIntent] = useState<"active" | "paused">("paused");
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [preview, setPreview] = useState<ChangePreview | null>(null);
   // The account's own, once it was read: the page may be older than a correction of it.
   const currency = preview?.currency ?? props.currency;
   const [error, setError] = useState<string | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
+  /** The budget the member typed an amount for: it stays while the dialog reads anew. */
+  const [typedFor, setTypedFor] = useState<BudgetField | null>(null);
   const [amount, setAmount] = useState("");
   const [typedName, setTypedName] = useState("");
   const [loading, startLoading] = useLongTask();
   const [pending, startTransition] = useLongTask();
   const amountId = `budget-${type}-${id}`;
 
-  const load = (message: string | null = null) =>
+  /** Reads the object live under a new key; `after`: again in the open dialog, where a typed amount stays, with what was refused under the last key. */
+  const load = (after?: { message?: string } & Pick<Refused, "detail">) =>
     startLoading(async () => {
       setPreview(null);
       setError(null);
+      setDetail(null);
       const result = await runLong("previewAdChange", type, id);
-      if (!result.ok) return setError([message, errorText(result.error)].filter(Boolean).join(" "));
+      setDetail(after?.detail ?? null);
+      if (!result.ok) return setError([after?.message, errorText(result.error)].filter(Boolean).join(" "));
       const held = result.preview.dailyBudget ?? result.preview.lifetimeBudget;
       setPreview(result.preview);
-      setAmount(recommendation?.amount ?? (held ? metaAmountToMajor(BigInt(held), result.preview.currency) : ""));
+      if (!after || typedFor !== (result.preview.dailyBudget ? "daily_budget" : "lifetime_budget")) setAmount(recommendation?.amount ?? (held ? metaAmountToMajor(BigInt(held), result.preview.currency) : ""));
       setTypedName("");
-      setError(message);
+      setError(after?.message ?? null);
     });
   const show: ShowChange = (next, from = null) => {
     // Cleared here, not only in `load`: the dialog's first frame must not show the last preview.
     setPreview(null);
     setError(null);
+    setDetail(null);
+    setTypedFor(null);
     setMode(next);
+    setIntent(status === "active" ? "paused" : "active");
     setOpener(from);
     setOpen(true);
     load();
   };
 
   // What the confirmation would change, from the live preview.
-  const intent = status === "active" ? "paused" : "active";
   const field: BudgetField | null = preview?.dailyBudget ? "daily_budget" : preview?.lifetimeBudget ? "lifetime_budget" : null;
   const current = mode === "status" ? (preview?.status ?? null) : field && preview ? (preview[field === "daily_budget" ? "dailyBudget" : "lifetimeBudget"] as string) : null;
   const typed = mode === "budget" ? majorToMetaAmount(amount, currency) : null;
@@ -182,15 +194,16 @@ export function ChangeControls(props: ChangeControlsProps) {
       };
       const result = recommendation ? await runLong("applyRecommendation", recommendation.id, request) : await runLong("applyAdChange", request);
       if (result.ok) {
-        toast({ title: t(mode === "budget" ? "dialog.budgetChanged" : intent === "paused" ? "dialog.paused" : "dialog.resumed", { name: shownName }) });
+        const held = mode === "status" && intent === "active" && preview.spends ? heldText(t, { heldBy: ("heldBy" in result && result.heldBy) || preview.spends.heldBy }) : "";
+        toast({ title: `${t(mode === "budget" ? "dialog.budgetChanged" : intent === "paused" ? "dialog.paused" : "dialog.resumed", { name: shownName })}${held && ` ${held}`}` });
         setOpen(false);
         if (onChanged) onChanged();
         else router.refresh();
-      } else if (READ_AGAIN.includes(result.error)) load(errorText(result.error));
+      } else if (unanswered(result.error)) setError(errorText(result.error));
       else {
         const most = "most" in result ? result.most : undefined;
         const fits = most === undefined ? null : most === null ? errors("raise_none") : errors("raise_most", { amount: format.number(most, { style: "currency", currency }) });
-        setError([errorText(result.error), fits].filter(Boolean).join(" "));
+        load({ message: [errorText(result.error), fits].filter(Boolean).join(" "), detail: "detail" in result ? result.detail : undefined });
       }
     });
 
@@ -256,7 +269,10 @@ export function ChangeControls(props: ChangeControlsProps) {
               required
               value={amount}
               error={amount && typed === null ? errorText("budget_invalid") : undefined}
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={(e) => {
+                setTypedFor(field);
+                setAmount(e.target.value);
+              }}
               className="tabular-nums"
             />
           )}
@@ -265,19 +281,25 @@ export function ChangeControls(props: ChangeControlsProps) {
               id={`confirm-${type}-${id}`}
               label={t("dialog.confirmName", { name: shownName })}
               help={t("dialog.confirmNameHelp")}
+              error={strayName(typedName, shownName) ? errorText("name_mismatch") : undefined}
               autoComplete="off"
               maxLength={500}
               value={typedName}
               onChange={(e) => setTypedName(e.target.value)}
             />
           )}
-          {error && <FormMessage error={error} />}
+          {error && (
+            <div className="grid gap-1">
+              <FormMessage error={error} />
+              <MetaSays detail={detail} />
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel type="button" disabled={pending}>
               {closing ? t("dialog.close") : common("cancel")}
             </AlertDialogCancel>
-            {blocked && !loading && (
-              <Button type="button" onClick={() => load()}>
+            {(blocked || (error && !preview)) && !loading && (
+              <Button type="button" onClick={() => load({})}>
                 {t("spends.again")}
               </Button>
             )}

@@ -187,7 +187,8 @@ async function Place({ ad, memberId }: StepProps) {
   const back = `/generator/${ad.id}?step=image`;
   if (!readsLeft(memberId)) return <Stopped error="rate_limited" back={back} />;
   const start = await withoutQueryValues(placeStart(memberId, ad.id));
-  if (start.ok) return <PlaceStep id={ad.id} start={start} />;
+  // Fields start from what is kept: another place kept meanwhile is another form.
+  if (start.ok) return <PlaceStep key={JSON.stringify([start.draft, start.words, start.mark])} id={ad.id} start={start} />;
   if (start.error !== "account_unavailable" || ad.flow.accountId) return <Stopped error={start.error} back={back} />;
   const t = await getTranslations("newAd.noAccounts");
   return (

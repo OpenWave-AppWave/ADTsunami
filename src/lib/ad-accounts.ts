@@ -203,6 +203,20 @@ export async function accountDetail(id: string) {
   return account ?? null;
 }
 
+export type SyncOf = Pick<typeof adAccount.$inferSelect, "syncRequestedAt" | "lastSyncedAt" | "waitUntil" | "lastSyncError" | "tracked" | "access"> & {
+  connectionStatus: (typeof metaConnection.$inferSelect)["status"] | null;
+  connectionWaitUntil: Date | null;
+};
+
+/**
+ * What a page that waits for a sync shows of it, as one text to compare: another one when it is done, failed, has to
+ * wait or need not wait any more, and when the account is no longer synced.
+ */
+export function syncState(a: SyncOf, now = new Date()) {
+  const waits = [a.waitUntil, a.connectionWaitUntil];
+  return [...[a.syncRequestedAt, a.lastSyncedAt, ...waits].map((at) => at?.getTime()), waits.some((until) => until && until > now), a.lastSyncError, a.tracked, a.access, a.connectionStatus].join();
+}
+
 /** Per-campaign sums for an inclusive day range (account currency), most spend first. `mixed`: its results are of more than one kind and do not add up. */
 export async function campaignResults(adAccountId: string, since: string, until: string) {
   const mixed = sql<boolean>`coalesce(min(${adDay.resultType}) <> max(${adDay.resultType}), false)`;

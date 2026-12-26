@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Gap } from "@/lib/ad-backfill";
+import { unchanged } from "@/lib/ad-verdict";
 import { daysBetween, delta, type Period, presetPeriod } from "@/lib/stats";
 
 // Feature 016, the comparison panel: what is pure (the URL state, the metrics and their direction, the significance
@@ -191,7 +192,7 @@ export function compareMetric(metric: (typeof METRICS)[number], a: number | null
   if (metric.unit === "money" && !sameCurrency) return { diff: "currency", winner: null };
   const diff = delta(b, a);
   if (a === null || b === null || metric.better === null) return { diff, winner: null };
-  if (a === b) return { diff, winner: "tie" };
+  if (a === b || (typeof diff === "number" && unchanged(diff))) return { diff, winner: "tie" };
   return { diff, winner: (b > a) === (metric.better === "up") ? "b" : "a" };
 }
 
