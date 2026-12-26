@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { ad, adAccount, appConnection, campaign, CONTACT_KINDS, type ContactKind, erasureRequest, externalRef, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, oceanInbox, oceanProposal, type LeadStage, type ORIGIN_KINDS, piiToken, piiTokenRef, user } from "@/db/schema";
@@ -274,7 +274,15 @@ export async function uncontactedCount(): Promise<number> {
  * person is recognised on the home page without it listing personal details.
  */
 export async function waitingForContact(memberId: string, now = new Date()) {
-  const firstName = sql<string | null>`substring(${lead.fullName} from '^[[:space:]\u00a0]*([^[:space:]\u00a0]+)')`;
+  const firstName = (name: SQLWrapper) => sql<string | null>`substring(${name} from '^[[:space:]\u00a0]*([^[:space:]\u00a0]+)')`;
+  // Picked first, named after: Postgres would take the first name of every waiting lead apart before it sorts them.
+  const longest = db
+    .select({ id: lead.id, fullName: lead.fullName, formName: lead.formName, createdTime: lead.createdTime })
+    .from(lead)
+    .where(and(resolved, uncontacted))
+    .orderBy(asc(lead.createdTime), asc(lead.id))
+    .limit(5)
+    .as("longest");
   const older = (age: keyof typeof AGES) => sql<number>`(count(*) filter (where ${lt(lead.createdTime, new Date(now.getTime() - AGES[age]))}))::int`;
   const tomorrow = endOfToday(now);
   // Days are 23 to 25 hours long: 30 hours before the end of today is always yesterday.
@@ -282,15 +290,10 @@ export async function waitingForContact(memberId: string, now = new Date()) {
   const [[ages], [followUps], oldest, [meetings], nextMeetings] = await Promise.all([
     db.select({ "5m": older("5m"), "1h": older("1h"), "24h": older("24h") }).from(lead).where(and(resolved, uncontacted)),
     db.select({ n: count() }).from(lead).where(and(eq(lead.ownerId, memberId), lt(lead.followUpAt, now), isNull(lead.excludedAt))),
-    db
-      .select({ id: lead.id, firstName, formName: lead.formName, createdTime: lead.createdTime })
-      .from(lead)
-      .where(and(resolved, uncontacted))
-      .orderBy(asc(lead.createdTime), asc(lead.id))
-      .limit(5),
+    db.select({ id: longest.id, firstName: firstName(longest.fullName), formName: longest.formName, createdTime: longest.createdTime }).from(longest).orderBy(asc(longest.createdTime), asc(longest.id)),
     db.select({ n: count() }).from(lead).where(today),
     db
-      .select({ id: lead.id, firstName, formName: lead.formName, meetingAt: lead.meetingAt })
+      .select({ id: lead.id, firstName: firstName(lead.fullName), formName: lead.formName, meetingAt: lead.meetingAt })
       .from(lead)
       .where(and(today, gte(lead.meetingAt, now)))
       .orderBy(asc(lead.meetingAt), asc(lead.id))
