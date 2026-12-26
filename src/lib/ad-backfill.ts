@@ -64,7 +64,7 @@ export async function requestBackfill(adAccountId: string, memberId: string, now
   const stopped = read > backfillLimit(window.until) ? addDays(read, -1) : null;
   const from = [stopped, old.day].filter((day) => day !== null).sort().at(-1) ?? newest;
   const nextUntil = from < newest ? from : newest;
-  const start = { status: "running" as const, nextUntil, error: null, failures: 0, waitUntil: null, requestedById: memberId, requestedAt: now, finishedAt: null, updatedAt: now };
+  const start = { status: "running" as const, nextUntil, error: null, failures: 0, waitUntil: null, requestedAt: now, finishedAt: null, updatedAt: now };
   // A run that started meanwhile is left alone (the request is answered as done either way).
   await db
     .insert(adBackfill)

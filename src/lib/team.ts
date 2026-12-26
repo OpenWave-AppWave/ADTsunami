@@ -172,7 +172,6 @@ export async function acceptInvite(token: string, name: string, password: string
         .returning({ id: invite.id, email: invite.email });
       if (!consumed) return { ok: false as const, error: "invite_invalid" };
       const userId = await insertMember(tx, consumed.email, name, password);
-      await tx.update(invite).set({ acceptedUserId: userId }).where(eq(invite.id, consumed.id));
       await tx
         .insert(accountEvent)
         .values({ type: "invite_accepted", actorId: userId, targetUserId: userId, inviteId: consumed.id, email: consumed.email });

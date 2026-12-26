@@ -50,7 +50,7 @@ async function reasonsOnFocus(badge: Locator) {
 let member: ReturnType<typeof createMember>;
 test.beforeAll(async ({ browser }) => {
   sql(
-    "delete from alert_rule; delete from ad_score; delete from ad_window; delete from lead; delete from ad; delete from adset; delete from reach_cache; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from zernio_delivery; delete from app_setting where name in ('zernio', 'zernio_webhook', 'leads_cursor_zernio', 'leads_cursor_native', 'ad_scoring'); update notification set sent_at = now() where sent_at is null;",
+    "delete from alert_rule; delete from ad_score; delete from ad_window; delete from lead; delete from ad; delete from adset; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from zernio_delivery; delete from app_setting where name in ('zernio', 'zernio_webhook', 'leads_cursor_zernio', 'leads_cursor_native', 'ad_scoring'); update notification set sent_at = now() where sent_at is null;",
   );
   await fetch(`${FAKE}/__reset`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   await fetch(`${FAKE}/__scenario`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scenario: "winners" }) });

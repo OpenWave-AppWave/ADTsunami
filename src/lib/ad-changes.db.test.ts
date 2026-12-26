@@ -389,7 +389,10 @@ describe("what a confirmation answers", () => {
     expect([said(403, "ads_allowance_exceeded"), said(403, "ads_allowance_exceeded", "status"), said(402, "payment_required")]).toEqual(Array(3).fill("zernio_payment_required"));
     expect(said(403, "usage_limit_reached")).toBe("zernio_usage_limit_reached");
     expect(said(403, "ads_connection_read_only")).toBe("no_write_permission");
-    expect(said(409, "conflict")).toBe("budget_not_here");
+    const logged = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect([said(409, "budget_on_campaign"), said(409, "Sklep 801 has it")]).toEqual(["budget_not_here", "budget_not_here"]);
+    expect(logged.mock.calls).toEqual([["ad-changes: Zernio answered a budget with 409 (budget_on_campaign)"], ["ad-changes: Zernio answered a budget with 409 (no code)"]]);
+    logged.mockRestore();
   });
 });
 

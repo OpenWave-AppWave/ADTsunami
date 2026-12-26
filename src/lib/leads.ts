@@ -448,11 +448,10 @@ export type LeadChange = z.input<typeof leadChange>;
 type LeadRecord = typeof lead.$inferSelect;
 type Values = Partial<typeof lead.$inferInsert>;
 
-/** Stage change columns: the stage, its time, and the first time each milestone was reached (set once, FR-006). */
+/** Stage change columns: the stage and the first time each milestone was reached (set once, FR-006). */
 function stageValues(current: LeadRecord, stage: LeadStage, now: Date): Values {
   return {
     stage,
-    stageAt: now,
     firstContactAt: current.firstContactAt ?? (CONTACTED_OR_BEYOND.includes(stage) ? now : null),
     meetingBookedAt: current.meetingBookedAt ?? (stage === "meeting_booked" ? now : null),
     noShowAt: current.noShowAt ?? (stage === "no_show" ? now : null),

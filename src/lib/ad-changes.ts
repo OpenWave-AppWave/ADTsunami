@@ -32,7 +32,7 @@ import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import * as graph from "@/lib/meta-graph";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { allow } from "@/lib/rate-limit";
-import { toStorable } from "@/lib/storable";
+import { providerCode, toStorable } from "@/lib/storable";
 import { actorIsActive, type Allowed, confirmed, isUniqueViolation, type Result, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
@@ -410,7 +410,7 @@ export async function currencyProblem(source: Source, found: Pick<Found, "adAcco
 const REFUSED: Record<AdChangeField, string> = { status: "change_refused", daily_budget: "budget_refused", lifetime_budget: "budget_refused", edit: "edit_refused", copy: "copy_refused", delete: "remove_refused", create: "form_refused" };
 
 const platformError = z.object({ message: z.string().optional(), error_user_title: z.string().nullish(), error_user_msg: z.string().nullish() });
-const explained = z.object({ error: platformError.extend({ details: z.object({ platformError: platformError.optional() }).nullish().catch(undefined) }) });
+const explained = z.object({ error: platformError.extend({ code: providerCode, details: z.object({ platformError: platformError.optional() }).nullish().catch(undefined) }) });
 
 /** Why Meta refused, in its own words and as plain text (its text for people before the technical one); undefined when it did not say. */
 export function refusalDetail(body: unknown): string | undefined {
@@ -428,8 +428,11 @@ export function writeError(source: Source["kind"], result: HttpResult, field: Ad
   const error = source === "native" ? graph.classifyGraphError(result, false) : zernio.classifyZernioError(result);
   if (error.kind === "invalid" && ZERNIO_BILLING.has(error.code)) return error.code;
   if (source === "zernio" && result.ok && result.status === 403) return "no_write_permission";
-  // shortcut: any 409, as Zernio's documentation names no code for "the budget is on the other level"; narrow it to that code once a real answer showed it (`error.code` and `error.param`).
-  if (source === "zernio" && result.ok && result.status === 409 && (field === "daily_budget" || field === "lifetime_budget")) return "budget_not_here";
+  // shortcut: any 409, as Zernio's documentation names no code for "the budget is on the other level"; narrow it to that code once the log showed it.
+  if (source === "zernio" && result.ok && result.status === 409 && (field === "daily_budget" || field === "lifetime_budget")) {
+    console.warn(`ad-changes: Zernio answered a budget with 409 (${explained.safeParse(result.body).data?.error.code ?? "no code"})`);
+    return "budget_not_here";
+  }
   if (error.kind === "rate_limited") return "provider_limit";
   if (error.kind === "transient") return source === "native" ? "meta_unavailable" : "zernio_unavailable";
   if (error.kind === "auth") return /^meta_(10|2\d\d)$/.test(error.code) || error.code === "zernio_key_scope" ? "no_write_permission" : "reconnect_required";

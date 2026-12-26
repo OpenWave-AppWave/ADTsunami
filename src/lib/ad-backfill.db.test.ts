@@ -59,7 +59,7 @@ const state = async () => (await db.select().from(adBackfill).where(eq(adBackfil
 const days = async () => (await db.select({ day: adDay.day, fetchedAt: adDay.fetchedAt, linkClicks: adDay.linkClicks, outboundClicks: adDay.outboundClicks, purchases: adDay.purchases, purchaseValue: adDay.purchaseValue }).from(adDay).where(eq(adDay.adAccountId, ACCOUNT)).orderBy(adDay.day));
 /** A running backfill (as a request leaves it, without counting against the member's limit), claimed at the fixed clock. */
 async function startAndClaim(nextUntil = "2026-11-20") {
-  const start = { status: "running" as const, nextUntil, failures: 0, error: null, waitUntil: null, finishedAt: null, requestedAt: NOW, requestedById: memberId };
+  const start = { status: "running" as const, nextUntil, failures: 0, error: null, waitUntil: null, finishedAt: null, requestedAt: NOW };
   await db.insert(adBackfill).values({ adAccountId: ACCOUNT, ...start }).onConflictDoUpdate({ target: adBackfill.adAccountId, set: start });
   const [claim] = await claimBackfills(2, NOW);
   expect(claim?.id).toBe(ACCOUNT);
@@ -115,10 +115,10 @@ describe("asking for older data", () => {
     expect(await requestBackfill("962", memberId, NOW)).toEqual({ ok: false, error: "not_tracked" });
     expect(await requestBackfill("969", memberId, NOW)).toEqual({ ok: false, error: "not_found" });
     expect(await requestBackfill(ACCOUNT, memberId, NOW)).toEqual({ ok: true });
-    expect(await state()).toMatchObject({ status: "running", nextUntil: "2026-11-20", fetchedSince: null, requestedById: memberId });
+    expect(await state()).toMatchObject({ status: "running", nextUntil: "2026-11-20", fetchedSince: null });
     await db.update(adBackfill).set({ nextUntil: "2026-09-30", fetchedSince: "2026-10-01" }).where(eq(adBackfill.adAccountId, ACCOUNT));
     expect(await requestBackfill(ACCOUNT, otherMemberId, NOW)).toEqual({ ok: true });
-    expect(await state()).toMatchObject({ status: "running", nextUntil: "2026-09-30", requestedById: memberId });
+    expect(await state()).toMatchObject({ status: "running", nextUntil: "2026-09-30" });
   });
 
   it("goes on from where the last one stopped, from newer days without the later figures, and from the window once all is there", async () => {

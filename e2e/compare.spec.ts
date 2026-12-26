@@ -49,7 +49,7 @@ let member: ReturnType<typeof createMember>;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
   sql(
-    "delete from ad_score; delete from ad_window; delete from reach_cache; delete from lead; delete from ad; delete from adset; delete from ad_day; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from app_setting where name in ('zernio', 'zernio_webhook');",
+    "delete from ad_score; delete from ad_window; delete from lead; delete from ad; delete from adset; delete from ad_day; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from app_setting where name in ('zernio', 'zernio_webhook');",
   );
   await fake("/__reset", {});
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.216.0.1" }, acceptDownloads: true });
