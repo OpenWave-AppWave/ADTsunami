@@ -210,6 +210,8 @@ test("the Meetings view lists upcoming meetings first, then past ones, and filte
 });
 
 test("statistics and the dashboard count meetings and their cost", async () => {
+  // The fake's ads lead to a website: once the worker has read that, their spend buys no leads of forms.
+  knowLeads();
   // The breakdown shows its cost columns once the table has 64rem (DESIGN.md §5): a 1440 px screen.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/stats?scope=account%3A1001&period=7d");
