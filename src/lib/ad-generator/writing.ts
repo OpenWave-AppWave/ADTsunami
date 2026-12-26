@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { queueWriting } from "@/lib/jobs";
 import { allow } from "@/lib/rate-limit";
 import { toStorable } from "@/lib/storable";
-import type { Result, Tx } from "@/lib/team";
+import { accessEnds, type Allowed, type Result, stillStands, type Tx } from "@/lib/team";
 import { cut, enforceLimits } from "./enforce";
 import { corrected, ownAd, textWriter, wordsOf } from "./flow";
 import { detailParts, type TextPart, textParts, type WritingParts } from "./parts";
@@ -99,12 +99,13 @@ export async function writingStates(): Promise<Map<string, "writing" | "ready">>
  * is the one there is, unless its texts are for an offer that has changed since. `first`: only when nobody asked for this
  * ad's texts or wrote one before, for a page that starts them by itself.
  */
-export async function startWriting(briefId: string, kind: WritingKind, memberId: string, { hint, first = false }: { hint?: string; first?: boolean } = {}, queue: (id: string) => Promise<unknown> = queueWriting): Promise<Result<{ id: string | null }>> {
+export async function startWriting(briefId: string, kind: WritingKind, memberId: string, allowed: Allowed, { hint, first = false }: { hint?: string; first?: boolean } = {}, queue: (id: string) => Promise<unknown> = queueWriting): Promise<Result<{ id: string | null }>> {
   if (!isId(briefId)) return notFound;
   const { available, setting } = await aiTextStatus();
   if (kind === "texts" ? !(await textWriter()) : !available.includes(setting.provider)) return { ok: false, error: "ai_not_configured" };
   await endDead(briefId);
   const started = await db.transaction(async (tx): Promise<Result<{ id: string | null; fresh: boolean }>> => {
+    if (!(await allowed(tx))) return { ok: false, error: "unauthorized" };
     const [row] = await tx.select({ id: adBrief.id, brief: adBrief.brief, referenceAdId: adBrief.referenceAdId, referenceCopy: adBrief.referenceCopy, inspirationId: adBrief.inspirationId, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, briefId)).for("update");
     if (!row) return notFound;
     const flow = await flowOf(row, tx);
@@ -116,7 +117,7 @@ export async function startWriting(briefId: string, kind: WritingKind, memberId:
       await cancel(tx, last.id);
     }
     if (kind === "texts" ? !copiesLeft(memberId) : !allow(`generator-details:${memberId}`, FILLS_PER_HOUR, HOUR)) return { ok: false, error: "rate_limited" };
-    const [made] = await tx.insert(adWriting).values({ briefId, kind, hint: hint?.trim().slice(0, 500), createdById: memberId }).returning({ id: adWriting.id });
+    const [made] = await tx.insert(adWriting).values({ briefId, kind, hint: hint?.trim().slice(0, 500), createdById: memberId, accessEnds: await accessEnds(tx, memberId) }).returning({ id: adWriting.id });
     if (kind === "texts") {
       // A text of the member's own goes on beside the ones asked for now.
       const [shown] = await tx
@@ -212,8 +213,10 @@ export async function runWriting(id: string, { ask = aiJson, text: infer, stop, 
   let texts: { source: CopySource; hint: string | null; written: WrittenTexts } | null = null;
   let thrown: unknown;
   try {
-    if (claimed.kind === "texts") {
-      await detailsOver(claimed.briefId, signal);
+    if (claimed.kind === "texts") await detailsOver(claimed.briefId, signal);
+    // Asked last, before anything is reserved or paid. A run from before the number was kept is let through for an active member.
+    if (!(await db.transaction(async (tx) => claimed.createdById !== null && (await stillStands(claimed.createdById, claimed.accessEnds ?? (await accessEnds(tx, claimed.createdById)))(tx))))) result = { ok: false, error: "access_ended" };
+    else if (claimed.kind === "texts") {
       const source = await referenceFor(claimed.briefId);
       if (source) {
         read = (answer) => ({ ads: textParts(answer, source.goal) });

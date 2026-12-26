@@ -115,7 +115,7 @@ async function figuresFor(memberId: string, { accountId, period, without }: Requ
   const made = await freeze(memberId, account, period, deps);
   if (!made.ok) return made;
   if (made.missing.some((part) => !without.includes(part))) return { ok: false, error: "report_missing", missing: made.missing } as const;
-  return { ok: true, values: { adAccountId: account.id, accountName: account.name, ...period, frozen: made.frozen } } as const;
+  return { ok: true, values: { adAccountId: account.id, accountName: account.name, ...period, frozen: { ...made.frozen, pictures: await picturesOf(picturedAds(made.frozen, "team")) } } } as const;
 }
 
 export async function createReport(memberId: string, request: Request, deps: Deps = {}): Promise<Drafted> {
@@ -273,14 +273,23 @@ const SMALL = 150_000;
 
 /** An ad's picture from our own tables as a small JPEG, or a whole PNG as it is when it is small or no small copy can be made; none when it cannot be read. */
 async function pictureOf(adId: string): Promise<Uint8Array | null> {
-  const [row] = await db.select({ media: adMedia.bytes, thumbnail: ad.thumbnail }).from(ad).leftJoin(adMedia, and(eq(adMedia.adId, ad.id), eq(adMedia.position, 0))).where(eq(ad.id, adId));
-  const bytes = row?.media ?? row?.thumbnail;
+  const [row] = await db.select({ small: adMedia.small, media: adMedia.bytes, thumbnail: ad.thumbnail }).from(ad).leftJoin(adMedia, and(eq(adMedia.adId, ad.id), eq(adMedia.position, 0))).where(eq(ad.id, adId));
+  const bytes = row?.small ?? row?.media ?? row?.thumbnail;
   if (!bytes) return null;
   // A JPEG is always written anew: a damaged one can pass every check of ours and still end the PDF.
   const whole = drawable(bytes)?.format === "png" ? bytes : null;
   if (whole && bytes.length <= SMALL) return whole;
   // A report without a picture is better than none.
   return (await smallPicture(bytes).catch(() => null)) ?? whole;
+}
+
+async function picturesOf(adIds: string[]) {
+  const pictures: Record<string, string> = {};
+  for (const adId of adIds) {
+    const picture = await pictureOf(adId);
+    if (picture) pictures[adId] = Buffer.from(picture).toString("base64");
+  }
+  return pictures;
 }
 
 /** Why a report was not made, as the member reads it. */
@@ -297,13 +306,9 @@ export async function makeReport(id: string, deps: { render?: typeof renderRepor
   try {
     await mkdir(reportsDir(), { recursive: true });
     if (!hasRoom(await (deps.freeBytes ?? freeSpace)(), ROOM)) throw Object.assign(new Error("no room"), { code: "ENOSPC" });
-    const pictures = new Map<string, Uint8Array>();
-    for (const adId of picturedAds(row.frozen, row.template)) {
-      const picture = await pictureOf(adId);
-      if (picture) pictures.set(adId, picture);
-    }
+    const pictures = row.frozen.pictures ?? (await picturesOf(picturedAds(row.frozen, row.template)));
     const { logo, color } = await reportBrand();
-    const pdf = await (deps.render ?? renderReport)(reportData(row.frozen, row, { brand: { logo: logo?.data ?? null, color }, pictures }));
+    const pdf = await (deps.render ?? renderReport)(reportData({ ...row.frozen, pictures }, row, { logo: logo?.data ?? null, color }));
     await writeFile(part, pdf);
     const kept = await db.transaction(async (tx) => {
       const [done] = await tx.update(report).set({ state: "ready", madeAt: new Date(), sizeBytes: pdf.length, updatedAt: new Date() }).where(mine).returning({ id: report.id });

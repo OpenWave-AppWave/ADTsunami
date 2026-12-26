@@ -381,8 +381,11 @@ export type Allowed = (tx: Tx) => Promise<boolean>;
 
 /** What ends a member's access whatever session they have. A sign-out, or a session that ran out, writes none of these. */
 const ACCESS_ENDS = ["member_deactivated", "password_reset", "password_changed", "temporary_password_set", "temporary_password_ended"] as const;
-/** How often that happened to a member. Counted, not timed: an event carries the time its transaction began, which may be before what it ends. */
-const accessEnds = (tx: Tx, memberId: string) => tx.$count(accountEvent, and(eq(accountEvent.targetUserId, memberId), inArray(accountEvent.type, [...ACCESS_ENDS])));
+/** How often that happened to a member: what `stillStands` compares, also in another process. Counted, not timed: an event carries the time its transaction began, which may be before what it ends. */
+export const accessEnds = (tx: Tx, memberId: string) => tx.$count(accountEvent, and(eq(accountEvent.targetUserId, memberId), inArray(accountEvent.type, [...ACCESS_ENDS])));
+
+/** Whether a member is active and nothing ended their access since `ends` was counted. */
+export const stillStands = (memberId: string, ends: number): Allowed => async (tx) => (await actorIsActive(tx, memberId)) && (await accessEnds(tx, memberId)) === ends;
 
 /**
  * For what a member confirms and leaves running (a video on its way to Meta takes minutes): asks `allowed` now, and
@@ -392,8 +395,7 @@ const accessEnds = (tx: Tx, memberId: string) => tx.$count(accountEvent, and(eq(
  */
 export async function confirmed(tx: Tx, memberId: string, allowed: Allowed): Promise<Allowed | null> {
   if (!(await allowed(tx))) return null;
-  const ends = await accessEnds(tx, memberId);
-  return async (later) => (await actorIsActive(later, memberId)) && (await accessEnds(later, memberId)) === ends;
+  return stillStands(memberId, await accessEnds(tx, memberId));
 }
 
 /** How long a temporary password works. */

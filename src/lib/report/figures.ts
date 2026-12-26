@@ -17,7 +17,7 @@ type Dimension = (typeof DIMENSIONS)[number];
 
 type Segment = { key: string; spend: number; results: number | null; costPerResult: number | null; enough: boolean };
 /**
- * What a report keeps of its period (`report.frozen`): numbers and the names of campaigns and ads, in no language, so that
+ * What a report keeps of its period (`report.frozen`): numbers, the names of campaigns and ads and the ads' pictures, in no language, so that
  * either template can be made in either language from the same figures. Nothing in it is about a person: leads are counts.
  */
 export type Frozen = {
@@ -25,6 +25,8 @@ export type Frozen = {
   live: Record<"reach" | "frequency" | "uniqueOutboundCtr" | "roasPurchases", PanelFigure>;
   /** Null: Meta did not say. */
   segments: Record<Dimension, Segment[] | null>;
+  /** The ads' pictures as whoever approves the report sees them, by ad id, in base64; absent from reports drafted before they were kept. */
+  pictures?: Record<string, string>;
 };
 
 /** Meta's segments as a report prints them, the largest spend first. */
@@ -45,8 +47,6 @@ export type ReportChoice = { template: ReportTemplate; locale: Locale; comment: 
 // A count of 0 where some leads may be missing says nothing.
 const counted = (value: number | null, unread: boolean) => (unread && value === 0 ? null : value);
 
-type Look = { brand: ReportData["brand"]; /** Pictures by ad id. */ pictures: Map<string, Uint8Array> };
-
 /** The words of a comment as paragraphs. */
 export const paragraphs = (comment: string) => comment.split(/\n+/).map((p) => p.trim()).filter(Boolean);
 
@@ -54,7 +54,7 @@ export const paragraphs = (comment: string) => comment.split(/\n+/).map((p) => p
  * Frozen figures as one report. It fills in what the team reads for either template: `shownIn` alone decides what a
  * client's report keeps.
  */
-export function reportData({ panel, live, segments }: Frozen, { template, locale, comment }: ReportChoice, { brand, pictures }: Look = { brand: { logo: null, color: null }, pictures: new Map() }): ReportData {
+export function reportData({ panel, live, segments, pictures = {} }: Frozen, { template, locale, comment }: ReportChoice, brand: ReportData["brand"] = { logo: null, color: null }): ReportData {
   const t = createTranslator({ locale, messages: locale === "pl" ? pl : en }) as unknown as ChangeT;
   const format = createFormatter({ locale, timeZone: "UTC" });
   const { currency } = panel.account;
@@ -64,7 +64,7 @@ export function reportData({ panel, live, segments }: Frozen, { template, locale
   const headline = { ...panel.headline, ...known, ...live };
   const within = (namespace: string): ChangeT => (key, values) => t(`${namespace}.${key}`, values);
   const say = { t: within("analysis"), format, currency };
-  const ads = (list: AnalysisPanel["bestAds"]) => list.map((a) => ({ name: a.name, campaign: a.campaign, spend: a.spend, leads: a.leads, cpl: a.cpl, picture: pictures.get(a.id) ?? null, verdict: a.verdict }));
+  const ads = (list: AnalysisPanel["bestAds"]) => list.map((a) => ({ name: a.name, campaign: a.campaign, spend: a.spend, leads: a.leads, cpl: a.cpl, picture: pictures[a.id] ? Buffer.from(pictures[a.id], "base64") : null, verdict: a.verdict }));
   return {
     template,
     locale,

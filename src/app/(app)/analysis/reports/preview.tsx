@@ -2,13 +2,14 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { AdImage } from "@/components/ad-parts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { AnalysisPanel } from "@/lib/analysis-panel";
+import { Thumb } from "@/components/thumb";
+import { sniffImage } from "@/lib/image-metadata";
 import { currencyDigits, MAX_ROWS, type ShownReport } from "@/lib/report/data";
-import { DIMENSIONS } from "@/lib/report/figures";
+import { DIMENSIONS, type Frozen } from "@/lib/report/figures";
 import { segmentLabel } from "@/lib/report/segment-label";
 
 /** The lists of a report as its reader gets them, so that whoever approves it has read every name and figure in it. */
-export async function ReportLists({ shown, panel }: { shown: ShownReport; /** Which ads the pictures are of. */ panel: Pick<AnalysisPanel, "bestAds" | "weakestAds"> }) {
+export async function ReportLists({ shown, frozen }: { shown: ShownReport; frozen: Frozen }) {
   const [t, all, format] = await Promise.all([getTranslations("reports.preview"), getTranslations(), getFormatter()]);
   const { currency } = shown.account;
   const digits = currencyDigits(currency);
@@ -59,7 +60,11 @@ export async function ReportLists({ shown, panel }: { shown: ShownReport; /** Wh
         {rows.slice(0, MAX_ROWS.ads).map((ad, i) => (
           <li key={i} className="flex min-w-0 items-start gap-3 p-3 text-sm">
             <span className="size-16 shrink-0">
-              <AdImage small adId={of[i].id} image={of[i].image} alt="" />
+              {frozen.pictures ? (
+                <Thumb size="fill" sources={ad.picture ? [`data:${sniffImage(Buffer.from(ad.picture))};base64,${Buffer.from(ad.picture).toString("base64")}`] : []} alt="" emptyLabel={all("ads.preview.noMedia")} />
+              ) : (
+                <AdImage small adId={of[i].id} image={of[i].image} alt="" />
+              )}
             </span>
             <span className="grid min-w-0 flex-1 gap-0.5 [overflow-wrap:anywhere]">
               <span className="font-medium">{name(ad.name)}</span>
@@ -90,8 +95,8 @@ export async function ReportLists({ shown, panel }: { shown: ShownReport; /** Wh
           ])
         ),
       )}
-      {ads(all("report.sections.bestAds"), shown.bestAds, panel.bestAds)}
-      {team && ads(all("report.sections.weakestAds"), team.weakestAds, panel.weakestAds)}
+      {ads(all("report.sections.bestAds"), shown.bestAds, frozen.panel.bestAds)}
+      {team && ads(all("report.sections.weakestAds"), team.weakestAds, frozen.panel.weakestAds)}
       {part(
         all("report.sections.segments"),
         <div className="grid gap-4">

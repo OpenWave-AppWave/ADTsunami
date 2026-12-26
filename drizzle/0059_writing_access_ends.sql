@@ -1,0 +1,1 @@
+ALTER TABLE "ad_writing" ADD COLUMN "access_ends" integer;

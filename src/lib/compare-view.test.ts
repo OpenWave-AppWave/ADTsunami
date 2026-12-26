@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareCsvRows, compareMetric, compareQuery, METRICS, metricValues, parseCompareParams, poissonRate, type SideTotals, significance, twoProportion } from "@/lib/compare-view";
+import { compareCsvRows, compareMetric, compareQuery, differentResults, METRICS, metricValues, parseCompareParams, poissonRate, type SideTotals, significance, twoProportion } from "@/lib/compare-view";
 
 const TODAY = "2026-12-17";
 const metric = (key: string) => METRICS.find((m) => m.key === key) as (typeof METRICS)[number];
@@ -79,6 +79,29 @@ it("no cost of a lead or ROAS while days are missing or for a campaign for somet
   expect(metricValues({ ...known, otherGoal: true })).toMatchObject({ frequency: 3, roas: null, cpl: null, leadRate: 0.2 });
   expect(metricValues({ ...known, wonValued: 0, revenue: 0 }).roas).toBeNull();
   expect(metricValues({ ...known, won: 0, wonValued: 0, revenue: 0 }).roas).toBe(0);
+});
+
+describe("Meta's results", () => {
+  const leads = totals({ results: 20, resultKinds: ["lead"] });
+  const results = (a: SideTotals, b: SideTotals) => compareMetric(metric("results"), a.results, b.results, true, [a, b]);
+  const inCsv = (a: SideTotals, b: SideTotals) => compareCsvRows({ name: "A", account: "K", currency: "PLN", period: { since: TODAY, until: TODAY }, totals: a }, { name: "B", account: "K", currency: "PLN", period: { since: TODAY, until: TODAY }, totals: b }, false).find((r) => r[0] === "results");
+
+  it("of two campaigns for leads are compared", () => {
+    const more = totals({ results: 30, resultKinds: ["lead"] });
+    expect([differentResults([leads, more]), results(leads, more)]).toEqual([false, { diff: 0.5, winner: "b" }]);
+    expect(inCsv(leads, more)).toEqual(["results", 20, 30, 0.5, null]);
+    // One without any is no different kind.
+    expect(differentResults([leads, totals()])).toBe(false);
+  });
+
+  it("of a campaign for leads and one for traffic have no winner, nor has a side with both, and the reason is given", () => {
+    const traffic = totals({ results: 300, resultKinds: ["link_click"] });
+    expect([differentResults([leads, traffic]), results(leads, traffic)]).toEqual([true, { diff: "results", winner: null }]);
+    expect(inCsv(leads, traffic)).toEqual(["results", 20, 300, "different_results", null]);
+    const both = totals({ results: null, resultKinds: ["lead", "link_click"] });
+    expect(results(both, leads)).toEqual({ diff: "results", winner: null });
+    expect(inCsv(both, leads)).toEqual(["results", null, 20, "different_results", null]);
+  });
 });
 
 describe("metric direction and difference", () => {

@@ -1,6 +1,6 @@
 import { rowsOf } from "@/test/scope";
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ad, adAccount, adDay, adset, campaign, lead, metaConnection } from "@/db/schema";
 import { bestAds, compareObject, compareOptions, sideFigures, storedSetup } from "@/lib/compare";
@@ -131,12 +131,28 @@ describe("one side", () => {
     const o = await compareObject("campaign", "9501");
     if (!o) throw new Error("not found");
     const { totals, days } = await sideFigures(o, period);
-    expect(totals).toEqual({ spend: 180, impressions: 18000, clicks: 280, results: 5, leads: 5, contacted: 4, meetings: 2, qualified: 2, won: 1, wonValued: 1, revenue: 900, days: 10 });
+    expect(totals).toEqual({ spend: 180, impressions: 18000, clicks: 280, results: 5, resultKinds: ["link_click"], leads: 5, contacted: 4, meetings: 2, qualified: 2, won: 1, wonValued: 1, revenue: 900, days: 10 });
     expect(days).toHaveLength(10);
     expect(days[0]).toEqual({ day: "2026-12-01", spend: 100, impressions: 10000, clicks: 200, results: 4, leads: 1 });
     expect(days[3]).toEqual({ day: "2026-12-04", spend: 0, impressions: 0, clicks: 0, results: null, leads: 0 });
     const perDay = metricValues({ ...totals, reach: null }, true);
     expect([perDay.spend, perDay.leads, perDay.cpl, perDay.ctr]).toEqual([18, 0.5, 36, 280 / 18000]);
+  });
+
+  it("does not add up results of different kinds, over days or within one", async () => {
+    const [mixed, traffic] = await Promise.all([compareObject("campaign", "9501"), compareObject("ad", "7501")]);
+    if (!mixed || !traffic) throw new Error("not found");
+    const today = and(eq(adDay.adId, "7502"), eq(adDay.day, "2026-12-02"));
+    try {
+      await db.update(adDay).set({ results: "2", resultType: "lead" }).where(today);
+      const [a, b] = await Promise.all([sideFigures(mixed, period), sideFigures(traffic, period)]);
+      expect([a.totals.results, a.totals.resultKinds?.sort()]).toEqual([null, ["lead", "link_click"]]);
+      expect([b.totals.results, b.totals.resultKinds]).toEqual([4, ["link_click"]]);
+      await db.update(adDay).set({ day: "2026-12-01" }).where(today);
+      expect((await sideFigures(mixed, period)).days[0].results).toBeNull();
+    } finally {
+      await db.update(adDay).set({ day: "2026-12-02", results: null, resultType: null }).where(and(eq(adDay.adId, "7502"), sql`${adDay.day} < '2026-12-03' and ${adDay.day} >= '2026-12-01'`));
+    }
   });
 
   it("counts each side in its own period (the same campaign in two periods)", async () => {

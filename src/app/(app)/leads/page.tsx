@@ -150,6 +150,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         {/* The counts stay in each view's accessible name, with their unit for screen readers (WCAG 2.5.3). */}
         <SegmentedControl
           label={t("viewsLabel")}
+          // The component fades its counts below the contrast small text needs.
+          className="[&_span]:opacity-100"
           value={view}
           items={LEAD_VIEWS.map((v) => ({
             value: v,

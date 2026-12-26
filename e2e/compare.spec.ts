@@ -308,6 +308,21 @@ test("Export CSV downloads one row per metric with A, B, the difference and the 
   expect(lines).toContain('"cpl",66.666667,,,');
 });
 
+test("results of a campaign for leads and one for traffic have no better side, and the page says why", async () => {
+  const counts = (campaign: string, kind: string, results: number) => sql(`update ad_day set results = ${results}, result_type = '${kind}' where campaign_id = '${campaign}' and ad_account_id = '1001' and day = '${until}';`);
+  // Three ads of Zimowa wyprzedaż ran that day, one of Brand awareness.
+  counts("9001", "lead", 1);
+  counts("9002", "link_click", 300);
+  await page.goto(campaigns);
+  await expect.poll(() => cells(kpi(), t.kpi.metrics.results)).toEqual(["3", "300", t.kpi.differentResults, "—"]);
+  await expect(kpi().getByText(t.kpi.resultKinds)).toBeVisible();
+  counts("9002", "lead", 6);
+  await page.reload();
+  await expect.poll(async () => (await cells(kpi(), t.kpi.metrics.results))[3]).toBe("B");
+  await expect(kpi().getByText(t.kpi.resultKinds)).toHaveCount(0);
+  knowLeads();
+});
+
 test("the comparison has no WCAG 2.1 AA violations and fits a phone screen", async () => {
   test.setTimeout(150_000);
   const pages = { campaign: campaigns, ad: `/compare?kind=ad&a=7101&b=7102&from=${since}&to=${until}`, empty: "/compare?kind=adset" };

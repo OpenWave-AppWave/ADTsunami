@@ -414,6 +414,13 @@
       "when": 1798283508226,
       "tag": "0058_library",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798295954944,
+      "tag": "0059_writing_access_ends",
+      "breakpoints": true
     }
   ]
 }

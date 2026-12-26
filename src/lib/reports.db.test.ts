@@ -373,7 +373,7 @@ it("puts the ads' own pictures in, made small, and an empty tile for what cannot
   const panel = await frozenAds(id);
   // Whatever the verdicts say of so few leads, both ads are shown.
   const shown = { ...panel.bestAds[0], id: "9281", name: "Reklama 1", campaign: "Zimowa", spend: 1, leads: 1, cpl: 1, verdict: "scale" as const };
-  await db.update(report).set({ frozen: { ...(await row(id)).frozen, panel: { ...panel, bestAds: [shown, { ...shown, id: "9282" }, { ...shown, id: "9283" }], weakestAds: [] } } }).where(eq(report.id, id));
+  await db.update(report).set({ frozen: { ...(await row(id)).frozen, pictures: undefined, panel: { ...panel, bestAds: [shown, { ...shown, id: "9282" }, { ...shown, id: "9283" }], weakestAds: [] } } }).where(eq(report.id, id));
   await approveReport(member, id, 1, "", queue);
   let bytes = 0;
   const outcome = await makeReport(id, {
@@ -391,6 +391,27 @@ it("puts the ads' own pictures in, made small, and an empty tile for what cannot
   expect(files()).toEqual([`${id}.pdf`]);
 }, 60_000);
 
+it("shows the pictures of the draft, also when it is made again after the ads got others", async () => {
+  const jpeg = (color: string) => execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=${color}:size=300x300:duration=1:rate=1`, "-frames:v", "1", "-f", "mjpeg", "-"]);
+  await db.insert(adMedia).values([1, 2].map((n) => ({ adId: `928${n}`, position: 0, bytes: jpeg("red"), type: "image/jpeg" })));
+  const id = await draft({ template: "team" });
+  const { frozen } = await row(id);
+  const drafted = frozen.pictures!;
+  expect(Object.keys(drafted).length).toBeGreaterThan(0);
+  await db.update(adMedia).set({ bytes: jpeg("blue") });
+  await approveReport(member, id, 1, "", queue);
+  const drawn = async () => {
+    let shown: string[] = [];
+    await makeReport(id, { render: async (data) => ((shown = [...data.bestAds, ...("weakestAds" in data ? data.weakestAds : [])].flatMap((a) => (a.picture ? [Buffer.from(a.picture).toString("base64")] : []))), renderReport(data, { thread })) });
+    return shown;
+  };
+  const first = await drawn();
+  expect(first).toEqual([...frozen.panel.bestAds, ...frozen.panel.weakestAds].map((a) => drafted[a.id]));
+  rmSync((await reportFile(id))!.path);
+  expect(await remakeReport(id, queue)).toEqual({ ok: true });
+  expect(await drawn()).toEqual(first);
+}, 60_000);
+
 it("takes a whole PNG where no small copy can be made, and no other picture", async () => {
   const noise = execFileSync("ffmpeg", ["-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "300x300", "-i", "-", "-f", "image2pipe", "-c:v", "png", "-"], { input: randomBytes(300 * 300 * 3), maxBuffer: 1e7 });
   expect(noise.length).toBeGreaterThan(150_000);
@@ -400,7 +421,7 @@ it("takes a whole PNG where no small copy can be made, and no other picture", as
   const id = await draft({ template: "team" });
   const { panel } = (await row(id)).frozen;
   const shown = { ...panel.bestAds[0], id: "9281", name: "Reklama 1", campaign: "Zimowa", spend: 1, leads: 1, cpl: 1, verdict: "scale" as const };
-  await db.update(report).set({ frozen: { ...(await row(id)).frozen, panel: { ...panel, bestAds: [shown, { ...shown, id: "9282" }], weakestAds: [] } } }).where(eq(report.id, id));
+  await db.update(report).set({ frozen: { ...(await row(id)).frozen, pictures: undefined, panel: { ...panel, bestAds: [shown, { ...shown, id: "9282" }], weakestAds: [] } } }).where(eq(report.id, id));
   await approveReport(member, id, 1, "", queue);
   // No tool is found on this path.
   vi.stubEnv("PATH", "/nowhere");

@@ -1298,6 +1298,8 @@ export const adWriting = pgTable(
     parts: jsonb("parts").$type<WritingParts>().notNull().default({}),
     versionId: uuid("version_id").references(() => adCopyVersion.id, { onDelete: "set null" }),
     createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    // `accessEnds` of that member when they asked: the worker writes only while it is the same.
+    accessEnds: integer("access_ends"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     // The worker's last sign of life; a run without one for too long has died.
     beatAt: timestamp("beat_at"),
