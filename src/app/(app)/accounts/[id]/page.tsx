@@ -75,10 +75,13 @@ export default async function AccountPage({ params, searchParams }: Props) {
       spend: sum.spend + c.spend,
       impressions: sum.impressions + c.impressions,
       clicks: sum.clicks + c.clicks,
-      results: c.results === null ? sum.results : (sum.results ?? 0) + c.results,
     }),
-    { spend: 0, impressions: 0, clicks: 0, results: null as number | null },
+    { spend: 0, impressions: 0, clicks: 0 },
   );
+  // Leads of one campaign and link clicks of another do not add up either.
+  const withResults = campaigns.filter((c) => c.results !== null);
+  const oneKind = withResults.length > 0 && !campaigns.some((c) => c.mixed) && new Set(withResults.map((c) => c.resultType)).size === 1;
+  const results = oneKind ? withResults.reduce((sum, c) => sum + (c.results ?? 0), 0) : null;
   const moneyOptions = { style: "currency", currency: account.currency } as const;
   const countOptions = { maximumFractionDigits: 2 };
   const figures: { key: string; value: ReactNode }[] = [
@@ -87,7 +90,7 @@ export default async function AccountPage({ params, searchParams }: Props) {
     { key: "clicks", value: <AnimatedNumber value={totals.clicks} options={countOptions} /> },
     { key: "ctr", value: totals.impressions > 0 ? <AnimatedNumber value={totals.clicks / totals.impressions} options={{ style: "percent", maximumFractionDigits: 2 }} /> : null },
     { key: "cpc", value: totals.clicks > 0 ? <AnimatedNumber value={totals.spend / totals.clicks} options={moneyOptions} /> : null },
-    { key: "results", value: totals.results === null ? null : <AnimatedNumber value={totals.results} options={countOptions} /> },
+    { key: "results", value: results === null ? null : <AnimatedNumber value={results} options={countOptions} /> },
   ];
 
   const waitUntil = [account.waitUntil, account.connectionWaitUntil].filter((d): d is Date => d !== null && d > now).sort((a, b) => b.getTime() - a.getTime())[0];

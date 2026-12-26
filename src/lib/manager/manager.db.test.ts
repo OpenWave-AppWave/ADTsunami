@@ -75,7 +75,7 @@ beforeEach(async () => {
   SET = `84${RUN}${n}`;
   SET2 = `85${RUN}${n}`;
   NAME = `Konto menedżera ${RUN}${n}`;
-  await db.insert(adAccount).values({ id: ACCOUNT, name: NAME, status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, lastSyncedAt: new Date() });
+  await db.insert(adAccount).values({ id: ACCOUNT, name: NAME, status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, lastSyncedAt: new Date(), storedSince: addDays(accountToday, -29) });
   await db.insert(campaign).values({ id: CAMPAIGN, adAccountId: ACCOUNT, name: "Kampania", status: "active", dailyBudget: "100.00" });
   await db.insert(ad).values([
     { id: LOSER, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, name: "Przegrywa", status: "active", creative, creativeFetchedAt: new Date() },
@@ -680,7 +680,11 @@ describe("feature 023: ad sets, replacements, rejected ads, the account's own av
     await db.insert(managerTest).values({ adAccountId: ACCOUNT, variable: "hook", hypothesis: "x", adAId: LOSER, adBId: OTHER, startedOn: start, endsOn: accountToday, createdById: memberId } as typeof managerTest.$inferInsert);
     await leads(40);
     const test = async () => (await testLog([ACCOUNT])).tests[0];
-    expect((await test()).tests?.cpl?.verdict).toBe("95");
+    expect(await test()).toMatchObject({ a: { cpl: null }, b: { cpl: 2.25 }, tests: { cpl: { verdict: "95" } } });
+    // The sync stops while leads go on: neither ad has a cost.
+    await db.update(adAccount).set({ lastSyncedAt: new Date(Date.now() - 2 * 86_400_000) }).where(eq(adAccount.id, ACCOUNT));
+    expect(await test()).toMatchObject({ a: { cpl: null }, b: { cpl: null }, tests: { cpl: null } });
+    await db.update(adAccount).set({ lastSyncedAt: new Date() }).where(eq(adAccount.id, ACCOUNT));
     await db.update(ad).set({ creative: { format: "image", leadFormId: "3009" } as never }).where(eq(ad.id, LOSER));
     expect(await test()).toMatchObject({ a: { leadsUnknown: true }, tests: { cpl: null, ctr: { verdict: expect.any(String) } } });
   });

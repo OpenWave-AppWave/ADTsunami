@@ -98,6 +98,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
                         <span>{t(`kinds.${a.kind}.name`)}</span>
                         <span className="text-xs font-normal @md:hidden">{subject(a)}</span>
                       </div>
+                      {a.unchecked && <p className="max-w-[min(16rem,100cqw_-_7rem)] text-xs font-normal whitespace-normal text-text-secondary">{t("resolved.unchecked")}</p>}
                     </TableCell>
                     <TableCell className="hidden @md:table-cell">{subject(a)}</TableCell>
                     <TableCell className="text-right tabular-nums">{f.value}</TableCell>

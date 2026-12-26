@@ -4,7 +4,7 @@ import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, ad, adMedia, report, REPORT_TEMPLATES, user } from "@/db/schema";
 import { DAY_SUMS, sumsOf, videoAds } from "@/lib/ad-analysis";
-import { storedWhole } from "@/lib/ad-backfill";
+import { gapOf } from "@/lib/ad-backfill";
 import { breakdownFor } from "@/lib/ad-breakdowns";
 import { scoreRules } from "@/lib/ad-scores";
 import { analysisPanel, type PanelFigure, reachFigures } from "@/lib/analysis-panel";
@@ -41,11 +41,11 @@ type Deps = { read?: typeof readPeriod; breakdown?: typeof breakdownFor; now?: D
 
 /** ROAS of the purchases Meta counted; null while a day is not known or nothing was bought. */
 async function purchaseRoas(accountId: string, period: Period) {
-  const [whole, { rows }] = await Promise.all([
-    storedWhole(accountId, period.since),
+  const [gap, { rows }] = await Promise.all([
+    gapOf(accountId, period),
     db.execute<Record<string, unknown>>(sql`with ${videoAds(accountId)} select ${DAY_SUMS} from ad_day d left join v on v.id = d.ad_id where d.ad_account_id = ${accountId} and d.day between ${period.since} and ${period.until}`),
   ]);
-  const { purchaseValue, spend } = sumsOf(rows[0], "", whole);
+  const { purchaseValue, spend } = sumsOf(rows[0], "", !gap);
   return purchaseValue === null || spend <= 0 ? null : purchaseValue / spend;
 }
 

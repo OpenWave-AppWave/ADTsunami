@@ -1,8 +1,9 @@
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { ad, adAccount, adAccountGoal, adChange, managerAutopilot, managerRecommendation, managerTest, user } from "@/db/schema";
+import { gapOf } from "@/lib/ad-backfill";
 import { accessFor, applyChange, type ChangeAccess, type ChangeOutcome, type ChangeRequest } from "@/lib/ad-changes";
 import { compareObject, sideFigures } from "@/lib/compare";
-import { significance, type SideTotals, type Test } from "@/lib/compare-view";
+import { metricValues, significance, type SideTotals, type Test } from "@/lib/compare-view";
 import { counted, forLeads } from "@/lib/counted";
 import { campaignMaxOf } from "@/lib/campaign-max";
 import { db } from "@/lib/db";
@@ -63,7 +64,7 @@ export async function managerAccounts(): Promise<ManagerAccount[]> {
         ...a,
         access: await accessFor(a.id),
         target: a.goal?.targetCpl ? Number(a.goal.targetCpl) : null,
-        average30: costBasis({ target: null, spend30: num(rows[0].spend30), leads30: num(rows[0].leads30) })?.cpl ?? null,
+        average30: (await gapOf(a.id, { since: addDays(date, -29), until: date })) ? null : (costBasis({ target: null, spend30: num(rows[0].spend30), leads30: num(rows[0].leads30) })?.cpl ?? null),
         closeRate90: await closeRate90(a.id),
         leadsUnread: unread,
         ownMax: num(rows[0].own_max) > 0,
@@ -152,7 +153,8 @@ export async function dismissRecommendation(memberId: string, id: string, reason
 
 // ---- Test log
 
-export type TestSide = { id: string; name: string; spend: number; leads: number; clicks: number; impressions: number; leadsUnknown?: boolean };
+/** `cpl`: null while it is not known, or where the ad is not for leads of forms. */
+export type TestSide = { id: string; name: string; spend: number; leads: number; cpl: number | null; clicks: number; impressions: number; leadsUnknown?: boolean };
 export type TestView = typeof managerTest.$inferSelect & { a: TestSide; b: TestSide; tests: { ctr: Test | null; cpl: Test | null } | null };
 
 /** Each account's tests (this week first), the live comparison of running ones (016 figures and test) and the next variable. */
@@ -179,9 +181,10 @@ export async function testLog(accountIds: string[]): Promise<TestLog> {
   for (const t of rows) {
     const side = async (id: string): Promise<{ side: TestSide; totals: SideTotals | null }> => {
       const o = t.status === "running" ? await compareObject("ad", id) : null;
-      if (!o) return { side: { id, name: names.get(id) ?? id, spend: 0, leads: 0, clicks: 0, impressions: 0 }, totals: null };
+      if (!o) return { side: { id, name: names.get(id) ?? id, spend: 0, leads: 0, cpl: null, clicks: 0, impressions: 0 }, totals: null };
       const f = await sideFigures(o, { since: t.startedOn, until: t.endsOn < date ? t.endsOn : date });
-      return { side: { id, name: o.name, spend: f.totals.spend, leads: f.totals.leads, clicks: f.totals.clicks, impressions: f.totals.impressions, leadsUnknown: f.totals.leadsUnknown }, totals: { ...f.totals, reach: null } };
+      const totals = { ...f.totals, reach: null };
+      return { side: { id, name: o.name, spend: f.totals.spend, leads: f.totals.leads, cpl: metricValues(totals).cpl, clicks: f.totals.clicks, impressions: f.totals.impressions, leadsUnknown: f.totals.leadsUnknown }, totals };
     };
     const [a, b] = await Promise.all([side(t.adAId), side(t.adBId)]);
     const s = a.totals && b.totals ? significance(a.totals, b.totals, true) : null;

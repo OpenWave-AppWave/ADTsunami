@@ -24,7 +24,7 @@ export const LANE_STYLE: Record<Lane, { variant: "success" | "info" | "danger" |
   unknown: { variant: "neutral", icon: CircleDashed },
 };
 
-/** A row's verdict as a badge: its own icon tells it apart from the ad's status badge beside it, and the word says it, also why a campaign for another goal, or one whose leads cannot be read, has none. */
+/** A row's verdict as a badge: its own icon tells it apart from the ad's status badge beside it, and the word says it, also why a campaign for another goal, or one with leads or days missing, has none. */
 export function LaneBadge({ verdict: { lane, reasons } }: { verdict: Verdict }) {
   const t = useTranslations("adAccount.analysis.lanes");
   const { variant, icon: Icon } = LANE_STYLE[lane];
@@ -42,7 +42,7 @@ export function LaneBadge({ verdict: { lane, reasons } }: { verdict: Verdict }) 
     );
   return (
     <Badge variant={variant} icon={<Icon aria-hidden />}>
-      {t(why === "otherGoal" || why === "leadsUnread" ? why : lane)}
+      {t(why === "otherGoal" ? why : why === "leadsUnread" || why === "daysMissing" ? "leadsUnread" : lane)}
     </Badge>
   );
 }

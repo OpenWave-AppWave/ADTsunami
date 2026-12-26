@@ -8,7 +8,7 @@ import { compose, knowLeads, sql } from "./mail";
 // native) is tracked and synced: PLN 120.50 yesterday and PLN 109.50 today (e2e/fake-ads/server.mjs, AD_DAYS), PLN
 // 230.00 over 7 days. Four leads are stored here: ad 7101 two days and 90 minutes ago, ad 7102 ten minutes ago (all
 // three never contacted), ad 7103 twenty minutes ago (contacted, the member's follow-up an hour overdue). Cost per lead
-// over 7 days: 7103 PLN 34.50, 7101 PLN 55.00, 7102 PLN 55.50. Runs last in the shared ads chain.
+// over 7 days: PLN 50.00 of the campaign for leads (PLN 200.00; Brand awareness is for something else), 7103 PLN 34.50, 7101 PLN 55.00, 7102 PLN 55.50. Runs last in the shared ads chain.
 test.describe.configure({ mode: "serial" });
 
 const FAKE = "http://127.0.0.1:3002";
@@ -125,7 +125,7 @@ test("the last 7 days: the key numbers match the statistics for the same window"
   await expect(page.getByRole("region", { name: t.filters.label }).getByText("vs the previous 7 days")).toBeVisible();
   await expect(tile(ts.tiles.spend)).toContainText("PLN 230.00");
   await expect(tile(ts.tiles.leads)).toContainText("4");
-  await expect(tile(ts.tiles.cpl)).toContainText("PLN 57.50");
+  await expect(tile(ts.tiles.cpl)).toContainText("PLN 50.00");
 
   await page.getByRole("link", { name: t.statsLink }).click();
   await expect(page).toHaveURL(/\/stats\?scope=account%3A1001&period=7d$/);
@@ -163,8 +163,9 @@ test("today: compared with yesterday at this time, numbers as the statistics sho
   await expect(page).toHaveURL(/period=today/);
   await expect(page.getByRole("region", { name: t.filters.label }).getByText(t.compare.today)).toBeVisible();
   await expect(tile(ts.tiles.spend)).toContainText("PLN 109.50");
-  // Yesterday's PLN 120.50 scaled to the part of today gone: the change reads against it.
-  await expect(tile(ts.tiles.spend).getByText(/vs yesterday at this time/)).toBeAttached();
+  // Leads are compared up to this hour; how much of a day is spent by now nobody knows, and the page says so.
+  await expect(page.getByText(en.analysis.sameHourLeads)).toBeVisible();
+  await expect(tile(ts.tiles.spend).getByText(/vs yesterday at this time/)).toHaveCount(0);
 
   const today = value("select to_char(now() at time zone 'Europe/Warsaw', 'YYYY-MM-DD');");
   await page.getByRole("link", { name: t.statsLink }).click();
@@ -232,17 +233,20 @@ test("waiting for contact: counts by waiting time, overdue follow-ups and the ol
 });
 
 test("best and worst ads by cost per lead, among ads with enough data by the team's rules, link to the ad page @screen:home @component:thumb", async () => {
+  // Only ads whose leads are known are ranked.
+  knowLeads();
   await page.goto(HOME);
   const ads = card(t.ads.title);
-  // Default rules: enough data from 2 × PLN 57.50 spend or 5 leads, which no ad has yet (7101 spent PLN 110.00).
-  await expect(ads.getByText(t.ads.empty)).toBeVisible();
-  // From half the average cost per lead (PLN 28.75): every ad with a lead counts.
+  // Default rules: enough data from 2 × PLN 50.00 spend or 5 leads, which only 7101 has (PLN 110.00).
+  const top = ads.getByRole("list", { name: t.ads.top, exact: true }).getByRole("listitem");
+  await expect(top).toHaveCount(1);
+  await expect(top).toContainText("Zima - karuzela");
+  // From half the average cost per lead (PLN 25.00): every ad with a lead counts.
   sql(`insert into app_setting (name, value) values ('ad_scoring', '{"minSpendMultiple":0.5}');`);
   await page.reload();
   const best = ads.getByRole("listitem").filter({ hasText: "Zima - remarketing" });
   await expect(best).toContainText("CPL PLN 34.50");
   // Best first, worst first: 7103, 7101 on top; 7102 at the bottom; 7104 has no lead.
-  const top = ads.getByRole("list", { name: t.ads.top, exact: true }).getByRole("listitem");
   const bottom = ads.getByRole("list", { name: t.ads.bottom, exact: true }).getByRole("listitem");
   await expect(top).toHaveCount(2);
   await expect(top.first()).toContainText("Zima - remarketing");

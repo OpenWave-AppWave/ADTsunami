@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, type SQL, sql } from "drizzle-orm";
 import { adAccount, adBackfill, adDay, metaConnection } from "@/db/schema";
 import type { ProviderError } from "@/lib/ads-types";
 import { backoffMs, type Connection, later, PRESSURE_PAUSE_MS, type Provider, providerFor, rewriteDays, storeObjects, syncWindow } from "@/lib/ads-sync";
@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
 import { allow } from "@/lib/rate-limit";
 import { addDays } from "@/lib/report-period";
+import type { Period } from "@/lib/stats";
 import { queriesMade } from "@/lib/zernio";
 
 /**
@@ -81,11 +82,57 @@ export async function backfillState(adAccountId: string) {
   return row ?? null;
 }
 
-/** Whether every day of the account (of all of them) from `since` on was read. Rows alone do not say it: a day without spend has none, nor has a day nobody read. */
-export async function storedWhole(adAccountId: string | string[], since: string): Promise<boolean> {
-  const rows = await db.select({ storedSince: adAccount.storedSince }).from(adAccount).where(inArray(adAccount.id, [adAccountId].flat()));
-  return rows.length > 0 && rows.every((row) => row.storedSince !== null && row.storedSince <= since);
+/** Whether the account's data go back to `since`. Rows alone do not say it: a day without spend has none, nor has a day nobody read. It says nothing of where they end: what divides or compares spend asks `periodGap`. */
+export async function storedWhole(adAccountId: string, since: string): Promise<boolean> {
+  const [row] = await db.select({ storedSince: adAccount.storedSince }).from(adAccount).where(eq(adAccount.id, adAccountId));
+  return row !== undefined && row.storedSince !== null && row.storedSince <= since;
 }
+
+// The sync runs hourly and waits up to 6 hours after failures: longer without one, and leads have come whose spend has not.
+const FRESH_MS = 6 * 60 * 60_000;
+// A day that has just ended waits for the next hourly sync: until then the one before midnight stands for it.
+const JUST_ENDED_MS = 90 * 60_000;
+/** What of a period is missing: days before the data begin (older data can be fetched), or those after a sync that stopped. */
+export type Gap = "start" | "end";
+
+/**
+ * The one rule of whether a period is known (null): the data go back to its first day, and a sync ran after its last day
+ * had ended, or on it within the last 90 minutes, or within 6 hours while that day is today. Leads come by themselves, so without it they would stand
+ * against part of what they cost: no cost, ROAS, verdict, score, change or alert by cost then.
+ */
+export function periodGap(account: Pick<typeof adAccount.$inferSelect, "storedSince" | "lastSyncedAt" | "timeZone">, { since, until }: Period, now = new Date()): Gap | null {
+  const { storedSince, lastSyncedAt, timeZone } = account;
+  if (storedSince === null || lastSyncedAt === null || storedSince > since) return "start";
+  const today = syncWindow(timeZone, now).until;
+  // The team's day may have begun before the account's.
+  const last = until < today ? until : today;
+  const [read, age] = [syncWindow(timeZone, lastSyncedAt).until, now.getTime() - lastSyncedAt.getTime()];
+  return read > last || (last === today ? age <= FRESH_MS : read === last && age <= JUST_ENDED_MS) ? null : "end";
+}
+
+/** An account with days of a period missing; `storedSince` and `syncedAt`: when its data begin and end. */
+export type MissingDays = { id: string; name: string; gap: Gap; storedSince: string | null; syncedAt: Date | null };
+export const gapsIn = (accounts: (Pick<typeof adAccount.$inferSelect, "storedSince" | "lastSyncedAt" | "timeZone"> & { id: string; name: string })[], period: Period, now: Date): MissingDays[] =>
+  accounts.flatMap((a) => {
+    const gap = periodGap(a, period, now);
+    return gap ? [{ id: a.id, name: a.name, gap, storedSince: a.storedSince, syncedAt: a.lastSyncedAt }] : [];
+  });
+
+/** Those of the accounts whose figures of the period are not all there (`periodGap`). */
+export async function missingDays(adAccountIds: string[], period: Period, now = new Date()): Promise<MissingDays[]> {
+  const rows = await db
+    .select({ id: adAccount.id, name: adAccount.name, storedSince: adAccount.storedSince, lastSyncedAt: adAccount.lastSyncedAt, timeZone: adAccount.timeZone })
+    .from(adAccount)
+    .where(inArray(adAccount.id, adAccountIds))
+    .orderBy(adAccount.name);
+  return gapsIn(rows, period, now);
+}
+
+/** `periodGap` of one account. */
+export const gapOf = async (adAccountId: string, period: Period, now?: Date): Promise<Gap | null> => (await missingDays([adAccountId], period, now))[0]?.gap ?? null;
+
+/** Whether a day was read for the ad account `a`. */
+export const dayRead = (day: SQL) => sql`(a.stored_since <= ${day} and (a.last_synced_at at time zone 'UTC' at time zone a.time_zone)::date >= ${day})`;
 
 /** Claims running backfills of tracked accounts whose source is not waiting, each under a fenced lease. */
 export async function claimBackfills(limit = ACCOUNTS_PER_TICK, now = new Date()): Promise<Claim[]> {

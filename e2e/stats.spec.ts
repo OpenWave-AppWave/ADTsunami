@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { accountSynced, choose, createMember, expect, posted, signIn, test, toasts } from "./fixtures";
-import { compose, sql } from "./mail";
+import { compose, knowLeads, sql } from "./mail";
 
 // The statistics panel (feature 005) against the fake Meta (compose.dev.yaml, service fake-ads on 127.0.0.1:3002).
 // Sklep Online (act_1001, native) is tracked and synced; the fake reports, for the last two days of the sync window
@@ -16,8 +16,9 @@ import { compose, sql } from "./mail";
 //   total                                                                230.00       35,000     500
 //
 // and reach 12,345 for any period. Three native leads arrive today (one per ad 7101–7103); the one of 7101 is worked
-// to Won with PLN 1,150. Over the two synced days: CTR 500 / 35,000 = 1.43%, CPC 230 / 500 = PLN 0.46, CPL 230 / 3 =
-// PLN 76.67, CAC 230 / 1 = PLN 230.00, ROAS 1,150 / 230 = 5.00×; funnel 3 leads → 1 contacted → 1 qualified → 0 in
+// to Won with PLN 1,150. Over the two synced days: CTR 500 / 35,000 = 1.43%, CPC 230 / 500 = PLN 0.46, and of the
+// 200 in the campaign for leads (Brand awareness is for something else) CPL 200 / 3 = PLN 66.67, CAC PLN 200.00, ROAS
+// 1,150 / 200 = 5.75×; funnel 3 leads → 1 contacted → 1 qualified → 0 in
 // CRM → 1 won. One native connection exists per deployment, so this runs after the other ads specs, in order.
 test.describe.configure({ mode: "serial" });
 
@@ -127,6 +128,8 @@ test("the first lead is worked to Won with a value through the lead page", async
 });
 
 test("the key numbers of the account and period match the fake's data", async () => {
+  // ROAS shows only while every ad's leads are known.
+  knowLeads();
   await page.goto(statsPath);
   const expected: [string, string][] = [
     [t.tiles.spend, "PLN 230.00"],
@@ -136,14 +139,15 @@ test("the key numbers of the account and period match the fake's data", async ()
     [t.tiles.ctr, "1.43%"],
     [t.tiles.cpc, "PLN 0.46"],
     [t.tiles.leads, "3"],
-    [t.tiles.cpl, "PLN 76.67"],
+    [t.tiles.cpl, "PLN 66.67"],
     [t.tiles.won, "1"],
-    [t.tiles.cac, "PLN 230.00"],
+    [t.tiles.cac, "PLN 200.00"],
     [t.tiles.revenue, "PLN 1,150.00"],
-    [t.tiles.roas, "5.00×"],
+    [t.tiles.roas, "5.75×"],
     [t.tiles.averageDeal, "PLN 1,150.00"],
   ];
   for (const [name, shown] of expected) await expect(tile(name), name).toContainText(shown);
+  await expect(page.getByText(en.campaigns.otherSpend.replace("{amount}", "PLN 30.00"))).toBeVisible();
 });
 
 test("the funnel shows the counts of each step", async () => {

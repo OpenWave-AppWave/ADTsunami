@@ -172,7 +172,7 @@ beforeEach(async () => {
   connectionId = randomUUID();
   const secret = encryptSecret(JSON.stringify({ appSecret, token: "EAABtoken" }), `meta_connection:${connectionId}:secret`);
   await db.insert(metaConnection).values({ id: connectionId, kind: "native", label: "Meta app (flow)", appId: "1234567890", secret, canWrite: true });
-  await db.insert(adAccount).values({ id: ACCOUNT, name: "Ogrody", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId });
+  await db.insert(adAccount).values({ id: ACCOUNT, name: "Ogrody", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, storedSince: "2020-01-01", lastSyncedAt: new Date() });
   await db.insert(adAccountReach).values({ adAccountId: ACCOUNT, connectionId }).onConflictDoNothing();
   expect(await saveRunwareKey("runware-test-key-0001", 20, await signedIn(memberId), async () => ({ ok: true, value: null }))).toEqual({ ok: true });
   writes = [];

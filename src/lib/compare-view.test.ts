@@ -56,16 +56,21 @@ it("a side whose leads are not known wins and loses nothing by leads or their co
   expect(significance(a, b, true)).toMatchObject({ ctr: { verdict: "95" }, leadRate: null, qualifiedRate: null, cpl: null });
   expect(metricValues(b)).toMatchObject({ leads: 50, cpl: null, cpc: 1000 / 300 });
   const metric = (key: string) => METRICS.find((m) => m.key === key)!;
-  expect(compareMetric(metric("leads"), 20, 50, true, true)).toEqual({ diff: null, winner: null });
-  expect(compareMetric(metric("clicks"), 100, 300, true, true).winner).toBe("b");
+  expect(compareMetric(metric("leads"), 20, 50, true, [a, b])).toEqual({ diff: null, winner: null });
+  expect(compareMetric(metric("clicks"), 100, 300, true, [a, b]).winner).toBe("b");
 });
 
-it("frequency and ROAS are unknown while days are not stored, and ROAS where won leads say nothing against the spend", () => {
-  const known = totals({ spend: 100, impressions: 5000, reach: 2500, won: 2, wonValued: 1, revenue: 500 });
-  expect(metricValues(known)).toMatchObject({ frequency: 2, roas: 5 });
-  // Reach and won leads are of the whole period, impressions and spend only of its stored days.
-  expect(metricValues({ ...known, partial: true })).toMatchObject({ frequency: null, roas: null, reach: 2500, revenue: 500 });
-  expect(metricValues({ ...known, otherGoal: true })).toMatchObject({ frequency: 2, roas: null });
+it("no cost of a lead or ROAS while days are missing or for a campaign for something else, and frequency is of one read", () => {
+  const known = totals({ spend: 100, impressions: 5000, clicks: 50, leads: 10, reach: 2500, reachImpressions: 7500, won: 2, wonValued: 1, revenue: 500 });
+  expect(metricValues(known)).toMatchObject({ frequency: 3, roas: 5, cpl: 10, cac: 50 });
+  // Leads are of the whole period, spend only of its stored days.
+  const partial = { ...known, partial: "end" as const };
+  expect(metricValues(partial)).toMatchObject({ frequency: 3, roas: null, cpl: null, cac: null, leadRate: null, cpc: 2, reach: 2500, revenue: 500 });
+  expect(significance(partial, known, true)).toMatchObject({ cpl: null, leadRate: null });
+  // Part of the days against all of them is no difference; leads are all there.
+  expect(compareMetric(metric("spend"), 100, 200, true, [partial, known])).toEqual({ diff: null, winner: null });
+  expect(compareMetric(metric("leads"), 10, 20, true, [partial, known]).winner).toBe("b");
+  expect(metricValues({ ...known, otherGoal: true })).toMatchObject({ frequency: 3, roas: null, cpl: null, leadRate: 0.2 });
   expect(metricValues({ ...known, wonValued: 0, revenue: 0 }).roas).toBeNull();
   expect(metricValues({ ...known, won: 0, wonValued: 0, revenue: 0 }).roas).toBe(0);
 });
@@ -87,7 +92,7 @@ describe("metric direction and difference", () => {
   });
 
   it("per day divides sums by the period's days, never ratios", () => {
-    const t = totals({ spend: 300, impressions: 30000, clicks: 600, leads: 6, reach: 10000, days: 30 });
+    const t = totals({ spend: 300, impressions: 30000, clicks: 600, leads: 6, reach: 10000, reachImpressions: 30000, days: 30 });
     const perDay = metricValues(t, true);
     expect(perDay.spend).toBe(10);
     expect(perDay.leads).toBe(0.2);
@@ -144,8 +149,8 @@ describe("CSV rows", () => {
 
   it("lists who and when, then one row per metric with A, B, the change and the significance", () => {
     const rows = compareCsvRows(
-      side("Zima", "PLN", { spend: 200, impressions: 15000, clicks: 400, leads: 3, reach: 6000 }),
-      side("Marka", "PLN", { spend: 30, impressions: 20000, clicks: 100, leads: 1, reach: 8000 }),
+      side("Zima", "PLN", { spend: 200, impressions: 15000, clicks: 400, leads: 3, reach: 6000, reachImpressions: 15000 }),
+      side("Marka", "PLN", { spend: 30, impressions: 20000, clicks: 100, leads: 1, reach: 8000, reachImpressions: 20000 }),
       false,
     );
     expect(rows.slice(0, 7)).toEqual([

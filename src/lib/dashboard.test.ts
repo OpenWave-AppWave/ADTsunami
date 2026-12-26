@@ -1,24 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parseDashboardPeriod, pickTopAndBottomAds } from "@/lib/dashboard";
-import type { BreakdownRow } from "@/lib/stats";
+import { judgedAds, NOTHING_BOUGHT } from "@/lib/stats";
+import { breakdownRow as row } from "@/test/breakdown-row";
 
-const row = (key: string, spend: number, leads: number): BreakdownRow => ({
-  whole: true,
-  key,
-  name: `Ad ${key}`,
-  campaignName: null,
-  adId: key,
-  hasThumbnail: false,
-  ads: 1,
-  spend,
-  impressions: 0,
-  clicks: 0,
-  leads,
-  meetings: 0,
-  qualified: 0,
-  won: 0,
-  revenue: 0,
-});
 const keys = (ads: { key: string }[]) => ads.map((a) => a.key);
 // One lead is enough data: the ranking itself under test.
 const ANY = { minSpendMultiple: 2, minLeads: 1 };
@@ -27,10 +11,15 @@ describe("pickTopAndBottomAds", () => {
   it("ranks ads with at least one lead by cost per lead: the 3 cheapest on top, the 3 dearest at the bottom, worst first", () => {
     const rows = [row("a", 100, 1), row("b", 100, 4), row("c", 30, 1), row("d", 60, 2), row("e", 500, 0), row("f", 90, 1), row("g", 40, 2), row("h", 0, 3)];
     const { top, bottom } = pickTopAndBottomAds(rows, ANY, null);
-    // CPL: h 0, g 20, b 25, d 30, c 30, f 90, a 100; e has no lead.
-    expect(keys(top)).toEqual(["h", "g", "b"]);
+    // CPL: g 20, b 25, d 30, c 30, f 90, a 100; e has no lead, and h spent nothing: a late lead of a paused ad is not free.
+    expect(keys(top)).toEqual(["g", "b", "d"]);
     expect(keys(bottom)).toEqual(["a", "f", "c"]);
-    expect(top[1].cpl).toBe(20);
+    expect(top[0].cpl).toBe(20);
+  });
+
+  it("judges only ads for leads whose leads are known, against the average of those", () => {
+    const { rows, spend, leads } = judgedAds([row("form", 100, 4), row("traffic", 500, 1, { judged: false, bought: NOTHING_BOUGHT })], { spend: 600, leads: 5 });
+    expect([keys(rows), spend, leads]).toEqual([["form"], 100, 4]);
   });
 
   it("splits a short list so no ad is both best and worst", () => {

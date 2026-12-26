@@ -9,14 +9,17 @@ import { EmptyState } from "@/components/empty-state";
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
+import { PeriodNotes } from "@/components/period-notes";
 import { buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { missingDays } from "@/lib/ad-backfill";
 import { SCORE_WINDOWS } from "@/lib/ad-score-rules";
 import { scoreRules, winners } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
+import { DEFAULT_TEAM_TIME_ZONE, lastDays } from "@/lib/report-period";
 import { requireMember } from "@/lib/session";
 import { statsScopes } from "@/lib/stats";
 
@@ -58,7 +61,10 @@ export default async function WinnersPage({ searchParams }: { searchParams: Prom
   const accountId = scopes.accounts.some((a) => a.id === one("account")) ? one("account") : null;
   const includeTired = one("tired") !== "hide";
   const windowDays = SCORE_WINDOWS.find((n) => String(n) === one("window")) ?? rules.windowDays;
-  const rows = await withoutQueryValues(winners({ accountId, includeTired, windowDays }));
+  const [rows, missing] = await Promise.all([
+    withoutQueryValues(winners({ accountId, includeTired, windowDays })),
+    missingDays(accountId ? [accountId] : scopes.accounts.map((a) => a.id), lastDays(windowDays, new Date(), DEFAULT_TEAM_TIME_ZONE)),
+  ]);
   const money = (value: number, currency: string) => format.number(value, { style: "currency", currency });
   const times = (value: number) => format.number(value, { maximumFractionDigits: 2 });
   const filtered = Boolean(accountId) || !includeTired || windowDays !== rules.windowDays;
@@ -101,6 +107,7 @@ export default async function WinnersPage({ searchParams }: { searchParams: Prom
             {t("changeRules")}
           </Link>
         </p>
+        <PeriodNotes missing={missing} whole />
       </section>
 
       <Panel

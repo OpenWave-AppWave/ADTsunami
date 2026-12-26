@@ -24,18 +24,24 @@ export function localTime(now: Date, timeZone: string): { date: string; hour: nu
   return { date, hour: Number(parts.hour), weekday: ((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1 };
 }
 
+/** The last `days` days ending today in the time zone (an alert window: 1 = today only). */
+export function lastDays(days: number, now: Date, timeZone: string): Period {
+  const { date } = localTime(now, timeZone);
+  return { since: addDays(date, -(days - 1)), until: date };
+}
+
 /**
  * The last complete period of a digest, in the team time zone: yesterday (daily) or the Monday–Sunday week before the
  * current one (weekly), with the period before it for the changes and its key in `digest_sent`.
  */
-export function digestPeriod(kind: DigestKind, now: Date, timeZone: string): { key: string; period: Period; previous: Period } {
+export function digestPeriod(kind: DigestKind, now: Date, timeZone: string): { key: string; period: Period } {
   const { date, weekday } = localTime(now, timeZone);
   if (kind === "daily") {
     const day = addDays(date, -1);
-    return { key: `daily:${day}`, period: { since: day, until: day }, previous: { since: addDays(day, -1), until: addDays(day, -1) } };
+    return { key: `daily:${day}`, period: { since: day, until: day } };
   }
   const monday = addDays(date, -(weekday - 1) - 7);
-  return { key: `weekly:${monday}`, period: { since: monday, until: addDays(monday, 6) }, previous: { since: addDays(monday, -7), until: addDays(monday, -1) } };
+  return { key: `weekly:${monday}`, period: { since: monday, until: addDays(monday, 6) } };
 }
 
 /** Whether a digest is due: from 08:00 in the team time zone, every day (daily) or on Mondays (weekly). */

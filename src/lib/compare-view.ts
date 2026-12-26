@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Gap } from "@/lib/ad-backfill";
 import { daysBetween, delta, type Period, presetPeriod } from "@/lib/stats";
 
 // Feature 016, the comparison panel: what is pure (the URL state, the metrics and their direction, the significance
@@ -84,7 +85,10 @@ export type SideTotals = {
   clicks: number;
   /** Meta's results; null when Meta reported none. */
   results: number | null;
+  /** Meta's read of the whole period; null when it is not known. */
   reach: number | null;
+  /** Of the same read: what is stored now is of another moment. */
+  reachImpressions?: number | null;
   leads: number;
   contacted: number;
   /** Leads a meeting was ever booked with (feature 017). */
@@ -98,9 +102,9 @@ export type SideTotals = {
   days: number;
   /** Holds an ad whose leads we do not know or that come in elsewhere (`leadKnowledge`): nothing here is judged by leads. */
   leadsUnknown?: boolean;
-  /** Days of the period are not stored (`storedWhole`): what is stored cannot stand against Meta's reach or all won leads. */
-  partial?: boolean;
-  /** Its campaign is for something else than leads: what won leads brought says nothing against its spend. */
+  /** Days of the period are missing (`periodGap`): what is stored cannot stand against all of its leads, nor against the other side. */
+  partial?: Gap;
+  /** Its campaign is for something else than leads: its spend is not the cost of the leads it brought. */
   otherGoal?: boolean;
 };
 
@@ -134,11 +138,13 @@ export type MetricKey = (typeof METRICS)[number]["key"];
 // Sums over days: shown per day when the member asks (periods of different length).
 const ADDITIVE = new Set<MetricKey>(["spend", "impressions", "clicks", "results", "leads", "meetings", "won", "revenue"]);
 
+// What days are added up to.
+const OF_DAYS = new Set<MetricKey>(["spend", "impressions", "clicks", "results"]);
 // What rests on the number of leads, and what of that says how cheaply they came.
 const OF_LEADS = new Set<MetricKey>(["leads", "leadRate", "cpl", "meetings", "meetingRate", "costPerMeeting", "qualifiedRate", "costPerQualified", "won", "wonRate", "cac", "revenue", "roas"]);
-const COST_OF_LEADS = ["leadRate", "cpl", "costPerMeeting", "costPerQualified", "cac", "roas"] as const;
+const COST_OF_LEADS = ["cpl", "costPerMeeting", "costPerQualified", "cac", "roas"] as const;
 
-const div = (a: number, b: number) => (b > 0 ? a / b : null);
+const div = (a: number | null, b: number) => (a !== null && b > 0 ? a / b : null);
 
 /** Every key number of one side; null where it cannot be computed ("—"). Per day divides the sums by the days. */
 export function metricValues(t: SideTotals, perDay = false): Record<MetricKey, number | null> {
@@ -146,7 +152,7 @@ export function metricValues(t: SideTotals, perDay = false): Record<MetricKey, n
     spend: t.spend,
     impressions: t.impressions,
     reach: t.reach,
-    frequency: t.reach && !t.partial ? t.impressions / t.reach : null,
+    frequency: div(t.reachImpressions ?? null, t.reach ?? 0),
     clicks: t.clicks,
     ctr: div(t.clicks, t.impressions),
     cpc: div(t.spend, t.clicks),
@@ -164,9 +170,10 @@ export function metricValues(t: SideTotals, perDay = false): Record<MetricKey, n
     wonRate: div(t.won, t.qualified),
     cac: div(t.spend, t.won),
     revenue: t.revenue,
-    roas: t.partial || t.otherGoal || (t.won > 0 && t.wonValued === 0) ? null : div(t.revenue, t.spend),
+    roas: t.won > 0 && t.wonValued === 0 ? null : div(t.revenue, t.spend),
   };
-  if (t.leadsUnknown) for (const key of COST_OF_LEADS) values[key] = null;
+  if (t.leadsUnknown || t.partial) values.leadRate = null;
+  if (t.leadsUnknown || t.partial || t.otherGoal) for (const key of COST_OF_LEADS) values[key] = null;
   if (perDay && t.days > 0) for (const key of ADDITIVE) values[key] = values[key] === null ? null : (values[key] as number) / t.days;
   return values;
 }
@@ -177,10 +184,10 @@ export type RowDiff = { diff: number | "new" | "currency" | null; winner: Winner
 /**
  * B against A for one key number: the relative change (`delta`) and the better side by the metric's direction. Money
  * in two currencies is not compared ("currency"); ratios (CTR, ROAS) still are. While leads of a side are not known
- * (`leadsUnknown`), nothing that rests on them is.
+ * (`leadsUnknown`), nothing that rests on them is; with days of a side missing (`partial`), nothing its days add up to.
  */
-export function compareMetric(metric: (typeof METRICS)[number], a: number | null, b: number | null, sameCurrency: boolean, leadsUnknown = false): RowDiff {
-  if (leadsUnknown && OF_LEADS.has(metric.key)) return { diff: null, winner: null };
+export function compareMetric(metric: (typeof METRICS)[number], a: number | null, b: number | null, sameCurrency: boolean, sides: Pick<SideTotals, "leadsUnknown" | "partial">[] = []): RowDiff {
+  if (sides.some((s) => (s.leadsUnknown && OF_LEADS.has(metric.key)) || (s.partial && OF_DAYS.has(metric.key)))) return { diff: null, winner: null };
   if (metric.unit === "money" && !sameCurrency) return { diff: "currency", winner: null };
   const diff = delta(b, a);
   if (a === null || b === null || metric.better === null) return { diff, winner: null };
@@ -224,17 +231,18 @@ export function poissonRate(x1: number, e1: number, x2: number, e2: number): Tes
 export const SIGNIFICANCE_KEYS = ["ctr", "leadRate", "meetingRate", "qualifiedRate", "wonRate", "cpl"] as const;
 export type SignificanceKey = (typeof SIGNIFICANCE_KEYS)[number];
 
-/** The tests of the rates with counts behind them; CPL (leads per spend) only in one currency, and nothing by leads while a side's are not known (null then). */
+/** The tests of the rates with counts behind them; CPL (leads per spend) only in one currency, and nothing by leads while a side's are not known, nor against its days while some are missing, nor the cost of a lead of a campaign for something else (null then). */
 export function significance(a: SideTotals, b: SideTotals, sameCurrency: boolean): Record<SignificanceKey, Test | null> {
   const ctr = twoProportion(a.clicks, a.impressions, b.clicks, b.impressions);
   if (a.leadsUnknown || b.leadsUnknown) return { ctr, leadRate: null, meetingRate: null, qualifiedRate: null, wonRate: null, cpl: null };
+  const partial = a.partial || b.partial;
   return {
     ctr,
-    leadRate: twoProportion(a.leads, a.clicks, b.leads, b.clicks),
+    leadRate: partial ? null : twoProportion(a.leads, a.clicks, b.leads, b.clicks),
     meetingRate: twoProportion(a.meetings, a.leads, b.meetings, b.leads),
     qualifiedRate: twoProportion(a.qualified, a.leads, b.qualified, b.leads),
     wonRate: twoProportion(a.won, a.qualified, b.won, b.qualified),
-    cpl: sameCurrency ? poissonRate(a.leads, a.spend, b.leads, b.spend) : null,
+    cpl: sameCurrency && !partial && !a.otherGoal && !b.otherGoal ? poissonRate(a.leads, a.spend, b.leads, b.spend) : null,
   };
 }
 
@@ -266,17 +274,18 @@ export function compareCsvRows(a: CsvSide, b: CsvSide, perDay: boolean): (string
     ["until", a.period.until, b.period.until, null, null],
     ["figures", perDay ? "per_day" : "totals", perDay ? "per_day" : "totals", null, null],
     ...shownMetrics(a.totals, b.totals).map((m) => {
-      const { diff } = compareMetric(m, va[m.key], vb[m.key], same, a.totals.leadsUnknown || b.totals.leadsUnknown);
+      const { diff } = compareMetric(m, va[m.key], vb[m.key], same, [a.totals, b.totals]);
       const test = (SIGNIFICANCE_KEYS as readonly string[]).includes(m.key) ? tests[m.key as SignificanceKey] : null;
       return [m.key, round(va[m.key]), round(vb[m.key]), diff === "currency" ? "different_currencies" : typeof diff === "number" ? round(diff) : diff, test ? VERDICT_CODES[test.verdict] : null];
     }),
   ];
 }
 
-export type DayFigures = { day: string; spend: number; impressions: number; clicks: number; leads: number };
+export type DayFigures = { day: string; spend: number; impressions: number; clicks: number; leads: number; /** Nobody read this day: only its leads are known. */ unread?: true };
 
-/** One day's value of a trend metric; null when its denominator is 0. */
+/** One day's value of a trend metric; null when its denominator is 0 or the day was not read. */
 export function dayValue(d: DayFigures, metric: TrendMetric): number | null {
+  if (d.unread && metric !== "leads") return null;
   if (metric === "ctr") return div(d.clicks, d.impressions);
   if (metric === "cpc") return div(d.spend, d.clicks);
   if (metric === "cpm") return div(d.spend * 1000, d.impressions);

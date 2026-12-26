@@ -203,7 +203,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
               {t("failed.trend")}
             </p>
           )}
-          {panel.series.points.length > 0 && <TrendChart days={panel.series.points.map(({ date, ...figures }) => ({ day: date, ...figures }))} currency={account.currency} beside />}
+          {panel.series.points.length > 0 && <TrendChart days={panel.series.points.map(({ date, ...figures }) => ({ day: date, ...figures }))} currency={account.currency} today={today} beside />}
         </div>
       )}
     </AnalysisFrame>

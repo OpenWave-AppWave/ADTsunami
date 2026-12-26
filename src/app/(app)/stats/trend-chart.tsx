@@ -10,14 +10,14 @@ import { warsawToday } from "./view";
  * Each chart reads out a day by pointer or keyboard and opens its numbers as a table. The charts' names differ from the
  * KPI tiles' ("Spend"), so the page has no two groups with one name.
  */
-export async function TrendChart({ days, currency, beside = false }: { days: { day: string; spend: number; leads: number }[]; currency: string; /** The two next to each other where there is room. */ beside?: boolean }) {
+export async function TrendChart({ days, currency, today = warsawToday(), beside = false }: { /** Only days that were read (`readDays`). */ days: { day: string; spend: number; leads: number }[]; currency: string; /** Where the ads are. */ today?: string; /** The two next to each other where there is room. */ beside?: boolean }) {
   const [t, all, format] = await Promise.all([getTranslations("stats.trend"), getTranslations(), getFormatter()]);
   const short = (iso: string) => format.dateTime(new Date(`${iso}T00:00:00Z`), { day: "numeric", month: "short", timeZone: "UTC" });
   const lacking = lackingDays(days.length);
   const unit = weekly(days.length) ? "week" : "day";
   const points = (of: "spend" | "leads") => evened(days.map((d) => ({ label: short(d.day), value: d[of] })));
   const last = days.length - 1;
-  const todayIndex = days[last]?.day === warsawToday() ? lacking + last : undefined;
+  const todayIndex = days[last]?.day === today ? lacking + last : undefined;
   // The axis' top label stands a line above the plot: the total over it needs room.
   const chart = "grid gap-2 [&>figure>p:first-child]:mb-4";
 

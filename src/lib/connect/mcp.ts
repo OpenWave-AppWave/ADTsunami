@@ -80,6 +80,7 @@ function fromRoute(path: string, tool: { name: string; title: string; descriptio
 }
 
 const MONEY = "Amounts end in Minor: whole numbers in the currency's smallest unit (12345 PLN = 123.45 zł).";
+const COMPLETE = "complete false: days of the period are missing for incompleteAdAccounts (start: not read back so far; end: the sync stopped). The figures leave those accounts out; when no other is left, spend is only a part and there is no cost to tell. Say so, and never divide spend by leads yourself: take costPerLeadMinor.";
 const PERIOD = "Period: since and until (YYYY-MM-DD, both or neither, last 30 days by default).";
 const SCOPE = "Give adAccountId for one ad account or currency for all tracked accounts in it.";
 
@@ -103,13 +104,13 @@ function proposal(kind: Proposed["kind"], tool: { name: string; title: string; d
 
 const tools: Tool[] = [
   fromRoute("/ad-accounts", { name: "list_ad_accounts", title: "Ad accounts", description: "The team's Meta ad accounts with their currency and last sync. Start here to get ids." }),
-  fromRoute("/stats", { name: "get_stats", title: "Results of a period", description: `Spend, leads, meetings, sales and their costs. ${SCOPE} ${PERIOD} ${MONEY}` }),
-  fromRoute("/stats/trend", { name: "get_trend", title: "Results per day", description: `Spend and leads of each day. ${SCOPE} ${PERIOD} ${MONEY}` }),
-  fromRoute("/stats/breakdown", { name: "get_breakdown", title: "Results by campaign, ad set, ad or creative", description: `The 200 objects with the highest spend. ${SCOPE} ${PERIOD} ${MONEY}` }),
+  fromRoute("/stats", { name: "get_stats", title: "Results of a period", description: `Spend, leads, meetings, sales and their costs. Costs and roas count leads of forms only: otherGoalsSpendMinor went to something else and is no part of them, so spend divided by leads is not the cost per lead. ${COMPLETE} includeOrganic adds the organic leads of all Pages, which cost nothing and are no part of costs. ${SCOPE} ${PERIOD} ${MONEY}` }),
+  fromRoute("/stats/trend", { name: "get_trend", title: "Results per day", description: `Spend and leads of each day; spendMinor is null on a day that was not read, which is not zero. ${COMPLETE} ${SCOPE} ${PERIOD} ${MONEY}` }),
+  fromRoute("/stats/breakdown", { name: "get_breakdown", title: "Results by campaign, ad set, ad or creative", description: `The 200 objects with the highest spend. ${COMPLETE} ${SCOPE} ${PERIOD} ${MONEY}` }),
   fromRoute("/ad-accounts/{id}/analysis", {
     name: "get_ad_analysis",
     title: "Ad analysis with verdicts",
-    description: `One ad account (id) judged by the team's own rules: lane scale, watch, stop or unknown (not enough data, reason otherGoal: it is not for leads of our forms, or reason leadsUnread: some of its leads may not have reached us, so having few is no verdict, or reason changed: the ad was edited or switched on within the period, so its figures are of two versions), with the reasons and the cost per lead they compare with (basis; maxCostPerLeadMinor of an item instead, when its campaign has its own maximum). roasLeads is the amounts of won leads (revenueMinor) divided by spend, roasMeta what Meta attributes to the ads (purchaseValueMinor) divided by spend. purchases, purchaseValueMinor and roasMeta are null when Meta reported no purchase, or when days of the period are missing: never say which. outboundClicks is null when days are missing. roasLeads is null when days or leads are missing, when the item is not for leads of our forms, when no won lead has an amount in the account's currency, or without spend. ${PERIOD} ${MONEY}`,
+    description: `One ad account (id) judged by the team's own rules: lane scale, watch, stop or unknown (not enough data, reason otherGoal: it is not for leads of our forms, or reason leadsUnread: some of its leads may not have reached us, so having few is no verdict, or reason changed: the ad was edited or switched on within the period, so its figures are of two versions, or reason daysMissing: days of the period are missing, complete is false and there are no costs), with the reasons and the cost per lead they compare with (basis; maxCostPerLeadMinor of an item instead, when its campaign has its own maximum). roasLeads is the amounts of won leads (revenueMinor) divided by spend, roasMeta what Meta attributes to the ads (purchaseValueMinor) divided by spend. purchases, purchaseValueMinor and roasMeta are null when Meta reported no purchase, or when days of the period are missing: never say which. outboundClicks is null when days are missing. roasLeads is null when days or leads are missing, when the item is not for leads of our forms, when no won lead has an amount in the account's currency, or without spend. ${PERIOD} ${MONEY}`,
   }),
   fromRoute("/alerts", { name: "list_alerts", title: "Open alerts", description: "Alerts of the team's rules that are open now, with the value and the threshold." }),
   fromRoute(
@@ -120,7 +121,7 @@ const tools: Tool[] = [
   defineTool({
     name: "list_winners",
     title: "Winning ads",
-    description: `Ads clearly cheaper per lead than their account's average, best first (up to 100). tired: the creative wears out. ${MONEY}`,
+    description: `Ads clearly cheaper per lead than their account's average, best first (up to 100), without those over their campaign's own maximum and accounts with days missing. tired: the creative wears out. ${MONEY}`,
     kind: "read",
     input: z.object({ adAccountId: z.string().regex(/^\d{1,32}$/).optional(), includeTired: z.boolean().default(true) }),
     run: async ({ input }) => {

@@ -31,3 +31,12 @@ it("reads the Meetings view and its upcoming or past filter, ignoring the filter
   expect(parseLeadFilters({ view: "meetings", when: "soon" }, "m1", now).meetingTime).toBeUndefined();
   expect(parseLeadFilters({ view: "today", when: "past" }, "m1", now).meetingTime).toBeUndefined();
 });
+
+it("filters by whole days in Warsaw, in winter and summer time, and ignores what is no date", () => {
+  const range = (from: string, to: string) => Object.values(parseLeadFilters({ from, to }, "m1")).filter((v) => v instanceof Date).slice(0, 2).map((d) => (d as Date).toISOString());
+  expect(range("2026-12-17", "2026-12-17")).toEqual(["2026-12-16T23:00:00.000Z", "2026-12-17T23:00:00.000Z"]);
+  expect(range("2026-07-01", "2026-07-31")).toEqual(["2026-06-30T22:00:00.000Z", "2026-07-31T22:00:00.000Z"]);
+  // The night the clocks go back: the day has 25 hours.
+  expect(range("2026-10-25", "2026-10-25")).toEqual(["2026-10-24T22:00:00.000Z", "2026-10-25T23:00:00.000Z"]);
+  expect(parseLeadFilters({ from: "2026-02-30", to: "1999-12-31" }, "m1")).toMatchObject({ from: undefined, to: undefined });
+});

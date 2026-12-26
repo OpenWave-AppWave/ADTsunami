@@ -43,7 +43,6 @@ export async function TestsTab({ accounts, variable, preselect }: { accounts: Ma
         ) : (
           <ul className="grid [&>li+li]:shadow-[inset_0_1px_0_var(--border)]">
             {tests.map((x) => {
-              const cpl = (s: typeof x.a) => (s.leads && !s.leadsUnknown ? s.spend / s.leads : null);
               const ctr = (s: typeof x.a) => (s.impressions ? s.clicks / s.impressions : null);
               const zSide = (test: Test | null | undefined) => (test?.z ? (test.z > 0 ? "b" : "a") : null);
               return (
@@ -74,7 +73,7 @@ export async function TestsTab({ accounts, variable, preselect }: { accounts: Ma
                               </TableCell>
                               <TableCell className="text-right tabular-nums">{money(x[side].spend)}</TableCell>
                               <TableCell className="text-right tabular-nums">{x[side].leads}</TableCell>
-                              <TableCell className="text-right tabular-nums">{money(cpl(x[side]))}</TableCell>
+                              <TableCell className="text-right tabular-nums">{money(x[side].cpl)}</TableCell>
                               <TableCell className="text-right tabular-nums">{ctr(x[side]) === null ? "—" : format.number(ctr(x[side]) as number, { style: "percent", maximumFractionDigits: 2 })}</TableCell>
                             </TableRow>
                           ))}

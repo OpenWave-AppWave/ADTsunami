@@ -53,10 +53,6 @@ export const FIGURE_KEYS = STAT_KEYS.filter((key): key is FigureKey => key !== "
 const PERIOD_STATS: readonly string[] = ["reach", "frequency", "uniqueOutboundClicks", "uniqueOutboundCtr", "costPerUniqueOutboundClick"] satisfies FigureKey[];
 export const needsPeriod = (keys: readonly string[]) => keys.some((key) => PERIOD_STATS.includes(key));
 
-/** Not shown while days of the period are missing (`Tree.whole`), or without their total. */
-const WHOLE_STATS: readonly string[] = [...PERIOD_STATS, "outboundClicks", "purchases", "purchaseValue", "roasMeta", "roasLeads"];
-export const needsWhole = (keys: readonly string[]) => keys.some((key) => WHOLE_STATS.includes(key));
-
 /** The words that need a sentence of explanation. */
 export const EXPLAINED = ["maxCpl", "verdict", "qualified", "cac", "results", "cpm", "ctr", "linkCtr", "landingPageViews", "hookRate", "holdRate", "reach", "frequency", "outboundClicks", "uniqueOutboundClicks", "uniqueOutboundCtr", "costPerUniqueOutboundClick", "purchases", "purchaseValue", "roasMeta", "revenue", "roasLeads"] as const satisfies Stat[];
 export const isExplained = (key: Stat): key is (typeof EXPLAINED)[number] => (EXPLAINED as readonly Stat[]).includes(key);

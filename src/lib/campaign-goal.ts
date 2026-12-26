@@ -62,6 +62,8 @@ export async function saveCampaignGoal(memberId: string, id: unknown, input: unk
       const values = { customerValue: String(goal.customerValue), marketingPct: String(goal.marketingPct), closeRate: String(goal.closeRate), maxCpl: String(max), alertRuleId, updatedById: memberId, updatedAt: new Date() };
       await tx.insert(campaignGoal).values({ campaignId: found.id, ...values }).onConflictDoUpdate({ target: campaignGoal.campaignId, set: values });
     } else await tx.delete(campaignGoal).where(eq(campaignGoal.campaignId, found.id));
+    // The winner badges ask for the maximum too: scored again at the worker's next tick.
+    await tx.update(adAccount).set({ scoredAt: null }).where(eq(adAccount.id, found.accountId));
     await tx.insert(accountEvent).values({ type: "campaign_goal_set", actorId: memberId, detail: `${found.name.slice(0, 80)} · max CPL ${max ?? "—"}` });
     return { ok: true };
   });

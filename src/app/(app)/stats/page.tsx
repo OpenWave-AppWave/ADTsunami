@@ -13,22 +13,22 @@ import { Figure, FigureRow } from "@/components/figure";
 import { Funnel } from "@/components/funnel";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
+import { PeriodNotes } from "@/components/period-notes";
 import { SectionTabs } from "@/components/section-tabs";
 import { buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { accountReach } from "@/lib/ads-sync";
-import { allow } from "@/lib/rate-limit";
+import { readObject } from "@/lib/period-figures";
 import { requireMember } from "@/lib/session";
 import { adsWithPreview } from "@/lib/ad-previews";
 import { type AdScoreView, scoresFor } from "@/lib/ad-scores";
-import { breakdown, delta, LEVELS, parseStatsParams, type Period, periodTotals, previousPeriod, ratios, scopeParam, showRate, trend } from "@/lib/stats";
+import { breakdown, type Changes, LEVELS, parseStatsParams, type Period, previousPeriod, readDays, scopeFigures, scopeParam, scopePeriod, trend } from "@/lib/stats";
 import { STAGE_TONE } from "../leads/lead-parts";
 import { CompareTicks } from "./compare-ticks";
 import { TrendChart } from "./trend-chart";
-import { duration, PRESETS, type RatedRow, type SortKey, sortBreakdown, warsawToday } from "./view";
+import { duration, PRESETS, type RatedRow, type SortKey, sortBreakdown } from "./view";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("stats"))("title") };
@@ -39,9 +39,8 @@ type SearchParams = Record<string, string | string[] | undefined>;
 export default async function StatsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const { user } = await requireMember();
   const params = await searchParams;
-  const today = warsawToday();
-  const [view, t, format] = await Promise.all([parseStatsParams(params, today), getTranslations("stats"), getFormatter()]);
-  const { scopes, scope, period, level, includeOrganic, dir } = view;
+  const [view, t, format] = await Promise.all([parseStatsParams(params), getTranslations("stats"), getFormatter()]);
+  const { scopes, scope, today, period, level, includeOrganic, dir } = view;
 
   if (!scope) {
     return (
@@ -61,12 +60,10 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   }
 
   const previous = previousPeriod(period);
-  const [current, before, rows, days] = await Promise.all([
-    periodTotals(scope, period, includeOrganic),
-    periodTotals(scope, previous, includeOrganic),
-    breakdown(level, scope, period),
-    trend(scope, period),
-  ]);
+  const sp = await scopePeriod(scope, period);
+  const [shown, days] = await Promise.all([scopeFigures(sp, { organic: includeOrganic, waits: true }), trend(sp)]);
+  const { figures: current, changes, notes } = shown;
+  const rows = await breakdown(level, shown);
   const { key: sort, rows: sorted } = sortBreakdown(rows, view.sort, dir);
   // Ad and creative rows open the ad page (a creative: its first ad), for ads the team has.
   const previewable = level === "ad" || level === "creative" ? await adsWithPreview(rows.flatMap((r) => (r.adId ? [r.adId] : []))) : new Set<string>();
@@ -104,37 +101,37 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   const range = (p: Period) => `${day(p.since)} – ${day(p.until)}`;
   const share = (part: number, whole: number) => (whole > 0 ? format.number(part / whole, { style: "percent", maximumFractionDigits: 1 }) : "—");
 
-  const now = ratios(current);
-  const then = ratios(before);
   const words: DeltaWords = (key, values) => t(`delta.${key}`, values);
-  // A previous period with no data: one sentence under the figures instead of "no data" under each of them.
-  const compared = before.spend > 0 || before.impressions > 0 || before.leads > 0;
+  // What cannot be compared: one sentence under the figures instead of "no data" under each of them.
+  const compared = Object.values(changes).some((change) => change !== null);
+  const change = (key: keyof Changes, better: "up" | "down" | null) => <DeltaChange d={changes[key]} better={better} words={words} format={format} />;
+  const shownDays = readDays(days);
   const tiles: { key: string; value: string; change: ReactNode; note?: string }[] = [
-    { key: "spend", value: money(current.spend), change: <DeltaChange d={delta(current.spend, before.spend)} better={null} words={words} format={format} /> },
-    { key: "impressions", value: count(current.impressions), change: <DeltaChange d={delta(current.impressions, before.impressions)} better="up" words={words} format={format} /> },
-    { key: "cpm", value: money(now.cpm), change: <DeltaChange d={delta(now.cpm, then.cpm)} better="down" words={words} format={format} /> },
-    { key: "ctr", value: percent(now.ctr), change: <DeltaChange d={delta(now.ctr, then.ctr)} better="up" words={words} format={format} /> },
-    { key: "cpc", value: money(now.cpc), change: <DeltaChange d={delta(now.cpc, then.cpc)} better="down" words={words} format={format} /> },
-    { key: "leads", value: count(current.leads), change: <DeltaChange d={delta(current.leads, before.leads)} better="up" words={words} format={format} /> },
-    { key: "cpl", value: money(now.cpl), change: <DeltaChange d={delta(now.cpl, then.cpl)} better="down" words={words} format={format} /> },
-    { key: "meetings", value: count(current.meetings), change: <DeltaChange d={delta(current.meetings, before.meetings)} better="up" words={words} format={format} /> },
-    { key: "meetingRate", value: percent(now.meetingRate), change: <DeltaChange d={delta(now.meetingRate, then.meetingRate)} better="up" words={words} format={format} /> },
-    { key: "costPerMeeting", value: money(now.costPerMeeting), change: <DeltaChange d={delta(now.costPerMeeting, then.costPerMeeting)} better="down" words={words} format={format} /> },
-    { key: "showRate", value: percent(showRate(current)), change: <DeltaChange d={delta(showRate(current), showRate(before))} better="up" words={words} format={format} /> },
-    { key: "qualified", value: count(current.qualified), change: <DeltaChange d={delta(current.qualified, before.qualified)} better="up" words={words} format={format} /> },
-    { key: "costPerQualified", value: money(now.costPerQualified), change: <DeltaChange d={delta(now.costPerQualified, then.costPerQualified)} better="down" words={words} format={format} /> },
-    { key: "won", value: count(current.won), change: <DeltaChange d={delta(current.won, before.won)} better="up" words={words} format={format} /> },
-    { key: "cac", value: money(now.cac), change: <DeltaChange d={delta(now.cac, then.cac)} better="down" words={words} format={format} /> },
+    { key: "spend", value: money(current.spend), change: change("spend", null) },
+    { key: "impressions", value: count(current.impressions), change: change("impressions", "up") },
+    { key: "cpm", value: money(current.cpm), change: change("cpm", "down") },
+    { key: "ctr", value: percent(current.ctr), change: change("ctr", "up") },
+    { key: "cpc", value: money(current.cpc), change: change("cpc", "down") },
+    { key: "leads", value: count(current.leads), change: change("leads", "up") },
+    { key: "cpl", value: money(current.cpl), change: change("cpl", "down") },
+    { key: "meetings", value: count(current.meetings), change: change("meetings", "up") },
+    { key: "meetingRate", value: percent(current.meetingRate), change: change("meetingRate", "up") },
+    { key: "costPerMeeting", value: money(current.costPerMeeting), change: change("costPerMeeting", "down") },
+    { key: "showRate", value: percent(current.showRate), change: change("showRate", "up") },
+    { key: "qualified", value: count(current.qualified), change: change("qualified", "up") },
+    { key: "costPerQualified", value: money(current.costPerQualified), change: change("costPerQualified", "down") },
+    { key: "won", value: count(current.won), change: change("won", "up") },
+    { key: "cac", value: money(current.cac), change: change("cac", "down") },
     {
       key: "revenue",
       value: money(current.revenue),
-      change: <DeltaChange d={delta(current.revenue, before.revenue)} better="up" words={words} format={format} />,
+      change: change("revenue", "up"),
       note: current.otherCurrencyValues > 0 ? t("otherCurrency", { count: current.otherCurrencyValues }) : undefined,
     },
-    { key: "roas", value: roas(now.roas), change: <DeltaChange d={delta(now.roas, then.roas)} better="up" words={words} format={format} /> },
-    { key: "averageDeal", value: money(now.averageDeal), change: <DeltaChange d={delta(now.averageDeal, then.averageDeal)} better="up" words={words} format={format} /> },
-    { key: "medianFirstContact", value: duration(current.medianFirstContactS, format), change: <DeltaChange d={delta(current.medianFirstContactS, before.medianFirstContactS)} better="down" words={words} format={format} /> },
-    { key: "medianToWon", value: duration(current.medianToWonS, format), change: <DeltaChange d={delta(current.medianToWonS, before.medianToWonS)} better="down" words={words} format={format} /> },
+    { key: "roas", value: roas(current.roas), change: change("roas", "up") },
+    { key: "averageDeal", value: money(current.averageDeal), change: change("averageDeal", "up") },
+    { key: "medianFirstContact", value: duration(current.medianFirstContactS, format), change: change("medianFirstContactS", "down") },
+    { key: "medianToWon", value: duration(current.medianToWonS, format), change: change("medianToWonS", "down") },
   ];
 
   // The journey in the stage colours (one map with badges and the timeline); "in CRM" is the funnel's own step.
@@ -226,6 +223,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
             {t("filters.organic")}
           </label>
         </LiveFilterForm>
+        {includeOrganic && <p className="text-xs text-text-secondary">{t("filters.organicHelp")}</p>}
         {preset === "custom" && (
           <p id="stats-range-help" className={cn("text-xs", rangeInvalid ? "text-destructive" : "text-muted-foreground")}>
             {rangeInvalid ? t("filters.rangeInvalid") : t("filters.rangeHelp")}
@@ -251,8 +249,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
               <Tile key={tile.key} id={`stats-tile-${tile.key}`} label={t(`tiles.${tile.key}`)} value={tile.value} change={tile.change} note={tile.note} compared={compared} />
             ))}
           </FigureRow>
-          {!compared && <p className="mt-1 text-xs text-muted-foreground">{t("noCompare")}</p>}
-          {!current.whole && <p className="mt-1 max-w-prose text-sm text-text-secondary">{t("partial")}</p>}
+          <PeriodNotes {...notes} other={current.otherSpend > 0 ? money(current.otherSpend) : null} />
         </section>
 
         <div className="grid gap-x-8 gap-y-10 @5xl/main:grid-cols-6">
@@ -272,9 +269,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
             </div>
           </Panel>
 
-          <div className="min-w-0 @5xl/main:col-span-4">
-            <TrendChart days={days} currency={currency} />
-          </div>
+          <div className="min-w-0 @5xl/main:col-span-4">{shownDays.length > 0 && <TrendChart days={shownDays} currency={currency} today={today} />}</div>
         </div>
 
         <Panel variant="plain" aria-labelledby="stats-breakdown-title" title={<span id="stats-breakdown-title">{t("breakdown.title")}</span>} bodyClassName="grid gap-3">
@@ -391,11 +386,10 @@ function Tile({ label, value, change, note, compared = true }: { id?: string; la
   );
 }
 
-/** Reach is read live (FR-006): it streams in behind Suspense and never holds the page; 30 reads per member per hour (SR-002). */
+/** Reach is read live (FR-006), once for every page that shows it: it streams in behind Suspense and never holds the page. */
 async function ReachTile({ accountId, period, memberId }: { accountId: string; period: Period; memberId: string }) {
   const [t, format] = await Promise.all([getTranslations("stats"), getFormatter()]);
-  const limited = !allow(`stats-reach:${memberId}`, 30, 3_600_000);
-  // A failed read is shown as unknown: reach is never worth breaking the page for.
-  const reach = limited ? null : await accountReach(accountId, period.since, period.until).catch(() => null);
-  return <Tile id="stats-tile-reach" label={t("tiles.reach")} value={reach === null ? "—" : format.number(reach)} note={limited ? t("reach.limited") : reach === null ? t("reach.unknown") : undefined} />;
+  const { figures, error } = await readObject(memberId, accountId, period, "account", accountId);
+  const reach = figures?.reach ?? null;
+  return <Tile id="stats-tile-reach" label={t("tiles.reach")} value={reach === null ? "—" : format.number(reach)} note={error === "rate_limited" ? t("reach.limited") : reach === null ? t("reach.unknown") : undefined} />;
 }

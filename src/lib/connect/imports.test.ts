@@ -19,7 +19,7 @@ const ALLOWED: Record<string, string[]> = {
   "@/lib/rate-limit": ["allow", "clientIp", "secondsLeft"],
   // Checks the addresses of the other apps (peer.ts).
   "@/lib/net-guard": ["resolvePublicHost"],
-  "@/lib/report-period": ["DEFAULT_TEAM_TIME_ZONE", "localTime"],
+  "@/lib/report-period": ["localTime"],
   "@/lib/ad-accounts": ["accountDetail", "listAccounts"],
   "@/lib/ad-analysis": ["adAnalysis", "ANALYSIS_LEVELS", "parseAnalysisFilters", "ROW_LIMIT"],
   "@/lib/ad-changes": ["changeHistory"],
@@ -31,7 +31,7 @@ const ALLOWED: Record<string, string[]> = {
   "@/lib/ad-verdict": ["LANES"],
   "@/lib/alerts": ["openAlerts"],
   "@/lib/leads": ["addNote", "leadDetail", "leadsAfter", "logContact", "resolved", "setFollowUp", "updateLead"],
-  "@/lib/stats": ["breakdown", "daysBetween", "LEVELS", "periodTotals", "presetPeriod", "ratios", "showRate", "statsScopes", "trend"],
+  "@/lib/stats": ["breakdown", "daysBetween", "LEVELS", "presetPeriod", "scopeFigures", "scopePeriod", "scopeToday", "statsScopes", "trend"],
 };
 // The token store and the connections encrypt and decrypt their own values, bound to their row; nobody else here
 // touches a secret.

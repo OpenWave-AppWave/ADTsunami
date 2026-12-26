@@ -25,7 +25,7 @@ import type { AdCreative } from "@/lib/ad-preview";
 import { CTA_TYPES, humaniseCta } from "@/lib/ad-preview";
 import { adForTeam, mediaPositions, type TeamAd } from "@/lib/ad-previews";
 import { type AdScoreView, scoresFor } from "@/lib/ad-scores";
-import { bestAds, type BestAd, type CompareObject, compareObject, compareOptions, sideFigures, sideReach, type SideFigures } from "@/lib/compare";
+import { bestAds, type BestAd, type CompareObject, compareOptions, comparison, sideFigures, sideReach, type SideFigures } from "@/lib/compare";
 import {
   COMPARE_KINDS,
   COMPARE_PRESETS,
@@ -35,7 +35,6 @@ import {
   METRICS,
   type MetricKey,
   metricValues,
-  parseCompareParams,
   samePeriod,
   shownMetrics,
   SIGNIFICANCE_KEYS,
@@ -46,7 +45,7 @@ import {
 import { withoutQueryValues } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import type { Period } from "@/lib/stats";
-import { duration, warsawToday } from "../stats/view";
+import { duration } from "../stats/view";
 import { CompareSetup } from "./compare-setup";
 import { CompareTrend } from "./compare-trend";
 import { CopyLink } from "./copy-link";
@@ -64,8 +63,7 @@ type T = Awaited<ReturnType<typeof getTranslations<"compare">>>;
 export default async function ComparePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const { user } = await requireMember();
   const params = await searchParams;
-  const today = warsawToday();
-  const view = parseCompareParams(params, today);
+  const { view, today, a, b } = await withoutQueryValues(comparison(params));
   // Date fields that just appeared (custom range, separate periods) get their dates in the URL, which the live form
   // mirrors into its fields.
   const missing = (keys: string[]) => keys.some((k) => !params[k]);
@@ -74,14 +72,12 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
     if (view.preset !== "custom") canonical.set("period", view.preset);
     redirect(`/compare?${canonical}`);
   }
-  const [t, tc, ta, format, options, a, b] = await Promise.all([
+  const [t, tc, ta, format, options] = await Promise.all([
     getTranslations("compare"),
     getTranslations("adAccount.campaignStatus"),
     getTranslations("ads.status"),
     getFormatter(),
     withoutQueryValues(compareOptions(view.kind)),
-    view.a ? withoutQueryValues(compareObject(view.kind, view.a)) : null,
-    view.b ? withoutQueryValues(compareObject(view.kind, view.b)) : null,
   ]);
   const query = compareQuery(view);
   const href = (change: Record<string, string | null>) => {
@@ -212,7 +208,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
           <EmptyState title={t("empty.title")} description={t("empty.body")} />
         )
       ) : (
-        <Comparison view={view} a={a} b={b} memberId={user.id} t={t} format={format} range={range} />
+        <Comparison view={view} today={today} a={a} b={b} memberId={user.id} t={t} format={format} range={range} />
       )}
     </div>
   );
@@ -231,7 +227,7 @@ function Check({ name, value = "1", checked, label }: { name: string; value?: st
 type Ctx = { t: T; format: Format; range: (p: Period) => string };
 
 /** Everything below the filters once both sides are picked; the queries of both sides run in parallel. */
-async function Comparison({ view, a, b, memberId, t, format, range }: { view: CompareParams; a: CompareObject; b: CompareObject; memberId: string } & Ctx) {
+async function Comparison({ view, today, a, b, memberId, t, format, range }: { view: CompareParams; today: string; a: CompareObject; b: CompareObject; memberId: string } & Ctx) {
   const ads = view.kind === "ad";
   const [fa, fb, bestA, bestB, adA, adB] = await withoutQueryValues(
     Promise.all([
@@ -260,12 +256,12 @@ async function Comparison({ view, a, b, memberId, t, format, range }: { view: Co
         {(fa.totals.leadsUnknown || fb.totals.leadsUnknown) && <p className="text-sm text-warning">{t("kpi.leadsUnknown")}</p>}
         {([[a, fa], [b, fb]] as const)
           .filter(([, side], i) => side.totals.partial && !(i === 1 && fa.totals.partial && a.accountId === b.accountId))
-          .map(([o]) => (
+          .map(([o, side]) => (
             <p key={o.accountId} className="text-sm text-text-secondary">
-              {t.rich("kpi.partial", {
+              {t.rich(side.totals.partial === "end" ? "kpi.ended" : "kpi.partial", {
                 account: o.accountName,
                 link: (chunks) => (
-                  <Link href={`/accounts/${o.accountId}#backfill-title`} className="underline underline-offset-4 hover:text-foreground">
+                  <Link href={`/accounts/${o.accountId}${side.totals.partial === "end" ? "" : "#backfill-title"}`} className="underline underline-offset-4 hover:text-foreground">
                     {chunks}
                   </Link>
                 ),
@@ -303,7 +299,7 @@ async function Comparison({ view, a, b, memberId, t, format, range }: { view: Co
 
       <Significance a={{ ...fa.totals, reach: null }} b={{ ...fb.totals, reach: null }} ca={a.currency} cb={b.currency} ctx={ctx} />
 
-      <CompareTrend a={{ name: a.name, currency: a.currency, days: fa.days }} b={{ name: b.name, currency: b.currency, days: fb.days }} metric={view.metric} sameDays={sameDays} />
+      <CompareTrend today={today} a={{ name: a.name, currency: a.currency, days: fa.days }} b={{ name: b.name, currency: b.currency, days: fb.days }} metric={view.metric} sameDays={sameDays} />
 
       <Funnel fa={fa} fb={fb} ctx={ctx} />
 
@@ -402,7 +398,7 @@ function MetricRows({
     <TableBody>
       {keys.map((key) => {
         const metric = METRICS.find((m) => m.key === key) as (typeof METRICS)[number];
-        const { diff, winner } = compareMetric(metric, va[key], vb[key], ca === cb, a.leadsUnknown || b.leadsUnknown);
+        const { diff, winner } = compareMetric(metric, va[key], vb[key], ca === cb, [a, b]);
         return (
           <TableRow key={key}>
             <TableHead scope="row" className="font-medium text-foreground">
@@ -435,7 +431,7 @@ function MetricRows({
 /** Reach is read live per object and period (cached 6 hours): it streams in and never holds the page. */
 async function ReachRows({ a, b, view, fa, fb, memberId, ctx }: { a: CompareObject; b: CompareObject; view: CompareParams; fa: SideFigures; fb: SideFigures; memberId: string; ctx: Ctx }) {
   const [ra, rb] = await Promise.all([sideReach(a, view.aPeriod, memberId), sideReach(b, view.bPeriod, memberId)]);
-  return <MetricRows keys={["reach", "frequency"]} a={{ ...fa.totals, reach: ra }} b={{ ...fb.totals, reach: rb }} ca={a.currency} cb={b.currency} perDay={view.perDay} ctx={ctx} />;
+  return <MetricRows keys={["reach", "frequency"]} a={{ ...fa.totals, ...ra }} b={{ ...fb.totals, ...rb }} ca={a.currency} cb={b.currency} perDay={view.perDay} ctx={ctx} />;
 }
 
 const VERDICT_TONE: Record<Verdict, "success" | "info" | "neutral" | "warning"> = { "95": "success", "90": "info", none: "neutral", low: "warning" };
@@ -477,7 +473,7 @@ function Significance({ a, b, ca, cb, ctx }: { a: SideTotals; b: SideTotals; ca:
                       {leader && <span className="text-xs text-text-secondary">{t("significance.leader", { side: leader })}</span>}
                     </span>
                   ) : (
-                    <span className="text-xs text-text-secondary">{t("kpi.differentCurrencies")}</span>
+                    <span className="text-xs text-text-secondary">{key === "cpl" && ca !== cb ? t("kpi.differentCurrencies") : "—"}</span>
                   )}
                 </TableCell>
               </TableRow>

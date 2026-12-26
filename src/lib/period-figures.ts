@@ -22,7 +22,7 @@ const RETRY_MS = 60_000;
 const READS_PER_HOUR = 60;
 /**
  * Queries an hour these reads may take of one ad account through Zernio, which allows 120: the worker counts up to 100 of
- * its own, so these alone never take the sync's. Breakdowns, Statistics and the comparison count apart from both. A
+ * its own, so these alone never take the sync's. Breakdowns count apart from both. A
  * native connection has Meta's usage headers instead (`pauseFor`).
  */
 const ZERNIO_QUERIES = 20;
@@ -131,4 +131,11 @@ export async function readPeriod(memberId: string, adAccountId: string, period: 
   let timer: NodeJS.Timeout | undefined;
   const slow = new Promise<PeriodError>((resolve) => (timer = setTimeout(resolve, deps.patienceMs ?? PATIENCE_MS, "slow")));
   return Promise.race([all().catch((): PeriodError => "unavailable"), slow]).finally(() => clearTimeout(timer));
+}
+
+/** Meta's row of one object, or of the account itself, over a period, read when nobody did within 6 hours; null with why when it is not known. */
+export async function readObject(memberId: string, adAccountId: string, period: Period, level: PeriodLevel, id: string, deps?: ProviderDeps): Promise<{ figures: PeriodFigures | null; error: PeriodError | null }> {
+  const error = await readPeriod(memberId, adAccountId, period, [level], deps);
+  const figures = (await knownPeriod(adAccountId, period, [level]))[level]?.[id];
+  return { figures: figures && reachOf(figures) !== null ? figures : null, error };
 }

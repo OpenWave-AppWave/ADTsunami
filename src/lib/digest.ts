@@ -1,20 +1,18 @@
-import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { createFormatter, createTranslator } from "next-intl";
 import { z } from "zod";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
 import { accountEvent, ad, adAccount, adChange, adMedia, appSetting, digestSent, managerRecommendation, user } from "@/db/schema";
 import { openAlerts } from "@/lib/alerts";
-import { otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { type DigestAd, type DigestCurrency, type DigestData, type DigestManager, digestMail, type DigestMessage, type DigestRender, digestSlack } from "@/lib/digest-mail";
-import { leadKnowledge } from "@/lib/lead-access";
 import { readSetting, slackWebhook, writeSetting } from "@/lib/lead-alerts";
 import { uncontactedCount } from "@/lib/leads";
 import { isLocale, type Locale } from "@/lib/locale";
 import { DEFAULT_TEAM_TIME_ZONE, type DigestKind, digestDue, digestPeriod, isTimeZone } from "@/lib/report-period";
 import { postSlack } from "@/lib/slack";
-import { type BreakdownRow, breakdown, type Period, periodTotals, statsScopes } from "@/lib/stats";
+import { type BreakdownRow, breakdown, judgedAds, type Period, scopeFigures, scopePeriod, statsScopes } from "@/lib/stats";
 import { type InlineImage, sendSystemMails, smtpWaits } from "@/lib/system-mail";
 import type { Result } from "@/lib/team";
 
@@ -60,31 +58,18 @@ export async function saveReportSettings(memberId: string, input: unknown): Prom
 const cpl = (r: BreakdownRow) => (r.leads ? r.spend / r.leads : Number.POSITIVE_INFINITY);
 
 /**
- * Best ads: the lowest cost per lead among ads with at least one lead. Ads to look at: spend of at least twice the
+ * Best ads: the lowest cost per lead among ads that spent and brought at least one lead: a late lead of a paused ad is not free. Ads to look at: spend of at least twice the
  * average cost per lead, highest cost per lead first (no lead counts as the highest); without any lead in the period,
  * the ads that spent most.
  */
 export function rankAds(rows: BreakdownRow[], spend: number, leads: number) {
-  const best = rows.filter((r) => r.leads > 0).sort((a, b) => cpl(a) - cpl(b) || b.leads - a.leads).slice(0, TOP);
+  const best = rows.filter((r) => r.leads > 0 && r.spend > 0).sort((a, b) => cpl(a) - cpl(b) || b.leads - a.leads).slice(0, TOP);
   const floor = leads ? (2 * spend) / leads : 0;
   const worst = rows
     .filter((r) => r.spend > 0 && r.spend >= floor && !best.includes(r))
     .sort((a, b) => cpl(b) - cpl(a) || b.spend - a.spend)
     .slice(0, TOP);
   return { best, worst };
-}
-
-/** The best and worst of the ads that are for leads of forms and whose leads we know: the others (`unsure` among them) are judged by nothing a digest shows. */
-async function rankLeadAds(rows: BreakdownRow[], total: { spend: number; leads: number }, unsure: string[]) {
-  const unjudged = rows.length
-    ? await db
-        .select({ id: ad.id })
-        .from(ad)
-        .where(and(inArray(ad.id, rows.map((r) => r.key)), or(sql`exists (select 1 from campaign g where g.id = ${ad.campaignId} and ${otherObjective("g")})`, unsure.length ? inArray(ad.id, unsure) : undefined)))
-    : [];
-  const others = new Set(unjudged.map((a) => a.id));
-  const left = rows.filter((r) => others.has(r.key)).reduce((sum, r) => ({ spend: sum.spend - r.spend, leads: sum.leads - r.leads }), total);
-  return rankAds(rows.filter((r) => !others.has(r.key)), left.spend, left.leads);
 }
 
 /** Thumbnails of ads for inline images: the lead ad's thumbnail, else the first creative image (feature 008). */
@@ -104,16 +89,22 @@ async function thumbnails(ids: string[]): Promise<Map<string, InlineImage>> {
 }
 
 /** The figures of a digest period per currency of the tracked accounts (like the stats panel), open alerts, uncontacted leads. */
-export async function digestData(kind: DigestKind, period: Period, previous: Period, timeZone = DEFAULT_TEAM_TIME_ZONE): Promise<DigestData> {
-  const { currencies, accounts } = await statsScopes();
-  const leads = await leadKnowledge(accounts.map((a) => a.id), period);
-  const unsure = [...leads.values()].flatMap((k) => k.unsure);
+export async function digestData(kind: DigestKind, period: Period, timeZone = DEFAULT_TEAM_TIME_ZONE, at = new Date()): Promise<DigestData> {
+  const { currencies } = await statsScopes();
   const blocks: (Omit<DigestCurrency, "best" | "worst"> & { best: BreakdownRow[]; worst: BreakdownRow[] })[] = [];
+  const [daysMissing, withoutBefore, withoutLeads, leadsUnread]: [DigestData["daysMissing"], string[], string[], DigestData["leadsUnread"]] = [[], [], [], []];
   for (const { currency } of currencies) {
-    const scope = { kind: "currency", currency } as const;
-    const [now, before, rows] = await Promise.all([periodTotals(scope, period, false), periodTotals(scope, previous, false), breakdown("ad", scope, period)]);
-    if (!now.spend && !now.leads && !before.spend && !before.leads) continue;
-    blocks.push({ currency, now, before, ...(await rankLeadAds(rows, now, unsure)) });
+    const sp = await scopePeriod({ kind: "currency", currency }, period, at);
+    // A digest is of days that are over here. Where the last of them still has an hour to go, as much is taken off the one before.
+    const shown = await scopeFigures({ ...sp, runs: "over" });
+    const { figures: now, before, changes, notes } = shown;
+    daysMissing.push(...notes.missing.map(({ name, gap, storedSince, syncedAt }) => ({ account: name, gap, storedSince, syncedAt, whole: notes.whole })));
+    withoutBefore.push(...notes.withoutBefore);
+    withoutLeads.push(...notes.withoutLeads);
+    leadsUnread.push(...notes.unread.map(({ account, unread }) => ({ account, ads: unread.ads })));
+    if (!now.spend && !now.leads && !before?.spend && !before?.leads) continue;
+    const judged = judgedAds(await breakdown("ad", shown), now);
+    blocks.push({ currency, now, changes, whole: notes.whole, ...rankAds(judged.rows, judged.spend, judged.leads) });
   }
   const images = await thumbnails(blocks.flatMap((b) => [...b.best, ...b.worst].map((r) => r.key)));
   const ads = (rows: BreakdownRow[]): DigestAd[] => rows.map((r) => ({ id: r.key, name: r.name, spend: r.spend, leads: r.leads, image: images.get(r.key) ?? null }));
@@ -125,7 +116,10 @@ export async function digestData(kind: DigestKind, period: Period, previous: Per
     alerts: { count: alerts.count, top: alerts.rows },
     uncontacted,
     manager,
-    leadsUnread: accounts.flatMap((a) => leads.get(a.id)?.unread ? [{ account: a.name, ads: leads.get(a.id)?.unread?.ads ?? 0 }] : []),
+    daysMissing,
+    withoutBefore,
+    withoutLeads,
+    leadsUnread,
   };
 }
 
@@ -232,14 +226,14 @@ export async function sendDueDigests(now = new Date(), send = sendSystemMails, p
   let sent = 0;
   for (const kind of ["daily", "weekly"] as const) {
     if (!digestDue(kind, now, timeZone)) continue;
-    const { key, period, previous } = digestPeriod(kind, now, timeZone);
+    const { key, period } = digestPeriod(kind, now, timeZone);
     let data: DigestData | undefined;
     const recipients = waits ? [] : await claim(key, now, sql`coalesce(p.digest, 'weekly') = ${kind}`);
-    if (recipients.length) sent += await deliver(key, recipients, (data = await digestData(kind, period, previous, timeZone)), timeZone, send);
+    if (recipients.length) sent += await deliver(key, recipients, (data = await digestData(kind, period, timeZone, now)), timeZone, send);
     if (kind !== "weekly" || !slackWeekly) continue;
     const slack = await slackWebhook();
     if (!slack || !(await claimSlackWeek(key, now))) continue;
-    const error = await post(slack.url, digestSlack(data ?? (await digestData(kind, period, previous, timeZone)), render(slack.locale, timeZone)));
+    const error = await post(slack.url, digestSlack(data ?? (await digestData(kind, period, timeZone, now)), render(slack.locale, timeZone)));
     if (error) console.error(`digest ${key}: Slack summary not sent (${error})`);
     // An address Slack refuses is no better in 10 minutes.
     if (error !== "slack_unavailable") await slackWeekSent(key);
@@ -255,8 +249,8 @@ export async function sendDigestNow(email: string, kind: DigestKind, now = new D
   const [member] = await db.select({ id: user.id }).from(user).where(and(eq(user.email, email.trim().toLowerCase()), isNull(user.deactivatedAt)));
   if (!member) return "not_found";
   const { timeZone } = await reportSettings();
-  const { key, period, previous } = digestPeriod(kind, now, timeZone);
+  const { key, period } = digestPeriod(kind, now, timeZone);
   const recipients = await claim(key, now, sql`u.id = ${member.id}`);
   if (!recipients.length) return "already_sent";
-  return (await deliver(key, recipients, await digestData(kind, period, previous, timeZone), timeZone, send)) ? "sent" : "not_sent";
+  return (await deliver(key, recipients, await digestData(kind, period, timeZone, now), timeZone, send)) ? "sent" : "not_sent";
 }

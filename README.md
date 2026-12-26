@@ -43,7 +43,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   version has no verdicts, max CPL, targets or anything about people. Every change takes the approval back. The file goes
   after 7 days; the report stays and can be made again from the same figures. Set the team's logo (PNG or JPEG) and colour
   once in Integrations → PDF reports.
-- Statistics: CPL, cost per qualified lead, cost per meeting, CAC, ROAS, the lead funnel and breakdowns.
+- Statistics: CPL, cost per qualified lead, cost per meeting, CAC, ROAS, the lead funnel and breakdowns. Costs count only
+  campaigns for leads. An account with days missing is left out and named.
 - Comparison: two campaigns, ad sets or ads side by side, in one period or each in its own, with a test of whether
   the difference is real. Exports to CSV and can be shared as a link.
 - Winners and creative fatigue: ads well below the account's average cost, and tired creatives to refresh.
@@ -294,6 +295,10 @@ curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v
   two are not told apart. `outboundClicks` is `null` only when days are not known. `roasLeads` is `null` when days or leads
   are not known, when the campaign or ad is not for leads that come into the app, when no won lead has an amount in the
   account's currency, and without spend.
+- Costs count only campaigns for leads that come into the app; `otherGoalsSpendMinor` is what was spent on anything else.
+- `complete` is `false` when some days of the period are not synced. `incompleteAdAccounts` names the accounts, and the figures
+  leave them out. If no other account is left, costs and ROAS are `null`. So is the `spendMinor` of a day that is not
+  synced in `GET /stats/trend`.
 - To follow changes, ask `GET /leads` with `updatedSince` set to a minute before your previous round began, and skip an
   `id` and `updatedAt` you already have.
 - A key can make 120 requests a minute. Deactivating a member, resetting their password by email or giving them a

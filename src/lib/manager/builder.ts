@@ -1,5 +1,6 @@
 import { and, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { adAccount, adAccountGoal, adset, campaign, managerBuild } from "@/db/schema";
+import { gapOf } from "@/lib/ad-backfill";
 import type { Flow } from "@/lib/ad-generator/steps";
 import { type Goal, OBJECTIVES } from "@/lib/ad-goals";
 import { syncWindow } from "@/lib/ads-sync";
@@ -65,11 +66,11 @@ export async function suggestedBudget(accountId: string, goal: Goal = "leads", n
   if (goal !== "leads") return fromLast();
   const today = syncWindow(account.timeZone, now).until;
   const since = addDays(today, -29);
-  const known = await leadsOf(accountId, { since, until: today }, { now });
+  const [known, gap] = await Promise.all([leadsOf(accountId, { since, until: today }, { now }), gapOf(accountId, { since, until: today }, now)]);
   const { rows } = await db.execute<{ spend: string; leads: string }>(sql`select
     (select coalesce(sum(d.spend), 0) from ad_day d where d.ad_account_id = ${accountId} and d.day between ${since} and ${today} and ${forLeads("d", known.unsure)}) spend,
     (select count(*) from lead l where l.ad_account_id = ${accountId} and ${counted} and ${forLeads("l", known.unsure)} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${since} and ${today}) leads`);
-  const cost = costBasis({ target: account.target === null ? null : Number(account.target), spend30: Number(rows[0].spend), leads30: Number(rows[0].leads) });
+  const cost = costBasis({ target: account.target === null ? null : Number(account.target), spend30: Number(rows[0].spend), leads30: gap ? 0 : Number(rows[0].leads) });
   if (!cost) return fromLast();
   const [year, month] = today.split("-").map(Number);
   const days = daysInMonth(year, month);

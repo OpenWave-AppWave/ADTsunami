@@ -33,9 +33,11 @@ export type Verdict = { lane: Lane; reasons: (ScoreReason | { kind: "noSpend"; l
  * after `loserNoLeadsMultiple` × basis), otherwise Watch. Scale wins over Stop. A row without spend is never judged:
  * its leads alone (say, over days whose figures are not stored) would make it look free. Neither is one whose campaign
  * is for something else than leads (`otherGoal`): having none is no failure there; nor one that may only lack leads
- * (`leadsUnread`), nor an ad changed within the period (`changedOn`).
+ * (`leadsUnread`), nor an ad changed within the period (`changedOn`); nor any while days of the period are missing (`daysMissing`),
+ * which is said first: no other period judges the ad until they are there.
  */
-export function verdict(f: { spend: number; leads: number; qualified: number; otherGoal?: boolean; leadsUnread?: boolean; changedOn?: string }, basis: Basis, accountCpq: number | null, rules: ScoreRules): Verdict {
+export function verdict(f: { spend: number; leads: number; qualified: number; otherGoal?: boolean; leadsUnread?: boolean; changedOn?: string; daysMissing?: boolean }, basis: Basis, accountCpq: number | null, rules: ScoreRules): Verdict {
+  if (f.daysMissing && !f.otherGoal) return { lane: "unknown", reasons: [{ kind: "daysMissing" }] };
   if (!f.otherGoal && !f.leadsUnread && !(f.spend > 0)) return { lane: "unknown", reasons: [{ kind: "noSpend", leads: f.leads }] };
   if (f.changedOn && !f.otherGoal && !f.leadsUnread) return { lane: "unknown", reasons: [{ kind: "changed", on: f.changedOn }] };
   const score = classifyAd({ ...f, frequency: null, ctrRecent: null, ctrBefore: null, cplRecent: null, cplBefore: null }, { cpl: basis.cpl, cpq: accountCpq }, rules);

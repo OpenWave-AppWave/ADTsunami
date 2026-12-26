@@ -47,7 +47,8 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   klienta nie ma werdyktów, maks. CPL, celów ani niczego o osobach. Każda zmiana cofa zatwierdzenie. Plik znika po 7
   dniach, a raport zostaje i można go zrobić ponownie z tych samych liczb. Logo zespołu (PNG albo JPEG) i kolor
   ustawiasz raz w Integracje → Raporty PDF.
-- Statystyki: CPL, koszt zakwalifikowanego leada, koszt spotkania, CAC, ROAS, lejek leadów i podziały.
+- Statystyki: CPL, koszt zakwalifikowanego leada, koszt spotkania, CAC, ROAS, lejek leadów i podziały. Koszty liczymy
+  tylko z kampanii na leady. Konto, któremu brakuje danych z części dni, pomijamy i podajemy jego nazwę.
 - Porównanie: dwie kampanie, zestawy reklam albo reklamy obok siebie, w jednym okresie albo każda w swoim, z testem,
   czy różnica jest prawdziwa. Wynik eksportujesz do CSV i udostępniasz linkiem.
 - Zwycięzcy i zmęczenie kreacji: reklamy z kosztem wyraźnie niższym niż średnia konta i zmęczone kreacje do
@@ -302,6 +303,10 @@ curl -H "Authorization: Bearer ocn_adtsunami_…" "https://ads.example.com/api/v
   wszystkich dni: tych dwóch przypadków nie rozróżniamy. `outboundClicks` ma `null` tylko wtedy, gdy nie znamy wszystkich
   dni. `roasLeads` ma `null`, gdy nie znamy wszystkich dni albo leadów, gdy kampania lub reklama nie zbiera leadów do
   aplikacji, gdy żaden wygrany lead nie ma kwoty w walucie konta i gdy nie było wydatków.
+- Koszty liczymy tylko z kampanii, które zbierają leady do aplikacji. `otherGoalsSpendMinor` to wydatki na wszystko inne.
+- `complete` ma `false`, gdy część dni okresu nie jest zsynchronizowana. `incompleteAdAccounts` wymienia te konta, a liczby
+  ich nie obejmują. Gdy nie zostaje żadne inne konto, koszty i ROAS mają `null`. `spendMinor` niezsynchronizowanego dnia
+  w `GET /stats/trend` też ma `null`.
 - Żeby śledzić zmiany, pytaj `GET /leads` z `updatedSince` ustawionym na minutę przed początkiem poprzedniej rundy i
   pomijaj `id` z `updatedAt`, które już masz.
 - Klucz może wysłać 120 zapytań na minutę. Dezaktywacja członka, reset jego hasła e-mailem i nadanie hasła

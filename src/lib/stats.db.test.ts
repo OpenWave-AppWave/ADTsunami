@@ -2,7 +2,9 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ad, adAccount, adDay, campaign, lead } from "@/db/schema";
 import { db } from "@/lib/db";
-import { breakdown, delta, periodTotals, presetPeriod, previousPeriod, ratios, showRate, trend } from "@/lib/stats";
+import { knowLeads } from "@/test/leads-known";
+import { delta, presetPeriod, previousPeriod, ratios } from "@/lib/stats";
+import { figuresOf, rowsOf, totalsOf, trendOf } from "@/test/scope";
 
 // A fixture small enough to compute by hand (spec 005 SC-001). These tests own the ads and leads tables.
 const period = { since: "2026-12-01", until: "2026-12-10" };
@@ -15,7 +17,7 @@ async function clean() {
 
 beforeAll(async () => {
   await clean();
-  const account = (id: string, currency: string) => ({ id, name: `Account ${id}`, status: 1, currency, timeZone: "Europe/Warsaw", tracked: true, storedSince: "2026-11-11" });
+  const account = (id: string, currency: string) => ({ id, name: `Account ${id}`, status: 1, currency, timeZone: "Europe/Warsaw", tracked: true, storedSince: "2026-11-11", lastSyncedAt: new Date() });
   await db.insert(adAccount).values([account("901", "PLN"), account("902", "PLN"), account("903", "EUR")]);
   await db.insert(campaign).values([
     { id: "c1", adAccountId: "901", name: "Winter sale" },
@@ -67,6 +69,7 @@ beforeAll(async () => {
     paid("L8", "903", "31", "c3", "2026-12-05T10:00:00Z"),
     { metaLeadId: "L7", source: "zernio" as const, organic: true, createdTime: at("2026-12-04T10:00:00Z") },
   ]);
+  await knowLeads();
 });
 
 afterAll(async () => {
@@ -76,9 +79,10 @@ afterAll(async () => {
 
 describe("period totals (PLN accounts, 1–10 December)", () => {
   it("adds up spend, leads, the funnel, revenue and the medians", async () => {
-    const t = await periodTotals({ kind: "currency", currency: "PLN" }, period, false);
-    expect(t).toEqual({
-      whole: true,
+    const t = await totalsOf({ kind: "currency", currency: "PLN" }, period);
+    expect(t).toMatchObject({
+      bought: { spend: 200, leads: 6, meetings: 2, qualified: 3, won: 2, revenue: 1000 },
+      otherSpend: 0,
       spend: 200,
       impressions: 20000,
       clicks: 300,
@@ -98,7 +102,7 @@ describe("period totals (PLN accounts, 1–10 December)", () => {
       medianFirstContactS: 7200,
       medianToWonS: 129600,
     });
-    const r = ratios(t);
+    const r = t;
     expect(r.cpm).toBe(10);
     expect(r.ctr).toBe(0.015);
     expect(r.cpc).toBeCloseTo(200 / 300, 10);
@@ -106,40 +110,44 @@ describe("period totals (PLN accounts, 1–10 December)", () => {
     expect(r.costPerQualified).toBeCloseTo(200 / 3, 10);
     expect(r.meetingRate).toBeCloseTo(2 / 6, 10);
     expect(r.costPerMeeting).toBe(100);
-    expect(showRate(t)).toBe(0.5);
+    expect(t.showRate).toBe(0.5);
     expect(r.cac).toBe(100);
     expect(r.roas).toBe(5);
     expect(r.averageDeal).toBe(1000);
   });
 
-  it("does not know the ROAS of a period one of its accounts was not read whole for", async () => {
+  it("leaves out an account that was not read whole for the period, from every figure, and names it", async () => {
     // Both were read back to 11 November.
     const older = { since: "2026-11-05", until: "2026-12-10" };
     const pln = { kind: "currency", currency: "PLN" } as const;
-    expect(ratios(await periodTotals(pln, older, false)).roas).toBeNull();
-    expect((await breakdown("campaign", pln, older)).map((r) => ratios({ ...r, wonValued: r.won }).roas)).toEqual([null, null]);
+    // Neither has them: no cost, the spend is what was read, the leads are all there.
+    expect(await figuresOf(pln, older)).toMatchObject({ figures: { spend: 300, leads: 6, cpl: null, roas: null }, notes: { whole: false, missing: [{ id: "901", gap: "start" }, { id: "902", gap: "start" }] } });
+    expect((await rowsOf("campaign", pln, older)).map((r) => ratios(r).roas)).toEqual([null, null]);
     await db.update(adAccount).set({ storedSince: older.since }).where(eq(adAccount.id, "901"));
-    expect(ratios(await periodTotals(pln, older, false)).roas).toBeNull();
-    expect(ratios(await periodTotals({ kind: "account", id: "901" }, older, false)).roas).toBe(4);
+    const own = await totalsOf({ kind: "account", id: "901" }, older);
+    expect(own.roas).toBe(4);
+    const without = await figuresOf(pln, older, { waits: true });
+    expect(without).toMatchObject({ figures: own, notes: { whole: true, missing: [{ id: "902", gap: "start" }] } });
+    expect((await rowsOf("campaign", pln, older)).map((r) => r.key)).toEqual(["c1"]);
     await db.update(adAccount).set({ storedSince: older.since }).where(eq(adAccount.id, "902"));
     // 1,000 won over all of the 300 spent.
-    expect(ratios(await periodTotals(pln, older, false)).roas).toBeCloseTo(1000 / 300, 10);
+    expect((await totalsOf(pln, older)).roas).toBeCloseTo(1000 / 300, 10);
   });
 
   it("includes organic leads only when asked, and scopes one account", async () => {
-    expect((await periodTotals({ kind: "currency", currency: "PLN" }, period, true)).leads).toBe(7);
-    const one = await periodTotals({ kind: "account", id: "902" }, period, false);
+    expect((await totalsOf({ kind: "currency", currency: "PLN" }, period, true)).leads).toBe(7);
+    const one = await totalsOf({ kind: "account", id: "902" }, period);
     expect([one.spend, one.leads, one.unreachable]).toEqual([50, 1, 1]);
-    const euro = await periodTotals({ kind: "currency", currency: "EUR" }, period, false);
+    const euro = await totalsOf({ kind: "currency", currency: "EUR" }, period);
     expect([euro.spend, euro.leads, euro.revenue]).toEqual([999, 1, 0]);
   });
 
   it("shows '—' instead of dividing by zero, and compares with the previous period", async () => {
-    const empty = await periodTotals({ kind: "account", id: "903" }, { since: "2026-01-01", until: "2026-01-02" }, false);
+    const empty = await totalsOf({ kind: "account", id: "903" }, { since: "2026-01-01", until: "2026-01-02" });
     expect(Object.values(ratios(empty)).every((v) => v === null)).toBe(true);
     const previous = previousPeriod(period);
     expect(previous).toEqual({ since: "2026-11-21", until: "2026-11-30" });
-    expect((await periodTotals({ kind: "currency", currency: "PLN" }, previous, false)).spend).toBe(100);
+    expect((await totalsOf({ kind: "currency", currency: "PLN" }, previous)).spend).toBe(100);
     expect(delta(200, 100)).toBe(1);
     expect(delta(5, 0)).toBe("new");
     expect(delta(0, 0)).toBeNull();
@@ -149,18 +157,18 @@ describe("period totals (PLN accounts, 1–10 December)", () => {
 describe("breakdown and trend", () => {
   it("groups spend and the leads' outcomes by campaign, ad and creative", async () => {
     const scope = { kind: "currency" as const, currency: "PLN" };
-    const byCampaign = await breakdown("campaign", scope, period);
+    const byCampaign = await rowsOf("campaign", scope, period);
     expect(byCampaign.map((r) => [r.key, r.name, r.spend, r.leads, r.meetings, r.qualified, r.won, r.revenue])).toEqual([
       ["c1", "Winter sale", 150, 5, 2, 3, 2, 1000],
       ["c2", "Brand", 50, 1, 0, 0, 0, 0],
     ]);
-    const byAd = await breakdown("ad", scope, period);
+    const byAd = await rowsOf("ad", scope, period);
     expect(byAd.map((r) => [r.key, r.spend, r.leads])).toEqual([
       ["11", 100, 3],
       ["12", 50, 2],
       ["21", 50, 1],
     ]);
-    const byCreative = await breakdown("creative", scope, period);
+    const byCreative = await rowsOf("creative", scope, period);
     expect(byCreative.map((r) => [r.key, r.ads, r.spend, r.leads])).toEqual([
       ["cr1", 2, 150, 5],
       ["cr2", 1, 50, 1],
@@ -168,10 +176,10 @@ describe("breakdown and trend", () => {
   });
 
   it("lists every day of the period with its spend and leads", async () => {
-    const days = await trend({ kind: "currency", currency: "PLN" }, period);
+    const days = await trendOf({ kind: "currency", currency: "PLN" }, period);
     expect(days).toHaveLength(10);
     expect(days[0]).toEqual({ day: "2026-12-01", spend: 100, leads: 2 });
-    expect(days.reduce((s, d) => s + d.spend, 0)).toBe(200);
+    expect(days.reduce((s, d) => s + (d.spend ?? 0), 0)).toBe(200);
     expect(days.reduce((s, d) => s + d.leads, 0)).toBe(6);
   });
 

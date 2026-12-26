@@ -16,6 +16,7 @@ import { Funnel } from "@/components/funnel";
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
+import { PeriodNotes } from "@/components/period-notes";
 import { StatusLine } from "@/components/status-line";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -23,14 +24,13 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { alertFigures } from "@/lib/alert-messages";
 import { openAlerts } from "@/lib/alerts";
-import { DASHBOARD_PERIODS, dashboardView, parseDashboardPeriod, syncOverview, teamIsAlone } from "@/lib/dashboard";
+import { DASHBOARD_PERIODS, dashboardView, syncOverview, teamIsAlone } from "@/lib/dashboard";
 import { workerState } from "@/lib/health";
 import { LEAD_AGES, waitingForContact } from "@/lib/leads";
 import { requireMember } from "@/lib/session";
-import { daysBetween, delta, ratios, scopeParam } from "@/lib/stats";
+import { daysBetween, type Figures, scopeParam } from "@/lib/stats";
 import { smtpStatus } from "@/lib/system-mail";
 import { STAGE_TONE, WaitingTime } from "./leads/lead-parts";
-import { warsawToday } from "./stats/view";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -45,10 +45,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const params = await searchParams;
   const one = (key: string) => (typeof params[key] === "string" ? (params[key] as string) : undefined);
   const now = new Date();
-  const today = warsawToday();
-  const { key: period, period: dates, rangeInvalid } = parseDashboardPeriod({ period: one("period"), since: one("since"), until: one("until") }, today);
   const [view, connections, alone, mail, waiting, alerts, worker, t, ts, tl, tAlerts, format] = await Promise.all([
-    dashboardView(one("scope"), period, dates, today, now),
+    dashboardView({ scope: one("scope"), period: one("period"), since: one("since"), until: one("until") }, now),
     syncOverview(),
     teamIsAlone(),
     smtpStatus(),
@@ -61,7 +59,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     getTranslations("alerts"),
     getFormatter(),
   ]);
-  const { scopes, scope, figures } = view;
+  const { scopes, scope, today, key: period, period: dates, rangeInvalid, figures } = view;
   const workerSilent = !worker.up && <StatusLine tone="stale" className="max-w-prose" items={[t("workerSilent", { when: worker.at ? format.relativeTime(worker.at, now) : "none" })]} />;
   // Every reset link goes through this server, so the team sees when it stops and, for a week, when it was changed.
   const mailStopped = mail?.trusted === false;
@@ -102,11 +100,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     );
   }
 
-  const { current, before } = figures;
+  const { current, changes, notes } = figures;
   const currency = scope.kind === "account" ? (scopes.accounts.find((a) => a.id === scope.id)?.currency ?? "") : scope.currency;
   const moneyOptions: NumberFormatOptions = { style: "currency", currency };
   const money = (v: number) => format.number(v, moneyOptions);
-  const base = period === "today" ? t("compare.today") : t("compare.previous", { days: daysBetween(dates.since, dates.until) + 1 });
+  const base = dates.since === today ? t("compare.today") : t("compare.previous", { days: daysBetween(dates.since, dates.until) + 1 });
   const words: DeltaWords = (key, values) => (key === "up" || key === "down" ? t(`delta.${key}`, { value: values?.value ?? "", base }) : t(`delta.${key}`));
   const date = (iso: string) => new Date(`${iso}T00:00:00Z`);
   const range =
@@ -121,18 +119,16 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     statsQuery.set("until", dates.until);
   } else statsQuery.set("period", period);
 
-  const rate = ratios(current);
-  const rateBefore = ratios(before);
-  const figure = (key: string, value: number | null, previous: number | null, better: "up" | "down" | null, options?: NumberFormatOptions) => ({ key, value, change: delta(value, previous), better, options });
-  const primary = [figure("spend", current.spend, before.spend, null, moneyOptions), figure("leads", current.leads, before.leads, "up"), figure("cpl", rate.cpl, rateBefore.cpl, "down", moneyOptions)];
+  const figure = (key: keyof Figures & keyof typeof changes, better: "up" | "down" | null, options?: NumberFormatOptions) => ({ key, value: current[key], change: changes[key], better, options });
+  const primary = [figure("spend", null, moneyOptions), figure("leads", "up"), figure("cpl", "down", moneyOptions)];
   // The road after the leads: each stage's count and what one of it cost.
   const road = [
-    { count: figure("meetings", current.meetings, before.meetings, "up"), cost: figure("costPerMeeting", rate.costPerMeeting, rateBefore.costPerMeeting, "down", moneyOptions) },
-    { count: figure("qualified", current.qualified, before.qualified, "up"), cost: figure("costPerQualified", rate.costPerQualified, rateBefore.costPerQualified, "down", moneyOptions) },
-    { count: figure("won", current.won, before.won, "up"), cost: figure("cac", rate.cac, rateBefore.cac, "down", moneyOptions) },
+    { count: figure("meetings", "up"), cost: figure("costPerMeeting", "down", moneyOptions) },
+    { count: figure("qualified", "up"), cost: figure("costPerQualified", "down", moneyOptions) },
+    { count: figure("won", "up"), cost: figure("cac", "down", moneyOptions) },
   ];
   // Revenue and ROAS only mean something once won leads carry values.
-  const returns = current.revenue > 0 || before.revenue > 0 ? [figure("revenue", current.revenue, before.revenue, "up", moneyOptions), figure("roas", rate.roas, rateBefore.roas, "up")] : [];
+  const returns = (current.revenue ?? 0) > 0 || changes.revenue !== null ? [figure("revenue", "up", moneyOptions), figure("roas", "up")] : [];
   const secondary = [...road.flatMap((s) => [s.count, s.cost]), ...returns];
   // With nothing to compare against, one sentence under the figures instead of the same note under each.
   const compared = [...primary, ...secondary].some((x) => typeof x.change === "number");
@@ -211,8 +207,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <section aria-label={t("tiles.title")} className="grid gap-10">
           <div className="grid">
             <FigureRow primary className="grid-cols-2 @min-[28rem]/main:grid-cols-3">{primary.map((x) => show(x, "lg"))}</FigureRow>
-            {!compared && <p className="text-xs text-muted-foreground">{t("noCompare")}</p>}
-            {returns.length > 0 && !current.whole && <p className="max-w-prose text-sm text-text-secondary">{ts("partial")}</p>}
+            <PeriodNotes {...notes} other={current.otherSpend > 0 ? money(current.otherSpend) : null} />
           </div>
           <div className="grid gap-4">
             <h2 className="text-base font-medium">{t("funnel.title")}</h2>
@@ -243,14 +238,16 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
         <div className="grid gap-x-8 gap-y-10 @5xl/main:grid-cols-6">
           <div className="grid min-w-0 content-start gap-10 @5xl/main:col-span-4">
-            <Panel variant="plain" aria-label={t("trend.title")} title={t("trend.title")}>
-              <DayBars
-                points={figures.days.map((d) => ({ label: format.dateTime(date(d.day), { day: "numeric", month: "short", timeZone: "UTC" }), value: d.spend }))}
-                label={t("trend.label", { range })}
-                currency={currency}
-                todayIndex={figures.days[lastDay]?.day === today ? lastDay : undefined}
-              />
-            </Panel>
+            {figures.days.length > 0 && (
+              <Panel variant="plain" aria-label={t("trend.title")} title={t("trend.title")}>
+                <DayBars
+                  points={figures.days.map((d) => ({ label: format.dateTime(date(d.day), { day: "numeric", month: "short", timeZone: "UTC" }), value: d.spend }))}
+                  label={t("trend.label", { range })}
+                  currency={currency}
+                  todayIndex={figures.days[lastDay]?.day === today ? lastDay : undefined}
+                />
+              </Panel>
+            )}
 
             <Panel variant="plain" aria-label={t("ads.title")} title={t("ads.title")} description={t("ads.rule", { multiple: format.number(figures.rules.minSpendMultiple), leads: figures.rules.minLeads })}>
               {figures.top.length === 0 ? (

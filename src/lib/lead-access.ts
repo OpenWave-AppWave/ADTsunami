@@ -1,5 +1,5 @@
-import { sql } from "drizzle-orm";
-import { otherObjective } from "@/lib/counted";
+import { type SQL, sql } from "drizzle-orm";
+import { createdOn, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { FORM_FRESH_MS, readCursor } from "@/lib/lead-cursors";
 import { addDays } from "@/lib/report-period";
@@ -28,7 +28,7 @@ export type LeadKnowledge = {
   /** Every ad of both: `forLeads` without them is what a judgment may rest on. */
   unsure: string[];
   unread: LeadsUnread | null;
-  /** With `earlier`: the ads of both kinds in this period or since that day. */
+  /** With `earlier`: the ads of both kinds in the period before or in this one. An ad for a form now that was for a website then is of the first kind here alone. */
   sinceEarlier: Record<"elsewhere" | "unknown", Set<string>>;
 };
 
@@ -53,48 +53,54 @@ const list = (values: string[]) => sql`${sql.param(values)}::text[]`;
  * before it was missed; that is taken only for an ad that is off, of an account whose leads were stored by then.
  * `strict` (autopilot): every form read whole within the hour, also of ads that stopped, and an ad counts as one for a
  * website only once Meta counted a result there, not by its link.
- * `earlier`: the first day of the period right before, for a comparison: one read says of both what is known (`sinceEarlier`).
+ * `earlier`: the first day of the period right before, for a comparison: one read says of both what is known (`sinceEarlier`). The
+ * period itself is judged by the same days with it and without.
  */
 export async function leadKnowledge(accountIds: string[], { since, until }: { since: string; until: string }, { tx = db, now = new Date(), strict = false, earlier }: { tx?: Tx | typeof db; now?: Date; strict?: boolean; earlier?: string } = {}): Promise<Map<string, LeadKnowledge>> {
   const known = new Map<string, LeadKnowledge>(accountIds.map((id) => [id, { elsewhere: held(), elsewhereOnly: new Set(), unknown: held(), unsure: [], unread: null, sinceEarlier: { elsewhere: new Set(), unknown: new Set() } }]));
   if (!accountIds.length) return known;
   const [native, zernio] = [await readCursor("leads_cursor_native", tx), await readCursor("leads_cursor_zernio", tx)];
   const latest = (a: Record<string, number> = {}, b: Record<string, number> = {}) => JSON.stringify(Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((form) => [form, Math.max(a[form] ?? 0, b[form] ?? 0)])));
-  const day = sql`(l.created_time at time zone 'UTC' at time zone s.time_zone)::date`;
   const from = earlier ?? since;
-  const lookback = [from, addDays(until, -29)].sort()[0];
-  const { rows } = await tx.execute<{ account: string; ad: string; adset: string | null; campaign: string; state: "elsewhere" | "known" | (typeof WHY)[number]; page: string | null; is_now: boolean; missing_earlier: boolean }>(sql`
-    with s as (
-      select d.ad_account_id account, t.time_zone, t.connection_id, t.created_at, d.ad_id ad, max(d.adset_id) adset, max(d.campaign_id) campaign, max(d.day) last, bool_or(d.day >= ${since}) is_now
-      from ad_day d join ad_account t on t.id = d.ad_account_id
-      where d.ad_account_id = any(${list(accountIds)}) and d.day between ${from} and ${until} and (d.spend > 0 or d.results > 0)
-        and not exists (select 1 from campaign g where g.id = d.campaign_id and ${otherObjective("g")})
-      group by 1, 2, 3, 4, 5
+  const [lookback, lookbackEarlier] = [since, from].map((day) => [day, addDays(until, -29)].sort()[0]);
+  // From each of these days on, Meta may count no more leads of an ad than we hold: columns `w0`, `w1` and so on.
+  const days = [...new Set([from, since, ...[-6, -13, -29].map((back) => addDays(until, back))])].filter((day) => day >= since || day === from);
+  const each = (of: (day: string, i: number) => SQL) => sql.join(days.map((day, i) => sql`${of(day, i)} ${sql.raw(`w${i}`)}`), sql`, `);
+  const fewer = (of: (day: string) => boolean) => sql`(${sql.join(days.flatMap((day, i) => (of(day) ? [sql.raw(`coalesce(a.w${i} > coalesce(n.w${i}, 0), false)`)] : [])), sql` or `)})`;
+  const { rows } = await tx.execute<{ account: string; ad: string; adset: string | null; campaign: string; state: "elsewhere" | "known" | (typeof WHY)[number]; page: string | null; is_now: boolean; elsewhere_earlier: boolean; missing_earlier: boolean }>(sql`
+    with d as (
+      -- Every day of the period and its look-back, read once and added up for each ad (which has one campaign for life): the rest is asked once of an ad.
+      select d.ad_account_id account, d.ad_id ad, d.result_type kind, any_value(d.campaign_id) campaign, any_value(d.adset_id) adset, max(d.day) filter (where d.day >= ${from} and (d.spend > 0 or d.results > 0)) last,
+        max(d.day) filter (where d.results > 0) counted, ${each((w) => sql`sum(d.results) filter (where d.results > 0 and d.day >= ${w})`)}
+      from ad_day d where d.ad_account_id = any(${list(accountIds)}) and d.day between ${lookbackEarlier} and ${until} group by 1, 2, 3
+    ), s as (
+      -- When it last counted a result elsewhere (\`other\`: of any kind but leads, for an ad whose form we do not know), and its leads of forms.
+      select d.*, t.time_zone, t.connection_id, t.created_at, d.last >= ${since}::date is_now from (
+        select d.account, d.ad, any_value(d.campaign) campaign, any_value(d.adset) adset, max(d.last) last, max(d.counted) filter (where d.kind like any(${list(ELSEWHERE)})) away_at, max(d.counted) filter (where d.kind not like '%lead%') other_at,
+          ${each((_, i) => sql`sum(${sql.raw(`d.w${i}`)}) filter (where d.kind is null or (d.kind like '%lead%' and not d.kind like any(${list(ELSEWHERE)})))`)}
+        from d group by 1, 2 having max(d.last) is not null
+      -- Asked ad by ad: joined to so few accounts, Postgres would expect one ad and read all leads again for each of thousands.
+      ) d cross join lateral (select * from ad_account t where t.id = d.account offset 0) t
+      where not coalesce((select ${otherObjective("g")} from campaign g where g.id = d.campaign), false)
+    ), n as materialized (
+      -- A lead may come in the day after Meta counted its ad's result.
+      select l.account, l.ad, ${each((w) => sql`count(*) filter (where l.day >= ${w})`)} from (
+        select l.ad_account_id account, l.ad_id ad, (l.created_time at time zone 'UTC' at time zone s.time_zone)::date as day from lead l join ad_account s on s.id = l.ad_account_id
+        where l.ad_account_id = any(${list(accountIds)}) and ${createdOn(sql`s.time_zone`, from, addDays(until, 1))} offset 0
+      ) l group by 1, 2
     ), c as (
       select s.*, x.creative, coalesce(x.effective_status in ('PAUSED', 'ADSET_PAUSED', 'CAMPAIGN_PAUSED', 'DISAPPROVED', 'ARCHIVED', 'DELETED'), false) off, x.creative->>'pageId' page, x.creative->>'leadFormId' form, extract(epoch from x.creative_fetched_at at time zone 'UTC') * 1000 fetched,
         least(${now.getTime()}::numeric, extract(epoch from (s.last + 2)::timestamp at time zone s.time_zone) * 1000) up_to
       from s left join ad x on x.id = s.ad
+    ), came as materialized (
+      select l.ad_id ad, array_agg(distinct l.form_id) forms from lead l join (select ad, to_timestamp(up_to / 1000) at time zone 'UTC' - interval '30 days' since from c offset 0) c on c.ad = l.ad_id
+      where l.form_id is not null and l.created_time > c.since and l.created_time > ${from}::date - 31 group by 1
     ), a as (
-      select c.*, array(select distinct l.form_id from lead l where l.ad_id = c.ad and l.form_id is not null and l.created_time > to_timestamp(c.up_to / 1000) at time zone 'UTC' - interval '30 days') came_by,
+      select c.*, coalesce(came.forms, '{}') came_by,
         coalesce(c.creative->>'cta' = any(${list(CHATS)}), false) or coalesce(c.creative->>'linkUrl' !~* ${META_LINK}, false) away
-      from c
-    ), windows as (
-      select distinct v.day from (values (${from}::date), (${since}::date), (${until}::date - 6), (${until}::date - 13), (${until}::date - 29)) v(day) where v.day >= ${since}::date or v.day = ${from}::date
-    ), r as materialized (
-      select d.ad_account_id account, d.ad_id ad, w.day, sum(d.results) results from ad_day d join windows w on d.day >= w.day
-      where d.ad_account_id = any(${list(accountIds)}) and d.day between ${from} and ${until} and d.results > 0 and (d.result_type is null or (d.result_type like '%lead%' and not d.result_type like any(${list(ELSEWHERE)})))
-      group by 1, 2, 3
-    ), n as materialized (
-      -- A lead may come in the day after Meta counted its ad's result.
-      select l.ad_account_id account, l.ad_id ad, w.day, count(*) leads from lead l join ad_account s on s.id = l.ad_account_id join windows w on ${day} >= w.day
-      where l.ad_account_id = any(${list(accountIds)}) and ${day} <= ${until}::date + 1 group by 1, 2, 3
-    ), gone as (
-      select r.account, r.ad, array_agg(r.day) missing from r left join n on n.account = r.account and n.ad = r.ad and n.day = r.day where r.results > coalesce(n.leads, 0) group by 1, 2
+      from c left join came on came.ad = c.ad
     ), judged as (
-      select a.*,
-        exists (select 1 from ad_day e where e.ad_id = a.ad and e.day between ${lookback} and ${until} and e.results > 0
-          and (e.result_type like any(${list(ELSEWHERE)}) or (a.form is null and e.result_type not like '%lead%')))
-          or (${!strict} and a.form is null and a.came_by = '{}' and a.away) elsewhere,
+      select a.*, greatest(a.away_at, case when a.form is null then a.other_at end) last_there, coalesce(${!strict} and a.form is null and a.came_by = '{}' and a.away, false) leads_away,
         a.creative is not null and (a.form is not null or (a.came_by <> '{}' and not a.away)) and coalesce(a.fetched, 0) >= a.up_to - ${CREATIVE_FRESH_MS}::numeric and not exists (
           select 1 from (
             select a.form where a.form is not null union select jsonb_array_elements_text(coalesce(a.creative->'otherFormIds', '[]'::jsonb))
@@ -106,22 +112,24 @@ export async function leadKnowledge(accountIds: string[], { since, until }: { si
               from (select to_timestamp((${latest(native?.ended, zernio?.ended)}::jsonb->>f.id)::numeric / 1000) at) e
             ), false)
         ) forms_read,
-        coalesce(g.missing, '{}') missing
-      from a left join gone g on g.account = a.account and g.ad = a.ad
+        ${fewer((w) => w >= since)} missing, ${fewer((w) => w === from)} missing_earlier
+      from a left join n on n.account = a.account and n.ad = a.ad
     ), pages as (
       select c.id, c.kind = 'native' and c.lead_scopes_ok is false refused, p->>'id' page, p->>'name' name, (p->>'readable')::boolean readable
       from meta_connection c left join lateral jsonb_array_elements(coalesce(c.lead_pages, '[]'::jsonb)) p on true
     )
     select j.account, j.ad, j.adset, j.campaign, coalesce(nullif(p.name, ''), j.page) page,
-      case when j.elsewhere then 'elsewhere' when j.forms_read then case when ${since}::date <= any(j.missing) then 'missing' else 'known' end
+      case when j.leads_away or j.last_there >= ${lookback} then 'elsewhere' when j.forms_read then case when j.missing then 'missing' else 'known' end
         when c.kind = 'native' and c.lead_scopes_ok is false then 'permission'
         when p.readable is false or (c.kind = 'native' and c.lead_pages is not null and j.page is not null and p.page is null) then 'pages'
-        else 'forms' end state, j.is_now, ${from}::date = any(j.missing) missing_earlier
+        else 'forms' end state, j.is_now, j.leads_away or j.last_there is not null elsewhere_earlier, j.missing_earlier
     from judged j left join meta_connection c on c.id = j.connection_id left join pages p on p.id = c.id and p.page = j.page
     order by j.account, j.ad`);
   for (const r of rows) {
     const k = known.get(r.account) as LeadKnowledge;
-    if (r.state !== "known" || r.missing_earlier) k.sinceEarlier[r.state === "elsewhere" ? "elsewhere" : "unknown"].add(r.ad);
+    const unknown = r.state !== "known" && r.state !== "elsewhere";
+    if (r.elsewhere_earlier) k.sinceEarlier.elsewhere.add(r.ad);
+    if ((unknown && r.is_now) || (!r.elsewhere_earlier && (unknown || r.missing_earlier))) k.sinceEarlier.unknown.add(r.ad);
     if (r.state === "known" || !r.is_now) continue;
     const into = r.state === "elsewhere" ? k.elsewhere : k.unknown;
     into.ad.add(r.ad);

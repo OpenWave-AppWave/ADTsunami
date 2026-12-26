@@ -9,6 +9,7 @@ export function reasonText({ t, format, currency }: { t: ChangeT; format: Change
   switch (r.kind) {
     case "cpl":
     case "cpq":
+    case "overMax":
       return t(r.kind, { value: money(r.value), base: money(r.base), change: change(r.value, r.base) });
     case "noLeads":
       return t("noLeads", { spend: money(r.spend), base: money(r.base) });
@@ -18,6 +19,8 @@ export function reasonText({ t, format, currency }: { t: ChangeT; format: Change
       return t("otherGoal");
     case "leadsUnread":
       return t("leadsUnread");
+    case "daysMissing":
+      return t("daysMissing");
     case "frequency":
       return t("frequency", { value: format.number(r.value, { maximumFractionDigits: 1 }) });
     case "ctrDrop":

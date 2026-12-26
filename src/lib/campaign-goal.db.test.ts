@@ -24,7 +24,7 @@ beforeEach(async () => {
     member = made.userId;
   }
   await db.insert(adAccount).values([
-    { id: "2501", name: "Konto", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true },
+    { id: "2501", name: "Konto", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, storedSince: "2020-01-01", lastSyncedAt: new Date() },
     { id: "2502", name: "Nieśledzone", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: false },
   ]);
   await db.insert(campaign).values([

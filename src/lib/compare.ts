@@ -1,15 +1,14 @@
 import { eq, sql } from "drizzle-orm";
 import { campaign } from "@/db/schema";
 import type { ObjectSetup } from "@/lib/ad-object";
-import { storedWhole } from "@/lib/ad-backfill";
-import { objectReach } from "@/lib/ads-sync";
-import type { CompareKind, DayFigures, SideTotals } from "@/lib/compare-view";
+import { dayRead, gapOf } from "@/lib/ad-backfill";
+import { type CompareKind, type DayFigures, parseCompareParams, type SideTotals } from "@/lib/compare-view";
 import { counted, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { leadsOf as knowledgeOf } from "@/lib/lead-access";
 import { majorToMetaAmount } from "@/lib/meta-currency";
-import { allow } from "@/lib/rate-limit";
-import type { Period } from "@/lib/stats";
+import { readObject } from "@/lib/period-figures";
+import { type Period, todayIn } from "@/lib/stats";
 
 // Feature 016, the comparison panel: the figures of one campaign, ad set or ad of a tracked ad account over a period,
 // counted as `/stats` counts them with that account as the scope (ad days by day of the account's time zone; leads by
@@ -67,6 +66,14 @@ export async function compareObject(kind: CompareKind, id: string): Promise<Comp
   return rows[0] ? toObject(kind, rows[0]) : null;
 }
 
+/** What an address compares: the state, by the days where both objects are (the team's while those differ), and the objects. */
+export async function comparison(params: Record<string, string | string[] | undefined>, now = new Date()) {
+  const { kind, a: idA, b: idB } = parseCompareParams(params, todayIn([], now));
+  const [a, b] = await Promise.all([idA ? compareObject(kind, idA) : null, idB ? compareObject(kind, idB) : null]);
+  const today = todayIn([a, b].flatMap((o) => (o ? [o.timeZone] : [])), now);
+  return { view: parseCompareParams(params, today), today, a, b };
+}
+
 export type CompareOption = CompareObject & { spend30: number };
 const OPTIONS = 500;
 
@@ -76,7 +83,7 @@ const OPTIONS = 500;
  */
 export async function compareOptions(kind: CompareKind): Promise<CompareOption[]> {
   const { rows } = await db.execute<ObjectRow & { spend30: string }>(sql`
-    with s as (select ad_account_id a, ${COLUMN[kind]} k, sum(spend) spend from ad_day where day >= current_date - 30 group by 1, 2)
+    with s as (select ad_account_id a, ${COLUMN[kind]} k, sum(spend) spend from ad_day where day >= current_date - 29 group by 1, 2)
     select x.*, coalesce(s.spend, 0) spend30 from (${objectSelect(kind)}) x left join s on s.k = x.id and s.a = x.account_id
     order by spend30 desc, x.name limit ${OPTIONS}`);
   return rows.map((r) => ({ ...toObject(kind, r), spend30: Number(r.spend30) }));
@@ -89,25 +96,25 @@ const numOrNull = (v: unknown) => (v === null || v === undefined ? null : Number
 export type SideFunnel = { medianFirstContactS: number | null; p75FirstContactS: number | null; within5m: number; within1h: number; within24h: number };
 export type SideFigures = { totals: Omit<SideTotals, "reach">; funnel: SideFunnel; days: (DayFigures & { results: number | null })[] };
 
-/** Ad days and leads of one object over a period, and whether its leads are known; reach is read apart (`objectReach`). */
+/** Ad days and leads of one object over a period, and whether its leads are known; reach is read apart (`sideReach`). */
 export async function sideFigures(o: CompareObject, p: Period): Promise<SideFigures> {
   const column = COLUMN[o.kind];
   const leadsOf = sql`from lead l join ad_account a on a.id = l.ad_account_id
     where l.ad_account_id = ${o.accountId} and l.${column} = ${o.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${p.since} and ${p.until}`;
   const firstContact = sql`extract(epoch from l.first_contact_at - l.created_time)`;
   const campaignOf = { campaign: sql`${o.id}`, adset: sql`(select campaign_id from adset where id = ${o.id})`, ad: sql`(select campaign_id from ad where id = ${o.id})` }[o.kind];
-  const [known, whole, goal, days, leads] = await Promise.all([
+  const [known, gap, goal, days, leads] = await Promise.all([
     knowledgeOf(o.accountId, p),
-    storedWhole(o.accountId, p.since),
+    gapOf(o.accountId, p),
     db.execute<{ other: boolean }>(sql`select ${otherObjective("g")} other from campaign g where g.id = ${campaignOf}`),
-    db.execute<Record<string, string | null>>(sql`
+    db.execute<Record<string, string | boolean | null>>(sql`
       with d as (
         select day, sum(spend) spend, sum(impressions) impressions, sum(clicks) clicks, sum(results) results from ad_day
         where ad_account_id = ${o.accountId} and ${column} = ${o.id} and day between ${p.since} and ${p.until} group by 1
       ), le as (
         select (l.created_time at time zone 'UTC' at time zone a.time_zone)::date as day, count(*) leads ${leadsOf} group by 1
       )
-      select g.day::date::text as day, d.spend, d.impressions, d.clicks, d.results, le.leads
+      select g.day::date::text as day, d.spend, d.impressions, d.clicks, d.results, le.leads, not exists (select 1 from ad_account a where a.id = ${o.accountId} and ${dayRead(sql`g.day::date`)}) unread
       from generate_series(${p.since}::date, ${p.until}::date, interval '1 day') g(day)
       left join d on d.day = g.day::date left join le on le.day = g.day::date
       order by 1`),
@@ -126,7 +133,7 @@ export async function sideFigures(o: CompareObject, p: Period): Promise<SideFigu
         count(*) filter (where ${firstContact} <= 86400) within_24h
       ${leadsOf}`),
   ]);
-  const dayRows = days.rows.map((r) => ({ day: r.day as string, spend: num(r.spend), impressions: num(r.impressions), clicks: num(r.clicks), results: numOrNull(r.results), leads: num(r.leads) }));
+  const dayRows = days.rows.map((r) => ({ day: r.day as string, spend: num(r.spend), impressions: num(r.impressions), clicks: num(r.clicks), results: numOrNull(r.results), leads: num(r.leads), ...(r.unread === true && { unread: true as const }) }));
   const [l] = leads.rows;
   const results = dayRows.some((d) => d.results !== null) ? dayRows.reduce((s, d) => s + (d.results ?? 0), 0) : null;
   return {
@@ -144,7 +151,7 @@ export async function sideFigures(o: CompareObject, p: Period): Promise<SideFigu
       revenue: num(l.revenue),
       days: dayRows.length,
       ...((known.unknown[o.kind].has(o.id) || known.elsewhere[o.kind].has(o.id)) && { leadsUnknown: true }),
-      ...(!whole && { partial: true }),
+      ...(gap && { partial: gap }),
       ...(goal.rows[0]?.other && { otherGoal: true }),
     },
     funnel: {
@@ -158,14 +165,10 @@ export async function sideFigures(o: CompareObject, p: Period): Promise<SideFigu
   };
 }
 
-/**
- * The object's reach over the period, read live (cached 6 hours); 60 reads per member per hour, so views cannot use
- * up the quota. Null when unknown: limited, the read failed, or Meta has none.
- */
-export async function sideReach(o: CompareObject, p: Period, memberId: string): Promise<number | null> {
-  if (!allow(`compare-reach:${memberId}`, 60, 3_600_000)) return null;
-  // A failed read is shown as unknown: reach is never worth breaking the page for.
-  return objectReach(o.kind, o.accountId, o.id, p.since, p.until).catch(() => null);
+/** How many people the object reached over the period, with the impressions of the same read (`readObject`); null when it is not known. */
+export async function sideReach(o: CompareObject, p: Period, memberId: string): Promise<Pick<SideTotals, "reach" | "reachImpressions">> {
+  const { figures } = await readObject(memberId, o.accountId, p, o.kind, o.id);
+  return { reach: figures?.reach ?? null, reachImpressions: figures?.impressions ?? null };
 }
 
 /**
@@ -195,11 +198,13 @@ export async function storedSetup(o: CompareObject): Promise<ObjectSetup | null>
 export type BestAd = { id: string; name: string; spend: number; leads: number; cpl: number | null; hasThumbnail: boolean; known: boolean };
 
 /**
- * The best ads of a campaign or ad set over a period: up to 3 by cost per lead among those with a lead, then by spend
- * to fill the rest.
+ * The best ads of a campaign or ad set over a period: up to 3 by cost per lead among those for leads of forms that spent and brought one, then
+ * by spend to fill the rest; by spend alone, without costs, while days of the period are missing.
  */
 export async function bestAds(o: CompareObject, p: Period, n = 3): Promise<BestAd[]> {
   const column = COLUMN[o.kind];
+  const [gap, known] = await Promise.all([gapOf(o.accountId, p), knowledgeOf(o.accountId, p)]);
+  const ranked = sql`(${gap === null} and for_leads and leads > 0 and spend > 0)`;
   const { rows } = await db.execute<Record<string, string | boolean | null>>(sql`
     with s as (
       select ad_id, sum(spend) spend from ad_day where ad_account_id = ${o.accountId} and ${column} = ${o.id} and day between ${p.since} and ${p.until} group by 1
@@ -209,16 +214,17 @@ export async function bestAds(o: CompareObject, p: Period, n = 3): Promise<BestA
         and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${p.since} and ${p.until}
       group by 1
     )
-    select coalesce(s.ad_id, le.ad_id) id, coalesce(ad.name, coalesce(s.ad_id, le.ad_id)) name, coalesce(s.spend, 0) spend, coalesce(le.leads, 0) leads,
-      ad.thumbnail is not null has_thumbnail, ad.id is not null known
-    from s full join le on le.ad_id = s.ad_id left join ad on ad.id = coalesce(s.ad_id, le.ad_id)
-    order by (coalesce(le.leads, 0) > 0) desc,
-      case when coalesce(le.leads, 0) > 0 then coalesce(s.spend, 0) / le.leads end asc,
-      coalesce(s.spend, 0) desc, 1
+    select * from (select coalesce(s.ad_id, le.ad_id) id, coalesce(ad.name, coalesce(s.ad_id, le.ad_id)) name, coalesce(s.spend, 0) spend, coalesce(le.leads, 0) leads,
+      ad.thumbnail is not null has_thumbnail, ad.id is not null known,
+      not coalesce(${otherObjective("g")}, false) and not coalesce(s.ad_id, le.ad_id) = any(${sql.param([...known.elsewhere.ad])}::text[]) for_leads
+    from s full join le on le.ad_id = s.ad_id left join ad on ad.id = coalesce(s.ad_id, le.ad_id) left join campaign g on g.id = ad.campaign_id) a
+    order by ${ranked} desc,
+      case when ${ranked} then spend / leads end asc,
+      spend desc, 1
     limit ${n}`);
   return rows.map((r) => {
     const spend = num(r.spend);
     const leads = num(r.leads);
-    return { id: r.id as string, name: r.name as string, spend, leads, cpl: leads > 0 ? spend / leads : null, hasThumbnail: Boolean(r.has_thumbnail), known: Boolean(r.known) };
+    return { id: r.id as string, name: r.name as string, spend, leads, cpl: gap === null && r.for_leads === true && leads > 0 && spend > 0 ? spend / leads : null, hasThumbnail: Boolean(r.has_thumbnail), known: Boolean(r.known) };
   });
 }
