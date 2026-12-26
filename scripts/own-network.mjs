@@ -1,7 +1,7 @@
 // Runs a command in a network of its own, where only the given ports of this machine's loopback exist:
 //   node scripts/own-network.mjs 13011,13012 pnpm test:e2e
-// Chromium drops whatever it is loading (ERR_NETWORK_CHANGED) when a network interface comes or goes, and here that is every
-// container anybody starts or stops; a page that loses a script so never answers. It also keeps a part's browsers from
+// Chromium drops whatever it is loading (ERR_NETWORK_CHANGED) when the machine's addresses change, and here that is
+// every stack anybody starts or stops; a page that loses a script so never answers. It also keeps a part's browsers from
 // any other stack. Every port goes through a Unix socket, the one thing both networks see. Linux, as root.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
