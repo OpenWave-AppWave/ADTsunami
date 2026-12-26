@@ -796,7 +796,7 @@ describe("archiving and deleting", () => {
       }
       return asked && call.path.endsWith("/live-status") ? json({ configuredStatus: null, platformStatus: "PENDING_REVIEW", statusReadAt: "now" }) : null;
     };
-    expect(await applyRemove(memberId, request)).toEqual({ ok: false, error: "zernio_unavailable" });
+    expect(await applyRemove(memberId, request)).toEqual({ ok: false, error: "change_unknown" });
     expect(await rowOf(request.key)).toMatchObject({ state: "failed", readBack: null });
     expect((await db.select().from(ad).where(eq(ad.id, "211")))[0].ownStatus).not.toBe("deleted");
   });

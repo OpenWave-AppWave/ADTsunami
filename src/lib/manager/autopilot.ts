@@ -1,12 +1,13 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, not, sql } from "drizzle-orm";
 import { adAccount, adAccountGoal, adChange, appSetting, AUTOPILOT_ACTIONS, type AutopilotAction, managerAutopilot, managerRecommendation } from "@/db/schema";
-import { accessFor, applyAutopilotChange } from "@/lib/ad-changes";
+import { accessFor, applyAutopilotChange, MAY_HAVE_LANDED } from "@/lib/ad-changes";
 import { campaignMaxOf } from "@/lib/campaign-max";
 import { db } from "@/lib/db";
-import { activeDailyBudgets, movedSince, roomThisWeek } from "@/lib/manager/budgets";
+import { activeDailyBudgets, movedSince, roomThisWeek, UNSURE_PAUSE } from "@/lib/manager/budgets";
 import { budgetStep } from "@/lib/manager/engine";
 import { leadsProblem } from "@/lib/manager/leads-known";
-import { managerRules, MANAGER_TIME_ZONE, planDay } from "@/lib/manager/settings";
+import { adsProblem } from "@/lib/manager/running-ads";
+import { dismissedLately, managerRules, MANAGER_TIME_ZONE, planDay } from "@/lib/manager/settings";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import type { Tx } from "@/lib/team";
 
@@ -16,15 +17,13 @@ import type { Tx } from "@/lib/team";
 // account's autopilot for the rest of the day.
 
 /** Refusals by a cap: the row waits (open, with the code), autopilot goes on with the next one. */
-const CAP_CODES: Record<string, true> = { action_off: true, change_in_progress: true, cooldown: true, step_too_large: true, daily_cap: true, budgets_unknown: true, weekly_cap: true, spend_unknown: true, already_set: true, not_open: true, leads_unknown: true, leads_newer: true, site_leads: true, own_max_cpl: true };
+const CAP_CODES: Record<string, true> = { action_off: true, change_in_progress: true, cooldown: true, step_too_large: true, daily_cap: true, budgets_unknown: true, weekly_cap: true, spend_unknown: true, already_set: true, not_open: true, leads_unknown: true, leads_newer: true, site_leads: true, own_max_cpl: true, dismissed: true, last_ad: true, no_running_ad: true, ads_unread: true };
 const STOP_CODES: Record<string, true> = { autopilot_off: true, autopilot_daily_limit: true };
 
 export type AutopilotSummary = { applied: number; refused: number; stopped: string | null };
 
 // A read of the account's budgets older than this is made again before the next increase.
 const BUDGETS_FRESH_MS = 2 * 60_000;
-/** A write whose outcome nobody knows counts like one that landed, and so does an edit Meta took but did not keep whole. */
-const MAY_HAVE_LANDED = sql`(${adChange.state} <> 'failed' or ${adChange.errorCode} like '%\\_unavailable' or ${adChange.errorCode} in ('interrupted', 'edit_not_kept'))`;
 
 /** The switches, the policy and the goal's caps as they are now; null when autopilot may not act (kill switch: stops at once). */
 async function stillAllowed(tx: Tx | typeof db, accountId: string, today: string) {
@@ -69,8 +68,8 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
      * we do not know of the object's leads, or whether they changed since the proposal.
      */
     const unsureOf = async (tx: Tx | typeof db) => (row.snapshot.basis === "campaign" || (await campaignMaxOf(tx, { type: p.objectType, id: row.objectId })) !== null ? "own_max_cpl" : leadsProblem(tx, accountId, { type: p.objectType, id: row.objectId }, { at: row.createdAt, leads: row.snapshot.leads, window: row.snapshot.window, raise: up }, clock()));
-    // First of all, so that the row names this reason and nothing is read or tried in vain; asked again before the write.
-    const early = await unsureOf(db);
+    // First of all, so that the row names this reason and nothing is tried in vain; asked again before the write.
+    const early = (await unsureOf(db)) ?? (await adsProblem(p.objectType, row.objectId));
     if (early) {
       summary.refused++;
       await db.update(managerRecommendation).set({ errorCode: early }).where(and(eq(managerRecommendation.id, row.id), eq(managerRecommendation.status, "open")));
@@ -107,6 +106,12 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
       if (!caps.policy.actions.includes(row.kind as AutopilotAction)) return "action_off";
       const [current] = await tx.select({ status: managerRecommendation.status }).from(managerRecommendation).where(eq(managerRecommendation.id, row.id)).for("update");
       if (current?.status !== "open") return "not_open";
+      const [dismissed] = await tx
+        .select({ id: managerRecommendation.id })
+        .from(managerRecommendation)
+        .where(and(eq(managerRecommendation.adAccountId, accountId), eq(managerRecommendation.kind, row.kind), eq(managerRecommendation.objectId, row.objectId), dismissedLately(clock())))
+        .limit(1);
+      if (dismissed) return "dismissed";
       const unsure = await unsureOf(tx);
       if (unsure) return unsure;
       if (p.type === "pause") return null;
@@ -141,14 +146,15 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
       const [recent] = await tx
         .select({ id: adChange.id })
         .from(adChange)
-        .where(and(eq(adChange.objectId, row.objectId), MAY_HAVE_LANDED, sql`${adChange.requestedAt} > now() - make_interval(days => ${policy.cooldownDays})`))
+        .where(and(eq(adChange.objectId, row.objectId), MAY_HAVE_LANDED, p.type === "pause" ? not(UNSURE_PAUSE) : undefined, sql`${adChange.requestedAt} > now() - make_interval(days => ${policy.cooldownDays})`))
         .limit(1);
       if (recent) return "cooldown";
       recorded = [before, after];
       return null;
     };
-    // Once more right before the write: a member may have dismissed the row or lowered a cap during the live read.
-    const guard = async () => (recorded ? within(db, ...recorded) : "not_open");
+    // Once more right before the write: somebody may have paused the other ads in Ads Manager, and a member dismissed the
+    // row or lowered a cap during the live reads.
+    const guard = async () => (await adsProblem(p.objectType, row.objectId)) ?? (recorded ? within(db, ...recorded) : "not_open");
     const result = await applyAutopilotChange({
       recommendationId: row.id,
       target: { type: p.objectType, id: row.objectId },

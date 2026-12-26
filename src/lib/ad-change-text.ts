@@ -20,6 +20,12 @@ export function heldBudget(daily: string | null, lifetime: string | null, curren
   return field && units ? { field, units: units.toString() } : null;
 }
 
+// Codes that say nobody knows whether the change was made.
+const UNKNOWN_OUTCOMES = ["change_unknown", "interrupted", "copy_unknown", "copy_lost", "form_unknown", "outcome_unknown"];
+/** How the history names a change's state: one whose outcome nobody knows is stored as `failed`, but it may have been made. */
+export const shownState = ({ state, errorCode }: { state: "pending" | "applied" | "failed"; errorCode: string | null }) =>
+  state === "failed" && UNKNOWN_OUTCOMES.includes(errorCode ?? "") ? "unknown" : state;
+
 /** One side of a change as members read it: the status name or the budget as money. */
 export function changeValue(t: ChangeT, format: ChangeFormat, field: AdChangeField, value: string, currency: string | null) {
   return field === "status" ? t(`values.${value === "active" ? "active" : value === "paused" ? "paused" : "other"}`) : money(format, value, currency ?? "USD");

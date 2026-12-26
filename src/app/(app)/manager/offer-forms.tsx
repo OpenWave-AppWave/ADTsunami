@@ -11,6 +11,7 @@ import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { answered } from "@/lib/answered";
 import { useErrorText } from "@/lib/error-text";
 import { OFFER_FIELDS, type OfferInput } from "@/lib/manager/offer-rules";
 import { runLong } from "@/lib/run-long";
@@ -37,7 +38,7 @@ export function OfferForm({ accountId, initial }: { accountId: string | null; in
         e.preventDefault();
         start(async () => {
           setMessage({});
-          const result = await saveOfferAction(accountId, values);
+          const result = await answered(saveOfferAction(accountId, values));
           if (!result.ok) return setMessage({ error: errorText(result.error) });
           setMessage({ success: t("saved") });
           router.refresh();

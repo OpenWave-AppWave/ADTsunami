@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Radio, Switch } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import type { AiProvider } from "@/db/schema";
+import { answered } from "@/lib/answered";
 import { useErrorText } from "@/lib/error-text";
 import { hormozi, type ManagerRules } from "@/lib/manager/engine";
 import type { ManagerAccount } from "@/lib/manager/view";
@@ -35,7 +36,7 @@ function useSave(okText: string) {
   const save = (run: () => Promise<{ ok: boolean; error?: string }>, failed?: () => void) =>
     start(async () => {
       setMessage({});
-      const result = await run();
+      const result = await answered(run());
       if (!result.ok) {
         failed?.();
         return setMessage({ error: errorText(result.error ?? "generic") });

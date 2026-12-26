@@ -1,16 +1,16 @@
-import { and, desc, eq, gt, inArray, lt, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lt, or, type SQL, sql } from "drizzle-orm";
 import { adAccount, adAccountGoal, managerRecommendation, managerRun } from "@/db/schema";
 import { backfillLimit, storedWhole } from "@/lib/ad-backfill";
-import { accessFor, livePlanCampaign } from "@/lib/ad-changes";
-import { scoreRules } from "@/lib/ad-scores";
+import { accessFor, livePlanCampaign, MAY_HAVE_LANDED } from "@/lib/ad-changes";
+import { renewals, scoreRules } from "@/lib/ad-scores";
 import { syncWindow } from "@/lib/ads-sync";
 import { aiJson, type AiJsonInput, type AiJsonResult } from "@/lib/ai-text";
 import { counted, forLeads, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { leadsOf } from "@/lib/lead-access";
 import { type AccountFacts, accountPhase, type BudgetFact, explanationSchema, type Explanation, type ManagerRules, type Recommendation, recommend, type Variable } from "@/lib/manager/engine";
-import { activeDailyBudgets, weekSoFar } from "@/lib/manager/budgets";
-import { managerRules, planDay } from "@/lib/manager/settings";
+import { activeDailyBudgets, UNSURE_PAUSE, weekSoFar } from "@/lib/manager/budgets";
+import { dismissedLately, managerRules, planDay } from "@/lib/manager/settings";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { addDays } from "@/lib/report-period";
 
@@ -31,12 +31,14 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
   const window = (await scoreRules()).windowDays;
   const since = addDays(today, -(window - 1));
   const d6 = addDays(today, -6);
+  const renewed = renewals(account);
   const d13 = addDays(today, -13);
   const d29 = addDays(today, -29);
   const { monday } = planDay(now);
   const leadDay = sql`(l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date`;
-  const changedDaysAgo = (ids: SQL) =>
-    sql`(select extract(epoch from now() - max(c.applied_at)) / 86400 from ad_change c where c.state = 'applied' and c.field not in ('create', 'copy') and c.object_id in (${ids}))`;
+  // A change nobody knows the outcome of counts like one that landed: a raise must not be made twice. A pause may be.
+  const changedDaysAgo = (ids: SQL, toPause = false) =>
+    sql`(select extract(epoch from now() - max(coalesce(applied_at, requested_at))) / 86400 from ad_change where ${MAY_HAVE_LANDED} ${toPause ? sql`and not ${UNSURE_PAUSE}` : sql``} and field not in ('create', 'copy') and object_id in (${ids}))`;
   // The hourly read of the ad's state is newer than the daily one of its creative.
   const running = sql`coalesce(a.effective_status = 'ACTIVE', a.status = 'active')`;
 
@@ -56,36 +58,37 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
     accessFor(account.id),
     weekSoFar(db, account.id, now),
     db.execute<Record<string, string | null>>(sql`
-      with d as (
-        select ad_id, sum(spend) spend, count(*) filter (where spend > 0) delivery, sum(spend) filter (where day >= ${d6}) spend7, count(*) filter (where spend > 0 and day >= ${d6}) days7 from ad_day
-        where ad_account_id = ${account.id} and day between ${since} and ${today} group by 1
+      with n as ${renewed}, d as (
+        select ad_id, sum(spend) spend, count(*) filter (where spend > 0) delivery, sum(spend) filter (where day >= ${d6}) spend7, count(*) filter (where spend > 0 and day >= ${d6}) days7 from ad_day left join n on n.renewed_id = ad_id
+        where ad_account_id = ${account.id} and day between ${since} and ${today} and (renewed_on is null or day > renewed_on) group by 1
       ), l as (
-        select l.ad_id, count(*) leads from lead l where l.ad_account_id = ${account.id} and ${counted} and l.ad_id is not null and ${leadDay} between ${since} and ${today} group by 1
+        select l.ad_id, count(*) leads from lead l left join n on n.renewed_id = l.ad_id
+        where l.ad_account_id = ${account.id} and ${counted} and l.ad_id is not null and ${leadDay} between ${since} and ${today} and (renewed_on is null or ${leadDay} > renewed_on) group by 1
       )
       select * from (
-        select a.id, coalesce(a.name, a.id) name, a.adset_id, a.campaign_id, coalesce(${otherObjective("c")}, false) other_goal, ${running} and coalesce(g.own_status, 'active') = 'active' and coalesce(c.status, 'active') not in ('paused', 'archived', 'deleted') active, d.spend, d.delivery, d.spend7, d.days7, l.leads,
-          coalesce(s.tired, false) tired, s.frequency, ${changedDaysAgo(sql`a.id, a.adset_id, a.campaign_id`)} changed,
+        select a.id, coalesce(a.name, a.id) name, a.adset_id, a.campaign_id, coalesce(${otherObjective("c")}, false) other_goal, ${running} and coalesce(g.own_status, 'active') = 'active' and coalesce(c.status, 'active') not in ('paused', 'archived', 'deleted') active, d.spend, d.delivery, d.spend7, d.days7, l.leads, ${today}::date - n.renewed_on own_window,
+          coalesce(s.tired, false) tired, s.frequency, ${changedDaysAgo(sql`a.id, a.adset_id, a.campaign_id`, true)} changed,
           a.effective_status = 'DISAPPROVED' and coalesce(a.own_status, 'active') = 'active' and coalesce(g.own_status, 'active') = 'active' and coalesce(c.status, 'active') in ('active', 'with_issues', 'in_process') rejected,
           a.own_status = 'paused' and a.effective_status = 'PAUSED' and not exists (select 1 from ad_day x where x.ad_id = a.id and x.spend > 0) and not exists (select 1 from lead x where x.ad_id = a.id)
             and (${olderData}::boolean or exists (select 1 from ad_change x where x.state = 'applied' and x.object_type = 'ad' and x.field in ('create', 'copy') and x.read_back = a.id)
               or exists (select 1 from ad_change x, jsonb_each_text(x.made) m where x.ad_account_id = a.ad_account_id and x.field = 'copy' and m.value = a.id)) spare,
           (select extract(epoch from now() - max(x.applied_at)) / 86400 from ad_change x join ad o on o.id = x.object_id
             where o.adset_id = a.adset_id and o.id <> a.id and x.object_type = 'ad' and x.state = 'applied' and x.field = 'status' and x.after = 'active') fresh
-        from ad a left join d on d.ad_id = a.id left join l on l.ad_id = a.id left join ad_score s on s.ad_id = a.id
+        from ad a left join d on d.ad_id = a.id left join l on l.ad_id = a.id left join ad_score s on s.ad_id = a.id left join n on n.renewed_id = a.id
           left join adset g on g.id = a.adset_id left join campaign c on c.id = a.campaign_id
         where a.ad_account_id = ${account.id}
       ) x where active or rejected or spare
       order by length(id) desc, id desc`),
     // Its running ads together: what an ad already switched off spent does not speak against the ad set.
     db.execute<Record<string, string | null>>(sql`
-      with r as (select a.id, a.adset_id from ad a where a.ad_account_id = ${account.id} and ${running}), d as (
+      with r as (select a.id, a.adset_id, n.renewed_on from ad a left join ${renewed} n on n.renewed_id = a.id where a.ad_account_id = ${account.id} and ${running}), d as (
         select r.adset_id, sum(d.spend) spend, count(distinct d.day) filter (where d.spend > 0) delivery, sum(d.spend) filter (where d.day >= ${d6}) spend7, count(distinct d.day) filter (where d.spend > 0 and d.day >= ${d6}) days7
-        from ad_day d join r on r.id = d.ad_id where d.ad_account_id = ${account.id} and d.day between ${since} and ${today} group by 1
+        from ad_day d join r on r.id = d.ad_id where d.ad_account_id = ${account.id} and d.day between ${since} and ${today} and (r.renewed_on is null or d.day > r.renewed_on) group by 1
       ), l as (
-        select r.adset_id, count(*) leads from lead l join r on r.id = l.ad_id where l.ad_account_id = ${account.id} and ${counted} and ${leadDay} between ${since} and ${today} group by 1
+        select r.adset_id, count(*) leads from lead l join r on r.id = l.ad_id where l.ad_account_id = ${account.id} and ${counted} and ${leadDay} between ${since} and ${today} and (r.renewed_on is null or ${leadDay} > r.renewed_on) group by 1
       )
       select s.id, s.name, s.campaign_id, coalesce(${otherObjective("c")}, false) other_goal, d.spend, d.delivery, d.spend7, d.days7, l.leads,
-        ${changedDaysAgo(sql`select s.id union all select s.campaign_id union all select o.id from ad o where o.adset_id = s.id`)} changed
+        ${changedDaysAgo(sql`select s.id union all select s.campaign_id union all select o.id from ad o where o.adset_id = s.id`, true)} changed
       from adset s join campaign c on c.id = s.campaign_id and c.status = 'active' left join d on d.adset_id = s.id left join l on l.adset_id = s.id
       where s.ad_account_id = ${account.id} and s.own_status = 'active' and s.effective_status = 'ACTIVE'
       order by s.id`),
@@ -112,9 +115,13 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
       where c.ad_account_id = ${account.id} and c.status = 'active' group by 1, 2, 3, 4 order by spend7 desc`),
   ]);
 
+  /** Days since an ad was edited or switched on, when that is less than the window. */
+  const ownWindow = (a: Record<string, string | null>) => (a.own_window !== null && Number(a.own_window) < window ? Math.max(0, Number(a.own_window)) : undefined);
   const ofAds = (id: string, otherGoal: unknown) => {
-    const own = ads.rows.filter((a) => a.adset_id === id && (a.active as unknown) === true).map((a) => judged("ad", a.id as string, otherGoal));
-    return { otherGoal: otherGoal === true || own.some((a) => a.otherGoal), leadsUnread: own.some((a) => a.leadsUnread) };
+    const running = ads.rows.filter((a) => a.adset_id === id && (a.active as unknown) === true);
+    const own = running.map((a) => judged("ad", a.id as string, otherGoal));
+    const days = Math.max(...running.map((a) => ownWindow(a) ?? window));
+    return { otherGoal: otherGoal === true || own.some((a) => a.otherGoal), leadsUnread: own.some((a) => a.leadsUnread), ...(running.length > 0 && days < window && { window: days }) };
   };
 
   // Budget holders: a campaign's own daily budget from our copy; else its ad sets', read live, those that spend first.
@@ -181,6 +188,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
       active: (a.active as unknown) === true,
       rejected: (a.rejected as unknown) === true,
       spare: (a.spare as unknown) === true,
+      window: ownWindow(a),
       spend: num(a.spend),
       leads: num(a.leads),
       deliveryDays: num(a.delivery),
@@ -254,7 +262,7 @@ export type RunResult = { ok: true; runId: string; count: number; ai: "done" | "
 
 /**
  * Computes the account's plan and stores it: earlier open rows expire (an older plan date) or are superseded; an object
- * and kind decided today is not proposed again the same day; then, when asked and not done within the hour, the AI
+ * and kind applied today, or dismissed in the last days, is not proposed again; then, when asked and not done within the hour, the AI
  * writes the focus of the day and one explanation per row.
  */
 export async function runPlan(accountId: string, options: RunOptions): Promise<RunResult> {
@@ -280,7 +288,7 @@ export async function runPlan(accountId: string, options: RunOptions): Promise<R
     const decided = await tx
       .select({ kind: managerRecommendation.kind, objectId: managerRecommendation.objectId })
       .from(managerRecommendation)
-      .where(and(eq(managerRecommendation.adAccountId, account.id), eq(managerRecommendation.planDate, date), inArray(managerRecommendation.status, ["applied", "dismissed"])));
+      .where(and(eq(managerRecommendation.adAccountId, account.id), or(and(eq(managerRecommendation.planDate, date), eq(managerRecommendation.status, "applied")), dismissedLately(now))));
     const key = (r: { kind: string; objectId: string }) => `${r.kind}:${r.objectId}`;
     const skip = new Set(decided.map(key));
     // A run without AI keeps the text an earlier run wrote for the same proposal, unless it compared with something else.

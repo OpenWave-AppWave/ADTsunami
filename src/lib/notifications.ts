@@ -5,6 +5,7 @@ import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
 import { ad, adAccount, adChange, campaign, lead, type LeadAlertPreference, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, oceanInbox, oceanProposal, user, zernioDelivery } from "@/db/schema";
 import type { ChangeT } from "@/lib/ad-change-text";
+import { TOLD } from "@/lib/ad-changes";
 import { rowChanges } from "@/lib/ad-edit-words";
 import { db } from "@/lib/db";
 import { alertMail, alertSlack } from "@/lib/alert-messages";
@@ -116,15 +117,17 @@ async function prepare(row: Row, members: Member[], team: () => Promise<Team>): 
       .from(adChange)
       .leftJoin(user, eq(user.id, adChange.requestedBy))
       .leftJoin(adAccount, eq(adAccount.id, adChange.adAccountId))
-      .where(and(sql`${adChange.id}::text = ${row.subject_id}`, or(eq(adChange.state, "applied"), eq(adChange.errorCode, "edit_not_kept"))));
+      .where(and(sql`${adChange.id}::text = ${row.subject_id}`, or(eq(adChange.state, "applied"), inArray(adChange.errorCode, [...TOLD]))));
     if (!c) return null;
     const url = new URL("/changes", base).toString();
     const values = (locale: Locale) => {
       const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "changes" }) as unknown as ChangeT;
       const format = createFormatter({ locale, timeZone: TIME_ZONE });
-      // What was asked for, and that Meta shows something else; the text around it adds the full stop.
-      const said = [...(c.errorCode === "edit_not_kept" ? [translator(locale)("errors.edit_not_kept").replace(/\.$/, "")] : []), ...rowChanges({ t, format, locale }, c)];
+      // What was asked for, and that Meta shows something else or did not answer; the text around it adds the full stop.
+      const told = TOLD.find((code) => code === c.errorCode);
+      const said = [...(told ? [translator(locale)(`errors.${told}`).replace(/\.$/, "")] : []), ...rowChanges({ t, format, locale }, c)];
       return {
+        outcome: c.errorCode === "change_unknown" ? "unknown" : "done",
         object: t(`objects.${c.objectType}`),
         name: oneLine(c.name),
         account: oneLine(c.account ?? ""),
@@ -145,7 +148,7 @@ async function prepare(row: Row, members: Member[], team: () => Promise<Team>): 
           text: t("notifications.adChange.body", v),
           html: {
             preheader: t("notifications.adChange.preheader", v),
-            heading: t("notifications.adChange.heading"),
+            heading: t("notifications.adChange.heading", v),
             paragraphs: [t("notifications.adChange.intro", v)],
             button: { label: t("notifications.adChange.button"), url },
             footer: t("notifications.footer"),

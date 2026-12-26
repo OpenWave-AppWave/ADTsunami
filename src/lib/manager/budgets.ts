@@ -1,5 +1,5 @@
 import { and, eq, gte, sql } from "drizzle-orm";
-import { adAccount, adAccountGoal, adDay, metaConnection } from "@/db/schema";
+import { adAccount, adAccountGoal, adChange, adDay, metaConnection } from "@/db/schema";
 import { livePlanCampaign, STALE } from "@/lib/ad-changes";
 import { providerFor, syncWindow } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
@@ -13,6 +13,8 @@ const WAIT_MS = 60_000;
 const MAX_CAMPAIGN_READS = 40;
 // As many ad sets as a campaign's live read asks for (`CAMPAIGN_FIELDS`): a full page may have left some out.
 const ADSETS_READ = 200;
+/** A pause nobody knows the outcome of: made twice it changes nothing, so it holds back no other pause. */
+export const UNSURE_PAUSE = sql`(${adChange.state} = 'failed' and ${adChange.field} = 'status' and ${adChange.after} = 'paused')`;
 /** What surely spends nothing; any other status, an unknown one too, may. */
 const STILL = new Set(["paused", "archived", "deleted"]);
 
@@ -91,10 +93,10 @@ export async function movedSince(tx: Tx | typeof db, accountId: string, objectId
 
 /**
  * Whether a member's raise of a daily budget to `after` fits the account's caps, as autopilot's must: every active budget
- * is read live now, and the answer (an error code refuses) is asked in the transaction that records the change, under
+ * is read live now, and the answer (null, or the refusal; for a cap with the most that fits it, in whole units) is asked in the transaction that records the change, under
  * the account's lock, so two raises accepted together cannot pass a cap that each of them alone would keep.
  */
-export async function raiseWithinCaps(accountId: string, objectId: string, after: number, now = new Date()): Promise<(tx: Tx) => Promise<string | null>> {
+export async function raiseWithinCaps(accountId: string, objectId: string, after: number, now = new Date()): Promise<(tx: Tx) => Promise<{ error: string; most?: number | null } | null>> {
   const capsOf = async (tx: Tx | typeof db) => {
     const [goal] = await tx.select({ daily: adAccountGoal.dailySpendCap, weekly: adAccountGoal.weeklySpendCap }).from(adAccountGoal).where(eq(adAccountGoal.adAccountId, accountId));
     return { daily: goal?.daily ? Number(goal.daily) : null, weekly: goal?.weekly ? Number(goal.weekly) : null };
@@ -106,12 +108,14 @@ export async function raiseWithinCaps(accountId: string, objectId: string, after
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${accountId}`}))`);
     const { daily, weekly } = await capsOf(tx);
     if (daily === null && weekly === null) return null;
-    if (!budgets?.has(objectId)) return "budgets_unknown";
-    if (await movedSince(tx, accountId, objectId, readAt)) return "change_in_progress";
-    const total = [...budgets].reduce((sum, [id, amount]) => (id === objectId ? sum : sum + amount), after);
-    if (daily !== null && total > daily + 1e-9) return "daily_cap";
-    if (weekly === null) return null;
-    const room = await roomThisWeek(tx, accountId, weekly, now);
-    return room === null ? "spend_unknown" : total > room + 1e-9 ? "weekly_cap" : null;
+    if (!budgets?.has(objectId)) return { error: "budgets_unknown" };
+    if (await movedSince(tx, accountId, objectId, readAt)) return { error: "change_in_progress" };
+    const room = weekly === null ? Infinity : await roomThisWeek(tx, accountId, weekly, now);
+    if (room === null) return { error: "spend_unknown" };
+    const others = [...budgets].reduce((sum, [id, amount]) => (id === objectId ? sum : sum + amount), 0);
+    const limit = Math.min(daily ?? Infinity, room);
+    if (others + after <= limit + 1e-9) return null;
+    const most = Math.floor(limit - others + 1e-9);
+    return { error: room < (daily ?? Infinity) ? "weekly_cap" : "daily_cap", most: most > (budgets.get(objectId) as number) ? most : null };
   };
 }

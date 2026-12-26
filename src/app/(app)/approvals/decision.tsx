@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
+import { answered } from "@/lib/answered";
 import { useErrorText } from "@/lib/error-text";
 import { useLongTask } from "@/lib/use-long-task";
 import { decideAction } from "./actions";
@@ -20,7 +21,7 @@ export function Decision({ id, what, lead, version }: { id: string; what: string
     if (pending) return;
     setChosen(approve);
     start(async () => {
-      const result = await decideAction(id, approve ? version : null);
+      const result = await answered(decideAction(id, approve ? version : null));
       toast(result.ok ? { title: t(approve ? "approved" : blocked ? "dismissed" : "rejected") } : { title: errorText(result.error), variant: "error" });
     });
   };

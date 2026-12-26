@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ad, adAccount, adDay, adScore, adWindow, appSetting, campaign, lead, metaConnection } from "@/db/schema";
+import { ad, adAccount, adChange, adDay, adScore, adWindow, appSetting, campaign, lead, metaConnection } from "@/db/schema";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
 import { computeScores, saveScoreRules, scoreDueAccounts, winners } from "@/lib/ad-scores";
 import type { ReachById } from "@/lib/ads-types";
@@ -131,6 +131,19 @@ describe("scoring after a sync", () => {
     await db.update(adAccount).set({ lastSyncedAt: new Date(NOW.getTime() + 3_600_000) });
     expect(await scoreDueAccounts({ provider, now: NOW })).toBe(1);
     expect(Object.keys(await scores()).sort()).toEqual(["9511", "9512", "9513"]);
+  });
+
+  it("judges an ad edited lately only by the days since", async () => {
+    // Its object is new in every run: the history cannot be emptied.
+    const id = `95${Date.now()}`;
+    await db.update(ad).set({ id }).where(eq(ad.id, "9512"));
+    await db.update(adDay).set({ adId: id }).where(eq(adDay.adId, "9512"));
+    await db.update(lead).set({ adId: id }).where(eq(lead.adId, "9512"));
+    const score = async () => (await computeScores({ id: "951", timeZone: "Europe/Warsaw" }, DEFAULT_SCORE_RULES, TODAY, null)).ads.find((a) => a.adId === id);
+    expect(await score()).toMatchObject({ badge: "loser", spend: 280 });
+    const [change] = await db.insert(adChange).values({ connectionId: randomUUID(), source: "native", adAccountId: "951", objectType: "ad", objectId: id, objectName: "x", field: "edit", before: "{}", after: "{}", currency: "PLN", requestedBy: memberId, idempotencyKey: randomUUID() }).returning();
+    await db.update(adChange).set({ state: "applied", appliedAt: new Date("2026-12-14T10:00:00Z") }).where(eq(adChange.id, change.id));
+    expect(await score()).toMatchObject({ badge: "learning", spend: 40 });
   });
 
   it("scores every account again when the team changes the rules", async () => {

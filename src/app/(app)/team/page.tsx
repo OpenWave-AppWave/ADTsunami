@@ -170,7 +170,8 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
               {team.events.map((event) => (
                 <TableRow key={event.id}>
                   <TableCell>
-                    {t(`team.events.types.${event.type}`)}
+                    {/* The code ends the detail (`finish`): nobody knows whether this one was made. */}
+                    {t(`team.events.types.${event.type === "ad_change_failed" && event.detail?.endsWith(" · change_unknown") ? "ad_change_unknown" : event.type}`)}
                   </TableCell>
                   <TableCell className="text-text-secondary">
                     {event.actor ?? (event.type === "password_reset_requested" || event.type === "meta_connection_broken" ? t("team.events.system") : t("team.events.cli"))}

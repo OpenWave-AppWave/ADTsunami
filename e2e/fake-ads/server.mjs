@@ -468,7 +468,7 @@ function liveObject(id, accountId, fields) {
   if (!object) return null;
   if (fields.includes("ads.limit(200){id,adset_id")) {
     const ads = accountObjects("ads", object.account_id).filter((a) => !a.deleted && (a.adset_id === id || a.campaign_id === id));
-    return { ...object, ads: { data: ads.map((a) => ({ id: a.id, adset_id: a.adset_id, status: a.status })) } };
+    return { ...object, ads: { data: ads.map((a) => ({ id: a.id, adset_id: a.adset_id, status: a.status, effective_status: a.effective_status })) } };
   }
   if (fields.includes("object_story_spec")) {
     const ad = adOf(id);

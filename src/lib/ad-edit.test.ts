@@ -235,9 +235,9 @@ describe("parseTree (what a copy copies)", () => {
       account_id: "1001",
       status: "PAUSED",
       adsets: { data: [{ id: "81", status: "ACTIVE" }, { id: "82", status: "ARCHIVED" }] },
-      ads: { data: [{ id: "71", adset_id: "81", status: "PAUSED" }, { id: "72", adset_id: "81", status: "DELETED" }, { id: "73", adset_id: "82", status: "ACTIVE" }], paging: { next: "https://graph.facebook.com/x" } },
+      ads: { data: [{ id: "71", adset_id: "81", status: "PAUSED", effective_status: "ADSET_PAUSED" }, { id: "72", adset_id: "81", status: "DELETED" }, { id: "73", adset_id: "82", status: "ACTIVE" }], paging: { next: "https://graph.facebook.com/x" } },
     });
-    expect(tree).toEqual({ name: "Zima", accountId: "1001", status: "paused", adsets: ["81"], ads: [{ id: "71", adsetId: "81" }], more: true });
-    expect(parseTree({ id: "81", status: "ACTIVE", ads: { data: [{ id: "71", adset_id: "81", status: "PAUSED" }] } })).toMatchObject({ adsets: [], ads: [{ id: "71", adsetId: "81" }], more: false });
+    expect(tree).toEqual({ name: "Zima", accountId: "1001", status: "paused", adsets: ["81"], ads: [{ id: "71", adsetId: "81", delivery: "ADSET_PAUSED" }], more: true });
+    expect(parseTree({ id: "81", status: "ACTIVE", ads: { data: [{ id: "71", adset_id: "81", status: "PAUSED" }] } })).toMatchObject({ adsets: [], ads: [{ id: "71", adsetId: "81", delivery: null }], more: false });
   });
 });

@@ -17,6 +17,9 @@ const whole = (min: number, max: number, value: number) => z.number().int().min(
 /** Leads the account needs in 30 days before its own average cost per lead may stand in for a missing target. */
 export const AVERAGE_MIN_LEADS = 5;
 
+/** How long a member's "dismiss" holds for the same kind of proposal about the same object. */
+export const DISMISSED_DAYS = 7;
+
 /** The team's thresholds (`manager_rules`); multipliers apply to the account's cost basis (`costBasis`). */
 export const managerRulesSchema = z.object({
   pauseNoLeadsSpend: ratio(1, 10, 2),
@@ -57,7 +60,9 @@ export type AdFact = {
   rejected: boolean;
   /** Switched off itself, not rejected, and without spend or leads in our data: ready to replace a tired one. */
   spare: boolean;
-  /** Over the ad window (012's, 14 days by default): the ad's own spend and leads only (the breakdown effect). */
+  /** Days it is judged by, when it was edited or switched on within the ad window: only those after that day. */
+  window?: number;
+  /** Over the ad window (012's, 14 days by default) or its own: the ad's own spend and leads only (the breakdown effect). */
   spend: number;
   leads: number;
   /** Days with spend in the window. */
@@ -81,6 +86,8 @@ export type AdsetFact = {
   otherGoal?: boolean;
   maxCpl?: number | null;
   leadsUnread?: boolean;
+  /** Days its ads are judged by, when all of them were edited or switched on within the ad window. */
+  window?: number;
   campaignId: string;
   spend: number;
   leads: number;
@@ -247,12 +254,12 @@ export function budgetStep(before: number, pct: number, direction: 1 | -1): numb
 
 /**
  * The most an account may have in daily budgets now without passing its weekly cap: they may still spend what today has
- * not, and all of it on each day until Monday.
+ * not, and all of it on each day until Monday. Never more than a seventh of the cap: they go on after Monday.
  */
 export function weekRoom(cap: number, weekSpend: number, todaySpend: number, daysLeft: number): number {
   const left = cap - weekSpend;
-  if (left < daysLeft * todaySpend || left < 0) return daysLeft ? Math.max(0, left / daysLeft) : 0;
-  return (left + todaySpend) / (1 + daysLeft);
+  const room = left < daysLeft * todaySpend || left < 0 ? (daysLeft ? Math.max(0, left / daysLeft) : 0) : (left + todaySpend) / (1 + daysLeft);
+  return Math.min(room, cap / 7);
 }
 
 /** Hormozi (acquisition.com CFA): 30-day gross profit ≥ 2 × CAC, so max CAC = profit / 2; max CPL = max CAC × close rate. */
@@ -305,7 +312,7 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
   };
   const judged = (o: AdFact | AdsetFact, reason: string) => {
     const cpl = cplOf(o.spend, o.leads);
-    return { ...baseOf(costOf(o)), window: f.window, spend: round2(o.spend), leads: o.leads, cpl: cpl === null ? null : round2(cpl), deliveryDays: o.deliveryDays, reasons: [reason], ...saves(perDay(o)), ...stake(perDay(o)) };
+    return { ...baseOf(costOf(o)), window: o.window ?? f.window, spend: round2(o.spend), leads: o.leads, cpl: cpl === null ? null : round2(cpl), deliveryDays: o.deliveryDays, reasons: [reason], ...saves(perDay(o)), ...stake(perDay(o)) };
   };
 
   // Safety: whole ad sets first, while their campaign keeps another active one. An ad set of one ad is that ad's card.
@@ -401,7 +408,7 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
     // An ad switched on beside it lately gets its quiet days first.
     if (!ad.active || !ad.tired || (ad.freshAdDaysAgo !== null && ad.freshAdDaysAgo < rules.quietDays)) continue;
     const spend = about(perDay(ad));
-    const snapshot = { ...base, window: f.window, spend: round2(ad.spend), leads: ad.leads, frequency: ad.frequency, ...(spend > 0 && { effect: { kind: "tired" as const, amount: spend }, stake: spend }) };
+    const snapshot = { ...base, window: ad.window ?? f.window, spend: round2(ad.spend), leads: ad.leads, frequency: ad.frequency, ...(spend > 0 && { effect: { kind: "tired" as const, amount: spend }, stake: spend }) };
     const i = ad.adsetId === null ? -1 : spares.findIndex((s) => s.adsetId === ad.adsetId);
     if (i >= 0) {
       const [spare] = spares.splice(i, 1);
@@ -414,7 +421,8 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
   const phase = accountPhase(f);
   const leadAds = f.ads.filter((a) => a.active && !a.otherGoal);
   const activeAds = leadAds.length;
-  const spendingAds = leadAds.filter((a) => a.spend > 0).length;
+  // One edited or switched on lately has no spend of its own yet.
+  const spendingAds = leadAds.filter((a) => a.spend > 0 || a.window !== undefined).length;
   if (phase === "print" && spendingAds < rules.moreAdsMin) {
     out.push({ kind: "more_ads", level: "account", objectId: accountId, objectName: "", snapshot: { ...base, activeAds: spendingAds, reasons: ["print_few_ads"] }, proposed: { type: "link", href: `/generator/new?account=${accountId}&goal=leads` } });
   }

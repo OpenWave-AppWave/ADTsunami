@@ -254,8 +254,8 @@ describe("editing an ad natively", () => {
   it("does not say the ad is unchanged when Meta did not answer the last write, and finds one that landed late", async () => {
     const silent = await editOf("111", { text: "Nowy" });
     answer = (call) => (call.method === "POST" && call.path === "/111" ? json({ error: { code: 2, message: "try later" } }, 500) : null);
-    expect(await applyAdEdit(memberId, silent.request)).toEqual({ ok: false, error: "meta_unavailable" });
-    expect(await rowOf(silent.key)).toMatchObject({ state: "failed", errorCode: "meta_unavailable", made: { creative: expect.any(String) } });
+    expect(await applyAdEdit(memberId, silent.request)).toEqual({ ok: false, error: "change_unknown" });
+    expect(await rowOf(silent.key)).toMatchObject({ state: "failed", errorCode: "change_unknown", made: { creative: expect.any(String) } });
 
     const late = await editOf("111", { text: "Nowszy" });
     let reads = 0;

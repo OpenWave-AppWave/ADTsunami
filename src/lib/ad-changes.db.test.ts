@@ -1,11 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountEvent, adAccount, adChange, campaign, changePreview, metaConnection, notification } from "@/db/schema";
-import { applyChange, CHANGES_PER_WINDOW, type ChangeRequest, LIVE_READS_PER_MINUTE, liveCampaign, previewChange } from "@/lib/ad-changes";
+import { applyChange, CHANGES_PER_WINDOW, type ChangeRequest, LIVE_READS_PER_MINUTE, liveCampaign, MAY_HAVE_LANDED, previewChange } from "@/lib/ad-changes";
 import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
 import { db } from "@/lib/db";
 import { appsecretProof } from "@/lib/meta-graph";
+import { sendPendingNotifications } from "@/lib/notifications";
 import { encryptSecret } from "@/lib/secrets";
 import { createMember } from "@/lib/team";
 
@@ -23,6 +24,9 @@ let connectionId: string;
 let live: { status: string; daily: number };
 let writes: { path: string; body: string; type: string | null }[];
 let reads: number;
+let unreadable: boolean;
+/** The read (counted) from which the last write shows. */
+let landsAt: number | null;
 let answer: (fields: URLSearchParams) => Promise<Response>;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const accept = async (fields: URLSearchParams) => {
@@ -57,6 +61,8 @@ beforeEach(async () => {
   live = { status: "ACTIVE", daily: 15000 };
   writes = [];
   reads = 0;
+  unreadable = false;
+  landsAt = null;
   answer = accept;
   vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
     const url = new URL(input);
@@ -64,7 +70,8 @@ beforeEach(async () => {
       writes.push({ path: url.pathname, body: String(init.body), type: new Headers(init.headers).get("content-type") });
       return answer(new URLSearchParams(String(init.body)));
     }
-    reads++;
+    if (++reads === landsAt) await accept(new URLSearchParams(writes.at(-1)?.body));
+    if (unreadable) throw new TypeError("no answer");
     return json({ id: url.pathname.split("/").at(-1), name: "Kampania testowa", account_id: ACCOUNT, status: live.status, effective_status: live.status, daily_budget: String(live.daily), lifetime_budget: "0", budget_remaining: "0", adsets: { data: [] } });
   });
 });
@@ -207,6 +214,86 @@ describe("applyChange", () => {
     const both = await Promise.all(requests.map((r) => applyChange(member.userId, r)));
     expect(both.map((r) => (r.ok ? "ok" : r.error)).sort()).toEqual(["ok", "rate_limited"]);
     expect(writes).toHaveLength(1);
+  });
+});
+
+describe("a write Meta did not answer", () => {
+  const rowOf = async (key: string) => (await db.select().from(adChange).where(eq(adChange.idempotencyKey, key)))[0];
+  const raise = (after: string): ChangeRequest => ({ key: randomUUID(), type: "campaign", id: OTHER_CAMPAIGN, field: "daily_budget", before: "15000", after });
+  const lost = async () => {
+    throw new TypeError("no answer");
+  };
+
+  it("is told as not known: to the member, the team and the next sync, and is not sent again", async () => {
+    await db.update(adAccount).set({ syncRequestedAt: null }).where(eq(adAccount.id, ACCOUNT));
+    live.status = "PAUSED";
+    const resume = await previewed({ ...pause(), before: "paused", after: "active" });
+    // It lands, but neither the answer nor the read after it arrives.
+    answer = async (fields) => {
+      await accept(fields);
+      unreadable = true;
+      return lost();
+    };
+    expect(await applyChange(memberId, resume)).toEqual({ ok: false, error: "change_unknown" });
+    expect(live.status).toBe("ACTIVE");
+    const row = await rowOf(resume.key);
+    expect(row).toMatchObject({ state: "failed", errorCode: "change_unknown", readBack: null });
+    expect((await db.select({ id: adChange.id }).from(adChange).where(and(eq(adChange.id, row.id), MAY_HAVE_LANDED)))).toHaveLength(1);
+    expect((await db.select({ at: adAccount.syncRequestedAt }).from(adAccount).where(eq(adAccount.id, ACCOUNT)))[0].at).not.toBeNull();
+    expect(await applyChange(memberId, resume)).toEqual({ ok: false, error: "change_unknown" });
+    expect(writes).toHaveLength(1);
+
+    await db.delete(notification).where(and(eq(notification.kind, "ad_change"), ne(notification.subjectId, row.id)));
+    const mails: { subject: string; text: string }[] = [];
+    await sendPendingNotifications(async (all) => {
+      mails.push(...all);
+      return all.map(() => null);
+    });
+    expect(mails.length).toBeGreaterThan(0);
+    for (const m of mails) {
+      expect(m.subject).toMatch(/^(Nie wiadomo, czy zmieniono w Meta Ads|Not known if changed in Meta Ads): /);
+      expect(m.text).toMatch(/nie wiadomo, czy zmiana została wprowadzona|do not know whether this was done/);
+    }
+  });
+
+  it("sends no second change of a budget while the first may still land, and shows the one that did", async () => {
+    answer = lost;
+    expect(await applyChange(memberId, await previewed(raise("18000")))).toEqual({ ok: false, error: "change_unknown" });
+    for (const after of ["18000", "19000"]) expect(await applyChange(memberId, await previewed(raise(after)))).toEqual({ ok: false, error: "change_settling" });
+    expect(writes).toHaveLength(1);
+
+    // It landed late: the dialog shows it, the same raise from the old amount goes nowhere, one from the new amount does.
+    live.daily = 18000;
+    answer = accept;
+    const seen = await previewChange(memberId, { type: "campaign", id: OTHER_CAMPAIGN });
+    expect(seen).toMatchObject({ ok: true, preview: { dailyBudget: "18000" } });
+    expect(await applyChange(memberId, await previewed(raise("18000")))).toEqual({ ok: false, error: "invalid" });
+    expect(writes).toHaveLength(1);
+    expect(await applyChange(memberId, await previewed({ ...raise("20000"), before: "18000" }))).toEqual({ ok: true, readBack: "20000" });
+  });
+
+  it("lets a pause be repeated at once", async () => {
+    answer = lost;
+    expect(await applyChange(memberId, await previewed(pause()))).toEqual({ ok: false, error: "change_unknown" });
+    answer = accept;
+    expect(await applyChange(memberId, await previewed(pause()))).toEqual({ ok: true, readBack: "paused" });
+  });
+
+  it("is a success when the value read a moment later is the new one", async () => {
+    answer = async () => {
+      landsAt = reads + 2;
+      return lost();
+    };
+    expect(await applyChange(memberId, await previewed(pause()))).toEqual({ ok: true, readBack: "paused" });
+  });
+
+  it("is not what a failed read before the write is called: nothing was sent then", async () => {
+    const request = await previewed(pause());
+    unreadable = true;
+    expect(await applyChange(memberId, request)).toEqual({ ok: false, error: "change_read_failed" });
+    const row = await rowOf(request.key);
+    expect(await db.select({ id: adChange.id }).from(adChange).where(and(eq(adChange.id, row.id), MAY_HAVE_LANDED))).toEqual([]);
+    expect(writes).toEqual([]);
   });
 });
 

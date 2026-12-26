@@ -833,6 +833,7 @@
         "ad_scoring_saved": "Ad scoring rules changed",
         "ad_change_applied": "Campaign changed",
         "ad_change_failed": "Campaign change failed",
+        "ad_change_unknown": "Campaign change with an unknown result",
         "change_notifications_saved": "Notifications about campaign changes changed",
         "password_changed": "Password changed",
         "ad_account_removed": "Ad account removed from ADTsunami",
@@ -1497,6 +1498,8 @@
     "change_refused": "Meta did not accept the change. Check the object in Ads Manager.",
     "not_changeable": "At Meta this is archived or deleted, so it cannot be paused or resumed.",
     "interrupted": "Interrupted before the result was known. Check the current state on the object’s page or in Meta.",
+    "change_unknown": "Meta did not answer, so we do not know whether this was done. Check the current state.",
+    "change_settling": "Meta did not answer the last change of this budget, so it may still arrive. Nothing was sent now. Check the amount again in a few minutes.",
     "change_read_failed": "The current value could not be read from Meta. Reload the page and try again.",
     "publish_busy": "This publish is running in another tab. Reload the page in a minute.",
     "publish_waiting": "Meta is still creating the ad. Press Finish publishing in a minute.",
@@ -1596,6 +1599,8 @@
     "publish_parts_left": "Meta did not accept this ad, and part of it may have stayed there. It is not sent again, so that nothing is made twice. Check Ads Manager, then confirm a new summary.",
     "plan_outdated": "The budget at Meta is no longer the one this proposal was made for. Close this and click “Refresh” in the plan to get a new proposal.",
     "daily_cap": "With this raise the account’s daily budgets would go over its daily spend cap. Choose a lower amount or change the cap in the AI manager’s settings.",
+    "raise_most": "You can set at most {amount} a day now.",
+    "raise_none": "No raise fits within the cap now.",
     "weekly_cap": "With this raise the account could go over its weekly spend cap. Choose a lower amount or change the cap in the AI manager’s settings.",
     "budgets_unknown": "The account has a spend cap, but not every active budget could be read (or one is a lifetime budget), so nobody can tell whether this raise fits. You can still change the budget in Campaigns.",
     "spend_unknown": "Today’s results of this account are not synced yet, so nobody can tell whether this raise fits the weekly cap. Refresh the account and try again.",
@@ -2054,13 +2059,13 @@
     "unknownProblem": "Meta or Zernio refused the connection.",
     "footer": "Sent to every active member of this ADTsunami team.",
     "adChange": {
-      "subject": "Changed in Meta Ads: {name}",
+      "subject": "{outcome, select, unknown {Not known if changed in Meta Ads} other {Changed in Meta Ads}}: {name}",
       "preheader": "{change}",
-      "heading": "A campaign was changed",
+      "heading": "{outcome, select, unknown {A campaign may have been changed} other {A campaign was changed}}",
       "intro": "{object} “{name}” ({account}). {change}. Confirmed by {member}.",
       "button": "Open change history",
       "body": "{object} “{name}” ({account}). {change}. Confirmed by {member}.\n\nChange history: {url}",
-      "slack": "*Changed in Meta Ads*\n{object} “{name}” ({account}). {change}. Confirmed by {member}. <{url}|Change history>"
+      "slack": "*{outcome, select, unknown {Not known if changed in Meta Ads} other {Changed in Meta Ads}}*\n{object} “{name}” ({account}). {change}. Confirmed by {member}. <{url}|Change history>"
     },
     "connectionBroken": {
       "subject": "A Meta connection needs reconnecting: {label}",
@@ -3402,7 +3407,11 @@
     "states": {
       "pending": "In progress",
       "applied": "Done",
-      "failed": "Failed"
+      "failed": "Failed",
+      "unknown": "Not known"
+    },
+    "errors": {
+      "change_unknown": "Meta did not answer then, so this may or may not have been done. The object’s page shows the current state."
     },
     "effect": {
       "pause": "The {type, select, campaign {campaign} adset {ad set} other {ad}} stops showing ads. Spent today so far: {spend}.",
@@ -4288,6 +4297,7 @@
     "dismiss": "Dismiss",
     "dismissTitle": "Dismiss the proposal?",
     "dismissReason": "Reason (optional)",
+    "dismissHolds": "We will not propose this again for {days} days, and autopilot will not do it either. A different kind of proposal about the same thing can still appear.",
     "recompute": "Refresh",
     "recomputed": {
       "title": "Plan recomputed: {count, plural, one {# proposal} other {# proposals}}.",
@@ -4314,6 +4324,10 @@
       "leads_unknown": "We cannot be sure that all leads of this account were read, so autopilot changes nothing on it. Check the number of leads in Ads Manager before you apply this proposal.",
       "leads_newer": "The leads changed since this proposal was made. Autopilot waits for a new plan.",
       "site_leads": "Meta counts results here from outside its own forms, for example leads on a website, and we do not see them. Autopilot leaves this alone.",
+      "dismissed": "The same proposal was dismissed in the last 7 days.",
+      "last_ad": "This is the last ad this ad set still shows. Pausing it stops the whole ad set, so the decision is yours.",
+      "no_running_ad": "No ad on this budget is being shown now, so autopilot does not change it.",
+      "ads_unread": "We could not check which ads are being shown now, so autopilot changed nothing.",
       "own_max_cpl": "This proposal was judged by the campaign's own max CPL, or the campaign has one now, and autopilot was confirmed for the target of the whole account. The decision is yours."
     },
     "tests": {
@@ -4428,7 +4442,7 @@
       },
       "autopilot": {
         "title": "Autopilot",
-        "body": "Pauses single losing ads and changes existing budgets on its own, within hard caps. It does not pause whole ad sets: a losing one waits in the plan for your decision. Every change goes to the history and the notifications.",
+        "body": "Pauses single losing ads and changes existing budgets on its own, within hard caps. It does not pause whole ad sets, nor the last ad an ad set still shows: those wait in the plan for your decision. Every change goes to the history and the notifications.",
         "stateOn": "Autopilot on",
         "stateOff": "Autopilot off",
         "readOnly": "No permission to make changes on this account: autopilot unavailable.",
@@ -4454,7 +4468,7 @@
         "confirmNever": "It never resumes, creates or deletes anything.",
         "confirm": "Turn autopilot on",
         "offHint": "The actions and caps are saved when you switch it on.",
-        "confirmAdset": "When a whole ad set loses, it changes nothing: the plan proposes pausing the ad set and waits for you."
+        "confirmAdset": "When a whole ad set loses, it changes nothing: the plan proposes pausing the ad set and waits for you. Nor does it pause the last ad an ad set still shows."
       },
       "team": {
         "title": "Team kill switch",

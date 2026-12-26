@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { ConfirmRemove } from "@/app/(app)/integrations/meta-form";
+import { answered } from "@/lib/answered";
 import { useErrorText } from "@/lib/error-text";
 import { useLongTask } from "@/lib/use-long-task";
 import { decideErasureAction } from "./actions";
@@ -15,7 +16,7 @@ export function ErasureDecision({ id, name }: { id: string; name: string }) {
   const toast = useToast();
   const [keeping, startKeeping] = useLongTask();
   const decide = async (erase: boolean) => {
-    const result = await decideErasureAction(id, erase);
+    const result = await answered(decideErasureAction(id, erase));
     toast(result.ok ? { title: t(erase ? "erased" : "kept") } : { title: errorText(result.error), variant: "error" });
   };
   return (

@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { accountEvent, ad, adAccount, adScore, adWindow } from "@/db/schema";
 import { type AdBadge, type AdFigures, type Baseline, classifyAd, DEFAULT_SCORE_RULES, improvement, type Score, type ScoreReason, type ScoreRules, scoreRulesSchema } from "@/lib/ad-score-rules";
 import type { ReachById } from "@/lib/ads-types";
+import { MAY_HAVE_LANDED } from "@/lib/ad-changes";
 import { adWindowReach, type ProviderDeps, syncWindow } from "@/lib/ads-sync";
 import { counted, forLeads, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
@@ -40,7 +41,15 @@ const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 const ratio = (a: unknown, b: unknown) => (num(b) > 0 ? num(a) / num(b) : null);
 
 /**
- * Every ad of the account with spend or leads in the window, judged against the account over the same window. Fatigue
+ * The day each ad of an account was last edited or switched on through ADTsunami (`renewed_id`, `renewed_on`): what it
+ * spent and brought until the end of that day was, at least in part, the ad before the change, and says nothing of this one.
+ */
+export const renewals = (account: Account) => sql`(
+  select object_id renewed_id, max((coalesce(applied_at, requested_at) at time zone 'UTC' at time zone ${account.timeZone})::date) renewed_on from ad_change
+  where ad_account_id = ${account.id} and object_type = 'ad' and (field = 'edit' or (field = 'status' and after = 'active')) and ${MAY_HAVE_LANDED} group by 1)`;
+
+/**
+ * Every ad of the account with spend or leads in the window since it was last changed (`renewals`), judged against the account over the same window. Fatigue
  * looks at fixed spans ending today: frequency over 7 days (`reach`), CTR of the last 3 days against the 7 before them,
  * CPL of the last 7 days against the 7 before them.
  */
@@ -52,13 +61,13 @@ export async function computeScores(account: Account, rules: ScoreRules, today: 
   const known = await leadsOf(account.id, { since, until: today });
   const [{ rows }, { rows: totals }] = await Promise.all([
     db.execute<Record<string, string | boolean | null>>(sql`
-      with d as (
+      with n as ${renewals(account)}, d as (
         select ad_id,
           sum(spend) filter (where day >= ${since}) spend,
           sum(impressions) filter (where day >= ${d2}) imp_recent, sum(clicks) filter (where day >= ${d2}) clk_recent,
           sum(impressions) filter (where day between ${d9} and ${d3}) imp_before, sum(clicks) filter (where day between ${d9} and ${d3}) clk_before,
           sum(spend) filter (where day >= ${d6}) spend_recent, sum(spend) filter (where day between ${d13} and ${d7}) spend_before
-        from ad_day where ad_account_id = ${account.id} and day between ${from} and ${today}
+        from ad_day left join n on n.renewed_id = ad_id where ad_account_id = ${account.id} and day between ${from} and ${today} and (renewed_on is null or day > renewed_on)
         group by 1
       ), l as (
         select ad_id,
@@ -66,8 +75,8 @@ export async function computeScores(account: Account, rules: ScoreRules, today: 
           count(*) filter (where day >= ${since} and qualified_at is not null) qualified,
           count(*) filter (where day >= ${d6}) leads_recent,
           count(*) filter (where day between ${d13} and ${d7}) leads_before
-        from (select l.ad_id, l.qualified_at, ${leadDay} as day from lead l where l.ad_account_id = ${account.id} and ${counted} and l.ad_id is not null) x
-        where day between ${from} and ${today}
+        from (select l.ad_id, l.qualified_at, ${leadDay} as day from lead l where l.ad_account_id = ${account.id} and ${counted} and l.ad_id is not null) x left join n on n.renewed_id = ad_id
+        where day between ${from} and ${today} and (renewed_on is null or day > renewed_on)
         group by 1
       )
       select ad.id ad_id, d.spend, d.imp_recent, d.clk_recent, d.imp_before, d.clk_before, d.spend_recent, d.spend_before, l.leads, l.qualified, l.leads_recent, l.leads_before, exists (select 1 from campaign g where g.id = ad.campaign_id and ${otherObjective("g")}) other_goal

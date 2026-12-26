@@ -45,6 +45,11 @@ export const CHANGES_PER_WINDOW = 20;
 const WINDOW = "10 minutes";
 // Longer than a write and its read-back can take (two 30 s calls): an older pending change was interrupted.
 export const STALE = "5 minutes";
+/**
+ * A change that is at Meta, or may be: a write whose outcome nobody knows counts like one that landed, and so does an
+ * edit Meta took but did not keep whole. (`*_unavailable` closed such writes before `change_unknown` did.)
+ */
+export const MAY_HAVE_LANDED = sql`(${adChange.state} <> 'failed' or ${adChange.errorCode} like '%\\_unavailable' or ${adChange.errorCode} in ('change_unknown', 'interrupted', 'edit_not_kept'))`;
 // How long a dialog's preview may be confirmed (constitution IV: the member saw these values).
 export const PREVIEW_FOR = "10 minutes";
 const BUDGET_FIELDS = ["daily_budget", "lifetime_budget"] as const;
@@ -312,8 +317,11 @@ export const changeRequest = z
   })
   .refine((r) => (r.field === "status" ? r.after === "active" || r.after === "paused" : r.type !== "ad" && /^[1-9]\d{0,17}$/.test(r.after)));
 export type ChangeRequest = z.infer<typeof changeRequest>;
-/** `detail`: Meta's own explanation of a refusal, as plain text. */
-export type Refused = { ok: false; error: string; detail?: string };
+/**
+ * `detail`: Meta's own explanation of a refusal, as plain text. `most`: for `daily_cap` and `weekly_cap`, the highest
+ * daily budget (major units) that still fits the caps; null: no raise fits.
+ */
+export type Refused = { ok: false; error: string; detail?: string; most?: number | null };
 export type ChangeOutcome = { ok: true; readBack: string | null } | Refused;
 
 type Row = typeof adChange.$inferSelect;
@@ -452,6 +460,20 @@ export async function recordChange(
 }
 
 /**
+ * Refuses another change of a budget while an unanswered one may still land: Meta shows the old amount until then. The
+ * member sees the present amount and tries again later. Repeating a switch changes nothing, so it needs no wait.
+ */
+const settled = async (tx: Tx, { id, field, before }: ChangeRequest) => {
+  if (field === "status") return null;
+  const [open] = await tx
+    .select({ id: adChange.id })
+    .from(adChange)
+    .where(and(eq(adChange.objectId, id), eq(adChange.field, field), eq(adChange.before, before), eq(adChange.errorCode, "change_unknown"), sql`${adChange.requestedAt} > now() - ${STALE}::interval`))
+    .limit(1);
+  return open ? "change_settling" : null;
+};
+
+/**
  * Confirms a previewed change: needs the preview the member saw under the dialog's key (the value before is the one it
  * showed), checks a Zernio budget's currency live, records the pending row while holding the member's limit (20 per 10
  * minutes, counted under a lock; its key makes a retry find it instead of writing again; one pending change per
@@ -483,7 +505,7 @@ export async function applyChange(memberId: string, request: ChangeRequest, with
   const resuming = request.after === "active";
   const spends = resuming ? await shownPreview(request.key, SPENDS, memberId, request.type, request.id) : null;
   if (resuming && !spends?.value) return { ok: false, error: spends ? "resume_budget_unknown" : "preview_expired" };
-  const recorded = await recordChange(memberId, { found, source, key: request.key, request, before, name, currency }, within);
+  const recorded = await recordChange(memberId, { found, source, key: request.key, request, before, name, currency }, async (tx) => (await settled(tx, request)) ?? (await within?.(tx)) ?? null);
   if ("ok" in recorded) return recorded;
   let live: LiveObject | null = null;
   const look = async () => {
@@ -579,6 +601,8 @@ export async function send(changeId: string, source: Source, applied: Applied, g
     refused = moved(live);
   }
   if (refused) {
+    // Nothing was sent, so the row must not read as a write that got no answer (`MAY_HAVE_LANDED`).
+    if (refused.endsWith("_unavailable")) refused = "change_read_failed";
     await finish(changeId, refused, live.ok ? live.value.value : null, live.ok && refused !== "not_found" && live.value.value !== before ? live.value.object : null, applied);
     return { ok: false, error: refused };
   }
@@ -589,18 +613,20 @@ export async function send(changeId: string, source: Source, applied: Applied, g
   const there = (seen: Outcome<Look>) => seen.ok && seen.value.value !== null && (reached ? reached(seen.value.value) : seen.value.value === request.after);
   const unknown = problem?.endsWith("_unavailable") ?? false;
   let back = await look();
-  if ((problem === null || unknown) && reached && back.ok && !there(back)) {
+  if ((unknown || (problem === null && reached)) && back.ok && !there(back)) {
     // Meta may answer the old value for a moment.
     await new Promise((resolve) => setTimeout(resolve, 1500));
     back = await look();
   }
   const readBack = back.ok ? back.value.value : null;
   // A write that timed out may still have landed, and one that was taken may have changed nothing: the value read back decides.
-  const refusal = problem === null ? (reached && back.ok && !there(back) ? (request.field === "delete" ? "remove_refused" : "edit_not_kept") : null) : unknown && there(back) ? null : problem;
+  const refusal = problem === null ? (reached && back.ok && !there(back) ? (request.field === "delete" ? "remove_refused" : "edit_not_kept") : null) : !unknown ? problem : there(back) ? null : "change_unknown";
   // Without an answer the write may still land: only a refused one surely left the object as it was.
   const error = failed && refusal !== null && refusal !== "edit_not_kept" && !unknown && readBack === before ? failed : refusal;
   await finish(changeId, error, readBack, back.ok ? back.value.object : null, applied);
   if (error === null) return { ok: true, readBack };
+  // The next sync shows what became of it.
+  if (error === "change_unknown") await syncSoon(found.adAccountId);
   const detail = refusal === REFUSED[request.field] && result.ok ? refusalDetail(result.body) : undefined;
   return { ok: false, error, ...(detail && { detail }) };
 }
@@ -617,10 +643,13 @@ function inWords({ type, field, after }: Asked, before: string, currency: string
   return `${field}: ${shown(before)} → ${shown(after)}`;
 }
 
+/** Failures the team is told of like a change: an edit Meta did not keep whole, a write nobody knows the outcome of. */
+export const TOLD = ["edit_not_kept", "change_unknown"] as const;
+
 /** Records the outcome once, with the team history, our cached copy (from the read-back) and the team's notification. */
 export async function finish(changeId: string, problem: string | null, readBack: string | null, live: LiveObject | null, { found, request, before, name, memberId, also }: Omit<Applied, "look">) {
-  // Meta took an edit it did not keep whole: something may be different now, so the team hears of it too.
-  const notify = (problem === null || problem === "edit_not_kept") && (memberId === null || (await changeNotificationsOn()));
+  // Something may be different now, so the team hears of these too.
+  const notify = (problem === null || (TOLD as readonly string[]).includes(problem)) && (memberId === null || (await changeNotificationsOn()));
   await db.transaction(async (tx) => {
     const now = new Date();
     const [row] = await tx
