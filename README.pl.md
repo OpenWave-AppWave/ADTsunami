@@ -430,6 +430,8 @@ istniejącej bazy PostgreSQL 18 i zmiennych środowiskowych opisanych niżej.
    Kopię rób też z wolumenu `recordings`: nagrania rozmów i własne filmy są tylko tam, a kopia bazy przywróci transkrypcje bez
    plików. Zostaw mu miejsce: nagranie zajmuje do 1 GB, filmy zespołu do 2 GB, a 1 GB zawsze zostaje wolny. Poniżej tej
    granicy aplikacja nie przyjmuje plików i nie robi raportów PDF.
+   Przywróć bazę, zanim uruchomisz worker, bo usuwa on pliki, których baza nie zna; zostawia je, i raz dziennie zapisuje to
+   w logu, tylko gdy nie ma żadnego leada albo gdy to pliki ponad 20 nagrań.
    Przywrócona kopia zawiera też osoby, których dane osobowe usunięto po jej zrobieniu: trzeba je usunąć ponownie.
 2. Ustaw `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` i `ENCRYPTION_KEYS`.
 3. Wdróż `compose.yaml`. Przed `web` (port 3000 w kontenerze) postaw reverse proxy z https.

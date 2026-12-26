@@ -98,10 +98,13 @@ describe("speech-to-text", () => {
     const bodies: Record<string, unknown>[] = [];
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
       bodies.push(JSON.parse(String(init.body)));
-      return bodies.length === 1 ? answer(400, { error: { message: "diarize not supported" } }) : answer(200, { text: "Hello." });
+      return bodies.length % 2 ? answer(400, { error: { message: "diarize not supported" } }) : answer(200, { text: "Hello." });
     });
-    expect(await transcribe("k", "openai/whisper-1", "AAAA")).toEqual({ ok: true, value: { text: "Hello.", segments: null } });
+    expect(await transcribe("k", "openai/whisper-1", "AAAA", async () => true)).toEqual({ ok: true, value: { text: "Hello.", segments: null } });
     expect(bodies.map((b) => b.diarize ?? null)).toEqual([true, null]);
+    // Not wanted any more: the audio does not leave a second time.
+    expect(await transcribe("k", "openai/whisper-1", "AAAA", async () => false)).toMatchObject({ ok: false, error: { code: "openrouter_refused" } });
+    expect(bodies).toHaveLength(3);
   });
 
   it("numbers speakers 1, 2, … from segments in order of appearance", () => {

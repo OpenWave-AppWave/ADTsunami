@@ -397,7 +397,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `/api/uploads/recordings` (outside the proxy matcher, session and origin checked in the handler); the worker's
   `recordings` queue (one at a time) runs ffprobe/ffmpeg, then OpenRouter only through `src/lib/openrouter.ts`
   (path allow-list, `zdr`). `judgedFile` (`media-files.ts`) alone says whether a failed ffprobe or ffmpeg refused the file
-  or was stopped by the server; whatever fails, the original stays until a member deletes it. File names, transcripts and summaries are personal data: never logged, deleted on erasure.
+  or was stopped by the server; whatever fails, the original stays until a member deletes it.
+  Whoever writes a file asks `stillThere` right after it, because an erasure takes the row first and the files after it; what a stopped server leaves, `removeOrphans` takes within minutes. File names, transcripts and summaries are personal data: never logged, deleted on erasure.
 - Meta's Ad Library (feature 031) is read only through `searchAdLibrary`, one fixed kind of search. Every search is first counted
   in `library_call` (`ask` in `ad-library.ts`): 40 an hour for the team, 20 of them at most for the worker and 20 for one
   member; after a `429` everybody waits. The worker (queue `ad-library`, every quarter from 06:15) reads each followed Page once

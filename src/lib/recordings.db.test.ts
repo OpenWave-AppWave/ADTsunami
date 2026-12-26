@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { randomBytes, randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, eq, inArray, like } from "drizzle-orm";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { signedIn } from "@/test/signed-in";
 import { accountEvent, appSetting, lead, leadEvent, leadRecording } from "@/db/schema";
 import { db } from "@/lib/db";
@@ -19,6 +19,7 @@ import {
   pendingRecordings,
   processRecording,
   removeOpenRouterKey,
+  removeOrphans,
   retryRecording,
   saveOpenRouterKey,
   setOpenRouterModels,
@@ -26,6 +27,17 @@ import {
   sweepRecordings,
   testOpenRouterKey,
 } from "./recordings";
+
+// Lets a test do something at the moment a file is about to be renamed or created.
+const before = vi.hoisted(() => ({ rename: null as ((from: string) => Promise<void>) | null, writeFile: null as (() => Promise<void>) | null }));
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    rename: async (from: string, to: string) => (await before.rename?.(from), fs.rename(from, to)),
+    writeFile: async (...args: Parameters<typeof fs.writeFile>) => (await before.writeFile?.(), fs.writeFile(...args)),
+  };
+});
 
 // These tests own the lead_recording table and the `openrouter` setting; stop the compose worker first (it would
 // transcribe the recordings made here). Files go to a temporary RECORDINGS_DIR; the audio is a 2 s sine made by ffmpeg.
@@ -118,7 +130,7 @@ describe("recording lifecycle", () => {
     expect(files(id)).toEqual([""]);
 
     expect(await processRecording(id, { transcribe: twoSpeakers, summarize: summary })).toBe("done");
-    expect(twoSpeakers).toHaveBeenCalledWith(KEY, "elevenlabs/scribe-v2", expect.any(String));
+    expect(twoSpeakers).toHaveBeenCalledWith(KEY, "elevenlabs/scribe-v2", expect.any(String), expect.any(Function));
     expect(summary).toHaveBeenCalledWith(KEY, "google/gemini-3.8-flash", "Speaker 1: Dzień dobry.\nSpeaker 2: Dzień dobry, słucham.", "pl");
     const [r] = await listRecordings(leadId);
     expect(r).toMatchObject({ id, status: "done", mime: "audio/ogg", fileName: "rozmowa.ogg", error: null, summary: { agreements: ["Spotkanie w piątek"] }, createdBy: "Recording Tester" });
@@ -226,6 +238,178 @@ describe("recording lifecycle", () => {
     expect(files(id)).toEqual([]);
   });
 
+  describe("a file written while the lead is erased goes at once", () => {
+    const erase = async () => expect(await eraseLead(leadId, memberId)).toEqual({ ok: true });
+    const start = async (size: number) => {
+      const started = await startUpload({ leadId, memberId, fileName: "e.ogg", size, type: "audio/ogg" }, plenty);
+      if (!started.ok) throw new Error(started.error);
+      return started.id;
+    };
+    afterEach(() => Object.assign(before, { rename: null, writeFile: null }));
+
+    it("as an upload starts", async () => {
+      const all = () => readdirSync(dir).sort();
+      const had = all();
+      before.writeFile = erase;
+      expect(await startUpload({ leadId, memberId, fileName: "e.ogg", size: 100, type: "audio/ogg" }, plenty)).toEqual({ ok: false, error: "erased" });
+      expect(all()).toEqual(had);
+    });
+
+    it("as a part arrives", async () => {
+      const id = await start(100);
+      // `freeBytes` is asked right before the part's file is opened, which creates it anew.
+      expect(await appendChunk(id, memberId, 0, body(Buffer.from("OggS".padEnd(60, "x"))), async () => {}, async () => (await erase(), plenty()))).toEqual({ ok: false, error: "not_found" });
+      expect(files(id)).toEqual([]);
+    });
+
+    it("as the last part gives the file its name", async () => {
+      const bytes = readFileSync(sine);
+      const id = await start(bytes.length);
+      // The erasure looked for the named file before the renaming, and for the part after it.
+      before.rename = async (from) => {
+        await erase();
+        writeFileSync(from, bytes);
+      };
+      const queue = vi.fn(async () => {});
+      expect(await appendChunk(id, memberId, 0, body(bytes), queue, plenty)).toEqual({ ok: false, error: "not_found" });
+      expect(queue).not.toHaveBeenCalled();
+      expect(files(id)).toEqual([]);
+    });
+
+    it("as ffmpeg makes the copy, which is not sent any more", async () => {
+      const { id } = await upload(readFileSync(sine));
+      const transcribe = vi.fn(async () => ({ ok: false as const, error: { code: "openrouter_unavailable" } }));
+      const transcode = async (_input: string, output: string) => {
+        await erase();
+        writeFileSync(output, "OggS");
+      };
+      expect(await processRecording(id, { transcode, transcribe, summarize: summary })).toBe("skipped");
+      expect(transcribe).not.toHaveBeenCalled();
+      expect(files(id)).toEqual([]);
+    });
+
+    it("as a refused transcription would be sent once more", async () => {
+      const { id } = await upload(readFileSync(sine));
+      const again: boolean[] = [];
+      const transcribe = async (_key: string, _model: string, _audio: string, stillWanted: () => Promise<boolean>) => {
+        again.push(await stillWanted());
+        await erase();
+        again.push(await stillWanted());
+        return { ok: false as const, error: { code: "openrouter_refused" } };
+      };
+      expect(await processRecording(id, { transcribe, summarize: summary })).toBe("failed");
+      expect(again).toEqual([true, false]);
+      expect(files(id)).toEqual([]);
+    });
+
+    it("or within minutes when the server stopped right after the writing; what has a recording stays, and so do older files until the daily sweep", async () => {
+      const [gone, older] = [randomUUID(), randomUUID()];
+      for (const name of [`${gone}.part`, `${gone}.ogg`, gone, older]) writeFileSync(join(dir, name), "x");
+      const old = new Date(Date.now() - 2 * 3_600_000);
+      utimesSync(join(dir, older), old, old);
+      const open = await start(100);
+      const kept = await upload(readFileSync(sine));
+      expect(await removeOrphans(Date.now() - 3_600_000)).toBe(3);
+      expect([files(gone), files(open), files(kept.id), files(older)]).toEqual([[], [".part"], [""], [""]]);
+    });
+  });
+
+  it("waits for an erasure under way instead of getting in its way", async () => {
+    const bytes = readFileSync(sine);
+    const refused = async () => ({ ok: false as const, error: { code: "openrouter_unavailable" } });
+    const started = await startUpload({ leadId, memberId, fileName: "h.ogg", size: bytes.length, type: "audio/ogg" }, plenty);
+    if (!started.ok) throw new Error(started.error);
+    const steps = [
+      { id: started.id, run: () => appendChunk(started.id, memberId, 0, body(bytes), async () => {}, plenty), says: { ok: false, error: "not_found" } },
+      ...(await Promise.all([{ transcribe: twoSpeakers, says: "skipped" }, { transcribe: refused, says: "failed" }].map(async ({ transcribe, says }) => {
+        const { id } = await upload(bytes);
+        return { id, run: () => processRecording(id, { transcribe, summarize: summary }), says };
+      }))),
+    ];
+    const said: unknown[] = [];
+    for (const { id, run } of steps) {
+      let running: Promise<unknown> | undefined;
+      // As `eraseLead` does: the lead first, then its recordings.
+      await db.transaction(async (tx) => {
+        await tx.select({ id: lead.id }).from(lead).where(eq(lead.id, leadId)).for("update");
+        running = run().catch((error) => error.cause?.code);
+        await vi.waitFor(async () => expect((await db.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)).rows).toHaveLength(1), { timeout: 5000 });
+        await tx.delete(leadRecording).where(eq(leadRecording.id, id));
+      });
+      said.push(await running);
+    }
+    expect(said).toEqual(steps.map((s) => s.says));
+  });
+
+  it("deletes the file also when its id comes in capitals", async () => {
+    const { id } = await upload(readFileSync(sine));
+    expect(await deleteRecording(id.toUpperCase())).toEqual({ ok: true });
+    expect(files(id)).toEqual([]);
+  });
+
+  describe("cleaning a volume whose recordings the database does not know", () => {
+    /** Adds this many recordings that have no row and that have one to `volume`, then says how many of each are left after `clean`. */
+    const left = async (unknown: number, known: number, clean: () => Promise<unknown>, volume = mkdtempSync(join(dir, "volume-"))) => {
+      vi.stubEnv("RECORDINGS_DIR", volume);
+      const rows = known ? await db.insert(leadRecording).values(Array.from({ length: known }, () => ({ leadId, fileName: "g.ogg", mime: "audio/ogg", sizeBytes: 1, status: "done" as const }))).returning({ id: leadRecording.id }) : [];
+      for (const id of rows.map((r) => r.id)) writeFileSync(join(volume, id), "x");
+      // With all its files, one recording counts once.
+      for (let n = 0; n < unknown; n++) {
+        const id = randomUUID();
+        for (const suffix of ["", ".ogg", ".part"]) writeFileSync(join(volume, `${id}${suffix}`), "x");
+      }
+      await clean();
+      const ids = new Set(readdirSync(volume).map((name) => name.slice(0, 36)));
+      const stayed = rows.filter((r) => ids.has(r.id)).length;
+      return [ids.size - stayed, stayed];
+    };
+    const lastHour = () => removeOrphans(Date.now() - 3_600_000);
+    const kept = (n: number) => [`recordings-sweep: recordings without a row kept: ${n} (is the database restored?)`];
+    let logged: MockInstance<typeof console.error>;
+    beforeEach(() => void (logged = vi.spyOn(console, "error").mockImplementation(() => {})));
+    afterEach(() => logged.mockRestore());
+
+    it("cleans up as many as 20 as always, also when they are all there is", async () => {
+      expect(await left(20, 5, () => sweepRecordings())).toEqual([0, 5]);
+      expect(await left(20, 0, () => sweepRecordings())).toEqual([0, 0]);
+      expect(await left(20, 0, lastHour)).toEqual([0, 0]);
+      expect(logged).not.toHaveBeenCalled();
+    });
+
+    it("keeps 21, and says once a day how many", async () => {
+      expect(await left(21, 0, () => sweepRecordings())).toEqual([21, 0]);
+      expect(logged.mock.calls).toEqual([kept(21)]);
+      // Copied back without their times, every file looks new to the job of every 5 minutes.
+      expect(await left(21, 0, lastHour)).toEqual([21, 0]);
+      expect(logged).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps those made after the backup that was restored, however many it knows", async () => {
+      for (const clean of [() => sweepRecordings(), lastHour]) expect(await left(21, 300, clean)).toEqual([21, 300]);
+    });
+
+    it("keeps every one on a database without a lead, night after night", async () => {
+      await db.delete(lead);
+      const volume = mkdtempSync(join(dir, "volume-"));
+      for (const n of [1, 2, 3]) {
+        expect(await left(8, 0, () => sweepRecordings(), volume)).toEqual([8 * n, 0]);
+        expect(await left(0, 0, lastHour, volume)).toEqual([8 * n, 0]);
+      }
+      expect(logged.mock.calls).toEqual([kept(8), kept(16), kept(24)]);
+    });
+  });
+
+  it("two requests that finish the same upload keep its file", async () => {
+    const bytes = readFileSync(sine);
+    const started = await startUpload({ leadId, memberId, fileName: "f.ogg", size: bytes.length, type: "audio/ogg" }, plenty);
+    if (!started.ok) throw new Error(started.error);
+    // The sweep finished it at the same moment.
+    before.rename = async () => void (await db.update(leadRecording).set({ status: "uploaded" }).where(eq(leadRecording.id, started.id)));
+    expect(await appendChunk(started.id, memberId, 0, body(bytes), async () => {}, plenty)).toEqual({ ok: false, error: "not_found" });
+    before.rename = null;
+    expect(files(started.id)).toEqual([""]);
+  });
+
   it("the sweep finishes an upload whose file is whole, because the server failed at its very end", async () => {
     const bytes = readFileSync(sine);
     const ids = [];
@@ -243,11 +427,10 @@ describe("recording lifecycle", () => {
     for (const id of ids) expect(await processRecording(id, { transcribe: twoSpeakers, summarize: summary })).toBe("done");
   });
 
-  it("the sweep removes hour-old files without a recording and day-old unfinished uploads, and keeps the rest", async () => {
+  it("the sweep removes files without a recording and day-old unfinished uploads, and keeps the rest", async () => {
     const kept = await upload(readFileSync(sine));
     const orphan = "0b7e4d4c-9a8e-4c1f-8e3a-6f1d2c3b4a5e";
-    const fresh = "1c8f5e5d-0b9f-4d20-9f4b-7a2e3d4c5b6f";
-    for (const name of [orphan, `${orphan}.ogg`, fresh, "notes.txt"]) writeFileSync(join(dir, name), "x");
+    for (const name of [orphan, `${orphan}.ogg`, "notes.txt"]) writeFileSync(join(dir, name), "x");
     const old = new Date(Date.now() - 2 * 3_600_000);
     for (const name of [orphan, `${orphan}.ogg`, "notes.txt"]) utimesSync(join(dir, name), old, old);
     utimesSync(join(dir, kept.id), old, old);
@@ -263,7 +446,6 @@ describe("recording lifecycle", () => {
     expect(swept.orphans).toBeGreaterThanOrEqual(2);
     expect(swept.abandoned).toBeGreaterThanOrEqual(1);
     expect(files(orphan)).toEqual([]);
-    expect(files(fresh)).toEqual([""]);
     expect([files(kept.id), files(done.id)]).toEqual([["", ".ogg"], [""]]);
     expect(files(started.id)).toEqual([]);
     expect(existsSync(join(dir, "notes.txt"))).toBe(true);

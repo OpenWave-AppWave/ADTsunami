@@ -130,11 +130,23 @@ async function recordingEvent(tx: Tx, event: Omit<typeof leadEvent.$inferInsert,
   await tx.insert(leadEvent).values({ ...event, type: "recording" });
   await tx.update(lead).set({ updatedAt: sql`clock_timestamp()` }).where(eq(lead.id, event.leadId));
 }
+/** First in every transaction that changes a recording and its lead's history: `eraseLead` locks the lead first too, and the other order would be a deadlock. */
+const lockLead = (tx: Tx, leadId: string) => tx.select({ id: lead.id }).from(lead).where(eq(lead.id, leadId)).for("update");
 const isId = (id: unknown): id is string => z.uuid().safeParse(id).success;
 
 /** Deletes a recording's files (any that exist). */
 export async function removeRecordingFiles(ids: string[]) {
   await Promise.all(ids.flatMap((id) => (["", ".ogg", ".part"] as const).map((suffix) => rm(filePath(id, suffix), { force: true }))));
+}
+
+/**
+ * Asked after a file of a recording was written. Erasing and deleting take the row away first and the files after it: with
+ * the row still there, the files go with it later; without it they may have been removed already, so they go here.
+ */
+async function stillThere(id: string): Promise<boolean> {
+  const [row] = await db.select({ id: leadRecording.id }).from(leadRecording).where(eq(leadRecording.id, id));
+  if (!row) await removeRecordingFiles([id]);
+  return row !== undefined;
 }
 
 type Container = { test: (b: Buffer) => boolean; audio: string; video: string };
@@ -209,6 +221,7 @@ export async function startUpload(input: StartInput, freeBytes = freeSpace): Pro
   });
   if (!created.ok) return created;
   await writeFile(filePath(created.id, ".part"), "");
+  if (!(await stillThere(created.id))) return { ok: false, error: "erased" };
   return { ok: true, id: created.id, chunkBytes: CHUNK_BYTES };
 }
 
@@ -230,6 +243,7 @@ export async function appendChunk(
   if (!row || row.createdById !== memberId || row.status !== "uploading") return { ok: false, error: "not_found" };
   const part = filePath(id, ".part");
   const taken = await receivePart(part, row.sizeBytes, offset, body, freeBytes);
+  if (!(await stillThere(id))) return { ok: false, error: "not_found" };
   if ("error" in taken) {
     if (taken.error === "too_large") await deleteRecording(id);
     return { ok: false, error: taken.error };
@@ -253,7 +267,8 @@ async function finishUpload(row: Pick<typeof leadRecording.$inferSelect, "id" | 
   const mime = sniffMedia(await head(arrived), row.mime === "video/*");
   if (!mime) return "not_media";
   if (arrived === part) await rename(part, filePath(row.id));
-  return db.transaction(async (tx) => {
+  const finished = await db.transaction(async (tx) => {
+    await lockLead(tx, row.leadId);
     const [updated] = await tx
       .update(leadRecording)
       .set({ status: "uploaded", mime })
@@ -262,6 +277,9 @@ async function finishUpload(row: Pick<typeof leadRecording.$inferSelect, "id" | 
     if (updated) await recordingEvent(tx, { leadId: row.leadId, actorId: row.createdById, toValue: "uploaded" });
     return updated ? "done" : "gone";
   });
+  // Another request may have finished it: then the recording is there and keeps its file.
+  if (finished === "gone") await stillThere(row.id);
+  return finished;
 }
 
 // ---- Lead page
@@ -339,7 +357,8 @@ export async function deleteRecording(id: string): Promise<Result> {
     if (row) await queueErasures(tx, { recordingId: id });
     return row;
   });
-  await removeRecordingFiles([id]);
+  // Postgres takes an id in capitals too, the file's name does not.
+  await removeRecordingFiles([id.toLowerCase()]);
   if (removed) await queueOceanEvents();
   return removed ? { ok: true } : { ok: false, error: "not_found" };
 }
@@ -424,6 +443,7 @@ export async function processRecording(id: string, deps: ProcessDeps = {}): Prom
   const fail = async (error: string, thrown?: unknown) => {
     console.error(`recordings: ${error}${thrown ? ` (${toolFailure(thrown) ?? "unknown"})` : ""}`);
     await db.transaction(async (tx) => {
+      await lockLead(tx, row.leadId);
       const [failed] = await tx.update(leadRecording).set({ status: "failed", error }).where(eq(leadRecording.id, id)).returning({ id: leadRecording.id });
       if (failed) await recordingEvent(tx, { leadId: row.leadId, toValue: "failed", fromValue: error });
     });
@@ -451,15 +471,17 @@ export async function processRecording(id: string, deps: ProcessDeps = {}): Prom
       await rm(filePath(id, ".ogg"), { force: true });
       return fail("transcode_failed", error);
     }
+    if (!(await stillThere(id))) return "skipped";
     if ((await stat(/* turbopackIgnore: true */ filePath(id, ".ogg"))).size > MAX_STT_BYTES) {
       await rm(filePath(id, ".ogg"), { force: true });
       return fail("audio_too_large");
     }
     const audio = await readFile(/* turbopackIgnore: true */ filePath(id, ".ogg"));
-    const heard = await (deps.transcribe ?? openrouter.transcribe)(setting.key, setting.sttModel, audio.toString("base64"));
+    const heard = await (deps.transcribe ?? openrouter.transcribe)(setting.key, setting.sttModel, audio.toString("base64"), () => stillThere(id));
     if (!heard.ok) return fail(heard.error.code);
     ({ text: transcript, segments } = heard.value);
     const saved = await db.transaction(async (tx) => {
+      await lockLead(tx, row.leadId);
       const [updated] = await tx
         .update(leadRecording)
         .set({ transcript, segments, sttModel: setting.sttModel, transcribedAt: new Date() })
@@ -496,12 +518,12 @@ export async function pendingRecordings() {
 }
 
 const HOUR = 3_600_000;
+/** More recordings without a row than this are no leftovers. */
+const MOST_ORPHANS = 20;
 
 /**
  * Daily, before what waits for the worker is queued: an upload whose file is whole, because the server failed at its very
- * end, is finished. Uploads abandoned for a day are deleted, then files without a row (a lead deleted with its recordings, a
- * recording deleted mid-run) once they are an hour old, so an upload in progress is never touched. The audio made for a
- * transcript that is there goes too.
+ * end, is finished. Uploads abandoned for a day are deleted, then every file without a row (`removeOrphans`).
  */
 export async function sweepRecordings(now = new Date()): Promise<{ abandoned: number; orphans: number }> {
   const open = await db.select({ id: leadRecording.id, leadId: leadRecording.leadId, mime: leadRecording.mime, createdById: leadRecording.createdById, sizeBytes: leadRecording.sizeBytes }).from(leadRecording).where(and(eq(leadRecording.status, "uploading"), lt(leadRecording.createdAt, new Date(now.getTime() - HOUR))));
@@ -511,14 +533,31 @@ export async function sweepRecordings(now = new Date()): Promise<{ abandoned: nu
     .where(and(eq(leadRecording.status, "uploading"), lt(leadRecording.createdAt, new Date(now.getTime() - 24 * HOUR))))
     .returning({ id: leadRecording.id });
   await removeRecordingFiles(abandoned.map((r) => r.id));
+  return { abandoned: abandoned.length, orphans: await removeOrphans() };
+}
+
+/**
+ * Removes files without a row (a lead deleted with its recordings, a server that stopped between writing a file and asking
+ * for its row), of those written after `since` (ms). A row is always there before its first file, so an upload in progress
+ * is never touched. The audio made for a transcript that is there goes too. Nothing is removed on a database without a
+ * lead (an erased one keeps its row) or one that does not know more than 20 recordings: it may not be restored yet, or be
+ * older than they are, and they may be in no backup.
+ */
+export async function removeOrphans(since = 0): Promise<number> {
   const names = await readdir(recordingsDir()).catch(() => [] as string[]);
   const byId = new Map<string, string[]>();
   for (const name of names) {
     const id = name.replace(/\.(ogg|part)$/, "");
     if (isId(id)) byId.set(id, [...(byId.get(id) ?? []), name]);
   }
-  if (!byId.size) return { abandoned: abandoned.length, orphans: 0 };
+  if (!byId.size) return 0;
   const known = new Map((await db.select({ id: leadRecording.id, transcribed: isNotNull(leadRecording.transcript).mapWith(Boolean) }).from(leadRecording).where(inArray(leadRecording.id, [...byId.keys()]))).map((r) => [r.id, r.transcribed]));
+  const unknown = byId.size - known.size;
+  if (unknown > MOST_ORPHANS || !(await db.select({ id: lead.id }).from(lead).limit(1)).length) {
+    // Once a day is enough: the job of every 5 minutes says nothing.
+    if (!since) console.error(`recordings-sweep: recordings without a row kept: ${unknown} (is the database restored?)`);
+    return 0;
+  }
   let orphans = 0;
   for (const [id, files] of byId) {
     if (known.get(id)) await rm(filePath(id, ".ogg"), { force: true });
@@ -526,11 +565,11 @@ export async function sweepRecordings(now = new Date()): Promise<{ abandoned: nu
     for (const name of files) {
       const path = join(recordingsDir(), name);
       const info = await stat(path).catch(() => null);
-      if (info && info.mtimeMs < now.getTime() - HOUR) {
+      if (info && info.mtimeMs > since) {
         await rm(path, { force: true });
         orphans += 1;
       }
     }
   }
-  return { abandoned: abandoned.length, orphans };
+  return orphans;
 }

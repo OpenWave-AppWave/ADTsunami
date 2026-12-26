@@ -661,7 +661,7 @@ export async function eraseLead(id: string, memberId: string, requestId?: string
     return { ok: true as const, recordings: recordings.map((r) => r.id) };
   });
   if (!erased.ok) return erased;
-  // After the commit: a failed erasure keeps its files. A file left behind here is removed by the daily sweep.
+  // After the commit: a failed erasure keeps its files, and whoever is writing one finds the row gone (`stillThere`). A file left behind here is removed by the daily sweep.
   await removeRecordingFiles(erased.recordings);
   await queueOceanEvents();
   return { ok: true };
