@@ -52,7 +52,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `period_cache`); lead forms
   `/campaigns/forms` (feature 022): `lead-form.ts` (pure: the form as members edit it, Meta's limits, both request bodies
   and the way back from a live form), `lead-forms.ts` (list, create, archive), `lead-form-proposal.ts` (the AI's draft),
-  `form-words.ts` (what a lead's keys said, for forms made here);
+  `form-words.ts` (what a lead's keys said, for forms made here, and `fillQuestions`);
   a new ad `/generator` (feature 024: offer, text, picture, place, summary): `ad-generator/steps.ts` (pure: the steps, what
   `ad_brief.flow` keeps of each and which one an ad has reached), `ad-generator/flow.ts` (what every step does, its
   defaults, the summary and the creation), `ad-generator/service.ts` (texts, pictures, Runware's key and budget),
@@ -80,7 +80,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - `src/lib/connect`: what the app adds to it. `keys.ts` (keys for the API or for an assistant, never both: `isKeyFor`), `api.ts` (every route of
   `/api/v1`, served by `src/app/api/v1/[...path]`, outside the proxy), `inbox.ts` (`once`: a request with an
   Idempotency-Key applies once), `mcp.ts` (the tools of `/api/mcp`: the API's reads with personal fields marked),
-  `people.ts` (`leadSubjects`: whose data a lead's texts must hide; which answers are personal: `ocean/answers.ts`),
+  `people.ts` (`leadSubjects`: whose data a lead's texts must hide; which answers are personal: `ocean/answers.ts`; an answer
+  whose question may be cut or says nothing is hidden, `answerFor`),
   `tokens.ts` (`pii_token`: values encrypted, deleted with the lead), `proposals.ts` ("To confirm", `/approvals`: an
   assistant never writes, it proposes; `ocean_proposal.params` keeps tokens, a member approves at the version the
   assistant read), `connections.ts` (pairing with Hydrophone and MailOcean: a one-time code, a question back, a secret
@@ -231,7 +232,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   has no place for is a code of `LOST` and is named to the member, so a new setting of Meta's goes there or into the model.
   The publish step uses the same bodies. Question, answer and consent keys are made of their words, because leads carry
   only them; the builder refuses texts whose keys would look alike. The lead page and the MailOcean dialog show the texts
-  themselves for forms made here; `campaign.enroll` still carries Meta's key, and its `print` covers the texts shown.
+  themselves for forms made here, and `lead.answers` keeps each question whole (`storeLead`; the worker's `lead-questions` for leads stored
+  before), because a key ends after 60 characters and everything that hides personal answers judges by the question; `campaign.enroll` still carries Meta's key, and its `print` covers the texts shown.
 - A new ad (feature 024) saves every step in `ad_brief.flow`; the page opens the step it has reached, and a brief from
   before (`flow` null) gets its choices read from its pictures, publishes and builder draft (`flowOf`). A version of the
   texts never changes: a correction is a new version, and the picture stays with the same ad. What is published is put
@@ -349,7 +351,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   (steps of a publish, videos) and `closeStale`.
 - Lead changes (`updateLead`, `addNote`, `logContact`, `setFollowUp`) take a member id or an `Origin` (API key, connected
   app, AI client) and optionally the caller's transaction; an origin never sees leads not known to be ours, and the
-  history shows its name, never the member who made the key. `lead.updated_at` is set by the trigger `lead_touch`.
+  history shows its name, never the member who made the key. `lead.updated_at` is set by the trigger `lead_touch`
+  (0052), which leaves out the words of questions.
 - A member may take a lead out of the statistics (`lead.excluded_at`, `setCounted`). Every query that counts leads for a
   figure, a verdict, an alert or the AI manager asks `counted` (`src/lib/counted.ts`, alias `lead l`), reminders and the
   "waiting for contact" lists leave such leads out too. A new one goes into `counted.db.test.ts`.

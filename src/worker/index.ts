@@ -3,6 +3,7 @@ import { deleteUnusedPhotos, pollPendingImages } from "@/lib/ad-generator/servic
 import { runWriting, waitingRuns } from "@/lib/ad-generator/writing";
 import { runBackfills } from "@/lib/ad-backfill";
 import { eachAlone } from "@/lib/each-alone";
+import { fillQuestions } from "@/lib/form-words";
 import { refreshCreatives } from "@/lib/ad-previews";
 import { scoreAccount, scoreDueAccounts } from "@/lib/ad-scores";
 import { checkVideo, deleteUnusedVideos, pendingVideos } from "@/lib/ad-videos";
@@ -91,6 +92,14 @@ await boss.work("leads-sync", beating(async (signal) => {
   const s = await runLeadsSync(undefined, signal);
   if (s.zernio || s.native || s.ads || s.thumbnails) console.log(`leads-sync: read ${s.zernio ?? 0} Zernio and ${s.native ?? 0} native leads, ${s.ads} ads, ${s.thumbnails} thumbnails`);
 }));
+// At start and hourly: leads of forms made here that have only the keys of their questions get the whole texts.
+await boss.createQueue("lead-questions", { policy: "stately", expireInSeconds: 600 });
+await boss.schedule("lead-questions", "23 * * * *", null, { tz: "UTC" });
+await boss.work("lead-questions", beating(async (signal) => {
+  const filled = await withoutQueryValues(fillQuestions(signal));
+  if (filled) console.log(`lead-questions: ${filled} leads got the whole questions`);
+}));
+await boss.send("lead-questions");
 // Every minute, on its own queue so a long sync never delays an email: follow-up reminders and SLA alerts that came
 // due are queued, then the outbox is sent (email and Slack), then digests that came due (feature 010), then old rows dropped.
 await boss.createQueue("notifications", { expireInSeconds: 300 });

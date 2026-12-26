@@ -549,8 +549,9 @@ export const lead = pgTable(
     noShowAt: timestamp("no_show_at"),
     // Taken out of the statistics by a member (a troll, a test): `src/lib/counted.ts`. The history says who and when.
     excludedAt: timestamp("excluded_at"),
-    // The last change of the lead or its notes, for API clients. Set by the trigger `lead_touch` (0024), which leaves out
-    // the columns that only say what the worker already did: a new column of that kind belongs on the trigger's list.
+    // The last change of the lead or its notes, for API clients. Set by the trigger `lead_touch` (0052), which leaves out
+    // the columns that only say what the worker already did (a new column of that kind belongs on the trigger's list) and
+    // the words of the questions in `answers`.
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [

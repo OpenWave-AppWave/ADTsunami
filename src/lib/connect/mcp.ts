@@ -1,8 +1,8 @@
 import { z } from "zod";
+import type { LeadAnswer } from "@/db/schema";
 import { scoreRules, winners } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
 import { createMcp, defineTool, personal, type Tool } from "@/lib/ocean/mcp";
-import { type Answer, answerFacts } from "@/lib/ocean/answers";
 import { pii, safe, text } from "@/lib/ocean/pii";
 import type { Principal } from "@/lib/ocean/rest";
 import { leadDetail } from "@/lib/leads";
@@ -10,7 +10,7 @@ import { authenticateGrant, oauthPossible, origin } from "@/lib/oauth-grants";
 import { allow, secondsLeft } from "@/lib/rate-limit";
 import { leadList, leadQuery, routes, toMinorUnits } from "./api";
 import { authenticateKey } from "./keys";
-import { leadSubjects, teamSubjects } from "./people";
+import { answerFor, leadSubjects, teamSubjects } from "./people";
 import { propose, proposalParams, type Proposed } from "./proposals";
 import { tokens } from "./tokens";
 
@@ -164,7 +164,7 @@ const tools: Tool[] = [
       const result = await read(principal, "/leads/{id}", { id: input.id }, {});
       if (!result.ok) return result;
       const { answers, history, ...lead } = result.value as LeadValue & {
-        answers: Answer[];
+        answers: LeadAnswer[];
         history: { text: string | null; author: { id: string | null; memberName: string | null } | null }[];
       };
       const subjects = [...leadSubjects({ ...lead, answers }), ...(await teamSubjects())];
@@ -172,7 +172,7 @@ const tools: Tool[] = [
         ok: true,
         value: {
           ...leadFacts(lead),
-          answers: answers.map((a) => answerFacts(a, lead.id, subjects)),
+          answers: answers.map((a) => answerFor(a, lead.id, subjects)),
           history: history.map(({ text: written, author, ...event }) => {
             const { memberName, ...by } = author ?? { memberName: null, id: null };
             return { ...(facts(event) as object), author: author && { ...(facts(by) as object), memberName: member(memberName, by.id) }, text: text(written, subjects) };
