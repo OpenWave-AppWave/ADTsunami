@@ -48,7 +48,8 @@ describe("a full pool", () => {
     const mb = (process.memoryUsage().heapUsed - before) / 2 ** 20;
     console.info(`rate limiter, every pool full: ${mb.toFixed(1)} MB`);
     expect(mb).toBeLessThan(40);
-  });
+    // It measures memory: a busy machine may take its time.
+  }, 30_000);
 });
 
 it("names the /48 of an IPv6 visitor", () => {
