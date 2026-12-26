@@ -1,8 +1,8 @@
 import { defineConfig } from "@playwright/test";
 import { APP } from "./stack";
 
-// Specs that touch nothing the others share: they run in parallel, beside the first part.
-export const BESIDE = [
+// Specs that touch nothing the others share: they run in parallel, before the first part.
+export const PARALLEL = [
   "a11y.spec.ts",
   "account.spec.ts",
   "api-keys.spec.ts",
@@ -20,11 +20,19 @@ export const BESIDE = [
 
 // Specs that reset the fake ads server and the ads tables of their stack run one after another. Every file makes the
 // records it needs, so each part stands on a stack of its own in the gate (scripts/gate.sh) and takes about as long as the
-// others; on one stack the parts follow each other. mail-server.spec.ts stops the one system mail server: never in the
-// first part, whose neighbours above send mail.
+// others; on one stack the parts follow each other.
 export const PARTS = [
   [
-    // Connections and leads: Zernio's webhooks, the lead pages, recordings, the other Ocean apps, figures, alerts.
+    // Campaigns: scores, changes, the campaigns view, editing, lead forms; the start page.
+    "winners.spec.ts",
+    "campaign-control.spec.ts",
+    "campaigns.spec.ts",
+    "ad-edit.spec.ts",
+    "lead-forms.spec.ts",
+    "dashboard.spec.ts",
+  ],
+  [
+    // Connections and leads: Zernio's webhooks, the lead pages, recordings, the other Ocean apps, figures, previews.
     "meta-connection.spec.ts",
     "zernio-webhooks.spec.ts",
     "leads.spec.ts",
@@ -34,37 +42,31 @@ export const PARTS = [
     "stats.spec.ts",
     "ad-previews.spec.ts",
     "speed-to-lead.spec.ts",
-    "alerts.spec.ts",
-    "dashboard.spec.ts",
   ],
   [
-    // Campaigns and new ads: changes, editing, forms, the generator, publishing, texts written live.
-    "winners.spec.ts",
-    "campaign-control.spec.ts",
-    "campaigns.spec.ts",
-    "ad-edit.spec.ts",
-    "lead-forms.spec.ts",
+    // Alerts, the AI manager, and new ads: generator, publishing, texts written live, goals, films.
+    "alerts.spec.ts",
+    "manager.spec.ts",
     "generator.spec.ts",
     "publish.spec.ts",
     "live-writing.spec.ts",
     "ad-goals.spec.ts",
+    "own-videos.spec.ts",
   ],
   [
-    // Films, comparisons, analysis, reports, the AI manager; the mail server, and every page at six widths.
-    "own-videos.spec.ts",
+    // Comparisons, meetings, analysis, reports, the offer; the mail server, and every page at six widths.
     "compare.spec.ts",
     "meetings.spec.ts",
     "ad-analysis.spec.ts",
     "analysis.spec.ts",
     "reports.spec.ts",
-    "manager.spec.ts",
     "manager-builder.spec.ts",
     "mail-server.spec.ts",
     "responsive.spec.ts",
   ],
 ];
 
-// E2E_PART=<1, 2, …> runs that part alone, the first with the specs beside it.
+// E2E_PART=<1, 2, …> runs that part alone, the first with the parallel specs before it.
 const part = Number(process.env.E2E_PART ?? 0);
 if (part && !PARTS[part - 1]) throw new Error(`E2E_PART=${part}: there are ${PARTS.length} parts`);
 const chain = part ? PARTS[part - 1] : PARTS.flat();
@@ -80,7 +82,9 @@ export default defineConfig({
   workers: 4,
   use: { baseURL: APP },
   projects: [
-    ...(part > 1 ? [] : [{ name: "app", testMatch: BESIDE }]),
-    ...chain.map((file, i) => ({ name: file, testMatch: file, dependencies: i ? [chain[i - 1]] : [] })),
+    ...(part > 1 ? [] : [{ name: "app", testMatch: PARALLEL }]),
+    // Playwright starts nothing that depends on a project before every project beside that one is done, so the parallel
+    // specs are the chain's first link rather than its neighbours.
+    ...chain.map((file, i) => ({ name: file, testMatch: file, dependencies: i ? [chain[i - 1]] : part > 1 ? [] : ["app"] })),
   ],
 });

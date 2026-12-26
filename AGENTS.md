@@ -462,7 +462,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   Zernio webhook event, `GET /fake/slack` lists the Slack messages received.
   `/fake/ocean/*` plays another Ocean app (`OCEAN_TEST_HOSTS`, `OCEAN_TEST_BASE_URL`; refused on a public https address).
   Specs that reset the fake or the ads tables are listed in `PARTS` (`e2e/playwright.config.ts`): a part's files run one
-  after another, and on one stack the parts too. A new spec file goes into one part (the shortest) or into `BESIDE`, and
+  after another, and on one stack the parts too. A new spec file goes into one part (the shortest) or into `PARALLEL`, and
   makes every record and setting it needs itself: it must pass alone on an empty database (`e2e-parts.test.ts` checks the lists).
 - Every address of a stack comes from `e2e/stack.ts`, never written in a spec: stacks stand side by side under their own
   `COMPOSE_PROJECT_NAME`, `WEB_PORT` (with its `BETTER_AUTH_URL`), `DB_PORT`, `IMAPS_PORT` and `FAKE_ADS_PORT`.

@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { BESIDE, PARTS } from "../../e2e/playwright.config";
+import { PARALLEL, PARTS } from "../../e2e/playwright.config";
 
 const specs = readdirSync("e2e").filter((file) => file.endsWith(".spec.ts"));
 
-it("runs every spec file in exactly one part or beside them", () => {
-  expect([...BESIDE, ...PARTS.flat()].sort()).toEqual(specs);
+it("runs every spec file exactly once, in one part or with the parallel ones", () => {
+  expect([...PARALLEL, ...PARTS.flat()].sort()).toEqual(specs);
 });
 
 // Another stack on the machine must never be talked to by mistake.

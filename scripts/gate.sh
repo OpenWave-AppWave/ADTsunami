@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-PARTS=3
+PARTS=4
 # Free memory (MB) this needs at the start, and free room (MB) on Docker's disk and on this one.
 NEEDS_MEMORY=9000 NEEDS_DOCKER=2000 NEEDS_HERE=700
 # Shared by the end-to-end tests of every project on the machine, held until the last container is gone.
