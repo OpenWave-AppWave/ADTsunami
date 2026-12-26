@@ -4,6 +4,8 @@ import { decodedBody, inbox } from "./mail";
 // GreenMail (compose.dev.yaml) stands in for the transactional SMTP service; INSECURE_MAIL_TEST_HOSTS lets
 // its private address, port 3465 and self-signed certificate through.
 test("a member who forgot the password gets a one-time link over the system SMTP server", async ({ page, browser }) => {
+  // Five visitors' steps with two mails, each waited for up to 30 seconds; every step keeps its own limit.
+  test.setTimeout(90_000);
   const admin = createMember("smtp-admin");
   await signIn(page, admin);
   await page.goto("/integrations");

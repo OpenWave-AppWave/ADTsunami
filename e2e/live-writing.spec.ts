@@ -1,15 +1,15 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { createMember, expect, type Member, newUserPage, nextStep, signIn, step, test, toasts } from "./fixtures";
+import { createMember, expect, type Member, newUserPage, nextStep, saveKey, signIn, step, test } from "./fixtures";
 import { compose, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // Details and texts written live and in the background (feature 029), against the fake Runware: it streams COPY_PACKAGE
 // and OFFER_DETAILS (e2e/fake-ads/server.mjs) at the pace set with POST /fake/ai, or ends badly once. Two members watch
-// the same ad. Runs after the publish spec, whose Runware key it uses, and takes its own ads away again.
+// the same ad. It takes its own ads away again.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://localhost:3002";
 const t = en.newAd;
 const OFFER = "Automatyczne nawadnianie i robot koszący z montażem w jeden dzień.";
 const HEADLINE = "Ogród bez pracy w 1 dzień";
@@ -45,13 +45,7 @@ test.beforeAll(async ({ browser }) => {
   other = await newUserPage(browser);
   await signIn(other, createMember("live-writing-two"));
   await page.goto("/integrations");
-  const runware = page.getByRole("region", { name: en.integrations.runware.title });
-  if (!(await runware.getByText(/••••0001/).isVisible())) {
-    await runware.getByLabel(en.integrations.runware.fields.key, { exact: true }).fill("runware-good-key-0001");
-    await runware.getByLabel("Your ADTsunami password").fill(member.password);
-    await runware.getByRole("button", { name: en.integrations.runware.save, exact: true }).click();
-    await expect(toasts(page).getByText(en.integrations.runware.saved)).toBeVisible();
-  }
+  await saveKey(page, "runware", member);
 });
 test.afterAll(async () => {
   await ai();

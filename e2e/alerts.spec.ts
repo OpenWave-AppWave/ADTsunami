@@ -3,16 +3,16 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { accountSynced, choose, createMember, expect, type Member, openFields, posted, signIn, test, toasts } from "./fixtures";
 import { compose, decodedBody, inbox, knowLeads, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // Alerts and reports (feature 010) against the fake Meta (compose.dev.yaml, service fake-ads). Sklep Online (act_1001,
 // native) is tracked and synced: the fake reports PLN 120.50 on the day before the sync window's end and PLN 109.50 on
 // its last day (e2e/fake-ads/server.mjs, AD_DAYS), PLN 230.00 in total. Two leads of ad 7101 are stored here, one each
 // day: cost per lead over the last 3 days PLN 100.00 (Brand awareness spent PLN 30.00 of it, not for leads), in the
 // digest of yesterday PLN 120.50. A "cost per lead above PLN 50" rule opens an alert, emailed by the worker; the daily
-// digest is sent through the CLI helper. Runs in the shared ads chain.
+// digest is sent through the CLI helper.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const APP_ID = "1234567890";
 const APP_SECRET = "0123456789abcdef0123456789abcdef";
 const GOOD_TOKEN = "EAABfakeGoodToken0000000000000001";

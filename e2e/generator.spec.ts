@@ -6,8 +6,7 @@ import { compose, sql } from "./mail";
 // A new ad (feature 024) up to its picture, against the fake Runware (compose.dev.yaml, service fake-ads: POST /runware).
 // The texts are the same Polish package every time (e2e/fake-ads/server.mjs, COPY_PACKAGE): 8 hooks, 3 ads, a form with 2
 // questions; how they are written live is `live-writing.spec.ts`; every image is processing on the first getResponse and an 8×8 JPEG
-// after. The Runware setting is global, so the tests run in order, in the shared ads chain before the publish spec that
-// uses the same key.
+// after. The Runware setting is global, so the tests run in order.
 test.describe.configure({ mode: "serial" });
 
 const GOOD_KEY = "runware-good-key-0001";
@@ -157,7 +156,6 @@ test("with the budget at 0 nothing can be generated, and the page says why", asy
 });
 
 test("without an AI key the member writes the text", async () => {
-  // The publish spec after this one saves the key again.
   sql("delete from app_setting where name in ('runware', 'ai_text');");
   await page.goto("/generator/new");
   await expect(page.getByText(t.ai.noTexts)).toBeVisible();

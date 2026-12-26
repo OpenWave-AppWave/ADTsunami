@@ -40,7 +40,7 @@ it("0048 waits for a sync that is writing instead of deadlocking with it, and kn
       await migration.query("commit");
     })();
     const failed = migrated.then(() => null, (error: Error) => error.message);
-    await expect.poll(async () => (await watch.query("select 1 from pg_locks where not granted")).rowCount, { timeout: 10_000 }).toBeGreaterThan(0);
+    await expect.poll(async () => (await watch.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rowCount, { timeout: 10_000 }).toBeGreaterThan(0);
     await sync.query("delete from ad_day where ad_account_id = '1' and day = '2026-12-20'");
     await sync.query("commit");
     expect(await failed).toBeNull();

@@ -3,8 +3,9 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { accountSynced, choose, createMember, expect, posted, signIn, test, toasts } from "./fixtures";
 import { compose, knowLeads, sql } from "./mail";
+import { FAKE } from "./stack";
 
-// The statistics panel (feature 005) against the fake Meta (compose.dev.yaml, service fake-ads on 127.0.0.1:3002).
+// The statistics panel (feature 005) against the fake Meta (compose.dev.yaml, service fake-ads).
 // Sklep Online (act_1001, native) is tracked and synced; the fake reports, for the last two days of the sync window
 // (e2e/fake-ads/server.mjs, AD_DAYS):
 //
@@ -22,7 +23,6 @@ import { compose, knowLeads, sql } from "./mail";
 // CRM → 1 won. One native connection exists per deployment, so this runs after the other ads specs, in order.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const APP_ID = "1234567890";
 const APP_SECRET = "0123456789abcdef0123456789abcdef";
 const GOOD_TOKEN = "EAABfakeGoodToken0000000000000001";

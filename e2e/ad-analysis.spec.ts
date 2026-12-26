@@ -3,16 +3,16 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { adWrites, choose, createMember, expect, type FakeRequest, signIn, test, toasts } from "./fixtures";
 import { compose, knowLeads, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // Ad analysis, phase A (feature 020) against the fake Meta (e2e/fake-ads/server.mjs). Sklep Online (act_1001, native) is
 // tracked and synced: the video ad 7102 ("Zima - wideo") has PLN 55.50, 4,000 impressions and 105 clicks over the two
 // synced days, so the fake's new fields give 63 link clicks, 42 landing page views, 1,200 3-second plays and 400
 // ThruPlays (hook rate 30 %, hold rate 33.33 %, CPM PLN 13.88). Its breakdowns are the fake's fixed three segments per
 // dimension. Older data exists back to the first day of the month two months before this one (UTC), and the month
-// before that is empty. Runs in the shared ads chain (it resets the ads tables and the fake).
+// before that is empty. It resets the ads tables and the fake.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const tb = en.adAccount.backfill;
 const tm = en.ads.page.metrics;
@@ -41,8 +41,7 @@ const tile = (label: string) =>
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
-  // Leads stay (the responsive spec at the end of the chain opens one); ad accounts cascade to their days, backfill
-  // and cached breakdowns.
+  // Ad accounts cascade to their days, backfill and cached breakdowns.
   sql(
     "delete from ad_score; delete from ad_window; delete from reach_cache; delete from ad_day; delete from campaign_day; delete from adset; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from app_setting where name in ('zernio', 'zernio_webhook');",
   );

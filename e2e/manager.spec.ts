@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { adWrites, choose, createMember, expect, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, knowLeads, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // The AI campaign manager (feature 019) against the fake Meta and the fake AI (e2e/fake-ads/server.mjs, scenario
 // `manager`: one more lead campaign of Sklep Online with two ads that spent without leads, new ids every run). Target
@@ -10,7 +11,6 @@ import { compose, knowLeads, sql } from "./mail";
 // held by the team's switch and then cutting the budget as "Autopilot" in Change history, a test with a winner.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SHOTS = "e2e/results/screenshots";
 const APP_SECRET = "0123456789abcdef0123456789abcdef";

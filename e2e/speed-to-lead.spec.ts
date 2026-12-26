@@ -3,13 +3,13 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { choose, createMember, expect, type Member, openFields, posted, signIn, test, toasts } from "./fixtures";
 import { compose, decodedBody, inbox, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // Speed to lead (feature 009) against the fake Zernio and Slack (compose.dev.yaml, service fake-ads; SLACK_TEST_URL
 // sends hooks.slack.com messages there): rotation and Slack settings, a webhook lead assigned and alerted by email and
-// Slack, a follow-up reminder, quick views. Runs in the shared ads chain: it resets the fake and the lead tables.
+// Slack, a follow-up reminder, quick views. It resets the fake and the lead tables.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const GOOD_KEY = "zernio-good-key-0001";
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SETTINGS = "'lead_routing', 'lead_alerts', 'slack'";

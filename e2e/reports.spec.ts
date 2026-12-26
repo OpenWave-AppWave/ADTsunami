@@ -5,11 +5,11 @@ import en from "../messages/en.json" with { type: "json" };
 import { flat, pdfPages } from "../src/test/pdf-text";
 import { createMember, expect, newUserPage, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, knowLeads, needsRoom, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // PDF reports (feature 028) against the fake Meta: the figures of the last 7 days, the worker's real PDF.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const t = en.reports;
 const fake = (path: string, body: object) => fetch(`${FAKE}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
 const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-tAc", statement).trim();

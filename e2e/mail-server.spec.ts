@@ -1,6 +1,16 @@
 import { createMember, expect, newPassword, newUserPage, openFields, signIn, test, toasts } from "./fixtures";
 import { inbox, sql } from "./mail";
 
+// Home says that the mail stands still once there are results to show: an ad account synced a moment ago, left alone by the worker.
+const CONNECTION = "00000000-0000-4000-8000-00000000e2e1";
+test.beforeAll(() => {
+  sql(`insert into meta_connection (id, kind, label, accounts_listed_at, wait_until) values ('${CONNECTION}', 'zernio', 'Mail server spec', now(), now() + interval '1 day');
+    insert into ad_account (id, name, status, currency, time_zone, tracked, connection_id, last_synced_at, wait_until) values ('e2e-mail', 'Mail server spec', 1, 'PLN', 'Europe/Warsaw', true, '${CONNECTION}', now(), now() + interval '1 day');`);
+});
+test.afterAll(() => {
+  sql(`delete from ad_account where id = 'e2e-mail'; delete from meta_connection where id = '${CONNECTION}';`);
+});
+
 test("the mail server stops with the password of whoever set it, until somebody confirms it", async ({ page, browser }) => {
   test.setTimeout(90_000);
   sql("delete from app_setting where name = 'system_smtp'");

@@ -2,12 +2,12 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { accountSynced, adWrites, createMember, expect, type FakeRequest, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
+import { FAKE } from "./stack";
 
-// Runs against the fake Meta and Zernio APIs (compose.dev.yaml, service fake-ads on 127.0.0.1:3002). One native
+// Runs against the fake Meta and Zernio APIs (compose.dev.yaml, service fake-ads). One native
 // connection exists per deployment, so these tests run in order and start from empty Meta tables.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const fake = (path: string, body?: object) =>
   fetch(`${FAKE}${path}`, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then((r) => r.json());
 const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-tAc", statement).trim();

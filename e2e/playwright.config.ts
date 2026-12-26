@@ -1,68 +1,95 @@
 import { defineConfig } from "@playwright/test";
+import { APP } from "./stack";
 
-// Specs that reset the fake ads server and the ads tables share that state: they run one after another, in this order,
-// while the other specs run in parallel. The generator spec joins them because publishing uses its Runware key.
-const SHARED_ADS_STATE = [
-  "meta-connection.spec.ts",
-  "zernio-webhooks.spec.ts",
-  "leads.spec.ts",
-  // Adds its own lead; the leads spec before it empties the table.
-  "recordings.spec.ts",
-  "approvals.spec.ts",
-  // Connections with the other Ocean apps (feature 021), played by the fake.
-  "ocean.spec.ts",
-  "stats.spec.ts",
-  "ad-previews.spec.ts",
-  "speed-to-lead.spec.ts",
-  "alerts.spec.ts",
-  "dashboard.spec.ts",
-  "winners.spec.ts",
-  "campaign-control.spec.ts",
-  // The campaigns view (feature 022) with its own native connection.
-  "campaigns.spec.ts",
-  // Editing what an ad shows (feature 022), native and through Zernio, with connections of its own.
-  "ad-edit.spec.ts",
-  // Lead forms (feature 022) with their own native connection; the AI's setting is taken away again.
-  "lead-forms.spec.ts",
-  "generator.spec.ts",
-  "publish.spec.ts",
-  // Texts and details written live (feature 029), with the key the publish spec leaves; sets how the fake AI writes.
-  "live-writing.spec.ts",
-  // Ads of others (feature 031): the team's limits and followed Pages, and a new ad from an idea; saves the keys it needs.
-  "inspirations.spec.ts",
-  // Ads for visits, sales and messages (feature 022); leaves no campaign for them behind.
-  "ad-goals.spec.ts",
-  // Members' own videos (feature 022) in a new ad and in one that runs, natively and through Zernio.
-  "own-videos.spec.ts",
-  "compare.spec.ts",
-  "meetings.spec.ts",
-  // Ad analysis (feature 020): new metrics, breakdowns and older data; resets the ad accounts (not leads) and the fake.
-  "ad-analysis.spec.ts",
-  // The analysis panel (feature 027) with its own native connection; takes away the campaign it adds.
-  "analysis.spec.ts",
-  // PDF reports (feature 028) from the analysis, with a connection of their own.
-  "reports.spec.ts",
-  // The AI manager (feature 019): its own fake scenario, a campaign whose ids change every run.
-  "manager.spec.ts",
-  // Phase B: the offer audit and a new ad from the offer, publishing a paused campaign to the fake Meta through 015.
-  "manager-builder.spec.ts",
-  // Stops and starts the one system mail server that the alert and meeting specs send through.
-  "mail-server.spec.ts",
-  // Last: every kind of record exists by now for the detail pages it checks at six widths.
-  "responsive.spec.ts",
+// Specs that touch nothing the others share: they run in parallel, before the first part.
+export const PARALLEL = [
+  "a11y.spec.ts",
+  "account.spec.ts",
+  "api-keys.spec.ts",
+  "assistants.spec.ts",
+  "auth.spec.ts",
+  "invite.spec.ts",
+  "navigation.spec.ts",
+  "password-reset.spec.ts",
+  "protection.spec.ts",
+  "rate-limit.spec.ts",
+  "report-brand.spec.ts",
+  "smoke.spec.ts",
+  "team.spec.ts",
 ];
+
+// Specs that reset the fake ads server and the ads tables of their stack run one after another. Every file makes the
+// records it needs, so each part stands on a stack of its own in the gate (scripts/gate.sh) and takes about as long as the
+// others; on one stack the parts follow each other.
+export const PARTS = [
+  [
+    // Campaigns: scores, changes, the campaigns view, editing, lead forms; the start page.
+    "winners.spec.ts",
+    "campaign-control.spec.ts",
+    "campaigns.spec.ts",
+    "ad-edit.spec.ts",
+    "lead-forms.spec.ts",
+    "dashboard.spec.ts",
+  ],
+  [
+    // Connections and leads: Zernio's webhooks, the lead pages, recordings, the other Ocean apps, figures, previews; ads of
+    // others.
+    "meta-connection.spec.ts",
+    "zernio-webhooks.spec.ts",
+    "leads.spec.ts",
+    "recordings.spec.ts",
+    "approvals.spec.ts",
+    "ocean.spec.ts",
+    "stats.spec.ts",
+    "ad-previews.spec.ts",
+    "speed-to-lead.spec.ts",
+    "inspirations.spec.ts",
+  ],
+  [
+    // Alerts, the AI manager, and new ads: generator, publishing, texts written live, goals, films.
+    "alerts.spec.ts",
+    "manager.spec.ts",
+    "generator.spec.ts",
+    "publish.spec.ts",
+    "live-writing.spec.ts",
+    "ad-goals.spec.ts",
+    "own-videos.spec.ts",
+  ],
+  [
+    // Comparisons, meetings, analysis, reports, the offer; the mail server, and every page at six widths.
+    "compare.spec.ts",
+    "meetings.spec.ts",
+    "ad-analysis.spec.ts",
+    "analysis.spec.ts",
+    "reports.spec.ts",
+    "manager-builder.spec.ts",
+    "mail-server.spec.ts",
+    "responsive.spec.ts",
+  ],
+];
+
+// For the gate: E2E_PART=<1, 2, …> runs that part alone, 0 the parallel specs alone. A part's files still follow each other
+// (one worker), but none waits for the one before it to be green: a red run shows everything that is wrong.
+const { E2E_PART } = process.env;
+const part = E2E_PART ? Number(E2E_PART) : undefined;
+if (part && !PARTS[part - 1]) throw new Error(`E2E_PART=${part}: there are ${PARTS.length} parts`);
+const chain = part === undefined ? PARTS.flat() : part ? PARTS[part - 1] : [];
 
 // Lives with the specs to keep the project root for files tools require there.
 export default defineConfig({
   testDir: ".",
-  outputDir: "./results",
+  // Emptied at every start, so each part has its own.
+  outputDir: part === undefined ? "./results" : `./results/part-${part}`,
   globalSetup: "./global-setup.ts",
   // The whole stack (web, worker, Postgres, GreenMail, fake APIs) runs on the same machine as the browsers: more
-  // parallel browsers only slow the server past the 5 s expectations (sign-in hashing, SMTP round trips).
-  workers: 4,
-  use: { baseURL: process.env.BASE_URL ?? "http://localhost:3001" },
+  // parallel browsers only slow the server past the 5 s expectations (sign-in hashing, SMTP round trips). A fourth would save
+  // nothing: a11y.spec.ts alone takes as long as two workers need for the other parallel specs.
+  workers: part ? 1 : 3,
+  use: { baseURL: APP },
   projects: [
-    { name: "app", testIgnore: SHARED_ADS_STATE },
-    ...SHARED_ADS_STATE.map((file, i) => ({ name: file, testMatch: file, dependencies: i ? [SHARED_ADS_STATE[i - 1]] : [] })),
+    ...(part ? [] : [{ name: "app", testMatch: PARALLEL }]),
+    // Playwright starts nothing that depends on a project before every project beside that one is done, so the parallel
+    // specs are the chain's first link rather than its neighbours.
+    ...chain.map((file, i) => ({ name: file, testMatch: file, dependencies: part ? [] : [chain[i - 1] ?? "app"] })),
   ],
 });

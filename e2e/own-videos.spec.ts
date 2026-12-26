@@ -2,16 +2,15 @@ import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, choose, createMember, expect, type FakeRequest, type Member, nextStep, posted, signIn, test, toasts } from "./fixtures";
+import { adWrites, choose, createMember, expect, type FakeRequest, type Member, nextStep, posted, saveKey, signIn, test } from "./fixtures";
 import { compose, needsRoom, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // A member's own video (feature 022, FR-10) against the fake Runware, Meta and Zernio: uploaded in parts, checked by the
 // worker, chosen for a new ad and put into one that runs. Every write is a change the member confirmed; the film goes to
-// Meta in the parts Meta asks for, or through Zernio's own storage. Runs in the shared ads chain: it resets the fake and
-// the ads tables.
+// Meta in the parts Meta asks for, or through Zernio's own storage. It resets the fake and the ads tables.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const SHOTS = "e2e/results/screenshots";
 const n = en.newAd;
 const v = en.videoUpload;
@@ -115,13 +114,7 @@ test("set up: both ways to Meta, and an ad with its text", async () => {
   await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
   await expect(meta.getByText(en.integrations.meta.changes.ok)).toBeVisible();
-  const runware = page.getByRole("region", { name: en.integrations.runware.title });
-  if (!(await runware.getByText(/••••0001/).isVisible())) {
-    await runware.getByLabel(en.integrations.runware.fields.key, { exact: true }).fill("runware-good-key-0001");
-    await runware.getByLabel("Your ADTsunami password").fill(member.password);
-    await runware.getByRole("button", { name: en.integrations.runware.save }).click();
-    await expect(toasts(page).getByText(en.integrations.runware.saved)).toBeVisible();
-  }
+  await saveKey(page, "runware", member);
   const zernio = page.getByRole("region", { name: "Zernio" });
   await zernio.getByLabel("Zernio API key").fill("zernio-good-key-0001");
   await zernio.getByLabel("Your ADTsunami password").fill(member.password);

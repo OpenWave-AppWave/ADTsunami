@@ -50,10 +50,52 @@ export async function openFields(service: Locator) {
   }
 }
 
+/** Saves the fake's key for pictures and texts, for the AI or of Zernio on Integrations, whatever stood there before. */
+export async function saveKey(page: Page, name: "runware" | "openrouter" | "zernio", { password }: Pick<Member, "password">) {
+  const t = en.integrations[name];
+  const service = page.getByRole("region", { name: t.title });
+  await openFields(service);
+  await service.getByLabel(t.fields.key, { exact: true }).fill({ runware: "runware-good-key-0001", openrouter: "sk-or-v1-fake-good-key-0001", zernio: "zernio-good-key-0001" }[name]);
+  await service.getByLabel("Your ADTsunami password").fill(password);
+  await service.getByRole("button", { name: t.save, exact: true }).click();
+  await expect(toasts(page).getByText(t.saved)).toBeVisible();
+}
+
 // Locally there is no proxy, so each browser context gets its own client address for the sign-in rate limiter.
 const clientIp = () => `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
 
-export const test = base.extend({
+/**
+ * A loaded page answers to nobody until React has taken it over: a click before that is lost, and a form is sent the
+ * browser's way. On a busy machine that takes a second, so an address is opened once the app answers.
+ */
+function openedWhenAnswering(page: Page) {
+  const answers = () =>
+    expect
+      .poll(() => page.evaluate(() => !document.querySelector('script[src^="/_next/"]') || Object.keys(document.body).some((key) => key.startsWith("__react"))).catch(() => false), { timeout: 15_000, message: "React has not taken the page over" })
+      .toBe(true);
+  for (const name of ["goto", "reload"] as const) {
+    const open = page[name].bind(page) as (...args: unknown[]) => ReturnType<Page["goto"]>;
+    page[name] = async (...args: unknown[]) => {
+      const response = await open(...args);
+      await answers();
+      return response;
+    };
+  }
+}
+
+export const test = base.extend<object, object>({
+  browser: [
+    async ({ browser }, provide) => {
+      const newContext = browser.newContext.bind(browser);
+      browser.newContext = async (options) => {
+        const context = await newContext(options);
+        if (options?.javaScriptEnabled !== false) context.on("page", openedWhenAnswering);
+        return context;
+      };
+      await provide(browser);
+    },
+    { scope: "worker" },
+  ],
   context: async ({ context }, provide) => {
     await context.setExtraHTTPHeaders({ "x-forwarded-for": clientIp() });
     await provide(context);

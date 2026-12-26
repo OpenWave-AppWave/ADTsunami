@@ -3,9 +3,10 @@ import { createHash } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { createMember, expect, newPassword, newUserPage, signIn, test } from "./fixtures";
+import { ASSISTANT } from "./stack";
 
 const CODE = "https://claude.ai/oauth/claude-code-client-metadata";
-const BACK = "http://localhost:53999/callback";
+const BACK = `${ASSISTANT}/callback`;
 const verifier = "e2e".repeat(20);
 
 /** What Claude Code does: reads where to sign in from the 401, then opens the browser there. */
@@ -22,8 +23,8 @@ async function start(outside: APIRequestContext, extra: Record<string, string> =
 
 /** The assistant's own small server, where the browser brings the answer. */
 async function answered(page: Page, act: () => Promise<unknown>) {
-  await page.route("http://localhost:53999/**", (route) => route.fulfill({ body: "You can close this tab." }));
-  await Promise.all([page.waitForURL(/localhost:53999/), act()]);
+  await page.route(`${ASSISTANT}/**`, (route) => route.fulfill({ body: "You can close this tab." }));
+  await Promise.all([page.waitForURL(`${ASSISTANT}/**`), act()]);
   return new URL(page.url()).searchParams;
 }
 

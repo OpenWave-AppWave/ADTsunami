@@ -2,14 +2,14 @@ import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, choose, createMember, expect, openFields, signIn, test, toasts } from "./fixtures";
+import { accountSynced, adWrites, choose, createMember, expect, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // The campaigns view (feature 022) against the fake Meta: campaigns → ad sets → ads in one place, a switch and several
 // rows at once, each written only after its dialog.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const SHOTS = "e2e/results/screenshots";
 const t = en.campaigns;
 const controls = en.changes.controls;
@@ -79,6 +79,7 @@ test("the menu opens the account's campaigns; a campaign opens its ad sets, an a
 });
 
 test("the table as it is filtered is saved as CSV, and a refresh can be asked for", async () => {
+  test.setTimeout(60_000);
   await page.goto("/campaigns?level=ad&q=zima");
   const file = page.waitForEvent("download");
   await page.getByRole("link", { name: t.export, exact: true }).click();
@@ -93,12 +94,29 @@ test("the table as it is filtered is saved as CSV, and a refresh can be asked fo
   expect(["reach", "outbound_clicks", "unique_outbound_clicks", "purchases", "purchase_value"].map((name) => carousel[cells[0].indexOf(name)])).toEqual(["2429", "115", "92", "4", "400"]);
   expect(lines.join()).toContain("Zima - remarketing");
   expect(lines.join()).not.toContain("Marka - film");
+
+  // On an account of its own: a refresh is allowed once per account in 5 minutes, and `meta-connection.spec.ts` asks for
+  // one of Sklep Online. This spec twice within that time on one stack is refused, as a member would be.
+  await page.goto("/accounts");
+  await page.getByRole("checkbox", { name: "Track Brand JPY" }).check();
+  await expect(page.getByRole("checkbox", { name: "Track Brand JPY" })).toBeChecked();
+  await accountSynced(value, "1002");
+  await page.goto("/campaigns?account=1002");
   await expect(page.getByText(/^Data from /)).toBeVisible();
-  await page.getByRole("button", { name: en.adAccount.refresh, exact: true }).click();
-  await expect(toasts(page).getByText(en.adAccount.refreshRequested)).toBeVisible();
+  // The worker stands still until the page has said that it refreshes: it may be done sooner than the page is drawn.
+  compose("pause", "worker");
+  try {
+    await page.getByRole("button", { name: en.adAccount.refresh, exact: true }).click();
+    await expect(toasts(page).getByText(en.adAccount.refreshRequested)).toBeVisible();
+    await expect(page.getByText(en.adAccount.refreshing)).toBeVisible();
+  } finally {
+    compose("unpause", "worker");
+  }
   // It starts at once instead of with the worker's next round, and the page brings the figures by itself.
-  await expect(page.getByText(en.adAccount.refreshing)).toBeVisible();
   await expect(page.getByText(en.adAccount.refreshing)).toBeHidden({ timeout: 15_000 });
+  await page.goto("/accounts");
+  await page.getByRole("checkbox", { name: "Track Brand JPY" }).uncheck();
+  await expect(toasts(page).getByText(en.accounts.untracked.replace("{name}", "Brand JPY"))).toBeVisible();
 });
 
 const card = (name: string) => page.getByRole("list", { name: t.levels.ad, exact: true }).getByRole("listitem").filter({ has: page.getByRole("link", { name, exact: true }) });

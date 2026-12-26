@@ -2,12 +2,11 @@ import AxeBuilder from "@axe-core/playwright";
 import en from "../messages/en.json" with { type: "json" };
 import { choose, createMember, expect, signIn, test } from "./fixtures";
 import { compose, sql } from "./mail";
+import { APP_INSIDE, FAKE, FAKE_INSIDE } from "./stack";
 
 const t = en.integrations.ocean;
-/** The fake Hydrophone, as the app in its container reaches it. */
-const FAKE = "http://fake-ads:3002";
 const named = (text: string, name = "Hydrophone") => text.replaceAll("{name}", name);
-const fake = async (path: string, body?: object) => (await fetch(`http://127.0.0.1:3002/fake/ocean/${path}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined)).json();
+const fake = async (path: string, body?: object) => (await fetch(`${FAKE}/fake/ocean/${path}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined)).json();
 
 test("two Ocean apps connect with a code from either side, talk and disconnect", async ({ page }) => {
   const member = createMember("ocean");
@@ -18,10 +17,10 @@ test("two Ocean apps connect with a code from either side, talk and disconnect",
   await expect(app.getByText(t.off)).toBeVisible();
 
   // The code made here, pasted in the other app.
-  await app.getByLabel(named(t.theirAddress)).fill(FAKE);
+  await app.getByLabel(named(t.theirAddress)).fill(FAKE_INSIDE);
   await app.getByLabel("Your ADTsunami password").fill(member.password);
   await app.getByRole("button", { name: `${t.make}: Hydrophone` }).click();
-  await expect(app.getByRole("textbox", { name: named(t.addressNamed) })).toHaveValue("http://web:3000");
+  await expect(app.getByRole("textbox", { name: named(t.addressNamed) })).toHaveValue(APP_INSIDE);
   const code = await app.getByRole("textbox", { name: named(t.codeNamed) }).inputValue();
   const { violations } = await new AxeBuilder({ page }).include("#ocean").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
@@ -93,7 +92,7 @@ test("leads go to Hydrophone after a preview and one confirmation; it keeps the 
   await expect(page.getByRole("button", { name: s.open })).toHaveCount(0);
   await page.goto("/integrations#ocean");
   const app = page.getByRole("region", { name: "Hydrophone", exact: true });
-  await app.getByLabel(named(t.theirAddress)).fill(FAKE);
+  await app.getByLabel(named(t.theirAddress)).fill(FAKE_INSIDE);
   await app.getByLabel("Your ADTsunami password").fill(member.password);
   await app.getByRole("button", { name: `${t.make}: Hydrophone` }).click();
   expect(await fake("join", { app: "hydrophone", code: await app.getByRole("textbox", { name: named(t.codeNamed) }).inputValue() })).toEqual({ status: 200, error: null });
@@ -113,7 +112,7 @@ test("leads go to Hydrophone after a preview and one confirmation; it keeps the 
   await dialog.getByRole("button", { name: "Send to Hydrophone" }).click();
   const card = page.getByRole("region", { name: s.title1 });
   await expect(card.getByText(s.sent, { exact: true })).toBeVisible({ timeout: 20_000 });
-  await expect(card.getByRole("link", { name: s.openDeal })).toHaveAttribute("href", `http://fake-ads:3002/deals/${first}`);
+  await expect(card.getByRole("link", { name: s.openDeal })).toHaveAttribute("href", `${FAKE_INSIDE}/deals/${first}`);
   await expect(page.getByLabel(en.leads.detail.stage, { exact: true })).toBeDisabled();
   await expect(page.getByText(`${member.name} sent it to Hydrophone`)).toBeVisible();
   const sent = (await fake("events")).filter((e: { type: string; data: { ref?: { id: string } } }) => e.type === "record.send" && e.data.ref?.id === first);
@@ -123,10 +122,10 @@ test("leads go to Hydrophone after a preview and one confirmation; it keeps the 
   // The picked recording followed its lead and arrived whole; the other one goes when somebody sends it.
   const calls = page.getByRole("region", { name: en.leads.detail.recordings.title });
   const call = (name: string) => calls.getByRole("listitem").filter({ has: page.getByRole("heading", { name, exact: true }) });
-  await expect(call("call.mp3").getByRole("link", { name: s.openRecording })).toHaveAttribute("href", `${FAKE}/recordings/${picked}`, { timeout: 20_000 });
+  await expect(call("call.mp3").getByRole("link", { name: s.openRecording })).toHaveAttribute("href", `${FAKE_INSIDE}/recordings/${picked}`, { timeout: 20_000 });
   await call("second call.mp3").getByRole("button", { name: `${s.recordingOpen}: second call.mp3` }).click();
   await dialog.getByRole("button", { name: s.recordingConfirm }).click();
-  await expect(call("second call.mp3").getByRole("link", { name: s.openRecording })).toHaveAttribute("href", `${FAKE}/recordings/${later}`, { timeout: 20_000 });
+  await expect(call("second call.mp3").getByRole("link", { name: s.openRecording })).toHaveAttribute("href", `${FAKE_INSIDE}/recordings/${later}`, { timeout: 20_000 });
 
   // The deal moves there: matched stages move the lead, winning it brings the value.
   await page.goto("/integrations#ocean");
@@ -138,7 +137,7 @@ test("leads go to Hydrophone after a preview and one confirmation; it keeps the 
   expect(stagesAxe.violations.map((v) => v.id)).toEqual([]);
   await dialog.getByRole("button", { name: t.stages.save }).click();
   await expect(page.getByText(t.stages.saved, { exact: true })).toBeVisible();
-  const deal = { ref: { type: "lead", id: first }, deal: { id: `deals-${first}`, url: `${FAKE}/deals/${first}` }, amountMinor: null, currency: null };
+  const deal = { ref: { type: "lead", id: first }, deal: { id: `deals-${first}`, url: `${FAKE_INSIDE}/deals/${first}` }, amountMinor: null, currency: null };
   const status = (data: object) => fake("emit", { type: "record.status", data: { ...deal, ...data } });
   const applied = { status: 200, body: { status: "applied", result: {} } };
   expect(await status({ stage: { id: "s-talks", name: "Talks" }, state: "open", changedAt: "2026-12-20T10:00:00Z" })).toEqual(applied);
@@ -182,7 +181,7 @@ test("a member adds a lead to a campaign in MailOcean, only after confirming the
   await signIn(page, member);
   await page.goto("/integrations#ocean");
   const app = page.getByRole("region", { name: "MailOcean", exact: true });
-  await app.getByLabel(named(t.theirAddress, "MailOcean")).fill(FAKE);
+  await app.getByLabel(named(t.theirAddress, "MailOcean")).fill(FAKE_INSIDE);
   await app.getByLabel("Your ADTsunami password").fill(member.password);
   await app.getByRole("button", { name: `${t.make}: MailOcean` }).click();
   expect(await fake("join", { app: "mailocean", code: await app.getByRole("textbox", { name: named(t.codeNamed, "MailOcean") }).inputValue() })).toEqual({ status: 200, error: null });
@@ -211,7 +210,7 @@ test("a member adds a lead to a campaign in MailOcean, only after confirming the
   await add();
   await confirm.click();
   await expect(card.getByText(s.state.enrolled, { exact: true })).toBeVisible({ timeout: 20_000 });
-  await expect(card.getByRole("link", { name: s.openContact })).toHaveAttribute("href", `${FAKE}/contacts/contact-1`);
+  await expect(card.getByRole("link", { name: s.openContact })).toHaveAttribute("href", `${FAKE_INSIDE}/contacts/contact-1`);
   await expect(page.getByText(`${member.name} sent it to a campaign in MailOcean`).first()).toBeVisible();
   const sent = (await fake("events")).filter((e: { type: string; data: { ref?: { id: string } } }) => e.type === "campaign.enroll" && e.data.ref?.id === id);
   expect(sent).toHaveLength(2);

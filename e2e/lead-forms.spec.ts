@@ -3,12 +3,12 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { adWrites, choose, createMember, expect, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // Lead forms (feature 022) against the fake Meta: one is built with the AI's help, corrected as a copy, picked in a new
 // ad and archived; each write only after its dialog, with the Page's own token.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const SHOTS = "e2e/results/screenshots";
 const t = en.forms;
 const b = t.builder;

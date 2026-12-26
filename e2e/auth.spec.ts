@@ -1,4 +1,5 @@
 import { createMember, expect, formAlert, signIn, signOut, test } from "./fixtures";
+import { APP } from "./stack";
 
 test("signs in, returns to the requested page and signs out", async ({ page }) => {
   const member = createMember("auth");
@@ -28,7 +29,7 @@ for (const next of ["https%3A%2F%2Fevil.example%2F", "%2F.%2F%2Fevil.example%2F"
   test(`an external next parameter (${decodeURIComponent(next)}) falls back to the home page`, async ({ page }) => {
     const member = createMember("redirect");
     await signIn(page, member, { path: `/sign-in?next=${next}` });
-    await expect(page).toHaveURL(/localhost:3001\/$/);
+    await expect(page).toHaveURL(`${APP}/`);
   });
 }
 

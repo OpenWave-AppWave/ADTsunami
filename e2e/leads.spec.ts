@@ -3,14 +3,14 @@ import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { accountSynced, choose, createMember, expect, type Member, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
+import { FAKE } from "./stack";
 
-// Leads (feature 004) against the fake Zernio and Meta (compose.dev.yaml, service fake-ads on 127.0.0.1:3002): a
+// Leads (feature 004) against the fake Zernio and Meta (compose.dev.yaml, service fake-ads): a
 // Zernio lead arrives through `lead.received`, a native one through the worker's poll of the Page's form, and the worker
 // reads each lead's ad and its thumbnail. One connection of each kind exists per deployment, so these tests run in order
 // and start from empty ads and leads tables.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const GOOD_KEY = "zernio-good-key-0001";
 const APP_ID = "1234567890";
 const APP_SECRET = "0123456789abcdef0123456789abcdef";

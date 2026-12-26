@@ -405,6 +405,7 @@ Każdy członek zespołu sam wybiera na stronie **Konto**, jakie e-maile chce do
 | Testy jednostkowe | `pnpm test` |
 | Testy bazy (przy działającym lokalnym stosie) | `pnpm test:db` |
 | Testy smoke / end-to-end (przy działającym lokalnym stosie) | `pnpm test:smoke`, `pnpm test:e2e` |
+| Wszystkie testy bieżącego commita, na własnych kontenerach | `scripts/gate.sh` |
 | Nowa migracja po zmianie `src/db/schema.ts` | `pnpm db:generate` |
 | Utworzenie członka zespołu | `docker compose exec web node cli.mjs create-member --email <email> --name <imię>` |
 | Jedna runda synchronizacji teraz | `docker compose exec web node cli.mjs ads-sync` |
@@ -412,7 +413,12 @@ Każdy członek zespołu sam wybiera na stronie **Konto**, jakie e-maile chce do
 | Sprawdzenie reguł alertów teraz | `docker compose exec web node cli.mjs evaluate-alerts` |
 | Wysłanie podsumowania członkowi teraz | `docker compose exec web node cli.mjs send-digest --email <email> --period daily` |
 
-Testy end-to-end działają na lokalnym stosie. Żeby przetestować inny adres, ustaw `BASE_URL`. Konwencje i układ
+Testy end-to-end działają na lokalnym stosie. Żeby przetestować inny adres, ustaw `BASE_URL`. `scripts/gate.sh`
+nie potrzebuje działającego stosu: buduje obraz, uruchamia osobny stos dla każdej części testów end-to-end, prowadzi
+wszystkie testy naraz i kończy się na czerwono, gdy któryś się nie uda. Potrzebuje Linuksa, Dockera, ffmpeg i około 9 GB wolnej
+pamięci, a na koniec usuwa swoje kontenery.
+
+Konwencje i układ
 kodu dla osób rozwijających projekt są w [AGENTS.md](AGENTS.md) (po angielsku).
 
 ## Wdrożenie

@@ -1,0 +1,15 @@
+# What the stacks of scripts/gate.sh have besides compose.dev.yaml: a network of their own range, since Docker's own
+# ranges run out with many projects on a machine; a database that need not outlive a power cut; no return after a restart.
+services:
+  db:
+    command: ["postgres", "-c", "fsync=off"]
+    restart: "no"
+  web:
+    restart: "no"
+  worker:
+    restart: "no"
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${GATE_SUBNET:?}

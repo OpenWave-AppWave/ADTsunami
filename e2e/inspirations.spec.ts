@@ -1,16 +1,16 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { choose, createMember, expect, type Member, newUserPage, nextStep, openFields, signIn, step, test, toasts } from "./fixtures";
+import { choose, createMember, expect, type Member, newUserPage, nextStep, openFields, saveKey, signIn, step, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // Inspirations (feature 031): ads of others from Meta's Ad Library, played by the fake Zernio (`/ad-library`, POST
 // /fake/library). The limits of the hour and the followed Pages are the team's, so the spec starts and ends without any.
-// It saves the keys it needs, runs in the shared ads chain after the live texts, and takes its own rows away again.
+// It starts without connections and keys, saves those it needs, and takes its own rows away again.
 // The web server remembers answers for 10 minutes: run again sooner, it needs a restart first.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://localhost:3002";
 const t = en.inspirations;
 /** Asked only here: the app answers the same question from its memory for a while. */
 const once = (word: string) => `${word} ${Date.now()}`;
@@ -35,20 +35,13 @@ async function audit() {
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.map((v) => `${v.id} (${v.nodes.length})`)).toEqual([]);
 }
-async function saveKey(service: string, label: string, key: string, save: string) {
-  await page.goto("/integrations");
-  const region = page.getByRole("region", { name: service, exact: true });
-  if (await region.getByText(/••••0001/).isVisible()) return;
-  await openFields(region);
-  await region.getByLabel(label, { exact: true }).fill(key);
-  await region.getByLabel("Your ADTsunami password").fill(member.password);
-  await region.getByRole("button", { name: save, exact: true }).click();
-  await expect(region.getByText(/••••0001/)).toBeVisible({ timeout: 15_000 });
-}
 
 test.beforeAll(async ({ browser }) => {
   empty();
-  await library({ fail: null, ads: [], stopped: [] });
+  sql(
+    "delete from ad_publish; delete from ad_score; delete from ad_window; delete from lead; delete from ad_day; delete from campaign_day; delete from ad; delete from adset; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from app_setting where name in ('zernio', 'zernio_webhook', 'runware', 'openrouter', 'ai_text', 'publish_pages');",
+  );
+  await fetch(`${FAKE}/__reset`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   member = createMember("inspirations");
   page = await newUserPage(browser);
   await signIn(page, member);
@@ -60,8 +53,6 @@ test.afterAll(async () => {
 });
 
 test("without a Zernio key the page says so and leads to where it is saved", async () => {
-  // A spec before this one may have saved it; the next test saves its own.
-  sql("delete from app_setting where name = 'zernio';");
   await page.goto("/inspirations");
   await expect(page.getByText(t.problems.library_no_key.title)).toBeVisible();
   await expect(page.getByRole("link", { name: t.problems.library_no_key.action })).toHaveAttribute("href", "/integrations#zernio");
@@ -69,7 +60,8 @@ test("without a Zernio key the page says so and leads to where it is saved", asy
 });
 
 test("words find ads; the address keeps the search, and the next page joins the order", async () => {
-  await saveKey("Zernio", "Zernio API key", "zernio-good-key-0001", "Check and save");
+  await page.goto("/integrations");
+  await saveKey(page, "zernio", member);
   await page.goto("/inspirations");
   await expect(page.getByText(t.search.start.title)).toBeVisible();
   await audit();
@@ -311,12 +303,12 @@ test("a long list opens 50 at a time, with counts of all, and a company let go l
 
 test("an idea becomes an own ad, and words of the other ad are marked until they change", async () => {
   test.setTimeout(120_000);
-  if (value("select count(*) from app_setting where name in ('runware', 'openrouter');") === "0") {
-    await page.goto("/inspirations/saved");
-    await cards().getByRole("button", { name: t.card.takeApart }).click();
-    await expect(page.getByRole("dialog").getByRole("link", { name: t.idea.toSettings })).toBeVisible({ timeout: 20_000 });
-  }
-  await saveKey(en.integrations.runware.title, en.integrations.runware.fields.key, "runware-good-key-0001", en.integrations.runware.save);
+  // Without a key for the AI the way to it is shown.
+  await page.goto("/inspirations/saved");
+  await cards().getByRole("button", { name: t.card.takeApart }).click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: t.idea.toSettings })).toBeVisible({ timeout: 20_000 });
+  await page.goto("/integrations");
+  await saveKey(page, "runware", member);
   await page.goto("/inspirations/saved");
   await cards().getByRole("button", { name: t.card.takeApart }).click();
   await expect(page.getByRole("dialog", { name: t.idea.title })).toContainText(t.idea.takeOver, { timeout: 30_000 });
@@ -348,22 +340,18 @@ test("a picture just ordered is the chosen one, and the form's mark follows the 
   test.setTimeout(240_000);
   const n = en.newAd;
   const theirs = "Odpowiedz na 2 pytania, a przygotujemy bezpłatną wycenę";
-  // Alone the spec has no ad account; in the chain the ones before it left some.
-  if (value("select count(*) from ad_account where tracked;") === "0") {
-    const meta = page.getByRole("region", { name: "Meta Ads (native)" });
-    await page.goto("/integrations");
-    // Fields filled before the page is awake would be empty again.
-    await page.waitForLoadState("networkidle");
-    await meta.getByLabel("App ID", { exact: true }).fill("1234567890");
-    await meta.getByLabel("App secret", { exact: true }).fill("0123456789abcdef0123456789abcdef");
-    await meta.getByLabel("Access token", { exact: true }).fill("EAABfakeGoodToken0000000000000001");
-    await meta.getByLabel("Your ADTsunami password").fill(member.password);
-    await meta.getByRole("button", { name: "Check and save" }).click();
-    await expect(meta.getByText(en.integrations.meta.changes.ok)).toBeVisible();
-    await page.goto("/accounts");
-    await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
-    await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
-  }
+  const meta = page.getByRole("region", { name: "Meta Ads (native)" });
+  await page.goto("/integrations");
+  await openFields(meta);
+  await meta.getByLabel("App ID", { exact: true }).fill("1234567890");
+  await meta.getByLabel("App secret", { exact: true }).fill("0123456789abcdef0123456789abcdef");
+  await meta.getByLabel("Access token", { exact: true }).fill("EAABfakeGoodToken0000000000000001");
+  await meta.getByLabel("Your ADTsunami password").fill(member.password);
+  await meta.getByRole("button", { name: "Check and save" }).click();
+  await expect(meta.getByText(en.integrations.meta.changes.ok)).toBeVisible();
+  await page.goto("/accounts");
+  await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
+  await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
   await library({ ads: [{ id: "950001", pageId: "70002", days: 9, body: `Storczyki. ${theirs}.` }] });
   await page.goto("/inspirations?q=storczyki");
   await cards().getByRole("button", { name: t.card.takeApart }).click();
@@ -403,7 +391,6 @@ test("a picture just ordered is the chosen one, and the form's mark follows the 
   await expect(page.getByLabel(/^Daily budget/).first()).toBeVisible({ timeout: 20_000 });
   await page.getByLabel(/^Daily budget/).first().fill("50");
   await page.getByRole("button", { name: new RegExp(`^${n.change}\\W+${n.place.form.title}$`) }).click();
-  // Specs before this one may have left a form, which is then the usual one.
   await choose(page, n.place.form.which, "");
   await expect(mark).toBeVisible();
   await page.getByLabel(n.place.form.privacy).fill("https://ogrody.example/prywatnosc");
